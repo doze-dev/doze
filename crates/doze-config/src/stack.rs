@@ -67,6 +67,7 @@ pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
     Stack {
         name: cfg.stack(),
         config_name,
+        home: PathBuf::from(&cfg.home),
         data_dir: PathBuf::from(&cfg.data_dir),
         idle_timeout: (cfg.defaults.idle_timeout > Duration::ZERO)
             .then_some(cfg.defaults.idle_timeout),

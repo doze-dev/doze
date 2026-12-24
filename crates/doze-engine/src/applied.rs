@@ -134,6 +134,17 @@ impl Applied {
         })
     }
 
+    /// The same as [`Applied::save`], answered only once a power cut cannot bring the one before it back.
+    pub fn save_kept(&self, path: &Path) -> io::Result<()> {
+        self.save(path)?;
+        std::fs::File::open(path)?.sync_all()?;
+        // Windows cannot open a folder to flush it; its file system journals what is in one.
+        match path.parent() {
+            Some(dir) if cfg!(unix) => std::fs::File::open(dir)?.sync_all(),
+            _ => Ok(()),
+        }
+    }
+
     /// Writes it to `path` whole (a temp file renamed over it), making `.doze/` as Go does.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let to_json = |o: &Object| ObjectJson {

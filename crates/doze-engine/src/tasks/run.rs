@@ -118,9 +118,9 @@ impl Engine {
         all.into_iter().collect()
     }
 
-    /// The data of `name` was deleted: every task that ran against it runs again at its next trigger, whatever its
+    /// The data of `name` is deleted, or is about to be and nothing starts on it: every task that ran against it runs again at its next trigger, whatever its
     /// record says; one at work now too, however it ends. Answers those that do so by themselves (a `manual` one only
-    /// when asked for).
+    /// when asked for). It is on the disk once this answers.
     pub fn data_is_new(&self, name: &str) -> std::io::Result<Vec<String>> {
         let stack = self.stack();
         let (all, path) = (&stack.nodes, &stack.state_file);
@@ -139,7 +139,7 @@ impl Engine {
             }
         }
         if changed {
-            a.save(path)?;
+            a.save_kept(path)?;
         }
         Ok(again)
     }

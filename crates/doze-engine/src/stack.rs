@@ -275,6 +275,8 @@ pub struct Stack {
     pub name: String,
     /// The file it came from, as errors name it (`doze.hcl`).
     pub config_name: String,
+    /// The doze home: what the stack has with others is there (the containers engine and what is said of it).
+    pub home: PathBuf,
     /// The project's state folder under the doze home (`projects/<slug>`): `clusters/`, `run/`, `logs/`.
     pub data_dir: PathBuf,
     /// The stack's idle time; `None`: only services with a time of their own sleep.

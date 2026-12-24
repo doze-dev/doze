@@ -150,6 +150,9 @@ pub struct RanAgainst {
     /// Those of them that are done, and so do not run again by themselves while that data is not new. One that failed,
     /// or that is stopped at its work, runs again either way.
     pub done: Vec<String>,
+    /// Those that are done, or at their work, and need the instance only through something that is no task (an app): what
+    /// they wrote through it may be in that data, and nothing says so. They are not run again by themselves.
+    pub through: Vec<String>,
 }
 
 /// Those of [`needing`] that ran against the data of `name`, or are at work on it, and that something's start runs: a
@@ -166,10 +169,35 @@ pub fn ran_against(
         if all.get(&t).is_some_and(|n| n.manual) || !(working || last.is_some()) {
             continue;
         }
-        if !working && last.is_some_and(|r| r.result == "done" && r.stale.is_empty()) {
+        if !working && last.is_some_and(done) {
             out.done.push(t.clone());
         }
         out.again.push(t);
+    }
+    let direct = needing(all, name);
+    for t in reaching(all, name).difference(&direct) {
+        let of_itself = all.get(t).is_some_and(|n| n.task && !n.manual);
+        if of_itself && (at_work(t) || records.get(t).is_some_and(done)) {
+            out.through.push(t.clone());
+        }
+    }
+    out
+}
+
+fn done(r: &TaskRecord) -> bool {
+    r.result == "done" && r.stale.is_empty()
+}
+
+/// Everything that needs `name`, through whatever it is.
+fn reaching(all: &BTreeMap<String, Node>, name: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut todo = vec![name];
+    while let Some(on) = todo.pop() {
+        for (who, its) in all {
+            if its.needs.iter().any(|n| n == on) && out.insert(who.clone()) {
+                todo.push(who);
+            }
+        }
     }
     out
 }
@@ -227,6 +255,7 @@ mod tests {
         let stack = crate::stack::Stack {
             name: "t".into(),
             config_name: "doze.hcl".into(),
+            home: "/nonexistent".into(),
             data_dir: "/nonexistent".into(),
             state_file: "/nonexistent/s".into(),
             idle_timeout: None,
@@ -261,6 +290,50 @@ mod tests {
             ]
         );
         assert!(sets("quiet").is_empty());
+    }
+
+    /// What is done and needs db only through an app is told apart: also through a task that needs that app. One that needs
+    /// db itself too is not, nor one that never ran, failed, runs only when asked for, or has nothing to do with db.
+    #[test]
+    fn a_task_that_reached_the_data_through_an_app_is_told_apart() {
+        let node = |needs: &[&str], task: bool| Node {
+            needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+            task,
+            manual: false,
+        };
+        let mut all: BTreeMap<String, Node> = [
+            ("db", node(&[], false)),
+            ("api", node(&["db"], false)),
+            ("web", node(&["api"], false)),
+            ("migrate", node(&["db"], true)),
+            ("seed", node(&["web"], true)),
+            ("index", node(&["seed"], true)),
+            ("both", node(&["api", "migrate"], true)),
+            ("never", node(&["api"], true)),
+            ("broken", node(&["api"], true)),
+            ("asked", node(&["api"], true)),
+            ("lint", node(&[], true)),
+        ]
+        .map(|(n, node)| (n.to_owned(), node))
+        .into();
+        if let Some(n) = all.get_mut("asked") {
+            n.manual = true;
+        }
+        let mut ran: BTreeMap<String, TaskRecord> =
+            ["migrate", "seed", "index", "both", "asked", "lint"]
+                .map(|t| (t.to_owned(), rec("done", "")))
+                .into();
+        ran.insert("broken".into(), rec("failed", ""));
+        let got = ran_against(&all, "db", &ran, |_| false);
+        assert_eq!(got.again, ["both", "migrate"]);
+        assert_eq!(got.through, ["index", "seed"]);
+        // One at work through the app ends done, for what it wrote before.
+        assert_eq!(
+            ran_against(&all, "db", &ran, |t| t == "never")
+                .through
+                .len(),
+            3
+        );
     }
 
     fn rec(result: &str, inputs: &str) -> TaskRecord {

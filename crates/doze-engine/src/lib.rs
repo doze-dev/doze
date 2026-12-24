@@ -12,6 +12,7 @@
 //! Go is read for *what* (the behaviours are catalogued in docs/port/core/behaviours/engine.md), never for *how*.
 
 pub mod applied;
+pub mod bar;
 pub mod error;
 pub mod events;
 pub mod exec;

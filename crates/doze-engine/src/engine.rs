@@ -42,6 +42,8 @@ pub(crate) struct Inner {
     background_wakes: std::sync::atomic::AtomicU64,
     /// What the stack's host says about a failed start's cause (see [`crate::explain`]).
     pub(crate) explain: crate::explain::Hook,
+    /// What the stack's host says may not start (see [`crate::bar`]).
+    pub(crate) bar: crate::bar::Hook,
     pub(crate) renewed: crate::tasks::run::Renewed,
 }
 
@@ -112,6 +114,12 @@ impl Builder {
         self
     }
 
+    /// The doze home it is in (`data_dir` unless set).
+    pub fn home(mut self, dir: impl Into<PathBuf>) -> Builder {
+        self.stack.home = dir.into();
+        self
+    }
+
     /// Where the applied state (task records) is kept (`<data_dir>/.doze/state.json` unless set).
     pub fn state_file(mut self, path: impl Into<PathBuf>) -> Builder {
         self.stack.state_file = path.into();
@@ -140,6 +148,7 @@ impl Engine {
             name: name.into(),
             config_name: "doze.hcl".into(),
             state_file: data_dir.join(".doze").join("state.json"),
+            home: data_dir.clone(),
             data_dir,
             idle_timeout: None,
             services: Vec::new(),
@@ -189,6 +198,7 @@ impl Engine {
             watch_hub: crate::watch::Hub::new(),
             background_wakes: std::sync::atomic::AtomicU64::new(0),
             explain: crate::explain::Hook::default(),
+            bar: crate::bar::Hook::default(),
             renewed: crate::tasks::run::Renewed::default(),
         };
         Ok(Engine {
