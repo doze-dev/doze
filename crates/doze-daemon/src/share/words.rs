@@ -53,6 +53,9 @@ pub(super) fn unknown(name: &str) -> String {
     format!("there is no shared container {name}")
 }
 
+/// The lock of the daemon that runs them could not be looked at.
+pub(super) const NO_LOCK: &str = "it cannot be told whether a daemon runs the shared containers";
+
 pub(super) fn not_here(name: &str, why: &str) -> String {
     format!("the shared container {name} is not available: {why}")
 }
@@ -83,7 +86,9 @@ pub(super) fn not_gone(name: &str, why: &str) -> String {
 /// It was deleted, and `volumes` were not.
 pub(super) fn removed(name: &str, volumes: &[String]) -> String {
     match volumes {
-        [] => format!("the shared container {name} is gone, with all that was in it: it had no volume with a name"),
+        [] => format!(
+            "the shared container {name} is gone, with all that was in it: it had no volume with a name"
+        ),
         _ => format!(
             "the shared container {name} is gone; its data stays in {}, and is used again by the next one of this name",
             list(volumes)
@@ -140,7 +145,10 @@ mod tests {
             settings: vec!["image".into(), "port".into(), "volume".into()],
         };
         let said = differs("db", &d, &p("shop", "/s"));
-        assert!(said.starts_with("api and shop (/x) use the shared"), "{said}");
+        assert!(
+            said.starts_with("api and shop (/x) use the shared"),
+            "{said}"
+        );
         let two = [p("shop", "/a"), p("shop", "/b")];
         assert_eq!(projects(&two), "shop (/a) and shop (/b)");
     }

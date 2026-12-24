@@ -138,7 +138,7 @@ pub fn decode_app(
         run,
         env: raw.map("env"),
         dir,
-        console: raw.formed("console"),
+        console: raw.str("console"),
         watch: raw.list("watch"),
         direct: raw.bool("direct"),
         env_file,
@@ -146,20 +146,15 @@ pub fn decode_app(
         on_ready: runspec::steps("on_ready", &raw.any("on_ready")).map_err(msg)?,
         stop: runspec::steps("stop", &raw.any("stop")).map_err(msg)?,
         ready: runspec::parse_ready(&raw.any("ready")).map_err(msg)?,
-        ready_timeout: runspec::parse_ready_timeout(&raw.formed("ready_timeout")).map_err(msg)?,
-        sleep: runspec::parse_sleep(&raw.formed("sleep")).map_err(msg)?,
+        ready_timeout: runspec::parse_ready_timeout(&raw.str("ready_timeout")).map_err(msg)?,
+        sleep: runspec::parse_sleep(&raw.str("sleep")).map_err(msg)?,
         ..Command::default()
     };
     runspec::check_console(&c.console).map_err(msg)?;
     let r = raw.blocks.get("restart");
-    c.restart = decode_restart(r.map(|r| {
-        (
-            r.formed("policy"),
-            r.formed("backoff"),
-            r.int("max_retries"),
-        )
-    }))
-    .map_err(msg)?;
+    c.restart =
+        decode_restart(r.map(|r| (r.str("policy"), r.str("backoff"), r.int("max_retries"))))
+            .map_err(msg)?;
     Ok(c)
 }
 

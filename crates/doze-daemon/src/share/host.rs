@@ -76,18 +76,14 @@ impl From<NotAUser> for No {
 ///
 /// # Errors
 /// Why it cannot be had. Nothing of a first ask is left then, and one that was here is as it was.
-pub(super) async fn joined(
-    d: &Daemon,
-    host: &Host,
-    shares: &Shares,
-    w: &Wanted,
-) -> Result<(), No> {
+pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted) -> Result<(), No> {
     let _turn = host.turn(&w.name).await;
     // Whether there can be such a container, before anything is written or stopped.
     if let Some(s) = &w.settings {
         host.maker.made(&s.instance(&w.name)?, shares)?;
     }
-    let did = shares.enter(w).await??;
+    let unread = |why: String| words::not_here(&w.name, &why);
+    let did = shares.enter(w).await.map_err(unread)??;
     let had = match &did {
         Verdict::Differs(differs) => return Err(No::Differs(differs.clone())),
         Verdict::New | Verdict::Same { .. } => bring(d, host, shares, &w.name).await,
@@ -124,7 +120,8 @@ pub(super) async fn would_join(
     if let Some(s) = &w.settings {
         host.maker.made(&s.instance(&w.name)?, shares)?;
     }
-    if let Verdict::Differs(differs) = shares.would(w).await?? {
+    let unread = |why: String| words::not_here(&w.name, &why);
+    if let Verdict::Differs(differs) = shares.would(w).await.map_err(unread)?? {
         return Err(No::Differs(differs));
     }
     if d.engine().get(&w.name).is_none()
@@ -324,7 +321,9 @@ async fn go_on(d: Weak<crate::Inner>, mut missing: BTreeMap<String, String>) {
         };
         for (name, said) in std::mem::take(&mut missing) {
             match bring_one(&d, host, shares, &name).await {
-                Ok(()) => crate::say::say(format_args!("the shared container {name} is here again")),
+                Ok(()) => {
+                    crate::say::say(format_args!("the shared container {name} is here again"))
+                }
                 Err(why) => {
                     if why != said {
                         crate::say::say(format_args!("the shared container {name}: {why}"));

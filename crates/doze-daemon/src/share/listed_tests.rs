@@ -2,13 +2,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
-use crate::share::parts::Limits;
-use crate::share::store::{Shared, Users};
+use crate::share::fake::settings;
+use crate::share::shares::Limits;
 use doze_fs::sim::SimFs;
 use std::path::Path;
 
-fn parts(fs: &SimFs) -> Parts<SimFs> {
-    Parts::new(fs.clone(), Path::new("/s"), Limits::default())
+fn shares(fs: &SimFs) -> Shares<SimFs> {
+    Shares::new(fs.clone(), Path::new("/s"), Limits::default())
 }
 
 fn disk() -> SimFs {
@@ -17,46 +17,89 @@ fn disk() -> SimFs {
     fs
 }
 
-fn who(stack: &str) -> (String, String) {
-    (stack.into(), format!("/no/such/{stack}"))
+fn wants(name: &str, project: &str) -> Wanted {
+    Wanted {
+        name: name.into(),
+        settings: Some(serde_json::from_value(settings("db:1", 5000)).unwrap()),
+        project: who(project),
+        change: false,
+    }
 }
 
-fn read(image: &str) -> SharedImage {
-    SharedImage::read(image).unwrap()
+/// A project in a folder that is there: this one, by another way to it for each.
+fn who(name: &str) -> ShareProject {
+    let same = "./".repeat(usize::from(name.as_bytes()[0]));
+    ShareProject {
+        name: name.into(),
+        dir: format!("{}/{same}", std::env::temp_dir().display()),
+    }
 }
 
+async fn enter(s: &Shares<SimFs>, name: &str, project: &str) -> Verdict {
+    s.enter(&wants(name, project)).await.unwrap().unwrap()
+}
+
+async fn users(s: &Shares<SimFs>, name: &str) -> Vec<String> {
+    let l = s.listed(name).await.unwrap().unwrap();
+    l.projects.into_iter().map(|p| p.name).collect()
+}
+
+/// A project says every name it has, at each start. What it says no more is let go, and nobody else's is; what nobody
+/// uses stays, until it is deleted.
 #[tokio::test]
-async fn an_ask_that_is_taken_back_leaves_what_was_there_before() {
+async fn keep_lets_go_of_what_is_not_named_and_deletes_nothing() {
     let fs = disk();
-    let p = parts(&fs);
-    let pg = read("postgres:18");
-    let one = p.enter(&pg, None, who("shop")).await.unwrap();
-    // Asked again: it was there, so nothing of it goes.
-    let again = p.enter(&pg, None, who("shop")).await.unwrap();
-    p.take_back(&again, "shop").await.unwrap();
-    assert_eq!(p.keys().await.unwrap(), ["postgres-18"]);
-    // Another project's goes alone.
-    let two = p.enter(&pg, None, who("blog")).await.unwrap();
-    p.take_back(&two, "blog").await.unwrap();
-    assert!(!p.listed("postgres-18").await.unwrap().empty);
-    p.take_back(&one, "shop").await.unwrap();
-    assert!(p.keys().await.unwrap().is_empty());
-    assert_eq!(
-        p.key_of(&pg).await.unwrap_err(),
-        "no project uses a shared postgres:18"
-    );
+    let s = shares(&fs);
+    for name in ["a", "b"] {
+        enter(&s, name, "shop").await;
+        enter(&s, name, "blog").await;
+    }
+    for _ in 0..2 {
+        let names = vec!["b".into(), "c".into()];
+        s.keep(who("shop"), names).await.unwrap();
+        assert_eq!(users(&s, "a").await, ["blog"]);
+        assert_eq!(users(&s, "b").await, ["shop", "blog"]);
+    }
+    let why = s.drop_unused("a").await.unwrap_err();
+    assert!(why.starts_with("blog uses the shared container a"), "{why}");
+    s.keep(who("blog"), Vec::new()).await.unwrap();
+    // The next daemon has the one that nobody uses.
+    let s = shares(&fs);
+    assert_eq!(s.names().await.unwrap(), ["a", "b"]);
+    assert!(users(&s, "a").await.is_empty());
+    s.drop_unused("a").await.unwrap();
+    assert_eq!(s.names().await.unwrap(), ["b"]);
 }
 
+/// It says what an ask would be told, and the file is as it was, to the byte.
 #[tokio::test]
-async fn an_ask_that_is_refused_puts_no_container_on_the_record() {
-    let p = parts(&disk());
-    let bad = ("a b".to_owned(), "/x".to_owned());
-    p.enter(&read("postgres:18"), None, bad).await.unwrap_err();
-    assert!(p.keys().await.unwrap().is_empty());
+async fn a_check_writes_nothing() {
+    let fs = disk();
+    let s = shares(&fs);
+    let file = Path::new("/s/shares.json");
+    let new = s.would(&wants("a", "shop")).await.unwrap().unwrap();
+    assert_eq!(new, Verdict::New);
+    assert!(fs.contents(file).is_none() && s.names().await.unwrap().is_empty());
+    enter(&s, "a", "shop").await;
+    let bytes = fs.contents(file).unwrap();
+    let other = Wanted {
+        settings: Some(serde_json::from_value(settings("db:2", 5000)).unwrap()),
+        ..wants("a", "blog")
+    };
+    let agreed = Wanted {
+        change: true,
+        ..other.clone()
+    };
+    for w in [wants("a", "blog"), other, agreed, wants("b", "shop")] {
+        let would = s.would(&w).await.unwrap();
+        assert_eq!(fs.contents(file).unwrap(), bytes);
+        let another = shares(&fs.process_restart());
+        assert_eq!(would, another.enter(&w).await.unwrap());
+    }
 }
 
 /// `key`'s port with names off, or the one that is taken.
-async fn off(p: &Parts<SimFs>, key: &str, own: u16) -> Result<u16, u16> {
+async fn off(p: &Shares<SimFs>, key: &str, own: u16) -> Result<u16, u16> {
     let place = p.place(key, own, Addressing::Off).await.unwrap();
     place.map(|p| p.port)
 }
@@ -70,17 +113,8 @@ fn what_was_told_stays_through_every_change_of_names() {
     let own = 1; // Nobody can have it, so `choose` gives a free one.
     for way in 0..81usize {
         let mut users = Users::new();
-        let part = crate::share::store::Record {
-            stack: "shop".into(),
-            dir: "/x".into(),
-            number: 1,
-            password: "p".into(),
-            phase: crate::share::state::Phase::Wanted,
-            why: String::new(),
-        };
         let s = Shared {
-            image: "db:1".into(),
-            parts: vec![part],
+            projects: vec![who("shop")],
             ..Shared::default()
         };
         users.insert("db-1".into(), s);
@@ -108,47 +142,32 @@ fn what_was_told_stays_through_every_change_of_names() {
 #[tokio::test]
 async fn two_of_one_port_get_two_and_keep_them() {
     let fs = disk();
-    let p = parts(&fs);
+    let s = shares(&fs);
     let own = doze_engine::ports::free_port().unwrap();
-    for (image, stack) in [("postgres:17", "shop"), ("postgres:18", "blog")] {
-        p.enter(&read(image), None, who(stack)).await.unwrap();
-    }
-    let first = off(&p, "postgres-17", own).await.unwrap();
-    let second = off(&p, "postgres-18", own).await.unwrap();
+    enter(&s, "postgres-18", "shop").await;
+    enter(&s, "analytics", "blog").await;
+    let first = off(&s, "postgres-18", own).await.unwrap();
+    let second = off(&s, "analytics", own).await.unwrap();
     assert_eq!(first, own);
     assert_ne!(second, own);
     // The next daemon gives each the same, whichever comes first.
-    let p = parts(&fs);
-    assert_eq!(off(&p, "postgres-18", own).await.unwrap(), second);
-    assert_eq!(off(&p, "postgres-17", own).await.unwrap(), first);
+    let s = shares(&fs);
+    assert_eq!(off(&s, "analytics", own).await.unwrap(), second);
+    assert_eq!(off(&s, "postgres-18", own).await.unwrap(), first);
     // Something else has it by now.
     let held = std::net::TcpListener::bind(("127.0.0.1", second)).unwrap();
-    assert_eq!(off(&p, "postgres-18", own).await, Err(second));
-    // Nobody has a part of it: nobody was told.
-    let blog = p
-        .enter(&read("postgres:18"), None, who("blog"))
-        .await
-        .unwrap();
-    assert!(blog.key == "postgres-18");
-    p.0.store
-        .change(|users| {
-            users.get_mut("postgres-18").unwrap().parts.clear();
-            Ok(())
-        })
-        .unwrap();
-    let third = off(&p, "postgres-18", own).await.unwrap();
+    assert_eq!(off(&s, "analytics", own).await, Err(second));
+    // Nobody uses it, so nobody goes on asking there.
+    s.keep(who("blog"), Vec::new()).await.unwrap();
+    let third = off(&s, "analytics", own).await.unwrap();
     assert!(third != second && third != first);
     drop(held);
 }
 
 #[tokio::test]
-async fn off_is_kept_and_only_an_unused_one_is_dropped() {
+async fn off_is_kept() {
     let fs = disk();
-    let p = parts(&fs);
-    p.enter(&read("postgres:18"), None, who("shop"))
-        .await
-        .unwrap();
-    p.keep_off("postgres-18", true).await.unwrap();
-    p.drop_unused("postgres-18").await.unwrap();
-    assert!(parts(&fs).listed("postgres-18").await.unwrap().off);
+    enter(&shares(&fs), "db", "shop").await;
+    shares(&fs).keep_off("db", true).await.unwrap();
+    assert!(shares(&fs).listed("db").await.unwrap().unwrap().off);
 }

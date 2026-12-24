@@ -35,8 +35,7 @@ impl<F: Fs> Shares<F> {
         entered
     }
 
-    /// What `w` would get; the record is as it was. With it, where the container would listen: the port that something
-    /// else has is an error of the inner kind there too.
+    /// What `w` would get; the record is as it was.
     ///
     /// # Errors
     /// The record's.
@@ -228,7 +227,12 @@ pub(crate) struct Place {
 /// | with addresses of their own | the port told with the name, or `own` | the port told there |
 /// | that all lead to 127.0.0.1 | the port told with the name, or the one told there | the one told there, when another |
 /// | off | the port told there | |
-pub(super) fn place(users: &Users, key: &str, own: u16, addressing: Addressing) -> Result<Place, String> {
+pub(super) fn place(
+    users: &Users,
+    key: &str,
+    own: u16,
+    addressing: Addressing,
+) -> Result<Place, String> {
     let mine = users.get(key);
     let kept =
         |port: fn(&Shared) -> Option<u16>| mine.filter(|s| !s.projects.is_empty()).and_then(port);
@@ -291,7 +295,7 @@ pub(super) fn place(users: &Users, key: &str, own: u16, addressing: Addressing) 
 }
 
 /// Whether `port` can be listened on.
-fn nobody_has(port: u16) -> bool {
+pub(super) fn nobody_has(port: u16) -> bool {
     std::net::TcpListener::bind((doze_bind::LOOPBACK, port)).is_ok()
 }
 

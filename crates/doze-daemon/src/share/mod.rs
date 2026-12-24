@@ -10,6 +10,7 @@
 //! - `maker.rs`, `planner.rs`: how one is run.
 //! - `host.rs`: one added to this daemon while it runs, changed, and brought back at its start.
 //! - `answer.rs`: the control socket's `share.` ops.
+//! - `on_disk.rs`: what an ask would get, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
 //! - `words.rs`: every sentence about them.
@@ -24,6 +25,7 @@ mod judge;
 mod leave;
 mod listed;
 mod maker;
+mod on_disk;
 mod planner;
 mod project;
 mod shares;
@@ -34,6 +36,7 @@ pub(crate) use answer::{answer, connected};
 pub(crate) use gone::{remove, reset};
 pub(crate) use host::{Host, bring_all};
 pub(crate) use leave::{LEAVING, stop};
+pub use on_disk::judge_on_disk;
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
 

@@ -403,9 +403,9 @@ impl<'a> Loader<'a, '_> {
             env: raw.map("env"),
             dir,
             dir_set: !raw.str("dir").is_empty(),
-            console: raw.formed("console"),
+            console: raw.str("console"),
             env_file,
-            download: download(raw)?,
+            download: parse_download(&raw.any("download"))?,
             setup: runspec::steps("setup", &raw.any("setup"))?,
             on_ready: runspec::steps("on_ready", &raw.any("on_ready"))?,
             stop: runspec::steps("stop", &raw.any("stop"))?,
@@ -417,15 +417,15 @@ impl<'a> Loader<'a, '_> {
             return Err(format!("ready = {}(…) needs a `port` to probe", p.kind));
         }
         let mut c = Command {
-            ready_timeout: runspec::parse_ready_timeout(&raw.formed("ready_timeout"))?,
-            sleep: runspec::parse_sleep(&raw.formed("sleep"))?,
+            ready_timeout: runspec::parse_ready_timeout(&raw.str("ready_timeout"))?,
+            sleep: runspec::parse_sleep(&raw.str("sleep"))?,
             ..c
         };
         runspec::check_console(&c.console)?;
         let r = raw.blocks.get("restart");
         let restart = parse_restart(
-            &r.map(|r| r.formed("policy")).unwrap_or_default(),
-            &r.map(|r| r.formed("backoff")).unwrap_or_default(),
+            &r.map(|r| r.str("policy")).unwrap_or_default(),
+            &r.map(|r| r.str("backoff")).unwrap_or_default(),
             r.map_or(0, |r| r.int("max_retries")),
         )?;
         c.restart = restart.clone();
@@ -456,19 +456,11 @@ impl<'a> Loader<'a, '_> {
         let c = command_config(c, &restart, name, port)?;
         let what = title(Kind::Service, "", name);
         let protocol =
-            crate::protocol::parse(&raw.formed(crate::protocol::WORD), Kind::Service, &what)?;
+            crate::protocol::parse(&raw.str(crate::protocol::WORD), Kind::Service, &what)?;
         Ok(Instance {
             protocol,
             url,
             ..command_instance(Kind::Service, name, port, c)
         })
     }
-}
-
-/// A service's `download`; none while it reads a value nobody has answered for.
-fn download(raw: &Decoded<'_>) -> std::result::Result<BTreeMap<String, String>, String> {
-    if raw.stands_in("download") {
-        return Ok(BTreeMap::new());
-    }
-    parse_download(&raw.any("download"))
 }
