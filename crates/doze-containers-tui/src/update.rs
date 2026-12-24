@@ -39,11 +39,8 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         Msg::Snapshot(_) | Msg::Resumed | Msg::Lost(_) => on_link(&mut m, msg),
         Msg::Status(engine) => set_engine(&mut m, engine),
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
-        Msg::Stats(sample) => {
-            m.known.measured(&sample);
-            history::sampled(&mut m, &sample.containers, now_ms);
-            m.stats = sample.containers;
-        }
+        Msg::Stats(sample) => sampled(&mut m, sample, now_ms),
+        Msg::Sampled { at_ms, sample } => sampled(&mut m, sample, at_ms),
         Msg::LogLines { id, lines } => log_lines(&mut m, &id, lines),
         // Lines read for a container the person has since moved off answer nothing on screen: kept, they would
         // stand in for the selected one's, which would then read as having written nothing.
@@ -196,6 +193,13 @@ fn on_key_while_down(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
         m.said = None;
         m.refused = Some((top::WHILE_DOWN.to_owned(), m.now_ms));
     }
+}
+
+/// A sample of the meters taken at `at_ms`: the figures now, and the history's rates since the sample before.
+fn sampled(m: &mut Model, sample: doze_containers_client::control::StatsView, at_ms: u64) {
+    m.known.measured(&sample);
+    history::sampled(m, &sample.containers, at_ms);
+    m.stats = sample.containers;
 }
 
 fn on_tick(m: &mut Model, cmds: &mut Vec<Cmd>) {

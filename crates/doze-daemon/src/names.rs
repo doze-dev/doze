@@ -20,16 +20,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// A line in the daemon's log.
-macro_rules! say {
-    ($($t:tt)*) => {{
-        #[allow(clippy::print_stderr)]
-        {
-            eprintln!("doze daemon: {}", format_args!($($t)*));
-        }
-    }};
-}
-
 /// The owner this daemon signs the registry as (Go's: the same word, so either language's peers read it).
 pub const OWNER: &str = "doze";
 
@@ -117,7 +107,9 @@ impl Zone {
             e => e.to_string(),
         })?;
         let addressing = if doze_names::zone_usable(&home, reg.net()) {
-            say!("names: each service has an address of its own, sharing canonical ports");
+            crate::say::say(format_args!(
+                "names: each service has an address of its own, sharing canonical ports"
+            ));
             Addressing::Own
         } else {
             Addressing::Shared
@@ -216,7 +208,7 @@ impl Zone {
                         return Err(BindError::Held(e.to_string()));
                     }
                     // On a shared address a lost name is not fatal (Go's `noteHeld`): the instance is reached by port.
-                    say!("names: {who}");
+                    crate::say::say(format_args!("names: {who}"));
                     self.note_held(&f.name, who);
                     let off = Plan {
                         addressing: Addressing::Off,
@@ -229,19 +221,19 @@ impl Zone {
         };
         if let Some(i) = bound.instances.get(&f.name) {
             for h in &i.held {
-                say!("names: {h}");
+                crate::say::say(format_args!("names: {h}"));
                 self.note_held(&f.name, h.clone());
             }
             for m in &i.moved {
-                say!("{}: {m}", f.name);
+                crate::say::say(format_args!("{}: {m}", f.name));
             }
             for (l, b) in &i.listeners {
                 if !b.granted.hosts.is_empty() {
-                    say!(
+                    crate::say::say(format_args!(
                         "front door: http://{} → {} ({l})",
                         b.granted.hosts.join(", http://"),
                         b.public
-                    );
+                    ));
                 }
             }
         }
@@ -268,29 +260,29 @@ impl Zone {
                 Ok(t) => t,
                 Err(doze_names::Error::Held { host, pid, owner }) => {
                     let who = format!("{host} is held by {owner} (pid {pid})");
-                    say!("domains: {who}");
+                    crate::say::say(format_args!("domains: {who}"));
                     self.note_held(&f.name, who);
                     continue;
                 }
                 Err(e) => {
-                    say!("domains: could not register {d}: {e}");
+                    crate::say::say(format_args!("domains: could not register {d}: {e}"));
                     continue;
                 }
             };
             if let Err(e) = twin.route(&target) {
-                say!("domains: {d}: {e}");
+                crate::say::say(format_args!("domains: {d}: {e}"));
             }
             if !f.cert.is_empty()
                 && let Err(e) = twin.certificate(&f.cert, &f.key)
             {
-                say!("domains: {d}: {e}");
+                crate::say::say(format_args!("domains: {d}: {e}"));
             }
             let shown = if doze_names::domains::wildcard(d) {
                 format!("*.{}", doze_names::domains::route_domain(d))
             } else {
                 d.clone()
             };
-            say!("front door: https://{shown} → {}", f.name);
+            crate::say::say(format_args!("front door: https://{shown} → {}", f.name));
             out.push(twin);
         }
         out
@@ -304,7 +296,7 @@ impl Zone {
         }
         let routes = doze_names::routes::Routes::open(&self.home);
         if let Err(e) = routes.record(&self.project, domains) {
-            say!("domains: could not record them: {e}");
+            crate::say::say(format_args!("domains: could not record them: {e}"));
         }
     }
 
@@ -315,7 +307,8 @@ impl Zone {
         if !self.addressing.named() {
             return;
         }
-        let log: doze_names::resolver::Log = std::sync::Arc::new(|line| say!("{line}"));
+        let log: doze_names::resolver::Log =
+            std::sync::Arc::new(|line| crate::say::say(format_args!("{line}")));
         let mut rc = doze_names::resolver::ResolverConfig::from_registry(&self.reg);
         rc.log = log.clone();
         let addr = rc.addr.clone();
@@ -331,11 +324,11 @@ impl Zone {
         let door = doze_names::front_door::serve(fc);
         crate::settle::serving(&self.reg);
         self.hold_index();
-        say!(
+        crate::say::say(format_args!(
             "names: *.{}.{} (zone on {addr})",
             doze_names::label(&self.stack),
             doze_names::SUFFIX
-        );
+        ));
         *crate::lock(&self.serving) = Some(Serving { resolver, door });
     }
 
@@ -352,7 +345,7 @@ impl Zone {
         };
         match lease.and_then(|l| l.exact().map(|()| l)) {
             Ok(l) => *crate::lock(&self.index) = Some(l),
-            Err(e) => say!("names: {}: {e}", name.host),
+            Err(e) => crate::say::say(format_args!("names: {}: {e}", name.host)),
         }
     }
 
@@ -368,11 +361,13 @@ impl Zone {
         }
         match self.reg.park() {
             Ok(0) => {}
-            Ok(n) => say!(
+            Ok(n) => crate::say::say(format_args!(
                 "names: {n} name{} kept resolving while the stack is down",
                 if n == 1 { "" } else { "s" }
-            ),
-            Err(e) => say!("names: could not keep the names resolving: {e}"),
+            )),
+            Err(e) => crate::say::say(format_args!(
+                "names: could not keep the names resolving: {e}"
+            )),
         }
     }
 

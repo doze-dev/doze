@@ -140,3 +140,35 @@ fn the_menus_fix_restarts_the_crashing_service(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// With no window open, a container that keeps exiting is in the menu bar's Needs you. The list built without a
+/// window used to leave the engine's items out, so closing the window turned the icon calm while the container
+/// went on crashing, and one that began to fail with the window closed never turned it.
+#[gpui::test]
+fn a_container_that_keeps_exiting_is_in_needs_you_with_no_window(cx: &mut TestAppContext) {
+    let src = Source::fixture("shop", None, Some("broken")).unwrap();
+    let key = src.first.clone().unwrap();
+    let start = Instant::now();
+    while !src.hub.stack(&key).is_some_and(|s| s.link.is_live()) {
+        assert!(start.elapsed() < Duration::from_secs(10), "no stack");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (hub, facts) = (src.hub.clone(), src.facts.clone());
+    cx.update(|cx| super::start(cx, &hub, &facts));
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| super::window_open(cx)));
+    let titled = |cx: &mut TestAppContext| -> Vec<String> {
+        cx.update(|cx| {
+            super::around(cx)
+                .map(|a| a.list.items.iter().map(|i| i.title.clone()).collect())
+                .unwrap_or_default()
+        })
+    };
+    until(cx, "the engine's broken things listed", |cx| {
+        titled(cx).iter().any(|t| t.contains("blog-api-1"))
+    });
+    let red = cx
+        .update(|cx| super::around(cx).map(|a| a.list.red))
+        .unwrap();
+    assert!(red >= 1, "the icon stays calm: {:?}", titled(cx));
+}

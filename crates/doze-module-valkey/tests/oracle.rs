@@ -2,7 +2,7 @@
 //! the module's two deliberate improvements, and those are not waved through: each differing case must differ in
 //! exactly those ways and no other.
 //! - Bug 7: Go put `--requirepass P` on the command line; Rust gives a private config file as the first argument.
-//! - Sleep keeps data: with no `save` in the block, Rust adds `--shutdown-on-sigterm save` after `--appendonly`.
+//! - Sleep keeps data: with no `save` in the block, Rust adds `--shutdown-on-sigterm save` and `--shutdown-on-sigint save` after `--appendonly`.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -33,8 +33,10 @@ fn improved(id: &str, go: &Value) -> Value {
     }
     if !sets_save {
         let at = args.iter().position(|a| a == "--appendonly").unwrap() + 2;
-        args.insert(at, json!("save"));
-        args.insert(at, json!("--shutdown-on-sigterm"));
+        for signal in ["--shutdown-on-sigint", "--shutdown-on-sigterm"] {
+            args.insert(at, json!("save"));
+            args.insert(at, json!(signal));
+        }
     }
     go
 }

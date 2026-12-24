@@ -11,7 +11,6 @@ use std::path::Path;
 
 /// Serves the zone of `home` from a thread of its own while the program runs; `false` when names are not set up here
 /// (nothing is started) or the thread could not be made.
-#[allow(clippy::print_stderr)] // WHY: the zone's lines go to the program's log, as a stack daemon's do
 pub fn stand_by(home: &Path, owner: &'static str) -> bool {
     let reg = doze_names::Registry::open(home, owner);
     if !doze_names::zone_usable(home, reg.net()) {
@@ -30,7 +29,7 @@ pub fn stand_by(home: &Path, owner: &'static str) -> bool {
             };
             rt.block_on(async move {
                 let log: doze_names::resolver::Log =
-                    std::sync::Arc::new(|line| eprintln!("{line}"));
+                    std::sync::Arc::new(|line| crate::say::line(format_args!("{line}")));
                 let mut rc = doze_names::resolver::ResolverConfig::from_registry(&reg);
                 rc.log = log.clone();
                 let addr = rc.addr.clone();

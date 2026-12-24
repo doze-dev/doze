@@ -41,8 +41,10 @@ pub struct Stack {
     pub kind: GroupKind,
     /// The part the keys act on.
     pub focus: Part,
-    /// The selected service.
+    /// The selected service: its row in the list's order now.
     pub row: usize,
+    /// The selected service itself, by id, so the selection stays on it when the list's sort moves the rows.
+    pub(crate) picked: Option<String>,
     /// The files the group names, and which of them is shown.
     pub files: Vec<String>,
     /// The one shown.
@@ -100,6 +102,7 @@ pub(crate) fn open(m: &mut Model, kind: GroupKind, cmds: &mut Vec<Cmd>) {
         kind: kind.clone(),
         focus: Part::Services,
         row: 0,
+        picked: None,
         files: Vec::new(),
         file_at: 0,
         file: FileBody::Reading,
@@ -212,7 +215,7 @@ pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let width = named(&members(m, &kind));
     let answering = m.link == Link::Up;
     let Some(s) = &mut m.stack else { return };
-    s.row = s.row.min(ids.len().saturating_sub(1));
+    keep_selection(s, &ids);
     if !shown {
         // A log opened over the screen has closed these streams already (one log is read at a time).
         if !s.reading.is_empty() && !single_log {
@@ -221,8 +224,7 @@ pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {
         s.reading.clear();
         return;
     }
-    let now: Vec<&String> = ids.iter().map(|(id, _)| id).collect();
-    if answering && !ids.is_empty() && s.reading.iter().collect::<Vec<_>>() != now {
+    if answering && !ids.is_empty() && !same_members(&s.reading, &ids) {
         s.reading = ids.iter().map(|(id, _)| id.clone()).collect();
         s.ended.clear();
         // Every kept log is read again from its end. Lines kept under another width of the service's column
@@ -233,6 +235,23 @@ pub(crate) fn beside(m: &mut Model, cmds: &mut Vec<Cmd>) {
         }
         cmds.push(Cmd::GroupLogs(ids));
     }
+}
+
+/// Whether the logs being read are those of exactly these members, whatever their order: the list's sort moves the
+/// rows every sample when it is by CPU or memory, and that is no reason to close every stream and read again.
+fn same_members(reading: &[String], ids: &[(String, bool)]) -> bool {
+    reading.len() == ids.len() && ids.iter().all(|(id, _)| reading.contains(id))
+}
+
+/// Puts the selection's row where its service is now; a service that has gone leaves the row where it was, on
+/// whichever service is there.
+fn keep_selection(s: &mut Stack, ids: &[(String, bool)]) {
+    let at = |id: &String| ids.iter().position(|(have, _)| have == id);
+    s.row = match s.picked.as_ref().and_then(at) {
+        Some(row) => row,
+        None => s.row.min(ids.len().saturating_sub(1)),
+    };
+    s.picked = ids.get(s.row).map(|(id, _)| id.clone());
 }
 
 /// The rows the merged log and the file have in the window.
@@ -343,6 +362,7 @@ fn on_services(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
     let last = ids.len().saturating_sub(1);
     let answering = m.link == Link::Up;
     let Some(s) = &mut m.stack else { return false };
+    let before = s.row;
     match key {
         Key::Down | Key::Char('j') => s.row = (s.row + 1).min(last),
         Key::Up | Key::Char('k') => s.row = s.row.saturating_sub(1),
@@ -350,6 +370,16 @@ fn on_services(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
         Key::PageUp => s.row = s.row.saturating_sub(PAGE.unsigned_abs()),
         Key::Home | Key::Char('g') => s.row = 0,
         Key::End | Key::Char('G') => s.row = last,
+        _ => {}
+    }
+    s.picked = ids.get(s.row).cloned();
+    let moves = matches!(
+        key,
+        Key::Down | Key::Up | Key::PageDown | Key::PageUp | Key::Home | Key::End
+    ) || matches!(key, Key::Char('j' | 'k' | 'g' | 'G'));
+    debug_assert!(moves || s.row == before);
+    match key {
+        _ if moves => {}
         Key::Char('l') => s.focus = Part::Logs,
         Key::Char('f') => s.focus = Part::File,
         Key::Esc => m.screen = Screen::Containers,

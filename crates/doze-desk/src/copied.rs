@@ -41,7 +41,7 @@ pub fn connect_line(name: &str) -> String {
 
 /// A pane or card key's Copy: "the URL" for URL, else "the " and the key in lower case (overview.tsx pane rows).
 pub fn key(k: &str) -> String {
-    if k == "URL" {
+    if k == crate::page::parts::URL {
         "the URL".to_owned()
     } else {
         format!("the {}", k.to_lowercase())

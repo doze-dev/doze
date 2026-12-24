@@ -1,6 +1,6 @@
 //! fixd's process (macOS): the socket launchd hands over, one request per connection, the real machine as root.
 
-pub(super) use imp::run;
+pub(super) use imp::{run, turn_away};
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -102,19 +102,33 @@ mod imp {
         }
     }
 
+    /// Closes every connection waiting on launchd's socket, for a start that cannot serve. launchd starts the job again
+    /// for as long as one waits, so an exit that leaves it there is a start a second without end (seen on a Mac,
+    /// 2026-12-24). The asker reads the end of the stream, as for any fixd that went away.
+    pub(in crate::fixd) fn turn_away() {
+        for fd in doze_os::launchd::activate_socket(SOCKET_NAME).unwrap_or_default() {
+            super::close_waiting(&UnixListener::from(fd));
+        }
+    }
+
     pub(in crate::fixd) fn run(cfg: &Config) -> u8 {
         if !doze_os::privilege::is_privileged().unwrap_or(false) {
-            eprintln!("doze-fixd: runs as root, from its launchd job");
+            doze_os::log_line::line(format_args!(
+                "doze-fixd: runs as root, from its launchd job"
+            ));
+            turn_away();
             return 2;
         }
         let listener = match doze_os::launchd::activate_socket(SOCKET_NAME) {
             Ok(mut fds) if !fds.is_empty() => UnixListener::from(fds.swap_remove(0)),
             Ok(_) => {
-                eprintln!("doze-fixd: launchd handed over no socket");
+                doze_os::log_line::line(format_args!("doze-fixd: launchd handed over no socket"));
                 return 2;
             }
             Err(e) => {
-                eprintln!("doze-fixd: no socket from launchd ({e}): it is started by its job only");
+                doze_os::log_line::line(format_args!(
+                    "doze-fixd: no socket from launchd ({e}): it is started by its job only"
+                ));
                 return 2;
             }
         };
@@ -136,7 +150,7 @@ mod imp {
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(e) => {
-                    eprintln!("doze-fixd: accept: {e}");
+                    doze_os::log_line::line(format_args!("doze-fixd: accept: {e}"));
                     farewell(&mut mem, &keep, SystemTime::now());
                     return 1;
                 }
@@ -166,6 +180,15 @@ mod imp {
         let reply = handle(&line, peer, cfg, (root, keep), mem, SystemTime::now());
         let _ = stream.write_all(reply.line().as_bytes());
     }
+}
+
+/// Accepts and closes what waits on `listener`, and returns when nothing does.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn close_waiting(listener: &std::os::unix::net::UnixListener) {
+    if listener.set_nonblocking(true).is_err() {
+        return;
+    }
+    while listener.accept().is_ok() {}
 }
 
 /// One request line from a connection: read until its newline, past [`MAX_REQUEST`](super::MAX_REQUEST), the end
@@ -205,8 +228,11 @@ pub(super) fn read_request(
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    /// launchd holds a socket for fixd on macOS only.
+    pub(in crate::fixd) fn turn_away() {}
+
     pub(in crate::fixd) fn run(_: &super::super::Config) -> u8 {
-        eprintln!("doze-fixd: doze's repair helper is macOS's");
+        doze_os::log_line::line(format_args!("doze-fixd: doze's repair helper is macOS's"));
         2
     }
 }
@@ -214,8 +240,8 @@ mod imp {
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used)] // WHY: test setup
 mod tests {
-    use super::read_request;
-    use std::io::Write;
+    use super::{close_waiting, read_request};
+    use std::io::{Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::time::{Duration, Instant};
 
@@ -254,6 +280,29 @@ mod tests {
             drop(c2);
             let (s2, _) = l.accept().unwrap();
             assert!(doze_os::launchd::peer_uid(&s2).is_ok());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A start that cannot serve leaves nothing waiting (launchd would start it again for it), and each asker reads the
+    /// end at once instead of waiting its time out.
+    #[test]
+    fn a_start_that_cannot_serve_closes_every_waiting_connection() {
+        let (l, dir) = listener("away");
+        let mut waiting: Vec<_> = (0..3)
+            .map(|_| UnixStream::connect(dir.join("s")).unwrap())
+            .collect();
+        // Before the close: macOS refuses socket options once the peer has closed.
+        for c in &waiting {
+            c.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        }
+        close_waiting(&l);
+        assert_eq!(
+            l.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        for c in &mut waiting {
+            assert_eq!(c.read(&mut [0u8; 8]).unwrap(), 0);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

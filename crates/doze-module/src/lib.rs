@@ -7,6 +7,7 @@
 
 pub mod caps;
 pub mod containers;
+pub mod data_dir;
 pub mod fetch;
 mod fields;
 pub mod forms;

@@ -207,6 +207,59 @@ fn overlaps(v: &SettingsView, inv: &Invocation) -> Vec<Note> {
     ]
 }
 
+/// A setting. Its label is the word every surface shows on its row, written here once; what a row does is
+/// decided by which setting it is, so rewording a label changes the word and nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    /// The memory ceiling.
+    Memory,
+    /// The CPUs.
+    Cpus,
+    /// How long the VM stays up with nothing running.
+    Warm,
+    /// The proxy.
+    Proxy,
+    /// The mirrors of Docker Hub.
+    Mirrors,
+    /// The registries reached without a certificate that checks out.
+    Insecure,
+    /// The range new networks take their addresses from.
+    Addresses,
+}
+
+impl Setting {
+    /// Every setting, in the order every surface shows them.
+    pub const ALL: [Setting; 7] = [
+        Setting::Memory,
+        Setting::Cpus,
+        Setting::Warm,
+        Setting::Proxy,
+        Setting::Mirrors,
+        Setting::Insecure,
+        Setting::Addresses,
+    ];
+
+    /// The word on its row.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Setting::Memory => "Memory",
+            Setting::Cpus => "CPUs",
+            Setting::Warm => "Stays warm",
+            Setting::Proxy => "Proxy",
+            Setting::Mirrors => "Mirrors",
+            Setting::Insecure => "Insecure",
+            Setting::Addresses => "Addresses",
+        }
+    }
+
+    /// The setting whose row reads `label`.
+    #[must_use]
+    pub fn of(label: &str) -> Option<Setting> {
+        Setting::ALL.into_iter().find(|s| s.label() == label)
+    }
+}
+
 /// Every setting, in the order every surface shows them. The warm time is the engine view's, so it is passed.
 #[must_use]
 pub fn rows(v: &SettingsView, warm_secs: Option<u64>, inv: &Invocation) -> Vec<Row> {
@@ -226,37 +279,37 @@ pub fn rows(v: &SettingsView, warm_secs: Option<u64>, inv: &Invocation) -> Vec<R
     };
     vec![
         Row {
-            label: "Memory",
+            label: Setting::Memory.label(),
             value: Line::of(memory_word(v)),
             notes: waits(true),
             change: "memory 8g",
         },
         Row {
-            label: "CPUs",
+            label: Setting::Cpus.label(),
             value: Line::of(cpus_word(v)),
             notes: Vec::new(),
             change: "cpus 4",
         },
         Row {
-            label: "Stays warm",
+            label: Setting::Warm.label(),
             value: Line::of(crate::machine::warm_word(warm_secs).to_lowercase()),
             notes: Vec::new(),
             change: "warm 30m",
         },
         Row {
-            label: "Proxy",
+            label: Setting::Proxy.label(),
             value: Line::of(proxy_word(&v.proxy, v.proxy_now.as_deref())),
             notes: Vec::new(),
             change: "proxy http://proxy:3128",
         },
         Row {
-            label: "Mirrors",
+            label: Setting::Mirrors.label(),
             value: Line::of(listed(&v.mirrors, "images come straight from Docker Hub")),
             notes: Vec::new(),
             change: "mirrors https://mirror.example.com",
         },
         Row {
-            label: "Insecure",
+            label: Setting::Insecure.label(),
             value: Line::of(listed(
                 &v.insecure,
                 "every registry needs a certificate that checks out",
@@ -265,7 +318,7 @@ pub fn rows(v: &SettingsView, warm_secs: Option<u64>, inv: &Invocation) -> Vec<R
             change: "insecure registry.test:5000",
         },
         Row {
-            label: "Addresses",
+            label: Setting::Addresses.label(),
             value: pool,
             notes: overlaps(v, inv),
             change: "addresses 10.210.0.0/16",
@@ -314,43 +367,45 @@ pub fn list_typed(typed: &str) -> Vec<String> {
 /// What may be typed for the row `label`, in a few words.
 #[must_use]
 pub fn hint(label: &str) -> &'static str {
-    match label {
-        "Memory" => "8g, 6144m, or auto",
-        "CPUs" => "a number, auto, or all",
-        "Stays warm" => "5m, 30m, 1h, off, or always",
-        "Proxy" => "a URL (http://proxy:3128), system, or off",
-        "Mirrors" => "URLs with spaces between, or none",
-        "Insecure" => "host[:port] with spaces between, or none",
-        "Addresses" => "a private range (10.210.0.0/16), or default",
-        _ => "",
+    match Setting::of(label) {
+        Some(Setting::Memory) => "8g, 6144m, or auto",
+        Some(Setting::Cpus) => "a number, auto, or all",
+        Some(Setting::Warm) => "5m, 30m, 1h, off, or always",
+        Some(Setting::Proxy) => "a URL (http://proxy:3128), system, or off",
+        Some(Setting::Mirrors) => "URLs with spaces between, or none",
+        Some(Setting::Insecure) => "host[:port] with spaces between, or none",
+        Some(Setting::Addresses) => "a private range (10.210.0.0/16), or default",
+        None => "",
     }
 }
 
 /// What the row `label` holds now, as it would be typed: what an edit starts from.
 #[must_use]
 pub fn typed_now(label: &str, v: &SettingsView, warm_secs: Option<u64>) -> String {
-    match label {
-        "Memory" => v
+    match Setting::of(label) {
+        Some(Setting::Memory) => v
             .memory_mb
             .map_or_else(|| "auto".to_owned(), |mb| format!("{mb}m")),
-        "CPUs" => v.cpus.map_or_else(|| "auto".to_owned(), |n| n.to_string()),
-        "Stays warm" => match warm_secs {
+        Some(Setting::Cpus) => v.cpus.map_or_else(|| "auto".to_owned(), |n| n.to_string()),
+        Some(Setting::Warm) => match warm_secs {
             None => "always".to_owned(),
             Some(0) => "off".to_owned(),
             Some(s) if s % 3600 == 0 => format!("{}h", s / 3600),
             Some(s) if s % 60 == 0 => format!("{}m", s / 60),
             Some(s) => format!("{s}s"),
         },
-        "Proxy" => match v.proxy.mode {
+        Some(Setting::Proxy) => match v.proxy.mode {
             ProxyMode::System => "system".to_owned(),
             ProxyMode::Off => "off".to_owned(),
             ProxyMode::Manual => v.proxy.http.clone().unwrap_or_default(),
         },
-        "Mirrors" => v.mirrors.join(" "),
-        "Insecure" => v.insecure.join(" "),
-        "Addresses" if v.address_pool == v.address_pool_default => "default".to_owned(),
-        "Addresses" => v.address_pool.clone(),
-        _ => String::new(),
+        Some(Setting::Mirrors) => v.mirrors.join(" "),
+        Some(Setting::Insecure) => v.insecure.join(" "),
+        Some(Setting::Addresses) if v.address_pool == v.address_pool_default => {
+            "default".to_owned()
+        }
+        Some(Setting::Addresses) => v.address_pool.clone(),
+        None => String::new(),
     }
 }
 
@@ -363,17 +418,17 @@ pub fn typed(label: &str, text: &str, kept: &SettingsView) -> Result<Change, Str
     let text = text.trim();
     let wrong = |what: &str| format!("`{text}` is not {what}: {}", hint(label));
     let configure = |c: Configure| Ok(Change::Configure(Box::new(c)));
-    match label {
-        "Memory" => memory_typed(text)
+    match Setting::of(label) {
+        Some(Setting::Memory) => memory_typed(text)
             .map(memory)
             .ok_or_else(|| wrong("a size of memory")),
-        "CPUs" => cpus_typed(text)
+        Some(Setting::Cpus) => cpus_typed(text)
             .map(|typed| cpus(typed.asked(kept.cpus_host)))
             .ok_or_else(|| wrong("a number of CPUs")),
-        "Stays warm" => crate::machine::warm_typed(text)
+        Some(Setting::Warm) => crate::machine::warm_typed(text)
             .map(Change::Warm)
             .ok_or_else(|| wrong("a time")),
-        "Proxy" => {
+        Some(Setting::Proxy) => {
             let mut proxy = kept.proxy.clone();
             match text {
                 "" => return Err(wrong("a proxy")),
@@ -390,22 +445,22 @@ pub fn typed(label: &str, text: &str, kept: &SettingsView) -> Result<Change, Str
                 ..Configure::default()
             })
         }
-        "Mirrors" => configure(Configure {
+        Some(Setting::Mirrors) => configure(Configure {
             mirrors: Some(list_typed(text)),
             ..Configure::default()
         }),
-        "Insecure" => configure(Configure {
+        Some(Setting::Insecure) => configure(Configure {
             insecure: Some(list_typed(text)),
             ..Configure::default()
         }),
-        "Addresses" => configure(Configure {
+        Some(Setting::Addresses) => configure(Configure {
             address_pool: Some(match text {
                 "default" | "auto" => String::new(),
                 range => range.to_owned(),
             }),
             ..Configure::default()
         }),
-        _ => Err(format!("{label} is not a setting")),
+        None => Err(format!("{label} is not a setting")),
     }
 }
 
@@ -418,7 +473,7 @@ pub fn stepped(
     warm_secs: Option<u64>,
     larger: bool,
 ) -> Option<Change> {
-    if label == "Stays warm" {
+    if Setting::of(label) == Some(Setting::Warm) {
         return crate::machine::warm_step(warm_secs, larger).map(Change::Warm);
     }
     crate::settings_scale::scale(label, v)?.beside(larger)
@@ -428,7 +483,7 @@ pub fn stepped(
 /// one in force in brackets; `None` for a row that is typed.
 #[must_use]
 pub fn choices(label: &str, v: &SettingsView, warm_secs: Option<u64>) -> Option<Line> {
-    if label == "Stays warm" {
+    if Setting::of(label) == Some(Setting::Warm) {
         return crate::machine::warm_rows(warm_secs).into_iter().next();
     }
     crate::settings_scale::scale(label, v).map(|s| s.bar())

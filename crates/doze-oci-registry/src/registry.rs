@@ -177,6 +177,22 @@ impl<F: Fs> Registry<F> {
         Ok(self.repos.create(name)?)
     }
 
+    /// Removes a repository: its tags and every link it holds. Says whether it was there. No blob is removed here;
+    /// what only this repository linked is freed by the next [`Registry::collect_garbage`], with no grace period,
+    /// and what another repository links stays. For a repository nobody pushes to any more (a build's own, once
+    /// the build is over or abandoned): a push still under way to it fails, or makes it again where pushes may.
+    ///
+    /// # Errors
+    /// A name outside the distribution grammar, or the disk refusing; the repository then still exists, with the
+    /// links not yet removed.
+    pub fn remove_repository(&self, name: &str) -> Result<bool, Error> {
+        if !doze_oci::Reference::is_valid_repository(name) {
+            return Err(Error::BadName(name.chars().take(100).collect()));
+        }
+        let _meta = self.lock();
+        Ok(self.repos.remove_repository(name)?)
+    }
+
     /// Removes what nothing refers to any more and says what it freed. The rule is in the `gc` module's note.
     ///
     /// # Errors

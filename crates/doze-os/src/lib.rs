@@ -35,11 +35,13 @@ pub mod foreground;
 pub mod fs;
 pub mod guard;
 pub mod home;
+pub mod identity;
 pub mod interrupt;
 #[cfg(unix)]
 pub mod launchd;
 pub mod local;
 pub mod local_async;
+pub mod log_line;
 pub mod meters;
 pub mod net;
 pub mod privilege;

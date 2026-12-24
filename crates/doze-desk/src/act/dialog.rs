@@ -267,17 +267,16 @@ fn restart_dialog(v: &Instance) -> Dialog {
         ),
         kv("Data", KEPT),
     ];
-    d.buttons = words::restart_buttons(v)
-        .into_iter()
-        .enumerate()
-        .map(|(i, label)| {
-            if label == "Cancel" {
-                Button::cancel()
-            } else {
-                Button::run(label, "restart", &[v.name.as_str()]).primary(i == 0)
-            }
-        })
-        .collect();
+    // The choices come in their order, Restart then Cancel: which one a button is hangs on its place, never on
+    // what it reads, so a reworded Cancel can not become a second button that restarts.
+    let [restart, cancel] = words::restart_buttons(v);
+    d.buttons = vec![
+        Button::run(restart, "restart", &[v.name.as_str()]).primary(true),
+        Button {
+            label: cancel,
+            ..Button::cancel()
+        },
+    ];
     d.foot = vec![
         "doze only asks when something is using it. Restarting an idle one never asks.".into(),
     ];

@@ -74,3 +74,30 @@ pub enum Error {
     #[error(transparent)]
     Io(#[from] io::Error),
 }
+
+/// Why a download ended when its pull was told to stop, carried inside [`Error::Io`].
+#[derive(Debug)]
+pub(crate) struct Stopped;
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the pull was stopped")
+    }
+}
+
+impl std::error::Error for Stopped {}
+
+impl Error {
+    /// The error of a pull that was told to stop ([`Puller::stop_when`](crate::Puller::stop_when)).
+    #[cfg(feature = "store")]
+    pub(crate) fn stopped() -> Error {
+        Error::Io(io::Error::other(Stopped))
+    }
+
+    /// Whether this is a pull ending because it was told to stop, not a failure of the registry, the connection or
+    /// the disk.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        matches!(self, Error::Io(e) if e.get_ref().is_some_and(|inner| inner.is::<Stopped>()))
+    }
+}

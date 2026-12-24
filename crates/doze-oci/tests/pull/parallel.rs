@@ -8,7 +8,7 @@ use doze_oci::{BlobStore, Digest, Error, HttpRequest, HttpResponse, Progress, Pu
 use crate::fake::{Fake, arm, image, reference, registry, store, urls};
 
 /// The fake registry behind a lock, so that several threads may use it.
-struct Shared(std::sync::Mutex<Fake>);
+pub(crate) struct Shared(pub(crate) std::sync::Mutex<Fake>);
 
 impl Transport for Shared {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse, Error> {

@@ -50,6 +50,7 @@ pub(crate) use home::engine_bytes;
 pub use home::{EngineLine, Section, fill, made_of};
 pub use needs::{DOCKER_ITEM, docker_item, items};
 pub use state::{EngineState, Reach};
+pub use tab::EngineVerb;
 pub use tab::{
     ContainerPage, EnginePage, ImagesPage, ListGroup, ListPage, Pane, SideItem, container_page,
     containers, engine, host_arch, images, side, volumes,

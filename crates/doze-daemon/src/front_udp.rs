@@ -9,7 +9,7 @@
 //! The instance sees the relay's address, not the client's, as with every relay doze has. A datagram the relay
 //! cannot pass on (held past its bounds, a backend that refuses) is dropped, as UDP allows.
 
-use crate::front::{Shared, say};
+use crate::front::Shared;
 use doze_module_host::BoxFuture;
 use doze_module_proto::network::MAIN;
 use std::collections::HashMap;
@@ -220,7 +220,10 @@ impl Backend for Woken {
             let ep = match self.shared.wake(&self.name).await {
                 Ok(ep) => ep,
                 Err(err) => {
-                    say!("front {}: a datagram could not wake it: {err}", self.name);
+                    crate::say::say(format_args!(
+                        "front {}: a datagram could not wake it: {err}",
+                        self.name
+                    ));
                     return None;
                 }
             };

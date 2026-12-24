@@ -17,6 +17,7 @@
 //! 11. a task (`seed`) is never running and only it is ever `done`; its start registers no processes (E2).
 //! 12. the shutdown stops no unit while an instance that runs, starts or is being stopped still needs it (dependants
 //!     go first; a single stop and a refused register are not the shutdown's order).
+//! 13. the reaper never stops an instance with a start in flight (its `on_ready` may outlast its idle time).
 
 use doze_engine::lifecycle::Now;
 use doze_engine::machine::{Decision, Effect, Machine, Unit};
@@ -272,6 +273,24 @@ fn step(m: &mut Machine, s: &mut Shell, now: &mut Now, i: &In) {
     }
 }
 
+/// The reaper's tick: it stops nothing pinned and nothing whose start is in flight.
+fn reap(m: &mut Machine, s: &mut Shell, now: Now) {
+    let fx = m.reap(now);
+    for f in &fx {
+        if let Effect::StopUnit { name, .. } = f {
+            assert!(
+                !m.table().get(name, now).is_some_and(|i| i.keep_awake),
+                "reaped a pinned {name}"
+            );
+            assert!(
+                !s.boots.values().any(|n| n == name),
+                "reaped {name} while its start was in flight"
+            );
+        }
+    }
+    absorb(s, m, fx);
+}
+
 fn step2(m: &mut Machine, s: &mut Shell, now: &mut Now, i: &In) {
     match i {
         In::WakeTask | In::TaskRun(_) | In::TaskEnd(..) => task_step(m, s, *now, i),
@@ -312,16 +331,7 @@ fn step2(m: &mut Machine, s: &mut Shell, now: &mut Now, i: &In) {
         In::RestartWake(k) => restart_wake(m, s, *k),
         In::Reap(ms) => {
             *now = now.after(Duration::from_millis(u64::from(*ms)));
-            let fx = m.reap(*now);
-            for f in &fx {
-                if let Effect::StopUnit { name, .. } = f {
-                    assert!(
-                        !m.table().get(name, *now).is_some_and(|i| i.keep_awake),
-                        "reaped a pinned {name}"
-                    );
-                }
-            }
-            absorb(s, m, fx);
+            reap(m, s, *now);
         }
         In::Client(n, up) => {
             let name = NAMES.get(*n).copied().unwrap_or("db").to_string();

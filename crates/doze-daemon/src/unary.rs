@@ -227,10 +227,15 @@ fn pin(d: &Daemon, name: &str) -> Result<(), Error> {
     d.engine().toggle_pin(name).map(|_| ())
 }
 
-async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> {
+/// `doze off` and `doze on`. Each holds the name while it runs, as a reset or a migrate does: an on during work on
+/// the instance's data would put it back into the run under the work, and an off would be undone at its end, so
+/// both are refused then, with what is under way.
+pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> {
     if name.is_empty() {
         return Err(Error::Failed("off and on need an instance name".into()));
     }
+    let doing = if off { "turned off" } else { "turned on" };
+    let _held = d.claim(name, doing).map_err(Error::Failed)?;
     d.engine().set_off(name, off).await?;
     if off {
         return checked(d, name, Asked::Off).await;

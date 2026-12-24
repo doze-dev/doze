@@ -124,7 +124,7 @@ impl InstancePage {
     pub fn copy_line(&self) -> Option<&str> {
         self.connect
             .iter()
-            .find(|r| r.k == "URL" || r.k == "Address")
+            .find(|r| r.k == super::parts::URL || r.k == super::parts::ADDRESS)
             .map(|r| r.copy.as_str())
             .filter(|c| !c.is_empty())
     }

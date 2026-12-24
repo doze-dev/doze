@@ -5,7 +5,7 @@
 use doze_containers_view::machine::WARM_CHOICES;
 use doze_desk::containers::sheets;
 use doze_desk::containers::tools::Tool;
-use doze_desk::containers::{Ask, EnginePage};
+use doze_desk::containers::{Ask, EnginePage, EngineVerb};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::{ContainersEvent, ContainersView, parts, settings};
@@ -248,16 +248,15 @@ fn tools(
 }
 
 impl ContainersView {
-    /// The engine's own verb, as the page's head words it (`EnginePage::verb`): Sleep now asks first while
-    /// containers run, and Wake wakes.
-    pub(super) fn engine_verb(&mut self, word: &str, cx: &mut Context<Self>) {
-        match word {
-            "Sleep now…" => match sheets::sleep_engine(&self.state) {
+    /// The engine's own verb (`EnginePage::verb`): Sleep now asks first while containers run, and Wake wakes.
+    pub(super) fn engine_verb(&mut self, verb: EngineVerb, cx: &mut Context<Self>) {
+        match verb {
+            EngineVerb::Sleep { asks: true } => match sheets::sleep_engine(&self.state) {
                 Some(d) => cx.emit(ContainersEvent::Ask(Box::new(d))),
                 None => self.ask(Ask::SleepEngine, "", false, cx),
             },
-            "Sleep now" => self.ask(Ask::SleepEngine, "", false, cx),
-            _ => self.ask(Ask::WakeEngine, "", false, cx),
+            EngineVerb::Sleep { asks: false } => self.ask(Ask::SleepEngine, "", false, cx),
+            EngineVerb::Wake => self.ask(Ask::WakeEngine, "", false, cx),
         }
     }
 }
@@ -282,10 +281,10 @@ pub(super) fn page(
             );
     };
     let mut right: Vec<AnyElement> = Vec::new();
-    if let Some(word) = p.verb {
+    if let Some(verb) = p.verb {
         right.push(
-            button(t, "ct-engine-verb", word, "", false)
-                .on_click(cx.listener(move |v, _, _, cx| v.engine_verb(word, cx)))
+            button(t, "ct-engine-verb", verb.label(), "", false)
+                .on_click(cx.listener(move |v, _, _, cx| v.engine_verb(verb, cx)))
                 .into_any_element(),
         );
     }

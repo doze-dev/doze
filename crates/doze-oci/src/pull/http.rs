@@ -69,13 +69,21 @@ pub(super) fn origin(url: &str) -> &str {
     url.get(..end).unwrap_or(url)
 }
 
+/// How a refused redirect is named in an error, which reaches logs and notices: its scheme and host only. The path
+/// and query of a storage host's address are a short-lived key to the blob, and a login in front of the host is a
+/// password.
+fn named(location: &str) -> String {
+    if !(location.starts_with("https://") || location.starts_with("http://")) {
+        return "something that is not a web address".to_owned();
+    }
+    let (scheme, host) = origin(location).split_once("://").unwrap_or_default();
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    let host: String = host.chars().take(200).collect();
+    format!("{scheme}://{host}")
+}
+
 fn resolve(base: &str, location: &str) -> Result<String, Error> {
-    let bad = || {
-        Error::Transport(format!(
-            "a redirect to {:?}",
-            location.chars().take(200).collect::<String>()
-        ))
-    };
+    let bad = || Error::Transport(format!("a redirect to {}", named(location)));
     let absolute = if location.starts_with("https://") || location.starts_with("http://") {
         location.to_owned()
     } else if location.starts_with('/') && !location.starts_with("//") {
@@ -173,5 +181,23 @@ mod tests {
         assert!(resolve(base, "//evil.example/b").is_err());
         assert!(resolve(base, "relative").is_err());
         assert!(resolve("http://localhost:5000/v2/", "http://localhost:5001/b").is_ok());
+    }
+
+    /// A refused redirect's error reaches the log and a notice: it names the host, never the signed path or a login.
+    #[test]
+    fn a_refused_redirect_is_named_by_its_host_alone() {
+        let base = "https://reg.example/v2/x/blobs/sha256:aa";
+        let said = |to: &str| resolve(base, to).unwrap_err().to_string();
+        let signed =
+            said("http://user:hunter2@cdn.example:8080/blob/aa?X-Signature=SECRET&Expires=9");
+        assert!(
+            signed.ends_with("a redirect to http://cdn.example:8080"),
+            "{signed}"
+        );
+        for secret in ["SECRET", "hunter2", "user", "/blob"] {
+            assert!(!signed.contains(secret), "{secret} in {signed}");
+        }
+        let odd = said("//evil.example/b?token=SECRET");
+        assert!(!odd.contains("SECRET") && !odd.contains("evil"), "{odd}");
     }
 }

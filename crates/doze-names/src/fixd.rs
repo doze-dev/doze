@@ -54,7 +54,9 @@ pub const NETD_JOB: &str = "system/dev.doze.netd";
 /// ([`crate::fixd_client::TIMEOUT`]), and long past a kickstart that has nothing to wait for (milliseconds).
 pub const KICK_WAIT: Duration = Duration::from_secs(1);
 /// Goes into fixd's job, so a setup whose fixd differs installs it again.
-pub const VERSION: &str = "1";
+///
+/// 2: a version 1 job may run a copy of the desktop app that did not know [`ARG`], and restarts without end.
+pub const VERSION: &str = "2";
 
 /// What fixd can be asked to do: the whole list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -399,12 +401,14 @@ pub fn farewell(mem: &mut Memory, keep: &dyn Keep, now: SystemTime) {
 
 /// fixd itself, as launchd starts it (`<program> --doze-fixd <uid> <port>`): takes the socket launchd holds, answers
 /// one request per connection, and exits after [`IDLE`] with none. Exit 0 when idle; 2 for arguments it was not
-/// installed with, or a start that is not launchd's as root.
+/// installed with, or a start that is not launchd's as root; what waits on the socket is closed first
+/// (`server::turn_away`).
 pub fn serve(args: &[String]) -> u8 {
     let Some(cfg) = Config::from_args(args) else {
-        eprintln!(
+        doze_os::log_line::line(format_args!(
             "doze-fixd: usage: doze {ARG} <uid> <port> (started by launchd, installed by doze dns-setup)"
-        );
+        ));
+        server::turn_away();
         return 2;
     };
     server::run(&cfg)

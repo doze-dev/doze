@@ -4,13 +4,18 @@
 
 use std::collections::BTreeMap;
 
-use crate::settings::{self, Change};
+use crate::settings::{self, Change, Setting};
 use doze_containers_proto::control::{ProxyMode, SettingsView};
 
 /// The rows whose value is a size, moved along its scale ([`crate::settings_scale`]).
-pub const SIZES: [&str; 2] = ["Memory", "CPUs"];
+pub const SIZES: [&str; 2] = [Setting::Memory.label(), Setting::Cpus.label()];
 /// The rows whose value is typed, each in its [`sheet`], in the order a surface lists them.
-pub const TYPED: [&str; 4] = ["Proxy", "Mirrors", "Insecure", "Addresses"];
+pub const TYPED: [&str; 4] = [
+    Setting::Proxy.label(),
+    Setting::Mirrors.label(),
+    Setting::Insecure.label(),
+    Setting::Addresses.label(),
+];
 
 /// What a field of a sheet takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,32 +159,33 @@ pub fn sheet(label: &str, v: &SettingsView) -> Option<Sheet> {
             )],
         })
     };
-    match label {
-        "Proxy" => Some(Sheet {
-            label: "Proxy",
+    match Setting::of(label)? {
+        Setting::Proxy => Some(Sheet {
+            label: Setting::Proxy.label(),
             title: "Proxy",
             about: "Where the engine's downloads go through.",
             fields: proxy_fields(v),
         }),
-        "Mirrors" => one(
-            "Mirrors",
+        Setting::Mirrors => one(
+            Setting::Mirrors.label(),
             "Docker Hub mirrors",
             "Tried in order before Docker Hub.",
             "URLs",
         ),
-        "Insecure" => one(
-            "Insecure",
+        Setting::Insecure => one(
+            Setting::Insecure.label(),
             "Insecure registries",
             "Reached without a certificate that checks out, or over plain http.",
             "Registries",
         ),
-        "Addresses" => one(
-            "Addresses",
+        Setting::Addresses => one(
+            Setting::Addresses.label(),
             "Address range",
             "New networks take their addresses from it. Networks that exist keep theirs.",
             "Range",
         ),
-        _ => None,
+        // A size is moved along its scale, and the warm time is picked: neither has a sheet.
+        Setting::Memory | Setting::Cpus | Setting::Warm => None,
     }
 }
 
@@ -187,7 +193,7 @@ pub fn sheet(label: &str, v: &SettingsView) -> Option<Sheet> {
 /// when it is manual, and nothing of a proxy that is off.
 #[must_use]
 pub fn shows(label: &str, id: &str, values: &BTreeMap<String, String>) -> bool {
-    if label != "Proxy" || id == MODE {
+    if Setting::of(label) != Some(Setting::Proxy) || id == MODE {
         return true;
     }
     match mode_of(values.get(MODE).map_or("", String::as_str)) {
@@ -217,7 +223,7 @@ pub fn filled(
     kept: &SettingsView,
 ) -> Result<Change, Wrong> {
     let held = |id: &str| values.get(id).map_or("", |v| v.trim());
-    if label != "Proxy" {
+    if Setting::of(label) != Some(Setting::Proxy) {
         return settings::typed(label, held(VALUE), kept)
             .map_err(|text| Wrong { field: VALUE, text });
     }

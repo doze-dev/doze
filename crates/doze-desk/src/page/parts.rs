@@ -108,6 +108,11 @@ pub struct Proc {
     pub depth: i64,
 }
 
+/// The key of the Connect row that holds the instance's URL. Readers that look for the row look for this.
+pub const URL: &str = "URL";
+/// The key of the Connect row that holds the instance's address.
+pub const ADDRESS: &str = "Address";
+
 /// The engine as the page names it: a module's engine and version, `task`, else the engine or `process`.
 pub fn engine(v: &wire::InstanceView) -> String {
     match v.kind.as_str() {
@@ -199,14 +204,14 @@ pub fn connect_rows(wire: &wire::InstanceView, v: &words::Instance) -> Vec<Kv> {
         }
     }
     if !wire.url.is_empty() {
-        rows.push(Kv::mono("URL", &wire.url, &wire.url));
+        rows.push(Kv::mono(URL, &wire.url, &wire.url));
     }
     if !wire.env_var.is_empty() {
         let copy = format!("export {}={}", wire.env_var, wire.url);
         rows.push(Kv::mono("Env var", &wire.env_var, &copy));
     }
     if let Some(a) = words::address(v) {
-        rows.push(Kv::mono("Address", &a, &a));
+        rows.push(Kv::mono(ADDRESS, &a, &a));
     }
     if !wire.data_dir.is_empty() {
         let home = words::home();
@@ -240,7 +245,7 @@ pub fn with_direct(wire: &wire::InstanceView, rows: Vec<Kv>) -> Vec<Kv> {
     };
     let mut out = Vec::with_capacity(rows.len() + 1);
     for r in rows {
-        let address = r.k == "Address" && r.v != direct;
+        let address = r.k == ADDRESS && r.v != direct;
         out.push(r);
         if address {
             out.push(Kv {

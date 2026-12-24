@@ -148,7 +148,9 @@ pub fn empty_data_dir(data_dir: &str) -> Result<Provisioned> {
 
 /// Where the engine must listen, made ready to listen on: the main listener's backend as the host granted it (PLAN.md
 /// D13), or `fallback` in the instance's socket directory if none was granted. For a socket, its directory is made
-/// private and a stale socket from a crash is removed.
+/// private and a stale socket from a crash is removed. A socket that something still answers on is not stale: it is
+/// left alone and the error says so, since removing it would start a second engine on the same data while the first
+/// can no longer be reached.
 pub fn prepare_backend(instance: &Instance, fallback: &str) -> Result<Address> {
     let granted = instance
         .listeners
@@ -163,9 +165,53 @@ pub fn prepare_backend(instance: &Instance, fallback: &str) -> Result<Address> {
         if let Some(dir) = socket.parent() {
             doze_os::fs::private_dir(dir).map_err(io_error("creating", dir))?;
         }
+        refuse_answering(socket, &instance.name)?;
         clear_stale(socket)?;
     }
     Ok(addr)
+}
+
+/// An error if something listens on `socket`: an engine of this instance that is still running. The look never
+/// waits ([`doze_os::net::unix_listener`]), so a module's plan is not held by a listener that accepts nothing. The
+/// error names the listener's pid when the system says whose socket it is.
+#[cfg(unix)]
+fn refuse_answering(socket: &std::path::Path, name: &str) -> Result<()> {
+    let who = match doze_os::net::unix_listener(socket) {
+        Ok(doze_os::net::Listener::Nobody) => return Ok(()),
+        Ok(doze_os::net::Listener::Somebody(who)) => who,
+        Err(e) => {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "instance {name:?} cannot have its socket there: {e}. A shorter data folder for the stack \
+                     gives it a shorter path"
+                ),
+            ));
+        }
+    };
+    let (who, stop) = match who {
+        Some(pid) => (
+            format!("pid {pid} answers"),
+            format!("Stop it (`kill {pid}`)"),
+        ),
+        None => (
+            "something answers".to_owned(),
+            "Stop that process".to_owned(),
+        ),
+    };
+    Err(Error::new(
+        ErrorKind::Unavailable,
+        format!(
+            "instance {name:?} is already running: {who} on {}, and doze did not start it in this run. {stop}, \
+             then wake {name} again",
+            socket.display()
+        ),
+    ))
+}
+
+#[cfg(not(unix))]
+fn refuse_answering(_socket: &std::path::Path, _name: &str) -> Result<()> {
+    Ok(())
 }
 
 /// A connection to the running engine's main backend, for a module that asks its engine something (an admin
@@ -246,5 +292,51 @@ mod tests {
         ]);
         assert_eq!(settings(&user, &["port"]), vec![("work_mem", "64MB")]);
         assert!(is_exact("8.1.8", 2) && !is_exact("8.1", 2) && is_exact("16.14", 1));
+    }
+
+    /// The refusal names the process that holds the socket, so the person knows what to stop.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn the_refusal_names_the_pid_that_answers() {
+        let d = std::env::temp_dir().join(format!("dzm-sock-who-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(std::fs::create_dir_all(&d).is_ok());
+        let socket = d.join("s.sock");
+        let listening = std::os::unix::net::UnixListener::bind(&socket);
+        assert!(listening.is_ok());
+        let err = refuse_answering(&socket, "cache")
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default();
+        let me = std::process::id();
+        assert!(
+            err.contains(&format!("pid {me} answers")) && err.contains(&format!("`kill {me}`")),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A socket something answers on is left alone and the start refused; one nobody listens on is removed.
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_that_answers_is_not_removed() {
+        let d = std::env::temp_dir().join(format!("dzm-help-sock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(std::fs::create_dir_all(&d).is_ok());
+        let socket = d.join("s.sock");
+        let listening = std::os::unix::net::UnixListener::bind(&socket);
+        assert!(listening.is_ok());
+        let err = refuse_answering(&socket, "cache")
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default();
+        assert!(err.contains("already running"), "{err}");
+        assert!(socket.exists());
+        drop(listening);
+        assert!(
+            refuse_answering(&socket, "cache").is_ok(),
+            "nobody listens now"
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

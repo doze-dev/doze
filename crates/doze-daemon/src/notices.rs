@@ -26,7 +26,7 @@ pub(crate) fn sink(engine: Arc<OnceLock<doze_engine::Engine>>, say: Say) -> Noti
 
 /// The daemon's log, as every other daemon line is written there.
 pub(crate) fn stderr() -> Say {
-    Arc::new(|line: &str| eprintln!("{line}"))
+    Arc::new(|line: &str| crate::say::line(format_args!("{line}")))
 }
 
 fn log(engine: Option<&doze_engine::Engine>, say: &Say, module: &str, r: &LogRecord) {

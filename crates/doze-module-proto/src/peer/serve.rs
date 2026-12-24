@@ -76,6 +76,10 @@ pub struct Responder {
     /// Stream credit (streams only), and the signal that more arrived.
     pub(super) credit: Option<super::Credit>,
     pub(super) answered: bool,
+    /// The call's cancellation: a stream stops sending once it fires.
+    pub(super) cancel: Cancel,
+    /// Set when the cancellation was the call's own deadline passing.
+    pub(super) timed_out: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Responder {
@@ -98,15 +102,22 @@ impl Responder {
         r
     }
 
-    /// Answers with an error.
+    /// Answers with an error. A handler that answers with the `Cancelled` it heard when the call's own deadline
+    /// passed is saying what it was told, not what happened: the caller did not cancel, and is sent `TimedOut`.
     pub fn err(mut self, e: &Error) -> Result<(), Error> {
+        let timed_out = self.timed_out.load(std::sync::atomic::Ordering::SeqCst)
+            && e.kind == Some(ErrorKind::Cancelled);
+        let deadline = Error::new(ErrorKind::TimedOut, "the call's deadline passed");
+        let e = if timed_out { &deadline } else { e };
         let body = msg::encode(e).map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?;
         let r = self.send(Kind::Error, &body);
         self.done();
         r
     }
 
-    /// Sends one stream item, waiting for credit from the receiver first.
+    /// Sends one stream item, waiting for credit from the receiver first. `Cancelled` once the receiver has given the
+    /// stream up (it cancelled the call, its deadline passed, or the connection ended): nothing more is sent, and a
+    /// wait for credit that will never come ends.
     pub async fn item<T: minicbor::Encode<()>>(&self, v: &T) -> Result<(), Error> {
         let credit = self
             .credit
@@ -121,7 +132,16 @@ impl Responder {
             if self.inner.is_closed() {
                 return Err(Error::new(ErrorKind::Cancelled, "the connection ended"));
             }
-            more.await;
+            tokio::select! {
+                () = more => {}
+                () = self.cancel.cancelled() => break,
+            }
+        }
+        if self.cancel.is_cancelled() {
+            return Err(Error::new(
+                ErrorKind::Cancelled,
+                "the receiver stopped reading the stream",
+            ));
         }
         let body = msg::encode(v).map_err(|e| Error::new(ErrorKind::Internal, e.to_string()))?;
         self.send(Kind::Item, &body)
@@ -136,15 +156,27 @@ impl Responder {
 }
 
 impl Drop for Responder {
-    /// A handler that returns without answering would leave the caller waiting for its deadline: answer for it.
+    /// A handler that returns without answering would leave the caller waiting: answer for it. A stream the caller
+    /// cancelled has nobody waiting, and is only forgotten; one cut by its own deadline has a caller still reading,
+    /// who is told the time ran out.
     fn drop(&mut self) {
         if self.answered {
             return;
         }
-        let e = Error::new(
-            ErrorKind::Internal,
-            "the call was dropped without an answer",
-        );
+        let timed_out = self.timed_out.load(std::sync::atomic::Ordering::SeqCst);
+        let stream_cut = self.cancel.is_cancelled() && self.credit.is_some();
+        if stream_cut && !timed_out && !self.inner.is_closed() {
+            self.done();
+            return;
+        }
+        let e = if stream_cut && timed_out {
+            Error::new(ErrorKind::TimedOut, "the stream's deadline passed")
+        } else {
+            Error::new(
+                ErrorKind::Internal,
+                "the call was dropped without an answer",
+            )
+        };
         if let Ok(body) = msg::encode(&e) {
             let _ = self.send(Kind::Error, &body);
         }

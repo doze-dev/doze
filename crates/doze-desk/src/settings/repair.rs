@@ -184,7 +184,7 @@ pub fn steps_with(parts: &[Part], link: Option<&std::path::Path>, zone_off: bool
         && declaring.is_empty()
         && parts
             .iter()
-            .any(|p| !p.ok && p.name.starts_with("stale route "))
+            .any(|p| !p.ok && p.name.starts_with(doze_names::setup::trust::STALE_ROUTE))
     {
         out.push(Step {
             what: "remove stale routes".into(),

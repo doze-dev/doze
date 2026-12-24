@@ -271,11 +271,11 @@ fn limits(
                 .children(notes(t, &k.waits).into_iter().map(|n| n.text_color(t.text))),
         );
     // The page's own Sleep now, which asks first while containers run.
-    if let Some(word) = p.verb.filter(|w| w.starts_with("Sleep")) {
+    if let Some(verb) = p.verb.filter(|v| v.sleeps()) {
         note = note.child(
-            button(t, "ct-limit-sleep", word, "", false)
+            button(t, "ct-limit-sleep", verb.label(), "", false)
                 .debug_selector(|| "ct-limit-sleep".to_owned())
-                .on_click(cx.listener(move |v, _, _, cx| v.engine_verb(word, cx))),
+                .on_click(cx.listener(move |v, _, _, cx| v.engine_verb(verb, cx))),
         );
     }
     c.child(note)

@@ -1,8 +1,10 @@
 //! `doze down` (Go cmd/doze/down.go and internal/daemonctl `Stop`): the daemon is asked to stop with SIGTERM to the
 //! exact pid its pid file names, and its own shutdown puts every service to sleep. Better than Go:
-//! - the pid is signalled only when it is still the daemon: a live process that leads its own group (the daemon is
-//!   started in a session of its own) and started no later than the pid file was written. Go signalled whatever held
-//!   the pid, so a stale file could stop a stranger;
+//! - the pid is signalled only when it is the daemon: the process that holds the stack's daemon lock, by the pid and
+//!   the identity mark it wrote there, leading its own group (the daemon is started in a session of its own). Go
+//!   signalled whatever held the pid file's pid, so a stale file could stop a stranger;
+//! - a daemon that holds the lock is never reported as "not running": one still starting (no pid file yet) is said
+//!   and stopped, and one that cannot be proven is refused;
 //! - after the stop, nothing is left (proposal rule 8): a leftover socket or pid file is removed and said;
 //! - a socket that answers with no daemon pid behind it is refused, not reported as "not running" (Go's `Pid()` was 0
 //!   and it said exit 0 while the daemon kept running).
@@ -26,11 +28,12 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-/// Past the daemon's whole stop: dependants before what they need, every wave under one 120 s deadline (doze-engine's
+/// Past the daemon's whole stop: at most 20 s for a reset or a migrate under way to end (doze-daemon's `WORK_WAIT`),
+/// then dependants before what they need, every wave under one 120 s deadline (doze-engine's
 /// `SHUTDOWN_LIMIT`), then at most 5 s for the kills and hurried stops it makes at the deadline, then its runtime's 5 s.
 /// Go waited 20 s, which a stack two needs deep with a slow stopper at each level can pass: `down` would report a
 /// failure and let go of the stack lock while the daemon was still stopping, and an `up` would race it.
-const STOP_WAIT: Duration = Duration::from_secs(140);
+const STOP_WAIT: Duration = Duration::from_secs(160);
 const POLL: Duration = Duration::from_millis(100);
 /// The daemon writes its pid file just after its socket accepts; a `down` in that instant waits this long for it.
 const PID_WAIT: Duration = Duration::from_secs(2);
@@ -68,6 +71,8 @@ enum Found {
     Daemon(u32),
     /// A socket that answers, with no daemon pid behind it: refused.
     Unknown,
+    /// The daemon lock is held, by nothing proven to be a daemon doze started (its words say who): refused.
+    Held(String),
     /// Nothing running; these files are what a daemon that is gone left.
     Gone(Vec<(PathBuf, &'static str)>),
 }
@@ -91,13 +96,35 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
     if a.dry_run {
         return Ok(Done::ok(View::Plan(plan(&stack, &found)?)));
     }
-    if !matches!(found, Found::Unknown) {
+    if !matches!(found, Found::Unknown | Found::Held(_)) {
         remember(ctx, notices, &stack);
     }
     let stopped = match found {
         Found::Unknown => return Err(unknown()),
-        Found::Gone(_) => false,
-        Found::Daemon(pid) => stop(pid)?,
+        Found::Held(who) => return Err(held(&who)),
+        Found::Gone(_) => {
+            // A daemon that was killed left its engines running, and nothing else would ever stop them. What is
+            // being waited for is said as it goes: a database may take its whole grace to write what it holds.
+            let err = &mut *ctx.err;
+            let mut say = |line: String| {
+                let _ = writeln!(err, "{line}");
+            };
+            match doze_daemon::stop_leftovers(stack.key.dir(), &mut say) {
+                Ok(Some(said)) => notices.add(said),
+                Ok(None) => {}
+                // A daemon took the stack's lock since the look: the socket and the pid file are its own, and stay.
+                Err(why) => return Err(held(&why)),
+            }
+            false
+        }
+        Found::Daemon(pid) => {
+            if doze_projects::daemon_pid(&stack.key).is_none_or(|p| p.pid != pid) {
+                notices.add(format!(
+                    "a doze daemon (pid {pid}) is starting for this stack; it is asked to stop"
+                ));
+            }
+            stop(pid)?
+        }
     };
     let cleared = clear(&leftovers(&stack.key));
     Ok(Done::ok(View::Stopped(Stopped { stopped, cleared })))
@@ -119,11 +146,46 @@ fn decide(stack: &Stack) -> Result<Found, Diagnostic> {
         }
         return Ok(identify(&stack.key).map_or(Found::Unknown, Found::Daemon));
     }
-    Ok(Found::Gone(leftovers(&stack.key)))
+    // Nothing answers. A held lock still means a daemon: "not running" is said only when nobody holds it.
+    use doze_daemon::LockHolder as Holder;
+    Ok(match doze_daemon::lock_holder(stack.key.dir()) {
+        Holder::Nobody => Found::Gone(leftovers(&stack.key)),
+        Holder::Named { pid, .. } => {
+            Found::Held(format!("pid {pid} holds the stack's daemon lock"))
+        }
+        Holder::Unnamed => Found::Held(
+            "a process that does not say who it is holds the stack's daemon lock".into(),
+        ),
+        Holder::Unknown => Found::Held(
+            "the stack's daemon lock could not be read, or another doze down holds it".into(),
+        ),
+    })
 }
 
-/// The pid file's pid, if it is still the daemon that wrote it.
+/// The daemon's pid, if a daemon can be proven. A daemon holds the stack's lock for its whole life and writes in it
+/// its pid and the identity mark of its process: the daemon is the process that has that pid and that mark now, and
+/// leads its own group. No clock and no pid file is asked, so a daemon still starting is known too, and a pid that a
+/// dead daemon left in the lock or the pid file, now another process's, is not. A lock nobody holds proves that no
+/// daemon runs, and nothing is then signalled. A holder that wrote no mark (a daemon of an older doze) is known as
+/// before, by the pid file.
 pub(crate) fn identify(key: &StackKey) -> Option<u32> {
+    use doze_daemon::LockHolder as Holder;
+    match doze_daemon::lock_holder(key.dir()) {
+        Holder::Named {
+            pid,
+            mark: Some(mark),
+        } => {
+            let same = doze_os::identity::mark(pid).is_some_and(|now| now == mark);
+            (same && doze_os::process::leads_own_group(pid)).then_some(pid)
+        }
+        Holder::Named { pid, mark: None } => by_pid_file(key).filter(|p| *p == pid),
+        Holder::Unnamed => by_pid_file(key),
+        Holder::Nobody | Holder::Unknown => None,
+    }
+}
+
+/// The pid file's pid when its process is alive, started before the file was written, and leads its own group.
+fn by_pid_file(key: &StackKey) -> Option<u32> {
     let pid = doze_projects::daemon_pid(key).filter(|p| p.alive)?.pid;
     let written = std::fs::metadata(key.pid_file())
         .and_then(|m| m.modified())
@@ -144,6 +206,16 @@ pub(crate) fn leftovers(key: &StackKey) -> Vec<(PathBuf, &'static str)> {
     .into_iter()
     .filter(|(p, _)| p.exists())
     .collect()
+}
+
+fn held(who: &str) -> Diagnostic {
+    Diagnostic::new(
+        ids::DAEMON_REFUSED,
+        format!(
+            "a doze daemon is starting or running for this stack, and nothing was stopped or removed: {who}, and it could not be proven to be a daemon doze started"
+        ),
+    )
+    .fix("run doze down again in a moment; if it says the same, doze bug writes a report with the daemon's log")
 }
 
 fn unknown() -> Diagnostic {
@@ -223,9 +295,18 @@ fn plan(stack: &Stack, found: &Found) -> Result<Plan, Diagnostic> {
     let mut plan = Plan::new("doze down");
     match found {
         Found::Unknown => return Err(unknown()),
+        Found::Held(who) => return Err(held(who)),
         Found::Gone(files) => {
             for (path, what) in files {
                 plan.step("leftovers", Op::Remove, *what, path.display().to_string());
+            }
+            for pid in doze_daemon::leftovers_now(stack.key.dir()) {
+                plan.step(
+                    "leftovers",
+                    Op::Do,
+                    format!("stop pid {pid}"),
+                    "a stopped daemon left it running; it is asked, and waited for",
+                );
             }
             plan.unchanged("the stack (doze is not running)");
         }
@@ -253,3 +334,7 @@ fn plan(stack: &Stack, found: &Found) -> Result<Plan, Diagnostic> {
     }
     Ok(plan)
 }
+
+#[cfg(all(test, unix))]
+#[path = "down_tests.rs"]
+mod tests;

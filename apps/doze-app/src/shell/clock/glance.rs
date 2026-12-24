@@ -3,8 +3,8 @@
 //! daemon's last frame would turn old.
 //!
 //! A change of state is what a person must see now: a stack, or a service, that came up, went down, fell asleep,
-//! failed or recovered ([`signature`]). Everything else a live stack does all the time (meters, connection counts,
-//! log lines, a service's holders, its journal) and every word that moves with time ("up 9m", "sleeps in 3m") is
+//! failed or recovered ([`signature`]), or the containers engine's own state. Everything else a live stack does all
+//! the time (meters, the engine's meters, connection counts, log lines, a service's holders, its journal) and every word that moves with time ("up 9m", "sleeps in 3m") is
 //! taken in on a grid of [`SLOT`] (30 s), so a window left alone on a live stack draws at most two frames a minute
 //! for them, all of them together. Without the grid a real daemon's instance frames (every three seconds) and each
 //! row's "up Nm" turning at its own second drew a frame every one to three seconds, which kept the GPU driver's
@@ -62,6 +62,18 @@ pub(crate) fn signature(stacks: &[doze_desk::StackView]) -> u64 {
     h.finish()
 }
 
+/// Whether `pending` says something about the hub as a whole that must be seen now: the list of stacks, the engine's
+/// state, the machine's. The engine's meters are not: an awake VM sends a sample every two seconds, and they wait
+/// for the grid as a stack's meters do.
+pub(crate) fn hub_state(pending: &Batch) -> bool {
+    !pending.hub.without(Parts::ENGINE_METERS).is_empty()
+}
+
+/// Whether a stack's part in `pending` may carry a change of state ([`signature`] says whether it did).
+fn may_be_state(pending: &Batch) -> bool {
+    pending.stacks.values().any(|parts| parts.intersects(STATE))
+}
+
 impl Root {
     /// A batch from the hub, as the window is looked at: in use, taken in now; glanced at, a change of state within a
     /// second and the rest at the next step of the grid; hidden, kept for when the window shows.
@@ -76,9 +88,9 @@ impl Root {
                 let Some(p) = &self.clock.pending else {
                     return;
                 };
-                let state = !p.hub.is_empty()
-                    || (p.stacks.values().any(|parts| parts.intersects(STATE))
-                        && Some(signature(&self.hub.stacks())) != self.clock.sig);
+                let state = may_be_state(p)
+                    && Some(signature(&self.hub.stacks())) != self.clock.sig
+                    || hub_state(p);
                 if !state {
                     let at = self.slot_after(now);
                     self.arm_flush(at, cx);

@@ -7,7 +7,6 @@
 pub const SLOW_START_VAR: &str = "DOZE_TEST_SLOW_START";
 
 /// Waits as `SLOW_START_VAR` says, if it is set.
-#[allow(clippy::print_stderr)] // the daemon's stderr is its log file
 pub(super) async fn slow_start_for_tests() {
     let Ok(v) = std::env::var(SLOW_START_VAR) else {
         return;
@@ -19,10 +18,12 @@ pub(super) async fn slow_start_for_tests() {
         return;
     };
     if download {
-        eprintln!("doze: fetching module doze/slow from a test registry…");
+        crate::say::line(format_args!(
+            "doze: fetching module doze/slow from a test registry…"
+        ));
     }
     tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
     if download {
-        eprintln!("doze: download done in {secs}.0s");
+        crate::say::line(format_args!("doze: download done in {secs}.0s"));
     }
 }

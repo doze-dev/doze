@@ -1,6 +1,7 @@
-//! The doze command (docs/port/cli/proposal.md). The terminal is a client of doze, as the app is: the commands that
-//! talk to the daemon arrive with the Rust core; until then they say so (`cmd/stub.rs`). What works without the core
-//! works now: `version`, `completion`, `modules`, `modules docs`, `modules verify`, `doctor`, `update --dry-run`.
+//! The doze command (docs/port/cli/proposal.md). The terminal is a client of doze, as the app is: most commands talk
+//! to the stack's daemon, which is this same program started as one (`doze-daemon`), and start it when it is not
+//! running. Where the daemon cannot run yet (Windows: it has no control socket there) those commands say so
+//! (`cmd/stub.rs`); the ones that need no daemon (`version`, `lint`, `modules`, `doctor`, …) work everywhere.
 //!
 //! A run is [`run`] over a [`Ctx`]: everything it touches outside itself is passed in, so the tests run it in-process
 //! with buffers, a temporary doze home and a registry on disk, and `main` runs it on the real process.
@@ -174,10 +175,13 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
 }
 
 /// The words [`process::main`] takes before the command line is parsed, which no person types: the network daemon
-/// dns-setup installs, the stack's daemon (`ctl::start` runs `<this program> __daemon`) and the daemon's download
-/// child (`__fetch`). A program that embeds the CLI runs them through [`process::main`] and so hosts its own daemon.
+/// dns-setup installs, its repair helper (launchd starts both as a copy of the program that ran setup) and the word that
+/// asks it, the stack's daemon (`ctl::start` runs `<this program> __daemon`) and the daemon's download child
+/// (`__fetch`). Every word [`process::main`] takes is here: one left out is an unknown flag to the app. A program that embeds the CLI runs them through [`process::main`] and so hosts its own daemon.
 pub const HIDDEN_WORDS: &[&str] = &[
     doze_names::HELPER_ARG,
+    doze_names::fixd::ARG,
+    doze_names::fixd_client::ASK_ARG,
     doze_daemon::ctl::ARG,
     doze_daemon::container::ARG,
     fetch_child::ARG,

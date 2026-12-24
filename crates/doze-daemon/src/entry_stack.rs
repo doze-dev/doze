@@ -60,7 +60,7 @@ fn extra_env(cfg: &doze_config::Config) -> BTreeMap<String, String> {
     let found = doze_os::shell_env::once();
     SAID.call_once(|| {
         if !matches!(found, doze_os::shell_env::Found::Inherited) {
-            super::running::say(&format!("doze daemon: PATH {}", found.said()));
+            crate::say::say(format_args!("PATH {}", found.said()));
         }
     });
     let mut env = found.vars().clone();
