@@ -22,14 +22,23 @@ fn key(root: &Root, name: &str) -> Option<StackKey> {
         .map(|s| s.key)
 }
 
-/// The acts [`start`] does not name: the Images page's clean-up, asked of the engine or caught at work; how long
-/// to wait for it.
+/// The acts [`start`] does not name: the Images page's clean-up, asked of the engine or caught at work, and a
+/// stack's Sleep all and Wake all in flight; how long to wait for it.
 fn others(root: &Root, act: &str, cx: &mut Context<Root>) -> u64 {
     match act {
         "toast-not-done" => say_not_done(root, cx),
         "clean" => {
             root.containers.update(cx, |c, cx| c.clean(cx));
             1500
+        }
+        // The stack page's Sleep all and Wake all buttons, caught at work (the fixture daemon answers after 700 ms).
+        "sleep-all" => {
+            root.overview.update(cx, |o, cx| o.sleep_all(cx));
+            150
+        }
+        "wake-all" => {
+            root.overview.update(cx, |o, cx| o.wake_all(cx));
+            150
         }
         "clean-busy" => {
             root.containers.update(cx, |c, cx| {

@@ -6,14 +6,14 @@ use doze_desk::overview::Row;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::OverviewView;
-pub(super) use super::toolbar::{LIST_SWITCH_IN, TILE_SWITCH_IN, filter};
+pub(super) use super::toolbar::filter;
 use doze_display::Look;
 
 use crate::instance::ui::state_mark;
 use crate::kit::{s, word_line};
 use crate::outward::Probe as _;
 use crate::theme::{Tokens, mix, ty};
-use crate::widgets::{dot, icon, small_heading, switch, tip};
+use crate::widgets::{dot, icon, sleep_switch, small_heading, tip};
 use doze_desk::overview::titles;
 
 /// Tiles to a row at the window's width.
@@ -49,7 +49,15 @@ pub(crate) fn word_tone(t: &Tokens, r: &Row) -> gpui::Hsla {
     }
 }
 
-/// The row's switch (`Switch`): Run for a task, ⊘ when paused in doze.hcl, else the switch; off for a down row.
+/// Whether the row's switch is off because the service is asleep (up, and the next connection wakes it), which the
+/// switch draws in the cool colour with a moon. Off for any other reason (a stopped stack's row, a service turned off
+/// or failed) is the grey off switch: those do not wake on use.
+fn asleep(r: &Row) -> bool {
+    !r.on && !r.down && !r.off && Look::of_word(r.look.word) == Some(Look::Asleep)
+}
+
+/// The row's switch (`Switch`): Run for a task, ⊘ when paused in doze.hcl, else the switch; off for a down row, and
+/// off in the cool colour with a moon for a sleeping one ([`asleep`]).
 /// It shows the state the daemon last said, never where a click is taking it (Go: no optimistic flip): a click sends
 /// the verb, and the switch moves when the daemon's update arrives. `stack` keeps one stack's knobs apart from
 /// another's.
@@ -103,11 +111,11 @@ pub(super) fn row_switch(
     div()
         .id(id)
         .flex_none()
-        .child(switch(
+        .child(sleep_switch(
             t,
             &format!("{stack}/{}", r.name),
             r.on,
-            false,
+            asleep(r),
             r.off || r.frozen,
         ))
         .tooltip(tip(titles::switch(r)))
@@ -331,7 +339,7 @@ pub(super) fn view(
         .flex_col()
         .flex_1()
         .min_h_0()
-        .child(filter(t, v, Some(TILE_SWITCH_IN), cx))
+        .child(filter(t, v, cx))
         .child(body)
 }
 
