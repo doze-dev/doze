@@ -115,6 +115,12 @@ fn names(p: &ContainerPlanner) -> Vec<String> {
         .collect()
 }
 
+/// A reset as a person asks for it: the plan, and a yes to it.
+async fn yes(d: &Daemon) -> doze_control::Response {
+    let plan = crate::reset_plan::answer(d, "db").await.reset.unwrap();
+    admin::reset(d, "db", Some(plan.words().agreed())).await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a throwaway containers engine: see the comment"]
 async fn a_real_database_is_new_after_its_reset() {
@@ -130,7 +136,8 @@ async fn a_real_database_is_new_after_its_reset() {
             labels: BTreeMap::new(),
         })
         .unwrap();
-    let e = Engine::builder("resetproof", dir.join(".doze"))
+    let e = Engine::builder("resetproof", dir.join("data"))
+        .state_file(p.want.resetting.with_file_name("state.json"))
         .service(Service::planned("db", p.clone()))
         .build()
         .unwrap();
@@ -144,7 +151,7 @@ async fn a_real_database_is_new_after_its_reset() {
         )
         .await;
         assert!(made.contains("INSERT 0 1"), "round {round}: {made:?}");
-        let r = admin::reset(&d, "db", None).await;
+        let r = yes(&d).await;
         println!("round {round}: {} {:?}", r.error, r.reset);
         assert!(r.ok, "{}", r.error);
         println!("db {}", r.reset.unwrap().words().done(None));
@@ -252,7 +259,8 @@ async fn an_unnamed_volume_another_container_mounts_by_name_is_left_with_its_dat
     let p = planner(&dir, UNNAMED);
     let ran = dir.join("ran");
     let count = TaskSpec::new(["/bin/sh", "-c", "echo ran >> ran"], &dir);
-    let e = Engine::builder("resetproof", dir.join(".doze"))
+    let e = Engine::builder("resetproof", dir.join("data"))
+        .state_file(p.want.resetting.with_file_name("state.json"))
         .service(Service::planned("db", p.clone()))
         .service(Service::task("migrate", count).needs("db"))
         .build()
@@ -277,7 +285,7 @@ async fn an_unnamed_volume_another_container_mounts_by_name_is_left_with_its_dat
         if let Some(state) = state {
             mount_by_name(&p, &volume, state);
         }
-        let r = admin::reset(&d, "db", None).await;
+        let r = yes(&d).await;
         assert!(r.ok, "{state:?}: {}", r.error);
         println!("{state:?}: db {}", r.reset.unwrap().words().done(None));
         assert_eq!(names(&p).contains(&volume), state.is_some(), "{state:?}");
@@ -319,11 +327,11 @@ fn stack(dir: &Path, src: &str) -> Stack {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("doze.hcl"), src).unwrap();
     let p = planner(dir, src);
-    // The data folder the planner looks for the note in.
-    let data = p.want.resetting.parent().unwrap().parent().unwrap();
     let line = "echo began >> ran; if [ -e slow ]; then sleep 60; fi; echo ended >> ran";
     let migrate = TaskSpec::new(["/bin/sh", "-c", line], dir);
-    let e = Engine::builder("resetproof", data)
+    let e = Engine::builder("resetproof", dir.join("data"))
+        // Beside it the planner looks for the note.
+        .state_file(p.want.resetting.with_file_name("state.json"))
         .service(Service::planned("db", p.clone()))
         .service(Service::task("migrate", migrate).needs("db"))
         .build()
@@ -447,7 +455,7 @@ async fn a_reset_whose_daemon_is_killed_is_finished_by_the_next() {
         s.e.wake("migrate", Cause::Connection).await.unwrap();
         assert_eq!(s.ran().len(), ran + 2, "migrate did not run again");
         s.e.shutdown().await;
-        assert!(admin::reset(&s.d, "db", None).await.ok);
+        assert!(yes(&s.d).await.ok);
     }
     assert!(cut > 0, "every reset ended before the kill");
     let _ = std::fs::remove_dir_all(&dir);
@@ -477,7 +485,7 @@ async fn a_migration_at_work_is_stopped_and_runs_again() {
     s.e.wake("migrate", Cause::Connection).await.unwrap();
     assert_eq!(s.ran(), ["began", "began", "ended"]);
     s.e.shutdown().await;
-    assert!(admin::reset(&s.d, "db", None).await.ok);
+    assert!(yes(&s.d).await.ok);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -494,17 +502,17 @@ async fn another_folder_that_shares_the_container_refuses_the_reset() {
         r.config = other.to_string_lossy().into_owned();
     })
     .unwrap();
-    let r = admin::reset(&s.d, "db", None).await;
+    let r = yes(&s.d).await;
     println!("{}", r.error);
     assert!(!r.ok && r.error.contains("two"), "{}", r.error);
     s.has_its_row().await;
     // The other gives itself a name of its own.
     std::fs::write(&other, PLAIN.replace("resetproof", "resettwo")).unwrap();
-    let r = admin::reset(&s.d, "db", None).await;
+    let r = yes(&s.d).await;
     assert!(r.ok, "{}", r.error);
     s.is_new().await;
     s.e.shutdown().await;
-    assert!(admin::reset(&s.d, "db", None).await.ok);
+    assert!(yes(&s.d).await.ok);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -540,7 +548,7 @@ async fn a_set_that_changed_since_it_was_agreed_to_is_asked_for_again() {
     assert!(!left.iter().any(its), "{left:?}");
     s.is_new().await;
     s.e.shutdown().await;
-    assert!(admin::reset(&s.d, "db", None).await.ok);
+    assert!(yes(&s.d).await.ok);
 
     let s = stack(&dir, UNNAMED);
     s.marked().await;

@@ -1,14 +1,15 @@
 //! The resets an earlier daemon was stopped in the middle of, finished before anything can start: the person asked for
-//! an empty instance, and data half removed is not data to start on. Each left its note (`admin::resetting_note`).
+//! an empty instance, and data half removed is not data to start on. Each left its note (`crate::reset_note`).
 //!
 //! The rest of the stack does not wait for one that takes long (a containers engine that never answers, a very large
 //! folder): after a bound the stack starts without it. The deleting goes on, with its instance off and its name held, so
 //! that nothing can turn it on or reset it again under the work ([`hold`]).
 
 use crate::Daemon;
-use crate::admin::{not_reset, owed_of, resetting_note, wipe, write_note};
+use crate::admin::{not_reset, wipe};
 use crate::container::ContainerPlanner;
-use crate::container::reset::{NotReset, Owed};
+use crate::container::reset::NotReset;
+use crate::reset_note;
 use doze_control::ResetView;
 use doze_engine::Engine;
 use std::sync::Arc;
@@ -101,23 +102,15 @@ fn begin(
     name: &str,
     block: Option<Arc<ContainerPlanner>>,
 ) -> Option<tokio::task::JoinHandle<Finished>> {
-    let data = e.stack().cluster_dir(name);
-    let note = resetting_note(&data);
-    let owed = owed_of(&note)?;
-    if block.is_none() && owed.folder_done {
+    let owed = reset_note::read(&reset_note::of(e, name))?;
+    if !owed.in_the_way(block.is_some()) {
         // Said when it was found; the note only waits for the container to come back.
         return None;
     }
-    let agreed = block.as_ref().map(|p| owed.agreed(p.want(), &data));
+    let agreed = owed.agreed(&e.stack().cluster_dir(name));
     let (e, name) = (e.clone(), name.to_owned());
     Some(tokio::task::spawn_blocking(move || {
-        // Off is of one run of the daemon: in this one nobody turned it off, and a reset that takes this one up must
-        // not leave it so.
-        if owed.off {
-            let on = Owed { off: false, ..owed };
-            write_note(&note, &on).map_err(NotReset::midway)?;
-        }
-        let did = wipe(&e, &name, block.as_deref(), agreed.as_deref(), false)?;
+        let did = wipe(&e, &name, block.as_deref(), &agreed)?;
         Ok(match did {
             None => "its data is removed".to_owned(),
             Some(did) if block.is_some() => did.words().finished(),

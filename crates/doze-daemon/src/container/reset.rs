@@ -8,6 +8,7 @@
 //! | one so labelled that doze.hcl no longer names           | removed, and said to be so                  |
 //! | a volume labelled with this stack and no block          | removed, unless another block names it too  |
 //! | an unnamed volume of its container (an image's `VOLUME`)| removed, unless another container mounts it |
+//! | one labelled with this stack alone that no block names   | left: its name is no proof, and it is said  |
 //! | a volume with no stack label, or another stack's, or another block's | left                           |
 //! | a folder of this machine (`mount`)                      | left                                        |
 //! | its own volume, mounted by another container            | the reset is refused: nothing is removed    |
@@ -18,81 +19,39 @@
 //! can make a volume called `shop-db-data`). One made before volumes were labelled with their block carries the stack
 //! alone; its name says the block, except where two blocks of the stack spell the same one (`a-b` with `c`, `a` with
 //! `b-c`), and then it is left.
+//!
+//! A reset cut short may be finished after the stack was renamed. What its note names is judged by the names it was made
+//! under, which the note holds; what is there still and is not the block's to delete is left, and said.
 
 use super::request::{BLOCK_LABEL, STACK_LABEL, Want};
-use doze_containers_proto::control::{ContainerView, VolumeView};
+use crate::reset_note::Owed;
+use doze_containers_proto::control::{ContainerPhase, ContainerView, VolumeView};
 use doze_control::{ResetItemView, ResetView};
 use doze_runspec::Mount;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// What a reset will delete, written in the note that it is under way, so the daemon that finishes a reset cut short
-/// knows what a container already removed had. Any instance's note may say it was off; the rest is a container's.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Owed {
-    /// The volumes, by the engine's name.
-    pub(crate) volumes: Vec<String>,
-    /// The instance was turned off before the reset: one that is done puts it back as it was, and by then it is off
-    /// either way.
-    pub(crate) off: bool,
-    /// The folder is done with, and the instance has run since: it was a container when the reset began and is something
-    /// else now, so only the volumes are owed, for when it is a container again.
-    pub(crate) folder_done: bool,
-}
-
-impl Owed {
-    /// What the person who asked for the reset agreed to lose: the volumes the note names, the container and the
-    /// block's folder. A note that names no volume was written when there was none, or by a doze whose question named
-    /// none.
-    pub(crate) fn agreed(&self, want: &Want, data: &std::path::Path) -> Vec<String> {
-        let mut names = self.volumes.clone();
-        names.push(want.container.clone());
-        if !self.folder_done {
-            names.push(data.to_string_lossy().into_owned());
-        }
-        names
-    }
-
-    /// As the note holds it: `{"off":true,"volumes":["shop-db-data"]}`; nothing when there is nothing to say.
-    pub(crate) fn text(&self) -> String {
-        if *self == Owed::default() {
-            return String::new();
-        }
-        let mut v =
-            serde_json::Map::from_iter([("volumes".to_owned(), self.volumes.clone().into())]);
-        for (key, is) in [("off", self.off), ("folder_done", self.folder_done)] {
-            if is {
-                v.insert(key.to_owned(), true.into());
-            }
-        }
-        serde_json::Value::Object(v).to_string()
-    }
-
-    /// Reads a note. One that is empty or does not read owes nothing by name: what the engine has says the rest.
-    pub(crate) fn read(text: &str) -> Owed {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
-            return Owed::default();
-        };
-        let names = v.get("volumes").and_then(serde_json::Value::as_array);
-        let is = |key: &str| v.get(key).and_then(serde_json::Value::as_bool) == Some(true);
-        Owed {
-            volumes: names
-                .into_iter()
-                .flatten()
-                .filter_map(|n| n.as_str().map(str::to_owned))
-                .collect(),
-            off: is("off"),
-            folder_done: is("folder_done"),
-        }
-    }
+/// What the engine has that a reset looks at.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Has {
+    /// The container of the block's name, and those an earlier reset still owes.
+    pub(super) containers: Vec<ContainerView>,
+    /// Every volume.
+    pub(super) volumes: Vec<VolumeView>,
+    /// The stack names of an earlier reset that another project has now, each with what to say of it.
+    pub(super) elsewhere: BTreeMap<String, String>,
 }
 
 /// What the engine has of a block's, sorted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Found {
-    /// Its container's id.
-    pub(super) container: Option<String>,
+    /// The containers that go: id and name.
+    pub(super) containers: Vec<(String, String)>,
     pub(crate) deletes: Vec<ResetItemView>,
     pub(crate) leaves: Vec<ResetItemView>,
+    /// The same as a note holds it.
     pub(crate) owed: Owed,
+    /// Of what goes, what was made since doze started and never ran ([`never_ran`]): on no list, and no loss.
+    pub(crate) fresh: Vec<String>,
     /// It starts empty: nothing it writes to is left, where its old data could be.
     pub(crate) empty: bool,
 }
@@ -129,16 +88,21 @@ impl super::ContainerPlanner {
     }
 }
 
-/// What a reset of an instance that was a container, and is something else now, did: its `folder` went, and the volumes
-/// `owed` are left, for only a container's block is known to own them.
+/// What a reset of an instance that was a container, and is something else now, did: its `folder` went, and what is
+/// `owed` of the container is left, for the engine is asked only about a container's block.
 pub(crate) fn was_container(owed: &Owed, folder: Option<ResetItemView>) -> ResetView {
-    let left = |name: &String| {
-        ResetItemView::new("volume", name)
-            .because("of the container it was: doze deletes it when it is one again")
+    let left = |what: &'static str| {
+        move |name: &String| {
+            ResetItemView::new(what, name)
+                .because("of the container it was: doze deletes it when it is one again")
+        }
     };
+    let containers = owed.containers.iter().map(left("container"));
     ResetView {
         deletes: folder.into_iter().collect(),
-        leaves: owed.volumes.iter().map(left).collect(),
+        leaves: containers
+            .chain(owed.volumes.iter().map(left("volume")))
+            .collect(),
         empty: true,
         ..ResetView::default()
     }
@@ -159,80 +123,168 @@ enum Maker {
     Other(String),
 }
 
-/// Sorts what the engine has: `container` is the one of the block's name, `all` every volume, `owed` what an earlier
-/// reset that was cut short still has to remove, and what a person agreed to lose.
-pub(super) fn sort(
-    want: &Want,
-    container: Option<&ContainerView>,
-    all: &[VolumeView],
-    owed: &Owed,
-) -> Result<Found, Refusal> {
-    // Only what is proven to be the block's now is owed on: a name in the note may since be someone else's volume.
-    let mut out = Found::default();
-    out.owed.off = owed.off;
-    if let Some(c) = container {
-        if !made_by(&c.request.labels, want) {
-            return Err(Refusal::NotOurs(c.name.clone()));
-        }
-        out.container = Some(c.id.clone());
-        out.deletes.push(ResetItemView::new("container", &c.name));
-    }
-    let mut writes_to_left = false;
-    for name in &want.volumes {
-        let Some(v) = all.iter().find(|v| &v.name == name) else {
-            // Not made yet, or removed by a reset cut short: the next start makes it, empty.
-            continue;
-        };
-        match maker(v, want) {
-            Maker::ThisBlock => out.take(v, container, "")?,
-            Maker::Other(why) => {
-                writes_to_left |= writable(want, name);
-                out.leaves
-                    .push(ResetItemView::new("volume", name).because(why));
-            }
-        }
-    }
-    // Its data under a name it had before: left alone it would come back, with the old rows, when the name does.
-    let dropped = |v: &&VolumeView| {
-        !v.anonymous && made_by(&v.labels, want) && !want.volumes.contains(&v.name)
+/// Sorts what the engine has; `owed`: what an earlier reset that was cut short still has to remove, and what a person
+/// agreed to lose.
+pub(super) fn sort(want: &Want, has: &Has, owed: &Owed) -> Result<Found, Refusal> {
+    let mut s = Sorting {
+        want,
+        has,
+        owed,
+        out: Found {
+            owed: Owed::folder(),
+            ..Found::default()
+        },
     };
-    for v in all.iter().filter(dropped) {
-        out.take(v, container, "doze.hcl no longer names it")?;
-    }
-    for v in all.iter().filter(|v| unnamed_of(v, container, owed)) {
-        if other_user(v, container).is_some() {
-            out.leaves.push(
-                ResetItemView::new("unnamed volume", &v.name)
-                    .because("another container mounts it"),
-            );
-        } else {
-            out.take(v, container, "")?;
-        }
-    }
+    s.stacks();
+    s.containers()?;
+    let mut writes_to_left = s.its_volumes()?;
+    s.volumes_no_longer_named()?;
+    s.unnamed_volumes()?;
     for m in &want.request.mounts {
         if let Mount::Bind {
             source, read_only, ..
         } = m
         {
             writes_to_left |= !read_only;
-            out.leaves
-                .push(ResetItemView::new("folder", source).because("a folder of this machine"));
+            s.leave("folder", source, "a folder of this machine");
         }
     }
     // With nowhere else to write, what it wrote was in the container itself, which goes.
-    out.empty = !writes_to_left;
-    Ok(out)
+    s.out.empty = !writes_to_left;
+    Ok(s.out)
 }
 
-impl Found {
+struct Sorting<'a> {
+    want: &'a Want,
+    has: &'a Has,
+    owed: &'a Owed,
+    out: Found,
+}
+
+impl Sorting<'_> {
+    fn leave(&mut self, what: &str, name: &str, why: impl Into<String>) {
+        self.out
+            .leaves
+            .push(ResetItemView::new(what, name).because(why));
+    }
+
+    /// The stack names the note goes on by: this one's, and those of an earlier reset.
+    fn stacks(&mut self) {
+        let mut all = vec![self.want.stack.clone()];
+        all.extend(self.owed.stacks.iter().cloned());
+        let mut seen = BTreeSet::new();
+        all.retain(|s| seen.insert(s.clone()));
+        self.out.owed.stacks = all;
+    }
+
+    /// The block's container, and one an earlier reset owes under the name it had.
+    fn containers(&mut self) -> Result<(), Refusal> {
+        for c in &self.has.containers {
+            let ours = made_by(&c.request.labels, self.want);
+            if c.name == self.want.container && !ours {
+                return Err(Refusal::NotOurs(c.name.clone()));
+            }
+            if !ours && let Err(why) = self.owed_to(&c.request.labels, &c.name) {
+                self.leave("container", &c.name, why);
+                continue;
+            }
+            self.out.containers.push((c.id.clone(), c.name.clone()));
+            self.out
+                .deletes
+                .push(ResetItemView::new("container", &c.name));
+            self.out.owed.containers.push(c.name.clone());
+        }
+        Ok(())
+    }
+
+    /// The volumes the block names. `true`: one it writes to is left.
+    fn its_volumes(&mut self) -> Result<bool, Refusal> {
+        let mut writes_to_left = false;
+        for name in &self.want.volumes {
+            let Some(v) = self.has.volumes.iter().find(|v| &v.name == name) else {
+                // Not made yet, or removed by a reset cut short: the next start makes it, empty.
+                continue;
+            };
+            match maker(v, self.want) {
+                Maker::ThisBlock => self.take(v, "")?,
+                Maker::Other(why) => {
+                    writes_to_left |= writable(self.want, name);
+                    self.leave("volume", name, why);
+                }
+            }
+        }
+        Ok(writes_to_left)
+    }
+
+    /// Its data under a name it had before: left alone it would come back, with the old rows, when the name does. One
+    /// that is not proven to be the block's is left, and never in silence.
+    fn volumes_no_longer_named(&mut self) -> Result<(), Refusal> {
+        let has = self.has;
+        let unlisted = |v: &&VolumeView| !v.anonymous && !self.want.volumes.contains(&v.name);
+        for v in has.volumes.iter().filter(unlisted).collect::<Vec<_>>() {
+            if made_by(&v.labels, self.want) {
+                self.take(v, "doze.hcl no longer names it")?;
+            } else if self.owed.volumes.contains(&v.name) {
+                match self.owed_to(&v.labels, &v.name) {
+                    Ok(()) => self.take(v, "it is of a reset that was not finished")?,
+                    Err(why) => self.leave("volume", &v.name, why),
+                }
+            } else if self.may_be_its(v) {
+                self.leave(
+                    "volume",
+                    &v.name,
+                    "it does not say which block it was made for, and doze.hcl names it nowhere",
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Named as the block's are, by an older doze that wrote only the stack on a volume.
+    fn may_be_its(&self, v: &VolumeView) -> bool {
+        let start = format!("{}-", self.want.container);
+        v.labels.get(STACK_LABEL) == Some(&self.want.stack)
+            && !v.labels.contains_key(BLOCK_LABEL)
+            && !self.want.others.contains_key(&v.name)
+            && v.name.starts_with(&start)
+    }
+
+    /// Something an earlier reset owes under `name` is this block's still, going by the stack names it was made under;
+    /// `Err`: why not.
+    fn owed_to(&self, labels: &BTreeMap<String, String>, name: &str) -> Result<(), String> {
+        let Some(stack) = labels.get(STACK_LABEL) else {
+            return Err("not made by doze".into());
+        };
+        if !self.owed.stacks.contains(stack) {
+            return Err(format!("the stack {stack} made it"));
+        }
+        if let Some(why) = self.has.elsewhere.get(stack) {
+            return Err(why.clone());
+        }
+        match (labels.get(BLOCK_LABEL), self.want.others.get(name)) {
+            (Some(b), _) if *b != self.want.block => Err(format!("made for {b}")),
+            (None, Some(other)) => Err(format!("{other} names it too")),
+            _ => Ok(()),
+        }
+    }
+
+    fn unnamed_volumes(&mut self) -> Result<(), Refusal> {
+        for v in &self.has.volumes {
+            if !self.unnamed_of(v) {
+                continue;
+            }
+            if self.other_user(v).is_some() {
+                self.leave("unnamed volume", &v.name, "another container mounts it");
+            } else {
+                self.take(v, "")?;
+            }
+        }
+        Ok(())
+    }
+
     /// `v` is deleted, unless another container mounts it. `why`: what to say of one the block does not name.
-    fn take(
-        &mut self,
-        v: &VolumeView,
-        container: Option<&ContainerView>,
-        why: &str,
-    ) -> Result<(), Refusal> {
-        if let Some(by) = other_user(v, container) {
+    fn take(&mut self, v: &VolumeView, why: &str) -> Result<(), Refusal> {
+        if let Some(by) = self.other_user(v) {
             return Err(Refusal::InUse {
                 volume: v.name.clone(),
                 by: by.to_owned(),
@@ -243,13 +295,64 @@ impl Found {
         } else {
             "volume"
         };
-        self.deletes.push(ResetItemView {
+        self.out.deletes.push(ResetItemView {
             bytes: i64::try_from(v.bytes).unwrap_or(i64::MAX),
             why: why.to_owned(),
             ..ResetItemView::new(what, &v.name)
         });
-        self.owed.volumes.push(v.name.clone());
+        self.out.owed.volumes.push(v.name.clone());
         Ok(())
+    }
+
+    /// A container that mounts `v` and does not go.
+    fn other_user<'v>(&self, v: &'v VolumeView) -> Option<&'v str> {
+        let goes = |u: &str| {
+            let all = &self.out.containers;
+            all.iter().any(|(id, name)| id == u || name == u)
+        };
+        v.used_by.iter().map(String::as_str).find(|u| !goes(u))
+    }
+
+    /// `v` is an unnamed volume of a container that goes, or was when a reset that was cut short began, or when a person
+    /// was asked.
+    fn unnamed_of(&self, v: &VolumeView) -> bool {
+        let goes = |c: &ContainerView| self.out.containers.iter().any(|(id, _)| *id == c.id);
+        let mut its = self.has.containers.iter().filter(|c| goes(c));
+        v.anonymous && (its.any(|c| mounts(c, v)) || self.owed.volumes.contains(&v.name))
+    }
+}
+
+fn mounts(c: &ContainerView, v: &VolumeView) -> bool {
+    v.used_by.contains(&c.id)
+        || c.request
+            .mounts
+            .iter()
+            .any(|m| matches!(m, Mount::Volume { name: Some(n), .. } if *n == v.name))
+}
+
+/// Of what the engine has, what was made and never ran, so that nobody's data is in it: the block's container while it
+/// was never started, with its unnamed volumes, and the volumes this daemon made for it (`made`), which are empty until
+/// then. A volume that was there before is not among them, whoever's container mounts it now. `making`: the container
+/// is still to be made; one that was made and is not there any more may have run.
+pub(super) fn never_ran(
+    want: &Want,
+    has: &Has,
+    made: &BTreeSet<String>,
+    making: bool,
+) -> Vec<String> {
+    match has.containers.iter().find(|c| c.name == want.container) {
+        None if making => made.iter().cloned().collect(),
+        Some(c) if c.phase == ContainerPhase::Created && c.started_ms.is_none() => {
+            let its = has.volumes.iter().filter(|v| v.anonymous && mounts(c, v));
+            let unnamed = its.map(|v| v.name.clone());
+            let named = made.iter().cloned();
+            [c.name.clone()]
+                .into_iter()
+                .chain(unnamed)
+                .chain(named)
+                .collect()
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -260,32 +363,13 @@ fn made_by(labels: &std::collections::BTreeMap<String, String>, want: &Want) -> 
 /// Who made `v`, by its labels (the module doc's table).
 fn maker(v: &VolumeView, want: &Want) -> Maker {
     let (stack, block) = (v.labels.get(STACK_LABEL), v.labels.get(BLOCK_LABEL));
-    match (stack, block, want.rivals.get(&v.name)) {
+    match (stack, block, want.others.get(&v.name)) {
         (None, ..) => Maker::Other("not made by doze".into()),
         (Some(s), ..) if *s != want.stack => Maker::Other(format!("the stack {s} made it")),
         (_, Some(b), _) if *b != want.block => Maker::Other(format!("made for {b}")),
         (_, None, Some(rival)) => Maker::Other(format!("{rival} names it too")),
         _ => Maker::ThisBlock,
     }
-}
-
-/// A container that mounts `v` and is not the block's own.
-fn other_user<'a>(v: &'a VolumeView, container: Option<&ContainerView>) -> Option<&'a str> {
-    let own = |u: &str| container.is_some_and(|c| c.id == u || c.name == u);
-    v.used_by.iter().map(String::as_str).find(|u| !own(u))
-}
-
-/// `v` is an unnamed volume of the block's container, or was when a reset that was cut short began, or when a person
-/// was asked.
-fn unnamed_of(v: &VolumeView, container: Option<&ContainerView>, owed: &Owed) -> bool {
-    let mounted = |c: &ContainerView| {
-        c.request
-            .mounts
-            .iter()
-            .any(|m| matches!(m, Mount::Volume { name: Some(n), .. } if *n == v.name))
-            || v.used_by.contains(&c.id)
-    };
-    v.anonymous && (container.is_some_and(mounted) || owed.volumes.contains(&v.name))
 }
 
 /// The block mounts the volume `name` to write to it.

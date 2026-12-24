@@ -7,7 +7,7 @@ use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// The label naming the block a container was made from.
@@ -42,10 +42,10 @@ pub struct Want {
     pub ready_timeout: Duration,
     /// What its port carries (`protocol`): the port is published for each.
     pub protocol: Transport,
-    /// Of its volumes, those another block of the stack spells the same (`a-b` with `c`, `a` with `b-c`), with that
-    /// block: their name does not say whose they are (`reset.rs`).
-    pub(super) rivals: BTreeMap<String, String>,
-    /// The note that a reset of it is under way (`crate::admin::resetting_note`): while it is there nothing is made
+    /// The volumes the stack's other blocks name, each with its block. Two blocks can spell one name (`a-b` with `c`, `a`
+    /// with `b-c`), and then it does not say whose it is (`reset.rs`).
+    pub(super) others: BTreeMap<String, String>,
+    /// The note that a reset of it is under way (`crate::reset_note`): while it is there nothing is made
     /// or started for the block.
     pub(super) resetting: PathBuf,
 }
@@ -86,8 +86,8 @@ impl Want {
             ..ContainerRequest::default()
         };
         Want {
-            rivals: rivals(cfg, &stack, i, &volumes),
-            resetting: crate::admin::resetting_note(Path::new(&cfg.cluster_dir(&i.name))),
+            others: others(cfg, &stack, i),
+            resetting: crate::reset_note::path(&cfg.state_file(), &i.name),
             stack,
             block: i.name.clone(),
             container,
@@ -150,8 +150,8 @@ fn volume_names(stack: &str, i: &Instance, c: &Container) -> Vec<String> {
         .collect()
 }
 
-/// Of `volumes`, those another container block of the stack names too, with that block.
-fn rivals(cfg: &Config, stack: &str, i: &Instance, volumes: &[String]) -> BTreeMap<String, String> {
+/// The volumes the stack's other container blocks name, each with its block.
+fn others(cfg: &Config, stack: &str, i: &Instance) -> BTreeMap<String, String> {
     let others = cfg.instances.iter().filter(|o| o.name != i.name);
     others
         .filter_map(|o| Some((o, o.container()?)))
@@ -160,7 +160,6 @@ fn rivals(cfg: &Config, stack: &str, i: &Instance, volumes: &[String]) -> BTreeM
                 .into_iter()
                 .map(|v| (v, o.name.clone()))
         })
-        .filter(|(v, _)| volumes.contains(v))
         .collect()
 }
 

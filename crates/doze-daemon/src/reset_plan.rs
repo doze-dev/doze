@@ -3,9 +3,9 @@
 //! reset itself goes by (`container::reset`), so the question names what then goes. It wakes nothing.
 
 use crate::Daemon;
-use crate::admin::{owed_of, resetting_note};
 use crate::container::ContainerPlanner;
-use crate::container::reset::{Found, Owed};
+use crate::container::reset::Found;
+use crate::reset_note;
 use doze_control::{ResetItemView, ResetView, Response, fault};
 use doze_engine::tasks::RanAgainst;
 use std::path::Path;
@@ -21,22 +21,37 @@ pub(crate) async fn answer(d: &Daemon, name: &str) -> Response {
     }
     Response {
         ok: true,
-        reset: Some(of(d, name).await),
+        reset: Some(of(d, name).await.view),
         ..Response::default()
     }
 }
 
+/// A plan, and what of it nobody has to have agreed to.
+pub(crate) struct Plan {
+    pub(crate) view: ResetView,
+    /// What was made since doze started and never ran ([`Found`]).
+    pub(crate) fresh: Vec<String>,
+}
+
+impl From<ResetView> for Plan {
+    fn from(view: ResetView) -> Plan {
+        let fresh = Vec::new();
+        Plan { view, fresh }
+    }
+}
+
 /// What a reset of `name` would do now.
-pub(crate) async fn of(d: &Daemon, name: &str) -> ResetView {
+pub(crate) async fn of(d: &Daemon, name: &str) -> Plan {
     let data = d.engine().stack().cluster_dir(name);
     let Some(block) = d.container(name) else {
-        return folder_only(&data);
+        return folder_only(&data).into();
     };
+    let note = reset_note::of(d.engine(), name);
     let (e, its) = (d.engine().clone(), name.to_owned());
     // The engine is asked over its socket, and files are read: on a blocking thread.
-    d.heavy(move || of_container(&block, &data, &Tasks::of(&e, &its)))
+    d.heavy(move || of_container(&block, &data, &note, &Tasks::of(&e, &its)))
         .await
-        .unwrap_or_else(refused)
+        .unwrap_or_else(|why| refused(why).into())
 }
 
 /// The same of `name` in `cfg`, for a caller with no daemon to ask. `None`: no such instance.
@@ -59,23 +74,30 @@ pub fn declared(cfg: &doze_config::Config, name: &str) -> Option<ResetView> {
             awake: Vec::new(),
         })
         .map_err(|err| no_record(&err));
-    Some(of_container(&block, &data, &tasks))
+    let note = reset_note::path(&cfg.state_file(), name);
+    Some(of_container(&block, &data, &note, &tasks).view)
 }
 
-fn of_container(block: &ContainerPlanner, data: &Path, tasks: &Result<Tasks, String>) -> ResetView {
+fn of_container(
+    block: &ContainerPlanner,
+    data: &Path,
+    note: &Path,
+    tasks: &Result<Tasks, String>,
+) -> Plan {
     let tasks = match tasks {
         Ok(tasks) => tasks,
-        Err(why) => return refused(why.clone()),
+        Err(why) => return refused(why.clone()).into(),
     };
-    let owed: Owed = owed_of(&resetting_note(data)).unwrap_or_default();
+    let owed = reset_note::read(note).unwrap_or_default();
     match block.reset_plan(&owed) {
         Ok(found) => {
-            let mut v = view(found);
-            v.deletes.extend(folder_held(data));
-            tasks.put(&mut v);
-            v
+            let fresh = found.fresh.clone();
+            let mut view = view(found);
+            view.deletes.extend(folder_held(data));
+            tasks.put(&mut view);
+            Plan { view, fresh }
         }
-        Err(why) => refused(why),
+        Err(why) => refused(why).into(),
     }
 }
 
@@ -143,13 +165,17 @@ pub(crate) fn view(found: Found) -> ResetView {
 }
 
 /// Why nothing is deleted when some of `deletes` is not in what the person `agreed` to (the list was made a moment
-/// before, and doze may have made the container again since). `None`: all of it is, or no list was sent.
-pub(crate) fn not_agreed(deletes: &[ResetItemView], agreed: Option<&[String]>) -> Option<String> {
-    let agreed = agreed?;
+/// before, and doze may have made the container again since). `None`: all of it is. `fresh`: what was made since and
+/// never ran, which is no loss; a daemon started for this very reset makes the container before it is asked.
+pub(crate) fn not_agreed(
+    deletes: &[ResetItemView],
+    agreed: &[String],
+    fresh: &[String],
+) -> Option<String> {
     let more = ResetView {
         deletes: deletes
             .iter()
-            .filter(|i| !agreed.contains(&i.name))
+            .filter(|i| !agreed.contains(&i.name) && !fresh.contains(&i.name))
             .cloned()
             .collect(),
         ..ResetView::default()

@@ -238,6 +238,10 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
     let doing = if off { "turned off" } else { "turned on" };
     let _held = d.claim(name, doing).map_err(Error::Failed)?;
     d.engine().set_off(name, off).await?;
+    // Of one that a reset left half done: what the person says now is what it goes back to.
+    if let Some(before) = crate::lock(&d.inner.before_reset).get_mut(name) {
+        *before = off;
+    }
     if off {
         return checked(d, name, Asked::Off).await;
     }

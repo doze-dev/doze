@@ -4,7 +4,8 @@
 
 use crate::Daemon;
 use crate::container::ContainerPlanner;
-use crate::container::reset::{Found, NotReset, Owed, was_container};
+use crate::container::reset::{Found, NotReset, was_container};
+use crate::reset_note::{self, Owed};
 use doze_control::{ActionView, ResetView, ResourceView, Response, fault};
 use doze_engine::modules::ModuleInstance;
 use std::sync::Arc;
@@ -44,8 +45,8 @@ pub(crate) struct KeptOff<T> {
 
 /// Whether [`while_kept_off`] puts the instance back when its work ends.
 pub(crate) struct OffRule<T> {
-    /// It was off before, and is left so: [`off_now`], or what a note of earlier work says.
-    pub(crate) was_off: fn(&doze_engine::Engine, &str) -> bool,
+    /// It was off before, and is left so: [`off_now`], or [`off_before`] a reset.
+    pub(crate) was_off: fn(&Daemon, &str) -> bool,
     /// Of what the work made, whether it may go back.
     pub(crate) back: fn(&T) -> bool,
 }
@@ -74,10 +75,11 @@ where
     T: Send + 'static,
 {
     let held = d.claim(name, doing)?;
-    let (e, owned) = (d.engine().clone(), name.to_owned());
+    let (d, owned) = (d.clone(), name.to_owned());
     let job = tokio::spawn(async move {
         let (_held, name) = (held, owned);
-        let was_off = (rule.was_off)(&e, &name);
+        let e = d.engine().clone();
+        let was_off = (rule.was_off)(&d, &name);
         // For a task that ends without reaching its last lines (its work panicked).
         let mut guard = PutBack {
             engine: e.clone(),
@@ -105,15 +107,28 @@ where
 }
 
 /// `name` is turned off.
-fn off_now(e: &doze_engine::Engine, name: &str) -> bool {
-    e.get(name).is_some_and(|i| i.off)
+fn off_now(d: &Daemon, name: &str) -> bool {
+    d.engine().get(name).is_some_and(|i| i.off)
 }
 
-/// `name` was turned off before its reset: a reset that failed left it off, and its note says how it was before that.
-fn off_before(e: &doze_engine::Engine, name: &str) -> bool {
-    match owed_of(&resetting_note(&e.stack().cluster_dir(name))) {
-        Some(owed) if !owed.folder_done => owed.off,
-        _ => off_now(e, name),
+/// `name` was turned off before its reset. One that a reset left off, for it failed, was as that reset found it; one that
+/// this daemon could not finish at its start was on, for off is of one run of a daemon.
+fn off_before(d: &Daemon, name: &str) -> bool {
+    let owed = || {
+        let owed = reset_note::read(&reset_note::of(d.engine(), name));
+        owed.is_some_and(|o| o.in_the_way(d.container(name).is_some()))
+    };
+    let before = crate::lock(&d.inner.before_reset).get(name).copied();
+    off_now(d, name) && before.unwrap_or_else(|| !owed())
+}
+
+/// Keeps how `name` was while a reset of it is half done (`made`), for the one that finishes it.
+fn keep_before(d: &Daemon, name: &str, was_off: bool, made: &Result<Option<ResetView>, NotReset>) {
+    let mut all = crate::lock(&d.inner.before_reset);
+    if whole(made) {
+        all.remove(name);
+    } else {
+        all.insert(name.to_owned(), was_off);
     }
 }
 
@@ -151,17 +166,19 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
         return not_declared(name);
     }
     let block = d.container(name);
-    if let (Some(block), Some(names)) = (&block, &agreed) {
-        block.agreed_to(names);
-    }
-    // Asked before it is stopped: one that cannot be reset is left running.
-    let mut plan = crate::reset_plan::of(d, name).await;
-    if let Some(why) = crate::reset_plan::not_agreed(&plan.deletes, agreed.as_deref()) {
-        plan.refused = why;
-    }
-    if !plan.refused.is_empty() && !resetting_note(&d.engine().stack().cluster_dir(name)).is_file()
-    {
-        return failed(nothing_removed(name, &plan.refused), "");
+    let agreed = match (&block, agreed) {
+        (Some(_), None) => return failed(nothing_removed(name, NO_LIST), ""),
+        (_, agreed) => agreed.unwrap_or_default(),
+    };
+    if let Some(block) = &block {
+        block.agreed_to(&agreed);
+        // Asked before it is stopped: one that cannot be reset is left running.
+        let plan = crate::reset_plan::of(d, name).await;
+        let more = crate::reset_plan::not_agreed(&plan.view.deletes, &agreed, &plan.fresh);
+        let refused = more.unwrap_or(plan.view.refused);
+        if !refused.is_empty() && !reset_note::of(d.engine(), name).is_file() {
+            return failed(nothing_removed(name, &refused), "");
+        }
     }
     let (owned, its) = (d.clone(), name.to_owned());
     let its_tasks = {
@@ -180,11 +197,13 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
         // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
-        let e = owned.engine().clone();
+        let (e, name) = (owned.engine().clone(), its.clone());
         let wiped = owned
-            .heavy(move || wipe(&e, &its, block.as_deref(), agreed.as_deref(), was_off))
+            .heavy(move || wipe(&e, &name, block.as_deref(), &agreed))
             .await;
-        wiped.map_err(NotReset::midway).and_then(|w| w)
+        let made = wiped.map_err(NotReset::midway).and_then(|w| w);
+        keep_before(&owned, &its, was_off, &made);
+        made
     };
     match while_kept_off(d, name, "reset", rule, its_tasks, work).await {
         Err(err) => failed(err, ""),
@@ -206,6 +225,10 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
         }
     }
 }
+
+/// What to say to a client whose reset of a container names nothing: one from before the names were asked for shows a
+/// person no list, and what goes may be more than they think.
+const NO_LIST: &str = "the doze that asked did not say which of its container and volumes may go, as an older doze does not: update doze (the command line and the app), and ask again";
 
 /// Nothing is half deleted: the reset finished, or never began.
 fn whole(made: &Result<Option<ResetView>, NotReset>) -> bool {
@@ -236,44 +259,6 @@ pub(crate) fn not_reset(name: &str, why: &str) -> String {
     format!(
         "{why}. {name:?} stays turned off so that nothing starts on what is left of its data: run `doze reset {name}` again, which puts it back as it was"
     )
-}
-
-/// The note a reset leaves beside an instance's data folder (`<data folder>.resetting`) from before it removes
-/// anything until everything is removed: an empty file, or for a container what it owes ([`Owed`]). A daemon stopped
-/// in the middle of a reset leaves it, and the next daemon finishes the reset before anything can start
-/// (`crate::resets_owed`): the user asked for an empty instance, and data half removed is not data to start on.
-pub(crate) fn resetting_note(data: &std::path::Path) -> std::path::PathBuf {
-    let mut note = data.as_os_str().to_owned();
-    note.push(".resetting");
-    note.into()
-}
-
-/// What the note says an earlier reset still has to delete; `None`: no reset is under way.
-pub(crate) fn owed_of(note: &std::path::Path) -> Option<Owed> {
-    match std::fs::read_to_string(note) {
-        Ok(text) => Some(Owed::read(&text)),
-        Err(_) => note.is_file().then(Owed::default),
-    }
-}
-
-/// Writes the note whole or not at all (a file beside it, renamed over it): one that is there already names what was
-/// deleted before, and must not be lost to a crash here.
-pub(crate) fn write_note(note: &std::path::Path, owed: &Owed) -> Result<(), String> {
-    let write = || {
-        if let Some(dir) = note.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let mut new = note.as_os_str().to_owned();
-        new.push(".new");
-        let mut f = std::fs::File::create(&new)?;
-        std::io::Write::write_all(&mut f, owed.text().as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&new, note)
-    };
-    write().map_err(|err: std::io::Error| {
-        format!("{} could not be written first ({err})", note.display())
-    })
 }
 
 /// Waits, for at most `bound`, until no instance is being reset, migrated, added or removed, and says what it waits
@@ -323,57 +308,57 @@ fn migrating_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
 
 /// Removes `name`'s container and its volumes (`container`, when it is a container block), its data and run folders and
 /// the note of an unfinished migrate, and has the tasks that need new data run again, all between writing and removing
-/// the note that a reset is under way. Answers what it did to a container. `agreed`: nothing else of a container's is
-/// deleted. `was_off`: how it was before, kept in the note for a reset that takes this one up. It blocks.
+/// the note that a reset is under way (`crate::reset_note`). Answers what it did to a container. `agreed`: nothing else
+/// of a container's is deleted. It blocks.
 pub(crate) fn wipe(
     e: &doze_engine::Engine,
     name: &str,
     container: Option<&ContainerPlanner>,
-    agreed: Option<&[String]>,
-    was_off: bool,
+    agreed: &[String],
 ) -> Result<Option<ResetView>, NotReset> {
     let data = e.stack().cluster_dir(name);
-    let note = resetting_note(&data);
-    let earlier = owed_of(&note);
-    let owed = Owed {
-        off: was_off,
-        ..earlier.clone().unwrap_or_default()
-    };
+    let note = reset_note::of(e, name);
+    let earlier = reset_note::read(&note);
     // One an earlier reset left half done is still that, however early this one ends.
+    let half = |o: &Owed| o.in_the_way(container.is_some());
     let begun = |not: NotReset| NotReset {
-        begun: not.begun || earlier.as_ref().is_some_and(|o| !o.folder_done),
+        begun: not.begun || earlier.as_ref().is_some_and(half),
         ..not
     };
+    // The folder is owed from here, whatever an earlier note says of it: it has filled since.
+    let owed = Owed {
+        folder: true,
+        ..earlier.clone().unwrap_or_default()
+    };
     // What its container's reset owes, when it was one and is something else now.
-    let of_container = container.is_none() && !owed.volumes.is_empty();
-    let folder = (container.is_some() || of_container)
+    let waits = (container.is_none() && owed.of_container()).then_some(&owed);
+    let folder = (container.is_some() || waits.is_some())
         .then(|| crate::reset_plan::folder_held(&data))
         .flatten();
     // The last look before anything goes: what it found is what is deleted.
     let mut begin = |found: &Found| {
         crate::reset_plan::Tasks::of(e, name)?;
         let deletes: Vec<_> = found.deletes.iter().chain(&folder).cloned().collect();
-        match crate::reset_plan::not_agreed(&deletes, agreed) {
+        match crate::reset_plan::not_agreed(&deletes, agreed, &found.fresh) {
             Some(why) => Err(why),
-            None => write_note(&note, &found.owed),
+            None => reset_note::write(&note, &found.owed),
         }
     };
     let mut did = match container {
-        None if of_container => {
-            let readable = crate::reset_plan::Tasks::of(e, name);
-            readable
-                .and_then(|_| write_note(&note, &owed))
-                .map_err(|why| begun(NotReset::before(why)))?;
-            Some(was_container(&owed, folder))
-        }
-        None => {
-            write_note(&note, &owed).map_err(|why| begun(NotReset::before(why)))?;
-            None
-        }
         Some(p) => {
             let mut plan = crate::reset_plan::view(p.reset(&owed, &mut begin).map_err(begun)?);
             plan.deletes.extend(folder);
             Some(plan)
+        }
+        None => {
+            let readable = match waits {
+                Some(_) => crate::reset_plan::Tasks::of(e, name).map(|_| ()),
+                None => Ok(()),
+            };
+            readable
+                .and_then(|()| reset_note::write(&note, &owed))
+                .map_err(|why| begun(NotReset::before(why)))?;
+            waits.map(|owed| was_container(owed, folder))
         }
     };
     remove_folders(&e.stack(), name).map_err(NotReset::midway)?;
@@ -383,30 +368,13 @@ pub(crate) fn wipe(
     if e.is_task(name) {
         e.set_task_record(name, None);
     }
-    close_note(&note, of_container.then_some(&owed))
+    reset_note::close(&note, waits)
         .map_err(|err| {
             NotReset::midway(format!(
                 "the data of {name:?} is removed, but not the note that a reset is under way: {err}"
             ))
         })
         .map(|()| did)
-}
-
-/// Last: with the note gone the reset is done, and the instance starts empty. One that `owes` its container's volumes
-/// still keeps it, for them alone.
-fn close_note(note: &std::path::Path, owes: Option<&Owed>) -> Result<(), String> {
-    if let Some(owed) = owes {
-        let only = Owed {
-            off: false,
-            folder_done: true,
-            ..owed.clone()
-        };
-        return write_note(note, &only);
-    }
-    match std::fs::remove_file(note) {
-        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.to_string()),
-        _ => Ok(()),
-    }
 }
 
 /// Has the tasks that ran against the data of `name` run again, when it starts empty, and says in `plan` which. When it

@@ -12,6 +12,18 @@ use std::path::{Path, PathBuf};
 
 /// Why a reset of `want`, declared in the folder `dir`, is refused: another project under doze's `home` shares it.
 pub(super) fn refusal(home: &Path, dir: &Path, want: &Want) -> Option<String> {
+    Some(other(home, dir, &want.stack, &want.block)?.refuses(want))
+}
+
+/// Another project's folder with the same stack name.
+pub(super) struct Other {
+    folder: PathBuf,
+    /// Its doze.hcl reads and declares the container; else only its name is known, from when it last ran.
+    declares: bool,
+}
+
+/// The project in another folder than `dir` whose container `block` is the one of the stack `stack`.
+pub(super) fn other(home: &Path, dir: &Path, stack: &str, block: &str) -> Option<Other> {
     let here = real(dir);
     doze_projects::list(home).into_iter().find_map(|p| {
         let config = PathBuf::from(&p.config);
@@ -19,26 +31,43 @@ pub(super) fn refusal(home: &Path, dir: &Path, want: &Want) -> Option<String> {
         if real(folder) == here {
             return None;
         }
-        let shares = match read(&config) {
+        let (shares, declares) = match read(&config) {
             Ok(cfg) => {
                 let its =
-                    |i: &doze_config::Instance| i.name == want.block && i.kind() == Kind::Container;
-                cfg.stack() == want.stack && cfg.instances.iter().any(its)
+                    |i: &doze_config::Instance| i.name == block && i.kind() == Kind::Container;
+                (cfg.stack() == stack && cfg.instances.iter().any(its), true)
             }
             // What it declares is not known: the stack name it last ran under decides.
-            Err(_) => p.name == want.stack,
+            Err(_) => (p.name == stack, false),
         };
-        shares.then(|| said(folder, want))
+        shares.then(|| Other {
+            folder: folder.to_path_buf(),
+            declares,
+        })
     })
 }
 
-fn said(other: &Path, want: &Want) -> String {
-    format!(
-        "the project in {} has the same stack name, {}, so the two share the container {} and its volumes, and its data would go too: give one of them a name of its own with `stack = \"…\"` in its doze.hcl",
-        other.display(),
-        want.stack,
-        want.container,
-    )
+impl Other {
+    fn refuses(&self, want: &Want) -> String {
+        let (folder, stack, container) = (self.folder.display(), &want.stack, &want.container);
+        let way = "give one of them a name of its own with `stack = \"…\"` in its doze.hcl";
+        if self.declares {
+            return format!(
+                "the project in {folder} has the same stack name, {stack}, so the two share the container {container} and its volumes, and its data would go too: {way}"
+            );
+        }
+        format!(
+            "the project in {folder} last ran with the same stack name, {stack}, and its doze.hcl does not read now, so it may share the container {container} and its volumes: mend that file, or {way}"
+        )
+    }
+
+    /// Why what was made under the name `stack` is left.
+    pub(super) fn has_it(&self, stack: &str) -> String {
+        format!(
+            "the project in {} has the stack name {stack} now",
+            self.folder.display()
+        )
+    }
 }
 
 /// Its shape: what it declares, with nothing fetched or started.

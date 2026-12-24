@@ -9,17 +9,12 @@
 //! block's only while its container is there, and doze makes that again by itself when the block changes.
 
 use super::engine::{all_volumes, connect_within, inspect, said};
-use super::reset::{Found, NotReset, Owed, Refusal, sort};
-use super::{ContainerPlanner, STOP_GRACE_SECS, Want};
+use super::reset::{Found, Has, NotReset, Refusal, never_ran, sort};
+use super::{ContainerPlanner, STOP_GRACE_SECS};
+use crate::reset_note::Owed;
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
 use doze_containers_proto::control::Op;
-use std::time::Duration;
-
-/// How long the engine may say nothing to one request of a reset. It answers each when it is done, so this is more than
-/// a container's stop, or the removal of a large volume in a VM that had to wake, takes; one that never answers must not
-/// hold the name, and every later reset of it, for good.
-const SAYS_WITHIN: Duration = Duration::from_secs(60);
 
 impl ContainerPlanner {
     /// What a reset would delete and leave now; it changes nothing and wakes nothing. `owed`: what a reset cut short
@@ -43,13 +38,36 @@ impl ContainerPlanner {
         let mut owed = owed.clone();
         owed.volumes
             .extend(crate::lock(&self.agreed).iter().cloned());
-        let mut c = connect_within(&self.socket, SAYS_WITHIN)?;
-        let container = inspect(&mut c, &self.want.container)?;
-        let all = all_volumes(&mut c)?;
-        match sort(&self.want, container.as_ref(), &all, &owed) {
-            Ok(found) => Ok((c, found)),
+        let mut c = connect_within(&self.socket, self.says_within)?;
+        let making = self.prepared().is_none();
+        let has = self.has(&mut c, &owed)?;
+        match sort(&self.want, &has, &owed) {
+            Ok(mut found) => {
+                found.fresh = never_ran(&self.want, &has, &crate::lock(&self.made), making);
+                Ok((c, found))
+            }
             Err(refusal) => Err(refused(&mut c, &refusal)),
         }
+    }
+
+    /// What the engine has: its volumes, the block's container, and any other that `owed` names.
+    fn has(&self, c: &mut Client, owed: &Owed) -> Result<Has, String> {
+        let mut containers = Vec::new();
+        let its = &self.want.container;
+        let named = owed.containers.iter().filter(|n| *n != its);
+        for name in [its].into_iter().chain(named) {
+            containers.extend(inspect(c, name)?);
+        }
+        let old = owed.stacks.iter().filter(|s| **s != self.want.stack);
+        let elsewhere = old.filter_map(|s| {
+            let other = super::namesake::other(&self.home, &self.dir, s, &self.want.block)?;
+            Some((s.clone(), other.has_it(s)))
+        });
+        Ok(Has {
+            volumes: all_volumes(c)?,
+            containers,
+            elsewhere: elsewhere.collect(),
+        })
     }
 
     /// Deletes the container and the volumes that are the block's, and answers what went and what was left. `begin` is
@@ -62,37 +80,39 @@ impl ContainerPlanner {
         begin: &mut dyn FnMut(&Found) -> Result<(), String>,
     ) -> Result<Found, NotReset> {
         // Held to the end: `prepare` waits here, and one that was making the container ends first.
-        let mut ready = crate::lock(&self.ready);
+        let _held = crate::lock(&self.work);
         let (mut c, found) = self.look(owed).map_err(NotReset::before)?;
         begin(&found).map_err(NotReset::before)?;
-        *ready = None;
-        delete(&mut c, &self.want, &found).map_err(NotReset::midway)?;
+        *crate::lock(&self.ready) = None;
+        crate::lock(&self.made).clear();
+        delete(&mut c, &found).map_err(NotReset::midway)?;
         self.heard(super::truth::Seen::Gone);
         crate::lock(&self.agreed).clear();
         Ok(found)
     }
 }
 
-/// The container stopped and removed, then its volumes, then a look that they are gone.
-fn delete(c: &mut Client, want: &Want, found: &Found) -> Result<(), String> {
-    if let Some(id) = &found.container {
+/// Each container stopped and removed, then its volumes, then a look that they are gone.
+fn delete(c: &mut Client, found: &Found) -> Result<(), String> {
+    for (id, name) in &found.containers {
         // Stopped first, so a database closes its files and nothing writes while it goes.
         let stop = Op::ContainerStop {
             container: id.clone(),
             grace_secs: Some(STOP_GRACE_SECS),
         };
-        unless_gone(c, stop, || format!("stopping {}", want.container))?;
+        unless_gone(c, stop, &format!("stopping {name}"), "")?;
         // Its unnamed volumes are not left to the engine: it would take one that another container mounts by name.
         let remove = Op::ContainerRemove {
             container: id.clone(),
             force: true,
             volumes: false,
         };
-        unless_gone(c, remove, || format!("removing {}", want.container))?;
+        unless_gone(c, remove, &format!("removing {name}"), "")?;
     }
     for name in &found.owed.volumes {
         let op = Op::VolumeRemove { name: name.clone() };
-        unless_gone(c, op, || format!("volume {name} was not removed"))?;
+        let unknown = format!("it is not known whether the volume {name} was removed");
+        unless_gone(c, op, &format!("volume {name} was not removed"), &unknown)?;
     }
     if found.owed.volumes.is_empty() {
         return Ok(());
@@ -112,12 +132,14 @@ fn delete(c: &mut Client, want: &Want, found: &Found) -> Result<(), String> {
     }
 }
 
-/// Asks for `op`; one with nothing left to do (already stopped, no such container or volume) is done.
-fn unless_gone(c: &mut Client, op: Op, doing: impl Fn() -> String) -> Result<(), String> {
+/// Asks for `op`; one with nothing left to do (already stopped, no such container or volume) is done. `failed`: what a
+/// refusal means. `unknown`: what is said when the engine is not heard any more, for it may do it all the same.
+fn unless_gone(c: &mut Client, op: Op, failed: &str, unknown: &str) -> Result<(), String> {
     match c.call(op) {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),
-        Err(f) => Err(said(&doing(), &f)),
+        Err(f) if c.is_lost() && !unknown.is_empty() => Err(said(unknown, &f)),
+        Err(f) => Err(said(failed, &f)),
     }
 }
 

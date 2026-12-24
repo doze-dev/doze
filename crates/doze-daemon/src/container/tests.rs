@@ -85,7 +85,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         ]),
     )
     .unwrap();
-    let p: Prepared = ensure(fake.socket(), &w).unwrap();
+    let p: Prepared = ensure(fake.socket(), &w, &Default::default()).unwrap();
     assert_eq!(
         fake.ops(),
         [
@@ -134,7 +134,7 @@ fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
         "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "phase": "exited", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]});
     let fake = FakeEngine::start(&s.0.join("run"), &script(&[&view.to_string()])).unwrap();
-    let p = ensure(fake.socket(), &w).unwrap();
+    let p = ensure(fake.socket(), &w, &Default::default()).unwrap();
     assert_eq!(p.private_port, Some(41234));
     assert_eq!(
         fake.ops(),
@@ -171,7 +171,7 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
         ]),
     )
     .unwrap();
-    ensure(fake.socket(), &w).unwrap();
+    ensure(fake.socket(), &w, &Default::default()).unwrap();
     assert_eq!(
         fake.ops(),
         [
@@ -195,7 +195,12 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
 fn no_engine_is_said_with_where_it_was_looked_for() {
     let s = Scratch::new("none");
     let w = want(&s.0, BLOCK);
-    let e = ensure(&s.0.join("run").join("engine.sock"), &w).unwrap_err();
+    let e = ensure(
+        &s.0.join("run").join("engine.sock"),
+        &w,
+        &Default::default(),
+    )
+    .unwrap_err();
     assert!(
         e.contains("the containers engine does not answer at"),
         "{e}"
@@ -212,6 +217,9 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         home: s.0.join("home"),
         dir: PathBuf::new(),
         agreed: Default::default(),
+        work: Default::default(),
+        made: Default::default(),
+        says_within: std::time::Duration::from_secs(1),
         program: "/bin/doze".into(),
         ready: Default::default(),
         seen: Default::default(),
@@ -254,6 +262,9 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
             home: home.clone(),
             dir: PathBuf::new(),
             agreed: Default::default(),
+            work: Default::default(),
+            made: Default::default(),
+            says_within: std::time::Duration::from_secs(1),
             program: "/bin/doze".into(),
             ready: Default::default(),
             seen: Default::default(),

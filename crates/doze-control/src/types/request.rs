@@ -91,7 +91,7 @@ pub struct Request {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, String>,
     /// `reset` of a container: what the person agreed to lose, by the names `resetplan` gave. With them, the daemon
-    /// refuses to delete anything else; a client from before this sends none, and is not held to a list.
+    /// deletes nothing else (but what it made itself and never ran), and without them nothing at all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agreed: Option<Vec<String>>,
     /// `admin`: the client knows forms, so `values` is what the form sent even when empty (every field left blank).

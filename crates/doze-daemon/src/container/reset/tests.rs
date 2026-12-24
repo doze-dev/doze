@@ -53,6 +53,24 @@ fn own() -> ContainerView {
     container(&labels("shop", "db"), &drawn)
 }
 
+/// The sorting of one container (or none) and `all` volumes, no stack name of the note being another project's.
+fn sort(
+    want: &Want,
+    c: Option<&ContainerView>,
+    all: &[VolumeView],
+    owed: &Owed,
+) -> Result<Found, Refusal> {
+    super::sort(want, &has(c, all), owed)
+}
+
+fn has(c: Option<&ContainerView>, all: &[VolumeView]) -> Has {
+    Has {
+        containers: c.cloned().into_iter().collect(),
+        volumes: all.to_vec(),
+        ..Has::default()
+    }
+}
+
 fn names(all: &[ResetItemView]) -> Vec<(&str, &str)> {
     all.iter()
         .map(|i| (i.name.as_str(), i.why.as_str()))
@@ -108,7 +126,9 @@ fn a_volume_doze_hcl_no_longer_names_goes_and_is_said_to() {
         ]
     );
     assert_eq!(got.owed.volumes, ["shop-db-data", "shop-db-old"]);
-    assert!(got.leaves.is_empty());
+    // It may be db's, but only its name says so: left, and not in silence.
+    let why = "it does not say which block it was made for, and doze.hcl names it nowhere";
+    assert_eq!(names(&got.leaves), [("shop-db-older", why)]);
 }
 
 /// `a-b` with `c` and `a` with `b-c` make one name: with no block on the volume, neither may take it.
@@ -196,8 +216,8 @@ fn a_volume_in_use_elsewhere_or_a_container_of_another_maker_refuses_the_whole_r
 fn a_reset_taken_up_again_deletes_what_the_note_names_and_is_still_the_blocks() {
     let owed = Owed {
         volumes: vec![DRAWN.into(), "shop-db-old".into(), "shop-db-data".into()],
-        off: true,
-        ..Owed::default()
+        stacks: vec!["shop".into()],
+        ..Owed::folder()
     };
     let all = [
         volume(DRAWN, &json!({}), &[]),
@@ -213,26 +233,99 @@ fn a_reset_taken_up_again_deletes_what_the_note_names_and_is_still_the_blocks() 
         [("shop-db-data", "the stack market made it")]
     );
     // The block writes to the other's volume, whose data stays.
-    assert!(!got.empty && got.owed.off);
+    assert!(!got.empty);
 }
 
+/// The reset was cut short, and the stack has another name since: what the note names is judged by the name it was made
+/// under. What is there and is not deleted is said, whatever keeps it.
 #[test]
-fn a_note_reads_back_and_an_empty_or_broken_one_owes_nothing_by_name() {
+fn a_note_made_under_another_stack_name_is_judged_by_that_name() {
+    let renamed = Want {
+        stack: "store".into(),
+        container: "store-db".into(),
+        volumes: vec!["store-db-data".into()],
+        ..with("")
+    };
     let owed = Owed {
-        volumes: vec!["a".into(), "b".into()],
-        off: true,
-        ..Owed::default()
+        containers: vec!["shop-db".into()],
+        volumes: vec!["shop-db-data".into(), "shop-db-old".into()],
+        stacks: vec!["shop".into()],
+        ..Owed::folder()
     };
-    assert_eq!(Owed::read(&owed.text()), owed);
-    assert_eq!(owed.text(), r#"{"off":true,"volumes":["a","b"]}"#);
-    let done = Owed {
-        off: false,
-        folder_done: true,
-        ..owed
+    // One from before volumes said their block: the note is the proof that it was judged db's.
+    let all = [
+        volume("shop-db-data", &labels("shop", "db"), &[OURS]),
+        volume("shop-db-old", &json!({STACK_LABEL: "shop"}), &[]),
+    ];
+    let got = sort(&renamed, Some(&own()), &all, &owed).unwrap();
+    let gone: Vec<&str> = got.deletes.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(gone, ["shop-db", "shop-db-data", "shop-db-old"]);
+    assert!(got.leaves.is_empty() && got.empty);
+    assert_eq!(got.owed.stacks, ["store", "shop"], "what goes on by both");
+
+    // Another project has the name now: all of it is left and said.
+    let taken = Has {
+        elsewhere: BTreeMap::from([("shop".to_owned(), "the project in /b has it".to_owned())]),
+        ..has(Some(&own()), &all)
     };
-    assert_eq!(Owed::read(&done.text()), done);
-    for text in ["", "{", "[]", "{\"volumes\":3}"] {
-        assert_eq!(Owed::read(text), Owed::default(), "{text}");
+    let got = super::sort(&renamed, &taken, &owed).unwrap();
+    let why = "the project in /b has it";
+    assert!(got.deletes.is_empty() && got.containers.is_empty());
+    assert_eq!(
+        names(&got.leaves),
+        [
+            ("shop-db", why),
+            ("shop-db-data", why),
+            ("shop-db-old", why)
+        ]
+    );
+
+    // Not made by db under any name the note knows: a name in the note is no proof.
+    for (labels, why) in [
+        (json!({}), "not made by doze"),
+        (labels("market", "db"), "the stack market made it"),
+        (labels("shop", "search"), "made for search"),
+    ] {
+        let all = [volume("shop-db-old", &labels, &[])];
+        let c = container(&labels, &json!([]));
+        let got = sort(&renamed, Some(&c), &all, &owed).unwrap();
+        assert!(got.deletes.is_empty(), "{labels}");
+        assert_eq!(names(&got.leaves), [("shop-db", why), ("shop-db-old", why)]);
     }
-    assert_eq!(Owed::default().text(), "");
+}
+
+/// What was made and never ran holds nothing of anyone's. Anything else a person is asked about: a volume that was there
+/// before, a container that ran once, one that is gone and may have run.
+#[test]
+fn only_what_was_made_here_and_never_ran_is_fresh() {
+    let made = BTreeSet::from(["shop-db-data".to_owned()]);
+    let all = [
+        volume("shop-db-data", &labels("shop", "db"), &[OURS]),
+        volume("shop-db-old", &labels("shop", "db"), &[]),
+        volume(DRAWN, &json!({}), &[OURS]),
+    ];
+    let new = ContainerView {
+        phase: ContainerPhase::Created,
+        ..own()
+    };
+    let fresh = |c: Option<&ContainerView>, made: &BTreeSet<String>, making: bool| {
+        never_ran(&with(""), &has(c, &all), made, making)
+    };
+    assert_eq!(
+        fresh(Some(&new), &made, false),
+        ["shop-db", DRAWN, "shop-db-data"]
+    );
+    assert_eq!(
+        fresh(Some(&new), &BTreeSet::new(), false),
+        ["shop-db", DRAWN]
+    );
+    assert_eq!(fresh(None, &made, true), ["shop-db-data"]);
+    let none: [&str; 0] = [];
+    assert_eq!(fresh(None, &made, false), none);
+    let ran = ContainerView {
+        started_ms: Some(5),
+        ..new
+    };
+    assert_eq!(fresh(Some(&ran), &made, false), none);
+    assert_eq!(fresh(Some(&own()), &made, false), none);
 }

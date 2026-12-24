@@ -2,7 +2,8 @@
 //! delete.
 
 use super::ContainerPlanner;
-use super::reset::{Found, NotReset, Owed};
+use super::reset::{Found, NotReset};
+use crate::reset_note::Owed;
 
 impl ContainerPlanner {
     /// Nothing of a container's is here.
@@ -25,7 +26,10 @@ impl ContainerPlanner {
         begin: &mut dyn FnMut(&Found) -> Result<(), String>,
     ) -> Result<Found, NotReset> {
         let found = Found {
-            owed: owed.clone(),
+            owed: Owed {
+                folder: true,
+                ..owed.clone()
+            },
             empty: true,
             ..Found::default()
         };

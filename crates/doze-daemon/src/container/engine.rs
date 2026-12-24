@@ -9,8 +9,9 @@ use doze_containers_proto::control::{
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::HostPort;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The name this daemon gives itself in the engine's hello (the engine's log and `who` say it).
 pub const CLIENT: &str = "doze stack";
@@ -55,8 +56,12 @@ fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
 }
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
-/// again (its volumes are kept). The image is pulled only when it is missing.
-pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
+/// again (its volumes are kept). The image is pulled only when it is missing. `made` holds the volumes made here.
+pub fn ensure(
+    socket: &Path,
+    want: &Want,
+    made: &Mutex<BTreeSet<String>>,
+) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
     if let Some(v) = inspect(&mut c, &want.container)? {
         if v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()) {
@@ -79,7 +84,7 @@ pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
     if !has_image(&mut c, &want.image)? {
         pull(&mut c, &want.image)?;
     }
-    volumes(&mut c, want)?;
+    volumes(&mut c, want, made)?;
     let private = match want.port {
         Some(_) => Some(free_port()?),
         None => None,
@@ -196,8 +201,8 @@ pub(super) fn all_volumes(c: &mut Client) -> Result<Vec<VolumeView>, String> {
 }
 
 /// Its volumes, made when missing, labelled with the stack and the block: what says they are this block's to delete
-/// (`reset.rs`).
-fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
+/// (`reset.rs`). Each is in `made` from before the engine has it, so that one who looks meanwhile knows it to be new.
+fn volumes(c: &mut Client, want: &Want, made: &Mutex<BTreeSet<String>>) -> Result<(), String> {
     if want.volumes.is_empty() {
         return Ok(());
     }
@@ -210,13 +215,16 @@ fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
             (STACK_LABEL.to_owned(), want.stack.clone()),
             (BLOCK_LABEL.to_owned(), want.block.clone()),
         ]);
-        match c.call(Op::VolumeCreate {
+        crate::lock(made).insert(name.clone());
+        let Err(f) = c.call(Op::VolumeCreate {
             name: name.clone(),
             labels,
-        }) {
-            Ok(_) => {}
-            Err(f) if f.code == ErrorCode::Conflict => {}
-            Err(f) => return Err(said(&format!("creating volume {name}"), &f)),
+        }) else {
+            continue;
+        };
+        crate::lock(made).remove(name);
+        if f.code != ErrorCode::Conflict {
+            return Err(said(&format!("creating volume {name}"), &f));
         }
     }
     Ok(())
