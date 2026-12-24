@@ -104,10 +104,10 @@ export class World {
   async shared(block: string): Promise<{ state: string; conns: number; used_by: string[] } | null> {
     const r = await run([this.doze, "-c", join(this.home, "shared"), "status", "--json"], { cwd: this.work, env: this.env });
     try {
-      const v = JSON.parse(r.out).instances.find((i: { name: string }) => i.name === block);
+      const v = JSON.parse(r.out).data.services.find((i: { name: string }) => i.name === block)?.live;
       return v ? { state: v.state, conns: v.conns ?? 0, used_by: (v.used_by ?? []).map((u: { stack: string }) => u.stack) } : null;
-    } catch {
-      return null;
+    } catch (e) {
+      throw new Error(`doze status --json said something else: ${e}: ${r.out}${r.err}`);
     }
   }
 

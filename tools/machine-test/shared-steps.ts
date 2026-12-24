@@ -7,6 +7,8 @@ import type { Member, World } from "./shared-world";
 import { Written } from "./shared-model";
 import { alive, run, say, sleep } from "./sys";
 
+/** The shared containers, by image as a project asks for one, and by the name doze gives it. */
+export const IMAGE = { eighteen: "postgres:18", seventeen: "postgres:17" };
 export const EIGHTEEN = "postgres-18";
 export const SEVENTEEN = "postgres-17";
 
@@ -75,7 +77,8 @@ export const STEPS: Record<string, Step> = {
       const [a, b] = both(w);
       await Promise.all([w.up(a), w.up(b)]);
       need(w.served("shared") === 1, `the shared daemon served ${w.served("shared")} times, not once`);
-      need((await w.shared(EIGHTEEN))?.used_by.sort().join() === "alpha,beta", "both have a part");
+      const now = await w.shared(EIGHTEEN);
+      need(now?.used_by.sort().join() === "alpha,beta", `both have a part: ${JSON.stringify(now)}`);
     },
   },
   sleep: { title: "sleep", run: async (w) => w.sleeps(EIGHTEEN) },

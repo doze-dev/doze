@@ -42,6 +42,20 @@ pub(crate) fn judge(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
         .map_err(|d| d.note("the running stack goes on as it is: nothing was stopped"))
 }
 
+/// Refuses a stack that cannot have the shared containers its doze.hcl asks for, before the running one is stopped.
+fn shared(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
+    // With no program to run, the start itself says so.
+    let Some(exe) = ctx.host.daemon_exe() else {
+        return Ok(());
+    };
+    let cfg = stack.loader.shape(&stack.project)?;
+    match doze_daemon::shares::refused(&cfg, exe) {
+        Some(why) => Err(Diagnostic::new(ids::DAEMON_REFUSED, why)
+            .note("the running stack goes on as it is: nothing was stopped")),
+        None => Ok(()),
+    }
+}
+
 /// Stops the stack's daemon and starts it again from doze.hcl as it is now, unless the new one would refuse it
 /// ([`judge`]): then nothing is stopped. The caller holds the stack lock. `why`
 /// says why in a refusal (`search's block changed since the daemon started`); `then` is the command to run after a
@@ -54,6 +68,7 @@ pub(crate) fn restart(
     (why, then): (&str, &str),
 ) -> Result<Restarted, Diagnostic> {
     judge(ctx, stack)?;
+    shared(ctx, stack)?;
     let snap = stack::snapshot(&conn)?;
     let awake: Vec<String> = snap
         .instances

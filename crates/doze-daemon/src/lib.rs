@@ -33,6 +33,7 @@ pub mod names;
 pub mod notices;
 mod outbox;
 mod own_url;
+pub mod places;
 pub mod planners;
 mod random;
 mod reread;
@@ -251,6 +252,8 @@ pub(crate) struct Inner {
     pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
     /// The stacks' parts of its containers, in the shared stack's daemon (`share`); `None` in any other.
     pub(crate) parts: Option<share::Parts>,
+    /// This stack's own parts of shared containers, by block.
+    pub(crate) uses: share::Uses,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
     pub(crate) held: Arc<held::Said>,
 }
@@ -293,6 +296,7 @@ impl Daemon {
             busy: Mutex::default(),
             containers: Vec::new(),
             parts: None,
+            uses: share::Uses::default(),
             held: Arc::default(),
         };
         Daemon {
@@ -322,6 +326,15 @@ impl Daemon {
     pub fn with_live(mut self, live: live::Live) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.live = Some(live);
+        }
+        self
+    }
+
+    /// This stack's parts of shared containers. Before [`Daemon::serve`] and before it is cloned.
+    #[must_use]
+    pub(crate) fn with_uses(mut self, uses: share::Uses) -> Daemon {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.uses = uses;
         }
         self
     }

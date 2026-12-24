@@ -118,4 +118,4 @@ fn address(d: &Daemon, name: &str, ask: &ShareAsk) -> String {
 
 #[cfg(test)]
 #[path = "answer_tests.rs"]
-mod tests;
+pub(super) mod tests;

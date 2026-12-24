@@ -3,6 +3,7 @@
 //! here; nothing else puts the two together.
 
 use crate::{GoDuration, InstanceView, Snapshot, UsedBy};
+pub use doze_display::SHARED_MARK;
 
 /// The daemon that runs the shared containers, as last read.
 #[derive(Debug, Clone, Copy)]

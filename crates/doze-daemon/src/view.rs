@@ -95,17 +95,21 @@ pub(crate) struct Around {
     pub(crate) names: Option<doze_names::Peek>,
     pub(crate) held: std::sync::Arc<crate::held::Said>,
     pub(crate) parts: Option<crate::share::Parts>,
+    /// What this stack uses of containers another daemon runs.
+    pub(crate) uses: crate::share::Uses,
 }
 
 /// Every declared instance, in the engine's (name) order. A container block's state is its phase in the containers
-/// engine (`containers`, as the daemon follows it), never the stack's own copy.
+/// engine (`containers`, as the daemon follows it), never the stack's own copy. A shared container is there by its image
+/// and address alone: its state is another daemon's to say.
 pub(crate) fn snapshot(
     e: &Engine,
     labels: &std::collections::BTreeMap<String, Labels>,
     containers: &[std::sync::Arc<crate::container::ContainerPlanner>],
     around: &Around,
 ) -> Vec<InstanceView> {
-    e.snapshot()
+    let own = e.snapshot();
+    let mut views: Vec<InstanceView> = own
         .iter()
         .map(|i| {
             let mut v = view(e, i, labels.get(&i.name), around);
@@ -114,7 +118,11 @@ pub(crate) fn snapshot(
             }
             v
         })
-        .collect()
+        .collect();
+    let used = around.uses.values();
+    views.extend(used.map(|p| p.view(labels.get(p.block()))));
+    views.sort_by(|a, b| a.name.cmp(&b.name));
+    views
 }
 
 /// A container block's view said from the engine's phase `seen` (`truth::shown`); its intents (`disabled`, `paused`)

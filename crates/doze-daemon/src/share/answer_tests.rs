@@ -93,8 +93,8 @@ impl Readiness for Late {
     }
 }
 
-struct Shared {
-    d: Daemon,
+pub(in crate::share) struct Shared {
+    pub(in crate::share) d: Daemon,
     inside: Arc<Inner>,
     dir: PathBuf,
 }
@@ -112,6 +112,12 @@ fn image(name: &str) -> String {
 
 /// A shared stack with `db`, `late`, `bare` (no `per_stack`) and `shut` (`enabled = false`).
 fn shared(tag: &str) -> Shared {
+    let sock = std::env::temp_dir().join(format!("dzd-share-{tag}-{}.sock", std::process::id()));
+    shared_at(tag, sock)
+}
+
+/// The same, to be served at `sock`.
+pub(in crate::share) fn shared_at(tag: &str, sock: PathBuf) -> Shared {
     let dir = std::env::temp_dir().join(format!("dzd-share-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -166,7 +172,6 @@ fn shared(tag: &str) -> Shared {
         all,
         Limits::default(),
     );
-    let sock = dir.join("run/doze.admin.sock");
     let d = Daemon::at(e, labels, crate::StackInfo::default(), sock).with_parts(Some(parts));
     Shared { d, inside, dir }
 }
@@ -193,11 +198,19 @@ impl Shared {
         r.share.unwrap()
     }
 
-    fn ran(&self) -> Vec<String> {
+    pub(in crate::share) fn fail(&self, fails: bool) {
+        *self.inside.fails.lock().unwrap() = fails;
+    }
+
+    pub(in crate::share) fn socket(&self) -> &std::path::Path {
+        &self.d.inner.socket
+    }
+
+    pub(in crate::share) fn ran(&self) -> Vec<String> {
         std::mem::take(&mut *self.inside.ran.lock().unwrap())
     }
 
-    fn running(&self, name: &str) -> bool {
+    pub(in crate::share) fn running(&self, name: &str) -> bool {
         self.d.engine().get(name).unwrap().state.running()
     }
 }

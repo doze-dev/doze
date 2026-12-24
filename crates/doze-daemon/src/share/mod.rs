@@ -1,5 +1,5 @@
 //! One container for several stacks: each has a part of it that is its own (docs/port/containers/stack-block.md, "One
-//! stack's part"). Only the shared stack's daemon has any of this.
+//! stack's part"). Only the shared stack's daemon has any of this, but for the last four, which are every other stack's.
 //!
 //! - `store.rs`: who has a part, in `shares.json`, the one record.
 //! - `ask.rs`: whose part a record is, and which number is free.
@@ -9,19 +9,29 @@
 //! - `planner.rs`: when: each time the container became ready.
 //! - `answer.rs`: the control socket's `share.` ops.
 //! - `words.rs`: every sentence about a part.
+//! - `hidden.rs`: that daemon found, or started, by another stack's.
+//! - `using.rs`: what another stack's daemon asks of it, and when.
+//! - `again.rs`: that daemon started again by the others after it crashed.
+//! - `fresh.rs`: another stack's part of a container reset, and what uses it stopped and woken.
 
+mod again;
 mod answer;
 mod ask;
+mod fresh;
+mod hidden;
 pub mod inside;
 mod parts;
 mod planner;
 mod state;
 mod store;
+mod using;
 mod words;
 
 pub(crate) use answer::answer;
+pub(crate) use fresh::reset;
 pub use parts::{Limits, Parts, Sharing};
 pub use planner::SharedPlanner;
+pub(crate) use using::{Joins, Uses, watch};
 
 use crate::container::ContainerPlanner;
 use doze_config::Config;

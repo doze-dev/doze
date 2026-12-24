@@ -16,7 +16,7 @@
 use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, logs, remember, reread, stub, verbs};
+use crate::cmd::{dry, logs, moving, remember, reread, stub, verbs};
 use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -86,7 +86,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         let starts = conn.is_none();
         let mut plan = dry::wake_as("doze up", &shown, &closure, (&targets, &asked), starts);
         reread_step(&mut plan, &drift);
+        moving::steps(&mut plan, &stack, &cfg);
         return Ok(Done::ok(View::Plan(plan)));
+    }
+    if !moving::ask(ctx, mode, (&stack, &cfg))? {
+        let r = verbs::Report::new(mode);
+        r.say(ctx.out, &mode.out().dim("nothing was changed"));
+        return Ok(Done::ok(View::Verbs(r)));
     }
     // The stack lock, held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken
     // after the question, so a `down` elsewhere does not wait on someone's answer.
@@ -178,6 +184,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
+    moving::refuse(stack, &stack.loader.shape(&stack.project)?)?;
     let exe = ctx.host.daemon_exe().ok_or_else(|| {
         refused("could not find this doze program to start the daemon with".into())
     })?;

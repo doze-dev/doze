@@ -63,20 +63,12 @@ impl Connection {
     /// Asks the shared stack for a part of one of its containers: `share.join`, `share.ready` or `share.reset`. An
     /// older daemon that does not know them is said to be that, with what to do.
     pub fn share(&self, op: Op, ask: ShareAsk) -> Result<ShareView, Error> {
-        match self.call(Request::share(op, ask)) {
-            Ok(r) => r
-                .share
-                .ok_or_else(|| Error::NoResponse(op.as_str().to_owned())),
-            Err(Error::Daemon { message, .. })
-                if message == format!("unknown op: {}", op.as_str()) =>
-            {
-                Err(Error::Daemon {
-                    message: OLD_SHARED.to_owned(),
-                    code: String::new(),
-                })
-            }
-            Err(e) => Err(e),
-        }
+        shared_answer(op, self.call(Request::share(op, ask)))
+    }
+
+    /// [`Connection::share`] from async code, for as long as it takes: dropped, nobody waits any more.
+    pub async fn share_when_done(&self, op: Op, ask: ShareAsk) -> Result<ShareView, Error> {
+        shared_answer(op, self.send(Request::share(op, ask))?.response().await)
     }
 
     /// Follows instance-state transitions (`events`): each arrives as an instances frame.
@@ -87,5 +79,20 @@ impl Connection {
     /// Follows the logs of `names` (empty = every running backend): `logs` with `follow`.
     pub fn follow_logs(&self, names: &[String]) -> Result<Stream, Error> {
         self.stream(Request::follow_logs(names))
+    }
+}
+
+fn shared_answer(op: Op, answer: Result<Response, Error>) -> Result<ShareView, Error> {
+    match answer {
+        Ok(r) => r
+            .share
+            .ok_or_else(|| Error::NoResponse(op.as_str().to_owned())),
+        Err(Error::Daemon { message, .. }) if message == format!("unknown op: {}", op.as_str()) => {
+            Err(Error::Daemon {
+                message: OLD_SHARED.to_owned(),
+                code: String::new(),
+            })
+        }
+        Err(e) => Err(e),
     }
 }

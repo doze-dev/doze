@@ -16,19 +16,19 @@
 // It touches nothing of the person's: no launchd job, no sudo, names off, ports that were free, HOME and DOZE_HOME in a
 // temporary folder. It needs a Mac or Linux with the engine set, about 2 GB of memory, and the network once.
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Engine } from "./shared-engine";
 import { order, parse, random } from "./shared-model";
 import { writeShared } from "./shared-stacks";
-import { ANY, EIGHTEEN, IN_ORDER, scene, SEVENTEEN, STEPS } from "./shared-steps";
+import { ANY, IMAGE, IN_ORDER, scene, STEPS } from "./shared-steps";
 import { World } from "./shared-world";
 import { run, say } from "./sys";
 
 const repo = resolve(import.meta.dir, "../..");
-const IMAGES = ["postgres:18", "postgres:17"];
+const IMAGES = Object.values(IMAGE);
 
 const args = parse(process.argv.slice(2), { seed: Math.floor(Math.random() * 1e9) });
 if (typeof args === "string") {
@@ -57,9 +57,16 @@ async function freePorts(count: number): Promise<number[]> {
   return found;
 }
 
-// A daemon's socket path must fit 104 bytes, so the names are short.
-const work = realpathSync(mkdtempSync(join(tmpdir(), "s")));
+// A daemon's socket path must fit, so the names are short and the path is the one with no link in it resolved
+// (/var/folders, not /private/var/folders).
+const work = mkdtempSync(join(tmpdir(), "/"));
 const home = join(work, "h");
+const socket = join(home, "projects/shared-00000000/run/doze.admin.sock");
+if (socket.length > 103) {
+  console.error(`shared-proof: TMPDIR is too long for a socket: ${socket} is ${socket.length} bytes, and 103 fit`);
+  rmSync(work, { recursive: true });
+  process.exit(2);
+}
 mkdirSync(home);
 const env: Record<string, string> = {
   PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -94,9 +101,9 @@ async function main(a: Exclude<typeof args, string>): Promise<number> {
   await images();
   const [p18, p17, pa, pb, pc] = (await freePorts(5)) as [number, number, number, number, number];
   writeShared(repo, home, { "postgres:18": p18, "postgres:17": p17 });
-  world.add("alpha", pa, { shared: EIGHTEEN });
-  world.add("beta", pb, { shared: EIGHTEEN });
-  world.add("gamma", pc, { shared: SEVENTEEN });
+  world.add("alpha", pa, { shared: IMAGE.eighteen });
+  world.add("beta", pb, { shared: IMAGE.eighteen });
+  world.add("gamma", pc, { shared: IMAGE.seventeen });
   for (const [i, name] of names.entries()) {
     const step = STEPS[name];
     if (!step) continue;

@@ -16,7 +16,7 @@ use crate::{Daemon, Labels, StackInfo};
 use doze_config::Kind;
 use doze_engine::modules::Pinned;
 use doze_fetch::child::ChildDownloads;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -76,7 +76,7 @@ pub struct Assembled {
     pub engine: doze_engine::Engine,
     pub labels: BTreeMap<String, Labels>,
     /// Module instances whose module says doze does not sit in front of them.
-    pub supervised: std::collections::BTreeSet<String>,
+    pub supervised: BTreeSet<String>,
     /// Each module instance, for its data, console and client.
     pub modules: Modules,
     /// The instances doze sits in front of.
@@ -89,6 +89,8 @@ pub struct Assembled {
     pub containers: Vec<Arc<crate::container::ContainerPlanner>>,
     /// The other stacks' parts of them, when this is the shared stack.
     pub parts: Option<crate::share::Parts>,
+    /// This stack's own parts of shared containers.
+    pub(crate) uses: crate::share::Uses,
     bound: BTreeMap<String, doze_bind::Bound>,
 }
 
@@ -119,18 +121,9 @@ pub async fn assemble(
 ) -> Result<Assembled, String> {
     let (path, version) = (config.to_string_lossy().into_owned(), version.to_owned());
     let placed = tokio::task::spawn_blocking(move || {
-        let cfg = load(&path, &version, catalog.as_ref(), env)?;
-        let supervised: std::collections::BTreeSet<String> = cfg
-            .instances
-            .iter()
-            .filter(|i| i.kind() == Kind::Module)
-            .filter(|i| {
-                catalog
-                    .manifest_for(&i.ty, &i.version)
-                    .is_some_and(|m| m.supervised)
-            })
-            .map(|i| i.name.clone())
-            .collect();
+        let joins = crate::share::Joins::new(&env, this_doze()?)?;
+        let cfg = load(&path, &version, catalog.as_ref(), env, &joins)?;
+        let supervised = supervised_of(&cfg, &catalog);
         let zone = Arc::new(Zone::for_config(&cfg)?);
         let tls = crate::tls::for_config(&cfg)?;
         let run_dir = Path::new(&cfg.data_dir).join("run");
@@ -149,9 +142,12 @@ pub async fn assemble(
                 bound_labels(l, b.instances.get(name), &zone, name);
             }
         }
-        let stack = stack(&cfg, &catalog, &grants);
+        let stack = stack(&cfg, &catalog, &grants, &joins);
         let unbound = (bound, unreachable);
-        Ok::<_, String>((cfg, labels, stack, supervised, fronted, zone, tls, unbound))
+        let uses = joins.parts();
+        Ok::<_, String>((
+            cfg, labels, stack, supervised, fronted, zone, tls, unbound, uses,
+        ))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -164,6 +160,7 @@ pub async fn assemble(
         zone,
         tls,
         (bound, unreachable),
+        uses,
     ) = placed;
     let engine = doze_engine::Engine::new(stack).map_err(|e| e.to_string())?;
     for (name, why) in &unreachable {
@@ -182,8 +179,20 @@ pub async fn assemble(
         tls,
         containers,
         parts,
+        uses,
         bound,
     })
+}
+
+/// The module instances that restart what they run themselves.
+fn supervised_of(cfg: &doze_config::Config, catalog: &Catalog) -> BTreeSet<String> {
+    let modules = cfg.instances.iter().filter(|i| i.kind() == Kind::Module);
+    let supervised = modules.filter(|i| {
+        catalog
+            .manifest_for(&i.ty, &i.version)
+            .is_some_and(|m| m.supervised)
+    });
+    supervised.map(|i| i.name.clone()).collect()
 }
 
 /// What each fronted instance is granted, the listeners bound, and the instances none of whose listeners could be
@@ -324,6 +333,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         tls,
         containers,
         parts,
+        uses,
         ..
     } = assembled;
     let settling = running::start_containers(&engine, &containers);
@@ -348,9 +358,11 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         .with_modules(instances)
         .with_containers(containers.clone())
         .with_parts(parts)
+        .with_uses(uses)
         .with_live(live);
     daemon.answer_front_of(&front, tls, cfg.stack());
     let (meters, owned) = running::watch(&daemon);
+    let shared = crate::share::watch(&daemon.inner.uses);
     let serving = daemon
         .serve()
         .map_err(|e| format!("serving {}: {e}", run.socket().display()))?;
@@ -367,7 +379,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     zone.park();
     modules.abort();
     meters.abort();
-    drop(background);
+    drop((background, shared));
     running::shut_down(&engine, stop).await;
     running::settle_containers(settling, &containers, &daemon, owned).await;
     front.close();
@@ -376,10 +388,15 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     Ok(())
 }
 
+/// This very program, which runs itself for what is done beside it.
+pub(crate) fn this_doze() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| format!("this program's path: {e}"))
+}
+
 /// The catalog for the stack at `config`: module builds through a `__fetch` child of this very program, the lock
 /// beside doze.hcl, and the lock's engine pins in front of the downloads modules ask for.
 pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
-    let program = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;
+    let program = this_doze()?;
     let fetch = ChildDownloads {
         program,
         args: Vec::new(),
@@ -475,6 +492,13 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     // The holder says who it is, in the lock itself: whoever finds the lock held reads there which process is the
     // daemon, from its first moment (before any pid file), and needs no clock to tell it from another process.
     name_holder(&held).map_err(|e| format!("writing the daemon lock: {e}"))?;
+    // Whoever starts it: data is not left behind in another place unless a person said yes to it.
+    let moves = crate::places::moves(&run, &shape);
+    if let Some(why) = crate::places::refusal(&moves, &shape.stack()) {
+        return Err(format!("{why}. Run doze up, which asks"));
+    }
+    crate::places::accept(&run, &shape)
+        .map_err(|e| format!("writing down where the stack's data is: {e}"))?;
     // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
     if let Err(e) = ctl::write_record(&run, &shape) {
         crate::say::say(format_args!(

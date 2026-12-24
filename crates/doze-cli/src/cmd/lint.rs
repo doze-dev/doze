@@ -108,7 +108,9 @@ fn offline(
 ) -> Result<Checked, Diagnostic> {
     let loader = config::Loader::new(ctx, mode);
     let read = if to_start {
-        whole::starts(ctx, &loader, project)?
+        let whole = whole::starts(ctx, &loader, project)?;
+        crate::cmd::moving::refuse(&crate::stack::Stack::find(ctx, mode)?, &whole.config)?;
+        whole
     } else {
         whole::read(ctx, &loader, project)?
     };

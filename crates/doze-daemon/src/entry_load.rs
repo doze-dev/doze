@@ -5,31 +5,18 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// The stack at `path`, as the CLI loads it: this process's environment (`DOZE_VAR_*` included), doze-names' checks.
+/// The stack at `path`, as the CLI loads it: this process's environment (`DOZE_VAR_*` included), doze-names' checks. `joins`
+/// asks for its parts of shared containers, and keeps what it was told.
 pub(crate) fn load(
     path: &str,
     version: &str,
     modules: &dyn doze_config::modules::Modules,
     env: BTreeMap<String, String>,
+    joins: &crate::share::Joins,
 ) -> Result<doze_config::Config, String> {
-    with_shares(version, modules, &NotYet, env, |opts| {
+    with_shares(version, modules, joins, env, |opts| {
         doze_config::load(path, opts)
     })
-}
-
-/// Refuses each `use`: this daemon does not ask the shared stack for its containers, and a stack started with
-/// stand-ins for their addresses would send its apps nowhere.
-struct NotYet;
-
-impl doze_config::Shares for NotYet {
-    fn join(
-        &self,
-        _who: doze_config::Who<'_>,
-        container: &str,
-    ) -> Result<Option<doze_config::Joined>, String> {
-        use crate::shares::{FIX, why};
-        Err(format!("{}: {FIX}", why(container)))
-    }
 }
 
 /// Why a block of this kind is not added to a running stack, for the kinds that are not. A container's engine work (a
@@ -210,9 +197,9 @@ mod tests {
         assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
     }
 
-    /// A stack with a `use` checks, and does not start: at the block, in a sentence that says what to do.
+    /// A stack with a `use` is read without asking anybody, and one is not added to a running stack.
     #[test]
-    fn a_use_is_refused_by_the_daemon_alone() {
+    fn a_use_is_not_added_to_a_running_stack() {
         let dir = std::env::temp_dir().join(format!("doze-daemon-use-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
@@ -223,14 +210,6 @@ mod tests {
             dir.join("home").to_string_lossy().into_owned(),
         )]);
         let none = &doze_config::NoModules;
-        let e = super::load(&path, "0.0.0", none, env.clone()).unwrap_err();
-        assert!(
-            e.contains("doze.hcl line 1:")
-                && e.contains(
-                    "use \"db\": this doze cannot give a stack a part of the shared container \"postgres\" yet"
-                ),
-            "{e}"
-        );
         super::with_options("0.0.0", none, env.clone(), |o| doze_config::load(&path, o)).unwrap();
         let e = super::parse_block(block, &path, "0.0.0", none, env).unwrap_err();
         assert!(

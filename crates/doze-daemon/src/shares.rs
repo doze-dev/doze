@@ -1,25 +1,35 @@
-//! A stack's `use` blocks (its parts of the shared stack's containers) against what this doze can do for them. It
-//! cannot ask the shared stack yet, so a stack that has one is not started: its apps would be sent nowhere.
-//!
-//! The daemon refuses such a stack when it loads it; `doze up` asks [`refused`] first, before it stops the daemon that
-//! runs the stack now. Both say it in the words here.
+//! Whether a stack can have the parts of shared containers its doze.hcl asks for: what the file alone says
+//! ([`misread`]), and what doze's daemon for shared containers says ([`refused`]). `doze up` asks both before it stops
+//! the daemon that runs the stack now: the new one would ask the same as it reads doze.hcl, and be refused with the
+//! stack down.
 
-use doze_config::{Config, Spec};
+use crate::share::Joins;
+use doze_config::{Config, SharedImage};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
-/// What to do about a stack this doze does not start for a `use`.
-pub const FIX: &str = "take the block out, and declare a container of this stack's own";
-
-/// Why a stack that uses the shared container `container` is not started.
+/// What is wrong with the image of one of `cfg`'s shared containers, the first one, named. Asks nobody.
 #[must_use]
-pub fn why(container: &str) -> String {
-    format!("this doze cannot give a stack a part of the shared container {container:?} yet")
+pub fn misread(cfg: &Config) -> Option<String> {
+    let used = cfg.instances.iter().filter(|i| i.enabled);
+    used.filter_map(|i| Some((i, SharedImage::read(i.uses()?).err()?)))
+        .map(|(i, why)| format!("{}: {why}", i.title()))
+        .next()
 }
 
-/// Why `cfg` would not start for one of its `use` blocks, the first one, named; `None` when it has none.
+/// Why `cfg` (read without asking anybody) would not start for one of its shared containers, the block named; `None`
+/// when it has none, or can have them all. It starts doze's daemon for shared containers, as `exe`, when that does not
+/// run, and wakes no container.
 #[must_use]
-pub fn refused(cfg: &Config) -> Option<String> {
-    cfg.instances.iter().find_map(|i| match &i.spec {
-        Spec::Use(u) => Some(format!("{}: {}", i.title(), why(&u.container))),
-        _ => None,
-    })
+pub fn refused(cfg: &Config, exe: PathBuf) -> Option<String> {
+    if !cfg
+        .instances
+        .iter()
+        .any(|i| i.enabled && i.uses().is_some())
+    {
+        return None;
+    }
+    let env = BTreeMap::from([("DOZE_HOME".to_owned(), cfg.home.clone())]);
+    let asked = Joins::new(&env, exe).and_then(|joins| joins.all_of(cfg));
+    asked.err()
 }

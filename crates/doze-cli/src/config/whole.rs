@@ -62,12 +62,11 @@ pub(crate) fn starts(
     Ok(whole)
 }
 
-/// Refuses a stack that would not start for one of its `use` blocks. The one place a command asks this, so that the
-/// shared stack is asked for its containers here once doze can. With no daemon to stop, `doze up` asks only this first:
-/// the daemon it starts says the rest, and may fetch what this machine does not hold.
+/// Refuses a stack whose shared containers are not written right. Whether they can be had is asked right before a
+/// running daemon is stopped ([`crate::cmd::reread::restart`]); with none to stop, the daemon that starts says it.
 pub(crate) fn uses(cfg: &Config) -> Result<(), Diagnostic> {
-    match doze_daemon::shares::refused(cfg) {
-        Some(why) => Err(Diagnostic::new(ids::NOT_BUILT, why).fix(doze_daemon::shares::FIX)),
+    match doze_daemon::shares::misread(cfg) {
+        Some(why) => Err(Diagnostic::new(ids::CONFIG_INVALID, why)),
         None => Ok(()),
     }
 }

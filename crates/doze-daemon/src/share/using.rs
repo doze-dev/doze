@@ -1,0 +1,251 @@
+//! A stack that has parts of shared containers: how its daemon asks for them. The containers are another daemon's
+//! ([`super::hidden`]), and so is everything there is to know about a part; nothing of it is written down here. What
+//! this side keeps, in memory, is the address and the URL it was told when it read doze.hcl, because its apps were
+//! wired with those.
+//!
+//! - [`Joins`] answers the loader ([`doze_config::Shares`]): `share.join`, which wakes nothing.
+//! - [`Part`] is what the engine asks before each start of what needs it: `share.ready`, which wakes the container and
+//!   makes the part.
+//!
+//! The URL has a password in it. It goes into the environment of the processes doze.hcl gives it to and nowhere else.
+
+use super::again;
+use super::fresh::Gate;
+use super::hidden::{Hidden, apart, gone};
+use doze_config::{Config, Instance, Joined, SharedImage, Shares, Who};
+use doze_control::{InstanceView, Op, ShareAsk, ShareView};
+use doze_engine::Endpoint;
+use doze_engine::outside::{Outside, Ready};
+use doze_engine::stack::BoxFuture;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How long a start waits for a shared container: its first one also fetches the image.
+const READY_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// What a stack was told of each shared container it uses, by the image doze.hcl names.
+#[derive(Debug)]
+pub(crate) struct Joins {
+    hidden: Hidden,
+    told: Mutex<BTreeMap<String, (ShareAsk, Joined)>>,
+    parts: Mutex<Uses>,
+}
+
+/// This stack's parts of shared containers, by the block that asks for each.
+pub(crate) type Uses = BTreeMap<String, Arc<Part>>;
+
+impl Joins {
+    /// For a stack read with `env` before this process's environment (a test's `DOZE_HOME`); `exe` is the doze that
+    /// starts the daemon for shared containers when there is none.
+    pub(crate) fn new(env: &BTreeMap<String, String>, exe: PathBuf) -> Result<Joins, String> {
+        let home = match env.get("DOZE_HOME").filter(|h| !h.is_empty()) {
+            Some(home) => PathBuf::from(home),
+            None => doze_os::home::doze_home().map_err(|e| format!("the doze home: {e}"))?,
+        };
+        Ok(Joins {
+            hidden: Hidden::of(&home, exe),
+            told: Mutex::default(),
+            parts: Mutex::default(),
+        })
+    }
+
+    /// Asks for every part `cfg` (read without asking) says it uses: whether it can be had, before a daemon that runs
+    /// the stack now is stopped for a new one that would be refused. `Err` names the block.
+    pub(crate) fn all_of(&self, cfg: &Config) -> Result<(), String> {
+        let stack = cfg.stack();
+        let who = Who {
+            stack: &stack,
+            dir: &cfg.dir,
+            names: cfg.defaults.names,
+        };
+        for i in cfg.instances.iter().filter(|i| i.enabled) {
+            if let Some(image) = i.uses() {
+                self.join(who, image)
+                    .map_err(|why| format!("{}: {why}", i.title()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What the engine asks for `i`, one the loader asked about; `None` for a block that uses nothing shared.
+    pub(crate) fn part(&self, i: &Instance) -> Option<Arc<dyn Outside>> {
+        let image = i.uses()?;
+        let (ask, given) = crate::lock(&self.told).get(image).cloned()?;
+        let part = Arc::new(Part {
+            hidden: self.hidden.clone(),
+            block: i.name.clone(),
+            ask,
+            given,
+            gate: Gate::new(),
+        });
+        crate::lock(&self.parts).insert(i.name.clone(), part.clone());
+        Some(part)
+    }
+
+    /// Every part the engine was given.
+    pub(crate) fn parts(self) -> Uses {
+        self.parts
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Shares for Joins {
+    fn join(&self, who: Who<'_>, image: &str) -> Result<Option<Joined>, String> {
+        let ask = ShareAsk {
+            image: SharedImage::read(image)?.to_string(),
+            stack: who.stack.to_owned(),
+            dir: who.dir.to_owned(),
+            no_names: !who.names,
+            forget: false,
+        };
+        let told = self
+            .hidden
+            .connect()?
+            .share(Op::ShareJoin, ask.clone())
+            .map_err(|e| e.to_string())?;
+        let joined = joined(told);
+        crate::lock(&self.told).insert(image.to_owned(), (ask, joined.clone()));
+        Ok(Some(joined))
+    }
+}
+
+fn joined(told: ShareView) -> Joined {
+    Joined {
+        address: told.address,
+        url: told.url,
+    }
+}
+
+/// This stack's part of one shared container.
+#[derive(Debug)]
+pub(crate) struct Part {
+    hidden: Hidden,
+    /// The block of doze.hcl that asks for it.
+    block: String,
+    pub(super) ask: ShareAsk,
+    /// What this stack's apps were wired with.
+    given: Joined,
+    /// Closed while the part is being reset.
+    pub(super) gate: Gate,
+}
+
+impl Outside for Part {
+    fn ready(&self) -> BoxFuture<'_, Result<Ready, String>> {
+        Box::pin(async {
+            let said = |why: String| format!("the shared {}: {why}", self.ask.image);
+            let told = tokio::time::timeout(
+                READY_LIMIT,
+                self.gate.through(|| self.asked(Op::ShareReady)),
+            )
+            .await
+            .map_err(|_| said(format!("not ready within {READY_LIMIT:?}")))?
+            .map_err(said)?;
+            let data = told.made.clone();
+            if joined(told) != self.given {
+                // An app started with the old one would sign in where another stack's data may be by now.
+                return Err(said(format!(
+                    "it is not reached as it was when {} started. Run doze down, then doze up",
+                    self.ask.stack
+                )));
+            }
+            Ok(Ready {
+                endpoint: self.endpoint(),
+                data,
+            })
+        })
+    }
+
+    fn data(&self) -> BoxFuture<'_, Result<String, String>> {
+        Box::pin(async {
+            let told = self.gate.through(|| self.asked(Op::ShareJoin)).await?;
+            Ok(told.made)
+        })
+    }
+
+    fn endpoint(&self) -> Endpoint {
+        Endpoint {
+            backend: self.given.address.clone(),
+        }
+    }
+
+    fn not_ours(&self) -> String {
+        format!(
+            "{} is the shared {}, which other projects may be using: it sleeps by itself when nobody is connected to it",
+            self.block, self.ask.image
+        )
+    }
+}
+
+impl Part {
+    /// The block of doze.hcl that asks for it.
+    pub(crate) fn block(&self) -> &str {
+        &self.block
+    }
+
+    /// What this daemon says of it: which container it is and where. The state is the other daemon's to say, and no URL is
+    /// shown, as it has a password in it.
+    pub(crate) fn view(&self, l: Option<&crate::Labels>) -> InstanceView {
+        InstanceView {
+            name: self.block.clone(),
+            kind: "container".into(),
+            engine: "containers".into(),
+            run: self.ask.image.clone(),
+            state: doze_control::shared::SHARED_MARK.into(),
+            shared: self.ask.image.clone(),
+            address: self.given.address.clone(),
+            needs: l.map(|l| l.needs.clone()).unwrap_or_default(),
+            declared: true,
+            ..InstanceView::default()
+        }
+    }
+
+    /// `share.reset`: its data deleted, and the part made again. Asked once: when the daemon goes away before it answers,
+    /// nobody here knows how far it got. It knows, and goes on when it is asked for the part again.
+    pub(super) async fn renewed(&self) -> Result<(), String> {
+        let hidden = self.hidden.clone();
+        let c = apart(move || hidden.connect()).await?;
+        c.share_when_done(Op::ShareReset, self.ask.clone())
+            .await
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    /// `share.ready` or `share.join`, asked of a new daemon once when the one that was asked goes away: both are safe to
+    /// ask twice.
+    async fn asked(&self, op: Op) -> Result<ShareView, String> {
+        let mut again = true;
+        loop {
+            let hidden = self.hidden.clone();
+            let c = apart(move || hidden.connect()).await?;
+            match c.share_when_done(op, self.ask.clone()).await {
+                Err(e) if again && gone(&e) => again = false,
+                told => return told.map_err(|e| e.to_string()),
+            }
+        }
+    }
+}
+
+/// Has the daemon that runs `uses` started again when it crashes, until this is dropped; `None` for a stack that
+/// uses nothing shared.
+pub(crate) fn watch(uses: &Uses) -> Option<Watch> {
+    let hidden = uses.values().next()?.hidden.clone();
+    Some(Watch(tokio::spawn(async move {
+        again::watch(&hidden).await;
+    })))
+}
+
+/// The task of [`watch`].
+pub(crate) struct Watch(tokio::task::JoinHandle<()>);
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "using_tests.rs"]
+mod tests;

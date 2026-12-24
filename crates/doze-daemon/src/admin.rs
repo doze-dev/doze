@@ -127,6 +127,9 @@ pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
     if name.is_empty() {
         return failed("reset needs an instance name".into(), "");
     }
+    if let Some(part) = d.inner.uses.get(name) {
+        return crate::share::reset(d, part.clone()).await;
+    }
     if !declared(d, name) {
         return not_declared(name);
     }

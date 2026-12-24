@@ -19,6 +19,7 @@ impl crate::Daemon {
             names: self.names(),
             held: self.inner.held.clone(),
             parts: self.inner.parts.clone(),
+            uses: self.inner.uses.clone(),
         }
     }
 
