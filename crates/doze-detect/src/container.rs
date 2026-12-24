@@ -293,6 +293,12 @@ impl Recipe {
     /// The `ready` expression for a container with these variables. A user that is not written out is read by the
     /// probe itself, which runs with the container's variables.
     pub(crate) fn ready_for(&self, env: &[(String, Expr)]) -> String {
+        let set = |(name, value): &(&str, &str)| {
+            said(env, &[name]).and_then(Expr::literal) == Some(*value)
+        };
+        if !self.ready_with.is_empty() && !self.ready_with.iter().any(set) {
+            return "tcp()".into();
+        }
         if !self.ready.contains("{user}") {
             return self.ready.to_owned();
         }

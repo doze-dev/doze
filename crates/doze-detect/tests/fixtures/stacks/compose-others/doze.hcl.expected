@@ -90,12 +90,31 @@ container "nats" {
 container "es" {
   image         = "opensearchproject/opensearch:2"
   port          = 9200
-  ready         = tcp()
+  ready         = http("/_cluster/health?wait_for_status=yellow&timeout=1s")
   ready_timeout = "2m"
 
   env = {
     "discovery.type"        = "single-node"
     DISABLE_SECURITY_PLUGIN = "true"
+  }
+
+  volume "data" {
+    path = "/usr/share/opensearch/data"
+  }
+}
+
+# compose.yaml has a opensearchproject/opensearch service
+# set where doze runs, as doze.hcl does not read .env: ADMIN
+container "es-secure" {
+  image         = "opensearchproject/opensearch:2"
+  port          = 9200
+  host_port     = 9201
+  ready         = tcp()
+  ready_timeout = "2m"
+
+  env = {
+    "discovery.type"                  = "single-node"
+    OPENSEARCH_INITIAL_ADMIN_PASSWORD = env("ADMIN")
   }
 
   volume "data" {

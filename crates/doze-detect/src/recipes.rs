@@ -98,6 +98,8 @@ pub struct Recipe {
     pub command: &'static [&'static str],
     /// The `ready` expression; `{user}` is the login's user.
     pub ready: &'static str,
+    /// Variables of which one must be set so for `ready` to hold: without them it is the port that is asked.
+    pub ready_with: &'static [(&'static str, &'static str)],
     pub ready_timeout: &'static str,
     /// The scheme of its URL; empty when it is http with no login in it, which needs none written.
     pub scheme: &'static str,
@@ -130,6 +132,7 @@ const NONE: Recipe = Recipe {
     env: &[],
     command: &[],
     ready: "tcp()",
+    ready_with: &[],
     ready_timeout: "",
     scheme: "",
     login: None,
@@ -535,6 +538,13 @@ const OPENSEARCH: Recipe = Recipe {
     env: &[
         ("discovery.type", "single-node"),
         ("DISABLE_SECURITY_PLUGIN", "true"),
+    ],
+    // Its port opens seconds before the indexes it kept can be read. With its security on it speaks https, and asks
+    // for a login.
+    ready: "http(\"/_cluster/health?wait_for_status=yellow&timeout=1s\")",
+    ready_with: &[
+        ("DISABLE_SECURITY_PLUGIN", "true"),
+        ("plugins.security.disabled", "true"),
     ],
     ready_timeout: "2m",
     ..NONE
