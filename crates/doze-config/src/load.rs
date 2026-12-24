@@ -315,7 +315,7 @@ fn build<'a>(
     if let Err(e) = l.build(&mut cfg, content, auto) {
         return Err(l.shown.error(e));
     }
-    for w in &mut cfg.warnings {
+    for w in cfg.warnings.iter_mut().chain(&mut cfg.start_warnings) {
         *w = l.shown.owned(std::mem::take(w));
     }
     Ok(cfg)
@@ -428,7 +428,14 @@ impl<'a> Loader<'a, '_> {
         })?;
         (cfg.outputs, cfg.output_order) = (outs, order);
         cfg.warnings = crate::lint::warnings(files, cfg, &c.variables, &self.runnables);
-        cfg.warnings.extend(crate::container_vm::warnings(cfg));
+        cfg.start_warnings = crate::container_vm::warnings(cfg);
+        cfg.start_warnings.extend(crate::unset::warnings(
+            cfg,
+            &self.runnables,
+            self.opts.host,
+            &self.decl_ranges,
+        ));
+        cfg.warnings.extend(cfg.start_warnings.iter().cloned());
         cfg.warnings.extend(crate::lint_paths::warnings(
             cfg,
             self.opts.host,

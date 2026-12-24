@@ -235,10 +235,17 @@ impl Table {
         self.slot(name).view.off = off;
     }
 
-    /// It cannot be reached at all, for `why` (its address is taken): failed with that, and it stays so.
+    /// It cannot be reached at all, for `why` (its address is taken): failed with that, until [`Table::set_reachable`].
     pub fn set_unreachable(&mut self, name: &str, why: &str) {
         self.mark_failed(name, why);
         self.slot(name).unreachable = Some(why.to_string());
+    }
+
+    /// Its address could be had after all: asleep, and it starts as any other.
+    pub fn set_reachable(&mut self, name: &str) {
+        if self.slot(name).unreachable.take().is_some() {
+            self.mark_reaped(name);
+        }
     }
 
     /// Why it cannot be reached, if it cannot ([`Table::set_unreachable`]).

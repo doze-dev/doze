@@ -307,7 +307,7 @@ fn simple(c: &mut Container, node: &Node, r: &mut Reader<'_, '_>) {
     if text("init") == Some("false") {
         c.init = Some(false);
     }
-    if !c.enabled {
+    if of_a_profile(node) {
         c.remarks.push(format!(
             "off, as {} runs it only with a profile: take out `enabled = false` to run it",
             r.file.name
@@ -339,6 +339,11 @@ fn env_file(c: &mut Container, node: &Node, r: &mut Reader<'_, '_>) {
     }
 }
 
+/// Whether Compose runs the service only when a profile of its is asked for.
+pub(super) fn of_a_profile(node: &Node) -> bool {
+    node.get("profiles").is_some_and(|p| !p.items().is_empty())
+}
+
 /// The folder its variables put the data in (`PGDATA`).
 fn data_folder(env: &[(String, Expr)]) -> Option<String> {
     let set = env.iter().find(|(k, _)| k == "PGDATA")?;
@@ -365,9 +370,10 @@ fn head(file: &File<'_>, p: &Planned<'_>) -> Container {
     if let Some(r) = known {
         (c.speaks, c.database) = (r.speaks, r.database);
         // What a recipe says of its port is said by the file's own ports, when it has them.
-        if !r.note.is_empty() && (r.image.is_empty() || p.node.get("ports").is_none()) {
-            c.remarks.push(r.note.into());
-        }
+        let of_port = p.node.get("ports").is_none();
+        let notes = [(r.note, true), (r.port_note, of_port)];
+        let said = notes.iter().filter(|(n, on)| *on && !n.is_empty());
+        c.remarks.extend(said.map(|(n, _)| (*n).to_owned()));
     }
     if file.ends(p.name) {
         c.remarks.push("another service waits for it to end, and a container is kept running here: if it only prepares something, write it as a task".into());
@@ -429,6 +435,11 @@ pub(super) fn container(
             unset.insert(name.to_owned());
         }
     });
+    if let Some(r) = whole.filter(|r| !r.ready_note.is_empty())
+        && ready.probe == r.ready_for(&c.env)
+    {
+        c.remarks.push(r.ready_note.into());
+    }
     (c.ready, c.ready_timeout) = (ready.probe, ready.timeout);
     let mut storage = volumes::of(
         p.node,

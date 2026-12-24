@@ -213,7 +213,9 @@ pub(crate) fn not_agreed(
 }
 
 /// The block's folder under doze's home, when it holds anything: a container writes to its volumes, so it seldom does.
+/// What doze itself notes there of a volume is no one's data, and goes unsaid with the volume.
 pub(crate) fn folder_held(data: &Path) -> Option<ResetItemView> {
-    let held = std::fs::read_dir(data).ok()?.next().is_some();
+    let mut all = std::fs::read_dir(data).ok()?.filter_map(Result::ok);
+    let held = all.any(|f| f.file_name() != crate::container::first_start::FILE);
     held.then(|| ResetItemView::new("folder", &data.to_string_lossy()))
 }

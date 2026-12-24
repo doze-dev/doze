@@ -302,6 +302,9 @@ fn both_names(s: &Scratch, looks: usize, after: &[&str]) -> FakeEngine {
 async fn another_branch_keeps_its_own_data_and_finishes_the_reset_of_the_first() {
     let s = Scratch::new("travelnext");
     let first = cut(&s);
+    let folder = first.stack().cluster_dir("db");
+    let noted = folder.join(super::first_start::FILE);
+    std::fs::write(&noted, "{}").unwrap();
     let (d, e, p) = on_next(&s);
     assert_eq!(p.want.container, "next-db");
     assert_eq!(p.blocked(), None, "its own data is whole");
@@ -316,6 +319,8 @@ async fn another_branch_keeps_its_own_data_and_finishes_the_reset_of_the_first()
     let gone = asked(&fake, "container.remove");
     assert!(gone.len() == 1 && gone[0]["container"] == OURS, "{gone:?}");
     assert!(!note(&first).exists() && !e.get("db").unwrap().off);
+    assert!(!folder.join("base").exists());
+    assert!(noted.exists(), "it speaks of next's volume too");
     // Back on the first branch db is new, so its tasks run again.
     assert_eq!(stale(&e), "db's data is new");
     drop(fake);
@@ -435,6 +440,21 @@ async fn a_copy_started_since_is_not_in_the_way_of_the_projects_own_reset() {
     assert!(r.ok, "{}", r.error);
     assert!(p.blocked().is_none() && !note(&e).exists());
     assert!(!e.get("db").unwrap().off);
+}
+
+/// What doze noted of the volume as it was first filled goes with it, and is on no list: it is no one's data.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_note_of_a_volumes_first_start_goes_with_the_volume() {
+    let s = Scratch::new("travelfilled");
+    let (d, e, _p) = daemon(&s.0, DB);
+    let folder = e.stack().cluster_dir("db");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(super::first_start::FILE), "{}").unwrap();
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(r.ok && !folder.exists(), "{}", r.error);
+    let did = r.reset.unwrap().deletes;
+    assert!(did.iter().all(|i| i.what != "folder"), "{did:?}");
 }
 
 /// A folder where the record would be: nothing can be written down, so nothing goes, and the words are the way out.

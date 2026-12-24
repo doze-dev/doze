@@ -155,6 +155,12 @@ impl Client {
         Self::connect_as(&crate::socket(run), who, version)
     }
 
+    /// From now on a wait for the engine that is not over at `at` fails: for a caller that must not be held by a stream
+    /// that says nothing, as `stats` does while the VM is asleep.
+    pub fn give_up_at(&mut self, at: std::time::Instant) {
+        self.reader.get_mut().until = Some(at);
+    }
+
     /// The engine's version, from its hello.
     #[must_use]
     pub fn engine_version(&self) -> &str {

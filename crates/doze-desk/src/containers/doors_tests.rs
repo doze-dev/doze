@@ -49,6 +49,24 @@ fn each_door_says_what_it_holds_and_what_its_figure_is() {
     assert!(share > 0.1 && share < 0.2, "{share}");
 }
 
+/// The engine's VM holds a stack's containers too: counted there, and not again as the stacks'.
+#[test]
+fn a_stacks_container_is_counted_once() {
+    let e = day();
+    let mut st = market();
+    let mut insts = (*st.instances).clone();
+    insts.push(
+        serde_json::from_value(serde_json::json!(
+            {"name": "search", "kind": "container", "state": "active", "ram": 900u64 << 20}
+        ))
+        .unwrap(),
+    );
+    st.instances = Arc::new(insts);
+    let (with, without) = (lib(&[st], &e), lib(&[market()], &e));
+    assert_eq!(doors(&with, &e).stacks.figure, "180 MB");
+    assert_eq!(doors(&with, &e).share, doors(&without, &e).share);
+}
+
 #[test]
 fn an_asleep_engine_is_said_as_asleep_with_its_daemons_memory_never_the_vms() {
     let e = evening();

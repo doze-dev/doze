@@ -15,6 +15,7 @@ pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
+pub mod first_start;
 pub mod for_modules;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod namesake;
@@ -60,6 +61,7 @@ pub mod truth;
 mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
+pub mod usage;
 
 use crate::reset_note::Place;
 use doze_config::model::{Container, Transport};
@@ -99,6 +101,7 @@ pub async fn align(
 /// Where the containers engine's client does not build: no container runs, so a verb leaves none awake.
 #[cfg(not(unix))]
 pub async fn after_verb(
+    _engine: &doze_engine::Engine,
     _all: &[Arc<ContainerPlanner>],
     _block: &str,
     _asked: Asked,
@@ -139,6 +142,8 @@ pub struct ContainerPlanner {
     ready: Arc<Mutex<Option<engine::Prepared>>>,
     /// The volumes this daemon made for it: empty until its container runs (`reset::never_ran`).
     made: Arc<Mutex<BTreeSet<String>>>,
+    /// What its volumes were first filled with.
+    first: first_start::FirstStart,
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
     /// it is not): the one awake or asleep the stack says of it (`truth::shown`), and what is said of a late one.
     seen: Arc<watch::Sender<truth::Heard>>,
@@ -163,10 +168,16 @@ impl ContainerPlanner {
             work: Arc::default(),
             ready: Arc::default(),
             made: Arc::default(),
+            first: first_start::FirstStart::of(cfg, &i.name),
             seen: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
             says_within: SAYS_WITHIN,
         })
+    }
+
+    /// Its container's id, once it is made ready.
+    pub(crate) fn id(&self) -> Option<String> {
+        crate::lock(&self.ready).as_ref().map(|p| p.id.clone())
     }
 
     /// What it asks the engine for.
@@ -210,7 +221,7 @@ impl ContainerPlanner {
         if let Some(why) = self.blocked() {
             return Err(why);
         }
-        let p = engine::ensure(&self.socket, &self.want, &self.made)?;
+        let p = engine::ensure(&self.socket, &self.want, &self.first, &self.made)?;
         *crate::lock(&self.ready) = Some(p.clone());
         Ok(p)
     }

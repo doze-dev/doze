@@ -11,18 +11,6 @@ use std::path::{Path, PathBuf};
 /// There is no shared stack on this machine: for the commands that go on without a project.
 pub(crate) const NONE: &str = "this machine has no shared stack yet";
 
-/// Refuses a stack that would not start for one of its `use` blocks. Asked before a running daemon is stopped to read
-/// doze.hcl again: the new one would refuse the file, and the stack would be down.
-///
-/// The one place a command asks this, so that the shared stack is asked for its containers here once doze can: what it
-/// refuses is refused before anything is stopped, too.
-pub(crate) fn can_start(cfg: &doze_config::Config) -> Result<(), Diagnostic> {
-    match doze_daemon::shares::refused(cfg) {
-        Some(why) => Err(Diagnostic::new(ids::NOT_BUILT, why).fix(doze_daemon::shares::FIX)),
-        None => Ok(()),
-    }
-}
-
 /// The path the command line names a config with: `-c`'s, or the shared stack's folder under the doze home `home`.
 /// Both flags at once are refused, whether or not they agree.
 pub(crate) fn config_of(g: &Global, home: &Path) -> Result<Option<PathBuf>, Diagnostic> {

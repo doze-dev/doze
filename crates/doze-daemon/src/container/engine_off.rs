@@ -1,6 +1,9 @@
 //! Where the containers engine's client does not build (Windows): a container block is said to need macOS or Linux.
 
+use super::first_start::FirstStart;
 use super::request::Want;
+use super::usage::Sampled;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// What a ready container is.
@@ -20,12 +23,23 @@ pub fn socket(home: &Path) -> PathBuf {
 pub fn ensure(
     _socket: &Path,
     want: &Want,
+    _first: &FirstStart,
     _made: &std::sync::Mutex<std::collections::BTreeSet<String>>,
 ) -> Result<Prepared, String> {
     Err(format!(
         "container {}: containers run on macOS and Linux; on Windows set enabled = false on it",
         want.block
     ))
+}
+
+/// Not known: no engine answers here.
+pub fn volume_id(_socket: &Path, _name: &str) -> Option<String> {
+    None
+}
+
+/// Not known: no engine answers here.
+pub fn usage(_socket: &Path) -> Option<BTreeMap<String, Sampled>> {
+    None
 }
 
 /// Nothing to stop: no container runs here.

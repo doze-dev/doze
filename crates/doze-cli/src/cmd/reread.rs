@@ -9,6 +9,7 @@
 //! rest keep running). A restart stops every service of the stack for a moment; their data stays.
 
 use crate::cmd::{down, up};
+use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
@@ -33,18 +34,26 @@ pub(crate) struct Restarted {
     pub(crate) lost: Vec<String>,
 }
 
-/// Stops the stack's daemon and starts it again from doze.hcl as it is now, `cfg`, unless the new one would refuse it
-/// ([`crate::shared::can_start`]): then nothing is stopped. The caller holds the stack lock. `why`
+/// Refuses a doze.hcl the new daemon would not start with ([`whole::starts`]), as this command reads it (its `--var`s),
+/// before the running one is stopped for it.
+pub(crate) fn judge(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
+    whole::starts(ctx, &stack.loader, &stack.project)
+        .map(|_| ())
+        .map_err(|d| d.note("the running stack goes on as it is: nothing was stopped"))
+}
+
+/// Stops the stack's daemon and starts it again from doze.hcl as it is now, unless the new one would refuse it
+/// ([`judge`]): then nothing is stopped. The caller holds the stack lock. `why`
 /// says why in a refusal (`search's block changed since the daemon started`); `then` is the command to run after a
 /// manual restart (`doze up`).
 pub(crate) fn restart(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    (stack, cfg): (&Stack, &doze_config::Config),
+    stack: &Stack,
     conn: Connection,
     (why, then): (&str, &str),
 ) -> Result<Restarted, Diagnostic> {
-    crate::shared::can_start(cfg)?;
+    judge(ctx, stack)?;
     let snap = stack::snapshot(&conn)?;
     let awake: Vec<String> = snap
         .instances

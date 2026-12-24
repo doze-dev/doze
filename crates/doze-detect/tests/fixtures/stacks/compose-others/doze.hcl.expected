@@ -56,6 +56,7 @@ container "search" {
 }
 
 # compose.yaml has a memcached service
+# it keeps everything in memory, so each sleep empties it: write sleep = "never" to keep it while the stack is up
 container "mem" {
   image = "memcached"
   port  = 11211
@@ -64,9 +65,10 @@ container "mem" {
 }
 
 # compose.yaml has a minio/minio service
-# minio/minio is no longer published: name an image you can pull if this machine does not have it
+# nobody can pull minio/minio any more, from any registry, so this block is off: name an image you can pull, then remove enabled = false
 # port 9001 is not reached from outside: a container has one port here, and it is 9000
 container "s3" {
+  enabled = false
   image   = "minio/minio:latest"
   port    = 9000
   command = ["server", "/data", "--console-address", ":9001"]
@@ -90,12 +92,31 @@ container "nats" {
 container "es" {
   image         = "opensearchproject/opensearch:2"
   port          = 9200
-  ready         = tcp()
+  ready         = http("/_cluster/health?wait_for_status=yellow&timeout=1s")
   ready_timeout = "2m"
 
   env = {
     "discovery.type"        = "single-node"
     DISABLE_SECURITY_PLUGIN = "true"
+  }
+
+  volume "data" {
+    path = "/usr/share/opensearch/data"
+  }
+}
+
+# compose.yaml has a opensearchproject/opensearch service
+# set where doze runs, as doze.hcl does not read .env: ADMIN
+container "es-secure" {
+  image         = "opensearchproject/opensearch:2"
+  port          = 9200
+  host_port     = 9201
+  ready         = tcp()
+  ready_timeout = "2m"
+
+  env = {
+    "discovery.type"                  = "single-node"
+    OPENSEARCH_INITIAL_ADMIN_PASSWORD = env("ADMIN")
   }
 
   volume "data" {

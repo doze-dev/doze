@@ -93,6 +93,7 @@ done
 # M2: the dialogs, the sheets, a failed start, the empty folder (each done through the same calls a key makes)
 for act in sleep restart reset-typed; do "$app" shot --fixture shop --screen list --select db --act $act --out "$shots"/act-$act.png; done
 for act in start preflight failed recent; do "$app" shot --fixture shop --stack acme --screen tiles --act $act --out "$shots"/act-$act.png; done
+for mode in dark light; do "$app" shot --fixture shop --screen tiles --act restart-refused --mode $mode --out "$shots"/act-restart-refused-$mode.png; done
 for act in remove empty-found add; do "$app" shot --fixture shop --screen library --act $act --out "$shots"/act-$act.png; done
 "$app" shot --fixture modules --screen instance --select events --tab console:_ --act action-typed --out "$shots"/act-action.png
 # M2: ⌘K and Needs you (the bell, the alerts, the away strip), and a failed start in Needs you

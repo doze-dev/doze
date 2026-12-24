@@ -516,6 +516,62 @@ async fn finished(s: &Stack) -> Vec<String> {
     said
 }
 
+/// The password is changed, and the reset that the warning advises is run: the volume and the note of what it was filled
+/// with are both new, nothing is warned of any more, and the new password is the one that counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a throwaway containers engine: see the comment"]
+async fn after_a_reset_the_volume_is_filled_with_the_new_password() {
+    use super::first_start::changed;
+    let dir = scratch("f");
+    let with = |password: &str| {
+        let env = format!("POSTGRES_PASSWORD = \"{password}\"");
+        PLAIN.replace("POSTGRES_HOST_AUTH_METHOD = \"trust\"", &env)
+    };
+    let cfg = |src: &str| {
+        let env = [("DOZE_HOME", home_of(&dir))];
+        let env = env.map(|(k, v)| (k.to_owned(), v.to_string_lossy().into_owned()));
+        let path = dir.join("doze.hcl").to_string_lossy().into_owned();
+        crate::entry::with_options("0.0.0", &doze_config::NoModules, env.into(), |o| {
+            doze_config::parse(src, &path, o, false)
+        })
+        .unwrap()
+    };
+    // `changed` asks the engine at the home's own socket.
+    let run = super::engine::socket(&home_of(&dir));
+    std::fs::create_dir_all(run.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(std::env::var("DOZE_RESET_SOCKET").unwrap(), &run).unwrap();
+    let warned = |src: &str| {
+        changed(
+            &cfg(src),
+            "db",
+            "/var/lib/postgresql/data",
+            &["POSTGRES_PASSWORD"],
+        )
+    };
+    let id = || super::engine::volume_id(&run, "resetproof-db-data").unwrap();
+    let ready = |s: Stack| async move {
+        s.e.wake("db", Cause::Connection).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        s.e.shutdown().await;
+        s
+    };
+    let (old, new) = (with("one"), with("two"));
+    ready(stack(&dir, &old)).await;
+    let first = id();
+    assert!(warned(&old).is_empty());
+    assert_eq!(warned(&new), ["POSTGRES_PASSWORD"]);
+    let s = stack(&dir, &new);
+    let plan = s.plan().await;
+    assert!(plan.deletes.iter().all(|i| i.what != "folder"), "{plan:?}");
+    assert!(yes(&s.d).await.ok);
+    ready(s).await;
+    assert_ne!(id(), first);
+    assert!(warned(&new).is_empty(), "still warned after the reset");
+    assert_eq!(warned(&old), ["POSTGRES_PASSWORD"], "nothing was noted");
+    assert!(yes(&stack(&dir, &new).d).await.ok);
+    remove(&dir);
+}
+
 /// One folder, two branches with a stack name each, and rows in both databases. The reset of the first is cut short; on
 /// the second it is finished, and that one's rows are there; back on the first db is new.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

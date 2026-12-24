@@ -157,6 +157,28 @@ impl Wipe<'_> {
     }
 }
 
+/// Removes all in the data folder `dir` of a container's block, but for what doze notes there of its volumes: that speaks of
+/// those the block has now too, each by its id.
+fn empty_folder(dir: &Path) -> Result<(), String> {
+    let all = match std::fs::read_dir(dir) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        all => all.map_err(|err| format!("reading {}: {err}", dir.display()))?,
+    };
+    for f in all {
+        let f = f.map_err(|err| format!("reading {}: {err}", dir.display()))?;
+        if f.file_name() == crate::container::first_start::FILE {
+            continue;
+        }
+        let path = f.path();
+        if f.file_type().is_ok_and(|t| t.is_dir()) {
+            remove_folder("data", &path)?;
+        } else {
+            reset_note::remove(&path)?;
+        }
+    }
+    Ok(())
+}
+
 /// A reset asked for in this project while its stack had another name, finished: the container and the volumes it names,
 /// and none of what the block has under its name now, which may run meanwhile. It blocks.
 #[derive(Debug)]
@@ -204,7 +226,7 @@ impl UnderOldName<'_> {
             tasks.put(&mut told);
         }
         for folder in std::mem::take(&mut r.owed.folders) {
-            remove_folder("data", &folder).map_err(NotReset::midway)?;
+            empty_folder(&folder).map_err(NotReset::midway)?;
             remove_migrating_note(&folder)?;
         }
         let written = place.write(self.path, self.name, &r.owed);

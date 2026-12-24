@@ -310,7 +310,8 @@ fn plan<'n>(
     }
     let label = around.names.take(name);
     let port = ports::of(node, recipe.map(|(r, _)| r), &file.dotenv, around.taken);
-    let enabled = node.get("profiles").is_none_or(|p| p.items().is_empty());
+    let pulls = recipe.is_none_or(|(r, whole)| !whole || r.pulls());
+    let enabled = pulls && !service::of_a_profile(node);
     links.targets.insert(
         name.to_owned(),
         Target {

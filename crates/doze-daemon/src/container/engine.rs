@@ -1,7 +1,9 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
+use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
 use super::request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, Want};
+use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
@@ -15,6 +17,11 @@ use std::sync::Mutex;
 
 /// The name this daemon gives itself in the engine's hello (the engine's log and `who` say it).
 pub const CLIENT: &str = "doze stack";
+
+/// The least the engine takes for a sample.
+const SAMPLE_MS: u32 = 250;
+/// How long a sample is waited for.
+const SAMPLE_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What a ready container is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,10 +63,12 @@ fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
 }
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
-/// again (its volumes are kept). The image is pulled only when it is missing. `made` holds the volumes made here.
+/// again (its volumes are kept). The image is pulled only when it is missing. `first` notes what a volume made here is
+/// first filled with, and `made` holds the volumes made here.
 pub fn ensure(
     socket: &Path,
     want: &Want,
+    first: &FirstStart,
     made: &Mutex<BTreeSet<String>>,
 ) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
@@ -84,7 +93,7 @@ pub fn ensure(
     if !has_image(&mut c, &want.image)? {
         pull(&mut c, &want.image)?;
     }
-    volumes(&mut c, want, made)?;
+    first.begin(want, &volumes(&mut c, want, made)?)?;
     let private = match want.port {
         Some(_) => Some(free_port()?),
         None => None,
@@ -202,26 +211,63 @@ pub(super) fn all_volumes(c: &mut Client) -> Result<Vec<VolumeView>, String> {
     }
 }
 
-/// Its volumes, made when missing, labelled with the stack and the block: what says they are this block's to delete
-/// (`reset.rs`). Each is in `made` from before the engine has it, so that one who looks meanwhile knows it to be new.
-fn volumes(c: &mut Client, want: &Want, made: &Mutex<BTreeSet<String>>) -> Result<(), String> {
+/// One sample of every running container, by id, which takes the engine a quarter of a second; `None` when it has
+/// none to give (its VM is asleep) or does not answer.
+pub fn usage(socket: &Path) -> Option<BTreeMap<String, Sampled>> {
+    let mut out = None;
+    let mut c = connect(socket).ok()?;
+    // A VM that falls asleep meanwhile says nothing until it is up again.
+    c.give_up_at(std::time::Instant::now() + SAMPLE_WITHIN);
+    let asked = c.stats(Some(SAMPLE_MS), |_, view| {
+        let one = |c: doze_containers_proto::control::ContainerStatsView| {
+            let s = Sampled {
+                memory_bytes: c.memory_bytes,
+                cpu_usec: c.cpu_usec,
+            };
+            (c.id, s)
+        };
+        out = Some(view.containers.into_iter().map(one).collect());
+        false
+    });
+    asked.ok().and(out)
+}
+
+/// The id the volume `name` was made with; `None` when it has none, is not there or the engine does not answer.
+pub fn volume_id(socket: &Path, name: &str) -> Option<String> {
+    let all = all_volumes(&mut connect(socket).ok()?).ok()?;
+    let volume = all.into_iter().find(|v| v.name == name)?;
+    volume.labels.get(VOLUME_LABEL).cloned()
+}
+
+/// Its volumes, made when missing, labelled with the stack and the block, which say that they are this block's to delete
+/// (`reset.rs`), and with an id. Those made now, with their ids. Each is in `made` from before the engine has it, so that
+/// one who looks meanwhile knows it to be new.
+fn volumes(
+    c: &mut Client,
+    want: &Want,
+    made: &Mutex<BTreeSet<String>>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut ids = BTreeMap::new();
     if want.volumes.is_empty() {
-        return Ok(());
+        return Ok(ids);
     }
     let have = all_volumes(c)?;
     for name in &want.volumes {
         if have.iter().any(|v| &v.name == name) {
             continue;
         }
+        let id = new_id()?;
         let labels = BTreeMap::from([
             (STACK_LABEL.to_owned(), want.stack.clone()),
             (BLOCK_LABEL.to_owned(), want.block.clone()),
+            (VOLUME_LABEL.to_owned(), id.clone()),
         ]);
         crate::lock(made).insert(name.clone());
         let Err(f) = c.call(Op::VolumeCreate {
             name: name.clone(),
             labels,
         }) else {
+            ids.insert(name.clone(), id);
             continue;
         };
         crate::lock(made).remove(name);
@@ -229,7 +275,7 @@ fn volumes(c: &mut Client, want: &Want, made: &Mutex<BTreeSet<String>>) -> Resul
             return Err(said(&format!("creating volume {name}"), &f));
         }
     }
-    Ok(())
+    Ok(ids)
 }
 
 /// A port on 127.0.0.1 nothing holds now, from the engine's own ports (`doze_engine::ports::free_port`): below the
