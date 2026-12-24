@@ -84,6 +84,7 @@ fn wire_instance() -> wire::InstanceView {
         client: String::new(),
         connect: None,
         data_dir: "/data/api".into(),
+        used_by: Vec::new(),
         last_error: "panic: boom".into(),
         tainted: true,
         declared: true,

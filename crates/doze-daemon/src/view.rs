@@ -110,7 +110,7 @@ pub(crate) fn snapshot(
         .map(|i| {
             let mut v = view(e, i, labels.get(&i.name), around);
             if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
-                followed(&mut v, i, p.seen());
+                followed(&mut v, i, &p.said());
             }
             v
         })
@@ -118,12 +118,19 @@ pub(crate) fn snapshot(
 }
 
 /// A container block's view said from the engine's phase `seen` (`truth::shown`); its intents (`disabled`, `paused`)
-/// travel beside it, as every instance's do.
-pub(crate) fn followed(v: &mut InstanceView, i: &Instance, seen: crate::container::Seen) {
-    v.container = seen.word().into();
-    v.state = crate::container::truth::shown(i.state, seen).into();
-    if seen == crate::container::Seen::Late {
+/// travel beside it, as every instance's do. One that is late says so as a condition of a running instance, in the
+/// engine's own words, so that every surface that says conditions says what was missing.
+pub(crate) fn followed(v: &mut InstanceView, i: &Instance, said: &crate::container::truth::Heard) {
+    v.container = said.seen.word().into();
+    v.state = crate::container::truth::shown(i.state, said.seen).into();
+    if let Some(late) = &said.late {
         v.healthy = Some(false);
+        v.checks.push(doze_control::CheckView {
+            id: "not_ready".into(),
+            name: late.why.clone(),
+            status: "warn".into(),
+            ..Default::default()
+        });
     }
 }
 

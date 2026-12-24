@@ -34,15 +34,11 @@ fn rows() -> [(&'static str, Option<Phase>); 7] {
 /// A cell: the phase after, and what to do.
 type Cell = Option<(Option<Phase>, Do)>;
 
-/// Each column's cells, in the order of [`rows`]. `None`: a "–".
-fn columns() -> Vec<(Input<'static>, [Cell; 7])> {
-    let ok = Input::SetupOk {
-        now: NOW,
-        id: "new",
-    };
+/// The columns of what is asked: each one's cells, in the order of [`rows`].
+fn asked() -> Vec<(Input<'static>, [Cell; 7])> {
     let to = |phase, what| Some((Some(phase), what));
     let same = |what| rows().map(|(_, phase)| Some((phase, what)));
-    let [none, wanted, is_made, text, data, removing, forgetting] = same(Do::Nothing);
+    let [none, wanted, is_made, text, data, removing, _] = same(Do::Nothing);
     let removes = || to(Phase::Removing(AGAIN), Do::Remove);
     let forgets = || to(Phase::Removing(FORGET), Do::Remove);
     vec![
@@ -50,11 +46,11 @@ fn columns() -> Vec<(Input<'static>, [Cell; 7])> {
             Input::Join,
             [
                 to(Phase::Wanted, Do::Nothing),
-                wanted.clone(),
+                wanted,
                 is_made.clone(),
-                text.clone(),
-                data.clone(),
-                removing.clone(),
+                text,
+                data,
+                removing,
                 to(Phase::Removing(AGAIN), Do::Nothing),
             ],
         ),
@@ -63,28 +59,12 @@ fn columns() -> Vec<(Input<'static>, [Cell; 7])> {
             [
                 none,
                 to(Phase::Wanted, Do::Setup),
-                is_made.clone(),
+                is_made,
                 to(made("old", "d1", "s0"), Do::Setup),
                 to(made("old", "d0", "s1"), Do::Setup),
                 removes(),
                 forgets(),
             ],
-        ),
-        (
-            ok,
-            [
-                None,
-                to(made("new", "d1", "s1"), Do::Nothing),
-                None,
-                to(made("old", "d1", "s1"), Do::Nothing),
-                to(made("new", "d1", "s1"), Do::Nothing),
-                None,
-                None,
-            ],
-        ),
-        (
-            Input::Failed,
-            [None, wanted, is_made, text, data, removing, forgetting],
         ),
         (
             Input::Reset(AGAIN),
@@ -110,6 +90,35 @@ fn columns() -> Vec<(Input<'static>, [Cell; 7])> {
                 forgets(),
             ],
         ),
+    ]
+}
+
+/// The columns of how a command ended. `None`: a "–".
+fn ended() -> Vec<(Input<'static>, [Cell; 7])> {
+    let ok = Input::SetupOk {
+        now: NOW,
+        id: "new",
+    };
+    let to = |phase, what| Some((Some(phase), what));
+    let [_, wanted, is_made, text, data, removing, forgetting] =
+        rows().map(|(_, phase)| Some((phase, Do::Nothing)));
+    vec![
+        (
+            ok,
+            [
+                None,
+                to(made("new", "d1", "s1"), Do::Nothing),
+                None,
+                to(made("old", "d1", "s1"), Do::Nothing),
+                to(made("new", "d1", "s1"), Do::Nothing),
+                None,
+                None,
+            ],
+        ),
+        (
+            Input::Failed,
+            [None, wanted, is_made, text, data, removing, forgetting],
+        ),
         (
             Input::RemoveOk,
             [
@@ -127,7 +136,7 @@ fn columns() -> Vec<(Input<'static>, [Cell; 7])> {
 
 #[test]
 fn every_cell_is_as_the_table_has_it() {
-    for (input, cells) in columns() {
+    for (input, cells) in asked().into_iter().chain(ended()) {
         for ((row, phase), want) in rows().into_iter().zip(cells) {
             assert_eq!(step(phase.as_ref(), input), want, "{row}, {input:?}");
         }

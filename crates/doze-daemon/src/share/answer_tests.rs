@@ -85,7 +85,10 @@ impl Readiness for Late {
         })
     }
 
-    fn late_ready(&self) -> BoxFuture<'_, ()> {
+    fn late_now(
+        &self,
+        _: Option<doze_engine::ready::Late>,
+    ) -> BoxFuture<'_, Option<doze_engine::ready::Late>> {
         Box::pin(std::future::pending())
     }
 }

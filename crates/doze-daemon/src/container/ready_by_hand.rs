@@ -85,6 +85,19 @@ fn asked(at: &str, sql: &str) -> Result<String, String> {
     }
 }
 
+/// Seven files, each at work for 12 s (rows of no account, with an index) before its 100 rows that count.
+fn write_busy_seed(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    let tables = "create table seeded (n int);\ncreate table filler (t text);\ncreate index on filler (t);\n";
+    std::fs::write(dir.join("00.sql"), tables).unwrap();
+    for i in 1..=7 {
+        let sql = format!(
+            "do $$ declare began timestamptz := clock_timestamp(); begin\n  while clock_timestamp() - began < '12 s' loop\n    insert into filler select md5(random()::text) from generate_series(1, 2000);\n  end loop;\nend $$;\ninsert into seeded select generate_series(1, 100) + {i} * 1000;\n"
+        );
+        std::fs::write(dir.join(format!("{i:02}.sql")), sql).unwrap();
+    }
+}
+
 /// Ten files of 100 rows each, 4 s apart, which a first start of Postgres runs.
 fn write_seed(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
@@ -95,6 +108,92 @@ fn write_seed(dir: &Path) {
         );
         std::fs::write(dir.join(format!("{i:02}.sql")), sql).unwrap();
     }
+}
+
+/// A Postgres with a long seed, and a Valkey probed on a port it never opens.
+const SEED_AND_NEVER: &str = "stack = \"proof\"\ncontainer \"seed\" {\n  image = \"postgres:17\"\n  port = 5432\n  env = { POSTGRES_HOST_AUTH_METHOD = \"trust\" }\n  mount {\n    source = \"seed\"\n    path = \"/docker-entrypoint-initdb.d\"\n    read_only = true\n  }\n  ready_timeout = \"5s\"\n}\ncontainer \"never\" {\n  image = \"valkey/valkey:8\"\n  port = 9999\n  ready_timeout = \"5s\"\n}\n";
+
+/// How long until `p`'s container is asleep: half a minute at the most.
+async fn asleep_in(p: &ContainerPlanner) -> Duration {
+    let from = Instant::now();
+    while p.seen() != super::Seen::Asleep {
+        assert!(from.elapsed() < Duration::from_secs(30), "{:?}", p.seen());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    from.elapsed()
+}
+
+/// A first start that is still at work when its hour is over is not cut off by the stack's idle rule, says that it is
+/// kept awake for it, and has all of its data; one that does nothing and is never ready sleeps once the hour is over.
+/// The engine is a debug build with an hour of 40 s: `DOZE_TEST_SETTING_UP_MS=40000 doze-containersd …`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a throwaway containers engine with a short hour: see the comment"]
+async fn a_first_start_at_work_past_the_hour_is_not_cut_off() {
+    let dir = std::env::temp_dir().join(format!("dzrh-hour-{}", std::process::id()));
+    write_busy_seed(&dir.join("seed"));
+    let [seed, never] = ["seed", "never"].map(|n| Arc::new(planner(&dir, n, SEED_AND_NEVER)));
+    let mut b = Engine::builder("proof", dir.join("data")).idle_timeout(Duration::from_secs(2));
+    for (n, p) in [("seed", &seed), ("never", &never)] {
+        b = b.service(Service::planned(n, p.clone()));
+    }
+    let e = b.build().unwrap();
+    let all = [seed.clone(), never.clone()];
+    let (follower, _reaper) = (follow(&e, &all), e.background());
+    let t = Instant::now();
+    let (a, b) = tokio::join!(
+        e.wake("seed", Cause::Connection),
+        e.wake("never", Cause::Connection)
+    );
+    assert!(a.is_err() && b.is_err(), "both are late");
+    let (mut kept, mut slept) = (None, None);
+    let mut told = String::new();
+    let at = loop {
+        let i = e.get("seed").unwrap();
+        assert!(
+            i.state.running(),
+            "cut off at {:?}: {}",
+            t.elapsed(),
+            i.last_error
+        );
+        if i.last_error.is_empty() {
+            break i.backend;
+        }
+        let said = seed.said();
+        let late = said
+            .late
+            .map(|l| format!("{} (setting up: {})", l.why, l.setting_up));
+        if late.as_ref().is_some_and(|l| *l != told) {
+            told = late.unwrap();
+            println!("seed at {:?}: {told}", t.elapsed());
+        }
+        if kept.is_none() && i.last_error.contains("so it is kept awake") {
+            kept = Some(t.elapsed());
+        }
+        if slept.is_none() && never.seen() == super::Seen::Asleep {
+            slept = Some(t.elapsed());
+        }
+        assert!(t.elapsed() < Duration::from_secs(300), "{told}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    println!("ready after all, at {:?}", t.elapsed());
+    println!("kept for its work from {kept:?}; never, which does nothing, asleep from {slept:?}");
+    let count = tokio::task::spawn_blocking(move || asked(&at, "select count(*) from seeded"));
+    let rows = count.await.unwrap().unwrap();
+    println!("{rows} rows of 700");
+    assert_eq!(rows, "700");
+    assert!(
+        kept.is_some_and(|k| k > Duration::from_secs(40)),
+        "{kept:?}"
+    );
+    assert!(
+        slept.is_some_and(|s| s > Duration::from_secs(40)),
+        "{slept:?}"
+    );
+    // Ready, it sleeps by the stack's rule.
+    println!("asleep {:?} after it was ready", asleep_in(&seed).await);
+    e.shutdown().await;
+    drop(follower);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A first start that takes five times its bound: it goes on, although it is idle all the while and the stack puts
@@ -308,7 +407,7 @@ async fn a_wake_answers_when_the_program_does() {
         println!(
             "{}: {:?}",
             p.want.block,
-            super::engine::look(&p.socket, &p.want.container)
+            super::engine::look(&p.socket, &p.want.container).map(|h| h.seen)
         );
     }
     let _ = std::fs::remove_dir_all(&dir);

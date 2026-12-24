@@ -71,6 +71,7 @@ fn ready_is_absent_from_an_older_engine_and_read_back_from_a_newer_one() {
             within_ms: 60_000,
             took_ms: None,
             why: None,
+            setting_up: false,
         }),
         ..view.clone()
     };
@@ -86,15 +87,18 @@ fn ready_is_absent_from_an_older_engine_and_read_back_from_a_newer_one() {
         within_ms: 60_000,
         took_ms: None,
         why: Some("port 5432 did not listen within 60 s".into()),
+        setting_up: true,
     };
     assert_eq!(
         line(&late),
-        r#"{"state":"not-ready","probe":"port 5432","within_ms":60000,"why":"port 5432 did not listen within 60 s"}"#
+        r#"{"state":"not-ready","probe":"port 5432","within_ms":60000,"why":"port 5432 did not listen within 60 s","setting_up":true}"#
     );
+    assert_eq!(decode::<ReadyView>(line(&late).as_bytes()).unwrap(), late);
     let ready = ReadyView {
         state: ReadyState::Ready,
         took_ms: Some(1840),
         why: None,
+        setting_up: false,
         ..late
     };
     assert_eq!(

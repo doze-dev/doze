@@ -282,8 +282,10 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   where an app's own check would run, and says the block's `ready` and `ready_timeout` in it. Neither is a label nor in
   the block's fingerprint, so an edit of one is heard at the next wake and makes no container again. It never probes the published port itself: that listener accepts before the
   program does. A container that is late (a database with a long seed on its first start) runs on: the start answers its
-  waiters with what was missing, the instance runs and says `not-ready`, the idle rule leaves it alone for its first
-  hour, and it is ready when the engine's look passes. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
+  waiters with what was missing, the instance runs and says `not-ready` with what was missing (`doze status`, `doze why`,
+  the app's row), and it is ready when the engine's look passes. The idle rule leaves it alone for as long as the engine
+  says it may be setting itself up (`ready.setting_up`: its first hour, then while it is at work), and its idle time
+  begins when the engine says otherwise. The rule is the engine's alone. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
   engine has it starting the stack says `waking`, whoever started it.
 - Sleep: the reaper stops that process, which puts the container to sleep in the engine (2026-12-09, the owner: a
   stack's container must not vanish from the Containers lists when it sleeps). It reads `asleep` in every list

@@ -144,13 +144,14 @@ impl Output {
     fn took(&mut self, got: &[u8]) -> Option<i32> {
         self.held.extend_from_slice(got);
         while let Some((which, body, used)) = super::run::frame(&self.held) {
+            let body = body.to_vec();
+            self.held.drain(..used);
             let code = if which == 2 {
-                self.stderr.push(body);
+                self.stderr.push(&body);
                 None
             } else {
-                self.stdout(&body.to_vec())
+                self.stdout(&body)
             };
-            self.held.drain(..used);
             if code.is_some() {
                 return code;
             }

@@ -106,8 +106,8 @@ pub struct ContainerPlanner {
     /// What [`engine::ensure`] found or made, once it has.
     ready: Arc<Mutex<Option<engine::Prepared>>>,
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
-    /// it is not): the one awake or asleep the stack says of it (`truth::shown`).
-    seen: Arc<watch::Sender<truth::Seen>>,
+    /// it is not): the one awake or asleep the stack says of it (`truth::shown`), and what is said of a late one.
+    seen: Arc<watch::Sender<truth::Heard>>,
 }
 
 impl ContainerPlanner {
@@ -120,7 +120,7 @@ impl ContainerPlanner {
             home: PathBuf::from(&cfg.home),
             program,
             ready: Arc::new(Mutex::new(None)),
-            seen: Arc::new(watch::Sender::new(truth::Seen::Unknown)),
+            seen: Arc::new(watch::Sender::default()),
         })
     }
 
@@ -136,13 +136,19 @@ impl ContainerPlanner {
 
     /// What the engine has its container doing, as the daemon follows it.
     pub fn seen(&self) -> truth::Seen {
-        *self.seen.borrow()
+        self.seen.borrow().seen
     }
 
-    /// Hears the engine's phase; `true` when it moved. (Only the follower hears it, and it runs where the engine's
+    /// What the engine says of its container, as the daemon follows it.
+    pub fn said(&self) -> truth::Heard {
+        self.seen.borrow().clone()
+    }
+
+    /// Hears what the engine says; `true` when it moved. (Only the follower hears it, and it runs where the engine's
     /// client builds.)
     #[cfg(unix)]
-    pub(crate) fn heard(&self, now: truth::Seen) -> bool {
+    pub(crate) fn heard(&self, now: impl Into<truth::Heard>) -> bool {
+        let now = now.into();
         self.seen.send_if_modified(|held| {
             let moved = *held != now;
             *held = now;

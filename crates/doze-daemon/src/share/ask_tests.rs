@@ -232,3 +232,18 @@ fn who_asks_must_have_a_label_and_a_whole_path() {
     ask(&mut users, None, "shop", "code/shop").unwrap_err();
     assert!(users.values().all(Vec::is_empty), "{users:?}");
 }
+
+/// A folder on a disk that is not plugged in keeps its part: nobody else comes in on its name.
+#[cfg(unix)]
+#[test]
+fn a_part_on_a_disk_that_is_away_is_not_taken_over() {
+    let f = Folders::new("disk");
+    let disks = ["/Volumes", "/mnt"];
+    let disks = disks.into_iter().find(|d| Path::new(d).is_dir()).unwrap();
+    let gone = format!("{disks}/dzd-no-such-disk/shop");
+    let mut users = Users::new();
+    ask(&mut users, None, "shop", &gone).unwrap();
+    let e = ask(&mut users, None, "shop", &f.make("shop")).unwrap_err();
+    assert!(e.contains("its disk may not be plugged in"), "{e}");
+    assert_eq!(users["db"][0].dir, gone);
+}

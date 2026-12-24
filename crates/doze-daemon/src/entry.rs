@@ -292,6 +292,15 @@ fn say_line(line: String) {
     crate::say::say(format_args!("{line}"));
 }
 
+/// Waits until the daemon is asked to stop, and says so.
+async fn until_asked(stop: &mut doze_os::signal::Stop) {
+    let asked = stop.next().await;
+    crate::say::say(format_args!(
+        "stopping ({})",
+        asked.map_or_else(|e| e.to_string(), |()| "asked to".into())
+    ));
+}
+
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     // The stop handlers first: once the socket or the pid file exists, a stop must be a graceful one, not the
     // default SIGTERM that ends the process mid-way (embed.rs on macOS: stopped by the signal, not after it).
@@ -351,11 +360,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         cfg.stack(),
         run.socket().display()
     ));
-    let asked = stop.next().await;
-    crate::say::say(format_args!(
-        "stopping ({})",
-        asked.map_or_else(|e| e.to_string(), |()| "asked to".into())
-    ));
+    until_asked(&mut stop).await;
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.

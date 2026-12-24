@@ -93,6 +93,20 @@ fn cancelled(name: &str, why: Cancel) -> Error {
     })
 }
 
+/// What the planner of `name` is told.
+fn plan_ctx(
+    e: &Engine,
+    name: &str,
+    needs: std::collections::BTreeMap<String, Endpoint>,
+) -> PlanCtx {
+    PlanCtx {
+        name: name.into(),
+        data_dir: e.stack().cluster_dir(name),
+        run_dir: e.stack().run_dir().join(name),
+        needs,
+    }
+}
+
 async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint, Error> {
     let svc = e.service(name)?.clone();
     tracing::info!("waking \"{name}\"…");
@@ -120,12 +134,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         return Err(err);
     }
     let needs = wake_needs(e, &svc, boot).await.map_err(fail)?;
-    let ctx = PlanCtx {
-        name: name.into(),
-        data_dir: e.stack().cluster_dir(name),
-        run_dir: e.stack().run_dir().join(name),
-        needs,
-    };
+    let ctx = plan_ctx(e, name, needs);
     let (planned, log, pids, started_unit) = match launch::launch(e, &svc, &ctx).await {
         Ok(l) => l,
         Err(err) => return Err(fail(e.explained(err).await)),

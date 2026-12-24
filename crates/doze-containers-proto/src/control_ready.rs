@@ -174,7 +174,7 @@ pub enum ReadyState {
     Ready,
     /// Its probe did not pass within its bound. It still runs: nothing stops it for being late. It is looked at now
     /// and then, and becomes ready when a look passes; a connection meanwhile is tried once and closed if nothing
-    /// takes it. [`ReadyView::why`] says what was missing.
+    /// takes it. [`ReadyView::why`] says what was missing, and [`ReadyView::setting_up`] whether it may sleep.
     NotReady,
 }
 
@@ -193,7 +193,13 @@ pub struct ReadyView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub took_ms: Option<u64>,
     /// While not ready after its bound: why, in a sentence (`not ready within 60 s: port 5432 does not
-    /// listen`).
+    /// listen`), and that it is kept awake when that is for the work it still does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// While not ready after its bound: it may still be setting itself up (it is not long up, or it is at work), so
+    /// nothing may put it to sleep for being idle: a database stopped half way through its first start comes up the next
+    /// time with a part of its data. The engine decides, from the work it sees the container do; whoever sleeps
+    /// containers by a rule of its own follows it, and an idle time begins when this ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub setting_up: bool,
 }
