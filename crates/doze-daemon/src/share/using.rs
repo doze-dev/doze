@@ -11,7 +11,7 @@
 
 use super::again;
 use super::fresh::Gate;
-use super::hidden::{Hidden, apart, gone};
+use super::hidden::{Again, Hidden, apart, said};
 use doze_config::{Config, Instance, Joined, SharedImage, Shares, Who};
 use doze_control::{InstanceView, Op, ShareAsk, ShareView};
 use doze_engine::Endpoint;
@@ -24,6 +24,9 @@ use std::time::Duration;
 
 /// How long a start waits for a shared container: its first one also fetches the image.
 const READY_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// The state this daemon says of a shared container: that it is another's to say (`InstanceView::shared`).
+const SHARED: &str = "shared";
 
 /// What a stack was told of each shared container it uses, by the image doze.hcl names.
 #[derive(Debug)]
@@ -38,14 +41,18 @@ pub(crate) type Uses = BTreeMap<String, Arc<Part>>;
 
 impl Joins {
     /// For a stack read with `env` before this process's environment (a test's `DOZE_HOME`); `exe` is the doze that
-    /// starts the daemon for shared containers when there is none.
-    pub(crate) fn new(env: &BTreeMap<String, String>, exe: PathBuf) -> Result<Joins, String> {
+    /// starts the daemon for shared containers when there is none, and `version` this one's.
+    pub(crate) fn new(
+        env: &BTreeMap<String, String>,
+        exe: PathBuf,
+        version: &str,
+    ) -> Result<Joins, String> {
         let home = match env.get("DOZE_HOME").filter(|h| !h.is_empty()) {
             Some(home) => PathBuf::from(home),
             None => doze_os::home::doze_home().map_err(|e| format!("the doze home: {e}"))?,
         };
         Ok(Joins {
-            hidden: Hidden::of(&home, exe),
+            hidden: Hidden::of(&home, exe, version),
             told: Mutex::default(),
             parts: Mutex::default(),
         })
@@ -101,11 +108,16 @@ impl Shares for Joins {
             no_names: !who.names,
             forget: false,
         };
-        let told = self
-            .hidden
-            .connect()?
-            .share(Op::ShareJoin, ask.clone())
-            .map_err(|e| e.to_string())?;
+        let mut again = Again::new(true);
+        let told = loop {
+            match self.hidden.connect()?.share(Op::ShareJoin, ask.clone()) {
+                Ok(told) => break told,
+                Err(e) => match again.after(&e) {
+                    Some(wait) => std::thread::sleep(wait),
+                    None => return Err(said(&e)),
+                },
+            }
+        };
         let joined = joined(told);
         crate::lock(&self.told).insert(image.to_owned(), (ask, joined.clone()));
         Ok(Some(joined))
@@ -135,18 +147,19 @@ pub(crate) struct Part {
 impl Outside for Part {
     fn ready(&self) -> BoxFuture<'_, Result<Ready, String>> {
         Box::pin(async {
-            let said = |why: String| format!("the shared {}: {why}", self.ask.image);
+            let named = |why: String| format!("the shared {}: {why}", self.ask.image);
             let told = tokio::time::timeout(
                 READY_LIMIT,
-                self.gate.through(|| self.asked(Op::ShareReady)),
+                self.gate
+                    .through(|| self.asked(Op::ShareReady, Again::new(true))),
             )
             .await
-            .map_err(|_| said(format!("not ready within {READY_LIMIT:?}")))?
-            .map_err(said)?;
+            .map_err(|_| named(format!("not ready within {READY_LIMIT:?}")))?
+            .map_err(named)?;
             let data = told.made.clone();
             if joined(told) != self.given {
                 // An app started with the old one would sign in where another stack's data may be by now.
-                return Err(said(format!(
+                return Err(named(format!(
                     "it is not reached as it was when {} started. Run doze down, then doze up",
                     self.ask.stack
                 )));
@@ -160,7 +173,10 @@ impl Outside for Part {
 
     fn data(&self) -> BoxFuture<'_, Result<String, String>> {
         Box::pin(async {
-            let told = self.gate.through(|| self.asked(Op::ShareJoin)).await?;
+            let told = self
+                .gate
+                .through(|| self.asked(Op::ShareJoin, Again::new(true)))
+                .await?;
             Ok(told.made)
         })
     }
@@ -193,7 +209,7 @@ impl Part {
             kind: "container".into(),
             engine: "containers".into(),
             run: self.ask.image.clone(),
-            state: doze_control::shared::SHARED_MARK.into(),
+            state: SHARED.into(),
             shared: self.ask.image.clone(),
             address: self.given.address.clone(),
             needs: l.map(|l| l.needs.clone()).unwrap_or_default(),
@@ -205,24 +221,22 @@ impl Part {
     /// `share.reset`: its data deleted, and the part made again. Asked once: when the daemon goes away before it answers,
     /// nobody here knows how far it got. It knows, and goes on when it is asked for the part again.
     pub(super) async fn renewed(&self) -> Result<(), String> {
-        let hidden = self.hidden.clone();
-        let c = apart(move || hidden.connect()).await?;
-        c.share_when_done(Op::ShareReset, self.ask.clone())
+        self.asked(Op::ShareReset, Again::new(false))
             .await
             .map(drop)
-            .map_err(|e| e.to_string())
     }
 
-    /// `share.ready` or `share.join`, asked of a new daemon once when the one that was asked goes away: both are safe to
-    /// ask twice.
-    async fn asked(&self, op: Op) -> Result<ShareView, String> {
-        let mut again = true;
+    /// `op`, asked of the next daemon when `again` says so.
+    async fn asked(&self, op: Op, mut again: Again) -> Result<ShareView, String> {
         loop {
             let hidden = self.hidden.clone();
             let c = apart(move || hidden.connect()).await?;
             match c.share_when_done(op, self.ask.clone()).await {
-                Err(e) if again && gone(&e) => again = false,
-                told => return told.map_err(|e| e.to_string()),
+                Ok(told) => return Ok(told),
+                Err(e) => match again.after(&e) {
+                    Some(wait) => tokio::time::sleep(wait).await,
+                    None => return Err(said(&e)),
+                },
             }
         }
     }

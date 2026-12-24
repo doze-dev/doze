@@ -88,6 +88,10 @@ names! {
         /// The data of one stack's part deleted, and the part made again (or not: `ShareAsk::forget`). Every other
         /// stack's is left alone.
         ShareReset = "share.reset",
+        /// A newer doze (`Request::build`) asks the daemon of the shared containers to end, so its own can take its
+        /// place. It decides under the lock that lets connections in: nobody is connected and nothing is being done for
+        /// a project, and it ends; or it says why not, and nothing changes.
+        ShareStop = "share.stop",
         Subscribe = "subscribe",
         Events = "events",
         Cancel = "cancel",
@@ -177,6 +181,13 @@ pub mod fault {
     pub const STARTING: &str = "starting";
     /// Rust daemon, additive: the instance is off (`doze off`, or `enabled = false`); nothing wakes it until it is on.
     pub const OFF: &str = "off";
+    /// Rust daemon, additive: `share.stop` found somebody connected, or something under way for a project.
+    pub const IN_USE: &str = "in_use";
+    /// Rust daemon, additive: `share.stop` came from a doze that is not newer than the daemon's.
+    pub const NOT_NEWER: &str = "not_newer";
+    /// Rust daemon, additive: the daemon is ending, to make room for a newer doze's. Once its lock is free, that one is
+    /// to be started, and asked.
+    pub const LEAVING: &str = "leaving";
 }
 
 /// What a subscribe request asks for (Go `Subscription`).

@@ -6,6 +6,7 @@
 //! PostgreSQL's first packets and terminates TLS) is handed the connection instead, and wakes it and counts it through
 //! the host's callbacks.
 
+use crate::door::{Door, Entered};
 use crate::names::{BindError, Zone};
 use doze_bind::{Bound, Decl, Plan};
 use doze_engine::{Cause, Engine};
@@ -80,6 +81,8 @@ impl std::fmt::Debug for Front {
 }
 
 pub(crate) struct Shared {
+    /// Every connection comes in through it.
+    pub(crate) door: Door,
     pub(crate) engine: Engine,
     pub(crate) targets: OnceLock<Arc<dyn Targets>>,
 }
@@ -131,6 +134,7 @@ impl Front {
     pub fn new(engine: &Engine, zone: Arc<Zone>) -> Front {
         Front {
             shared: Arc::new(Shared {
+                door: Door::default(),
                 engine: engine.clone(),
                 targets: OnceLock::new(),
             }),
@@ -160,6 +164,11 @@ impl Front {
     /// Where the daemon answers what a connection needs (module listeners, hand-offs). Once.
     pub fn set_targets(&self, t: Arc<dyn Targets>) {
         let _ = self.shared.targets.set(t);
+    }
+
+    /// What every connection comes in through.
+    pub fn door(&self) -> &Door {
+        &self.shared.door
     }
 
     /// The zone the listeners are in.
@@ -332,12 +341,17 @@ async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListe
     loop {
         match l.accept().await {
             Ok((conn, peer)) => {
+                // Counted before anything else is done, so no connection is ever between the two.
+                let Some(inside) = shared.door.enter() else {
+                    tokio::spawn(hang_up(conn));
+                    continue;
+                };
                 tokio::spawn(connection(
                     shared.clone(),
                     name.clone(),
                     listener.clone(),
-                    conn,
-                    peer,
+                    (conn, peer),
+                    inside,
                 ));
             }
             Err(err) => {
@@ -352,8 +366,8 @@ async fn connection(
     shared: Arc<Shared>,
     name: String,
     listener: String,
-    conn: TcpStream,
-    peer: SocketAddr,
+    (conn, peer): (TcpStream, SocketAddr),
+    _inside: Entered,
 ) {
     let targets = shared.targets.get().cloned();
     if listener == MAIN

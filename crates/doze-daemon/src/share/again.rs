@@ -5,7 +5,7 @@
 //! | Its lock | Its pid file | It | Then |
 //! |----------|--------------|-----|------|
 //! | held     | –            | is still stopping | looked at again |
-//! | free     | gone         | was stopped on purpose, which is what removes the file | left alone; the next start that needs it starts it |
+//! | free     | gone         | was stopped on purpose, which is what removes the file | left alone; the next start that needs it starts it, and one started in its place is watched |
 //! | free     | there        | crashed | started again after 1 s, doubling to 30 s |
 //!
 //! Several stacks see the same crash. Each waits its own second and then asks for it to be there, under its stack lock:
@@ -50,7 +50,7 @@ pub(super) trait Watched: Send + Sync {
     fn left(&self) -> Left;
     /// It is there again: found, or started.
     fn start(&self) -> BoxFuture<'_, Result<(), String>>;
-    /// Until something here needed it and had it started.
+    /// Until something here needed it and had it started, or somebody else did.
     fn needed(&self) -> BoxFuture<'_, ()>;
     fn say(&self, line: &str);
 }
@@ -103,7 +103,7 @@ impl Watched for Hidden {
     }
 
     fn needed(&self) -> BoxFuture<'_, ()> {
-        Box::pin(self.reached())
+        Box::pin(Hidden::needed(self))
     }
 
     fn say(&self, line: &str) {

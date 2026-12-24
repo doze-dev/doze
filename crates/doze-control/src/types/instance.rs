@@ -172,7 +172,7 @@ pub struct InstanceView {
     pub used_by: Vec<super::share::UsedBy>,
     /// Rust daemon, additive: for a container a block shares with other stacks (`shared = true`), its image: which
     /// shared container it is. Its state is that container's, which this daemon does not know and does not say: `state`
-    /// is the word `shared` until [`crate::shared::said`] folds the owner's view in.
+    /// is the word `shared` until `crate::shared::said` folds the owner's view in.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub shared: String,
     /// Rust daemon, additive: who holds the port its last start could not listen on, as the daemon that saw the

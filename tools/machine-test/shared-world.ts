@@ -18,7 +18,10 @@ export class World {
   readonly pids = new Set<number>();
 
   constructor(
-    readonly doze: string,
+    /** The doze every command is run with. */
+    public doze: string,
+    /** An older one; empty when there is none. */
+    readonly old: string,
     readonly work: string,
     readonly home: string,
     readonly env: Record<string, string>,

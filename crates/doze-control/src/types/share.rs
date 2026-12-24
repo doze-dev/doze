@@ -61,7 +61,4 @@ pub struct UsedBy {
     /// Why the last command for it failed, if it did.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub why: String,
-    /// Its part is being deleted, to be made again: a `share.reset` that has not ended.
-    #[serde(skip_serializing_if = "is_false")]
-    pub resetting: bool,
 }

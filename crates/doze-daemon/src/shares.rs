@@ -18,10 +18,10 @@ pub fn misread(cfg: &Config) -> Option<String> {
 }
 
 /// Why `cfg` (read without asking anybody) would not start for one of its shared containers, the block named; `None`
-/// when it has none, or can have them all. It starts doze's daemon for shared containers, as `exe`, when that does not
-/// run, and wakes no container.
+/// when it has none, or can have them all. It starts doze's daemon for shared containers, as `exe` (doze `version`), when that
+/// does not run, and wakes no container.
 #[must_use]
-pub fn refused(cfg: &Config, exe: PathBuf) -> Option<String> {
+pub fn refused(cfg: &Config, exe: PathBuf, version: &str) -> Option<String> {
     if !cfg
         .instances
         .iter()
@@ -30,6 +30,6 @@ pub fn refused(cfg: &Config, exe: PathBuf) -> Option<String> {
         return None;
     }
     let env = BTreeMap::from([("DOZE_HOME".to_owned(), cfg.home.clone())]);
-    let asked = Joins::new(&env, exe).and_then(|joins| joins.all_of(cfg));
+    let asked = Joins::new(&env, exe, version).and_then(|joins| joins.all_of(cfg));
     asked.err()
 }

@@ -2,26 +2,29 @@
 //! another version of a shared one ([`doze_daemon::places`]). `doze up` asks it before it stops anything. Every other
 //! command that would start the stack's daemon on such a doze.hcl refuses, and names `doze up`.
 
+use crate::cmd::report::Report;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
-use crate::output::Mode;
+use crate::output::{Done, Mode};
 use crate::plan::{Op, Plan};
 use crate::stack::Stack;
+use crate::view::View;
 use doze_config::Config;
 use doze_daemon::places::{self, Move};
 
 const KEPT: &str = "doze deletes nothing here: the data left behind stays until you reset it";
 
-/// Asks about each block of `cfg` whose data would be somewhere else; `false`: the answer was no. Yes is written down, for
+/// Asks about each block of `cfg` whose data would be somewhere else; `Some`: the answer was no, and nothing
+/// changes. Yes is written down, for
 /// the daemon that starts next. With nobody to answer it refuses (exit 9) unless `-y` was given.
 pub(crate) fn ask(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     (stack, cfg): (&Stack, &Config),
-) -> Result<bool, Diagnostic> {
+) -> Result<Option<Done>, Diagnostic> {
     let moves = places::moves(&stack.run_dir(), cfg);
     if moves.is_empty() {
-        return Ok(true);
+        return Ok(None);
     }
     let said: Vec<String> = moves.iter().map(|m| m.said(&cfg.stack())).collect();
     for line in &said {
@@ -35,7 +38,11 @@ pub(crate) fn ask(
         let _ = ctx.err.flush();
         match ctx.host.ask() {
             Some(true) => {}
-            Some(false) => return Ok(false),
+            Some(false) => {
+                let r = Report::new(mode);
+                r.say(ctx.out, &mode.out().dim("nothing was changed"));
+                return Ok(Some(Done::ok(View::Verbs(r))));
+            }
             None => return Err(needs_yes(&moves)),
         }
     }
@@ -45,7 +52,7 @@ pub(crate) fn ask(
             format!("could not write down where the stack's data is: {e}"),
         )
     })?;
-    Ok(true)
+    Ok(None)
 }
 
 fn needs_yes(moves: &[Move]) -> Diagnostic {

@@ -28,7 +28,7 @@ impl Drop for World {
 fn joins(home: &Path) -> Joins {
     let env = BTreeMap::from([("DOZE_HOME".into(), home.to_string_lossy().into_owned())]);
     // Nothing here may start one: it is there already.
-    Joins::new(&env, home.join("no-such-doze")).unwrap()
+    Joins::new(&env, home.join("no-such-doze"), "dev").unwrap()
 }
 
 /// The stack `shop`: `migrate` writes a line in `ran` each time and needs `db`, `api` needs both, `web` needs only `api`.

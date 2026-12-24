@@ -229,7 +229,24 @@ stack, and Valkey with a numbered database for each.
 ### One stack's part
 
 The shared stack's daemon alone gives parts (`doze-daemon/src/share/`). Another stack's daemon asks it over its control
-socket (`../core/behaviours/daemon.md`, the `share.` ops); no command does yet, as a stack with a `use` is not started.
+socket (`../core/behaviours/daemon.md`, the `share.` ops).
+
+The asking side (`share/using.rs`, `hidden.rs`, `again.rs`, `fresh.rs`; `Outside` in doze-engine):
+
+- **Nothing is kept of it.** The engine has no state, claim, pid record or folder for a block another daemon runs. In
+  memory, the stack's daemon has the address and URL it was told as it read doze.hcl; when a start is told others, it is
+  refused (`doze down`, then `doze up`), as its apps would sign in with the wrong ones. The URL goes into the environment
+  of the processes doze.hcl gives it to, never to disk, a log or a status.
+- **A start** asks `share.ready` before anything else is woken, each time. A task that is done runs again when the id of
+  the data (`made`) is not the one it ran against.
+- **`doze reset`** of it stops the apps and tasks that use it (tasks followed, apps not), asks `share.reset`, and wakes the
+  apps that were awake. When it fails they stay stopped, and it says so. A start in between waits for the new data.
+- **The daemon that runs it** is started by whoever needs it first, under its stack lock. After a crash (its pid file is
+  left) each stack's daemon starts it again after 1 s, doubling to 30 s; the lock lets one do it. After an orderly stop
+  nobody does until a start needs it. A newer doze asks an older one to end (`share.stop`) before it uses it.
+- **Where a block's data is** is written down (`run/places.json`): its own container, or the part of a shared image. When
+  doze.hcl says another place, `doze up` says what is kept and asks, before it stops anything; without a terminal it
+  wants `-y` (exit 9). Every other start of the daemon refuses. Nothing is deleted.
 
 - **The record** is `shares.json` in the shared stack's state folder: for each container, who has a part, from which folder,
   its number, its password, and how far it is. Mode 0600; written whole, flushed and put in place before anything in it is

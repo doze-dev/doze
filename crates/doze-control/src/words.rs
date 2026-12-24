@@ -51,24 +51,7 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         next_restart: time(&v.next_restart),
         held_by: v.held_by.as_ref().map(wire::HeldByView::words),
         checks: v.checks.iter().map(check).collect(),
-        shared: shared(v),
     }
-}
-
-/// What a shared container is to the stack that lists it; `None` for anything of its own. Of a view that
-/// [`crate::shared::said`] folded, the one stack in `used_by` is the lister.
-fn shared(v: &wire::InstanceView) -> Option<words::Shared> {
-    let mine = v.used_by.first();
-    (!v.shared.is_empty()).then(|| words::Shared {
-        image: v.shared.clone(),
-        stack: mine.map(|u| u.stack.clone()).unwrap_or_default(),
-        part: match mine {
-            Some(u) if u.resetting => words::Part::Resetting,
-            Some(u) if u.made => words::Part::Made,
-            Some(u) if !u.why.is_empty() => words::Part::Failed,
-            _ => words::Part::Waiting,
-        },
-    })
 }
 
 /// One condition of a running instance.

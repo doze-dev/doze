@@ -121,7 +121,7 @@ pub async fn assemble(
 ) -> Result<Assembled, String> {
     let (path, version) = (config.to_string_lossy().into_owned(), version.to_owned());
     let placed = tokio::task::spawn_blocking(move || {
-        let joins = crate::share::Joins::new(&env, this_doze()?)?;
+        let joins = crate::share::Joins::new(&env, this_doze()?, &version)?;
         let cfg = load(&path, &version, catalog.as_ref(), env, &joins)?;
         let supervised = supervised_of(&cfg, &catalog);
         let zone = Arc::new(Zone::for_config(&cfg)?);
@@ -302,12 +302,12 @@ fn say_line(line: String) {
 }
 
 /// Waits until the daemon is asked to stop, and says so.
-async fn until_asked(stop: &mut doze_os::signal::Stop) {
-    let asked = stop.next().await;
-    crate::say::say(format_args!(
-        "stopping ({})",
-        asked.map_or_else(|e| e.to_string(), |()| "asked to".into())
-    ));
+async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) {
+    let why = tokio::select! {
+        asked = stop.next() => asked.map_or_else(|e| e.to_string(), |()| "asked to".into()),
+        () = daemon.left() => "a newer doze takes over".into(),
+    };
+    crate::say::say(format_args!("stopping ({why})"));
 }
 
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
@@ -372,7 +372,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         cfg.stack(),
         run.socket().display()
     ));
-    until_asked(&mut stop).await;
+    until_asked(&mut stop, &daemon).await;
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.

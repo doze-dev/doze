@@ -24,16 +24,6 @@ pub fn first_line(s: &str) -> &str {
 /// (Go: `Note`.)
 #[must_use]
 pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
-    if let Some(s) = &v.shared {
-        let snap = crate::Snapshot {
-            idle_timeout: idle,
-            ..crate::Snapshot::default()
-        };
-        return Said {
-            text: crate::shared::because(v, s, &snap, now),
-            bad: crate::troubled(v),
-        };
-    }
     if matches!(v.state, State::Crashing | State::Failed) {
         return Said {
             text: first_line(&v.last_error).to_owned(),

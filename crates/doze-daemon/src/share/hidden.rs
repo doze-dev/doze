@@ -4,9 +4,11 @@
 
 use crate::ctl::{self, RunDir, StackLock, Start};
 use crate::{LockHolder, lock_holder};
-use doze_control::{Client, Connection, Error, Request};
+use doze_control::skew::replaces;
+use doze_control::{Build, Client, Connection, Error, Request, fault};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::Notify;
@@ -19,16 +21,23 @@ const SAY_EVERY: Duration = Duration::from_secs(3);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 /// How often a daemon that went away between being found and being asked is looked for again.
 const TRIES: u32 = 3;
+/// How long after an orderly stop another daemon in its place is looked for: a newer doze starts its own at once.
+const NEXT_ONE: Duration = Duration::from_secs(60);
 
 /// Where it is, and which doze starts it.
 #[derive(Debug, Clone)]
 pub(crate) struct Hidden {
     exe: PathBuf,
+    /// This doze.
+    own: Build,
     config: PathBuf,
     data: PathBuf,
     run: RunDir,
     /// Told each time something here reached it.
     reached: Arc<Notify>,
+    /// An older one said that it ends for this doze. Nothing here asks a second time: were the program at `exe` the
+    /// older doze, each would end the one before it for ever.
+    took_over: Arc<AtomicBool>,
 }
 
 /// What there is of it when nobody answers.
@@ -43,15 +52,21 @@ pub(super) enum Left {
 }
 
 impl Hidden {
-    /// The one of the doze home `home`, started as `exe`. The one place that says where it is.
-    pub(crate) fn of(home: &Path, exe: PathBuf) -> Hidden {
+    /// The one of the doze home `home`, started as `exe` by the doze `version`. The one place that says where it is.
+    pub(crate) fn of(home: &Path, exe: PathBuf, version: &str) -> Hidden {
         let data = doze_projects::shared::key(home).dir().to_path_buf();
         Hidden {
             exe,
+            own: Build {
+                version: version.to_owned(),
+                protocol: doze_module_proto::version::CURRENT.major,
+                commit: String::new(),
+            },
             config: doze_projects::shared::config(home),
             run: RunDir::of(&data),
             data,
             reached: Arc::default(),
+            took_over: Arc::default(),
         }
     }
 
@@ -61,6 +76,7 @@ impl Hidden {
         for _ in 0..TRIES {
             self.up()?;
             match Client::socket(self.run.socket()).named("stack").dial() {
+                Ok(c) if self.replaced(&c) => "it is ending".clone_into(&mut last),
                 Ok(c) => {
                     self.reached.notify_one();
                     return Ok(c);
@@ -75,9 +91,35 @@ impl Hidden {
         ))
     }
 
-    /// Until something here reached it, now or since this was last asked.
-    pub(super) async fn reached(&self) {
-        self.reached.notified().await;
+    /// The daemon at `c` is an older doze's and ends to make room, as nobody uses it. In use, or too old to know the
+    /// question, it runs on and is used as it is.
+    fn replaced(&self, c: &Connection) -> bool {
+        let older = c.daemon().is_some_and(|d| replaces(&self.own, d));
+        if !older || self.took_over.load(Ordering::SeqCst) || c.share_stop(&self.own).is_err() {
+            return false;
+        }
+        self.took_over.store(true, Ordering::SeqCst);
+        say("an older doze ran them; this one takes over");
+        true
+    }
+
+    /// Until something here reached it, now or since this was last asked, or another daemon took the place of the one
+    /// that was stopped.
+    pub(super) async fn needed(&self) {
+        let successor = async {
+            let until = tokio::time::Instant::now() + NEXT_ONE;
+            while tokio::time::Instant::now() < until {
+                if ctl::running(&self.run) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            std::future::pending().await
+        };
+        tokio::select! {
+            () = self.reached.notified() => {}
+            () = successor => {}
+        }
     }
 
     /// Connects, starting nothing, and returns when the connection ends. A read that is parked, and no thread.
@@ -135,6 +177,46 @@ impl Hidden {
         ctl::start_apart(&self.run, &start, &mut |line| say(line))
             .map(drop)
             .map_err(|e| format!("doze's daemon for shared containers did not start: {e}"))
+    }
+}
+
+/// Whether what was asked is to be asked once more, of the daemon that is there next.
+#[derive(Debug)]
+pub(super) struct Again {
+    since: Instant,
+    /// A connection that was cut is a reason, once.
+    cut: bool,
+}
+
+impl Again {
+    /// `twice`: it is safe to ask what may have been done already.
+    pub(super) fn new(twice: bool) -> Again {
+        Again {
+            since: Instant::now(),
+            cut: twice,
+        }
+    }
+
+    /// `Some`: after so long, ask again. A daemon that makes room for a newer one did nothing of what it was asked, and
+    /// is gone in a while.
+    pub(super) fn after(&mut self, e: &Error) -> Option<Duration> {
+        let again = (leaving(e) && self.since.elapsed() < TURN)
+            || (gone(e) && std::mem::take(&mut self.cut));
+        again.then_some(LOOK_EVERY)
+    }
+}
+
+fn leaving(e: &Error) -> bool {
+    matches!(e, Error::Daemon { code, .. } if code == fault::LEAVING)
+}
+
+/// `e` for a person.
+pub(super) fn said(e: &Error) -> String {
+    match leaving(e) {
+        true => format!(
+            "an older doze that ran the shared containers has not stopped within {TURN:?}. Try again in a moment"
+        ),
+        false => e.to_string(),
     }
 }
 

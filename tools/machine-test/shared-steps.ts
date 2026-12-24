@@ -12,7 +12,7 @@ export const IMAGE = { eighteen: "postgres:18", seventeen: "postgres:17" };
 export const EIGHTEEN = "postgres-18";
 export const SEVENTEEN = "postgres-17";
 
-export type Step = { title: string; run: (w: World) => Promise<void>; /** Not picked at random: it needs its place. */ once?: boolean };
+export type Step = { title: string; run: (w: World) => Promise<void>; /** Not picked at random: it needs its place. */ once?: boolean; /** It needs an older doze. */ upgrades?: boolean };
 
 const both = (w: World): [Member, Member] => [w.get("alpha"), w.get("beta")];
 
@@ -67,6 +67,34 @@ async function reset(w: World, who: Member, other: Member): Promise<void> {
   });
   await writing(w, other, job);
   if (failed) throw failed;
+}
+
+/** The shared daemon asked to stop, and gone. */
+async function stopShared(w: World): Promise<void> {
+  const pid = w.pid("shared");
+  need(pid !== null, "no shared daemon runs");
+  process.kill(pid as number, "SIGTERM");
+  await until("the shared daemon is gone", 40, () => !alive(pid as number));
+}
+
+/** alpha and the shared daemon run on the older doze, and every other project is down. What was up, for `upAgain`. */
+async function onTheOld(w: World): Promise<Member[]> {
+  need(w.old !== "", "--old names an older doze");
+  const were = [...w.members.values()].filter((m) => m.up);
+  for (const m of were) await w.down(m);
+  await stopShared(w);
+  const now = w.doze;
+  w.doze = w.old;
+  try {
+    await w.up(w.get("alpha"));
+  } finally {
+    w.doze = now;
+  }
+  return were;
+}
+
+async function upAgain(w: World, were: Member[]): Promise<void> {
+  for (const m of were) if (!m.up) await w.up(m);
 }
 
 export const STEPS: Record<string, Step> = {
@@ -196,6 +224,41 @@ export const STEPS: Record<string, Step> = {
       await Promise.all([w.up(a), w.up(b)]);
     },
   },
+  "upgrade-used": {
+    title: "a newer doze comes while alpha is connected through the older one: nothing is cut",
+    upgrades: true,
+    run: async (w) => {
+      const [a, b] = both(w);
+      const were = await onTheOld(w);
+      const pid = w.pid("shared");
+      // The first row is what connects it.
+      await w.writes(a);
+      const unsure = a.wrote.maybe.size;
+      await writing(w, a, w.up(b));
+      need(a.wrote.maybe.size === unsure, `a write of alpha failed: ${w.lastError}`);
+      need(w.pid("shared") === pid, "the shared daemon alpha was connected to was replaced");
+      await w.down(a);
+      await upAgain(w, were);
+    },
+  },
+  "upgrade-idle": {
+    title: "a newer doze comes from both projects in the same instant, with nobody connected: one takes over",
+    upgrades: true,
+    run: async (w) => {
+      const [a, b] = both(w);
+      const were = await onTheOld(w);
+      await w.down(a);
+      await w.sleeps(EIGHTEEN);
+      const pid = w.pid("shared");
+      const before = w.served("shared");
+      await Promise.all([w.up(a), w.up(b)]);
+      need(w.pid("shared") !== pid, "the older shared daemon still runs");
+      const now = w.served("shared") - before;
+      need(now === 1, `${now} new daemons were started, not one`);
+      need(!/taken over by a newer doze/.test(w.log("alpha") + w.log("beta")), "a person is shown that it was leaving");
+      await upAgain(w, were);
+    },
+  },
   third: {
     title: "a third project joins with another version while both write",
     once: true,
@@ -241,6 +304,7 @@ export const STEPS: Record<string, Step> = {
 export const IN_ORDER = [
   "first", "sleep", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing",
   "stop-shared", "kill-engine", "reset-alpha", "reset-beta", "reset-both", "reset-all", "third", "off-and-on",
+  "upgrade-used", "upgrade-idle",
 ];
 
 /** What a run in random order picks from, after `first`. */

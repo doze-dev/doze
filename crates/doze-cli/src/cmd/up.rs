@@ -89,10 +89,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         moving::steps(&mut plan, &stack, &cfg);
         return Ok(Done::ok(View::Plan(plan)));
     }
-    if !moving::ask(ctx, mode, (&stack, &cfg))? {
-        let r = verbs::Report::new(mode);
-        r.say(ctx.out, &mode.out().dim("nothing was changed"));
-        return Ok(Done::ok(View::Verbs(r)));
+    if let Some(declined) = moving::ask(ctx, mode, (&stack, &cfg))? {
+        return Ok(declined);
     }
     // The stack lock, held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken
     // after the question, so a `down` elsewhere does not wait on someone's answer.

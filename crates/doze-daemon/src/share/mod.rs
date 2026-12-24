@@ -8,6 +8,7 @@
 //! - `parts.rs`: does what is due.
 //! - `planner.rs`: when: each time the container became ready.
 //! - `answer.rs`: the control socket's `share.` ops.
+//! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
 //! - `words.rs`: every sentence about a part.
 //! - `hidden.rs`: that daemon found, or started, by another stack's.
 //! - `using.rs`: what another stack's daemon asks of it, and when.
@@ -20,6 +21,7 @@ mod ask;
 mod fresh;
 mod hidden;
 pub mod inside;
+mod leave;
 mod parts;
 mod planner;
 mod state;
@@ -29,6 +31,7 @@ mod words;
 
 pub(crate) use answer::answer;
 pub(crate) use fresh::reset;
+pub(crate) use leave::{LEAVING, stop};
 pub use parts::{Limits, Parts, Sharing};
 pub use planner::SharedPlanner;
 pub(crate) use using::{Joins, Uses, watch};
@@ -74,7 +77,7 @@ impl crate::Daemon {
     #[must_use]
     pub fn with_parts(mut self, parts: Option<Parts>) -> crate::Daemon {
         if let (Some(inner), Some(parts)) = (Arc::get_mut(&mut self.inner), parts) {
-            parts.attach(&inner.engine);
+            parts.attach(&inner.engine, &inner.door);
             inner.parts = Some(parts);
         }
         self

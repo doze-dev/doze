@@ -116,7 +116,7 @@ fn read_again(live: &Live, run: &ctl::RunDir) -> Result<Read, String> {
     )?;
     let then = ctl::blocks(run).ok_or(no_record)?;
     let names = only_urls(&then, &shape.block_fingerprints())?;
-    let joins = crate::share::Joins::new(live.env(), entry::this_doze()?)?;
+    let joins = crate::share::Joins::new(live.env(), entry::this_doze()?, version)?;
     let cfg = entry::load(path, version, live.catalog(), live.env().clone(), &joins)?;
     Ok(Read {
         at,

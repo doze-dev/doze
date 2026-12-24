@@ -2,9 +2,12 @@
 // and a doze home of its own, and one failure after another. After each step every project that runs reads back exactly
 // the rows it wrote, its migration has run once in the data that is there, and no file of the home holds a password.
 //
-//   just shared-proof --doze target/debug/doze --set DIR [--images DIR] [--random N] [--seed S] [--only a,b] [--keep]
+//   just shared-proof --doze target/debug/doze --set DIR [--old DOZE] [--images DIR] [--random N] [--seed S] [--only a,b] [--keep]
 //
 //   --doze    the doze to test
+//   --old     an older one, for the upgrade steps, which are left out without it: both built with a release's number
+//             (`DOZE_VERSION=v0.9.0 cargo build -p doze-cli`, copied away, then v0.9.1), as two development builds are the
+//             same age
 //   --set     an engine set: the pinned release's (`cargo xtask engine-pin` fetches it and prints its folder)
 //   --images  an engine's data folder kept between runs, so that Postgres is pulled once; made when it is not there, and
 //             never run on: each run has a clone of it
@@ -74,9 +77,11 @@ const env: Record<string, string> = {
   HOME: work,
   DOZE_HOME: home,
   LANG: "en_US.UTF-8",
+  // A release build would ask the network for a newer one.
+  DOZE_NO_UPDATE_NOTIFIER: "1",
 };
 const engine = new Engine(home, resolve(args.set), env);
-const world = new World(resolve(args.doze), work, home, env, engine);
+const world = new World(resolve(args.doze), args.old && resolve(args.old), work, home, env, engine);
 
 async function images(): Promise<void> {
   const data = join(home, "containers", "data");
@@ -95,8 +100,15 @@ async function images(): Promise<void> {
   }
 }
 
+/** The steps of `all` this run has what it takes for. */
+function can(all: string[]): string[] {
+  const left = all.filter((n) => !world.old && STEPS[n]?.upgrades);
+  if (left.length) say(`left out, as there is no --old: ${left.join(" ")}`);
+  return all.filter((n) => !left.includes(n));
+}
+
 async function main(a: Exclude<typeof args, string>): Promise<number> {
-  const names = a.only.length ? ["first", ...a.only.filter((n) => n !== "first")] : a.random ? ["first", ...order(ANY, a.random, random(a.seed))] : IN_ORDER;
+  const names = a.only.length ? ["first", ...a.only.filter((n) => n !== "first")] : a.random ? ["first", ...order(can(ANY), a.random, random(a.seed))] : can(IN_ORDER);
   if (a.random) say(`seed ${a.seed}: ${names.join(" ")}`);
   await images();
   const [p18, p17, pa, pb, pc] = (await freePorts(5)) as [number, number, number, number, number];
