@@ -109,6 +109,7 @@ fn stack(d: &Dir, db: &Arc<Elsewhere>, when: When) -> Engine {
 async fn it_is_asked_for_at_each_start_and_never_kept() {
     let d = Dir::new("outside");
     let db = Arc::new(Elsewhere::default());
+    db.has("one", "");
     let e = stack(&d, &db, When::Healthy);
     e.wake("api", Cause::Command).await.unwrap();
     assert_eq!(db.asked(), 2, "by the task and by the app");

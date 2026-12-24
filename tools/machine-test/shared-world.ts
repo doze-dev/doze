@@ -265,4 +265,3 @@ export class World {
     await this.engine.stop();
   }
 }
-
