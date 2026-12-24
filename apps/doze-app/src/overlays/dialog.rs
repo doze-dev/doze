@@ -156,7 +156,7 @@ fn facts(t: &Tokens, v: &DialogView) -> Option<AnyElement> {
             .items_center()
             .child(
                 div()
-                    .w(px(110.))
+                    .w(px(98.))
                     .flex_none()
                     .text_color(t.dim)
                     .child(s(&f.k)),

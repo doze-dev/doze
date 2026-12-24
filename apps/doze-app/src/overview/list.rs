@@ -161,9 +161,13 @@ fn row(
         )
         // In a narrow window the pill reaches past the switch's column, over room the words leave it.
         .child(
-            why(t, r)
+            div()
+                .flex()
+                .flex_1()
                 .flex_grow(2.)
-                .when(shared && narrow, |d| d.pr(px(40.))),
+                .min_w_0()
+                .child(why(t, r))
+                .when(shared && narrow, |d| d.child(div().w(px(40.)).flex_none())),
         )
         .when(!narrow && !shared, |d| d.child(mem))
         .child(
