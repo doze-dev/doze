@@ -54,7 +54,7 @@ impl<'a> Loader<'a, '_> {
 
     /// A container block's declaration: its port inside, the host port it is reached on, and what the port carries.
     pub(crate) fn container_decl(
-        &self,
+        &mut self,
         body: &Body<'a>,
         run: &Runnable<'a>,
         name: String,
@@ -62,8 +62,10 @@ impl<'a> Loader<'a, '_> {
         let inside = self.service_port(body, run, &name)?;
         let host = self.port_attr(body, run, &name, crate::container::words::HOST_PORT)?;
         let protocol = self.protocol_attr(body, run, &name)?;
+        let port = if host > 0 { host } else { inside };
         Ok(ContainerDecl {
-            port: if host > 0 { host } else { inside },
+            url: self.url_attr(body, run, &name, port)?,
+            port,
             inside,
             protocol,
             name,

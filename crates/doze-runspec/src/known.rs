@@ -38,6 +38,145 @@ impl Client {
     }
 }
 
+/// An option in a URL's query that says how to sign in, and where the client takes it: each a template with the option's
+/// name (`{sslmode}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueryOption {
+    pub name: &'static str,
+    /// The client's arguments for it; none when it has a variable.
+    pub args: &'static [&'static str],
+    /// The client's variable for it.
+    pub env: Option<&'static str>,
+}
+
+/// A client as a command to run: its program, its arguments and the variables it is given, each a template with
+/// `{host}`, `{port}`, `{user}`, `{database}`, `{password}` and its [`Client::query_options`]' names for whoever knows
+/// them to fill in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    pub program: &'static str,
+    pub args: Vec<&'static str>,
+    /// A password is given here, in the client's own variable for it, never in `args`, where `ps` shows it.
+    pub env: Vec<(&'static str, String)>,
+    /// Other programs taking the same arguments, tried in order when `program` is not installed.
+    pub fallbacks: Vec<&'static str>,
+}
+
+impl Client {
+    /// The client that speaks a URL's scheme (`postgres`, `redis`, …, in lower case), when one is known.
+    #[must_use]
+    pub fn for_scheme(scheme: &str) -> Option<Client> {
+        match scheme {
+            "postgres" | "postgresql" => Some(Client::Psql),
+            "mysql" | "mariadb" => Some(Client::Mysql),
+            "redis" => Some(Client::RedisCli),
+            "valkey" => Some(Client::ValkeyCli),
+            "mongodb" => Some(Client::Mongosh),
+            _ => None,
+        }
+    }
+
+    /// The options of a URL's query that this client is given. Any other is left out: the client then does as it does
+    /// without it.
+    #[must_use]
+    pub fn query_options(self) -> &'static [QueryOption] {
+        match self {
+            Client::Psql => &[
+                QueryOption {
+                    name: "sslmode",
+                    args: &[],
+                    env: Some("PGSSLMODE"),
+                },
+                QueryOption {
+                    name: "options",
+                    args: &[],
+                    env: Some("PGOPTIONS"),
+                },
+            ],
+            // The database the user was made in, when it is not the one opened: the official image makes its root
+            // user in `admin`.
+            Client::Mongosh => &[QueryOption {
+                name: "authSource",
+                args: &["--authenticationDatabase", "{authSource}"],
+                env: None,
+            }],
+            Client::Mysql | Client::RedisCli | Client::ValkeyCli => &[],
+        }
+    }
+
+    /// The command that connects, signed in as the URL says when it names a `user`, with the `options` of its query
+    /// (of [`Self::query_options`]), and on its `database` when it names one: an argument for a part the URL does not
+    /// have is left out, never given empty.
+    #[must_use]
+    pub fn command(self, user: bool, options: &[QueryOption], database: bool) -> Command {
+        let (program, mut args, user_arg, database_arg, password, fallbacks): (
+            _,
+            Vec<&'static str>,
+            &[&'static str],
+            &[&'static str],
+            Option<&'static str>,
+            _,
+        ) = match self {
+            Client::Psql => (
+                "psql",
+                vec!["-h", "{host}", "-p", "{port}"],
+                &["-U", "{user}"],
+                &["-d", "{database}"],
+                Some("PGPASSWORD"),
+                vec![],
+            ),
+            Client::Mysql => (
+                "mysql",
+                vec!["--host={host}", "--port={port}", "--protocol=TCP"],
+                &["--user={user}"],
+                &["{database}"],
+                Some("MYSQL_PWD"),
+                vec!["mariadb"],
+            ),
+            Client::RedisCli | Client::ValkeyCli => {
+                let valkey = self == Client::ValkeyCli;
+                (
+                    if valkey { "valkey-cli" } else { "redis-cli" },
+                    vec!["-h", "{host}", "-p", "{port}"],
+                    &["--user", "{user}"],
+                    &["-n", "{database}"],
+                    Some("REDISCLI_AUTH"),
+                    vec![if valkey { "redis-cli" } else { "valkey-cli" }],
+                )
+            }
+            // mongosh has no variable for a password: given a user and none, it asks for it.
+            Client::Mongosh => (
+                "mongosh",
+                vec!["--host", "{host}", "--port", "{port}"],
+                &["-u", "{user}"],
+                &["{database}"],
+                None,
+                vec![],
+            ),
+        };
+        if user {
+            args.extend(user_arg);
+        }
+        let mut env: Vec<(&'static str, String)> = password
+            .map(|var| (var, "{password}".to_owned()))
+            .into_iter()
+            .collect();
+        for o in options {
+            args.extend(o.args);
+            env.extend(o.env.map(|var| (var, format!("{{{}}}", o.name))));
+        }
+        if database {
+            args.extend(database_arg);
+        }
+        Command {
+            program,
+            args,
+            env,
+            fallbacks,
+        }
+    }
+}
+
 /// What `image` is known to be: its repository's last part, without registry, tag or digest (`postgres:17`,
 /// `docker.io/library/redis`, `bitnami/postgresql@sha256:…`).
 #[must_use]
@@ -76,5 +215,81 @@ mod tests {
         assert_eq!(kind("valkey/valkey:8"), Kind::Client(Client::ValkeyCli));
         assert_eq!(kind("localhost:5000/nginx"), Kind::Web);
         assert_eq!(kind("ghcr.io/acme/api:1"), Kind::Other);
+    }
+
+    #[test]
+    fn a_scheme_names_its_client_and_an_unknown_one_names_none() {
+        for (scheme, want) in [
+            ("postgres", Some(Client::Psql)),
+            ("postgresql", Some(Client::Psql)),
+            ("mysql", Some(Client::Mysql)),
+            ("mariadb", Some(Client::Mysql)),
+            ("redis", Some(Client::RedisCli)),
+            ("valkey", Some(Client::ValkeyCli)),
+            ("mongodb", Some(Client::Mongosh)),
+            ("amqp", None),
+            ("http", None),
+            ("", None),
+        ] {
+            assert_eq!(Client::for_scheme(scheme), want, "{scheme}");
+        }
+    }
+
+    #[test]
+    fn a_command_names_only_the_parts_the_url_has_and_no_password_in_its_arguments() {
+        let all = [
+            Client::Psql,
+            Client::Mysql,
+            Client::RedisCli,
+            Client::ValkeyCli,
+            Client::Mongosh,
+        ];
+        for c in all {
+            let bare = c.command(false, &[], false);
+            assert!(
+                !bare
+                    .args
+                    .iter()
+                    .any(|a| a.contains("{user}") || a.contains("{database}")),
+                "{c:?}: {:?}",
+                bare.args
+            );
+            let full = c.command(true, c.query_options(), true);
+            for part in ["{host}", "{port}", "{user}", "{database}"] {
+                assert!(full.args.iter().any(|a| a.contains(part)), "{c:?}: {part}");
+            }
+            for o in c.query_options() {
+                let part = format!("{{{}}}", o.name);
+                assert!(
+                    full.args.contains(&part.as_str()) || full.env.iter().any(|(_, v)| *v == part),
+                    "{c:?}: {part}"
+                );
+            }
+            assert!(!full.args.iter().any(|a| a.contains("{password}")), "{c:?}");
+        }
+        let psql = Client::Psql.command(true, &[], true);
+        assert_eq!(
+            psql.args,
+            [
+                "-h",
+                "{host}",
+                "-p",
+                "{port}",
+                "-U",
+                "{user}",
+                "-d",
+                "{database}"
+            ]
+        );
+        assert_eq!(psql.env, [("PGPASSWORD", "{password}".to_owned())]);
+        let valkey = Client::ValkeyCli.command(false, &[], true);
+        assert_eq!(
+            (valkey.program, valkey.fallbacks.as_slice()),
+            ("valkey-cli", ["redis-cli"].as_slice())
+        );
+        assert_eq!(
+            valkey.args,
+            ["-h", "{host}", "-p", "{port}", "-n", "{database}"]
+        );
     }
 }

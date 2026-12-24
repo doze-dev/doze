@@ -1,0 +1,53 @@
+stack = "compose-own-volume"
+
+# compose.yaml has a mongo service
+# what is at /data does not hold its data: the image has a volume of its own at /data/db, so a new one is added there
+container "docs" {
+  image = "mongo:8"
+  port  = 27017
+  ready = tcp()
+  url   = "mongodb://$HOST:$PORT"
+
+  volume "mongo" {
+    path = "/data"
+  }
+
+  volume "data" {
+    path = "/data/db"
+  }
+}
+
+# compose.yaml has a postgres service
+# what is at /var/lib/postgresql does not hold its data: the image has a volume of its own at /var/lib/postgresql/data, so a new one is added there
+container "db" {
+  image = "postgres:16"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url   = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+
+  mount {
+    source = "./pg"
+    path   = "/var/lib/postgresql"
+  }
+}
+
+# compose.yaml has a getmeili/meilisearch service
+container "search" {
+  image = "getmeili/meilisearch:v1.10"
+  port  = 7700
+  ready = http("/health")
+
+  volume "meili" {
+    path = "/meili_data"
+  }
+}
+
+# the volumes of compose.yaml start empty here (meili, mongo): doze keeps volumes of its own, and Compose's are not touched or copied

@@ -1,0 +1,71 @@
+stack = "compose-volumes"
+
+# compose.yaml has a postgres service
+container "db" {
+  image = "postgres:17"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url   = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "pgdata" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a mysql service
+container "folder" {
+  image = "mysql:8.4"
+  port  = 3306
+  ready = exec("mysqladmin ping -h 127.0.0.1 --silent")
+  url   = "mysql://root:pw@$HOST:$PORT"
+
+  env = {
+    MYSQL_ROOT_PASSWORD = "pw"
+  }
+
+  mount {
+    source = "./mysql"
+    path   = "/var/lib/mysql"
+  }
+}
+
+# compose.yaml has a files service (caddy:2)
+# the volume two is mounted at two paths in compose.yaml: here each path has a volume of its own
+# of the volume nfs, not carried over from compose.yaml: driver_opts
+# of the volume named, not carried over from compose.yaml: name, driver
+# of the volume part, not carried over from compose.yaml: subpath
+container "files" {
+  image = "caddy:2"
+
+  volume "two" {
+    path = "/config"
+  }
+
+  volume "two2" {
+    path = "/data"
+  }
+
+  volume "nfs" {
+    path = "/nfs"
+  }
+
+  volume "named" {
+    path = "/named"
+  }
+
+  volume "part" {
+    path = "/part"
+  }
+
+  mount {
+    source    = "/srv/site"
+    path      = "/srv"
+    read_only = true
+  }
+}
+
+# the volumes of compose.yaml start empty here (named, nfs, part, pgdata, two): doze keeps volumes of its own, and Compose's are not touched or copied

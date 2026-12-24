@@ -6,7 +6,7 @@ use std::time::SystemTime;
 
 use doze_display::{self as words, Kind};
 
-use super::commands::{cmd, page, verb_on, with_text};
+use super::commands::{cmd, page, verb_on, with_address, with_text};
 use super::{DoKind, Row, Svc, asks, first_of, key_of, web_url};
 use crate::view::StackView;
 
@@ -81,7 +81,8 @@ fn opens(key: &str, s: Svc<'_>) -> Vec<Row> {
     let mut out = Vec::new();
     let url = first_of(&[s.https, web_url(v)]);
     if !url.is_empty() {
-        out.push(Row { note: url.into(), cli: format!("open {url}"), ..cmd("↗", format!("Open {n} in the browser"), "browse web", with_text(DoKind::Open, key, url, n)) });
+        let shown = v.shown(url);
+        out.push(Row { note: shown.to_string(), cli: format!("open {shown}"), ..cmd("↗", format!("Open {n} in the browser"), "browse web", with_address(DoKind::Open, key, url, v)) });
     }
     let console = first_of(&[&v.console, &v.web_url]);
     if !console.is_empty() && v.kind == Kind::Module {
@@ -94,7 +95,8 @@ fn opens(key: &str, s: Svc<'_>) -> Vec<Row> {
 #[rustfmt::skip]
 fn copies(key: &str, s: Svc<'_>) -> Vec<Row> {
     let (v, n) = (s.v, s.v.name.as_str());
-    let copy = |label: String, note: &str, also| Row { note: note.to_owned(), ..cmd("⧉", label, also, with_text(DoKind::Copy, key, note, n)) };
+    // Drawn as doze.hcl writes a secret in it, copied as it is.
+    let copy = |label: String, what: &str, also| Row { note: v.shown(what).into_owned(), ..cmd("⧉", label, also, with_address(DoKind::Copy, key, what, v)) };
     let mut out = Vec::new();
     let line = first_of(&[s.https, &v.url, &v.endpoint]);
     if !line.is_empty() {
@@ -139,6 +141,8 @@ pub fn client_line(url: &str) -> Option<String> {
         Some(format!("psql {}", q(url)))
     } else if url.starts_with("redis://") || url.starts_with("rediss://") {
         Some(format!("redis-cli -u {url}"))
+    } else if url.starts_with("valkey://") {
+        Some(format!("valkey-cli -u {url}"))
     } else if url.starts_with("mongodb://") {
         Some(format!("mongosh {}", q(url)))
     } else if url.starts_with("mysql://") {

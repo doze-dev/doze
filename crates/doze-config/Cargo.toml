@@ -25,6 +25,9 @@ doze-logstore = { path = "../doze-logstore" }
 # What a port carries (`protocol = "udp"`) is the protocol's `Transport`, one type from doze.hcl to the listener
 # (already beneath doze-engine, so no new package).
 doze-module-proto = { path = "../doze-module-proto" }
+# Which folder is the shared stack's: the one rule, which the daemon and the CLI read too (its packages are already
+# beneath both).
+doze-projects = { path = "../doze-projects" }
 
 [dev-dependencies]
 # The oracle for src/psl.rs (tests/psl.rs): a release built from the same list revision.

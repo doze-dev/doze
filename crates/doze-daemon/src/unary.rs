@@ -42,13 +42,14 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::Outputs => {
             return Response {
                 ok: true,
-                outputs: d.inner.info.outputs.clone(),
+                outputs: d.outputs(),
                 ..Response::default()
             };
         }
         Op::Value => return crate::blocks::value(d, req).await,
         Op::Children => return crate::blocks::children(d, req).await,
         Op::Add => return crate::live::add(d, &req.block).await,
+        Op::Reread => return crate::reread::reread(d).await,
         Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel => {
@@ -116,6 +117,7 @@ async fn status(d: &Daemon) -> Response {
             .info
             .loaded
             .map_or_else(Timestamp::zero, Timestamp::from_system_time),
+        reread: d.reread_at(),
         instances: views,
         ..Response::default()
     }

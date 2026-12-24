@@ -71,26 +71,52 @@ impl RunDir {
     pub fn blocks_file(&self) -> PathBuf {
         self.0.join("blocks.json")
     }
+
+    /// The stack-wide settings the daemon started with: a line `defaults <print>` each.
+    fn settings_file(&self) -> PathBuf {
+        self.0.join("settings.prints")
+    }
 }
 
-/// Records the blocks `cfg` declares as the daemon starts with them (Go's `recordBlocks`): each block's kind, type and
-/// fingerprint, in Go's shape (`{"<name>": {"kind", "type", "fp"}}`). The daemon reads doze.hcl once, when it starts,
-/// so `doze sync` compares the file as it is now with this and says which blocks differ and what applying them
-/// restarts; `doze migrate` restarts the daemon first when its block differs. Written from doze.hcl's shape (read
-/// without modules), the way the CLI reads it, so the two prints are made the same way.
-pub fn write_blocks(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
+/// Records what `cfg` has the daemon run, as it starts with it: the stack-wide settings' prints, and (Go's
+/// `recordBlocks`) each block's kind, type and fingerprint, in Go's shape (`{"<name>": {"kind", "type", "fp"}}`), with
+/// the print of its `url` when it writes one. The daemon reads doze.hcl when it starts, and after that only its `url`s
+/// and outputs again (`reread`, which writes this anew), so `doze up` and `doze sync` compare the file as it is now
+/// with this and say what differs and what applying it restarts; `doze migrate` restarts the daemon first when its
+/// block differs. Written from doze.hcl's shape (read without modules), the way the CLI reads it, so the two prints are
+/// made the same way.
+pub fn write_record(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
+    let settings: String = cfg
+        .setting_prints()
+        .into_iter()
+        .map(|(name, print)| format!("{name} {print}\n"))
+        .collect();
+    std::fs::write(run.settings_file(), settings)?;
     let map: serde_json::Map<String, serde_json::Value> = cfg
         .block_fingerprints()
         .into_iter()
         .map(|(name, p)| {
-            let entry =
+            let mut entry =
                 serde_json::json!({ "kind": p.kind.as_str(), "type": p.ty, "fp": p.fingerprint });
+            if let Some(e) = entry.as_object_mut().filter(|_| !p.url.is_empty()) {
+                e.insert("url".into(), p.url.into());
+            }
             (name, entry)
         })
         .collect();
     let text =
         serde_json::to_string_pretty(&serde_json::Value::Object(map)).map_err(io::Error::other)?;
     std::fs::write(run.blocks_file(), text)
+}
+
+/// The print of each stack-wide setting the running daemon started with, by its name; `None` when there is no record (a
+/// daemon from before it), which is not compared, as nothing says what that one runs with.
+pub fn settings(run: &RunDir) -> Option<std::collections::BTreeMap<String, String>> {
+    let text = std::fs::read_to_string(run.settings_file()).ok()?;
+    text.lines()
+        .map(|l| l.split_once(' '))
+        .map(|l| l.map(|(name, print)| (name.to_owned(), print.to_owned())))
+        .collect()
 }
 
 /// The blocks the running daemon started with, by name; `None` when there is no record, or it is not one (a Go
@@ -107,6 +133,7 @@ pub fn blocks(run: &RunDir) -> Option<std::collections::BTreeMap<String, doze_co
                 kind: doze_config::Kind::parse(field("kind")?)?,
                 ty: field("type").unwrap_or_default().to_owned(),
                 fingerprint: field("fp")?.to_owned(),
+                url: field("url").unwrap_or_default().to_owned(),
             };
             Some((name, print))
         })

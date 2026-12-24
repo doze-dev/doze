@@ -25,6 +25,7 @@ fn state_file(root: &Path, cwd: &Path, path: &str) -> PathBuf {
         modules: &Fixtures,
         vars: BTreeMap::new(),
         version: "dev".into(),
+        shares: &doze_config::NoShares,
     };
     let cfg = load(path, &opts).unwrap();
     let planner = |_: &doze_config::model::Instance| -> Arc<dyn Planner> { panic!("no module") };

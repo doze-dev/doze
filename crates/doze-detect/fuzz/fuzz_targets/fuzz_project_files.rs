@@ -1,12 +1,17 @@
 #![no_main]
-//! Any text, as a project's compose file, go.mod or Makefile, without a panic; an alias bomb costs nothing (the
-//! compose reader never expands an alias); and any text quoted for HCL reads back as one string.
+//! Any text, as a project's Compose file with its blocks written out, `.env`, list of packages or Makefile, without a
+//! panic; an alias bomb costs nothing (an alias shares what it names, and is never copied out).
 
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
     if let Ok(text) = std::str::from_utf8(data) {
-        let _ = doze_detect::compose_services(text);
+        for c in doze_detect::compose_blocks(text, "A=1").unwrap_or_default() {
+            let _ = c.render(true);
+        }
+        let _ = doze_detect::dotenv(text);
+        let _ = doze_detect::requirements(text);
+        let _ = doze_detect::toml_dependencies(text);
         let _ = doze_detect::requires(text);
         let _ = doze_detect::make_targets(text);
         let _ = doze_detect::quote(text);

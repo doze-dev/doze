@@ -184,9 +184,9 @@ fn requests_are_written_as_go_writes_them() {
 #[test]
 fn the_names_match_go() {
     // server.go dispatches 23 op names (with the aliases down/sleep, boot/wake, keepawake/pin); types.go has five
-    // topics; daemon.go ten verbs. The Rust daemon adds `plan`, `migrate`, `resetplan`, `lint`, `outputs`, and the console blocks'
-    // `value` and `children`.
-    assert_eq!(Op::ALL.len(), 30);
+    // topics; daemon.go ten verbs. The Rust daemon adds `plan`, `migrate`, `resetplan`, `lint`, `outputs`, `reread`,
+    // and the console blocks' `value` and `children`.
+    assert_eq!(Op::ALL.len(), 31);
     assert_eq!(Topic::ALL.len(), 5);
     assert_eq!(Verb::ALL.len(), 10);
     for op in Op::ALL {

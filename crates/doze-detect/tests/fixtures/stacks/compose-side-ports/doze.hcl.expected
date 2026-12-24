@@ -1,0 +1,68 @@
+stack = "compose-side-ports"
+
+# compose.yaml has a axllent/mailpit service
+# the file publishes 8025, which is not reached from outside: a container has one port here, and it is 1025, which programs use; for the other, write port = 8025 and take out url and ready
+container "mail" {
+  image = "axllent/mailpit:v1.20"
+  port  = 1025
+  ready = tcp()
+  url   = "smtp://$HOST:$PORT"
+}
+
+# compose.yaml has a rabbitmq service
+# the file publishes 15672, which is not reached from outside: a container has one port here, and it is 5672, which programs use; for the other, write port = 15672 and take out url and ready
+container "mq" {
+  image = "rabbitmq:3-management"
+  port  = 5672
+  ready = tcp()
+  url   = "amqp://$HOST:$PORT"
+
+  env = {
+    RABBITMQ_NODENAME = "rabbit@mq"
+  }
+
+  volume "data" {
+    path = "/var/lib/rabbitmq"
+  }
+}
+
+# compose.yaml has a clickhouse/clickhouse-server service
+# the file publishes 9000, which is not reached from outside: a container has one port here, and it is 8123, which programs use; for the other, write port = 9000 and take out url and ready
+container "click" {
+  image = "clickhouse/clickhouse-server:25.8"
+  port  = 8123
+  ready = http("/ping")
+  url   = "http://default@$HOST:$PORT"
+
+  volume "data" {
+    path = "/var/lib/clickhouse"
+  }
+}
+
+# compose.yaml has a postgres service
+container "moved" {
+  image   = "postgres:17"
+  port    = 5433
+  command = ["postgres", "-p", "5433"]
+  ready   = tcp()
+  url     = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a api service (example/api)
+container "api" {
+  image = "example/api"
+
+  env = {
+    AMQP_URL = "amqp://${container.mq.address}"
+    SMTP     = container.mail.address
+    DSN      = "postgres://postgres:pw@${container.moved.address}/postgres"
+  }
+}

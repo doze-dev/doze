@@ -37,6 +37,7 @@ static SERVICE: Spec = Spec {
         opt("ready_timeout", Ty::Str),
         opt("sleep", Ty::Str),
         opt("console", Ty::Str),
+        opt(crate::url::WORD, Ty::Str),
     ],
     blocks: &[("restart", &crate::command::RESTART)],
     remain: false,
@@ -122,6 +123,7 @@ impl<'a> Loader<'a, '_> {
                 _ => {
                     let port = self.service_port(&body, &run, &name)?;
                     cfg.services.push(ServiceDecl {
+                        url: self.url_attr(&body, &run, &name, port)?,
                         name,
                         port,
                         ..ServiceDecl::default()
@@ -182,16 +184,19 @@ impl<'a> Loader<'a, '_> {
             } else {
                 join_host_port(&host, &sv.port.to_string())
             };
-            services.insert(
-                sv.name.clone(),
-                Value::Object(BTreeMap::from([
-                    ("name".to_owned(), s(&sv.name)),
-                    ("address".to_owned(), s(&address)),
-                    ("host".to_owned(), s(&host)),
-                    ("port".to_owned(), Value::int(i64::from(sv.port))),
-                    ("data".to_owned(), s(&cfg.cluster_dir(&sv.name))),
-                ])),
-            );
+            let mut attrs = BTreeMap::from([
+                ("name".to_owned(), s(&sv.name)),
+                ("address".to_owned(), s(&address)),
+                ("host".to_owned(), s(&host)),
+                ("port".to_owned(), Value::int(i64::from(sv.port))),
+                ("data".to_owned(), s(&cfg.cluster_dir(&sv.name))),
+            ]);
+            // Only a service that writes a `url` has one: doze does not guess what a service's port speaks.
+            if !sv.url.is_empty() {
+                let url = crate::url::at(&sv.url, &address);
+                attrs.insert(crate::url::WORD.to_owned(), s(&url));
+            }
+            services.insert(sv.name.clone(), Value::Object(attrs));
         }
         let tasks = cfg
             .tasks
@@ -301,14 +306,23 @@ impl<'a> Loader<'a, '_> {
             return Ok(());
         };
         let (rest, after, refs, waits, quotes) = self.split_after(cfg, r, known)?;
+        let (stamp, vm) = (r.stamp.clone(), r.kind == Kind::Container);
+        let shown = self.note_secrets(&rest, stamp.as_ref(), vm);
+        let Some(r) = self.runnables.get(i) else {
+            return Ok(());
+        };
         let what = title(r.kind, "", &r.name);
         self.refuse_args(r.kind, &what, &rest)?;
         if r.kind == Kind::Container {
             let mut inst = self.container(cfg, r, &rest)?;
+            inst.url = cfg
+                .declared_container(&r.name)
+                .map(|c| c.url.clone())
+                .unwrap_or_default();
             inst.deps = boot_edges(&r.name, &refs, &after, &waits);
             (inst.enabled, inst.after, inst.refs, inst.index) =
                 (r.enabled, after, refs, cfg.instances.len());
-            inst.quotes = quotes;
+            (inst.quotes, inst.shown) = (quotes, shown);
             if let Some(r) = self.runnables.get_mut(i) {
                 r.waits = waits;
             }
@@ -345,7 +359,7 @@ impl<'a> Loader<'a, '_> {
         inst.deps = boot_edges(&name, &refs, &after, &waits);
         (inst.enabled, inst.after, inst.refs, inst.index) =
             (enabled, after, refs, cfg.instances.len());
-        inst.quotes = quotes;
+        (inst.quotes, inst.shown) = (quotes, shown);
         if let Some(r) = self.runnables.get_mut(i) {
             r.waits = waits;
         }
@@ -362,15 +376,17 @@ impl<'a> Loader<'a, '_> {
         (after, refs): (&[Ref], &[Ref]),
     ) -> std::result::Result<Instance, String> {
         let (dir, env_file) = resolve_paths(base, &raw.str("dir"), &raw.str("env_file"));
-        let port = cfg.service(name).map_or(0, |s| s.port);
+        let (port, url) = cfg
+            .service(name)
+            .map_or((0, String::new()), |s| (s.port, s.url.clone()));
         let c = Command {
             run: raw.str("run"),
             env: raw.map("env"),
             dir,
             dir_set: !raw.str("dir").is_empty(),
-            console: raw.str("console"),
+            console: raw.formed("console"),
             env_file,
-            download: parse_download(&raw.any("download"))?,
+            download: download(raw)?,
             setup: runspec::steps("setup", &raw.any("setup"))?,
             on_ready: runspec::steps("on_ready", &raw.any("on_ready"))?,
             stop: runspec::steps("stop", &raw.any("stop"))?,
@@ -382,15 +398,15 @@ impl<'a> Loader<'a, '_> {
             return Err(format!("ready = {}(…) needs a `port` to probe", p.kind));
         }
         let mut c = Command {
-            ready_timeout: runspec::parse_ready_timeout(&raw.str("ready_timeout"))?,
-            sleep: runspec::parse_sleep(&raw.str("sleep"))?,
+            ready_timeout: runspec::parse_ready_timeout(&raw.formed("ready_timeout"))?,
+            sleep: runspec::parse_sleep(&raw.formed("sleep"))?,
             ..c
         };
         runspec::check_console(&c.console)?;
         let r = raw.blocks.get("restart");
         let restart = parse_restart(
-            &r.map(|r| r.str("policy")).unwrap_or_default(),
-            &r.map(|r| r.str("backoff")).unwrap_or_default(),
+            &r.map(|r| r.formed("policy")).unwrap_or_default(),
+            &r.map(|r| r.formed("backoff")).unwrap_or_default(),
             r.map_or(0, |r| r.int("max_retries")),
         )?;
         c.restart = restart.clone();
@@ -411,6 +427,7 @@ impl<'a> Loader<'a, '_> {
             restart: restart.clone(),
             sleep: c.sleep,
             console: c.console.clone(),
+            url: url.clone(),
             after: after.to_vec(),
             refs: refs.to_vec(),
         };
@@ -420,10 +437,19 @@ impl<'a> Loader<'a, '_> {
         let c = command_config(c, &restart, name, port)?;
         let what = title(Kind::Service, "", name);
         let protocol =
-            crate::protocol::parse(&raw.str(crate::protocol::WORD), Kind::Service, &what)?;
+            crate::protocol::parse(&raw.formed(crate::protocol::WORD), Kind::Service, &what)?;
         Ok(Instance {
             protocol,
+            url,
             ..command_instance(Kind::Service, name, port, c)
         })
     }
+}
+
+/// A service's `download`; none while it reads a value nobody has answered for.
+fn download(raw: &Decoded<'_>) -> std::result::Result<BTreeMap<String, String>, String> {
+    if raw.stands_in("download") {
+        return Ok(BTreeMap::new());
+    }
+    parse_download(&raw.any("download"))
 }

@@ -79,6 +79,10 @@ names! {
         /// Rust daemon, additive: the stack's `output` blocks as the daemon's config evaluated them
         /// (`Response::outputs`), values and `sensitive` flags both. Wakes nothing.
         Outputs = "outputs",
+        /// Rust daemon, additive: doze.hcl read again for what needs no restart, today each block's `url` (and the
+        /// `output`s that read one): what every reader is shown follows, and no instance is stopped or started.
+        /// Refused when anything else that the daemon runs with changed, a block's or the stack's.
+        Reread = "reread",
         Subscribe = "subscribe",
         Events = "events",
         Cancel = "cancel",
@@ -225,6 +229,8 @@ pub struct Snapshot {
     pub dir: String,
     /// When the daemon read doze.hcl; zero from an older daemon.
     pub loaded: Timestamp,
+    /// When it last read it again without a restart (`reread`); zero when it has not.
+    pub reread: Timestamp,
     pub instances: Vec<InstanceView>,
 }
 
@@ -236,6 +242,7 @@ impl From<Response> for Snapshot {
             stack: r.stack,
             dir: r.dir,
             loaded: r.loaded,
+            reread: r.reread,
             instances: r.instances,
         }
     }

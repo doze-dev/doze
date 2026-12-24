@@ -43,7 +43,8 @@ pub fn join_host_port(host: &str, port: &str) -> String {
     }
 }
 
-/// Go's `InstanceAddr`: where it listens; "" for a command with no port (nothing to collide);
+/// Go's `InstanceAddr`: where it listens; "" for a command with no port (nothing to collide) and for a
+/// `use` (another stack listens);
 /// an error for a module that needs a port and has none.
 pub fn instance_addr(inst: &Instance, modules: &dyn Modules) -> Result<String, String> {
     if !inst.listen.is_empty() {
@@ -53,7 +54,10 @@ pub fn instance_addr(inst: &Instance, modules: &dyn Modules) -> Result<String, S
         return Ok(join_host_port("127.0.0.1", &inst.port.to_string()));
     }
     let supervised = inst.ty == COMMAND_ENGINE
-        || inst.kind() == crate::model::Kind::Container
+        || matches!(
+            inst.kind(),
+            crate::model::Kind::Container | crate::model::Kind::Use
+        )
         || modules
             .cached(&inst.ty)
             .or_else(|| modules.lookup(&inst.ty, &inst.version))

@@ -1,0 +1,68 @@
+stack = "compose-mirrors"
+
+# compose.yaml has a docker.io/apache/kafka service
+module kafka "events" {
+  version = 4
+  port    = 9092
+}
+
+# compose.yaml has a public.ecr.aws/docker/library/mysql service
+container "db" {
+  image = "public.ecr.aws/docker/library/mysql:8.4"
+  port  = 3306
+  ready = exec("mysqladmin ping -h 127.0.0.1 --silent")
+  url   = "mysql://root:pw@$HOST:$PORT"
+
+  env = {
+    MYSQL_ROOT_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/mysql"
+  }
+}
+
+# compose.yaml has a mirror.gcr.io/library/redis service
+container "cache" {
+  image = "mirror.gcr.io/library/redis:7"
+  port  = 6379
+  ready = exec("redis-cli ping | grep -qE 'PONG|NOAUTH'")
+  url   = "redis://$HOST:$PORT"
+
+  volume "data" {
+    path = "/data"
+  }
+}
+
+# compose.yaml has a pg service (bitnami/postgresql:16)
+container "pg" {
+  image = "bitnami/postgresql:16"
+
+  env = {
+    POSTGRESQL_PASSWORD = "pw"
+  }
+}
+
+# package.json depends on pg
+# container.pg may be one already, in an image doze does not know: this one is new and empty; to use that one, point the apps at it and take this out
+container "db2" {
+  image = "postgres:18"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U app")
+  url   = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
+
+  env = {
+    POSTGRES_USER     = "app"
+    POSTGRES_PASSWORD = "app"
+    POSTGRES_DB       = "app"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql"
+  }
+}
+
+# package.json has a dev script
+app "shop" {
+  run = "npm run dev"
+}

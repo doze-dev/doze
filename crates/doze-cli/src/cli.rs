@@ -34,6 +34,9 @@ pub struct Global {
     /// Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
     #[arg(short = 'c', long, global = true, value_name = "path")]
     pub config: Option<PathBuf>,
+    /// The machine's shared stack, from any folder: the same as -c with the doze home's shared folder
+    #[arg(long, global = true)]
+    pub shared: bool,
     /// Set a config variable (repeatable)
     #[arg(long = "var", global = true, value_name = "name=value", value_parser = values::var)]
     pub vars: Vec<(String, String)>,
@@ -123,7 +126,7 @@ pub enum Cmd {
     /// Write a doze.hcl for this project from what it finds, saying why (or a wizard)
     #[command(after_help = examples::INIT)]
     Init(Init),
-    /// Add a module or a service to doze.hcl
+    /// Add a database, any image, a module or a service to doze.hcl
     #[command(after_help = examples::ADD)]
     Add(Add),
     /// Check doze.hcl (offline: runs nothing, writes nothing)

@@ -21,6 +21,7 @@
 
 use doze_engine::lifecycle::Now;
 use doze_engine::machine::{Decision, Effect, Machine, Unit};
+use doze_engine::ready::Late;
 use doze_engine::restart::{Policy, Restart};
 use doze_engine::{Cause, State};
 use proptest::prelude::*;
@@ -39,6 +40,9 @@ enum In {
     Register(usize, bool),
     ReadyFail(usize),
     Done(usize),
+    /// A start whose unit runs and is late, and a unit (any, whether or not it is late) said to be ready after all.
+    Late(usize),
+    LateReady(usize),
     Exit(usize, bool),
     Stop(usize),
     Gone(usize),
@@ -63,6 +67,8 @@ fn input() -> impl Strategy<Value = In> {
         3 => (i(), any::<bool>()).prop_map(|(a, b)| In::Register(a, b)),
         1 => i().prop_map(In::ReadyFail),
         2 => i().prop_map(In::Done),
+        1 => i().prop_map(In::Late),
+        1 => i().prop_map(In::LateReady),
         2 => (i(), any::<bool>()).prop_map(|(a, b)| In::Exit(a, b)),
         2 => (0usize..3).prop_map(In::Stop),
         2 => i().prop_map(In::Gone),
@@ -291,8 +297,46 @@ fn reap(m: &mut Machine, s: &mut Shell, now: Now) {
     absorb(s, m, fx);
 }
 
+/// A start that is late, and one that is ready after all.
+fn late_step(m: &mut Machine, s: &mut Shell, now: Now, i: &In) {
+    match i {
+        In::Late(k) => {
+            // Only once its processes registered: before that a start is not late, it fails.
+            let run: BTreeMap<u64, String> = processes(s)
+                .into_iter()
+                .filter(|(b, _)| s.registered.contains(b) && !s.reruns.contains(b))
+                .collect();
+            if let Some((b, name)) = pick(&run, *k) {
+                s.boots.remove(&b);
+                let fx = m.boot_late(&name, b, "late", Duration::ZERO, now);
+                // Being late stops nothing, unless a stop or a crash had cancelled the start before.
+                assert!(
+                    s.shut || !fx.iter().any(|f| matches!(f, Effect::StopUnit { .. })),
+                    "{name} was stopped for being late"
+                );
+                absorb(s, m, fx);
+            }
+        }
+        In::LateReady(k) => {
+            if let Some((g, name)) = pick(&s.units, *k) {
+                let was = m.table().late(&name).is_some();
+                for setting_up in [false, true] {
+                    let why = "busy".into();
+                    m.late_said(&name, g, &Late { why, setting_up }, now);
+                }
+                assert_eq!(m.table().late(&name).is_some(), was, "{name}: only said");
+                let fx = m.late_ready(&name, g, Duration::ZERO, now);
+                assert!(m.table().late(&name).is_none(), "{name} is late and ready");
+                absorb(s, m, fx);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn step2(m: &mut Machine, s: &mut Shell, now: &mut Now, i: &In) {
     match i {
+        In::Late(_) | In::LateReady(_) => late_step(m, s, *now, i),
         In::WakeTask | In::TaskRun(_) | In::TaskEnd(..) => task_step(m, s, *now, i),
         In::Exit(k, ok) => {
             if let Some((g, name)) = pick(&s.units, *k) {

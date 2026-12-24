@@ -16,12 +16,14 @@ export const EVERYTHING: RegExp[] = [
 ];
 
 /** Paths that change what some jobs do, whatever crate they look at: those jobs run over every crate, the others as the
- * crates decide. (xtask is a workspace member too, so a change there also retests it.) */
+ * crates decide. A `macos-*` name is a part of `cargo xtask mac-check` (decide.ts MAC_CHECKS), not a job of CI's. (xtask is a workspace member too, so a change there also retests it.) */
 export const SCOPED: { path: RegExp; jobs: string[]; why: string }[] = [
   { path: /^\.github\/ci\/check\.sh$/, jobs: ["check", "macos-check"], why: "the workspace check's script" },
   { path: /^\.github\/ci\/os\.sh$/, jobs: ["os", "macos-os"], why: "the os script" },
   { path: /^\.github\/ci\/modules\.sh$/, jobs: ["modules", "macos-modules"], why: "the module acceptance script" },
   { path: /^\.github\/ci\/fuzz\.sh$/, jobs: ["fuzz"], why: "the fuzz script" },
+  { path: /^tools\/mac-check\//, jobs: ["macos-app"], why: "the desktop app's script in `cargo xtask mac-check`" },
+  { path: /^xtask\/src\/mac_(check|parts)\.rs$/, jobs: ["macos-app", "macos-check", "macos-os", "macos-modules"], why: "`cargo xtask mac-check` itself" },
   { path: /^xtask\/src\/weight[^/]*\.rs$/, jobs: ["weight-doze"], why: "`cargo xtask weight`" },
   { path: /^xtask\/src\/(app_bundle|app_containers|engine_pin|engine_manifest)\.rs$/, jobs: ["macos-app"], why: "`cargo xtask app-bundle` and the engine it bundles" },
   { path: /^packaging\/(containers-engine\.pin|darwin\/engine-smoke\.sh)$/, jobs: ["macos-app"], why: "the engine Doze.app bundles, and its smoke test" },
@@ -61,7 +63,7 @@ export const EXTRA: { path: RegExp; members: string[]; why: string }[] = [
   { path: /^apps\/doze-app\/fixtures\//, members: ["doze-desk"], why: "doze-desk's console tests read the app's fixtures" },
   { path: /^crates\/doze-control\/testdata\//, members: ["doze-desk", "doze-daemon", "doze-app"], why: "doze-control's Go scripts and live frames, replayed by doze-desk's and doze-daemon's tests and the app's fixture daemon" },
   { path: /^crates\/doze-desk\/testdata\//, members: ["doze-app"], why: "the app's fixture daemon copies doze-desk's market.hcl" },
-  { path: /^crates\/doze-detect\/tests\/fixtures\//, members: ["doze-cli"], why: "doze-cli's go_add_init replays doze-detect's oracle fixtures" },
+  { path: /^crates\/doze-detect\/tests\/fixtures\//, members: ["doze-cli"], why: "doze-cli's add_init replays doze-detect's fixtures" },
   { path: /^apps\/doze-app\/src\//, members: ["doze-desk"], why: "doze-desk's states test scans the app's sources for hand-typed state words" },
   { path: /^Cargo\.lock$/, members: ["doze-names"], why: "doze-names's build script reads Cargo.lock" },
   { path: /^apps\/doze-app\/themes\//, members: ["xtask"], why: "`xtask themes --check` reads the app's tokens (the app itself is their crate)" },

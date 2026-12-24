@@ -5,7 +5,7 @@
 //! is a plan of one process, `doze __container` ([`run`]): it starts the container, carries its output into the
 //! stack's log, and puts it to sleep in the engine when the stack stops the process, so it reads `asleep` there too
 //! (`settle.rs` says when it is stopped instead). To the engine it is a process like
-//! any other, so readiness, the reaper, the journal and "why awake" apply unchanged. The engine is told the
+//! any other, so the reaper, the journal and "why awake" apply unchanged. When it is ready is the engine's to say (`ready.rs`). The engine is told the
 //! container never sleeps on its own: this daemon decides, so two owners never fight. What the engine still does on
 //! its own (a connection to the published port wakes a sleeper, another client starts it) the daemon follows and
 //! takes up (`truth.rs`), and every sleep and off is checked in the engine afterwards.
@@ -18,6 +18,10 @@ pub mod engine;
 pub mod for_modules;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod namesake;
+#[cfg(unix)]
+mod ready;
+#[cfg(all(test, unix))]
+mod ready_by_hand;
 mod request;
 // The rule and its tests are for every platform; where the engine's client does not build, only the tests call it.
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -60,6 +64,7 @@ use doze_module_proto::msg::run::{Plan, Process, Ready, StopHow};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
 
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want};
 pub use settle::{keep_off_stopped, stop_all_left};
@@ -128,8 +133,8 @@ pub struct ContainerPlanner {
     /// The volumes this daemon made for it: empty until its container runs (`reset::never_ran`).
     made: Arc<Mutex<BTreeSet<String>>>,
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
-    /// it is not): the one awake or asleep the stack says of it (`truth::shown`).
-    seen: Arc<Mutex<truth::Seen>>,
+    /// it is not): the one awake or asleep the stack says of it (`truth::shown`), and what is said of a late one.
+    seen: Arc<watch::Sender<truth::Heard>>,
     /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
     agreed: Arc<Mutex<Vec<String>>>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
@@ -150,7 +155,7 @@ impl ContainerPlanner {
             work: Arc::default(),
             ready: Arc::default(),
             made: Arc::default(),
-            seen: Arc::new(Mutex::new(truth::Seen::Unknown)),
+            seen: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
             says_within: SAYS_WITHIN,
         })
@@ -163,17 +168,24 @@ impl ContainerPlanner {
 
     /// What the engine has its container doing, as the daemon follows it.
     pub fn seen(&self) -> truth::Seen {
-        *crate::lock(&self.seen)
+        self.seen.borrow().seen
     }
 
-    /// Hears the engine's phase; `true` when it moved. (Only the follower hears it, and it runs where the engine's
+    /// What the engine says of its container, as the daemon follows it.
+    pub fn said(&self) -> truth::Heard {
+        self.seen.borrow().clone()
+    }
+
+    /// Hears what the engine says; `true` when it moved. (Only the follower hears it, and it runs where the engine's
     /// client builds.)
     #[cfg(unix)]
-    pub(crate) fn heard(&self, now: truth::Seen) -> bool {
-        let mut held = crate::lock(&self.seen);
-        let moved = *held != now;
-        *held = now;
-        moved
+    pub(crate) fn heard(&self, now: impl Into<truth::Heard>) -> bool {
+        let now = now.into();
+        self.seen.send_if_modified(|held| {
+            let moved = *held != now;
+            *held = now;
+            moved
+        })
     }
 
     /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls answer at once.
@@ -239,12 +251,15 @@ impl ContainerPlanner {
             // With a port doze fronts it and it sleeps after the stack's time; without one nothing could wake it,
             // so it stays on (as an app without a port), unless its own `sleep` says otherwise.
             supervised: p.private_port.is_none(),
-            ready_within: self.want.ready_timeout,
+            ready_within: self
+                .want
+                .ready_timeout
+                .unwrap_or(doze_config::model::DEFAULT_READY_TIMEOUT),
         }
     }
 
-    /// Its probe, against the private port the engine publishes it on; `log` reads the process's output, which is
-    /// the container's. With a port and no probe: the port answering, unless it carries UDP only (nothing accepts a
+    /// Its probe for an engine that does not say when a container is ready (`ready.rs` asks it first), against the
+    /// private port the engine publishes it on; `log` reads the process's output, which is the container's. With a port and no probe: the port answering, unless it carries UDP only (nothing accepts a
     /// TCP check): then it is ready once it runs.
     fn ready_check(&self, p: &engine::Prepared) -> Option<Ready> {
         let at = |port: u16| format!("{}:{port}", doze_engine::process::PRIVATE_HOST);
@@ -275,6 +290,11 @@ impl Planner for ContainerPlanner {
                 .map_err(|e| e.to_string())??;
             Ok(self.planned(&p))
         })
+    }
+
+    #[cfg(unix)]
+    fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {
+        Some(self)
     }
 
     /// Asked on the daemon's few async threads, so it never waits for a container that is being made or reset.

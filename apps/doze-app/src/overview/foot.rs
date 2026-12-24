@@ -81,14 +81,7 @@ pub(super) fn address(t: &Tokens, r: &Row, cx: &mut Context<OverviewView>) -> im
 
 /// The copy mark beside an address: the URL (or the address), and the toast that says so (Go `copy`).
 pub(super) fn copy_mark(t: &Tokens, r: &Row, cx: &mut Context<OverviewView>) -> impl IntoElement {
-    let (name, what) = (
-        r.name.clone(),
-        if r.url.is_empty() {
-            r.address.clone()
-        } else {
-            r.url.clone()
-        },
-    );
+    let (name, what) = (r.name.clone(), r.copied().to_owned());
     div()
         .id(gpui::SharedString::from(format!("copy-{}", r.name)))
         .flex_none()

@@ -61,10 +61,10 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, abs: &Path, apps: &mut Vec<App>
     let Some(gomod) = crate::files::read_text(&dir.join("go.mod")) else {
         return;
     };
-    s.note_go_packages(&requires(&gomod), "go.mod requires");
+    s.note_packages("go", &requires(&gomod), "go.mod requires");
     for (name, rel) in mains(dir, abs) {
         let (src, imports) = sources(&dir.join(&rel));
-        s.note_go_packages(&imports, "the code imports");
+        s.note_packages("go", &imports, "the code imports");
         let envs = captures(&GETENV, &src);
         let port = PORT_LITERAL
             .as_ref()

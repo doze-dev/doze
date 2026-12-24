@@ -1,9 +1,12 @@
-//! A block's fingerprint: what it is and what it runs with, hashed, so that a reload can tell
-//! which blocks changed (Go's `Fingerprint` and `BlockFingerprints`).
+//! What a block and a stack-wide setting are and run with, hashed, so that a running daemon's record can be compared
+//! with doze.hcl as it is now (Go's `Fingerprint` and `BlockFingerprints`).
 //!
-//! The header line is Go's; the spec is hashed from its own canonical text (Go hashes its JSON).
-//! Fingerprints are only ever compared with fingerprints from the same build, so the two need
-//! not agree.
+//! The rule: everything the daemon runs with is in a print, except a block's `url`, which has one of its own because an
+//! edit to it alone needs no restart. So the structs are taken apart here with no `..`: a field added to one does not
+//! compile until somebody has said whether it counts. What is inside a counted field is hashed from its `Debug`,
+//! which has every field of it.
+//!
+//! Prints are only ever compared with prints from the same build, so they need not agree with Go's.
 
 use crate::model::{Config, Instance, Kind, Spec};
 use sha2::{Digest, Sha256};
@@ -15,36 +18,92 @@ pub struct BlockPrint {
     pub kind: Kind,
     pub ty: String,
     pub fingerprint: String,
+    /// The print of the block's `url`, empty without one: apart from `fingerprint`, because an edit to it alone needs
+    /// no restart. A print, as a url may hold a password.
+    pub url: String,
+}
+
+impl BlockPrint {
+    /// Whether the two run the same thing: only their `url` may differ.
+    #[must_use]
+    pub fn runs_as(&self, other: &BlockPrint) -> bool {
+        (self.kind, &self.ty, &self.fingerprint) == (other.kind, &other.ty, &other.fingerprint)
+    }
+}
+
+/// The names whose print is not the same in both, or is in one of them only, in name order.
+#[must_use]
+pub fn differing(then: &BTreeMap<String, String>, now: &BTreeMap<String, String>) -> Vec<String> {
+    let names: std::collections::BTreeSet<&String> = then.keys().chain(now.keys()).collect();
+    names
+        .into_iter()
+        .filter(|n| then.get(*n) != now.get(*n))
+        .cloned()
+        .collect()
+}
+
+fn print_of(text: impl AsRef<[u8]>) -> String {
+    hex::encode(Sha256::digest(text))
 }
 
 impl Instance {
+    /// What it is and what it runs with: every field but those named as left out below.
     pub fn fingerprint(&self) -> String {
-        let mut h = Sha256::new();
-        h.update(format!(
-            "{}|{}|{}|{}|{}|{}|{}\n",
-            self.kind().as_str(),
-            self.ty,
-            self.name,
-            self.version,
-            self.listen,
-            self.port,
-            self.enabled
-        ));
-        let mut deps: Vec<String> = self
-            .deps
+        let Instance {
+            // Said with its default, below.
+            kind: _,
+            ty,
+            name,
+            version,
+            listen,
+            port,
+            protocol,
+            domains,
+            cert,
+            key,
+            spec,
+            deps,
+            enabled,
+            after,
+            refs,
+            sleep,
+            no_routes,
+            body_print,
+            // What the module answers for the block, not what the file says: the shape pass, which is what is compared, has
+            // no module to ask. Its version and its body are counted.
+            hands_back: _,
+            // How a client reaches it: nothing that runs. `BlockPrint::url` has its print.
+            url: _,
+            // Where the block is in the file: a block added above it does not change it.
+            index: _,
+            // The file's own words, for a tooltip; what they refer to is in `refs` and `after`.
+            quotes: _,
+            // How its secret texts are shown: what they are is in `spec`.
+            shown: _,
+            // The folder doze.hcl is in, as the reader spells it: another folder is another stack.
+            dir: _,
+        } = self;
+        let mut deps: Vec<String> = deps
             .iter()
             .map(|d| format!("{}:{}", d.name, d.condition.as_str()))
             .collect();
         deps.sort();
-        h.update(format!("[{}]\n", deps.join(" ")));
-        match &self.spec {
+        let spec = match spec {
             // The shape pass: the module block's body as its print (an edit inside the block is a change).
-            Spec::None => h.update(&self.body_print),
-            Spec::Command(c) => h.update(format!("{c:?}")),
-            Spec::Module(b) => h.update(format!("{b:?}")),
-            Spec::Container(c) => h.update(format!("{c:?}")),
-        }
-        hex::encode(h.finalize())
+            Spec::None => body_print.clone(),
+            // A `use` is the name of the container it stands for: another one is a change, and the blocks that read it
+            // are given its address when the stack starts again. What the shared stack answers is not here, as the shape
+            // pass asks nobody.
+            //
+            // A container's `per_stack` counts: the shared stack's daemon reads doze.hcl when it starts, so `doze up` has
+            // to see that the text changed. It is no part of what the container is made from (the daemon's own print, on
+            // the container), so the container is not made again for it.
+            decoded => format!("{decoded:?}"),
+        };
+        let head = (self.kind().as_str(), ty, name, version, enabled);
+        let reached = (listen, port, protocol, domains, cert, key);
+        let around = (deps, after, refs, sleep, no_routes);
+        print_of(format!("{head:?}\n{reached:?}\n{around:?}\n{spec}"))
     }
 }
 
@@ -60,9 +119,53 @@ impl Config {
                         kind: d.kind(),
                         ty: d.ty.clone(),
                         fingerprint: d.fingerprint(),
+                        url: match d.url.as_str() {
+                            "" => String::new(),
+                            url => print_of(url),
+                        },
                     },
                 )
             })
             .collect()
+    }
+
+    /// The print of each stack-wide setting, by its name in doze.hcl: what the daemon runs with that is no block's.
+    pub fn setting_prints(&self) -> BTreeMap<String, String> {
+        let Config {
+            listen,
+            home,
+            data_dir,
+            stack_name,
+            defaults,
+            tls,
+            // Each has its own print ([`Self::block_fingerprints`]).
+            instances: _,
+            // The same blocks as written: what runs is their instance.
+            services: _,
+            tasks: _,
+            containers: _,
+            // Not run: a daemon that reads the file again takes them as they are then.
+            outputs: _,
+            output_order: _,
+            // What `doze lint` says of the file.
+            warnings: _,
+            // Where the file is, as the reader spells it: another folder is another stack.
+            path: _,
+            dir: _,
+            // Which folder that is, and where the machine keeps the shared stack's.
+            shared: _,
+            machine_home: _,
+        } = self;
+        [
+            ("listen", format!("{listen:?}")),
+            ("home", format!("{home:?}")),
+            ("data_dir", format!("{data_dir:?}")),
+            ("stack", format!("{stack_name:?}")),
+            ("defaults", format!("{defaults:?}")),
+            ("tls", format!("{tls:?}")),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), print_of(text)))
+        .collect()
     }
 }

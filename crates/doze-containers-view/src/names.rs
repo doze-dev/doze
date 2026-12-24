@@ -71,10 +71,7 @@ pub fn listing(all: &[ContainerView], fronted: bool) -> Vec<Listed> {
         .filter_map(|c| crate::address::of(c, fronted).map(|a| (c, a)))
         .flat_map(|(c, a)| {
             let asleep = matches!(c.phase, ContainerPhase::Asleep | ContainerPhase::Dozing);
-            let state = (
-                crate::container::state_word(c.phase),
-                crate::container::mark(c),
-            );
+            let state = (crate::container::state(c), crate::container::mark(c));
             let first = Listed {
                 address: a.copy.clone(),
                 web: a.web,

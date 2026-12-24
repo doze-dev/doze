@@ -23,6 +23,7 @@ use crate::view::View;
 use doze_control::{InstanceView, Snapshot, words};
 use doze_display::{Look, Tone};
 use serde::Serialize;
+use std::borrow::Cow;
 use std::time::{Duration, SystemTime};
 
 /// `doze status`.
@@ -229,11 +230,12 @@ impl Report {
 }
 
 /// The groups, in the order the table shows them.
-const CATEGORIES: [(Category, &str); 5] = [
+const CATEGORIES: [(Category, &str); 6] = [
     (Category::Module, "Modules"),
     (Category::Service, "Services"),
     (Category::App, "Apps"),
     (Category::Container, "Containers"),
+    (Category::Use, "Shared containers"),
     (Category::Task, "Tasks"),
 ];
 
@@ -244,14 +246,17 @@ enum Category {
     App,
     Task,
     Container,
+    Use,
 }
 
-/// A `service` is a service, a `task` a task, an `app` (the process engine) an app, everything else a module.
+/// A `service` is a service, a `task` a task, a `container` a container and a `use` one of the shared stack's, an `app`
+/// (the process engine) an app, everything else a module.
 fn category(v: &InstanceView) -> Category {
     match v.kind.as_str() {
         "service" => Category::Service,
         "task" => Category::Task,
         "container" => Category::Container,
+        "use" => Category::Use,
         _ if v.kind == "app" || v.engine == "process" => Category::App,
         _ => Category::Module,
     }
@@ -300,6 +305,8 @@ pub(crate) fn engine_cell(v: &InstanceView) -> String {
         Category::App => "app".into(),
         // Its image: what it is, as a module's engine and version are.
         Category::Container => v.run.clone(),
+        // Which shared container it is: `shared postgres`.
+        Category::Use => v.run.clone(),
         Category::Module if matches!(v.version.as_str(), "" | "builtin" | "0") => v.engine.clone(),
         Category::Module => format!("{} {}", v.engine, v.version),
     }
@@ -358,14 +365,15 @@ struct Service<'a> {
     #[serde(skip_serializing_if = "str::is_empty")]
     address: &'a str,
     /// What Open opens, finished: port-less behind a doze front door.
-    #[serde(skip_serializing_if = "str::is_empty")]
-    open_url: &'a str,
+    #[serde(skip_serializing_if = "blank")]
+    open_url: Cow<'a, str>,
     #[serde(skip_serializing_if = "str::is_empty")]
     bind: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     domain: &'a str,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    url: &'a str,
+    /// Its connection string, a secret in it as doze.hcl writes it (`doze url` gives it whole).
+    #[serde(skip_serializing_if = "blank")]
+    url: Cow<'a, str>,
     #[serde(skip_serializing_if = "str::is_empty")]
     resource: &'a str,
     conns: i64,
@@ -375,10 +383,15 @@ struct Service<'a> {
     depends_on: Vec<&'a str>,
     /// What the daemon knows of it; absent when no daemon runs the stack.
     #[serde(skip_serializing_if = "Option::is_none")]
-    live: Option<&'a InstanceView>,
+    live: Option<InstanceView>,
     /// What doze.hcl writes of it: `run`, `port`, `domains`, `needs` (the file's order), `refs` (its words).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     written: Option<&'a declared::Written>,
+}
+
+#[allow(clippy::ptr_arg)] // WHY: serde's skip_serializing_if passes the field itself
+fn blank(s: &Cow<'_, str>) -> bool {
+    s.is_empty()
 }
 
 fn service<'a>(
@@ -398,22 +411,23 @@ fn service<'a>(
             Category::App => "app",
             Category::Task => "task",
             Category::Container => "container",
+            Category::Use => "use",
         },
         state: phase(v),
         word: words::look(v).word(),
         enabled: !v.paused,
         endpoint: &v.endpoint,
         address: &v.address,
-        open_url: &v.open_url,
+        open_url: v.shown(&v.open_url),
         bind: &v.bind,
         domain: &v.domain,
-        url: &v.url,
+        url: v.shown(&v.url),
         resource: &v.resource,
         conns: v.conns,
         mem_bytes: v.ram,
         cpu_percent: v.cpu,
         depends_on: deps,
-        live: running.then_some(v),
+        live: running.then(|| v.to_show()),
         written,
     }
 }

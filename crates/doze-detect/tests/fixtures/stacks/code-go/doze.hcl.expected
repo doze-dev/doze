@@ -1,0 +1,90 @@
+stack = "code-go"
+
+# go.mod requires github.com/jackc/pgx/v5
+container "db" {
+  image = "postgres:18"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U app")
+  url   = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
+
+  env = {
+    POSTGRES_USER     = "app"
+    POSTGRES_PASSWORD = "app"
+    POSTGRES_DB       = "app"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql"
+  }
+}
+
+# go.mod requires github.com/redis/go-redis/v9
+container "cache" {
+  image = "valkey/valkey:9"
+  port  = 6379
+  ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+  url   = "redis://$HOST:$PORT"
+
+  volume "data" {
+    path = "/data"
+  }
+}
+
+# go.mod requires github.com/go-sql-driver/mysql
+container "sql" {
+  image = "mariadb:11.8"
+  port  = 3306
+  ready = tcp()
+  url   = "mysql://app:app@$HOST:$PORT/app"
+
+  env = {
+    MARIADB_USER          = "app"
+    MARIADB_PASSWORD      = "app"
+    MARIADB_DATABASE      = "app"
+    MARIADB_ROOT_PASSWORD = "app"
+  }
+
+  volume "data" {
+    path = "/var/lib/mysql"
+  }
+}
+
+# go.mod requires go.mongodb.org/mongo-driver/v2
+container "mongo" {
+  image = "mongo:8.0"
+  port  = 27017
+  ready = tcp()
+  url   = "mongodb://$HOST:$PORT"
+
+  volume "data" {
+    path = "/data/db"
+  }
+}
+
+# go.mod requires go.temporal.io/sdk
+# only 7233 is reached from outside: its web page, on 8233, is not
+container "temporal" {
+  image   = "temporalio/temporal:1.11.0"
+  port    = 7233
+  command = ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db"]
+  ready   = exec("temporal operator cluster health")
+  url     = "grpc://$HOST:$PORT"
+
+  volume "data" {
+    path = "/home/temporal"
+  }
+}
+
+# a Go main package at the project root
+app "code-go" {
+  run = "go run ."
+
+  env = {
+    MONGODB_URI      = container.mongo.url
+    MYSQL_URL        = container.sql.url
+    PGHOST           = container.db.host
+    POSTGRES_URL     = container.db.url
+    REDIS_URL        = container.cache.url
+    TEMPORAL_ADDRESS = container.temporal.address
+  }
+}

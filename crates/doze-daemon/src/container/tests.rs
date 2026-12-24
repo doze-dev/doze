@@ -295,6 +295,74 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
     );
 }
 
+/// The engine is told how to judge it ready, in the block's words, and only what the block says. It is told apart from
+/// what the container is made from: an edit of `ready` or `ready_timeout` makes no container again (one with no named
+/// volume would lose its data), and neither does an upgrade to a doze that says it.
+#[test]
+fn how_it_is_judged_ready_is_no_part_of_what_it_is_made_from() {
+    use doze_containers_proto::control::ReadyProbe;
+    use doze_containers_proto::labels::{READY, READY_WITHIN};
+    let s = Scratch::new("judged");
+    let with = |line: &str| {
+        want(
+            &s.0,
+            &BLOCK.replace("port  = 7700", &format!("port  = 7700\n  {line}")),
+        )
+    };
+    let plain = want(&s.0, BLOCK);
+    assert_eq!(
+        (plain.judged().probe, plain.judged().within_ms),
+        (None, None)
+    );
+    let same = |w: &Want, line: &str| {
+        let labels = &w.request(Some(40002)).labels;
+        assert!(!labels.contains_key(READY) && !labels.contains_key(READY_WITHIN));
+        assert_eq!(w.fingerprint(), plain.fingerprint(), "{line}");
+    };
+    same(&plain, "nothing said");
+    let sh = |c: &str| ReadyProbe::Exec(vec!["/bin/sh".into(), "-c".into(), c.into()]);
+    for (line, want) in [
+        ("ready = tcp()", ReadyProbe::Port),
+        (
+            "ready = http(\"/health\")",
+            ReadyProbe::Http {
+                port: None,
+                path: "/health".into(),
+            },
+        ),
+        (
+            "ready = log(\"up: [ok]\")",
+            ReadyProbe::Log("up: [ok]".into()),
+        ),
+        (
+            "ready = exec(\"pg_isready -U 'my app'\")",
+            sh("pg_isready -U 'my app'"),
+        ),
+        ("ready = exec(\"[ -f /up ]\")", sh("[ -f /up ]")),
+    ] {
+        let w = with(line);
+        let probe = w.judged().probe.map(|p| ReadyProbe::parse(&p).unwrap());
+        assert_eq!(probe, Some(want), "{line}");
+        same(&w, line);
+    }
+    for (line, within) in [
+        ("ready_timeout = \"60s\"", 60_000),
+        ("ready_timeout = \"5m\"", 300_000),
+        ("ready_timeout = \"5h\"", 3_600_000),
+    ] {
+        let w = with(line);
+        assert_eq!(w.judged().within_ms, Some(within), "{line}");
+        same(&w, line);
+    }
+}
+
+/// What a doze from before readiness made this block's container from: the same, so its container is kept.
+#[test]
+fn a_container_made_before_is_not_made_again() {
+    let s = Scratch::new("before");
+    assert_eq!(want(&s.0, BLOCK).fingerprint(), "1a9781797a134073");
+}
+
 #[test]
 fn host_port_moves_doze_and_leaves_the_containers_own_port() {
     let s = Scratch::new("host");

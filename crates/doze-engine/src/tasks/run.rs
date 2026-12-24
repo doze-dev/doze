@@ -385,6 +385,7 @@ impl Run<'_> {
 
     fn fail(&self, err: Error, code: i32) -> Error {
         let (name, boot) = (self.name, self.boot);
+        let err = self.e.shown(name).error(err);
         self.e.end_run(name, self.record("failed", code));
         let took = self.started.elapsed();
         let msg = err.to_string();

@@ -152,6 +152,42 @@ fn every_surface_shows_what_the_daemon_said() {
     }
 }
 
+/// A container and a service that write a `url` in doze.hcl: the row, the page's Connect rows, the menu of copies and
+/// the menu bar say it as they say a module's connection string, password and all, and nothing offers to open it.
+#[test]
+fn a_blocks_own_url_reads_as_a_modules_connection_string() {
+    let (url, now) = (
+        "postgres://shop:pw@db.shop.doze:5432/shop",
+        SystemTime::now(),
+    );
+    let mut seen = Vec::new();
+    for kind in ["container", "service", "module"] {
+        let mut v = view("db", kind, "active", "db.shop.doze:5432", "");
+        (v.url, v.env_var) = (url.into(), "DB_URL".into());
+        let st = stack(vec![v], true);
+        let page = instance_page(&st, "db", None, now, Zone::UTC);
+        assert_eq!(page.url(), None, "{kind}");
+        let rows: Vec<(String, String, String)> = page
+            .connect
+            .iter()
+            .map(|r| (r.k.clone(), r.v.clone(), r.copy.clone()))
+            .collect();
+        let row = |k: &str, v: &str, copy: &str| (k.into(), v.into(), copy.into());
+        assert!(rows.contains(&row("URL", url, url)), "{kind}: {rows:?}");
+        assert!(
+            rows.contains(&row("Env var", "DB_URL", &format!("export DB_URL={url}"))),
+            "{kind}: {rows:?}"
+        );
+        let h = home(&st, now);
+        let r = h.groups.iter().flat_map(|g| &g.rows).next().unwrap();
+        assert_eq!((r.address.as_str(), r.url.as_str()), (url, ""), "{kind}");
+        let pane = doze_desk::overview::pane(&st, "db", now).unwrap();
+        assert_eq!(pane.connect, page.connect, "{kind}: the pane and the page");
+        seen.push(rows);
+    }
+    assert!(seen.windows(2).all(|w| w[0] == w[1]), "{seen:?}");
+}
+
 /// An IPv6 endpoint: the daemon's address keeps its brackets out, and no surface cuts it at the first colon.
 #[test]
 fn an_ipv6_address_is_not_cut() {

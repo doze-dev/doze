@@ -8,42 +8,56 @@
 $ doze add valkey
 exit 0
 stdout:
-| → module valkey "cache2"
-|   module valkey "cache2" {
-|     version = 9
-|     port    = 6379
+| → container "cache2"
+|   container "cache2" {
+|     image = "valkey/valkey:9"
+|     port  = 6379
+|     ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url   = "redis://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data"
+|     }
 |   }
 | 
-|   use it from an app:  REDIS_URL = module.cache2.url
+|   use it from an app:  REDIS_URL = container.cache2.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up
 
 $ doze add mongo --as container
 exit 0
 stdout:
-| → service "mongo"
-|   service "mongo" {
-|     # a container: a container is just a command, and `run` stays in the foreground
-|     run  = "docker run --rm -p $HOST:$PORT:27017 mongo:7"
-|     port = 27017
+| → container "mongo"
+|   container "mongo" {
+|     image = "mongo:8.0"
+|     port  = 27017
+|     ready = tcp()
+|     url   = "mongodb://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data/db"
+|     }
 |   }
 | 
-|   use it from an app:  MONGO_ADDR = service.mongo.address
+|   use it from an app:  MONGODB_URI = container.mongo.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up
 
 $ doze add mongo --as container
 exit 0
 stdout:
-| → service "mongo2"
-|   service "mongo2" {
-|     # a container: a container is just a command, and `run` stays in the foreground
-|     run  = "docker run --rm -p $HOST:$PORT:27017 mongo:7"
-|     port = 27018
+| → container "mongo2"
+|   container "mongo2" {
+|     image = "mongo:8.0"
+|     port  = 27017
+|     ready = tcp()
+|     url   = "mongodb://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data/db"
+|     }
 |   }
 | 
-|   port 27018, as "mongo" has 27017
-| 
-|   use it from an app:  MONGO2_ADDR = service.mongo2.address
+|   use it from an app:  MONGODB_URI = container.mongo2.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up

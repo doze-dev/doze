@@ -1,6 +1,6 @@
 //! A `container` block as the loaded stack has it (beside `model.rs`, which re-exports it).
 
-use crate::model::{Probe, Sleep};
+use crate::model::{PerStack, Probe, Sleep};
 use doze_module_proto::msg::instance::Transport;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -21,7 +21,8 @@ pub struct Container {
     pub entrypoint: Option<Vec<String>>,
     /// `exec(…)` runs inside the container; `tcp()` and `http(…)` go to its port.
     pub ready: Option<Probe>,
-    pub ready_timeout: Duration,
+    /// `None`: the containers engine's own default.
+    pub ready_timeout: Option<Duration>,
     pub sleep: Sleep,
     pub volumes: Vec<Volume>,
     pub mounts: Vec<Mount>,
@@ -36,6 +37,8 @@ pub struct Container {
     /// The block gives `host_port`: with names on, doze also holds 127.0.0.1 at that port for it (else it is reached
     /// by its name only, so no stack's start order decides who has a 127.0.0.1 port; docs/containers/addresses.md).
     pub host_port: bool,
+    /// How each stack that uses it gets a part of its own. Only in the shared stack.
+    pub per_stack: Option<PerStack>,
 }
 
 /// `volume "<name>" { path = … }`: a volume of the engine's, kept by `doze down`.
@@ -65,6 +68,8 @@ pub struct ContainerDecl {
     pub port: u16,
     /// Its own port, inside the container (`port`); 0: none.
     pub inside: u16,
-    /// What `port` carries (`protocol`): a UDP port has no `url`.
+    /// What `port` carries (`protocol`): a UDP port has no `url` unless the block writes one.
     pub protocol: Transport,
+    /// The block's `url` template ([`crate::url`]); empty: none.
+    pub url: String,
 }

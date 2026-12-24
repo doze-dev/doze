@@ -72,6 +72,7 @@ static CONTAINER: Spec = Spec {
         opt(w::WORKDIR, Ty::Str),
         opt(w::TRUST_DOZE_CA, Ty::Bool),
         opt(w::INIT, Ty::Bool),
+        opt(crate::url::WORD, Ty::Str),
     ],
     blocks: &[],
     remain: false,
@@ -117,7 +118,8 @@ impl<'a> Loader<'a, '_> {
         self.refuse_container_args(&what, rest)?;
         let nested = Schema::default()
             .block(w::VOLUME, &["name"])
-            .block(w::MOUNT, &[]);
+            .block(w::MOUNT, &[])
+            .block(crate::per_stack::words::BLOCK, &[]);
         let (inner, body, ds) = rest.partial_content(&nested);
         if ds.has_errors() {
             return Err(diag_error(self.files, ds));
@@ -146,7 +148,11 @@ impl<'a> Loader<'a, '_> {
         c.port = inside;
         apply_defaults(&mut c, &cfg.defaults.commands, rest);
         for b in &inner.blocks {
-            self.nested(r, b, &base, &mut c, &what)?;
+            if b.ty == crate::per_stack::words::BLOCK {
+                self.per_stack(cfg, r, b, &mut c, &what)?;
+            } else {
+                self.nested(r, b, &base, &mut c, &what)?;
+            }
         }
         Ok(Instance {
             kind: Some(Kind::Container),
@@ -246,16 +252,14 @@ impl<'a> Loader<'a, '_> {
 /// The block's own arguments.
 fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Container, String> {
     let image = raw.str(w::IMAGE);
-    if image.trim().is_empty() || image.chars().any(char::is_whitespace) {
+    let unlike = image.trim().is_empty() || image.chars().any(char::is_whitespace);
+    if unlike && !raw.stands_in(w::IMAGE) {
         return Err(format!(
             "image = {}: want an image such as \"postgres:17\" or \"ghcr.io/org/app@sha256:…\"",
             go_quote(&image)
         ));
     }
     let ready = runspec::parse_ready(&raw.any(w::READY))?;
-    if ready.as_ref().is_some_and(|p| p.kind == "exec") {
-        return Err("ready = exec(…) is not run inside a container yet: use tcp(), http(\"/path\") or log(\"text\")".into());
-    }
     if let Some(p) = ready.as_ref().filter(|p| p.needs_port() && port == 0) {
         return Err(format!("ready = {}(…) needs a `port` to probe", p.kind));
     }
@@ -272,11 +276,14 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         command: argv(raw, w::COMMAND)?,
         entrypoint: argv(raw, w::ENTRYPOINT)?,
         ready,
-        ready_timeout: runspec::parse_ready_timeout(&raw.str(w::READY_TIMEOUT))?,
-        sleep: runspec::parse_sleep(&raw.str(w::SLEEP))?,
-        platform: platform(&raw.str(w::PLATFORM))?,
+        ready_timeout: Some(raw.formed(w::READY_TIMEOUT))
+            .filter(|said| !said.is_empty())
+            .map(|said| runspec::parse_ready_timeout(&said))
+            .transpose()?,
+        sleep: runspec::parse_sleep(&raw.formed(w::SLEEP))?,
+        platform: platform(&raw.formed(w::PLATFORM))?,
         user: raw.str(w::USER),
-        workdir: workdir(&raw.str(w::WORKDIR))?,
+        workdir: workdir(&raw.formed(w::WORKDIR))?,
         // On unless the block says otherwise (the brief: stack containers trust doze's root by default).
         trust_doze_ca: !raw.fields.contains_key(w::TRUST_DOZE_CA) || raw.bool(w::TRUST_DOZE_CA),
         // On unless the block says otherwise: a program run as the first process ignores SIGTERM, so every sleep
@@ -285,6 +292,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         host_port: raw.fields.contains_key(w::HOST_PORT),
         volumes: Vec::new(),
         mounts: Vec::new(),
+        per_stack: None,
     })
 }
 
@@ -294,7 +302,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
 fn apply_defaults(c: &mut Container, d: &CommandDefaults, body: &Body<'_>) {
     let (own, _, _) = body.partial_content(&attrs_schema(&[w::READY_TIMEOUT]));
     if own.attr(w::READY_TIMEOUT).is_none() && d.ready_timeout > Duration::ZERO {
-        c.ready_timeout = d.ready_timeout;
+        c.ready_timeout = Some(d.ready_timeout);
     }
     for (k, v) in &d.env {
         c.env.entry(k.clone()).or_insert_with(|| v.clone());
@@ -357,7 +365,8 @@ fn volume_name(s: &str) -> bool {
         && cs.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-/// `container.<name>.*` for every other block: as a service's, and its `url` when it has a port.
+/// `container.<name>.*` for every other block: as a service's, and its `url` when it has a port (the one its block
+/// writes, else `http://` and its address).
 pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
     let s = Value::string;
     cfg.containers
@@ -373,8 +382,11 @@ pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
             } else {
                 join_host_port(&host, &c.port.to_string())
             };
-            // A UDP port speaks no http: its `url` is empty, as for any port that is not http.
-            let url = if c.port == 0 || c.protocol.udp() {
+            // The block's own `url` first. Without one, a UDP port speaks no http: its `url` is empty, as for any
+            // port that is not http.
+            let url = if !c.url.is_empty() {
+                crate::url::at(&c.url, &address)
+            } else if c.port == 0 || c.protocol.udp() {
                 String::new()
             } else {
                 format!("http://{address}")

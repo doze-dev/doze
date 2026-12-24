@@ -1,0 +1,106 @@
+stack = "compose-others"
+
+# compose.yaml has a axllent/mailpit service
+# port 8025 is not reached from outside: a container has one port here, and it is 1025
+container "mail" {
+  image = "axllent/mailpit:v1.20"
+  port  = 1025
+  ready = tcp()
+  url   = "smtp://$HOST:$PORT"
+}
+
+# compose.yaml has a rabbitmq service
+# RABBITMQ_NODENAME is added: the image keeps its data under that name, which is otherwise a new one each time the container is made
+# port 15672 is not reached from outside: a container has one port here, and it is 5672
+container "mq" {
+  image = "rabbitmq:3-management"
+  port  = 5672
+  ready = tcp()
+  url   = "amqp://$HOST:$PORT"
+
+  env = {
+    RABBITMQ_NODENAME = "rabbit@localhost"
+  }
+
+  volume "mq" {
+    path = "/var/lib/rabbitmq"
+  }
+}
+
+# compose.yaml has a clickhouse/clickhouse-server service
+# port 9000 is not reached from outside: a container has one port here, and it is 8123
+container "click" {
+  image = "clickhouse/clickhouse-server"
+  port  = 8123
+  ready = http("/ping")
+  url   = "http://default@$HOST:$PORT"
+
+  volume "data" {
+    path = "/var/lib/clickhouse"
+  }
+}
+
+# compose.yaml has a getmeili/meilisearch service
+container "search" {
+  image = "getmeili/meilisearch:v1.10"
+  port  = 7700
+  ready = http("/health")
+
+  env = {
+    MEILI_MASTER_KEY = "key"
+  }
+
+  volume "data" {
+    path = "/meili_data"
+  }
+}
+
+# compose.yaml has a memcached service
+container "mem" {
+  image = "memcached"
+  port  = 11211
+  ready = tcp()
+  url   = "memcached://$HOST:$PORT"
+}
+
+# compose.yaml has a minio/minio service
+# minio/minio is no longer published: name an image you can pull if this machine does not have it
+# port 9001 is not reached from outside: a container has one port here, and it is 9000
+container "s3" {
+  image   = "minio/minio:latest"
+  port    = 9000
+  command = ["server", "/data", "--console-address", ":9001"]
+  ready   = tcp()
+
+  volume "s3" {
+    path = "/data"
+  }
+}
+
+# compose.yaml has a nats service
+container "nats" {
+  image   = "nats:2"
+  port    = 4222
+  command = ["-js"]
+  ready   = tcp()
+  url     = "nats://$HOST:$PORT"
+}
+
+# compose.yaml has a opensearchproject/opensearch service
+container "es" {
+  image         = "opensearchproject/opensearch:2"
+  port          = 9200
+  ready         = tcp()
+  ready_timeout = "2m"
+
+  env = {
+    "discovery.type"        = "single-node"
+    DISABLE_SECURITY_PLUGIN = "true"
+  }
+
+  volume "data" {
+    path = "/usr/share/opensearch/data"
+  }
+}
+
+# the volumes of compose.yaml start empty here (mq, s3): doze keeps volumes of its own, and Compose's are not touched or copied

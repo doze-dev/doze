@@ -1,42 +1,95 @@
-# add with the registry out of reach and no copy here: doze can't tell a module from a service, and says so (exit
-# 10); --as says it is a service, so that works; a copy on this machine is enough for a module.
+# add with the registry out of reach: a well-known image needs none; of any other name doze can't tell a module from
+# a service, and says so (exit 10); --as container says it is an image, so that works.
 @ project bare
 @ no-json
 @ cached postgres
 
-$ doze add valkey
+$ doze add kafka
 exit 10
 stderr:
-| error[DZ0201]: the module registry can't be reached, and this machine has no copy of valkey
+| error[DZ0201]: the module registry can't be reached, and this machine has no copy of kafka
 |   {sandbox}/unreachable: no registry in that directory
-|   doze can't tell whether valkey is a module or a service
-|   fix: check the network and run it again · doze add valkey --as container adds it as a service
+|   doze can't tell whether kafka is a module or a service
+|   fix: check the network and run it again · doze add kafka --as container runs the image of that name
+
+$ doze add adminer --as container --port 8080
+exit 0
+stdout:
+| → container "adminer"
+|   container "adminer" {
+|     image = "adminer"
+|     port  = 8080
+|   }
+| 
+|   use it from an app:  ADMINER_ADDR = container.adminer.address
+| 
+| ✓ added to doze.hcl — doze lint · doze up
+
+$ doze add valkey
+exit 0
+stdout:
+| → container "cache2"
+|   container "cache2" {
+|     image     = "valkey/valkey:9"
+|     port      = 6379
+|     host_port = 6380
+|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url       = "redis://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data"
+|     }
+|   }
+| 
+|   port 6380, as "cache" has 6379
+| 
+|   use it from an app:  REDIS_URL = container.cache2.url
+| 
+| ✓ added to doze.hcl — doze lint · doze up
 
 $ doze add mongo --as container
 exit 0
 stdout:
-| → service "mongo"
-|   service "mongo" {
-|     # a container: a container is just a command, and `run` stays in the foreground
-|     run  = "docker run --rm -p $HOST:$PORT:27017 mongo:7"
-|     port = 27017
+| → container "mongo"
+|   container "mongo" {
+|     image = "mongo:8.0"
+|     port  = 27017
+|     ready = tcp()
+|     url   = "mongodb://$HOST:$PORT"
+| 
+|     volume "data" {
+|       path = "/data/db"
+|     }
 |   }
 | 
-|   use it from an app:  MONGO_ADDR = service.mongo.address
+|   use it from an app:  MONGODB_URI = container.mongo.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up
 
 $ doze add postgres
 exit 0
 stdout:
-| → module postgres "db2"
-|   module postgres "db2" {
-|     version = 18
-|     port    = 5433
+| → container "db2"
+|   container "db2" {
+|     image     = "postgres:18"
+|     port      = 5432
+|     host_port = 5433
+|     ready     = exec("pg_isready -h 127.0.0.1 -U app")
+|     url       = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
+| 
+|     env = {
+|       POSTGRES_USER     = "app"
+|       POSTGRES_PASSWORD = "app"
+|       POSTGRES_DB       = "app"
+|     }
+| 
+|     volume "data" {
+|       path = "/var/lib/postgresql"
+|     }
 |   }
 | 
 |   port 5433, as "db" has 5432
 | 
-|   use it from an app:  DATABASE_URL = module.db2.url
+|   use it from an app:  DATABASE_URL = container.db2.url
 | 
 | ✓ added to doze.hcl — doze lint · doze up

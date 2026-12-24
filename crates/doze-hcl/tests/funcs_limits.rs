@@ -1,6 +1,6 @@
 //! What the oracle corpus cannot show: `env` reading through its lookup, and the bounds doze puts
 //! where Go would allocate whatever it is asked for or recurse as deep as the input goes (catalogue
-//! F19, F21).
+//! F19, F21, F25), and doze's own `urlencode`, which Go has not.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -52,6 +52,30 @@ fn env_defaults_to_the_process_environment() {
             Ok(Value::string("unset"))
         );
     }
+}
+
+/// Everything a URL gives a meaning to is escaped, so that a password stays one part of it; what needs no escape is as
+/// it was.
+#[test]
+fn urlencode_escapes_all_but_the_unreserved_characters() {
+    let fs = doze_functions();
+    for (arg, want) in [
+        ("", ""),
+        ("abcXYZ019-._~", "abcXYZ019-._~"),
+        ("a@b/c:d", "a%40b%2Fc%3Ad"),
+        ("a$$b$PORT", "a%24%24b%24PORT"),
+        ("50% + 1", "50%25%20%2B%201"),
+        ("é", "%C3%A9"),
+        ("?x=1&y#z", "%3Fx%3D1%26y%23z"),
+    ] {
+        assert_eq!(
+            eval(&fs, &format!(r#"urlencode("{arg}")"#)),
+            Ok(Value::string(want)),
+            "{arg}"
+        );
+    }
+    assert!(eval(&fs, "urlencode(null)").is_err());
+    assert!(eval(&fs, "urlencode([])").is_err());
 }
 
 #[test]

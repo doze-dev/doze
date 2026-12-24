@@ -276,9 +276,26 @@ pub fn value(
     ty: &Type,
     nullable: bool,
 ) -> (Value, Diagnostics) {
+    value_settled(attr, ctx, ty, nullable, &|v| v)
+}
+
+/// [`value`], with `settle` given the evaluated value when it is not wholly known, before it is converted: what the
+/// caller takes in its place. What is still unknown then is refused.
+pub fn value_settled(
+    attr: &Attr<'_>,
+    ctx: &Context<'_>,
+    ty: &Type,
+    nullable: bool,
+    settle: &dyn Fn(Value) -> Value,
+) -> (Value, Diagnostics) {
     let ev = Evaluator::new(attr.src);
     let (v, ds) = ev.eval(attr.expr, ctx);
     let mut ds = Diagnostics(ds.0.into_iter().map(|d| d.in_file(attr.file)).collect());
+    let v = if v.is_wholly_known() || ds.has_errors() {
+        v
+    } else {
+        settle(v)
+    };
     let whole = attr
         .expr
         .span()

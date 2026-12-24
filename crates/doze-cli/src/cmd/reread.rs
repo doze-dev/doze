@@ -3,6 +3,8 @@
 //! `doze migrate` stop it and start it again from the file as it is now, the caller holding the stack lock; what was
 //! awake is handed back to be woken again, and what a restart does not carry over is named.
 //!
+//! A block's `url` is the exception: it changes nothing that runs, so the daemon reads it again itself ([`urls`]).
+//!
 //! Not done: changing only what differs in the running daemon (an instance added, taken out or replaced while the
 //! rest keep running). A restart stops every service of the stack for a moment; their data stays.
 
@@ -11,7 +13,15 @@ use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use crate::stack::{self, Stack};
-use doze_control::Connection;
+use doze_control::{Connection, Op, Request};
+
+/// Has the running daemon read the `url`s of doze.hcl again, nothing restarted; whether it then runs the file as `cfg`
+/// has it. Not when it refuses (an older doze does not know the op), nor when it reads the file otherwise than this
+/// command does (`--var`): a restart is then what brings the two together.
+pub(crate) fn urls(stack: &Stack, cfg: &doze_config::Config, conn: &Connection) -> bool {
+    conn.call(Request::op(Op::Reread)).is_ok()
+        && crate::cmd::sync::Drift::of(stack, cfg).urls().is_none()
+}
 
 /// The daemon after a restart, and what the old one held.
 pub(crate) struct Restarted {
@@ -23,16 +33,18 @@ pub(crate) struct Restarted {
     pub(crate) lost: Vec<String>,
 }
 
-/// Stops the stack's daemon and starts it again from doze.hcl as it is now. The caller holds the stack lock. `why`
+/// Stops the stack's daemon and starts it again from doze.hcl as it is now, `cfg`, unless the new one would refuse it
+/// ([`crate::shared::can_start`]): then nothing is stopped. The caller holds the stack lock. `why`
 /// says why in a refusal (`search's block changed since the daemon started`); `then` is the command to run after a
 /// manual restart (`doze up`).
 pub(crate) fn restart(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    stack: &Stack,
+    (stack, cfg): (&Stack, &doze_config::Config),
     conn: Connection,
     (why, then): (&str, &str),
 ) -> Result<Restarted, Diagnostic> {
+    crate::shared::can_start(cfg)?;
     let snap = stack::snapshot(&conn)?;
     let awake: Vec<String> = snap
         .instances

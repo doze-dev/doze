@@ -171,7 +171,7 @@ pub(crate) fn items_now(
             .filter(|_| st.running)
             .map(|err| doze_desk::overview::config_error(&file, err, mtime, now));
         let changed = mtime
-            .and_then(|t| doze_desk::overview::config_changed(t, st.loaded, now))
+            .and_then(|t| doze_desk::overview::config_changed(t, st.read_at(), now))
             .filter(|_| config.is_none() && !m.checking.contains(&st.dir));
         let f = StackFacts {
             failed: failed.get(&*st.key.dir().to_string_lossy()),

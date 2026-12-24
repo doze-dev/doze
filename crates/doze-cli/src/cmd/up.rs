@@ -4,9 +4,9 @@
 //! then wake), needs first, a line for each as it is ready. Then it returns: the daemon supervises the stack in the
 //! background. `-f` then streams the process logs until Ctrl-C, which only detaches.
 //!
-//! A running daemon whose doze.hcl changed since it started (a block added, taken out or changed: `run/blocks.json`
+//! A running daemon whose doze.hcl changed since it started (a block added, taken out or changed, or a stack-wide setting: `run/blocks.json`
 //! against the file) is restarted first, under the stack lock, so `up` converges the stack with the file; what was
-//! awake wakes again (`reread.rs`). Before, it kept the old file, and a new block's name was refused as undeclared. So is
+//! awake wakes again (`reread.rs`). When only a block's `url` changed the daemon reads that again and nothing restarts. Before, it kept the old file, and a new block's name was refused as undeclared. So is
 //! one whose module pins doze.lock moved since (`run/modules.pins`): the daemon resolves module builds when it starts.
 //!
 //! Better than Go: `-f` with `--json` is refused before anything is asked or remembered (Go remembered the run, then
@@ -14,11 +14,13 @@
 
 use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
+use crate::cmd::sync::Drift;
 use crate::cmd::{dry, logs, remember, stub, verbs};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
+use crate::plan::{Op as Step, Plan};
 use crate::stack::{self, Stack};
 use crate::view::View;
 use doze_config::Config;
@@ -43,6 +45,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
+    crate::shared::can_start(&cfg)?;
     // A container that cannot reach what it reads is said before anything starts (doze lint says it too).
     for w in doze_config::container_vm::warnings(&cfg) {
         notices.add(w);
@@ -51,7 +54,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     // What a running daemon would have to read again: doze.hcl changed since it started.
     let drift = conn
         .as_ref()
-        .and_then(|_| crate::cmd::sync::Drift::of(&stack, &cfg).reason());
+        .map(|_| Drift::of(&stack, &cfg))
+        .unwrap_or_default();
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let dir = remember::record_dir(&cfg, stack.key.dir());
@@ -73,14 +77,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         });
         let starts = conn.is_none();
         let mut plan = dry::wake_as("doze up", &shown, &closure, (&targets, &asked), starts);
-        if let Some(why) = &drift {
-            plan.step_first(
-                "doze",
-                crate::plan::Op::Do,
-                "restart the daemon",
-                format!("{why}; what is awake wakes again"),
-            );
-        }
+        reread_step(&mut plan, &drift);
         return Ok(Done::ok(View::Plan(plan)));
     }
     // The stack lock, held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken
@@ -88,7 +85,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let lock = stack::lock(ctx, &stack)?;
     remember::remember_up(ctx, notices, (&cfg, &dir), &targets, snap.as_ref());
     let (conn, again) = match conn {
-        Some(c) => converge(ctx, mode, &stack, c, drift.as_deref())?,
+        Some(c) => converge(ctx, mode, (&stack, &cfg), c, &drift)?,
         None => (start(ctx, mode, &stack)?, Vec::new()),
     };
     // What was awake before a restart comes up again with what was asked, if doze.hcl still declares it.
@@ -104,19 +101,41 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     boot(ctx, mode, (&stack, &cfg), conn, (&closure, a.follow), lock)
 }
 
-/// The running daemon, restarted first when doze.hcl changed since it started (`why`): the connection and what was
-/// awake, to bring up again. The caller holds the stack lock.
+/// `--dry-run`: what the running daemon does about a doze.hcl that changed since it read it, before anything wakes.
+fn reread_step(plan: &mut Plan, drift: &Drift) {
+    if let Some(why) = drift.reason() {
+        let detail = format!("{why}; what is awake wakes again");
+        plan.step_first("doze", Step::Do, "restart the daemon", detail);
+    } else if let Some(urls) = drift.urls() {
+        let what = format!("read {urls} again");
+        plan.step_first("doze", Step::Do, what, "nothing restarts for it");
+    }
+}
+
+/// The running daemon, brought to doze.hcl as it is now: restarted when what differs takes that, else asked to read the
+/// `url`s that changed again. The connection and what was awake before a restart, to bring up again. The caller holds
+/// the stack lock.
 fn converge(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    stack: &Stack,
+    (stack, cfg): (&Stack, &Config),
     conn: Connection,
-    why: Option<&str>,
+    drift: &Drift,
 ) -> Result<(Connection, Vec<String>), Diagnostic> {
-    let Some(why) = why else {
-        return Ok((conn, Vec::new()));
+    let why = match (drift.reason(), drift.urls()) {
+        (Some(why), _) => why,
+        (None, None) => return Ok((conn, Vec::new())),
+        (None, Some(urls)) if crate::cmd::reread::urls(stack, cfg, &conn) => {
+            if !mode.quiet {
+                let line = format!("read {urls} again from doze.hcl; nothing restarted for it");
+                let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
+            }
+            return Ok((conn, Vec::new()));
+        }
+        (None, Some(urls)) => format!("{urls} changed in doze.hcl"),
     };
-    let r = crate::cmd::reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
+    let why = why.as_str();
+    let r = crate::cmd::reread::restart(ctx, mode, (stack, cfg), conn, (why, "doze up"))?;
     if !mode.quiet {
         let line = crate::cmd::reread::said(why, &r.lost);
         let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));

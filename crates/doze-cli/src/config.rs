@@ -179,6 +179,7 @@ impl Loader {
             modules: &doze_config::NoModules,
             vars: self.vars.clone(),
             version: crate::ctx::VERSION.to_owned(),
+            shares: &doze_config::NoShares,
         }
     }
 

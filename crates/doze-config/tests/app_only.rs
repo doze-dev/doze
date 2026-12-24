@@ -31,6 +31,7 @@ fn load_one(name: &str, text: &str) -> Result<Config, Error> {
         modules: &Fixtures,
         vars: BTreeMap::new(),
         version: "dev".into(),
+        shares: &doze_config::NoShares,
     };
     let out = load("doze.hcl", &opts);
     let _ = std::fs::remove_dir_all(&root);

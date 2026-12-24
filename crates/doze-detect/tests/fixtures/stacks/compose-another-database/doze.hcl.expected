@@ -1,0 +1,44 @@
+stack = "compose-another-database"
+
+# compose.yaml has a mysql service
+container "legacy" {
+  image = "mysql:8.4"
+  port  = 3306
+  ready = exec("mysqladmin ping -h 127.0.0.1 --silent")
+  url   = "mysql://root:pw@$HOST:$PORT"
+
+  env = {
+    MYSQL_ROOT_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/mysql"
+  }
+}
+
+# go.mod requires github.com/jackc/pgx/v5
+container "db" {
+  image = "postgres:18"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U app")
+  url   = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
+
+  env = {
+    POSTGRES_USER     = "app"
+    POSTGRES_PASSWORD = "app"
+    POSTGRES_DB       = "app"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql"
+  }
+}
+
+# a Go main package at the project root
+app "compose-another-database" {
+  run = "go run ."
+
+  env = {
+    DATABASE_URL = container.db.url
+  }
+}

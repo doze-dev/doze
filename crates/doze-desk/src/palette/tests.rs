@@ -200,6 +200,10 @@ fn clients_quote_as_go_does() {
         client_line("redis://x").as_deref(),
         Some("redis-cli -u redis://x")
     );
+    assert_eq!(
+        client_line("valkey://x").as_deref(),
+        Some("valkey-cli -u valkey://x")
+    );
     assert_eq!(client_line("http://x"), None);
 }
 

@@ -33,7 +33,7 @@ impl Addr {
                 self.text
             )
         } else if !self.url.is_empty() {
-            format!("Open {}", self.url)
+            format!("Open {}", self.text)
         } else {
             self.text.clone()
         }
@@ -95,7 +95,7 @@ pub(super) fn addresses(st: &StackView) -> (Vec<Addr>, usize) {
         };
         out.push(match open {
             Some(a) => Addr {
-                text: a.clone(),
+                text: v.shown(&a).into_owned(),
                 url: a,
                 up: words::awake_now(i),
                 unready: false,

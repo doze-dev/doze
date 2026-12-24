@@ -13,6 +13,9 @@ pub use crate::control_meters::{
     ContainerStatsView, DiskReclaimView, ImageGone, StatsView, VolumeGone,
 };
 pub use crate::control_owner::Owner;
+pub use crate::control_ready::{
+    READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe, ReadyState, ReadyView, parse_ready_within,
+};
 pub use crate::control_settings::{Configure, Overlap, Proxy, ProxyMode, SettingsView};
 pub use crate::control_views::{
     ContainerPhase, ContainerView, DiskView, EngineView, ImageView, NameView, NeedsYouView,
@@ -147,6 +150,21 @@ pub enum Op {
     ContainerSleep {
         /// A name or an id.
         container: String,
+    },
+    /// Waits until a running container's readiness is settled: its probe passed, or did not within its bound.
+    /// Answers [`ContainerView`], whose `ready` says which and why; at once when it is settled already. Nothing is
+    /// started or woken by it: `conflict` if the container does not run, or stops running while waited for (it
+    /// exited or was put to sleep). The wait is the engine's own (it probes while the container starts, whoever
+    /// asks); a client that waits here needs no probe and no timer of its own. Added to protocol 1: an older
+    /// engine refuses it as an op it does not know (`invalid`).
+    #[serde(rename = "container.ready")]
+    ContainerReady {
+        /// A name or an id.
+        container: String,
+        /// How it is to be judged ready, from now on: kept with the container, whether or not it runs. A run under
+        /// way is judged again when this changes it. Absent: as it is. `invalid` when it cannot be probed so.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<ReadyAsk>,
     },
     /// Sends a signal. Answers nothing.
     #[serde(rename = "container.signal")]

@@ -1,0 +1,60 @@
+# What a container block says in another way, or not at all.
+include: [other.yaml]
+services:
+  web:
+    image: nginx:1.27
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ~/certs:/certs
+      - static:/usr/share/nginx/html:ro
+      - /var/cache/nginx
+      - type: tmpfs
+        target: /tmp
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${NOWHERE}:/nowhere
+    configs:
+      - source: site
+        target: /etc/nginx/conf.d/site.conf
+    secrets: [tls_key, api_token]
+    env_file: [web.env, more.env]
+    healthcheck:
+      test: curl -fs http://localhost/ || exit 1
+      start_period: 90s
+    networks: { front: { aliases: [www] } }
+    logging: { driver: json-file }
+  dns:
+    image: coredns/coredns
+    network_mode: host
+    ports: ["53:53/udp", "53:53"]
+  copy:
+    image: busybox
+    command: sh -c 'echo "hello $$NAME" && sleep 1000'
+    tmpfs: /run
+    volumes: ["static:/static", "outside:/outside"]
+    depends_on: { web: { condition: service_started } }
+    platform: windows/amd64
+  a:
+    image: one
+    ports: ["9000-9010:9000-9010"]
+    environment: { B: "http://b:81/", SELF: "http://a:80" }
+    expose: ["80"]
+  b:
+    image: two
+    expose: ["81"]
+    environment: { A: "http://a:80/" }
+  tag:
+    image: ${NOBODY_SETS_THIS}
+  nothing: {}
+  "2nd_one":
+    image: three
+    entrypoint: ""
+    extends: { service: a }
+volumes:
+  static:
+  outside: { external: true }
+configs:
+  site: { file: ./site.conf }
+secrets:
+  tls_key: { file: ./tls.key }
+  api_token: { environment: API_TOKEN }

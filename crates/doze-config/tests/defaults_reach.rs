@@ -45,6 +45,7 @@ impl Project {
             modules: &Fixtures,
             vars: BTreeMap::new(),
             version: "dev".into(),
+            shares: &doze_config::NoShares,
         };
         load("doze.hcl", &opts)
     }
@@ -118,7 +119,7 @@ app "api" {
 fn a_container_takes_env_and_ready_timeout_from_defaults() {
     let cfg = loaded("container", WITH_DEFAULTS);
     let plain = cfg.instance("plain").and_then(|i| i.container()).unwrap();
-    assert_eq!(plain.ready_timeout, Duration::from_secs(45));
+    assert_eq!(plain.ready_timeout, Some(Duration::from_secs(45)));
     assert_eq!(plain.env["SHARED"], "from-defaults");
     assert_eq!(plain.env["LEVEL"], "debug");
 }
@@ -127,7 +128,7 @@ fn a_container_takes_env_and_ready_timeout_from_defaults() {
 fn a_containers_own_values_win_over_defaults() {
     let cfg = loaded("container-own", WITH_DEFAULTS);
     let own = cfg.instance("own").and_then(|i| i.container()).unwrap();
-    assert_eq!(own.ready_timeout, Duration::from_secs(10));
+    assert_eq!(own.ready_timeout, Some(Duration::from_secs(10)));
     assert_eq!(own.env["LEVEL"], "trace", "the block wins, key by key");
     assert_eq!(own.env["SHARED"], "from-defaults", "the rest merges in");
 }

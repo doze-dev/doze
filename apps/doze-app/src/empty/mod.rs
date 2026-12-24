@@ -32,12 +32,12 @@ impl Focusable for EmptyView {
     }
 }
 
-/// What the modules this machine knows declare (the registry's copies in the doze home): the folder is guessed against
-/// them alone, never against a table of the app's own.
-fn module_hints() -> Vec<doze_cli::registry::ModuleHints> {
-    doze_os::home::doze_home()
-        .map(|h| doze_cli::registry::Cache::new(&h).hints("doze"))
-        .unwrap_or_default()
+/// What the modules this machine knows declare (the registry's copies in the doze home). `doze init` starts from the same
+/// copies, and asks the registry for the modules this machine has none of.
+fn declared() -> Vec<doze_desk::act::Declared> {
+    let hints =
+        doze_os::home::doze_home().map(|h| doze_cli::registry::Cache::new(&h).hints("doze"));
+    hints.into_iter().flatten().map(Into::into).collect()
 }
 
 impl EmptyView {
@@ -48,7 +48,7 @@ impl EmptyView {
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
-                .spawn(async move { detect(&d, &module_hints()) })
+                .spawn(async move { detect(&d, &declared()) })
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.page = empty_of(&v.dir, &found);

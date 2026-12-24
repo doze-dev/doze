@@ -27,6 +27,13 @@ pub(crate) struct Traversal {
 }
 
 impl Traversal {
+    /// The name of the `n`th step, however it is written (`use.db`, `use["db"]`).
+    pub(crate) fn step(&self, n: usize) -> Option<&str> {
+        self.steps.get(n).map(|s| match s {
+            Step::Attr(n) | Step::Index(n) => n.as_str(),
+        })
+    }
+
     /// The name in `kind.name…` (Go's `traversalName`).
     pub(crate) fn name(&self) -> Option<&str> {
         match self.steps.first() {

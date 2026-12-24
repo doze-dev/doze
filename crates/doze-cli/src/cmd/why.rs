@@ -107,7 +107,7 @@ impl Why {
             because: live.as_ref().map(|(_, b)| b.clone()).unwrap_or_default(),
             restarts: live.as_ref().map_or(0, |(v, _)| v.restart_count),
             events,
-            live: live.map(|(v, _)| v),
+            live: live.map(|(v, _)| v.to_show()),
         }
     }
 

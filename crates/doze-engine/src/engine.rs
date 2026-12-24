@@ -294,12 +294,24 @@ impl Engine {
     }
 
     /// Records what the engine did: into the journal, then to subscribers of [`Engine::events`].
-    pub(crate) fn event(&self, e: Event) {
+    pub(crate) fn event(&self, mut e: Event) {
+        if !e.detail.is_empty() {
+            e.detail = self.shown(&e.instance).text(e.detail);
+        }
         tracing::debug!(kind = e.kind.as_str(), instance = %e.instance, detail = %e.detail);
         if let Some(j) = &self.inner.journal {
             j.append(e.to_journal());
         }
         let _ = self.inner.events.send(e);
+    }
+
+    /// How what is said of `name` is shown.
+    pub(crate) fn shown(&self, name: &str) -> crate::stack::Shown {
+        let stack = self.stack();
+        stack
+            .service(name)
+            .map(|s| s.shown.clone())
+            .unwrap_or_default()
     }
 
     pub(crate) fn service(&self, name: &str) -> Result<Service, Error> {

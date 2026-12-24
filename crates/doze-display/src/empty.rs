@@ -17,7 +17,7 @@ pub const EMPTY_CHOICES: [Choice; 3] = [
     },
     Choice {
         title: "Add one thing",
-        what: "name a module or a service: postgres, valkey, mongo, …",
+        what: "name a database or any image: postgres, valkey, mongo, …",
     },
     Choice {
         title: "Start with an empty file",
@@ -28,14 +28,15 @@ pub const EMPTY_CHOICES: [Choice; 3] = [
 /// What the first choice says instead when the project has nothing doze recognises.
 pub const EMPTY_NOTHING_FOUND: &str = "nothing here it recognises; add one thing instead";
 
-/// What "start with an empty file" writes: the four nouns and what each is for, with nothing declared. Both the
+/// What "start with an empty file" writes: the kinds of block and what each is for, with nothing declared. Both the
 /// CLI and the app write this one.
 pub const STARTER_FILE: &str = r#"# doze.hcl: what this project runs, and what it needs.
 #
-#   app     "name" { run = "..." }          your code
-#   module  postgres "db" { }              from the doze registry
-#   service "name" { run = "..." }         anything else
-#   task    "name" { run = "..." }         runs once, then gets out of the way
+#   app       "name" { run = "..." }        your code
+#   container "name" { image = "..." }      a database, or any other image
+#   module    kafka "name" { }              from the doze registry
+#   service   "name" { run = "..." }        anything else
+#   task      "name" { run = "..." }        runs once, then gets out of the way
 #
 # doze add postgres   adds one for you.   doze up   starts it all.
 

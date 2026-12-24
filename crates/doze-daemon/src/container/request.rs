@@ -16,6 +16,7 @@ pub use doze_containers_proto::labels::BLOCK as BLOCK_LABEL;
 pub use doze_containers_proto::labels::STACK as STACK_LABEL;
 /// The label holding the fingerprint of what it was made from.
 pub const SPEC_LABEL: &str = "dev.doze.spec";
+use doze_containers_proto::control::{READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe};
 /// The engine's label for trusting the doze root (doze-containers `engine/names.rs`).
 pub use doze_containers_proto::labels::CA as TRUST_LABEL;
 /// The label holding the port the stack serves the container on (its block's `port`): where a person reaches it on
@@ -39,7 +40,8 @@ pub struct Want {
     /// The engine's volumes it mounts, by their full name (`<stack>-<block>-<name>`).
     pub volumes: Vec<String>,
     pub ready: Option<Probe>,
-    pub ready_timeout: Duration,
+    /// `None`: the engine's own default.
+    pub ready_timeout: Option<Duration>,
     /// What its port carries (`protocol`): the port is published for each.
     pub protocol: Transport,
     /// The volumes the stack's other blocks name, each with its block. Two blocks can spell one name (`a-b` with `c`, `a`
@@ -73,13 +75,14 @@ impl Want {
             read_only: m.read_only,
             propagation: None,
         }));
+        let labels = labels(&stack, &i.name, c.trust_doze_ca, i.port);
         let request = ContainerRequest {
             command: c.command.clone(),
             entrypoint: c.entrypoint.clone(),
             env: env(c),
             user: (!c.user.is_empty()).then(|| c.user.clone()),
             working_dir: (!c.workdir.is_empty()).then(|| c.workdir.clone()),
-            labels: labels(&stack, &i.name, c.trust_doze_ca, i.port),
+            labels,
             mounts,
             platform: c.platform.parse().ok(),
             init: Some(c.init),
@@ -101,7 +104,8 @@ impl Want {
         }
     }
 
-    /// A hash of what it is made from: the image and the request (its own label and the port label left out).
+    /// A hash of what it is made from: the image and the request (its own label and the port label left out). How it is
+    /// judged ready is no part of it ([`Want::judged`]).
     pub fn fingerprint(&self) -> String {
         let mut r = self.request.clone();
         r.labels.remove(SPEC_LABEL);
@@ -116,6 +120,29 @@ impl Want {
             .get(..16)
             .unwrap_or_default()
             .to_owned()
+    }
+
+    /// How the containers engine, which owns whether it is ready, is to judge it: the block's `ready` and
+    /// `ready_timeout`, said each time it is waited for (`ready.rs`) and never in what it is made from, so an edit of
+    /// either is heard at the next wake and makes nothing again. What the block leaves out is the engine's default.
+    pub fn judged(&self) -> ReadyAsk {
+        let probe = self.ready.as_ref().map(|p| match p.kind.as_str() {
+            "http" => ReadyProbe::Http {
+                port: None,
+                path: p.arg.clone(),
+            },
+            "log" => ReadyProbe::Log(p.arg.clone()),
+            "exec" => ReadyProbe::Exec(vec!["/bin/sh".into(), "-c".into(), p.arg.clone()]),
+            _ => ReadyProbe::Port,
+        });
+        ReadyAsk {
+            probe: probe.map(|p| p.label()),
+            within_ms: self.ready_timeout.map(|t| {
+                u64::try_from(t.as_millis())
+                    .unwrap_or(READY_WITHIN_MOST_MS)
+                    .clamp(1, READY_WITHIN_MOST_MS)
+            }),
+        }
     }
 
     /// The request to create it with, its port published on 127.0.0.1 at `private`.

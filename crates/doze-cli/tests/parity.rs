@@ -87,6 +87,9 @@ mod engine_ops {
             Op::ContainerSleep { .. } => {
                 Err("the stack daemon's own: it decides when a stack's container sleeps")
             }
+            Op::ContainerReady { .. } => {
+                Err("the stack daemon's own: it waits for a container it starts to be ready")
+            }
             Op::Stats { .. } => Err("read by the live view (`top`, track C1); not a verb"),
             Op::Cancel { .. } | Op::StreamResize { .. } => Err("protocol plumbing"),
             Op::ImagePull { .. } => Ok(&["containers pull", "containers run"]),
@@ -150,6 +153,10 @@ mod engine_ops {
                 grace_secs: None,
             },
             Op::ContainerSleep { container: c() },
+            Op::ContainerReady {
+                container: c(),
+                by: None,
+            },
             Op::ContainerSignal {
                 container: c(),
                 signal: c(),

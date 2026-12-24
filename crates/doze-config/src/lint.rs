@@ -1,10 +1,10 @@
 //! What loads but is likely a mistake (Go's `lintWarnings`; `doze lint` prints them): a variable
-//! nothing reads, a task nothing waits for and not marked manual.
+//! nothing reads, a task nothing waits for and not marked manual, a `url` with a host of its own.
 
 use crate::body::Block;
 use crate::files::Files;
 use crate::load::Runnable;
-use crate::model::{Config, Kind};
+use crate::model::{Config, Kind, title};
 use crate::refs::walk_body;
 use doze_hcl::value::quote::go_quote;
 use std::collections::BTreeSet;
@@ -57,6 +57,34 @@ pub(crate) fn warnings(
             r.def, go_quote(n)
         ));
     }
+    out.extend(urls_elsewhere(cfg, runnables));
     out.sort();
+    out
+}
+
+/// The blocks whose `url`, or whose `per_stack`'s, writes a host out: what reads it is sent there, not where doze
+/// listens.
+fn urls_elsewhere(cfg: &Config, runnables: &[Runnable<'_>]) -> Vec<String> {
+    let elsewhere = |url: &str| !url.is_empty() && !crate::url::names_the_host(url);
+    let mut out = Vec::new();
+    for r in runnables {
+        let Some(i) = cfg.instance(&r.name) else {
+            continue;
+        };
+        let what = title(r.kind, "", &r.name);
+        if elsewhere(&i.url) {
+            out.push(format!(
+                "{}: {what}: url writes its host out, so what reads it is sent there, while doze connect dials where doze listens; write $HOST for the host",
+                r.def
+            ));
+        }
+        let per_stack = i.container().and_then(|c| c.per_stack.as_ref());
+        if per_stack.is_some_and(|p| elsewhere(&p.url)) {
+            out.push(format!(
+                "{}: {what}: per_stack: url writes its host out, so every stack that uses it is sent there, whether or not doze's container is; write $HOST for the host",
+                r.def
+            ));
+        }
+    }
     out
 }

@@ -241,7 +241,7 @@ pub struct ConfigChanged {
     pub text: String,
 }
 
-/// Says so when the file saved at `mtime` is newer than `loaded`.
+/// Says so when the file saved at `mtime` is newer than `loaded`, the daemon's last read of it ([`crate::StackView::read_at`]).
 pub fn config_changed(
     mtime: SystemTime,
     loaded: Option<SystemTime>,

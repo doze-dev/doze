@@ -10,7 +10,15 @@ const APP_WORDS: &[&str] = &["open", "shot", "bench", "fixture-serve"];
 
 /// The CLI's flags for every command (doze-cli's `Global`) that the app's runners put before the command's word
 /// (`doze --json -y up --last`). The app's own flags (`--show`, `--menu-bar`, `--fixture`, `--synth`) are none of them.
-const CLI_SWITCHES: &[&str] = &["--json", "-q", "--quiet", "-y", "--yes", "--no-color"];
+const CLI_SWITCHES: &[&str] = &[
+    "--json",
+    "-q",
+    "--quiet",
+    "-y",
+    "--yes",
+    "--no-color",
+    "--shared",
+];
 /// Those of them that take a value as the next argument.
 const CLI_VALUED: &[&str] = &["-c", "--config", "--var", "--timeout"];
 
@@ -188,6 +196,7 @@ mod tests {
             &["doze-app", "--json", "status"][..],
             &["doze-app", "--json", "-y", "up", "--last"],
             &["doze-app", "-c", "x/doze.hcl", "up"],
+            &["doze-app", "--shared", "status"],
             &["doze-app", "--var=a=b", "--timeout", "5s", "down"],
             &["doze-app", "--json", "open"],
         ] {

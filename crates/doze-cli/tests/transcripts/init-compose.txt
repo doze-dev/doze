@@ -1,0 +1,75 @@
+# init on a Compose file: each image is a container that keeps what the file says, and what a block cannot say is in the
+# output as well as above the block; a password of the environment is read with env(), and not copied.
+@ no-json
+@ registry
+@ file project/compose.yaml services:\n  web:\n    build: .\n  db:\n    image: postgres:17\n    restart: always\n    environment:\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [db:/var/lib/postgresql/data]\n  cache:\n    image: valkey/valkey:9\n    ports: ["6379:6379", "9000:9000"]\nvolumes: { db: }\n
+@ file project/.env DB_PASSWORD=hunter2\n
+
+$ doze init
+exit 0
+stdout:
+| Found in this project:
+|   container db             compose.yaml has a postgres service
+|   container cache          compose.yaml has a valkey/valkey service
+|   the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
+|   compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it
+|   db: set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
+|   db: not carried over from compose.yaml: restart
+|   cache: port 9000 is not reached from outside: a container has one port here, and it is 6379
+| 
+| ✓ wrote doze.hcl
+|   next: read it   ·   doze lint   ·   doze up   ·   doze add <what> for more
+
+$ doze init --force --dry-run
+exit 0
+stdout:
+| Found in this project:
+|   container db             compose.yaml has a postgres service
+|   container cache          compose.yaml has a valkey/valkey service
+|   the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
+|   compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it
+|   db: set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
+|   db: not carried over from compose.yaml: restart
+|   cache: port 9000 is not reached from outside: a container has one port here, and it is 6379
+| 
+| stack = "project"
+| 
+| # compose.yaml has a postgres service
+| # set where doze runs, as doze.hcl does not read .env: DB_PASSWORD
+| # not carried over from compose.yaml: restart
+| container "db" {
+|   image = "postgres:17"
+|   port  = 5432
+|   ready = exec("pg_isready -h 127.0.0.1 -U postgres")
+|   url   = "postgres://postgres:${urlencode(env("DB_PASSWORD"))}@$HOST:$PORT/postgres?sslmode=disable"
+| 
+|   env = {
+|     POSTGRES_PASSWORD = env("DB_PASSWORD")
+|   }
+| 
+|   volume "db" {
+|     path = "/var/lib/postgresql/data"
+|   }
+| }
+| 
+| # compose.yaml has a valkey/valkey service
+| # port 9000 is not reached from outside: a container has one port here, and it is 6379
+| container "cache" {
+|   image = "valkey/valkey:9"
+|   port  = 6379
+|   ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|   url   = "redis://$HOST:$PORT"
+| 
+|   volume "data" {
+|     path = "/data"
+|   }
+| }
+| 
+| # the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
+| # compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it
+|   dry run: nothing was written · doze init writes this
+
+$ doze lint
+exit 0
+stdout:
+| ✓ doze.hcl is valid: 2 containers
