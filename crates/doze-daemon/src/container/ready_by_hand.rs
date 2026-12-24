@@ -110,6 +110,19 @@ fn write_seed(dir: &Path) {
     }
 }
 
+/// A Postgres with a long seed, and a Valkey probed on a port it never opens.
+const SEED_AND_NEVER: &str = "stack = \"proof\"\ncontainer \"seed\" {\n  image = \"postgres:17\"\n  port = 5432\n  env = { POSTGRES_HOST_AUTH_METHOD = \"trust\" }\n  mount {\n    source = \"seed\"\n    path = \"/docker-entrypoint-initdb.d\"\n    read_only = true\n  }\n  ready_timeout = \"5s\"\n}\ncontainer \"never\" {\n  image = \"valkey/valkey:8\"\n  port = 9999\n  ready_timeout = \"5s\"\n}\n";
+
+/// How long until `p`'s container is asleep: half a minute at the most.
+async fn asleep_in(p: &ContainerPlanner) -> Duration {
+    let from = Instant::now();
+    while p.seen() != super::Seen::Asleep {
+        assert!(from.elapsed() < Duration::from_secs(30), "{:?}", p.seen());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    from.elapsed()
+}
+
 /// A first start that is still at work when its hour is over is not cut off by the stack's idle rule, says that it is
 /// kept awake for it, and has all of its data; one that does nothing and is never ready sleeps once the hour is over.
 /// The engine is a debug build with an hour of 40 s: `DOZE_TEST_SETTING_UP_MS=40000 doze-containersd …`.
@@ -118,8 +131,7 @@ fn write_seed(dir: &Path) {
 async fn a_first_start_at_work_past_the_hour_is_not_cut_off() {
     let dir = std::env::temp_dir().join(format!("dzrh-hour-{}", std::process::id()));
     write_busy_seed(&dir.join("seed"));
-    let src = "stack = \"proof\"\ncontainer \"seed\" {\n  image = \"postgres:17\"\n  port = 5432\n  env = { POSTGRES_HOST_AUTH_METHOD = \"trust\" }\n  mount {\n    source = \"seed\"\n    path = \"/docker-entrypoint-initdb.d\"\n    read_only = true\n  }\n  ready_timeout = \"5s\"\n}\ncontainer \"never\" {\n  image = \"valkey/valkey:8\"\n  port = 9999\n  ready_timeout = \"5s\"\n}\n";
-    let [seed, never] = ["seed", "never"].map(|n| Arc::new(planner(&dir, n, src)));
+    let [seed, never] = ["seed", "never"].map(|n| Arc::new(planner(&dir, n, SEED_AND_NEVER)));
     let mut b = Engine::builder("proof", dir.join("data")).idle_timeout(Duration::from_secs(2));
     for (n, p) in [("seed", &seed), ("never", &never)] {
         b = b.service(Service::planned(n, p.clone()));
@@ -178,16 +190,7 @@ async fn a_first_start_at_work_past_the_hour_is_not_cut_off() {
         "{slept:?}"
     );
     // Ready, it sleeps by the stack's rule.
-    let ready = Instant::now();
-    while seed.seen() != super::Seen::Asleep {
-        assert!(
-            ready.elapsed() < Duration::from_secs(30),
-            "{:?}",
-            seed.seen()
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    println!("asleep {:?} after it was ready", ready.elapsed());
+    println!("asleep {:?} after it was ready", asleep_in(&seed).await);
     e.shutdown().await;
     drop(follower);
     let _ = std::fs::remove_dir_all(&dir);
