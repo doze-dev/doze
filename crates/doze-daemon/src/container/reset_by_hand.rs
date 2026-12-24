@@ -545,6 +545,8 @@ async fn a_copied_and_a_moved_project_with_a_reset_half_done() {
     s.is_new().await;
     s.e.shutdown().await;
     let ran = c.ran().len();
+    // A connection does not try one that was just refused again at once.
+    tokio::time::sleep(Duration::from_secs(6)).await;
     c.is_new().await;
     c.e.wake("migrate", Cause::Connection).await.unwrap();
     assert_eq!(
