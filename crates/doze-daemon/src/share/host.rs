@@ -16,11 +16,10 @@
 
 use super::judge::{NotAUser, Verdict, Wanted};
 use super::maker::{Made, Maker};
-use super::settings::Settings;
 use super::{Shares, words};
 use crate::Daemon;
 use crate::live::RunAs;
-use doze_config::Instance;
+use doze_config::{Instance, SharedSettings};
 use doze_control::ShareDiffers;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
@@ -228,7 +227,7 @@ async fn change(
     host: &Host,
     shares: &Shares,
     name: &str,
-    was: &Settings,
+    was: &SharedSettings,
 ) -> Result<(), String> {
     if d.engine().get(name).is_none() {
         return bring(d, host, shares, name).await;

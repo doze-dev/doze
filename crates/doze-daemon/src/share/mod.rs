@@ -2,9 +2,8 @@
 //! declares (docs/port/containers/shared.md). What is in a container is the projects' business; nothing here knows any image.
 //!
 //! - `store.rs`: which are shared, made with what, and used by whom, in `shares.json`, the one record.
-//! - `settings.rs`: what one is made with, and what two of those differ in.
 //! - `project.rs`: which project asks, and which are gone.
-//! - `judge.rs`: what an ask gets, as a table.
+//! - `judge.rs`: what an ask gets, as a table. What one is made with, and what two of those differ in, is doze-config's.
 //! - `listed.rs`: each change of the record; where a container listens.
 //! - `shares.rs`: the record, which of them run here, and which projects are connected.
 //! - `fresh.rs`: which data one has, and nobody let in to new data too early.
@@ -27,7 +26,6 @@ mod listed;
 mod maker;
 mod planner;
 mod project;
-mod settings;
 mod shares;
 mod store;
 mod words;

@@ -15,7 +15,7 @@ pub struct ShareProject {
 /// Who asks, and for what: `Request::share` of the `share.` ops, and of `subscribe` (there `project` alone).
 ///
 /// The daemon takes the asker's word for its name and folder: the socket is open to this user's programs alone, and any
-/// of them could say another's. What they guard against is two projects that both mean "their" part.
+/// of them could say another's.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShareAsk {
@@ -24,7 +24,7 @@ pub struct ShareAsk {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
     /// `share.join`, `share.ready`: its settings, resolved. None: it is wanted as it is now, whatever its settings, by a
-    /// project that uses it already (else the code `not_a_user`). The values of `environment` are among them, so this is
+    /// project that uses it already (else the code `not_a_user`). The values of `env` are among them, so this is
     /// never shown.
     #[serde(skip_serializing_if = "serde_json::Value::is_null")]
     pub settings: serde_json::Value,
@@ -46,7 +46,7 @@ pub struct ShareAsk {
     pub check: bool,
 }
 
-/// Without the settings: a value of `environment` may be a password.
+/// Without the settings: a value of `env` may be a password.
 impl std::fmt::Debug for ShareAsk {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ShareAsk")
@@ -82,6 +82,7 @@ pub struct ShareView {
 pub struct ShareDiffers {
     /// The other projects that use it.
     pub projects: Vec<ShareProject>,
-    /// The settings that differ, by name, never with a value: `command`, `environment.POSTGRES_PASSWORD`.
+    /// The settings that differ, by the names doze.hcl gives them, a variable of `env` by its own, never with a value:
+    /// `command`, `volume "data"`, `POSTGRES_PASSWORD`.
     pub settings: Vec<String>,
 }

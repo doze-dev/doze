@@ -11,9 +11,9 @@
 //! | it, and the project uses it | none said |          | [`Verdict::Same`]: as it is now |
 //! | nothing, or the project does not use it | none said | | an error |
 
-use super::settings::Settings;
 use super::store::{Shared, Shut, Users};
 use super::words;
+use doze_config::SharedSettings;
 use doze_control::{ShareDiffers, ShareProject};
 
 /// What is asked.
@@ -21,7 +21,7 @@ use doze_control::{ShareDiffers, ShareProject};
 pub(super) struct Wanted {
     pub name: String,
     /// `None`: as it is now, whatever its settings.
-    pub settings: Option<Settings>,
+    pub settings: Option<SharedSettings>,
     pub project: ShareProject,
     /// A person agreed that it is changed for every project.
     pub change: bool,
@@ -37,7 +37,7 @@ pub(super) enum Verdict {
     /// `was`: what it was made with.
     Change {
         joined: bool,
-        was: Settings,
+        was: SharedSettings,
     },
     Differs(ShareDiffers),
 }

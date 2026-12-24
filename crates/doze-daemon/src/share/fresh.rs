@@ -200,7 +200,7 @@ async fn opens<F: Fs>(of: Weak<Inner<F>>, name: String, turn: Turn) {
             match me.open(&name, &data, turn).await {
                 Ok(()) => {
                     if !waits.is_empty() {
-                        me.tell(&name, Kind::ShareLate, &words::projects(&waits, None));
+                        me.tell(&name, Kind::ShareLate, &words::projects(&waits));
                     }
                     return;
                 }

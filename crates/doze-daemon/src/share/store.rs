@@ -1,11 +1,12 @@
 //! `shares.json`: which containers are shared, what each is made with, and which projects use it. This file is the one
 //! list of them: the daemon starts from it, and nobody edits it. Nothing is given out before it is in it and on the disk.
-//! It holds the values of `environment`, so only its owner may read it, and nothing here says one.
+//! It holds the values of `env`, so only its owner may read it, and nothing here says one.
 //!
 //! One that is there and cannot be read stops the sharing, and is left as it is: an empty one in its place would move
 //! ports that apps were told, and make containers again with whatever the next project asks for.
 
-use super::settings::{Settings, name};
+use doze_config::SharedSettings;
+use doze_config::shared_settings::{NOT_A_NAME, valid_name};
 use doze_control::ShareProject;
 use doze_fs::fs::{Fs, RealFs, read_file, write_durably_private};
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,7 @@ pub(super) const FILE: &str = "shares.json";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Shared {
-    pub settings: Settings,
+    pub settings: SharedSettings,
     /// Its port on 127.0.0.1, once projects were told one there: the settings' own, or a free one when that was taken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
@@ -155,7 +156,7 @@ fn read<F: Fs>(fs: &F, path: &Path) -> Result<Arc<Users>, String> {
     let users = match read_file(fs, path) {
         Ok(None) => Ok(Users::new()),
         Ok(Some(bytes)) => serde_json::from_slice::<Users>(&bytes)
-            // Only where: the parser's own words may quote what it read there, a value of `environment` among it.
+            // Only where: the parser's own words may quote what it read there, a value of `env` among it.
             .map_err(|e| format!("a mistake at line {}, column {}", e.line(), e.column()))
             .and_then(|users| check(&users).map(|()| users)),
         Err(e) => Err(e.to_string()),
@@ -171,7 +172,9 @@ fn read<F: Fs>(fs: &F, path: &Path) -> Result<Arc<Users>, String> {
 /// What must hold of every record, whoever wrote the file.
 fn check(users: &Users) -> Result<(), String> {
     for (container, shared) in users {
-        name(container)?;
+        if !valid_name(container) {
+            return Err(format!("{container:?} is {NOT_A_NAME}"));
+        }
         let of = |why: String| format!("{container}: {why}");
         shared.settings.check().map_err(of)?;
         let mut dirs = BTreeSet::new();

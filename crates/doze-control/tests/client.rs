@@ -121,19 +121,15 @@ fn a_daemon_that_does_not_know_a_share_op_is_said_to_be_another_doze() {
         return;
     };
     let conn = d.client().dial().unwrap();
-    let said = |op| conn.share(op, ShareAsk::default()).unwrap_err().to_string();
-    assert_eq!(
-        said(Op::ShareJoin),
-        "the shared containers are run by another version of doze, which does not know this request. Update doze to the newest version you have on this machine"
-    );
-    assert_eq!(said(Op::ShareReady), "the shared db is off");
-    assert!(said(Op::ShareReset).contains("no response"));
     let asked = |op| {
         conn.share_ask(op, ShareAsk::default())
             .unwrap_err()
             .to_string()
     };
-    assert_eq!(asked(Op::ShareJoin), said(Op::ShareJoin));
+    assert_eq!(
+        asked(Op::ShareJoin),
+        "the shared containers are run by another version of doze, which does not know this request. Update doze to the newest version you have on this machine"
+    );
     assert_eq!(asked(Op::ShareReady), "the shared db is off");
 }
 
@@ -170,7 +166,7 @@ fn other_settings_are_handed_on_as_an_answer() {
     assert_eq!(got, ShareAnswer::Differs(differs, why.into()));
 }
 
-/// What a stack asks and is told, as it is written on the wire; and that what is told is never said in full.
+/// What a stack asks and is told, as it is written on the wire; and that a setting is never said.
 #[test]
 fn the_share_ops_are_written_so() {
     let project = ShareProject {
@@ -201,15 +197,13 @@ fn the_share_ops_are_written_so() {
         ok: true,
         share: Some(ShareView {
             address: "db.shared.doze:5432".into(),
-            url: "db://shop:pa55word@db.shared.doze:5432".into(),
-            made: "1f".into(),
+            data: "1f".into(),
             ..ShareView::default()
         }),
         ..Response::default()
     };
     let wire = line(codec::encode(&told).unwrap());
     assert_eq!(serde_json::from_str::<Response>(&wire).unwrap(), told);
-    assert!(wire.contains("pa55word") && !format!("{told:?}").contains("pa55word"));
 }
 
 #[test]

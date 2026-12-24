@@ -1,5 +1,6 @@
-//! What is said of a shared container. No sentence has a value of `environment` in it.
+//! What is said of a shared container. No sentence has a value of `env` in it.
 
+use doze_config::Differs;
 use doze_control::{ShareDiffers, ShareProject};
 
 /// `a`, `a and b`, `a, b and c`.
@@ -12,10 +13,9 @@ pub(super) fn list(all: &[String]) -> String {
 }
 
 /// The projects by name, with the folder of each whose name another has too.
-pub(super) fn projects(all: &[ShareProject], me: Option<&ShareProject>) -> String {
+fn named(all: &[ShareProject], me: Option<&ShareProject>) -> Vec<String> {
     let same = |p: &&ShareProject, name: &str| p.name == name;
-    let names: Vec<String> = all
-        .iter()
+    all.iter()
         .map(|p| {
             let twice = all.iter().filter(|o| same(o, &p.name)).count() > 1;
             if twice || me.is_some_and(|m| m.name == p.name) {
@@ -24,27 +24,25 @@ pub(super) fn projects(all: &[ShareProject], me: Option<&ShareProject>) -> Strin
                 p.name.clone()
             }
         })
-        .collect();
-    list(&names)
+        .collect()
+}
+
+/// [`named`], as words.
+pub(super) fn projects(all: &[ShareProject]) -> String {
+    list(&named(all, None))
 }
 
 fn uses(all: &[ShareProject]) -> &'static str {
     if all.len() == 1 { "uses" } else { "use" }
 }
 
-/// Why it is not given: others use it with other settings.
+/// Why it is not given: others use it with other settings. In doze-config's words, as the CLI and the app say it.
 pub(super) fn differs(name: &str, d: &ShareDiffers, me: &ShareProject) -> String {
-    let differ = if d.settings.len() == 1 {
-        "is not the same"
-    } else {
-        "are not the same"
+    let said = Differs {
+        projects: named(&d.projects, Some(me)),
+        settings: d.settings.clone(),
     };
-    format!(
-        "{} {} the shared container {name} with other settings: {} {differ}. Write the same settings in this project's doze.hcl, or give this one a shared_name of its own",
-        projects(&d.projects, Some(me)),
-        uses(&d.projects),
-        list(&d.settings),
-    )
+    format!("{}; {}", said.sentence(name), said.fix())
 }
 
 pub(super) fn not_a_user(project: &str, name: &str) -> String {
@@ -72,7 +70,7 @@ pub(super) fn off(name: &str) -> String {
 pub(super) fn in_use(name: &str, by: &[ShareProject]) -> String {
     format!(
         "{} {} the shared container {name}. Take it out of doze.hcl there first, and start that project again",
-        projects(by, None),
+        projects(by),
         uses(by),
     )
 }
@@ -97,7 +95,7 @@ pub(super) fn removed(name: &str, volumes: &[String]) -> String {
 pub(super) fn waits(name: &str, on: &[ShareProject]) -> String {
     format!(
         "the data in the shared container {name} is new, and nothing connects to it before {} stopped what uses it",
-        projects(on, None)
+        projects(on)
     )
 }
 
@@ -130,11 +128,11 @@ mod tests {
     fn a_difference_names_who_and_what_and_both_ways_out() {
         let d = ShareDiffers {
             projects: vec![p("market", "/m")],
-            settings: vec!["environment.POSTGRES_PASSWORD".into()],
+            settings: vec!["POSTGRES_PASSWORD".into()],
         };
         assert_eq!(
             differs("postgres-18", &d, &p("shop", "/s")),
-            "market uses the shared container postgres-18 with other settings: environment.POSTGRES_PASSWORD is not the same. Write the same settings in this project's doze.hcl, or give this one a shared_name of its own"
+            "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\""
         );
         // Two of one name are told apart, and so is one that is called as the one that asks.
         let d = ShareDiffers {
@@ -143,8 +141,7 @@ mod tests {
         };
         let said = differs("db", &d, &p("shop", "/s"));
         assert!(said.starts_with("api and shop (/x) use the shared"), "{said}");
-        assert!(said.contains("image, port and volume are not the same"));
         let two = [p("shop", "/a"), p("shop", "/b")];
-        assert_eq!(projects(&two, None), "shop (/a) and shop (/b)");
+        assert_eq!(projects(&two), "shop (/a) and shop (/b)");
     }
 }

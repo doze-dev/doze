@@ -1,18 +1,18 @@
 //! What the record says of a container, changed in one place each: a project's ask, its port, off, and gone.
 
 use super::judge::{NotAUser, Verdict, Wanted, judge, undo};
-use super::settings::Settings;
 use super::shares::Shares;
 use super::store::{Shared, Users};
 use super::{project, words};
 use doze_bind::Addressing;
+use doze_config::SharedSettings;
 use doze_control::ShareProject;
 use doze_fs::fs::Fs;
 
 /// What the record says of one container.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Listed {
-    pub settings: Settings,
+    pub settings: SharedSettings,
     pub off: bool,
     /// Who uses it, less those whose folder is gone.
     pub projects: Vec<ShareProject>,
@@ -61,7 +61,7 @@ impl<F: Fs> Shares<F> {
         let name = name.to_owned();
         self.blocking(move |me| {
             let users = me.0.store.users()?;
-            let own = users.get(&name).map_or(0, |s| s.settings.port);
+            let own = users.get(&name).map_or(0, |s| s.settings.port());
             let place = place(&users, &name, own, addressing)?;
             Ok(place.told.into_iter().find(|p| !nobody_has(*p)))
         })

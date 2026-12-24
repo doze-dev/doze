@@ -35,7 +35,7 @@ impl Default for Limits {
 }
 
 /// Which data a container holds.
-pub trait Data: Send + Sync + std::fmt::Debug {
+pub(crate) trait Data: Send + Sync + std::fmt::Debug {
     /// Another word whenever it starts empty: once a volume of it was deleted and made again. It wakes nothing, and
     /// blocks.
     ///

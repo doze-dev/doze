@@ -2,11 +2,12 @@
 
 use super::host::{Host, No, joined, would_join};
 use super::judge::Wanted;
-use super::settings::{Settings, name};
 use super::shares::Connected;
 use super::{Shares, project, words};
 use crate::Daemon;
 use crate::unary::{aligned, code, failed};
+use doze_config::SharedSettings;
+use doze_config::shared_settings::{NOT_A_NAME, valid_name};
 use doze_control::{Op, Request, Response, ShareAsk, ShareProject, ShareView, fault};
 use doze_engine::{Cause, Error};
 use std::time::Duration;
@@ -86,7 +87,9 @@ async fn asked(
         shares.keep(project, ask.names.clone()).await?;
         return Ok(ShareView::default());
     }
-    name(&ask.name).map_err(usage)?;
+    if !valid_name(&ask.name) {
+        return Err(usage(format!("{:?} is {NOT_A_NAME}", ask.name)));
+    }
     if op == Op::ShareQuiet {
         let (name, data) = (ask.name.clone(), ask.data.clone());
         shares.quiet(project, name, data).await?;
@@ -117,9 +120,9 @@ async fn asked(
     Ok(told(d, shares, ask))
 }
 
-/// The settings as the wire has them. What cannot be read is not quoted: it may be a value of `environment`.
-fn settings(said: &serde_json::Value) -> Result<Settings, String> {
-    let read: Settings = serde_json::from_value(said.clone()).map_err(|_| {
+/// The settings as the wire has them. What cannot be read is not quoted: it may be a value of `env`.
+fn settings(said: &serde_json::Value) -> Result<SharedSettings, String> {
+    let read: SharedSettings = serde_json::from_value(said.clone()).map_err(|_| {
         "its settings cannot be read: this project's doze and the one that runs the shared containers do not agree on what they are"
     })?;
     read.check()?;
