@@ -102,15 +102,26 @@ impl Hidden {
 
     /// `share.join` with what `ask` says, asked of the next daemon when the one that was asked is ending or gone. Blocks.
     pub(crate) fn join(&self, ask: &ShareAsk) -> Result<ShareAnswer, String> {
-        let mut again = Again::new(true);
+        self.ask(true, |c| c.share_ask(Op::ShareJoin, ask.clone()))
+            .map_err(|e| said(&e))
+    }
+
+    /// See [`ask_daemon`].
+    fn ask<T>(
+        &self,
+        twice: bool,
+        mut ask: impl FnMut(&Connection) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut again = Again::new(twice);
         loop {
-            match self.connect()?.share_ask(Op::ShareJoin, ask.clone()) {
+            let e = match ask(&self.connect().map_err(Error::Refused)?) {
                 Ok(answer) => return Ok(answer),
-                Err(e) => match again.after(&e) {
-                    Some(wait) => std::thread::sleep(wait),
-                    None => return Err(said(&e)),
-                },
-            }
+                Err(e) => e,
+            };
+            let Some(wait) = again.after(&e) else {
+                return Err(e);
+            };
+            std::thread::sleep(wait);
         }
     }
 
@@ -279,6 +290,25 @@ impl Hidden {
             .map(drop)
             .map_err(|e| format!("doze's daemon for shared containers did not start: {e}"))
     }
+}
+
+/// Asks doze's daemon for shared containers, the one of the doze home `home`. It is found, waited for while another
+/// process starts or stops it, or started here as `exe`, a doze of `version`. Blocks, for minutes at worst.
+///
+/// `ask` is called again, with the next daemon, when the one it had ends before it did what it was asked
+/// ([`fault::LEAVING`]). It is called once more too when the connection broke with `twice`, which is for what may be done
+/// two times over: a daemon that is killed does not say whether it did it.
+///
+/// # Errors
+/// What `ask` returned; or [`Error::Refused`] with the reason, for a person, when no daemon could be had.
+pub fn ask_daemon<T>(
+    home: &Path,
+    exe: PathBuf,
+    version: &str,
+    twice: bool,
+    ask: impl FnMut(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    Hidden::of(home, exe, version).ask(twice, ask)
 }
 
 /// Whether what was asked is to be asked once more, of the daemon that is there next.

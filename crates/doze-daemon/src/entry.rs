@@ -299,13 +299,13 @@ fn say_line(line: String) {
     crate::say::say(format_args!("{line}"));
 }
 
-/// Waits until the daemon is asked to stop, and says so.
+/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why), and says so.
 async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) {
     let why = tokio::select! {
-        asked = stop.next() => asked.map_or_else(|e| e.to_string(), |()| "asked to".into()),
-        () = daemon.left() => "a newer doze takes over".into(),
+        asked = stop.next() => asked.map_or_else(|e| format!(" ({e})"), |()| " (asked to)".into()),
+        () = daemon.left() => String::new(),
     };
-    crate::say::say(format_args!("stopping ({why})"));
+    crate::say::say(format_args!("stopping{why}"));
 }
 
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {

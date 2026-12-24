@@ -19,6 +19,7 @@ const LONG: Limits = Limits {
     answer: Duration::from_secs(30),
     start: Duration::ZERO,
     again: Duration::from_millis(10),
+    unused: Duration::from_secs(600),
 };
 
 fn p(name: &str) -> ShareProject {
@@ -191,7 +192,7 @@ async fn one_that_does_not_answer_is_named_in_the_journal() {
         project: Some(s.project("blog")),
         ..Subscription::to(&[Topic::Instances])
     };
-    let blog = crate::share::connected(&s.d, &Request::subscribe(&sub));
+    let blog = crate::share::connected(&s.d, &Request::subscribe(&sub)).unwrap();
     assert!(blog.is_some());
     assert!(s.call(Op::ShareJoin, s.ask("db", "wiki")).await.ok);
     let _wiki = s.shares().connected(&s.project("wiki"));
@@ -211,7 +212,7 @@ async fn one_that_does_not_answer_is_named_in_the_journal() {
     assert_eq!(late, "shop and blog");
     // The app and the CLI say no project, and are not waited for.
     let app = Request::subscribe(&Subscription::to(&[Topic::Instances]));
-    assert!(crate::share::connected(&s.d, &app).is_none());
+    assert!(crate::share::connected(&s.d, &app).unwrap().is_none());
     s.end().await;
 }
 

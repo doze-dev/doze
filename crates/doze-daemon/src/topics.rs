@@ -82,7 +82,7 @@ pub(crate) async fn run(
 }
 
 async fn subscribe(d: &Daemon, w: &Writer, req: &doze_control::Request, gap: Duration) -> Done {
-    let _connected = crate::share::connected(d, req);
+    let _connected = crate::share::connected(d, req).map_err(|e| e.to_string())?;
     let mut set = tokio::task::JoinSet::new();
     for t in &req.topics {
         let (d, w, names) = (d.clone(), w.clone(), req.names.clone());

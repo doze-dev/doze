@@ -5,7 +5,7 @@
 //! One that is there and cannot be read stops the sharing, and is left as it is: an empty one in its place would move
 //! ports that apps were told, and make containers again with whatever the next project asks for.
 
-use doze_config::SharedSettings;
+use super::kept::Kept;
 use doze_config::shared_settings::{NOT_A_NAME, valid_name};
 use doze_control::ShareProject;
 use doze_fs::fs::{Fs, RealFs, read_file, write_durably_private};
@@ -21,7 +21,7 @@ pub(super) const FILE: &str = "shares.json";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Shared {
-    pub settings: SharedSettings,
+    pub settings: Kept,
     /// Its port on 127.0.0.1, once projects were told one there: the settings' own, or a free one when that was taken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
@@ -176,7 +176,6 @@ fn check(users: &Users) -> Result<(), String> {
             return Err(format!("{container:?} is {NOT_A_NAME}"));
         }
         let of = |why: String| format!("{container}: {why}");
-        shared.settings.check().map_err(of)?;
         let mut dirs = BTreeSet::new();
         for p in &shared.projects {
             if !Path::new(&p.dir).is_absolute() {

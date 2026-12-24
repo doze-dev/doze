@@ -99,28 +99,32 @@ pub(crate) struct Around {
     pub(crate) shares: Option<crate::share::Shares>,
 }
 
-/// Every declared instance, in the engine's (name) order. A container block's state is its phase in the containers
-/// engine (`containers`, as the daemon follows it), never the stack's own copy. A shared container's state is another
-/// daemon's to say.
+/// Every declared instance, in the engine's (name) order, and among them the shared containers that cannot be here. A
+/// container block's state is its phase in the containers engine (`containers`, as the daemon follows it), never the
+/// stack's own copy. That of a shared container this stack uses is another daemon's to say.
 pub(crate) fn snapshot(
     e: &Engine,
     labels: &std::collections::BTreeMap<String, Labels>,
     containers: &[std::sync::Arc<crate::container::ContainerPlanner>],
     around: &Around,
 ) -> Vec<InstanceView> {
-    let own = e.snapshot();
-    let mut views: Vec<InstanceView> = own
-        .iter()
-        .map(|i| {
-            let mut v = view(e, i, labels.get(&i.name), around);
-            if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
-                followed(&mut v, i, &p.said());
-            }
-            v
-        })
-        .collect();
+    let all = e.snapshot();
+    let here = all.iter().map(|i| {
+        let mut v = view(e, i, labels.get(&i.name), around);
+        if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
+            followed(&mut v, i, &p.said());
+        }
+        v
+    });
+    let mut views: Vec<InstanceView> = here.collect();
     let used = around.uses.values();
     views.extend(used.map(|s| s.view(labels.get(s.block()), around.names.as_ref())));
+    if let Some(shares) = &around.shares {
+        let absent = shares.absent_views(around.names.is_some());
+        // One that came back meanwhile is above.
+        let come = |v: &InstanceView| all.iter().any(|i| i.name == v.name);
+        views.extend(absent.into_iter().filter(|v| !come(v)));
+    }
     views.sort_by(|a, b| a.name.cmp(&b.name));
     views
 }

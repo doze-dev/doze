@@ -45,6 +45,10 @@ impl Drop for Scratch {
 }
 
 fn want(dir: &std::path::Path, src: &str) -> Want {
+    planner(dir, src).want().clone()
+}
+
+fn planner(dir: &std::path::Path, src: &str) -> ContainerPlanner {
     let path = dir.join("doze.hcl").to_string_lossy().into_owned();
     let env = BTreeMap::from([(
         "DOZE_HOME".to_owned(),
@@ -55,10 +59,7 @@ fn want(dir: &std::path::Path, src: &str) -> Want {
     })
     .unwrap();
     let i = cfg.instance("search").unwrap().clone();
-    ContainerPlanner::new(&cfg, &i, "doze".into())
-        .unwrap()
-        .want()
-        .clone()
+    ContainerPlanner::new(&cfg, &i, "doze".into()).unwrap()
 }
 
 fn script(lines: &[&str]) -> String {
@@ -132,6 +133,35 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         !fake.ops().contains(&"container.start".to_owned()),
         "up starts nothing"
     );
+}
+
+/// `docker rm` while the daemon runs: its next start makes it again, and one that is there is not looked for twice.
+#[test]
+fn one_that_a_person_deleted_is_made_again() {
+    let s = Scratch::new("deleted");
+    let p = planner(&s.0, BLOCK);
+    let there = CREATED.replace("container.create", "container.inspect");
+    let made = [
+        NOT_THERE,
+        NO_IMAGES,
+        PULLED,
+        NO_VOLUMES,
+        VOLUME_MADE,
+        CREATED,
+    ];
+    let mut lines = made.to_vec();
+    lines.extend([there.as_str(), NOT_THERE]);
+    lines.extend(made);
+    let fake = FakeEngine::start(p.socket().parent().unwrap(), &script(&lines)).unwrap();
+    let first = p.prepare().unwrap();
+    assert_eq!(p.prepare().unwrap(), first);
+    assert_eq!(fake.ops().len(), made.len() + 1);
+    p.prepare().unwrap();
+    let created = |o: &&String| *o == "container.create";
+    assert_eq!(fake.ops().iter().filter(created).count(), 2);
+    // An engine that is away says nothing of it.
+    drop(fake);
+    p.prepare().unwrap();
 }
 
 #[test]
@@ -429,38 +459,4 @@ fn a_udp_port_is_published_as_udp_and_a_tcp_fingerprint_is_unchanged() {
     assert_eq!(carried(&udp), [Protocol::Udp]);
     assert_ne!(tcp.fingerprint(), udp.fingerprint());
     assert_ne!(both.fingerprint(), udp.fingerprint());
-}
-
-/// Somebody deletes the container and its volume behind doze's back: the next start makes both again. What was found
-/// before stands only until the engine says that it is gone.
-#[test]
-fn one_deleted_behind_its_back_is_made_again() {
-    let s = Scratch::new("deleted");
-    let once = [
-        NOT_THERE,
-        NO_IMAGES,
-        PULLED,
-        NO_VOLUMES,
-        VOLUME_MADE,
-        CREATED,
-    ];
-    let fake = FakeEngine::start(&s.0.join("run"), &script(&[once, once].concat())).unwrap();
-    let p = ContainerPlanner {
-        want: want(&s.0, BLOCK),
-        socket: fake.socket().to_owned(),
-        home: s.0.join("home"),
-        program: "/bin/doze".into(),
-        ready: Default::default(),
-        seen: Default::default(),
-    };
-    let made = || {
-        let ops = fake.ops();
-        ops.iter().filter(|o| *o == "container.create").count()
-    };
-    p.prepare().unwrap();
-    p.prepare().unwrap();
-    assert_eq!(made(), 1, "once it is ready, nothing is asked");
-    p.heard(super::Seen::Gone);
-    p.prepare().unwrap();
-    assert_eq!(made(), 2, "made again");
 }

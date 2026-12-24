@@ -5,6 +5,7 @@
 //! [`reset`]: the gate shut (`crate::gate`), the container and its volumes deleted, and at its next start `fresh.rs` sees
 //! data nobody knows.
 
+use super::absent::Absent;
 use super::words;
 use crate::Daemon;
 use crate::unary::failed;
@@ -51,7 +52,17 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
             return gone;
         }
     }
-    let container = d.inner.containers.of_block(name);
+    // One that could not be here may be in the containers engine all the same.
+    let container = match d.inner.containers.of_block(name) {
+        Some(c) => Some(c),
+        None => {
+            let remains = listed.settings.remains().instance(name);
+            match remains.and_then(|i| host.made(&i, shares)) {
+                Ok(made) => made.container,
+                Err(why) => return failed(&words::not_gone(name, &why), ""),
+            }
+        }
+    };
     let volumes = container.as_ref().map(|c| c.want().volumes.clone());
     if let Some(c) = container {
         match d.heavy(move || c.remove_there()).await {
@@ -62,12 +73,22 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
     }
     d.inner.containers.remove(name);
     shares.take(name);
-    match shares.drop_unused(name).await {
-        Ok(()) => Response {
-            ok: true,
-            result: words::removed(name, &volumes.unwrap_or_default()),
-            ..Response::default()
-        },
-        Err(why) => failed(&why, ""),
+    if let Err(why) = shares.drop_unused(name).await {
+        // On the record it still is, so it comes back.
+        let again = shares.readable(name);
+        shares.absent(
+            name,
+            Some(Absent {
+                why: why.clone(),
+                again,
+            }),
+        );
+        return failed(&why, "");
+    }
+    shares.absent(name, None);
+    Response {
+        ok: true,
+        result: words::removed(name, &volumes.unwrap_or_default()),
+        ..Response::default()
     }
 }

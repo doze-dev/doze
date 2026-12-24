@@ -169,10 +169,10 @@ fn up_changes_what_another_project_uses_only_when_told_to() {
     two.ok("shop", &["up", "web"]);
 }
 
-/// The daemon of the shared containers may not run when the second project comes up: what it was not there to say is
-/// said once it is, before anything is awake.
+/// The daemon of the shared containers may not run when the second project comes up: its record says it all the same, and
+/// no daemon is started for the question.
 #[test]
-fn up_is_told_of_it_by_a_daemon_that_was_not_running() {
+fn up_is_told_of_it_while_no_daemon_runs() {
     if !setup::sockets() {
         return;
     }
@@ -189,7 +189,8 @@ fn up_is_told_of_it_by_a_daemon_that_was_not_running() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let said = two.refused("shop", "market", &["up", "web"]);
-    assert!(said.contains("woke nothing of it"), "{said}");
+    assert!(said.contains("nothing was stopped or started"), "{said}");
+    assert!(gone() && !two.runs("shop"));
     two.ok("shop", &["up", "web", "--change-shared"]);
 }
 

@@ -22,7 +22,7 @@ fn wants(project: &str, image: &str) -> Wanted {
     }
 }
 
-fn asks(users: &mut Users, w: &Wanted) -> Result<Verdict, NotAUser> {
+fn asks(users: &mut Users, w: &Wanted) -> Result<Verdict, Not> {
     judge(users, w, &|dir| dir == "/code/gone")
 }
 
@@ -42,7 +42,7 @@ fn each_row_of_the_table_and_back() {
             "db:2",
             Verdict::Change {
                 joined: false,
-                was: Box::new(wants("shop", "db:1").settings.unwrap()),
+                was: wants("shop", "db:1").settings.unwrap().into(),
             },
         ),
         ("blog", "db:2", Verdict::Same { joined: true }),
@@ -95,11 +95,45 @@ fn without_settings_it_is_as_it_is_for_one_that_uses_it() {
     assert!(users.is_empty());
     asks(&mut users, &wants("shop", "db:1")).unwrap();
     let before = users.clone();
-    let NotAUser(why) = asks(&mut users, &as_it_is("blog")).unwrap_err();
-    assert_eq!(why, "blog does not use the shared container db");
+    let no = asks(&mut users, &as_it_is("blog")).unwrap_err();
+    assert_eq!(
+        no,
+        Not::AUser("blog does not use the shared container db".into())
+    );
     let same = asks(&mut users, &as_it_is("shop")).unwrap();
     assert_eq!(same, Verdict::Same { joined: false });
     assert_eq!(users, before);
+}
+
+/// Settings that nobody can read are no reason to lose who uses it, its port or its data.
+#[test]
+fn settings_nobody_can_read_are_put_right_by_one_alone_or_a_person() {
+    let mut users = Users::new();
+    asks(&mut users, &wants("shop", "db:1")).unwrap();
+    let broken: Kept = serde_json::from_value(serde_json::json!({"container": 7})).unwrap();
+    users.get_mut(NAME).unwrap().settings = broken.clone();
+    let as_it_is = Wanted {
+        settings: None,
+        ..wants("shop", "")
+    };
+    let no = asks(&mut users, &as_it_is).unwrap_err();
+    assert!(matches!(no, Not::Read(_)), "{no:?}");
+    let before = users.clone();
+    let no = asks(&mut users, &wants("blog", "db:1")).unwrap_err();
+    assert!(matches!(no, Not::Read(_)), "{no:?}");
+    assert_eq!(users, before);
+    let agreed = Wanted {
+        change: true,
+        ..wants("blog", "db:1")
+    };
+    for w in [wants("shop", "db:1"), agreed] {
+        let mut users = before.clone();
+        let did = asks(&mut users, &w).unwrap();
+        assert!(matches!(did, Verdict::Change { .. }), "{did:?}");
+        assert_eq!(users[NAME].settings, w.settings.clone().unwrap().into());
+        undo(&mut users, &w, &did);
+        assert_eq!(users, before);
+    }
 }
 
 /// A project whose folder is gone holds up nobody.
