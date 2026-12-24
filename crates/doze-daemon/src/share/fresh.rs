@@ -106,8 +106,7 @@ async fn renew(d: &Daemon, part: Arc<Part>) -> Result<(), String> {
     if let Err(why) = part.renewed().await {
         let stay = stay_stopped(&stopped);
         return Err(format!(
-            "{}'s data in the shared {shared} may still be there, or some of it: {why}{stay}. Try again: doze reset {block}",
-            part.ask.stack
+            "the reset of {block} did not finish: {why}{stay}. Try again: doze reset {block}"
         ));
     }
     drop(closed);
