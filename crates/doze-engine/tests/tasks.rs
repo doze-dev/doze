@@ -6,7 +6,7 @@ mod common;
 use common::*;
 use doze_engine::events::Kind;
 use doze_engine::tasks::TaskSpec;
-use doze_engine::{Cause, Engine, Service, State};
+use doze_engine::{Cause, Engine, ProcessSpec, Service, State};
 use std::time::Duration;
 
 fn task(d: &Dir, args: &[&str]) -> TaskSpec {
@@ -403,5 +403,158 @@ async fn run_task_runs_once_when_the_state_file_is_broken() {
     let res = e.run_task("seed").await;
     assert!(res.is_ok(), "{res:?}");
     assert_eq!(lines(&ran), 1, "it ran once");
+    e.shutdown().await;
+}
+
+/// What a task did in data that was since deleted no longer counts: `done`, it runs again at its next trigger, says
+/// why, and is then done as before. So does one that needs it only through another; one that does not is left alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_whose_data_was_deleted_runs_again() {
+    let d = Dir::new("tasknew");
+    let ran = d.file("ran");
+    let append = |to: &std::path::Path| task(&d, &["append", &to.to_string_lossy()]);
+    let mut by_hand = append(&d.file("hand"));
+    by_hand.manual = true;
+    let e = Engine::builder("t", d.path())
+        .service(Service::task("db", append(&d.file("db"))))
+        .service(Service::task("migrate", append(&ran)).needs("db"))
+        .service(Service::task("seed", append(&ran)).needs("migrate"))
+        .service(Service::task("fix", by_hand).needs("db"))
+        .service(Service::task("never", append(&ran)).needs("db"))
+        .service(Service::task("lint", append(&ran)))
+        .build()
+        .unwrap();
+    for t in ["seed", "lint", "fix"] {
+        e.wake(t, Cause::Command).await.unwrap();
+    }
+    e.run_task("fix").await.unwrap();
+    assert_eq!(lines(&ran), 3);
+    // Those that run by themselves, and have run: not the manual one, though its record goes stale too.
+    assert_eq!(
+        e.tasks_ran_against("db").unwrap().again,
+        ["migrate", "seed"]
+    );
+    for _ in 0..2 {
+        assert_eq!(e.data_is_new("db").unwrap(), ["migrate", "seed"]);
+    }
+    assert_eq!(e.task_record("fix").unwrap().stale, "db's data is new");
+    assert!(e.task_record("never").is_none());
+    for t in ["seed", "lint"] {
+        e.wake(t, Cause::Command).await.unwrap();
+    }
+    assert_eq!(lines(&ran), 5, "migrate and seed ran again, lint did not");
+    let rec = e.task_record("migrate").unwrap();
+    assert!(rec.why.starts_with("db's data is new"), "{}", rec.why);
+    assert!(rec.stale.is_empty());
+}
+
+/// A task at work while the data it needs is deleted did, in part, work that is gone: it ends `done`, and runs again
+/// at its next trigger all the same. The run after that one counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_at_work_while_its_data_is_deleted_runs_again() {
+    let d = Dir::new("tasknewrun");
+    let at = d.file("migrate");
+    std::fs::create_dir_all(&at).unwrap();
+    let e = Engine::builder("t", d.path())
+        .service(Service::task(
+            "db",
+            task(&d, &["append", &d.file("db").to_string_lossy()]),
+        ))
+        .service(
+            Service::task(
+                "migrate",
+                task(&d, &["exitwhen", &at.to_string_lossy(), "0"]),
+            )
+            .needs("db"),
+        )
+        .build()
+        .unwrap();
+    let running = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("migrate", Cause::Command).await })
+    };
+    assert!(eventually(Duration::from_secs(20), || { at.join("runs").exists() }).await);
+    assert_eq!(e.tasks_ran_against("db").unwrap().again, ["migrate"]);
+    assert_eq!(e.data_is_new("db").unwrap(), ["migrate"]);
+    std::fs::write(at.join("exit-1"), "").unwrap();
+    running.await.unwrap().unwrap();
+    let rec = e.task_record("migrate").unwrap();
+    assert_eq!(
+        (rec.result.as_str(), rec.stale.as_str()),
+        ("done", "db's data is new")
+    );
+    std::fs::write(at.join("exit-2"), "").unwrap();
+    e.wake("migrate", Cause::Command).await.unwrap();
+    let rec = e.task_record("migrate").unwrap();
+    assert!(
+        rec.stale.is_empty() && rec.why == "db's data is new",
+        "{rec:?}"
+    );
+    e.shutdown().await;
+}
+
+/// Only a need between tasks is followed: a task that waits for an app ran against the app, whatever the app needs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_that_only_needs_an_app_does_not_run_again_for_the_apps_database() {
+    let d = Dir::new("tasknewapp");
+    let app = |n: &str| Service::process(n, ProcessSpec::new(["x"], d.path()));
+    let ts = || task(&d, &["true"]);
+    let e = Engine::builder("t", d.path())
+        .service(app("db"))
+        .service(app("api").needs("db"))
+        .service(Service::task("migrate", ts()).needs("db"))
+        .service(Service::task("seed", ts()).needs("migrate"))
+        .service(Service::task("smoke", ts()).needs("api"))
+        .build()
+        .unwrap();
+    for t in ["migrate", "seed", "smoke"] {
+        let rec = doze_engine::applied::TaskRecord {
+            result: "done".into(),
+            ..Default::default()
+        };
+        e.set_task_record(t, Some(rec));
+    }
+    assert_eq!(
+        e.tasks_ran_against("db").unwrap().again,
+        ["migrate", "seed"]
+    );
+    assert_eq!(e.data_is_new("db").unwrap(), ["migrate", "seed"]);
+    assert!(e.task_record("smoke").unwrap().stale.is_empty());
+}
+
+/// An app that is awake goes on without the tasks that have to run again; they run, before it, when it is restarted.
+/// Those that are done are told apart from one that failed, which runs again whatever the data is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_of_what_is_awake_runs_the_tasks_whose_data_is_new() {
+    let d = Dir::new("tasknewawake");
+    let ran = d.file("ran");
+    let append = || task(&d, &["append", &ran.to_string_lossy()]);
+    let app = |n: &str| Service::process(n, ProcessSpec::new(["sleep", "600"], d.path()));
+    let e = Engine::builder("t", d.path())
+        .service(app("db"))
+        .service(app("api").needs("db").needs("migrate"))
+        .service(app("web").needs("api"))
+        .service(app("asleep").needs("migrate"))
+        .service(Service::task("migrate", append()).needs("db"))
+        .service(Service::task("broken", append()).needs("db"))
+        .build()
+        .unwrap();
+    e.wake("web", Cause::Command).await.unwrap();
+    let rec = doze_engine::applied::TaskRecord {
+        result: "failed".into(),
+        ..Default::default()
+    };
+    e.set_task_record("broken", Some(rec));
+    let ran_against = e.tasks_ran_against("db").unwrap();
+    assert_eq!(ran_against.again, ["broken", "migrate"]);
+    assert_eq!(ran_against.done, ["migrate"]);
+    let again = e.data_is_new("db").unwrap();
+    assert!(e.tasks_ran_against("db").unwrap().done.is_empty());
+    assert_eq!(e.awake_needing(&again), ["api"]);
+    assert_eq!(lines(&ran), 1);
+    // As `doze restart api` does.
+    e.stop("api", Cause::Command).await.unwrap();
+    e.wake("api", Cause::Command).await.unwrap();
+    assert_eq!(lines(&ran), 2, "the restart did not run migrate");
     e.shutdown().await;
 }

@@ -112,7 +112,8 @@ Both are filled from the module's own answer (`Catalog::published`). A container
   `Request.share` says who asks, `project` (`name` and `dir`), and for what:
   - `share.join`: the container `name` with `settings` is this project's to use from now on; it is added when nobody had it,
     and nothing is woken. Without `settings`: as it is now, for a project that uses it. `change`: a person agreed that it is changed
-    for all. `check`: only what would be said. `no_names`: told the loopback address when there is one.
+    for all. `check`: only what would be said. `no_names`: told an address on 127.0.0.1, as is
+    a project on a machine that does not lead `.doze` names there.
   - `share.ready`: the same, and it answers once the container is awake and lets connections through.
   - `share.keep`: `names` is every shared container the project has now; it uses no other any more.
   - `share.quiet`: what the project has that uses `name` is stopped, for its new `data`.
@@ -170,6 +171,7 @@ Differences: an instance's engine word in "has no data actions" is the config's 
 
 - `connect`: `InstanceView.connect` (additive, omitted when the module declares no client): `program`, `path` (the program in the engine's own build, set once a start resolved it), `args` and `env` with `{host}`, `{port}`, `{url}`, `{password}` filled from doze's address for the instance and its connection URL, `fallbacks` (tried on `PATH` when `path` is empty and `program` is not found). The CLI runs it as given. Test: `daemon_admin.rs the_client`; rendering: `client::tests`.
 - `sync --dry-run` and sync's question: the `plan` op (additive; a Go daemon answers "unknown op", so a client cannot apply by mistake) answers `Response.changes`, each `{instance, change: create|update|delete, kind, name}` in the order `apply` would make them. Each module says what its declaration wants (`objects`), against `.doze/state.json`; nothing is woken, converged or written. An empty list means sync has nothing to do (ask only when it is not empty, as Go did). Tests: `doze-engine tests/sync.rs a_plan_lists_the_changes_and_changes_nothing`, `daemon_admin.rs` (the wire).
+- `resetplan` (additive; a Go daemon answers "unknown op"): what `reset` of an instance would delete and leave, as `Response.reset`: `deletes` and `leaves` (each `{what, name, bytes, why}`), `again` (the tasks that ran against its data: they run again when next needed if it starts `empty`, else only when asked for), `through` (those that are done and reached it only through an app: they run only when asked for), `restart` (what is awake and needs one of them), `empty` (nothing it writes to is left), and `refused` (why it would delete nothing now). Nothing is changed or woken. `reset` of a container block answers the same view of what it did, and needs `agreed` (the names in `deletes` the person saw): it refuses a request without it, and deletes nothing else except what doze made since and never ran; of a module, nothing new. Tests: `container/reset/tests.rs`, `container/reset_agreed_tests.rs`, `container/reset_after_start_tests.rs`, `container/reset_steps_tests.rs`, `container/reset_travel_tests.rs`, `container/reset_late_tests.rs`, `container/reset_tests.rs`, `container/reset_by_hand.rs` (a real engine).
 - `migrate` and `lint`: served from session 10 (below).
 
 ### Session 9 proof: a fresh home, no manual step

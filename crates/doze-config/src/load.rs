@@ -108,7 +108,7 @@ pub(crate) struct Loader<'a, 'f> {
     pub funcs: &'f Functions,
     pub probes: &'f Functions,
     /// The project's `.env`, which `env()` reads after the environment.
-    pub env: &'f DotEnv,
+    pub env: &'a DotEnv,
     /// The stack's context, kept and grown in place as blocks publish (never cloned per use).
     pub base: Context<'f>,
     pub decl_ranges: BTreeMap<String, At>,
@@ -132,8 +132,8 @@ impl<'a, 'f> Loader<'a, 'f> {
         files: &'a Files,
         opts: &'a Options<'a>,
         shape: bool,
-        (funcs, probes): (&'f Functions, &'f Functions),
-        env: &'f DotEnv,
+        (funcs, env): (&'f Functions, &'a DotEnv),
+        probes: &'f Functions,
     ) -> Loader<'a, 'f> {
         Loader {
             files,
@@ -346,7 +346,7 @@ fn build<'a>(
     };
     cfg.defaults.idle_timeout = DEFAULT_IDLE;
     let probes = crate::runspec::functions();
-    let mut l = Loader::new(files, opts, shape, (funcs, &probes), env);
+    let mut l = Loader::new(files, opts, shape, (funcs, env), &probes);
     if let Err(e) = l.build(&mut cfg, content, auto) {
         return Err(l.shown.error(e));
     }

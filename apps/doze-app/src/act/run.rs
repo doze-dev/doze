@@ -38,7 +38,12 @@ impl Acts {
             self.run_verbs(key, verb, vec![String::new()], cx);
             return;
         }
+        let container = st
+            .instances
+            .iter()
+            .any(|v| v.name == name && v.kind == "container");
         match verb {
+            Verb::Reset if container => self.ask_reset(key, name, cx),
             Verb::Sleep | Verb::Restart | Verb::Reset | Verb::Off => {
                 let d = dialog_of(&st, name, verb.as_str(), words::home().as_deref());
                 if d.needed {
@@ -52,6 +57,28 @@ impl Acts {
         }
     }
 
+    /// Asks before a container's reset, once the daemon has said what it would delete and leave; when it would delete
+    /// nothing (its volume mounted elsewhere, no engine, an older daemon) that is said and nothing is asked.
+    fn ask_reset(&mut self, key: &StackKey, name: &str, cx: &mut Context<Self>) {
+        let (hub, k, n) = (self.hub.clone(), key.clone(), name.to_owned());
+        cx.spawn(async move |this, cx| {
+            let (hub, at, on) = (hub.clone(), k.clone(), n.clone());
+            let plan = cx
+                .background_executor()
+                .spawn(async move { hub.reset_plan(&at, &on) })
+                .await;
+            let _ = this.update(cx, |a, cx| match plan {
+                Ok(plan) => {
+                    let home = words::home();
+                    let d = doze_desk::act::reset_container_dialog(&n, &plan, home.as_deref());
+                    a.ask(Some(&k), d, cx);
+                }
+                Err(e) => a.say(words::humanise(&e.to_string()).to_owned(), true, cx),
+            });
+        })
+        .detach();
+    }
+
     /// Runs `verb` on each of `targets` in order, stopping at the first failure ("Sleep db and api" sleeps api, then
     /// db). `on` is followed by `wake`, as the switch does.
     pub(crate) fn run_verbs(
@@ -59,6 +86,18 @@ impl Acts {
         key: &StackKey,
         verb: Verb,
         targets: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_agreed(key, verb, targets, None, cx);
+    }
+
+    /// The same; `agreed`: what a reset may delete, as its dialog listed it.
+    fn run_agreed(
+        &mut self,
+        key: &StackKey,
+        verb: Verb,
+        targets: Vec<String>,
+        agreed: Option<Vec<String>>,
         cx: &mut Context<Self>,
     ) {
         let busy: Vec<(StackKey, String)> =
@@ -72,31 +111,35 @@ impl Acts {
         cx.notify();
         let (hub, k) = (self.hub.clone(), key.clone());
         cx.spawn(async move |this, cx| {
-            let failed = cx
+            let done = cx
                 .background_executor()
                 .spawn(async move {
+                    // What a reset deleted and left, to say when it is done.
+                    let mut did = None;
                     for t in &targets {
                         let mut verbs = vec![verb];
                         if verb == Verb::On {
                             verbs.push(Verb::Wake);
                         }
                         for v in verbs {
-                            if let Err(e) = hub.verb(&k, v, t) {
+                            let ran = match v {
+                                Verb::Reset => {
+                                    hub.reset(&k, t, agreed.clone()).map(|said| did = said)
+                                }
+                                _ => hub.verb(&k, v, t),
+                            };
+                            if let Err(e) = ran {
                                 // A sleep the engine did not follow says what is wrong and what to do on its own,
                                 // whole: no "sleep mail failed:" before it to push the fix out of the toast.
                                 if let doze_desk::Error::NotDone(said) = &e {
-                                    return Some(said.clone());
+                                    return Err(said.clone());
                                 }
                                 let what = format!("{} {t}", v.as_str());
-                                return Some(format!(
-                                    "{} failed: {}",
-                                    what.trim_end(),
-                                    said(&e, v)
-                                ));
+                                return Err(format!("{} failed: {}", what.trim_end(), said(&e, v)));
                             }
                         }
                     }
-                    None
+                    Ok(did)
                 })
                 .await;
             let _ = this.update(cx, |a, cx| {
@@ -104,9 +147,10 @@ impl Acts {
                     a.doing.remove(b);
                 }
                 a.hub.refresh();
-                match failed {
-                    Some(f) => a.say(f, true, cx),
-                    None => cx.notify(),
+                match done {
+                    Err(f) => a.say(f, true, cx),
+                    Ok(Some(did)) => a.say(did, false, cx),
+                    Ok(None) => cx.notify(),
                 }
             });
         })
@@ -270,7 +314,7 @@ impl Acts {
             let resource = b.targets.first().cloned().unwrap_or_default();
             self.admin(key, &d.instance, (&b.verb, &d.title), (&resource, text), cx);
         } else if let Some(v) = Verb::parse(&b.verb) {
-            self.run_verbs(key, v, b.targets.clone(), cx);
+            self.run_agreed(key, v, b.targets.clone(), d.agreed.clone(), cx);
         }
     }
 

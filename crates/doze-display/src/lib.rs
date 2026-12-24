@@ -31,6 +31,7 @@ mod model;
 mod natural;
 mod note;
 mod reach;
+mod reset;
 mod rows;
 mod runs;
 mod series;
@@ -70,6 +71,7 @@ pub use reach::{
     Known, Need, Reach, address, address_of, connections, first_unmet, holder_named, mem, needs,
     reach, runs, short_run,
 };
+pub use reset::{Reset, ResetItem};
 pub use rows::{Group, Row, SortBy, Tally, rows, tally, tree_order};
 pub use runs::{Run, run_history};
 pub use series::{

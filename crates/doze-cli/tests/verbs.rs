@@ -142,3 +142,30 @@ fn ctrl_c_ends_a_follow_cleanly() {
     assert!(lines[0].starts_with("{\"type\":\"log\""));
     assert_eq!(lines[1], "{\"type\":\"end\",\"ok\":true}");
 }
+
+/// A container's reset sends the names it listed, asked or with `-y`, so the daemon deletes nothing else; a module
+/// has no list to send.
+#[test]
+fn a_reset_sends_what_was_listed() {
+    if !setup::sockets() {
+        return;
+    }
+    let (sb, host, d) = setup("reset-container");
+    let args = ["reset", "-y", "db", "cache"];
+    let ran = fixture::run(&sb, &host, Terminals::default(), false, &args);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let sent: Vec<_> = d
+        .requests()
+        .into_iter()
+        .filter(|r| r.op == "reset")
+        .map(|r| (r.db, r.agreed))
+        .collect();
+    let names = ["shop-db", "shop-db-data", "shop-db-old"].map(str::to_owned);
+    assert_eq!(
+        sent,
+        [
+            ("db".to_owned(), Some(names.to_vec())),
+            ("cache".to_owned(), None)
+        ]
+    );
+}

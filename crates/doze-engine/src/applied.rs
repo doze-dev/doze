@@ -35,6 +35,10 @@ pub struct TaskRecord {
     /// ([`crate::outside::Outside::data`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub data: BTreeMap<String, String>,
+    /// Why what it did no longer counts though it is `done` ("db's data is new": what it ran against was reset): it
+    /// runs again at its next trigger. A run leaves a record without it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stale: String,
 }
 
 fn go_time<S: serde::Serializer>(t: &str, s: S) -> Result<S::Ok, S::Error> {
@@ -99,6 +103,14 @@ fn go_escape(json: &[u8]) -> Vec<u8> {
     out
 }
 
+/// What the file or folder at `path` holds is on the disk.
+fn kept(path: &Path) -> io::Result<()> {
+    std::fs::File::open(path)?.sync_all()?;
+    #[cfg(test)]
+    tests::KEPT.with_borrow_mut(|all| all.push(path.to_path_buf()));
+    Ok(())
+}
+
 /// The state file of the project whose folder is `project_dir`: `.doze/state.json` in it.
 pub fn state_file_in(project_dir: &Path) -> PathBuf {
     project_dir.join(".doze").join("state.json")
@@ -132,6 +144,17 @@ impl Applied {
             outputs: disk.outputs,
             tasks: disk.tasks,
         })
+    }
+
+    /// The same as [`Applied::save`], answered only once a power cut cannot bring the one before it back.
+    pub fn save_kept(&self, path: &Path) -> io::Result<()> {
+        self.save(path)?;
+        kept(path)?;
+        // Windows cannot open a folder to flush it; its file system journals what is in one.
+        match path.parent() {
+            Some(dir) if cfg!(unix) => kept(dir),
+            _ => Ok(()),
+        }
     }
 
     /// Writes it to `path` whole (a temp file renamed over it), making `.doze/` as Go does.

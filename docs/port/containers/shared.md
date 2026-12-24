@@ -82,6 +82,15 @@ daemon that stops after step 1 finishes at its next start, before it answers any
 
 ## Its port
 
+The daemon has names on, whichever project starts it: it is every project's, so neither the starter's doze.hcl nor its
+environment decides (`DOZE_ZONE`, `DOZE_ZONE_RESOLVER`, `DOZE_ZONE_INGRESS` and `DOZE_ZONE_INGRESS_TLS` are not read). An empty file
+`$DOZE_HOME/shared/names-off` turns them off. **It is for tests and proofs only**, which must not reach the machine's own names
+service: no command writes it, and it is no setting.
+
+A project is told the name only when its apps can use it: it has names on, and this machine leads the name to the container.
+Otherwise it is told a port on 127.0.0.1, and a container with an address of its own listens there too from then on. That is
+decided when the project starts and is on the record (`by_port`), so a running project is never told another (`share/reached.rs`).
+
 With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one.
 
 **A port that a project was told never changes** while any project uses the container, because an app that is
@@ -113,7 +122,7 @@ What doze cannot prevent:
 
 An app that is awake must not write into an empty container before its project's tasks have run. So the daemon looks at
 the data each time a container became ready, before any connection goes through (`share/fresh.rs`). The id is a random word
-on each volume that doze makes (the label `dev.doze.data`), so a volume deleted by any means and made again is seen. A
+on each volume that doze makes (the label `dev.doze.volume`), so a volume deleted by any means and made again is seen. A
 container without a volume that has a name keeps its data for as long as it is not made again, and its own id counts.
 
 When the id is another than the record's:
@@ -156,8 +165,13 @@ of them has its numbers from the status: `conns`, the open connections, and `use
 - **`remove`** is refused while a project uses it (`in_use`, with who). The container goes, and its volumes stay: the next
   one of the name has them again. The answer names them. A container that had none is gone with all that was in it, and the
   answer says so.
-- **`reset`**, which deletes everything in it, and `remove` with its volumes are refused by this doze: `share/gone.rs` is
-  where they go.
+- **`reset`** deletes everything in it and keeps its name, settings, port and projects. It is the reset of any container
+  (`crate::reset_note`, `crate::wipe`): `resetplan` says what goes, and nothing goes that the person did not agree to by
+  name; what is to go is written down first, and a daemon that starts finishes one that was cut short before anything can
+  start on what is left. An ask waits until it is done. The projects need nothing more: the container's next start has
+  data that nobody knows, and "New data" above is what happens then. One turned off stays off.
+- **`remove` with `wipe`** is that reset and then the deletion, so it needs `agreed` too. It is refused for one that is not
+  available: nobody can be asked about what cannot be looked at.
 
 ## The project's side
 

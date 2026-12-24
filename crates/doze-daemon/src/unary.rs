@@ -27,7 +27,12 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
     let Some(_inside) = d.inner.door.enter() else {
         return failed(crate::share::LEAVING, fault::LEAVING);
     };
-    if let Some(done) = crate::share::on_absent(d, op, &req.db).await {
+    if d.inner.host.is_some() && !req.db.is_empty() {
+        let mut done = match crate::share::of_its_own(d, op, req).await {
+            Some(done) => done,
+            None => act(d, op, req).await,
+        };
+        done.error = crate::share::in_its_words(&req.db, &done.error);
         return done;
     }
     act(d, op, req).await
@@ -46,8 +51,8 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Off | Op::On => off(d, &req.db, op == Op::Off).await,
         Op::Apply => d.engine().sync(target(&req.db)).await.map(|_| ()),
         Op::Destroy => d.engine().destroy(target(&req.db)).await,
-        Op::Reset if d.inner.host.is_some() => return crate::share::reset(d, &req.db).await,
-        Op::Reset => return crate::admin::reset(d, &req.db).await,
+        Op::Reset => return crate::admin::reset(d, &req.db, req.agreed.clone()).await,
+        Op::ResetPlan => return crate::reset_plan::answer(d, &req.db).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
         Op::Plan => return plan(d, &req.db).await,
@@ -68,9 +73,6 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
             return crate::share::answer(d, op, req.share.as_ref()).await;
         }
         Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
-        Op::Remove if d.inner.host.is_some() => {
-            return crate::share::remove(d, &req.db, req.wipe).await;
-        }
         Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel => {
@@ -281,6 +283,17 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
     }
     let doing = if off { "turned off" } else { "turned on" };
     let _held = d.claim(name, doing).map_err(Error::Failed)?;
+    let half = crate::admin::half_reset(d, name);
+    // Of one that a reset left half done: what the person says now is what it goes back to.
+    {
+        let mut before = crate::lock(&d.inner.before_reset);
+        if half.is_some() || before.contains_key(name) {
+            before.insert(name.to_owned(), off);
+        }
+    }
+    if let Some(why) = half.filter(|_| !off) {
+        return Err(Error::Failed(format!("{name} is not turned on: {why}")));
+    }
     d.engine().set_off(name, off).await?;
     if let Some(shares) = &d.inner.shares {
         shares.keep_off(name, off).await.map_err(Error::Failed)?;

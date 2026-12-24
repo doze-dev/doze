@@ -55,10 +55,11 @@ impl Home {
             .map(|p| p.pid)
     }
 
-    /// Asks it for its status; the daemon that runs then: none when the one that answered was at its end.
+    /// Asks it for its status, which may be asked twice: one at its end may hang up. The daemon that runs then: none when the
+    /// one that answered was at its end.
     fn ask(&self, exe: PathBuf) -> Option<u32> {
         let version = env!("CARGO_PKG_VERSION");
-        doze_daemon::share::ask_daemon(&self.0.home(), exe, version, false, |c| {
+        doze_daemon::share::ask_daemon(&self.0.home(), exe, version, true, |c| {
             c.snapshot().map(drop)
         })
         .unwrap();

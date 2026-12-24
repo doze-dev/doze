@@ -68,7 +68,8 @@ pub struct Mount {
 }
 
 /// A mount whose folder comes from a variable nothing sets.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UnsetMount {
     pub variable: String,
     /// Where it would be in the container.

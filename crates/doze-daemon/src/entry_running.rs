@@ -30,6 +30,16 @@ pub(super) async fn stop_leftovers(engine: &doze_engine::Engine) {
     }
 }
 
+/// Finishes the resets an earlier daemon was stopped in the middle of, and answers those that outlast the wait
+/// (`crate::resets_owed`).
+pub(super) async fn finish_resets(
+    engine: &doze_engine::Engine,
+    containers: &[Arc<crate::container::ContainerPlanner>],
+) -> Vec<crate::resets_owed::Unfinished> {
+    let mut line = |l: String| say(format_args!("{l}"));
+    crate::resets_owed::finish(engine, containers, crate::resets_owed::START, &mut line).await
+}
+
 /// What a sweep did, in one sentence.
 pub(crate) fn leftovers_said(swept: &[doze_engine::pidfile::Swept]) -> String {
     let killed = swept.iter().filter(|s| s.killed).count();

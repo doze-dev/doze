@@ -24,6 +24,29 @@ pub fn system_resolves(host: &str) -> bool {
         .is_ok_and(|mut a| a.next().is_some())
 }
 
+/// Whether an app on this machine that looks `host` up gets the address this registry has for it: the machine is set up
+/// for doze's names, and what answers it answers from here. Waits up to `budget`, for an answer that comes late or a
+/// "no such name" that is still cached; not at all where the machine was never set up.
+pub fn system_leads_here(reg: &Registry, host: &str, budget: Duration) -> bool {
+    if !crate::trust_store::domain_routed(SUFFIX).0 {
+        return false;
+    }
+    let Some(at) = reg.resolve(host) else {
+        return false;
+    };
+    let since = Instant::now();
+    loop {
+        let found = std::net::ToSocketAddrs::to_socket_addrs(&(host, 0));
+        if found.is_ok_and(|mut all| all.any(|a| a.ip() == std::net::IpAddr::from(at))) {
+            return true;
+        }
+        if since.elapsed() >= budget {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Whether the system asks this registry's zone: a live program serving the registry holds the resolver, and the
 /// system routes the zone to it.
 pub fn system_asks_here(reg: &Registry) -> bool {
@@ -358,6 +381,14 @@ mod tests {
         let reg = Registry::open(&home, "test");
         let none = served_domains(&reg, &["dev.acme.com".into(), "*.acme.com".into()]);
         assert!(none.is_empty(), "{none:?}");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_name_the_system_does_not_have_from_here_leads_nowhere() {
+        let home = std::env::temp_dir().join(format!("dz-leads-{}", std::process::id()));
+        let reg = Registry::open(&home, "test");
+        assert!(!system_leads_here(&reg, "nobody.dz-leads.doze", BUDGET));
         let _ = std::fs::remove_dir_all(&home);
     }
 

@@ -143,7 +143,12 @@ fn facts(t: &Tokens, v: &DialogView) -> Option<AnyElement> {
     }
     let lines = facts.iter().map(|f| {
         let words = f.spans.iter().map(|sp| {
-            let d = div().child(s(&sp.text));
+            let d = div()
+                .debug_selector(|| format!("fact-{}", f.k))
+                // Never wider than the dialog: a long list of volumes wraps, so all of it can be read.
+                .min_w_0()
+                .max_w_full()
+                .child(s(&sp.text));
             match (sp.strong, sp.mono) {
                 (_, true) => d.mono_face().font_weight(ty::SEMIBOLD).text_color(t.bright),
                 (true, _) => d.font_weight(ty::SEMIBOLD).text_color(t.bright),

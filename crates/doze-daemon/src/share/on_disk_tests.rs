@@ -176,7 +176,7 @@ async fn they_are_listed_as_the_daemon_lists_them() {
         if crashed {
             std::fs::write(run.pid_file(), "1").unwrap();
         }
-        let list = listed_in(&dir, Ok(false)).unwrap().unwrap();
+        let list = listed_in(&dir, false).unwrap().unwrap();
         assert_eq!(list.crashed, crashed);
         assert_eq!(list.instances.len(), 3);
         for (v, live) in list.instances.iter().zip(&live) {
@@ -198,10 +198,10 @@ async fn they_are_listed_as_the_daemon_lists_them() {
     let _ = std::fs::remove_file(run.pid_file());
     assert_eq!(files(&dir), before);
     let held = crate::entry::daemon_lock(&run).unwrap();
-    assert!(listed_in(&dir, Ok(false)).is_none(), "a daemon is there");
+    assert!(listed_in(&dir, false).is_none(), "a daemon is there");
     drop(held);
     std::fs::write(&file, "{").unwrap();
-    let why = listed_in(&dir, Ok(false)).unwrap().unwrap_err();
+    let why = listed_in(&dir, false).unwrap().unwrap_err();
     assert!(why.contains("cannot be read"), "{why}");
     let _ = std::fs::remove_dir_all(&dir);
 }

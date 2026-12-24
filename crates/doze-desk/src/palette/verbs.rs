@@ -233,7 +233,7 @@ fn verb_doing(key: &str, s: Svc<'_>, verb: &str) -> Option<(Doing, String, Strin
         "unpin" if !task && v.keep_awake => plain("pin", "⏎ unpin", format!("doze pin --off {n}")),
         "on" if !task && v.disabled => plain("on", "⏎ on", format!("doze on {n}")),
         "run" if task => plain("task", "⏎ run now", format!("doze task {n}")),
-        "reset" if v.kind == Kind::Module => Some((verb_on(key, "reset", n, true), "⏎ asks first · wipes its data".into(), format!("doze reset {n}"))),
+        "reset" if matches!(v.kind, Kind::Module | Kind::Container) => Some((verb_on(key, "reset", n, true), "⏎ asks first · wipes its data".into(), format!("doze reset {n}"))),
         "logs" => Some((page(key, "logs", n), "⏎ logs".into(), format!("doze logs {n}"))),
         "copy" if !task => {
             let line = first_of(&[s.https, &v.url, &v.endpoint]);

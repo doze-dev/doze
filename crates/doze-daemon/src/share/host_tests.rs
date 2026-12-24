@@ -178,9 +178,6 @@ async fn the_acts_go_by_name_and_off_outlives_the_daemon() {
     assert!(echoes(&at).await);
     let s = s.again().await;
     assert!(!s.d.engine().get("db").unwrap().off);
-    // Not before the volumes can be deleted.
-    let r = s.act(Op::Reset, "db").await;
-    assert!(r.error.contains("cannot delete the data"), "{}", r.error);
     s.end().await;
 }
 

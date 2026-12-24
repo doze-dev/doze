@@ -4,8 +4,8 @@
 use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
-    ActionView, Build, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView,
-    Response, Snapshot, Verb,
+    ActionView, Build, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResetView,
+    ResourceView, Response, Snapshot, Verb,
 };
 
 /// The daemon of the shared containers and this doze do not know the same requests.
@@ -20,6 +20,23 @@ impl Connection {
     /// Runs a verb on its target and waits for it.
     pub fn run_verb(&self, verb: Verb, target: &str) -> Result<(), Error> {
         self.call(Request::verb(verb, target)).map(drop)
+    }
+
+    /// What a reset of `instance` would delete and leave, deleting nothing (`resetplan`).
+    pub fn reset_plan(&self, instance: &str) -> Result<ResetView, Error> {
+        self.call(Request::on(Op::ResetPlan, instance))?
+            .reset
+            .ok_or_else(|| Error::NoResponse("resetplan".to_owned()))
+    }
+
+    /// Resets `instance`: what was deleted and left, which a daemon says of a container. `agreed`: the names a person
+    /// agreed to lose, and nothing else goes.
+    pub fn reset(
+        &self,
+        instance: &str,
+        agreed: Option<Vec<String>>,
+    ) -> Result<Option<ResetView>, Error> {
+        self.call(Request::reset(instance, agreed)).map(|r| r.reset)
     }
 
     /// Reads lines an instance printed; it need not be running (`logs`).

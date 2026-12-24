@@ -3,7 +3,11 @@
 //! module: whatever a module offers comes from its manifest.
 
 use crate::Daemon;
-use doze_control::{ActionView, ResourceView, Response, fault};
+use crate::container::ContainerPlanner;
+use crate::container::reset::NotReset;
+use crate::reset_note::Place;
+use crate::wipe::Wipe;
+use doze_control::{ActionView, ResetView, ResourceView, Response, fault};
 use doze_engine::modules::ModuleInstance;
 use std::sync::Arc;
 
@@ -38,8 +42,14 @@ fn not_declared(name: &str) -> Response {
 pub(crate) struct KeptOff<T> {
     pub(crate) made: T,
     pub(crate) put_back: Result<(), String>,
-    /// The instance was on before and was left turned off, because of what the work made.
-    pub(crate) left_off: bool,
+}
+
+/// Whether [`while_kept_off`] puts the instance back when its work ends.
+pub(crate) struct OffRule<T> {
+    /// It was off before, and is left so: [`off_now`], or [`off_before`] a reset.
+    pub(crate) was_off: fn(&Daemon, &str) -> bool,
+    /// Of what the work made, whether it may go back.
+    pub(crate) back: fn(&T) -> bool,
 }
 
 /// Runs `work` on `name` (`doing` says what it is, as in "is being reset") while nothing can start it: holds the
@@ -50,36 +60,39 @@ pub(crate) struct KeptOff<T> {
 ///
 /// The work owns the hold, not the request: it runs as a task of its own, so when the caller gives up half-way (its
 /// client hung up and the request was dropped) the work goes on to its end with the instance still off and the
-/// name still held, and only then puts the instance back. A folder half deleted is never started on: `back` says,
-/// of what the work made, whether the instance may go back into the run at all.
+/// name still held, and only then puts the instance back. A folder half deleted is never started on: `rule` says
+/// whether the instance may go back into the run at all. The work is told whether it was off before. `first` runs once the
+/// name is held and before the instance is stopped, for what has to end while it still answers.
 pub(crate) async fn while_kept_off<T, F>(
     d: &Daemon,
     name: &str,
     doing: &'static str,
-    work: impl FnOnce() -> F + Send + 'static,
-    back: fn(&T) -> bool,
+    rule: OffRule<T>,
+    first: impl Future<Output = ()> + Send + 'static,
+    work: impl FnOnce(bool) -> F + Send + 'static,
 ) -> Result<KeptOff<T>, String>
 where
     F: std::future::Future<Output = T> + Send + 'static,
     T: Send + 'static,
 {
     let held = d.claim(name, doing)?;
-    let (e, owned) = (d.engine().clone(), name.to_owned());
+    let (d, owned) = (d.clone(), name.to_owned());
     let job = tokio::spawn(async move {
         let (_held, name) = (held, owned);
-        let was_off = e.get(&name).is_some_and(|i| i.off);
+        let e = d.engine().clone();
+        let was_off = (rule.was_off)(&d, &name);
         // For a task that ends without reaching its last lines (its work panicked).
         let mut guard = PutBack {
             engine: e.clone(),
             name: name.clone(),
             owed: !was_off,
         };
+        first.await;
         e.set_off(&name, true)
             .await
             .map_err(|err| format!("stopping {name:?}: {err}"))?;
-        let made = work().await;
-        let left_off = !was_off && !back(&made);
-        let put_back = match was_off || left_off {
+        let made = work(was_off).await;
+        let put_back = match was_off || !(rule.back)(&made) {
             true => Ok(()),
             false => e.set_off(&name, false).await.map_err(|err| {
                 format!(
@@ -88,14 +101,43 @@ where
             }),
         };
         guard.owed = false;
-        Ok(KeptOff {
-            made,
-            put_back,
-            left_off,
-        })
+        Ok(KeptOff { made, put_back })
     });
     job.await
         .map_err(|err| format!("the work on {name:?} ended before it was done: {err}"))?
+}
+
+/// `name` is turned off.
+fn off_now(d: &Daemon, name: &str) -> bool {
+    d.engine().get(name).is_some_and(|i| i.off)
+}
+
+/// `name` was turned off before its reset. One that a reset left off, for it failed, was as that reset found it; one that
+/// this daemon could not finish at its start was on, for off is of one run of a daemon.
+fn off_before(d: &Daemon, name: &str) -> bool {
+    // Its record has what a person last said of a shared one.
+    if let Some(shares) = &d.inner.shares {
+        return shares.is_off(name);
+    }
+    let before = crate::lock(&d.inner.before_reset).get(name).copied();
+    off_now(d, name) && before.unwrap_or_else(|| half_reset(d, name).is_none())
+}
+
+/// Why nothing of `name` may start, whatever it is: a reset of it is not finished.
+pub(crate) fn half_reset(d: &Daemon, name: &str) -> Option<String> {
+    let block = d.container(name);
+    let its = block.as_ref().map(|p| p.want().container.as_str());
+    Place::of(&d.engine().stack()).barred(name, its)
+}
+
+/// Keeps how `name` was while a reset of it is half done (`made`), for the one that finishes it.
+fn keep_before(d: &Daemon, name: &str, was_off: bool, made: &Result<Option<ResetView>, NotReset>) {
+    let mut all = crate::lock(&d.inner.before_reset);
+    if whole(made) {
+        all.remove(name);
+    } else {
+        all.insert(name.to_owned(), was_off);
+    }
 }
 
 /// Puts an instance that [`while_kept_off`] turned off back into the run when its task ends without doing so.
@@ -122,95 +164,134 @@ impl Drop for PutBack {
 
 /// `reset`: stops the instance and keeps it from waking, removes its data and run folders, and forgets a task's
 /// last run (it runs again at its next trigger). The instance is back in the run, asleep, when this answers. When
-/// the removal fails part-way it is not: it stays turned off, so nothing starts on what is left of the data.
-pub(crate) async fn reset(d: &Daemon, name: &str) -> Response {
-    if name.is_empty() {
-        return failed("reset needs an instance name".into(), "");
+/// the removal fails part-way it is not: it stays turned off, so nothing starts on what is left of the data. `agreed`:
+/// the names a person said yes to; of a container nothing else is deleted.
+pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -> Response {
+    if let Some(no) = not_to_reset(d, name) {
+        return no;
     }
-    if let Some(share) = d.inner.uses.get(name) {
-        return failed(doze_engine::outside::Outside::not_ours(share.as_ref()), "");
-    }
-    if !declared(d, name) {
-        return not_declared(name);
+    let block = d.container(name);
+    let agreed = match (&block, agreed) {
+        (Some(_), None) => return failed(nothing_removed(name, NO_LIST), ""),
+        (_, agreed) => agreed.unwrap_or_default(),
+    };
+    if let Some(block) = &block
+        && let Some(why) = refused(d, block, &agreed).await
+    {
+        return failed(why, "");
     }
     let (owned, its) = (d.clone(), name.to_owned());
-    let work = move || async move {
+    let its_tasks = {
+        let (e, name, any) = (d.engine().clone(), name.to_owned(), block.is_some());
+        async move {
+            if any {
+                stop_its_tasks(&e, &name).await;
+            }
+        }
+    };
+    let rule = OffRule {
+        was_off: off_before,
+        back: whole,
+    };
+    let work = move |was_off| async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
         // A data folder can hold many files, and the task record is a file rewritten: on a blocking thread.
-        let e = owned.engine().clone();
-        owned.heavy(move || wipe(&e, &its)).await.and_then(|w| w)
+        let (e, name) = (owned.engine().clone(), its.clone());
+        let wiped = owned
+            .heavy(move || {
+                let wipe = Wipe {
+                    engine: &e,
+                    name: &name,
+                    container: block.as_deref(),
+                    agreed: &agreed,
+                    asked_now: true,
+                };
+                wipe.run()
+            })
+            .await;
+        let made = wiped.map_err(NotReset::midway).and_then(|w| w);
+        keep_before(&owned, &its, was_off, &made);
+        made
     };
-    match while_kept_off(d, name, "reset", work, Result::is_ok).await {
+    match while_kept_off(d, name, "reset", rule, its_tasks, work).await {
         Err(err) => failed(err, ""),
         Ok(KeptOff {
-            made: Ok(()),
+            made: Ok(did),
             put_back,
             ..
         }) => match put_back {
-            Ok(()) => ok(),
+            Ok(()) => Response { reset: did, ..ok() },
             Err(err) => failed(format!("the data of {name:?} was removed, but {err}"), ""),
         },
-        Ok(KeptOff {
-            made: Err(why),
-            left_off,
-            ..
-        }) => failed(not_reset(name, &why, left_off), ""),
+        Ok(KeptOff { made: Err(not), .. }) => {
+            let said = if not.begun {
+                not_reset(name, &not.why)
+            } else {
+                nothing_removed(name, &not.why)
+            };
+            failed(said, "")
+        }
+    }
+}
+
+/// The answer to a reset of a `name` that is no instance this daemon runs.
+fn not_to_reset(d: &Daemon, name: &str) -> Option<Response> {
+    if name.is_empty() {
+        return Some(failed("reset needs an instance name".into(), ""));
+    }
+    if let Some(share) = d.inner.uses.get(name) {
+        let why = doze_engine::outside::Outside::not_ours(share.as_ref());
+        return Some(failed(why, ""));
+    }
+    (!declared(d, name)).then(|| not_declared(name))
+}
+
+/// Why a reset of `block` is not begun, asked before it is stopped: one that cannot be reset is left running.
+async fn refused(d: &Daemon, block: &ContainerPlanner, agreed: &[String]) -> Option<String> {
+    let name = &block.want().block;
+    block.agreed_to(agreed);
+    let plan = crate::reset_plan::of(d, name).await;
+    let more = crate::reset_plan::not_agreed(&plan.view.deletes, agreed, &plan.fresh);
+    let why = more.unwrap_or(plan.view.refused);
+    let half = off_now(d, name) && half_reset(d, name).is_some();
+    let said = if half { not_reset } else { nothing_removed };
+    (!why.is_empty()).then(|| said(name, &why))
+}
+
+/// What to say to a client whose reset of a container names nothing: one from before the names were asked for shows a
+/// person no list, and what goes may be more than they think.
+const NO_LIST: &str = "the doze that asked did not say which of its container and volumes may go, as an older doze does not: update doze (the command line and the app), and ask again";
+
+/// Nothing is half deleted: the reset finished, or never began.
+fn whole(made: &Result<Option<ResetView>, NotReset>) -> bool {
+    made.as_ref().err().is_none_or(|not| !not.begun)
+}
+
+/// What to say of a reset that could not begin: the instance and its data are as they were.
+fn nothing_removed(name: &str, why: &str) -> String {
+    format!("nothing of {name} was removed: {why}")
+}
+
+/// A task at work against `name` is stopped: it would end `done` for work it did, in part, on data that is deleted.
+/// Each is asked, whatever its state says (one is `booting` for as long as its command runs), and one with nothing under
+/// way is left as it is. A stopped one has failed, and runs again at its next trigger. One started again before `name`
+/// is off is caught by `data_is_new`.
+async fn stop_its_tasks(e: &doze_engine::Engine, name: &str) {
+    for task in e.tasks_needing(name) {
+        if let Err(err) = e.stop(&task, doze_engine::Cause::Command).await {
+            crate::say::say(format_args!(
+                "stopping {task} for the reset of {name}: {err}"
+            ));
+        }
     }
 }
 
 /// What to say of a reset that did not remove everything: what is left, that nothing starts on it, and the way on.
-fn not_reset(name: &str, why: &str, left_off: bool) -> String {
-    let on = if left_off {
-        format!(", then `doze on {name}`")
-    } else {
-        String::new()
-    };
+pub(crate) fn not_reset(name: &str, why: &str) -> String {
     format!(
-        "{why}. {name:?} stays turned off so that nothing starts on what is left of its data: run `doze reset {name}` again{on}"
+        "{why}. {name:?} stays turned off so that nothing starts on what is left of its data: run `doze reset {name}` again, which puts it back as it was"
     )
-}
-
-/// The note a reset leaves beside an instance's data folder (`<data folder>.resetting`, an empty file) from before
-/// it removes anything until everything is removed. A daemon stopped in the middle of a reset leaves it, and the
-/// next daemon finishes the reset before anything can start ([`finish_resets`]): the user asked for an empty
-/// instance, and a folder half removed is not data to start on.
-fn resetting_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
-    let name = data.file_name()?.to_string_lossy().into_owned();
-    Some(data.with_file_name(format!("{name}.resetting")))
-}
-
-/// Finishes each reset an earlier daemon was stopped in the middle of, and says so in one line each. One that cannot
-/// be finished leaves its instance turned off, and the line names the way on. Call before anything can start.
-pub(crate) async fn finish_resets(e: &doze_engine::Engine, say: &mut (dyn FnMut(String) + Send)) {
-    let owned = e.clone();
-    let finished = tokio::task::spawn_blocking(move || {
-        let mut out = Vec::new();
-        for inst in owned.snapshot() {
-            let note = resetting_note(&owned.stack().cluster_dir(&inst.name));
-            if note.is_some_and(|n| n.is_file()) {
-                let done = wipe(&owned, &inst.name);
-                out.push((inst.name, done));
-            }
-        }
-        out
-    })
-    .await
-    .unwrap_or_default();
-    for (name, done) in finished {
-        match done {
-            Ok(()) => say(format!(
-                "finished the reset of {name:?} that an earlier doze daemon was stopped in the middle of: its data is removed"
-            )),
-            Err(why) => {
-                let _ = e.set_off(&name, true).await;
-                say(format!(
-                    "the reset of {name:?} that an earlier doze daemon was stopped in the middle of could not be finished: {}",
-                    not_reset(&name, &why, true)
-                ));
-            }
-        }
-    }
 }
 
 /// Waits, for at most `bound`, until no instance is being reset, migrated, added or removed, and says what it waits
@@ -248,68 +329,6 @@ pub(crate) async fn let_work_end(
         "stopping all the same: {}; the next start finishes a reset, and says how to mend a migration",
         under_way()
     ));
-}
-
-/// The note a module leaves beside an instance's data folder while a `migrate` of it is under way
-/// (`<data folder>.migrating`, a plain file). It refuses every start until the move is mended. A reset starts over,
-/// so the note goes with the data: nobody is left to remove a file by hand before an empty instance starts.
-fn migrating_note(data: &std::path::Path) -> Option<std::path::PathBuf> {
-    let name = data.file_name()?.to_string_lossy().into_owned();
-    Some(data.with_file_name(format!("{name}.migrating")))
-}
-
-/// Removes `name`'s data and run folders, then the note of an unfinished migrate, and forgets a task's last run,
-/// all between writing and removing the note that a reset is under way. It blocks.
-fn wipe(e: &doze_engine::Engine, name: &str) -> Result<(), String> {
-    let stack = e.stack();
-    let under_way = resetting_note(&stack.cluster_dir(name));
-    if let Some(note) = &under_way {
-        match std::fs::File::create(note).and_then(|f| f.sync_all()) {
-            Ok(()) => {}
-            // No folder to hold the note: the instance never ran, and has no data.
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => {
-                return Err(format!(
-                    "nothing of {name:?} was removed: {} could not be written first ({err})",
-                    note.display()
-                ));
-            }
-        }
-    }
-    for (what, dir) in [
-        ("data", stack.cluster_dir(name)),
-        ("sockets", stack.run_dir().join(name)),
-    ] {
-        match std::fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => {
-                return Err(format!(
-                    "removing {what} for {name:?}: {err}; part of {} is left",
-                    dir.display()
-                ));
-            }
-        }
-    }
-    // After the data: a reset cut short between the two leaves the note to refuse a start, never a start on what
-    // is left of the data.
-    if let Some(note) = migrating_note(&stack.cluster_dir(name)).filter(|n| n.is_file()) {
-        match std::fs::remove_file(&note) {
-            Ok(()) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(format!("removing {} for {name:?}: {err}", note.display())),
-        }
-    }
-    if e.is_task(name) {
-        e.set_task_record(name, None);
-    }
-    // Last: with this gone the reset is done, and the instance starts empty.
-    match under_way.map(std::fs::remove_file) {
-        Some(Err(err)) if err.kind() != std::io::ErrorKind::NotFound => Err(format!(
-            "the data of {name:?} is removed, but not the note that a reset is under way: {err}"
-        )),
-        _ => Ok(()),
-    }
 }
 
 /// The module instance `name` and whether it runs; `Err` is the answer to give.
@@ -451,6 +470,9 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
     if name.is_empty() {
         return failed("migrate needs an instance name".into(), "");
     }
+    if let Some(why) = half_reset(d, name) {
+        return failed(format!("{name} is not migrated: {why}"), "");
+    }
     let engine = d.label(name).map(|l| l.engine).unwrap_or_default();
     let none = || {
         failed(
@@ -479,9 +501,13 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
         d,
         name,
         "migrated",
-        move || async move { mi.migrate(&ctx).await },
-        // A migrate that failed leaves its own note, which refuses the start and says how to mend it.
-        |_| true,
+        OffRule {
+            was_off: off_now,
+            // A migrate that failed leaves its own note, which refuses the start and says how to mend it.
+            back: |_| true,
+        },
+        async {},
+        move |_| async move { mi.migrate(&ctx).await },
     )
     .await
     {

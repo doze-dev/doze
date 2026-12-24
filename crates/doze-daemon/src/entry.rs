@@ -52,6 +52,9 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     if args.iter().any(|a| a == LINT_ARG) {
         return crate::lint::main(&rt, &config, version);
     }
+    if load::is_host(&config) {
+        doze_names::use_the_machines();
+    }
     doze_engine::warnings::install();
     running::raise_open_files();
     let ran = rt.block_on(run(&config, build));
@@ -320,7 +323,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
     // Before the front opens and anything can start: what a daemon of this stack that was killed left running.
     running::stop_leftovers(&assembled.engine).await;
-    crate::admin::finish_resets(&assembled.engine, &mut say_line).await;
+    let resets = running::finish_resets(&assembled.engine, &assembled.containers.now()).await;
     let front = Arc::new(assembled.open_front());
     let Assembled {
         cfg,
@@ -357,19 +360,17 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         .with_uses(uses)
         .with_live(live)
         .sharing_if(&cfg, crate::entry::this_program());
+    crate::resets_owed::hold(&daemon, resets);
     daemon.answer_front_of(&front, tls, cfg.stack());
     crate::share::bring_all(&daemon).await;
     let (meters, owned) = running::watch(&daemon);
     let shared = crate::share::watch(&daemon, hidden, told);
+    let (stack, socket) = (cfg.stack(), run.socket());
     let serving = daemon
         .serve()
-        .map_err(|e| format!("serving {}: {e}", run.socket().display()))?;
+        .map_err(|e| format!("serving {}: {e}", socket.display()))?;
     ctl::write_pid(&run).map_err(|e| format!("writing the pid file: {e}"))?;
-    crate::say::say(format_args!(
-        "serving {} on {}",
-        cfg.stack(),
-        run.socket().display()
-    ));
+    crate::say::say(format_args!("serving {stack} on {}", socket.display()));
     until_asked(&mut stop, &daemon).await;
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;

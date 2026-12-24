@@ -72,6 +72,13 @@ pub(super) fn not_ready(name: &str, why: &str) -> String {
     format!("the shared container {name}: {why}")
 }
 
+/// It has an address of its own, and could not be given to a project at 127.0.0.1 too.
+pub(super) fn no_port(name: &str, project: &str, why: &str) -> String {
+    format!(
+        "the shared container {name} is reached here by its name, which {project} cannot use, and it could not listen on 127.0.0.1 for it: {why}"
+    )
+}
+
 pub(super) fn off(name: &str) -> String {
     format!("the shared container {name} is off; `doze containers on {name}` turns it on")
 }
@@ -101,6 +108,21 @@ pub(super) fn removed(name: &str, volumes: &[String]) -> String {
             list(volumes)
         ),
     }
+}
+
+/// It was deleted with everything in it.
+pub(super) fn removed_whole(name: &str) -> String {
+    format!("the shared container {name} is gone, with everything in it")
+}
+
+/// `said` of a container by what knows any stack's, with the commands that a shared one has.
+pub(crate) fn in_its_words(name: &str, said: &str) -> String {
+    ["reset", "on", "restart"]
+        .into_iter()
+        .fold(said.to_owned(), |said, verb| {
+            let of = |by: &str| format!("`{by} {verb} {name}`");
+            said.replace(&of("doze"), &of("doze containers"))
+        })
 }
 
 /// Why nobody is let in to it yet.
