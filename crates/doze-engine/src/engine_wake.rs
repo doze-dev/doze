@@ -33,6 +33,13 @@ impl Engine {
         when: When,
         force: bool,
     ) -> Result<Endpoint, Error> {
+        if let Some(outside) = self.outside(name) {
+            return outside
+                .ready()
+                .await
+                .map(|r| r.endpoint)
+                .map_err(Error::Failed);
+        }
         let (rx, start) = self.decide_wake(name, cause).await;
         // The journal's `wake` goes out before the start can wake (and journal) its needs.
         if let Some(mut s) = start {

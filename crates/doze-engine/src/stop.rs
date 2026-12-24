@@ -29,6 +29,7 @@ impl Engine {
     /// Stops `name` if it runs, cancels a start in flight and a pending restart, and releases the needs it held once
     /// it is gone. An intentional stop resets the restart budget, so nothing respawns behind it.
     pub async fn stop(&self, name: &str, cause: Cause) -> Result<(), Error> {
+        self.ours(name)?;
         let fx = self.update(|c| c.m.stop(name, cause))?;
         for w in self.run(fx) {
             let _ = w.await;

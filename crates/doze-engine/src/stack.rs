@@ -73,40 +73,30 @@ impl Shown {
 }
 
 impl Service {
-    /// A process the engine runs itself (`app`, `service`).
-    pub fn process(name: &str, spec: ProcessSpec) -> Service {
+    pub(crate) fn of(name: &str, kind: Kind) -> Service {
         Service {
             name: name.into(),
-            kind: Kind::Process(Box::new(spec)),
+            kind,
             needs: Vec::new(),
             sleep: Sleep::Default,
             watch: Vec::new(),
             shown: Shown::default(),
         }
+    }
+
+    /// A process the engine runs itself (`app`, `service`).
+    pub fn process(name: &str, spec: ProcessSpec) -> Service {
+        Service::of(name, Kind::Process(Box::new(spec)))
     }
 
     /// An instance whose processes something else plans (a module, through the module pool).
     pub fn planned(name: &str, planner: Arc<dyn Planner>) -> Service {
-        Service {
-            name: name.into(),
-            kind: Kind::Planned(planner),
-            needs: Vec::new(),
-            sleep: Sleep::Default,
-            watch: Vec::new(),
-            shown: Shown::default(),
-        }
+        Service::of(name, Kind::Planned(planner))
     }
 
     /// A task: a command that runs to its end and records how it went (`task`).
     pub fn task(name: &str, spec: crate::tasks::TaskSpec) -> Service {
-        Service {
-            name: name.into(),
-            kind: Kind::Task(Box::new(spec)),
-            needs: Vec::new(),
-            sleep: Sleep::Default,
-            watch: Vec::new(),
-            shown: Shown::default(),
-        }
+        Service::of(name, Kind::Task(Box::new(spec)))
     }
 
     /// Adds a need, woken to health first.
@@ -149,6 +139,8 @@ pub enum Kind {
     Process(Box<ProcessSpec>),
     Planned(Arc<dyn Planner>),
     Task(Box<crate::tasks::TaskSpec>),
+    /// Used and not run: the engine has no state for it ([`crate::outside`]).
+    Outside(Arc<dyn crate::outside::Outside>),
 }
 
 /// A need of a service.

@@ -18,6 +18,7 @@ use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::machine::Cancel;
 use crate::stack::{Endpoint, Kind, When};
+use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -138,7 +139,7 @@ pub(crate) async fn run(
         Some(Err(err)) => Err(err),
         Some(Ok(None)) => Ok(Endpoint::default()),
         Some(Ok(Some((svc, ts, why, hash)))) => {
-            let run = Run {
+            let mut run = Run {
                 e,
                 name,
                 boot,
@@ -146,6 +147,7 @@ pub(crate) async fn run(
                 ran_at: now_rfc3339(),
                 why,
                 hash,
+                data: BTreeMap::new(),
             };
             run.go(&svc, &ts, cancel).await
         }
@@ -215,6 +217,20 @@ async fn decide(
             .unwrap_or_default();
         Some(format!("{missing} is missing{by}"))
     });
+    let why = match why {
+        None if !ts.manual => match new_data(e, &svc, last.as_ref()).await {
+            Ok(new) => new.map(|need| {
+                let by = needed_by.map(|b| format!(" (needed by {b})"));
+                format!("{need}'s data is new{}", by.unwrap_or_default())
+            }),
+            Err(err) => {
+                let fx = e.update(|c| c.m.task_skipped(name, boot, Now::current()));
+                e.run(fx);
+                return Err(Error::Failed(format!("task \"{name}\": {err}")));
+            }
+        },
+        why => why,
+    };
     let Some(why) = why else {
         let fx = e.update(|c| c.m.task_skipped(name, boot, Now::current()));
         e.run(fx);
@@ -232,6 +248,30 @@ async fn decide(
     Ok(Some((svc, ts, why, hash)))
 }
 
+/// What the task needs whose data is not what it last ran against (`last`). What is known without waking anything decides
+/// when it is what the task ran against; otherwise it is woken to be sure, so that a run is for data that is there.
+async fn new_data(
+    e: &Engine,
+    svc: &crate::stack::Service,
+    last: Option<&TaskRecord>,
+) -> Result<Option<String>, String> {
+    let then = last.map(|r| &r.data).cloned().unwrap_or_default();
+    let mut now = BTreeMap::new();
+    for need in svc.needs.iter().filter(|n| n.when != When::Lazy) {
+        let Some(o) = e.outside(&need.name) else {
+            continue;
+        };
+        let known = o.data().await.unwrap_or_default();
+        let data = if !known.is_empty() && then.get(&need.name) == Some(&known) {
+            known
+        } else {
+            o.ready().await?.data
+        };
+        now.insert(need.name.clone(), data);
+    }
+    Ok(super::other_data(&then, &now).map(str::to_owned))
+}
+
 /// One run that has to happen.
 struct Run<'a> {
     e: &'a Engine,
@@ -241,11 +281,13 @@ struct Run<'a> {
     ran_at: String,
     why: String,
     hash: String,
+    /// Which data it has in front of it, known once what it needs is awake.
+    data: BTreeMap<String, String>,
 }
 
 impl Run<'_> {
     async fn go(
-        &self,
+        &mut self,
         svc: &crate::stack::Service,
         ts: &TaskSpec,
         mut cancel: CancelRx,
@@ -254,8 +296,8 @@ impl Run<'_> {
         match unless_cancelled(&mut cancel, needs).await {
             // Its wake is journalled: its end is too (Go's `fail` on a cancelled `bootDeps`).
             None => return Err(self.stopped("while what it needs was starting")),
-            Some(r) => r.map_err(|err| self.fail(err, 0))?,
-        };
+            Some(r) => self.data = r.map_err(|err| self.fail(err, 0))?.data,
+        }
         let log = RunLog::begin(self.e.logs(), self.name).map_err(|err| {
             let msg = format!("opening the log for \"{}\": {err}", self.name);
             self.fail(Error::Failed(msg), 0)
@@ -290,6 +332,7 @@ impl Run<'_> {
             ran_at: self.ran_at.clone(),
             why: self.why.clone(),
             inputs: self.hash.clone(),
+            data: self.data.clone(),
         }
     }
 
