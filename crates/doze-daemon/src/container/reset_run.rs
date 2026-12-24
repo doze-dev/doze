@@ -9,7 +9,7 @@
 //! block's only while its container is there, and doze makes that again by itself when the block changes.
 
 use super::engine::{all_volumes, connect_within, inspect, said};
-use super::reset::{Found, Has, NotReset, Refusal, never_ran, sort};
+use super::reset::{Found, Has, NotReset, Refusal, never_ran, sort, sort_owed};
 use super::{ContainerPlanner, STOP_GRACE_SECS};
 use crate::reset_note::Owed;
 use doze_containers_client::Client;
@@ -18,9 +18,9 @@ use doze_containers_proto::control::Op;
 
 impl ContainerPlanner {
     /// What a reset would delete and leave now; it changes nothing and wakes nothing. `owed`: what a reset cut short
-    /// still has to delete. `Err`: why a reset would delete nothing.
-    pub(crate) fn reset_plan(&self, owed: &Owed) -> Result<Found, String> {
-        self.look(owed, true).map(|(_, found)| found)
+    /// still has to delete; `shared`: see `look`. `Err`: why a reset would delete nothing.
+    pub(crate) fn reset_plan(&self, owed: &Owed, shared: bool) -> Result<Found, String> {
+        self.look(owed, shared).map(|(_, found)| found)
     }
 
     /// A person agreed to lose these: the unnamed volumes among them are the block's though their container has gone.
@@ -28,14 +28,14 @@ impl ContainerPlanner {
         names.clone_into(&mut crate::lock(&self.agreed));
     }
 
-    /// `asked_now`: a person asks, so another project that shares it all refuses the reset. One that was agreed to
-    /// before is finished whoever has come since: nothing of theirs can have started on it (`crate::reset_note`).
-    fn look(&self, owed: &Owed, asked_now: bool) -> Result<(Client, Found), String> {
+    /// `shared`: another project that shares it all refuses the reset. One that was agreed to here before is finished
+    /// whoever has come since: nothing of theirs can have started on it (`crate::reset_note`).
+    fn look(&self, owed: &Owed, shared: bool) -> Result<(Client, Found), String> {
         if let Some(why) = self.uninstalled() {
             return Err(why);
         }
-        let shared = || super::namesake::refusal(&self.home, &self.dir, &self.want);
-        if let Some(why) = asked_now.then(shared).flatten() {
+        let theirs = || super::namesake::refusal(&self.home, &self.dir, &self.want);
+        if let Some(why) = shared.then(theirs).flatten() {
             return Err(why);
         }
         let mut owed = owed.clone();
@@ -43,7 +43,9 @@ impl ContainerPlanner {
             .extend(crate::lock(&self.agreed).iter().cloned());
         let mut c = connect_within(&self.socket, self.says_within)?;
         let making = self.prepared().is_none();
-        let has = self.has(&mut c, &owed)?;
+        let its = &self.want.container;
+        let named = owed.containers.iter().filter(|n| *n != its);
+        let has = has(&mut c, [its].into_iter().chain(named))?;
         match sort(&self.want, &has, &owed) {
             Ok(mut found) => {
                 found.fresh = never_ran(&self.want, &has, &crate::lock(&self.made), making);
@@ -53,33 +55,38 @@ impl ContainerPlanner {
         }
     }
 
-    /// What the engine has: its volumes, the block's container, and any other that `owed` names.
-    fn has(&self, c: &mut Client, owed: &Owed) -> Result<Has, String> {
-        let mut containers = Vec::new();
-        let its = &self.want.container;
-        let named = owed.containers.iter().filter(|n| *n != its);
-        for name in [its].into_iter().chain(named) {
-            containers.extend(inspect(c, name)?);
-        }
-        Ok(Has {
-            volumes: all_volumes(c)?,
-            containers,
-        })
+    /// Deletes what a reset still `owed` when the stack had another name, and nothing else: what the block has under its
+    /// name now is not looked at, and may run.
+    pub(crate) fn reset_old_name(&self, owed: &Owed) -> Result<Found, NotReset> {
+        let look = || {
+            if let Some(why) = self.uninstalled() {
+                return Err(why);
+            }
+            let mut c = connect_within(&self.socket, self.says_within)?;
+            let has = has(&mut c, owed.containers.iter())?;
+            match sort_owed(&self.want, &has, owed) {
+                Ok(found) => Ok((c, found)),
+                Err(refusal) => Err(refused(&mut c, &refusal)),
+            }
+        };
+        let (mut c, found) = look().map_err(NotReset::midway)?;
+        delete(&mut c, &found).map_err(NotReset::midway)?;
+        Ok(found)
     }
 
     /// Deletes the container and the volumes that are the block's, and answers what went and what was left. `begin` is
     /// given what was found, may refuse it, writes the record of the reset and tells the tasks; nothing is deleted before
-    /// it, and nothing when it fails. `asked_now`: see `look`. Nothing can make the container ready meanwhile, and the next start makes it, and
+    /// it, and nothing when it fails. `shared`: see `look`. Nothing can make the container ready meanwhile, and the next start makes it, and
     /// its volumes, new.
     pub(crate) fn reset(
         &self,
         owed: &Owed,
-        asked_now: bool,
+        shared: bool,
         begin: &mut dyn FnMut(&Found) -> Result<(), String>,
     ) -> Result<Found, NotReset> {
         // Held to the end: `prepare` waits here, and one that was making the container ends first.
         let _held = crate::lock(&self.work);
-        let (mut c, found) = self.look(owed, asked_now).map_err(NotReset::before)?;
+        let (mut c, found) = self.look(owed, shared).map_err(NotReset::before)?;
         begin(&found).map_err(NotReset::before)?;
         *crate::lock(&self.ready) = None;
         crate::lock(&self.made).clear();
@@ -88,6 +95,18 @@ impl ContainerPlanner {
         crate::lock(&self.agreed).clear();
         Ok(found)
     }
+}
+
+/// What the engine has: its volumes, and the containers `named`.
+fn has<'a>(c: &mut Client, named: impl Iterator<Item = &'a String>) -> Result<Has, String> {
+    let mut containers = Vec::new();
+    for name in named {
+        containers.extend(inspect(c, name)?);
+    }
+    Ok(Has {
+        volumes: all_volumes(c)?,
+        containers,
+    })
 }
 
 /// Each container stopped and removed, then its volumes, then a look that they are gone.

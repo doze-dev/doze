@@ -51,7 +51,7 @@
 //! | it was committed and cloned to another machine      | nothing: there is no record                                |
 //! | doze.hcl has no such block (another branch)         | nothing, until the block is back; then the rest            |
 //! | the block is a module or an app now                 | deletes the folder; the record keeps the container until the block is one again |
-//! | the stack has another name                          | deletes the rest, under the names it was made with         |
+//! | the stack has another name (another branch)         | deletes what the record names, and nothing the block has under its name now, which it starts on meanwhile |
 //! | the project is gone, and nothing has its container  | nothing: no daemon asks for it                             |
 //! | the record does not read                            | deletes nothing: the container waits until a person asks for the reset again |
 //! | a mark an older doze wrote                          | deletes the folder beside it, as that doze did             |
@@ -110,7 +110,7 @@ pub(crate) struct Record {
     pub(crate) owed: Owed,
 }
 
-/// What is owed of one block.
+/// What is owed of one block, and in the way of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Owing {
     /// The mark beside its data folder; `Some(false)`: it may have come with a copy of the project.
@@ -127,8 +127,20 @@ impl Owing {
 
     /// The daemon may finish it by itself: the person asked for it here.
     pub(crate) fn may_finish(&self) -> bool {
+        self.mark != Some(false) && (self.record.is_none() || self.asked_here())
+    }
+
+    /// It has a record, and a person asked for that reset in this project. No other project shares the container, or that
+    /// reset had been refused, and none has started on it since.
+    pub(crate) fn asked_here(&self) -> bool {
         let ours = |r: &Record| matches!(r.whose, Whose::Ours | Whose::Successor);
-        self.mark != Some(false) && self.record.as_ref().is_none_or(ours)
+        self.record.as_ref().is_some_and(ours)
+    }
+
+    /// Why no reset can write its record: a folder has its name.
+    pub(crate) fn no_place(&self) -> Option<String> {
+        let path = &self.record.as_ref()?.path;
+        path.is_dir().then(|| no_file(path))
     }
 }
 
@@ -207,12 +219,32 @@ impl Place {
         // One that cannot be looked at may be there.
         let mark = self.mark(block).try_exists().unwrap_or(true);
         let all = self.all_records(container);
-        let ours = all.iter().find(|r| r.of(&self.project, block));
-        let its = || container.and_then(|c| all.iter().find(|r| r.stops(c)));
+        let of_what_it_was = || {
+            let data = self.data(block);
+            let its = || all.iter().filter(|r| r.of(&self.project, block));
+            let folder = its().find(|r| r.owed.folders.contains(&data));
+            folder.or_else(|| its().next())
+        };
+        let record = match container {
+            Some(c) => all.iter().find(|r| r.stops(c)),
+            None => of_what_it_was(),
+        };
         Owing {
             mark: mark.then(|| !self.travels(&self.clusters)),
-            record: ours.or_else(its).map(|r| self.seen(r)),
+            record: record.map(|r| self.seen(r)),
         }
+    }
+
+    /// The resets that this project asked for of the containers `block` had, but for the one it has now
+    /// (`container`; `None`: it is none now). They are in the way of nothing of that one's.
+    pub(crate) fn of_old_names(&self, block: &str, container: Option<&str>) -> Vec<Record> {
+        let all = self.all_records(None);
+        let old = all
+            .iter()
+            .filter(|r| r.of(&self.project, block) && !container.is_some_and(|c| r.stops(c)));
+        old.map(|r| self.seen(r))
+            .filter(|r| r.whose == Whose::Ours)
+            .collect()
     }
 
     fn seen(&self, r: &Written) -> Record {
@@ -314,13 +346,9 @@ impl Written {
         asked.is_some_and(|(p, b)| b == block && real(p) == real(project))
     }
 
-    /// It is in the way of `container`: that is what it is called, or the block's container under a stack name it had.
+    /// It is in the way of `container`: that is what it is called.
     fn stops(&self, container: &str) -> bool {
         self.path.file_stem().is_some_and(|s| s == container)
-            || self.asked.as_ref().is_some_and(|(_, block)| {
-                let mut stacks = self.owed.stacks.iter();
-                stacks.any(|s| crate::container::name_of(s, block) == container)
-            })
     }
 }
 
@@ -348,8 +376,12 @@ fn why(owing: &Owing, block: &str) -> String {
     let copy = "what says so is in this project's folder, so it may have come with a copy";
     match owing.record.as_ref().map(|r| (&r.whose, &r.path)) {
         Some((Whose::Another(folder), _)) => format!(
-            "a reset of its container, which the project in {} asked for, is not finished, and nothing starts on what is left of its data: start doze there, which finishes it. If that project has run under another stack name since, `doze reset {block}` here finishes it",
+            "a reset of its container, which the project in {} asked for, is not finished, and nothing starts on what is left of its data: start doze there (`doze up`), which finishes it. When it does not, because the project there has another stack name by now or is another project, `doze reset {block}` here finishes it",
             folder.display()
+        ),
+        Some((Whose::Unread, path)) if path.is_dir() => format!(
+            "{half}: {}, then run `doze reset {block}`, which shows first what it deletes",
+            no_file(path)
         ),
         Some((Whose::Unread, path)) => format!(
             "{half}: {} says what was to be deleted, and does not read: {finish}, and shows first what it deletes",
@@ -359,6 +391,13 @@ fn why(owing: &Owing, block: &str) -> String {
         None if owing.mark == Some(false) => format!("{half}: {copy}: {finish}"),
         _ => format!("{half}: {finish}"),
     }
+}
+
+fn no_file(path: &Path) -> String {
+    format!(
+        "{} is a folder, where doze writes a file that says what a reset deletes: move it away, for doze did not make it",
+        path.display()
+    )
 }
 
 /// A project's folder as another project can know it: doze.hcl may be named from inside it.

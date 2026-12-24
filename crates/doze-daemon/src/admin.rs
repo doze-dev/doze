@@ -457,6 +457,9 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
     if name.is_empty() {
         return failed("migrate needs an instance name".into(), "");
     }
+    if let Some(why) = half_reset(d, name) {
+        return failed(format!("{name} is not migrated: {why}"), "");
+    }
     let engine = d.label(name).map(|l| l.engine).unwrap_or_default();
     let none = || {
         failed(
@@ -471,9 +474,6 @@ pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
         Ok(None) => return none(),
         Err(r) => return *r,
     };
-    if let Some(why) = half_reset(d, name) {
-        return failed(format!("{name} is not migrated: {why}"), "");
-    }
     match mi.has_migrate().await {
         Ok(true) => {}
         Ok(false) => return none(),

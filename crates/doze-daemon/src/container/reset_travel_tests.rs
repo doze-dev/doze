@@ -266,6 +266,223 @@ async fn a_block_that_is_away_for_a_while_is_finished_when_it_is_back() {
     assert_eq!(removed(&fake), ["shop-db-data"]);
 }
 
+/// The project on another branch, whose doze.hcl gives the stack the name `next`.
+fn on_next(s: &Scratch) -> (Daemon, Engine, Arc<ContainerPlanner>) {
+    daemon(&s.0, &DB.replace("\"shop\"", "\"next\""))
+}
+
+/// An engine that has db under both stack names, with rows in both volumes, for so many looks; `after`: what is left of the volumes.
+fn both_names(s: &Scratch, looks: usize, after: &[&str]) -> FakeEngine {
+    let its = |stack: &str| serde_json::json!({"dev.doze.stack": stack, "dev.doze.block": "db"});
+    let had = |stack: &str, id: &str| volume(&format!("{stack}-db-data"), its(stack), &[id]);
+    let named = |stack: &str, id: &str| {
+        let name = format!("{stack}-db");
+        serde_json::json!({"on": "container.inspect", "repeat": true, "when": {"container": name},
+            "frames": [made(id, &name, &its(stack))]})
+        .to_string()
+    };
+    let all = [("shop", OURS), ("next", OTHER)];
+    let left: Vec<_> = all.iter().filter(|(s, _)| after.contains(s)).collect();
+    let left: Vec<_> = left.iter().map(|(s, id)| had(s, id)).collect();
+    let mut lines = vec![named("shop", OURS), named("next", OTHER)];
+    let look = on("volume.list", &volumes(&all.map(|(s, id)| had(s, id))));
+    lines.extend(std::iter::repeat_n(look, looks));
+    lines.extend([
+        always("volume.list", &volumes(&left)),
+        always("container.stop", &done()),
+        always("container.remove", &done()),
+        always("volume.remove", &done()),
+    ]);
+    start(&s.0, &lines)
+}
+
+/// A reset cut short on one branch, and the other has db under its own stack name, with rows: what the reset names goes,
+/// and nothing else; db starts on what it has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_branch_keeps_its_own_data_and_finishes_the_reset_of_the_first() {
+    let s = Scratch::new("travelnext");
+    let first = cut(&s);
+    let (d, e, p) = on_next(&s);
+    assert_eq!(p.want.container, "next-db");
+    assert_eq!(p.blocked(), None, "its own data is whole");
+    let fake = both_names(&s, 1, &["next"]);
+    let said = started(&e, Some(&p)).await;
+    assert!(
+        said.len() == 2 && said[1].contains("deleted container shop-db"),
+        "{said:?}"
+    );
+    assert!(said[1].contains("what it has as next stays"), "{said:?}");
+    assert_eq!(removed(&fake), ["shop-db-data"]);
+    let gone = asked(&fake, "container.remove");
+    assert!(gone.len() == 1 && gone[0]["container"] == OURS, "{gone:?}");
+    assert!(!note(&first).exists() && !e.get("db").unwrap().off);
+    // Back on the first branch db is new, so its tasks run again.
+    assert_eq!(stale(&e), "db's data is new");
+    drop(fake);
+    let _fake = both_names(&s, 1, &["next"]);
+    let plan = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
+    let names: Vec<_> = plan.deletes.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["next-db", "next-db-data"]);
+}
+
+/// The same, and it cannot be finished: db starts all the same, a reset of it deletes its own alone, and what is owed stays
+/// written down. Its tasks are told once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_the_first_branch_owes_is_never_in_the_way_of_another() {
+    let s = Scratch::new("travelnextfails");
+    let first = cut(&s);
+    let (d, e, p) = on_next(&s);
+    for again in [false, true] {
+        let said = started(&e, Some(&p)).await;
+        assert!(said[1].contains("could not be finished"), "{said:?}");
+        assert!(said[1].contains("tries again"), "{said:?}");
+        assert!(!said[1].contains("doze reset"), "{said:?}");
+        assert_eq!(stale(&e), if again { "" } else { "db's data is new" });
+        ran(&e, "migrate");
+        assert!(p.blocked().is_none() && !e.get("db").unwrap().off);
+    }
+    let fake = both_names(&s, 2, &["shop"]);
+    let r = admin::reset(&d, "db", agreed(&["next-db", "next-db-data"])).await;
+    assert!(r.ok, "{}", r.error);
+    assert_eq!(removed(&fake), ["next-db-data"]);
+    let left = still_owed(&first).unwrap();
+    assert_eq!(left.volumes, ["shop-db-data"]);
+    assert!(left.folders.is_empty(), "it is another branch's too");
+    assert!(planner(&s.0, DB).blocked().is_some(), "on the first branch");
+}
+
+/// The engine says nothing: the stack starts after the bound, and db with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slow_reset_of_the_first_branch_does_not_hold_db_on_another() {
+    let s = Scratch::new("travelnextslow");
+    let _first = cut(&s);
+    let (d, e, p) = on_next(&s);
+    std::fs::create_dir_all(s.0.join("run")).unwrap();
+    let silent = std::os::unix::net::UnixListener::bind(s.0.join("run/engine.sock")).unwrap();
+    let mut said = Vec::new();
+    let all = std::slice::from_ref(&p);
+    let left = owed::finish(&e, all, QUICK, &mut |l| said.push(l)).await;
+    assert_eq!(left.len(), 1);
+    owed::hold(&d, left);
+    assert!(
+        said.last().unwrap().contains("db starts meanwhile"),
+        "{said:?}"
+    );
+    assert!(!e.get("db").unwrap().off && d.claim("db", "reset").is_ok());
+    drop(silent);
+}
+
+/// A project was moved, and another one lies where it was. The words say what to do, and it works: that one is started,
+/// which gives it a stack name of its own here, and the moved one can be reset.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_moved_project_gets_past_a_stranger_in_its_old_place() {
+    let s = Scratch::new("travelstranger");
+    let first = cut(&s);
+    let had = first.stack().cluster_dir("db");
+    let shop = s.0.join("shop");
+    let started_as = |name: &str| {
+        doze_projects::update(&s.0.join("home/projects/shop"), |r| {
+            r.config = shop.join("doze.hcl").to_string_lossy().into_owned();
+            r.name = name.into();
+        })
+        .unwrap();
+    };
+    started_as("shop");
+    std::fs::rename(&shop, s.0.join("moved")).unwrap();
+    std::fs::create_dir_all(&shop).unwrap();
+    std::fs::write(shop.join("doze.hcl"), "stack = \"stranger\"\n").unwrap();
+    let (d, _e, p) = daemon_in(&s.0, "moved", DB);
+    let why = p.blocked().unwrap();
+    assert!(
+        why.contains(&format!("in {} asked", shop.display())),
+        "{why}"
+    );
+    assert!(why.contains("start doze there (`doze up`)"), "{why}");
+    assert!(why.contains("`doze reset db` here finishes it"), "{why}");
+    started_as("stranger");
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let mut all = listed().unwrap();
+    all.push(had.to_string_lossy().into_owned());
+    let r = admin::reset(&d, "db", Some(all)).await;
+    assert!(r.ok && p.blocked().is_none(), "{}", r.error);
+}
+
+/// The project's own reset failed, then a copy of it was started: the same words finish it, the copy or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_started_since_is_not_in_the_way_of_the_projects_own_reset() {
+    let s = Scratch::new("travelcircle");
+    let (d, e, p) = daemon(&s.0, DB);
+    std::fs::write(s.0.join("shop/doze.hcl"), DB).unwrap();
+    let failing = start(
+        &s.0,
+        &[
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            always("volume.list", &volumes(&[data(&[OURS])])),
+            always("container.stop", &fault("internal", "gone")),
+        ],
+    );
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(r.error.contains("run `doze reset db` again"), "{}", r.error);
+    drop(failing);
+    copy(&s.0.join("shop"), &s.0.join("copy"));
+    doze_projects::update(&s.0.join("home/projects/copy"), |r| {
+        r.config = s.0.join("copy/doze.hcl").to_string_lossy().into_owned();
+        r.name = "shop".into();
+    })
+    .unwrap();
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(r.ok, "{}", r.error);
+    assert!(p.blocked().is_none() && !note(&e).exists());
+    assert!(!e.get("db").unwrap().off);
+}
+
+/// A folder where the record would be: nothing can be written down, so nothing goes, and the words are the way out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_in_the_place_of_the_record_is_said_with_the_way_out() {
+    let s = Scratch::new("travelfolder");
+    let (d, e, p) = daemon(&s.0, DB);
+    std::fs::create_dir_all(note(&e)).unwrap();
+    let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let why = p.blocked().unwrap();
+    let plan = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
+    let r = admin::reset(&d, "db", listed()).await;
+    for said in [&why, &plan.refused, &r.error] {
+        assert!(
+            said.contains("is a folder") && said.contains("move it away"),
+            "{said}"
+        );
+    }
+    assert!(!r.ok && !fake.ops().iter().any(|o| o.ends_with("remove")));
+    std::fs::rename(note(&e), s.0.join("away")).unwrap();
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(r.ok && !e.get("db").unwrap().off, "{}", r.error);
+}
+
+/// A reset asked for again that fails before it deletes anything is still half done, by the one before it: db stays off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_half_done_reset_stays_that_when_the_next_one_cannot_begin() {
+    let s = Scratch::new("travelstill");
+    let (d, e, _p) = daemon(&s.0, DB);
+    half_done(&e, &owes(&e));
+    let _fake = start(
+        &s.0,
+        &[
+            // The look before db is stopped, and no other.
+            on("container.inspect", &made(OURS, "shop-db", &ours())),
+            always("container.inspect", &fault("internal", "no more")),
+            always("volume.list", &volumes(&[data(&[OURS])])),
+        ],
+    );
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(r.error.contains("no more"), "{}", r.error);
+    assert!(r.error.contains("stays turned off"), "{}", r.error);
+    assert!(
+        e.get("db").unwrap().off,
+        "it is back in the run, half deleted"
+    );
+}
+
 /// What was agreed to is not known, so a person is asked: the plan lists what is there, and the reset clears it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_record_that_does_not_read_deletes_nothing_until_a_person_is_asked() {
@@ -415,6 +632,8 @@ async fn nothing_starts_on_a_half_deleted_folder_whatever_it_is() {
         let on = unary::off(&d, "db", false).await.unwrap_err().to_string();
         assert!(on.contains("`doze reset db` finishes it"), "{on}");
         assert!(unary::wake(&d, "db").await.is_err());
+        let moved = admin::migrate(&d, "db").await.error;
+        assert!(moved.contains("not migrated: a reset of it"), "{moved}");
         if last == "off" {
             unary::off(&d, "db", true).await.unwrap();
         }
@@ -517,7 +736,7 @@ fn many_unfinished_resets_take_one_thread() {
         })
     });
     std::fs::create_dir_all(s.0.join("run")).unwrap();
-    let _silent = std::os::unix::net::UnixListener::bind(s.0.join("run/engine.sock")).unwrap();
+    let silent = std::os::unix::net::UnixListener::bind(s.0.join("run/engine.sock")).unwrap();
     rt.block_on(async {
         let mut b = Engine::builder("shop", &cfg.data_dir)
             .home(&cfg.home)
@@ -549,7 +768,9 @@ fn many_unfinished_resets_take_one_thread() {
             assert!(said.expect("it waited").unwrap().is_err());
         }
     });
-    rt.shutdown_background();
+    // Nothing answers any more, so the work ends, and nothing of it is written once the folder is gone.
+    drop(silent);
+    rt.shutdown_timeout(std::time::Duration::from_secs(20));
 }
 
 /// `seed` filled db through an app: it stays done, and the plan, the question and the line after name it with its command.

@@ -67,7 +67,7 @@ fn to_reset(dir: &Path, container: &Value, had: &[Value]) -> FakeEngine {
 fn plan_offline(dir: &Path, engine: FakeEngine) -> Option<Vec<String>> {
     let p = planner(dir, DB);
     let owed = p.place.owing("db", Some("shop-db")).owed();
-    let found = p.reset_plan(&owed).unwrap();
+    let found = p.reset_plan(&owed, true).unwrap();
     drop(engine);
     Some(found.deletes.iter().map(|i| i.name.clone()).collect())
 }

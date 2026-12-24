@@ -81,9 +81,12 @@ fn a_record_is_the_projects_that_asked_until_that_one_is_gone() {
     let whose = |p: &Place, c: &str| p.owing("db", Some(c)).record.map(|r| r.whose);
     assert_eq!(whose(&a, "shop-db"), Some(Whose::Ours));
     assert_eq!(whose(&b, "shop-db"), Some(Whose::Another(d.join("a"))));
-    // Renamed since: a's by who asked. The name it has now is another's to have.
-    assert_eq!(whose(&a, "store-db"), Some(Whose::Ours));
-    assert_eq!(whose(&b, "store-db"), None);
+    // Renamed since: a's to finish by who asked, and in the way of nothing that has another name.
+    assert_eq!(whose(&a, "store-db"), None);
+    assert_eq!(a.barred("db", Some("store-db")), None);
+    let old = |p: &Place, c: &str| p.of_old_names("db", Some(c)).len();
+    assert_eq!((old(&a, "store-db"), old(&a, "shop-db")), (1, 0));
+    assert_eq!(old(&b, "store-db"), 0);
     assert!(!b.owing("db", Some("shop-db")).may_finish());
     std::fs::rename(d.join("a"), d.join("c")).unwrap();
     assert_eq!(whose(&b, "shop-db"), Some(Whose::Successor));

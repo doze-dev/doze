@@ -83,7 +83,10 @@ fn of_container(block: &ContainerPlanner, place: &Place, tasks: &Result<Tasks, S
     };
     let want = block.want();
     let owing = place.owing(&want.block, Some(&want.container));
-    match block.reset_plan(&owing.owed()) {
+    if let Some(why) = owing.no_place() {
+        return refused(why).into();
+    }
+    match block.reset_plan(&owing.owed(), !owing.asked_here()) {
         Ok(found) => {
             let fresh = found.fresh.clone();
             let mut view = view(found);

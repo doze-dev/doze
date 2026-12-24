@@ -20,8 +20,9 @@
 //! alone; its name says the block, except where two blocks of the stack spell the same one (`a-b` with `c`, `a` with
 //! `b-c`), and then it is left.
 //!
-//! A reset cut short may be finished after the stack was renamed. What its record names is judged by the names it was made
-//! under, which the record holds; what is there still and is not the block's to delete is left, and said.
+//! A reset cut short may be finished after the stack was renamed ([`sort_owed`]). Only what its record names goes, judged
+//! by the stack name it was made under, which the record holds; what is there still and is not the block's to delete is
+//! left, and said. What the block has under its new name is none of that reset's.
 
 use super::request::{BLOCK_LABEL, STACK_LABEL, Want};
 use crate::reset_note::Owed;
@@ -156,6 +157,28 @@ pub(super) fn sort(want: &Want, has: &Has, owed: &Owed) -> Result<Found, Refusal
     Ok(s.out)
 }
 
+/// The same of what a reset still `owed` when the stack had another name, and of nothing else the block has.
+pub(super) fn sort_owed(want: &Want, has: &Has, owed: &Owed) -> Result<Found, Refusal> {
+    let mut s = Sorting {
+        want,
+        has,
+        owed,
+        out: Found::default(),
+    };
+    for c in &has.containers {
+        match s.owed_to(&c.request.labels, &c.name) {
+            Ok(()) => s.goes(c),
+            Err(why) => s.leave("container", &c.name, why),
+        }
+    }
+    let named = |v: &&VolumeView| !v.anonymous && owed.volumes.contains(&v.name);
+    for v in has.volumes.iter().filter(named) {
+        s.owed_volume(v, "")?;
+    }
+    s.unnamed_volumes()?;
+    Ok(s.out)
+}
+
 struct Sorting<'a> {
     want: &'a Want,
     has: &'a Has,
@@ -190,13 +213,16 @@ impl Sorting<'_> {
                 self.leave("container", &c.name, why);
                 continue;
             }
-            self.out.containers.push((c.id.clone(), c.name.clone()));
-            self.out
-                .deletes
-                .push(ResetItemView::new("container", &c.name));
-            self.out.owed.containers.push(c.name.clone());
+            self.goes(c);
         }
         Ok(())
+    }
+
+    fn goes(&mut self, c: &ContainerView) {
+        self.out.containers.push((c.id.clone(), c.name.clone()));
+        let item = ResetItemView::new("container", &c.name);
+        self.out.deletes.push(item);
+        self.out.owed.containers.push(c.name.clone());
     }
 
     /// The volumes the block names. `true`: one it writes to is left.
@@ -227,10 +253,7 @@ impl Sorting<'_> {
             if made_by(&v.labels, self.want) {
                 self.take(v, "doze.hcl no longer names it")?;
             } else if self.owed.volumes.contains(&v.name) {
-                match self.owed_to(&v.labels, &v.name) {
-                    Ok(()) => self.take(v, "it is of a reset that was not finished")?,
-                    Err(why) => self.leave("volume", &v.name, why),
-                }
+                self.owed_volume(v, "it is of a reset that was not finished")?;
             } else if self.may_be_its(v) {
                 self.leave(
                     "volume",
@@ -238,6 +261,15 @@ impl Sorting<'_> {
                     "it does not say which block it was made for, and doze.hcl names it nowhere",
                 );
             }
+        }
+        Ok(())
+    }
+
+    /// `v`, which an earlier reset owes; `why`: what to say of it when it goes.
+    fn owed_volume(&mut self, v: &VolumeView, why: &str) -> Result<(), Refusal> {
+        match self.owed_to(&v.labels, &v.name) {
+            Ok(()) => self.take(v, why)?,
+            Err(why) => self.leave("volume", &v.name, why),
         }
         Ok(())
     }

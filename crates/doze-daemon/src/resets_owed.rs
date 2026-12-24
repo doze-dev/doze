@@ -7,12 +7,13 @@
 
 use crate::Daemon;
 use crate::admin::not_reset;
-use crate::container::ContainerPlanner;
 use crate::container::reset::NotReset;
+use crate::container::{ContainerPlanner, Want};
 use crate::reset_note::{Place, Record, Whose};
-use crate::wipe::Wipe;
+use crate::wipe::{UnderOldName, Wipe};
 use doze_control::ResetView;
 use doze_engine::Engine;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -34,6 +35,7 @@ pub(crate) const START: Pace = Pace {
 /// A reset being finished behind the daemon.
 pub(crate) struct Unfinished {
     name: String,
+    old_name: bool,
     /// Hears how it ended; nothing when the work ended without a word.
     ended: oneshot::Receiver<Finished>,
 }
@@ -46,6 +48,9 @@ struct Job {
     name: String,
     block: Option<Arc<ContainerPlanner>>,
     agreed: Vec<String>,
+    /// The record of a reset asked for while the stack had another name. The block has another container now, which may
+    /// start and run meanwhile.
+    old_name: Option<PathBuf>,
     /// The containers engine has to be asked.
     asks_engine: bool,
 }
@@ -85,8 +90,15 @@ pub(crate) async fn finish(
                 owed.push(job);
             }
         }
+        for job in block.map(|p| under_old_names(e, p)).into_iter().flatten() {
+            say(format!(
+                "finishing the reset of {:?} that was asked for while the stack had another name",
+                inst.name
+            ));
+            owed.push(job);
+        }
     }
-    owed.sort_by_key(|j| j.asks_engine);
+    owed.sort_by_key(|j| (j.asks_engine, j.old_name.is_some()));
     let jobs = work_through(e, owed);
     let from = Instant::now();
     let (end, mut next) = (from + pace.within, from + pace.say_every);
@@ -96,16 +108,11 @@ pub(crate) async fn finish(
             tokio::select! {
                 biased;
                 done = &mut u.ended => {
-                    ended(e, &u.name, done, say).await;
+                    ended(e, &u, done, say).await;
                     break;
                 }
                 () = tokio::time::sleep_until(end) => {
-                    let _ = e.set_off(&u.name, true).await;
-                    say(format!(
-                        "the reset of {:?} is not finished after {}s: the rest of the stack starts without it, and it stays turned off until the reset ends",
-                        u.name,
-                        pace.within.as_secs()
-                    ));
+                    say(late(e, &u, pace.within).await);
                     left.push(u);
                     break;
                 }
@@ -121,6 +128,20 @@ pub(crate) async fn finish(
         }
     }
     left
+}
+
+/// What is said of `u` at the bound: its instance is turned off for it, unless it is no work on what that has now.
+async fn late(e: &Engine, u: &Unfinished, within: Duration) -> String {
+    let (name, secs) = (&u.name, within.as_secs());
+    if u.old_name {
+        return format!(
+            "the reset of {name:?} under the stack's other name is not finished after {secs}s: {name} starts meanwhile, on what it has now"
+        );
+    }
+    let _ = e.set_off(name, true).await;
+    format!(
+        "the reset of {name:?} is not finished after {secs}s: the rest of the stack starts without it, and it stays turned off until the reset ends"
+    )
 }
 
 /// What is owed of one instance.
@@ -149,8 +170,22 @@ fn look(e: &Engine, name: &str, block: Option<&Arc<ContainerPlanner>>) -> Look {
         name: name.to_owned(),
         block: block.cloned(),
         agreed: place.agreed(&owing, name),
+        old_name: None,
         asks_engine: block.is_some() && owing.record.is_some(),
     })
+}
+
+fn under_old_names(e: &Engine, block: &Arc<ContainerPlanner>) -> Vec<Job> {
+    let want = block.want();
+    let all = Place::of(&e.stack()).of_old_names(&want.block, Some(&want.container));
+    let job = |r: Record| Job {
+        name: want.block.clone(),
+        block: Some(block.clone()),
+        agreed: Vec::new(),
+        old_name: Some(r.path),
+        asks_engine: true,
+    };
+    all.into_iter().map(job).collect()
 }
 
 /// Does `jobs` in their order, on a thread of their own.
@@ -159,8 +194,11 @@ fn work_through(e: &Engine, jobs: Vec<Job>) -> Vec<Unfinished> {
     let mut todo = Vec::new();
     for job in jobs {
         let (tell, ended) = oneshot::channel();
-        let name = job.name.clone();
-        all.push(Unfinished { name, ended });
+        all.push(Unfinished {
+            name: job.name.clone(),
+            old_name: job.old_name.is_some(),
+            ended,
+        });
         todo.push((job, tell));
     }
     if !todo.is_empty() {
@@ -175,6 +213,15 @@ fn work_through(e: &Engine, jobs: Vec<Job>) -> Vec<Unfinished> {
 }
 
 fn done(e: &Engine, job: &Job) -> Finished {
+    if let (Some(path), Some(p)) = (&job.old_name, &job.block) {
+        let its = UnderOldName {
+            engine: e,
+            name: &job.name,
+            container: p,
+            path,
+        };
+        return Ok(under_old_name(its.run()?, p.want()));
+    }
     let wipe = Wipe {
         engine: e,
         name: &job.name,
@@ -203,18 +250,51 @@ fn no_container(did: &ResetView) -> String {
     )
 }
 
+/// Of a reset under another stack name: what went, and that the block's own data did not.
+fn under_old_name(did: Option<ResetView>, now: &Want) -> String {
+    let did = did.unwrap_or_default().words();
+    let deleted = match did.deletes_said(None) {
+        none if none.is_empty() => "nothing of it was there any more".to_owned(),
+        some => format!("deleted {some}"),
+    };
+    let left = match did.leaves_said(None) {
+        none if none.is_empty() => none,
+        some => format!("; left {some}"),
+    };
+    let again = match did.again.as_slice() {
+        [] => String::new(),
+        [one] => format!("; {one} runs again when it is next needed"),
+        all => format!("; {} run again when they are next needed", all.join(", ")),
+    };
+    format!("{deleted}{left}; what it has as {} stays{again}", now.stack)
+}
+
 /// Says how it ended. `true`: the reset is finished.
 async fn ended(
     e: &Engine,
-    name: &str,
+    u: &Unfinished,
     done: Result<Finished, oneshot::error::RecvError>,
     say: &mut (dyn FnMut(String) + Send),
 ) -> bool {
+    let name = &u.name;
     match done.unwrap_or_else(|err| {
         Err(NotReset::midway(format!(
             "it ended before it was done ({err})"
         )))
     }) {
+        Ok(did) if u.old_name => {
+            say(format!(
+                "finished the reset of {name:?} that was asked for while the stack had another name: {did}"
+            ));
+            true
+        }
+        Err(not) if u.old_name => {
+            say(format!(
+                "the reset of {name:?} that was asked for while the stack had another name could not be finished: {}. What {name} has now is not touched, and it starts; doze tries again at its next start",
+                not.why
+            ));
+            false
+        }
         Ok(did) => {
             say(format!(
                 "finished the reset of {name:?} that an earlier doze daemon was stopped in the middle of: {did}"
@@ -235,14 +315,15 @@ async fn ended(
 /// Holds the name of each reset that is still being finished until it ends: turned on, or reset again, the instance
 /// would run on a folder being deleted. Then it goes back into the run. Before the daemon serves.
 pub(crate) fn hold(d: &Daemon, left: Vec<Unfinished>) {
-    for u in left {
-        let held = d.claim(&u.name, "reset");
+    for mut u in left {
+        // One under another stack name is no work on what the instance has now.
+        let held = (!u.old_name).then(|| d.claim(&u.name, "reset"));
         let e = d.engine().clone();
         tokio::spawn(async move {
             let _held = held;
-            let done = u.ended.await;
+            let done = (&mut u.ended).await;
             let mut say = |line: String| crate::say::say(format_args!("{line}"));
-            if ended(&e, &u.name, done, &mut say).await {
+            if ended(&e, &u, done, &mut say).await && !u.old_name {
                 let _ = e.set_off(&u.name, false).await;
             }
         });

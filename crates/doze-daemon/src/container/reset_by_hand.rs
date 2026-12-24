@@ -516,6 +516,35 @@ async fn finished(s: &Stack) -> Vec<String> {
     said
 }
 
+/// One folder, two branches with a stack name each, and rows in both databases. The reset of the first is cut short; on
+/// the second it is finished, and that one's rows are there; back on the first db is new.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a throwaway containers engine: see the comment"]
+async fn a_branch_with_its_own_stack_name_keeps_its_rows() {
+    let dir = scratch("b");
+    let next = PLAIN.replace("\"resetproof\"", "\"resetnext\"");
+    let n = stack(&dir, &next);
+    n.marked().await;
+    n.e.shutdown().await;
+    half_reset(&dir).await;
+    let n = stack(&dir, &next);
+    assert_eq!(n.p.half_reset(), None);
+    let said = finished(&n).await;
+    assert!(said[1].contains("deleted"), "{said:?}");
+    assert!(!said[1].contains("resetnext-db"), "{said:?}");
+    let left = names(&n.p);
+    assert!(!left.contains(&"resetproof-db-data".to_owned()), "{left:?}");
+    n.has_its_row().await;
+    n.e.shutdown().await;
+    let s = stack(&dir, PLAIN);
+    s.is_new().await;
+    s.e.shutdown().await;
+    assert!(yes(&s.d).await.ok);
+    let n = stack(&dir, &next);
+    assert!(yes(&n.d).await.ok);
+    remove(&dir);
+}
+
 /// A project is copied, and then moved, with a reset of its database half done. The copy deletes nothing and starts
 /// nothing, and works by itself once the project that asked has finished; the moved one finishes it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
