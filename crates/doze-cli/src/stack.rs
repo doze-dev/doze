@@ -86,6 +86,15 @@ impl Stack {
         doze_daemon::ctl::RunDir::of(self.key.dir())
     }
 
+    /// Refused when no daemon could serve this stack: the way out is a shorter folder, and never a bug report.
+    pub(crate) fn fits(&self) -> Result<(), Diagnostic> {
+        let Some(why) = self.run_dir().too_long() else {
+            return Ok(());
+        };
+        let fix = "write data_dir = \"/a/short/folder\" in doze.hcl, or set DOZE_HOME to a shorter folder, or give the project's folder a shorter name";
+        Err(Diagnostic::new(ids::DAEMON_REFUSED, why).fix(fix))
+    }
+
     fn client(&self, timeout: Duration) -> Client {
         Client::socket(self.key.socket())
             .named("cli")

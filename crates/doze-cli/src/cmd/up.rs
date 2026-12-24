@@ -46,6 +46,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
     crate::shared::can_start(&cfg)?;
+    stack.fits()?;
     // A container that starts without what it needs is said before anything starts (doze lint says it too).
     for w in cfg.start_warnings.iter().cloned() {
         notices.add(w);
@@ -226,6 +227,7 @@ pub(crate) fn start_for_spawned(
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
+    stack.fits()?;
     let _lock = stack::lock(ctx, stack)?;
     let (c, spawned) = spawn(ctx, mode, stack)?;
     if spawned && !mode.quiet {

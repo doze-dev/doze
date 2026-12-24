@@ -117,6 +117,36 @@ impl Stack {
     }
 }
 
+/// A stack whose folder leaves no room for a socket's path is told so, with the length and the ways out, before
+/// anything is written or started; what is at fault is no bug of doze's.
+#[cfg(unix)]
+#[test]
+fn a_folder_too_long_for_a_socket_is_said_with_what_to_do() {
+    let s = Stack::new();
+    let long = s.sb.root.join("d".repeat(120));
+    let head = format!("data_dir = \"{}\"\n", long.display());
+    std::fs::write(&s.config, head + &app("api", &s.marker("api"), "one")).unwrap();
+    let len = long.join("run/doze.admin.sock").as_os_str().len();
+    for args in [
+        &["up", "--all"][..],
+        &["up", "--all", "--dry-run"],
+        &["wake", "api"],
+    ] {
+        let r = fixture::run(&s.sb, &s.host, Terminals::default(), false, args);
+        assert_ne!(r.code, 0, "{args:?}");
+        for part in [
+            &format!("is {len} bytes"),
+            "at most",
+            "data_dir",
+            "DOZE_HOME",
+        ] {
+            assert!(r.stderr.contains(part), "{part} is not in {}", r.stderr);
+        }
+        assert!(!r.stderr.contains("doze bug"), "{}", r.stderr);
+    }
+    assert!(!long.exists(), "nothing is made for it");
+}
+
 #[test]
 fn up_restarts_the_daemon_only_when_doze_hcl_changed_and_brings_back_what_was_awake() {
     if !Path::new("/bin/sh").exists() || !setup::sockets() {
