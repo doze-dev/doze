@@ -23,7 +23,8 @@ fn doze(hcl: &str, args: &[&str]) -> Ran {
     fixture::run(&sb, &host, Terminals::default(), false, args)
 }
 
-const DB: &str = "container \"db\" {\n  image  = \"postgres:18\"\n  shared = true\n}\n";
+const DB: &str =
+    "container \"db\" {\n  image  = \"postgres:18\"\n  port   = 5432\n  shared = true\n}\n";
 
 #[test]
 fn it_checks_and_is_listed_with_its_image() {
@@ -42,20 +43,17 @@ fn it_checks_and_is_listed_with_its_image() {
 #[test]
 fn lint_says_what_cannot_be_shared() {
     for (from, to, said) in [
+        ("  port", "  count  = 2\n  port", "count has no place"),
+        ("shared = true", "shared = \"analytics\"", "shared_name"),
         (
-            "shared",
-            "port   = 5432\n  shared",
-            "port has no place beside shared = true",
+            "shared = true",
+            "shared_name = \"analytics\"",
+            "add shared = true, or take shared_name out",
         ),
         (
-            "postgres:18",
-            "postgres",
-            "does not say which version the data is for",
-        ),
-        (
-            "postgres:18",
-            "mysql:8",
-            "It shares postgres (16 and later) and valkey/valkey",
+            "shared = true",
+            "shared = true\n  shared_name = \"My db\"",
+            "a–z, 0–9",
         ),
     ] {
         for args in [&["lint"][..], &["up"], &["up", "--dry-run"]] {
@@ -63,7 +61,6 @@ fn lint_says_what_cannot_be_shared() {
             assert_eq!(r.code, 5, "{args:?}: {}{}", r.stdout, r.stderr);
             let words = r.stderr.split_whitespace().collect::<Vec<_>>().join(" ");
             assert!(words.contains(said), "{args:?}: {said:?} in {}", r.stderr);
-            assert!(words.contains("leave shared out"), "{}", r.stderr);
         }
     }
 }

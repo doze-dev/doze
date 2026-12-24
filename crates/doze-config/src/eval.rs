@@ -12,7 +12,7 @@ use doze_hcl::syntax::Source;
 use doze_hcl::types::Type;
 use hcl_edit::expr::Expression;
 
-/// An expression's value and diagnostics, in `file`. What nobody has answered for is settled (`stand_in`).
+/// An expression's value and diagnostics, in `file`.
 pub(crate) fn eval_expr(
     expr: &Expression,
     src: &Source,
@@ -21,11 +21,6 @@ pub(crate) fn eval_expr(
 ) -> (Value, Diagnostics) {
     let (v, ds) = Evaluator::new(src).eval(expr, ctx);
     let ds = Diagnostics(ds.0.into_iter().map(|d| d.in_file(file)).collect());
-    let v = if ds.has_errors() {
-        v
-    } else {
-        crate::stand_in::settle(v, expr, src, ctx, &Type::Dynamic)
-    };
     (v, hinted(ds, expr, src, ctx))
 }
 
@@ -41,9 +36,7 @@ pub(crate) fn decode(
     ty: &Type,
     nullable: bool,
 ) -> (Value, Diagnostics) {
-    // Only what nobody has answered for is unknown here (`stand_in`).
-    let settle = |v| crate::stand_in::settle(v, attr.expr, attr.src, ctx, ty);
-    let (v, ds) = doze_hcl::decode::value_settled(attr, ctx, ty, nullable, &settle);
+    let (v, ds) = doze_hcl::decode::value(attr, ctx, ty, nullable);
     (v, hinted(ds, attr.expr, attr.src, ctx))
 }
 
