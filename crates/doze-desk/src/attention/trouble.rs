@@ -27,7 +27,11 @@ pub(crate) fn instance_item(
     if !words::troubled(v) {
         return None;
     }
-    if let Some(name) = &v.shared {
+    if let Some(name) = v
+        .shared
+        .as_ref()
+        .filter(|_| words::look(v) != words::Look::Refused)
+    {
         return Some(shared_item(key, v, name));
     }
     let mut it = Item {
@@ -45,6 +49,13 @@ pub(crate) fn instance_item(
         }),
         ..Item::default()
     };
+    if let Some(name) = &v.shared {
+        it.title = format!("{} is without the shared {name}", v.name);
+        words::first_line(&v.last_error).clone_into(&mut it.detail);
+        it.print = format!("refused|{}", it.detail);
+        it.fixes = vec![Fix::new("Show", FixKind::Show).primary()];
+        return Some(it);
+    }
     if let Some(t) = v.task.as_ref().filter(|t| t.outcome == Outcome::Failed) {
         it.kind = "task";
         it.title = format!("{} failed", v.name);

@@ -2,10 +2,10 @@
 {"hold":true}
 {"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T13:04:40Z","kind":"share.new","instance":"analytics","detail":""}}}
 {"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T13:56:40Z","kind":"sleep","instance":"postgres-18","cause":{"kind":"idle"}}}}
-{"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T14:01:39Z","kind":"wake","instance":"postgres-18","cause":{"kind":"dependency","by":"shop"}}}}
-{"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T14:01:40Z","kind":"ready","instance":"postgres-18","took":250000000}}}
 {"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T14:01:10Z","kind":"wake","instance":"analytics","cause":{"kind":"connection"}}}}
 {"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T14:01:11Z","kind":"ready","instance":"analytics","took":230000000}}}
+{"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T14:01:39Z","kind":"wake","instance":"postgres-18","cause":{"kind":"dependency","by":"shop"}}}}
+{"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T14:01:40Z","kind":"ready","instance":"postgres-18","took":250000000}}}
 {"log":{"instance":"postgres-18","line":"database system is ready to accept connections","time":"2026-10-11T14:01:40Z"}}
 {"frame":{"topic":"logs","at":"0001-01-01T00:00:00Z","log":{"instance":"postgres-18","line":"database system is ready to accept connections","time":"2026-10-11T14:01:40Z"}}}
 {"frame":{"topic":"stats","at":"0001-01-01T00:00:00Z","stats":[{"name":"postgres-18","pid":1,"ram":67108864,"cpu":0.3,"conns":12},{"name":"analytics","pid":1,"ram":42991616,"cpu":0.1,"conns":3},{"name":"rabbitmq-4","pid":1,"ram":134217728,"cpu":0.2,"conns":1}]}}

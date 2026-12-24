@@ -101,6 +101,10 @@ fn every_state_one_can_be_in_is_said() {
         ("off", "off · turned off in Containers"),
         ("restarting", "restarting · doze is bringing it back"),
         ("failed", "failed · its log says why"),
+        (
+            "refused",
+            "refused · market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD and command differ; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+        ),
     ] {
         assert_eq!(says(&st, name), want);
     }

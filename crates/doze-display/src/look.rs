@@ -72,11 +72,13 @@ pub enum Look {
     Restarting,
     /// Shared with other stacks, its data new: connections wait until each stack stopped the apps that used the old.
     Waiting,
+    /// Shared with other stacks, and this one was started without it: others use it with other settings.
+    Refused,
 }
 
 impl Look {
     /// Every look, in the order the help sheet explains them.
-    pub const ALL: [Look; 14] = [
+    pub const ALL: [Look; 15] = [
         Self::Awake,
         Self::Dozing,
         Self::Waking,
@@ -91,6 +93,7 @@ impl Look {
         Self::NotRun,
         Self::Restarting,
         Self::Waiting,
+        Self::Refused,
     ];
 
     /// The look whose word this is; `None` for any other word (a verb in flight, "stopped").
@@ -117,6 +120,7 @@ impl Look {
             Self::Asleep => "asleep",
             Self::Restarting => "restarting",
             Self::Waiting => "waiting",
+            Self::Refused => "refused",
         }
     }
 
@@ -127,7 +131,7 @@ impl Look {
             Self::Paused => "⊘",
             Self::Off => "○",
             Self::Running | Self::Waking | Self::Restarting | Self::Waiting => "◌",
-            Self::Failed | Self::Crashing => "✗",
+            Self::Failed | Self::Crashing | Self::Refused => "✗",
             Self::Done => "✓",
             Self::NotRun => "▸",
             Self::Awake => "●",
@@ -143,7 +147,7 @@ impl Look {
         match self {
             Self::Paused | Self::Off | Self::NotRun | Self::Asleep => Tone::Dim,
             Self::Running | Self::Waking | Self::Restarting | Self::Waiting => Tone::Cool,
-            Self::Failed | Self::Crashing | Self::Tainted => Tone::Bad,
+            Self::Failed | Self::Crashing | Self::Tainted | Self::Refused => Tone::Bad,
             Self::Done | Self::Awake => Tone::Good,
             Self::Dozing => Tone::Warn,
         }
@@ -196,7 +200,9 @@ pub fn awake_now(v: &Instance) -> bool {
 /// Something is wrong with it: it is crashing, has failed, or is a task whose last run failed. (Go: `Troubled`.)
 #[must_use]
 pub fn troubled(v: &Instance) -> bool {
-    matches!(v.state, State::Crashing | State::Failed | State::Error) || v.last_run_failed()
+    matches!(v.state, State::Crashing | State::Failed | State::Error)
+        || v.last_run_failed()
+        || look(v) == Look::Refused
 }
 
 /// Where its switch stands, the same on every surface: on while it is up or on its way (awake, dozing, waking, and

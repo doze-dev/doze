@@ -25,6 +25,9 @@ impl<'a> From<&'a Snapshot> for Owner<'a> {
 /// connections. `owner` is `None` while its daemon is not running: the state stays the word `shared`, which reads
 /// "restarting". A view that is not of a shared container comes back as it was.
 ///
+/// The stack's own error comes first: it says why this stack was started without the container, which its state, as good
+/// as it may be for the others, would hide. The state is then the word `refused`.
+///
 /// Its memory and CPU are left out: they are not this stack's, and are shown once, in Containers.
 #[must_use]
 pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
@@ -37,6 +40,10 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     (out.ram, out.cpu, out.conns) = (0, 0.0, 0);
     out.holders.clear();
     out.waits_for.clear();
+    if !view.last_error.is_empty() {
+        doze_display::REFUSED.clone_into(&mut out.state);
+        return out;
+    }
     let Some((owner, c)) = owner.and_then(|o| Some((o, container(o.instances, &view.shared)?)))
     else {
         return out;

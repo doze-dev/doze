@@ -116,8 +116,8 @@ const ownerPlays = [
   { hold: true },
   event(3600, "share.new", "analytics", { detail: "" }),
   event(480, "sleep", "postgres-18", { cause: { kind: "idle" } }),
-  event(181, "wake", "postgres-18", { cause: { kind: "dependency", by: "shop" } }), event(180, "ready", "postgres-18", { took: ms(250) }),
   event(210, "wake", "analytics", { cause: { kind: "connection" } }), event(209, "ready", "analytics", { took: ms(230) }),
+  event(181, "wake", "postgres-18", { cause: { kind: "dependency", by: "shop" } }), event(180, "ready", "postgres-18", { took: ms(250) }),
   { log: { instance: "postgres-18", line: "database system is ready to accept connections", time: ago(180) } },
   { frame: { topic: "logs", at: never, log: { instance: "postgres-18", line: "database system is ready to accept connections", time: ago(180) } } },
   stats([["postgres-18", 64, 0.3, 12], ["analytics", 41, 0.1, 3], ["rabbitmq-4", 128, 0.2, 1]]),
@@ -138,7 +138,9 @@ const states: [string, number, string, Any][] = [
 const db = (n: string, tag: number) => shares(n, `postgres:${tag}`, `postgres-${tag}`, 5432);
 await Bun.write(`${here}/shop-states.ndjson`, lines([
   // The owner knows nothing of the last one: what a stack is told while doze's daemon for it is away.
-  shopIs([app("api", "active", 84, 8080, []), ...states.map(([n, tag]) => db(n, tag)), db("restarting", 10)]),
+  shopIs([app("api", "active", 84, 8080, []), ...states.map(([n, tag]) => db(n, tag)), db("restarting", 10),
+    // Started without it: this stack's own daemon says why.
+    { ...db("refused", 18), last_error: 'market uses the shared container "postgres-18" with other settings: POSTGRES_PASSWORD and command differ; write the settings as market has them, or give this one a name of its own, as in shared_name = "analytics"' }]),
   { hold: true }, stats([["api", 84, 0.4, 1]]),
 ]));
 await Bun.write(`${here}/shared-states.ndjson`, lines([

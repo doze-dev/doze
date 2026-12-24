@@ -216,7 +216,7 @@ pub fn tally<'a>(vs: impl IntoIterator<Item = &'a Instance>) -> Tally {
             Look::Waking | Look::Restarting | Look::Waiting => &mut t.waking,
             Look::Off => &mut t.off,
             Look::Paused => &mut t.paused,
-            Look::Crashing | Look::Failed | Look::Tainted => &mut t.trouble,
+            Look::Crashing | Look::Failed | Look::Tainted | Look::Refused => &mut t.trouble,
             Look::Asleep | Look::Running | Look::Done | Look::NotRun => &mut t.asleep,
         };
         *count += 1;

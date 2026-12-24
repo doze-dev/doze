@@ -622,7 +622,7 @@ fn recent_says_a_shared_containers_wakes_and_sleeps() {
         [
             "analytics started empty | shared · its data is new",
             "postgres-18 slept | shared · nobody was connected",
-            "analytics woke | shared · in 230 ms · a connection",
+            "analytics woke | shared · in 230 ms · for a connection",
             "postgres-18 woke | shared · in 250 ms · for shop",
         ]
     );

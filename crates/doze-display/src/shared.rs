@@ -10,12 +10,16 @@ use crate::model::{Instance, Snapshot, State};
 /// The word of the mark beside a shared container's name.
 pub const SHARED_MARK: &str = "shared";
 
+/// The state of a shared container that this stack was started without; its error says why.
+pub const REFUSED: &str = "refused";
+
 /// The look of a shared container where it is not the container's own state: doze's process for it is away (nobody knows
-/// its state then, so none is said), or its data is new and stacks are still to stop the apps that used the old.
+/// its state then, so none is said), this stack was started without it, or its data is new and stacks are still to stop the apps that used the old.
 pub(crate) fn look_of(v: &Instance) -> Option<Look> {
     v.shared.as_ref()?;
     match &v.state {
         State::Other(w) if w == SHARED_MARK => Some(Look::Restarting),
+        State::Other(w) if w == REFUSED => Some(Look::Refused),
         State::Crashing | State::Failed | State::Error => None,
         _ => (!v.waits_for.is_empty()).then_some(Look::Waiting),
     }
@@ -36,6 +40,7 @@ pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String 
         Look::Paused => "enabled = false in doze.hcl".to_owned(),
         Look::Restarting => "doze is bringing it back".to_owned(),
         Look::Waiting => waits(v),
+        Look::Refused => crate::first_line(&v.last_error).to_owned(),
         Look::Off => "turned off in Containers".to_owned(),
         Look::Failed | Look::Crashing => "its log says why".to_owned(),
         Look::Waking => crate::addr::port_of(&v.address).map_or_else(
@@ -120,7 +125,7 @@ mod tests {
             (t.shared, t.awake, t.ram, t.conns, t.trouble),
             (1, 0, 0, 0, 0)
         );
-        assert!(troubled(&db("failed")));
+        assert!(troubled(&db("failed")) && troubled(&db("refused")));
         assert!(!troubled(&db("active")));
         assert!(!troubled(&db("shared")));
     }

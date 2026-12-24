@@ -32,9 +32,13 @@ fn container(state: &str) -> InstanceView {
 
 /// How the stack's row reads: the word, then what stands beside it.
 fn reads(owner: &[InstanceView]) -> String {
+    reads_of(&view(), owner)
+}
+
+fn reads_of(view: &InstanceView, owner: &[InstanceView]) -> String {
     let now = UNIX_EPOCH + Duration::from_secs(1_000);
     let folded = said(
-        &view(),
+        view,
         (!owner.is_empty()).then(|| Owner {
             instances: owner,
             idle_timeout: GoDuration::from_std(Duration::from_secs(120)),
@@ -84,6 +88,43 @@ fn a_stack_says_what_the_owner_knows() {
     for (c, want) in table {
         assert_eq!(reads(std::slice::from_ref(&c)), want, "{}", c.state);
     }
+}
+
+/// Started without it: why stands on the stack's own view, and is what it says whatever the container does. With none of
+/// its own, the container's error is the one to read.
+#[test]
+fn a_stacks_own_error_stands_before_the_containers() {
+    let why =
+        "market uses the shared container \"postgres-18\" with other settings: command differs";
+    let mut own = view();
+    own.last_error = why.into();
+    let mut failed = container("failed");
+    failed.last_error = "exit status 1".into();
+    let owner = |c: &'static str| {
+        (
+            c,
+            if c == "failed" {
+                failed.clone()
+            } else {
+                container(c)
+            },
+        )
+    };
+    for (state, c) in ["active", "idle", "reaped", "booting", "failed"].map(owner) {
+        let all = std::slice::from_ref(&c);
+        assert_eq!(reads_of(&own, all), format!("refused · {why}"), "{state}");
+        let o = Owner {
+            instances: all,
+            idle_timeout: GoDuration::default(),
+        };
+        assert_eq!(said(&own, Some(o)).last_error, why, "{state}");
+        assert_eq!(said(&view(), Some(o)).last_error, c.last_error, "{state}");
+    }
+    assert_eq!(
+        reads_of(&own, &[]),
+        format!("refused · {why}"),
+        "its daemon is away"
+    );
 }
 
 /// doze's own process for it is away, or has not taken this one up yet.

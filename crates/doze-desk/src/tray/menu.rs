@@ -291,7 +291,8 @@ fn verb_for(v: &words::Instance, look: Look) -> Option<(Verb, &'static str)> {
         | Look::Done
         | Look::NotRun
         | Look::Restarting
-        | Look::Waiting => None,
+        | Look::Waiting
+        | Look::Refused => None,
     }
 }
 
