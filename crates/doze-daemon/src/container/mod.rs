@@ -37,6 +37,7 @@ pub mod truth;
 mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
+pub mod usage;
 
 use doze_config::model::{Container, Transport};
 use doze_config::{Config, Instance};
@@ -120,6 +121,11 @@ impl ContainerPlanner {
             ready: Arc::new(Mutex::new(None)),
             seen: Arc::new(watch::Sender::default()),
         })
+    }
+
+    /// Its container's id, once it is made ready.
+    pub(crate) fn id(&self) -> Option<String> {
+        crate::lock(&self.ready).as_ref().map(|p| p.id.clone())
     }
 
     /// What it asks the engine for.
