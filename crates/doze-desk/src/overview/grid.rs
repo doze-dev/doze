@@ -210,6 +210,7 @@ fn map_order(ins: &[Pair<'_>]) -> Vec<String> {
 /// language from its command line, and a task that is running or failed drawn as a card of its own.
 pub fn map_instance(v: &InstanceView) -> doze_map::Instance {
     let kind = match v.kind.as_str() {
+        _ if !v.shared.is_empty() => doze_map::Kind::Use,
         "app" => doze_map::Kind::App,
         "task" => doze_map::Kind::Task,
         "service" => doze_map::Kind::Service,

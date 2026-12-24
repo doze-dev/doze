@@ -143,3 +143,90 @@ fn a_change_there_is_a_change_of_each_stack_that_shares_and_its_end_reads_restar
             .is_some_and(|v| words::look(v) == Look::Restarting)
     });
 }
+
+/// What the daemon was asked, as `op target`, reads aside.
+fn asked(d: &FixtureDaemon) -> Vec<String> {
+    d.requests()
+        .into_iter()
+        .filter(|r| !["", "status", "subscribe", "cancel"].contains(&r.op.as_str()))
+        .map(|r| {
+            let share = r.share.map(|s| {
+                format!(
+                    "{} of {} in {}{}",
+                    s.container,
+                    s.stack,
+                    s.dir,
+                    if s.forget { ", forgotten" } else { "" }
+                )
+            });
+            format!("{} {}", r.op, share.unwrap_or(r.db))
+        })
+        .collect()
+}
+
+#[test]
+fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
+    use doze_desk::shared::{PartAt, SharedAct};
+    let Some(w) = world("shop", "shared") else {
+        return;
+    };
+    for act in [
+        SharedAct::Sleep,
+        SharedAct::Wake,
+        SharedAct::Restart,
+        SharedAct::Off,
+        SharedAct::On,
+        SharedAct::Reset,
+    ] {
+        w.hub.shared_act("valkey/valkey:9", act).unwrap();
+    }
+    w.hub
+        .shared_forget(&PartAt {
+            image: "postgres:18".into(),
+            stack: "blog".into(),
+            dir: "~/Code/blog".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        asked(&w.owner),
+        [
+            "sleep valkey-9",
+            "wake valkey-9",
+            "restart valkey-9",
+            "off valkey-9",
+            "on valkey-9",
+            "reset valkey-9",
+            "share.reset postgres-18 of blog in ~/Code/blog, forgotten",
+        ]
+    );
+    wait("blog is not listed any more", || {
+        let all = w.hub.shared();
+        let pg = doze_desk::shared::find(&all, "postgres:18").unwrap();
+        pg.users.iter().all(|u| u.stack != "blog")
+    });
+    let e = w.hub.shared_act("mysql:9", SharedAct::Sleep).unwrap_err();
+    assert!(e.to_string().contains("nothing was sent"), "{e}");
+}
+
+#[test]
+fn turning_shared_on_is_read_from_the_plan() {
+    let home = Home::new();
+    let mut s = shared_script("shop");
+    let change = |change: &str| doze_control::ChangeView {
+        instance: "db".into(),
+        change: change.into(),
+        kind: "container".into(),
+        name: "postgres:18".into(),
+    };
+    s.plan = vec![change("update"), change("share")];
+    let Some(d) = daemon("sh-turn", s) else {
+        return;
+    };
+    let key = home.stack("shop-1", &d);
+    let hub = Hub::start(home.options());
+    until(&hub, &key, "shop is live", |s| s.link.is_live());
+    let turned = hub.starts_empty(&key);
+    assert_eq!(turned.len(), 1, "an ordinary change starts nothing empty");
+    let one = turned.first().unwrap();
+    assert_eq!((one.name.as_str(), one.shared), ("db", true));
+}

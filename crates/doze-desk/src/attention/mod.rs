@@ -202,6 +202,10 @@ pub struct Place {
 pub fn attention_of(items: Vec<Item>, not_now: &BTreeMap<String, String>) -> Attention {
     let mut a = Attention::default();
     for it in items {
+        // What several stacks say of one thing (a container they share) is said once.
+        if a.items.iter().any(|x| x.id == it.id) {
+            continue;
+        }
         if not_now
             .get(&it.id)
             .is_some_and(|p| !p.is_empty() && *p == it.print)

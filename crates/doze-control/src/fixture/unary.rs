@@ -40,6 +40,7 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             )
         }
         Op::Outputs => outputs(state),
+        Op::ShareJoin | Op::ShareReady | Op::ShareReset => share(state, req, op),
         Op::Admin => {
             pause(state);
             let s = lock(&state.script);
@@ -79,6 +80,54 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             }
             outcome(fail.as_ref(), Response::default())
         }
+    }
+}
+
+/// doze's own daemon for shared containers: a stack's part made, or (`share.reset`) deleted and made again, or with
+/// `forget` deleted for good. A failure is keyed by the op and the container.
+fn share(state: &State, req: &Request, op: Op) -> Response {
+    pause(state);
+    let ask = req.share.clone().unwrap_or_default();
+    let (address, instances) = {
+        let mut s = lock(&state.script);
+        if let Some(f) = s.failure(&req.op, &ask.container) {
+            return outcome(Some(f), Response::default());
+        }
+        let Some(c) = s
+            .status
+            .instances
+            .iter_mut()
+            .find(|i| i.name == ask.container)
+        else {
+            return Response {
+                error: format!("there is no shared container {:?}", ask.container),
+                code: "not_found".into(),
+                ..Response::default()
+            };
+        };
+        if op == Op::ShareReset && ask.forget {
+            c.used_by.retain(|u| u.dir != ask.dir);
+        } else if let Some(u) = c.used_by.iter_mut().find(|u| u.dir == ask.dir) {
+            (u.made, u.resetting) = (true, false);
+            u.why.clear();
+        } else {
+            c.used_by.push(crate::UsedBy {
+                stack: ask.stack.clone(),
+                dir: ask.dir.clone(),
+                made: op == Op::ShareReady,
+                ..crate::UsedBy::default()
+            });
+        }
+        (c.address.clone(), s.status.instances.clone())
+    };
+    tell(state, instances);
+    Response {
+        ok: true,
+        share: Some(crate::ShareView {
+            address,
+            ..crate::ShareView::default()
+        }),
+        ..Response::default()
     }
 }
 
@@ -137,6 +186,7 @@ fn change(state: &State, op: Op, target: &str) {
             Op::Sleep | Op::Down => |i| {
                 if !i.disabled {
                     (i.state, i.ram, i.cpu, i.conns) = ("reaped".into(), 0, 0.0, 0);
+                    i.holders.retain(|h| h.kind != "connection");
                 }
             },
             Op::Wake | Op::Boot => |i| {
@@ -157,6 +207,11 @@ fn change(state: &State, op: Op, target: &str) {
         mine.for_each(apply);
         s.status.instances.clone()
     };
+    tell(state, instances);
+}
+
+/// Tells held subscribers what the instances are now, whole.
+fn tell(state: &State, instances: Vec<InstanceView>) {
     state.push(&Frame {
         topic: Topic::Instances.as_str().into(),
         snapshot: true,

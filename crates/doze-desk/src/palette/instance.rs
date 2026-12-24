@@ -39,6 +39,16 @@ pub fn instance_commands(st: &StackView, s: Svc<'_>, _now: SystemTime) -> Vec<Ro
         let run = verb_row(&key, n, ("▸", format!("Run {n}")), ("task", format!("doze task {n}")), "start", false);
         return vec![run, logs, open_page];
     }
+    if v.shared.is_some() {
+        // Every other stack would feel a sleep or a restart: they are on its page in Containers.
+        let mut reset = verb_row(&key, n, ("⚠", format!("Reset {n}…")), ("reset", format!("doze reset {n}")), "wipe", true);
+        reset.bad = true;
+        reset.note = format!("deletes {}’s data in it, no other stack’s; asks first", st.name);
+        let mut out = vec![Row { note: "shared · in Containers".into(), ..open_page }, logs];
+        out.extend(copies(&key, s));
+        out.push(reset);
+        return out;
+    }
     let mut out = state_verbs(&key, s);
     out.extend(opens(&key, s));
     out.push(logs);

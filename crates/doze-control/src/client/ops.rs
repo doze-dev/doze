@@ -4,8 +4,8 @@
 use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
-    ActionView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView, Response,
-    ShareAsk, ShareView, Snapshot, Verb,
+    ActionView, ChangeView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResourceView,
+    Response, ShareAsk, ShareView, Snapshot, Verb,
 };
 
 /// The shared stack's daemon was started by a doze from before it gave parts of its containers.
@@ -58,6 +58,11 @@ impl Connection {
     /// Tears an instance down, optionally wiping its data (`remove`).
     pub fn remove(&self, name: &str, wipe: bool) -> Result<(), Error> {
         self.call(Request::remove(name, wipe)).map(drop)
+    }
+
+    /// What applying the doze.hcl on disk would change, changing nothing (`plan`); an empty target is the whole stack.
+    pub fn plan(&self, target: &str) -> Result<Vec<ChangeView>, Error> {
+        self.call(Request::on(Op::Plan, target)).map(|r| r.changes)
     }
 
     /// Asks the shared stack for a part of one of its containers: `share.join`, `share.ready` or `share.reset`. An

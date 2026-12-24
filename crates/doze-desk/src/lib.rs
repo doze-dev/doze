@@ -42,6 +42,7 @@ mod select;
 mod series;
 pub mod settings;
 pub mod setup;
+pub mod shared;
 pub use doze_control::skew;
 mod stack;
 pub mod titles;

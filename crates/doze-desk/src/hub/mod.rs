@@ -6,6 +6,7 @@ mod blocks;
 mod engine;
 mod machine;
 mod refresh;
+mod shared_acts;
 mod shares;
 mod verbs;
 mod watch;
