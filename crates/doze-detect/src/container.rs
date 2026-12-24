@@ -102,10 +102,12 @@ impl Container {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), Expr::from(*v)))
             .collect();
-        let mut remarks: Vec<String> = Vec::new();
-        if !recipe.note.is_empty() {
-            remarks.push(recipe.note.into());
-        }
+        let notes = [recipe.note, recipe.port_note];
+        let mut remarks: Vec<String> = notes
+            .into_iter()
+            .filter(|n| !n.is_empty())
+            .map(str::to_owned)
+            .collect();
         let volumes = match recipe.kept(image, true) {
             Kept::At { path, .. } => vec![Volume {
                 name: "data".into(),
@@ -129,6 +131,7 @@ impl Container {
             env,
             volumes,
             remarks,
+            enabled: recipe.pulls(),
             ..Container::bare(name, image)
         }
     }

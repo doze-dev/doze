@@ -106,6 +106,8 @@ pub struct Recipe {
     pub login: Option<Login>,
     /// A line to write above every block of it.
     pub note: &'static str,
+    /// The same, of the port it is reached on: left out where a Compose file says its ports.
+    pub port_note: &'static str,
     /// The program on the PATH that is it, and its `run` line (`--as installed`); empty when doze knows neither.
     pub binary: &'static str,
     pub run: &'static str,
@@ -137,6 +139,7 @@ const NONE: Recipe = Recipe {
     scheme: "",
     login: None,
     note: "",
+    port_note: "",
     binary: "",
     run: "",
 };
@@ -382,7 +385,7 @@ const TEMPORAL: Recipe = Recipe {
     ],
     ready: "exec(\"temporal operator cluster health\")",
     scheme: "grpc",
-    note: "only 7233 is reached from outside: its web page, on 8233, is not",
+    port_note: "only 7233 is reached from outside: its web page, on 8233, is not",
     ..NONE
 };
 
@@ -454,7 +457,7 @@ const MAILPIT: Recipe = Recipe {
     data: Data::Asked("/data"),
     env: &[("MP_DATABASE", "/data/mailpit.db")],
     scheme: "smtp",
-    note: "only one port is reached from outside: 1025 takes mail; write port = 8025 to see its web page instead",
+    port_note: "only one port is reached from outside: 1025 takes mail; write port = 8025 to see its web page instead",
     binary: "mailpit",
     run: "mailpit --smtp $HOST:$PORT --listen $HOST:$((PORT + 1)) --database $DATA/mail.db",
     ..NONE
@@ -486,6 +489,7 @@ const MEMCACHED: Recipe = Recipe {
     port: 11211,
     port_words: &["-p", "--port"],
     scheme: "memcached",
+    note: "it keeps everything in memory, so each sleep empties it: write sleep = \"never\" to keep it while the stack is up",
     binary: "memcached",
     run: "memcached -l $HOST -p $PORT",
     ..NONE
@@ -501,7 +505,7 @@ const MINIO: Recipe = Recipe {
     port_words: &["--address"],
     // Where it keeps its data is the folder its command names.
     data: Data::None,
-    note: "minio/minio is no longer published: name an image you can pull if this machine does not have it",
+    note: "nobody can pull minio/minio any more, from any registry, so this block is off: name an image you can pull, then remove enabled = false",
     binary: "minio",
     run: "minio server $DATA --address $HOST:$PORT --console-address $HOST:$((PORT + 1))",
     ..NONE
@@ -640,6 +644,11 @@ pub(crate) const POSTGRES_17: &str = "/var/lib/postgresql/data";
 const POSTGRES_18: &str = "/var/lib/postgresql";
 
 impl Recipe {
+    /// Whether its image can be pulled: an image nobody publishes any more is in a block that is off.
+    pub(crate) fn pulls(&self) -> bool {
+        !self.image.is_empty()
+    }
+
     /// Where `image` keeps its data. `asked` says it is run as the recipe runs it.
     pub(crate) fn kept(&self, image: &str, asked: bool) -> Kept {
         let at = |path, own| Kept::At { path, own };
@@ -721,6 +730,20 @@ mod tests {
         ] {
             assert_eq!(POSTGRES.kept(image, false), want, "{image}");
         }
+    }
+
+    #[test]
+    fn a_new_block_says_what_a_person_must_know_of_it() {
+        let block = |name: &str| {
+            let r = recipe(name).unwrap();
+            let image = r.images.first().copied().unwrap_or_default();
+            crate::Container::fresh(r, name, image).render(true)
+        };
+        assert!(block("memcached").contains("each sleep empties it"));
+        // Nobody can pull it, so nothing waits for it to start.
+        let minio = block("minio");
+        assert!(minio.contains("enabled = false") && minio.starts_with("# nobody can pull"));
+        assert!(!block("postgres").contains("enabled"));
     }
 
     #[test]
