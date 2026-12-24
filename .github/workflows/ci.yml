@@ -12,6 +12,10 @@ name: ci
 # What runs is planned, not fixed (tools/ci-plan/README.md): the `plan` job reads what the change touches, through the crate
 # graph, and each job runs only if the change can reach it. A change to CI itself, the toolchain, or a file no rule
 # places runs everything. `bun tools/ci-plan/plan.ts` shows the plan for a branch before CI runs it.
+#
+# No job here runs on macOS, for any event (owner 2026-12-24: GitHub rarely has a Mac runner free). What the four macOS
+# jobs checked is `cargo xtask mac-check`, run on a Mac before a push: .githooks/pre-push asks for its stamp when the
+# planner says the change could reach macOS (docs/port/ci-health.md, "macOS"). The releases still build on macOS.
 on:
   workflow_dispatch:
     inputs:
@@ -70,10 +74,6 @@ jobs:
       run_windows: ${{ steps.plan.outputs.run_windows }}
       run_os: ${{ steps.plan.outputs.run_os }}
       run_modules: ${{ steps.plan.outputs.run_modules }}
-      run_macos_app: ${{ steps.plan.outputs.run_macos_app }}
-      run_macos_check: ${{ steps.plan.outputs.run_macos_check }}
-      run_macos_os: ${{ steps.plan.outputs.run_macos_os }}
-      run_macos_modules: ${{ steps.plan.outputs.run_macos_modules }}
       run_weight_doze: ${{ steps.plan.outputs.run_weight_doze }}
       run_supply_chain: ${{ steps.plan.outputs.run_supply_chain }}
       run_fuzz: ${{ steps.plan.outputs.run_fuzz }}
@@ -95,12 +95,12 @@ jobs:
           MG_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           case "$EVENT" in
-            pull_request) bun tools/ci-plan/plan.ts --event "$EVENT" --base "$PR_BASE" --head "$PR_HEAD" ;;
-            merge_group) bun tools/ci-plan/plan.ts --event "$EVENT" --base "$MG_BASE" --head "$MG_HEAD" ;;
-            schedule) bun tools/ci-plan/plan.ts --event "$EVENT" --full "the nightly run" ;;
+            pull_request) bun tools/ci-plan/plan.ts --base "$PR_BASE" --head "$PR_HEAD" ;;
+            merge_group) bun tools/ci-plan/plan.ts --base "$MG_BASE" --head "$MG_HEAD" ;;
+            schedule) bun tools/ci-plan/plan.ts --full "the nightly run" ;;
             *)
-              if [ "$FULL" = false ]; then bun tools/ci-plan/plan.ts --event "$EVENT" --base "${BASE:-$(git merge-base origin/main HEAD)}" --head HEAD
-              else bun tools/ci-plan/plan.ts --event "$EVENT" --full "a run started by hand"; fi ;;
+              if [ "$FULL" = false ]; then bun tools/ci-plan/plan.ts --base "${BASE:-$(git merge-base origin/main HEAD)}" --head HEAD
+              else bun tools/ci-plan/plan.ts --full "a run started by hand"; fi ;;
           esac
 
   # The workspace check on Linux (.github/ci/check.sh), over the crates the change reaches.
@@ -130,10 +130,11 @@ jobs:
           CI_THEMES: ${{ needs.plan.outputs.check_themes }}
           CI_TOOLS: ${{ needs.plan.outputs.check_tools }}
 
-  # doze-os and the module protocol on every target (docs/port/modules/PLAN.md D10): the only platform code and the only
-  # `unsafe` in the workspace, and the protocol that runs over it. The Windows runners run elevated, so the postgres test
-  # there proves engines start under doze's restricted token. On Linux x64 the plain tests are check's; this leg keeps
-  # what check does not run (the test-support lint, the live registry test, doze-names's features).
+  # doze-os and the module protocol on every Linux and Windows target (docs/port/modules/PLAN.md D10; on macOS,
+  # `cargo xtask mac-check`): the only platform code and the only `unsafe` in the workspace, and the protocol that runs
+  # over it. The Windows runners run elevated, so the postgres test there proves engines start under doze's restricted
+  # token. On Linux x64 the plain tests are check's; this leg keeps what check does not run (the test-support lint, the
+  # live registry test, doze-names's features).
   os:
     needs: plan
     if: needs.plan.outputs.run_os == 'true'
@@ -173,7 +174,8 @@ jobs:
         run: DOZE_NAMES_ROOT_E2E=1 DOZE_HOME="$RUNNER_TEMP/doze-names-e2e" cargo test -p doze-names --features setup --test setup_root -- --nocapture
 
   # Module acceptance (docs/port/modules/PLAN.md D12): each module boots the engine build doze-binaries publishes, on every
-  # target it declares; only the modules the change reaches. DOZE_ACCEPTANCE turns a missing build into a failure.
+  # Linux target it declares (on macOS, `cargo xtask mac-check`); only the modules the change reaches. DOZE_ACCEPTANCE
+  # turns a missing build into a failure.
   modules:
     needs: plan
     if: needs.plan.outputs.run_modules == 'true'
@@ -217,237 +219,6 @@ jobs:
         run: |
           if [ "$SCOPE" = all ]; then cargo check --workspace --exclude doze-app --all-targets
           else cargo check $CRATES --all-targets; fi
-
-  # The desktop app (apps/doze-app, docs/port/app/PLAN.md step 0.1): GPUI pulls in a few hundred crates and its macOS
-  # renderer compiles Metal shaders, so the app is not a default member and has this job of its own. It lints and tests the
-  # app (with and without offscreen capture) and doze-os's `ui` feature, holds the app to its own weight line, bundles
-  # Doze.app, and renders the screens offscreen through a fixture daemon: the PNGs are this run's artifacts, to look at.
-  #
-  # macOS used to be one job that ran the app and then check.sh, os.sh and modules.sh one after another (about 89 minutes,
-  # the end of almost every run). They are four jobs side by side now, each only when the change reaches it; four is still
-  # under the five macOS runners an account gets at once.
-  # The four macOS jobs run in the nightly run, a run by hand and the releases, not on pull requests or in the merge
-  # queue (owner 2026-12-11): GitHub's free macOS runners kept pull requests waiting 20+ minutes or cancelled them unstarted,
-  # and development happens on a Mac. The planner's switch MACOS_ON_PRS (tools/ci-plan/decide.ts, off) plans them as
-  # skipped on pull_request and merge_group, and .githooks/pre-push asks for `just app-lint`'s stamp instead.
-  # docs/port/ci-health.md, "macOS on pull requests", says how to turn them back on before a release. Turned on, they run
-  # on pull requests but still not in the merge queue (owner 2026-12-10: the queue's bottleneck; like fuzz, a planned
-  # macOS job is skipped there, by its `if:` below and in all-green).
-  macos-app:
-    needs: plan
-    if: needs.plan.outputs.run_macos_app == 'true' && github.event_name != 'merge_group'
-    runs-on: macos-latest
-    timeout-minutes: 120
-    env:
-      # Whether the signing secrets exist (a step cannot test a secret directly).
-      HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: macos-app
-          save-if: ${{ github.event_name == 'schedule' }}
-      - name: Metal toolchain (Xcode ships it as a separate component)
-        run: xcodebuild -downloadComponent MetalToolchain || true
-      - run: cargo clippy -p doze-app --all-targets --features capture -- -D warnings
-      - run: cargo clippy -p doze-app --all-targets -- -D warnings
-      - run: cargo clippy -p doze-os --features ui --all-targets -- -D warnings
-      - run: cargo test -p doze-app --features capture
-      - name: The app's weight line (binary at most 22,000,000 B (2026-12-11, owner ceiling raised to 30 MB), owner ceiling 30 MB; packages at most 760 with the CLI, its live view and the core inside, docs/port/weight/; the release-app build has no capture)
-        run: |
-          cargo build --profile release-app -p doze-app
-          size=$(stat -f %z target/release-app/doze-app)
-          crates=$(cargo tree -p doze-app --prefix none --edges normal --target aarch64-apple-darwin | sort -u | wc -l | tr -d ' ')
-          echo "doze-app: $size bytes, $crates packages"
-          [ "$size" -le 22000000 ] || { echo "doze-app over its line, 22,000,000 B (docs/port/weight/2026-12-11-app-ceiling-30mb.md; ceiling 30 MB)"; exit 1; }
-          [ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/port/weight/2026-12-11-app-ceiling-30mb.md)"; exit 1; }
-      # Doze.app (PLAN.md step 3.5): signed ad hoc, or with a Developer ID and notarised when the secrets exist. With no
-      # secrets (forks, and until the owner adds them) the import is skipped and the bundle is signed ad hoc.
-      - name: Signing identity (only when the secrets exist)
-        if: env.HAS_CERT == 'true'
-        env:
-          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
-        run: |
-          kc="$RUNNER_TEMP/doze.keychain-db"; pw=$(uuidgen)
-          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$pw" "$kc"
-          security set-keychain-settings -lut 3600 "$kc"
-          security unlock-keychain -p "$pw" "$kc"
-          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
-          # codesign runs without a prompt only once the key's partition list allows it.
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" > /dev/null
-          security list-keychains -d user -s "$kc"
-          if [ -n "$NOTARY_KEY_P8" ]; then echo "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"; fi
-      - name: Doze.app
-        env:
-          DOZE_SIGN_ID: ${{ secrets.DOZE_SIGN_ID }}
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-          HAS_NOTARY: ${{ secrets.NOTARY_KEY_P8 != '' }}
-        run: |
-          # One condition for both steps: a Developer ID only with the identity imported above, else ad hoc.
-          if [ "$HAS_CERT" != "true" ]; then unset DOZE_SIGN_ID NOTARY_KEY_ID NOTARY_ISSUER_ID; HAS_NOTARY=false; fi
-          if [ "$HAS_CERT" = "true" ] && [ -z "$DOZE_SIGN_ID" ]; then echo "::warning::MACOS_CERT_P12 is set but DOZE_SIGN_ID is not: signing ad hoc"; fi
-          if [ "$HAS_NOTARY" = "true" ]; then export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"; fi
-          cargo xtask app-bundle --no-build --id dev.doze.app --version "0.0.${GITHUB_RUN_NUMBER}" --engine-pin --out bundle
-          plutil -p bundle/Doze.app/Contents/Info.plist
-          codesign -dv bundle/Doze.app
-          codesign --verify --deep --strict bundle/Doze.app
-          # The pinned containers engine inside, started from the bundle's own files (no VM on GitHub's runners).
-          sh packaging/darwin/engine-smoke.sh bundle/Doze.app
-          ditto -c -k --keepParent bundle/Doze.app bundle/Doze.app.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Doze.app
-          path: bundle/Doze.app.zip
-      - name: Screens, offscreen (fixture daemon → hub → page)
-        run: |
-          cargo build -p doze-app --features capture
-          mkdir -p shots
-          app=target/debug/doze-app
-          for mode in dark light; do
-            $app shot --fixture market --screen map --mode $mode --size 1280x800 --out shots/map-market-$mode.png
-            $app shot --fixture market --screen palette --mode $mode --size 1280x800 --out shots/palette-$mode.png
-            $app shot --fixture market --screen help --mode $mode --size 1280x800 --out shots/help-$mode.png
-            for fx in shop crash market none; do
-              $app shot --fixture $fx --screen library --mode $mode --out shots/library-$fx-$mode.png
-            done
-            for sc in tiles list grid; do
-              $app shot --fixture shop --screen $sc --mode $mode --out shots/$sc-shop-$mode.png
-              $app shot --fixture shop --stack acme --screen $sc --mode $mode --out shots/$sc-stopped-$mode.png
-            done
-            $app shot --fixture market --screen grid --hover orders/catalog --mode $mode --out shots/grid-market-tip-$mode.png
-          done
-          $app shot --fixture market --screen map --select gateway --size 1280x800 --out shots/map-market-selected.png
-          $app shot --fixture market --screen map --size 900x620 --out shots/map-market-small.png
-          $app shot --synth 2000 --screen map --size 2560x1440 --out shots/map-2k-fit.png
-          $app shot --synth 2000 --screen map --size 2560x1440 --zoom 1 --at 3000,3000 --out shots/map-2k-100.png
-          $app shot --synth 2000 --screen map --size 2560x1440 --zoom 1 --select data0-session-48 --out shots/map-2k-selected.png
-          $app shot --fixture crash --screen list --select api --out shots/list-crash-api.png
-          $app shot --fixture shop --screen list --density compact --out shots/list-shop-compact.png
-          $app shot --synth 2000 --screen list --out shots/list-2k.png
-          $app shot --synth 2000 --screen grid --out shots/grid-2k.png
-          # M2: the dialogs, the sheets, a failed start, the empty folder (each done through the same calls a key makes)
-          for act in sleep restart reset-typed; do $app shot --fixture shop --screen list --select db --act $act --out shots/act-$act.png; done
-          for act in start preflight failed recent; do $app shot --fixture shop --stack acme --screen tiles --act $act --out shots/act-$act.png; done
-          for act in remove empty-found add; do $app shot --fixture shop --screen library --act $act --out shots/act-$act.png; done
-          $app shot --fixture modules --screen instance --select events --tab console:_ --act action-typed --out shots/act-action.png
-          # M2: ⌘K and Needs you (the bell, the alerts, the away strip), and a failed start in Needs you
-          $app shot --fixture shop --screen palette --query "sleep ca" --out shots/palette-sleep-ca.png
-          $app shot --fixture shop --screen palette --scope shop/db --out shots/palette-scope.png
-          $app shot --fixture crash --screen palette --query api --out shots/palette-crash-api.png
-          for over in bell alerts away; do $app shot --fixture crash --screen tiles --over $over --out shots/attn-$over.png; done
-          $app shot --fixture shop --stack acme --screen tiles --act failed --over bell --out shots/attn-failed.png
-          # M3: a notification said in the app (no bundle)
-          $app shot --fixture crash --screen library --over note --out shots/notify-in-app.png
-          $app shot --synth 2000 --screen grid --at 3000,20000 --out shots/grid-2k-scrolled.png
-          ls -la shots
-      # A window left alone draws only when a word to the minute changes (at most 2 frames a minute), a hidden one
-      # nothing (each frame keeps ~150 MB of GPU memory; docs/port/weight/2026-11-21-live-idle-window.md), and every run here keeps its hands off
-      # the runner's input (crate::handsoff: exit 3 if the window took the focus).
-      - name: An idle window draws (almost) nothing
-        run: |
-          target/debug/doze-app bench --fixture market --idle 15 --closed 1 --check --per-minute 2
-          target/debug/doze-app bench --fixture market --idle 15 --closed 1 --check --hidden
-          # A console tab left open with a busy stream: its lines are measured once, then it draws no more than any page.
-          target/debug/doze-app bench --fixture consoles --screen service --select store --tab console:_ --idle 15 --closed 1 --check --per-minute 2
-      - name: Screens inside a stack (instance, logs, consoles)
-        run: |
-          app=target/debug/doze-app
-          for mode in dark light; do
-            $app shot --fixture shop --screen instance --select api --mode $mode --out shots/instance-api-$mode.png
-            $app shot --fixture crash --screen instance --select api --mode $mode --out shots/instance-crash-$mode.png
-            $app shot --fixture shop --screen logs --mode $mode --out shots/logs-all-$mode.png
-            $app shot --fixture modules --screen instance --select events --tab console:_ --mode $mode --out shots/console-events-$mode.png
-          done
-          $app shot --fixture shop --screen instance --select db --out shots/instance-db.png
-          $app shot --fixture shop --screen instance --select migrate --out shots/instance-task.png
-          $app shot --fixture shop --screen instance --select api --tab logs --filter "/GET|slow/" --out shots/logs-api-pattern.png
-          $app shot --fixture shop --screen logs --filter orders --find-mode --out shots/logs-all-find.png
-          $app shot --fixture modules --screen instance --select db --tab console:activity --out shots/console-db.png
-          # The consoles fixture: every real module's console (from their pinned snapshots) and one newer than the app.
-          for c in store cache db events; do
-            $app shot --fixture consoles --screen instance --select $c --tab console:_ --out shots/console-$c-fixture.png
-          done
-          for t in overview requests errors; do
-            $app shot --fixture consoles --screen instance --select gauge --tab console:$t --out shots/console-gauge-$t.png
-          done
-          $app shot --fixture consoles --screen instance --select gauge --tab console:overview --sort 2:down --filter profile:with --out shots/console-gauge-sorted.png
-          $app shot --fixture market-portclash --screen instance --select gateway --hold 8000 --out shots/instance-portclash.png
-          ls -la shots
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: doze-app-shots
-          path: shots/
-
-
-  # The workspace check on macOS: what can differ by platform (lint, tests, the storage simulation), over the crates the
-  # change reaches. The platform-free checks (fmt, generated files, docs…) are Linux's.
-  macos-check:
-    needs: plan
-    if: needs.plan.outputs.run_macos_check == 'true' && github.event_name != 'merge_group'
-    runs-on: macos-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: macos-debug
-          save-if: ${{ github.event_name == 'schedule' }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.0
-      - run: .github/ci/check.sh
-        env:
-          CI_PLATFORM_ONLY: true
-          CI_SCOPE: ${{ needs.plan.outputs.check_scope }}
-          CI_CRATES: ${{ needs.plan.outputs.crates }}
-
-  macos-os:
-    needs: plan
-    if: needs.plan.outputs.run_macos_os == 'true' && github.event_name != 'merge_group'
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: macos-os
-          save-if: ${{ github.event_name == 'schedule' }}
-      - run: .github/ci/os.sh
-        env:
-          CI_OS_PKGS: ${{ needs.plan.outputs.os_pkgs }}
-
-  macos-modules:
-    needs: plan
-    if: needs.plan.outputs.run_macos_modules == 'true' && github.event_name != 'merge_group'
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: macos-modules
-          save-if: ${{ github.event_name == 'schedule' }}
-      - run: .github/ci/modules.sh aarch64-apple-darwin
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CI_MODULE_PARTS: ${{ needs.plan.outputs.modules }}
 
   # doze (the CLI): its line (9 MB, 240 packages; core plan §6.3, docs/port/weight/2026-11-15-core-c2c.md) is xtask's, built with its own profile,
   # release-doze. The warm `doze status` time is reported, not gated (a shared runner is too noisy for a line).
@@ -526,7 +297,7 @@ jobs:
   # a plan that never ran (a label other than `ci`).
   all-green:
     if: always()
-    needs: [gate, plan, check, os, modules, windows, macos-app, macos-check, macos-os, macos-modules, weight-doze, supply-chain, fuzz]
+    needs: [gate, plan, check, os, modules, windows, weight-doze, supply-chain, fuzz]
     runs-on: ubuntu-24.04
     steps:
       - name: Every planned job passed
@@ -537,11 +308,11 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           [ -n "$PLAN" ] || { echo "no plan: CI did not run (a label other than ci?)"; exit 1; }
-          # The merge queue does not fuzz or run the macOS jobs (see those jobs): planned, they are skipped there.
+          # The merge queue does not fuzz (see that job): planned, it is skipped there.
           jq -n -e --argjson r "$RESULTS" --argjson p "$PLAN" --arg ev "$EVENT" '
             ($r.gate.result == "success") and ($r.plan.result == "success") and
             all($r | to_entries[] | select(.key != "gate" and .key != "plan");
-              if $p.jobs[.key].run and (((.key == "fuzz" or (.key | startswith("macos-"))) and $ev == "merge_group") | not)
+              if $p.jobs[.key].run and ((.key == "fuzz" and $ev == "merge_group") | not)
               then .value.result == "success" else .value.result == "skipped" end)
           ' > /dev/null || {
             echo "planned jobs:"; echo "$PLAN" | jq -r '.jobs | to_entries[] | "  \(.key): \(if .value.run then "run" else "skip" end) (\(.value.why))"'
