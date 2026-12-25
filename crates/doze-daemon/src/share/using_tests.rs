@@ -456,7 +456,7 @@ async fn a_check_says_what_differs_and_starts_nothing() {
     .unwrap();
     let refused = || {
         tokio::task::block_in_place(|| {
-            crate::shares::refusals(&cfg, &dir, dir.join("no-such-doze"), "dev")
+            crate::shares::look(&cfg, &dir, dir.join("no-such-doze"), "dev").refusals
         })
     };
     assert_eq!(refused(), [], "nobody has any");

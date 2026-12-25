@@ -4,6 +4,7 @@
 use super::*;
 use crate::gate::Gates;
 use crate::share::fake::{Seen, daemon_of, echoes, folder};
+use crate::share::judge::Agreed;
 use crate::share::judge::Wanted;
 use crate::share::shares::{Data, Limits};
 use doze_bind::Addressing;
@@ -337,7 +338,8 @@ fn begun() -> (SimFs, Arc<Says>) {
             name: "db".into(),
             settings: serde_json::from_value(crate::share::fake::settings("db:1", 1)).ok(),
             project: p(project),
-            change: false,
+            change: Agreed::No,
+            unseen: Vec::new(),
         };
         // Their folders are not there, which is another test's business.
         let of = w.clone();

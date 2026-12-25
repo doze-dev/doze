@@ -39,7 +39,7 @@ pub struct Want {
     pub port: Option<u16>,
     /// Everything but the published port, which is picked when it is made.
     pub request: ContainerRequest,
-    /// The engine's volumes it mounts, by their full name ([`volume_of`]).
+    /// The engine's volumes it mounts, by their full name (`volume_of`).
     pub volumes: Vec<String>,
     pub ready: Option<Probe>,
     /// `None`: the engine's own default.
@@ -60,7 +60,7 @@ pub fn name_of(stack: &str, block: &str) -> String {
 }
 
 /// The name of the volume `volume` of `block` in the stack `stack`; with none, what all of the block's begin with.
-pub(super) fn volume_of(stack: &str, block: &str, volume: &str) -> String {
+pub(crate) fn volume_of(stack: &str, block: &str, volume: &str) -> String {
     match is_shared(stack) {
         true => shared::volume(&label(block), volume),
         false => format!("{stack}-{}-{volume}", label(block)),

@@ -282,6 +282,7 @@ fn what_a_restart_touches_of_the_shared_ones_is_read_from_the_plan() {
                 dir: "/code/market".into(),
             }],
             settings: vec!["memory".into()],
+            unseen: Vec::new(),
         },
     }];
     let Some(d) = daemon("sh-turn", s) else {

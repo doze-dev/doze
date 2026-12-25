@@ -13,6 +13,7 @@
 //! - `absent.rs`: one of the record that cannot be here: seen all the same, and tried again.
 //! - `answer.rs`: the control socket's `share.` ops.
 //! - `reached.rs`: where a project is told to reach one: its name, or a port on 127.0.0.1.
+//! - `unseen.rs`: which of its data one would lose sight of with other settings.
 //! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
@@ -32,6 +33,8 @@
 mod absent;
 mod again;
 mod answer;
+#[cfg(all(test, unix))]
+mod change_tests;
 #[cfg(test)]
 mod fake;
 mod fresh;
@@ -55,6 +58,7 @@ mod stand_in;
 mod store;
 mod surroundings;
 mod told;
+mod unseen;
 mod unused;
 mod users;
 mod using;
@@ -72,6 +76,7 @@ pub use shares::{Limits, Shares};
 pub(crate) use surroundings::passed;
 pub(crate) use told::Told;
 pub use told::{owed_goodbye, say_goodbye};
+pub(crate) use unseen::in_words as unseen_in_words;
 pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};
 pub(crate) use words::in_its_words;
 

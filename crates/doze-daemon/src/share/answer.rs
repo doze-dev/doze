@@ -1,7 +1,7 @@
 //! The `share.` ops of the control socket: what a project's daemon asks about the containers it shares.
 
 use super::host::{Host, No, joined, would_join};
-use super::judge::Wanted;
+use super::judge::{Agreed, Wanted};
 use super::shares::Connected;
 use super::{Shares, project, reached, words};
 use crate::Daemon;
@@ -121,17 +121,25 @@ async fn asked(
         serde_json::Value::Null => None,
         said => Some(settings(said).map_err(usage)?),
     };
-    let wanted = wanted(&project, &ask.name, settings, ask.change)?;
+    let wanted = wanted(
+        &project,
+        &ask.name,
+        settings,
+        Agreed::of(ask.change, ask.agreed.as_ref()),
+    )?;
     // A project that only looks whether it is there again, by itself, is no reason to look up who is in the way.
     if op == Op::ShareReady || wanted.settings.is_some() {
         host.asked_for(&ask.name);
     }
     if ask.check {
-        would_join(d, host, shares, &wanted)
+        let unseen = would_join(d, host, shares, &wanted)
             .await
             .map_err(|no| refused(no, &wanted))?;
         let address = reached::would_be(d, shares, ask, &wanted.project).await?;
-        return Ok(told(shares, ask, address));
+        return Ok(ShareView {
+            unseen,
+            ..told(shares, ask, address)
+        });
     }
     joined(d, host, shares, &wanted)
         .await
@@ -156,7 +164,7 @@ pub(super) fn wanted(
     project: &ShareProject,
     name: &str,
     settings: Option<SharedSettings>,
-    change: bool,
+    change: Agreed,
 ) -> Result<Wanted, Refused> {
     let usage = |why| Refused::new(why, fault::USAGE);
     named(name)?;
@@ -168,6 +176,7 @@ pub(super) fn wanted(
         settings,
         project: project::who(project).map_err(usage)?,
         change,
+        unseen: Vec::new(),
     })
 }
 
@@ -198,7 +207,7 @@ fn told(shares: &Shares, ask: &ShareAsk, address: String) -> ShareView {
     ShareView {
         address,
         data: shares.data(&ask.name),
-        differs: None,
+        ..ShareView::default()
     }
 }
 

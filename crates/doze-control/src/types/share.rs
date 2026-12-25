@@ -31,6 +31,10 @@ pub struct ShareAsk {
     /// `share.join`, `share.ready`: a person agreed that it is changed to these settings for every project using it.
     #[serde(skip_serializing_if = "is_false")]
     pub change: bool,
+    /// With `change`: what that person was shown, the `differs` that a check answered. It covers no other project, setting
+    /// or volume: with more than that the answer is `differs` again, and nothing is changed. None: whatever it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<ShareDiffers>,
     /// `share.keep`: every shared container the project's doze.hcl has now. An empty list says that it has none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<String>,
@@ -53,6 +57,7 @@ impl std::fmt::Debug for ShareAsk {
             .field("project", &self.project)
             .field("name", &self.name)
             .field("change", &self.change)
+            .field("agreed", &self.agreed)
             .field("check", &self.check)
             .field("names", &self.names)
             .field("data", &self.data)
@@ -74,6 +79,23 @@ pub struct ShareView {
     /// Instead of the two above, when other projects use it with other settings (the code `differs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub differs: Option<ShareDiffers>,
+    /// `share.join` with `check`: it is given, and made again with these settings, since no other project uses it; it then
+    /// starts without what is in these volumes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unseen: Vec<UnseenVolume>,
+}
+
+/// A volume that a container has, and would not with other settings. It stays, and is not used.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UnseenVolume {
+    /// The engine's name of it.
+    pub volume: String,
+    /// The block's name of it; empty for one that only the image asked for.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// Where the container has it.
+    pub path: String,
 }
 
 /// Why a shared container is not given: other projects use it, with other settings. Nothing was changed or stopped.
@@ -85,4 +107,19 @@ pub struct ShareDiffers {
     /// The settings that differ, by the names doze.hcl gives them, a variable of `env` by its own, never with a value:
     /// `command`, `volume "data"`, `POSTGRES_PASSWORD`.
     pub settings: Vec<String>,
+    /// The volumes it has now and would not have with the asked settings.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unseen: Vec<UnseenVolume>,
+}
+
+impl ShareDiffers {
+    /// Whether one who was shown `shown` was shown all of this: every project by its folder, every setting and every volume.
+    #[must_use]
+    pub fn is_within(&self, shown: &ShareDiffers) -> bool {
+        let project = |p: &ShareProject| shown.projects.iter().any(|s| s.dir == p.dir);
+        let volume = |v: &UnseenVolume| shown.unseen.iter().any(|s| s.volume == v.volume);
+        self.projects.iter().all(project)
+            && self.settings.iter().all(|s| shown.settings.contains(s))
+            && self.unseen.iter().all(volume)
+    }
 }

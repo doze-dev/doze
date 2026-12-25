@@ -190,6 +190,7 @@ impl<'a> Loader<'a, '_> {
                     projects: vec![title(Kind::Container, "", &first.name)],
                     settings: shared.settings.differs(&other.settings),
                     unwritten: Vec::new(),
+                    unseen: Vec::new(),
                 };
                 return Err(self.not_had(r, &d.sentence(name), d.fix(name, &cfg.stack())));
             }

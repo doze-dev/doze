@@ -29,6 +29,7 @@ use doze_config::Config;
 use doze_config::model::COMMAND_ENGINE;
 use doze_control::{Connection, Snapshot, Subscription, Topic, Verb};
 use doze_daemon::ctl::{self, StackLock};
+use doze_daemon::shares::Yes;
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
     if a.follow && mode.json {
@@ -60,6 +61,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         reread::judge(ctx, &stack)?;
     }
     warn(notices, &cfg);
+    let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let run = (&stack, &cfg);
@@ -82,9 +84,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
             ..Snapshot::default()
         });
         let plan = dry::wake_as("doze up", &snap, &closure, (&targets, &asked), starts);
-        return planned(ctx, plan, run, &drift, a.change_shared);
+        return planned(ctx, notices, plan, run, (&drift, given.as_ref()));
     }
-    let agreed = shares::agree(ctx, mode, &cfg, a.change_shared, shares::UNTOUCHED)?;
+    let agreed = shares::agree(ctx, mode, notices, &cfg, given, shares::UNTOUCHED)?;
     if agreed == Agreed::No {
         return Ok(shares::declined(ctx, mode));
     }
@@ -94,13 +96,14 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     // The stack lock, held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken
     // after the question, so a `down` elsewhere does not wait on someone's answer.
     let lock = stack::lock(ctx, &stack)?;
-    if agreed == Agreed::Change {
-        shares::change(ctx, &cfg)?;
+    let asks = agreed == Agreed::Nothing;
+    if !shares::settle(ctx, mode, notices, &cfg, agreed, shares::UNTOUCHED)? {
+        return Ok(shares::declined(ctx, mode));
     }
     remember::remember_up(ctx, notices, (&cfg, &dir), &targets, snap.as_ref());
     let (conn, again) = match conn {
         Some(c) => converge(ctx, mode, run, c, &drift)?,
-        None => match first(ctx, mode, run, agreed)? {
+        None => match first(ctx, mode, notices, run, asks)? {
             Some(c) => (c, Vec::new()),
             None => return Ok(shares::declined(ctx, mode)),
         },
@@ -109,11 +112,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     boot(ctx, mode, run, conn, (&closure, a.follow), Some(lock))
 }
 
-/// A container that starts without what it needs is said before anything starts (doze lint says it too).
+/// A container that starts without what it needs is said before anything starts (doze lint says it too), and one that
+/// starts without the data it has now.
 fn warn(notices: &mut Notices, cfg: &Config) {
     let starts = cfg.start_warnings.iter().cloned();
     for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
         notices.add(w);
+    }
+    for (title, unseen) in doze_daemon::container::unseen_by(cfg) {
+        notices.add(doze_config::unseen::without(&title, &unseen));
     }
 }
 
@@ -132,13 +139,13 @@ fn with(cfg: &Config, targets: Vec<String>, again: Vec<String>) -> Option<Vec<St
 /// `--dry-run`: what comes before anything wakes, in front of `plan`.
 fn planned(
     ctx: &Ctx<'_>,
+    notices: &mut Notices,
     mut plan: Plan,
     (stack, cfg): (&Stack, &Config),
-    drift: &Drift,
-    change_shared: bool,
+    (drift, given): (&Drift, Option<&Yes>),
 ) -> Outcome {
     reread_step(&mut plan, drift);
-    shares::steps(ctx, &mut plan, cfg, change_shared)?;
+    shares::steps(ctx, &mut plan, notices, cfg, given)?;
     moving::steps(&mut plan, stack, cfg);
     Ok(Done::ok(View::Plan(plan)))
 }
@@ -187,20 +194,20 @@ fn converge(
 }
 
 /// The daemon of a stack that was not running, started. The one for the shared containers may not have been either, and
-/// runs now: what it was not there to say before is asked now, while nothing is awake. `None`: the answer was no.
+/// runs now: what it was not there to say before is asked now (`asks`), while nothing is awake. `None`: the answer was no.
 fn first(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
+    notices: &mut Notices,
     (stack, cfg): (&Stack, &Config),
-    agreed: Agreed,
+    asks: bool,
 ) -> Result<Option<Connection>, Diagnostic> {
     let conn = start(ctx, mode, stack)?;
-    if agreed == Agreed::Nothing {
+    if asks {
         let note = "doze runs the stack, and woke nothing of it";
-        match shares::agree(ctx, mode, cfg, false, note)? {
-            Agreed::Nothing => {}
-            Agreed::Change => shares::change(ctx, cfg)?,
-            Agreed::No => return Ok(None),
+        let agreed = shares::agree(ctx, mode, notices, cfg, None, note)?;
+        if !shares::settle(ctx, mode, notices, cfg, agreed, note)? {
+            return Ok(None);
         }
     }
     Ok(Some(conn))

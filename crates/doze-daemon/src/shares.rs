@@ -2,11 +2,11 @@
 //! it stops the daemon that runs the stack now: the new one asks the same as it reads doze.hcl.
 //!
 //! [`refusals`] changes nothing. [`change`] is for the settings of a container that other projects use too, once a person
-//! agreed to change it for all of them.
+//! agreed to change it for all of them, as they were shown it.
 
-use crate::share::{Hidden, asks, in_words};
+use crate::share::{Hidden, asks, in_words, unseen_in_words};
 use doze_config::Config;
-use doze_control::{ShareAnswer, ShareAsk, ShareDiffers, ShareProject};
+use doze_control::{DiffersView, ShareAnswer, ShareAsk, ShareDiffers, ShareProject, UnseenVolume};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -58,54 +58,138 @@ impl fmt::Display for Refusal {
     }
 }
 
-/// Why `cfg` (read without asking anybody) would not get its shared containers: one for each that it cannot have, none when
-/// it can have them all. It changes nothing, wakes no container and starts no daemon. `home` is the doze home; a project's
-/// own `home` has no part in it: there is one daemon for the shared containers of all of them.
-#[must_use]
-pub fn refusals(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Vec<Refusal> {
-    let hidden = Hidden::of(home, exe, version);
-    let asks = match asks(cfg) {
-        Ok(asks) => asks,
-        Err(why) => return vec![unasked(why)],
-    };
-    asks.into_iter()
-        .filter_map(|w| refusal(w.block, &w.ask, hidden.check(&w.ask, w.settings)))
-        .collect()
+/// What `cfg` would get of its shared containers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Look {
+    /// One for each that it cannot have.
+    pub refusals: Vec<Refusal>,
+    /// A sentence for each that no other project uses, which is made again with these settings and starts without what is in
+    /// a volume it has now, and how to have that back.
+    pub without: Vec<String>,
 }
 
-/// Asks for every shared container of `cfg` with its settings as they are now, for every project that uses it. Those before
-/// the one that is refused stay changed, so [`refusals`] is asked first. What is given back is said to the person: where one
-/// stays although doze.hcl has another port.
-///
-/// # Errors
-/// One cannot be had.
-pub fn change(
-    cfg: &Config,
-    home: &Path,
-    exe: PathBuf,
-    version: &str,
-) -> Result<Vec<String>, Refusal> {
+/// What `cfg` (read without asking anybody) would get of its shared containers. It changes nothing, wakes no container and starts no daemon. `home` is the doze home; a project's
+/// own `home` has no part in it: there is one daemon for the shared containers of all of them.
+#[must_use]
+pub fn look(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Look {
     let hidden = Hidden::of(home, exe, version);
-    let mut stays = Vec::new();
-    for mut w in asks(cfg).map_err(unasked)? {
+    let mut look = Look::default();
+    let asks = match asks(cfg) {
+        Ok(asks) => asks,
+        Err(why) => {
+            look.refusals.push(unasked(why));
+            return look;
+        }
+    };
+    for w in asks {
+        let answer = hidden.check(&w.ask, w.settings);
+        if let Ok(ShareAnswer::Given(share)) = &answer {
+            look.without.extend(without(&w.block, &share.unseen));
+        }
+        look.refusals.extend(refusal(w.block, &w.ask, answer));
+    }
+    look
+}
+
+fn without(block: &str, unseen: &[UnseenVolume]) -> Option<String> {
+    let said = doze_config::unseen::without(block, &unseen_in_words(unseen));
+    Some(said).filter(|s| !s.is_empty())
+}
+
+/// What a person agreed to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Yes {
+    /// Whatever it is: said by a script, with nothing shown.
+    Whatever,
+    /// What they were shown, and no more: not a project that came since, nor another setting or volume.
+    To(Vec<DiffersView>),
+}
+
+impl Yes {
+    /// Whether `d`, of the shared container `name`, is all of it agreed to.
+    #[must_use]
+    pub fn covers(&self, name: &str, d: &ShareDiffers) -> bool {
+        match self {
+            Yes::Whatever => true,
+            Yes::To(shown) => shown.iter().any(|s| s.name == name && d.is_within(&s.why)),
+        }
+    }
+
+    fn put_in(&self, ask: &mut ShareAsk) {
+        let shown = match self {
+            Yes::Whatever => None,
+            Yes::To(all) => match all.iter().find(|s| s.name == ask.name) {
+                Some(shown) => Some(shown.why.clone()),
+                // Nothing was said of this one.
+                None => return,
+            },
+        };
+        (ask.change, ask.agreed) = (true, shown);
+    }
+}
+
+/// What [`change`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changed {
+    /// Those that others use and that are changed now.
+    pub names: Vec<String>,
+    /// Said to the person: where one stays although doze.hcl has another port.
+    pub stays: Vec<String>,
+    /// As [`Look::without`], of all that were changed.
+    pub without: Vec<String>,
+    /// The first that cannot be had: for more than was agreed to, or at all. Those after it were not asked for.
+    pub refused: Option<Refusal>,
+}
+
+/// Asks for every shared container of `cfg` with its settings as they are now, for every project that uses it, as far as
+/// `yes` goes. Those before the one that is refused stay changed, so [`look`] is asked first. It takes as long as their
+/// images do to fetch.
+pub fn change(cfg: &Config, home: &Path, exe: PathBuf, version: &str, yes: &Yes) -> Changed {
+    let hidden = Hidden::of(home, exe, version);
+    let mut did = Changed::default();
+    let asks = match asks(cfg) {
+        Ok(asks) => asks,
+        Err(why) => {
+            did.refused = Some(unasked(why));
+            return did;
+        }
+    };
+    for mut w in asks {
         let differs = hidden.check(&w.ask, w.settings);
-        w.ask.change = true;
+        yes.put_in(&mut w.ask);
         let joined = hidden.join(&w.ask);
         if let (Ok(ShareAnswer::Differs(d, _)), Ok(ShareAnswer::Given(share))) = (&differs, &joined)
             && d.settings.iter().any(|s| s == "port")
         {
-            stays.push(format!(
+            did.stays.push(format!(
                 "the shared container {} stays at {}, where {} was told it is; the port of doze.hcl counts once no other project uses it",
                 w.ask.name,
                 share.address,
                 listed(&d.projects)
             ));
         }
-        if let Some(refused) = refusal(w.block, &w.ask, joined) {
-            return Err(refused);
+        if matches!(joined, Ok(ShareAnswer::Given(_))) {
+            match &differs {
+                Ok(ShareAnswer::Differs(d, _)) => {
+                    did.names.push(w.ask.name.clone());
+                    did.without.extend(without(&w.block, &d.unseen));
+                }
+                Ok(ShareAnswer::Given(v)) => did.without.extend(without(&w.block, &v.unseen)),
+                Err(_) => {}
+            }
+        }
+        did.refused = refusal(w.block, &w.ask, joined);
+        if did.refused.is_some() {
+            break;
         }
     }
-    Ok(stays)
+    did
+}
+
+/// What the change costs, in words.
+#[must_use]
+pub fn costs(d: &ShareDiffers) -> String {
+    in_words(d).costs()
 }
 
 fn listed(all: &[ShareProject]) -> String {

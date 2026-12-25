@@ -82,6 +82,10 @@ pub mod truth;
 mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
+#[cfg(unix)]
+mod unseen;
+#[cfg(all(test, unix))]
+mod unseen_tests;
 pub mod usage;
 
 use crate::reset_note::Place;
@@ -95,6 +99,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
 pub use list::Containers;
+pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
 pub use settle::{keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
@@ -143,6 +148,9 @@ const STOP_WAIT_MS: u32 = 120_000;
 /// a container's stop, or the removal of a large volume in a VM that had to wake, takes; one that never answers must not
 /// hold the name, and every later reset of it, for good.
 const SAYS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How long the engine may take to say which volumes a container has, before a person is asked about them.
+const SAYS_UNSEEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// What this daemon knows of the volumes a block names, by name.
 #[derive(Debug, Default)]
@@ -276,13 +284,43 @@ impl ContainerPlanner {
         Ok(p)
     }
 
-    /// The container gone from the engine, its volumes left (blocking). It waits for one that is being made ready, which
-    /// would come after it otherwise.
-    pub fn remove_there(&self) -> Result<(), String> {
+    /// The container gone from the engine, its volumes left for the next one, and which they are (blocking). It waits for one
+    /// that is being made ready, which would come after it otherwise.
+    pub fn remove_there(&self) -> Result<Vec<String>, String> {
         let _held = crate::lock(&self.work);
-        engine::remove(&self.socket, &self.want.container)?;
+        let stay = engine::remove(&self.socket, &self.want, self.first.folder())?;
         *crate::lock(&self.ready) = None;
-        Ok(())
+        Ok(stay)
+    }
+
+    /// Its image in the engine, pulled when it is missing (blocking, for minutes). It takes no turn, says at once that nothing
+    /// is missing, and may run twice at once.
+    ///
+    /// # Errors
+    /// Why the image cannot be had.
+    pub fn provide(&self) -> Result<(), String> {
+        match self.uninstalled() {
+            Some(why) => Err(why),
+            None => engine::provide(&self.socket, &self.want),
+        }
+    }
+
+    /// Its volumes in the engine, made when missing (blocking).
+    pub(crate) fn provide_volumes(&self) -> Result<(), String> {
+        let _held = crate::lock(&self.work);
+        engine::provide_volumes(&self.socket, &self.want, &self.first, &self.volumes)
+    }
+
+    /// The volumes of the container that is there now which one of this block would not mount; `None` when there is no
+    /// container (blocking, for a moment).
+    ///
+    /// # Errors
+    /// The engine does not say.
+    pub(crate) fn unseen(&self) -> Result<Option<Vec<doze_config::Unseen>>, String> {
+        match self.uninstalled() {
+            Some(why) => Err(why),
+            None => engine::unseen(&self.socket, &self.want, SAYS_UNSEEN_WITHIN),
+        }
     }
 
     /// The container as it was made ready; `None`: not yet. It never waits.
@@ -406,6 +444,26 @@ pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
             }
         });
     }
+}
+
+/// The containers of `cfg` that lose sight of volumes when they are made again as doze.hcl has them now, each as a person
+/// names it. The engine is asked, for a moment; one that does not answer says nothing. The shared ones are another daemon's.
+#[must_use]
+pub fn unseen_by(cfg: &Config) -> Vec<(String, Vec<doze_config::Unseen>)> {
+    let mut out = Vec::new();
+    let own = |i: &&Instance| i.enabled && i.shared().is_none();
+    for i in cfg.instances.iter().filter(own) {
+        let Some(p) = ContainerPlanner::new(cfg, i, PathBuf::new()) else {
+            continue;
+        };
+        match p.unseen() {
+            Ok(Some(all)) if !all.is_empty() => out.push((i.title(), all)),
+            Ok(_) => {}
+            // Nor will it say more of the next.
+            Err(_) => break,
+        }
+    }
+    out
 }
 
 impl crate::Daemon {
