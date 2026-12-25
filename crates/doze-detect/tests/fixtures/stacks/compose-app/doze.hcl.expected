@@ -99,6 +99,10 @@ container "worker" {
 # Makefile has a migrate target
 task "migrate" {
   run = "make migrate"
+
+  env = {
+    DATABASE_URL = container.db.url
+  }
 }
 
 # a Go main package at cmd/api
