@@ -233,8 +233,8 @@ mod tests {
     #[test]
     fn a_module_block_is_go_s() {
         assert_eq!(
-            render_module("postgres", "db", "18", 5432),
-            "module postgres \"db\" {\n  version = 18\n  port    = 5432\n}"
+            render_module("kafka", "events", "4", 9092),
+            "module kafka \"events\" {\n  version = 4\n  port    = 9092\n}"
         );
         assert_eq!(
             render_module("aws", "cloud", "", 4566),
@@ -251,8 +251,8 @@ mod tests {
         assert_eq!(version_literal("1.2.3"), "\"1.2.3\"");
         assert_eq!(version_literal("latest"), "\"latest\"");
         assert_eq!(
-            render_module("mariadb", "db", "11.4", 3306),
-            "module mariadb \"db\" {\n  version = \"11.4\"\n  port    = 3306\n}"
+            render_module("memdata", "db", "11.4", 3306),
+            "module memdata \"db\" {\n  version = \"11.4\"\n  port    = 3306\n}"
         );
     }
 }

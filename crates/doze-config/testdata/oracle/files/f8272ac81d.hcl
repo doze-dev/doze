@@ -4,7 +4,7 @@ app "catalog" {
   ready = http("/healthz")
 
   env = {
-    DATABASE_URL     = module.postgres.url
+    DATABASE_URL     = module.recorddb.url
     AWS_ENDPOINT_URL = module.aws.url
     IMAGES_BUCKET    = "product-images"
   }

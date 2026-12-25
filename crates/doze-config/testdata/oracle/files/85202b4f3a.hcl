@@ -6,7 +6,7 @@ app "catalog" {
   after = [task.migrate-catalog]
 
   env = {
-    DATABASE_URL     = "postgres://catalog:catalog@${module.postgres.address}/postgres?sslmode=disable"
+    DATABASE_URL     = "postgres://catalog:catalog@${module.recorddb.address}/recorddb?sslmode=disable"
     AWS_ENDPOINT_URL = module.aws.url
     IMAGES_BUCKET    = "product-images"
   }

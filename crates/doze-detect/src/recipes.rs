@@ -855,6 +855,15 @@ mod tests {
         }
     }
 
+    /// A block of a module doze no longer has is refused with the image to run in its place: the one `doze add` writes.
+    #[test]
+    fn the_image_named_in_place_of_a_module_is_the_recipes() {
+        for (module, image) in doze_config::kinds::CONTAINER_INSTEAD {
+            let name = if module == "ferret" { "mongo" } else { module };
+            assert_eq!(recipe(name).unwrap().image, image, "{module}");
+        }
+    }
+
     #[test]
     fn no_sign_means_two_things() {
         let mut seen = BTreeSet::new();

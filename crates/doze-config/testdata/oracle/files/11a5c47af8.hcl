@@ -1,1 +1,1 @@
-DATABASE_URL = "…${module.postgres.address}…"
+DATABASE_URL = "…${module.recorddb.address}…"

@@ -1,4 +1,4 @@
-module postgres "postgres" {
+module recorddb "recorddb" {
   version = 18
   port    = 5432
 
@@ -13,6 +13,6 @@ app "catalog" {
   run  = "go run ./services/catalog"
   port = 8002
   env = {
-    DATABASE_URL = "postgres://catalog:catalog@${module.postgres.address}/postgres?sslmode=disable"
+    DATABASE_URL = "postgres://catalog:catalog@${module.recorddb.address}/recorddb?sslmode=disable"
   }
 }

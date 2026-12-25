@@ -1,4 +1,4 @@
-module postgres "app" {
+module recorddb "app" {
   version = 18
   port    = 5432
 
@@ -7,7 +7,7 @@ module postgres "app" {
   }
 }
 
-module valkey "cache" {
+module viewdb "cache" {
   version = 9
   port    = 6379
 }

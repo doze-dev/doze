@@ -1,2 +1,2 @@
 # 0.1
-module mariadb "db" { version = 11.4 }
+module memdata "db" { version = 11.4 }

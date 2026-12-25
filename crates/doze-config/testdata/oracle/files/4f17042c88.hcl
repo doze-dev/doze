@@ -4,10 +4,10 @@ app "catalog" {                        # your code
   run   = "go run ./services/catalog"
   port  = 8002
   after = [task.migrate-catalog]
-  env   = { DATABASE_URL = module.postgres.url }
+  env   = { DATABASE_URL = module.recorddb.url }
 }
 
-module postgres "postgres" {           # from the doze registry
+module recorddb "recorddb" {           # from the doze registry
   version = 18
 }
 

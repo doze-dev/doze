@@ -1,7 +1,7 @@
 stack = "shop"
 
 # package.json depends on pg
-module postgres "db" {
+module recorddb "db" {
   version = 18
   port    = 5432
 }

@@ -44,6 +44,9 @@
 //! 17. An override of a kind that has none is told every kind that has: Go's list lacks tasks and containers.
 //! 18. `env()` reads the project's `.env` after the environment, and lint says which variables are set in neither: in
 //!     `dotenv.rs`.
+//! 19. The only modules are doze's own (`aws`, `kafka`): a block of one of the databases that were modules is refused
+//!     with the container block to write (`container_instead.rs`), and the example of a module block is a kafka one.
+//!     The recorded corpus had those names in most of its sources; they are made-up ones there now (its README).
 
 #![allow(
     clippy::unwrap_used,
@@ -167,7 +170,7 @@ fn a_fingerprint_follows_the_spec() {
 /// header. A comment or spacing is not a change.
 #[test]
 fn a_modules_shape_fingerprint_sees_inside_its_block() {
-    let base = "variable \"owner\" {\n  default = \"app\"\n}\n\nmodule postgres \"db\" {\n  version = 16\n  database \"shop\" {\n    owner = var.owner\n  }\n}\n";
+    let base = "variable \"owner\" {\n  default = \"app\"\n}\n\nmodule recorddb \"db\" {\n  version = 16\n  database \"shop\" {\n    owner = var.owner\n  }\n}\n";
     let s = Stack::new("fp-module", &[("doze.hcl", base)]);
     let host = s.host(None);
     let print = |src: &str| {
@@ -203,10 +206,10 @@ fn a_module_takes_its_override() {
     let s = Stack::new(
         "ov-module",
         &[
-            ("doze.hcl", "module postgres \"db\" {\n  version = 16\n}\n"),
+            ("doze.hcl", "module recorddb \"db\" {\n  version = 16\n}\n"),
             (
                 "local.override.doze.hcl",
-                "module postgres \"db\" {\n  port = 6543\n}\n",
+                "module recorddb \"db\" {\n  port = 6543\n}\n",
             ),
         ],
     );
@@ -364,7 +367,7 @@ fn route_names_are_not_checked_yet() {
 
 #[test]
 fn the_shape_pass_takes_a_default_port_from_the_cache_only() {
-    /// A catalog with postgres known but nothing cached.
+    /// A catalog with recorddb known but nothing cached.
     struct NotCached;
     impl Modules for NotCached {
         fn lookup(&self, ty: &str, v: &str) -> Option<ModuleInfo> {
@@ -377,7 +380,7 @@ fn the_shape_pass_takes_a_default_port_from_the_cache_only() {
             Fixtures.names()
         }
     }
-    let src = "module postgres \"db\" {\n  version = 16\n}\n";
+    let src = "module recorddb \"db\" {\n  version = 16\n}\n";
     let s = Stack::new("shape-port", &[("doze.hcl", src)]);
     let host = s.host(None);
     let shape = doze_config::load_shape("doze.hcl", &opts(&host, &NotCached)).unwrap();
@@ -388,7 +391,7 @@ fn the_shape_pass_takes_a_default_port_from_the_cache_only() {
 
 #[test]
 fn the_shape_pass_reads_a_modules_env_variables() {
-    let src = "module postgres \"db\" {\n  version = 16\n}\n\napp \"api\" {\n  run = \"x\"\n  env = {\n    A = module.db.env.DATABASE_URL\n    B = module.db.env[\"PGHOST\"]\n  }\n}\n";
+    let src = "module recorddb \"db\" {\n  version = 16\n}\n\napp \"api\" {\n  run = \"x\"\n  env = {\n    A = module.db.env.DATABASE_URL\n    B = module.db.env[\"PGHOST\"]\n  }\n}\n";
     let s = Stack::new("shape-env", &[("doze.hcl", src)]);
     let host = s.host(None);
     let shape = doze_config::load_shape("doze.hcl", &opts(&host, &Fixtures)).unwrap();

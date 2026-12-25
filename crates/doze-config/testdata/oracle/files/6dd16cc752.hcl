@@ -1,4 +1,4 @@
-module ferret "shop" {
+module filedb "shop" {
   version = "2.7"
 
   database "catalog" {

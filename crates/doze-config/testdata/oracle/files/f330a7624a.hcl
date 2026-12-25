@@ -2,7 +2,7 @@ defaults {
   sleep = "10m"
 }
 
-module postgres "db" {
+module recorddb "db" {
   version = 18
   sleep   = "30m"
 }

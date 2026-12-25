@@ -721,7 +721,7 @@
  },
  {
   "id": "fa844b597e",
-  "from": "website/src/content/docs/guides/postgres-upgrades.mdx"
+  "from": "website/src/content/docs/guides/recorddb-upgrades.mdx"
  },
  {
   "id": "84bd569e0f",
@@ -741,115 +741,115 @@
  },
  {
   "id": "92d0c6f318",
-  "from": "website/src/content/docs/services/postgres.md"
+  "from": "website/src/content/docs/services/recorddb.md"
  },
  {
   "id": "7f7f87d045",
-  "from": "website/src/content/docs/services/postgres.md"
+  "from": "website/src/content/docs/services/recorddb.md"
  },
  {
   "id": "fa327accd5",
-  "from": "website/src/content/docs/services/postgres.md"
+  "from": "website/src/content/docs/services/recorddb.md"
  },
  {
   "id": "a4c5aab5a4",
-  "from": "website/src/content/docs/services/postgres.md"
+  "from": "website/src/content/docs/services/recorddb.md"
  },
  {
   "id": "c3edd8b034",
-  "from": "website/src/content/docs/services/postgres.md"
+  "from": "website/src/content/docs/services/recorddb.md"
  },
  {
   "id": "3fc155daea",
-  "from": "website/src/content/docs/services/postgres.md"
+  "from": "website/src/content/docs/services/recorddb.md"
  },
  {
   "id": "f0f3647adc",
-  "from": "website/src/content/docs/services/postgres.md"
+  "from": "website/src/content/docs/services/recorddb.md"
  },
  {
   "id": "e371e41c51",
-  "from": "website/src/content/docs/services/postgres.md"
+  "from": "website/src/content/docs/services/recorddb.md"
  },
  {
   "id": "1e4609c1ec",
-  "from": "website/src/content/docs/services/mariadb.md"
+  "from": "website/src/content/docs/services/memdata.md"
  },
  {
   "id": "2fb7ccc4d4",
-  "from": "website/src/content/docs/services/mariadb.md"
+  "from": "website/src/content/docs/services/memdata.md"
  },
  {
   "id": "5e31ae1384",
-  "from": "website/src/content/docs/services/mariadb.md"
+  "from": "website/src/content/docs/services/memdata.md"
  },
  {
   "id": "eb1f55ee05",
-  "from": "website/src/content/docs/services/mariadb.md"
+  "from": "website/src/content/docs/services/memdata.md"
  },
  {
   "id": "053d14f3c4",
-  "from": "website/src/content/docs/services/mariadb.md"
+  "from": "website/src/content/docs/services/memdata.md"
  },
  {
   "id": "86e16ecedb",
-  "from": "website/src/content/docs/services/ferretdb.md"
+  "from": "website/src/content/docs/services/filedbdb.md"
  },
  {
   "id": "bc6d6828ab",
-  "from": "website/src/content/docs/services/ferretdb.md"
+  "from": "website/src/content/docs/services/filedbdb.md"
  },
  {
   "id": "6dd16cc752",
-  "from": "website/src/content/docs/services/ferretdb.md"
+  "from": "website/src/content/docs/services/filedbdb.md"
  },
  {
   "id": "2e5e11398a",
-  "from": "website/src/content/docs/services/ferretdb.md"
+  "from": "website/src/content/docs/services/filedbdb.md"
  },
  {
   "id": "b5a0f4b423",
-  "from": "website/src/content/docs/services/kvrocks.md"
+  "from": "website/src/content/docs/services/kvstore.md"
  },
  {
   "id": "701c873a97",
-  "from": "website/src/content/docs/services/kvrocks.md"
+  "from": "website/src/content/docs/services/kvstore.md"
  },
  {
   "id": "7a7e933804",
-  "from": "website/src/content/docs/services/kvrocks.md"
+  "from": "website/src/content/docs/services/kvstore.md"
  },
  {
   "id": "097cd3377c",
-  "from": "website/src/content/docs/services/kvrocks.md"
+  "from": "website/src/content/docs/services/kvstore.md"
  },
  {
   "id": "b72ceb20a6",
-  "from": "website/src/content/docs/services/temporal.md"
+  "from": "website/src/content/docs/services/taskflow.md"
  },
  {
   "id": "be304ec05a",
-  "from": "website/src/content/docs/services/temporal.md"
+  "from": "website/src/content/docs/services/taskflow.md"
  },
  {
   "id": "e6fd9d9902",
-  "from": "website/src/content/docs/services/temporal.md"
+  "from": "website/src/content/docs/services/taskflow.md"
  },
  {
   "id": "4ee497c58a",
-  "from": "website/src/content/docs/services/valkey.md"
+  "from": "website/src/content/docs/services/viewdb.md"
  },
  {
   "id": "928f5198de",
-  "from": "website/src/content/docs/services/valkey.md"
+  "from": "website/src/content/docs/services/viewdb.md"
  },
  {
   "id": "5e4e3cbbd0",
-  "from": "website/src/content/docs/services/valkey.md"
+  "from": "website/src/content/docs/services/viewdb.md"
  },
  {
   "id": "6e31c26879",
-  "from": "website/src/content/docs/services/valkey.md"
+  "from": "website/src/content/docs/services/viewdb.md"
  },
  {
   "id": "57916de223",
@@ -965,11 +965,11 @@
  },
  {
   "id": "921d2f6dc8",
-  "from": "doze/test/integration/ferret_test.go"
+  "from": "doze/test/integration/filedb_test.go"
  },
  {
   "id": "b8dd829a9b",
-  "from": "doze/test/integration/mariadb_test.go"
+  "from": "doze/test/integration/memdata_test.go"
  },
  {
   "id": "1778f215e4",
@@ -1021,7 +1021,7 @@
  },
  {
   "id": "b329153032",
-  "from": "doze/test/integration/temporal_test.go"
+  "from": "doze/test/integration/taskflow_test.go"
  },
  {
   "id": "875f9a5b61",

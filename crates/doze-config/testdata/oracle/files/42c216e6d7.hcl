@@ -1,1 +1,1 @@
-module postgres "db" {
+module recorddb "db" {

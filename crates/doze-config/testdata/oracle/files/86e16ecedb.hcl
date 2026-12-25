@@ -1,3 +1,3 @@
-module ferret "docs" {
+module filedb "docs" {
   version = "2.7"
 }

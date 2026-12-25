@@ -1,3 +1,3 @@
-module kvrocks "store" {
+module kvstore "store" {
   version = 2
 }

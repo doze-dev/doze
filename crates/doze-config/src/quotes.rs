@@ -53,7 +53,7 @@ pub fn one_line(s: &str) -> String {
     s.replace("[ ", "[").replace(" ]", "]")
 }
 
-/// A long line kept to its key and the reference in it: `DATABASE_URL = "…${module.postgres.address}…"`.
+/// A long line kept to its key and the reference in it: `DATABASE_URL = "…${module.recorddb.address}…"`.
 pub fn shorten(s: &str, reference: &str) -> String {
     const MOST: usize = 64;
     if s.chars().count() <= MOST {
@@ -103,10 +103,10 @@ mod tests {
 
     #[test]
     fn long_lines_keep_the_reference() {
-        let long = r#"DATABASE_URL = "postgres://orders:orders@${module.postgres.address}/market?search_path=orders&sslmode=disable""#;
+        let long = r#"DATABASE_URL = "postgres://orders:orders@${module.recorddb.address}/market?search_path=orders&sslmode=disable""#;
         assert_eq!(
-            shorten(long, "module.postgres"),
-            r#"DATABASE_URL = "…${module.postgres.address}…""#
+            shorten(long, "module.recorddb"),
+            r#"DATABASE_URL = "…${module.recorddb.address}…""#
         );
         assert_eq!(shorten("short = app.x", "app.x"), "short = app.x");
     }

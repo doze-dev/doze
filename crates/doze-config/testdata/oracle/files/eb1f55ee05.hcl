@@ -1,4 +1,4 @@
-module mariadb "db" {
+module memdata "db" {
   version  = "11.4"
   settings = { max_connections = "50" }
 }

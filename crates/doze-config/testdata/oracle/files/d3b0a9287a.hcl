@@ -23,12 +23,12 @@ defaults {
 
 # ── modules ───────────────────────────────────────────────────────────────
 
-module postgres "db" {
+module recorddb "db" {
   version = 16
   port    = 5432
 }
 
-module valkey "cache" {
+module viewdb "cache" {
   version = 9
   port    = 6379
 }

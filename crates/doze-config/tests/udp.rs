@@ -79,7 +79,7 @@ fn a_container_reading_an_instance_that_hands_its_address_back_is_told_to_turn_n
     use doze_config::container_vm::{EngineHost, warnings_on};
     let src = |names: bool| {
         format!(
-            "stack = \"shop\"\ndefaults {{\n  names = {names}\n}}\nmodule kafka \"events\" {{\n  version = \"3\"\n}}\nmodule postgres \"db\" {{\n  version = 16\n}}\ncontainer \"worker\" {{\n  image = \"w:1\"\n  env = {{ K = module.events.address, D = module.db.url }}\n}}\ncontainer \"other\" {{\n  image = \"w:1\"\n  env = {{ D = module.db.url }}\n}}\n"
+            "stack = \"shop\"\ndefaults {{\n  names = {names}\n}}\nmodule kafka \"events\" {{\n  version = \"3\"\n}}\nmodule recorddb \"db\" {{\n  version = 16\n}}\ncontainer \"worker\" {{\n  image = \"w:1\"\n  env = {{ K = module.events.address, D = module.db.url }}\n}}\ncontainer \"other\" {{\n  image = \"w:1\"\n  env = {{ D = module.db.url }}\n}}\n"
         )
     };
     let off = load_src("hands-back-off", &src(false)).unwrap();
@@ -131,7 +131,7 @@ fn protocol_says_what_a_port_carries_and_a_udp_port_has_no_url() {
             "protocol = \"x\"",
         ),
         (
-            "module postgres \"db\" {\n  version = 16\n  protocol = \"udp\"\n}\n",
+            "module recorddb \"db\" {\n  version = 16\n  protocol = \"udp\"\n}\n",
             "a module says",
         ),
     ] {

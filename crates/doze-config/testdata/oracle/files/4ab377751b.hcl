@@ -1,3 +1,3 @@
 
-module valkey "a" { version = 9 }
-module valkey "b" { version = 9 }
+module viewdb "a" { version = 9 }
+module viewdb "b" { version = 9 }

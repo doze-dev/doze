@@ -1,4 +1,4 @@
-module postgres "db" {
+module recorddb "db" {
   version = 16
 }
 app "api" {

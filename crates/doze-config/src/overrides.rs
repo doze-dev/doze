@@ -36,7 +36,7 @@ fn braces(
     f.src.range(open..end.max(open))
 }
 
-/// An override's body, by the head it changes (`module postgres db`), with where it is.
+/// An override's body, by the head it changes (`module kafka events`), with where it is.
 pub(crate) type Overrides<'a> = BTreeMap<String, (BodyRef<'a>, At)>;
 
 /// Go's `splitOverrides`: the files that declare, and the overrides, checked.

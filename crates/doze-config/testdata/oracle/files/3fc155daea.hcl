@@ -1,8 +1,8 @@
-module postgres "db" {
+module recorddb "db" {
   version = 18
 }
 
-module postgres "legacy" {
+module recorddb "legacy" {
   version = 16
   port    = 5433
 }

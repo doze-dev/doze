@@ -1,4 +1,4 @@
-module postgres "shop" {
+module recorddb "shop" {
   version = 18
   owner   = "shop"
 

@@ -36,16 +36,16 @@ impl Modules for Schemas {
         self.cached(ty)
     }
     fn cached(&self, ty: &str) -> Option<ModuleInfo> {
-        matches!(ty, "postgres" | "valkey").then(|| ModuleInfo {
+        matches!(ty, "recorddb" | "viewdb").then(|| ModuleInfo {
             default_port: 5432,
             ..ModuleInfo::default()
         })
     }
     fn names(&self) -> Vec<String> {
-        vec!["postgres".into(), "valkey".into()]
+        vec!["recorddb".into(), "viewdb".into()]
     }
     fn arguments(&self, ty: &str, _version: &str) -> Option<Schema> {
-        (ty == "postgres").then(|| Schema {
+        (ty == "recorddb").then(|| Schema {
             attrs: vec![
                 attr("max_connections", Type::Number, false),
                 attr("owner", Type::String, true),
@@ -104,7 +104,7 @@ fn first(e: &Error) -> (String, String, (u32, u32)) {
 }
 
 fn block(inner: &str) -> String {
-    format!("module postgres \"db\" {{\n  version = 16\n  owner   = \"app\"\n{inner}}}\n")
+    format!("module recorddb \"db\" {{\n  version = 16\n  owner   = \"app\"\n{inner}}}\n")
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn a_value_of_the_wrong_type_is_said_at_the_value() {
 
 #[test]
 fn a_missing_required_argument_is_said_at_the_block() {
-    let src = "module postgres \"db\" {\n  version = 16\n}\n";
+    let src = "module recorddb \"db\" {\n  version = 16\n}\n";
     let e = run("required", src, true).unwrap_err();
     assert_eq!(
         first(&e),
@@ -209,7 +209,7 @@ fn a_block_that_fits_its_schema_loads_and_a_module_with_no_schema_is_left_alone(
         run("ok", &ok, shape).unwrap();
         run(
             "free",
-            "module valkey \"c\" {\n  version = 9\n  anything = 1\n}\n",
+            "module viewdb \"c\" {\n  version = 9\n  anything = 1\n}\n",
             shape,
         )
         .unwrap();
@@ -218,7 +218,7 @@ fn a_block_that_fits_its_schema_loads_and_a_module_with_no_schema_is_left_alone(
 
 #[test]
 fn what_another_block_publishes_is_not_typed_in_the_shape_pass() {
-    let src = "module valkey \"c\" {\n  version = 9\n}\nmodule postgres \"db\" {\n  version = 16\n  owner = \"a\"\n  max_connections = module.c.port\n}\n";
+    let src = "module viewdb \"c\" {\n  version = 9\n}\nmodule recorddb \"db\" {\n  version = 16\n  owner = \"a\"\n  max_connections = module.c.port\n}\n";
     run("stand-in", src, true).unwrap();
 }
 
