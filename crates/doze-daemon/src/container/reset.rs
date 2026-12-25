@@ -276,7 +276,7 @@ impl Sorting<'_> {
 
     /// Named as the block's are, by an older doze that wrote only the stack on a volume.
     fn may_be_its(&self, v: &VolumeView) -> bool {
-        let start = format!("{}-", self.want.container);
+        let start = super::request::volume_of(&self.want.stack, &self.want.block, "");
         v.labels.get(STACK_LABEL) == Some(&self.want.stack)
             && !v.labels.contains_key(BLOCK_LABEL)
             && !self.want.others.contains_key(&v.name)

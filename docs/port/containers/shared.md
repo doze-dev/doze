@@ -15,6 +15,10 @@ One daemon, doze's own, the same program as a stack's. It is started with the pa
 (`doze_projects::shared`), which is a name for it and not a file: nothing is read there and no message shows it. Its state
 is where any stack's is, `<doze home>/projects/shared-*`. No project may be called `shared`.
 
+In the engine a shared container is `shared.<name>`, and a volume of it `shared.<name>.<volume>`
+(`doze_containers_proto::shared`). A shared name and a stack's name hold no dot, so no two shared containers have one volume,
+and nothing of a project's stack (`<stack>-<block>`) is ever called the same.
+
 It starts from its record, which may be empty, and adds, changes and removes containers while it runs (`doze-daemon`,
 `share/host.rs`). It ends by itself in two cases, both decided under the lock that lets connections and asks in, so that
 nobody is cut off in the middle (`door.rs`). Whoever comes too late is told `leaving`, and asks the next one. Told to stop by

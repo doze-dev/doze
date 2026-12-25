@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-const DATA: &str = "shared-db-data";
+const DATA: &str = "shared.db.data";
 
 async fn contained(dir: &Path, seen: Arc<Seen>) -> Shared {
     seen.contained.store(true, Ordering::SeqCst);
@@ -35,7 +35,7 @@ fn labels() -> Value {
 }
 
 fn made() -> Value {
-    json!({"ok": {"container": {"id": OURS, "name": "shared-db", "image": "echo:1", "image_digest":
+    json!({"ok": {"container": {"id": OURS, "name": "shared.db", "image": "echo:1", "image_digest":
         format!("sha256:{}", "b".repeat(64)), "phase": "asleep", "created_ms": 1, "started_ms": 2,
         "request": {"labels": labels()}, "sleep": {"rule": "never"}}}})
 }
@@ -49,7 +49,7 @@ fn data() -> Value {
 fn engine(dir: &Path, container: bool, looks: usize, deaf: bool) -> FakeEngine {
     let inspect = match container {
         true => made(),
-        false => fault("not-found", "no such container: shared-db"),
+        false => fault("not-found", "no such container: shared.db"),
     };
     let stop = match deaf {
         true => fault("internal", "the disk went away"),
@@ -73,7 +73,7 @@ async fn reset(s: &Shared, agreed: Option<&[&str]>) -> Response {
     crate::unary::answer(&s.d, &Request::reset("db", agreed)).await
 }
 
-const ALL: Option<&[&str]> = Some(&["shared-db", DATA]);
+const ALL: Option<&[&str]> = Some(&["shared.db", DATA]);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reset_empties_it_and_keeps_its_name_port_and_projects() {
@@ -82,7 +82,7 @@ async fn a_reset_empties_it_and_keeps_its_name_port_and_projects() {
     let first = s.told(Op::ShareReady, "db", "shop").await;
     let fake = engine(&s.dir, true, 2, false);
     // Nothing goes that nobody agreed to, and it runs on.
-    for agreed in [None, Some(&["shared-db"][..])] {
+    for agreed in [None, Some(&["shared.db"][..])] {
         let r = reset(&s, agreed).await;
         assert!(!r.ok && r.error.contains("nothing of db was removed"));
         assert!(echoes(&first.address).await && removed(&fake).is_empty());
@@ -123,7 +123,7 @@ fn note(dir: &Path) -> (Place, PathBuf) {
         .unwrap()
         .stack();
     let place = Place::of(&stack);
-    let at = place.record("shared-db");
+    let at = place.record("shared.db");
     (place, at)
 }
 
@@ -131,7 +131,7 @@ fn half_done(dir: &Path) -> PathBuf {
     let (place, at) = note(dir);
     let owed = Owed {
         folders: vec![place.data("db")],
-        containers: vec!["shared-db".into()],
+        containers: vec!["shared.db".into()],
         volumes: vec![DATA.into()],
         stacks: vec!["shared".into()],
         empty: true,

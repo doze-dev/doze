@@ -63,6 +63,8 @@ pub(crate) fn named(x: &mut Run<'_, '_>, act: SharedAct, asked: &[String]) -> Op
 struct Named {
     container: SharedContainer,
     loses: Option<Reset>,
+    /// What its daemon said once it was done.
+    said: String,
 }
 
 /// Each with what `act` deletes of it, asked first: a person agrees to that by name, and nothing else goes.
@@ -82,6 +84,7 @@ fn lost(
             None => Ok(Named {
                 container: c.clone(),
                 loses,
+                said: String::new(),
             }),
         }
     };
@@ -144,10 +147,13 @@ fn acted(x: &mut Run<'_, '_>, act: SharedAct, ours: Vec<Named>) -> Outcome {
         inv: *x.inv,
         containers: Vec::new(),
     };
-    for c in ours {
+    for mut c in ours {
         let agreed = c.loses.as_ref().map(Reset::agreed).unwrap_or_default();
         match x.io.host.shared_act(&c.container.name, act, &agreed) {
-            Ok(()) => done.containers.push(c),
+            Ok(said) => {
+                c.said = said;
+                done.containers.push(c);
+            }
             Err(p) if done.containers.is_empty() => return Err(p),
             Err(p) => {
                 return Ok(Done {
@@ -174,6 +180,9 @@ impl Render for Did {
             .containers
             .iter()
             .map(|c| {
+                if !c.said.is_empty() {
+                    return Line::new().good("✓").text(format!(" {}", c.said));
+                }
                 let said = self.act.done(&c.container, &self.inv);
                 let (head, rest) = match (self.act, &c.loses) {
                     (SharedAct::Reset, Some(l)) => {
