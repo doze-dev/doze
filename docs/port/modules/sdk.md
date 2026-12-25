@@ -118,7 +118,7 @@ The fields, and the default when a module leaves one out:
 | `client` (`ClientCommand`) | the shell on an instance: program, argv template over `{host}` `{port}` `{url}` `{password}`, env template (secrets go here, never argv), fallbacks on `PATH`. Feeds `doze connect` and the app's "open shell" | no shell is offered (`connect` exits 1 and points at `doze url`) |
 | `detect` (`Detect`) | how `doze init`/`add` and the app's empty folder recognise a project that uses the engine: packages by ecosystem (`go`, `npm`, …), container images, env variables | the module is never guessed |
 | `default_version` | the `version` `doze add` writes | the newest engine the module's index entry supports |
-| `example_label` | the label a new block gets (`module valkey "cache"`) | the module's name |
+| `example_label` | the label a new block gets (`module kafka "events"`) | the module's name |
 
 Only modules customise their page in the app, through their declared console spec, its extensions and the manifest
 fields above. Apps, tasks and outside services (`app`, `task`, `service` blocks) always get the fixed standard pages:
