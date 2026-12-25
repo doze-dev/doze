@@ -48,6 +48,7 @@ pub(super) fn differs(name: &str, d: &ShareDiffers, me: &ShareProject) -> String
         projects: named(&d.projects, Some(me)),
         settings: d.settings.clone(),
         unwritten: unwritten(&d.projects),
+        unseen: Vec::new(),
     };
     format!("{}; {}", said.sentence(name), said.fix(name, &me.name))
 }
@@ -72,6 +73,11 @@ pub(super) fn unread(why: &str) -> String {
 
 pub(super) fn not_here(name: &str, why: &str) -> String {
     format!("the shared container {name} is not available: {why}")
+}
+
+/// What its new settings need cannot be had, which was seen before anything of it was touched.
+pub(super) fn not_changed(name: &str, why: &str) -> String {
+    format!("the shared container {name} is not changed, and runs on as it was: {why}")
 }
 
 /// It did not start, or not in time.
@@ -116,7 +122,7 @@ pub(super) fn not_gone(name: &str, why: &str) -> String {
 pub(super) fn removed(name: &str, volumes: &[String]) -> String {
     match volumes {
         [] => format!(
-            "the shared container {name} is gone, with all that was in it: it had no volume with a name"
+            "the shared container {name} is gone, with all that was in it: it had no volume"
         ),
         _ => format!(
             "the shared container {name} is gone; its data stays in {}, and is used again by the next one of this name",
@@ -190,6 +196,7 @@ mod tests {
         let d = ShareDiffers {
             projects: vec![p("market", "/m")],
             settings: vec!["POSTGRES_PASSWORD".into()],
+            unseen: Vec::new(),
         };
         assert_eq!(
             differs("postgres-18", &d, &p("shop", "/s")),
@@ -199,6 +206,7 @@ mod tests {
         let d = ShareDiffers {
             projects: vec![p("api", "/a"), p("shop", "/x")],
             settings: vec!["image".into(), "port".into(), "volume".into()],
+            unseen: Vec::new(),
         };
         let said = differs("db", &d, &p("shop", "/s"));
         assert!(

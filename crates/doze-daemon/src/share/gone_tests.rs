@@ -265,3 +265,42 @@ async fn deleted_with_its_data_when_nobody_uses_it() {
     assert!(!s.record().contains("\"db\""));
     s.end().await;
 }
+
+/// The image keeps its data in a volume that no block names: it stays, it is named, and the next container of the name
+/// is made on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_deleted_without_its_data_leaves_word_of_its_unnamed_volume() {
+    let s = contained(&folder("unnamed"), Arc::default()).await;
+    s.told(Op::ShareReady, "db", "shop").await;
+    let drawn = "a11a".to_owned() + &"0".repeat(60);
+    let mut there = made();
+    let mount = json!({"Volume": {"name": drawn, "target": "/var/lib/db", "read_only": false, "nocopy": false}});
+    there["ok"]["container"]["request"]["mounts"] = json!([mount]);
+    let unnamed =
+        json!({"name": drawn, "bytes": 9, "used_by": [OURS], "anonymous": true, "labels": {}});
+    let lines = [
+        HELLO.to_owned(),
+        always("container.inspect", &there),
+        always("volume.list", &volumes(&[unnamed])),
+        always("container.stop", &done()),
+        always("container.remove", &done()),
+    ];
+    let at = crate::container::engine::socket(&s.dir.join("home"));
+    let fake = FakeEngine::start(at.parent().unwrap(), &lines.join("\n")).unwrap();
+    s.keeps("shop", &[]).await;
+    let r = crate::unary::answer(&s.d, &Request::remove("db", false)).await;
+    assert!(r.ok, "{}", r.error);
+    assert!(r.result.contains(&drawn), "{}", r.result);
+    assert!(
+        !r.result.contains(DATA),
+        "there is none of that name: {}",
+        r.result
+    );
+    assert!(removed(&fake).is_empty());
+    // Beside its block's data, in the one stack's folder there is.
+    let mut stacks = std::fs::read_dir(s.dir.join("home/projects")).unwrap();
+    let kept = stacks.next().unwrap().unwrap().path().join("clusters/db");
+    let kept = std::fs::read_to_string(kept.join(crate::container::kept::FILE)).unwrap();
+    assert!(kept.contains(&drawn), "{kept}");
+    s.end().await;
+}

@@ -96,10 +96,10 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         Ok(container) => container,
         Err(why) => return failed(&words::not_gone(name, &why), ""),
     };
-    let volumes = container.as_ref().map(|c| c.want().volumes.clone());
+    let mut volumes = Vec::new();
     if let Some(c) = container {
         match d.heavy(move || c.remove_there()).await {
-            Ok(Ok(())) => {}
+            Ok(Ok(stay)) => volumes = stay,
             // It is still on the record, so the next daemon has it, and it can be asked again.
             Ok(Err(why)) | Err(why) => return failed(&words::not_gone(name, &why), ""),
         }
@@ -123,7 +123,7 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         ok: true,
         result: match &whole {
             Some(_) => words::removed_whole(name),
-            None => words::removed(name, &volumes.unwrap_or_default()),
+            None => words::removed(name, &volumes),
         },
         reset: whole,
         ..Response::default()

@@ -35,18 +35,17 @@ pub(super) fn create(
     let notes = first.folder();
     let private = want.port.map(|_| free_port()).transpose()?;
     let mut its = volumes(c, want, first, noted)?;
-    let kept = match old {
-        Some(old) => {
-            let kept = kept::of(&old, &all_volumes(c)?, want);
-            kept::write(notes, &kept)?;
-            stop_old(c, old.id)?;
-            // Its stop may have taken a while.
-            its = volumes(c, want, first, noted)?;
-            kept
-        }
+    let known = match &old {
         None if kept::names(notes)?.is_empty() => Vec::new(),
-        None => kept::read(notes, &all_volumes(c)?)?,
+        old => kept::known(notes, old.as_ref(), &all_volumes(c)?)?,
     };
+    if let Some(old) = old {
+        kept::write(notes, &known)?;
+        stop_old(c, old.id)?;
+        // Its stop may have taken a while.
+        its = volumes(c, want, first, noted)?;
+    }
+    let (kept, set_aside) = kept::taken(known, want);
     let v = create_once(c, want, private, &kept)?;
     let lost = lost(c, want, &its, &kept).inspect_err(|_| {
         // Not looked at, it would be taken for a good one the next time.
@@ -66,7 +65,7 @@ pub(super) fn create(
             ),
         });
     }
-    kept::forget(notes)?;
+    kept::write(notes, &set_aside)?;
     Ok((v.id, private))
 }
 
@@ -169,7 +168,7 @@ fn take_back(c: &mut Client, v: &ContainerView) -> Result<(), String> {
 /// Its volumes, made when missing, labelled with the stack and the block, which say that they are this block's to delete
 /// (`reset.rs`), and with an id; what each says of itself. Each one made here is in `noted` from before the engine has
 /// it, so that one who looks meanwhile knows it to be new.
-fn volumes(
+pub(super) fn volumes(
     c: &mut Client,
     want: &Want,
     first: &FirstStart,

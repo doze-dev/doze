@@ -59,7 +59,9 @@ impl Connection {
     }
 
     fn share_op(&self, op: Op, ask: ShareAsk) -> Result<Response, Error> {
-        let r = self.send(Request::share(op, ask))?.answer(self.timeout())?;
+        // A change fetches its image first, however long that takes. Given up here, it would be made all the same.
+        let limit = if ask.change { None } else { self.timeout() };
+        let r = self.send(Request::share(op, ask))?.answer(limit)?;
         allowed(op, r)
     }
 }
