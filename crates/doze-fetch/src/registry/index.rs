@@ -5,6 +5,7 @@
 
 use super::signed;
 use super::yaml::{self, YamlError, entries, scalar, sub, text, texts};
+use doze_order::Keyed;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use yaml_rust2::Yaml;
@@ -63,7 +64,7 @@ pub fn parse(text_: &str) -> Result<Index, YamlError> {
     let channels = sub(&h, "channels")?.map(|c| {
         entries(c)
             .filter_map(|(k, v)| scalar(v).map(|v| (k, v)))
-            .collect()
+            .keyed()
     });
     Ok(Index {
         module,
@@ -152,7 +153,7 @@ pub fn payload(idx: &Index) -> String {
                     };
                     (t.as_str(), art)
                 })
-                .collect();
+                .keyed();
             let rel = PayloadRelease {
                 artifacts,
                 engines: &r.engines,
@@ -160,7 +161,7 @@ pub fn payload(idx: &Index) -> String {
             };
             (v.as_str(), rel)
         })
-        .collect();
+        .keyed();
     let p = Payload {
         channels: idx.channels.as_ref(),
         module: &idx.module,

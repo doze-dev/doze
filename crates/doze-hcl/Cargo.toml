@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 # Syntax and spans (vendored and pinned: vendor/hcl-edit/PATCHES.md).
 hcl-edit = "0.10"
 # cty's numbers are big.Float values; the arithmetic, parse and print are ours (src/number), on exact integers.

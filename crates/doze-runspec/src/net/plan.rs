@@ -1,3 +1,4 @@
+use doze_order::Order;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::net::IpAddr;
@@ -207,7 +208,7 @@ fn interfaces(state: &NetState, own: &[&Endpoint]) -> Vec<Interface> {
             })
         })
         .collect();
-    list.sort_by(|a, b| {
+    list.order_by(|a, b| {
         a.name
             .len()
             .cmp(&b.name.len())

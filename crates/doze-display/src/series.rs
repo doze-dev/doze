@@ -2,6 +2,7 @@
 //! how a series is squeezed into a width without losing a spike, and what a scale runs from and to. A surface draws
 //! bars and blocks from these; the figures are the same on all of them.
 
+use doze_order::Order;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::time::Duration;
@@ -38,7 +39,7 @@ pub struct Meter<'a> {
 pub fn shares(mut all: Vec<Share<'_>>, floor: f64) -> Meter<'_> {
     let before = all.len();
     all.retain(|x| x.v > floor);
-    all.sort_by(|a, b| b.v.partial_cmp(&a.v).unwrap_or(Ordering::Equal));
+    all.order_by(|a, b| b.v.partial_cmp(&a.v).unwrap_or(Ordering::Equal));
     let sum = all.iter().map(|x| x.v).fold(0.0, |s, v| s + v);
     Meter {
         idle: before - all.len(),

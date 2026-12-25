@@ -21,6 +21,7 @@ use doze_control::{
 use doze_engine::Endpoint;
 use doze_engine::outside::{Outside, Ready};
 use doze_engine::stack::BoxFuture;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -174,7 +175,7 @@ impl AsTold {
         let told = uses.values();
         AsTold(
             told.map(|s| (s.ask.name.clone(), s.address.clone()))
-                .collect(),
+                .keyed(),
         )
     }
 }

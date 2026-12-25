@@ -7,6 +7,7 @@ use crate::load::{Declared, Loader, Pending, Probes};
 use crate::model::{Condition, Config, Dependency, Kind, Spec};
 use crate::refs::referenced;
 use doze_hcl::Value;
+use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl<'a> Loader<'a, '_> {
@@ -127,7 +128,7 @@ impl<'a> Loader<'a, '_> {
                 .map(|inst| inst.name.as_str())
                 .unwrap_or("")
         };
-        let by_name: BTreeMap<&str, usize> = (0..pending.len()).map(|i| (name_of(i), i)).collect();
+        let by_name: BTreeMap<&str, usize> = (0..pending.len()).map(|i| (name_of(i), i)).keyed();
         let deps_of = |i: usize| -> Vec<usize> {
             pending
                 .get(i)

@@ -23,6 +23,7 @@ use crate::plan::{Op as Step, Plan};
 use crate::stack::{self, Stack};
 use crate::view::View;
 use doze_control::{ChangeView, Connection, Error, Op, Request, Snapshot, Verb};
+use doze_order::Order;
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Sync) -> Outcome {
     let names: Vec<String> = a.service.iter().cloned().collect();
@@ -162,7 +163,7 @@ impl Drift {
         for (name, t) in then.iter().filter(|(name, _)| !now.contains_key(*name)) {
             d.changes.push((name.clone(), t.kind, "removed"));
         }
-        d.changes.sort_by(|a, b| a.0.cmp(&b.0));
+        d.changes.order_by(|a, b| a.0.cmp(&b.0));
         d
     }
 

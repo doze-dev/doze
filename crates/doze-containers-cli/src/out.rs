@@ -133,7 +133,10 @@ pub(crate) fn list(items: Vec<Value>) -> Value {
 /// An object without the fields that are `null`: absent rather than `null`.
 pub(crate) fn object(fields: Value) -> Value {
     match fields {
-        Value::Object(m) => Value::Object(m.into_iter().filter(|(_, v)| !v.is_null()).collect()),
+        Value::Object(mut m) => {
+            m.retain(|_, v| !v.is_null());
+            Value::Object(m)
+        }
         other => other,
     }
 }

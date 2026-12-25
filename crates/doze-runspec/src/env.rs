@@ -1,3 +1,4 @@
+use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Error;
@@ -68,7 +69,7 @@ fn replace_or_append(mut defaults: Vec<Option<String>>, overrides: &[String]) ->
         .iter()
         .enumerate()
         .filter_map(|(i, d)| d.as_deref().map(|d| (key(d).to_owned(), i)))
-        .collect();
+        .keyed();
     let mut appended = Vec::new();
     for entry in overrides {
         let slot = slots.get(key(entry)).and_then(|i| defaults.get_mut(*i));

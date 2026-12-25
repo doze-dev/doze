@@ -15,6 +15,7 @@ use crate::exit::Exit;
 use crate::notice::Notices;
 use crate::paint::Paint;
 use crate::view::View;
+use doze_order::Keyed;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -63,7 +64,7 @@ impl Mode {
             yes: g.yes || ctx.var("DOZE_YES").as_deref() == Some("1"),
             timeout: g.timeout,
             config: g.config.clone(),
-            vars: g.vars.iter().cloned().collect(),
+            vars: g.vars.iter().cloned().keyed(),
         };
         if g.json && g.quiet {
             return Err(Diagnostic::new(

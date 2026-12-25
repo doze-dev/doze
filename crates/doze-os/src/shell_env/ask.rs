@@ -3,6 +3,7 @@
 
 use super::Why;
 use crate::answer::{self, Unsaid};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -97,7 +98,7 @@ pub(crate) fn parse(out: &[u8], mark: &str) -> Result<BTreeMap<String, String>, 
         .filter_map(|kv| kv.split_once('='))
         .filter(|(k, _)| !k.is_empty() && !k.contains('\n'))
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
-        .collect())
+        .keyed())
 }
 
 /// Asks `shell` for its environment within `limit`, with no terminal and nothing on its input.

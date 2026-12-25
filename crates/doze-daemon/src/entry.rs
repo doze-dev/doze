@@ -16,6 +16,7 @@ use crate::{Daemon, Labels, StackInfo};
 use doze_config::Kind;
 use doze_engine::modules::Pinned;
 use doze_fetch::child::ChildDownloads;
+use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -281,7 +282,7 @@ fn as_bound(
                 at.map_or_else(|| g.clone(), |b| at_ports(g, &bound_ports(b))),
             )
         })
-        .collect()
+        .keyed()
 }
 
 /// What binding says of an instance for the views: where it really listens, and a name of its another program holds.

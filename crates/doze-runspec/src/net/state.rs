@@ -1,3 +1,4 @@
+use doze_order::Order;
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 
@@ -121,7 +122,7 @@ impl NetState {
             .iter()
             .filter(|e| e.container == container)
             .collect();
-        own.sort_by_key(|e| e.joined);
+        own.order_by_key(|e| e.joined);
         own
     }
 

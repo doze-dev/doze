@@ -11,6 +11,7 @@ use crate::project::Project;
 use crate::registry::source::Source;
 use doze_control::UncheckedView;
 use doze_module_proto::msg::hello::Schema;
+use doze_order::Order;
 use std::collections::BTreeMap;
 
 /// Module types to what is known of each. What is not known is not checked: it never refuses anything.
@@ -166,7 +167,7 @@ fn served(ctx: &Ctx<'_>, src: Source, pin: Option<Pin>) -> Served {
         .values()
         .flat_map(|r| r.engines.iter().cloned())
         .collect();
-    majors.sort_by(|a, b| doze_module_proto::version::compare(a, b));
+    majors.order_by(|a, b| doze_module_proto::version::compare(a, b));
     majors.dedup();
     Served::Released(majors)
 }

@@ -12,6 +12,7 @@
 //! needs no second connection. A whole file is read in pieces, each saying the file's size and time, so a reader
 //! can tell when it changed between them.
 
+use doze_order::Order;
 use serde::{Deserialize, Serialize};
 
 /// The most entries one listing carries: a directory with more says how many it has ([`DirListing::total`]) and
@@ -160,5 +161,5 @@ pub struct ReadFile {
 
 /// Orders entries as a listing carries them: directories (and links to them) first, then by name, byte by byte.
 pub fn sort_entries(entries: &mut [DirEntry]) {
-    entries.sort_by(|a, b| b.opens().cmp(&a.opens()).then_with(|| a.name.cmp(&b.name)));
+    entries.order_by(|a, b| b.opens().cmp(&a.opens()).then_with(|| a.name.cmp(&b.name)));
 }

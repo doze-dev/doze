@@ -11,6 +11,7 @@ use crate::text::{Line, Mark};
 use crate::wake;
 use doze_containers_proto::control::{ContainerPhase, EngineView, Owner, ReadyState, VmPhase};
 use doze_display::{Look, Tone};
+use doze_order::Order;
 use doze_runspec::HostPort;
 
 pub use doze_containers_proto::labels::COMPOSE_PROJECT;
@@ -364,7 +365,7 @@ pub fn listed(mut items: Vec<Container>, all: bool) -> (Vec<Container>, usize) {
     if !all {
         items.retain(|c| !matches!(phase(c), ContainerPhase::Exited | ContainerPhase::Created));
     }
-    items.sort_by(|a, b| {
+    items.order_by(|a, b| {
         owner_name(a)
             .cmp(&owner_name(b))
             .then_with(|| a.name.cmp(&b.name))
@@ -384,7 +385,7 @@ pub fn groups(items: &[Container]) -> Vec<(GroupKind, Vec<&Container>)> {
             None => out.push((kind, vec![c])),
         }
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.order_by(|a, b| a.0.cmp(&b.0));
     out
 }
 

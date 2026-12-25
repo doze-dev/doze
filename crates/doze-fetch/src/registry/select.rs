@@ -4,6 +4,7 @@
 //! moves on, and says which doze to get when nothing is left.
 
 use super::index::{Index, Release};
+use doze_order::Order;
 // The one order of versions and the one test of a release (doze_module_proto::version).
 use doze_module_proto::version;
 
@@ -54,7 +55,7 @@ pub fn newest_that_fits(idx: &Index, here: Here<'_>, majors: &[String]) -> Fit {
         .filter(|(_, r)| speaks(r) && supports(r, majors) && !too_new(r))
         .map(|(v, _)| v.as_str())
         .collect();
-    fits.sort_by(|a, b| version::compare(b, a));
+    fits.order_by(|a, b| version::compare(b, a));
     if let Some(head) = idx.stable().filter(|h| fits.contains(h)) {
         return Fit::Release(head.to_string());
     }

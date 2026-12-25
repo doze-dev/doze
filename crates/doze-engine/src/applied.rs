@@ -4,6 +4,7 @@
 //! creates what is new, updates what changed, prunes what is no longer declared.
 
 use doze_module_proto::msg::instance::Object;
+use doze_order::Keyed;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
@@ -140,7 +141,7 @@ impl Applied {
                 .instances
                 .into_iter()
                 .map(|(k, v)| (k, v.into_iter().map(to_obj).collect()))
-                .collect(),
+                .keyed(),
             outputs: disk.outputs,
             tasks: disk.tasks,
         })
@@ -170,7 +171,7 @@ impl Applied {
                 .instances
                 .iter()
                 .map(|(k, v)| (k.clone(), v.iter().map(to_json).collect()))
-                .collect(),
+                .keyed(),
             outputs: self.outputs.clone(),
             tasks: self.tasks.clone(),
         };

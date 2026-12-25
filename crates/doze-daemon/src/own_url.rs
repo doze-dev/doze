@@ -8,6 +8,7 @@ use crate::container::name_of;
 use crate::view::{ClientTemplate, Inside};
 use doze_config::Instance;
 use doze_module_proto::msg::hints::ClientCommand;
+use doze_order::Keyed;
 use doze_runspec::known::Client;
 use std::collections::BTreeMap;
 
@@ -84,7 +85,7 @@ fn client(url: &str) -> Option<ClientTemplate> {
                 .env
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), v.clone()))
-                .collect(),
+                .keyed(),
             fallbacks: own(&cmd.fallbacks),
         },
         url: url.to_owned(),
@@ -93,7 +94,7 @@ fn client(url: &str) -> Option<ClientTemplate> {
             .filter(|(_, v)| !v.is_empty())
             .chain(asked)
             .map(|(k, v)| (k.to_owned(), v))
-            .collect(),
+            .keyed(),
         inside: None,
     })
 }

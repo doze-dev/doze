@@ -9,6 +9,7 @@ use crate::model::{Command, Condition, Config, Defaults, Instance, Kind, Probe, 
 use doze_engine::stack::{Need, Planner, Service, Sleep as EngineSleep, Stack, When};
 use doze_engine::tasks::Node;
 use doze_engine::{Policy, Probe as EngineProbe, ProcessSpec, Restart, Step};
+use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -96,7 +97,7 @@ pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
 /// answer for the engine's stack and for a plan made while no daemon runs.
 pub fn nodes(cfg: &Config) -> BTreeMap<String, Node> {
     let all = cfg.instances.iter();
-    all.map(|i| (i.name.clone(), node(i))).collect()
+    all.map(|i| (i.name.clone(), node(i))).keyed()
 }
 
 /// One of [`nodes`].

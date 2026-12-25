@@ -19,6 +19,7 @@ use crate::runcmd::{boot_edges, command_instance, parse_download, task};
 use crate::runspec;
 use doze_hcl::Value;
 use doze_hcl::value::quote::go_quote;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 static SERVICE: Spec = Spec {
@@ -225,7 +226,7 @@ impl<'a> Loader<'a, '_> {
                     Value::Object(BTreeMap::from([("name".to_owned(), s(&t.name))])),
                 )
             })
-            .collect();
+            .keyed();
         self.set_var("service", Value::Object(services));
         self.set_var(
             crate::container::words::BLOCK,

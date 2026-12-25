@@ -7,6 +7,7 @@ use crate::convert::convert;
 use crate::diag::{Diagnostic, Diagnostics, Range};
 use crate::types::Type;
 use crate::value::Value;
+use doze_order::Keyed;
 use hcl_edit::expr::{Expression, ForExpr};
 use std::collections::BTreeMap;
 
@@ -199,7 +200,7 @@ impl Evaluator<'_> {
             single = grouped
                 .into_iter()
                 .map(|(k, vs)| (k, Value::Tuple(vs)))
-                .collect();
+                .keyed();
         }
         (Value::Object(single), diags)
     }

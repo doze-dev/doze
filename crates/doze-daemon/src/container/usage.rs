@@ -9,6 +9,7 @@
 //! wakes nothing.
 
 use super::ContainerPlanner;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -62,7 +63,7 @@ impl Meters {
         let ids: BTreeMap<String, String> = awake
             .iter()
             .filter_map(|p| Some((p.want.block.clone(), p.id()?)))
-            .collect();
+            .keyed();
         let Some(socket) = awake.first().map(|p| p.socket.clone()) else {
             return BTreeMap::new();
         };
@@ -99,7 +100,7 @@ impl Meters {
         };
         ids.into_iter()
             .filter_map(|(block, id)| Some((block, *read.used.get(&id)?)))
-            .collect()
+            .keyed()
     }
 
     fn last(&self) -> Option<Arc<Reading>> {
@@ -136,7 +137,7 @@ impl Reading {
                 let memory_bytes = now.memory_bytes;
                 (id.clone(), Usage { memory_bytes, cpu })
             })
-            .collect();
+            .keyed();
         Reading { at, raw, used }
     }
 }

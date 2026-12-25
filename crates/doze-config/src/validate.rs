@@ -12,6 +12,7 @@ use crate::kinds::Head;
 use crate::model::{Config, Instance, Kind, ModuleBody, Spec};
 use crate::modules::{Call, Endpoint, Modules};
 use doze_hcl::value::quote::go_quote;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -65,7 +66,7 @@ fn extra_listeners(d: &Instance, modules: &dyn Modules) -> BTreeMap<String, Stri
                 format!("{} (its {} listener)", go_quote(&d.name), l.name),
             )
         })
-        .collect()
+        .keyed()
 }
 
 /// Whether module instance `d` hands its address back to clients, which dial it again themselves (module protocol

@@ -11,6 +11,7 @@
 //! This supersedes [`Event::Health`](super::console::Event::Health), which nothing sends; it stays decodable until
 //! the next major.
 
+use doze_order::Order;
 use minicbor::{Decode, Encode};
 
 /// The most conditions the host keeps from one report.
@@ -181,7 +182,7 @@ pub fn limit(report: Report) -> (Vec<Condition>, Cut) {
 
 /// Worst first, then by id: the order every surface lists them in.
 pub fn sort(conditions: &mut [Condition]) {
-    conditions.sort_by(|a, b| {
+    conditions.order_by(|a, b| {
         b.severity()
             .cmp(&a.severity())
             .then_with(|| a.id.cmp(&b.id))

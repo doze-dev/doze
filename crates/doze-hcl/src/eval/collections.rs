@@ -5,6 +5,7 @@ use crate::convert::convert;
 use crate::diag::{Diagnostic, Diagnostics};
 use crate::types::Type;
 use crate::value::Value;
+use doze_order::Order;
 use hcl_edit::expr::{Array, Expression, Object, ObjectKey};
 use std::collections::BTreeMap;
 
@@ -27,7 +28,7 @@ impl Evaluator<'_> {
         // Every item in source order, with those a later key redefined: Go evaluates them all.
         let mut items: Vec<_> = o.iter().collect();
         items.extend(o.redefined().iter().map(|(k, v)| (k, v)));
-        items.sort_by_key(|(k, _)| hcl_edit::Span::span(*k).map_or(0, |s| s.start));
+        items.order_by_key(|(k, _)| hcl_edit::Span::span(*k).map_or(0, |s| s.start));
         for (key, value) in items {
             let (k, kd) = self.object_key(key, ctx);
             let key_failed = kd.has_errors();

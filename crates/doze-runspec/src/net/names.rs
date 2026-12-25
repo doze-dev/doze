@@ -1,3 +1,4 @@
+use doze_order::Order;
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
@@ -118,7 +119,7 @@ fn add(records: &mut Vec<NameRecord>, name: String, addresses: impl Iterator<Ite
 #[must_use]
 pub fn ranked<'a>(state: &'a NetState, container: &str) -> Vec<&'a Endpoint> {
     let mut own = state.endpoints_of(container);
-    own.sort_by(|a, b| {
+    own.order_by(|a, b| {
         b.gw_priority
             .cmp(&a.gw_priority)
             .then_with(|| a.network.cmp(&b.network))
@@ -158,7 +159,7 @@ pub fn dns_view(
             .iter()
             .filter(|e| e.network == network.name)
             .collect();
-        members.sort_by_key(|e| e.joined);
+        members.order_by_key(|e| e.joined);
         let mut zone = Zone {
             network: network.name.clone(),
             records: Vec::new(),

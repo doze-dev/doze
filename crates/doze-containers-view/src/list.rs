@@ -10,6 +10,7 @@ use crate::text::Line;
 use crate::{wake, who};
 use doze_containers_proto::control::{ContainerPhase, EngineView, Sleep, VmPhase};
 use doze_display::Tone;
+use doze_order::Order;
 
 /// Why a container is in its state, or what changes it (`ended after 10 s` for a stop that needed SIGKILL): `sleeps in 4:12`, `2 connections`, `wakes on a
 /// connection`, `listens on loopback only`, `frozen · wakes at once`, `a connection is waiting`, `woken by a connection · 702 ms` (for
@@ -150,7 +151,7 @@ pub fn groups(
     let mut out: Vec<Group> = container::groups(&shown)
         .into_iter()
         .map(|(kind, mut members)| {
-            members.sort_by(|a, b| a.name.cmp(&b.name));
+            members.order_by(|a, b| a.name.cmp(&b.name));
             let title = group_title(&kind);
             let sub = match &kind {
                 GroupKind::OnTheirOwn => String::new(),
@@ -175,7 +176,7 @@ pub fn groups(
         })
         .collect();
     // `GroupKind` orders the lone ones first (the terminal's order); the tab ends with them.
-    out.sort_by_key(|g| g.kind == GroupKind::OnTheirOwn);
+    out.order_by_key(|g| g.kind == GroupKind::OnTheirOwn);
     out
 }
 

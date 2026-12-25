@@ -11,6 +11,7 @@ use doze_module_proto::msg::error::Error as ModError;
 use doze_module_proto::msg::instance::{Address, Instance, Object, Toolchain};
 use doze_module_proto::msg::run::{Ensure, Ensured, Pin, Ready, ResolveArgs, WithToolchain};
 use doze_module_proto::msg::value::{Node, Value};
+use doze_order::Keyed;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -368,11 +369,7 @@ impl Structure for ModuleInstance {
 fn without_spans(n: &Node) -> Node {
     let value = match &n.value {
         Value::List(items) => Value::List(items.iter().map(without_spans).collect()),
-        Value::Map(m) => Value::Map(
-            m.iter()
-                .map(|(k, v)| (k.clone(), without_spans(v)))
-                .collect(),
-        ),
+        Value::Map(m) => Value::Map(m.iter().map(|(k, v)| (k.clone(), without_spans(v))).keyed()),
         v => v.clone(),
     };
     Node::bare(value)

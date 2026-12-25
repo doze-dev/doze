@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 doze-hcl = { path = "../doze-hcl" }
 # How the text of a `.env` is read: the one rule, which an app's env_file and `doze init` have too.
 doze-os = { path = "../doze-os" }

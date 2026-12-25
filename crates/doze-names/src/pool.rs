@@ -14,6 +14,8 @@
 //! The hash is Go's (FNV-1a, 32 bits) and the probe is Go's, so a Go and a Rust program give a name the same address.
 
 use crate::{Error, Name, Tier};
+#[cfg(feature = "setup")]
+use doze_order::Order;
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 
@@ -117,7 +119,7 @@ pub fn apex_addr(net: Net, service: &str) -> Option<Ipv4Addr> {
 #[cfg(feature = "setup")]
 pub(crate) fn apex_services() -> Vec<(&'static str, u16)> {
     let mut all = APEX_OFFSET.to_vec();
-    all.sort_by_key(|(_, off)| *off);
+    all.order_by_key(|(_, off)| *off);
     all
 }
 

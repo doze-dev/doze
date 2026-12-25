@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 # What is said is said about the protocol's views and events; nothing here talks to an engine.
 doze-containers-proto = { path = "../doze-containers-proto" }
 # The published ports a container's request carries.

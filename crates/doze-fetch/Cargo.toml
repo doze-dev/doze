@@ -18,6 +18,7 @@ default = ["tls"]
 tls = ["dep:doze-dial", "dep:rustls", "dep:rustls-native-certs"]
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 doze-module-proto = { path = "../doze-module-proto" }
 doze-module-host = { path = "../doze-module-host" }
 # Cross-process file locks: parallel `__fetch` children share the cache and doze.lock.

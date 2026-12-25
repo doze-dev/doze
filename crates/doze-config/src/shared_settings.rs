@@ -9,6 +9,7 @@ use crate::container::{self, words as w};
 use crate::model::{Container, Instance, Kind, Mount, Spec, Transport, Volume};
 use doze_hcl::value::quote::go_quote;
 use doze_oci::Reference;
+use doze_order::{Keyed, Order};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -84,8 +85,8 @@ impl SharedSettings {
             container.env = env;
         }
         container.unset_mounts.clear();
-        container.volumes.sort_by(|a, b| a.name.cmp(&b.name));
-        container.mounts.sort_by(|a, b| a.path.cmp(&b.path));
+        container.volumes.order_by(|a, b| a.name.cmp(&b.name));
+        container.mounts.order_by(|a, b| a.path.cmp(&b.path));
         Some(SharedSettings {
             port: i.port,
             protocol: i.protocol,
@@ -285,7 +286,7 @@ impl SharedSettings {
 /// What `of` calls each of `mine` and `theirs` that is not in both, the same.
 fn unlike<T: PartialEq>(mine: &[T], theirs: &[T], of: impl Fn(&T) -> String) -> Vec<String> {
     let by_name = |all: &[T]| -> BTreeMap<String, usize> {
-        all.iter().enumerate().map(|(i, t)| (of(t), i)).collect()
+        all.iter().enumerate().map(|(i, t)| (of(t), i)).keyed()
     };
     let (a, b) = (by_name(mine), by_name(theirs));
     let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();

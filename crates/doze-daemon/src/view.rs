@@ -4,6 +4,7 @@
 use doze_control::{GoDuration, HolderView, InstanceView, TaskView, Timestamp};
 use doze_engine::applied::TaskRecord;
 use doze_engine::{Engine, Holder, Instance};
+use doze_order::Order;
 
 /// What the config says about one instance, for the view (the engine does not know these).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -139,7 +140,7 @@ pub(crate) fn snapshot(
         let come = |v: &InstanceView| all.iter().any(|i| i.name == v.name);
         views.extend(absent.into_iter().filter(|v| !come(v)));
     }
-    views.sort_by(|a, b| a.name.cmp(&b.name));
+    views.order_by(|a, b| a.name.cmp(&b.name));
     views
 }
 

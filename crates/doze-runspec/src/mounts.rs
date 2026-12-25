@@ -1,3 +1,4 @@
+use doze_order::Order;
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -108,7 +109,7 @@ pub(crate) fn user_mounts(
             mounts.push(volume(destination, None, None, false, false));
         }
     }
-    mounts.sort_by_key(|m| depth(&m.destination));
+    mounts.order_by_key(|m| depth(&m.destination));
     Ok(UserMounts {
         mounts,
         rootfs_propagation,

@@ -13,6 +13,7 @@ use crate::reset_note::{Place, Record, Whose};
 use crate::wipe::{UnderOldName, Wipe};
 use doze_control::ResetView;
 use doze_engine::Engine;
+use doze_order::Order;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,7 +73,7 @@ pub(crate) async fn finish(
     for inst in e.snapshot() {
         owed.extend(owed_of(e, containers, &inst.name, say));
     }
-    owed.sort_by_key(|j| (j.asks_engine, j.old_name.is_some()));
+    owed.order_by_key(|j| (j.asks_engine, j.old_name.is_some()));
     wait(e, work_through(e, owed), pace, say).await
 }
 

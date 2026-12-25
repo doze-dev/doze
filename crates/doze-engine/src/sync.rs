@@ -10,6 +10,7 @@ use crate::error::Error;
 use crate::events::Cause;
 use crate::stack::{Kind, PlanCtx};
 use doze_module_proto::msg::instance::Object;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 /// The file Go's daemon writes in an instance's data folder once its structure converged (with the spec's
@@ -158,7 +159,7 @@ impl Engine {
             needs
                 .into_iter()
                 .filter_map(|n| c.live.get(&n).map(|l| (n.clone(), l.endpoint.clone())))
-                .collect()
+                .keyed()
         });
         PlanCtx {
             name: name.into(),

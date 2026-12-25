@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 minicbor = { version = "2.3", features = ["derive", "std"] }
 thiserror = "2"
 doze-os = { path = "../doze-os" }

@@ -16,6 +16,7 @@ use doze_containers_view::top::search::{Kind, rank};
 use doze_containers_view::top::shelf_view::View;
 use doze_containers_view::top::{self, actions};
 use doze_containers_view::{container, shelf};
+use doze_order::Order;
 
 /// What has been typed, and the row the keys act on.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -226,7 +227,7 @@ fn screens_of(out: &mut Vec<Item>) {
 /// equal matches the one a person can use now is the likelier meaning.
 fn live_first(m: &Model) -> Vec<&Container> {
     let mut all: Vec<&Container> = m.containers.iter().collect();
-    all.sort_by_key(|c| match c.phase {
+    all.order_by_key(|c| match c.phase {
         ContainerPhase::Running | ContainerPhase::Waking | ContainerPhase::Dozing => 0,
         ContainerPhase::Asleep => 1,
         _ => 2,
@@ -320,7 +321,7 @@ pub(crate) fn items(m: &Model, typed: &str) -> Vec<Item> {
         .filter_map(|i| rank(&i.title, typed).map(|r| (i.kind, r, i)))
         .collect();
     // Stable: equal matches of a kind keep the order the engine lists them in.
-    ranked.sort_by_key(|(kind, rank, _)| (*kind, *rank));
+    ranked.order_by_key(|(kind, rank, _)| (*kind, *rank));
     let mut all: Vec<Item> = ranked.into_iter().map(|(_, _, i)| i).collect();
     all.extend(
         actions
