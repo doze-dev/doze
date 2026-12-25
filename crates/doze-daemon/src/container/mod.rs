@@ -168,6 +168,7 @@ const SAYS_UNSEEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(3
 
 /// What this daemon knows of the volumes a block names, by name.
 #[derive(Debug, Default)]
+#[cfg_attr(not(unix), allow(dead_code))]
 pub struct Volumes {
     /// Those it made: empty until the container runs (`reset::never_ran`).
     made: BTreeSet<String>,

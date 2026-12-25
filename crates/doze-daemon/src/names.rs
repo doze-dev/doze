@@ -272,13 +272,13 @@ impl Zone {
     }
 
     /// The next [`Self::look`] looks, however short ago the last was.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn look_again(&self) {
         *crate::lock(&self.looked) = None;
     }
 
     /// The machine asks doze for names when `routed` says so.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn routed_by(self, routed: impl Fn() -> bool + Send + Sync + 'static) -> Zone {
         Zone {
             routed: Box::new(routed),
