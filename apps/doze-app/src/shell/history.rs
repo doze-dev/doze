@@ -12,8 +12,8 @@ use crate::actions::{
 /// How many places back are kept.
 const KEPT: usize = 50;
 
-/// Where the docs about the app are.
-const DOCS: &str = "https://doze-dev.com/docs/doze/app/library/";
+/// The front page of the docs: pages under it come and go with the site.
+const DOCS: &str = "https://doze-dev.com/docs/";
 
 /// The places before and after.
 #[derive(Debug, Default)]
