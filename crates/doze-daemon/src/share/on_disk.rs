@@ -171,6 +171,7 @@ fn listed(name: &str, s: &Shared, named: bool, crashed: bool) -> InstanceView {
     InstanceView {
         state: shown(State::Reaped, seen).into(),
         container: seen.word().into(),
+        unserved: true,
         ..v
     }
 }

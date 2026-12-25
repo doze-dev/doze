@@ -86,6 +86,7 @@ fn wire_instance() -> wire::InstanceView {
         data_dir: "/data/api".into(),
         used_by: Vec::new(),
         data: String::new(),
+        unserved: false,
         waits_for: Vec::new(),
         last_error: "panic: boom".into(),
         tainted: true,
@@ -187,6 +188,7 @@ fn an_instance_carries_every_field_the_words_read() {
         next_restart: Some(t(4)),
         shared: Some("postgres-18".into()),
         waits_for: Vec::new(),
+        unserved: false,
         absent: false,
         held_by: Some(held_by()),
         checks: vec![words::Check {
