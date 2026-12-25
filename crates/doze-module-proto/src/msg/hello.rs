@@ -36,7 +36,7 @@ pub mod caps {
     /// The module gives a tree panel's folders as they open (`children`, minor 2).
     pub const TREE: u64 = 1 << 14;
     /// The module runs containers and asks the host for a container engine: each instance then carries
-    /// `Instance::containers` (minor 4). The six engine modules never set it.
+    /// `Instance::containers` (minor 4). The five engine modules never set it.
     pub const CONTAINERS: u64 = 1 << 15;
 }
 
@@ -45,7 +45,7 @@ pub mod caps {
 pub struct Hello {
     #[n(0)]
     pub version: WireVersion,
-    /// The module's own name and release, e.g. "postgres", "0.3.0".
+    /// The module's own name and release, e.g. "kafka", "0.3.0".
     #[n(1)]
     pub module: String,
     #[n(2)]
@@ -71,7 +71,7 @@ pub struct Welcome {
 /// Everything static about a module, sent once (protocol 1 asked for most of it call by call).
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct Manifest {
-    /// The block keyword, e.g. "postgres".
+    /// The block keyword, e.g. "kafka".
     #[n(0)]
     pub engine: String,
     #[n(1)]

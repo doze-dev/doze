@@ -23,10 +23,10 @@ fn writes_nothing(tag: &str, args: &[&str]) {
     }
     std::fs::write(
         project.join("doze.hcl"),
-        "module valkey \"cache\" {\n  version = 9\n  maxmemory_polcy = \"lru\"\n}\n",
+        "module viewdb \"cache\" {\n  version = 9\n  maxmemory_polcy = \"lru\"\n}\n",
     )
     .unwrap();
-    let lock = "doze: 0.2.1\nmodules:\n    doze/valkey:\n        version: 0.2.1\n";
+    let lock = "doze: 0.2.1\nmodules:\n    doze/viewdb:\n        version: 0.2.1\n";
     std::fs::write(project.join("doze.lock"), lock).unwrap();
     // A registry folder lint would copy files from into the home if it asked: it must stay empty and so must the home.
     let out = Command::new(env!("CARGO_BIN_EXE_doze"))
@@ -45,10 +45,10 @@ fn writes_nothing(tag: &str, args: &[&str]) {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        said.contains("not checked (no documentation on this machine): valkey"),
+        said.contains("not checked (no documentation on this machine): viewdb"),
         "{said}"
     );
-    assert!(said.contains("doze modules docs valkey keeps it"), "{said}");
+    assert!(said.contains("doze modules docs viewdb keeps it"), "{said}");
     assert_eq!(
         std::fs::read_to_string(project.join("doze.lock")).unwrap(),
         lock

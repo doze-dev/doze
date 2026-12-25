@@ -1,14 +1,14 @@
 # Offline, a module this machine has a copy of is shown from it, without waiting on the network.
-@ cached valkey
+@ cached viewdb
 
-$ doze modules docs valkey
+$ doze modules docs viewdb
 exit 0
 stdout:
-| valkey 0.3.0 (newest) · In-memory cache, Redis-compatible.
-|   runs valkey 8, 9 · port 6379
-|   A local Valkey server, the open-source Redis fork. Any redis client works.
+| viewdb 0.3.0 (newest) · In-memory cache, Redis-compatible.
+|   runs viewdb 8, 9 · port 6379
+|   A local Viewdb server, the open-source Redis fork. Any redis client works.
 | 
-|   valkey "cache" {
+|   viewdb "cache" {
 |     version   = 9
 |     maxmemory = "256mb"
 |   }
@@ -17,7 +17,7 @@ stdout:
 |   maxmemory_policy   string  default noeviction  Eviction policy.
 |   snapshot_on_sleep  bool    default false       Save before sleeping. (since 0.3.0)
 | 
-|   next: doze add valkey · the whole page: doze modules docs valkey --web
+|   next: doze add viewdb · the whole page: doze modules docs viewdb --web
 json exit 0
 json:
 | {
@@ -52,21 +52,21 @@ json:
 |     "cached_seconds_ago": {n},
 |     "category": "cache",
 |     "default_version": "9",
-|     "description": "A local Valkey server, the open-source Redis fork. Any redis client works.",
-|     "engine": "valkey",
+|     "description": "A local Viewdb server, the open-source Redis fork. Any redis client works.",
+|     "engine": "viewdb",
 |     "engines": [
 |       "8",
 |       "9"
 |     ],
-|     "example": "valkey \"cache\" {\n  version   = 9\n  maxmemory = \"256mb\"\n}",
+|     "example": "viewdb \"cache\" {\n  version   = 9\n  maxmemory = \"256mb\"\n}",
 |     "homepage": "",
 |     "label": "cache",
-|     "module": "doze/valkey",
+|     "module": "doze/viewdb",
 |     "pinned": false,
 |     "port": 6379,
 |     "tagline": "In-memory cache, Redis-compatible.",
-|     "title": "Valkey",
+|     "title": "Viewdb",
 |     "version": "0.3.0",
-|     "web": "https://doze-dev.com/registry/doze/valkey/"
+|     "web": "https://doze-dev.com/registry/doze/viewdb/"
 |   }
 | }

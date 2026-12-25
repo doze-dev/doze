@@ -25,7 +25,7 @@ fn migrate_refuses_a_file_the_new_daemon_would_not_load_before_it_stops_anything
     let config = sb.project().join("doze.hcl");
     // The daemon started with another db than the file has now.
     let key = doze_projects::StackKey::for_config(&sb.home(), &config);
-    let was = r#"{"db":{"kind":"module","type":"postgres","fp":"another"}}"#;
+    let was = r#"{"db":{"kind":"module","type":"recorddb","fp":"another"}}"#;
     std::fs::write(key.run_dir().join("blocks.json"), was).unwrap();
     let file = std::fs::read_to_string(&config).unwrap();
     let on = |name: &str| format!("app \"{name}\" {{\n  run  = \"true\"\n  port = 7713\n}}\n");

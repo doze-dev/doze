@@ -60,7 +60,7 @@ impl Kind {
     }
 }
 
-/// A block's header as written: `module postgres "db"`, `app "api"`.
+/// A block's header as written: `module kafka "events"`, `app "api"`.
 pub fn title(kind: Kind, ty: &str, name: &str) -> String {
     let q = doze_hcl::value::quote::go_quote(name);
     match kind {
@@ -241,8 +241,8 @@ pub struct Instance {
     pub no_routes: bool,
     /// A module instance one of whose listeners hands its address back to clients (module protocol minor 5).
     pub hands_back: bool,
-    /// The directory of the file the block is declared in, absolute: a relative path in a module's block (ferret's
-    /// `seed`, a postgres extension's `source`) is relative to it (Go's `baseDir`; protocol's `Instance.dir`).
+    /// The directory of the file the block is declared in, absolute: a relative path in a module's block is
+    /// relative to it (Go's `baseDir`; protocol's `Instance.dir`).
     pub dir: String,
     /// The shape pass only: a module block's own body as a canonical text (`module_body::print`), so its fingerprint
     /// sees an edit inside the block; the full load has the body itself in `spec`. Empty otherwise.

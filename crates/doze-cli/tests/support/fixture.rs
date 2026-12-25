@@ -100,7 +100,7 @@ fn write(path: &Path, text: &str) {
 
 /// The engine majors a fixture module's releases serve.
 fn majors(module: &str) -> [&'static str; 2] {
-    if module == "postgres" {
+    if module == "recorddb" {
         ["17", "18"]
     } else {
         ["8", "9"]
@@ -176,23 +176,23 @@ pub(crate) fn index_text(idx: &Index) -> String {
     serde_json::to_string_pretty(&v).unwrap()
 }
 
-const VALKEY_META: &str = "title: Valkey\ntagline: In-memory cache, Redis-compatible.\ncategory: cache\nengine: valkey\nport: 6379\nexample: |-\n    valkey \"cache\" {\n      version   = 9\n      maxmemory = \"256mb\"\n    }\ndescription: A local Valkey server, the open-source Redis fork. Any redis client works.\nexampleLabel: cache\ndefaultVersion: \"9\"\ndetect:\n    packages:\n        go: [github.com/redis/go-redis, github.com/gomodule/redigo]\n        npm: [redis, ioredis]\n    images: [redis, valkey/valkey]\n    env:\n        REDIS_URL: url\n        CACHE_ADDR: address\nconfig:\n    arguments:\n        - name: version\n          type: number\n          desc: Engine major to run, 8 or 9.\n          required: true\n        - name: maxmemory_policy\n          type: string\n          default: noeviction\n          desc: Eviction policy.\n        - name: snapshot_on_sleep\n          type: bool\n          default: \"false\"\n          desc: Save before sleeping.\n          since: 0.3.0\n";
+const VIEWDB_META: &str = "title: Viewdb\ntagline: In-memory cache, Redis-compatible.\ncategory: cache\nengine: viewdb\nport: 6379\nexample: |-\n    viewdb \"cache\" {\n      version   = 9\n      maxmemory = \"256mb\"\n    }\ndescription: A local Viewdb server, the open-source Redis fork. Any redis client works.\nexampleLabel: cache\ndefaultVersion: \"9\"\ndetect:\n    packages:\n        go: [github.com/redis/go-redis, github.com/gomodule/redigo]\n        npm: [redis, ioredis]\n    images: [redis, viewdb/viewdb]\n    env:\n        REDIS_URL: url\n        CACHE_ADDR: address\nconfig:\n    arguments:\n        - name: version\n          type: number\n          desc: Engine major to run, 8 or 9.\n          required: true\n        - name: maxmemory_policy\n          type: string\n          default: noeviction\n          desc: Eviction policy.\n        - name: snapshot_on_sleep\n          type: bool\n          default: \"false\"\n          desc: Save before sleeping.\n          since: 0.3.0\n";
 
-const POSTGRES_META: &str = "title: PostgreSQL\ntagline: The relational database.\ncategory: database\nengine: postgres\nport: 5432\nexample: postgres \"db\" { version = 17 }\ndescription: A real Postgres per service.\nexampleLabel: db\ndefaultVersion: \"18\"\ndetect:\n    packages:\n        go: [github.com/jackc/pgx, github.com/lib/pq]\n        npm: [pg]\n    images: [postgres]\n    env:\n        DATABASE_URL: url\nconfig:\n    arguments:\n        - name: version\n          type: number\n          required: true\n    blocks:\n        - name: database\n          label: name\n          desc: A database to create.\n          arguments:\n            - name: owner\n              type: string\n";
+const RECORDDB_META: &str = "title: Recorddb\ntagline: The relational database.\ncategory: database\nengine: recorddb\nport: 5432\nexample: recorddb \"db\" { version = 17 }\ndescription: A real Recorddb per service.\nexampleLabel: db\ndefaultVersion: \"18\"\ndetect:\n    packages:\n        go: [example.com/recorddb-go]\n        npm: [recorddb]\n    images: [recorddb]\n    env:\n        RECORDDB_URL: url\nconfig:\n    arguments:\n        - name: version\n          type: number\n          required: true\n    blocks:\n        - name: database\n          label: name\n          desc: A database to create.\n          arguments:\n            - name: owner\n              type: string\n";
 
-/// Writes the fixture registry: valkey (0.2.1 on protocol 1, 0.3.0 on protocol 2), postgres 0.2.5, the catalog, the
+/// Writes the fixture registry: viewdb (0.2.1 on protocol 1, 0.3.0 on protocol 2), recorddb 0.2.5, the catalog, the
 /// namespace key and a release file for doze 9.9.9.
 pub(crate) fn write_registry(dir: &Path) {
     let key = test_key();
-    let valkey = index_for("valkey", &[("0.2.1", 1, ""), ("0.3.0", 2, "0.3.0")]);
-    let postgres = index_for("postgres", &[("0.2.5", 2, "")]);
-    write(&dir.join("doze/valkey/index.yaml"), &index_text(&valkey));
-    write(&dir.join("doze/valkey/meta.yaml"), VALKEY_META);
+    let viewdb = index_for("viewdb", &[("0.2.1", 1, ""), ("0.3.0", 2, "0.3.0")]);
+    let recorddb = index_for("recorddb", &[("0.2.5", 2, "")]);
+    write(&dir.join("doze/viewdb/index.yaml"), &index_text(&viewdb));
+    write(&dir.join("doze/viewdb/meta.yaml"), VIEWDB_META);
     write(
-        &dir.join("doze/postgres/index.yaml"),
-        &index_text(&postgres),
+        &dir.join("doze/recorddb/index.yaml"),
+        &index_text(&recorddb),
     );
-    write(&dir.join("doze/postgres/meta.yaml"), POSTGRES_META);
+    write(&dir.join("doze/recorddb/meta.yaml"), RECORDDB_META);
     let public = base64ct::Base64::encode_string(key.verifying_key().as_bytes());
     write(
         &dir.join("doze/keys.json"),
@@ -200,31 +200,31 @@ pub(crate) fn write_registry(dir: &Path) {
     );
     write(
         &dir.join("index.json"),
-        r#"{"namespaces":{"doze":{"modules":{"valkey":{},"postgres":{}}}}}"#,
+        r#"{"namespaces":{"doze":{"modules":{"viewdb":{},"recorddb":{}}}}}"#,
     );
     let l = Latest {
         version: "9.9.9".into(),
-        news: vec!["valkey sleeps with a snapshot".into()],
+        news: vec!["viewdb sleeps with a snapshot".into()],
         security: false,
     };
     let sig = sign_hex(&key, &signed::sha256_hex(latest::payload(&l).as_bytes()));
     write(
         &dir.join(latest::PATH),
         &format!(
-            "schema: 1\nversion: 9.9.9\nnews:\n  - valkey sleeps with a snapshot\nsecurity: false\nsignature: {sig}\n"
+            "schema: 1\nversion: 9.9.9\nnews:\n  - viewdb sleeps with a snapshot\nsecurity: false\nsignature: {sig}\n"
         ),
     );
 }
 
-/// The project's lock pinning valkey 0.2.1 and postgres 0.2.5 with the fixture's hashes (`tamper` changes valkey's
+/// The project's lock pinning viewdb 0.2.1 and recorddb 0.2.5 with the fixture's hashes (`tamper` changes viewdb's
 /// for this platform, so the mismatch named is the one that matters here, on every platform).
 pub(crate) fn lock_text(tamper: bool) -> String {
     let mut out = String::from("doze: 0.2.1\nengines: {}\nmodules:\n");
-    for (m, v, p) in [("postgres", "0.2.5", 2), ("valkey", "0.2.1", 1)] {
+    for (m, v, p) in [("recorddb", "0.2.5", 2), ("viewdb", "0.2.1", 1)] {
         let [a, b] = majors(m);
         out.push_str(&format!("    doze/{m}:\n        version: {v}\n        protocol: {p}\n        engines:\n            - \"{a}\"\n            - \"{b}\"\n        hashes:\n"));
         for t in TRIPLES {
-            let sha = if tamper && m == "valkey" && *t == doze_cli::platform::triple() {
+            let sha = if tamper && m == "viewdb" && *t == doze_cli::platform::triple() {
                 "0".repeat(64)
             } else {
                 archive_sha(m, v)

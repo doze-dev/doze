@@ -4,6 +4,9 @@ Status: proposed 2026-12-12, research only (no code changed). Owner, 2026-12-12:
 all cases which makes sure that different doze modules and doze containers and doze cloud etc... And both TCP and UDP
 protocols."
 
+("Engine module" below is a database module of that time: postgres, valkey and the others went on 2026-12-25, and those
+programs are containers now. Their paths are the ones of a stack's container.)
+
 This note lists every path a connection or a datagram can take between doze's parts, says for each whether it works
 today, and gives the evidence. Where a path does not work it says why and what fixes it, in which repository. It
 then designs UDP end to end, proposes one reachability suite that runs the whole matrix, and gives the build order.

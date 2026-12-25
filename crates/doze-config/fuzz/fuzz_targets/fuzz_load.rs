@@ -40,13 +40,13 @@ impl Modules for FuzzModules {
     }
     fn cached(&self, ty: &str) -> Option<ModuleInfo> {
         match ty {
-            "postgres" => Some(ModuleInfo { versionless: false, default_port: 5432, supervised: false }),
+            "recorddb" => Some(ModuleInfo { versionless: false, default_port: 5432, supervised: false }),
             "aws" => Some(ModuleInfo { versionless: true, default_port: 4566, supervised: true }),
             _ => None,
         }
     }
     fn names(&self) -> Vec<String> {
-        vec!["postgres".into(), "aws".into()]
+        vec!["recorddb".into(), "aws".into()]
     }
 }
 

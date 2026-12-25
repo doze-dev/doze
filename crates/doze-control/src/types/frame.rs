@@ -179,7 +179,7 @@ pub struct EventFrame {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UncheckedView {
-    /// The module type (`postgres`).
+    /// The module type (`kafka`).
     #[serde(rename = "type")]
     pub ty: String,
     /// Why its build could not be had.

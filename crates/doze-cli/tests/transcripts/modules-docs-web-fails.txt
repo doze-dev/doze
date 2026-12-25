@@ -1,13 +1,13 @@
 # When the browser cannot be opened, the URL is the fix.
 @ browser-fails
 
-$ doze modules docs valkey --web
+$ doze modules docs viewdb --web
 exit 10
 stderr:
 | error[DZ0402]: the browser could not be opened (no browser here)
-|   fix: open it yourself: https://doze-dev.com/registry/doze/valkey/
+|   fix: open it yourself: https://doze-dev.com/registry/doze/viewdb/
 opened:
-| https://doze-dev.com/registry/doze/valkey/
+| https://doze-dev.com/registry/doze/viewdb/
 json exit 10
 json:
 | {
@@ -19,6 +19,6 @@ json:
 |     "message": "the browser could not be opened (no browser here)",
 |     "exit": 10,
 |     "id": "DZ0402",
-|     "fix": "open it yourself: https://doze-dev.com/registry/doze/valkey/"
+|     "fix": "open it yourself: https://doze-dev.com/registry/doze/viewdb/"
 |   }
 | }

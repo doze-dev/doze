@@ -8,7 +8,7 @@
 import { planFor } from "./plan";
 
 const MEDIAN: Record<string, number> = {
-  check: 35, windows: 5.5, os: 10.7 + 9.8 + 12.8 + 16.3, modules: 11,
+  check: 35, windows: 5.5, os: 10.7 + 9.8 + 12.8 + 16.3,
   "weight-doze": 2.5, "supply-chain": 1, fuzz: 60,
 };
 /** Every job, every time, from the medians above (kafka's and aws's jobs left with them for doze-broker and doze-cloud). */

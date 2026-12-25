@@ -4,7 +4,7 @@ process "api" {
   command = "go run ./cmd/api"
   port    = 8080
 
-  depends_on = { "postgres.app" = "healthy" }
+  depends_on = { "recorddb.app" = "healthy" }
 
   hooks {
     pre_start  = ["go run ./cmd/migrate up"]

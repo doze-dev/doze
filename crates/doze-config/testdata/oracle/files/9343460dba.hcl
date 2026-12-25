@@ -1,4 +1,4 @@
 # local.doze.hcl
-module postgres "scratch" {
+module recorddb "scratch" {
   version = 18
 }

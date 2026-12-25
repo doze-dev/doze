@@ -37,7 +37,7 @@ pub struct Line {
     pub spans: Vec<(Range<usize>, Ink)>,
 }
 
-/// A block that declares an instance: `service "db" {`, `module postgres "db" {`.
+/// A block that declares an instance: `service "db" {`, `module kafka "events" {`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Header {
     /// The line it is on (0-based).

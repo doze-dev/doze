@@ -1,138 +1,15 @@
 # Weight limits (docs/port/weight.md). A limit moves only with a written reason: a new entry in docs/port/weight/,
-# one file per change, cited from the comment that moves the line.
+# one file per change, cited from the comment that moves the line. Here is only the reason for the line as it stands:
+# the entries, by date, are the history of the moves before it.
 # package   max_bytes  max_packages  max_rss_kb  server args ({port} and {data} are filled in)
 #
-# doze (package doze-cli), core F1: measured 2026-11-14 on darwin/arm64, 3,148,064 B and 169 packages (docs/port/weight/2026-11-14-core-f1.md). The byte limit
-# is the macOS size times 1.3 plus 5%; six packages of room. No server: idle memory is not weighed (0).
-# Core C2b (the CLI with doze.hcl, doze-fetch and doze-detect, on the C2a stack): 6,802,928 B and 221 packages on darwin/arm64. The line is the
-# CLI's own (core plan §6.3: 9 MB under the 10 MB ceiling, 230 packages), the same as the weight-doze job's (docs/port/weight/2026-11-14-core-c2b.md).
-# 2026-11-15: weighed in its own profile, release-doze (opt-level "s"): 5,531,712 B on darwin/arm64, 7,123,432 B on x86_64 Linux (weight/2026-11-15-daemon-profile.md). Line unchanged.
-# C2c with D1 merged (`__daemon`: the daemon is in this binary): 6,211,408 B (+680 KB) and 234 packages on darwin/arm64 in
-# release-doze. Bytes stay under the 9 MB line; packages to 240 (the daemon's crates; weight/2026-11-15-core-c2c.md).
-# D1 alone (no release-doze profile there) re-based its line to 10,160,000 B from CI's 9,674,976 B in `release`; with C2c's
-# release-doze profile and regex without its perf engines doze is 8,607,968 B on x86_64 Linux (weight/2026-11-15-core-c2c.md, "Session 11"): the 9 MB line holds.
-# 2026-11-19 core-land: this block sits first, apart from the kafka and aws lines, so their moves never touch it.
-# 2026-12-07, track C0: 9.8 MB for the containers commands (`doze containers …` through doze-containers-cli, with the
-# engine's light client). The owner raised the line to this figure for these commands on 2026-12-04 (the archived
-# containers branch); main never took it, and x86_64 Linux stands at 8,900,640 B before them (CI, pull request 232),
-# 99,360 B under the old line (weight/2026-12-07-containers-c0.md).
-# 2026-12-07, track C1: the live view (`doze containers top`, doze-containers-tui on ratatui-core and crossterm):
-# 6,371,776 B (+116,848 B) and 225 packages (+35) on darwin/arm64. The line holds (weight/2026-12-07-containers-c1.md).
-# 2026-12-08, track S1: a stack's `container` blocks put x86_64 Linux at 9,868,608 B (+100,016 B over main's
-# 9,768,592 B, CI), 225 packages; the line moves to 9,950,000 B (weight/2026-12-08-s1-container-daemon.md).
-# 2026-12-09, one password heals everything (#294): x86_64 Linux at 9,957,216 B (CI), 7,216 B over; darwin/arm64 +16,624 B
-# file, +8,804 B __text over main, packages unchanged; the line moves to 9,970,000 B (weight/2026-12-09-one-password.md).
-# 2026-12-10, #295 (tests never reach the real home; every stack and the PATH link under one password): CI's x86_64
-# Linux 9,976,880 B on main + #294 + #295, 6,880 B over; darwin/arm64 +3,904 B __text over #294 (file +32 B), the rest
-# main's own since #294 was measured. The line moves to 9,990,000 B (weight/2026-12-10-path-link.md).
-# 2026-12-09, the containers' own verbs (#290): x86_64 Linux +122,608 B over main then (9,919,232 B), no package
-# added; the line moves to 10,200,000 B (weight/2026-12-09-container-verbs.md; owner approved).
-# 2026-12-09, the containers' own verbs (#290): x86_64 Linux +122,608 B over main then (9,919,232 B), no package
-# added; the line moves to 10,200,000 B (weight/2026-12-09-container-verbs.md; owner approved).
-# 2026-12-11, one container to sleep (`doze containers sleep <name>`): +10,400 B on an x86_64 Linux cross build over
-# main with #313 (CI weighed #313 at 10,190,552 B on an older main); about 5.4 KB over, so the line moves to
-# 10,215,000 B (weight/2026-12-11-ct-sleep.md).
-# 2026-12-11, Rust 1.100.1: the same code compiles 21,512 B larger on x86_64 Linux (10,195,088 B on main
-# `1a1f9e3f0` to 10,216,600 B), no package added; the line moves to 10,240,000 B (weight/2026-12-11-rust-1-100.md).
-# 2026-12-11, a stack's container slept through its stack's daemon (`doze containers sleep` of post-mail asks post's
-# daemon): +4,016 B on an x86_64 Linux cross build over main `661bf5c29` (10,236,704 to 10,240,720 B), no package added;
-# 720 B over, so the line moves to 10,245,000 B (weight/2026-12-11-stack-ct-sleep.md).
-# 2026-12-11, a stack's container turned off and on through its stack's daemon (`doze containers stop` and `start` of
-# post-mail ask post's daemon `off` / `on` then `wake`): +4,608 B on the same x86_64 Linux cross build over #322's head
-# `a3e5834a4` (10,240,720 to 10,245,328 B), no package added; 328 B over, so the line moves to 10,250,000 B
-# (weight/2026-12-11-stack-ct-offon.md).
-# 2026-12-12, a container engine for modules (protocol 2.4, `Instance.containers`, the daemon stopping and removing an
-# instance's labelled containers): +28,112 B on the same x86_64 Linux cross build over main `3cf652b76` (10,245,328 to
-# 10,273,440 B), no package added; 23,440 B over, so the line moves to 10,275,000 B
-# (weight/2026-12-12-module-containers.md).
-# 2026-12-12, a stack's daemon holds its picture of its containers to the engine's (follows the engine's events, checks
-# each sleep and off there; `doze containers sleep|stop` read the engine again after): +34,368 B on CI's x86_64 Linux
-# build over main `b8bfcfed6` (10,231,016 to 10,265,384 B), no package added; on main `4af3904b9` (CI: 10,255,160 B)
-# that is about 10,289,500 B, so the line moves to 10,295,000 B (weight/2026-12-12-stack-sleep-truth.md).
-# 2026-12-12, a port may carry UDP (reachability note step 5: `protocol`, protocol 2.5's `Listener.transport`, doze-bind
-# and doze-names by transport): CI's x86_64 Linux build 10,304,328 B, 9,328 B over; macOS `__text` +7,376 B; no package
-# added; the line moves to 10,307,000 B (weight/2026-12-12-reach-udp-declare.md).
-# 2026-12-12, why a container stopped (the cause, its log line and the fix in the live view's details, from
-# doze-containers-view's rules): +44,400 B on CI's x86_64 Linux build over #333's queue run (10,255,160 to
-# 10,299,560 B), no package added; over main with #341 (its queue run: 10,293,576 B) that was about 10,338,000 B.
-# Rebased on main with #338 (its CI build: 10,304,520 B): about 10,349,000 B, so the line moves to 10,355,000 B
-# (weight/2026-12-12-ct-why-stopped.md).
-# 2026-12-12, a container's listening ports and how each is reached (`ContainerView.listening`, doze-containers-view's
-# `listening` words on the container page and the live view): +10,128 B on CI's x86_64 Linux build (10,293,256 to
-# 10,303,384 B on main `d21777904`), no package added; on main `ce3468784` (with #339, about 10,349,000 B) that is about
-# 10,359,100 B, so the line moves to 10,365,000 B (weight/2026-12-12-ct-listening.md).
-# 2026-12-12, a container's files read for the app's Files tab (control ops `container.files` and `container.read`,
-# their answers and a hand-written base64 in doze-containers-proto): +20,112 B on CI's x86_64 Linux build over main
-# `dd284ec06` (10,293,576 to 10,313,688 B), no package added; on main `8f42ada2b` (with #339 and #343, CI: 10,354,696 B)
-# that is about 10,374,800 B, so the line moves to 10,380,000 B (weight/2026-12-12-ct-files.md).
-# 2026-12-12, netd translates UDP (reachability note step 6: `nat_udp.rs`, unreachables, ICMP errors, fragments): +8,416 B
-# on CI's x86_64 Linux build (10,304,328 to 10,312,744 B on main `cb40959e9`); macOS `__text` +2,948 B; no package added.
-# Rebased on main `d3c795836` (#347's queue run: 10,372,056 B) that is about 10,380,500 B, so the line moves to
-# 10,386,000 B (weight/2026-12-12-reach-netd-udp.md).
-# 2026-12-12, the stack daemon relays UDP with wake (reachability note step 7: `front_udp.rs`): +32,592 B on CI's
-# x86_64 Linux build; macOS `__text` +14,784 B; no package added. With #340 on main `d3c795836`, #342's CI build is
-# 10,403,464 B (31,408 B over main's 10,372,056 B), so the line moves to 10,409,000 B (weight/2026-12-12-udp-relay.md).
-# 2026-12-13, a stack container's state is the engine's phase (the daemon keeps none of its own; a direct stop is no
-# crash): +15,232 B on CI's x86_64 Linux build over main `729b4b7f9` (10,403,464 to 10,418,696 B), no package added, so
-# the line moves to 10,425,000 B (weight/2026-12-13-ct-shell-stack.md).
-# 2026-12-13, the containers protocol carries the engine's stock (events `Image`, `ImageRemoved`, `Volume`,
-# `VolumeRemoved`, `Disk`; `seq`, `used_by`, `owner`, the labels): +18,880 B on CI's x86_64 Linux build over main
-# `4ae652a3d` (10,401,864 to 10,420,744 B), no package added. On main `a31fbbe2f` (with #354 and #358, CI: 10,417,688 B)
-# that is about 10,436,568 B, so the line moves to 10,438,000 B (weight/2026-12-12-one-stock.md).
-# 2026-12-13, the daemon owns an instance's address and URL (`address`, `open_url` on every view; doze-names' read-only
-# `Peek`; the instances topic re-sent when the registry changes): +9,008 B on CI's x86_64 Linux build over main
-# `4ae652a3d` (10,401,864 to 10,410,872 B), no package added. On main after #356 (about 10,436,568 B) that is about
-# 10,445,600 B, so the line moves to 10,449,000 B (weight/2026-12-13-one-address.md).
-# 2026-12-13, the stack daemon says its doze in its hello and the skew verdict is one (doze-control): +16,288 B on CI's
-# x86_64 Linux build over main `b8af294c5` (10,418,696 to 10,434,984 B), no package added. On main after #356 and #357
-# (CI: about 10,447,544 B) that is about 10,463,832 B, so the line moves to 10,466,000 B
-# (weight/2026-12-13-one-machine.md).
-# 2026-12-13, doctor owns every machine verdict and fix, for every stack (its path check, every stack's domains,
-# `--all-stacks`): +5,968 B on CI's x86_64 Linux build over #359 (10,434,984 to 10,440,952 B), no package added. On #359
-# rebased (about 10,463,832 B) that is about 10,469,800 B, so the line moves to 10,472,000 B
-# (weight/2026-12-13-one-machine-doctor.md).
-# 2026-12-13, a running stack restarts when doze.lock's module pins moved: +20,672 B on CI's x86_64 Linux build over
-# #359 (10,465,560 to 10,486,232 B), no package added. On main after #360 (CI: 10,469,464 B) that is about 10,490,100 B,
-# so the line moves to 10,495,000 B (weight/2026-12-13-up-sees-module-pins.md).
-# 2026-12-13, the engine's stock folded once, owner and used_by on every surface: +4,512 B on an x86_64 Linux build over
-# main `113fddf76` (10,482,304 to 10,486,816 B, zig as the linker), no package added. CI on this branch over main
-# `a978e6de6` (after #361): 10,494,616 to 10,499,496 B (+4,880 B), so the line moves to 10,503,000 B
-# (weight/2026-12-13-one-stock-use.md).
-# 2026-12-13, one batch line for the one-owner work fused into one PR (owner: "fuse all the PRs into one"; the notes keep
-# each part apart): one-machine-watch, one-start, one-ports, one-fold, tui-keys and one-flakes. On main after #363 (CI
-# about 10,499,496 B) their measured rises sum to about +22,300 B, so the line moves to 10,527,000 B. Each PR's own
-# rise and its reason are in its note, docs/port/weight/2026-12-13-<branch>.md. CI measured the fused PR (#366) whole at
-# 10,538,584 B (+39,088 B; one-fold and tui-keys had no note), so the line moves to 10,545,000 B
-# (weight/2026-12-13-one-owner-rest.md).
-# 2026-12-14, module health after ready: +33,296 B on darwin/arm64 over main `0bd1fcf70` (6,972,256 to 7,005,552 B), no
-# package added. CI on x86_64 Linux: 10,538,584 to 10,586,464 B (+47,880 B) over #366, so the line moves to 10,592,000 B
-# (weight/2026-12-14-module-health.md).
-# 2026-12-14, a server on a container's loopback alone said (ContainerView::loopback_only, the listeners guest op, the
-# view's rule table of dev servers): +5,568 B of __text on darwin/arm64 (5,164,516 to 5,170,084 B; file 7,005,552 to
-# 7,022,208 B, one 16 KiB page), no package added. CI on x86_64 Linux: 10,586,464 (main, #368) to 10,597,616 B
-# (+11,152 B), so the line moves to 10,603,000 B (weight/2026-12-14-loopback-only.md).
-# 2026-12-18, the path model of doze.hcl (defaults.dir, path.root, anchored tls/home/data_dir, lint's missing-path
-# warnings): CI on x86_64 Linux 10,602,352 (main) to 10,605,440 B (+3,088 B), so the line moves to 10,611,000 B
-# (weight/2026-12-18-hcl-paths.md).
-# 2026-12-19, doze.hcl arguments that did nothing now work (log_runs, log_size, container defaults, `doze output`):
-# about +7,104 B over the path model's 10,605,440 B on x86_64 Linux, so the line moves to 10,618,000 B
-# (weight/2026-12-19-hcl-dead-features.md).
-# 2026-12-19, `doze lint` checks module arguments offline and the daemon checks them at load; `doze add` picks a free
-# port: about +33 KB over the line above's 10,612,544 B on x86_64 Linux, so the line moves to 10,651,000 B
-# (weight/2026-12-19-hcl-lint-modules.md).
-# The containers list and live view fit any window: about +21 KB over the line above on x86_64 Linux, so the line moves
-# to 10,700,000 B (weight/2026-12-20-containers-terminal.md).
-# The live view's two panes, search box and history: about +100 KB over main on x86_64 Linux, no package added, so the
-# line moves to 10,800,000 B (weight/2026-12-20-containers-live-view.md).
-# The engine's settings, the names listing and the live view's settings screen: about +86 KB over main on x86_64
-# Linux, no package added, so the line moves to 10,900,000 B (weight/2026-12-22-containers-settings.md).
-# The live view's vitals, one search, files and a stack's screen: about +147 KB over main on x86_64 Linux, no package
-# added, so the line moves to 11,100,000 B (weight/2026-12-22-containers-vitals-files-stack.md).
+# doze (package doze-cli), in its own profile, release-doze. The byte limit is for x86_64 Linux, the largest. No server:
+# idle memory is not weighed (0).
+# 240 packages since 2026-11-15, when the daemon came into this binary (weight/2026-11-15-core-c2c.md).
 # 2026-12-25, containers in stacks (#400) and shared between projects (#403): 11,107,192 to 12,696,400 B on x86_64 Linux
 # (the zig cross build; CI is about 10,000 B under it). 868,032 B of the binary was one sort, one task and one
 # debug printer compiled again and again, and is gone; 11,828,368 B is left, one package added (doze-order, ours), so the line moves to
 # 11,900,000 B (weight/2026-12-25-one-sort.md).
+# 2026-12-25, the engine modules removed: 11,846,640 to 11,849,200 B on the same cross build. They were programs of
+# their own and never in this binary, so the line stays.
 doze-cli 11900000 240 0
-
-# doze-kafka and doze-aws: their lines and their history moved with them to doze-broker and doze-cloud (2026-12, the
-# repository split). The containers engine's, doze-containers, is in doze-containers.

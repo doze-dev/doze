@@ -69,4 +69,4 @@ tty stdout:
 |   }
 | }
 tty stderr:
-| fetching postgres from the registry…⟨cr⟩⟨Kfetching valkey from the registry…⟨cr⟩⟨K
+| fetching recorddb from the registry…⟨cr⟩⟨Kfetching viewdb from the registry…⟨cr⟩⟨K

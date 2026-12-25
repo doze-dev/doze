@@ -42,12 +42,12 @@ mod tests {
 
     #[test]
     fn a_typo_finds_its_word_and_a_stranger_finds_none() {
-        let known: Vec<String> = ["valkey", "postgres", "kvrocks"]
+        let known: Vec<String> = ["viewdb", "recorddb", "kvstore"]
             .iter()
             .map(|s| s.to_string())
             .collect();
-        assert_eq!(nearest("valky", &known), Some("valkey"));
-        assert_eq!(nearest("postgre", &known), Some("postgres"));
+        assert_eq!(nearest("viedb", &known), Some("viewdb"));
+        assert_eq!(nearest("recordd", &known), Some("recorddb"));
         assert_eq!(nearest("mongo", &known), None);
         assert_eq!(distance("kitten", "sitting"), 3);
     }

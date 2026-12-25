@@ -165,8 +165,8 @@ pub fn pid(run: &RunDir) -> Option<u32> {
     (pid > 0 && doze_os::process::alive(pid)).then_some(pid)
 }
 
-/// Writes this process's pid file (the daemon does, once its socket is up), whole or not at all: it is written beside
-/// and renamed into place, so a reader never sees it created but still empty.
+/// Writes this process's pid file (the daemon does, just before its socket answers), whole or not at all: it is written
+/// beside and renamed into place, so a reader never sees it created but still empty.
 pub fn write_pid(run: &RunDir) -> io::Result<()> {
     let file = run.pid_file();
     let tmp = file.with_extension("pid.tmp");
@@ -317,8 +317,8 @@ fn wait_up(
     let mut said = Instant::now();
     let mut downloads = 0usize;
     loop {
-        // Up means answering and named in the pid file: the daemon writes it just after its socket accepts, and
-        // what runs next (`down`, the app) finds the daemon by it.
+        // Up means answering and named in the pid file: what runs next (`down`, the app) finds the
+        // daemon by it.
         if running(run) && self::pid(run).is_some() {
             return Ok(pid);
         }

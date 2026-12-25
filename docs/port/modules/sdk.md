@@ -4,6 +4,8 @@ Status: built 2026-11-12: `doze-module` + `doze-module-derive`; the echo module 
 
 ## What a module looks like
 
+(The examples here were written with the engine modules of 2026-11, which went on 2026-12-25; the shape is the same.)
+
 ```rust
 #[derive(Spec)]
 struct ValkeySpec {
@@ -41,7 +43,7 @@ fn main() -> std::process::ExitCode {
   `BTreeMap<String, T>`, `Ordered<T>` (an object in the order written, from its values' spans), nested `#[spec(block)]` structs (repeated: `Vec<…>`, labelled: a `#[spec(label)]` field).
   Field attributes: `doc`, `default`, `since`, `until`, `rename`, `key` (an argument that joins the labels in a
   block's identity: two blocks with the same labels and the same key values, as written, are refused; a module whose
-  key has a default, as mariadb's `host` "%", catches "left out" equal to the default in its own `check`). `Module::check` adds semantic rules a schema cannot
+  key has a default catches "left out" equal to the default in its own `check`). `Module::check` adds semantic rules a schema cannot
   state, as diagnostics.
 - **Block encoding in the `Value` tree** (the core's side of the contract): an argument is a map entry; a nested block
   type is a map entry holding a list of maps, one per block; a block's labels are entries of its map named after the
@@ -71,8 +73,9 @@ fn main() -> std::process::ExitCode {
   cancel signal dropped its responder). Calls are stateless (D2): the spec is decoded from the instance on every call.
 - **`Fetch` is the host's download service**, usable only during `resolve` (it carries the call's id).
 - **Helpers every Go module repeated**: `resolve_via` (lock pin, exact version, major through the host), exactness by
-  dots, settings pass-through with locked keys, a tool runner (no shell, null stdin, error = trimmed stderr), stale
-  socket and pid file clearing, template ensure and clone (`doze-os::fs::clone_dir`).
+  dots, settings pass-through with locked keys, an empty data folder, a dial to the running engine, an object's hash,
+  template ensure and clone (`doze-os::fs::clone_dir`). The ones only the engine modules used (a tool runner, stale socket
+  and pid file clearing, the look at a data folder before remaking it) went with them on 2026-12-25.
 - `serve().run()` takes the channel from `doze-os`, says hello, serves until the host goes, and exits.
 
 ## Files
@@ -90,7 +93,7 @@ crates/doze-module/
   src/server.rs     the builder, dispatch of calls to traits, hello
   src/containers.rs the engine the host hands (`cx.containers()`), its `DOCKER_HOST` and owner label
   src/fetch.rs      Fetch
-  src/help/         resolve_via, settings, run (tools), stale files, template
+  src/help.rs       resolve_via, settings, empty_data_dir, dial_backend, host_port, object_hash
   tests/echo.rs     the echo module (tests/echo/main.rs as a test binary) driven by a host peer
 ```
 
@@ -115,20 +118,20 @@ The fields, and the default when a module leaves one out:
 | `client` (`ClientCommand`) | the shell on an instance: program, argv template over `{host}` `{port}` `{url}` `{password}`, env template (secrets go here, never argv), fallbacks on `PATH`. Feeds `doze connect` and the app's "open shell" | no shell is offered (`connect` exits 1 and points at `doze url`) |
 | `detect` (`Detect`) | how `doze init`/`add` and the app's empty folder recognise a project that uses the engine: packages by ecosystem (`go`, `npm`, …), container images, env variables | the module is never guessed |
 | `default_version` | the `version` `doze add` writes | the newest engine the module's index entry supports |
-| `example_label` | the label a new block gets (`module valkey "cache"`) | the module's name |
+| `example_label` | the label a new block gets (`module kafka "events"`) | the module's name |
 
 Only modules customise their page in the app, through their declared console spec, its extensions and the manifest
 fields above. Apps, tasks and outside services (`app`, `task`, `service` blocks) always get the fixed standard pages:
 there is no declaration mechanism for them in the protocol, the CLI or doze.hcl, and none is to be added.
 
 `Instance.dir` (protocol field 10, 2026-11-14): the folder of the file that declares the block, so a relative path in a
-block means what Go's `baseDir` made it mean. Two modules need it: ferret's `seed` and postgres's extension `source`.
+block means what Go's `baseDir` made it mean.
 
 Keep it lean: doze is for debugging and performance. A new module-facing field is added only when several modules
 genuinely need it; the change that adds one carries one line saying which modules and why, for debugging or
 performance. A field that fits one tool belongs in that module (its console, its actions), not in the contract.
 
-Declared today: ferret (`client`: `mongosh` with the URL, `mongo` as the fallback; `detect`: the MongoDB drivers and ODMs for Go, npm and PyPI, the `mongo` and `ferretdb/ferretdb` images, `MONGODB_URI`, `MONGO_URL`, `MONGODB_URL`), valkey and kvrocks (`client`, `detect`), temporal (`detect`; it has no shell, its CLI is not a
-session). kafka and aws declare theirs when their module faces are built (core plan M3); postgres, mariadb and ferret
-when they are ported (M1); postgres declares both (`client`: the engine's `psql` with the URL; `detect`: pgx and lib/pq, pg, postgres and pg-promise, psycopg and asyncpg, tokio-postgres, the `postgres`, `postgis/postgis` and `pgvector/pgvector` images, `POSTGRES_URL`, `POSTGRESQL_URL`, `PGHOST`); mariadb declares both (`client`: the engine's `mariadb` client, the password in `MYSQL_PWD`; `detect`: the MySQL and MariaDB drivers for Go, npm and PyPI, the `mariadb` and `mysql` images, `MYSQL_URL`, `MARIADB_URL`, `MYSQL_HOST`). The app's empty-folder table (`doze-desk` `act/detect`) takes the union of the modules'
-`detect`, with nothing built in.
+Declared today: kafka and aws, in their own repositories. A database is not a module: `doze init`, `doze add` and the app
+know the usual images from doze-detect's own table (`recipes.rs`), and a known image wins over a module that names it.
+The app's empty-folder table (`doze-desk` `act/detect`) takes the union of the modules'
+`detect` and that table.

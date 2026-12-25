@@ -1,3 +1,3 @@
 # 0.2
-module postgres "app" { version = 16 }
-module valkey "cache" { version = 9 }
+module recorddb "app" { version = 16 }
+module viewdb "cache" { version = 9 }

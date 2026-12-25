@@ -191,13 +191,13 @@ mod tests {
     use super::*;
 
     /// An index as the Go modtool writes it (yaml.v3), with a signed protocol-1 release already published.
-    const GO_INDEX: &str = "schema: 1\nmodule: valkey\nnamespace: doze\nreleases:\n    0.2.2:\n        protocol: 1\n        engines:\n            - \"8\"\n            - \"9\"\n        artifacts:\n            aarch64-apple-darwin:\n                url: valkey-plugin-0.2.2-aarch64-apple-darwin.tar.gz\n                sha256: AAAA\n                sig: c2lnbmVk\n        doze: 0.2.0\nchannels:\n    stable: 0.2.2\n";
+    const GO_INDEX: &str = "schema: 1\nmodule: viewdb\nnamespace: doze\nreleases:\n    0.2.2:\n        protocol: 1\n        engines:\n            - \"8\"\n            - \"9\"\n        artifacts:\n            aarch64-apple-darwin:\n                url: viewdb-plugin-0.2.2-aarch64-apple-darwin.tar.gz\n                sha256: AAAA\n                sig: c2lnbmVk\n        doze: 0.2.0\nchannels:\n    stable: 0.2.2\n";
 
     fn addition(version: &str, sha: &str) -> Addition {
         Addition {
             version: version.into(),
             target: "x86_64-pc-windows-msvc".into(),
-            archive: format!("valkey-plugin-{version}-x86_64-pc-windows-msvc.tar.gz"),
+            archive: format!("viewdb-plugin-{version}-x86_64-pc-windows-msvc.tar.gz"),
             sha256: sha.into(),
             protocol: 2,
             engines: vec!["8".into(), "9".into()],

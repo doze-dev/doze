@@ -1,4 +1,4 @@
-module postgres "tenant" {
+module recorddb "tenant" {
   for_each = toset(["eu", "us"])
   version  = 18
 }

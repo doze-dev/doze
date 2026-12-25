@@ -9,7 +9,7 @@ $ doze lint
 exit 0
 stdout:
 | ✓ doze.hcl passes the first pass: 3 modules, 3 apps
-|   ! module blocks not checked (no documentation on this machine): kafka, postgres, valkey · doze modules docs <module> keeps each
+|   ! module blocks not checked (no documentation on this machine): kafka, recorddb, viewdb · doze modules docs <module> keeps each
 json exit 0
 json:
 | {
@@ -32,18 +32,18 @@ json:
 |         "why": "no documentation on this machine"
 |       },
 |       {
-|         "type": "postgres",
+|         "type": "recorddb",
 |         "why": "no documentation on this machine"
 |       },
 |       {
-|         "type": "valkey",
+|         "type": "viewdb",
 |         "why": "no documentation on this machine"
 |       }
 |     ],
 |     "unchecked": [
 |       "kafka",
-|       "postgres",
-|       "valkey"
+|       "recorddb",
+|       "viewdb"
 |     ],
 |     "why": "no documentation on this machine"
 |   }
@@ -53,7 +53,7 @@ $ doze lint --modules
 exit 11
 stdout:
 | ✓ doze.hcl passes the first pass: 3 modules, 3 apps
-|   ! module blocks not checked (this doze could not find its own program to run the modules with): kafka, postgres, valkey
+|   ! module blocks not checked (this doze could not find its own program to run the modules with): kafka, recorddb, viewdb
 stderr:
 | ! lint is partial: not every block was checked
 |   fix: a plain doze lint checks from the documentation on this machine and accepts what it cannot (exit 0)
@@ -74,8 +74,8 @@ json:
 |     "disabled": 0,
 |     "unchecked": [
 |       "kafka",
-|       "postgres",
-|       "valkey"
+|       "recorddb",
+|       "viewdb"
 |     ],
 |     "why": "this doze could not find its own program to run the modules with"
 |   },

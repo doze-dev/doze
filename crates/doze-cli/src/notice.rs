@@ -35,7 +35,7 @@ mod tests {
     fn the_same_notice_is_said_once() {
         let mut n = Notices::default();
         n.add("the module registry can't be reached");
-        n.add("using cached valkey 0.2.1");
+        n.add("using cached viewdb 0.2.1");
         n.add("the module registry can't be reached");
         assert_eq!(n.lines().len(), 2);
     }

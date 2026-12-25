@@ -123,7 +123,7 @@ fn command_path(m: &ArgMatches) -> String {
 
 /// Help asked for prints it (exit 0); anything else clap refuses is a usage error (exit 2) in doze's own shape.
 /// The commands named on a command line, as far as they are commands (`doze modules docs` for
-/// `doze modules docs --wbe valkey`), for "see its --help" when the line does not parse.
+/// `doze modules docs --wbe kafka`), for "see its --help" when the line does not parse.
 fn typed_path(root: &clap::Command, argv: &[OsString]) -> String {
     let mut path = String::from("doze");
     let mut cur = root;

@@ -4,6 +4,10 @@ Status: **approved 2026-11-14** with the owner decisions in [section 8](#8-owner
 for the entire finish." When this plan is done, doze is Rust end to end: engine and daemon, doze.hcl, the full CLI, every
 module, names and setup, the app. The Go product is then only an oracle.
 
+Amended 2026-12-25: doze has no engine modules (the owner's decision of 2026-12-23). Postgres, Valkey, Kvrocks, MariaDB and
+Temporal run as `container` blocks, which `doze add` and `doze init` write; doze's own modules are `kafka` and `aws`. Where
+this plan counts, ships or releases those five modules (M1, M2), it records what was planned and built then.
+
 Standing rules this plan obeys: the whole suite in Rust, no Go/Rust stitching (`all-rust-no-go-stitching`); ground-up Rust
 idioms, Go read for *what*, never for *how* (`rust-port-write-it-in-rust`); honest sizing; prior art and the file
 breakdown up front; a phase is done on evidence and an independent audit, not self-judged; Go is the floor, not the bar
@@ -471,7 +475,7 @@ yes; O3, O4, O6 and O8 to O12 as recommended.
 | **O6** | Diagnostic wording: match Go's text, or re-baseline to the CLI proposal's rustc-style messages? | **Re-baseline the wording; keep positions exact.** Line, column and the offending span must match Go; the words follow the proposal's rules (whose problem, a fix) | as recommended |
 | **O7** | Merge and push `pgext` (11 commits, +2,577 lines) in Go before the postgres port (modules plan D9) | **Yes, now.** The oracle must be the code that ships; M2 is blocked without it | **Yes, now.** Done 2026-11-14: rebased on main, vet and `go test -race` green, doze-modules main `a8500e0` |
 | **O8** | The registry hostname: `registry.doze-dev.com` still has no DNS answer (CLI proposal F1, checked again 2026-11-14) | **Fix the DNS now** (a Cloudflare record), or every fresh Go install stays broken; the Rust fetch tests use a local registry until then | as recommended |
-| **O9** | Module scope at cut-over | **postgres, mariadb, ferret, valkey, kvrocks, temporal, kafka, aws** (the registry's eight). Mailpit, minio, nats and friends stay `service` recipes in `doze-detect`; real modules for them are a later plan | as recommended; **amended 2026-11-19**: kafka and aws are dropped from the cut-over gate (the six others remain), and the Linux desktop app is in it (section 3.2) |
+| **O9** | Module scope at cut-over | **postgres, mariadb, ferret, valkey, kvrocks, temporal, kafka, aws** (the registry's eight). Mailpit, minio, nats and friends stay `service` recipes in `doze-detect`; real modules for them are a later plan | as recommended; **amended 2026-11-19**: kafka and aws are dropped from the cut-over gate (the six others remain), and the Linux desktop app is in it (section 3.2); **amended 2026-12-23**: ferret is removed from doze (the owner's decision), so mongo is a `service` recipe too and five modules remain here |
 | **O10** | Windows at cut-over or after? | **After** (phase W, right after). macOS and Linux are what Go supports today; Windows has no oracle and gets its own gate | as recommended |
 | **O11** | `doze fmt` byte-identical to Go's `hclwrite.Format`? | **Yes.** People run `fmt --check` in CI; a different formatter would fail their builds on upgrade | as recommended |
 | **O12** | Three builders in parallel (L, E, M tracks) | **Yes.** One builder is about 211 days; three is about 95 to cut-over (83 with the HCL split) | as recommended |

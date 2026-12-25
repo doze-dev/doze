@@ -154,7 +154,6 @@ if (import.meta.main) {
     const lines = [
       `plan=${JSON.stringify(compact(p))}`,
       `crates=${p.crates.filter((c) => c !== "doze-app").map((c) => `-p ${c}`).join(" ")}`,
-      `modules=${p.modules.join(" ")}`,
       `fuzz_matrix=${JSON.stringify({ include: shards(p.fuzz, p.full ? 3 : 1) })}`,
       `os_pkgs=${p.osPkgs.join(" ")}`,
       `check_scope=${p.checkScope}`,

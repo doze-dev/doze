@@ -1,4 +1,4 @@
-module kvrocks "store" {
+module kvstore "store" {
   version  = 2
   port     = 6380
   workers  = 4

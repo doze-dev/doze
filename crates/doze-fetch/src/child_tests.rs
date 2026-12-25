@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::lock::Pin;
-use crate::modules::tests::{majors, modules, registry, valkey};
+use crate::modules::tests::{majors, modules, registry, viewdb};
 
 /// A module the home has no documentation for (lint reads it) is named in the reply, for the child to fetch apart from
 /// the request; so is one whose copy is older than the release that now runs. A documented one is not.
@@ -12,21 +12,21 @@ fn a_module_reply_says_when_its_documentation_is_missing_or_old() {
     let reg = registry("docs", &[("0.3.0", 2, &["9"])], "");
     let p = place(modules(&reg));
     let ask = Request::Module {
-        source: valkey().to_string(),
+        source: viewdb().to_string(),
         majors: majors(&["9"]),
         lock: None,
         persist: false,
     };
-    assert_eq!(serve(&ask, &p).undocumented, "valkey");
-    let held = reg.home.join("registry/doze/valkey");
+    assert_eq!(serve(&ask, &p).undocumented, "viewdb");
+    let held = reg.home.join("registry/doze/viewdb");
     std::fs::create_dir_all(&held).unwrap();
-    std::fs::write(held.join("meta.yaml"), "title: Valkey\n").unwrap();
-    let index = std::fs::read_to_string(reg.root.join("doze/valkey/index.yaml")).unwrap();
+    std::fs::write(held.join("meta.yaml"), "title: Viewdb\n").unwrap();
+    let index = std::fs::read_to_string(reg.root.join("doze/viewdb/index.yaml")).unwrap();
     std::fs::write(held.join("index.yaml"), &index).unwrap();
     assert_eq!(serve(&ask, &p).undocumented, "");
     let older = index.replace("  0.3.0:", "  0.2.0:");
     std::fs::write(held.join("index.yaml"), older).unwrap();
-    assert_eq!(serve(&ask, &p).undocumented, "valkey");
+    assert_eq!(serve(&ask, &p).undocumented, "viewdb");
 }
 
 fn place(m: Modules) -> Place {
@@ -47,7 +47,7 @@ fn an_ensure_for_an_unknown_platform_is_refused() {
     let reg = registry("triple", &[("0.3.0", 2, &["9"])], "");
     let p = place(modules(&reg));
     let ask = |target: &str| Request::Ensure {
-        engine: "valkey".into(),
+        engine: "viewdb".into(),
         full: "9.1.1".into(),
         target: target.into(),
         expected_sha: None,
@@ -74,7 +74,7 @@ fn a_persisted_module_request_pins_it_and_says_so_once() {
     let p = place(modules(&reg));
     let lock = reg.home.join("doze.lock");
     let ask = |persist: bool| Request::Module {
-        source: valkey().to_string(),
+        source: viewdb().to_string(),
         majors: majors(&["9"]),
         lock: Some(lock.clone()),
         persist,
@@ -87,11 +87,11 @@ fn a_persisted_module_request_pins_it_and_says_so_once() {
     assert!(
         r.notes
             .iter()
-            .any(|n| n.starts_with("pinned doze/valkey 0.3.0 in doze.lock")),
+            .any(|n| n.starts_with("pinned doze/viewdb 0.3.0 in doze.lock")),
         "{r:?}"
     );
     assert_eq!(
-        Lock::load(&lock).unwrap().modules["doze/valkey"].version,
+        Lock::load(&lock).unwrap().modules["doze/viewdb"].version,
         "0.3.0"
     );
     let again = serve(&ask(true), &p);
@@ -141,7 +141,7 @@ fn a_lock_folder_that_cannot_be_made_is_named() {
     std::fs::write(&locks, "a file, not a folder").unwrap();
     let r = serve(
         &Request::Module {
-            source: valkey().to_string(),
+            source: viewdb().to_string(),
             majors: majors(&["9"]),
             lock: Some(reg.home.join("doze.lock")),
             persist: true,
@@ -163,7 +163,7 @@ fn a_lock_from_a_newer_doze_is_said() {
     std::fs::write(&lock, "doze: 9.9.9\n").unwrap();
     let r = serve(
         &Request::Module {
-            source: "valkey".into(),
+            source: "viewdb".into(),
             majors: vec![],
             lock: Some(lock),
             persist: false,
@@ -182,7 +182,7 @@ fn a_lock_from_a_newer_doze_is_said() {
 fn an_ensure_whose_names_are_paths_is_refused() {
     let reg = registry("names", &[("0.3.0", 2, &["9"])], "");
     let p = place(modules(&reg));
-    for (engine, full) in [("../x", "9.1.1"), ("valkey", "/abs"), ("valkey", "../../x")] {
+    for (engine, full) in [("../x", "9.1.1"), ("viewdb", "/abs"), ("viewdb", "../../x")] {
         let r = serve(
             &Request::Ensure {
                 engine: engine.into(),
@@ -212,7 +212,7 @@ fn a_read_only_lock_is_never_written() {
     let lock = reg.home.join("doze.lock");
     let r = serve(
         &Request::Module {
-            source: valkey().to_string(),
+            source: viewdb().to_string(),
             majors: majors(&["9"]),
             lock: Some(lock.clone()),
             persist: true,
@@ -236,14 +236,14 @@ fn a_module_request_says_it_fetches_until_pinned_and_cached() {
     let p = place(modules(&reg));
     let lock = reg.home.join("doze.lock");
     let ask = Request::Module {
-        source: valkey().to_string(),
+        source: viewdb().to_string(),
         majors: majors(&["9"]),
         lock: Some(lock.clone()),
         persist: true,
     };
     let said = starting(&ask, &p).unwrap_or_default();
     assert!(
-        said.starts_with("fetching module doze/valkey from "),
+        said.starts_with("fetching module doze/viewdb from "),
         "{said}"
     );
     assert_eq!(busy(&format!("doze: {said}")), Some(true));

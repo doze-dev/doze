@@ -1,1 +1,1 @@
-module valkey "cache" {
+module viewdb "cache" {

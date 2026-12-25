@@ -14,7 +14,7 @@ use doze_cli::Terminals;
 #[test]
 fn the_report_has_the_shape_and_not_the_values() {
     let sb = fixture::Sandbox::new("bug");
-    let hcl = "stack = \"shop\"\n\nmodule valkey \"cache\" {\n  version  = 9\n  port     = 6390\n  password = \"hunter2\"\n}\n\napp \"api\" {\n  run  = \"go run .\"\n  port = 8080\n  env  = { SECRET = \"s3cret-value\" }\n}\n";
+    let hcl = "stack = \"shop\"\n\nmodule viewdb \"cache\" {\n  version  = 9\n  port     = 6390\n  password = \"hunter2\"\n}\n\napp \"api\" {\n  run  = \"go run .\"\n  port = 8080\n  env  = { SECRET = \"s3cret-value\" }\n}\n";
     std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
     std::fs::write(sb.project().join("doze.lock"), fixture::lock_text(false)).unwrap();
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
@@ -29,9 +29,9 @@ fn the_report_has_the_shape_and_not_the_values() {
     let report = std::fs::read_to_string(path).unwrap();
     for want in [
         "doze dev",
-        "- module cache valkey version 9 port 6390",
+        "- module cache viewdb version 9 port 6390",
         "- app api port 8080",
-        "doze/valkey 0.2.1",
+        "doze/viewdb 0.2.1",
         "line 60",
         "line 21",
     ] {

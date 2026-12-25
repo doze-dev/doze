@@ -1,3 +1,3 @@
 
-module valkey "cache" { version = 9 }
+module viewdb "cache" { version = 9 }
 module fakeproc "worker" {}

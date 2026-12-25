@@ -463,7 +463,7 @@ pub(crate) async fn admin(d: &Daemon, req: &doze_control::Request) -> Response {
     }
 }
 
-/// `migrate` (additive; Go's CLI did postgres's own dump and restore): the instance's module moves its data to the
+/// `migrate` (additive): the instance's module moves its data to the
 /// version its block declares. It is stopped and kept from waking while its module works; nothing here knows what
 /// the module does.
 pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {

@@ -47,7 +47,7 @@ impl Started {
 
     /// Stops every process in reverse order, each the way its module declared; how each ended. A stop that was not
     /// graceful prints the plan's log: what the engine said while it would not stop is the only evidence of why, and
-    /// the sandbox holding it is gone with the test (ferret's postgres, forced on macOS CI on 2026-11-20, left none).
+    /// the sandbox holding it is gone with the test.
     pub async fn stop(self, grace: Duration) -> Vec<(String, std::io::Result<Stopped>)> {
         self.stop_logged(grace).await.0
     }
@@ -100,7 +100,7 @@ mod tests {
         let log: String = (1..=250).map(|n| format!("line {n}\n")).collect();
         assert_eq!(not_graceful(&[("a".into(), ok(0))], &log), None);
         let forced = [
-            ("ferretdb".into(), ok(0)),
+            ("gateway".into(), ok(0)),
             (
                 "postgres".into(),
                 Ok(Stopped::Forced(ExitStatus::from_raw(9))),

@@ -305,7 +305,7 @@ pub(super) fn view(
         .track_scroll(&v.tiles_scroll);
     if v.home.groups.is_empty() && v.home.stopped.is_none() {
         body = body.child(div().mx(px(28.)).text_color(t.dim).child(
-            "doze.hcl declares nothing yet: add an app or a module to it, and it shows here.",
+            "doze.hcl declares nothing yet: add an app or a container to it, and it shows here.",
         ));
     }
     for g in &v.home.groups {

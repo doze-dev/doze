@@ -321,15 +321,15 @@ mod tests {
     fn each_line_after_the_daemons_first_is_a_note() {
         let e = Error::Daemon {
             message:
-                "the postgres block `postgres` is not valid\nencoding: it is fixed (leave it out)\n"
+                "the recorddb block `recorddb` is not valid\nencoding: it is fixed (leave it out)\n"
                     .into(),
             code: String::new(),
         };
-        let d = daemon_error(&e, Some("postgres"));
+        let d = daemon_error(&e, Some("recorddb"));
         assert_eq!(d.id, ids::DAEMON_REFUSED);
         assert_eq!(
             d.message,
-            "postgres: the postgres block `postgres` is not valid"
+            "recorddb: the recorddb block `recorddb` is not valid"
         );
         assert_eq!(d.notes, ["encoding: it is fixed (leave it out)"]);
         let one = Error::Daemon {

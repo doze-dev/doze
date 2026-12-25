@@ -1,4 +1,4 @@
-module postgres "app" {
+module recorddb "app" {
   version = 18
 
   role "app" {

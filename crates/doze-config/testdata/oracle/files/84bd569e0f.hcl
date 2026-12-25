@@ -1,3 +1,3 @@
-module valkey "cache" {
+module viewdb "cache" {
   version = 9
 }

@@ -5,9 +5,9 @@ $ doze --help
 exit 0
 stdout:
 | doze runs real local services and your containers, side by side: stacks of
-| Postgres, MariaDB, Valkey, Kvrocks, FerretDB, Temporal, Kafka and the whole local
-| AWS, and the containers any docker client starts on its engine. Each wakes on its
-| first connection and sleeps when it is idle.
+| Postgres, MariaDB, Valkey, Kvrocks, Temporal, Kafka and the whole local AWS, and
+| the containers any docker client starts on its engine. Each wakes on its first
+| connection and sleeps when it is idle.
 | 
 | `doze` alone opens the app; over SSH it is the dash, and piped it prints the
 | status table. Everything the app does is also a command here, for scripts,
@@ -29,14 +29,14 @@ stdout:
 |   sleep (reap)              Put services to sleep, keeping their data (no name: everything awake)
 |   restart                   Stop services and start them again
 |   reset                     Delete services' data; each starts fresh on its next wake
-|   migrate                   Move a postgres service's data to the major version doze.hcl now declares
+|   migrate                   Move a module's data to the major version doze.hcl now declares
 |   task                      Run a task now, or list the tasks and how they last ran
 |   pin (keepawake)           Keep services awake past their idle time (--off lets them sleep again)
 |   off                       Take services out of this run: stop them, and nothing wakes them until doze on
 |   on                        Put services back into this run; each wakes on its next connection
 |   logs                      What services printed, also while asleep, after a crash, or with doze down
 |   url (copy)                A service's connect line (pipe it to your clipboard)
-|   connect                   Open the engine's own client on a service (valkey-cli, psql), signed in
+|   connect                   Open a service's own client (psql, valkey-cli), signed in
 |   why                       Why a service is awake or asleep: what woke it, what keeps it, when it sleeps
 | 
 | Set up and edit:
@@ -106,8 +106,8 @@ stdout:
 |   doze modules                        each pin in doze.lock and the newest release that fits
 |   doze modules upgrade --check        would any pin move? exit 1 if so (CI)
 |   doze modules upgrade --dry-run      each pin from and to, changing nothing
-|   doze modules upgrade valkey         move valkey's pin, then commit doze.lock
-|   doze modules docs valkey            a module's arguments and an example
+|   doze modules upgrade kafka          move kafka's pin, then commit doze.lock
+|   doze modules docs kafka             a module's arguments and an example
 |   doze modules verify                 every pin against the signed registry
 
 $ doze modules docs --help
@@ -118,7 +118,7 @@ stdout:
 | Usage: doze modules docs [OPTIONS] <module>
 | 
 | Arguments:
-|   <module>  valkey, postgres, … (or namespace/module)
+|   <module>  aws, kafka, … (or namespace/module)
 | 
 | Options:
 |       --web   Open its page on the registry site instead

@@ -20,7 +20,7 @@ const BASE: &str = r#"stack = "s"
 defaults {
   names = true
 }
-module postgres "pg" {
+module recorddb "pg" {
   version = 16
 }
 app "web" {
@@ -86,7 +86,7 @@ fn with(header: &str, line: &str) -> String {
     BASE.replacen(header, &format!("{header}\n  {line}"), 1)
 }
 
-const PG: &str = "module postgres \"pg\" {";
+const PG: &str = "module recorddb \"pg\" {";
 const WEB: &str = "app \"web\" {";
 const CACHE: &str = "service \"cache\" {";
 const SEED: &str = "task \"seed\" {";

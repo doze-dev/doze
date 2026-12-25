@@ -137,7 +137,7 @@ pub struct Open {
     /// Open the window at this service
     #[arg(long, value_name = "service")]
     pub show: Option<String>,
-    /// Open this service's web console (temporal's Web UI, the aws console) in the browser
+    /// Open this service's web console (the aws console, kafka's) in the browser
     #[arg(long, value_name = "name", conflicts_with = "show")]
     pub console: Option<String>,
 }
@@ -174,7 +174,7 @@ pub struct Upgrade {
 
 #[derive(Debug, Args)]
 pub struct Docs {
-    /// valkey, postgres, … (or namespace/module)
+    /// aws, kafka, … (or namespace/module)
     #[arg(value_name = "module")]
     pub module: String,
     /// Open its page on the registry site instead

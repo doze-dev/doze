@@ -6,10 +6,10 @@ $ doze modules upgrade --check
 exit 1
 stdout:
 | MODULE    SOURCE         PINNED  SELECTED  STATUS
-| valkey    doze/valkey    0.2.1   -         failed
-| postgres  doze/postgres  0.2.5   -         failed
+| viewdb    doze/viewdb    0.2.1   -         failed
+| recorddb  doze/recorddb  0.2.5   -         failed
 stderr:
 | error[DZ0205]: 2 module(s) failed
-|   valkey: fetching module index doze/valkey/index.yaml: {sandbox}/unreachable: no registry in that directory
-|   postgres: fetching module index doze/postgres/index.yaml: {sandbox}/unreachable: no registry in that directory
-|   fix: check the network, then: doze modules upgrade valkey
+|   viewdb: fetching module index doze/viewdb/index.yaml: {sandbox}/unreachable: no registry in that directory
+|   recorddb: fetching module index doze/recorddb/index.yaml: {sandbox}/unreachable: no registry in that directory
+|   fix: check the network, then: doze modules upgrade viewdb

@@ -2,7 +2,7 @@
 # per file; neither writes. The layout is hclwrite's, byte for byte (doze-hcl H3). A sibling *.doze.hcl is formatted
 # too; a file that does not parse is left alone (exit 5).
 @ project bare
-@ file project/doze.hcl stack="s"\nmodule valkey "cache" {\nversion=9\n  port = 6379\n}\n
+@ file project/doze.hcl stack="s"\nmodule viewdb "cache" {\nversion=9\n  port = 6379\n}\n
 @ file project/extra.doze.hcl app "web" {\n  run = "serve"\n  port=8080\n}\n
 @ file project/bad/doze.hcl app "web" {\n  run = "serve\n}\n
 
@@ -44,7 +44,7 @@ stdout:
 | @@ -1,5 +1,5 @@
 | -stack="s"
 | +stack = "s"
-|  module valkey "cache" {
+|  module viewdb "cache" {
 | -version=9
 | -  port = 6379
 | +  version = 9
@@ -68,7 +68,7 @@ json:
 |   "ok": true,
 |   "data": {
 |     "diffs": [
-|       "--- doze.hcl\n+++ doze.hcl (formatted)\n@@ -1,5 +1,5 @@\n-stack=\"s\"\n+stack = \"s\"\n module valkey \"cache\" {\n-version=9\n-  port = 6379\n+  version = 9\n+  port    = 6379\n }\n",
+|       "--- doze.hcl\n+++ doze.hcl (formatted)\n@@ -1,5 +1,5 @@\n-stack=\"s\"\n+stack = \"s\"\n module viewdb \"cache\" {\n-version=9\n-  port = 6379\n+  version = 9\n+  port    = 6379\n }\n",
 |       "--- extra.doze.hcl\n+++ extra.doze.hcl (formatted)\n@@ -1,4 +1,4 @@\n app \"web\" {\n-  run = \"serve\"\n-  port=8080\n+  run  = \"serve\"\n+  port = 8080\n }\n"
 |     ],
 |     "files": [

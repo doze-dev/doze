@@ -1,4 +1,4 @@
-module temporal "flows" {
+module taskflow "flows" {
   version = "1.1"
   port    = 7233
   ui_port = 8233

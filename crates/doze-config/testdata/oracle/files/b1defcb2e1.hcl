@@ -4,6 +4,6 @@ defaults {
   names = true
 }
 
-module postgres "postgres" {
+module recorddb "recorddb" {
   version = 18
 }

@@ -57,17 +57,17 @@ fn go_warnings(c: &Config) -> Vec<String> {
 }
 
 /// The oracle's module types (tools/oracle-dump/config.go), with the ports Go's
-/// `detect.ConventionalPort` gives them (temporal is the exception: it takes none).
+/// `detect.ConventionalPort` gives them (taskflow is the exception: it takes none).
 pub struct Fixtures;
 
 const TYPES: [(&str, u16, bool); 11] = [
     ("fake", 0, false),
-    ("postgres", 5432, false),
-    ("mariadb", 3306, false),
-    ("valkey", 6379, false),
-    ("kvrocks", 6380, false),
-    ("temporal", 0, false),
-    ("ferret", 27017, false),
+    ("recorddb", 5432, false),
+    ("memdata", 3306, false),
+    ("viewdb", 6379, false),
+    ("kvstore", 6380, false),
+    ("taskflow", 0, false),
+    ("filedb", 27017, false),
     ("kafka", 9092, false),
     ("standin", 0, false),
     ("aws", 4566, true),

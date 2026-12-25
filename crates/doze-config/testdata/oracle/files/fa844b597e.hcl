@@ -1,4 +1,4 @@
-   module postgres "postgres" {
+   module recorddb "recorddb" {
      version = 17
    }
    

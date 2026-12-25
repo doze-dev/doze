@@ -105,7 +105,7 @@ mod tests {
 
     fn index(rs: &[(&str, Release)], stable: &str) -> Index {
         Index {
-            module: "valkey".into(),
+            module: "viewdb".into(),
             namespace: "doze".into(),
             releases: rs.iter().map(|(v, r)| (v.to_string(), r.clone())).collect(),
             channels: Some(BTreeMap::from([("stable".into(), stable.into())])),

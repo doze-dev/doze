@@ -291,9 +291,9 @@ mod tests {
     fn the_cache_keeps_the_published_bytes() {
         let home = std::env::temp_dir().join(format!("doze-fetch-cache-{}", std::process::id()));
         let c = Cache::new(&home);
-        let body = "title: Valkey\nengine: valkey\nsomethingNew: {nested: [1, 2]}\nclient:\n  program: valkey-cli\n";
-        c.write("doze/valkey/meta.yaml", body.as_bytes()).unwrap();
-        let (back, _) = c.read("doze/valkey/meta.yaml", SystemTime::now()).unwrap();
+        let body = "title: Viewdb\nengine: viewdb\nsomethingNew: {nested: [1, 2]}\nclient:\n  program: viewdb-cli\n";
+        c.write("doze/viewdb/meta.yaml", body.as_bytes()).unwrap();
+        let (back, _) = c.read("doze/viewdb/meta.yaml", SystemTime::now()).unwrap();
         assert_eq!(back, body);
         assert!(super::meta::parse(&back).is_ok());
         let _ = fs::remove_dir_all(&home);

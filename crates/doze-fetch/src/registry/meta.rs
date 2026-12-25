@@ -177,14 +177,14 @@ mod tests {
     /// and what it does read is intact. The cache keeps the published bytes as they are, so a newer reader finds them.
     #[test]
     fn fields_this_doze_does_not_read_are_left_alone() {
-        let src = "title: Valkey\ntagline: kv\ncategory: cache\nengine: valkey\nport: 6379\nexample: 'valkey \"cache\" {}'\n\
-                   client:\n  program: valkey-cli\n  args: [-p, '{port}']\n\
-                   detect:\n  packages:\n    npm: [ioredis, redis]\n  images: [valkey/valkey]\n\
+        let src = "title: Viewdb\ntagline: kv\ncategory: cache\nengine: viewdb\nport: 6379\nexample: 'viewdb \"cache\" {}'\n\
+                   client:\n  program: viewdb-cli\n  args: [-p, '{port}']\n\
+                   detect:\n  packages:\n    npm: [ioredis, redis]\n  images: [viewdb/viewdb]\n\
                    exampleLabel: cache\nsomethingNew: {nested: [1, 2]}\n";
         let m = parse(src).unwrap();
         assert_eq!(
             (m.title.as_str(), m.engine.as_str(), m.port),
-            ("Valkey", "valkey", Some(6379))
+            ("Viewdb", "viewdb", Some(6379))
         );
     }
 }

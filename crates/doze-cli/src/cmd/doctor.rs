@@ -332,7 +332,7 @@ fn config(found: Option<&project::Project>) -> Vec<Check> {
     )];
     let lock = match std::fs::read_to_string(p.lock()) {
         Err(_) => Check::new("doze.lock", State::Ok, "none yet (doze up writes it)"),
-        Ok(text) => match lock::parse(&text) {
+        Ok(text) => match lock::parse(&text).map(super::modules::in_use) {
             Ok(l) => Check::new(
                 "doze.lock",
                 State::Ok,

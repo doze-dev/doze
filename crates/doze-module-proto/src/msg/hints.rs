@@ -19,8 +19,8 @@ pub struct ClientCommand {
     #[n(2)]
     #[cbor(default)]
     pub env: BTreeMap<String, String>,
-    /// Other programs taking the same arguments, tried on `PATH` in order when `program` is nowhere (kvrocks ships no
-    /// client; `valkey-cli` and `redis-cli` speak to it).
+    /// Other programs taking the same arguments, tried on `PATH` in order when `program` is nowhere (`valkey-cli`,
+    /// then `redis-cli`).
     #[n(3)]
     #[cbor(default)]
     pub fallbacks: Vec<String>,

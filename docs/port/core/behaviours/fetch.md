@@ -80,10 +80,11 @@ unsigned manifest (`Mirror.key` is not set), as Go did.
 
 ## Live
 
-`tests/live_registry.rs` (CI `os` job, `DOZE_LIVE_REGISTRY=1`): all 8 modules at https://doze-registry.pages.dev
-(aws, ferret, kafka, kvrocks, mariadb, postgres, temporal, valkey) verify with the built-in key, and each one's newest
+`tests/live_registry.rs` (CI `os` job, `DOZE_LIVE_REGISTRY=1`): every module at https://doze-registry.pages.dev
+(aws, kafka, and the engine modules for as long as the registry lists them) verifies with the built-in key, and each one's newest
 build for the runner downloads, matches its checksum and signature, and unpacks to a plugin (macOS and Linux; the
-registry publishes no Windows builds yet, so Windows checks the indexes). Checked locally on macOS 2026-11-14: 8 of 8.
+registry publishes no Windows builds yet, so Windows checks the indexes). Checked locally on macOS 2026-11-14: 8 of 8 (the
+engine modules were listed then).
 
 The same test resolves every module the way this doze will (`Modules::resolve`, protocol 2): it must take a protocol-2
 release or say "no release of module … speaks module protocol 2 … it has to be published for this doze". **Every release

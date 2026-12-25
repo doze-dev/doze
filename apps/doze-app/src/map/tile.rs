@@ -215,6 +215,10 @@ fn chips(t: &Tokens, m: &MapView, on: Filter, cx: &mut Context<MapView>) -> gpui
         (Filter::Services, "Services"),
         (Filter::Trouble, "In trouble"),
     ] {
+        // Most stacks have no module: a chip that would find nothing is not offered.
+        if f == Filter::Modules && count(f) == 0 {
+            continue;
+        }
         row = row.child(chip(t, format!("{word} {}", count(f)), on == f, f, cx));
     }
     row
@@ -296,7 +300,7 @@ fn head(t: &Tokens, n: usize, lane: u32, shared: u32) -> impl IntoElement {
                 .child(SharedString::from(format!("{n} with no calls"))),
         )
         .child(div().text_color(t.dim).child(SharedString::from(format!(
-            "{lane} apps nothing calls · {shared} shared modules and services (used, not called: the chips on each card say who uses what)"
+            "{lane} apps nothing calls · {shared} shared services (used, not called: the chips on each card say who uses what)"
         ))))
         .child(div().ml_auto().text_color(t.dim).child("esc"))
 }

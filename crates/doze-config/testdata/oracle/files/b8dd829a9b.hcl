@@ -1,4 +1,4 @@
-module mariadb "shop" {
+module memdata "shop" {
   version = "11.4"
   port    = %d
 

@@ -109,13 +109,13 @@ mod tests {
     /// The proposal's own example, character for character.
     #[test]
     fn draws_the_proposal_example() {
-        let src = "valkey \"cache\" {\n  version = 8\n\n  maxmemory_policy = \"allkeys-lur\"\n}\n";
+        let src = "viewdb \"cache\" {\n  version = 8\n\n  maxmemory_policy = \"allkeys-lur\"\n}\n";
         let at = src.find("\"allkeys-lur\"").unwrap();
         let span = Span::of("doze.hcl", src, at, at + 13).labelled("did you mean \"allkeys-lru\"?");
-        let drawn = span.draw(&["valkey refuses this when it starts; doze checks it now".into()]);
+        let drawn = span.draw(&["viewdb refuses this when it starts; doze checks it now".into()]);
         assert_eq!(
             drawn.join("\n"),
-            "  --> doze.hcl:4:22\n   |\n 4 |   maxmemory_policy = \"allkeys-lur\"\n   |                      ^^^^^^^^^^^^^ did you mean \"allkeys-lru\"?\n   |\n   = valkey refuses this when it starts; doze checks it now"
+            "  --> doze.hcl:4:22\n   |\n 4 |   maxmemory_policy = \"allkeys-lur\"\n   |                      ^^^^^^^^^^^^^ did you mean \"allkeys-lru\"?\n   |\n   = viewdb refuses this when it starts; doze checks it now"
         );
     }
 

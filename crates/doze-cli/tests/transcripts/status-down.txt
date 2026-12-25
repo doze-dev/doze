@@ -9,8 +9,8 @@ stdout:
 | 
 |       NAME     ENGINE        STATE    ENDPOINT         CONNS   MEM   CPU   NOTE
 | Modules
-|   ·   cache    valkey 9      asleep   127.0.0.1:6379   -       -     -
-|   ·   db       postgres 16   asleep   127.0.0.1:5432   -       -     -
+|   ·   cache    viewdb 9      asleep   127.0.0.1:6379   -       -     -
+|   ·   db       recorddb 16   asleep   127.0.0.1:5432   -       -     -
 |   ·   events   kafka 4       asleep   127.0.0.1:9092   -       -     -
 | Apps
 |   ·   api      app           asleep   127.0.0.1:8080   -       -     -
@@ -33,7 +33,7 @@ json:
 |         "cpuPercent": 0,
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:5432",
-|         "engine": "postgres",
+|         "engine": "recorddb",
 |         "fixed": [
 |           {
 |             "port": 5432,
@@ -54,7 +54,7 @@ json:
 |         "cpuPercent": 0,
 |         "enabled": true,
 |         "endpoint": "127.0.0.1:6379",
-|         "engine": "valkey",
+|         "engine": "viewdb",
 |         "fixed": [
 |           {
 |             "port": 6379,

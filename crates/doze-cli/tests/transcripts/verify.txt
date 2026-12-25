@@ -2,15 +2,15 @@
 # signature, and this machine's copy.
 @ registry
 @ project pinned
-@ copy valkey 0.2.1
+@ copy viewdb 0.2.1
 @ tty
 
 $ doze modules verify
 exit 0
 stdout:
 | registry key ed25519 642a…09 (built into this doze)
-| ✓ postgres 0.2.5  sha256 620e…b4c5 matches the signed index (not downloaded here)
-| ✓ valkey   0.2.1  sha256 aec1…f903 matches the signed index and this machine's copy
+| ✓ recorddb 0.2.5  sha256 edfb…e235 matches the signed index (not downloaded here)
+| ✓ viewdb   0.2.1  sha256 78aa…371a matches the signed index and this machine's copy
 |   2 of 2 verified on {triple}
 json exit 0
 json:
@@ -22,14 +22,14 @@ json:
 |     "key": "642a…09",
 |     "modules": [
 |       {
-|         "detail": "sha256 620e…b4c5 matches the signed index (not downloaded here)",
-|         "module": "postgres",
+|         "detail": "sha256 edfb…e235 matches the signed index (not downloaded here)",
+|         "module": "recorddb",
 |         "state": "verified",
 |         "version": "0.2.5"
 |       },
 |       {
-|         "detail": "sha256 aec1…f903 matches the signed index and this machine's copy",
-|         "module": "valkey",
+|         "detail": "sha256 78aa…371a matches the signed index and this machine's copy",
+|         "module": "viewdb",
 |         "state": "verified",
 |         "version": "0.2.1"
 |       }
@@ -40,10 +40,10 @@ json:
 tty exit 0
 tty stdout:
 | registry key ed25519 642a…09 ⟨2m(built into this doze)⟨0m
-| ⟨32m✓⟨0m postgres 0.2.5  sha256 620e…b4c5 matches the signed index (not downloaded here)
-| ⟨32m✓⟨0m valkey   0.2.1  sha256 aec1…f903 matches the signed index and this machine's copy
+| ⟨32m✓⟨0m recorddb 0.2.5  sha256 edfb…e235 matches the signed index (not downloaded here)
+| ⟨32m✓⟨0m viewdb   0.2.1  sha256 78aa…371a matches the signed index and this machine's copy
 |   2 of 2 verified on {triple}
 tty stderr:
-| fetching postgres from the registry…⟨cr⟩⟨Kfetching valkey from the registry…⟨cr⟩⟨K
+| fetching recorddb from the registry…⟨cr⟩⟨Kfetching viewdb from the registry…⟨cr⟩⟨K
 tty spawned:
 | __refresh --latest

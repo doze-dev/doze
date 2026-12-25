@@ -51,7 +51,7 @@ pub struct ConsoleSpec {
     #[cbor(default)]
     pub tabs: Vec<Tab>,
     /// A web console the module serves, as a template over the instance's address ("http://{address}/_console"), or a
-    /// named listener's (`{address:ui}`: temporal's Web UI is its own listener).
+    /// named listener's (`{address:ui}`, when a Web UI has a listener of its own).
     #[n(2)]
     pub web_url: Option<String>,
     /// The tab the console opens on: "console", "web", or none for the host's default for the kind.

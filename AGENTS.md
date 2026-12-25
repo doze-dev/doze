@@ -3,8 +3,9 @@
 ## What this repository is
 
 doze runs local development infrastructure from one config file (`doze.hcl`) and puts what is not in use to sleep.
-This repository is the platform: the `doze` CLI and its stack daemon, the desktop app, `.doze` names, the doctor, the
-engine modules (postgres, valkey, kvrocks, mariadb, ferret, temporal), and the SDK that modules are built against.
+This repository is the platform: the `doze` CLI and its stack daemon, the desktop app, `.doze` names, the doctor, and
+the SDK that modules are built against. It holds no module: doze's two, `kafka` and `aws`, are in repositories of their
+own, and a database runs as a `container` block (`doze add postgres`; the images are `doze-detect`'s `recipes.rs`).
 It is a rewrite in Rust and not ready for use yet.
 
 | Repository | What |
@@ -30,7 +31,6 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-order` | sorting a list and building a sorted map with one compiled sort: `order_by`, `order_by_key`, `keyed`, in place of `sort_by` and `collect()` into a `BTreeMap` in what the `doze` binary links |
 | `crates/doze-names`, `doze-bind`, `doze-doctor` | `.doze` names; where each instance is reached; the doctor |
 | `crates/doze-desk`, `apps/doze-app` | the app's logic (no UI); the desktop app (GPUI; checked on a Mac, not in CI) |
-| `crates/doze-module-{postgres,valkey,kvrocks,mariadb,ferret,temporal}` | the engine modules |
 | `crates/doze-module*`, `doze-os`, `doze-runtime`, `doze-store`, `doze-fs`, … | the SDK (`SDK` in `guard.ts`) |
 | `crates/doze-containers-{proto,client}`, `doze-oci`, `doze-runspec` | the containers protocol and client |
 | `crates/doze-oci-registry` | the server side of the OCI Distribution API over doze-oci's store, as request handling. SDK: the engine's registry and doze-cloud's ECR |
@@ -45,7 +45,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `tools/reach` | the reachability suite (`docs/port/names/reachability.md`): every path between doze's parts, TCP and UDP; its probe runs in check, its Mac and VM slices by hand (`just reach`) |
 | `tools/*-oracle` | Go oracles: the behaviour the Rust code is held to; run by hand |
 | `vendor/` | vendored third-party crates and their patches (`PATCHES.md`) |
-| `.github/ci`, `.github/workflows` | CI's scripts; `ci.yml`, `release.yml`, `modules-release.yml` |
+| `.github/ci`, `.github/workflows` | CI's scripts; `ci.yml`, `release.yml` |
 | `packaging/`, `docs/port/` | release packaging; plans, behaviour notes, the weight log |
 | `tools/release-mac` | the macOS CLI of a release: built on the owner's Mac, checked and published by `release.yml` (bun). The same in doze-containers, doze-cloud and doze-broker, apart from `recipe.ts` and its test |
 
@@ -74,10 +74,10 @@ writes the tree's hash to `<git-dir>/doze-gates-ok`, and the hook compares each 
 `DOZE_SKIP_GATES=1 git push` bypasses it (a docs-only push; CI still runs).
 
 The macOS checks are local. CI has no macOS job for any event, the nightly run included (owner 2026-12-24); only the
-releases of the signed app and the engine modules use macOS runners. `cargo xtask mac-check` runs what the four jobs ran: the workspace's lint and tests,
-`os.sh`, the desktop app (its weight line, bundle, engine smoke test and screens) and `modules.sh`. It runs the parts the
-planner names for the branch against `origin/main` (`bun tools/ci-plan/plan.ts --mac-checks`), narrowed to the crates and
-modules the change reaches, says which it runs and which it leaves out, and writes what passed beside the tree's hash in
+release of the signed app uses macOS runners. `cargo xtask mac-check` runs what the jobs ran: the workspace's lint and tests,
+`os.sh`, and the desktop app (its weight line, bundle, engine smoke test and screens). It runs the parts the
+planner names for the branch against `origin/main` (`bun tools/ci-plan/plan.ts --mac-checks`), narrowed to the crates
+the change reaches, says which it runs and which it leaves out, and writes what passed beside the tree's hash in
 `<git-dir>/doze-mac-ok`. `pre-push` asks the planner again and wants all of it there. Run it after the gates, on the tree
 you push, as `nice -n 10 cargo xtask mac-check` on a Mac in use; a second run on one tree runs only what is not stamped. On a machine that is not a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it; then
 nothing has checked the change on macOS, so say so in the pull request. `docs/port/ci-health.md`, "macOS", has the rest.
@@ -134,9 +134,7 @@ Never merge red.
   (`gh workflow run release --ref <branch> -f dry_run=true`, or the label `release-dry-run`) publishes nothing.
   A real release's macOS CLI is built on the owner's Mac (`just release-mac vX.Y.Z --upload`), and must be signed by a
   key `tools/release-mac/allowed-signers` on main lists; an agent never signs or uploads it. `docs/port/core/RELEASE.md`.
-- A module: a tag `module/<name>/v<version>` runs `modules-release.yml`, which tests and builds per target and
-  publishes to that module's rolling release here. Dry run: `-f module=<name> -f version=<v> -f dry_run=true`, or
-  the label `modules-release-dry-run`.
+- A module: from its own repository (doze-broker, doze-cloud), with this one's `doze-module-release`.
 - The SDK: tags `sdk-vX.Y.Z` (today `sdk-v0.1.0`, `sdk-v0.2.0`), cut by the maintainers. The other repositories pin
   one; a breaking change to an SDK crate reaches them at their next tag move, so say so in the pull request.
 

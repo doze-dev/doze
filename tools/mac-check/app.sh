@@ -127,7 +127,7 @@ done
 "$app" shot --fixture shop --screen instance --select api --tab logs --filter "/GET|slow/" --out "$shots"/logs-api-pattern.png
 "$app" shot --fixture shop --screen logs --filter orders --find-mode --out "$shots"/logs-all-find.png
 "$app" shot --fixture modules --screen instance --select db --tab console:activity --out "$shots"/console-db.png
-# The consoles fixture: every real module's console (from their pinned snapshots) and one newer than the app.
+# The consoles fixture: every real module's console (from their pinned snapshots), made-up ones and one newer than the app.
 for c in store cache db events; do
   "$app" shot --fixture consoles --screen instance --select $c --tab console:_ --out "$shots"/console-$c-fixture.png
 done

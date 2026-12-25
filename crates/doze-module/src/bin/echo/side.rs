@@ -1,5 +1,5 @@
-//! The echo's second listener, for the daemon's tests of a module that declares more than `main` (temporal's `ui`,
-//! kafka's `registry`): with the setting `side` (a port) the module declares a TCP listener `side` there and runs a
+//! The echo's second listener, for the daemon's tests of a module that declares more than `main` (kafka's `registry`):
+//! with the setting `side` (a port) the module declares a TCP listener `side` there and runs a
 //! second engine on what the host granted for it; a copy of this program named `…-supervised` is supervised, so
 //! nothing fronts it.
 
@@ -55,8 +55,8 @@ pub(crate) fn env(
     Some(("ECHO_SIDE".into(), addr))
 }
 
-/// The second engine, listening where `side` was granted; an error when it was declared and not granted, as temporal
-/// refuses to boot without its `ui`.
+/// The second engine, listening where `side` was granted; an error when it was declared and not granted, as a module
+/// that needs its second listener refuses to boot.
 pub(crate) fn process(
     settings: &BTreeMap<String, String>,
     instance: &Instance,

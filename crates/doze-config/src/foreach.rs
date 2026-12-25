@@ -162,7 +162,7 @@ pub(crate) fn parse_depends_on(
                 src,
                 &at(a),
                 "invalid depends_on",
-                "expected a map of address to condition, e.g. { \"postgres.app\" = \"healthy\" }",
+                "expected a map of address to condition, e.g. { \"task.migrate\" = \"healthy\" }",
             ));
         }
     };

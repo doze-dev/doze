@@ -94,7 +94,7 @@ pub enum Cmd {
     Restart(SomeNames),
     /// Delete services' data; each starts fresh on its next wake
     Reset(SomeNames),
-    /// Move a postgres service's data to the major version doze.hcl now declares
+    /// Move a module's data to the major version doze.hcl now declares
     Migrate(OneName),
     /// Run a task now, or list the tasks and how they last ran
     #[command(after_help = examples::TASK)]
@@ -113,7 +113,7 @@ pub enum Cmd {
     /// A service's connect line (pipe it to your clipboard)
     #[command(visible_alias = "copy")]
     Url(Service),
-    /// Open the engine's own client on a service (valkey-cli, psql), signed in
+    /// Open a service's own client (psql, valkey-cli), signed in
     Connect(Service),
     /// Why a service is awake or asleep: what woke it, what keeps it, when it sleeps
     #[command(after_help = examples::WHY)]

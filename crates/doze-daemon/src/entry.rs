@@ -368,10 +368,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let (meters, owned) = running::watch(&daemon);
     let shared = crate::share::watch(&daemon, hidden, told);
     let (stack, socket) = (cfg.stack(), run.socket());
-    let serving = daemon
-        .serve()
-        .map_err(|e| format!("serving {}: {e}", socket.display()))?;
-    ctl::write_pid(&run).map_err(|e| format!("writing the pid file: {e}"))?;
+    let serving = serve(&daemon, &run)?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
     until_asked(&mut stop, &daemon).await;
     daemon.closes();
@@ -520,6 +517,15 @@ pub(crate) fn no_daemon_yet(
         ));
     }
     Ok((run, held, told))
+}
+
+/// Its pid is on file before its socket answers: whoever reaches this daemon finds its pid too.
+fn serve(daemon: &Daemon, run: &RunDir) -> Result<crate::Serving, String> {
+    ctl::write_pid(run).map_err(|e| format!("writing the pid file: {e}"))?;
+    daemon.serve().map_err(|e| {
+        let _ = std::fs::remove_file(run.pid_file());
+        format!("serving {}: {e}", run.socket().display())
+    })
 }
 
 fn refuse_if_running(run: &RunDir) -> Result<(), String> {

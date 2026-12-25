@@ -1,5 +1,5 @@
 # local.override.doze.hcl
-module postgres "db" {
+module recorddb "db" {
   port = 5499
 }
 

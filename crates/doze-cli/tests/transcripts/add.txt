@@ -9,18 +9,15 @@ exit 0
 stdout:
 | → container "cache2"
 |   container "cache2" {
-|     image     = "valkey/valkey:9"
-|     port      = 6379
-|     host_port = 6380
-|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
-|     url       = "redis://$HOST:$PORT"
+|     image = "valkey/valkey:9"
+|     port  = 6379
+|     ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url   = "redis://$HOST:$PORT"
 | 
 |     volume "data" {
 |       path = "/data"
 |     }
 |   }
-| 
-|   port 6380, as "cache" has 6379
 | 
 |   use it from an app:  REDIS_URL = container.cache2.url
 | 
@@ -31,18 +28,15 @@ exit 0
 stdout:
 | → container "cache2"
 |   container "cache2" {
-|     image     = "valkey/valkey:9"
-|     port      = 6379
-|     host_port = 6380
-|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
-|     url       = "redis://$HOST:$PORT"
+|     image = "valkey/valkey:9"
+|     port  = 6379
+|     ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url   = "redis://$HOST:$PORT"
 | 
 |     volume "data" {
 |       path = "/data"
 |     }
 |   }
-| 
-|   port 6380, as "cache" has 6379
 | 
 |   use it from an app:  REDIS_URL = container.cache2.url
 | 
@@ -55,7 +49,7 @@ stdout:
 |   container "cache3" {
 |     image     = "valkey/valkey:9"
 |     port      = 6379
-|     host_port = 6381
+|     host_port = 6380
 |     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
 |     url       = "redis://$HOST:$PORT"
 | 
@@ -64,7 +58,7 @@ stdout:
 |     }
 |   }
 | 
-|   port 6381, as "cache" has 6379
+|   port 6380, as "cache2" has 6379
 | 
 |   use it from an app:  REDIS_URL = container.cache3.url
 | 
@@ -149,4 +143,4 @@ $ doze lint
 exit 0
 stdout:
 | ✓ doze.hcl passes the first pass: 2 modules, 1 service, 4 containers
-|   ! module blocks not checked (no documentation on this machine): postgres, valkey · doze modules docs <module> keeps each
+|   ! module blocks not checked (no documentation on this machine): recorddb, viewdb · doze modules docs <module> keeps each

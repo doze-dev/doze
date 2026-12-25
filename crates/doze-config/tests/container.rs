@@ -140,7 +140,7 @@ fn the_storyboards_block_loads() {
 #[test]
 fn a_container_reads_the_stacks_references_and_waits_with_after() {
     let src = r#"
-module postgres "db" {
+module recorddb "db" {
   version = 16
 }
 app "api" {
@@ -178,7 +178,7 @@ container "worker" {
     let linux = warnings_on(&cfg, EngineHost::Linux);
     assert_eq!(linux.len(), 1, "{linux:?}");
     assert!(
-        linux[0].starts_with("container \"worker\" reads module postgres \"db\"'s address")
+        linux[0].starts_with("container \"worker\" reads module recorddb \"db\"'s address")
             && linux[0].contains("cannot reach on Linux"),
         "{linux:?}"
     );

@@ -3,14 +3,14 @@
 @ registry
 @ tty
 
-$ doze modules docs valkey
+$ doze modules docs viewdb
 exit 0
 stdout:
-| valkey 0.3.0 (newest) · In-memory cache, Redis-compatible.
-|   runs valkey 8, 9 · port 6379
-|   A local Valkey server, the open-source Redis fork. Any redis client works.
+| viewdb 0.3.0 (newest) · In-memory cache, Redis-compatible.
+|   runs viewdb 8, 9 · port 6379
+|   A local Viewdb server, the open-source Redis fork. Any redis client works.
 | 
-|   valkey "cache" {
+|   viewdb "cache" {
 |     version   = 9
 |     maxmemory = "256mb"
 |   }
@@ -19,7 +19,7 @@ stdout:
 |   maxmemory_policy   string  default noeviction  Eviction policy.
 |   snapshot_on_sleep  bool    default false       Save before sleeping. (since 0.3.0)
 | 
-|   next: doze add valkey · the whole page: doze modules docs valkey --web
+|   next: doze add viewdb · the whole page: doze modules docs viewdb --web
 json exit 0
 json:
 | {
@@ -53,32 +53,32 @@ json:
 |     "blocks": [],
 |     "category": "cache",
 |     "default_version": "9",
-|     "description": "A local Valkey server, the open-source Redis fork. Any redis client works.",
-|     "engine": "valkey",
+|     "description": "A local Viewdb server, the open-source Redis fork. Any redis client works.",
+|     "engine": "viewdb",
 |     "engines": [
 |       "8",
 |       "9"
 |     ],
-|     "example": "valkey \"cache\" {\n  version   = 9\n  maxmemory = \"256mb\"\n}",
+|     "example": "viewdb \"cache\" {\n  version   = 9\n  maxmemory = \"256mb\"\n}",
 |     "fetched_from": "{sandbox}/registry",
 |     "homepage": "",
 |     "label": "cache",
-|     "module": "doze/valkey",
+|     "module": "doze/viewdb",
 |     "pinned": false,
 |     "port": 6379,
 |     "tagline": "In-memory cache, Redis-compatible.",
-|     "title": "Valkey",
+|     "title": "Viewdb",
 |     "version": "0.3.0",
-|     "web": "https://doze-dev.com/registry/doze/valkey/"
+|     "web": "https://doze-dev.com/registry/doze/viewdb/"
 |   }
 | }
 tty exit 0
 tty stdout:
-| ⟨1mvalkey⟨0m 0.3.0 ⟨2m(newest)⟨0m · In-memory cache, Redis-compatible.
-|   ⟨2mruns valkey 8, 9 · port 6379⟨0m
-|   A local Valkey server, the open-source Redis fork. Any redis client works.
+| ⟨1mviewdb⟨0m 0.3.0 ⟨2m(newest)⟨0m · In-memory cache, Redis-compatible.
+|   ⟨2mruns viewdb 8, 9 · port 6379⟨0m
+|   A local Viewdb server, the open-source Redis fork. Any redis client works.
 | 
-|   valkey "cache" {
+|   viewdb "cache" {
 |     version   = 9
 |     maxmemory = "256mb"
 |   }
@@ -87,20 +87,20 @@ tty stdout:
 |   maxmemory_policy   ⟨2mstring  ⟨0mdefault noeviction  Eviction policy.
 |   snapshot_on_sleep  ⟨2mbool    ⟨0mdefault false       Save before sleeping. (since 0.3.0)
 | 
-|   next: ⟨36mdoze add valkey⟨0m · the whole page: ⟨36mdoze modules docs valkey --web⟨0m
+|   next: ⟨36mdoze add viewdb⟨0m · the whole page: ⟨36mdoze modules docs viewdb --web⟨0m
 tty stderr:
-| fetching valkey from the registry…⟨cr⟩⟨K
+| fetching viewdb from the registry…⟨cr⟩⟨K
 tty spawned:
 | __refresh --latest
 
-$ doze modules docs doze/postgres
+$ doze modules docs doze/recorddb
 exit 0
 stdout:
-| postgres 0.2.5 (newest) · The relational database.
-|   runs postgres 17, 18 · port 5432
-|   A real Postgres per service.
+| recorddb 0.2.5 (newest) · The relational database.
+|   runs recorddb 17, 18 · port 5432
+|   A real Recorddb per service.
 | 
-|   postgres "db" { version = 17 }
+|   recorddb "db" { version = 17 }
 | 
 |   version  number  required
 | 
@@ -108,7 +108,7 @@ stdout:
 | 
 |     owner  string
 | 
-|   next: doze add postgres · the whole page: doze modules docs postgres --web
+|   next: doze add recorddb · the whole page: doze modules docs recorddb --web
 json exit 0
 json:
 | {
@@ -139,32 +139,32 @@ json:
 |     ],
 |     "category": "database",
 |     "default_version": "18",
-|     "description": "A real Postgres per service.",
-|     "engine": "postgres",
+|     "description": "A real Recorddb per service.",
+|     "engine": "recorddb",
 |     "engines": [
 |       "17",
 |       "18"
 |     ],
-|     "example": "postgres \"db\" { version = 17 }",
+|     "example": "recorddb \"db\" { version = 17 }",
 |     "fetched_from": "{sandbox}/registry",
 |     "homepage": "",
 |     "label": "db",
-|     "module": "doze/postgres",
+|     "module": "doze/recorddb",
 |     "pinned": false,
 |     "port": 5432,
 |     "tagline": "The relational database.",
-|     "title": "PostgreSQL",
+|     "title": "Recorddb",
 |     "version": "0.2.5",
-|     "web": "https://doze-dev.com/registry/doze/postgres/"
+|     "web": "https://doze-dev.com/registry/doze/recorddb/"
 |   }
 | }
 tty exit 0
 tty stdout:
-| ⟨1mpostgres⟨0m 0.2.5 ⟨2m(newest)⟨0m · The relational database.
-|   ⟨2mruns postgres 17, 18 · port 5432⟨0m
-|   A real Postgres per service.
+| ⟨1mrecorddb⟨0m 0.2.5 ⟨2m(newest)⟨0m · The relational database.
+|   ⟨2mruns recorddb 17, 18 · port 5432⟨0m
+|   A real Recorddb per service.
 | 
-|   postgres "db" { version = 17 }
+|   recorddb "db" { version = 17 }
 | 
 |   version  ⟨2mnumber  ⟨0mrequired
 | 
@@ -172,6 +172,6 @@ tty stdout:
 | 
 |     owner  ⟨2mstring  ⟨0m
 | 
-|   next: ⟨36mdoze add postgres⟨0m · the whole page: ⟨36mdoze modules docs postgres --web⟨0m
+|   next: ⟨36mdoze add recorddb⟨0m · the whole page: ⟨36mdoze modules docs recorddb --web⟨0m
 tty stderr:
-| fetching postgres from the registry…⟨cr⟩⟨K
+| fetching recorddb from the registry…⟨cr⟩⟨K

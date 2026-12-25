@@ -1,7 +1,7 @@
 
 stack = "shop"
 
-module postgres "db" {
+module recorddb "db" {
   version = 17
   port    = 5432
   role "shop" {}

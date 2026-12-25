@@ -5,8 +5,8 @@ $ doze modules verify
 exit 10
 stdout:
 | registry key ed25519 642a…09 (built into this doze)
-| ! postgres 0.2.5  the module registry can't be reached, and this machine has no copy of postgres
-| ! valkey   0.2.1  the module registry can't be reached, and this machine has no copy of valkey
+| ! recorddb 0.2.5  the module registry can't be reached, and this machine has no copy of recorddb
+| ! viewdb   0.2.1  the module registry can't be reached, and this machine has no copy of viewdb
 |   0 of 2 verified on {triple}
 stderr:
 | error[DZ0201]: nothing could be verified: the module registry can't be reached
@@ -21,14 +21,14 @@ json:
 |     "key": "642a…09",
 |     "modules": [
 |       {
-|         "detail": "the module registry can't be reached, and this machine has no copy of postgres",
-|         "module": "postgres",
+|         "detail": "the module registry can't be reached, and this machine has no copy of recorddb",
+|         "module": "recorddb",
 |         "state": "not_checked",
 |         "version": "0.2.5"
 |       },
 |       {
-|         "detail": "the module registry can't be reached, and this machine has no copy of valkey",
-|         "module": "valkey",
+|         "detail": "the module registry can't be reached, and this machine has no copy of viewdb",
+|         "module": "viewdb",
 |         "state": "not_checked",
 |         "version": "0.2.1"
 |       }

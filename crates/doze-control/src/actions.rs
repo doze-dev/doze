@@ -215,7 +215,7 @@ pub const ALL: &[Action] = &[
     ),
     row(
         "connect",
-        "open the engine's own client on a service, signed in",
+        "open a service's own client, signed in",
         Required,
         Local,
     ),
@@ -247,7 +247,12 @@ pub const ALL: &[Action] = &[
         NoArg,
         Local,
     ),
-    row("add", "add a module or a service to doze.hcl", NoArg, Local),
+    row(
+        "add",
+        "add a database, any image, a module or a service to doze.hcl",
+        NoArg,
+        Local,
+    ),
     row(
         "lint",
         "validate the config without touching anything",
@@ -262,7 +267,7 @@ pub const ALL: &[Action] = &[
     ),
     row(
         "migrate",
-        "move a postgres instance's data to the major doze.hcl now declares",
+        "move a module instance's data to the major doze.hcl now declares",
         Required,
         Local,
     ),

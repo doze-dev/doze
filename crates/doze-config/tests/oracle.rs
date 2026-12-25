@@ -51,6 +51,14 @@ const KNOWN: &[(&str, &str, &str)] = &[
         "the kinds an override changes, containers among them (differences.rs 17)",
     ),
     ("multi-shape", "ov-kind", "the same, in the shape pass"),
+    (
+        "config",
+        "2698ba821f.hcl",
+        "the example of a module block is one of kafka (differences.rs 19)",
+    ),
+    ("config", "a558a900fd.hcl", "the same"),
+    ("shape", "2698ba821f.hcl", "the same, in the shape pass"),
+    ("shape", "a558a900fd.hcl", "the same, in the shape pass"),
 ];
 
 fn oracle_dir() -> PathBuf {

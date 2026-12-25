@@ -1,6 +1,6 @@
-//! Every listener a module declares is granted, where nothing fronts it too. The published temporal module would not
-//! boot under the daemon ("no backend granted for \"ui\""): it is supervised, so it has no front, and an instance with
-//! no front was granted its `main` listener alone. The echo stands in: a copy named `…-supervised` is supervised, and
+//! Every listener a module declares is granted, where nothing fronts it too. A supervised module with a Web UI would
+//! not boot under the daemon ("no backend granted for \"ui\""): it has no front, and an instance with no front was
+//! granted its `main` listener alone. The echo stands in: a copy named `…-supervised` is supervised, and
 //! the setting `side` declares a second listener its engine must be granted.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

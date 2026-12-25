@@ -52,7 +52,7 @@ $ doze migrate --dry-run db
 exit 0
 stdout:
 | db
-|   → migrate  its module moves the data to postgres 16, as doze.hcl declares; db is stopped meanwhile
+|   → migrate  its module moves the data to recorddb 16, as doze.hcl declares; db is stopped meanwhile
 |   dry run: nothing was changed · doze migrate db applies this
 json exit 0
 json:
@@ -67,7 +67,7 @@ json:
 |       {
 |         "changes": [
 |           {
-|             "detail": "its module moves the data to postgres 16, as doze.hcl declares; db is stopped meanwhile",
+|             "detail": "its module moves the data to recorddb 16, as doze.hcl declares; db is stopped meanwhile",
 |             "op": "→",
 |             "subject": "migrate"
 |           }

@@ -71,7 +71,7 @@ fn a_2_5_plan_reads_in_2_6_with_no_channel_asked_for() {
     let old = Plan25 {
         processes: vec![Process25 {
             name: "cache".into(),
-            program: "/bin/valkey-server".into(),
+            program: "/bin/viewdb-server".into(),
             args: vec![],
             env: BTreeMap::new(),
             dir: None,

@@ -1,5 +1,5 @@
 //! `doze open --console <name>` (new in the Rust doze; the Go dash's `o` key, `display.WebURL`): the module's own web
-//! console (temporal's Web UI, the aws console) in the browser. The address is the running stack's: the instance's
+//! console (the aws console, kafka's) in the browser. The address is the running stack's: the instance's
 //! `console`, else its `web_url` (the module's, its address filled in by the daemon). With no display here (SSH, a
 //! Linux box with none) the address is printed instead, so it can be opened from where the person sits.
 

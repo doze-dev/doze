@@ -49,7 +49,7 @@ fn granted_at(host: &str, port: u16) -> Granted {
 }
 
 impl Catalog {
-    /// [`instance_for`], with every other listener its module declares (`network`: temporal's `ui`, kafka's
+    /// [`instance_for`], with every other listener its module declares (`network`: kafka's
     /// `registry`) granted at its declared port: what the module sees before (or without) a front, so nothing it
     /// declared is missing from its instance.
     pub fn declared(&self, call: &Call<'_>, manifest: &Manifest) -> Instance {

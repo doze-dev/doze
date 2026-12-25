@@ -15,8 +15,7 @@ d=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)
 if [ -n "$d" ]; then export PGBIN="$d"; fi
 
 all=(doze-os doze-module-proto doze-module doze-module-host doze-module-test doze-module-release
-  doze-resp doze-module-valkey doze-module-kvrocks doze-module-temporal doze-module-mariadb doze-names
-  doze-control doze-projects doze-journal doze-display doze-desk doze-cli doze-doctor
+  doze-names doze-control doze-projects doze-journal doze-display doze-desk doze-cli doze-doctor
   doze-logstore doze-bind doze-dial doze-fetch doze-detect doze-hcl doze-config doze-engine doze-daemon)
 want=" ${CI_OS_PKGS:-${all[*]} doze-module-derive} "
 pkgs=()

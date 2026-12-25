@@ -432,3 +432,29 @@ fn a_variable_env_finds_in_dotenv_needs_no_word() {
         "{said}"
     );
 }
+
+/// The registry may list a module doze.hcl refuses, and this machine may keep a copy of it: it is never offered or
+/// guessed, whatever it is called and says it is recognised by.
+#[test]
+fn a_module_doze_hcl_refuses_is_never_offered() {
+    let mut declared: Vec<Declared> = doze_config::kinds::CONTAINER_INSTEAD
+        .iter()
+        .map(|(module, _)| Declared {
+            module: (*module).into(),
+            detect: Detect {
+                images: vec!["example.com/its-own".into()],
+                ..Detect::default()
+            },
+            ..Declared::default()
+        })
+        .collect();
+    declared.push(Declared {
+        module: "kafka".into(),
+        ..Declared::default()
+    });
+    let left: Vec<&str> = doze_detect::beside_recipes(&declared)
+        .iter()
+        .map(|d| d.module.as_str())
+        .collect();
+    assert_eq!(left, ["kafka"]);
+}

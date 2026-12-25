@@ -2,7 +2,7 @@
 stack = "shop"
 
 # the database
-module postgres "db" {
+module recorddb "db" {
   version = 16   # pinned
   port    = 5432
 }

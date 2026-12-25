@@ -15,7 +15,7 @@ bun test tools/ci-plan                        # the rules' tests
 ## How a change becomes a plan
 
 1. **Files to crates.** A file inside a crate's folder changes that crate. `rules.ts` places everything else:
-   - `EXTRA`: files outside a crate that crates read, such as `tools/module-oracle` (the modules' goldens),
+   - `EXTRA`: files outside a crate that crates read, such as `tools/names-oracle` (doze-names's goldens),
      `apps/doze-app/src` (a doze-desk test scans it) or `.githooks` (an xtask test runs the hooks' shell test);
    - `SCOPED`: a job's own script or command, such as `.github/ci/check.sh` or `xtask/src/weight.rs`; that job runs over
      every crate;
@@ -38,7 +38,6 @@ bun test tools/ci-plan                        # the rules' tests
    |---|---|
    | check, windows; macos-check | any crate is affected; they lint and test those crates |
    | os; macos-os | one of `os.sh`'s packages is affected; only those run |
-   | modules; macos-modules | a module, doze-names or doze-hcl is affected; only those modules, and only their engines are downloaded |
    | macos-app | doze-app is affected, or a release profile it is built in changed |
    | weight-doze | something doze is *built* from changed (normal and build dependencies only: a test change never reaches a binary) |
    | supply-chain | `Cargo.lock`, a `Cargo.toml` or `deny.toml` changed |
@@ -47,8 +46,8 @@ bun test tools/ci-plan                        # the rules' tests
    **The `macos-*` names are not CI jobs.** CI has no macOS job for any event (owner 2026-12-24). They are the parts of
    `cargo xtask mac-check` (`MAC_CHECKS` in `decide.ts`), planned by the same rules into the plan's `mac`, apart from
    its `jobs`, so `all-green` never looks for them. `plan.ts --mac-checks` prints them as words, a line each:
-   `macos-app` is a part whole, `macos-check:doze-cli` a part for one crate (`macos-os`: for one package,
-   `macos-modules`: for one module). mac-check runs those words and stamps the ones that passed, and
+   `macos-app` is a part whole, `macos-check:doze-cli` a part for one crate (`macos-os`: for one package).
+   mac-check runs those words and stamps the ones that passed, and
    `.githooks/pre-push` wants every one of them in the stamp. `docs/port/ci-health.md`, "macOS", has the rest.
 
    A change only inside a fuzz folder runs that fuzzing and `check` with no crate (its lint-size and fuzz-check read fuzz

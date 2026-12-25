@@ -2,8 +2,6 @@
 //! `.githooks/pre-push` asks for them by the planner's list (`MAC_CHECKS` in `tools/ci-plan/decide.ts`), which a test
 //! below holds these to.
 
-use std::process::Command;
-
 /// One part: the CI job it stands in for, and the program with its arguments (`{tmp}` is a folder deleted after the run)
 /// and settings.
 pub(crate) struct Part {
@@ -35,34 +33,6 @@ impl Narrow {
         std::iter::once((self.names, list.join(" ")))
             .chain(also)
             .collect()
-    }
-}
-
-/// A program a part drives, asked for before anything is built: no script then installs one unasked, and no test fails
-/// for one half an hour in. It is run, not looked up: a version manager's shim is on `PATH` and does not run until a
-/// version is chosen.
-pub(crate) struct Need {
-    /// The part, or `part:name`, that drives it: a run that does not get there does not need it.
-    pub(crate) word: &'static str,
-    pub(crate) tool: &'static str,
-    /// What it is run with to see that it answers.
-    args: &'static [&'static str],
-    /// A variable that names the program by its path instead.
-    named_by: Option<&'static str>,
-    /// Who needs it, and how to get it.
-    pub(crate) how: &'static str,
-}
-
-impl Need {
-    pub(crate) fn answers(&self) -> bool {
-        let named = self
-            .named_by
-            .and_then(std::env::var_os)
-            .filter(|p| !p.is_empty());
-        Command::new(named.unwrap_or_else(|| self.tool.into()))
-            .args(self.args)
-            .output()
-            .is_ok_and(|o| o.status.success())
     }
 }
 
@@ -103,19 +73,6 @@ pub(crate) const PARTS: &[Part] = &[
         narrow: None,
         repeats: None,
     },
-    // Each module against the engine builds it declares.
-    Part {
-        job: "macos-modules",
-        program: ".github/ci/modules.sh",
-        args: &["aarch64-apple-darwin"],
-        env: &[],
-        narrow: Some(Narrow {
-            names: "CI_MODULE_PARTS",
-            before: "",
-            also: None,
-        }),
-        repeats: None,
-    },
 ];
 
 /// ci.yml's `env:`, so that a warning fails a build here as it does there.
@@ -133,16 +90,7 @@ pub(crate) const NARROWING: &[&str] = &[
     "CI_TOOLS",
     "CI_OS_PKGS",
     "CI_OS_PLAIN",
-    "CI_MODULE_PARTS",
 ];
-
-pub(crate) const NEEDS: &[Need] = &[Need {
-    word: "macos-modules",
-    tool: "gh",
-    args: &["auth", "token"],
-    named_by: None,
-    how: "macos-modules downloads the engine builds with it: `brew install gh`, then `gh auth login`",
-}];
 
 #[cfg(test)]
 mod tests {
@@ -233,18 +181,5 @@ mod tests {
                 ("CI_SCOPE", "crates".to_owned())
             ]
         );
-    }
-
-    #[test]
-    fn a_need_is_met_by_a_program_that_runs() {
-        let need = |tool| Need {
-            word: "macos-check",
-            tool,
-            args: &["--version"],
-            named_by: None,
-            how: "",
-        };
-        assert!(need("cargo").answers());
-        assert!(!need("doze-no-such-program").answers());
     }
 }

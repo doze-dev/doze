@@ -1,4 +1,4 @@
-module mariadb "app" {
+module memdata "app" {
   version       = "11.4"
   character_set = "utf8mb4"
 

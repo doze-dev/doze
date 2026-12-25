@@ -1,4 +1,4 @@
-module valkey "cache" {
+module viewdb "cache" {
   version          = 9
   port             = 6379
   maxmemory        = "256mb"

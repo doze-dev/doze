@@ -30,7 +30,6 @@ From 2026-12-11 pull requests and the merge queue skipped the four macOS jobs an
   | `macos-check` | `macos-check` | `.github/ci/check.sh` with `CI_PLATFORM_ONLY=true` |
   | `macos-os` | `macos-os` | `.github/ci/os.sh`; without the tests `macos-check` has just passed on this Mac (`CI_OS_PLAIN=false`, as Linux x64 does) |
   | `macos-app` | `macos-app` | `tools/mac-check/app.sh`: lint, tests, the weight line, Doze.app (ad hoc) and its engine's smoke test, the screens, an idle window |
-  | `macos-modules` | `macos-modules` | `.github/ci/modules.sh aarch64-apple-darwin` |
 
   What passes is written beside the tree's hash in `<git-dir>/doze-mac-ok`, in the planner's words; two runs on one tree
   add up, and what passed before a part failed is kept. The screens stay in `<target>/mac-check/shots`.
@@ -39,8 +38,7 @@ From 2026-12-11 pull requests and the merge queue skipped the four macOS jobs an
 - **What nothing does any more:** no run looks at `main` on macOS. Two changes that each passed on their own, a push that
   bypassed the hook, or a clone without the hooks can leave `main` broken there, and no "Nightly CI is red" says so. Run
   `mac-check --all` on `main` before a release, and after a day of many merges.
-- **The releases**: Doze.app (`release.yml`'s `app-macos`), the engine modules (`modules-release.yml`) and the CLI of a
-  `release.yml` dry run are still built on macOS runners. A real release's macOS CLI is built on the owner's Mac
+- **The releases**: Doze.app (`release.yml`'s `app-macos`) and the CLI of a `release.yml` dry run are still built on macOS runners. A real release's macOS CLI is built on the owner's Mac
   (`docs/port/core/RELEASE.md`). Signing with the
   Developer ID and notarising are only there: `mac-check` signs ad hoc.
 
@@ -56,7 +54,7 @@ From 2026-12-11 pull requests and the merge queue skipped the four macOS jobs an
 | `supply-chain` | cargo-deny: advisories, bans, licences, sources | core | 16 of 40 | the action's container could not install the musl toolchain `rust-toolchain.toml` named (11-12); fixed the same day |
 | `web` | the committed React bundle is what the sources build; typecheck, lint, unit tests | kafka | 3 of 17 | the committed bundle was stale (11-13); green since |
 | `os` (5 targets) | doze-os, the module protocol and host, names, control, the CLI | core | macOS 2 of 27, others 0 | macOS: `a_client_is_handed_over_spliced_and_accounted`, the hand-off race, fixed by #60 (7f051dbc) |
-| `modules` (3 targets) | each module boots doze-binaries' engine build | core (modules) | x86_64 1, arm64 1, macOS 0, of 26 | one temporal and one kvrocks acceptance start each (11-12, 11-13); not seen since |
+| `modules` (3 targets; gone 2026-12-25 with the engine modules, `macos-modules` with it) | each module boots doze-binaries' engine build | core (modules) | x86_64 1, arm64 1, macOS 0, of 26 | one temporal and one kvrocks acceptance start each (11-12, 11-13); not seen since |
 | `windows` | the Windows build and tests | core | 0 of 40 | |
 | `windows-kafka` (5 groups, since 2026-11-29) | doze Kafka's tests on Windows: storage and its crash tests, wire/auth/registry, broker, server/console, the module | kafka | new | added with #197, whose trial found the broker could neither start nor be stopped cleanly on Windows |
 | `app` | the desktop app's macOS build and size | app session | 0 of 4 | |

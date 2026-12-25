@@ -172,7 +172,7 @@ fn decide(stack: &Stack) -> Result<Found, Diagnostic> {
         return Ok(Found::Daemon(pid));
     }
     if stack.read()?.is_some() {
-        // A daemon that has just started answers a moment before its pid file is written; a pid file that names
+        // A daemon of an older doze answers a moment before its pid file is written; a pid file that names
         // another process is not waited for. A file that exists but names nothing yet is one being written.
         let waited = Instant::now();
         while waited.elapsed() < PID_WAIT && doze_projects::daemon_pid(&stack.key).is_none() {

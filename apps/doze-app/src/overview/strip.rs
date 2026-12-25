@@ -267,7 +267,7 @@ fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> impl IntoElement {
                 .child(s(&st.when)),
         );
     let line = format!(
-        "{} A service's own switch starts just it and what it needs. Modules wake on their own when something connects.",
+        "{} A service's own switch starts just it and what it needs. What has a port wakes on its own when something connects.",
         st.last_line
     );
     row.child(

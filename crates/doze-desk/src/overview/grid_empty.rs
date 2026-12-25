@@ -10,6 +10,9 @@ use super::grid::GridEmpty;
 /// What the Grid is, said once for every empty case.
 const WHAT: &str = "The Grid shows which app uses what: a row for each app, and a dot under each service it refers to.";
 
+/// A database, as a stack that has nothing to refer to would declare it.
+const DB: &str = "container \"db\" {\n  image = \"postgres:18\"\n  port  = 5432\n  env   = { POSTGRES_PASSWORD = \"dev\" }\n}\n\n";
+
 /// The note under a table that leaves apps out: `web refers to nothing, and nothing refers to it, so it has no row.`
 #[must_use]
 pub fn apart_note<S: AsRef<str>>(apps: &[S]) -> String {
@@ -76,8 +79,8 @@ pub(super) fn empty(ins: &[(&InstanceView, &words::Instance)], apps: &[String]) 
             why: format!("{WHAT} doze.hcl declares nothing yet."),
             how: "Add an app and what it uses to doze.hcl, and the Grid fills in:".to_owned(),
             example: format!(
-                "module postgres \"db\" {{ version = 17 }}\n\napp \"web\" {{\n  run = \"bun dev\"\n{}\n}}",
-                env_line("module", "db")
+                "{DB}app \"web\" {{\n  run = \"bun dev\"\n{}\n}}",
+                env_line("container", "db")
             ),
             others: false,
         },
@@ -108,10 +111,11 @@ pub(super) fn empty(ins: &[(&InstanceView, &words::Instance)], apps: &[String]) 
             }
         }
         ([from, rest @ ..], _) => {
-            let (kind, to) = match (others.first(), rest.first()) {
-                (Some((n, k)), _) => (*k, *n),
-                (None, Some(a)) => ("app", a.as_str()),
-                (None, None) => ("module", "db"),
+            // An app alone is shown a database to add first: the example names nothing that is not there.
+            let (add, kind, to) = match (others.first(), rest.first()) {
+                (Some((n, k)), _) => ("", *k, *n),
+                (None, Some(a)) => ("", "app", a.as_str()),
+                (None, None) => (DB, "container", "db"),
             };
             let refer = if apps.len() == 1 {
                 format!("{from} refers to nothing in doze.hcl yet.")
@@ -123,7 +127,7 @@ pub(super) fn empty(ins: &[(&InstanceView, &words::Instance)], apps: &[String]) 
                 why: format!("{WHAT} {refer}"),
                 how: "Refer to another service in an app's env, and the Grid fills in:".to_owned(),
                 example: format!(
-                    "app \"{from}\" {{\n  # what is there now, and:\n{}\n}}",
+                    "{add}app \"{from}\" {{\n  # what is there now, and:\n{}\n}}",
                     env_line(kind, to)
                 ),
                 others: true,
@@ -206,6 +210,14 @@ mod tests {
             "{}",
             e.example
         );
+        // One app alone: the database it could use is declared in the example too.
+        let e = said(&[("web", "app")], &["web"]);
+        assert!(e.example.starts_with("container \"db\" {"), "{}", e.example);
+        assert!(
+            e.example.contains("DB_ADDR = container.db.address"),
+            "{}",
+            e.example
+        );
     }
 
     /// An empty stack: nothing to offer instead.
@@ -213,7 +225,11 @@ mod tests {
     fn an_empty_stack_offers_nothing_else() {
         let e = said(&[], &[]);
         assert!(!e.others);
-        assert!(e.example.contains("module.db.url") || e.example.contains("module.db.address"));
+        assert!(
+            e.example
+                .contains("container \"db\" {\n  image = \"postgres:18\"")
+        );
+        assert!(e.example.contains("container.db.address"));
     }
 
     #[test]

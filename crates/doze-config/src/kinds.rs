@@ -18,6 +18,39 @@ pub const RESERVED: [&str; 5] = ["defaults", "tls", "variable", "locals", "outpu
 /// Top-level blocks a later release reads.
 pub const FUTURE: [&str; 1] = ["recall"];
 
+/// Programs that were once modules and run as containers, each with an image to run: doze's own modules are `aws` and
+/// `kafka`. The images are the ones `doze add` writes (doze-detect's recipes, held to these by its tests).
+pub const CONTAINER_INSTEAD: [(&str, &str); 6] = [
+    ("postgres", "postgres:18"),
+    ("valkey", "valkey/valkey:9"),
+    ("kvrocks", "apache/kvrocks:2.17.0"),
+    ("mariadb", "mariadb:11.8"),
+    ("temporal", "temporalio/temporal:1.11.0"),
+    ("ferret", "mongo:8.0"),
+];
+
+/// What `doze add` calls the program of module type `ty`, when that runs as a container: its own name, but for ferret,
+/// whose image is MongoDB itself. `None` for a type that can be a module.
+pub fn added_as(ty: &str) -> Option<&str> {
+    let known = CONTAINER_INSTEAD.iter().any(|(t, _)| *t == ty);
+    known.then_some(if ty == "ferret" { "mongo" } else { ty })
+}
+
+/// What is said of a block of module type `ty`, when that is a program to run as a container: the summary, and what to
+/// write instead.
+fn container_instead(ty: &str, name: &str) -> Option<(String, String)> {
+    let (_, image) = CONTAINER_INSTEAD.iter().find(|(t, _)| *t == ty)?;
+    let what = added_as(ty)?;
+    let q = go_quote(name);
+    Some((
+        format!("doze has no {ty} module: {what} runs as a container"),
+        format!(
+            "write: container {q} {{ image = {} … }}, and container.{name} where other blocks say module.{name}; or delete this block and run `doze add {what} {name}`, which writes the whole block",
+            go_quote(image)
+        ),
+    ))
+}
+
 pub fn is_kind(s: &str) -> bool {
     Kind::parse(s).is_some()
 }
@@ -61,12 +94,15 @@ pub fn head_of(files: &Files, block: &Block<'_>) -> Result<Head> {
             ),
         ));
     }
+    if let Some((summary, detail)) = container_instead(ty, name) {
+        return Err(pos_err(files, &block.def, summary, detail));
+    }
     if reserved(ty) || FUTURE.contains(&ty) || is_kind(ty) {
         return Err(pos_err(
             files,
             &block.def,
             format!("{} is a keyword, not a module type", go_quote(ty)),
-            "a module block reads: module <type> \"<name>\" { … }, for example: module postgres \"db\" { … }",
+            "a module block reads: module <type> \"<name>\" { … }, for example: module kafka \"events\" { … }",
         ));
     }
     Ok(Head {
@@ -126,7 +162,15 @@ pub fn check_old_forms(files: &Files) -> Result<()> {
 fn old_block(files: &Files, def: &At, ty: &str, labels: &[String]) -> Error {
     let label = labels.last().map_or("<name>", String::as_str);
     let q = go_quote(label);
-    let (summary, detail) = if FUTURE.contains(&ty) {
+    // The type an older form names: `postgres "db"`, `use "postgres" "db"`.
+    let named = match (ty, labels) {
+        ("use", [module, _]) => module,
+        _ => ty,
+    };
+    let instead = (named != ty || labels.len() == 1).then(|| container_instead(named, label));
+    let (summary, detail) = if let Some(said) = instead.flatten() {
+        said
+    } else if FUTURE.contains(&ty) {
         (
             format!("the `{ty}` block isn't in this release of doze"),
             "remove it for now; a later release reads it".to_owned(),

@@ -1,4 +1,4 @@
-module temporal "dev" {
+module taskflow "dev" {
   version = "1.1"
   port    = %d
   ui_port = %d

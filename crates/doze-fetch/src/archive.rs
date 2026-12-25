@@ -178,16 +178,16 @@ pub(crate) mod tests {
             .tempdir()
             .unwrap();
         let d = tmp.path();
-        let content = d.join("valkey/9.1.1-x");
+        let content = d.join("viewdb/9.1.1-x");
         let a = targz(&[
-            ("valkey-9/bin/valkey-server", b"#!", true),
-            ("valkey-9/README", b"r", false),
+            ("viewdb-9/bin/viewdb-server", b"#!", true),
+            ("viewdb-9/README", b"r", false),
         ]);
         let bin = unpack(&a, &content, "sha256:ab").unwrap();
-        assert!(bin.join("valkey-server").exists() && content.join("README").exists());
+        assert!(bin.join("viewdb-server").exists() && content.join("README").exists());
         assert_eq!(recorded_sha(&content).as_deref(), Some("sha256:ab"));
         assert!(
-            !d.join(format!("valkey/9.1.1-x.tmp{}", std::process::id()))
+            !d.join(format!("viewdb/9.1.1-x.tmp{}", std::process::id()))
                 .exists()
         );
         let none = targz(&[("lib/x.so", b"x", false)]);

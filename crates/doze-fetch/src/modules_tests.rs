@@ -31,21 +31,21 @@ impl Drop for Reg {
     }
 }
 
-/// A registry holding `valkey` releases `(version, protocol, engines)`, each with one archive for [`TRIPLE`];
+/// A registry holding `viewdb` releases `(version, protocol, engines)`, each with one archive for [`TRIPLE`];
 /// `extra` is written into the index as fields this doze does not know.
 pub(crate) fn registry(tag: &str, releases: &[(&str, i64, &[&str])], extra: &str) -> Reg {
     let d = std::env::temp_dir().join(format!("doze-fetch-mod-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    let dir = d.join("registry/doze/valkey");
+    let dir = d.join("registry/doze/viewdb");
     std::fs::create_dir_all(&dir).unwrap();
     let mut idx = Index {
-        module: "valkey".into(),
+        module: "viewdb".into(),
         namespace: "doze".into(),
         ..Index::default()
     };
     for (v, protocol, engines) in releases {
-        let a = targz(&[("bin/valkey-plugin", v.as_bytes(), true)]);
-        let file = format!("valkey-{v}.tar.gz");
+        let a = targz(&[("bin/viewdb-plugin", v.as_bytes(), true)]);
+        let file = format!("viewdb-{v}.tar.gz");
         std::fs::write(dir.join(&file), &a).unwrap();
         let sha = signed::sha256_hex(&a);
         let art = Artifact {
@@ -76,7 +76,7 @@ pub(crate) fn registry(tag: &str, releases: &[(&str, i64, &[&str])], extra: &str
 }
 
 fn render(idx: &Index, extra: &str) -> String {
-    let mut s = format!("schema: 1\nmodule: valkey\nnamespace: doze\n{extra}releases:\n");
+    let mut s = format!("schema: 1\nmodule: viewdb\nnamespace: doze\n{extra}releases:\n");
     for (v, r) in &idx.releases {
         s += &format!("  {v}:\n    protocol: {}\n    engines:\n", r.protocol);
         for e in &r.engines {
@@ -116,8 +116,8 @@ pub(crate) fn modules(reg: &Reg) -> Modules {
     }
 }
 
-pub(crate) fn valkey() -> Source {
-    Source::parse("valkey").unwrap()
+pub(crate) fn viewdb() -> Source {
+    Source::parse("viewdb").unwrap()
 }
 
 pub(crate) fn majors(m: &[&str]) -> Vec<String> {
@@ -133,7 +133,7 @@ fn a_fresh_resolve_pins_the_newest_fit_and_a_warm_pin_needs_no_network() {
     );
     let m = modules(&reg);
     let mut lock = Lock::default();
-    let r = m.resolve(&valkey(), &majors(&["9"]), &mut lock).unwrap();
+    let r = m.resolve(&viewdb(), &majors(&["9"]), &mut lock).unwrap();
     assert_eq!(r.version, "0.3.0");
     assert_eq!(std::fs::read(&r.exe).unwrap(), b"0.3.0");
     assert!(
@@ -141,13 +141,13 @@ fn a_fresh_resolve_pins_the_newest_fit_and_a_warm_pin_needs_no_network() {
         "a pin is announced by whoever saves the lock, once saved: {:?}",
         r.notes
     );
-    let pin = lock.modules.get("doze/valkey").cloned().unwrap();
+    let pin = lock.modules.get("doze/viewdb").cloned().unwrap();
     assert!(lock.dirty);
     assert_eq!((pin.version.as_str(), pin.protocol), ("0.3.0", 2));
     assert!(pin.hashes[TRIPLE].starts_with("sha256:"));
     // The registry goes away: the pin and the cache are enough.
     std::fs::remove_dir_all(&reg.root).unwrap();
-    let again = m.resolve(&valkey(), &majors(&["9"]), &mut lock).unwrap();
+    let again = m.resolve(&viewdb(), &majors(&["9"]), &mut lock).unwrap();
     assert_eq!((again.version.as_str(), again.notes.len()), ("0.3.0", 0));
 }
 
@@ -162,8 +162,8 @@ fn a_go_protocol_1_pin_is_resolved_again_and_replaced() {
         engines: majors(&["9"]),
         ..Pin::default()
     };
-    lock.modules.insert("doze/valkey".into(), go_pin);
-    let r = m.resolve(&valkey(), &majors(&["9"]), &mut lock).unwrap();
+    lock.modules.insert("doze/viewdb".into(), go_pin);
+    let r = m.resolve(&viewdb(), &majors(&["9"]), &mut lock).unwrap();
     assert_eq!(r.version, "0.3.0");
     assert!(
         r.notes
@@ -172,7 +172,7 @@ fn a_go_protocol_1_pin_is_resolved_again_and_replaced() {
         "{:?}",
         r.notes
     );
-    assert_eq!(lock.modules["doze/valkey"].protocol, 2);
+    assert_eq!(lock.modules["doze/viewdb"].protocol, 2);
 }
 
 #[test]
@@ -180,18 +180,18 @@ fn a_pin_is_held_to_its_engines_and_its_checksum() {
     let reg = registry("gate", &[("0.3.0", 2, &["9"])], "");
     let m = modules(&reg);
     let mut lock = Lock::default();
-    m.resolve(&valkey(), &[], &mut lock).unwrap();
+    m.resolve(&viewdb(), &[], &mut lock).unwrap();
     let err = m
-        .resolve(&valkey(), &majors(&["7"]), &mut lock)
+        .resolve(&viewdb(), &majors(&["7"]), &mut lock)
         .unwrap_err();
     assert!(
-        err.starts_with("valkey 7 needs a newer doze/valkey module"),
+        err.starts_with("viewdb 7 needs a newer doze/viewdb module"),
         "{err}"
     );
-    if let Some(p) = lock.modules.get_mut("doze/valkey") {
+    if let Some(p) = lock.modules.get_mut("doze/viewdb") {
         p.hashes.insert(TRIPLE.into(), "sha256:00".into());
     }
-    let err = m.resolve(&valkey(), &[], &mut lock).unwrap_err();
+    let err = m.resolve(&viewdb(), &[], &mut lock).unwrap_err();
     assert!(err.contains("but the lock pins sha256:00"), "{err}");
 }
 
@@ -199,23 +199,23 @@ fn a_pin_is_held_to_its_engines_and_its_checksum() {
 fn a_tampered_archive_or_index_is_refused() {
     let reg = registry("tamper", &[("0.3.0", 2, &["9"])], "");
     let m = modules(&reg);
-    let archive = reg.root.join("doze/valkey/valkey-0.3.0.tar.gz");
+    let archive = reg.root.join("doze/viewdb/viewdb-0.3.0.tar.gz");
     std::fs::write(&archive, targz(&[("bin/evil", b"x", true)])).unwrap();
-    let err = m.resolve(&valkey(), &[], &mut Lock::default()).unwrap_err();
+    let err = m.resolve(&viewdb(), &[], &mut Lock::default()).unwrap_err();
     assert!(err.starts_with("checksum mismatch"), "{err}");
-    let index = reg.root.join("doze/valkey/index.yaml");
+    let index = reg.root.join("doze/viewdb/index.yaml");
     let text = std::fs::read_to_string(&index).unwrap();
     std::fs::write(&index, text.replace("protocol: 2", "protocol: 3")).unwrap();
-    let err = m.resolve(&valkey(), &[], &mut Lock::default()).unwrap_err();
-    assert!(err.starts_with("module index for doze/valkey"), "{err}");
+    let err = m.resolve(&viewdb(), &[], &mut Lock::default()).unwrap_err();
+    assert!(err.starts_with("module index for doze/viewdb"), "{err}");
 }
 
 #[test]
 fn fields_this_doze_does_not_know_are_carried_and_still_verify() {
-    let extra = "client:\n  program: valkey-cli\ndetect:\n  images: [valkey/valkey]\n";
+    let extra = "client:\n  program: viewdb-cli\ndetect:\n  images: [viewdb/viewdb]\n";
     let reg = registry("extra", &[("0.3.0", 2, &["9"])], extra);
     let m = modules(&reg);
-    let r = m.resolve(&valkey(), &[], &mut Lock::default()).unwrap();
+    let r = m.resolve(&viewdb(), &[], &mut Lock::default()).unwrap();
     assert_eq!(r.version, "0.3.0");
 }
 
@@ -223,10 +223,10 @@ fn fields_this_doze_does_not_know_are_carried_and_still_verify() {
 fn offline_with_no_pin_the_newest_cached_build_will_do() {
     let reg = registry("offline", &[("0.3.0", 2, &["9"])], "");
     let m = modules(&reg);
-    m.resolve(&valkey(), &[], &mut Lock::default()).unwrap();
+    m.resolve(&viewdb(), &[], &mut Lock::default()).unwrap();
     std::fs::remove_dir_all(&reg.root).unwrap();
     let mut lock = Lock::default();
-    let r = m.resolve(&valkey(), &[], &mut lock).unwrap();
+    let r = m.resolve(&viewdb(), &[], &mut lock).unwrap();
     assert_eq!(r.version, "0.3.0");
     assert!(
         r.notes.iter().any(|n| n.contains("can't be reached")),
@@ -240,7 +240,7 @@ fn offline_with_no_pin_the_newest_cached_build_will_do() {
 fn nothing_published_for_this_protocol_says_so() {
     let reg = registry("noproto", &[("0.2.1", 1, &["9"])], "");
     let err = modules(&reg)
-        .resolve(&valkey(), &[], &mut Lock::default())
+        .resolve(&viewdb(), &[], &mut Lock::default())
         .unwrap_err();
     assert!(err.contains("speaks module protocol 2"), "{err}");
 }
@@ -249,27 +249,27 @@ fn nothing_published_for_this_protocol_says_so() {
 #[test]
 fn an_unsigned_index_or_one_signed_by_another_key_is_refused() {
     let reg = registry("keys", &[("0.3.0", 2, &["9"])], "");
-    let index = reg.root.join("doze/valkey/index.yaml");
+    let index = reg.root.join("doze/viewdb/index.yaml");
     let signed_text = std::fs::read_to_string(&index).unwrap();
     let mut other = modules(&reg);
     other.registry.key = SigningKey::from_bytes(&[3u8; 32]).verifying_key();
-    let err = other.index(&valkey()).unwrap_err();
-    assert!(err.starts_with("module index for doze/valkey"), "{err}");
+    let err = other.index(&viewdb()).unwrap_err();
+    assert!(err.starts_with("module index for doze/viewdb"), "{err}");
     let unsigned: String = signed_text
         .lines()
         .filter(|l| !l.starts_with("signature:"))
         .map(|l| format!("{l}\n"))
         .collect();
     std::fs::write(&index, unsigned).unwrap();
-    let err = modules(&reg).index(&valkey()).unwrap_err();
-    assert!(err.starts_with("module index for doze/valkey"), "{err}");
+    let err = modules(&reg).index(&viewdb()).unwrap_err();
+    assert!(err.starts_with("module index for doze/viewdb"), "{err}");
 }
 
 /// Go's `TestOneRegistryOneNamespace`.
 #[test]
 fn modules_come_from_the_doze_namespace_only() {
     let reg = registry("ns", &[("0.3.0", 2, &["9"])], "");
-    let acme = Source::parse("acme/valkey").unwrap();
+    let acme = Source::parse("acme/viewdb").unwrap();
     let err = modules(&reg)
         .resolve(&acme, &[], &mut Lock::default())
         .unwrap_err();
@@ -287,13 +287,13 @@ fn an_upgrade_moves_the_pin_to_the_newest_fit() {
         protocol: 2,
         ..Pin::default()
     };
-    lock.modules.insert("doze/valkey".into(), old);
-    let (from, r) = m.upgrade(&valkey(), &[], &mut lock).unwrap();
+    lock.modules.insert("doze/viewdb".into(), old);
+    let (from, r) = m.upgrade(&viewdb(), &[], &mut lock).unwrap();
     assert_eq!(
         (from.as_deref(), r.version.as_str()),
         (Some("0.3.0"), "0.3.1")
     );
-    assert_eq!(lock.modules["doze/valkey"].version, "0.3.1");
+    assert_eq!(lock.modules["doze/viewdb"].version, "0.3.1");
     assert!(lock.dirty);
 }
 
@@ -310,16 +310,16 @@ fn a_lock_whose_version_is_a_path_is_refused() {
         "a\\b",
     ] {
         let text =
-            format!("modules:\n    doze/valkey:\n        version: {bad:?}\n        protocol: 2\n");
+            format!("modules:\n    doze/viewdb:\n        version: {bad:?}\n        protocol: 2\n");
         let err = crate::lock::parse(&text).unwrap_err();
         assert!(
             err.message.contains("not a plain version"),
             "{bad}: {err:?}"
         );
     }
-    assert!(crate::lock::parse("modules:\n    doze/valkey:\n        version: 0.3.0+b1\n").is_ok());
+    assert!(crate::lock::parse("modules:\n    doze/viewdb:\n        version: 0.3.0+b1\n").is_ok());
     let place_req = crate::child::Request::Ensure {
-        engine: "../valkey".into(),
+        engine: "../viewdb".into(),
         full: "9.1.1".into(),
         target: "t".into(),
         expected_sha: None,
@@ -343,7 +343,7 @@ fn a_lock_whose_version_is_a_path_is_refused() {
 fn releases_for_a_newer_protocol_say_to_update_doze() {
     let reg = registry("newproto", &[("0.4.0", 3, &["9"])], "");
     let err = modules(&reg)
-        .resolve(&valkey(), &[], &mut Lock::default())
+        .resolve(&viewdb(), &[], &mut Lock::default())
         .unwrap_err();
     assert!(err.contains("Update doze"), "{err}");
 }
@@ -356,7 +356,7 @@ fn a_development_build_does_not_stamp_the_lock() {
     let path = d.join("doze.lock");
     let mut lock = Lock::default();
     lock.record_module(
-        "doze/valkey",
+        "doze/viewdb",
         Pin {
             version: "0.3.0".into(),
             protocol: 2,
@@ -374,11 +374,11 @@ fn a_development_build_does_not_stamp_the_lock() {
 fn offline_a_build_of_another_protocol_is_not_taken() {
     let reg = registry("offproto", &[("0.3.0", 2, &["9"])], "");
     let m = modules(&reg);
-    m.resolve(&valkey(), &[], &mut Lock::default()).unwrap();
+    m.resolve(&viewdb(), &[], &mut Lock::default()).unwrap();
     std::fs::remove_dir_all(&reg.root).unwrap();
-    let marker = m.content_dir(&valkey(), "0.3.0").join(PROTOCOL_FILE);
+    let marker = m.content_dir(&viewdb(), "0.3.0").join(PROTOCOL_FILE);
     std::fs::write(&marker, "1\n").unwrap();
-    assert!(m.resolve(&valkey(), &[], &mut Lock::default()).is_err());
+    assert!(m.resolve(&viewdb(), &[], &mut Lock::default()).is_err());
 }
 
 /// Audit F1, M2: parallel fills of one build (each `__fetch` child is a process of its own) take the build's lock in
@@ -389,13 +389,13 @@ fn parallel_fills_of_one_build_all_end_with_it() {
     let m = modules(&reg);
     let bins: Vec<PathBuf> = std::thread::scope(|s| {
         let all: Vec<_> = (0..8)
-            .map(|_| s.spawn(|| m.fetch(&valkey(), "0.3.0", None)))
+            .map(|_| s.spawn(|| m.fetch(&viewdb(), "0.3.0", None)))
             .collect();
         all.into_iter()
             .map(|h| h.join().unwrap().unwrap())
             .collect()
     });
     for bin in bins {
-        assert_eq!(std::fs::read(bin.join("valkey-plugin")).unwrap(), b"0.3.0");
+        assert_eq!(std::fs::read(bin.join("viewdb-plugin")).unwrap(), b"0.3.0");
     }
 }

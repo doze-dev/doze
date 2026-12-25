@@ -1,4 +1,4 @@
-//! `doze connect <name>` (new; the proposal's B6): the engine's own client on an instance, signed in, run on this
+//! `doze connect <name>` (new; the proposal's B6): an instance's own client, signed in, run on this
 //! terminal. Everything about the client is the module's answer on the wire (`InstanceView.connect`: its program, the
 //! arguments and variables with doze's address and the password filled in, its fallbacks), so the CLI knows no engine.
 //! A container or a service that writes a `url` in doze.hcl has a client too, the one known for the URL's scheme, made

@@ -2,7 +2,7 @@
 # and a caret (O6); a did-you-mean under the caret; every problem of the pass, not only the first. Exit 5, before
 # anything else (as Go loads the config first).
 @ project bare
-@ file project/doze.hcl stack = "s"\n\nmodule valkey "cache" {\n  version = 9\n}\n\napp "api" {\n  rnu  = "x"\n  prot = 8080\n}\n
+@ file project/doze.hcl stack = "s"\n\nmodule viewdb "cache" {\n  version = 9\n}\n\napp "api" {\n  rnu  = "x"\n  prot = 8080\n}\n
 
 $ doze status
 exit 5

@@ -1,8 +1,8 @@
-module valkey "cache" {
+module viewdb "cache" {
   version   = 9
   maxmemory = "128mb"
 }
 
-module kvrocks "store" {
+module kvstore "store" {
   version = 2
 }

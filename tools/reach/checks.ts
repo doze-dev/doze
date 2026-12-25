@@ -47,7 +47,7 @@ export const CHECKS: Check[] = [
   // ── A real Mac, against a running stack (read-only: connects, changes no file) ────────────────────────────────────
   {
     id: "R-1.1",
-    what: "an engine module by name, TCP",
+    what: "a database by name, TCP",
     from: "mac",
     proto: "tcp",
     mode: "own",
@@ -136,7 +136,7 @@ export const CHECKS: Check[] = [
   },
   {
     id: "R-2.1",
-    what: "a container reaches an engine module by name",
+    what: "a container reaches a database by name",
     from: "container",
     proto: "tcp",
     mode: "own",

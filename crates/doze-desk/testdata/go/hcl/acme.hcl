@@ -21,9 +21,9 @@ app "worker" {
   run = "go run ./cmd/worker"
 }
 
-module postgres "db" { version = 17 }
+module recorddb "db" { version = 17 }
 
-module valkey "cache" { version = 8 }
+module viewdb "cache" { version = 8 }
 
 task "migrate" {
   run = "go run ./cmd/migrate"

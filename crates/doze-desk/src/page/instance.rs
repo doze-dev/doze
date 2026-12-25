@@ -251,7 +251,7 @@ fn tabs(v: &words::Instance, spec: Option<&words::ConsoleSpec>) -> Vec<PageTab> 
             }
             Some(_) => {}
         }
-        // A module with a console and a Web UI of its own (temporal) keeps both: Go's tabs dropped the Web UI as soon
+        // A module with a console and a Web UI of its own keeps both: Go's tabs dropped the Web UI as soon
         // as the console arrived, though the module said to open on it.
         if words::has_web(v) && !tabs.iter().any(|t| t.id == words::TAB_WEB) {
             tabs.insert(

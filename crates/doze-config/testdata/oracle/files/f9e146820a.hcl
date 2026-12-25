@@ -1,4 +1,4 @@
-module postgres "db" {
+module recorddb "db" {
   version = 18
   extension "vector" {
     version = "0.8.0"

@@ -51,12 +51,8 @@ ci-check:
 ci-os:
     .github/ci/os.sh
 
-# CI's `modules` job: each module boots its published engine on this machine's target (needs GH_TOKEN).
-ci-modules target=`rustc -vV | sed -n 's/^host: //p'`:
-    .github/ci/modules.sh {{ target }}
-
 # CI has no macOS job. What passes is stamped beside the tree, which the pre-push hook looks for.
-# What this branch needs checked on a Mac: the workspace, the os packages, the app, the modules (gh). `--all`: every part.
+# What this branch needs checked on a Mac: the workspace, the os packages, the app. `--all`: every part.
 mac-check *args:
     cargo xtask mac-check {{ args }}
 

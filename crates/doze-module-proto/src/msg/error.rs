@@ -99,7 +99,7 @@ impl Error {
     }
 
     /// The message, then each diagnostic on a line of its own: where in the block (`role[0].password`), what is
-    /// wrong, and what to do about it. What a host says when a call fails: the message alone ("the postgres block
+    /// wrong, and what to do about it. What a host says when a call fails: the message alone ("the kafka block
     /// `x` is not valid") names no problem.
     pub fn describe(&self) -> String {
         let mut out = self.message.clone();

@@ -1,6 +1,6 @@
 stack = "shop"
 
-module postgres "db" {
+module recorddb "db" {
   version = 16 # keep
   role "shop" {}
 }

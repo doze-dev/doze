@@ -29,7 +29,7 @@ defaults {
 # One Postgres server, one database, and a role and schema per service: each
 # service connects as itself and can only touch its own tables. The schema
 # shares the role's name, so the default search_path finds it unqualified.
-module postgres "postgres" {
+module recorddb "recorddb" {
   version = 18
   port    = 5432
 
@@ -49,7 +49,7 @@ module postgres "postgres" {
 # Valkey, the open-source fork of Redis: same protocol, so every Redis client
 # works. Rate limits (gateway), idempotency keys (payments), cached
 # suggestions (recommendations).
-module valkey "redis" {
+module viewdb "redis" {
   version = 9
   port    = 6379
 }
@@ -105,31 +105,31 @@ service "mailpit" {
 task "migrate-identity" {
   run    = "go run ./platform/cmd/migrate services/identity/migrations"
   inputs = ["services/identity/migrations/*.sql"]
-  env    = { DATABASE_URL = "postgres://identity:identity@${module.postgres.address}/postgres?sslmode=disable" }
+  env    = { DATABASE_URL = "postgres://identity:identity@${module.recorddb.address}/recorddb?sslmode=disable" }
 }
 
 task "migrate-catalog" {
   run    = "go run ./platform/cmd/migrate services/catalog/migrations"
   inputs = ["services/catalog/migrations/*.sql"]
-  env    = { DATABASE_URL = "postgres://catalog:catalog@${module.postgres.address}/postgres?sslmode=disable" }
+  env    = { DATABASE_URL = "postgres://catalog:catalog@${module.recorddb.address}/recorddb?sslmode=disable" }
 }
 
 task "migrate-orders" {
   run    = "go run ./platform/cmd/migrate services/orders/migrations"
   inputs = ["services/orders/migrations/*.sql"]
-  env    = { DATABASE_URL = "postgres://orders:orders@${module.postgres.address}/postgres?sslmode=disable" }
+  env    = { DATABASE_URL = "postgres://orders:orders@${module.recorddb.address}/recorddb?sslmode=disable" }
 }
 
 task "migrate-payments" {
   run    = "go run ./platform/cmd/migrate services/payments/migrations"
   inputs = ["services/payments/migrations/*.sql"]
-  env    = { DATABASE_URL = "postgres://payments:payments@${module.postgres.address}/postgres?sslmode=disable" }
+  env    = { DATABASE_URL = "postgres://payments:payments@${module.recorddb.address}/recorddb?sslmode=disable" }
 }
 
 task "migrate-recommendations" {
   run    = "go run ./platform/cmd/migrate services/recommendations/migrations"
   inputs = ["services/recommendations/migrations/*.sql"]
-  env    = { DATABASE_URL = "postgres://recommendations:recommendations@${module.postgres.address}/postgres?sslmode=disable" }
+  env    = { DATABASE_URL = "postgres://recommendations:recommendations@${module.recorddb.address}/recorddb?sslmode=disable" }
 }
 
 # Demo products. Only when asked: `doze task seed-catalog`.
@@ -137,7 +137,7 @@ task "seed-catalog" {
   run    = "go run ./platform/cmd/migrate services/catalog/seed"
   manual = true
   after  = [task.migrate-catalog]
-  env    = { DATABASE_URL = "postgres://catalog:catalog@${module.postgres.address}/postgres?sslmode=disable" }
+  env    = { DATABASE_URL = "postgres://catalog:catalog@${module.recorddb.address}/recorddb?sslmode=disable" }
 }
 
 # Dependencies follow the lockfiles: installed again only when one changes.
@@ -176,7 +176,7 @@ app "identity" {
   after = [task.migrate-identity]
 
   env = {
-    DATABASE_URL  = "postgres://identity:identity@${module.postgres.address}/postgres?sslmode=disable"
+    DATABASE_URL  = "postgres://identity:identity@${module.recorddb.address}/recorddb?sslmode=disable"
     KAFKA_BROKERS = module.kafka.address
   }
 }
@@ -190,7 +190,7 @@ app "catalog" {
   after = [task.migrate-catalog]
 
   env = {
-    DATABASE_URL     = "postgres://catalog:catalog@${module.postgres.address}/postgres?sslmode=disable"
+    DATABASE_URL     = "postgres://catalog:catalog@${module.recorddb.address}/recorddb?sslmode=disable"
     AWS_ENDPOINT_URL = module.aws.url
     IMAGES_BUCKET    = "product-images"
   }
@@ -207,7 +207,7 @@ app "orders" {
   sleep = "never" # it consumes Kafka: no request would ever wake it
 
   env = {
-    DATABASE_URL  = "postgres://orders:orders@${module.postgres.address}/postgres?sslmode=disable"
+    DATABASE_URL  = "postgres://orders:orders@${module.recorddb.address}/recorddb?sslmode=disable"
     KAFKA_BROKERS = module.kafka.address
     CATALOG_URL   = app.catalog.url
   }
@@ -224,7 +224,7 @@ app "payments" {
   sleep = "never"
 
   env = {
-    DATABASE_URL  = "postgres://payments:payments@${module.postgres.address}/postgres?sslmode=disable"
+    DATABASE_URL  = "postgres://payments:payments@${module.recorddb.address}/recorddb?sslmode=disable"
     KAFKA_BROKERS = module.kafka.address
     REDIS_ADDR    = module.redis.address
   }
@@ -267,7 +267,7 @@ app "recommendations" {
   sleep = "never"
 
   env = {
-    DATABASE_URL  = "postgres://recommendations:recommendations@${module.postgres.address}/postgres?sslmode=disable"
+    DATABASE_URL  = "postgres://recommendations:recommendations@${module.recorddb.address}/recorddb?sslmode=disable"
     KAFKA_BROKERS = module.kafka.address
     REDIS_ADDR    = module.redis.address
     CATALOG_URL   = app.catalog.url
