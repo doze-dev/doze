@@ -295,6 +295,12 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     was first: both may start, as they could, and neither may reset.
   - The answer names the other folder, and says to give this one its own `stack = "…"`; it then starts beside the other,
     empty. It is a start that was blocked: said once in the journal, never counted as a failure in a row.
+- Two blocks, one name: a container is `<stack>-<block>` and a volume `<stack>-<block>-<volume>`, so the stack `a` with
+  the block `b-c` and the stack `a-b` with the block `c` both spell `a-b-c`, and in one file `db` with the volume
+  `x-data` and `db-x` with `data` spell one volume. The names stay, for people have data under them. When the labels of
+  the container or of a volume the block names say that another stack or block made it, a start and a reset are refused
+  before anything is stopped, made or removed (`Want::elses`, one rule for both), saying whose it is and to give this
+  stack its own `stack = "…"`, or the block (or its volume) another name. One without those labels works as before.
 - `doze reset <n>` asks, then removes the container and the volumes the block owns, and the next wake makes them new.
   Owned is proven by labels, never by a name (doze labels each volume it makes with the stack and the block;
   `container/reset.rs` holds the table, tested row by row):
@@ -303,13 +309,12 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     volume of the container (an image's `VOLUME`) no other container mounts;
   - removed too, and said with why ("doze.hcl no longer names it"): a volume with both labels the block has stopped
     naming. It is the block's data, and would come back with its old rows when the name did;
-  - left, and said with why: a `mount` (a folder of this machine), a volume not made by doze, another stack's or
-    another block's, an unnamed one another container mounts, and one named like the block's that carries the stack
+  - left, and said with why: a `mount` (a folder of this machine), a volume not made by doze, an unnamed one another container mounts, and one named like the block's that carries the stack
     alone and that doze.hcl names nowhere (its name is no proof);
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another
-    container, no engine to ask, or a `.doze/state.json` that does not read (it says which tasks have to run again).
+    container, a volume it names that another stack or block made, no engine to ask, or a `.doze/state.json` that does not read (it says which tasks have to run again).
     The answer names what is in the way.
-  - refused too when another project folder has the container, or may have it ("Two folders, one stack name", below);
+  - refused too when another project folder has the container, or may have it ("Two folders, one stack name", above);
     `-y` does not pass it.
 - The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
   the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon

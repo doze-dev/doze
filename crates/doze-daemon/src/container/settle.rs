@@ -57,7 +57,7 @@ pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
     }
 }
 
-/// Stops the container of `p`, unless another project has it (`namesake.rs`).
+/// Stops the container of `p`, unless it is another's (`namesake.rs`).
 async fn stop(p: Arc<ContainerPlanner>) {
     let done = tokio::task::spawn_blocking(move || {
         if p.is_anothers() {

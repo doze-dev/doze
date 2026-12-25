@@ -28,7 +28,8 @@ impl ContainerPlanner {
         names.clone_into(&mut crate::lock(&self.agreed));
     }
 
-    /// `shared`: another project that shares it all refuses the reset. One that was agreed to here before is finished
+    /// `shared`: another project that shares it all, or another block that made something of its names, refuses the reset.
+    /// One that was agreed to here before is finished
     /// whoever has come since: nothing of theirs can have started on it (`crate::reset_note`).
     fn look(&self, owed: &Owed, shared: bool) -> Result<(Client, Found), String> {
         if let Some(why) = self.uninstalled() {
@@ -45,12 +46,22 @@ impl ContainerPlanner {
         let its = &self.want.container;
         let named = owed.containers.iter().filter(|n| *n != its);
         let has = has(&mut c, [its].into_iter().chain(named))?;
+        if let Some(why) = shared.then(|| self.anothers(&has)).flatten() {
+            return Err(why);
+        }
         match sort(&self.want, &has, &owed) {
             Ok(mut found) => {
                 found.fresh = never_ran(&self.want, &has, &crate::lock(&self.made), making);
                 Ok((c, found))
             }
-            Err(refusal) => Err(refused(&mut c, &refusal)),
+            Err(refusal) => Err(self.refused(&mut c, &refusal)),
+        }
+    }
+
+    fn refused(&self, c: &mut Client, refusal: &Refusal) -> String {
+        match refusal {
+            Refusal::Elses(who) => self.clashes("container", &self.want.container, who),
+            other => refused(c, other),
         }
     }
 
@@ -65,7 +76,7 @@ impl ContainerPlanner {
             let has = has(&mut c, owed.containers.iter())?;
             match sort_owed(&self.want, &has, owed) {
                 Ok(found) => Ok((c, found)),
-                Err(refusal) => Err(refused(&mut c, &refusal)),
+                Err(refusal) => Err(self.refused(&mut c, &refusal)),
             }
         };
         let (mut c, found) = look().map_err(NotReset::midway)?;
@@ -162,6 +173,8 @@ fn unless_gone(c: &mut Client, op: Op, failed: &str, unknown: &str) -> Result<()
 /// The sentence for a refusal, with the way on.
 fn refused(c: &mut Client, refusal: &Refusal) -> String {
     match refusal {
+        // Said by the planner, which knows the doze.hcl to change.
+        Refusal::Elses(_) => String::new(),
         Refusal::NotOurs(name) => format!(
             "the container {name} was not made by this block: rename one of the two, or remove it with `doze containers rm {name}`"
         ),

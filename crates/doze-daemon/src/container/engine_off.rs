@@ -20,8 +20,20 @@ pub fn socket(home: &Path) -> PathBuf {
 }
 
 /// No container ever ran here.
-pub fn has_any(_socket: &Path, _want: &Want, _limit: std::time::Duration) -> Result<bool, String> {
-    Ok(false)
+pub(super) fn find(
+    _socket: &Path,
+    _want: &Want,
+    _limit: std::time::Duration,
+) -> Result<super::reset::Has, String> {
+    Ok(super::reset::Has::default())
+}
+
+/// The same.
+pub(super) fn found(
+    _socket: &Path,
+    _want: &Want,
+) -> Result<Option<doze_containers_proto::control::ContainerView>, String> {
+    Ok(None)
 }
 
 /// Refused: the engine runs on macOS and Linux.

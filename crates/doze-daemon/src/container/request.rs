@@ -48,12 +48,33 @@ pub struct Want {
     pub(super) others: BTreeMap<String, String>,
 }
 
+/// Who else made something that has a name of the block's, by its labels. Names run together (`a` with `b-c` and `a-b` with
+/// `c` are both `a-b-c`), so a name says nothing; labels are written once, when it is made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Elses {
+    /// Another stack, and its block when the labels say it.
+    Stack(String, Option<String>),
+    /// Another block of this stack.
+    Block(String),
+}
+
 /// The name of the container of `block` in the stack `stack`.
 pub fn name_of(stack: &str, block: &str) -> String {
     format!("{stack}-{}", label(block))
 }
 
 impl Want {
+    /// Who else made what has these labels; `None`: this block did, or they do not say (it was made before doze wrote
+    /// them, or not by doze). The one rule for a start and a reset.
+    pub(super) fn elses(&self, labels: &BTreeMap<String, String>) -> Option<Elses> {
+        let (stack, block) = (labels.get(STACK_LABEL)?, labels.get(BLOCK_LABEL));
+        if *stack != self.stack {
+            return Some(Elses::Stack(stack.clone(), block.cloned()));
+        }
+        let other = block.filter(|b| **b != self.block)?;
+        Some(Elses::Block(other.clone()))
+    }
+
     pub fn new(cfg: &Config, i: &Instance, c: &Container) -> Want {
         let stack = cfg.stack();
         let container = name_of(&stack, &i.name);

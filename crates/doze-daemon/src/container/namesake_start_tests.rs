@@ -124,10 +124,10 @@ const NOT_NOTED: [Row; 7] = [
     ("the other as another stack", (DB, "old"), "", (NO, YES), Has::Container, ""),
 ];
 
-fn row(row: Row) {
+fn row(tag: &str, row: Row) {
     let (what, (src, ran_as), its_note, (me, other), has, after) = row;
     let refused = after == "other";
-    let s = Scratch::new("starttable");
+    let s = Scratch::new(tag);
     project(&s, "other", src, ran_as);
     let p = project(&s, "here", DB, "shop");
     for name in [(other, "other"), (me, "here")] {
@@ -157,12 +157,12 @@ fn row(row: Row) {
 
 #[test]
 fn a_start_takes_nothing_that_is_noted_as_another_folders() {
-    NOTED.into_iter().for_each(row);
+    NOTED.into_iter().for_each(|r| row("startnoted", r));
 }
 
 #[test]
 fn a_container_from_before_notes_is_the_folders_that_started_it_alone() {
-    NOT_NOTED.into_iter().for_each(row);
+    NOT_NOTED.into_iter().for_each(|r| row("startbefore", r));
 }
 
 /// A whole daemon of the second folder, up and down: the first one's container is not started, stopped or put to sleep.
@@ -233,7 +233,7 @@ fn a_link_to_the_folder_has_its_container() {
     assert_eq!(p.blocked(), None);
     write_note(&s, "first");
     assert_eq!(p.blocked(), None);
-    assert!(fake.ops().is_empty(), "{:?}", fake.ops());
+    only_looked(&fake, "through the link");
 }
 
 /// The one that has it may reset it, whoever has come since with its name; the other may not.
@@ -246,4 +246,84 @@ fn a_reset_goes_by_the_same_rule() {
     started(&s, "first");
     assert_eq!(first.not_to_reset(), None);
     assert!(second.not_to_reset().unwrap().contains("first"));
+}
+
+/// Names that run together: what the labels say another block made is not this one's, for a start and for a reset.
+#[test]
+fn what_another_block_made_is_not_taken_for_its_name() {
+    use super::request::{BLOCK_LABEL, STACK_LABEL};
+    let by = |stack: &str, block: &str| serde_json::json!({STACK_LABEL: stack, BLOCK_LABEL: block});
+    let older = serde_json::json!({ STACK_LABEL: "shop" });
+    let none = serde_json::json!({});
+    // The labels, and what the words say of their maker; empty: the start goes on.
+    for (labels, whose) in [
+        (by("sh", "op-db"), "the block op-db of the stack sh"),
+        (by("shop", "d-b"), "the block d-b of this stack"),
+        (serde_json::json!({ STACK_LABEL: "sh" }), "the stack sh"),
+        (by("shop", "db"), ""),
+        (older, ""),
+        (none, ""),
+    ] {
+        for what in ["container", "volume"] {
+            let s = Scratch::new("startclash");
+            let p = project(&s, "here", DB, "shop");
+            let inspect = match what {
+                "container" => made(OURS, "shop-db", &labels),
+                _ => fault("not-found", "no such container: shop-db"),
+            };
+            let all = match what {
+                "volume" => volumes(&[volume("shop-db-data", labels.clone(), &[])]),
+                _ => volumes(&[]),
+            };
+            let lines = [
+                always("container.inspect", &inspect),
+                always("volume.list", &all),
+            ];
+            let fake = start(&s.0, &lines);
+            let why = p.blocked();
+            assert_eq!(why.is_some(), !whose.is_empty(), "{what} {labels}: {why:?}");
+            assert_eq!(p.take().err(), why, "{what} {labels}: one rule");
+            assert_eq!(p.is_anothers(), what == "container" && why.is_some());
+            only_looked(&fake, what);
+            let Some(why) = why else {
+                continue;
+            };
+            assert!(
+                why.contains(whose) && why.contains("another name in"),
+                "{why}"
+            );
+            assert_eq!(
+                why.contains("`stack = \"…\"`"),
+                !whose.contains("this stack"),
+                "{why}"
+            );
+            assert_eq!(noted(&s), "", "not taken");
+            let plan = p.reset_plan(&Default::default(), true);
+            assert_eq!(plan.unwrap_err(), why, "a reset says the same");
+        }
+    }
+}
+
+/// The daemon's end leaves another block's container as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_daemons_end_does_not_stop_another_blocks_container() {
+    let s = Scratch::new("startclashend");
+    let labels = serde_json::json!({ super::request::STACK_LABEL: "sh" });
+    let lines = [
+        always("container.inspect", &made(OURS, "shop-db", &labels)),
+        always("volume.list", &volumes(&[])),
+    ];
+    let fake = start(&s.0, &lines);
+    let (_d, e, p) = daemon(&s.0, DB);
+    for _ in 0..4 {
+        let why = e.wake("db", Cause::Connection).await.unwrap_err();
+        assert!(why.to_string().contains("the stack sh"), "{why}");
+    }
+    assert!(!e.get("db").unwrap().last_error.contains("stopped trying"));
+    super::truth_run::after_look(&p, super::Asked::Off, &|| false)
+        .await
+        .unwrap();
+    e.shutdown().await;
+    super::stop_all_left(std::slice::from_ref(&p)).await;
+    only_looked(&fake, "the end");
 }

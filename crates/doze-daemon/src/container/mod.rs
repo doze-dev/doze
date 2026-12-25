@@ -221,7 +221,7 @@ impl ContainerPlanner {
             return Ok(p);
         }
         // Again: a reset may have had the work until now, and not finished.
-        if let Some(why) = self.blocked() {
+        if let Some(why) = self.uninstalled().or_else(|| self.half_reset()) {
             return Err(why);
         }
         let _first = self.take()?;
@@ -304,7 +304,8 @@ impl ContainerPlanner {
 
 impl Planner for ContainerPlanner {
     /// The containers engine uninstalled on purpose blocks it, and so does a reset of it that is not finished (what
-    /// is left of its data is not data to start on) and another project that has its container: failed with why, never counted as a failure in a row.
+    /// is left of its data is not data to start on) and another project or block that has its container: failed with
+    /// why, never counted as a failure in a row.
     fn blocked(&self) -> Option<String> {
         self.uninstalled()
             .or_else(|| self.half_reset())

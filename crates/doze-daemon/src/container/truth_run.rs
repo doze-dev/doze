@@ -182,15 +182,17 @@ pub(super) fn follow_once(
     true
 }
 
-/// What the engine says of `p`'s container now. One that another project has (`namesake.rs`) is not there: nothing here
+/// What the engine says of `p`'s container now. One that is another's (`namesake.rs`) is not there: nothing here
 /// then puts it to sleep, stops it or takes it up.
 async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
     let p = p.clone();
     tokio::task::spawn_blocking(move || {
-        if p.is_anothers() {
+        if p.is_another_folders() {
             return Ok(Seen::Gone.into());
         }
-        super::engine::look(&p.socket, &p.want.container)
+        let there = super::engine::found(&p.socket, &p.want)?;
+        let its = there.filter(|v| p.want.elses(&v.request.labels).is_none());
+        Ok(Heard::of_view(its.as_ref()))
     })
     .await
     .map_err(|e| e.to_string())?

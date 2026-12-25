@@ -18,11 +18,17 @@
 //! has nothing, so one that was moved keeps what it made; the folder itself under another spelling, or through a symbolic
 //! link, is not another.
 //!
+//! Names of two stacks, or of two blocks of one, can come out the same too: `a` with `b-c`, and `a-b` with `c`. There the
+//! labels tell, and come first ([`Want::elses`]): what they say another block made is never this one's, and a start and a
+//! reset are both refused. What has no such labels is judged as if there were no clash.
+//!
 //! A container from before there were notes: a start of a block leaves its log and its data folder with doze, and a
 //! refused one leaves neither. When only this folder has them it is this one's, when only the other has them it is that
 //! one's, and that is noted. When both have them, both used it, and nothing says who was first: neither is stopped from
 //! starting, as before. When neither has, it is noted as the one's that starts first: a folder that was moved, most often.
 
+use super::request::Elses;
+use super::reset::Has;
 use super::{ContainerPlanner, Want, engine};
 use crate::reset_note;
 use doze_config::{Config, Kind};
@@ -31,7 +37,7 @@ use std::time::Duration;
 
 /// How long the engine may take to say, before a start, whether there is anything to take; past it the start goes on to
 /// `prepare`, which asks again on a thread that may wait.
-const ASKED_WITHIN: Duration = Duration::from_secs(1);
+const ASKED_WITHIN: Duration = Duration::from_millis(250);
 
 /// Whose the container is (the module doc).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,16 +78,25 @@ impl ContainerPlanner {
         }
     }
 
-    /// Why a start is refused: another project has the container, and there is something of it to take. Nothing is asked
-    /// of the engine unless another project has it.
+    /// Why a start is refused: what has the block's names is another block's, or another project has the container and
+    /// there is something of it to take. Nothing is asked once the container was made ready here.
     pub(super) fn taken(&self) -> Option<String> {
-        let Whose::Theirs(o) = self.whose() else {
+        if self.prepared().is_some() {
             return None;
+        }
+        let theirs = match self.whose() {
+            Whose::Theirs(o) => Some(o),
+            _ => None,
         };
-        // Before this start leaves anything that the next look could take for a start of the block.
-        self.note(&o.folder);
-        let there = engine::has_any(&self.socket, &self.want, ASKED_WITHIN).ok()?;
-        there.then(|| self.not_to_start(&o))
+        if let Some(o) = &theirs {
+            // Before this start leaves anything that the next look could take for a start of the block.
+            self.note(&o.folder);
+        }
+        let has = engine::find(&self.socket, &self.want, ASKED_WITHIN).ok()?;
+        self.anothers(&has).or_else(|| {
+            let o = theirs.filter(|_| !has.is_empty())?;
+            Some(self.not_to_start(&o))
+        })
     }
 
     /// Takes the container for this folder, or refuses with why. What it answers is held until the container is made:
@@ -91,13 +106,17 @@ impl ContainerPlanner {
         let dir = path.parent().unwrap_or(Path::new("."));
         // A lock that cannot be had stops nobody's own container.
         let held = std::fs::create_dir_all(dir).and_then(|()| doze_os::fs::lock(&path));
+        let has = engine::find(&self.socket, &self.want, self.says_within)?;
+        if let Some(why) = self.anothers(&has) {
+            return Err(why);
+        }
         let other = match self.whose() {
             Whose::Ours => None,
             Whose::Theirs(o) => Some((o, true)),
             Whose::Unknown(o) => Some((o, false)),
         };
         if let Some((o, theirs)) = other
-            && engine::has_any(&self.socket, &self.want, self.says_within)?
+            && !has.is_empty()
         {
             if theirs {
                 self.note(&o.folder);
@@ -111,9 +130,54 @@ impl ContainerPlanner {
         Ok(held.ok())
     }
 
-    /// Another project has the container: nothing this one does is to stop it, put it to sleep or take it up.
-    pub(super) fn is_anothers(&self) -> bool {
+    /// Another project folder has the container: nothing this one does is to stop it, put it to sleep or take it up.
+    pub(super) fn is_another_folders(&self) -> bool {
         matches!(self.whose(), Whose::Theirs(_))
+    }
+
+    /// The same of what the engine has by the container's name: another block's, or another folder's.
+    pub(super) fn is_anothers(&self) -> bool {
+        let made = |v: &doze_containers_proto::control::ContainerView| {
+            self.want.elses(&v.request.labels).is_some()
+        };
+        self.is_another_folders()
+            || engine::found(&self.socket, &self.want).is_ok_and(|v| v.as_ref().is_some_and(made))
+    }
+
+    /// Why nothing that has the block's names is touched: another block made one of those the engine `has`.
+    pub(super) fn anothers(&self, has: &Has) -> Option<String> {
+        let containers = has
+            .containers
+            .iter()
+            .map(|c| ("container", &c.name, &c.request.labels));
+        let volumes = has.volumes.iter().map(|v| ("volume", &v.name, &v.labels));
+        let its = |name: &String| *name == self.want.container || self.want.volumes.contains(name);
+        containers.chain(volumes).find_map(|(what, name, labels)| {
+            let who = self.want.elses(labels).filter(|_| its(name))?;
+            Some(self.clashes(what, name, &who))
+        })
+    }
+
+    /// `what` (a container, a volume) called `name` is `who`'s, and has a name of this block's.
+    pub(super) fn clashes(&self, what: &str, name: &str, who: &Elses) -> String {
+        let whose = match who {
+            Elses::Stack(s, Some(b)) => format!("the block {b} of the stack {s}"),
+            Elses::Stack(s, None) => format!("the stack {s}"),
+            Elses::Block(b) => format!("the block {b} of this stack"),
+        };
+        let stack = match who {
+            Elses::Stack(..) => "this stack its own `stack = \"…\"`, or ",
+            Elses::Block(_) => "",
+        };
+        let volume = if what == "volume" {
+            " or its volume"
+        } else {
+            ""
+        };
+        format!(
+            "the {what} {name} was made for {whose}, whose names come out the same as this block's, and it stays as it is. Give {stack}this block{volume} another name in {}: it then starts beside the other, empty",
+            self.dir.join("doze.hcl").display()
+        )
     }
 
     fn whose(&self) -> Whose {

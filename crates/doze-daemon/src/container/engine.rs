@@ -118,14 +118,29 @@ pub fn ensure(
     })
 }
 
-/// Whether the engine has the container of `want`, or a volume of it. One that says nothing for `limit` fails.
-pub fn has_any(socket: &Path, want: &Want, limit: std::time::Duration) -> Result<bool, String> {
+/// What the engine has by the names of `want`: its container and its volumes, whoever made them. One that says nothing
+/// for `limit` fails.
+pub(super) fn find(
+    socket: &Path,
+    want: &Want,
+    limit: std::time::Duration,
+) -> Result<super::reset::Has, String> {
     let mut c = connect_within(socket, limit)?;
-    if inspect(&mut c, &want.container)?.is_some() {
-        return Ok(true);
+    let containers = inspect(&mut c, &want.container)?.into_iter().collect();
+    let mut volumes = Vec::new();
+    if !want.volumes.is_empty() {
+        volumes = all_volumes(&mut c)?;
+        volumes.retain(|v| want.volumes.contains(&v.name));
     }
-    let named = |v: &VolumeView| want.volumes.contains(&v.name);
-    Ok(!want.volumes.is_empty() && all_volumes(&mut c)?.iter().any(named))
+    Ok(super::reset::Has {
+        containers,
+        volumes,
+    })
+}
+
+/// The container of the name of `want`, whoever made it.
+pub(super) fn found(socket: &Path, want: &Want) -> Result<Option<ContainerView>, String> {
+    inspect(&mut connect(socket)?, &want.container)
 }
 
 /// The container named `name`, if there is one.
