@@ -84,12 +84,14 @@ impl std::fmt::Display for BindError {
 
 impl Zone {
     /// The zone for a loaded config: joined (the stack's name claimed) when names are on, else a handle that claims
-    /// nothing. Refuses a reserved stack name and one another project holds, as Go did.
+    /// nothing. Refuses a reserved stack name and one another project holds, as Go did, and the shared stack's name
+    /// anywhere but in its own folder, names on or off: another stack of that name would pass for it either way.
     pub fn for_config(cfg: &doze_config::Config) -> Result<Zone, String> {
         let home = PathBuf::from(&cfg.home);
         let stack = cfg.stack();
         let reg = Registry::open(&home, OWNER);
         let project = project_dir(cfg);
+        refuse_shared_name(cfg)?;
         if !cfg.defaults.names {
             return Ok(Zone::new(reg, Addressing::Off, stack, home, project, None));
         }
@@ -430,6 +432,21 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
     }
 }
 
+/// An error when the stack has the shared stack's name and is not the shared stack (`cfg.shared`: its folder is not
+/// the one in the machine's doze home).
+fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
+    use doze_projects::shared;
+    if cfg.shared || cfg.stack() != shared::NAME {
+        return Ok(());
+    }
+    Err(format!(
+        "a stack cannot be called {:?}: that is the stack whose containers every project can use ({}). Set another \
+         stack = \"…\" in this project's doze.hcl",
+        shared::NAME,
+        cfg.shared_dir().display()
+    ))
+}
+
 /// The folder doze.hcl is in, absolute and with symlinks resolved (Go's `projectDir`).
 fn project_dir(cfg: &doze_config::Config) -> String {
     let dir = PathBuf::from(&cfg.dir);
@@ -438,3 +455,8 @@ fn project_dir(cfg: &doze_config::Config) -> String {
         .to_string_lossy()
         .into_owned()
 }
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+#[allow(clippy::unwrap_used)]
+mod tests;

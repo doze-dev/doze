@@ -15,14 +15,16 @@
 //! never the last one heard while it runs.
 
 use super::ContainerPlanner;
-use super::truth::{self, Asked, Fix, Seen};
+use super::truth::{self, Asked, Fix, Heard, Seen};
 use doze_containers_proto::control::EventKind;
+use doze_engine::State;
 use doze_engine::events::Cause;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::JoinSet;
 
 /// The wait before the first redial, doubled up to [`REDIAL_MAX`].
 const REDIAL: Duration = Duration::from_secs(1);
@@ -40,7 +42,7 @@ pub fn follow(
         .map(|p| (p.want.container.clone(), p.clone()))
         .collect();
     let names: BTreeSet<String> = planners.keys().cloned().collect();
-    let (tx, mut rx) = unbounded_channel::<String>();
+    let (tx, rx) = unbounded_channel::<String>();
     let (told, heard) = (engine.clone(), all.to_vec());
     std::thread::Builder::new()
         .name("engine-truth".into())
@@ -48,20 +50,68 @@ pub fn follow(
         .spawn(move || watch(&socket, &names, &tx, |seen| hear_all(&told, &heard, seen)))
         .ok()?;
     let engine = engine.clone();
-    Some(tokio::spawn(async move {
-        while let Some(first) = rx.recv().await {
-            // A burst of events is one look each.
-            let mut due = BTreeSet::from([first]);
-            while let Ok(n) = rx.try_recv() {
-                due.insert(n);
-            }
-            for n in due {
-                if let Some(p) = planners.get(&n) {
-                    settle(&engine, p).await;
+    Some(tokio::spawn(settle_all(engine, planners, rx)))
+}
+
+/// Settles each container `rx` names, until nobody names one any more. They are looked at here, in turn, and brought
+/// together each on a task of its own: an adoption lasts until its container is ready, and the others do not wait for it.
+pub(super) async fn settle_all(
+    engine: doze_engine::Engine,
+    planners: BTreeMap<String, Arc<ContainerPlanner>>,
+    mut rx: UnboundedReceiver<String>,
+) {
+    let mut bringing = Bringing::default();
+    loop {
+        tokio::select! {
+            first = rx.recv() => {
+                let Some(first) = first else {
+                    return;
+                };
+                // A burst of events is one look each.
+                let mut due = BTreeSet::from([first]);
+                while let Ok(n) = rx.try_recv() {
+                    due.insert(n);
+                }
+                for p in due.iter().filter_map(|n| planners.get(n)) {
+                    hear(&engine, p).await;
+                    bringing.begin(&engine, p);
                 }
             }
+            Some(over) = bringing.tasks.join_next_with_id() => {
+                let id = over.map_or_else(|e| e.id(), |(id, ())| id);
+                bringing.end(&engine, id);
+            }
         }
-    }))
+    }
+}
+
+/// The containers being brought together with their instances: one task for each at a time.
+#[derive(Default)]
+pub(super) struct Bringing {
+    pub(super) tasks: JoinSet<()>,
+    /// By task: its container, and whether it was named again meanwhile.
+    held: BTreeMap<tokio::task::Id, (Arc<ContainerPlanner>, bool)>,
+}
+
+impl Bringing {
+    pub(super) fn begin(&mut self, engine: &doze_engine::Engine, p: &Arc<ContainerPlanner>) {
+        if let Some((_, again)) = self.held.values_mut().find(|(q, _)| Arc::ptr_eq(p, q)) {
+            *again = true;
+            return;
+        }
+        let (e, q) = (engine.clone(), p.clone());
+        let task = self
+            .tasks
+            .spawn(async move { bring(&e, &q, q.seen()).await });
+        self.held.insert(task.id(), (p.clone(), false));
+    }
+
+    /// Task `id` is over: once more, on what is heard by now, when its container was named meanwhile.
+    pub(super) fn end(&mut self, engine: &doze_engine::Engine, id: tokio::task::Id) {
+        if let Some((p, true)) = self.held.remove(&id) {
+            self.begin(engine, &p);
+        }
+    }
 }
 
 /// Dials, follows, and dials again after a wait that grows while the engine does not run, until the task is gone.
@@ -132,21 +182,19 @@ pub(super) fn follow_once(
     true
 }
 
-/// What the engine has `p`'s container doing now.
-async fn look(p: &ContainerPlanner) -> Result<Seen, String> {
+/// What the engine says of `p`'s container now.
+async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
     let (socket, name) = (p.socket.clone(), p.want.container.clone());
     tokio::task::spawn_blocking(move || super::engine::look(&socket, &name))
         .await
         .map_err(|e| e.to_string())?
 }
 
-/// One container's two pictures brought together (`truth::reconcile`), looked at afresh: the event only says when.
-async fn settle(engine: &doze_engine::Engine, p: &ContainerPlanner) {
-    let seen = look(p).await.unwrap_or(Seen::Unknown);
-    if p.heard(seen) {
+/// Looks at one container afresh (an event only says when), and has the stack say what it is.
+async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
+    if p.heard(look(p).await.unwrap_or_default()) {
         engine.nudge();
     }
-    bring(engine, p, seen).await;
 }
 
 /// Before the stack decides anything about `block` (a verb, a connection at its front): its instance brought to
@@ -162,21 +210,25 @@ pub async fn align(
         return;
     };
     if fresh && doze_containers_client::daemon_runs(&p.socket) {
-        settle(engine, p).await;
-    } else {
-        bring(engine, p, p.seen()).await;
+        hear(engine, p).await;
     }
+    bring(engine, p, p.seen()).await;
 }
 
 /// The instance of `p` brought to `seen` (`truth::reconcile`).
 async fn bring(engine: &doze_engine::Engine, p: &ContainerPlanner, seen: Seen) {
     let block = &p.want.block;
+    // Before anything is looked at: what is seen from here on is of this run, or of none.
+    let run = engine.run_of(block);
     let Some(inst) = engine.get(block) else {
         return;
     };
     let fix = truth::reconcile(inst.state, inst.off, seen);
     if fix == Fix::Nothing {
         return;
+    }
+    if fix == Fix::SleepHere {
+        return sleep_here(engine, p, run, inst.state).await;
     }
     crate::say::say(format_args!(
         "container {block}: the stack has it {}, the engine {seen:?}: {fix:?}",
@@ -187,7 +239,43 @@ async fn bring(engine: &doze_engine::Engine, p: &ContainerPlanner, seen: Seen) {
     }
 }
 
-/// Does `fix`. An adoption that fails puts the container to sleep in the engine instead.
+/// The container was last heard asleep and its instance runs: `run` is stopped, if that is still so. A phase takes a
+/// moment to be heard, so the sleep may be of the run before (its container woke since), or the run may be on its way
+/// out already (its own stop put the container to sleep). A connection comes in both, and acting on what was heard
+/// stopped the very start that connection was waiting for. A run that is starting, or late and still setting itself up, is
+/// up by the same look, and is left too.
+async fn sleep_here(
+    engine: &doze_engine::Engine,
+    p: &ContainerPlanner,
+    run: Option<u64>,
+    state: doze_engine::State,
+) {
+    let block = &p.want.block;
+    let Some(run) = run else {
+        return;
+    };
+    let Ok(heard) = look(p).await else {
+        return;
+    };
+    let now = heard.seen;
+    if p.heard(heard) {
+        engine.nudge();
+    }
+    if !matches!(now, Seen::Asleep | Seen::Halted) || engine.run_of(block) != Some(run) {
+        return;
+    }
+    crate::say::say(format_args!(
+        "container {block}: the stack has it {}, the engine {now:?}: {:?}",
+        state.as_str(),
+        Fix::SleepHere
+    ));
+    if let Err(e) = engine.stop_run(block, run, Cause::None).await {
+        crate::say::say(format_args!("container {block}: {e}"));
+    }
+}
+
+/// Does `fix`. An adoption that fails puts the container to sleep in the engine instead, but never one that is still
+/// starting or is late: stopped while it sets itself up, a database would come up the next time with half its data.
 pub(super) async fn apply(
     engine: &doze_engine::Engine,
     p: &ContainerPlanner,
@@ -200,11 +288,16 @@ pub(super) async fn apply(
             .map_err(|e| e.to_string())?
     };
     match fix {
-        Fix::Nothing => Ok(()),
+        // Only of the run that was looked at ([`sleep_here`]).
+        Fix::Nothing | Fix::SleepHere => Ok(()),
         // Most often a connection to the port the engine publishes it on woke it.
         Fix::Adopt => match engine.wake(&p.want.block, Cause::Connection).await {
             Ok(_) => Ok(()),
             Err(e) => {
+                let seen = look(p).await.unwrap_or_default().seen;
+                if matches!(seen, Seen::Starting | Seen::Late | Seen::Unknown) {
+                    return Err(format!("it is not ready ({e}); it is left to run"));
+                }
                 there(sleep_there).await?;
                 Err(format!(
                     "the stack could not take it up ({e}); it was put to sleep in the engine"
@@ -213,21 +306,19 @@ pub(super) async fn apply(
         },
         Fix::SleepThere => there(sleep_there).await,
         Fix::StopThere => there(super::engine::stop_if_up).await,
-        Fix::SleepHere => engine
-            .stop(&p.want.block, Cause::None)
-            .await
-            .map_err(|e| e.to_string()),
     }
 }
 
 fn sleep_there(socket: &Path, name: &str) -> Result<(), String> {
-    super::run::sleep_it(socket, name, super::STOP_GRACE_SECS)
+    super::run::sleep_it(socket, name)
 }
 
 /// Once the stack has done `asked` to `block`: the engine is looked at, told what it must still be (the container
 /// asleep, or stopped), and looked at again. Why it is not, when it is not. With no engine running nothing of it
-/// runs, and nothing is asked (a dial would start the engine).
+/// runs, and nothing is asked (a dial would start the engine). One a connection has woken since, through the stack, is
+/// left awake: it slept, and somebody waits for it.
 pub async fn after_verb(
+    engine: &doze_engine::Engine,
     all: &[Arc<ContainerPlanner>],
     block: &str,
     asked: Asked,
@@ -238,16 +329,26 @@ pub async fn after_verb(
     if !doze_containers_client::daemon_runs(&p.socket) {
         return Ok(());
     }
-    after_look(p, asked).await
+    let woken = || {
+        engine
+            .get(block)
+            .is_some_and(|i| i.state.running() || i.state == State::Booting)
+    };
+    after_look(p, asked, &woken).await
 }
 
 /// [`after_verb`] past its look at whether the engine runs (the tests' seam: the scripted engine holds no lock).
-pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(), String> {
+/// `woken`: whether the stack itself has the container up, or is waking it.
+pub(super) async fn after_look(
+    p: &ContainerPlanner,
+    asked: Asked,
+    woken: &(dyn Fn() -> bool + Sync),
+) -> Result<(), String> {
     let name = &p.want.container;
     let first = look(p).await?;
+    let fix = truth::after(asked, first.seen);
     p.heard(first);
-    let fix = truth::after(asked, first);
-    if fix == Fix::Nothing {
+    if fix == Fix::Nothing || asked == Asked::Sleep && woken() {
         return Ok(());
     }
     let (socket, n) = (p.socket.clone(), name.clone());
@@ -257,10 +358,12 @@ pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(),
     })
     .await
     .map_err(|e| e.to_string())?;
-    let seen = look(p).await?;
-    p.heard(seen);
+    let last = look(p).await?;
+    let seen = last.seen;
+    p.heard(last);
     match (done, truth::after(asked, seen)) {
         (Ok(()), Fix::Nothing) => Ok(()),
+        (Ok(()), _) if asked == Asked::Sleep && woken() => Ok(()),
         (Err(e), _) => Err(format!(
             "{name} is still {} in the containers engine: {e}",
             word(seen)
@@ -275,7 +378,7 @@ pub(super) async fn after_look(p: &ContainerPlanner, asked: Asked) -> Result<(),
 
 fn word(seen: Seen) -> &'static str {
     match seen {
-        Seen::Awake => "awake",
+        Seen::Starting | Seen::Awake | Seen::Late => "awake",
         Seen::Asleep => "asleep",
         Seen::Stopped | Seen::Halted | Seen::Gone => "stopped",
         Seen::Unknown => "unknown",

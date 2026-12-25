@@ -31,6 +31,7 @@ mod model;
 mod natural;
 mod note;
 mod reach;
+mod reset;
 mod rows;
 mod runs;
 mod series;
@@ -62,13 +63,14 @@ pub use health::{Check, Unwell, unwell, worst};
 pub use journal::{Cause, Event, EventKind, cause_words, sentence};
 pub use level::{LogLevel, level, rank};
 pub use look::{Look, Tone, awake_now, in_use, look, state_rank, switch_on, troubled};
-pub use model::{HeldBy, Holder, Instance, Kind, Outcome, Snapshot, State, TaskRecord};
+pub use model::{HeldBy, Holder, Instance, Kind, Outcome, Snapshot, State, TaskRecord, url_shown};
 pub use natural::natural_cmp;
 pub use note::{Said, first_line, note};
 pub use reach::{
     Known, Need, Reach, address, address_of, connections, first_unmet, holder_named, mem, needs,
     reach, runs, short_run,
 };
+pub use reset::{Reset, ResetItem};
 pub use rows::{Group, Row, SortBy, Tally, rows, tally, tree_order};
 pub use runs::{Run, run_history};
 pub use series::{

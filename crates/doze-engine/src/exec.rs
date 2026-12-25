@@ -5,7 +5,7 @@
 
 use crate::logs::RunLog;
 use crate::pidfile::Pids;
-use crate::ready::{self, NotReady};
+use crate::ready::{self, NotReady, Readiness};
 use doze_module_proto::msg::run::{Plan, Process, StopHow};
 use doze_os::tree::Tree;
 use std::future::Future;
@@ -26,6 +26,8 @@ pub struct Unit {
     killed: Vec<Killed>,
     /// The health channels of its processes with `notify`, until the engine takes them to read.
     notify: Vec<crate::health::Channel>,
+    /// It runs, but its owner says it was not ready in its time, and what was missing.
+    late: Option<String>,
 }
 
 /// The start order: each process after the ones it names; an unknown name or a cycle is an error (Go's `orderSpecs`,
@@ -163,18 +165,21 @@ pub async fn start(
     budget: Duration,
     pids: Option<&Pids>,
 ) -> Result<Unit, StartError> {
-    start_granted(plan, log, budget, pids, None).await
+    start_granted(plan, log, budget, pids, None, None).await
 }
 
 /// [`start`], told the loopback port the engine granted the plan (its endpoint's `127.0.0.1:N`): with `$PORT`, the
 /// only port whose loss makes [`StartError::lost_port`]. Ports the process's arguments merely name (a dependency's
 /// `--db 127.0.0.1:5432`) are not the engine's grant and are never "lost" (#190).
+/// `owner` says when its process is ready in place of its check, for a plan of one whose readiness something else owns:
+/// one that is late then is not stopped, and the unit says so ([`Unit::late`]).
 pub async fn start_granted(
     plan: &Plan,
     log: &RunLog,
     budget: Duration,
     pids: Option<&Pids>,
     granted: Option<u16>,
+    owner: Option<&dyn Readiness>,
 ) -> Result<Unit, StartError> {
     let ordered = order(plan)?;
     if ordered.is_empty() {
@@ -186,6 +191,7 @@ pub async fn start_granted(
         pids: pids.cloned(),
         killed: Vec::new(),
         notify: Vec::new(),
+        late: None,
     };
     let several = ordered.len() > 1;
     for p in ordered {
@@ -203,11 +209,15 @@ pub async fn start_granted(
         if let Some(rec) = pids {
             rec.write_records(&unit.records());
         }
-        match gate(&mut unit, p, log, budget, pids).await {
+        match gate(&mut unit, p, log, budget, pids, owner).await {
             Ok(()) => {}
             Err(Gate::Failed(e)) => {
                 unit.stop(Grace::Declared).await;
                 return Err(e);
+            }
+            // Left to run: it may be in the middle of setting itself up.
+            Err(Gate::NotReady(e @ NotReady::Late(_))) if !several => {
+                unit.late = Some(not_ready(&p.name, &e, "", log));
             }
             Err(Gate::NotReady(e)) => {
                 // Asked before the stop, while the app is still up to be looked at (Go's order).
@@ -217,7 +227,7 @@ pub async fn start_granted(
                 unit.stop(Grace::Declared).await;
                 return Err(StartError {
                     message: not_ready(&p.name, &e, &hint, log),
-                    timeout: matches!(e, NotReady::Timeout(_)),
+                    timeout: e.timed_out(),
                     lost_port: lost_port(p, &e, granted),
                 });
             }
@@ -239,6 +249,7 @@ async fn gate(
     log: &RunLog,
     budget: Duration,
     pids: Option<&Pids>,
+    owner: Option<&dyn Readiness>,
 ) -> Result<(), Gate> {
     let Some((_, tree)) = unit.procs.last_mut() else {
         return Err(Gate::Failed(StartError::from(
@@ -246,7 +257,7 @@ async fn gate(
         )));
     };
     let alive = || matches!(tree.running(), Ok(true));
-    ready::wait_ready(p.ready.as_ref(), budget, Some(log), pids, alive)
+    ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive)
         .await
         .map_err(Gate::NotReady)?;
     for hook in &p.hooks {
@@ -258,7 +269,11 @@ async fn gate(
 }
 
 fn not_ready(name: &str, e: &NotReady, hint: &str, log: &RunLog) -> String {
-    let mut msg = format!("{name} not ready: {e}");
+    let mut msg = match e {
+        // Its owner's own sentence, which begins `not ready within`.
+        NotReady::Late(why) => format!("{name} {why}"),
+        _ => format!("{name} not ready: {e}"),
+    };
     if !hint.is_empty() {
         msg.push_str(". ");
         msg.push_str(hint);
@@ -347,6 +362,11 @@ impl Unit {
                 })
             })
             .collect()
+    }
+
+    /// What was missing, when it runs but was not ready in its time.
+    pub fn late(&self) -> Option<&str> {
+        self.late.as_deref()
     }
 
     /// The pids of every process, for the pidfile sweep.

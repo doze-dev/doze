@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 
 pub trait Host {
-    /// The environment (`DOZE_HOME`, `DOZE_ZONE`, `DOZE_VAR_<name>`, and `env(…)` in expressions).
+    /// The environment (`DOZE_HOME`, `DOZE_ZONE`, `DOZE_VAR_<name>`, and `env(…)` in expressions, which reads
+    /// the project's `.env` after it: [`crate::dotenv`]).
     fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup;
     /// One environment variable.
     fn env(&self, name: &str) -> Option<String> {
@@ -15,6 +16,14 @@ pub trait Host {
     fn cwd(&self) -> PathBuf;
     /// The user's home folder (Go's `os.UserHomeDir`).
     fn home_dir(&self) -> Option<PathBuf>;
+    /// The machine's doze home: `$DOZE_HOME`, else the platform's place. The shared stack is in it, whatever a stack's
+    /// own `home` says ([`Config::machine_home`](crate::Config)).
+    fn doze_home(&self) -> Option<PathBuf> {
+        match self.env("DOZE_HOME").filter(|h| !h.is_empty()) {
+            Some(home) => Some(PathBuf::from(home)),
+            None => self.home_dir().map(|home| home.join(".doze")),
+        }
+    }
     /// doze-names' `ValidDomain`: the reason `host` is not a domain name an app may declare.
     fn valid_domain(&self, host: &str) -> Result<(), String>;
     /// doze-names' `RouteDomain`: the name a wildcard (`*.x`) is routed under.
@@ -75,6 +84,9 @@ impl Host for OsHost<'_> {
     }
     fn home_dir(&self) -> Option<PathBuf> {
         std::env::home_dir()
+    }
+    fn doze_home(&self) -> Option<PathBuf> {
+        doze_projects::home().ok()
     }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         self.domains.valid_domain(host)

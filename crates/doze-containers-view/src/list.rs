@@ -29,6 +29,12 @@ pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Op
             .to_owned(),
         ),
         ContainerPhase::Dozing => Some("frozen · wakes at once".to_owned()),
+        ContainerPhase::Running if crate::container::is_starting(c) => {
+            c.ready.as_ref().map(|r| format!("waiting for {}", r.probe))
+        }
+        ContainerPhase::Running if crate::container::late(c).is_some() => {
+            crate::container::late(c).map(str::to_owned)
+        }
         ContainerPhase::Running => just_woke(c, now_ms).or_else(|| awake_reason(c, now_ms)),
         ContainerPhase::Exited => {
             let by = who::stopped_by(c, &Invocation::DOZE).or_else(|| {

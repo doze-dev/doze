@@ -7,18 +7,63 @@ use crate::error::Error;
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::stack::{Kind, PlanCtx, Planned, Service};
+use std::future::Future;
+use std::time::Instant;
 
-/// Start `boot` of a planned `svc` that its planner says cannot begin ([`crate::Planner::blocked`]): failed with the
-/// reason, not counted toward its brakes. `None`: it may start.
+/// Start `boot` of `svc`, of any kind, that the engine's host bars ([`crate::bar`]) or its planner says cannot begin
+/// ([`crate::Planner::blocked`]): failed with the reason, not counted toward its brakes. `None`: it may start.
 pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
-    let Kind::Planned(p) = &svc.kind else {
-        return None;
+    let planner = || match &svc.kind {
+        Kind::Planned(p) => p.blocked(),
+        _ => None,
     };
-    let why = p.blocked()?;
+    let why = svc.shown.text(e.barred(&svc.name).or_else(planner)?);
     tracing::info!("\"{}\" cannot start: {why}", svc.name);
     let fx = e.update(|c| c.m.boot_blocked(&svc.name, boot, &why, Now::current()));
     e.run(fx);
     Some(Error::Failed(why))
+}
+
+/// Start `run.0`, whose unit is `run.1`, is late with `why`: the machine hears it, and then whatever its owner says of it
+/// until it is ready after all or runs no longer. What the waiters are answered.
+pub(super) fn left_late(
+    e: &Engine,
+    svc: &Service,
+    run: (u64, u64),
+    why: String,
+    (started, ended): (Instant, impl Future<Output = ()> + Send + 'static),
+) -> Error {
+    let (boot, generation) = run;
+    let fx = e.update(|c| {
+        c.m.boot_late(&svc.name, boot, &why, started.elapsed(), Now::current())
+    });
+    e.run(fx);
+    let (e, svc) = (e.clone(), svc.clone());
+    tokio::spawn(async move {
+        let Kind::Planned(p) = &svc.kind else {
+            return;
+        };
+        let Some(owner) = p.readiness() else {
+            return;
+        };
+        let mut known = None;
+        tokio::pin!(ended);
+        loop {
+            let said = tokio::select! {
+                () = &mut ended => return,
+                said = owner.late_now(known.clone()) => said,
+            };
+            let Some(said) = said else {
+                break;
+            };
+            e.update(|c| c.m.late_said(&svc.name, generation, &said, Now::current()));
+            known = Some(said);
+        }
+        let took = started.elapsed();
+        let fx = e.update(|c| c.m.late_ready(&svc.name, generation, took, Now::current()));
+        e.run(fx);
+    });
+    Error::Timeout(why)
 }
 
 /// The plan made and its processes started and ready: made again, planned afresh, when the port the engine chose was
@@ -30,6 +75,10 @@ pub(super) async fn launch(
     ctx: &PlanCtx,
 ) -> Result<(Planned, RunLog, crate::pidfile::Pids, crate::exec::Unit), Error> {
     let mut lost = 0;
+    let owner = match &svc.kind {
+        Kind::Planned(p) => p.readiness(),
+        _ => None,
+    };
     loop {
         let (planned, log) = prepare(e, svc, ctx).await?;
         let pids = e.pids(&svc.name);
@@ -45,6 +94,7 @@ pub(super) async fn launch(
             planned.ready_within,
             Some(&pids),
             granted,
+            owner,
         );
         match started.await {
             Ok(u) => return Ok((planned, log, pids, u)),

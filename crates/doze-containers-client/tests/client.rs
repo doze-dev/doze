@@ -212,3 +212,31 @@ fn files_are_listed_and_read_and_an_older_engine_and_a_sleeping_vm_are_told_apar
         r#"{"id":4,"op":"container.files","container":"web","path":"/","wake":true}"#
     );
 }
+
+/// An engine that takes the connection, or a request, and never says a word fails the call in the time given; without
+/// a limit it is waited for.
+#[test]
+fn an_engine_that_says_nothing_fails_the_call_in_time() {
+    let path = socket("silent");
+    let listener = UnixListener::bind(&path).unwrap();
+    let limit = std::time::Duration::from_millis(150);
+    let from = std::time::Instant::now();
+    let err = Client::connect_within(&path, "test", "0", limit).unwrap_err();
+    assert!(
+        err.to_string().contains("it said nothing for 150ms"),
+        "{err}"
+    );
+    drop(listener.accept().unwrap());
+    let greets = std::thread::spawn(move || {
+        let (mut c, _) = listener.accept().unwrap();
+        c.write_all(b"{\"hello\":{\"proto\":1,\"version\":\"0.9.1\"}}\n")
+            .unwrap();
+        c
+    });
+    let mut client = Client::connect_within(&path, "test", "0", limit).unwrap();
+    let _open = greets.join().unwrap();
+    let fault = client.call(Op::VolumeList).unwrap_err();
+    assert!(fault.message.contains("it said nothing"), "{fault:?}");
+    assert!(client.is_lost(), "what it asked for may be done yet");
+    assert!(from.elapsed().as_secs() < 5, "{:?}", from.elapsed());
+}

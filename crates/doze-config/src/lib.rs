@@ -7,9 +7,9 @@
 //!
 //! The pipeline, in Go's order: files ([`files`]), old forms and the root schema ([`kinds`]),
 //! overrides (`overrides`), variables and locals ([`vars`]), defaults and tls (`defaults`),
-//! module and app blocks declared (`instance`, `foreach`), services and tasks declared
-//! (`runnable`), bodies decoded in dependency order (`order`, `deps`, [`command`],
-//! `module_body`, `shape`), cycles (`cycles`), outputs, warnings (`lint`), and the checks
+//! module and app blocks declared (`instance`, `foreach`), services, tasks and containers declared
+//! (`runnable`), shared containers asked for ([`uses`]), bodies decoded in dependency order (`order`,
+//! `deps`, [`command`], `module_body`, `shape`), cycles (`cycles`), outputs, warnings (`lint`), and the checks
 //! across the stack ([`validate`]).
 
 mod attrs;
@@ -20,6 +20,7 @@ pub mod container_vm;
 mod cycles;
 mod defaults;
 mod deps;
+pub mod dotenv;
 pub mod error;
 mod eval;
 pub mod files;
@@ -42,6 +43,7 @@ mod order;
 mod override_expr;
 mod overrides;
 pub mod paths;
+pub mod per_stack;
 pub mod ports;
 pub mod protocol;
 pub mod psl;
@@ -53,17 +55,25 @@ mod runnable;
 pub mod runspec;
 mod secrets;
 mod shape;
+pub mod shares;
+pub mod shown;
 pub mod stack;
+mod stand_in;
+pub mod unset;
+pub mod url;
+pub mod uses;
 pub mod validate;
 pub mod vars;
 pub mod version;
 
 pub use attrs::{instance_addr, join_host_port, split_host_port};
 pub use error::{Error, Fault};
-pub use fingerprint::BlockPrint;
+pub use fingerprint::{BlockPrint, differing};
 pub use foreach::MAX_COUNT;
 pub use host::{DomainChecks, Host, OsHost};
 pub use load::{Options, load, load_shape, parse};
 pub use model::{Config, Instance, Kind, Ref, Spec};
 pub use modules::{ModuleInfo, Modules, NoModules};
+pub use shares::{Joined, NoShares, Shares, Who};
+pub use shown::Shown;
 pub use stack::{Wiring, ca_env, to_stack};

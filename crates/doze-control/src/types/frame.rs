@@ -60,6 +60,9 @@ pub struct Frame {
     pub snapshot: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<InstanceView>,
+    /// On an instances frame: doze.hcl was read again without a restart, then (Rust daemon, additive).
+    #[serde(skip_serializing_if = "Timestamp::is_zero")]
+    pub reread: Timestamp,
     /// Instances gone since the last instances frame.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
@@ -100,6 +103,9 @@ pub struct Response {
     /// When the daemon read doze.hcl. Go's `omitzero`.
     #[serde(skip_serializing_if = "Timestamp::is_zero")]
     pub loaded: Timestamp,
+    /// When it last read doze.hcl again without a restart (the `reread` op; Rust daemon, additive).
+    #[serde(skip_serializing_if = "Timestamp::is_zero")]
+    pub reread: Timestamp,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<InstanceView>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -131,6 +137,9 @@ pub struct Response {
     /// The `children` op's page (Rust daemon, additive).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub children: Option<super::blocks::ChildrenView>,
+    /// The `resetplan` op's answer, and what `reset` of a container did (Rust daemon, additive).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reset: Option<super::reset::ResetView>,
     /// An `admin` form's failure: the field it is about, for the form to mark (Rust daemon, additive).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub field: String,

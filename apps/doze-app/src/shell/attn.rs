@@ -161,8 +161,9 @@ pub(crate) fn items_now(
     let mut out = Vec::new();
     for st in stacks {
         let missing = doze_desk::library::missing_files(&st.dir);
-        // The newest of doze.hcl, *.doze.hcl and *.auto.doze.vars (Go's config stamp).
-        let mtime = crate::facts::stamp(std::path::Path::new(&st.dir)).map(|s| s.0);
+        // The newest of the config's files.
+        let last = crate::facts::stamp(std::path::Path::new(&st.dir));
+        let mtime = last.map(|s| s.saved);
         // A running stack's doze.hcl that does not load is the item; "changed" only when it loads (Go).
         let file = std::path::Path::new(&st.dir).join("doze.hcl");
         let config = m
@@ -170,8 +171,8 @@ pub(crate) fn items_now(
             .get(&st.dir)
             .filter(|_| st.running)
             .map(|err| doze_desk::overview::config_error(&file, err, mtime, now));
-        let changed = mtime
-            .and_then(|t| doze_desk::overview::config_changed(t, st.loaded, now))
+        let changed = last
+            .and_then(|s| doze_desk::overview::config_changed(s.what, s.saved, st.read_at(), now))
             .filter(|_| config.is_none() && !m.checking.contains(&st.dir));
         let f = StackFacts {
             failed: failed.get(&*st.key.dir().to_string_lossy()),

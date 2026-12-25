@@ -303,6 +303,10 @@ fn sentence(c: &ContainerView, a: &About<'_>) -> String {
             "Frozen in place while idle: it still holds its memory, and a connection thaws it at once."
                 .to_owned()
         }
+        ContainerPhase::Running if container::is_starting(c) => format!(
+            "Starting: {}.",
+            list::reason(c, a.engine, a.now_ms).unwrap_or_default()
+        ),
         ContainerPhase::Running => {
             let up = c
                 .started_ms

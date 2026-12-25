@@ -158,7 +158,7 @@ fn prepare(
 
 /// What the front says of an instance it has just opened: where it listens, and the console link at the port its listener got
 /// (not the planned one when that was taken).
-fn opened_labels(
+pub(crate) fn opened_labels(
     l: &mut crate::Labels,
     inst: &Instance,
     grant: Option<&crate::planners::Grant>,
@@ -214,7 +214,7 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
         Ok(c) => c,
         Err(err) => return failed(err, ""),
     };
-    if let Err(err) = e.add(p.service) {
+    if let Err(err) = e.add_declared(p.service, doze_config::stack::node(&p.inst)) {
         return failed(err.to_string(), "");
     }
     crate::write(&d.inner.labels).insert(name.clone(), p.labels.clone());
@@ -366,5 +366,14 @@ impl Live {
 
     pub(crate) fn version(&self) -> &str {
         &self.version
+    }
+
+    /// What is read before this process's environment.
+    pub(crate) fn env(&self) -> &BTreeMap<String, String> {
+        &self.env
+    }
+
+    pub(crate) fn front(&self) -> &Front {
+        &self.front
     }
 }

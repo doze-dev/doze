@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use doze_display::{self as words, Instance, Kind, Snapshot};
 
-use super::commands::{filter_rows, page, verb_on, with_text};
+use super::commands::{filter_rows, page, verb_on, with_address};
 use super::instance::instance_commands;
 use super::stack::{app_commands, stack_commands};
 use super::verbs::{alias, stack_tone};
@@ -383,14 +383,14 @@ fn acts_of(_st: &StackView, s: Svc<'_>, key: &str) -> Vec<Act> {
     if !line.is_empty() {
         acts.push(Act {
             label: "copy URL",
-            doing: with_text(DoKind::Copy, key, line, n),
+            doing: with_address(DoKind::Copy, key, line, v),
         });
     }
     let url = first_of(&[s.https, web_url(v)]);
     if !url.is_empty() {
         acts.push(Act {
             label: "open",
-            doing: with_text(DoKind::Open, key, url, n),
+            doing: with_address(DoKind::Open, key, url, v),
         });
     }
     if words::awake_now(v) {

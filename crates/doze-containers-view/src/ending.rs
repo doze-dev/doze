@@ -147,7 +147,7 @@ pub fn word(c: &ContainerView) -> &'static str {
 /// The state word of `c` where an exit is said by how it ended: [`ending`], else [`crate::container::state_word`].
 #[must_use]
 pub fn state(c: &ContainerView) -> String {
-    ending(c).unwrap_or_else(|| crate::container::state_word(c.phase).to_owned())
+    ending(c).unwrap_or_else(|| crate::container::state(c).to_owned())
 }
 
 #[cfg(test)]

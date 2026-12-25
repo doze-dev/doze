@@ -37,7 +37,8 @@ impl Engine {
             };
             self.wake(&n, Cause::Command).await?;
             let ctx = self.ctx_for(&n);
-            let fail = |e: String| Error::Failed(format!("syncing \"{n}\": {e}"));
+            let shown = self.shown(&n);
+            let fail = |e: String| Error::Failed(shown.text(format!("syncing \"{n}\": {e}")));
             if let Err(e) = s.converge(&ctx).await {
                 crate::converge::clear(&ctx.data_dir);
                 return Err(fail(e));
@@ -72,7 +73,8 @@ impl Engine {
             let desired = s
                 .objects(&self.ctx_for(&n))
                 .await
-                .map_err(|e| Error::Failed(format!("planning \"{n}\": {e}")))?;
+                .map_err(|e| self.shown(&n).text(format!("planning \"{n}\": {e}")))
+                .map_err(Error::Failed)?;
             let changes = applied::diff(st.objects(&n), &desired);
             if !changes.is_empty() {
                 out.push((n.clone(), changes));

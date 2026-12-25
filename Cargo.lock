@@ -1782,6 +1782,8 @@ dependencies = [
  "doze-logstore",
  "doze-module-proto",
  "doze-names",
+ "doze-os",
+ "doze-projects",
  "hcl-edit",
  "hex",
  "psl",
@@ -1888,6 +1890,7 @@ dependencies = [
  "doze-os",
  "doze-projects",
  "doze-runspec",
+ "getrandom 0.3.4",
  "hex",
  "p256",
  "rcgen",
@@ -1914,6 +1917,7 @@ dependencies = [
  "doze-containers-tui",
  "doze-containers-view",
  "doze-control",
+ "doze-detect",
  "doze-display",
  "doze-doctor",
  "doze-hcl",
@@ -1933,8 +1937,10 @@ dependencies = [
 name = "doze-detect"
 version = "0.0.0"
 dependencies = [
+ "doze-config",
  "doze-hcl",
  "doze-module-proto",
+ "doze-os",
  "regex",
  "serde_json",
  "yaml-rust2",

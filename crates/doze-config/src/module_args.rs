@@ -71,7 +71,7 @@ impl Part<'_> {
 
 struct Check<'x, 'y> {
     ctx: &'x Context<'y>,
-    /// The shape pass: what a module, app, service or task publishes is a stand-in there, not its real value.
+    /// The shape pass: what another block publishes (any [`crate::model::Kind`]) is a stand-in there, not its real value.
     stand_ins: bool,
     ds: Diagnostics,
 }
@@ -245,7 +245,10 @@ impl Check<'_, '_> {
     }
 
     fn value(&mut self, part: Part<'_>, name: &str, ty: &Type, expr: &hcl_edit::expr::Expression) {
-        if matches!(ty, Type::Any) || self.stand_in(expr, part.src) {
+        if matches!(ty, Type::Any)
+            || self.stand_in(expr, part.src)
+            || crate::stand_in::reads_one(expr, part.src, self.ctx)
+        {
             return;
         }
         let (v, ds) = crate::eval::eval_expr(expr, part.src, part.file, self.ctx);
@@ -266,12 +269,9 @@ impl Check<'_, '_> {
     /// Whether `expr` reads something the shape pass can only stand in for.
     fn stand_in(&self, expr: &hcl_edit::expr::Expression, src: &Source) -> bool {
         self.stand_ins
-            && variables(expr, src).iter().any(|t| {
-                matches!(
-                    t.root.as_str(),
-                    "module" | "app" | "service" | "task" | "container"
-                )
-            })
+            && variables(expr, src)
+                .iter()
+                .any(|t| crate::kinds::is_kind(&t.root))
     }
 }
 

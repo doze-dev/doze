@@ -186,6 +186,10 @@ fn failed_item(base: Item, fail: &StackFailure, running: bool) -> Item {
     {
         (it.detail, it.mono) = (last.clone(), true);
     }
+    if fail.kept {
+        // First: the bell shows one line, and cuts it.
+        it.detail.insert_str(0, "nothing was stopped · ");
+    }
     it.print = format!("{}|{}", it.title, it.detail);
     if !running {
         let mut up = Fix::new("Try again", FixKind::Stack).verb("up-last");
@@ -230,7 +234,7 @@ fn config_item(
     let ch = f.changed.filter(|_| st.running)?;
     Some(Item {
         print: time_print(f.changed_at),
-        title: "doze.hcl changed".into(),
+        title: format!("{} changed", ch.what),
         detail: format!("{}; restart {name} to run it", ch.text),
         fixes: vec![
             Fix::new(format!("Restart {name}"), FixKind::Stack)

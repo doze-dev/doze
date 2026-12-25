@@ -1,4 +1,4 @@
-//! A loaded config as the engine runs it: every enabled module, app, service and task as a
+//! A loaded config as the engine runs it: every enabled module, app, service, task and container as a
 //! `doze_engine::Service`, its needs from its dependencies (an `after` on a task included), its
 //! sleep, and doze's own variables.
 //!
@@ -7,6 +7,7 @@
 
 use crate::model::{Command, Condition, Config, Defaults, Instance, Kind, Probe, Sleep, Spec};
 use doze_engine::stack::{Need, Planner, Service, Sleep as EngineSleep, Stack, When};
+use doze_engine::tasks::Node;
 use doze_engine::{Policy, Probe as EngineProbe, ProcessSpec, Restart, Step};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -51,7 +52,12 @@ pub fn ca_env(root: &Path, bundle: Option<&Path>) -> BTreeMap<String, String> {
 
 /// The engine's stack for `cfg`.
 pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
-    let kept: Vec<&Instance> = cfg.instances.iter().filter(|i| i.enabled).collect();
+    // A `use` is another stack's container: there is nothing here for this engine to run, or to wait for.
+    let kept: Vec<&Instance> = cfg
+        .instances
+        .iter()
+        .filter(|i| i.enabled && i.kind() != Kind::Use)
+        .collect();
     let names: BTreeSet<&str> = kept.iter().map(|i| i.name.as_str()).collect();
     let services = kept.iter().map(|i| service(i, w, &names)).collect();
     let config_name = Path::new(&cfg.path).file_name().map_or_else(
@@ -61,13 +67,31 @@ pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
     Stack {
         name: cfg.stack(),
         config_name,
+        home: PathBuf::from(&cfg.home),
         data_dir: PathBuf::from(&cfg.data_dir),
         idle_timeout: (cfg.defaults.idle_timeout > Duration::ZERO)
             .then_some(cfg.defaults.idle_timeout),
         services,
+        nodes: nodes(cfg),
         extra_env: w.extra_env.clone(),
         state_file: cfg.state_file(),
         log_limits: log_limits(&cfg.defaults),
+    }
+}
+
+/// Every instance doze.hcl declares, the disabled ones too, for the question which tasks ran against whose data: the one
+/// answer for the engine's stack and for a plan made while no daemon runs.
+pub fn nodes(cfg: &Config) -> BTreeMap<String, Node> {
+    let all = cfg.instances.iter();
+    all.map(|i| (i.name.clone(), node(i))).collect()
+}
+
+/// One of [`nodes`].
+pub fn node(i: &Instance) -> Node {
+    Node {
+        needs: i.deps.iter().map(|d| d.name.clone()).collect(),
+        task: i.kind() == Kind::Task,
+        manual: matches!(&i.spec, Spec::Command(c) if c.manual),
     }
 }
 
@@ -97,6 +121,10 @@ pub fn service(i: &Instance, w: &Wiring<'_>, names: &BTreeSet<&str>) -> Service 
         }
         _ => (Service::planned(&i.name, (w.planner)(i)), i.sleep),
     };
+    if !i.shown.is_empty() {
+        let shown = i.shown.clone();
+        s.shown = doze_engine::stack::Shown::by(move |text| shown.owned(text));
+    }
     s.sleep = engine_sleep(sleep);
     s.needs = i
         .deps

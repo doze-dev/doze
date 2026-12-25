@@ -42,7 +42,7 @@ pub struct Line {
 pub struct Header {
     /// The line it is on (0-based).
     pub line: usize,
-    /// `app`, `service`, `task`, `container`, `module`.
+    /// `app`, `service`, `task`, `container`, `use`, `module`.
     pub kind: String,
     /// The instance's name: the last label.
     pub name: String,
@@ -51,7 +51,7 @@ pub struct Header {
 }
 
 /// The blocks that declare an instance, which a page can open.
-const INSTANCE_BLOCKS: [&str; 5] = ["app", "service", "task", "container", "module"];
+const INSTANCE_BLOCKS: [&str; 6] = ["app", "service", "task", "container", "use", "module"];
 
 /// A block header found in the source: the name label's byte range, its kind and its name.
 pub(super) type RawHeader = (Range<usize>, String, String);

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::common::Fault;
 use crate::control::Sleep;
 use crate::control_owner::Owner;
+use crate::control_ready::ReadyView;
 
 /// Where the VM is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,6 +279,11 @@ pub struct ContainerView {
     /// loopback from no server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loopback_only: Option<Vec<u16>>,
+    /// While it runs: whether the program in it is ready, as the engine probes it from inside the VM (starting,
+    /// ready, or not ready within its bound, and why). The one fact a client reads for it: none probes a published
+    /// port itself. Absent while it does not run (asleep and waking included), and from an engine that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready: Option<ReadyView>,
 }
 
 /// One `.doze` name of a container.

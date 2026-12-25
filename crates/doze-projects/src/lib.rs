@@ -13,6 +13,7 @@ pub mod legacy;
 mod paths;
 mod rawscan;
 mod record;
+pub mod shared;
 pub mod start;
 mod write;
 

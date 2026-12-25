@@ -66,6 +66,9 @@ names! {
         /// Rust daemon, additive: a module instance's data moved to the version its block now declares, by its module
         /// (`Response::result` says what it did). The instance is stopped first and woken by nothing meanwhile.
         Migrate = "migrate",
+        /// Rust daemon, additive: what `reset` of an instance would delete and leave, deleting nothing
+        /// (`Response::reset`). An older daemon answers "unknown op", and its `reset` leaves a container's volumes.
+        ResetPlan = "resetplan",
         /// Rust daemon, additive: the stack's doze.hcl loaded through its module catalog, each module checking its own
         /// block (lint's second pass): its warnings as `lines`, unchecked module types as `unchecked`.
         Lint = "lint",
@@ -76,6 +79,10 @@ names! {
         /// Rust daemon, additive: the stack's `output` blocks as the daemon's config evaluated them
         /// (`Response::outputs`), values and `sensitive` flags both. Wakes nothing.
         Outputs = "outputs",
+        /// Rust daemon, additive: doze.hcl read again for what needs no restart, today each block's `url` (and the
+        /// `output`s that read one): what every reader is shown follows, and no instance is stopped or started.
+        /// Refused when anything else that the daemon runs with changed, a block's or the stack's.
+        Reread = "reread",
         Subscribe = "subscribe",
         Events = "events",
         Cancel = "cancel",
@@ -222,6 +229,8 @@ pub struct Snapshot {
     pub dir: String,
     /// When the daemon read doze.hcl; zero from an older daemon.
     pub loaded: Timestamp,
+    /// When it last read it again without a restart (`reread`); zero when it has not.
+    pub reread: Timestamp,
     pub instances: Vec<InstanceView>,
 }
 
@@ -233,6 +242,7 @@ impl From<Response> for Snapshot {
             stack: r.stack,
             dir: r.dir,
             loaded: r.loaded,
+            reread: r.reread,
             instances: r.instances,
         }
     }

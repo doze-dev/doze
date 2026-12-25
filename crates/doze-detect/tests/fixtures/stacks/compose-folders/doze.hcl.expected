@@ -1,0 +1,71 @@
+stack = "compose-folders"
+
+# compose.yaml has a postgres service
+container "db" {
+  image = "postgres:17"
+  port  = 5432
+  ready = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url   = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  mount {
+    source = "./pgdata"
+    path   = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a mariadb service
+container "sql" {
+  image = "mariadb:11.8"
+  port  = 3306
+  ready = tcp()
+  url   = "mysql://root:pw@$HOST:$PORT"
+
+  env = {
+    MARIADB_ROOT_PASSWORD = "pw"
+  }
+
+  mount {
+    source = "${env("HOME")}/data"
+    path   = "/var/lib/mysql"
+  }
+}
+
+# compose.yaml has a redis service
+# what is mounted at /data is named by CACHE_DIR, which nothing in the project sets: set it in .env, or write the folder here
+container "cache" {
+  image = "redis:7"
+  port  = 6379
+  ready = exec("redis-cli ping | grep -qE 'PONG|NOAUTH'")
+  url   = "redis://$HOST:$PORT"
+
+  mount {
+    source = env("CACHE_DIR", "./CACHE_DIR-is-not-set")
+    path   = "/data"
+  }
+}
+
+# compose.yaml has a web service (nginx:1.27)
+# what is mounted at /var/log/nginx is named by STAGE, which nothing in the project sets: set it in .env, or write the folder here
+container "web" {
+  image = "nginx:1.27"
+
+  mount {
+    source    = env("SITE", "./site")
+    path      = "/usr/share/nginx/html"
+    read_only = true
+  }
+
+  mount {
+    source = "/srv/${env("STAGE", "STAGE-is-not-set")}/logs"
+    path   = "/var/log/nginx"
+  }
+
+  mount {
+    source = "${env("IN_DOTENV", "./from-dotenv")}/x"
+    path   = "/x"
+  }
+}

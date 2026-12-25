@@ -32,16 +32,24 @@ mod meters;
 pub mod names;
 pub mod notices;
 mod outbox;
+mod own_url;
 pub mod planners;
+mod reopen;
+mod reread;
+mod reset_note;
+pub mod reset_plan;
+mod resets_owed;
 mod say;
 mod session;
 mod settle;
+pub mod shares;
 pub mod spec_tree;
 pub mod started_pins;
 pub mod tls;
 mod topics;
 mod unary;
 pub mod view;
+mod wipe;
 mod wire;
 pub mod zone_peer;
 
@@ -200,6 +208,15 @@ pub struct StackInfo {
     pub outputs: Vec<doze_control::OutputView>,
 }
 
+/// What a second read of doze.hcl without a restart brought (the `reread` module).
+#[derive(Debug)]
+pub(crate) struct Reread {
+    /// When the file was read.
+    pub(crate) at: std::time::SystemTime,
+    /// Its `output` blocks, in place of [`StackInfo::outputs`].
+    pub(crate) outputs: Vec<doze_control::OutputView>,
+}
+
 /// One stack's daemon: the engine, what the config says about each instance, and the socket.
 #[derive(Debug, Clone)]
 pub struct Daemon {
@@ -215,6 +232,8 @@ pub(crate) struct Inner {
     /// What the config says of each instance (instances added or removed at run time change it).
     pub(crate) labels: RwLock<BTreeMap<String, Labels>>,
     pub(crate) info: StackInfo,
+    /// The last time doze.hcl was read again since `info`; `None` when it has not been.
+    pub(crate) reread: RwLock<Option<Reread>>,
     pub(crate) rt: tokio::runtime::Handle,
     pub(crate) socket: PathBuf,
     pub(crate) stopping: AtomicBool,
@@ -225,12 +244,16 @@ pub(crate) struct Inner {
     pub(crate) heavy: Arc<tokio::sync::Semaphore>,
     /// Recent meter readings.
     pub(crate) meters: meters::Ring,
+    /// What the stack's containers use, as the containers engine last said.
+    pub(crate) usage: Arc<container::usage::Meters>,
     /// Each module instance, for its data, console and client.
     pub(crate) modules: RwLock<entry::Modules>,
     /// What adds an instance at run time (`None`: this daemon cannot).
     pub(crate) live: Option<live::Live>,
     /// Instances an add, remove or migrate is changing now: one at a time per name.
     pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
+    /// The instances a reset of this run left half done, each with whether it was turned off before.
+    pub(crate) before_reset: Mutex<BTreeMap<String, bool>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
     pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
@@ -259,19 +282,26 @@ impl Daemon {
         info: StackInfo,
         socket: PathBuf,
     ) -> Daemon {
+        engine.bar_starts_with(Arc::new(|stack, name| {
+            // A container's planner asks for its own.
+            reset_note::Place::of(stack).barred(name, None)
+        }));
         let inner = Inner {
             engine,
             labels: RwLock::new(labels),
             info,
+            reread: RwLock::default(),
             rt: tokio::runtime::Handle::current(),
             socket,
             stopping: AtomicBool::new(false),
             open: Arc::default(),
             heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
             meters: meters::Ring::default(),
+            usage: Arc::default(),
             modules: RwLock::default(),
             live: None,
             busy: Mutex::default(),
+            before_reset: Mutex::default(),
             containers: Vec::new(),
             held: Arc::default(),
         };

@@ -1,13 +1,14 @@
 //! `doze update`'s hand-over: each stack whose daemon still runs the old doze moves to the new one. Under the stack's
-//! lock, what is awake is read from its daemon, the daemon is stopped as `down` stops it (its exact pid, only while it is
-//! still the daemon), a new one is started from the new doze with the doze.hcl its record names (as `up` starts it),
-//! and what was awake is woken again.
+//! lock, what is awake is read from its daemon, the new doze is asked whether it starts the stack's doze.hcl
+//! ([`accepts`]; when it does not, the old daemon runs on), the daemon is stopped as `down` stops it (its exact pid,
+//! only while it is still the daemon), a new one is started from the new doze with the doze.hcl its record names (as
+//! `up` starts it), and what was awake is woken again.
 //!
 //! The services stop for that moment: a hand-over that keeps them running needs the daemon to pass its listeners on,
 //! which it does not do yet (compat.md rule 5). The new daemon has this command's environment, so `--var`s the stack
 //! was started with are not carried over; the result says to `doze up` again for those.
 
-use crate::cmd::down;
+use crate::cmd::{accepts, down};
 use doze_control::{Client, Verb};
 use doze_daemon::ctl::{self, RunDir, StackLock};
 use doze_projects::StackKey;
@@ -63,7 +64,7 @@ pub(crate) fn all(home: &Path, exe: &Path) -> Vec<Moved> {
         // Checked before `one` runs: once halted, no other stack is touched.
         let result = match &halted {
             Some(why) => Err(Stop::Before(format!("left on the old doze: {why}"))),
-            None => one(&r.key, exe),
+            None => one(&r.key, exe, home),
         };
         let (moved, detail) = match result {
             Ok(Woke::All(w)) if w.is_empty() => (true, "nothing was awake".into()),
@@ -90,9 +91,9 @@ enum Stop {
     After(String),
 }
 
-/// Stops the stack's daemon and starts it again from `exe`; what it woke again.
-fn one(key: &StackKey, exe: &Path) -> Result<Woke, Stop> {
-    let config = doze_projects::load(key.dir())
+/// The doze.hcl the stack's record names.
+fn recorded(key: &StackKey) -> Result<String, Stop> {
+    doze_projects::load(key.dir())
         .ok()
         .flatten()
         .map(|p| p.config)
@@ -102,7 +103,13 @@ fn one(key: &StackKey, exe: &Path) -> Result<Woke, Stop> {
                 "its record names no doze.hcl to start it with; doze down, then doze up, moves it"
                     .into(),
             )
-        })?;
+        })
+}
+
+/// Stops the stack's daemon and starts it again from `exe`, a stack of the doze home `home`; what it woke again. The
+/// daemon runs on when `exe` would not start the stack.
+fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
+    let config = recorded(key)?;
     let run = RunDir::of(key.dir());
     let _lock =
         StackLock::take(&run).map_err(|e| Stop::Before(format!("could not take its lock: {e}")))?;
@@ -122,6 +129,8 @@ fn one(key: &StackKey, exe: &Path) -> Result<Woke, Stop> {
     let pid = down::identify(key).ok_or_else(|| {
         Stop::Before("its pid file names no daemon doze started; it was left running".into())
     })?;
+    accepts::ask(exe, home, Path::new(&config), accepts::LIMIT)
+        .map_err(|why| Stop::Before(format!("{why}; nothing was stopped")))?;
     if !down::stop(pid).map_err(|d| Stop::Before(d.message))? {
         return Err(Stop::Before(
             "its daemon is another user's; it was left running".into(),

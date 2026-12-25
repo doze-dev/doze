@@ -111,6 +111,8 @@ struct Opened<'a> {
 struct DryRun<'a> {
     dry_run: bool,
     applies_with: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    refused: &'a str,
     plan: &'a [crate::plan::Group],
 }
 
@@ -128,6 +130,7 @@ impl Serialize for View {
             View::Plan(plan) => DryRun {
                 dry_run: true,
                 applies_with: &plan.applies_with,
+                refused: &plan.refused,
                 plan: &plan.groups,
             }
             .serialize(s),

@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use doze_display::{self as words, Instance, Kind};
 
-use super::commands::{page, stack_do, verb_on, with_text};
+use super::commands::{page, stack_do, verb_on, with_address};
 use super::find::{awake_count, instance_row, sleep_all_row};
 use super::{DoKind, Doing, Nothing, Row, Section, Svc, asks, first_of, key_of, web_url};
 use crate::view::StackView;
@@ -233,15 +233,15 @@ fn verb_doing(key: &str, s: Svc<'_>, verb: &str) -> Option<(Doing, String, Strin
         "unpin" if !task && v.keep_awake => plain("pin", "⏎ unpin", format!("doze pin --off {n}")),
         "on" if !task && v.disabled => plain("on", "⏎ on", format!("doze on {n}")),
         "run" if task => plain("task", "⏎ run now", format!("doze task {n}")),
-        "reset" if v.kind == Kind::Module => Some((verb_on(key, "reset", n, true), "⏎ asks first · wipes its data".into(), format!("doze reset {n}"))),
+        "reset" if matches!(v.kind, Kind::Module | Kind::Container) => Some((verb_on(key, "reset", n, true), "⏎ asks first · wipes its data".into(), format!("doze reset {n}"))),
         "logs" => Some((page(key, "logs", n), "⏎ logs".into(), format!("doze logs {n}"))),
         "copy" if !task => {
             let line = first_of(&[s.https, &v.url, &v.endpoint]);
-            (!line.is_empty()).then(|| (with_text(DoKind::Copy, key, line, n), format!("⏎ copy {line}"), format!("doze url {n}")))
+            (!line.is_empty()).then(|| (with_address(DoKind::Copy, key, line, v), format!("⏎ copy {}", v.shown(line)), format!("doze url {n}")))
         }
         "open" => {
             let url = first_of(&[s.https, web_url(v)]);
-            (!url.is_empty()).then(|| (with_text(DoKind::Open, key, url, n), format!("⏎ open {url}"), format!("open {url}")))
+            (!url.is_empty()).then(|| (with_address(DoKind::Open, key, url, v), format!("⏎ open {}", v.shown(url)), format!("open {}", v.shown(url))))
         }
         _ => None,
     }

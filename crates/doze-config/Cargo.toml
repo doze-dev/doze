@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 doze-hcl = { path = "../doze-hcl" }
+# How the text of a `.env` is read: the one rule, which an app's env_file and `doze init` have too.
+doze-os = { path = "../doze-os" }
 # The syntax tree doze-hcl parses into (vendored and pinned: vendor/hcl-edit/PATCHES.md).
 hcl-edit = "0.10"
 # The project slug and the fingerprints are sha256, as Go's.
@@ -25,6 +27,9 @@ doze-logstore = { path = "../doze-logstore" }
 # What a port carries (`protocol = "udp"`) is the protocol's `Transport`, one type from doze.hcl to the listener
 # (already beneath doze-engine, so no new package).
 doze-module-proto = { path = "../doze-module-proto" }
+# Which folder is the shared stack's: the one rule, which the daemon and the CLI read too (its packages are already
+# beneath both).
+doze-projects = { path = "../doze-projects" }
 
 [dev-dependencies]
 # The oracle for src/psl.rs (tests/psl.rs): a release built from the same list revision.

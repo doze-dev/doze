@@ -43,6 +43,7 @@ impl Project {
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect::<BTreeMap<_, _>>(),
             version: "dev".into(),
+            shares: &doze_config::NoShares,
         };
         load("doze.hcl", &opts)
     }
@@ -102,6 +103,57 @@ fn an_output_is_sensitive_when_it_says_so_or_reads_a_sensitive_variable() {
         cfg.outputs["direct"].value, "t0ps3cret",
         "the value is kept"
     );
+}
+
+/// A `url` that reads a sensitive variable is as secret as it is, whoever reads it: directly, through a local, in a
+/// longer string, or the whole block. What else the block says, and another block's url, are not.
+#[test]
+fn a_url_that_reads_a_sensitive_variable_is_sensitive() {
+    let src = r#"
+stack = "s"
+variable "pw" {
+  default   = "t0ps3cret"
+  sensitive = true
+}
+locals {
+  pw = var.pw
+}
+container "db" {
+  image = "m"
+  port  = 5432
+  url   = "postgres://u:${urlencode(var.pw)}@$HOST:$PORT"
+}
+service "cache" {
+  run  = "x"
+  port = 6379
+  url  = "redis://:${local.pw}@$HOST:$PORT"
+}
+service "open" {
+  run  = "x"
+  port = 6380
+  url  = "redis://$HOST:$PORT"
+}
+output "container" { value = container.db.url }
+output "service"   { value = service.cache.url }
+output "within"    { value = "at ${container.db.url}/x" }
+output "whole"     { value = jsonencode(service.cache) }
+output "each"      { value = join(",", [for b in [container.db] : b.url]) }
+output "address"   { value = container.db.address }
+output "open"      { value = service.open.url }
+"#;
+    let cfg = Project::new("url", src).load(&[]).unwrap();
+    for (n, want) in [
+        ("container", true),
+        ("service", true),
+        ("within", true),
+        ("whole", true),
+        ("each", true),
+        ("address", false),
+        ("open", false),
+    ] {
+        assert_eq!(cfg.outputs[n].sensitive, want, "{n}");
+    }
+    assert!(cfg.outputs["container"].value.contains("t0ps3cret"));
 }
 
 const NUMBER: &str = "stack = \"s\"\nvariable \"pin\" {\n  type      = number\n  default   = 1\n  sensitive = SENSITIVE\n}\n";

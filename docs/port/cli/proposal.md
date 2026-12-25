@@ -66,7 +66,7 @@ one): `up [-f] [--last] [--all]`, `down`, `status [-w] [--graph]` (aliases `tree
 [--uninstall]`, `open [dir|doze://link] [--show]`, `modules upgrade [--check]` (`modules` alias `mod`), `version`,
 `completion`, `help`. Bare `doze` keeps its three faces (app, dash over SSH, status table when piped). Global flags as
 Go: `-c/--config`, `--var`, `--json` (`DOZE_JSON`), `-q`, `-y/--yes` (`DOZE_YES`), `--timeout`, `--no-color`
-(`NO_COLOR`).
+(`NO_COLOR`). New: `--shared`, the machine's shared stack from any folder (the same as `-c <doze home>/shared`).
 
 Dropped from Go: the hidden `doze dash` (deprecated; the dash stays behind bare `doze` over SSH) and the hidden no-op
 `up --detach`.
@@ -100,7 +100,7 @@ plan (otherwise the class of what stopped it: 5 a config error, 4 an unknown nam
 | `sync` | each object it would create, change or drop, per block |
 | `wake`, `restart` | the services, with the dependencies it would wake first, in order |
 | `sleep`, `off`, `on`, `pin` | each service and the state it would move to (`pin` and `--off`/`--toggle` alike) |
-| `reset` | each service and the data it would delete: folder and size |
+| `reset` | each service and the data it would delete: folder and size; for a container, its container and each volume, what is left and why, and the tasks that run again |
 | `migrate` | the version from and to, the folder it would set aside, the steps (dump, fresh cluster, restore) |
 | `task` | the task and what it would wake first; the task does not run |
 | `add` | the block (as Go) |
@@ -180,11 +180,11 @@ cache is awake
 
 ```
 ✓ wrote doze.hcl
-  valkey "cache"   go.mod requires github.com/redis/go-redis/v9
+  container cache   go.mod requires github.com/redis/go-redis/v9
   next: doze up
 ```
 
-and with nothing found: "found nothing doze runs here; wrote a commented starter (doze add <module> to fill it)".
+and with nothing found: "found nothing doze runs here; wrote a commented starter (doze add <what> to fill it)".
 
 `open --console`:
 
@@ -285,6 +285,7 @@ Decisions: **keep** (as Go, or as already proposed), **add** (specified in [The 
 |---|---|---|---|---|
 | **Global** | | | | |
 | `-c, --config <path>` (a directory merges its `*.hcl`) | cli:28; docs/hcl/splitting-files.md:59 | y | y | keep |
+| `--shared` (the machine's shared stack: the same as `-c <doze home>/shared`, from any folder) | – | n | y | add; refused with `-c` |
 | `--var name=value` | cli:29; docs/hcl/names.mdx:146 | y | y | keep |
 | `--json` / `DOZE_JSON=1` | cli:30, cli:434; site/pages/index.astro:277 | y | y | keep: `doze/v1` envelope unchanged, fields only added |
 | NDJSON for `logs -f`, `status -w` | cli:462 | y | n → y | keep |
@@ -438,7 +439,7 @@ Crate `doze-cli` (binary `doze`) in doze-rs:
 
 ```
 crates/doze-cli/
-  src/main.rs          clap derive: groups, global flags (--json -q --no-color -y -c --var --timeout)
+  src/main.rs          clap derive: groups, global flags (--json -q --no-color -y -c --shared --var --timeout)
   src/cmd/*.rs         one file per command: parse args, call the daemon client, return a typed result
   src/render/{tty,plain,json}.rs   the three renderings of one result
   src/diag.rs          the error renderer: span → source line → caret → hint (from module Diagnostics)

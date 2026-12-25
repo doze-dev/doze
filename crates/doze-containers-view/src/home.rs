@@ -89,7 +89,13 @@ fn running(members: &[&ContainerView]) -> Line {
         (ContainerPhase::Dozing, Look::Dozing),
         (ContainerPhase::Asleep, Look::Asleep),
     ] {
-        let k = n(members, phase);
+        // One whose program is not ready yet is waking still.
+        let starting = members.iter().filter(|c| container::is_starting(c)).count();
+        let k = match phase {
+            ContainerPhase::Running => n(members, phase).saturating_sub(starting),
+            ContainerPhase::Waking => n(members, phase) + starting,
+            _ => n(members, phase),
+        };
         if k > 0 {
             parts.push((look.tone(), format!("{k} {}", look.word())));
         }
@@ -367,6 +373,7 @@ pub fn invite_address(fronted: bool) -> Option<String> {
         killed_after_secs: None,
         listening: None,
         loopback_only: None,
+        ready: None,
     };
     address::of(&c, fronted).map(|a| a.shown)
 }

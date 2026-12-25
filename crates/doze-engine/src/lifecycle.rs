@@ -90,6 +90,8 @@ struct Slot {
     /// The words of its last start that was blocked (something outside doze it needs is missing), until it runs:
     /// the journal says them once.
     blocked: Option<String>,
+    /// It runs, but was not ready in its time ([`Table::mark_late`]): what was missing, and whether it may sleep.
+    late: Option<crate::ready::Late>,
     /// What each of its running processes with a health channel last reported, by process name (`health`).
     reports: BTreeMap<String, Vec<doze_module_proto::msg::health::Condition>>,
 }
@@ -193,6 +195,7 @@ impl Table {
         health::clear(s);
         s.started = None;
         s.idle_since = None;
+        s.late = None;
         s.view.state = State::Booting;
         s.view.last_error.clear();
     }
@@ -232,10 +235,17 @@ impl Table {
         self.slot(name).view.off = off;
     }
 
-    /// It cannot be reached at all, for `why` (its address is taken): failed with that, and it stays so.
+    /// It cannot be reached at all, for `why` (its address is taken): failed with that, until [`Table::set_reachable`].
     pub fn set_unreachable(&mut self, name: &str, why: &str) {
         self.mark_failed(name, why);
         self.slot(name).unreachable = Some(why.to_string());
+    }
+
+    /// Its address could be had after all: asleep, and it starts as any other.
+    pub fn set_reachable(&mut self, name: &str) {
+        if self.slot(name).unreachable.take().is_some() {
+            self.mark_reaped(name);
+        }
     }
 
     /// Why it cannot be reached, if it cannot ([`Table::set_unreachable`]).
@@ -261,6 +271,7 @@ impl Table {
         s.view.backend = backend.to_string();
         s.view.pid = pid;
         s.started = Some(now.mono);
+        s.late = None;
         s.view.last_error.clear();
         s.view.restart_max = 0;
         s.next_restart = None;
@@ -364,11 +375,12 @@ impl Table {
     }
 }
 
-/// When `s` sleeps if nothing changes: idle, unheld, unpinned, its own idle time (else `default`) after it went idle.
+/// When `s` sleeps if nothing changes: idle, unheld, unpinned, its own idle time (else `default`) after it went idle;
+/// one that is late not while it may be setting itself up ([`crate::ready::Late::setting_up`]).
 fn sleeps_at(s: &Slot, default: Option<Duration>) -> Option<Instant> {
     let own = s.view.idle_after.filter(|d| !d.is_zero());
     let limit = own.or(default).filter(|d| !d.is_zero())?;
-    if s.view.keep_awake || s.view.state != State::Idle || s.view.conns != 0 {
+    if s.view.keep_awake || s.view.state != State::Idle || s.view.conns != 0 || late::held(s) {
         return None;
     }
     s.idle_since?.checked_add(limit)
@@ -381,6 +393,10 @@ fn clear_runtime(s: &mut Slot) {
     s.view.pid = 0;
     s.started = None;
     s.idle_since = None;
+    // What a late one was waiting for is no news of one that does not run.
+    if s.late.take().is_some_and(|l| l.why == s.view.last_error) {
+        s.view.last_error.clear();
+    }
     s.view.healthy = None;
     health::clear(s);
     s.view.restart_max = 0;
@@ -390,7 +406,9 @@ fn clear_runtime(s: &mut Slot) {
 fn view_of(s: &Slot, now: Now) -> Instance {
     let mut v = s.view.clone();
     v.started_at = s.started.map(|t| now.wall_of(t));
-    v.idle_since = s.idle_since.map(|t| now.wall_of(t));
+    // One that is not to sleep has no idle time to count down.
+    let idle = s.idle_since.filter(|_| !late::held(s));
+    v.idle_since = idle.map(|t| now.wall_of(t));
     v.next_restart = s.next_restart.map(|t| now.wall_of(t));
     // Whatever else moved it (a stop says reaped), an instance nothing can reach is failed, and says why.
     if let Some(why) = &s.unreachable {
@@ -416,6 +434,9 @@ fn sig_of(v: &Instance) -> Sig {
 #[path = "lifecycle_health.rs"]
 mod health;
 pub use health::Change;
+
+#[path = "lifecycle_late.rs"]
+mod late;
 
 #[path = "lifecycle_fail.rs"]
 mod fail;

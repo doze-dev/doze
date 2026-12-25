@@ -299,9 +299,9 @@ pub(super) fn changed(
     st: &doze_desk::StackView,
     now: std::time::SystemTime,
 ) -> Option<doze_desk::overview::ConfigChanged> {
-    // The newest of doze.hcl, *.doze.hcl and *.auto.doze.vars (Go's config stamp), not doze.hcl alone.
-    let mtime = crate::facts::stamp(std::path::Path::new(&st.dir))?.0;
-    doze_desk::overview::config_changed(mtime, st.loaded, now)
+    // The newest of the config's files, not doze.hcl alone.
+    let last = crate::facts::stamp(std::path::Path::new(&st.dir))?;
+    doze_desk::overview::config_changed(last.what, last.saved, st.read_at(), now)
 }
 
 #[cfg(all(test, feature = "capture"))]

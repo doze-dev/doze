@@ -13,6 +13,9 @@ pub use crate::control_meters::{
     ContainerStatsView, DiskReclaimView, ImageGone, StatsView, VolumeGone,
 };
 pub use crate::control_owner::Owner;
+pub use crate::control_ready::{
+    READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe, ReadyState, ReadyView, parse_ready_within,
+};
 pub use crate::control_settings::{Configure, Overlap, Proxy, ProxyMode, SettingsView};
 pub use crate::control_views::{
     ContainerPhase, ContainerView, DiskView, EngineView, ImageView, NameView, NeedsYouView,
@@ -136,17 +139,32 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         grace_secs: Option<u32>,
     },
-    /// Puts a running container to sleep now, as its sleep rule would once it was idle: its process is asked to
-    /// end (SIGTERM, then SIGKILL after 10 s), it reads `asleep` (`running` to Docker clients), its published ports
-    /// stay open, and the next use wakes it (a connection to one, `start`, `exec`, `attach`). For a client that
-    /// decides on its own when a container sleeps (doze's stack daemon, whose containers are made with
-    /// [`Sleep::Never`]). Answers [`ContainerView`] once its process has ended. `unchanged` if it is asleep
-    /// already, `conflict` if it does not run. Added to protocol 1: an older engine refuses it as an op it does
-    /// not know (`invalid`).
+    /// Puts a running container to sleep now, as its sleep rule would once it was idle: its process is asked to end
+    /// as a stop asks it (its own signal and time, then SIGKILL), it reads `asleep` (`running` to Docker clients),
+    /// its published ports stay open, and the next use wakes it (a connection to one, `start`, `exec`, `attach`).
+    /// For a client that decides on its own when a container sleeps (doze's stack daemon, whose containers are made
+    /// with [`Sleep::Never`]). Answers [`ContainerView`] once its process has ended. `unchanged` if it is asleep
+    /// already, `conflict` if it does not run. Added to protocol 1: an older engine refuses it as an op it does not
+    /// know (`invalid`).
     #[serde(rename = "container.sleep")]
     ContainerSleep {
         /// A name or an id.
         container: String,
+    },
+    /// Waits until a running container's readiness is settled: its probe passed, or did not within its bound.
+    /// Answers [`ContainerView`], whose `ready` says which and why; at once when it is settled already. Nothing is
+    /// started or woken by it: `conflict` if the container does not run, or stops running while waited for (it
+    /// exited or was put to sleep). The wait is the engine's own (it probes while the container starts, whoever
+    /// asks); a client that waits here needs no probe and no timer of its own. Added to protocol 1: an older
+    /// engine refuses it as an op it does not know (`invalid`).
+    #[serde(rename = "container.ready")]
+    ContainerReady {
+        /// A name or an id.
+        container: String,
+        /// How it is to be judged ready, from now on: kept with the container, whether or not it runs. A run under
+        /// way is judged again when this changes it. Absent: as it is. `invalid` when it cannot be probed so.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<ReadyAsk>,
     },
     /// Sends a signal. Answers nothing.
     #[serde(rename = "container.signal")]

@@ -93,12 +93,12 @@ fn a_module_action_asks_for_its_input_as_go_does() {
     );
 }
 
-/// A stand-in `doze` that fails `up` as the CLI does (its progress on stderr, one envelope on stdout) and does `down`.
+/// A stand-in `doze` that fails `up` as the CLI does (its progress on stderr, one envelope on stdout) and does `down` and `lint`.
 fn fake_doze(dir: &Path) -> std::path::PathBuf {
     let p = dir.join("doze");
     doze_os::fs::write_executable(
         &p,
-        "#!/bin/sh\necho \"$*\" >> \"$DOZE_HOME/calls\"\ncase \"$*\" in\n  *down*) echo '{\"ok\":true}'; exit 0;;\nesac\necho 'starting db…' >&2\necho '{\"schema\":\"doze/v1\",\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"port 5432 is taken\",\"exit\":1}}'\nexit 1\n".as_bytes(),
+        "#!/bin/sh\necho \"$*\" >> \"$DOZE_HOME/calls\"\ncase \"$*\" in\n  *down*|*lint*) echo '{\"ok\":true}'; exit 0;;\nesac\necho 'starting db…' >&2\necho '{\"schema\":\"doze/v1\",\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"port 5432 is taken\",\"exit\":1}}'\nexit 1\n".as_bytes(),
     )
     .unwrap();
     p
@@ -127,7 +127,100 @@ fn a_stack_action_runs_the_cli_in_the_folder_and_reads_its_failure() {
     assert_eq!(f.lines, ["starting db…", "Error: port 5432 is taken"]);
     let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
     assert_eq!(
-        calls, "--json -y down\n--json -y down\n--json -y up --last\n",
-        "restart is down, then up as last time, in the doze home the app shows"
+        calls, "--json -y down\n--json -y lint --to-start\n--json -y down\n--json -y up --last\n",
+        "restart asks whether doze.hcl starts, then is down, then up as last time, in the doze home the app shows"
     );
+}
+
+/// A container's reset names what the daemon says goes and stays; the name is typed and Cancel is the default, as for
+/// any reset. The palette offers it for a container as for a module.
+#[test]
+fn a_containers_reset_names_its_volumes_and_what_is_left() {
+    let item = |what: &str, name: &str, why: &str| doze_display::ResetItem {
+        what: what.into(),
+        name: name.into(),
+        why: why.into(),
+        ..doze_display::ResetItem::default()
+    };
+    let plan = doze_display::Reset {
+        deletes: vec![
+            item("container", "shop-db", ""),
+            item("volume", "shop-db-data", ""),
+        ],
+        leaves: vec![item("folder", "/seed", "a folder of this machine")],
+        again: vec!["migrate".into()],
+        restart: vec!["api".into()],
+        through: vec!["seed".into()],
+        empty: true,
+        refused: String::new(),
+    };
+    let d = act::reset_container_dialog("db", &plan, None);
+    let rows: Vec<(String, String)> = d
+        .facts
+        .iter()
+        .map(|f| {
+            let text = f.spans.iter().map(|s| s.text.as_str()).collect();
+            (f.k.clone(), text)
+        })
+        .collect();
+    let row = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    assert_eq!(
+        rows,
+        [
+            row("deletes", "container shop-db, volume shop-db-data"),
+            row("leaves", "folder /seed (a folder of this machine)"),
+            row("stops", "db if it is awake"),
+            row(
+                "then",
+                "the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now"
+            ),
+            row(
+                "by hand",
+                "seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it"
+            ),
+            row("way back", "none. There is no snapshot."),
+        ]
+    );
+    assert!(d.needed && d.danger);
+    assert_eq!((d.type_name.as_str(), d.default), ("db", 1));
+    assert_eq!(d.buttons[0].verb, "reset");
+}
+
+/// A doze.hcl the new daemon would refuse: Restart stops at the question, and says the stack was left as it was.
+#[test]
+fn a_restart_of_a_stack_that_would_not_start_stops_nothing() {
+    if !Path::new("/bin/sh").exists() {
+        return; // the stand-in is a shell script
+    }
+    for (error, said) in [
+        (
+            r#"{"code":"config_invalid","message":"port conflict: app \"a\" and app \"b\" both use 7711","exit":5}"#,
+            "Couldn't restart shop: port conflict: app \"a\" and app \"b\" both use 7711; nothing was stopped",
+        ),
+        (
+            r#"{"code":"config_invalid","message":"Unsupported block type","exit":5,"span":{"file":"doze.hcl","line":3,"column":1}}"#,
+            "Couldn't restart shop: doze.hcl line 3, Unsupported block type; nothing was stopped",
+        ),
+    ] {
+        let (bin, home, work) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let program = bin.path().join("doze");
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> \"$DOZE_HOME/calls\"\ncase \"$*\" in\n  *lint*) cat <<'E'\n{{\"ok\":false,\"error\":{error}}}\nE\n  exit 5;;\nesac\necho '{{\"ok\":true}}'\n"
+        );
+        doze_os::fs::write_executable(&program, script.as_bytes()).unwrap();
+        let cli = Cli {
+            program,
+            home: home.path().to_path_buf(),
+        };
+        let f = cli
+            .stack(&StackAction::Restart, "shop", work.path())
+            .unwrap_err();
+        assert_eq!(f.said(), said);
+        let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
+        assert_eq!(calls, "--json -y lint --to-start\n", "nothing was stopped");
+    }
 }

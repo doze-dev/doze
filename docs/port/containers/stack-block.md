@@ -14,7 +14,7 @@ container "search" {
   sleep   = "5m"                           # or "never"; unset: the stack's idle time (a port) / stays on (no port)
   env     = { MEILI_ENV = "development", DATABASE_URL = module.db.url }
   command = ["meilisearch", "--no-analytics"]   # optional: replaces the image's CMD
-  ready   = http("/health")                # optional: default tcp on `port`
+  ready   = http("/health")                # optional: when it is ready (below)
   volume "data" { path = "/meili_data" }   # an engine volume, kept by `doze down`, removed by `doze reset`
   mount { source = "./seed", path = "/seed", read_only = true }   # a project folder (relative to the file)
   after   = [module.db]                    # as a service's: after, enabled, count, for_each
@@ -32,21 +32,191 @@ app "catalog" {
 | `port` | number | the container's own port (the one the image listens on); doze fronts it on the host at the same number; none: nothing fronted |
 | `host_port` | number | where doze fronts it on the host instead (names off, or a number that is taken or below 1024); needs `port` |
 | `sleep` | `"never"` / duration | as every block (`model::Sleep`); the stack daemon owns it (§3) |
+| `url` | string | how a client reaches it, as a template: `"postgres://shop:shop@$HOST:$PORT/shop"` (below); needs `port` |
 | `env`, `env_file` | map / path | as an app's; references are rendered as the container sees them (§4) |
 | `command`, `entrypoint` | list of strings | replace the image's; no shell |
-| `ready` | `tcp()` / `http()` / `exec()` | the probe functions apps use; `exec` runs inside the container |
+| `ready` | `tcp()` / `http()` / `log()` / `exec()` | the probe functions apps use, all asked from inside the container's VM by the containers engine; `exec` runs in the container with its `/bin/sh -c`, and needs no `port`. Unset: `port` listening. An image's `HEALTHCHECK` is not asked: one that is broken would stop a block that works. Postgres: `exec("pg_isready -h 127.0.0.1")`, since its port opens a moment before it takes a query |
 | `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
 | `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
-| `ready_timeout` | duration | as an app's |
+| `ready_timeout` | duration | how long it may take to be ready, from its process's start (unset: the containers engine's default, 120 s); connections are held that long, then closed. A container that is late is not stopped: its state and log say what was missing, and it is ready once a later look passes |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
 | `init` | bool, default **true** | the engine's small init as its first process, so a stop (every sleep) ends it cleanly; a program run as PID 1 otherwise ignores SIGTERM and is killed after the grace (busybox httpd: "killed (137)" after 10 s) |
 | `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
 
-References out: `container.<n>.address`, `.host`, `.port`, `.url` (`http://address`), as an app's: the host side
-(`host_port` when set). Names are unique
+References out: `container.<n>.address`, `.host`, `.port`, `.url` (the block's `url` filled in, else
+`http://address`), as an app's: the host side (`host_port` when set). Names are unique
 across kinds, as today. `override` files may set `port`, `enabled` and `sleep`, as on every block (not `image`: the
 override rule's words are Go's and name the same four arguments for every kind). Refused with their own words: `run`,
 `dir`, `domains`, `cert`, `key`, `depends_on` ("is now `after`", as a service's).
+
+### `url`: a connection string of its own (also on a `service`)
+
+A module answers its connection string itself. Nobody can answer for an image or a program, so its block says it:
+
+```hcl
+container "db" {
+  image = "postgres:17"
+  port  = 5432
+  env   = { POSTGRES_USER = "shop", POSTGRES_PASSWORD = "shop", POSTGRES_DB = "shop" }
+  url   = "postgres://shop:shop@$HOST:$PORT/shop"
+  volume "data" { path = "/var/lib/postgresql/data" }
+}
+
+app "api" {
+  run = "bin/api"
+  env = { DATABASE_URL = container.db.url }
+}
+```
+
+- **Variables.** `$HOST` is where a client reaches it (`db.shop.doze` with names on, `127.0.0.1` with names off) and
+  `$PORT` the port it dials (`host_port` when set). They are the only two. Where a letter, a digit or `_` follows, end
+  the name with braces: `$${HOST}`, which HCL hands over as `${HOST}`. `$$` writes a dollar, and a dollar no name
+  follows is a dollar. A `var.` or a `local.` may make part of it; another block's attributes may not (the `url` is
+  read before any block is).
+- **A password from a variable** goes in through `urlencode`, which escapes what a URL would read as its own
+  (`@ / : ? # %`) and a dollar. The block's `env` takes it as it is:
+
+  ```hcl
+  variable "db_password" {
+    sensitive = true
+  }
+
+  container "db" {
+    image = "postgres:17"
+    port  = 5432
+    env   = { POSTGRES_USER = "shop", POSTGRES_PASSWORD = var.db_password, POSTGRES_DB = "shop" }
+    url   = "postgres://shop:${urlencode(var.db_password)}@$HOST:$PORT/shop"
+  }
+  ```
+
+  Without it a value that has a dollar is refused (`a$PORT` would be read as the port), but an `@` or a `/` cannot be
+  told from the URL's own: the address is then wrong. `$HOST` and `$PORT` are written in the `url` itself, not in a
+  local put into part of it; a `url` that is all one variable or local (`url = local.db_url`) is the template.
+- **Refused at the argument** (`doze lint`, and every command that reads doze.hcl): nothing written, no
+  `scheme://` first, a variable that is not one of the two, a block with no `port`. A value with a dollar put into it. An
+  unknown name is quoted only from a `url` written out as plain text: anything else (a variable, `env(…)`) may hold a
+  password.
+- **Who says it.** The daemon fills it in where it chooses an instance's address, and every reader takes it from there, as
+  it takes a module's: the stack page and its copy, the page's Connect rows, `doze status --json` (`url`), `doze url`,
+  `doze env`. A running stack's app gets it by reference: `container.db.url`, `service.cache.url`. Another container is
+  given it as it reaches the instance (section 4).
+- **`doze env`** gives it as the block's name in capitals and `_URL`: `DB_URL`, `APP_CACHE_URL` for `app-cache`.
+- **`doze connect db`** runs the client known for the scheme (`doze_runspec::known`), signed in with the URL's user,
+  password and path: psql for `postgres` and `postgresql`, mysql for `mysql` and `mariadb`, redis-cli for `redis`,
+  valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). It must be
+  installed here. Of the query it is given what says how to sign in: `authSource` for mongosh
+  (`mongodb://root:pw@$HOST:$PORT/shop?authSource=admin` is the official image's root user), `sslmode` and `options` for
+  psql. Any other option of the query, and mysql's, redis-cli's and valkey-cli's, is not passed on: the client runs
+  without it, while every other reader has the `url` whole. For any other scheme it says the address, and that it knows no client.
+- **The password** is shown in full where doze.hcl has it in full: these are databases on this machine, and the string is
+  there to be copied. One that comes from a `sensitive` variable is shown as doze.hcl writes it (below), and given whole
+  by `doze url`, `doze env`, `doze run --env`, `doze connect` and the app's Copy, which are asked for it. An `output` that reads a `url` made from a `sensitive` variable is sensitive too, as one
+  that reads the variable is. It is given to a client in the client's own variable, never in its arguments.
+  `run/blocks.json` holds a print of the `url`, not the `url`, and the daemon's log does not say it.
+- **http or not.** With a `url`, the port is http when the `url` starts with `http://` or `https://`; any other scheme,
+  `ws://` and `wss://` too, counts as not http. Only then does the front door route the name and Open
+  open it, at the `url` as written. Without one nothing changed: `http://` unless the image is a known database.
+- **An edit to `url` alone restarts nothing.** `doze up` has the running daemon read it again ("read db's url again from
+  doze.hcl; nothing restarted for it"), and every reader and every open page of the app says the new one. An app that
+  refers to it has changed too, and takes the usual restart. Whether the front door routes the name follows at the next
+  start.
+- **A host written out** (`postgres://localhost:5432/shop`) is taken as written, and `doze lint` warns: the readers and the
+  apps are given that address, while `doze connect` dials where doze listens for it.
+- A `service` that writes no `url` has none to refer to (`service.mail.url` is refused, saying so): doze does not guess
+  what a program speaks.
+
+### What is shown of a secret
+
+A secret is the value of a `sensitive` variable, a local that reads one, the `url` of a block that reads one, and
+`use.<n>.url`. Wherever doze shows a text of a block that holds one, it shows it as doze.hcl writes it:
+
+```hcl
+app "api" {
+  run   = "bin/api --db ${use.db.url}"          # status shows: bin/api --db ${use.db.url}
+  setup = ["redis-cli -a ${var.password} ping"] # a failure names: redis-cli -a ${var.password} ping
+}
+```
+
+- It holds for `run`, `setup`, `on_ready`, `stop`, `ready`, `download`, `url`, `image` and `command`; in `doze
+  status` and its JSON, `why`, the app, a start's failure, the journal, the daemon's log, and a load's errors and
+  warnings. What runs has the value.
+- The loader notes the texts (`Instance::shown`, `doze-config/src/shown.rs`), and whoever shows one asks it. A value
+  shorter than four characters is found only as a whole text or in quotes.
+- **Not hidden:** what a program prints itself (its log, and the last lines of it that a failure quotes), a password
+  written out in doze.hcl, and the address of a `download` in doze.lock, which is the file's key: do not put a secret in
+  one.
+
+### `use`: a container of the shared stack
+
+The shared stack is the one in `<doze home>/shared` (`doze … --shared`). There is one for each machine: the doze home is
+`$DOZE_HOME`, else `~/.doze`, whatever `home` a project's own doze.hcl sets. Its containers are there for every project on
+the machine, and a project says which it uses:
+
+```hcl
+use "valkey" {}                        # the shared container of the same name
+
+use "db" { container = "postgres" }    # another name in this stack
+
+app "api" {
+  run = "bin/api"
+  env = { DATABASE_URL = use.db.url, CACHE = use.valkey.address }
+}
+```
+
+**Not started yet.** `doze lint` and `doze status` read the block; `doze up` refuses a stack with one, before it stops
+or starts anything: a running stack that gains one goes on as it was. `doze up --dry-run` and `doze sync` say so too.
+
+- **`container`** names the container in the shared stack; without it, the block's own name does. It is the only
+  argument: image, port, sleep and the rest are the shared stack's to say, and `count`, `for_each` and `enabled` are
+  refused too. The name is unique in the stack, whatever the kind.
+- **References.** `use.db.address` is where the container is reached, and `use.db.url` signs in to this stack's own part
+  of it. There is no `.host`, `.port`, `.user` or `.password`. Reading either makes the block that reads it need the
+  `use`, as `after = [use.db]` does. In a container's block they read as that container reaches them (section 4).
+- **The URL always has a password in it**, so an `output` that reads it is sensitive without saying so.
+- **Who is asked.** The full load asks the shared stack through `doze_config::Shares`, once for each block. The shape
+  pass asks nobody, and neither does `doze lint`: the address is then `127.0.0.1:0` and the URL is not
+  known. An expression that takes the URL apart (`split("/", use.db.url)[3]`) is no mistake then: the argument it is in
+  reads as the expression's own text, and a number, a bool or a list as `0`, `false` or a list of one such text. So lint
+  does not check what depends on the URL's value: a module's argument that reads it is not checked against the module's
+  schema. Both warn when the shared stack declares no such container on this machine; they read every `*.hcl` in its
+  folder, as `--shared` does, and start nothing.
+- **Refused**: in the shared stack itself (write `container.postgres.address`), and `use.db.url` when the container
+  gives no URL, where it is read.
+- **An edit** to `container` is one `doze up` sees, as an edit to any block is.
+
+### `per_stack`: one stack's part of a shared container
+
+Only a container of the shared stack has one. It says how a stack's own part is made, deleted and reached:
+
+```hcl
+container "valkey" {
+  image = "valkey/valkey:9"
+  port  = 6379
+  ready = log("Ready to accept connections")
+  volume "data" { path = "/data" }
+
+  per_stack {
+    setup  = "valkey-cli -e -n $NUMBER ping"      # optional: makes a stack's part
+    remove = "valkey-cli -e -n $NUMBER flushdb"   # optional: deletes it
+    url    = "redis://$HOST:$PORT/$NUMBER"        # required
+  }
+}
+```
+
+- `setup` and `remove` are shell commands for inside the container. `$STACK`, `$PASSWORD` and `$NUMBER` are given to them
+  as environment variables and never written into the text, so a stack's name cannot become a command. An empty one is
+  refused: leave it out.
+- `url` is a template like a block's own, with five variables: `$HOST`, `$PORT`, `$STACK` (the stack's name as a DNS
+  label), `$PASSWORD` (made for the stack, safe in a URL) and `$NUMBER` (from 1, no other stack's). It needs a `port`. A name is
+  ended with braces as above: `$${STACK}_app`. A host written out is a warning, as on a block's own `url`.
+- In a container of any other stack it is refused, at the block.
+- **An edit** to it is one `doze up --shared` sees, and the container is not made again for it: the text is no part of
+  what a container is made from.
+- The stack in `<doze home>/shared` must be called `shared`, which its folder's name gives it without a `stack` line.
+  Another name is refused: its containers would not be `<name>.shared.doze`.
+
+`crates/doze-config/testdata/shared/doze.hcl` is a whole shared stack: Postgres with a role and a database for each
+stack, and Valkey with a numbered database for each.
 
 ## 2. How it maps to the engine
 
@@ -63,7 +233,16 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `container.start`s (which also wakes one asleep), follows `container.logs` into the stack's log for that instance,
   and on the engine's stop signal calls `container.sleep` and exits 0; an engine older than that op gets
   `container.stop` (grace 10 s). When the container ends by itself it exits with the container's code. The engine's
-  machine (readiness, restart, reaper, journal, "why awake") applies unchanged, because to it this is a process.
+  machine (restart, reaper, journal, "why awake") applies unchanged, because to it this is a process.
+- Ready: the containers engine's fact (its decision 0027). The daemon waits with `container.ready` (`container/ready.rs`)
+  where an app's own check would run, and says the block's `ready` and `ready_timeout` in it. Neither is a label nor in
+  the block's fingerprint, so an edit of one is heard at the next wake and makes no container again. It never probes the published port itself: that listener accepts before the
+  program does. A container that is late (a database with a long seed on its first start) runs on: the start answers its
+  waiters with what was missing, the instance runs and says `not-ready` with what was missing (`doze status`, `doze why`,
+  the app's row), and it is ready when the engine's look passes. The idle rule leaves it alone for as long as the engine
+  says it may be setting itself up (`ready.setting_up`: its first hour, then while it is at work), and its idle time
+  begins when the engine says otherwise. The rule is the engine's alone. An engine from before the op leaves it to the old check, and refuses `exec` with what to do. While the
+  engine has it starting the stack says `waking`, whoever started it.
 - Sleep: the reaper stops that process, which puts the container to sleep in the engine (2026-12-09, the owner: a
   stack's container must not vanish from the Containers lists when it sleeps). It reads `asleep` in every list
   (`running` with `dev.doze.state=sleeping` to Docker clients) and keeps its ports; the next start wakes it. With no
@@ -79,7 +258,10 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   containers (dialling only while the engine's daemon runs, never starting it) and looks at each one when it
   connects: one awake behind an instance that is not running is adopted (woken in the stack: its process attaches,
   the start is `unchanged`, and it sleeps after the stack's idle time), or put to sleep there when it cannot be; one
-  asleep behind a running instance stops the instance; one up while its block is off is stopped. `sleep` and `off`
+  asleep behind a running instance stops the instance; one up while its block is off is stopped. A phase heard is
+  always a moment old, so a stop decided from one looks again first and names the run it stops
+  (`Engine::stop_run`): a connection that came while the container was on its way to sleep has begun the next run, and
+  that one is left. A `sleep` of everything leaves such a start too (`Machine::stop_begun_by`). `sleep` and `off`
   of a container block are checked in the engine afterwards and fail, saying so, when it is still awake; `doze
   containers sleep|stop` and the app read the engine again after the routed verb too (DZ0715), so an older daemon's
   wrong "done" is never shown as done. `doze __container` waits up to 120 s for an engine that went away to come back
@@ -97,6 +279,93 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `container` for its blocks: the app and `doze containers` name it as the cause (DZ0715: bring the stack down and
   up). The app's Shell wakes a stack's asleep container through its stack and only then sends the exec; a container
   that goes to sleep under a shell ends it.
+- `doze down`: stops (the daemon's end); the container and its volumes stay.
+- `doze reset <n>` asks, then removes the container and the volumes the block owns, and the next wake makes them new.
+  Owned is proven by labels, never by a name (doze labels each volume it makes with the stack and the block;
+  `container/reset.rs` holds the table, tested row by row):
+  - removed: the block's container; a volume labelled with this stack and this block (one made before volumes said
+    their block carries the stack alone, and goes unless another block of the stack spells the same name); an unnamed
+    volume of the container (an image's `VOLUME`) no other container mounts;
+  - removed too, and said with why ("doze.hcl no longer names it"): a volume with both labels the block has stopped
+    naming. It is the block's data, and would come back with its old rows when the name did;
+  - left, and said with why: a `mount` (a folder of this machine), a volume not made by doze, another stack's or
+    another block's, an unnamed one another container mounts, and one named like the block's that carries the stack
+    alone and that doze.hcl names nowhere (its name is no proof);
+  - refused before anything stops: a container of its name this block did not make, its volume mounted by another
+    container, no engine to ask, or a `.doze/state.json` that does not read (it says which tasks have to run again).
+    The answer names what is in the way.
+  - refused too while another project folder gives the same `stack` name and has a container of this name: the engine's
+    names and labels say no folder, so the two share the container and its volumes, and one's reset would delete the
+    other's data. So does one whose doze.hcl no longer says so (another branch, a new name) while the last stack name it
+    ran under is this one: what that made is its data still. The answer names the other folder, and the way to keep the
+    two apart: another `stack` name for one of them, and a start under it, which starts empty; `-y` does not pass it.
+    The other folder is found in the records doze keeps of the projects it started
+    (`<home>/projects/*/project.json`), so one never started through the CLI or the app, or started under another
+    doze home, may not be known, and is not named. A record whose doze.hcl is gone counts for nothing: a folder that
+    was moved or renamed keeps what it made.
+- The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
+  the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon
+  without `resetplan` is an older doze whose reset leaves the volumes: it is not asked to reset a container.
+- The names listed go with the reset (`agreed`; `-y` sends those of the plan it has just read). A request with no list
+  is an older client's, which showed a person none: refused for a container, with the words to update doze.
+- What was made and never ran is no one's data, and needs no yes: the block's container while the engine says it never
+  started, its unnamed volumes, and the volumes this daemon made for it. `doze reset` with the stack down needs this:
+  the plan is made with no daemon, and the daemon it starts makes the container before the reset reaches it. A volume
+  that was there before that daemon is asked about, whatever container mounts it now.
+- The daemon looks again once the block is stopped, and when it would delete anything else that is not in the list it
+  deletes nothing, says what it is, and asks to be asked again. An unnamed volume is known by its container, and doze
+  makes that again by itself when the block changes: one agreed to still goes, and is in the next list when the reset
+  was refused.
+- A reset cut short (the daemon killed, the engine gone, a volume that will not go) stays written down where the data is,
+  never in the project's folder, for it is a permission to delete and a project is copied, restored and committed: the
+  record `<home>/resets/<container>.json` for a container (who asked, and by name the folders, containers and volumes
+  still to go and the stack names they were made under), and for a module or an app the empty mark
+  `clusters/<n>.resetting` beside its data folder. The module doc of `doze-daemon/src/reset_note.rs` holds two tables:
+  where a daemon can die, and what can happen to the project meanwhile (moved, copied, restored from a backup, cloned,
+  on another branch), each with what the next start does; `container/reset_steps_tests.rs` and
+  `container/reset_travel_tests.rs` are those tables as tests. The daemon finishes by itself only what was asked for in
+  its own project, or in one whose folder is gone and whose container it now has. A copy of a project that is still there
+  waits, and says for which folder. A record that does not read, or that lies in the project's own folder (`home` in
+  doze.hcl), deletes nothing until a person asks for the reset again. What the record names is judged by the labels of
+  the stack name it holds. When the stack has another name by now (another branch), the daemon deletes what the record
+  names and nothing else: what the block has under its name now is whole, so it is in the way of nothing and starts.
+  What the block's state folder notes of a first start stays then, for it speaks of the volumes under both names.
+- While anything of it is owed nothing starts on what is left, whatever its kind and whatever asks: `doze on`, a
+  connection, a task's run (`doze_engine::bar`, one place for every start). The next daemon finishes it before its
+  fronts open, one after another on one thread, deleting nothing that is not written down (that is what was agreed to),
+  or says what is in the way. It says so as it goes, and the rest of the stack waits 30 s for it at most: after that the block stays off, and its name held, until the deleting
+  ends. The engine may say nothing to one request for 60 s (one that never answers fails the reset, it does not hold
+  it). `doze reset <n>` again does the same. Gone is said only after the engine no longer lists the volumes.
+- Tasks that need the block, directly or through another task (never through an app), ran against the old data: they are
+  told once the reset is written down and before anything goes (when they cannot be, nothing goes), and each runs again
+  when something that needs it next starts, `db's data is new` its reason (a `manual` one still only when
+  asked for). One still running is stopped first, while the block still answers. What is awake and needs one of them
+  goes on without it: the question and the line after name it, with the `doze restart` that runs the task. When
+  anything the block writes to is left (a `mount` that is not `read_only`, a volume that is not its own), its old
+  data may be there: it is not said to start empty, no task runs again by itself, and `doze task <name>` is named
+  for those that ran. A task that is done and needs the block only through an app may have filled it through that app,
+  which nothing records: it stays done, and the question, the dry run and the line after name it with the `doze task`
+  that runs it. A module's reset does none of this.
+- A block that has become a module or an app while a reset of it was owed: its folder is finished with and it may
+  start, and its container's volumes are said to be left, by name. The record keeps them, and they go when it is a
+  container again.
+- A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first. The
+  daemon remembers which that was, in memory: off is of one run of a daemon.
+- What a volume was first filled with (`container/first_start.rs`): a database image reads its user, password and name
+  only while its volume is empty. Each volume the stack makes gets a random id (label `dev.doze.volume`), and the block's
+  state folder keeps, under that id, a hash of each variable the container had when it first became ready. `doze up` and
+  `doze lint` compare, and name what has changed (never a value), with the ways out: the old value back, the same change
+  inside the database, or `doze reset <name>`. Nothing is said on a first start, after one that failed, after a reset
+  (another volume, another id), of a volume from before this, of data in a mounted folder, while the engine does not
+  answer, or of a block that reads a module (`up` and `lint` read doze.hcl without its modules).
+- Memory and CPU (`container/usage.rs`): the container's own, from the engine's `stats`, not those of `doze
+  __container`. The engine is asked when somebody asks the daemon (a status, a screen that watches, the reading every
+  30 s for the ring) and only while a container of the stack is awake; an answer up to 35 s old is given at once and a
+  new one begun, so only the first after a wake waits (a quarter of a second). The app's totals leave a stack's
+  containers to the engine's part, whose VM holds them.
+- A mount whose folder comes from a variable nothing sets (`./X-is-not-set`, what `doze init` writes) is left out and no
+  folder of that name is made; `env("X")` with no default and nothing set is empty. `up` and `lint` say both
+  (`doze_config::unset`).
 - `doze down`: stops (the daemon's end); the container and its volumes stay. `doze reset <n>` asks, then removes the container and its
   volumes.
 - No engine: the container's start fails with doze-containers-view's `engine_down` words and fix (one home); modules
@@ -167,19 +436,71 @@ main one, so the addition is a list beside it, not a change to it.
 
 Go's loader had no container block: it refused `container "x" {}` with "a module block starts with `module`". No
 oracle source holds one, so the oracle run is unchanged; the block is difference 15 in `tests/differences.rs`, with
-its own tests (decode, refusals with positions, references, overrides, shape pass). A doze.hcl with a container block
+its own tests (decode, refusals with positions, references, overrides, shape pass). `use` and `per_stack` are
+difference 17: Go's `use` was the old name of `module`, and took two labels. A doze.hcl with a container block
 needs a doze that reads it: older doze refuses it with that message.
 
 ## 7. Left out on purpose
 
 Builds (`build = "./Dockerfile"`), several fronted ports (`ports`), healthchecks from the image, resource limits,
-networks and aliases, Compose import (E4c), editing from the app (H1: `doze add --as container` keeps writing a
-`service` with `docker run` until H1's edit library writes this block), freezing in place of stopping on sleep (a
+networks and aliases, editing from the app (H1), freezing in place of stopping on sleep (a
 follow-up: it needs an engine operation to freeze and thaw a container the stack owns; wakes would then be the
 engine's thaw, not a container start), Linux names, and adding a container to `market` or `shop` (a separate
 doze-examples PR, approved first).
 
-## 8. Pull requests
+## 8. What `doze init` and `doze add` write
+
+Both write this block (`crates/doze-detect`): from a Compose file, from what the code uses, or from an image's name.
+A table of well-known images there (`src/recipes.rs`) gives each its tag, port, data path, development login, probe
+and `url`; only `init`, `add`, detection and the warning of a changed first-start variable (§2) read it, and the daemon and the
+app know no image.
+
+| In a Compose service | In the block |
+|---|---|
+| `image`, `environment`, `command`, `entrypoint`, `user`, `working_dir`, `platform` | the attribute of the same meaning |
+| `ports` | `port`, and `host_port` where it differs. Of a well-known image it is the port its program listens on (the table's, or the one the command gives it), whatever is published; of another, the first. The others are said |
+| a named or unnamed volume | `volume`, new and empty: said once for the file, as Compose's own is neither touched nor copied. `driver`, `driver_opts`, `name` and `subpath` are said. A well-known image with nothing at its data path gets one |
+| a volume whose `driver_opts` bind a folder | `mount` of that folder |
+| a bind mount | `mount`, its source as written: `$PWD` is `.`, `$HOME` is `env("HOME")`, and a variable nothing in the project sets is said, with a default that names it (`./X-is-not-set`): no empty volume takes the folder's place, and nothing is mounted until it is set (§2) |
+| `healthcheck` | `ready` and `ready_timeout`; of a well-known database, the table's own probe when the check would pass while the image sets itself up |
+| `depends_on` | `after` |
+| `env_file` | `env_file`, when there is one |
+| another service's name where a host stands | a reference to its block (`container.db.address`), the port beside it too (`DB_PORT`); a port that would be wrong here, and a name that has no block, are said |
+| `${VAR}` in a value | `env("VAR", default)`, never the value `.env` has |
+| `profiles` | `enabled = false` |
+| secrets and configs that are files of the project | a read-only `mount` where Compose puts them |
+| `tmpfs`, networks, limits, `restart` and the rest | a comment above the block, and a line of the output |
+| `build` | no block, as doze builds no image: a line at the foot of the file and in the output says to write an app |
+
+An OpenSearch block is ready when the cluster can serve (`/_cluster/health`), and by its port alone when its security
+plugin is on, as the engine's probe speaks no TLS and signs in nowhere.
+
+A MySQL block's probe signs in as the block's own user. From 8.0 an account's password is checked with
+`caching_sha2_password`, which the first time after each start of the server takes TLS or the server's public key, and
+from then on neither; mysql2, mariadb (npm) and Bun use no TLS unless told to and do not ask for the key, so the plain
+`url` failed in all three until something else had signed in. The probe runs at every start, so it is that something. It
+holds for 8.0, 8.4 and 9, and for accounts a volume already has, but not for Bun before 1.5 (1.4.0 to 1.4.2 were tried),
+which asks for the key all the same and needs `?sslmode=require`. Another account, or this one after `FLUSH PRIVILEGES`,
+needs `?allowPublicKeyRetrieval=true` (mysql2, mariadb) or `?sslmode=require` (Bun) in its url. `mysql_native_password`
+was tried too, and does help the older Bun: 8.4 has it off by default (`--mysql-native-password=ON`) and uses it only for
+accounts made with it (`--authentication-policy=mysql_native_password`). It is not used, as 9 has none: an account made
+with it in 8 is refused there (`Plugin 'mysql_native_password' is not loaded`), and its volume with it.
+
+An image nobody can pull any more (MinIO's: Docker Hub and Quay refuse it, 2026-12-24) gets a block that is off, and
+`doze add minio` says so instead of writing one.
+
+The path of a Postgres volume is moved only when the image's name says its version. A `url` is written only when the
+whole login is in the block. A Compose file that is not YAML, or is larger than 1 MiB, is named in the file and in the
+output. An image's name is read in one place (`src/image.rs`), which also knows where the official images are mirrored.
+The app's table for an empty folder is the same reading (`doze_detect::scan`). A JavaScript app is wired by the variables
+its code reads, however it reads them: `process.env.X`, `Bun.env.X`, `import.meta.env.X`, `env["X"]`, `Deno.env.get`, or
+taken apart from `process.env`.
+
+`env()` reads the environment doze runs in, then the project's `.env` (docs/port/core/behaviours/dotenv.md), so a variable
+is said beside the block when neither sets it, or when its value in `.env` is made of others (`${BASE}-alpine`), which
+Compose fills in and `env()` does not.
+
+## 9. Pull requests
 
 1. **Config** (doze-config, doze-hcl untouched): `Kind::Container`, the decl and spec, validation with positions,
    references, overrides, lint, shape pass, difference 15. About 3 days.

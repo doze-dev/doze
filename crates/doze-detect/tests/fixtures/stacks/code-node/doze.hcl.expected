@@ -1,0 +1,44 @@
+stack = "code-node"
+
+# package.json depends on bullmq
+container "cache" {
+  image = "valkey/valkey:9"
+  port  = 6379
+  ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+  url   = "redis://$HOST:$PORT"
+
+  volume "data" {
+    path = "/data"
+  }
+}
+
+# package.json depends on mysql2
+container "sql" {
+  image = "mariadb:11.8"
+  port  = 3306
+  ready = tcp()
+  url   = "mysql://app:app@$HOST:$PORT/app"
+
+  env = {
+    MARIADB_USER          = "app"
+    MARIADB_PASSWORD      = "app"
+    MARIADB_DATABASE      = "app"
+    MARIADB_ROOT_PASSWORD = "app"
+  }
+
+  volume "data" {
+    path = "/var/lib/mysql"
+  }
+}
+
+# package.json has a dev script
+app "shop" {
+  run = "npm run dev"
+  # it reads $PORT, so it is given a port — change it if you like
+  port = 8080
+
+  env = {
+    DATABASE_URL = container.sql.url
+    REDIS_URL    = container.cache.url
+  }
+}

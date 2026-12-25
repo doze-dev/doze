@@ -59,6 +59,14 @@ pub(crate) fn with_text(kind: DoKind, key: &str, text: &str, target: &str) -> Do
     }
 }
 
+/// Copies or opens `text`, which has the address of `v` in it.
+pub(crate) fn with_address(kind: DoKind, key: &str, text: &str, v: &words::Instance) -> Doing {
+    Doing {
+        secret: v.shown(text) != text,
+        ..with_text(kind, key, text, &v.name)
+    }
+}
+
 /// A stack action.
 pub(crate) fn stack_do(key: &str, verb: &str) -> Doing {
     Doing {

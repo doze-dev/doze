@@ -22,8 +22,7 @@ impl OverviewView {
         });
         match row {
             Some(r) if !r.address.is_empty() => {
-                let a = if r.url.is_empty() { &r.address } else { &r.url };
-                self.copy_text(a, &format!("the address of {}", r.name), cx);
+                self.copy_text(r.copied(), &format!("the address of {}", r.name), cx);
             }
             Some(r) => self.say(&format!("{} has no address to copy.", r.name), cx),
             None => {}
@@ -51,7 +50,7 @@ impl OverviewView {
                 if let Some(err) = err {
                     let file = std::path::Path::new(&st.dir).join("doze.hcl");
                     // When the config was saved: the newest of its files (Go's stamp), not doze.hcl alone.
-                    let saved = crate::facts::stamp(std::path::Path::new(&st.dir)).map(|s| s.0);
+                    let saved = crate::facts::stamp(std::path::Path::new(&st.dir)).map(|s| s.saved);
                     let now = self.hub.now();
                     h.config = Some(doze_desk::overview::config_error(&file, &err, saved, now));
                     h.changed = None;

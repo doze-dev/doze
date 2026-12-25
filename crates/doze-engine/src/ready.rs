@@ -38,8 +38,86 @@ pub enum NotReady {
     ExitedDuringStartup,
     /// The budget ran out.
     Timeout(Duration),
+    /// Who owns the fact ([`Readiness`]) says it ran out of time, and what was missing: `not ready within 60 s: port 5432
+    /// does not listen`.
+    Late(String),
     /// The check itself is broken (a bad regular expression, a socket check where there are none).
     Broken(String),
+}
+
+impl NotReady {
+    /// Whether it ran out of time, whoever kept it.
+    #[must_use]
+    pub fn timed_out(&self) -> bool {
+        matches!(self, NotReady::Timeout(_) | NotReady::Late(_))
+    }
+}
+
+/// What the owner of an instance's readiness answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readied {
+    /// Its check passed.
+    Checked,
+    /// It runs, and has nothing to check: it must still stay up for [`LIVENESS_GRACE`].
+    Running,
+    /// The owner does not know (one from before it did): the process's own check decides.
+    Unsaid,
+}
+
+/// What the owner of an instance's readiness says of one that runs and was not ready in its time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Late {
+    /// What was missing, in a sentence.
+    pub why: String,
+    /// It may still be setting itself up: the idle rule leaves it alone.
+    pub setting_up: bool,
+}
+
+/// Something outside this engine that owns whether an instance is ready (the containers engine, which probes a
+/// container from inside its VM). It is waited for in place of the process's own check, so the fact has one owner.
+pub trait Readiness: Send + Sync + std::fmt::Debug {
+    /// Answers once the start under way is ready or late. Dropped when the process ends first.
+    fn wait(&self) -> crate::stack::BoxFuture<'_, Result<Readied, NotReady>>;
+
+    /// Answers what is said now of an instance that was late ([`NotReady::Late`]), once that is not `known`; `None`: it
+    /// is ready after all. It was not stopped for being late. Dropped when its processes end.
+    fn late_now(&self, known: Option<Late>) -> crate::stack::BoxFuture<'_, Option<Late>>;
+}
+
+/// [`wait_ready`], asking `owner` when there is one.
+pub(crate) async fn wait_owned(
+    owner: Option<&dyn Readiness>,
+    ready: Option<&Ready>,
+    budget: Duration,
+    log: Option<&RunLog>,
+    pids: Option<&Pids>,
+    mut alive: impl FnMut() -> bool,
+) -> Result<(), NotReady> {
+    let said = match owner {
+        None => Readied::Unsaid,
+        Some(o) => {
+            let mut wait = o.wait();
+            loop {
+                match tokio::time::timeout(MAX_BACKOFF, &mut wait).await {
+                    Ok(said) => break said?,
+                    Err(_) if !alive() => return Err(NotReady::ExitedDuringStartup),
+                    Err(_) => {}
+                }
+            }
+        }
+    };
+    match said {
+        Readied::Checked => Ok(()),
+        Readied::Running => wait_ready(None, budget, log, pids, alive).await,
+        Readied::Unsaid => match wait_ready(ready, budget, log, pids, alive).await {
+            // Still late, not broken, where something else owns what runs.
+            Err(NotReady::Timeout(d)) if owner.is_some() => Err(NotReady::Late(format!(
+                "not ready within {}",
+                crate::godur::go_duration(d)
+            ))),
+            said => said,
+        },
+    }
 }
 
 impl std::fmt::Display for NotReady {
@@ -54,7 +132,7 @@ impl std::fmt::Display for NotReady {
                     crate::godur::go_duration(*d)
                 )
             }
-            NotReady::Broken(m) => f.write_str(m),
+            NotReady::Late(m) | NotReady::Broken(m) => f.write_str(m),
         }
     }
 }
@@ -182,6 +260,69 @@ mod tests {
         // Port 1 on loopback: nothing listens (a dropped ephemeral port may be re-bound by a parallel test).
         let closed = Ready::Tcp("127.0.0.1:1".into());
         assert_eq!(probe(&closed, None, None).await, Ok(false));
+    }
+
+    /// Answers after `after`, or never.
+    #[derive(Debug)]
+    struct Owner(Option<Duration>, Result<Readied, NotReady>);
+
+    impl Readiness for Owner {
+        fn wait(&self) -> crate::stack::BoxFuture<'_, Result<Readied, NotReady>> {
+            Box::pin(async move {
+                match self.0 {
+                    Some(after) => tokio::time::sleep(after).await,
+                    None => std::future::pending().await,
+                }
+                self.1.clone()
+            })
+        }
+
+        fn late_now(&self, _known: Option<Late>) -> crate::stack::BoxFuture<'_, Option<Late>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    /// The owner's answer stands for the process's own check: here one that would pass at once, or never.
+    #[tokio::test(start_paused = true)]
+    async fn an_owner_is_asked_in_place_of_the_check() {
+        let never = Ready::LogLine("never printed".into());
+        let wait = |o: Owner, up: bool| {
+            let never = never.clone();
+            async move {
+                let t0 = tokio::time::Instant::now();
+                let budget = Duration::from_millis(200);
+                let got = wait_owned(Some(&o), Some(&never), budget, None, None, || up).await;
+                (got, t0.elapsed())
+            }
+        };
+        let secs = |n| Some(Duration::from_secs(n));
+        // Its own time, not the budget of the check it stands for.
+        assert_eq!(
+            wait(Owner(secs(70), Ok(Readied::Checked)), true).await,
+            (Ok(()), Duration::from_secs(70))
+        );
+        let late = NotReady::Late("not ready within 70 s: port 5432 does not listen".into());
+        assert!(late.timed_out());
+        assert_eq!(
+            wait(Owner(secs(70), Err(late.clone())), true).await.0,
+            Err(late)
+        );
+        let (got, took) = wait(Owner(secs(1), Ok(Readied::Running)), true).await;
+        assert_eq!(
+            (got, took >= secs(1).unwrap() + LIVENESS_GRACE),
+            (Ok(()), true)
+        );
+        assert_eq!(
+            wait(Owner(secs(0), Ok(Readied::Running)), false).await.0,
+            Err(NotReady::ExitedImmediately)
+        );
+        assert!(matches!(
+            wait(Owner(secs(0), Ok(Readied::Unsaid)), true).await.0,
+            Err(NotReady::Late(_))
+        ));
+        let (got, took) = wait(Owner(None, Ok(Readied::Checked)), false).await;
+        assert_eq!(got, Err(NotReady::ExitedDuringStartup));
+        assert!(took <= Duration::from_millis(200), "{took:?}");
     }
 
     fn run_log(name: &str, lines: &[&str]) -> (tempfile::TempDir, RunLog) {

@@ -235,7 +235,7 @@ fn live_first(m: &Model) -> Vec<&ContainerView> {
 
 fn things(m: &Model, out: &mut Vec<Item>) {
     for c in live_first(m) {
-        let state = container::state_word(c.phase);
+        let state = container::state(c);
         let does = Does::Pane(c.id.clone(), Pane::Facts);
         out.push(named(Kind::Container, c.name.clone(), state, does));
     }

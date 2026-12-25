@@ -1,7 +1,7 @@
 //! What modules declare, for `doze add` and `doze init`: each module's `meta.yaml` from the registry through
 //! doze-fetch (its block label, port, default version, category and how a project shows it uses it), with the signed
 //! index for the engine versions when the module names no default. This is the CLI's only source of module
-//! knowledge: there is no table of engines here (owner rule: modules declare).
+//! knowledge (owner rule: modules declare); well-known images are doze-detect's recipes, which need no registry.
 //!
 //! Rule 5: this machine's copy is used when there is one (refreshed in the background when a day old); a module never
 //! seen goes out once, within the registry budget. Offline, the copies are what there is, and with none the command

@@ -30,7 +30,7 @@ pub fn remove(key: &StackKey, name: &str) -> Result<String, Failure> {
                     d.pid
                 )],
                 problem: format!("its daemon (pid {}) did not stop", d.pid),
-                config: None,
+                ..Failure::default()
             });
         }
     }

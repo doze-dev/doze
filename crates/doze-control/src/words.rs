@@ -38,6 +38,7 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         web_url: v.web_url.clone(),
         name_held: v.name_held.clone(),
         url: v.url.clone(),
+        url_shown: v.url_shown.clone(),
         resource: v.resource.clone(),
         data_dir: v.data_dir.clone(),
         last_error: v.last_error.clone(),

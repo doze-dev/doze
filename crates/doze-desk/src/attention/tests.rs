@@ -113,7 +113,8 @@ fn a_failed_task_and_a_changed_file() {
         {"name": "db", "kind": "module", "state": "active"}
     ]));
     let ch = crate::overview::ConfigChanged {
-        text: "doze.hcl changed 4m ago".into(),
+        what: ".env".into(),
+        text: ".env changed 4m ago".into(),
     };
     let items = stack_items(
         &st,
@@ -136,6 +137,7 @@ fn a_failed_task_and_a_changed_file() {
         (items[1].kind, items[1].red, items[1].fixes[0].verb),
         ("changed", false, "restart")
     );
+    assert_eq!(items[1].title, ".env changed");
 }
 
 #[test]
@@ -183,6 +185,18 @@ fn a_daemon_down_and_a_failed_start() {
     assert_eq!(
         (items.len(), items[0].kind, items[1].kind, items[1].red),
         (2, "failed", "daemon", true)
+    );
+    let refused = StackFailure {
+        kept: true,
+        ..fail.clone()
+    };
+    let facts = StackFacts {
+        failed: Some(&refused),
+        ..StackFacts::default()
+    };
+    assert_eq!(
+        stack_items(&st, &facts, t0())[0].detail,
+        "nothing was stopped · exit 1"
     );
     // A running stack's failure cannot be tried again from here: only dismissed.
     assert_eq!(

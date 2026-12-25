@@ -32,7 +32,8 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::Off | Op::On => off(d, &req.db, op == Op::Off).await,
         Op::Apply => d.engine().sync(target(&req.db)).await.map(|_| ()),
         Op::Destroy => d.engine().destroy(target(&req.db)).await,
-        Op::Reset => return crate::admin::reset(d, &req.db).await,
+        Op::Reset => return crate::admin::reset(d, &req.db, req.agreed.clone()).await,
+        Op::ResetPlan => return crate::reset_plan::answer(d, &req.db).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
         Op::Plan => return plan(d, &req.db).await,
@@ -41,13 +42,14 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::Outputs => {
             return Response {
                 ok: true,
-                outputs: d.inner.info.outputs.clone(),
+                outputs: d.outputs(),
                 ..Response::default()
             };
         }
         Op::Value => return crate::blocks::value(d, req).await,
         Op::Children => return crate::blocks::children(d, req).await,
         Op::Add => return crate::live::add(d, &req.block).await,
+        Op::Reread => return crate::reread::reread(d).await,
         Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel => {
@@ -115,6 +117,7 @@ async fn status(d: &Daemon) -> Response {
             .info
             .loaded
             .map_or_else(Timestamp::zero, Timestamp::from_system_time),
+        reread: d.reread_at(),
         instances: views,
         ..Response::default()
     }
@@ -159,6 +162,7 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
             "instance \"{name}\" is disabled (enabled = false); enable it in the config to wake it"
         )));
     }
+    crate::reopen::taken(d).await;
     aligned(d, name).await;
     d.engine().wake(name, Cause::Command).await.map(|_| ())
 }
@@ -173,6 +177,7 @@ async fn aligned(d: &Daemon, name: &str) {
 async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
     // The system's resolver agreeing with the zone first: a stale "no such name" crashes an app at boot.
     crate::settle::settle(d).await;
+    crate::reopen::taken(d).await;
     if !name.is_empty() {
         aligned(d, name).await;
         return d.engine().wake(name, Cause::Command).await.map(|_| ());
@@ -209,12 +214,13 @@ async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
 /// A container block's sleep or off, checked in the engine: the verb is done when the engine says so, not when the
 /// stack's own picture does (`crate::container::truth`).
 async fn checked(d: &Daemon, name: &str, asked: Asked) -> Result<(), Error> {
-    crate::container::after_verb(&d.inner.containers, name, asked)
+    crate::container::after_verb(d.engine(), &d.inner.containers, name, asked)
         .await
         .map_err(Error::Failed)
 }
 
 async fn restart(d: &Daemon, name: &str) -> Result<(), Error> {
+    crate::reopen::taken(d).await;
     aligned(d, name).await;
     d.engine().stop(name, Cause::Command).await?;
     d.engine().wake(name, Cause::Command).await.map(|_| ())
@@ -236,6 +242,17 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
     }
     let doing = if off { "turned off" } else { "turned on" };
     let _held = d.claim(name, doing).map_err(Error::Failed)?;
+    let half = crate::admin::half_reset(d, name);
+    // Of one that a reset left half done: what the person says now is what it goes back to.
+    {
+        let mut before = crate::lock(&d.inner.before_reset);
+        if half.is_some() || before.contains_key(name) {
+            before.insert(name.to_owned(), off);
+        }
+    }
+    if let Some(why) = half.filter(|_| !off) {
+        return Err(Error::Failed(format!("{name} is not turned on: {why}")));
+    }
     d.engine().set_off(name, off).await?;
     if off {
         return checked(d, name, Asked::Off).await;

@@ -118,6 +118,7 @@ async fn market_runs_in_the_engine() {
         modules: &Fixtures,
         vars,
         version: "dev".into(),
+        shares: &doze_config::NoShares,
     };
     let cfg = load("doze.hcl", &opts).unwrap();
     assert_eq!(cfg.stack(), "market");

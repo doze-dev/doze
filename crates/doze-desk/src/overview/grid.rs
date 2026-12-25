@@ -133,10 +133,9 @@ struct Flow<'a> {
     shared: Vec<&'a str>,
 }
 
-/// What an app uses rather than calls: a module, a service, a container. (A container was read as a task, so an app
-/// that referred to one showed it under "Before it".)
+/// What an app uses rather than calls: a module, a service, a container, one of the shared stack's too.
 pub(super) fn is_shared(kind: &str) -> bool {
-    matches!(kind, "module" | "service" | "container" | "")
+    matches!(kind, "module" | "service" | "container" | "use" | "")
 }
 
 fn get<'m, 'a>(m: &'m Links<'a>, k: &str) -> &'m [&'a str] {
@@ -215,6 +214,7 @@ pub fn map_instance(v: &InstanceView) -> doze_map::Instance {
         "task" => doze_map::Kind::Task,
         "service" => doze_map::Kind::Service,
         "container" => doze_map::Kind::Container,
+        "use" => doze_map::Kind::Use,
         _ => doze_map::Kind::Module,
     };
     let mut i = doze_map::Instance::new(&v.name, kind, &[]);

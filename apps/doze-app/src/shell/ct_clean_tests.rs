@@ -152,9 +152,7 @@ fn images(c: &Entity<ContainersView>, vcx: &mut VisualTestContext) {
 fn remove_two_images_says_removing_then_what_went_and_the_card_goes(cx: &mut TestAppContext) {
     let (engine, _src, root, c, vcx) = window_on(cx, "clean", &script(&json!({"ok": gone(false)})));
     images(&c, vcx);
-    // Opening the tab hints the engine awake (`Hub::engine_hint`); the clean-up itself asks for no wake.
     let wakes = |e: &super::Engine| e.fake.ops().iter().filter(|o| *o == "engine.wake").count();
-    let hinted = wakes(&engine);
     assert_eq!(card(&c, vcx).as_deref(), Some("Remove 2 images"));
     // The click's own frame: the button says it is at work before the engine answers.
     let busy = vcx.update(|_, cx| {
@@ -186,7 +184,28 @@ fn remove_two_images_says_removing_then_what_went_and_the_card_goes(cx: &mut Tes
         1,
         "{ops:?}"
     );
-    assert_eq!(wakes(&engine), hinted, "{ops:?}");
+    assert_eq!(wakes(&engine), 0, "{ops:?}");
+}
+
+/// The engine sleeps and holds containers: every page of the tab shows them, and none wakes it (owner's report,
+/// 2026-12-25: opening the tab did).
+#[gpui::test]
+fn looking_at_every_page_leaves_the_engine_asleep(cx: &mut TestAppContext) {
+    let (engine, _src, _root, c, vcx) =
+        window_on(cx, "looking", &script(&json!({"ok": gone(false)})));
+    for pane in [Pane::Images, Pane::Volumes, Pane::Engine, Pane::Containers] {
+        vcx.update(|_, cx| {
+            c.update(cx, |v, cx| {
+                v.entered(cx);
+                v.show(pane, cx);
+            });
+        });
+        vcx.run_until_parked();
+    }
+    // The wake was asked on a thread of its own.
+    std::thread::sleep(Duration::from_millis(300));
+    let ops = engine.fake.ops();
+    assert!(!ops.iter().any(|o| o == "engine.wake"), "{ops:?}");
 }
 
 #[gpui::test]

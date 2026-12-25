@@ -237,20 +237,24 @@ fn hint(msg: &str) -> &'static str {
 /// A running stack whose doze.hcl was saved after its daemon read it, and loads.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ConfigChanged {
+    /// The file that was: `doze.hcl`, or `.env`.
+    pub what: String,
     /// `doze.hcl changed 2m ago, after the stack read it`.
     pub text: String,
 }
 
-/// Says so when the file saved at `mtime` is newer than `loaded`.
+/// Says so when the config's file `what`, saved at `mtime`, is newer than `loaded`, the daemon's last read of it ([`crate::StackView::read_at`]).
 pub fn config_changed(
+    what: &str,
     mtime: SystemTime,
     loaded: Option<SystemTime>,
     now: SystemTime,
 ) -> Option<ConfigChanged> {
     let loaded = loaded?;
     (mtime > loaded).then(|| ConfigChanged {
+        what: what.into(),
         text: format!(
-            "doze.hcl changed {} ago, after the stack read it",
+            "{what} changed {} ago, after the stack read it",
             words::ago(now.duration_since(mtime).unwrap_or_default())
         ),
     })

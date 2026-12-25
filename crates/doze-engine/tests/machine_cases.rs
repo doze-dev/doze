@@ -239,3 +239,54 @@ fn stop_all_leaves_what_is_still_needed_for_a_later_pass() {
     let _ = m.unit_gone("db", db, Now::current());
     assert!(m.quiet());
 }
+
+/// A connection that comes while everything is being put to sleep waits for its instance to go, and starts it again.
+/// That start was cancelled by the next look at what still ran: the client was closed on, though the same connection a
+/// moment later is served.
+#[test]
+fn a_stop_of_everything_leaves_a_start_that_came_after_it() {
+    let mut m = Machine::new(["api", "db", "mail"].map(String::from), "doze.hcl", None);
+    let _db = running(&mut m, "db", &[]);
+    let api = running(&mut m, "api", &["db"]);
+    let mail = running(&mut m, "mail", &[]);
+    let mark = m.mark();
+    assert_eq!(stops(&m.stop_all(Cause::Command)), ["api", "mail"]);
+    assert_eq!(m.wake("api", Cause::Connection).0, Decision::Busy);
+    let _ = m.unit_gone("api", api, Now::current());
+    let Decision::Start(boot) = m.wake("api", Cause::Connection).0 else {
+        unreachable!("it is gone, so it starts")
+    };
+    m.need_held("api", boot, "db");
+    assert!(
+        m.stop_begun_by(mark, Cause::Command).is_empty(),
+        "nor what it needs"
+    );
+    assert!(!m.quiet_since(mark), "mail is not gone yet");
+    let _ = m.unit_gone("mail", mail, Now::current());
+    assert!(m.quiet_since(mark));
+    // The shutdown leaves nothing.
+    let fx = m.shutdown();
+    assert!(
+        fx.iter().any(|f| matches!(f, Effect::CancelBoot { .. })),
+        "{fx:?}"
+    );
+    assert!(!m.quiet_since(u64::MAX));
+}
+
+/// What was decided from a look at one run stops that run and no other.
+#[test]
+fn a_stop_of_one_run_leaves_the_next() {
+    let mut m = machine();
+    let first = running(&mut m, "api", &[]);
+    assert_eq!(m.unit("api"), Some(first));
+    let fx = m.stop_unit("api", first, Cause::None);
+    assert_eq!(stops(&fx.unwrap_or_default()), ["api"]);
+    assert_eq!(m.unit("api"), None, "on its way out");
+    let _ = m.unit_gone("api", first, Now::current());
+    let boot = started(&mut m);
+    let late = m.stop_unit("api", first, Cause::None);
+    assert_eq!(late, Ok(Vec::new()), "its start is not cancelled");
+    let _ = m.register("api", boot, unit(), Now::current());
+    assert_eq!(m.stop_unit("api", first, Cause::None), Ok(Vec::new()));
+    assert!(m.unit("api").is_some());
+}

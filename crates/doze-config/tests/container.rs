@@ -46,6 +46,7 @@ impl Project {
             modules: &Fixtures,
             vars: BTreeMap::new(),
             version: "dev".into(),
+            shares: &doze_config::NoShares,
         };
         if shape {
             load_shape("doze.hcl", &opts)
@@ -210,11 +211,28 @@ fn with_names_a_container_is_reached_by_its_doze_name() {
     assert_eq!(warnings_on(&cfg, EngineHost::Linux).len(), 1);
 }
 
+/// A command is run inside the container, so it needs no `port`.
+#[test]
+fn a_ready_command_is_taken_with_and_without_a_port() {
+    for port in ["", "  port = 5432\n"] {
+        let src = format!(
+            "container \"pg\" {{\n  image = \"postgres:17\"\n{port}  ready = exec(\"pg_isready -h 127.0.0.1\")\n}}\n"
+        );
+        let cfg = load_src("ready-exec", &src).unwrap();
+        let c = cfg.instance("pg").unwrap().container().unwrap().clone();
+        let ready = c.ready.unwrap();
+        assert_eq!(
+            (ready.kind.as_str(), ready.arg.as_str()),
+            ("exec", "pg_isready -h 127.0.0.1")
+        );
+    }
+}
+
 /// A block, and what its refusal says.
 const REFUSED: &[(&str, &str)] = &[
     (
-        "container \"x\" {\n  image = \"a\"\n  ready = exec(\"true\")\n}\n",
-        "exec(…) is not run inside a container yet",
+        "container \"x\" {\n  image = \"a\"\n  ready = exec(\" \")\n}\n",
+        "ready = exec(…) needs a non-empty argument",
     ),
     (
         "container \"x\" {\n  port = 80\n}\n",
@@ -419,4 +437,78 @@ fn with_names_a_container_reads_the_stacks_doze_names() {
         container(&cfg, "c").env["API"],
         "http://api.market.doze:8080"
     );
+}
+
+const UNSET: &str = r#"
+container "web" {
+  image = "nginx:1"
+  port  = 80
+  env = {
+    PASSWORD = env("WEB_PASSWORD")
+    MODE     = env("WEB_MODE", "dev")
+    BOTH     = env("WEB_A", env("WEB_B"))
+    TEST     = env("WEB_MAYBE") != "" ? "yes" : "no"
+  }
+  mount {
+    source = env("SITE_DIR", "./SITE_DIR-is-not-set")
+    path   = "/site"
+  }
+}
+"#;
+
+#[test]
+fn a_variable_nothing_sets_is_said_and_no_folder_stands_in_for_it() {
+    for shape in [false, true] {
+        let p = Project::new(&format!("unset-{shape}"), &[("doze.hcl", UNSET)]);
+        let cfg = p.load(shape).unwrap();
+        let web = container(&cfg, "web");
+        assert!(web.mounts.is_empty(), "{:?}", web.mounts);
+        assert_eq!(web.unset_mounts[0].variable, "SITE_DIR");
+        let said = cfg.start_warnings.join("\n");
+        for name in ["WEB_PASSWORD", "WEB_B", "SITE_DIR"] {
+            assert!(said.contains(name), "{name} is not in {said}");
+        }
+        for name in ["WEB_MODE", "WEB_A", "WEB_MAYBE"] {
+            assert!(!said.contains(name), "{name} is in {said}");
+        }
+        assert_eq!(cfg.start_warnings.len(), 3, "{said}");
+        // `doze lint` says them too.
+        assert!(cfg.start_warnings.iter().all(|w| cfg.warnings.contains(w)));
+        assert!(!p.root.join("stack/SITE_DIR-is-not-set").exists());
+        // Somebody's own folder of that name is mounted.
+        std::fs::create_dir_all(p.root.join("stack/SITE_DIR-is-not-set")).unwrap();
+        let cfg = p.load(shape).unwrap();
+        assert_eq!(container(&cfg, "web").mounts.len(), 1);
+        assert_eq!(cfg.start_warnings.len(), 2);
+    }
+}
+
+#[test]
+fn a_variable_the_projects_dotenv_sets_is_set_and_one_nothing_sets_is_said_once() {
+    let files = [
+        ("doze.hcl", UNSET),
+        (".env", "WEB_PASSWORD=s3cret\nSITE_DIR=./site\n"),
+    ];
+    let p = Project::new("unset-dotenv", &files);
+    std::fs::create_dir_all(p.root.join("stack/site")).unwrap();
+    let cfg = p.load(false).unwrap();
+    assert_eq!(container(&cfg, "web").mounts.len(), 1);
+    assert_eq!(cfg.start_warnings.len(), 1, "{:?}", cfg.start_warnings);
+    let said = cfg.warnings.join("\n");
+    assert!(
+        !said.contains("WEB_PASSWORD") && !said.contains("s3cret"),
+        "{said}"
+    );
+    assert_eq!(said.matches("env(\"WEB_B\") is empty").count(), 1, "{said}");
+}
+
+#[test]
+fn a_block_that_is_off_or_an_app_says_nothing_of_its_variables() {
+    for src in [
+        UNSET.replace("image = ", "enabled = false\n  image = "),
+        "app \"a\" {\n  run = \"a\"\n  env = { X = env(\"NOTHING_SETS\") }\n}\n".to_owned(),
+    ] {
+        let cfg = load_src("unset-off", &src).unwrap();
+        assert!(cfg.start_warnings.is_empty(), "{:?}", cfg.start_warnings);
+    }
 }

@@ -132,7 +132,7 @@ fn a_for_in_an_object_is_no_block() {
 #[test]
 fn instance_blocks_are_headers_with_their_names() {
     let src = "stack = \"s\"\n\nmodule postgres \"db\" {\n  version = 16\n}\n\napp \"api\" {\n  env = { A = \"b\" }\n  \
-               volume \"data\" { path = \"/d\" }\n}\ndefaults {\n}\ncontainer \"search\" {}\n";
+               volume \"data\" { path = \"/d\" }\n}\ndefaults {\n}\ncontainer \"search\" {}\nuse \"cache\" {}\n";
     let (lines, heads) = paint(src);
     let got: Vec<(usize, &str, &str, &str)> = heads
         .iter()
@@ -151,6 +151,7 @@ fn instance_blocks_are_headers_with_their_names() {
             (2, "module", "db", "\"db\""),
             (6, "app", "api", "\"api\""),
             (12, "container", "search", "\"search\""),
+            (13, "use", "cache", "\"cache\""),
         ]
     );
 }
@@ -212,6 +213,21 @@ fn a_broken_file_still_paints_and_never_fails() {
         }
     }
     assert_eq!(paint("\u{feff}x = 1").0[0].text, "x = 1");
+}
+
+#[test]
+fn a_config_that_calls_env_reads_dotenv() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (d.path().join("doze.hcl"), d.path().join("a.auto.doze.vars"));
+    let reads = |text: &str| {
+        std::fs::write(&b, text).unwrap();
+        super::reads_dotenv(&[a.clone(), b.clone()])
+    };
+    std::fs::write(&a, "app \"a\" {\n  env = env_of(module.db)\n}\n").unwrap();
+    assert!(!reads(""));
+    assert!(!reads("x = my_env(1)\n"));
+    assert!(reads("x = upper(env(\"KEY\"))\n"));
+    assert!(reads("env(\"KEY\")"));
 }
 
 #[test]

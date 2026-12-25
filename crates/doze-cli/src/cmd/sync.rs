@@ -102,10 +102,22 @@ fn synced(
 pub(crate) struct Drift {
     /// Each block that differs, by name: its kind and how (`changed`, `new`, `removed`).
     changes: Vec<(String, doze_config::Kind, &'static str)>,
+    /// Each block of which only the `url` differs, by name: its kind. The daemon takes it without a restart.
+    urls: Vec<(String, doze_config::Kind)>,
     unchanged: usize,
+    /// Each stack-wide setting that differs, by its name in doze.hcl (`defaults`, `tls`).
+    settings: Vec<String>,
     /// Each module whose doze.lock pin moved since the daemon started: its source, the version it runs, the one pinned.
     pins: Vec<(String, String, String)>,
 }
+
+/// What becomes of a `use` block: doze cannot ask the shared stack yet.
+const NO_USE_YET: &str =
+    "doze up refuses it: this doze cannot give a stack a part of a shared container yet";
+
+/// Under the changes, when one of them is such a block.
+const REFUSED: &str =
+    "nothing here is applied while the use block is there; the running stack stays as it is";
 
 impl Drift {
     /// The file now against the running daemon's record; nothing when there is no record to compare with.
@@ -116,6 +128,9 @@ impl Drift {
             Some(then) => Drift::between(&then, &cfg.block_fingerprints()),
             None => Drift::default(),
         };
+        if let Some(then) = doze_daemon::ctl::settings(&run) {
+            d.settings = doze_config::differing(&then, &cfg.setting_prints());
+        }
         if let Some(then) = started_pins::started(&run) {
             d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
         }
@@ -133,6 +148,7 @@ impl Drift {
                 Some(t) if t.fingerprint != n.fingerprint => {
                     d.changes.push((name.clone(), n.kind, "changed"));
                 }
+                Some(t) if t.url != n.url => d.urls.push((name.clone(), n.kind)),
                 Some(_) => d.unchanged += 1,
             }
         }
@@ -143,14 +159,23 @@ impl Drift {
         d
     }
 
-    /// Why a running daemon must read doze.hcl again, said in a line (`search is new in doze.hcl`); `None` when nothing
-    /// differs.
+    /// Why a running daemon must be restarted to read doze.hcl again, said in a line (`search is new in doze.hcl`);
+    /// `None` when nothing that takes a restart differs ([`Self::urls`] does not).
     pub(crate) fn reason(&self) -> Option<String> {
         let pins = self
             .pins
             .iter()
             .map(|(source, then, now)| format!("doze.lock moved {source} from {then} to {now}"));
-        let all: Vec<String> = self.blocks_reason().into_iter().chain(pins).collect();
+        let settings = self
+            .settings
+            .iter()
+            .map(|name| format!("{name} changed in doze.hcl"));
+        let all: Vec<String> = self
+            .blocks_reason()
+            .into_iter()
+            .chain(settings)
+            .chain(pins)
+            .collect();
         (!all.is_empty()).then(|| all.join("; "))
     }
 
@@ -174,21 +199,58 @@ impl Drift {
         }
     }
 
+    /// Whose `url` alone changed, said as a person would (`db's url`, `the urls of cache, db`); `None` when no block's
+    /// did.
+    pub(crate) fn urls(&self) -> Option<String> {
+        match self.urls.as_slice() {
+            [] => None,
+            [(name, _)] => Some(format!("{name}'s url")),
+            all => {
+                let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
+                Some(format!("the urls of {}", names.join(", ")))
+            }
+        }
+    }
+
     /// Whether `name`'s block differs from the one the daemon started with.
     pub(crate) fn differs(&self, name: &str) -> bool {
         self.changes.iter().any(|(n, _, _)| n == name)
     }
 
+    /// Whether a `use` is new or changed: `doze up` then refuses the file ([`crate::config::whole::uses`]).
+    fn refused(&self) -> bool {
+        let refused = |(_, kind, what): &(String, doze_config::Kind, &str)| {
+            *kind == doze_config::Kind::Use && *what != "removed"
+        };
+        self.changes.iter().any(refused)
+    }
+
     /// Go's section: nothing when nothing differs.
     fn human(&self, p: crate::paint::Paint) -> String {
         use doze_config::Kind;
-        if self.changes.is_empty() {
+        if self.changes.is_empty() && self.urls.is_empty() && self.settings.is_empty() {
             return self.pins_human(p);
         }
         let mut out =
             String::from("doze.hcl differs from what the running daemon started with:\n\n");
+        for name in &self.settings {
+            out.push_str(&format!(
+                "  {} {name:<14} {:<9} {:<8} {}\n",
+                p.warn("~"),
+                "stack",
+                "changed",
+                p.dim("the whole stack restarts with it")
+            ));
+        }
         for (name, kind, what) in &self.changes {
             let (sym, effect) = match (*what, kind) {
+                // Nothing of a `use` runs here, and doze does not start a stack that has one yet.
+                ("new", Kind::Use) => (p.fail("+"), NO_USE_YET),
+                ("removed", Kind::Use) => (
+                    p.fail("-"),
+                    "no longer used here; its data is kept in the shared stack",
+                ),
+                (_, Kind::Use) => (p.fail("~"), NO_USE_YET),
                 ("new", _) => (p.ok("+"), "starts when something uses it"),
                 ("removed", _) => (p.fail("-"), "stops; its data is kept"),
                 (_, Kind::Module) => (p.warn("~"), "restarts, and its structure is re-applied"),
@@ -201,15 +263,37 @@ impl Drift {
                 p.dim(effect)
             ));
         }
+        for (name, kind) in &self.urls {
+            out.push_str(&format!(
+                "  {} {name:<14} {:<9} {:<8} {}\n",
+                p.warn("~"),
+                kind.as_str(),
+                "changed",
+                p.dim("its url alone: said anew, and it is not restarted for it")
+            ));
+        }
         if self.unchanged > 0 {
             let s = if self.unchanged == 1 { "" } else { "s" };
             out.push_str(&format!("\n  {} block{s} unchanged\n", self.unchanged));
         }
+        if self.refused() {
+            out.push_str(&format!("\n  {}\n\n", p.dim(REFUSED)));
+            out.push_str(&self.pins_human(p));
+            return out;
+        }
+        let (when, does) = if self.changes.is_empty() && self.settings.is_empty() {
+            ("  ", " has the daemon read it again (nothing restarts)")
+        } else {
+            (
+                "  the daemon reads doze.hcl when it starts: ",
+                " restarts it to apply this (data is kept)",
+            )
+        };
         out.push_str(&format!(
             "\n{}{}{}\n\n",
-            p.dim("  the daemon reads doze.hcl when it starts: "),
+            p.dim(when),
             p.cmd("doze up"),
-            p.dim(" restarts it to apply this (data is kept)")
+            p.dim(does)
         ));
         out.push_str(&self.pins_human(p));
         out
@@ -355,7 +439,64 @@ mod tests {
             kind,
             ty: String::new(),
             fingerprint: fp.into(),
+            url: String::new(),
         }
+    }
+
+    /// A `url` edit is said, and is no reason to restart; beside one that is, the restart takes both.
+    #[test]
+    fn a_url_alone_is_no_reason_to_restart() {
+        let at = |fp: &str, url: &str| BlockPrint {
+            url: url.into(),
+            ..print(Kind::Container, fp)
+        };
+        let then: BTreeMap<_, _> = [("db".to_owned(), at("1", "a"))].into();
+        let now: BTreeMap<_, _> = [("db".to_owned(), at("1", "b"))].into();
+        let d = Drift::between(&then, &now);
+        assert_eq!((d.reason(), d.urls().as_deref()), (None, Some("db's url")));
+        assert!(!d.differs("db"));
+        assert_eq!(
+            d.human(crate::paint::Paint::new(false)),
+            "doze.hcl differs from what the running daemon started with:\n\n  \
+             ~ db             container changed  its url alone: said anew, and it is not restarted for it\n\n  \
+             doze up has the daemon read it again (nothing restarts)\n\n"
+        );
+        let now: BTreeMap<_, _> = [("db".to_owned(), at("2", "b"))].into();
+        let d = Drift::between(&then, &now);
+        assert_eq!(d.reason().as_deref(), Some("db changed in doze.hcl"));
+        assert_eq!(d.urls(), None);
+        let two = [
+            ("cache".to_owned(), at("1", "a")),
+            ("db".to_owned(), at("1", "a")),
+        ];
+        let now = two.clone().map(|(n, p)| {
+            (
+                n,
+                BlockPrint {
+                    url: String::new(),
+                    ..p
+                },
+            )
+        });
+        let d = Drift::between(&two.into(), &now.into());
+        assert_eq!(d.urls().as_deref(), Some("the urls of cache, db"));
+    }
+
+    /// A stack-wide setting is a reason to restart whatever the blocks say, and is said by its name.
+    #[test]
+    fn a_stack_wide_setting_that_changed_is_a_reason_to_restart() {
+        let d = Drift {
+            settings: vec!["defaults".into()],
+            urls: vec![("db".into(), Kind::Container)],
+            ..Drift::default()
+        };
+        assert_eq!(d.reason().as_deref(), Some("defaults changed in doze.hcl"));
+        let text = d.human(crate::paint::Paint::new(false));
+        assert!(
+            text.contains("~ defaults       stack     changed  the whole stack restarts with it\n")
+                && text.contains("doze up restarts it to apply this"),
+            "{text}"
+        );
     }
 
     /// Go's suite (`TestSyncNamesTheBlocksThatDifferFromTheRunningDaemon`): a changed, a new and a removed block, one
@@ -389,6 +530,39 @@ mod tests {
         assert_eq!(
             Drift::between(&then, &then).human(crate::paint::Paint::new(false)),
             ""
+        );
+    }
+
+    /// Nothing of a `use` starts, stops or restarts here.
+    #[test]
+    fn a_shared_container_is_said_for_what_it_is() {
+        let d = Drift {
+            changes: vec![
+                ("cache".into(), Kind::Use, "new"),
+                ("db".into(), Kind::Use, "changed"),
+                ("old".into(), Kind::Use, "removed"),
+            ],
+            ..Drift::default()
+        };
+        let said = d.human(crate::paint::Paint::new(false));
+        for line in [
+            "+ cache          use       new      doze up refuses it: this doze cannot give a stack a part of a shared container yet",
+            "~ db             use       changed  doze up refuses it: this doze cannot give a stack a part of a shared container yet",
+            "- old            use       removed  no longer used here; its data is kept in the shared stack",
+        ] {
+            assert!(said.contains(line), "{said}");
+        }
+        assert!(
+            said.contains("the running stack stays as it is") && !said.contains("restarts it"),
+            "{said}"
+        );
+        let gone = Drift {
+            changes: vec![("old".into(), Kind::Use, "removed")],
+            ..Drift::default()
+        };
+        assert!(
+            gone.human(crate::paint::Paint::new(false))
+                .contains("doze up restarts it to apply this")
         );
     }
 

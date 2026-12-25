@@ -100,21 +100,65 @@ pub(crate) fn doctor_dir(stacks: &[StackView]) -> Option<PathBuf> {
 }
 
 /// A stack's config as last seen: the newest change among its files, and their sizes together.
-type Stamp = (SystemTime, u64);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    pub(crate) saved: SystemTime,
+    size: u64,
+    /// What was saved last, for the words: `.env`, or `doze.hcl` for it and the files beside it.
+    pub(crate) what: &'static str,
+}
 
 /// The stamp of the stack's config in `dir` (Go `configStamp`): `doze.hcl`, every `*.doze.hcl` and every
-/// `*.auto.doze.vars` beside it, the newest change and the sizes summed, so an edit to any of them is seen.
+/// `*.auto.doze.vars` beside it, and `.env` when one of them reads it (`env()`). The newest change and the sizes
+/// summed, so an edit to any of them is seen.
 pub(crate) fn stamp(dir: &Path) -> Option<Stamp> {
-    let main = std::fs::metadata(dir.join("doze.hcl")).ok()?;
-    let mut out = (main.modified().ok()?, main.len());
-    for file in beside(dir)? {
+    let main = dir.join("doze.hcl");
+    let m = std::fs::metadata(&main).ok()?;
+    let mut out = Stamp {
+        saved: m.modified().ok()?,
+        size: m.len(),
+        what: "doze.hcl",
+    };
+    let mut files = beside(dir)?;
+    for file in &files {
         if let Ok(m) = std::fs::symlink_metadata(file)
             && let Ok(t) = m.modified()
         {
-            out = (out.0.max(t), out.1 + m.len());
+            out.saved = out.saved.max(t);
+            out.size += m.len();
+        }
+    }
+    // A link to it, as a git worktree has, is as old as the file it names.
+    if let Ok(m) = std::fs::metadata(dir.join(doze_desk::setup::DOTENV))
+        && m.is_file()
+        && let Ok(t) = m.modified()
+    {
+        files.push(main);
+        if reads_dotenv(dir, out, &files) {
+            out.size += m.len();
+            if t > out.saved {
+                (out.saved, out.what) = (t, doze_desk::setup::DOTENV);
+            }
         }
     }
     Some(out)
+}
+
+/// Whether the config of the stack in `dir` reads `.env`, by folder, with the config's own stamp when it was read.
+static READS_DOTENV: Mutex<BTreeMap<PathBuf, (Stamp, bool)>> = Mutex::new(BTreeMap::new());
+
+/// Whether one of `files`, the config in `dir`, reads `.env`. They are read again only when `config`, their stamp, has
+/// changed.
+fn reads_dotenv(dir: &Path, config: Stamp, files: &[PathBuf]) -> bool {
+    let mut kept = READS_DOTENV.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, reads)) = kept.get(dir)
+        && *at == config
+    {
+        return *reads;
+    }
+    let reads = doze_desk::setup::reads_dotenv(files);
+    kept.insert(dir.to_path_buf(), (config, reads));
+    reads
 }
 
 /// The config files beside `doze.hcl`, by folder, each with the folder's own change time when it was listed.
@@ -435,4 +479,38 @@ pub(crate) fn set_up_machine(stacks: &[StackView]) -> Doctor {
         ));
     }
     Doctor { checks }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::stamp;
+    use std::time::{Duration, SystemTime};
+
+    /// `.env` is one of the config's files when the config reads it, and then an edit to it is said by its name.
+    #[test]
+    fn dotenv_counts_when_the_config_reads_it() {
+        let d = std::env::temp_dir().join(format!("doze-app-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let at = |secs| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+        let save = |name: &str, text: &str, secs| {
+            std::fs::write(d.join(name), text).unwrap();
+            let f = std::fs::File::options().write(true).open(d.join(name));
+            f.unwrap().set_modified(at(secs)).unwrap();
+        };
+        let seen = || stamp(&d).map(|s| (s.what, s.saved)).unwrap();
+        save("doze.hcl", "app \"a\" {}\n", 100);
+        save(".env", "KEY=1\n", 200);
+        assert_eq!(seen(), ("doze.hcl", at(100)));
+        save("doze.hcl", "x = env(\"KEY\")\n", 101);
+        assert_eq!(seen(), (".env", at(200)));
+        let before = stamp(&d);
+        save(".env", "KEY=2\n", 300);
+        assert_eq!(seen(), (".env", at(300)));
+        assert_ne!(stamp(&d), before);
+        save("doze.hcl", "x = env(\"KEY\")\n", 400);
+        assert_eq!(seen(), ("doze.hcl", at(400)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

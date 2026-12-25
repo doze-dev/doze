@@ -36,7 +36,7 @@ pub(crate) fn container_doc(c: &ContainerView, fronted: bool) -> Value {
             "name": c.name,
             "image": c.image,
             "imageDigest": c.image_digest.to_string(),
-            "state": container::state_word(c.phase),
+            "state": container::state(c),
             "dockerState": container::docker_state(c.phase),
             "exitCode": (c.phase == ContainerPhase::Exited).then_some(c.exit_code).flatten(),
             "health": c.health,

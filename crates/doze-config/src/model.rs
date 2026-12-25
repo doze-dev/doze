@@ -4,7 +4,9 @@ use doze_hcl::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-pub use crate::model_container::{Container, ContainerDecl, Mount, Volume};
+pub use crate::model_container::{Container, ContainerDecl, Mount, UnsetMount, Volume};
+pub use crate::per_stack::PerStack;
+pub use crate::uses::Use;
 pub use doze_module_proto::msg::instance::Transport;
 
 /// The default client-facing address (Go's `DefaultListen`).
@@ -16,7 +18,7 @@ pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The engine every `app`, `service` and `task` runs on.
 pub const COMMAND_ENGINE: &str = "process";
 
-/// The five nouns of a stack. A reference is always `<kind>.<name>.<attribute>`.
+/// The six nouns of a stack. A reference is always `<kind>.<name>.<attribute>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     Module,
@@ -25,15 +27,19 @@ pub enum Kind {
     Task,
     /// An image the containers engine runs (`container "x" { image = … }`); Go had no such block.
     Container,
+    /// A container of the shared stack that this stack has a part of (`use "db" { container = "postgres" }`): nothing
+    /// this stack runs.
+    Use,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Module,
         Kind::App,
         Kind::Service,
         Kind::Task,
         Kind::Container,
+        Kind::Use,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -43,6 +49,7 @@ impl Kind {
             Kind::Service => "service",
             Kind::Task => "task",
             Kind::Container => "container",
+            Kind::Use => "use",
         }
     }
 
@@ -201,9 +208,10 @@ pub enum Spec {
     Command(Box<Command>),
     Module(ModuleBody),
     Container(Box<Container>),
+    Use(Use),
 }
 
-/// One declared instance: a module, an app, a service or a task.
+/// One declared instance: a module, an app, a service, a task, a container, or a shared container the stack uses.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Instance {
     pub kind: Option<Kind>,
@@ -231,6 +239,9 @@ pub struct Instance {
     pub quotes: crate::quotes::Quotes,
     /// A module block's own `sleep` (an app's is in its command).
     pub sleep: Sleep,
+    /// A container's or a service's `url`: how a client reaches it, as the template the block writes
+    /// ([`crate::url`]). Empty: the block has none. Whoever knows its address fills it in ([`crate::url::at`]).
+    pub url: String,
     /// A module block's `routes = false`.
     pub no_routes: bool,
     /// A module instance one of whose listeners hands its address back to clients (module protocol minor 5).
@@ -241,6 +252,8 @@ pub struct Instance {
     /// The shape pass only: a module block's own body as a canonical text (`module_body::print`), so its fingerprint
     /// sees an edit inside the block; the full load has the body itself in `spec`. Empty otherwise.
     pub body_print: String,
+    /// What is shown of the block's texts that hold a secret: its command, its image, its `url`.
+    pub shown: crate::shown::Shown,
 }
 
 impl Instance {
@@ -250,6 +263,28 @@ impl Instance {
         } else {
             Kind::Module
         })
+    }
+
+    /// What the block runs, to be shown: its command line or its image, a secret in it as doze.hcl writes it. Empty for a
+    /// module and for a `use`.
+    #[must_use]
+    pub fn run_shown(&self) -> String {
+        let run = match &self.spec {
+            Spec::Command(c) => &c.run,
+            Spec::Container(c) => &c.image,
+            Spec::None | Spec::Module(_) | Spec::Use(_) => return String::new(),
+        };
+        self.shown.text(run).into_owned()
+    }
+
+    /// The block's `url` for a client at `address`, to be shown: a secret in it as doze.hcl writes it. `None` when it
+    /// has none, and is shown as it is.
+    #[must_use]
+    pub fn url_shown(&self, address: &str) -> Option<String> {
+        match self.shown.text(&self.url) {
+            std::borrow::Cow::Owned(written) => Some(crate::url::at(&written, address)),
+            std::borrow::Cow::Borrowed(_) => None,
+        }
     }
 
     /// The block header as written.
@@ -267,6 +302,14 @@ impl Instance {
     pub fn container(&self) -> Option<&Container> {
         match &self.spec {
             Spec::Container(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The shared container a `use` stands for.
+    pub fn uses(&self) -> Option<&str> {
+        match &self.spec {
+            Spec::Use(u) => Some(&u.container),
             _ => None,
         }
     }
@@ -291,6 +334,8 @@ pub struct ServiceDecl {
     pub restart: Restart,
     pub sleep: Sleep,
     pub console: String,
+    /// The block's `url` template ([`crate::url`]); empty: none.
+    pub url: String,
     pub after: Vec<Ref>,
     pub refs: Vec<Ref>,
 }
@@ -359,9 +404,14 @@ pub struct Tls {
 pub struct Config {
     /// What loads but is likely a mistake (`doze lint` prints these).
     pub warnings: Vec<String>,
+    /// Those of them that say a container will start without what the file means it to have: `doze up` says them too,
+    /// before anything starts.
+    pub start_warnings: Vec<String>,
     pub listen: String,
     /// The doze home: `home`, `$DOZE_HOME`, or `~/.doze`.
     pub home: String,
+    /// The machine's doze home, whatever `home` says: the shared stack is in it ([`Config::shared_dir`]).
+    pub machine_home: String,
     /// This project's state: `<home>/projects/<slug>` unless `data_dir` says.
     pub data_dir: String,
     /// The `stack` argument as written ("" when unset).
@@ -378,6 +428,9 @@ pub struct Config {
     pub path: String,
     /// The folder the config is in, absolute.
     pub dir: String,
+    /// This is the shared stack: the one in [`Config::shared_dir`]. Decided by the loader,
+    /// once; everything that treats the shared stack in its own way reads it here.
+    pub shared: bool,
 }
 
 impl Config {

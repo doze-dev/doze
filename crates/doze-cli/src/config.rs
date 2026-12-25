@@ -11,6 +11,7 @@
 
 pub(crate) mod documented;
 pub(crate) mod render;
+pub(crate) mod whole;
 
 use crate::cmd::modules;
 use crate::ctx::Ctx;
@@ -86,20 +87,24 @@ impl Loader {
         }
     }
 
-    /// What the whole stack must get right that the shape pass leaves out: two blocks on one port, a certificate that
-    /// is not there. `modules` says which port a block without one takes.
-    pub(crate) fn stack_checks(
+    /// Refuses two blocks on one port, which the shape pass leaves out; `modules` says which port a block without one
+    /// takes.
+    pub(crate) fn ports(
         &self,
         cfg: &Config,
         modules: &dyn doze_config::Modules,
     ) -> Result<(), Diagnostic> {
-        let refuse = |e| render::diagnose(&e, &self.host.cwd);
-        doze_config::validate::ports(cfg, modules).map_err(refuse)?;
+        doze_config::validate::ports(cfg, modules).map_err(|e| render::diagnose(&e, &self.host.cwd))
+    }
+
+    /// Refuses a certificate whose files are not there, as the daemon does when it loads the stack.
+    pub(crate) fn certificates(&self, cfg: &Config) -> Result<(), Diagnostic> {
         for i in cfg.instances.iter().filter(|i| !i.cert.is_empty()) {
             for file in [&i.cert, &i.key] {
                 if !self.host.cwd.join(file).is_file() {
                     let said = format!("{}: {file} is not a file", i.title());
-                    return Err(refuse(doze_config::Error::msg(said)));
+                    let e = doze_config::Error::msg(said);
+                    return Err(render::diagnose(&e, &self.host.cwd));
                 }
             }
         }
@@ -179,6 +184,7 @@ impl Loader {
             modules: &doze_config::NoModules,
             vars: self.vars.clone(),
             version: crate::ctx::VERSION.to_owned(),
+            shares: &doze_config::NoShares,
         }
     }
 

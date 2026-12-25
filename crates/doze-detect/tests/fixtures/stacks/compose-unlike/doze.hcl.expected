@@ -1,0 +1,125 @@
+stack = "compose-unlike"
+
+# compose.yaml has a web service (nginx:1.27)
+# a container has one env_file: put more.env into web.env
+# port 443 is not reached from outside: a container has one port here, and it is 80
+# on this machine it is 8080, not 80: a port below 1024 needs an administrator
+# the volume static is shared with another service in compose.yaml: here each block has its own
+# /tmp is not kept in memory: doze has no tmpfs, so it lasts as long as the container
+# the Docker socket is not mounted: doze gives no container its engine
+# what is mounted at /nowhere is named by NOWHERE, which nothing in the project sets: set it in .env, or write the folder here
+# /run/secrets/api_token is not there: api_token of secrets is not a file of the project
+# not carried over from compose.yaml: networks, logging
+container "web" {
+  image         = "nginx:1.27"
+  port          = 80
+  host_port     = 8080
+  env_file      = "web.env"
+  ready         = exec("curl -fs http://localhost/ || exit 1")
+  ready_timeout = "180s"
+
+  volume "static" {
+    path      = "/usr/share/nginx/html"
+    read_only = true
+  }
+
+  volume "var-cache-nginx" {
+    path = "/var/cache/nginx"
+  }
+
+  mount {
+    source    = "./nginx.conf"
+    path      = "/etc/nginx/nginx.conf"
+    read_only = true
+  }
+
+  mount {
+    source = "${env("HOME")}/certs"
+    path   = "/certs"
+  }
+
+  mount {
+    source = env("NOWHERE", "./NOWHERE-is-not-set")
+    path   = "/nowhere"
+  }
+
+  mount {
+    source    = "./tls.key"
+    path      = "/run/secrets/tls_key"
+    read_only = true
+  }
+
+  mount {
+    source    = "./site.conf"
+    path      = "/etc/nginx/conf.d/site.conf"
+    read_only = true
+  }
+}
+
+# compose.yaml has a dns service (coredns/coredns)
+# port 53/udp is not reached from outside: a container has one port here, and it is 53
+# on this machine it is 8053, not 53: a port below 1024 needs an administrator
+# not carried over from compose.yaml: network_mode
+container "dns" {
+  image     = "coredns/coredns"
+  port      = 53
+  host_port = 8053
+}
+
+# compose.yaml has a copy service (busybox)
+# the platform windows/amd64 is not one doze runs: linux/amd64 and linux/arm64 are
+# the volume static is shared with another service in compose.yaml: here each block has its own
+# the volume outside was made outside compose.yaml: here it is a new, empty one
+# /run is not kept in memory: doze has no tmpfs, so it lasts as long as the container
+container "copy" {
+  image   = "busybox"
+  command = ["sh", "-c", "echo \"hello $NAME\" && sleep 1000"]
+  after   = [started(container.web)]
+
+  volume "static" {
+    path = "/static"
+  }
+
+  volume "outside" {
+    path = "/outside"
+  }
+}
+
+# compose.yaml has a a service (one)
+# port 9000-9010:9000-9010 is not carried over: doze reads one number, not a range or a variable nothing sets
+# on this machine it is 8081, not 80: a port below 1024 needs an administrator
+container "a" {
+  image     = "one"
+  port      = 80
+  host_port = 8081
+
+  env = {
+    B    = "http://${container.b.address}/"
+    SELF = "http://a:80"
+  }
+}
+
+# compose.yaml has a b service (two)
+# on this machine it is 8082, not 81: a port below 1024 needs an administrator
+# A names the service a, which waits for this one: it is left as it was written
+container "b" {
+  image     = "two"
+  port      = 81
+  host_port = 8082
+
+  env = {
+    A = "http://a:80/"
+  }
+}
+
+# compose.yaml has a 2nd_one service (three)
+# it extends another service, which was not read: what that sets is missing here
+container "s-2nd-one" {
+  image = "three"
+}
+
+# the volumes of compose.yaml start empty here (static): doze keeps volumes of its own, and Compose's are not touched or copied
+# compose.yaml's tag has no block: nothing sets the variable in its image (${NOBODY_SETS_THIS})
+# compose.yaml's nothing has no image, so it has no block
+# compose.yaml includes other files, which were not read
+# compose.override.yaml was not read: doze reads one Compose file

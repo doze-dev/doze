@@ -26,6 +26,50 @@ pub struct Service {
     pub sleep: Sleep,
     /// Files whose change restarts it while it runs (`watch`); none: it is never restarted for a file.
     pub watch: Vec<crate::watch::Set>,
+    /// How what is said of it is shown.
+    pub shown: Shown,
+}
+
+/// What is shown of a text that may hold a secret of the service: a step's command, a failure that quotes one. What runs
+/// is never this. By default a text is shown as it is.
+#[derive(Clone, Default)]
+pub struct Shown(Option<Arc<ShownBy>>);
+
+type ShownBy = dyn Fn(String) -> String + Send + Sync;
+
+impl std::fmt::Debug for Shown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "Shown(…)"
+        } else {
+            "Shown"
+        })
+    }
+}
+
+impl Shown {
+    /// Every text of the service passes through `by` before it is journalled, kept as its failure or answered.
+    pub fn by(by: impl Fn(String) -> String + Send + Sync + 'static) -> Shown {
+        Shown(Some(Arc::new(by)))
+    }
+
+    /// `text` as it is shown.
+    #[must_use]
+    pub fn text(&self, text: String) -> String {
+        match &self.0 {
+            Some(by) => by(text),
+            None => text,
+        }
+    }
+
+    /// `err`, its words as they are shown.
+    pub(crate) fn error(&self, err: crate::Error) -> crate::Error {
+        match err {
+            crate::Error::Failed(m) => crate::Error::Failed(self.text(m)),
+            crate::Error::Timeout(m) => crate::Error::Timeout(self.text(m)),
+            other => other,
+        }
+    }
 }
 
 impl Service {
@@ -37,6 +81,7 @@ impl Service {
             needs: Vec::new(),
             sleep: Sleep::Default,
             watch: Vec::new(),
+            shown: Shown::default(),
         }
     }
 
@@ -48,6 +93,7 @@ impl Service {
             needs: Vec::new(),
             sleep: Sleep::Default,
             watch: Vec::new(),
+            shown: Shown::default(),
         }
     }
 
@@ -59,6 +105,7 @@ impl Service {
             needs: Vec::new(),
             sleep: Sleep::Default,
             watch: Vec::new(),
+            shown: Shown::default(),
         }
     }
 
@@ -188,6 +235,12 @@ pub trait Planner: Send + Sync + Debug {
         None
     }
 
+    /// Who says when its processes are ready, when something outside this engine owns that (the containers engine).
+    /// `None`: each process's own check.
+    fn readiness(&self) -> Option<&dyn crate::ready::Readiness> {
+        None
+    }
+
     /// Its structural objects (roles, databases, queues), when its module manages any: what `sync` creates, updates
     /// and prunes (Go's `engine.Inventory` and `engine.Pruner`). `None`: it has none, and `sync` skips it.
     fn structure(&self) -> Option<&dyn Structure> {
@@ -222,11 +275,15 @@ pub struct Stack {
     pub name: String,
     /// The file it came from, as errors name it (`doze.hcl`).
     pub config_name: String,
+    /// The doze home: what the stack has with others is there (the containers engine and what is said of it).
+    pub home: PathBuf,
     /// The project's state folder under the doze home (`projects/<slug>`): `clusters/`, `run/`, `logs/`.
     pub data_dir: PathBuf,
     /// The stack's idle time; `None`: only services with a time of their own sleep.
     pub idle_timeout: Option<Duration>,
     pub services: Vec<Service>,
+    /// Everything declared, what is disabled too, which has no service: what a reset asks which tasks ran against data.
+    pub nodes: BTreeMap<String, crate::tasks::Node>,
     /// doze's own variables for everything it runs (the CA bundle the daemon sets up: `DOZE_CA_FILE`,
     /// `SSL_CERT_FILE`…), added by [`crate::process::with_extra`]'s rule.
     pub extra_env: BTreeMap<String, String>,

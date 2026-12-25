@@ -1,0 +1,91 @@
+stack = "compose-host-and-port"
+
+# compose.yaml has a postgres service
+container "db" {
+  image     = "postgres:17"
+  port      = 5432
+  host_port = 5433
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url       = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a postgres service
+# on this machine it is 5434, not 5433: another block has it
+container "second" {
+  image     = "postgres:17"
+  port      = 5432
+  host_port = 5434
+  ready     = exec("pg_isready -h 127.0.0.1 -U postgres")
+  url       = "postgres://postgres:pw@$HOST:$PORT/postgres?sslmode=disable"
+
+  env = {
+    POSTGRES_PASSWORD = "pw"
+  }
+
+  volume "data" {
+    path = "/var/lib/postgresql/data"
+  }
+}
+
+# compose.yaml has a redis service
+container "cache" {
+  image = "redis:7"
+  port  = 6379
+  ready = exec("redis-cli ping | grep -qE 'PONG|NOAUTH'")
+  url   = "redis://$HOST:$PORT"
+
+  volume "data" {
+    path = "/data"
+  }
+}
+
+# compose.yaml has a with_default service (example/a)
+container "with-default" {
+  image = "example/a"
+
+  env = {
+    DB_HOST    = container.db.host
+    DB_PORT    = container.db.port
+    CACHE_HOST = container.cache.host
+  }
+}
+
+# compose.yaml has a without service (example/b)
+# DB_HOST is db, whose port is 5433 here and not 5432: give the variable its port is read from the value container.db.port
+container "without" {
+  image = "example/b"
+
+  env = {
+    DB_HOST = container.db.host
+  }
+}
+
+# compose.yaml has a moved_by_doze service (example/c)
+# PGHOST is second, whose port is 5434 here and not 5432: give the variable its port is read from the value container.second.port
+container "moved-by-doze" {
+  image = "example/c"
+
+  env = {
+    PGHOST = container.second.host
+  }
+}
+
+# compose.yaml has a unset service (example/d)
+# DB_PORT may not be the port of db, which is 5433 here: write DB_PORT = container.db.port
+# set in .env, or where doze runs: NOBODY_SETS_IT
+container "unset" {
+  image = "example/d"
+
+  env = {
+    DB_HOST = container.db.host
+    DB_PORT = env("NOBODY_SETS_IT")
+  }
+}

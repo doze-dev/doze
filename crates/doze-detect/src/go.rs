@@ -7,11 +7,11 @@ use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
 
-fn re(pattern: &str) -> Option<Regex> {
+pub(crate) fn re(pattern: &str) -> Option<Regex> {
     Regex::new(pattern).ok()
 }
 
-/// `os.Getenv("X")`, `os.LookupEnv("X")`, `getenv("X")`, `env("X")` (Go's `reGetenv`, used for JavaScript too).
+/// `os.Getenv("X")`, `os.LookupEnv("X")`, `getenv("X")`, `env("X")` (Go's `reGetenv`).
 pub(crate) static GETENV: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?:os\.Getenv|os\.LookupEnv|getenv|env)\(\s*"([A-Z][A-Z0-9_]+)""#));
 static IMPORT: LazyLock<Option<Regex>> =
@@ -61,10 +61,10 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, abs: &Path, apps: &mut Vec<App>
     let Some(gomod) = crate::files::read_text(&dir.join("go.mod")) else {
         return;
     };
-    s.note_go_packages(&requires(&gomod), "go.mod requires");
+    s.note_packages("go", &requires(&gomod), "go.mod requires");
     for (name, rel) in mains(dir, abs) {
         let (src, imports) = sources(&dir.join(&rel));
-        s.note_go_packages(&imports, "the code imports");
+        s.note_packages("go", &imports, "the code imports");
         let envs = captures(&GETENV, &src);
         let port = PORT_LITERAL
             .as_ref()

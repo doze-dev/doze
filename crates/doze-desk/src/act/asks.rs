@@ -133,7 +133,7 @@ pub fn add_dialog(dir: &str) -> Dialog {
         input: true,
         hint: "postgres, valkey, mongo, …".into(),
         sentence: vec![
-            Span::plain("name a module or a service; "),
+            Span::plain("name a database or any image; "),
             Span {
                 text: "doze add".into(),
                 strong: true,

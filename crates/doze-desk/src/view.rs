@@ -31,6 +31,8 @@ pub struct StackView {
     pub metered: bool,
     /// When the daemon read doze.hcl; `None` from an older daemon.
     pub loaded: Option<SystemTime>,
+    /// When it read the file again without a restart (a block's `url` edited); `None` when it has not.
+    pub reread: Option<SystemTime>,
     /// The stack as last seen, in name order.
     pub instances: Arc<Vec<InstanceView>>,
     /// The journal kept, oldest first.
@@ -57,6 +59,12 @@ pub struct StackView {
 }
 
 impl StackView {
+    /// When the daemon last read doze.hcl: an edit saved since is one it does not run.
+    #[must_use]
+    pub fn read_at(&self) -> Option<SystemTime> {
+        self.reread.or(self.loaded)
+    }
+
     /// A stack with nothing known yet but its key.
     pub fn new(key: StackKey) -> StackView {
         StackView {
@@ -68,6 +76,7 @@ impl StackView {
             link: Link::default(),
             metered: false,
             loaded: None,
+            reread: None,
             instances: Arc::default(),
             events: Arc::default(),
             series: Arc::default(),

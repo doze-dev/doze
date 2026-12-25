@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  vectors:
+    image: pgvector/pgvector:pg17
+    environment:
+      - POSTGRES_HOST_AUTH_METHOD=trust
+  gis:
+    image: docker.io/postgis/postgis:18-3.6
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+  series:
+    image: timescale/timescaledb:latest-pg18
+    environment:
+      PGDATA: /pg/data
+      POSTGRES_PASSWORD: secret
+volumes:
+  pgdata:
+secrets:
+  db_password:
+    file: ./db_password.txt

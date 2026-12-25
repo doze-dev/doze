@@ -84,6 +84,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &OneName) -> Outcome {
         Some(_) if Drift::of(&stack, &cfg).differs(&name) => Before::Restart,
         Some(_) => Before::Nothing,
     };
+    if before == Before::Restart {
+        reread::judge(ctx, &stack)?;
+    }
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(plan(&name, (&ty, &version), before))));
     }

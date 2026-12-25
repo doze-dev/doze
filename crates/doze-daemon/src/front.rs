@@ -69,6 +69,10 @@ pub struct Front {
     shared: Arc<Shared>,
     zone: Arc<Zone>,
     open: Mutex<BTreeMap<String, Opened>>,
+    /// What could not be opened with its stack, its address being something else's ([`Front::reopen`]).
+    shut: Mutex<BTreeMap<String, Fronted>>,
+    /// One reopening at a time: a second one would find the first one's listener on the port.
+    reopening: tokio::sync::Mutex<()>,
 }
 
 impl std::fmt::Debug for Front {
@@ -136,6 +140,8 @@ impl Front {
             }),
             zone,
             open: Mutex::default(),
+            shut: Mutex::default(),
+            reopening: tokio::sync::Mutex::default(),
         }
     }
 
@@ -151,6 +157,8 @@ impl Front {
         for f in fronted {
             if let Some(b) = bound.remove(&f.name) {
                 front.serve(f, b);
+            } else {
+                crate::lock(&front.shut).insert(f.name.clone(), f.clone());
             }
         }
         front.zone.serve();
@@ -266,9 +274,25 @@ impl Front {
         Ok(())
     }
 
+    /// Tries what could not be opened again: each with how it went. One that opened is not tried any more.
+    pub(crate) async fn reopen(&self, run_dir: &Path) -> Vec<(String, Result<(), String>)> {
+        let _one = self.reopening.lock().await;
+        let shut: Vec<Fronted> = crate::lock(&self.shut).values().cloned().collect();
+        let mut tried = Vec::new();
+        for f in shut {
+            let went = self.add(&f, run_dir).await;
+            if went.is_ok() {
+                crate::lock(&self.shut).remove(&f.name);
+            }
+            tried.push((f.name, went));
+        }
+        tried
+    }
+
     /// Closes one instance's listeners and gives its names back (it was removed); its open connections end on their
     /// own.
     pub fn remove(&self, name: &str) {
+        crate::lock(&self.shut).remove(name);
         let gone = crate::lock(&self.open).remove(name);
         drop(gone);
         self.zone.forget(name);
@@ -382,6 +406,7 @@ async fn connection(
             crate::say::say(format_args!(
                 "front {name}: a connection from {peer} could not wake it: {err}"
             ));
+            hang_up(conn).await;
             return;
         }
     };
@@ -401,6 +426,19 @@ async fn connection(
     splice(&shared.engine, &name, conn, &backend).await;
 }
 
+/// How long, and for how much, a client is listened to after it is told there is nothing here.
+const HANG_UP: std::time::Duration = std::time::Duration::from_secs(1);
+const HANG_UP_BYTES: u64 = 256 << 10;
+
+/// Ends a connection nothing serves with an end, not a reset: a socket closed with bytes unread is reset, which a
+/// client reads as a server that broke. So the end is sent, and what the client had already said is read first.
+async fn hang_up(mut conn: TcpStream) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let _ = conn.shutdown().await;
+    let mut rest = conn.take(HANG_UP_BYTES);
+    let _ = tokio::time::timeout(HANG_UP, tokio::io::copy(&mut rest, &mut tokio::io::sink())).await;
+}
+
 async fn splice(engine: &Engine, name: &str, mut conn: TcpStream, backend: &str) {
     let dialed = match backend.strip_prefix("unix:") {
         Some(p) => doze_os::net::connect_unix(p).await,
@@ -410,6 +448,7 @@ async fn splice(engine: &Engine, name: &str, mut conn: TcpStream, backend: &str)
         Ok(b) => b,
         Err(err) => {
             crate::say::say(format_args!("front {name}: {backend}: {err}"));
+            hang_up(conn).await;
             return;
         }
     };

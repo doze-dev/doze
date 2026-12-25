@@ -52,7 +52,9 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
         // A cancel drops the start where it is: a process it spawned is a Tree (dropped: killed), a step's record goes
         // with its guard. Then the machine hears it, and the instance is asleep. A task watches its cancel itself: its
         // command is asked to stop, and its end journalled (Go's "was stopped").
-        let res = if task {
+        let res = if !rerun && let Some(err) = barred(&e, &name, boot) {
+            Err(err)
+        } else if task {
             crate::tasks::run::run(&e, &name, boot, &cause, force, cancel.clone()).await
         } else {
             tokio::select! {
@@ -85,6 +87,11 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
     });
 }
 
+/// Why start `boot` of `name`, of any kind, may not begin.
+fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
+    launch::blocked(e, &e.service(name).ok()?, boot)
+}
+
 /// What the waiters of a cancelled start of `name` hear.
 fn cancelled(name: &str, why: Cancel) -> Error {
     Error::Failed(match why {
@@ -102,6 +109,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         _ => None,
     });
     let fail = |err: Error| {
+        let err = svc.shown.error(err);
         let fx = e.update(|c| {
             c.m.set_start_budget(name, budget);
             c.m.boot_failed(
@@ -115,9 +123,6 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         e.run(fx);
         err
     };
-    if let Some(err) = launch::blocked(e, &svc, boot) {
-        return Err(err);
-    }
     let needs = wake_needs(e, &svc, boot).await.map_err(fail)?;
     let ctx = PlanCtx {
         name: name.into(),
@@ -129,6 +134,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         Ok(l) => l,
         Err(err) => return Err(fail(e.explained(err).await)),
     };
+    let late = started_unit.late().map(str::to_owned);
     let mut unit = match crate::converge::after_ready(e, &svc, &ctx, started_unit).await {
         Ok(u) => u,
         Err(err) => {
@@ -143,7 +149,17 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         log: log.clone(),
         notify,
     };
-    register(e, &svc, boot, &planned, running)?;
+    let ended = running.handle.on_end();
+    let generation = register(e, &svc, boot, &planned, running)?;
+    if let Some(why) = late {
+        return Err(launch::left_late(
+            e,
+            &svc,
+            (boot, generation),
+            why,
+            (started, ended),
+        ));
+    }
     if when == When::Started {
         return finish(e, name, boot, started, planned.endpoint);
     }
@@ -347,14 +363,14 @@ struct Running {
 }
 
 /// The unit runs: the machine records it (or, if the start was cancelled meanwhile, says to stop it), then it is
-/// watched.
+/// watched. Its generation.
 fn register(
     e: &Engine,
     svc: &Service,
     boot: u64,
     p: &Planned,
     running: Running,
-) -> Result<(), Error> {
+) -> Result<u64, Error> {
     let Running {
         handle,
         log,
@@ -394,7 +410,7 @@ fn register(
     ));
     e.run(fx);
     if ok {
-        Ok(())
+        Ok(generation)
     } else {
         Err(Error::Failed(format!(
             "{} was stopped while it was starting",
@@ -427,6 +443,7 @@ async fn on_ready(
     let Err(msg) = ran else {
         return Ok(());
     };
+    let msg = e.shown(name).text(msg);
     let fx = e.update(|c| {
         c.m.on_ready_failed(name, boot, &msg, started.elapsed(), Now::current())
     });

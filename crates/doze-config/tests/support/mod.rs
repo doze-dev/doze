@@ -47,11 +47,11 @@ impl Host for OracleHost {
 }
 
 /// The warnings Go gave. Not those about a folder or file that is missing: Go checked neither (difference 16 in
-/// `differences.rs`), and the oracle's sources name folders that do not exist.
+/// `differences.rs`), and the oracle's sources name folders that do not exist; nor what `env()` found nowhere (19).
 fn go_warnings(c: &Config) -> Vec<String> {
     c.warnings
         .iter()
-        .filter(|w| !w.contains(" does not exist"))
+        .filter(|w| !w.contains(" does not exist") && !w.starts_with("env("))
         .cloned()
         .collect()
 }
@@ -203,8 +203,9 @@ fn instance(i: &Instance) -> Json {
         Spec::None => Json::Null,
         Spec::Command(c) => command(c),
         Spec::Module(b) => module(b),
-        // Go had no container block: nothing of Go's to compare it with.
+        // Go had no container block, and its `use` was another one: nothing of Go's to compare it with.
         Spec::Container(c) => json!(format!("{c:?}")),
+        Spec::Use(u) => json!(format!("{u:?}")),
     };
     json!({
         "Kind": i.kind().as_str(), "Type": i.ty, "Name": i.name, "Version": i.version, "Listen": i.listen,

@@ -38,6 +38,14 @@ fn answer(op: &str, frame: &str) -> String {
     format!(r#"{{"on": "{op}", "frames": [{frame}]}}"#)
 }
 
+/// How long a container gets to stop is its own (its image's, or ten seconds), and the engine knows it: a limit named
+/// here would stand in its place, and kill a database that asks for longer.
+pub(super) fn names_no_limit(fake: &FakeEngine) {
+    for line in fake.seen() {
+        assert!(!line.contains("grace_secs"), "{line}");
+    }
+}
+
 fn err(code: &str, message: &str) -> String {
     format!(r#"{{"err": {{"code": "{code}", "message": "{message}"}}}}"#)
 }
@@ -82,8 +90,9 @@ fn a_stopped_process_puts_its_container_to_sleep() {
         let s = Scratch::new("sleep");
         let stopped = answer("container.stop", &view("exited"));
         let fake = engine(&s, &[answer("container.sleep", &said), stopped]);
-        sleep_it(fake.socket(), NAME, 10).unwrap_or_else(|e| panic!("{case}: {e}"));
+        sleep_it(fake.socket(), NAME).unwrap_or_else(|e| panic!("{case}: {e}"));
         assert_eq!(fake.ops(), asked, "{case}");
+        names_no_limit(&fake);
     }
     let s = Scratch::new("sleep-bad");
     let fake = engine(
@@ -91,7 +100,7 @@ fn a_stopped_process_puts_its_container_to_sleep() {
         &[answer("container.sleep", &err("internal", "the agent"))],
     );
     assert!(
-        sleep_it(fake.socket(), NAME, 10).is_err(),
+        sleep_it(fake.socket(), NAME).is_err(),
         "anything else is said"
     );
 }
@@ -130,6 +139,7 @@ fn one_up_is_stopped_and_only_once() {
         }
         want.push("container.inspect");
         assert_eq!(fake.ops(), want, "{phase}");
+        names_no_limit(&fake);
     }
     let s = Scratch::new("stop-gone");
     let gone = answer("container.inspect", &err("not-found", "no such container"));

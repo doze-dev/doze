@@ -1,0 +1,11 @@
+services:
+  mail: { image: "axllent/mailpit:v1.20", ports: ["1025:1025", "8025:8025"] }
+  mq: { image: "rabbitmq:3-management", ports: ["5672:5672", "15672:15672"], volumes: ["mq:/var/lib/rabbitmq"] }
+  click: { image: clickhouse/clickhouse-server, ports: ["8123:8123", "9000:9000"] }
+  search: { image: "getmeili/meilisearch:v1.10", ports: ["7700:7700"], environment: [MEILI_MASTER_KEY=key] }
+  mem: { image: memcached }
+  s3: { image: "minio/minio:latest", command: "server /data --console-address :9001", ports: ["9000:9000", "9001:9001"], volumes: ["s3:/data"] }
+  nats: { image: "nats:2", command: ["-js"] }
+  es: { image: "opensearchproject/opensearch:2", environment: ["discovery.type=single-node", "DISABLE_SECURITY_PLUGIN=true"] }
+  es-secure: { image: "opensearchproject/opensearch:2", environment: ["discovery.type=single-node", "OPENSEARCH_INITIAL_ADMIN_PASSWORD=${ADMIN}"], ports: ["9201:9200"] }
+volumes: { mq: , s3: }

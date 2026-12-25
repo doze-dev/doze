@@ -27,6 +27,13 @@ pub(crate) struct Traversal {
 }
 
 impl Traversal {
+    /// The name of the `n`th step, however it is written (`use.db`, `use["db"]`).
+    pub(crate) fn step(&self, n: usize) -> Option<&str> {
+        self.steps.get(n).map(|s| match s {
+            Step::Attr(n) | Step::Index(n) => n.as_str(),
+        })
+    }
+
     /// The name in `kind.name…` (Go's `traversalName`).
     pub(crate) fn name(&self) -> Option<&str> {
         match self.steps.first() {
@@ -44,15 +51,35 @@ impl Traversal {
     }
 }
 
+/// A read of the environment with no default: `env("NAME")`. One that only asks whether the variable is set (the test
+/// of a conditional) is none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EnvRead {
+    pub name: String,
+    /// The variables it is the default of: with one of them set it is not read.
+    pub unless: Vec<String>,
+}
+
 /// The traversals `e` reads.
 pub(crate) fn variables(e: &E, src: &Source) -> Vec<Traversal> {
-    let mut w = Walker {
-        src,
-        locals: Vec::new(),
-        out: Vec::new(),
-    };
+    let mut w = Walker::new(src);
     w.expr(e);
     w.out
+}
+
+/// The environment `body` reads with no default, nested blocks too.
+pub(crate) fn environment(body: &Body<'_>) -> Vec<EnvRead> {
+    fn walk(syntax: &Syntax, w: &mut Walker<'_>) {
+        syntax.attributes().for_each(|a| w.expr(&a.value));
+        syntax.blocks().for_each(|b| walk(&b.body, w));
+    }
+    let mut out = Vec::new();
+    for (syntax, src) in body.syntax_parts() {
+        let mut w = Walker::new(src);
+        walk(syntax, &mut w);
+        out.append(&mut w.env);
+    }
+    out
 }
 
 /// Go's `referencedTraversals`: every attribute's traversals under `body` (nested blocks too, and
@@ -82,9 +109,47 @@ struct Walker<'s> {
     src: &'s Source,
     locals: Vec<String>,
     out: Vec<Traversal>,
+    env: Vec<EnvRead>,
+    /// The variables whose default is being walked.
+    unless: Vec<String>,
 }
 
-impl Walker<'_> {
+impl<'s> Walker<'s> {
+    fn new(src: &'s Source) -> Walker<'s> {
+        Walker {
+            src,
+            locals: Vec::new(),
+            out: Vec::new(),
+            env: Vec::new(),
+            unless: Vec::new(),
+        }
+    }
+
+    fn call(&mut self, f: &hcl_edit::expr::FuncCall) {
+        let named = f.name.namespace.is_empty() && f.name.name.as_str() == "env";
+        let mut args = f.args.iter();
+        let Some(E::String(name)) = args.next().filter(|_| named) else {
+            f.args.iter().for_each(|x| self.expr(x));
+            return;
+        };
+        let name = name.value().to_string();
+        if f.args.iter().nth(1).is_none() {
+            let unless = self.unless.clone();
+            self.env.push(EnvRead { name, unless });
+            return;
+        }
+        self.unless.push(name);
+        args.for_each(|x| self.expr(x));
+        self.unless.pop();
+    }
+
+    /// The test of a conditional: an `env` in it asks whether the variable is set.
+    fn test(&mut self, e: &E) {
+        let before = self.env.len();
+        self.expr(e);
+        self.env.truncate(before);
+    }
+
     fn range(&self, span: Option<std::ops::Range<usize>>) -> Range {
         span.map(|s| self.src.range(s)).unwrap_or_default()
     }
@@ -106,11 +171,11 @@ impl Walker<'_> {
             E::HeredocTemplate(h) => self.template(&h.template),
             E::Parenthesis(p) => self.expr(p.inner()),
             E::Conditional(c) => {
-                self.expr(&c.cond_expr);
+                self.test(&c.cond_expr);
                 self.expr(&c.true_expr);
                 self.expr(&c.false_expr);
             }
-            E::FuncCall(f) => f.args.iter().for_each(|x| self.expr(x)),
+            E::FuncCall(f) => self.call(f),
             E::UnaryOp(u) => self.expr(&u.expr),
             E::BinaryOp(b) => {
                 self.expr(&b.lhs_expr);
@@ -143,7 +208,7 @@ impl Walker<'_> {
                 Element::Interpolation(i) => self.expr(&i.expr),
                 Element::Directive(d) => match d.as_ref() {
                     Directive::If(i) => {
-                        self.expr(&i.if_expr.cond_expr);
+                        self.test(&i.if_expr.cond_expr);
                         self.template(&i.if_expr.template);
                         if let Some(e) = &i.else_expr {
                             self.template(&e.template);
