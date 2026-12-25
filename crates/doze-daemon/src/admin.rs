@@ -78,7 +78,7 @@ where
     let held = d.claim(name, doing)?;
     let (d, owned) = (d.clone(), name.to_owned());
     let job = tokio::spawn(async move {
-        let (_held, name) = (held, owned);
+        let (held, name) = (held, owned);
         let e = d.engine().clone();
         let was_off = (rule.was_off)(&d, &name);
         // For a task that ends without reaching its last lines (its work panicked).
@@ -88,6 +88,9 @@ where
             owed: !was_off,
         };
         first.await;
+        if !was_off {
+            held.keeps_off();
+        }
         e.set_off(&name, true)
             .await
             .map_err(|err| format!("stopping {name:?}: {err}"))?;
@@ -303,13 +306,7 @@ pub(crate) async fn let_work_end(
     say: &mut (dyn FnMut(String) + Send),
 ) {
     const LOOK: std::time::Duration = std::time::Duration::from_millis(50);
-    let under_way = || {
-        crate::lock(&d.inner.busy)
-            .iter()
-            .map(|(name, doing)| format!("{name:?} is being {doing}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
+    let under_way = || d.inner.works.said().join(", ");
     let first = under_way();
     if first.is_empty() {
         return;

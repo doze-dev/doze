@@ -217,11 +217,11 @@ pub(crate) async fn add(d: &Daemon, block: &str) -> Response {
     if let Err(err) = put(d, live, inst, None).await {
         return failed(err, "");
     }
-    let labels = d.label(&name);
+    let (labels, around) = (d.label(&name), d.around());
     let e = d.engine();
     let view = e
         .get(&name)
-        .map(|i| crate::view::view(e, &i, labels.as_ref(), &d.around()));
+        .map(|i| crate::view::view(e, &i, labels.as_ref(), &around));
     Response {
         ok: true,
         instances: view.into_iter().collect(),
@@ -275,7 +275,10 @@ pub(crate) async fn replace_planned(
             Ok::<_, String>(p)
         })
         .await??;
-    let _held = d.claim(&name, "changed")?;
+    let held = d.claim(&name, "changed")?;
+    if !off {
+        held.keeps_off();
+    }
     e.remove(&name).await.map_err(|e| e.to_string())?;
     meanwhile();
     if let Err(err) = e.add_declared(p.service, doze_config::stack::node(&p.inst)) {
@@ -402,10 +405,13 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
     if e.get(name).is_none() {
         return failed(format!("no instance named {name:?}"), fault::NOT_FOUND);
     }
-    let _held = match d.claim(name, "removed") {
+    let held = match d.claim(name, "removed") {
         Ok(c) => c,
         Err(err) => return failed(err, ""),
     };
+    if e.get(name).is_some_and(|i| !i.off) {
+        held.keeps_off();
+    }
     let module = d.module(name);
     if let Err(err) = e.remove(name).await {
         return failed(err.to_string(), "");

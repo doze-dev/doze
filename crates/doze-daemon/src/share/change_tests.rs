@@ -2,7 +2,7 @@
 //! there before anything is stopped, and nobody loses sight of data they were not told of.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use super::fake::{Seen, Shared, daemon_of, folder, settings};
+use super::fake::{Seen, Shared, daemon, daemon_of, folder, settings};
 use crate::container::reset_tests::{HELLO, OURS, always, asked, done, fault, on, volume, volumes};
 use crate::share::Limits;
 use doze_bind::Addressing;
@@ -134,5 +134,41 @@ async fn a_slow_image_holds_nobody_up() {
     );
     assert_ne!(r.code, code::DIFFERS);
     assert!(served(&mut client).await);
+    s.end().await;
+}
+
+/// It is out of the run while it is made again, and nobody turned it off: whoever looks meanwhile is not told that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_container_that_is_made_again_is_not_said_to_be_off() {
+    let s = daemon(&folder("said")).await;
+    s.told(Op::ShareReady, "db", "blog").await;
+    let over = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watch = {
+        let (d, over) = (s.d.clone(), over.clone());
+        std::thread::spawn(move || {
+            let (mut kept, mut said) = (0, 0);
+            while !over.load(Ordering::SeqCst) {
+                let around = d.around();
+                let seen = d.engine().get("db").filter(|i| i.off);
+                if let Some(i) = seen {
+                    kept += 1;
+                    said += usize::from(crate::view::view(d.engine(), &i, None, &around).disabled);
+                }
+                // A lock taken again at once is never let go for another.
+                std::thread::sleep(Duration::from_micros(50));
+            }
+            (kept, said)
+        })
+    };
+    let r = change(&s, &wants(&s, "echo:2")).await;
+    over.store(true, Ordering::SeqCst);
+    let (kept, said) = watch.join().unwrap();
+    assert!(r.ok, "{}", r.error);
+    assert!(kept > 0, "it was not seen while it was out of the run");
+    assert_eq!(said, 0, "of {kept} looks");
+    // Turned off by a person, it is said to be.
+    s.d.engine().set_off("db", true).await.unwrap();
+    let i = s.d.engine().get("db").unwrap();
+    assert!(crate::view::view(s.d.engine(), &i, None, &s.d.around()).disabled);
     s.end().await;
 }
