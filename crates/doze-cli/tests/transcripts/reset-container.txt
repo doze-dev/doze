@@ -191,6 +191,10 @@ json:
 |     "results": [
 |       {
 |         "detail": "reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (it does not say that doze made it); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it",
+|         "left": [
+|           "/work/shop/seed",
+|           "shop-db-extra"
+|         ],
 |         "name": "db",
 |         "state": "reset"
 |       },
@@ -290,7 +294,7 @@ json:
 $ doze reset -y media
 exit 0
 stdout:
-| ✓ media reset — deleted container shop-media; left folder /work/shop/media (a folder of this machine); the next wake starts it on what is left; its old data may be there, so thumbs does not run again by itself: `doze task thumbs` runs it
+| ! media not emptied — deleted container shop-media; left folder /work/shop/media (a folder of this machine); the next wake starts it on what is left; its old data may be there, so thumbs does not run again by itself: `doze task thumbs` runs it
 json exit 0
 json:
 | {
@@ -300,9 +304,12 @@ json:
 |   "data": {
 |     "results": [
 |       {
-|         "detail": "reset — deleted container shop-media; left folder /work/shop/media (a folder of this machine); the next wake starts it on what is left; its old data may be there, so thumbs does not run again by itself: `doze task thumbs` runs it",
+|         "detail": "not emptied — deleted container shop-media; left folder /work/shop/media (a folder of this machine); the next wake starts it on what is left; its old data may be there, so thumbs does not run again by itself: `doze task thumbs` runs it",
+|         "left": [
+|           "/work/shop/media"
+|         ],
 |         "name": "media",
-|         "state": "reset"
+|         "state": "partly-reset"
 |       }
 |     ]
 |   }
