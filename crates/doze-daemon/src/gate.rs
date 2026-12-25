@@ -3,6 +3,11 @@
 //!
 //! A connection that comes while the gate is shut is ended at once, never kept waiting, and one from before ends when it
 //! shuts: whoever connects again afterwards knows, or can know, what it finds.
+//!
+//! A connection is to one container. One that is made again has the same port in the containers engine, and a connection let
+//! through to the one before, a moment before that was deleted, is often still on its way there: it would reach the new one
+//! as soon as that listens, which is before anybody looked at its data. So another container ends every connection from
+//! before it ([`Gates::another`]). The same one that starts again, or is taken up again, ends none.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -13,6 +18,8 @@ struct State {
     open: bool,
     /// How many times it was shut.
     shut: u64,
+    /// How many times another container took its place.
+    others: u64,
 }
 
 /// The gates, by instance. Copies are the same ones.
@@ -25,12 +32,23 @@ pub struct Turn(u64);
 
 /// A connection that came while the gate was open, or to an instance that has none.
 #[derive(Debug, Default)]
-pub struct Pass(Option<(watch::Receiver<State>, u64)>);
+pub struct Pass(Option<Came>);
+
+#[derive(Debug)]
+struct Came {
+    gate: watch::Receiver<State>,
+    /// The gate as it was then.
+    at: State,
+}
 
 impl Gates {
     /// `name` has a gate from now on.
     pub fn put(&self, name: &str, open: bool) {
-        let state = State { open, shut: 0 };
+        let state = State {
+            open,
+            shut: 0,
+            others: 0,
+        };
         crate::lock(&self.0).insert(name.to_owned(), watch::Sender::new(state));
     }
 
@@ -46,6 +64,13 @@ impl Gates {
                 s.open = false;
                 s.shut += 1;
             });
+        }
+    }
+
+    /// Another container is `name` now, which has not started yet: every connection to the one before ends.
+    pub fn another(&self, name: &str) {
+        if let Some(gate) = crate::lock(&self.0).get(name) {
+            gate.send_modify(|s| s.others += 1);
         }
     }
 
@@ -84,24 +109,39 @@ impl Gates {
         let Some(gate) = gate else {
             return Some(Pass(None));
         };
-        let now = *gate.borrow();
-        now.open.then_some(Pass(Some((gate, now.shut))))
+        let at = *gate.borrow();
+        at.open.then_some(Pass(Some(Came { gate, at })))
     }
 }
 
 impl Pass {
     /// Whether the gate was never shut since it came.
     pub fn good(&self) -> bool {
-        let Pass(gate) = self;
-        gate.as_ref()
-            .is_none_or(|(g, turn)| g.borrow().shut == *turn)
+        let Pass(came) = self;
+        came.as_ref()
+            .is_none_or(|c| c.gate.borrow().shut == c.at.shut)
     }
 
-    /// Comes back once the gate was shut since it came.
+    /// Before the instance is woken for it: a container that this makes is its own.
+    pub fn wakes(&mut self) {
+        if let Pass(Some(came)) = self {
+            came.at.others = came.gate.borrow().others;
+        }
+    }
+
+    /// Whether the container is the same since [`Self::wakes`], so that it is the one which answered.
+    pub fn same_one(&self) -> bool {
+        let Pass(came) = self;
+        came.as_ref()
+            .is_none_or(|c| c.gate.borrow().others == c.at.others)
+    }
+
+    /// Comes back once the gate was shut since it came, or another container is there since [`Self::wakes`].
     pub async fn ended(&mut self) {
-        if let Pass(Some((gate, turn))) = self {
-            let turn = *turn;
-            if gate.wait_for(|s| s.shut != turn).await.is_ok() {
+        if let Pass(Some(Came { gate, at })) = self {
+            let at = *at;
+            let over = |s: &State| s.shut != at.shut || s.others != at.others;
+            if gate.wait_for(over).await.is_ok() {
                 return;
             }
         }
@@ -141,6 +181,11 @@ mod tests {
         assert!(!early.good(), "it is from before");
         let mut late = gates.arrive("db").unwrap();
         assert!(late.good() && !over(&mut late).await);
+        // Another container: who came for the one before ends, who came for this one goes on.
+        gates.another("db");
+        assert!(late.good() && !late.same_one() && over(&mut late).await);
+        late.wakes();
+        assert!(late.same_one() && !over(&mut late).await);
         // An instance without a gate is asked nothing.
         assert!(none.good() && !over(&mut none).await);
         gates.take("db");

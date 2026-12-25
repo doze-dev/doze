@@ -46,6 +46,15 @@ fn waited_for(
 }
 
 impl<F: Fs> Shares<F> {
+    /// The container `id` of `name` is about to start. When it is another than the last time, whoever is connected is
+    /// connected to that one, and does not reach this one.
+    pub(crate) fn starts(&self, name: &str, id: String) {
+        let here = crate::read(&self.0.here).get(name).cloned();
+        if here.is_some_and(|h| std::mem::replace(&mut *crate::lock(&h.made), id.clone()) != id) {
+            self.gates().another(name);
+        }
+    }
+
     /// `name` became ready. When this comes back its gate is shut, or its data is the one everybody knows.
     pub(crate) async fn became_ready(&self, name: &str) {
         let Some(here) = crate::read(&self.0.here).get(name).cloned() else {

@@ -7,7 +7,7 @@
 //! the host's callbacks.
 
 use crate::door::{Door, Entered};
-use crate::gate::Gates;
+use crate::gate::{Gates, Pass};
 use crate::names::{BindError, Zone};
 use doze_bind::{Bound, Decl, Plan};
 use doze_engine::{Cause, Engine};
@@ -96,16 +96,24 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// A connection's wake of `name`: decided on what the containers engine has a container block doing, then the
-    /// stack's engine asked.
+    /// The wake of `name` for a connection that has `pass`: decided on what the containers engine has a container block
+    /// doing, then the stack's engine asked. The container that answers is the one that `pass` is for from then on.
     pub(crate) async fn wake(
         &self,
         name: &str,
+        pass: &mut Pass,
     ) -> Result<doze_engine::Endpoint, doze_engine::Error> {
-        if let Some(t) = self.targets.get() {
-            t.align(name).await;
+        loop {
+            pass.wakes();
+            if let Some(t) = self.targets.get() {
+                t.align(name).await;
+            }
+            let at = self.engine.wake(name, Cause::Connection).await?;
+            // One that had to be made is asked again, and answers at once.
+            if pass.same_one() {
+                return Ok(at);
+            }
         }
-        self.engine.wake(name, Cause::Connection).await
     }
 }
 
@@ -479,7 +487,7 @@ async fn connection(
         }
         return;
     }
-    let ep = match shared.wake(&name).await {
+    let ep = match shared.wake(&name, &mut pass).await {
         Ok(ep) => ep,
         Err(err) => {
             crate::say::say(format_args!(
@@ -505,10 +513,14 @@ async fn connection(
     if !pass.good() {
         return hang_up(conn).await;
     }
-    tokio::select! {
+    let mut conn = conn;
+    let over = tokio::select! {
         biased;
-        () = pass.ended() => {}
-        () = splice(&shared.engine, &name, conn, &backend) => {}
+        () = pass.ended() => true,
+        carried = splice(&shared.engine, &name, &mut conn, &backend) => !carried,
+    };
+    if over {
+        hang_up(conn).await;
     }
 }
 
@@ -525,7 +537,8 @@ async fn hang_up(mut conn: TcpStream) {
     let _ = tokio::time::timeout(HANG_UP, tokio::io::copy(&mut rest, &mut tokio::io::sink())).await;
 }
 
-async fn splice(engine: &Engine, name: &str, mut conn: TcpStream, backend: &str) {
+/// Carries `conn` to `backend` until either ends; `false`: there was nobody.
+async fn splice(engine: &Engine, name: &str, conn: &mut TcpStream, backend: &str) -> bool {
     let dialed = match backend.strip_prefix("unix:") {
         Some(p) => doze_os::net::connect_unix(p).await,
         None => doze_os::net::connect_tcp(backend).await,
@@ -534,15 +547,15 @@ async fn splice(engine: &Engine, name: &str, mut conn: TcpStream, backend: &str)
         Ok(b) => b,
         Err(err) => {
             crate::say::say(format_args!("front {name}: {backend}: {err}"));
-            hang_up(conn).await;
-            return;
+            return false;
         }
     };
     // Counted against this declaration of it: a connection that outlives a remove and an add of the same name does
     // not count against the new one.
     let held = engine.hold(name);
-    let _ = tokio::io::copy_bidirectional(&mut conn, &mut upstream).await;
+    let _ = tokio::io::copy_bidirectional(conn, &mut upstream).await;
     drop(held);
+    true
 }
 
 /// An address as the front dials it: a socket path with `unix:` before it, or `host:port`.
