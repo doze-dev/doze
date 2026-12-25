@@ -91,7 +91,7 @@ fn up_is_told_of_it_by_a_project_that_came_up_meanwhile() {
     let script = format!(
         "#!/bin/sh\nexport DOZE_HOME={home} DOZE_CONTAINERS_RUN={run} DOZE_ZONE=off\ncase \"$*\" in\n*/shop/doze.hcl*) (cd {folder} && {doze} up web) >/dev/null 2>&1 </dev/null || exit 9 ;;\nesac\nexec {doze} \"$@\"\n",
         home = q(two.0.home()),
-        run = q(two.0.root.join("run")),
+        run = q(two.0.home().join("containers/run")),
         folder = q(market.parent().unwrap().to_owned()),
         doze = q(PathBuf::from(env!("CARGO_BIN_EXE_doze"))),
     );

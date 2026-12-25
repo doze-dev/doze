@@ -257,7 +257,7 @@ async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
             return Ok(Seen::Gone.into());
         }
         let there = super::engine::found(&p.socket, &p.want)?;
-        let its = there.filter(|v| p.want.elses(&v.request.labels).is_none());
+        let its = there.filter(|v| p.want.container_elses(&v.request.labels).is_none());
         Ok(Heard::of_view(its.as_ref()))
     })
     .await

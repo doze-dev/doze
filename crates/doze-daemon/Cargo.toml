@@ -17,6 +17,8 @@ doze-config = { path = "../doze-config" }
 # `doze` binary through `doze containers`).
 doze-containers-client = { path = "../doze-containers-client" }
 doze-containers-proto = { path = "../doze-containers-proto" }
+# Why the engine does not answer, and what mends that, in the commands' own words.
+doze-containers-view = { path = "../doze-containers-view" }
 doze-oci = { path = "../doze-oci", default-features = false }
 doze-runspec = { path = "../doze-runspec" }
 # The random id a volume gets (already here through doze-names).

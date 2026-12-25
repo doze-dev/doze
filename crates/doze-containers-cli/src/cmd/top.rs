@@ -5,7 +5,7 @@
 use super::Run;
 use crate::StackRefused;
 use crate::out::{Done, Outcome, View};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use doze_containers_tui::Stacks;
 use doze_containers_view::problem;
 
@@ -27,7 +27,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>) -> Outcome {
     if !(x.io.term.stdin && x.io.term.stdout) || x.mode.v2 || x.mode.quiet {
         return Err(problem::top_needs_terminal(x.inv));
     }
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     // No engine is a refusal in the CLI's voice, before the screen is taken.
     drop(Conn::open(x, &place)?);
     let options = doze_containers_tui::Options {

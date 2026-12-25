@@ -541,7 +541,7 @@ async fn after_a_reset_the_volume_is_filled_with_the_new_password() {
         .unwrap()
     };
     // `changed` asks the engine at the home's own socket.
-    let run = super::engine::socket(&home_of(&dir));
+    let run = super::engine_socket(&home_of(&dir));
     std::fs::create_dir_all(run.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(std::env::var("DOZE_RESET_SOCKET").unwrap(), &run).unwrap();
     let warned = |src: &str| {

@@ -7,7 +7,7 @@ use super::carry::{self, How, Tick};
 use super::verbs::find;
 use crate::args::{ExecArgs, Logs};
 use crate::out::{Done, Outcome, View};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn, Place};
 use doze_containers_client::StreamTicket;
 use doze_containers_client::control::{Answer, ContainerPhase, EventKind, Exec, Op, VmPhase};
 use doze_containers_view::problem::{self, Code, Problem, codes};
@@ -57,7 +57,7 @@ pub(crate) fn logs(x: &mut Run<'_, '_>, l: &Logs) -> Outcome {
         }
         return Err(verbs::engine_verb("logs", &rest, x.inv));
     };
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let c = find(&mut conn, name, x.inv)?;
     let op = Op::ContainerLogs {
@@ -100,7 +100,7 @@ fn exec_code(place: &Place, x: &Run<'_, '_>, ticket: StreamTicket) -> Option<i32
 
 /// `exec [-it] NAME CMD…`: exits with the command's code.
 pub(crate) fn exec(x: &mut Run<'_, '_>, e: &ExecArgs) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let var = |n: &str| x.io.var(n);
     let mut env = super::request::env(&e.env, &var);
     env.extend(terminal_of(x, e.tty, &env));

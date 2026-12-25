@@ -302,6 +302,17 @@ pub(crate) fn dzc(argv: Vec<std::ffi::OsString>, ctx: &mut Ctx<'_>, stacks: bool
     doze_containers_cli::main(argv, &Invocation::dzc(), &mut io(ctx, &machine))
 }
 
+/// Whether the containers engine answers, for `doze doctor` of a project that has a container.
+#[cfg(unix)]
+pub(crate) fn engine_answers(ctx: &Ctx<'_>) -> Result<(), Problem> {
+    let machine = Machine {
+        host: ctx.host,
+        home: None,
+        prompt: false,
+    };
+    doze_containers_cli::engine_answers(&machine, &ctx.home, crate::ctx::VERSION)
+}
+
 /// Runs the command in the library. It has printed everything by the time it returns; what is left is its exit code.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
     let machine = Machine {

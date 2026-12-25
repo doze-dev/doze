@@ -86,6 +86,7 @@ pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String 
                 crate::words::hint(v, snap, now).unwrap_or_else(|| "quiet; sleeps soon".to_owned())
             }
         },
+        _ if v.unserved => "starts with the next project that uses it".to_owned(),
         _ => "wakes on a connection".to_owned(),
     }
 }
@@ -133,6 +134,8 @@ mod tests {
         absent.absent = true;
         let mut crashed = db("unknown");
         crashed.last_error = "its daemon ended".into();
+        let mut unserved = db("reaped");
+        unserved.unserved = true;
         let mut held = db("failed");
         held.last_error = "its port 5432 is held by nginx (pid 7)\nbind: in use".into();
         let table = [
@@ -140,6 +143,10 @@ mod tests {
             (dozing, "dozing · sleeps in 1:20"),
             (used, "dozing · a terminal is attached to it"),
             (db("reaped"), "asleep · wakes on a connection"),
+            (
+                unserved,
+                "asleep · starts with the next project that uses it",
+            ),
             (db("booting"), "waking · 5432 does not listen yet"),
             (one, "waiting · for market to stop its apps"),
             (two, "waiting · for market and shop to stop their apps"),

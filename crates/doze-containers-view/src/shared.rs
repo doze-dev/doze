@@ -91,7 +91,7 @@ fn list(all: &[String]) -> String {
 }
 
 /// Why a project that has no doze.hcl is not simply let go of.
-const BRANCH: &str = "its doze.hcl may be on another git branch";
+pub const BRANCH: &str = "its doze.hcl may be on another git branch";
 
 /// What is done to one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

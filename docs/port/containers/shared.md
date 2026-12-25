@@ -13,7 +13,8 @@ This page is about the side that has the containers. What a block may say is in 
 
 One daemon, doze's own, the same program as a stack's. It is started with the path `<doze home>/shared/doze.hcl`
 (`doze_projects::shared`), which is a name for it and not a file: nothing is read there and no message shows it. Its state
-is where any stack's is, `<doze home>/projects/shared-*`. No project may be called `shared`.
+is where any stack's is, `<doze home>/projects/shared-*`. No project may be called `shared`: `doze lint` and `doze up` refuse
+one, whether doze.hcl or the folder gives the name (`doze_config::validate::stack_name`).
 
 In the engine a shared container is `shared.<name>`, and a volume of it `shared.<name>.<volume>`
 (`doze_containers_proto::shared`). A shared name and a stack's name hold no dot, so no two shared containers have one volume,
@@ -36,6 +37,10 @@ without that word is of a daemon that was killed: only what may be done twice is
 **Known limit.** When the daemon is killed or crashes while a container is awake and no project is connected, nobody puts that
 container to sleep: it stays awake, with its memory, and is reached by nobody. The next daemon does it as it starts, when a
 project needs a shared container again. With a project connected that is at once, as its daemon starts the next one.
+
+**It may have been started before its user was let in to the engine.** On Linux the engine's socket is for a group, and a program
+has the groups that its login had. When the daemon may not open the socket and the project that asks may, the daemon ends, and the
+project starts the next one, which has the new groups (`share/login.rs`). When neither may, the refusal says to log in again.
 
 It has little of the environment of whoever started it: who and where the person is, the locale and doze's own variables, by
 name (`share/surroundings.rs`). It runs on for every project, so nothing that one of them exported lives in it.
@@ -132,6 +137,21 @@ A project is told the name only when its apps can use it: it has names on, and t
 Otherwise it is told a port on 127.0.0.1, and a container with an address of its own listens there too from then on. That is
 decided when the project starts and is on the record (`by_port`), so a running project is never told another (`share/reached.rs`).
 
+**Names can be set up, or taken away, while a project runs.** Its apps keep the address that they were started with, and nothing
+is started again unasked. An app that was given a `.doze` name says so while this machine leads names nowhere: in `doze status`,
+`doze why`, `--json` and the app, by one sentence (`doze_control::given`), and `doze dns-setup --uninstall` names each one too.
+The next `doze up` asks again where each shared container is reached. When that is not what the running stack was told, the stack
+is started again, as for a changed doze.hcl, and what was awake wakes again. It goes both ways: also after `doze doctor --fix`.
+A stack's own names are what its doze.hcl says (`names = true`), so for those only `doze doctor --fix` helps.
+
+**A name outlives the daemon.** One with an address of its own goes on resolving for 24 hours after the daemon stopped by itself,
+and nobody answers there: a client is refused, and tries again, where "no such name" would be kept by its cache. The next daemon
+has the same address. After a daemon was killed, which had no time to say that it would be back, it is 10 seconds
+(`KEPT_AFTER_A_KILL`), counted from the first question after it.
+
+**Ports 80 and 443** are the front door's, at every address. A container that asks for one with names on is refused with that
+sentence: with another `host_port` a web server is reached at `http://<name>` all the same.
+
 With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one.
 
 **A port that a project was told never changes** while another project uses the container, because an app that is
@@ -154,6 +174,10 @@ What doze cannot prevent:
 - While its daemon is not running nobody holds the ports on 127.0.0.1, so another program can take one, and an app that is
   awake and was told that port would talk to it. A name leads to no such program: one on 127.0.0.1 stops resolving with
   the daemon, and an address of the pool goes on resolving and nobody answers there.
+- **A program that listens at every address** (`0.0.0.0:5432`) has the port at the container's name too, as soon as doze's daemon
+  does not: an address of its own is an address of this machine, and the name goes on resolving for a day. An app that is awake,
+  or a person's `psql`, then sends its sign-in to that program. doze's daemon ends only when no project is connected, so this
+  takes an app that doze does not run, or a daemon that was killed. doze does not look for such a program while it is stopped.
 - An app or a system cache that keeps the answer 127.0.0.1 for a name after the daemon stopped is the same case.
 - When the network daemon goes away under a running container, its name goes on leading to the address of the pool, where
   nobody answers until one of the two is back.

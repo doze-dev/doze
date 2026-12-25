@@ -5,7 +5,7 @@
 use super::{Run, docker};
 use crate::args::{DockerContext, ShellKind};
 use crate::out::{Done, Outcome};
-use crate::place::{self, Place};
+use crate::place;
 use crate::render::socket::{Changed, Env};
 use doze_containers_view::context::{self, ContextDid};
 use doze_containers_view::docker::{self as words, CONTEXT, ContextState, Shell};
@@ -20,7 +20,7 @@ fn note(x: &Run<'_, '_>) -> Option<String> {
 /// `env [--host]`: `DOCKER_HOST=unix://…` for a .env (or the address alone). The socket must be there (an
 /// activated engine keeps it even while the daemon is not running).
 pub(crate) fn env(x: &mut Run<'_, '_>, host_only: bool) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let socket = place.docker_socket();
     if std::fs::symlink_metadata(&socket).is_err() {
         return Err(place::down(
@@ -41,7 +41,7 @@ pub(crate) fn env(x: &mut Run<'_, '_>, host_only: bool) -> Outcome {
 /// shell starts whether or not the engine is installed), and says nothing on stderr, which a shell starting up
 /// would show every time.
 pub(crate) fn shell_init(x: &mut Run<'_, '_>, shell: Option<ShellKind>) -> Outcome {
-    let host = Place::of(x.io).docker_host();
+    let host = place::of(x.io).docker_host();
     let shell = match shell {
         Some(ShellKind::Fish) => Shell::Fish,
         Some(ShellKind::Zsh) => Shell::Zsh,
@@ -59,7 +59,7 @@ pub(crate) fn shell_init(x: &mut Run<'_, '_>, shell: Option<ShellKind>) -> Outco
 /// `context [--remove] [--dry-run]`: the `doze` Docker context, added or removed on the person's word (running
 /// this command is the consent). A context of that name that doze did not make is left alone.
 pub(crate) fn context(x: &mut Run<'_, '_>, a: &DockerContext) -> Outcome {
-    let host = Place::of(x.io).docker_host();
+    let host = place::of(x.io).docker_host();
     let Some(config) = docker::config_dir(x) else {
         return Err(context::no_docker_config(x.inv));
     };

@@ -203,7 +203,7 @@ pub fn changed(cfg: &doze_config::Config, block: &str, path: &str, names: &[&str
     let Some((id, changed)) = FirstStart::of(cfg, block).changed(&want, volume, names) else {
         return Vec::new();
     };
-    let socket = super::engine::socket(Path::new(&cfg.home));
+    let socket = super::engine_socket(Path::new(&cfg.home));
     if super::engine::volume_id(&socket, volume).as_ref() == Some(&id) {
         changed
     } else {

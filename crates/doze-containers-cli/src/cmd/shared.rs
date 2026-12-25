@@ -7,7 +7,7 @@ use super::verbs::find;
 use crate::args::Shared;
 use crate::out::{Done, Outcome, Render, View, doc, list};
 use crate::paint::Paint;
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use doze_containers_view::problem::Problem;
 use doze_containers_view::shared::{self, Agreed, STACK, SharedAct, SharedContainer};
 use doze_containers_view::verbs::stack_of;
@@ -137,7 +137,7 @@ fn agreed(x: &mut Run<'_, '_>, act: SharedAct, ours: &[Named]) -> Result<(), Pro
 
 /// Whether the engine has a container of this very name that is not a shared one. With no engine to ask there is none.
 fn another(x: &mut Run<'_, '_>, name: &str) -> bool {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let found = Conn::open(x, &place).and_then(|mut conn| find(&mut conn, name, x.inv));
     found.is_ok_and(|v| v.name == name && stack_of(&v).is_none_or(|(stack, _)| stack != STACK))
 }

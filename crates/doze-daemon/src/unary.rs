@@ -158,6 +158,7 @@ pub(crate) fn failed(error: &str, code: &str) -> Response {
 }
 
 async fn status(d: &Daemon) -> Response {
+    d.look_at_names().await;
     let e = d.engine();
     let mut views = view::snapshot(e, &d.labels(), &d.inner.containers.now(), &d.around());
     crate::meters::fill(d, &mut views).await;

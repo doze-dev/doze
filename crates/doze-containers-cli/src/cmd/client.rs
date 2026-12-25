@@ -4,7 +4,7 @@
 use super::Run;
 use super::stream::{begin, carry_to_end, terminal_of};
 use crate::client::{ClientInside, ClientRan};
-use crate::place::Place;
+use crate::place::{self, Place};
 use doze_containers_client::control::Exec;
 use doze_containers_view::problem::Problem;
 use doze_containers_view::{shell, verbs};
@@ -15,7 +15,7 @@ pub(crate) fn client_inside(
     what: &ClientInside<'_>,
     found: &mut dyn FnMut(&mut crate::Io<'_>, &str),
 ) -> Result<ClientRan, Problem> {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut there = None;
     for program in what.programs {
         if has(x, &place, what.container, program)? {

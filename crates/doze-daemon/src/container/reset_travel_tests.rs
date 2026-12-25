@@ -73,7 +73,8 @@ async fn a_project_that_was_moved_finishes_its_reset() {
     let said = started(&e, Some(&p)).await;
     assert!(said[1].starts_with("finished"), "{said:?}");
     assert_eq!(removed(&fake), ["shop-db-data"]);
-    assert!(!before.exists() && still_owed(&e).is_none());
+    assert!(before.join("base").exists(), "no container wrote it");
+    assert!(still_owed(&e).is_none());
     assert_eq!(stale(&e), "db's data is new");
 }
 
@@ -155,14 +156,14 @@ async fn a_copy_finishes_the_reset_of_a_project_that_was_renamed_when_a_person_a
     let r = admin::reset(&d, "db", listed()).await;
     assert!(!r.ok && p.blocked().is_some(), "{}", r.error);
     ran_as("other");
-    // The folder that is owed is the other project's: it goes only when it was in the list.
+    // What the other project's folder holds is not the container's: it is said to be left.
     let r = admin::reset(&d, "db", listed()).await;
-    assert!(!r.ok && its.exists(), "{}", r.error);
-    assert!(r.error.contains(&*its.to_string_lossy()), "{}", r.error);
-    let mut all = listed().unwrap();
-    all.push(its.to_string_lossy().into_owned());
-    let r = admin::reset(&d, "db", Some(all)).await;
-    assert!(r.ok && !its.exists(), "{}", r.error);
+    assert!(r.ok && its.join("base").exists(), "{}", r.error);
+    let leaves = r.reset.unwrap().leaves;
+    assert!(
+        leaves.iter().any(|l| l.name == its.to_string_lossy()),
+        "{leaves:?}"
+    );
     assert_eq!(p.blocked(), None);
 }
 
@@ -319,7 +320,10 @@ async fn another_branch_keeps_its_own_data_and_finishes_the_reset_of_the_first()
     let gone = asked(&fake, "container.remove");
     assert!(gone.len() == 1 && gone[0]["container"] == OURS, "{gone:?}");
     assert!(!note(&first).exists() && !e.get("db").unwrap().off);
-    assert!(!folder.join("base").exists());
+    assert!(
+        folder.join("base").exists(),
+        "the container did not write it"
+    );
     assert!(noted.exists(), "it speaks of next's volume too");
     // Back on the first branch db is new, so its tasks run again.
     assert_eq!(stale(&e), "db's data is new");
@@ -440,6 +444,49 @@ async fn a_copy_started_since_is_not_in_the_way_of_the_projects_own_reset() {
     assert!(r.ok, "{}", r.error);
     assert!(p.blocked().is_none() && !note(&e).exists());
     assert!(!e.get("db").unwrap().off);
+}
+
+/// db was a module, whose data its folder still has: a reset of the container removes what doze noted there and leaves the
+/// rest, which the plan, the question and the answer say.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_module_left_in_the_blocks_folder_stays() {
+    let s = Scratch::new("travelmodule");
+    let (d, e, p) = daemon(&s.0, DB);
+    let folder = e.stack().cluster_dir("db");
+    std::fs::create_dir_all(folder.join("base")).unwrap();
+    std::fs::write(folder.join("base/1"), "a row").unwrap();
+    std::fs::write(folder.join(".doze-converged"), "x").unwrap();
+    std::fs::write(folder.with_file_name("db.migrating"), "").unwrap();
+    let note_of_volume = folder.join(super::first_start::FILE);
+    std::fs::write(&note_of_volume, "{}").unwrap();
+    // The folder is named by the stack for the daemon and by doze.hcl for the plan: in a test those are two.
+    let planned = p.place().data("db");
+    std::fs::create_dir_all(planned.join("base")).unwrap();
+    let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let plan = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
+    assert!(plan.deletes.iter().all(|i| i.what != "folder"), "{plan:?}");
+    let left = plan.leaves.iter().find(|i| i.what == "folder").unwrap();
+    assert_eq!(left.name, planned.to_string_lossy());
+    drop(fake);
+    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let r = admin::reset(&d, "db", listed()).await;
+    assert!(r.ok, "{}", r.error);
+    let did = r.reset.unwrap();
+    assert!(did.deletes.iter().all(|i| i.what != "folder"), "{did:?}");
+    let left = did.leaves.iter().find(|i| i.what == "folder").unwrap();
+    assert_eq!(left.name, folder.to_string_lossy());
+    assert!(did.empty && !left.why.is_empty(), "{did:?}");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("base/1")).unwrap(),
+        "a row"
+    );
+    assert!(folder.join(".doze-converged").exists(), "the module's");
+    assert!(
+        folder.with_file_name("db.migrating").exists(),
+        "the module's"
+    );
+    assert!(!note_of_volume.exists() && !note(&e).exists());
+    assert!(p.blocked().is_none());
 }
 
 /// What doze noted of the volume as it was first filled goes with it, and is on no list: it is no one's data.
@@ -721,7 +768,7 @@ async fn nothing_goes_before_the_tasks_are_told() {
     mode(0o700);
     let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
     let r = admin::reset(&d, "db", Some(all.to_vec())).await;
-    assert!(r.ok && !base.exists() && !note(&e).exists(), "{}", r.error);
+    assert!(r.ok && !note(&e).exists(), "{}", r.error);
     assert_eq!(stale(&e), "db's data is new");
 }
 

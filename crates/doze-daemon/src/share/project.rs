@@ -38,7 +38,7 @@ pub(super) fn of(name: &str, dir: &str) -> ShareProject {
 }
 
 /// Whether the project's folder is gone, and not only away.
-pub(super) fn gone(dir: &str) -> bool {
+pub(crate) fn gone(dir: &str) -> bool {
     let dir = Path::new(dir);
     matches!(dir.try_exists(), Ok(false)) && !away(dir, &|p| p.exists())
 }
@@ -48,20 +48,26 @@ pub(super) fn released(p: &ShareProject, release: &[String]) -> bool {
     release.contains(&p.dir) && doze_projects::shared::without_file(Path::new(&p.dir))
 }
 
-/// Whether `dir`, which is not there, is on a disk that is not there either: the nearest folder above it that exists is
-/// one that disks are mounted in, or there is none (a drive).
+/// Where disks are mounted, and how many folders down a disk is at most: some systems have one of each person between.
+const MOUNTED_IN: [(&str, usize); 4] = [
+    ("/Volumes", 1),
+    ("/mnt", 1),
+    ("/media", 2),
+    ("/run/media", 2),
+];
+
+/// Whether `dir`, which is not there, is on a disk that is not there either: what exists of its path ends above the disk,
+/// or nothing of it does (a drive). The folder that disks are mounted in may be away with them: `/run/media` is, from a
+/// start of the machine to the first disk.
 fn away(dir: &Path, exists: &dyn Fn(&Path) -> bool) -> bool {
     let Some(near) = dir.ancestors().find(|p| exists(p)) else {
         return true;
     };
-    let is = |p: &str| near == Path::new(p);
-    let under = |p: &str| near.parent() == Some(Path::new(p));
-    is("/Volumes")
-        || is("/mnt")
-        || is("/media")
-        || under("/media")
-        || is("/run/media")
-        || under("/run/media")
+    let depth = |p: &Path| p.components().count();
+    MOUNTED_IN.iter().any(|(place, down)| {
+        let place = Path::new(place);
+        dir.starts_with(place) && depth(near) < depth(place) + down
+    })
 }
 
 #[cfg(test)]

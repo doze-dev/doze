@@ -268,6 +268,7 @@ fn load_with(path: &str, opts: &Options<'_>, shape: bool) -> Result<Config> {
     };
     let mut cfg = build(&files, opts, shape, &primary, input)?;
     if !shape {
+        validate::stack_name(&cfg)?;
         validate::ports(&cfg, opts.modules)?;
         validate::networks(&cfg, opts.modules)?;
     }

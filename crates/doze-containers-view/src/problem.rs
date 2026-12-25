@@ -192,6 +192,19 @@ impl Problem {
         self
     }
 
+    /// It in one line, for a status or a log: the sentence, the notes and the fix.
+    #[must_use]
+    pub fn line(&self) -> String {
+        let mut line = self.message.clone();
+        for note in &self.notes {
+            line = format!("{line}: {note}");
+        }
+        match &self.fix {
+            Some(fix) => format!("{line}. To mend it: {fix}"),
+            None => line,
+        }
+    }
+
     /// What is said after a "no": the words alone, exit 1.
     #[must_use]
     pub fn declined(words: &str) -> Problem {
@@ -212,8 +225,30 @@ pub enum Down {
     Missing,
     /// A socket nothing takes the connection on; why, in the system's words.
     Dead(String),
-    /// A socket this person may not open (Linux: the socket is the group's).
-    Denied,
+    /// A socket this person may not open (Linux: the socket is the group's). `joined`: they are in the group by now, and
+    /// this program was started from a login that is older than that.
+    Denied { joined: bool },
+}
+
+impl Down {
+    /// What a refused connection to `socket` found there, by what connecting said. `joined` is asked only when the socket
+    /// may not be opened.
+    #[must_use]
+    pub fn found(
+        socket: &std::path::Path,
+        why: &std::io::Error,
+        joined: impl FnOnce(&std::path::Path) -> bool,
+    ) -> Down {
+        if why.kind() == std::io::ErrorKind::PermissionDenied {
+            Down::Denied {
+                joined: joined(socket),
+            }
+        } else if socket.exists() {
+            Down::Dead(why.to_string())
+        } else {
+            Down::Missing
+        }
+    }
 }
 
 /// How an engine that does not answer is started, as the fix line says it: its install, on either system. On Linux
@@ -242,7 +277,17 @@ fn by_hand(p: Problem, os: Os, daemon_found: bool) -> Problem {
 #[must_use]
 pub fn engine_down(socket: &str, found: &Down, os: Os, start: &str, daemon_found: bool) -> Problem {
     match found {
-        Down::Denied => Problem::new(
+        Down::Denied { joined: true } => Problem::new(
+            codes::ENGINE_DOWN,
+            format!("the engine's socket is not open to this login: {socket}"),
+        )
+        .note(format!(
+            "you are in the group {SOCKET_GROUP}, and this program was started before you were"
+        ))
+        .fix(format!(
+            "log in again (or `newgrp {SOCKET_GROUP}`); a stack that was up before: doze down, then doze up"
+        )),
+        Down::Denied { joined: false } => Problem::new(
             codes::ENGINE_DOWN,
             format!("the engine's socket is not yours to open: {socket}"),
         )

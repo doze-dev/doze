@@ -3,7 +3,7 @@
 use super::host::{Host, No, joined, would_join};
 use super::judge::{Agreed, Wanted};
 use super::shares::Connected;
-use super::{Shares, project, reached, words};
+use super::{Shares, login, project, reached, words};
 use crate::Daemon;
 use crate::unary::{aligned, code, failed};
 use doze_config::SharedSettings;
@@ -127,6 +127,9 @@ async fn asked(
         settings,
         Agreed::of(ask.change, ask.agreed.as_ref()),
     )?;
+    if !ask.check && login::makes_room(d, ask.opens_engine) {
+        return Err(Refused::new(super::LEAVING, fault::LEAVING));
+    }
     // A project that only looks whether it is there again, by itself, is no reason to look up who is in the way.
     if op == Op::ShareReady || wanted.settings.is_some() {
         host.asked_for(&ask.name);
@@ -135,8 +138,9 @@ async fn asked(
         let unseen = would_join(d, host, shares, &wanted)
             .await
             .map_err(|no| refused(no, &wanted))?;
-        let address = reached::would_be(d, shares, ask, &wanted.project).await?;
+        let (address, new_port) = reached::would_be(d, shares, ask, &wanted.project).await?;
         return Ok(ShareView {
+            new_port,
             unseen,
             ..told(shares, ask, address)
         });

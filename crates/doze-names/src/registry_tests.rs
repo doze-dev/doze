@@ -718,13 +718,48 @@ fn a_read_neither_locks_nor_writes_the_file() {
         "a read wrote the temporary file"
     );
 
-    // A dead holder's entry is still pruned by the first read that meets it.
+    // The first read that meets a dead holder's entry writes, once: nobody holds it from then on.
     let gone = Other::spawn();
     let mut dead = reg(&h, "doze");
     dead.pid = gone.pid();
     dead.claim(&Name::qualified("web", "shop")).unwrap();
     drop(gone);
-    assert_eq!(r.resolve("web.shop.doze"), None);
-    let raw = std::fs::read_to_string(r.path()).unwrap();
-    assert!(!raw.contains("web.shop.doze"), "{raw}");
+    assert!(!r.snapshot().contains_key("web.shop.doze"));
+    let after = id(r.path());
+    let raw = String::from_utf8(after.1.clone()).unwrap();
+    assert!(!raw.contains(&dead.pid.to_string()), "{raw}");
+    assert!(r.resolve("web.shop.doze").is_some());
+    assert_eq!(id(r.path()), after, "it wrote again");
+}
+
+#[test]
+fn a_killed_programs_names_keep_resolving_for_a_moment_and_no_longer() {
+    let h = home();
+    let daemon = Other::spawn();
+    let mut r = reg(&h, "doze");
+    r.pid = daemon.pid();
+    let ip = r.claim(&Name::qualified("db", "shared")).unwrap().ip;
+    drop(daemon);
+
+    let peer = reg(&h, "doze-aws");
+    assert_eq!(peer.resolve("db.shared.doze"), Some(ip), "refused there");
+    assert!(peer.snapshot().is_empty(), "nobody holds it");
+    // Whoever takes its place is where it was.
+    let back = reg(&h, "doze").claim(&Name::qualified("db", "shared"));
+    let back = back.unwrap();
+    assert_eq!(back.ip, ip);
+    back.release().unwrap();
+
+    // Nobody came back: the moment is over, by the clock in the file.
+    let mut r = reg(&h, "doze");
+    let daemon = Other::spawn();
+    r.pid = daemon.pid();
+    r.claim(&Name::qualified("db", "shared")).unwrap();
+    drop(daemon);
+    assert_eq!(peer.resolve("db.shared.doze"), Some(ip));
+    let raw = std::fs::read_to_string(h.join(FILE_NAME)).unwrap();
+    let mut m: BTreeMap<String, Entry> = serde_json::from_str(&raw).unwrap();
+    m.get_mut("db.shared.doze").unwrap().parked -= KEPT_AFTER_A_KILL.as_secs() + 1;
+    std::fs::write(h.join(FILE_NAME), serde_json::to_string(&m).unwrap()).unwrap();
+    assert_eq!(peer.resolve("db.shared.doze"), None);
 }

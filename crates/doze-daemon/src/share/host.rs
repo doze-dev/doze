@@ -187,8 +187,9 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
         let not = |why: String| No::Why(words::not_changed(&w.name, &why));
         drop(turn);
         let image = c.clone();
-        // MARK: `container::pulling` once it is here (second-review): a pull must not hold one of the few places.
-        d.heavy(move || image.provide()).await?.map_err(not)?;
+        crate::container::pulling::pulling(move || image.provide())
+            .await?
+            .map_err(not)?;
         turn = host.turn(&w.name).await;
         (verdict, asked) = judged(d, shares, w, made.as_ref()).await?;
         if for_others(&verdict) {

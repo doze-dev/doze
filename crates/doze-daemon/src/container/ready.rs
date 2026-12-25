@@ -71,9 +71,9 @@ impl Readiness for ContainerPlanner {
                 }
                 said
             };
-            tokio::task::spawn_blocking(run)
+            super::pulling::on_its_own("wait", run)
                 .await
-                .unwrap_or_else(|e| Err(NotReady::Broken(e.to_string())))
+                .unwrap_or_else(|e| Err(NotReady::Broken(e)))
         })
     }
 

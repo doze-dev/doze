@@ -47,6 +47,12 @@ pub fn under_test() -> bool {
     })
 }
 
+/// Whether what is the person's own on this machine (the system's containers engine) is not for this process: it is under
+/// a test, and not one that asked for the real machine.
+pub fn kept_from_the_machine() -> bool {
+    under_test() && !set(REAL_MACHINE)
+}
+
 /// A test binary's place: a `deps` folder inside a cargo target folder.
 fn in_deps(exe: &Path) -> bool {
     exe.parent()
