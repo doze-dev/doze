@@ -44,6 +44,8 @@ pub struct Differs {
     pub projects: Vec<String>,
     /// The settings that are not the same, by name ([`crate::SharedSettings::differs`]).
     pub settings: Vec<String>,
+    /// Of those projects, the ones that have no doze.hcl to look into, a sentence each.
+    pub unwritten: Vec<String>,
 }
 
 impl Differs {
@@ -59,15 +61,22 @@ impl Differs {
         } else {
             "use"
         };
-        format!(
+        let said = format!(
             "{} {uses} the shared container \"{name}\" with other settings: {differ}",
             listed(&self.projects)
-        )
+        );
+        std::iter::once(said)
+            .chain(self.unwritten.iter().cloned())
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 
     /// Both ways out of it.
     #[must_use]
     pub fn fix(&self) -> String {
+        if self.unwritten.len() == self.projects.len() {
+            return "`doze up --change-shared` gives it these settings, or give this one a name of its own, as in shared_name = \"analytics\"".to_owned();
+        }
         let theirs = match self.projects.as_slice() {
             [one] => format!("as {one} has them"),
             _ => "as they have them".to_owned(),

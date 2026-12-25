@@ -15,107 +15,12 @@ mod fixture;
 #[path = "support/setup.rs"]
 mod setup;
 
-use doze_projects::StackKey;
-use std::io::{Read as _, Write as _};
+#[allow(dead_code)]
+#[path = "support/two.rs"]
+mod two;
+
 use std::path::PathBuf;
-use std::process::Command;
-
-/// The projects `market` and `shop` in one doze home, and the port of their container: one that is free here, for the
-/// tests run side by side and names are off.
-struct Two(fixture::Sandbox, u16);
-
-impl Drop for Two {
-    fn drop(&mut self) {
-        let home = self.0.home();
-        let keys = ["market", "shop"].map(|p| StackKey::for_config(&home, &self.config(p)));
-        for key in keys.into_iter().chain([doze_projects::shared::key(&home)]) {
-            if let Some(p) = doze_projects::daemon_pid(&key).filter(|p| p.alive) {
-                let _ = doze_os::process::terminate(p.pid);
-            }
-        }
-    }
-}
-
-/// What a run gave: its code, and stdout and stderr as one text.
-struct Said(Option<i32>, String);
-
-impl Two {
-    fn new() -> Two {
-        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = free.local_addr().unwrap().port();
-        let two = Two(setup::prepare(&[]).0, port);
-        two.write("market", "one-secret");
-        two.write("shop", "other-secret");
-        two
-    }
-
-    fn config(&self, project: &str) -> PathBuf {
-        self.0.root.join(project).join("doze.hcl")
-    }
-
-    fn write(&self, project: &str, password: &str) {
-        let (config, port) = (self.config(project), self.1);
-        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let hcl = format!(
-            "stack = \"{project}\"\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n\ncontainer \"db\" {{\n  image  = \"postgres:18\"\n  port   = {port}\n  shared = true\n  env    = {{ POSTGRES_PASSWORD = \"{password}\" }}\n}}\n"
-        );
-        std::fs::write(config, hcl).unwrap();
-    }
-
-    fn command(&self, project: &str, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_doze"));
-        c.args(args)
-            .current_dir(self.config(project).parent().unwrap())
-            .env("DOZE_HOME", self.0.home())
-            .env("DOZE_CONTAINERS_RUN", self.0.root.join("run"))
-            .env("DOZE_ZONE", "off")
-            .env("DOZE_NO_UPDATE_NOTIFIER", "1")
-            .env_remove("CI");
-        c
-    }
-
-    /// `doze <args>` in the folder of `project`. It says no value of `env`, whatever it says.
-    fn doze(&self, project: &str, args: &[&str]) -> Said {
-        let out = self
-            .command(project, args)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        let text = [out.stdout, out.stderr].concat();
-        let text = String::from_utf8_lossy(&text).into_owned();
-        assert!(
-            !text.contains("-secret"),
-            "{args:?} says a password: {text}"
-        );
-        Said(out.status.code(), text)
-    }
-
-    fn ok(&self, project: &str, args: &[&str]) -> String {
-        let Said(code, text) = self.doze(project, args);
-        assert_eq!(code, Some(0), "{project}: doze {args:?}\n{text}");
-        text
-    }
-
-    /// `doze <args>` in `project` is refused, and says who has it with what other setting.
-    fn refused(&self, project: &str, other: &str, args: &[&str]) -> String {
-        let Said(code, text) = self.doze(project, args);
-        assert_ne!(code, Some(0), "{project}: doze {args:?}\n{text}");
-        for words in [
-            &format!("{other} uses the shared container"),
-            "POSTGRES_PASSWORD",
-            "doze up --change-shared",
-            "shared_name",
-        ] {
-            assert!(text.contains(words), "{args:?}: {words:?} in {text}");
-        }
-        text
-    }
-
-    fn runs(&self, project: &str) -> bool {
-        let key = StackKey::for_config(&self.0.home(), &self.config(project));
-        doze_projects::daemon_pid(&key).is_some_and(|p| p.alive)
-    }
-}
+use two::{Said, Two};
 
 #[test]
 fn up_changes_what_another_project_uses_only_when_told_to() {
@@ -236,33 +141,6 @@ fn up_is_told_of_it_while_no_daemon_runs() {
     assert!(said.contains("nothing was stopped or started"), "{said}");
     assert!(gone() && !two.runs("shop"));
     two.ok("shop", &["up", "web", "--change-shared"]);
-}
-
-impl Two {
-    /// `doze <args>` in `project` at a terminal, where the person types `answer`: its code, and what it drew.
-    fn typed(&self, project: &str, args: &[&str], answer: &str) -> Said {
-        let mut pty = doze_os::pty::open().unwrap();
-        let mut cmd = self.command(project, args);
-        cmd.stdin(pty.terminal.try_clone().unwrap())
-            .stdout(pty.terminal.try_clone().unwrap())
-            .stderr(pty.terminal.try_clone().unwrap());
-        pty.controller
-            .write_all(format!("{answer}\n").as_bytes())
-            .unwrap();
-        let mut child = cmd.spawn().unwrap();
-        drop(cmd);
-        drop(pty.terminal);
-        let reader = std::thread::spawn(move || {
-            let (mut all, mut buf) = (Vec::new(), [0u8; 4096]);
-            while let Ok(n @ 1..) = pty.controller.read(&mut buf) {
-                all.extend_from_slice(&buf[..n]);
-            }
-            all
-        });
-        let code = child.wait().unwrap().code();
-        let drawn = String::from_utf8_lossy(&reader.join().unwrap()).into_owned();
-        Said(code, drawn)
-    }
 }
 
 /// At a terminal it is asked: a no changes nothing, a yes changes it for both.

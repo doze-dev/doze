@@ -118,7 +118,7 @@ async fn keep(it: &impl Watched) {
 }
 
 /// Has the daemon `hidden`, of the shared containers `d` uses, started again when it crashes, and does what it says is new,
-/// until this is dropped. A project that uses none only says goodbye, if it has to.
+/// until this is dropped. A project that uses none only says goodbye, if it still has to.
 pub(crate) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> JoinSet<()> {
     let mut tasks = JoinSet::new();
     if d.inner.uses.is_empty() {

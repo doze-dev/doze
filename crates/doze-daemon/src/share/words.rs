@@ -32,6 +32,12 @@ pub(super) fn projects(all: &[ShareProject]) -> String {
     list(&named(all, None))
 }
 
+/// Those whose folder has no doze.hcl, a sentence each.
+pub(super) fn unwritten(all: &[ShareProject]) -> Vec<String> {
+    let said = |p: &ShareProject| doze_projects::shared::no_file(&p.name, &p.dir);
+    all.iter().filter_map(said).collect()
+}
+
 fn uses(all: &[ShareProject]) -> &'static str {
     if all.len() == 1 { "uses" } else { "use" }
 }
@@ -41,6 +47,7 @@ pub(super) fn differs(name: &str, d: &ShareDiffers, me: &ShareProject) -> String
     let said = Differs {
         projects: named(&d.projects, Some(me)),
         settings: d.settings.clone(),
+        unwritten: unwritten(&d.projects),
     };
     format!("{}; {}", said.sentence(name), said.fix())
 }
@@ -85,11 +92,19 @@ pub(super) fn off(name: &str) -> String {
 
 /// Why it cannot be deleted.
 pub(super) fn in_use(name: &str, by: &[ShareProject]) -> String {
-    format!(
-        "{} {} the shared container {name}. Take it out of doze.hcl there first, and start that project again",
-        projects(by),
-        uses(by),
-    )
+    let said = format!("{} {} the shared container {name}", projects(by), uses(by));
+    let unwritten = unwritten(by);
+    if unwritten.len() == by.len() {
+        return format!(
+            "{said}, and {}. `doze containers rm {name}` at a terminal asks whether to let go of it",
+            list(&unwritten)
+        );
+    }
+    std::iter::once(said)
+        .chain(unwritten)
+        .chain(["Take it out of doze.hcl there first, and start that project again".to_owned()])
+        .collect::<Vec<_>>()
+        .join(". ")
 }
 
 /// The engine did not delete it.

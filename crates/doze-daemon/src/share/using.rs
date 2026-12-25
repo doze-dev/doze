@@ -157,6 +157,7 @@ pub(crate) fn in_words(d: &ShareDiffers) -> Differs {
     Differs {
         projects: d.projects.iter().map(|p| p.name.clone()).collect(),
         settings: d.settings.clone(),
+        unwritten: super::words::unwritten(&d.projects),
     }
 }
 

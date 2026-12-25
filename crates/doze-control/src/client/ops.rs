@@ -87,6 +87,22 @@ impl Connection {
         .map(drop)
     }
 
+    /// Deletes a shared container, and lets go of the projects in the folders `release`, which have no doze.hcl any more: a
+    /// person said yes to each. With `agreed` its data goes too, as in [`Connection::remove_all`]. What the daemon says of it.
+    pub fn remove_and_let_go(
+        &self,
+        name: &str,
+        agreed: Option<Vec<String>>,
+        release: Vec<String>,
+    ) -> Result<String, Error> {
+        self.call(Request {
+            release,
+            agreed: agreed.clone(),
+            ..Request::remove(name, agreed.is_some())
+        })
+        .map(|r| r.result)
+    }
+
     /// Asks the daemon of the shared containers to end if nobody uses it, because `build` is newer (`share.stop`). `Ok`:
     /// it ends, and nobody is let in any more. An error with the code `in_use` or `not_newer` changed nothing.
     pub fn share_stop(&self, build: &Build) -> Result<(), Error> {

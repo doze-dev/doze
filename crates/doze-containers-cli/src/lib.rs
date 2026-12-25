@@ -144,9 +144,9 @@ pub trait Host {
         Err(unreached(name, SharedAct::Reset))
     }
 
-    /// Has that daemon do `act` to its container `name`; what of it a person `agreed` to lose, by the names of
-    /// [`Host::shared_reset`], is all that is deleted with its data. What the daemon says of it, which may be nothing.
-    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Problem> {
+    /// Has that daemon do `act` to its container `name`: of its data, what a person `agreed` to lose by the names of
+    /// [`Host::shared_reset`] is all that is deleted. What the daemon says of it, which may be nothing.
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &Agreed) -> Result<String, Problem> {
         let _ = agreed;
         Err(unreached(name, act))
     }
@@ -160,7 +160,7 @@ pub trait Host {
     }
 }
 
-pub use doze_containers_view::shared::{SharedAct, SharedContainer};
+pub use doze_containers_view::shared::{Agreed, SharedAct, SharedContainer, Unwritten};
 
 /// The daemon of the shared containers is not reached from here (`dzc` on its own).
 #[must_use]

@@ -63,18 +63,26 @@ pub(crate) use again::watch;
 pub(crate) use answer::{answer, connected};
 pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
-pub(crate) use host::{Host, bring_all};
+pub(crate) use host::Host;
 pub(crate) use leave::{LEAVING, stop};
 pub use on_disk::{OnDisk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
 pub(crate) use told::Told;
+pub use told::{owed_goodbye, say_goodbye};
 pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};
 pub(crate) use words::in_its_words;
 
 use doze_config::Config;
 use doze_control::{Op, Request, Response};
 use std::path::{Path, PathBuf};
+
+/// Before the daemon `d` answers anybody: every container it has for others is here, and those its project uses no more are
+/// let go of.
+pub(crate) async fn begin(d: &crate::Daemon, hidden: &Hidden, told: &Told) {
+    host::bring_all(d).await;
+    told.settle(hidden).await;
+}
 
 /// `op` on the shared container `req` names, when it is done otherwise than on any stack's; `None`: it is not.
 pub(crate) async fn of_its_own(d: &crate::Daemon, op: Op, req: &Request) -> Option<Response> {

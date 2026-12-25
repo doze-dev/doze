@@ -189,6 +189,7 @@ impl<'a> Loader<'a, '_> {
                 let d = Differs {
                     projects: vec![title(Kind::Container, "", &first.name)],
                     settings: shared.settings.differs(&other.settings),
+                    unwritten: Vec::new(),
                 };
                 return Err(self.not_had(r, &d.sentence(name), d.fix()));
             }
