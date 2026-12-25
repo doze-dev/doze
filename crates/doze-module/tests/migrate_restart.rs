@@ -1,10 +1,10 @@
 //! `doze migrate` on a running stack whose block changed since the daemon started, end to end with real processes: the
 //! daemon is this test program run as `doze __daemon` (and its downloads as `doze __fetch`), the echo module comes from
-//! a registry signed here, its engines from a mirror on disk. Nothing reaches the network.
+//! a registry signed here, its engine beside it. Nothing reaches the network.
 //!
 //! The stack runs echo engine 1 with `api` reading it; doze.hcl is then edited to engine 2 and `doze migrate e` asked:
 //! the daemon is restarted (a new pid) so it reads doze.hcl as it is now, the module moves the data (its marker goes from
-//! 1 to 2, the old major's build fetched for it), and `api`, awake before, wakes again only after the move. `doze down`
+//! 1 to 2), and `api`, awake before, wakes again only after the move. `doze down`
 //! leaves no process.
 //!
 //! A test of its own (`harness = false`): the program must answer `__daemon` and `__fetch` as `doze` does.
@@ -93,8 +93,7 @@ mod test {
         doze_fetch::registry::signed::sha256_hex(&std::fs::read(&out).unwrap())
     }
 
-    /// The registry (doze/echo, one release for this machine, signed with [`key`]) and the engine mirror (echo 1 and
-    /// 2), under `root`.
+    /// The registry (doze/echo, one release for this machine, signed with [`key`]), under `root`.
     fn publish(root: &Path) {
         use doze_fetch::registry::index::{self, Artifact, Index, Release};
         let triple = doze_fetch::triple();
@@ -138,25 +137,6 @@ mod test {
                 "artifacts": {triple.clone(): {"url": art.url, "sha256": art.sha256, "sig": art.sig}}}},
         });
         std::fs::write(reg.join("index.yaml"), text.to_string()).unwrap();
-
-        let mirror = root.join("mirror/echo");
-        std::fs::create_dir_all(&mirror).unwrap();
-        let engine = env!("CARGO_BIN_EXE_doze-module-echo-engine");
-        let mut artifacts = String::new();
-        for full in ["1.0.0", "2.4.1"] {
-            let name = format!("echo-{full}-{triple}.tar.gz");
-            let sha = archive(&mirror, &name, &[("bin/doze-module-echo-engine", engine)]);
-            artifacts.push_str(&format!(
-                "      {full}:\n        {triple}:\n          url: {name}\n          sha256: {sha}\n"
-            ));
-        }
-        std::fs::write(
-            mirror.join("index.yaml"),
-            format!(
-                "engines:\n  echo:\n    versions:\n      \"1\": 1.0.0\n      \"2\": 2.4.1\n    artifacts:\n{artifacts}"
-            ),
-        )
-        .unwrap();
     }
 
     /// The machine as the CLI sees it, the daemon's program being this one.
@@ -231,8 +211,8 @@ mod test {
     /// The argument the test runs itself with, its environment set (the daemon and the download children inherit it).
     pub(crate) const INNER: &str = "__migrate_restart";
 
-    /// Publishes the registry and the mirror, then runs [`run`] in a process of its own with the environment pointing
-    /// at them; its exit code is this one's.
+    /// Publishes the registry, then runs [`run`] in a process of its own with the environment pointing
+    /// at it; its exit code is this one's.
     pub(crate) fn outer() {
         // A short root: the control socket's path must fit a Unix socket's.
         let root = PathBuf::from(format!("/tmp/dzmr-{}", std::process::id()));
@@ -244,8 +224,10 @@ mod test {
             .env("DOZE_HOME", root.join("home"))
             .env("DOZE_REGISTRY", root.join("registry"))
             .env(
-                "DOZE_MIRROR",
-                format!("file://{}", root.join("mirror").display()),
+                "DOZE_ECHO_BINDIR",
+                Path::new(env!("CARGO_BIN_EXE_doze-module-echo-engine"))
+                    .parent()
+                    .unwrap(),
             )
             .env("DOZE_ZONE", "off")
             .status()

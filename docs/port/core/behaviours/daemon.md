@@ -33,8 +33,7 @@ Nothing here names a module: everything comes from the module's own answers.
 | References (`module.db.url`, `.env.X`) | `attributesFor` | the module's `connection` and (with the capability) `attributes` | `published_as_the_module_says` |
 | The main listener's backend | a socket in the run folder | a socket file `run/<name>/<backend_socket>` (`{port}` filled in) where the system has sockets, the listener is not `tcp` and the path fits 104 bytes; else a loopback port | live (postgres needs a socket); the echo test takes the long-path fallback |
 | The endpoint | the grant | the grant, else the first process's check (postgres's check is a command) | live |
-| Engine pins | written by `up` | each pin a module's `resolve` reports is kept for the instance's later starts and written to doze.lock (`record_pins`) | `the_engine_pin_a_module_reports_is_written_to_the_lock` |
-| Pins in front of downloads | — | `Pinned<ChildDownloads>`: the lock's hash wins over the module's | `daemon_catalog` (`sha256:pinned`) |
+| Engine pins | written by `up` | none: doze fetches no engine builds since 2026-12-25; what an older doze pinned stays in the file | `a_module_that_asks_for_an_engine_build_is_told_there_are_none` |
 
 ## The front (`front`, D2)
 
@@ -142,12 +141,12 @@ Both are filled from the module's own answer (`Catalog::published`). A container
 
 ## D1 catalog audit (session 8, independent): what was found and done
 
-1. Two instances recording pins at once lost pins and failed the save (shared temporary name): `record_pins` takes a process-wide lock. *Fixed; no concurrent test.*
+1. Two instances recording pins at once lost pins and failed the save (shared temporary name): `record_pins` takes a process-wide lock. *Fixed; gone with the engine builds.*
 2. The module reaper could stop a module mid-call (idle counted from a call's start; a download in `resolve` takes minutes): a module is idle only with no call in flight, counted from the last call's end (`Running::idle_for`). *Fixed; no test yet.*
 3. Supervised modules slept and got a front: `ModuleInstance::supervised` from the manifest; no front for them. *Fixed.*
 4. The backend port is chosen at daemon start and could be taken later; when no port could be had the backend fell back to the declared address, so the front dialled itself. *Fixed (session 10): a loopback backend is granted as `127.0.0.1:0` and the engine chooses the port at each start (`ModuleInstance::choose_ports`), kept for that start's later calls; no free port fails the start with why.*
 5. Front errors went to `tracing`, which `doze` does not install: they go to the daemon's log. *Fixed.*
-6. Mutations that survived: pins kept for a later start (now `the_engine_pin_a_module_reports…`: the mirror is asked once over two starts), the enabled filter (a disabled module in the test gets no front), the socket branch and its fallbacks (`planners::tests`). The endpoint taken from the grant and `run()`'s wiring: tested in session 10 (below).
+6. Mutations that survived: pins kept for a later start (gone with the engine builds), the enabled filter (a disabled module in the test gets no front), the socket branch and its fallbacks (`planners::tests`). The endpoint taken from the grant and `run()`'s wiring: tested in session 10 (below).
 7. `listen = "unix:/x"`: the declared socket is the engine's backend; a port that is not a number takes the manifest's default. *Fixed.*
 8. A second instance of a type with another major uses the first's build (one build per type). *Fixed (session 10): when the first build does not serve a major, the build found for it runs as `type@major` in the pool (`catalog_builds.rs`); test `two_majors_no_build_serves_both_run_on_two_builds`.*
 9. Pins were filtered by type, not engine: every lock pin is passed and the module takes its own. *Fixed.*

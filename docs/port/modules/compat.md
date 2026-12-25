@@ -46,10 +46,8 @@ doze is asking people to leave a tool they know; the bar is that an update never
 
 ## Engine builds and the operating system
 
-An engine build may need a newer OS than the one doze runs on: doze-binaries' macOS builds needed macOS 14 until
-2026-11, and 15 from then. (Since 2026-12-25 no module of doze's fetches an engine build.) The index should
-carry each build's floor so doze picks the newest build that runs here, the way it picks module releases by doze
-version, and says why when none does. Until then, an older macOS gets the error the engine gives.
+doze fetches no engine builds since 2026-12-25: its two modules are their own engines, and a database is a container.
+A module release says which macOS it needs, as any program does.
 
 ## Where each part is built
 
@@ -60,4 +58,3 @@ version, and says why when none does. Until then, an older macOS gets the error 
 | Engine and per-field history in manifests (`since` per setting by module version) | registry `meta.yaml` across releases | with the release workflow |
 | The three levels of telling, the editor message, the signed news file | core and app | core port |
 | Daemon hand-over on upgrade | core (`doze-os` detach + control hello) | core port |
-| OS floor per engine build in the index | doze-binaries `dzb manifest`, core downloads | core port |

@@ -49,40 +49,17 @@ impl Drop for Dir {
     }
 }
 
-/// `__fetch`: the daemon's download child answers from a mirror on disk, through this program.
+/// `__fetch`: the daemon's download child brings a file from disk, through this program.
 #[cfg(unix)]
 fn fetch(dir: &std::path::Path) {
     use doze_fetch::child::{ChildDownloads, Request};
-    let mirror = dir.join("mirror/viewdb");
-    std::fs::create_dir_all(&mirror).unwrap();
-    let junk = b"not an archive";
-    let sha = doze_fetch::registry::signed::sha256_hex(junk);
-    std::fs::write(mirror.join("viewdb-9.1.1.tar.gz"), junk).unwrap();
-    let triple = format!(
-        "{}-{}",
-        std::env::consts::ARCH,
-        if cfg!(target_os = "macos") {
-            "apple-darwin"
-        } else {
-            "unknown-linux-gnu"
-        }
-    );
-    std::fs::write(
-        mirror.join("index.yaml"),
-        format!(
-            "engines:\n  viewdb:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        {triple}:\n          url: viewdb-9.1.1.tar.gz\n          sha256: {sha}\n"
-        ),
-    )
-    .unwrap();
+    let tool = dir.join("tool");
+    std::fs::write(&tool, "#!/bin/sh\n").unwrap();
     let child = ChildDownloads {
         program: std::env::current_exe().unwrap(),
         args: vec![],
         env: vec![
             ("DOZE_HOME".into(), dir.join("home").display().to_string()),
-            (
-                "DOZE_MIRROR".into(),
-                format!("file://{}", dir.join("mirror").display()),
-            ),
             (
                 "DOZE_REGISTRY".into(),
                 dir.join("no-registry").display().to_string(),
@@ -94,12 +71,13 @@ fn fetch(dir: &std::path::Path) {
         .build()
         .unwrap();
     let r = rt
-        .block_on(child.ask(&Request::ResolveMajor {
-            engine: "viewdb".into(),
-            major: "9".into(),
+        .block_on(child.ask(&Request::Download {
+            url: format!("file://{}", tool.display()),
+            expected_sha: None,
         }))
         .unwrap();
-    assert_eq!((r.version.as_str(), r.error), ("9.1.1", None), "__fetch");
+    assert_eq!(r.error, None, "__fetch");
+    assert!(std::path::Path::new(&r.bin_dir).join("tool").exists());
 }
 
 /// `__daemon --config <doze.hcl>`: this program serves the stack on its socket until SIGTERM, as `doze` would.

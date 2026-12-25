@@ -1,15 +1,12 @@
 //! `doze __fetch`: every download runs in a short child process, never in the daemon (its HTTPS client, its TLS
 //! roots and its memory go when the child exits). The daemon writes one [`Request`] as a JSON line to the child's
-//! stdin and reads one [`Reply`] line from its stdout; [`ChildDownloads`] is that host side, serving the module
-//! protocol's `fetch.resolve_major` and `fetch.ensure`.
+//! stdin and reads one [`Reply`] line from its stdout; [`ChildDownloads`] is that host side.
 
 use crate::lock::Lock;
-use crate::mirror::{self, Mirror};
 use crate::modules::Modules;
 use crate::registry::source::Source;
-use doze_module_host::services::Downloads;
+use crate::verified::DOWNLOAD_BUDGET;
 use doze_module_proto::msg::error::{Error, ErrorKind};
-use doze_module_proto::msg::run::{Ensure, Ensured};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -20,15 +17,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
-    /// The full version the mirror maps `major` of `engine` to.
-    ResolveMajor { engine: String, major: String },
-    /// An exact engine build, present and verified.
-    Ensure {
-        engine: String,
-        full: String,
-        target: String,
-        expected_sha: Option<String>,
-    },
     /// What a service's `download` URL serves, checked against the lock's pin when there is one (the caller pins a
     /// first fetch). Answers the folder it runs in as `bin_dir`, and the digest.
     Download {
@@ -81,7 +69,6 @@ pub const READ_ONLY_LOCK: &str = "DOZE_LOCK_READ_ONLY";
 /// Where the child fetches from and keeps what it fetched.
 #[derive(Debug, Clone)]
 pub struct Place {
-    pub mirror: Mirror,
     pub modules: Modules,
     /// Whether a module request that asks to persist may write its pin to doze.lock. Off for a child whose daemon
     /// was started for a dry run (`READ_ONLY_LOCK` in its environment): nothing a dry run does is written.
@@ -90,53 +77,7 @@ pub struct Place {
 
 /// Does what `req` asks (blocking: this is the child's whole life).
 pub fn serve(req: &Request, place: &Place) -> Reply {
-    // What a module asks for becomes cache folder names: plain names only, never a path.
-    let names: Vec<&str> = match req {
-        Request::ResolveMajor { engine, major } => vec![engine, major],
-        Request::Ensure {
-            engine,
-            full,
-            target,
-            ..
-        } => vec![engine, full, target],
-        Request::Module { .. } | Request::Download { .. } => Vec::new(),
-    };
-    if let Some(bad) = names.iter().find(|n| !crate::lock::plain(n)) {
-        return Reply::failed(format!("refused: {bad:?} is not a plain name"));
-    }
-    if let Request::Ensure { target, .. } = req
-        && !known_triple(target, &place.modules.triple)
-    {
-        return Reply::failed(format!(
-            "refused: {target:?} is not a platform doze builds for"
-        ));
-    }
     match req {
-        Request::ResolveMajor { engine, major } => {
-            match place.mirror.resolve_major(engine, major) {
-                Ok(version) => Reply {
-                    version,
-                    ..Reply::default()
-                },
-                Err(e) => Reply::failed(e),
-            }
-        }
-        Request::Ensure {
-            engine,
-            full,
-            target,
-            expected_sha,
-        } => match place
-            .mirror
-            .ensure(engine, full, target, expected_sha.as_deref())
-        {
-            Ok((bin, digest)) => Reply {
-                bin_dir: bin.display().to_string(),
-                digest,
-                ..Reply::default()
-            },
-            Err(e) => Reply::failed(e),
-        },
         Request::Module {
             source,
             majors,
@@ -154,23 +95,6 @@ pub fn serve(req: &Request, place: &Place) -> Reply {
             }
         }
     }
-}
-
-/// The platforms builds are published for, and this machine's own (audit F1, M1: a module names the build it wants,
-/// and only a real platform may become a cache folder).
-const TRIPLES: [&str; 8] = [
-    "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
-    "aarch64-unknown-linux-gnu",
-    "x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-musl",
-    "x86_64-unknown-linux-musl",
-    "aarch64-pc-windows-msvc",
-    "x86_64-pc-windows-msvc",
-];
-
-fn known_triple(t: &str, here: &str) -> bool {
-    t == here || TRIPLES.contains(&t)
 }
 
 fn module(
@@ -257,8 +181,7 @@ fn save_pin(
 /// Reads one request line from `input`, serves it, writes one reply line to `output` (the `__fetch` command). The
 /// The reply is returned as well, for what the caller does after answering. The
 /// slow part is said on `log` as it starts: the child's stderr is the daemon's log, which `doze up` relays while a
-/// service wakes (Go's mirror logged "downloading `<url>`…" there). An engine build is a large download: without the
-/// line, `up` showed nothing for the minute and a half a large build takes.
+/// service wakes. Without the line, `up` showed nothing for the minute and a half a large download takes.
 pub fn run(
     input: &mut dyn std::io::BufRead,
     output: &mut dyn std::io::Write,
@@ -299,7 +222,7 @@ pub fn run(
 }
 
 /// The longest a child may take: the download budget, and a little to start and unpack.
-pub const CHILD_LIMIT: Duration = Duration::from_secs(mirror::DOWNLOAD_BUDGET.as_secs() + 60);
+pub const CHILD_LIMIT: Duration = Duration::from_secs(DOWNLOAD_BUDGET.as_secs() + 60);
 
 /// The daemon's side: each request runs in `program args… __fetch`, a child of its own.
 #[derive(Debug, Clone)]
@@ -307,7 +230,7 @@ pub struct ChildDownloads {
     /// The doze executable (and any arguments before `__fetch`).
     pub program: PathBuf,
     pub args: Vec<String>,
-    /// Added to the child's environment (`DOZE_HOME`, a registry or mirror override).
+    /// Added to the child's environment (`DOZE_HOME`, another registry).
     pub env: Vec<(String, String)>,
 }
 
@@ -371,41 +294,6 @@ impl ChildDownloads {
             Some(e) => Err(Error::new(ErrorKind::Unavailable, e)),
             None => Ok(r),
         }
-    }
-}
-
-impl Downloads for ChildDownloads {
-    fn resolve_major<'a>(
-        &'a self,
-        engine: &'a str,
-        major: &'a str,
-    ) -> doze_module_host::services::BoxFuture<'a, Result<String, Error>> {
-        Box::pin(async move {
-            let req = Request::ResolveMajor {
-                engine: engine.into(),
-                major: major.into(),
-            };
-            Ok(self.ok(&req).await?.version)
-        })
-    }
-
-    fn ensure<'a>(
-        &'a self,
-        req: &'a Ensure,
-    ) -> doze_module_host::services::BoxFuture<'a, Result<Ensured, Error>> {
-        Box::pin(async move {
-            let ask = Request::Ensure {
-                engine: req.engine.clone(),
-                full: req.full.clone(),
-                target: req.target.clone(),
-                expected_sha: req.expected_sha.clone(),
-            };
-            let r = self.ok(&ask).await?;
-            Ok(Ensured {
-                bin_dir: r.bin_dir,
-                digest: r.digest,
-            })
-        })
     }
 }
 

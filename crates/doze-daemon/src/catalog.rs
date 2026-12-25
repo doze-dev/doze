@@ -89,8 +89,8 @@ impl std::fmt::Debug for Catalog {
 }
 
 impl Catalog {
-    /// A catalog for the project whose lock is `lock`, finding module builds through `finder`; downloads its modules
-    /// ask for go through `downloads` (F1's child, with the lock's engine pins in front).
+    /// A catalog for the project whose lock is `lock`, finding module builds through `finder`; an engine build a
+    /// module asks the host for goes through `downloads` (the daemon's own answer is [`NoEngineBuilds`]).
     pub fn new(
         rt: Handle,
         finder: Arc<dyn Finder>,
@@ -258,11 +258,6 @@ impl Catalog {
     pub fn lock_path(&self) -> &Path {
         &self.lock
     }
-
-    /// Every engine pin `doze.lock` holds (a module takes the ones for the engines it runs, whatever they are named).
-    pub fn pins(&self) -> Vec<doze_module_proto::msg::run::Pin> {
-        lock_pins(&self.lock)
-    }
 }
 
 /// Where a module type's build comes from.
@@ -320,9 +315,9 @@ pub struct Published {
     pub client: String,
 }
 
-#[path = "catalog_lock.rs"]
-mod lock;
-pub use lock::{lock_pins, record_pins};
+#[path = "no_engine_builds.rs"]
+mod no_engine_builds;
+pub use no_engine_builds::NoEngineBuilds;
 
 #[path = "catalog_config.rs"]
 mod config;

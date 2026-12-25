@@ -1,7 +1,7 @@
 [package]
 name = "doze-fetch"
 version = "0.0.0"
-description = "Fetching what doze runs: the signed module registry, engine builds from the mirror, the cache, and doze.lock"
+description = "Fetching what doze runs: the signed module registry, module builds and downloads, the cache, and doze.lock"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -20,7 +20,6 @@ tls = ["dep:doze-dial", "dep:rustls", "dep:rustls-native-certs"]
 [dependencies]
 doze-order = { path = "../doze-order" }
 doze-module-proto = { path = "../doze-module-proto" }
-doze-module-host = { path = "../doze-module-host" }
 # Cross-process file locks: parallel `__fetch` children share the cache and doze.lock.
 doze-os = { path = "../doze-os" }
 serde = { version = "1", features = ["derive"] }
@@ -38,7 +37,7 @@ doze-dial = { path = "../doze-dial", features = ["gzip"], optional = true }
 # TLS for ureq: ring as the provider (as doze-names), and this machine's trust store for roots.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"], optional = true }
 rustls-native-certs = { version = "0.8", optional = true }
-# Engine and module archives (.tar.gz); pure Rust.
+# Module builds and downloads (.tar.gz); pure Rust.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tar = { version = "0.4", default-features = false }
 tokio = { version = "1.54", features = ["process", "io-util", "rt"] }

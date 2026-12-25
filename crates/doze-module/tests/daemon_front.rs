@@ -5,7 +5,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use doze_daemon::catalog::Catalog;
-use doze_engine::modules::Pinned;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -44,10 +43,7 @@ async fn served() -> Served {
     ));
     copy_program(env!("CARGO_BIN_EXE_doze-module-echo"), &nowire);
     let lock = dir.join("doze.lock");
-    let downloads = Arc::new(Pinned {
-        inner: Shared(Arc::new(Fetch::default())),
-        pins: doze_daemon::catalog::lock_pins(&lock),
-    });
+    let downloads = Arc::new(EchoEngine);
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         Arc::new(Find {

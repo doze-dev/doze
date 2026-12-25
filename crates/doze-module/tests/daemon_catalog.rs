@@ -1,11 +1,10 @@
 //! The daemon's module catalog (core PLAN.md D1) end to end with the echo module: a doze.hcl module block is loaded
 //! through what the module declares, its block reaches the module as the protocol's value tree, what it publishes is
-//! what the config's references and the views read, the lock's engine pin wins over the module's hash, and a
-//! connection to its declared port wakes it through the daemon's front.
+//! what the config's references and the views read, and a connection to its declared port wakes it through the daemon's
+//! front.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use doze_daemon::catalog::Catalog;
-use doze_engine::modules::Pinned;
+use doze_daemon::catalog::{Catalog, NoEngineBuilds};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -19,12 +18,8 @@ use daemon_support::*;
 async fn a_module_block_runs_through_the_catalog_and_a_connection_wakes_it() {
     let (dir, port) = project("wake");
     let lock = dir.join("doze.lock");
-    let fetch = Arc::new(Fetch::default());
     let find = Arc::new(Find::default());
-    let downloads = Arc::new(Pinned {
-        inner: Shared(fetch.clone()),
-        pins: doze_daemon::catalog::lock_pins(&lock),
-    });
+    let downloads = Arc::new(EchoEngine);
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         find.clone(),
@@ -46,7 +41,7 @@ async fn a_module_block_runs_through_the_catalog_and_a_connection_wakes_it() {
 
     let addr = format!("127.0.0.1:{port}");
     published_as_the_module_says(&a, &addr);
-    wake_through_the_front(&mut a, &addr, &dir, &fetch).await;
+    wake_through_the_front(&mut a, &addr, &dir).await;
     a.engine.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -76,12 +71,7 @@ fn published_as_the_module_says(a: &doze_daemon::entry::Assembled, addr: &str) {
 }
 
 /// A connection wakes it, and the lock's pin won; the block's arguments and labelled blocks reached the module.
-async fn wake_through_the_front(
-    a: &mut doze_daemon::entry::Assembled,
-    addr: &str,
-    dir: &Path,
-    fetch: &Fetch,
-) {
+async fn wake_through_the_front(a: &mut doze_daemon::entry::Assembled, addr: &str, dir: &Path) {
     let fronted: Vec<String> = a.fronted().into_iter().map(|f| f.name).collect();
     assert_eq!(fronted, ["e"], "a disabled module gets no front");
     let front = a.open_front();
@@ -106,10 +96,6 @@ async fn wake_through_the_front(
     // At least the connection that woke it: on a busy runner the wake's own connection, or a probe, can still be
     // counted beside it (conns 2 in CI run 44803048164).
     assert!(e.state.running() && e.conns >= 1, "{e:?}");
-    assert_eq!(
-        *fetch.expected.lock().unwrap(),
-        [Some("sha256:pinned".to_string())]
-    );
     // The block's own arguments reached the module (its `settings` map says where it records its calls), its
     // labelled blocks too (the channel is an object, by its label).
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap_or_default();
@@ -147,7 +133,7 @@ async fn a_module_that_cannot_be_found_says_why_at_load() {
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         Arc::new(Find::default()),
-        Arc::new(Shared(Arc::default())),
+        Arc::new(EchoEngine),
         dir.join("doze.lock"),
         dir.join("home"),
     ));
@@ -173,7 +159,7 @@ async fn a_version_the_module_does_not_serve_is_refused_at_load() {
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         Arc::new(Find::default()),
-        Arc::new(Shared(Arc::default())),
+        Arc::new(EchoEngine),
         dir.join("doze.lock"),
         dir.join("home"),
     ));
@@ -188,18 +174,17 @@ async fn a_version_the_module_does_not_serve_is_refused_at_load() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The engine pin a module reports at its first start is written to doze.lock (Go's `up` wrote it) and kept for the
-/// instance's next start, which asks no mirror.
+/// A module that asks the daemon for an engine build is told that doze has none, and what a database is now; the pins an
+/// older doze left in doze.lock stay as they are.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_engine_pin_a_module_reports_is_written_to_the_lock() {
-    let (dir, port) = project("pins");
+async fn a_module_that_asks_for_an_engine_build_is_told_there_are_none() {
+    let (dir, _) = project("none");
     let lock = dir.join("doze.lock");
-    std::fs::remove_file(&lock).unwrap();
-    let fetch = Arc::new(Fetch::default());
+    let before = std::fs::read_to_string(&lock).unwrap();
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         Arc::new(Find::default()),
-        Arc::new(Shared(fetch.clone())),
+        Arc::new(NoEngineBuilds),
         lock.clone(),
         dir.join("home"),
     ));
@@ -210,35 +195,17 @@ async fn the_engine_pin_a_module_reports_is_written_to_the_lock() {
     let a = doze_daemon::entry::assemble(&dir.join("doze.hcl"), "0.0.0", cat, env)
         .await
         .unwrap();
-    a.engine
+    let err = a
+        .engine
         .wake("e", doze_engine::Cause::Command)
         .await
-        .unwrap();
-    let pins = doze_daemon::catalog::lock_pins(&lock);
-    let echo: Vec<_> = pins.iter().filter(|p| p.engine == "echo").collect();
-    assert_eq!(echo.len(), 1, "{pins:?}");
-    assert_eq!(
-        (echo[0].spec.as_str(), echo[0].resolved.as_str()),
-        ("2", "2.4.1")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("there is no echo 2: databases run as containers now (`doze add`)"),
+        "{err}"
     );
-    assert_eq!(
-        echo[0]
-            .hashes
-            .get(&doze_fetch::triple())
-            .map(String::as_str),
-        Some("sha256:lock")
-    );
-    // Asleep and woken again: the pin it reported is used, the mirror is not asked a second time.
-    a.engine
-        .stop("e", doze_engine::Cause::Command)
-        .await
-        .unwrap();
-    a.engine
-        .wake("e", doze_engine::Cause::Command)
-        .await
-        .unwrap();
-    assert_eq!(fetch.majors.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let _ = port;
+    assert_eq!(std::fs::read_to_string(&lock).unwrap(), before);
     a.engine.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -265,10 +232,7 @@ async fn two_majors_no_build_serves_both_run_on_two_builds() {
         only1: Some(v1),
         ..Find::default()
     });
-    let downloads = Arc::new(Pinned {
-        inner: Shared(Arc::new(Fetch::default())),
-        pins: doze_daemon::catalog::lock_pins(&lock),
-    });
+    let downloads = Arc::new(EchoEngine);
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         find.clone(),
@@ -309,10 +273,7 @@ async fn a_mistaken_module_argument_stops_the_load_at_its_position() {
     let hcl = std::fs::read_to_string(dir.join("doze.hcl")).unwrap();
     std::fs::write(dir.join("doze.hcl"), hcl.replace("greeting", "greting")).unwrap();
     let lock = dir.join("doze.lock");
-    let downloads = Arc::new(Pinned {
-        inner: Shared(Arc::new(Fetch::default())),
-        pins: doze_daemon::catalog::lock_pins(&lock),
-    });
+    let downloads = Arc::new(EchoEngine);
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         Arc::new(Find::default()),

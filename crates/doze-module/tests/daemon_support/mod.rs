@@ -48,33 +48,19 @@ impl Finder for Find {
     }
 }
 
-/// Hands out the echo engine's folder and remembers the hash each `ensure` expected.
-#[derive(Default)]
-pub struct Fetch {
-    pub expected: Mutex<Vec<Option<String>>>,
-    pub majors: std::sync::atomic::AtomicUsize,
-}
+/// Hands out the echo engine's folder, for the daemon's own answer (`NoEngineBuilds`) in these tests.
+pub struct EchoEngine;
 
-pub struct Shared(pub Arc<Fetch>);
-
-impl Downloads for Shared {
+impl Downloads for EchoEngine {
     fn resolve_major<'a>(
         &'a self,
         _e: &'a str,
         _m: &'a str,
     ) -> BoxFuture<'a, Result<String, Error>> {
-        self.0
-            .majors
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(async { Ok("2.4.1".to_string()) })
     }
 
-    fn ensure<'a>(&'a self, req: &'a Ensure) -> BoxFuture<'a, Result<Ensured, Error>> {
-        self.0
-            .expected
-            .lock()
-            .unwrap()
-            .push(req.expected_sha.clone());
+    fn ensure<'a>(&'a self, _req: &'a Ensure) -> BoxFuture<'a, Result<Ensured, Error>> {
         let engine = PathBuf::from(env!("CARGO_BIN_EXE_doze-module-echo-engine"));
         let bin_dir = engine
             .parent()
@@ -201,10 +187,7 @@ pub async fn serve_at(
 )> {
     use doze_daemon::catalog::Catalog;
     let lock = dir.join("doze.lock");
-    let downloads = Arc::new(doze_engine::modules::Pinned {
-        inner: Shared(Arc::new(Fetch::default())),
-        pins: doze_daemon::catalog::lock_pins(&lock),
-    });
+    let downloads = Arc::new(EchoEngine);
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         Arc::new(Find::default()),

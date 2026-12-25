@@ -26,7 +26,7 @@ use std::time::Duration;
 /// The most a GET may bring back by default: indexes, docs and release files are a few KiB.
 pub const LIMIT: u64 = 4 << 20;
 
-/// The most an archive (an engine build, a module) may be.
+/// The most an archive (a module build, a service's `download`) may be.
 pub const ARCHIVE_LIMIT: u64 = 1 << 30;
 
 /// How a GET ended, when it did not end with the body.

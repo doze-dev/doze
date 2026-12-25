@@ -1,7 +1,8 @@
 //! `doze.lock`, beside `doze.hcl`: what a project pinned, read and written in the Go doze's format (yaml.v3 output of
 //! Go's `binaries.Lock`), so the file stays the same when a project moves between the two and diffs only what changed.
 //!
-//! - `engines:` engine builds by version spec: the full version, where it came from, each platform's archive hash.
+//! - `engines:` what an older doze pinned when its modules ran engine builds of their own. Nothing reads it now; it is
+//!   kept as it was, so that the file does not change under somebody who still runs that doze.
 //! - `modules:` each module source pinned to one release, with its protocol, engine majors, hashes and oldest doze.
 //! - `downloads:` each fetched URL (a `service` block's `download`) pinned to the checksum it first served.
 
@@ -27,7 +28,7 @@ pub struct Pin {
     pub doze: String,
 }
 
-/// One engine build pin.
+/// One engine build an older doze pinned.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EnginePin {
     /// The full version (`16.4.0`).
@@ -59,11 +60,9 @@ fn hashes(h: &yaml_rust2::yaml::Hash) -> Result<BTreeMap<String, String>, YamlEr
         .keyed())
 }
 
-// fuzz:parser fuzz_lock
-/// Reads a lock. Module pins without a version (written before pins had one) are left out, as Go drops them.
 /// Whether `v` is a plain version or name, safe as one path component: letters, digits, `.`, `+`, `-`, `_`; not
-/// empty, not starting with `.`, no `..`. A lock (or a module's request) that names anything else is refused: the
-/// version becomes a cache folder's name, and `/abs` or `../` would put a build outside the cache.
+/// empty, not starting with `.`, no `..`. A module pin that names anything else is refused: the version becomes a cache
+/// folder's name, and `/abs` or `../` would put a build outside the cache.
 pub fn plain(v: &str) -> bool {
     !v.is_empty()
         && v.len() <= 128
@@ -77,6 +76,8 @@ fn refuse(what: &str, v: &str) -> YamlError {
     YamlError::new(format!("{what} {v:?} is not a plain version"))
 }
 
+// fuzz:parser fuzz_lock
+/// Reads a lock. Module pins without a version (written before pins had one) are left out, as Go drops them.
 pub fn parse(src: &str) -> Result<Lock, YamlError> {
     if src.trim().is_empty() {
         return Ok(Lock::default());
@@ -116,12 +117,8 @@ pub fn parse(src: &str) -> Result<Lock, YamlError> {
         let mut by_spec = BTreeMap::new();
         for (spec, p) in entries(specs) {
             let Yaml::Hash(p) = p else { continue };
-            let resolved = text(p, "resolved");
-            if !resolved.is_empty() && !plain(&resolved) {
-                return Err(refuse(&format!("the {engine} pin:"), &resolved));
-            }
             let pin = EnginePin {
-                resolved,
+                resolved: text(p, "resolved"),
                 source: text(p, "source"),
                 hashes: hashes(p)?,
             };
@@ -176,31 +173,6 @@ impl Lock {
     /// Forgets the pin of `source`.
     pub fn drop_module(&mut self, source: &str) {
         self.dirty |= self.modules.remove(source).is_some();
-    }
-
-    /// Pins an engine build (Go's `Record`): a new resolved version replaces the pin; hashes are added to.
-    pub fn record_engine(&mut self, engine: &str, spec: &str, pin: EnginePin) {
-        let specs = self.engines.entry(engine.into()).or_default();
-        let had = specs.get(spec).cloned();
-        let p = specs.entry(spec.into()).or_default();
-        if had.as_ref().is_none_or(|h| h.resolved != pin.resolved) {
-            *p = EnginePin {
-                resolved: pin.resolved.clone(),
-                source: pin.source.clone(),
-                hashes: BTreeMap::new(),
-            };
-            self.dirty = true;
-        }
-        if p.source.is_empty() && !pin.source.is_empty() {
-            p.source = pin.source;
-            self.dirty = true;
-        }
-        for (triple, sha) in pin.hashes {
-            if p.hashes.get(&triple) != Some(&sha) {
-                p.hashes.insert(triple, sha);
-                self.dirty = true;
-            }
-        }
     }
 
     /// Pins a download to the checksum it served first; an existing pin is kept (Go's `RecordDownload`).

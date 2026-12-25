@@ -1,5 +1,5 @@
 //! What runs a module instance: the engine's [`ModuleInstance`] over the catalog's pool, given the instance as its
-//! module sees it (its block as the protocol's value tree, its granted main listener) and the lock's engine pins.
+//! module sees it (its block as the protocol's value tree, its granted main listener).
 //!
 //! The main listener's backend (PLAN.md D13) is a socket file in the instance's run folder, named as the module's
 //! manifest names it (`backend_socket`, `{port}` filled in), where the system has sockets and the engine can listen on
@@ -61,13 +61,9 @@ pub fn module(
         containers: None,
     };
     let (structured, supervised) = (m.caps & caps::OBJECTS != 0, m.supervised);
-    let lock = cat.lock_path().to_path_buf();
-    let sink: doze_engine::modules::PinSink =
-        Arc::new(move |pins| catalog::record_pins(&lock, pins));
-    let mut mi = ModuleInstance::new(cat.pool.clone(), base, cat.pins(), target, structured)
+    let mut mi = ModuleInstance::new(cat.pool.clone(), base, Vec::new(), target, structured)
         .supervised(supervised)
-        .pool_key(&cat.key(&i.ty, &i.version))
-        .with_pin_sink(sink);
+        .pool_key(&cat.key(&i.ty, &i.version));
     // A module that runs containers is handed the built-in engine (`crate::container::for_modules`).
     if m.caps & caps::CONTAINERS != 0 {
         mi = mi.with_containers(cat.containers.clone(), cat.stack());

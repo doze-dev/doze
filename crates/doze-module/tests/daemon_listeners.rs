@@ -5,7 +5,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use doze_daemon::catalog::Catalog;
-use doze_engine::modules::Pinned;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -33,10 +32,7 @@ async fn a_supervised_module_is_granted_every_listener_it_declares() {
         echo: Some(supervised),
         ..Find::default()
     });
-    let downloads = Arc::new(Pinned {
-        inner: Shared(Arc::new(Fetch::default())),
-        pins: doze_daemon::catalog::lock_pins(&lock),
-    });
+    let downloads = Arc::new(EchoEngine);
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         find,

@@ -38,7 +38,7 @@ Flag bit 0: a handle rides with the frame. The decoder is sans-IO (bytes in, fra
 |---|---|---|
 | `hello` | module → host, first frame | versions, manifest; the host answers with its versions and the module's limits (max concurrent calls, log rate) |
 | `decode`, `network`, `connection`, `attributes`, `backend_url` | host → module | pure functions of the instance; cacheable by the host |
-| `resolve` | host → module | may call `fetch.resolve_major` and `fetch.ensure` while it runs |
+| `resolve` | host → module | may call `fetch.resolve_major` and `fetch.ensure` while it runs; doze answers both `unsupported` since 2026-12-25 (it serves no engine builds), and hands over no `pins` |
 | `provision`, `plan`, `template.ensure`, `template.clone` | host → module | A plan's `Process` may say how long it gets to exit once asked (`stop_grace_ms`, minor 3): a data store that writes its data on the way out declares more than the host's 8 s (the database modules declared 30 s). The host holds it to 120 s; a hurried stop gives its own 2 s whatever is declared; a module without the field, or an older host, gets 8 s. With `StopHow::Interrupt` the grace past 8 s goes to SIGINT (all but SIGQUIT's 3 s) |
 | `converge`, `objects`, `prune` | host → module | separate capabilities |
 | `restart_policy`, `health` | host → module | supervised modules |

@@ -10,11 +10,11 @@
 //! - When the registry cannot be reached and nothing is pinned, the newest build this machine has will do, unpinned.
 
 use crate::lock::{Lock, Pin};
-use crate::mirror::{self, Want};
 use crate::registry::index::{self, Index, Release};
 use crate::registry::select::{self, Fit, Here};
 use crate::registry::source::Source;
 use crate::registry::{self, FetchError};
+use crate::verified::{self, Want};
 use doze_module_proto::version;
 use doze_order::Keyed;
 use std::path::{Path, PathBuf};
@@ -144,7 +144,7 @@ impl Modules {
         let content = self.content_dir(src, &pin.version);
         if crate::archive::has_files(&content.join("bin")) {
             let what = format!("module {key} {}", pin.version);
-            let (bin, _) = mirror::cached(&content, &what, expected)?;
+            let (bin, _) = verified::cached(&content, &what, expected)?;
             return self.ready(src, &pin.version, &bin, Vec::new());
         }
         let (idx, from) = self.index_from(src)?;
@@ -315,7 +315,7 @@ impl Modules {
         };
         let what = format!("module {src} {version} ({})", self.triple);
         let content = self.content_dir(src, version);
-        let (bin, _) = mirror::download(&url, &content, &what, &want)?;
+        let (bin, _) = verified::download(&url, &content, &what, &want)?;
         // The verified release's protocol, beside the build: the offline fallback takes only builds this doze speaks
         // (the Go doze shares this cache, and its builds speak protocol 1).
         std::fs::write(content.join(PROTOCOL_FILE), format!("{}\n", rel.protocol))
@@ -331,7 +331,7 @@ impl Modules {
         let base = served.or(self.registry.bases.first());
         if url.contains("://") {
             return match base {
-                Some(registry::Base::Http(b)) => mirror::local_only_from_local(url, b),
+                Some(registry::Base::Http(b)) => verified::local_only_from_local(url, b),
                 _ => Ok(url.to_string()),
             };
         }

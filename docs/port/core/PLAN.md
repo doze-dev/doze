@@ -57,7 +57,7 @@ exists; **new** = nothing yet; **drop** = not ported (with the reason).
 | `internal/inputs` | 146 / 102 | Task `inputs` globs and their hash | `doze-engine::tasks::inputs` | new |
 | `internal/hostboot` | 289 / 41 | The process-wide engine host: module manager, plugin manager, config hooks | `doze-engine::host` | part: `doze-module-host` pool |
 | `internal/modules` | 1,051 / 539 | Signed registry index, module fetch, content-addressed cache | `doze-fetch` | part: PR #10 has the index, signature, select, meta, latest (in `doze-cli`); moves to `doze-fetch` |
-| `internal/binaries` | 996 / 482 | Engine binaries from the doze-binaries mirror, checksums, cache, `doze.lock` | `doze-fetch` | part: PR #10 reads `doze.lock`; the writer is new |
+| `internal/binaries` | 996 / 482 | Engine binaries from the doze-binaries mirror, checksums, cache, `doze.lock` | `doze-fetch` | `doze.lock` alone: the mirror went on 2026-12-25 with the engine modules |
 | `internal/detect` | 850 / 160 | Reads a project (go.mod, imports, package.json, compose, Makefile) and proposes a doze.hcl | `doze-detect` | new |
 | `internal/display` | 1,915 / 171 | The shared words: state, glyph, tone, "because", durations | `doze-display` | PR #12 (byte-identical to Go on 10,648 cases) |
 | `internal/actions` | 170 / 52 | The one verb table the CLI and the dash project | `doze-control::verbs` + the CLI parity test | part: verbs in `doze-control` |

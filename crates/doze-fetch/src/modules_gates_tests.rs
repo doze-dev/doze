@@ -165,11 +165,12 @@ fn a_build_found_under_the_lock_is_not_unpacked_again() {
     assert!(marker.exists(), "the build was replaced");
 }
 
-/// F1 audit 2, major 1: an engine pin whose `resolved` is a path refuses the lock.
+/// What an older doze pinned for its engine builds names nothing here: it is passed over whatever it says, and a save
+/// writes it back as it was.
 #[test]
-fn an_engine_pin_that_is_a_path_refuses_the_lock() {
-    for bad in ["../x", "/abs"] {
-        let text = format!("engines:\n  recorddb:\n    \"16\":\n      resolved: {bad}\n");
-        assert!(crate::lock::parse(&text).is_err(), "{bad}");
-    }
+fn an_older_dozes_engine_pins_are_passed_over_and_kept() {
+    let text = "engines:\n    recorddb:\n        \"16\":\n            resolved: ../x\n            source: mirror\n            hashes:\n                t1: sha256:aa\n";
+    let lock = crate::lock::parse(text).unwrap();
+    assert!(!lock.dirty);
+    assert_eq!(crate::lock::render(&lock), text);
 }

@@ -170,8 +170,8 @@ version = "0.0.0"
 dependencies = [
  "base64ct",
  "doze-dial",
- "doze-module-host",
  "doze-module-proto",
+ "doze-order",
  "doze-os",
  "ed25519-dalek",
  "flate2",
@@ -196,19 +196,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "doze-module-host"
-version = "0.0.0"
-dependencies = [
- "doze-module-proto",
- "doze-os",
- "minicbor",
- "tokio",
-]
-
-[[package]]
 name = "doze-module-proto"
 version = "0.0.0"
 dependencies = [
+ "doze-order",
  "doze-os",
  "minicbor",
  "thiserror",
@@ -216,9 +207,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-order"
+version = "0.0.0"
+
+[[package]]
 name = "doze-os"
 version = "0.0.0"
 dependencies = [
+ "doze-order",
  "libc",
  "rustix",
  "tokio",

@@ -51,24 +51,6 @@ fn records_change_it_only_when_something_differs() {
         ("sha256:1", false),
         "the first checksum stays"
     );
-    let e = |r: &str, h: &[(&str, &str)]| EnginePin {
-        resolved: r.into(),
-        source: "mirror".into(),
-        hashes: h.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect(),
-    };
-    l.record_engine("recorddb", "16", e("16.4.0", &[("a", "sha256:1")]));
-    l.record_engine("recorddb", "16", e("16.4.0", &[("b", "sha256:2")]));
-    assert_eq!(
-        l.engines["recorddb"]["16"].hashes.len(),
-        2,
-        "hashes add up for one version"
-    );
-    l.record_engine("recorddb", "16", e("16.5.0", &[("b", "sha256:3")]));
-    assert_eq!(
-        l.engines["recorddb"]["16"].hashes.len(),
-        1,
-        "a new version starts over"
-    );
     l.drop_module("doze/viewdb");
     assert!(!l.modules.contains_key("doze/viewdb"));
 }
