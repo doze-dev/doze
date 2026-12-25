@@ -195,6 +195,9 @@ made again, and its own id counts.
 
 When the id is another than the record's:
 
+0. Before another container starts, every connection to the one before is ended (`gate.rs`). One let through a moment before
+   that was deleted by hand is still on its way to the port that the new one has too, and would reach it before its data was
+   looked at. A client sees that the server closed the connection. The same container that starts again ends none.
 1. The container's gate is shut (`gate.rs`): connections from before are ended, and new ones closed. The new id is
    written to the disk with nobody's answer, and then sent on the `instances` streams, with whom it waits for.
 2. Each project stops what uses the container, and says `share.quiet` with that id. One with another id says nothing.

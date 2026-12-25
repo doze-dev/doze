@@ -52,6 +52,8 @@ pub(crate) trait Data: Send + Sync + std::fmt::Debug {
 #[derive(Debug)]
 pub(super) struct Here {
     pub(super) data: Arc<dyn Data>,
+    /// The id of its container when it last was to start.
+    pub(super) made: Mutex<String>,
     /// One look at its data at a time.
     pub(super) look: tokio::sync::Mutex<()>,
     /// Why it is not known which data it has, when that could not be told or not be written down.
@@ -151,6 +153,7 @@ impl<F: Fs> Shares<F> {
             name.to_owned(),
             Arc::new(Here {
                 data,
+                made: Mutex::default(),
                 look: tokio::sync::Mutex::default(),
                 unknown: Mutex::default(),
                 unwritten: Mutex::default(),

@@ -35,7 +35,7 @@ impl Drop for Held {
 }
 
 impl Backend for Fake {
-    fn wake(&self) -> BoxFuture<'_, Option<String>> {
+    fn wake<'a>(&'a self, _: &'a mut Pass) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             self.wakes.fetch_add(1, Ordering::SeqCst);
             tokio::time::sleep(self.slow).await;
