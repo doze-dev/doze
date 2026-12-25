@@ -102,10 +102,12 @@ impl Container {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), Expr::from(*v)))
             .collect();
-        let mut remarks: Vec<String> = Vec::new();
-        if !recipe.note.is_empty() {
-            remarks.push(recipe.note.into());
-        }
+        let notes = [recipe.note, recipe.port_note, recipe.ready_note];
+        let mut remarks: Vec<String> = notes
+            .into_iter()
+            .filter(|n| !n.is_empty())
+            .map(str::to_owned)
+            .collect();
         let volumes = match recipe.kept(image, true) {
             Kept::At { path, .. } => vec![Volume {
                 name: "data".into(),
@@ -129,6 +131,7 @@ impl Container {
             env,
             volumes,
             remarks,
+            enabled: recipe.pulls(),
             ..Container::bare(name, image)
         }
     }
@@ -293,6 +296,12 @@ impl Recipe {
     /// The `ready` expression for a container with these variables. A user that is not written out is read by the
     /// probe itself, which runs with the container's variables.
     pub(crate) fn ready_for(&self, env: &[(String, Expr)]) -> String {
+        let set = |(name, value): &(&str, &str)| {
+            said(env, &[name]).and_then(Expr::literal) == Some(*value)
+        };
+        if !self.ready_with.is_empty() && !self.ready_with.iter().any(set) {
+            return "tcp()".into();
+        }
         if !self.ready.contains("{user}") {
             return self.ready.to_owned();
         }
@@ -300,6 +309,15 @@ impl Recipe {
         let plain = |u: &str| {
             u.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        };
+        let named = |names: &[&'static str]| {
+            let set = |n: &&'static str| said(env, &[*n]).is_some();
+            let first = names.iter().copied().find(set);
+            first.or(names.first().copied()).unwrap_or_default()
+        };
+        let password = match said(env, login.user) {
+            Some(_) => named(login.password),
+            None => named(login.admin_password),
         };
         let user = match said(env, login.user) {
             None => login.admin.to_owned(),
@@ -311,7 +329,9 @@ impl Recipe {
                 ),
             },
         };
-        self.ready.replace("{user}", &user)
+        self.ready
+            .replace("{user}", &user)
+            .replace("{password}", &format!("\\\"${password}\\\""))
     }
 
     /// Its URL for a container with these variables, `password` for one that takes it from its command. `None` when

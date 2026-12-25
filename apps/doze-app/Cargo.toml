@@ -64,6 +64,9 @@ doze-os = { path = "../../crates/doze-os", features = ["ui"] }
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
 
 [dev-dependencies]
+# The trait doze's own command line is parsed by: the dialogs' "From a script" lines are read with it.
+clap = { version = "4", default-features = false, features = ["std", "derive"] }
 # The scripted engine on a real socket (`fake::FakeEngine`): what the Containers tab's buttons and keys send.
 doze-containers-client = { path = "../../crates/doze-containers-client", features = ["test-support"] }
+doze-containers-cli = { path = "../../crates/doze-containers-cli" }
 tempfile = "3"

@@ -9,6 +9,17 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 
+/// The most bytes a local socket's path may have: `sun_path` holds 104 on macOS and 108 on Linux, its closing zero with
+/// them.
+pub const MAX_PATH: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
+
+/// The length of `path` when no local socket can be there for it. A system without local sockets has no such limit.
+#[must_use]
+pub fn too_long(path: &Path) -> Option<usize> {
+    let len = path.as_os_str().len();
+    (cfg!(unix) && len > MAX_PATH).then_some(len)
+}
+
 /// Nothing: on a system without a local socket the stream and listener cannot exist.
 #[cfg(not(unix))]
 #[derive(Debug)]

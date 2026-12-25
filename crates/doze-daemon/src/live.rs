@@ -277,7 +277,7 @@ pub(crate) async fn replace_planned(
     let _held = d.claim(&name, "changed")?;
     e.remove(&name).await.map_err(|e| e.to_string())?;
     meanwhile();
-    if let Err(err) = e.add(p.service) {
+    if let Err(err) = e.add_declared(p.service, doze_config::stack::node(&p.inst)) {
         forget(d, &name);
         return Err(err.to_string());
     }
@@ -313,7 +313,8 @@ async fn put(d: &Daemon, live: &Live, inst: Instance, run_as: Option<RunAs>) -> 
         .await??;
     let name = p.inst.name.clone();
     let _held = d.claim(&name, "added")?;
-    e.add(p.service).map_err(|e| e.to_string())?;
+    e.add_declared(p.service, doze_config::stack::node(&p.inst))
+        .map_err(|e| e.to_string())?;
     crate::write(&d.inner.labels).insert(name.clone(), p.labels.clone());
     if let Some(mi) = p.module {
         crate::write(&d.inner.modules).insert(name.clone(), mi);

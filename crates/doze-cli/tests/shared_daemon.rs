@@ -55,14 +55,15 @@ impl Home {
             .map(|p| p.pid)
     }
 
-    /// Asks it for its status; the daemon that answered.
-    fn ask(&self, exe: PathBuf) -> u32 {
+    /// Asks it for its status, which is never refused; the daemon that runs then.
+    fn ask(&self, exe: PathBuf) -> Option<u32> {
         let version = env!("CARGO_PKG_VERSION");
-        doze_daemon::share::ask_daemon(&self.0.home(), exe, version, false, |c| {
+        // To read it twice does no harm, and one that ends may cut the connection before it answered.
+        doze_daemon::share::ask_daemon(&self.0.home(), exe, version, true, |c| {
             c.snapshot().map(drop)
         })
         .unwrap();
-        self.pid().expect("the daemon that answered runs")
+        self.pid()
     }
 }
 
@@ -77,7 +78,10 @@ fn several_that_ask_at_once_get_one_daemon() {
             .map(|t| t.join().unwrap())
             .collect::<Vec<_>>()
     });
-    assert!(pids.windows(2).all(|w| w[0] == w[1]), "{pids:?}");
+    assert!(
+        pids[0].is_some() && pids.windows(2).all(|w| w[0] == w[1]),
+        "{pids:?}"
+    );
 }
 
 /// It was told to end, and what is asked meanwhile is answered by the next one, with no error to anybody.
@@ -85,13 +89,13 @@ fn several_that_ask_at_once_get_one_daemon() {
 fn one_that_is_ending_is_waited_for() {
     let home = Home::new();
     let exe = home.exe();
-    let first = home.ask(exe.clone());
+    let first = home.ask(exe.clone()).unwrap();
     doze_os::process::terminate(first).unwrap();
-    while doze_projects::daemon_pid(&doze_projects::shared::key(&home.0.home()))
-        .is_some_and(|p| p.alive)
-        && home.ask(exe.clone()) == first
-    {}
-    assert_ne!(home.ask(exe), first);
+    let since = std::time::Instant::now();
+    // One that answered may be gone when it is looked at.
+    while home.ask(exe.clone()).is_none_or(|pid| pid == first) {
+        assert!(since.elapsed() < std::time::Duration::from_secs(60));
+    }
 }
 
 /// It says that it ends, and did nothing: the same is asked of the next. What it did wrong is not asked twice.

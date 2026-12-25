@@ -71,11 +71,11 @@ impl Failure {
 }
 
 impl Failure {
-    /// `action` refused for `differs`: the sentence says who uses each and what differs, and the ways out.
-    pub fn refused(self, differs: Vec<Differs>, action: &StackAction) -> Failure {
+    /// `action` on `stack` refused for `differs`: the sentence says who uses each and what differs, and the ways out.
+    pub fn refused(self, differs: Vec<Differs>, stack: &str, action: &StackAction) -> Failure {
         let said: Vec<String> = differs
             .iter()
-            .map(|d| format!("{} · {}", d.refusal(), d.ways_out()))
+            .map(|d| format!("{} · {}", d.refusal(), d.ways_out(stack)))
             .collect();
         Failure {
             problem: said.join(" "),

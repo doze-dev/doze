@@ -58,7 +58,7 @@ impl Engine {
     }
 
     /// `err` with the hook's line first, when it has one.
-    pub(crate) async fn explained(&self, err: Error) -> Error {
+    pub async fn explained(&self, err: Error) -> Error {
         let Some(f) = self.inner.explain.0.get().cloned() else {
             return err;
         };

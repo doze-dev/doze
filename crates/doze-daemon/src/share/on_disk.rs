@@ -132,7 +132,7 @@ pub fn list_on_disk(home: &Path) -> Option<Result<OnDisk, String>> {
     listed_in(doze_projects::shared::key(home).dir(), named)
 }
 
-fn listed_in(dir: &Path, named: Result<bool, String>) -> Option<Result<OnDisk, String>> {
+fn listed_in(dir: &Path, named: bool) -> Option<Result<OnDisk, String>> {
     let _lock = match crate::look(dir) {
         Ok(lock) => lock,
         Err(LockHolder::Named { .. } | LockHolder::Unnamed) => return None,
@@ -141,7 +141,7 @@ fn listed_in(dir: &Path, named: Result<bool, String>) -> Option<Result<OnDisk, S
     // With the lock nobody writes it now. An orderly stop takes it away.
     let crashed = crate::ctl::RunDir::of(dir).pid_file().exists();
     let read = || {
-        let (named, users) = (named?, Store::open(RealFs, dir).users()?);
+        let users = Store::open(RealFs, dir).users()?;
         let of = |(name, s): (&String, &Shared)| listed(name, s, named, crashed);
         Ok(OnDisk {
             instances: users.iter().map(of).collect(),

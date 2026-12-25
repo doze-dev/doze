@@ -19,7 +19,7 @@ fn container(id: &str) -> Value {
 
 /// A volume of the engine's: its name, its word and who mounts it.
 fn volume(name: &str, data: Option<&str>, by: &str) -> Value {
-    let labels = data.map(|d| json!({"dev.doze.data": d}));
+    let labels = data.map(|d| json!({"dev.doze.volume": d}));
     json!({"name": name, "bytes": 1, "used_by": [by], "anonymous": false, "labels": labels.unwrap_or(json!({}))})
 }
 

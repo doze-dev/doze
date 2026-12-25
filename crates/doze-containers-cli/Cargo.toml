@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 # What is said, and how it reads: every word a command prints comes from here.
 doze-containers-view = { path = "../doze-containers-view" }
+doze-display = { path = "../doze-display" }
 # The engine over its control protocol; never the engine itself.
 doze-containers-client = { path = "../doze-containers-client" }
 # The live view (`top`): one call into the terminal UI's library.

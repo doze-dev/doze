@@ -13,9 +13,8 @@ pub const SHARED_MARK: &str = "shared";
 /// The state of a shared container that this stack was started without; its error says why.
 pub const REFUSED: &str = "refused";
 
-/// The state of a shared container while doze cannot tell what it does: its daemon was killed, and it may run on
-/// without it, or that daemon lost the engine.
-pub(crate) const UNKNOWN: &str = "unknown";
+/// The daemon's word for a container's state while the containers engine does not say it, or after a crash of that daemon.
+const UNKNOWN: &str = "unknown";
 
 /// The look of a shared container where it is not the container's own state: doze's process for it is away (nobody knows
 /// its state then, so none is said), this stack was started without it, or its data is new and stacks are still to stop the apps that used the old.
@@ -46,8 +45,11 @@ pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String 
         Look::Restarting => "doze is bringing it back".to_owned(),
         Look::Waiting => waits(v),
         Look::Refused => crate::first_line(&v.last_error).to_owned(),
+        Look::Unknown => match crate::first_line(&v.last_error) {
+            "" => "the containers engine does not say".to_owned(),
+            why => why.to_owned(),
+        },
         Look::Off => "turned off in Containers".to_owned(),
-        Look::Unknown => "doze lost sight of it".to_owned(),
         Look::Failed if v.absent => "not available".to_owned(),
         Look::Failed | Look::Crashing => "its log says why".to_owned(),
         Look::Waking => crate::addr::port_of(&v.address).map_or_else(
@@ -104,6 +106,8 @@ mod tests {
         two.waits_for = vec!["market".into(), "shop".into()];
         let mut absent = db("failed");
         absent.absent = true;
+        let mut crashed = db("unknown");
+        crashed.last_error = "its daemon ended".into();
         let table = [
             (awake, "awake · 12 connections, all stacks"),
             (dozing, "dozing · sleeps in 1:20"),
@@ -115,7 +119,11 @@ mod tests {
             (db("shared"), "restarting · doze is bringing it back"),
             (db("failed"), "failed · its log says why"),
             (absent, "failed · not available"),
-            (db("unknown"), "unknown · doze lost sight of it"),
+            (
+                db("unknown"),
+                "unknown · the containers engine does not say",
+            ),
+            (crashed, "unknown · its daemon ended"),
             (db("crashing"), "crashing · its log says why"),
         ];
         for (v, want) in table {

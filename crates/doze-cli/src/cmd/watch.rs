@@ -6,6 +6,7 @@ use crate::cmd::status::Report;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
+use crate::shared;
 use crate::stack::{self, Stack};
 use crate::stream::{self, Ended};
 use crate::view::View;
@@ -25,6 +26,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack, graph: bool) ->
     let conn = stack.read()?.ok_or_else(|| stack::down("doze status -w"))?;
     let snap = stack::snapshot(&conn)?;
     let mut report = Report::of(&snap, ctx.now);
+    // This stack's own, as its daemon has them; what is drawn has the shared containers' states folded in.
+    let mut own = report.views.clone();
+    let mut shared = shared::Followed::of(&ctx.home, &own);
+    if let Some(s) = &shared {
+        s.fold(&mut report.views);
+    }
     let stream = conn
         .subscribe(&Subscription::to(&[Topic::Instances, Topic::Stats]))
         .map_err(|e| stack::daemon_error(&e, None))?;
@@ -36,8 +43,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack, graph: bool) ->
     };
     let _ = screen.draw(ctx, &report);
     let ended = stream::follow(&stream, &interrupt, |f| {
-        if apply(&mut report.views, f) {
+        let heard = shared.as_mut().is_some_and(shared::Followed::heard);
+        if f.is_some_and(|f| apply(&mut own, f)) || heard {
             report.now = ctx.host.now();
+            report.views.clone_from(&own);
+            if let Some(s) = &shared {
+                s.fold(&mut report.views);
+            }
             screen.draw(ctx, &report)?;
         }
         Ok(())

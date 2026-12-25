@@ -3,7 +3,7 @@
 
 use crate::invocation::Invocation;
 
-const CONTAINERS: [(&str, &str); 7] = [
+const CONTAINERS: [(&str, &str); 8] = [
     (
         "run IMAGE [CMD]",
         "a new container (-d, -it, --rm, -p, -e, -v, --name)",
@@ -20,6 +20,10 @@ const CONTAINERS: [(&str, &str); 7] = [
     (
         "rm · inspect",
         "remove one (-f if it runs), or see it as JSON",
+    ),
+    (
+        "off · on · reset NAME",
+        "one that projects share (sleep, restart and rm take it too)",
     ),
     ("pull · images", "fetch an image, and what is here"),
     (
@@ -116,6 +120,7 @@ mod tests {
   start · stop · restart     containers, by name
   sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)
   rm · inspect               remove one (-f if it runs), or see it as JSON
+  off · on · reset NAME      one that projects share (sleep, restart and rm take it too)
   pull · images              fetch an image, and what is here
   open NAME · names          one in the browser, and every address they answer at
 

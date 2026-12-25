@@ -97,7 +97,8 @@ pub struct LibStack {
     /// The app's own column: Go's library had none, so it is not on the wire the goldens compare.
     #[serde(skip)]
     pub made: String,
-    /// What it holds, in bytes: the instances' resident memory (the head's total adds these up).
+    /// What it holds, in bytes: the instances' resident memory (the head's total adds these up), less its containers',
+    /// which the engine's part of that total has.
     #[serde(skip)]
     pub ram: u64,
 }
@@ -234,6 +235,14 @@ fn connect_example(st: &StackView) -> Option<String> {
     (!parts.is_empty()).then(|| format!("{} · or copy an address from any row", parts.join(" · ")))
 }
 
+/// The memory of its instances; a container's is the engine's to say.
+fn own_ram(st: &StackView, snap: &words::Snapshot) -> u64 {
+    let both = st.instances.iter().zip(&snap.instances);
+    both.filter(|(_, i)| i.kind != words::Kind::Container)
+        .map(|(v, _)| u64::try_from(v.ram).unwrap_or(0))
+        .sum()
+}
+
 /// One stack's row (Go `libStackOf`).
 fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
     let name = if st.name.is_empty() && !st.dir.is_empty() {
@@ -265,7 +274,7 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
             .map(|i| &i.kind),
         t.shared,
     );
-    row.ram = t.ram;
+    row.ram = own_ram(st, &snap);
     if st.running {
         row.fig = if st.all_asleep() {
             vec![Bit {

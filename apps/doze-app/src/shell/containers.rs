@@ -169,9 +169,10 @@ impl Root {
         use crate::overlays::dialog::{DialogEvent, DialogView};
         use doze_desk::containers::sheets;
         use gpui::AppContext as _;
+        let agreed = dialog.agreed.clone().unwrap_or_default();
         let ask = crate::act::Ask { key: None, dialog };
         let v = cx.new(|cx| DialogView::new(ask, window, cx));
-        cx.subscribe_in(&v, window, |this, _, ev: &DialogEvent, window, cx| {
+        cx.subscribe_in(&v, window, move |this, _, ev: &DialogEvent, window, cx| {
             this.close(window, cx);
             let DialogEvent::Chose(b, _) = ev else { return };
             let (verb, targets) = (b.verb.clone(), b.targets.clone());
@@ -201,9 +202,9 @@ impl Root {
                     c.ask_each(doze_desk::containers::Ask::RemoveVolume, &targets, cx);
                 }),
                 // A shared container's questions: each names the image, or the stack whose data goes.
-                word => this
-                    .containers
-                    .update(cx, |c, cx| c.shared_chosen(word, &targets, cx)),
+                word => this.containers.update(cx, |c, cx| {
+                    c.shared_chosen(word, &targets, agreed.clone(), cx)
+                }),
             }
         })
         .detach();

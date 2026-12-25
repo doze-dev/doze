@@ -80,7 +80,7 @@ container "moved-by-doze" {
 
 # compose.yaml has a unset service (example/d)
 # DB_PORT may not be the port of db, which is 5433 here: write DB_PORT = container.db.port
-# set where doze runs, as doze.hcl does not read .env: NOBODY_SETS_IT
+# set in .env, or where doze runs: NOBODY_SETS_IT
 container "unset" {
   image = "example/d"
 

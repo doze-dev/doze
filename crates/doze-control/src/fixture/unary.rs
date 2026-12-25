@@ -9,10 +9,7 @@ use crate::{Frame, InstanceView, LogFrame, Op, Request, Response, Topic};
 /// The answer to one unary request.
 pub(crate) fn answer(state: &State, req: &Request) -> Response {
     let Some(op) = req.known_op() else {
-        return Response {
-            error: format!("unknown op: {}", req.op),
-            ..Response::default()
-        };
+        return unknown(req);
     };
     if let Some(r) = canned(state, req, op) {
         return r;
@@ -72,6 +69,8 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             ),
             ..Response::default()
         },
+        // Unscripted: as a daemon from before the op.
+        Op::ResetPlan => unknown(req),
         _ => {
             pause(state);
             let fail = lock(&state.script).failure(&req.op, &req.db).cloned();
@@ -80,6 +79,13 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             }
             outcome(fail.as_ref(), Response::default())
         }
+    }
+}
+
+fn unknown(req: &Request) -> Response {
+    Response {
+        error: format!("unknown op: {}", req.op),
+        ..Response::default()
     }
 }
 
@@ -96,7 +102,13 @@ fn outputs(state: &State) -> Response {
 fn canned(state: &State, req: &Request, op: Op) -> Option<Response> {
     if !matches!(
         op,
-        Op::Value | Op::Children | Op::Admin | Op::ShareJoin | Op::ShareReady
+        Op::Value
+            | Op::Children
+            | Op::Admin
+            | Op::ResetPlan
+            | Op::Reset
+            | Op::ShareJoin
+            | Op::ShareReady
     ) {
         return None;
     }

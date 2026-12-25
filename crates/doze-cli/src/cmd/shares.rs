@@ -119,6 +119,13 @@ pub(crate) fn judge(
     refused(cfg, &all, note).map_or(Ok(()), Err)
 }
 
+/// Refuses a doze.hcl with other settings than other projects have, for a command that does not ask.
+pub(crate) fn settled(ctx: &Ctx<'_>, cfg: &Config) -> Result<(), Diagnostic> {
+    let mut all = refusals(ctx, cfg);
+    all.retain(|r| matches!(r, Refusal::Differs { .. }));
+    refused(cfg, &all, UNTOUCHED).map_or(Ok(()), Err)
+}
+
 /// `--dry-run`: a step for each whose settings would change, or the refusal.
 pub(crate) fn steps(
     ctx: &Ctx<'_>,
@@ -126,11 +133,10 @@ pub(crate) fn steps(
     cfg: &Config,
     change: bool,
 ) -> Result<(), Diagnostic> {
-    let mut all = refusals(ctx, cfg);
-    all.retain(|r| matches!(r, Refusal::Differs { .. }));
     if !change {
-        return refused(cfg, &all, UNTOUCHED).map_or(Ok(()), Err);
+        return settled(ctx, cfg);
     }
+    let all = refusals(ctx, cfg);
     for d in differing(cfg, &all).iter().rev() {
         let what = format!("change the shared container {}", d.name);
         let whom = names(&d.why.projects);
@@ -175,6 +181,7 @@ fn differing(cfg: &Config, refusals: &[Refusal]) -> Vec<DiffersView> {
                 block,
                 name,
                 differs,
+                ..
             } => Some(DiffersView {
                 instance: instance(block),
                 name: name.clone(),

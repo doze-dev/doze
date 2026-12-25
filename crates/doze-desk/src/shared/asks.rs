@@ -94,18 +94,44 @@ pub(super) fn bold<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Span> {
     out
 }
 
+/// How it starts when something it writes to is not doze's to delete.
+const ON_WHAT_IS_LEFT: &str = "it starts on what is left; its old data may be there";
+
 fn names(users: &[User]) -> impl Iterator<Item = &str> {
     users.iter().map(|u| u.stack.as_str())
 }
 
-/// A question that deletes: the name typed, Cancel the default.
-fn deletes(s: &Shared, act: SharedAct, title: String, mut facts: Vec<Fact>, go: &str) -> Dialog {
+/// A question that deletes what `plan` lists, and nothing else: the name typed, Cancel the default.
+fn deletes(
+    s: &Shared,
+    act: SharedAct,
+    (title, rest): (String, Vec<Fact>),
+    plan: &words::Reset,
+    go: &str,
+) -> Dialog {
+    let home = words::home();
+    let mut facts = vec![match plan.deletes_said(home.as_deref()) {
+        none if none.is_empty() => says("deletes", "there is nothing to delete"),
+        all => fact(
+            "deletes",
+            vec![Span {
+                text: all,
+                strong: true,
+                mono: true,
+            }],
+        ),
+    }];
+    facts.extend(rest);
+    if !plan.leaves.is_empty() {
+        facts.push(says("leaves", plan.leaves_said(home.as_deref())));
+    }
     facts.push(fact(
         "way back",
         vec![Span::strong("none."), Span::plain(" There is no snapshot.")],
     ));
     let verb = if act == SharedAct::Delete {
-        "rm"
+        // Without `-v` its volumes stay.
+        "rm -v"
     } else {
         act.word()
     };
@@ -115,6 +141,7 @@ fn deletes(s: &Shared, act: SharedAct, title: String, mut facts: Vec<Fact>, go: 
         needed: true,
         danger: true,
         title,
+        agreed: Some(plan.agreed()),
         type_name: s.name.clone(),
         facts,
         buttons: vec![
@@ -131,24 +158,26 @@ fn deletes(s: &Shared, act: SharedAct, title: String, mut facts: Vec<Fact>, go: 
     }
 }
 
-/// Resetting it: everything in it goes, for every stack that uses it, and each makes its own again.
+/// Resetting it: what `plan` lists goes, for every stack that uses it, and each makes its own again.
 #[must_use]
-pub fn reset_dialog(s: &Shared) -> Dialog {
+pub fn reset_dialog(s: &Shared, plan: &words::Reset) -> Dialog {
     let n = s.users.len();
-    let mut data = vec![Span::plain("everything in it")];
+    let mut facts = Vec::new();
     if n > 0 {
-        data.push(Span::plain(": the data of "));
+        let mut data = vec![Span::plain("the data of ")];
         data.extend(bold(names(&s.users)));
+        facts.push(fact("with it", data));
     }
-    let mut facts = vec![
-        fact("deletes", data),
+    facts.extend([
         says("keeps", "its name, its address and its settings"),
         says(
             "stops",
             format!("{}, for every stack connected to it", s.name),
         ),
-    ];
-    if n > 0 {
+    ]);
+    if !plan.empty {
+        facts.push(says("then", ON_WHAT_IS_LEFT));
+    } else if n > 0 {
         let whose: Vec<&str> = names(&s.users).collect();
         facts.push(says(
             "then",
@@ -163,26 +192,25 @@ pub fn reset_dialog(s: &Shared) -> Dialog {
         1 => format!("reset {} · this deletes the data of 1 stack", s.name),
         n => format!("reset {} · this deletes the data of {n} stacks", s.name),
     };
-    deletes(s, SharedAct::Reset, title, facts, "Reset")
+    deletes(s, SharedAct::Reset, (title, facts), plan, "Reset")
 }
 
 /// Deleting one that no stack uses. `needed` is false when one does: it is not deleted from under it.
 #[must_use]
-pub fn delete_dialog(s: &Shared) -> Dialog {
-    let facts = vec![
-        says("deletes", "the container and everything in it"),
-        says(
-            "then",
-            format!(
-                "a stack that asks for {} again gets a new, empty one",
-                s.name
-            ),
-        ),
-    ];
+pub fn delete_dialog(s: &Shared, plan: &words::Reset) -> Dialog {
+    let again = if plan.empty {
+        "a new, empty one"
+    } else {
+        "a new one on what is left"
+    };
+    let facts = vec![says(
+        "then",
+        format!("a stack that asks for {} again gets {again}", s.name),
+    )];
     let title = format!("delete {} · no stack uses it", s.name);
     Dialog {
         needed: s.users.is_empty(),
-        ..deletes(s, SharedAct::Delete, title, facts, "Delete")
+        ..deletes(s, SharedAct::Delete, (title, facts), plan, "Delete")
     }
 }
 

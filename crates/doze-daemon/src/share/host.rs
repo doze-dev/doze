@@ -234,6 +234,10 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
         shares.take(name);
         return Err(why);
     }
+    // Before anything can start on what an earlier daemon was stopped in the middle of deleting.
+    if let Some(c) = &container {
+        crate::resets_owed::finish_one(d, c).await;
+    }
     // Its image pulled and the container made, while its first project still starts.
     if let Some(c) = container {
         crate::container::prepare_all(&[c]);

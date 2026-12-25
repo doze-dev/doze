@@ -298,7 +298,7 @@ impl Cli {
                 return Err(f);
             }
             let differs = ran.differs.into_iter().map(Into::into).collect();
-            Err(f.refused(differs, action))
+            Err(f.refused(differs, stack, action))
         };
         if let Some(args) = action.question() {
             done(&args).map_err(|f| Failure { kept: true, ..f })?;

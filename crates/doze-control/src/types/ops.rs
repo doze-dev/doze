@@ -66,6 +66,9 @@ names! {
         /// Rust daemon, additive: a module instance's data moved to the version its block now declares, by its module
         /// (`Response::result` says what it did). The instance is stopped first and woken by nothing meanwhile.
         Migrate = "migrate",
+        /// Rust daemon, additive: what `reset` of an instance would delete and leave, deleting nothing
+        /// (`Response::reset`). An older daemon answers "unknown op", and its `reset` leaves a container's volumes.
+        ResetPlan = "resetplan",
         /// Rust daemon, additive: the stack's doze.hcl loaded through its module catalog, each module checking its own
         /// block (lint's second pass): its warnings as `lines`, unchecked module types as `unchecked`.
         Lint = "lint",

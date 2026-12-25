@@ -376,7 +376,7 @@ pub(super) fn page(
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     let right: Vec<AnyElement> = super::keys::filter_box(t, v, filter_on)
-        .filter(|_| !v.state.containers.is_empty())
+        .filter(|_| !p.groups.is_empty() || !v.query.trim().is_empty())
         .map(IntoElement::into_any_element)
         .into_iter()
         .collect();

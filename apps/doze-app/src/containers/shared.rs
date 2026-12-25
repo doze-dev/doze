@@ -25,12 +25,15 @@ pub(crate) struct SharedShown {
 pub(crate) struct Doing {
     pub(crate) key: String,
     pub(crate) act: SharedAct,
+    /// Only what it would delete is asked so far.
+    pub(crate) looking: bool,
 }
 
 impl Doing {
     /// `sleeping…`, as a row and the page's head say it.
     pub(crate) fn word(&self) -> &'static str {
         match self.act {
+            _ if self.looking => "looking…",
             SharedAct::Sleep => "sleeping…",
             SharedAct::Wake | SharedAct::On => "waking…",
             SharedAct::Restart => "restarting…",
@@ -112,8 +115,10 @@ impl ContainersView {
             return;
         }
         let ask = match act {
-            SharedAct::Reset => Some(shared::reset_dialog(&s)),
-            SharedAct::Delete => Some(shared::delete_dialog(&s)).filter(|d| d.needed),
+            SharedAct::Reset | SharedAct::Delete => {
+                self.shared_look(key, act, cx);
+                return;
+            }
             SharedAct::Sleep | SharedAct::Restart | SharedAct::Off => {
                 Some(shared::sleep_dialog(&s, act)).filter(|d| d.needed)
             }
@@ -121,36 +126,101 @@ impl ContainersView {
         };
         match ask {
             Some(d) => cx.emit(ContainersEvent::Ask(Box::new(d))),
-            None => self.shared_run(key, act, cx),
+            None => self.shared_run(key, act, Vec::new(), cx),
         }
     }
 
-    /// A question's answer: the act its button names, on what it was asked about.
-    pub(crate) fn shared_chosen(&mut self, word: &str, targets: &[String], cx: &mut Context<Self>) {
-        let Some(target) = targets.first() else {
+    /// Asks its daemon what `act` would delete, then the person, by those names; when it would delete nothing now, that
+    /// is said and nothing is asked.
+    fn shared_look(&mut self, key: &str, act: SharedAct, cx: &mut Context<Self>) {
+        if !self.shared_begin(key, act, true, cx) {
             return;
-        };
-        if let Some(act) = SharedAct::of(word) {
-            self.shared_run(target, act, cx);
         }
+        let (hub, key) = (self.hub.clone(), key.to_owned());
+        cx.spawn(async move |this, cx| {
+            let at = key.clone();
+            let plan = cx
+                .background_executor()
+                .spawn(async move { hub.shared_reset_plan(&at) })
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                v.shared_acts.retain(|d| d.key != key);
+                v.refresh(cx);
+                cx.notify();
+                match (plan, v.found(&key)) {
+                    (Ok(plan), Some(s)) => {
+                        let d = if act == SharedAct::Reset {
+                            shared::reset_dialog(&s, &plan)
+                        } else {
+                            shared::delete_dialog(&s, &plan)
+                        };
+                        if d.needed {
+                            cx.emit(ContainersEvent::Ask(Box::new(d)));
+                        }
+                    }
+                    (Err(e), _) => {
+                        let why = doze_display::humanise(&e.to_string()).to_owned();
+                        v.fail(why, cx);
+                    }
+                    (Ok(_), None) => {}
+                }
+            });
+        })
+        .detach();
     }
 
-    fn shared_run(&mut self, key: &str, act: SharedAct, cx: &mut Context<Self>) {
-        // One at a time: pressed again while it is under way, it asks nothing more.
+    /// Marks `act` as under way on `key`; `false` while something is: pressed again, it asks nothing more.
+    fn shared_begin(
+        &mut self,
+        key: &str,
+        act: SharedAct,
+        looking: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.shared_doing(key).is_some() {
-            return;
+            return false;
         }
         self.shared_acts.push(Doing {
             key: key.to_owned(),
             act,
+            looking,
         });
         cx.notify();
+        true
+    }
+
+    /// A question's answer: the act its button names, on what it was asked about, and what may be deleted.
+    pub(crate) fn shared_chosen(
+        &mut self,
+        word: &str,
+        targets: &[String],
+        agreed: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = targets.first() else {
+            return;
+        };
+        if let Some(act) = SharedAct::of(word) {
+            self.shared_run(target, act, agreed, cx);
+        }
+    }
+
+    fn shared_run(
+        &mut self,
+        key: &str,
+        act: SharedAct,
+        agreed: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.shared_begin(key, act, false, cx) {
+            return;
+        }
         let (hub, key) = (self.hub.clone(), key.to_owned());
         cx.spawn(async move |this, cx| {
             let at = key.clone();
             let asked = cx
                 .background_executor()
-                .spawn(async move { hub.shared_act(&at, act) })
+                .spawn(async move { hub.shared_act(&at, act, &agreed) })
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.shared_acts.retain(|d| d.key != key);

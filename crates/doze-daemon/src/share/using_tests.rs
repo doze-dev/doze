@@ -185,6 +185,17 @@ async fn it_is_asked_for_by_name_and_no_value_is_shown() {
     );
     assert!(!shown.contains(SECRET), "{shown}");
     assert!(!holds(&w.dir.join("state"), SECRET), "written to disk");
+    // It holds other projects' data too: neither the plan nor the reset is this project's.
+    let reset = Request::reset("db", Some(vec!["shared-postgres-18".into()]));
+    let plan = Request {
+        db: "db".into(),
+        ..Request::op(Op::ResetPlan)
+    };
+    for req in [plan, reset] {
+        let no = crate::unary::answer(&w.d, &req).await;
+        assert!(!no.ok && no.reset.is_none(), "{no:?}");
+        assert!(no.error.contains("doze containers"), "{no:?}");
+    }
     w.end().await;
 }
 

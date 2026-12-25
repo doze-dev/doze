@@ -115,7 +115,7 @@ fn an_act_asks_for_the_daemon() {
         (SharedAct::Reset, false),
         (SharedAct::Delete, false),
     ] {
-        hub.shared_act("shared:postgres-18", act).unwrap();
+        hub.shared_act("shared:postgres-18", act, &[]).unwrap();
         assert_eq!(fake.asked.lock().unwrap().pop(), Some(twice), "{act:?}");
     }
 }

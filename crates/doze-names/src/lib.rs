@@ -285,13 +285,31 @@ pub fn disabled_by(value: Option<&str>) -> bool {
     })
 }
 
+/// Whether the zone is where the machine has it, whatever the environment says.
+static MACHINES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From now on this process has the zone where the machine has it: [`ENV_RESOLVER`], [`ENV_INGRESS`] and
+/// [`ENV_INGRESS_TLS`] move nothing. For a daemon that serves every project and is started by any one of them, whose
+/// shell says nothing for the others.
+pub fn use_the_machines() {
+    MACHINES.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Where the environment's `var` moves a part of the zone; `None`: nowhere.
+fn moved_to(var: &str) -> Option<String> {
+    if MACHINES.load(std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    let to = std::env::var(var).ok()?;
+    let to = to.trim();
+    (!to.is_empty()).then(|| to.to_owned())
+}
+
 /// Where the resolver listens: [`ENV_RESOLVER`] if set; on Linux [`RESOLVER_IP`] (systemd-resolved will not take a
 /// loopback server) and on macOS 127.0.0.1, both on [`RESOLVER_PORT`]; on Windows [`RESOLVER_IP_WINDOWS`] on 53.
 pub fn resolver_addr() -> String {
-    if let Ok(a) = std::env::var(ENV_RESOLVER)
-        && !a.trim().is_empty()
-    {
-        return a.trim().to_string();
+    if let Some(a) = moved_to(ENV_RESOLVER) {
+        return a;
     }
     if cfg!(target_os = "windows") {
         return format!("{RESOLVER_IP_WINDOWS}:53");

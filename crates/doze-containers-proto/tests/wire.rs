@@ -203,6 +203,8 @@ fn start_carries_the_whole_plan_and_a_line_without_one_still_parses() {
         op: guest::Op::Start {
             container: "c1".into(),
             plan: Some(Box::new(plan.clone())),
+            stop_signal: 15,
+            stop_secs: 10,
             stdio: StreamTicket("s".into()),
         },
     };

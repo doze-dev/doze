@@ -137,6 +137,17 @@ fn a_taken_port_fails_the_instance_honestly() {
         up.stdout,
         up.stderr
     );
+    // Who has it, where the system can say (this test does), and what to do.
+    let said = format!("{}{}", up.stdout, up.stderr);
+    if doze_os::which::which("lsof").is_some() {
+        let who = format!("127.0.0.1:{port} is held by ");
+        assert!(said.contains(&who), "{said}");
+        assert!(
+            said.contains(&format!("pid {}", std::process::id())),
+            "{said}"
+        );
+    }
+    assert!(said.contains("another port in doze.hcl"), "{said}");
     assert!(
         pid.is_some_and(doze_os::process::alive),
         "the daemon keeps running"
@@ -158,10 +169,36 @@ fn a_taken_port_fails_the_instance_honestly() {
     assert_eq!(web["state"], "failed", "{web}");
     assert!(status.stdout.contains(&why), "{}", status.stdout);
     let shown = fixture::run(&sb, &host, Terminals::default(), false, &["status"]);
-    assert!(shown.stdout.contains(&why), "{}", shown.stdout);
+    assert!(
+        shown
+            .stdout
+            .contains(&format!("127.0.0.1:{port} is held by "))
+            || shown.stdout.contains(&why),
+        "{}",
+        shown.stdout
+    );
+    drop(taken);
+    a_freed_port_is_taken_up(&sb, &host, port, &why);
     let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
     assert_eq!(down.code, 0, "{}", down.stderr);
-    drop(taken);
+}
+
+/// The holder of `port` is stopped, as the person was told to: the next up opens the port and starts `web` (this app then
+/// never listens on the port it is given, which is another matter, and not waited for).
+fn a_freed_port_is_taken_up(sb: &fixture::Sandbox, host: &fixture::FakeHost, port: u16, why: &str) {
+    let again = fixture::run(
+        sb,
+        host,
+        Terminals::default(),
+        false,
+        &["--timeout", "2s", "up"],
+    );
+    let said = format!("{}{}", again.stdout, again.stderr);
+    assert!(!said.contains("cannot listen"), "{said}");
+    let shown = fixture::run(sb, host, Terminals::default(), false, &["status"]);
+    assert!(!shown.stdout.contains(why), "{}", shown.stdout);
+    let front = std::net::TcpStream::connect(("127.0.0.1", port));
+    assert!(front.is_ok(), "doze listens there now");
 }
 
 /// Stops the daemon a test started (by its exact pid, while it lives) however the test ends.

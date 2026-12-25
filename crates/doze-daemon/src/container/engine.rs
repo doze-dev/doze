@@ -1,18 +1,27 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
-use super::request::{DATA_LABEL, SPEC_LABEL, STACK_LABEL, Want};
+use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
+use super::request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, Want};
+use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
+    VolumeView,
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::HostPort;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The name this daemon gives itself in the engine's hello (the engine's log and `who` say it).
 pub const CLIENT: &str = "doze stack";
+
+/// The least the engine takes for a sample.
+const SAMPLE_MS: u32 = 250;
+/// How long a sample is waited for.
+const SAMPLE_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What a ready container is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +39,21 @@ pub fn socket(home: &Path) -> PathBuf {
 
 /// Connects, saying who asks.
 pub fn connect(socket: &Path) -> Result<Client, String> {
-    Client::connect_as(socket, CLIENT, env!("CARGO_PKG_VERSION")).map_err(|e| match e {
+    connected(Client::connect_as(
+        socket,
+        CLIENT,
+        env!("CARGO_PKG_VERSION"),
+    ))
+}
+
+/// The same, but a call the engine says nothing to for `limit` fails.
+pub fn connect_within(socket: &Path, limit: std::time::Duration) -> Result<Client, String> {
+    let version = env!("CARGO_PKG_VERSION");
+    connected(Client::connect_within(socket, CLIENT, version, limit))
+}
+
+fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
+    made.map_err(|e| match e {
         ConnectError::NoEngine { socket, why } => format!(
             "the containers engine does not answer at {} ({why}): start it with `doze containers engine start`",
             socket.display()
@@ -40,8 +63,14 @@ pub fn connect(socket: &Path) -> Result<Client, String> {
 }
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
-/// again (its volumes are kept). The image is pulled only when it is missing.
-pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
+/// again (its volumes are kept). The image is pulled only when it is missing. `first` notes what a volume made here is
+/// first filled with, and `made` holds the volumes made here.
+pub fn ensure(
+    socket: &Path,
+    want: &Want,
+    first: &FirstStart,
+    made: &Mutex<BTreeSet<String>>,
+) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
     if let Some(v) = inspect(&mut c, &want.container)? {
         if v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()) {
@@ -64,7 +93,7 @@ pub fn ensure(socket: &Path, want: &Want) -> Result<Prepared, String> {
     if !has_image(&mut c, &want.image)? {
         pull(&mut c, &want.image)?;
     }
-    volumes(&mut c, want)?;
+    first.begin(want, &volumes(&mut c, want, made)?)?;
     let private = match want.port {
         Some(_) => Some(free_port()?),
         None => None,
@@ -193,33 +222,80 @@ fn pull(c: &mut Client, image: &str) -> Result<(), String> {
     }
 }
 
-/// Its volumes, made when missing, labelled with the stack.
-fn volumes(c: &mut Client, want: &Want) -> Result<(), String> {
-    if want.volumes.is_empty() {
-        return Ok(());
+/// Every volume the engine has.
+pub(super) fn all_volumes(c: &mut Client) -> Result<Vec<VolumeView>, String> {
+    match c.call(Op::VolumeList) {
+        Ok(Answer::Volumes(all)) => Ok(all),
+        Ok(_) => Err("the engine answered volume.list with something else".into()),
+        Err(f) => Err(said("listing volumes", &f)),
     }
-    let Answer::Volumes(have) = c
-        .call(Op::VolumeList)
-        .map_err(|f| said("listing volumes", &f))?
-    else {
-        return Err("the engine answered volume.list with something else".into());
-    };
+}
+
+/// One sample of every running container, by id, which takes the engine a quarter of a second; `None` when it has
+/// none to give (its VM is asleep) or does not answer.
+pub fn usage(socket: &Path) -> Option<BTreeMap<String, Sampled>> {
+    let mut out = None;
+    let mut c = connect(socket).ok()?;
+    // A VM that falls asleep meanwhile says nothing until it is up again.
+    c.give_up_at(std::time::Instant::now() + SAMPLE_WITHIN);
+    let asked = c.stats(Some(SAMPLE_MS), |_, view| {
+        let one = |c: doze_containers_proto::control::ContainerStatsView| {
+            let s = Sampled {
+                memory_bytes: c.memory_bytes,
+                cpu_usec: c.cpu_usec,
+            };
+            (c.id, s)
+        };
+        out = Some(view.containers.into_iter().map(one).collect());
+        false
+    });
+    asked.ok().and(out)
+}
+
+/// The id the volume `name` was made with; `None` when it has none, is not there or the engine does not answer.
+pub fn volume_id(socket: &Path, name: &str) -> Option<String> {
+    let all = all_volumes(&mut connect(socket).ok()?).ok()?;
+    let volume = all.into_iter().find(|v| v.name == name)?;
+    volume.labels.get(VOLUME_LABEL).cloned()
+}
+
+/// Its volumes, made when missing, labelled with the stack and the block, which say that they are this block's to delete
+/// (`reset.rs`), and with an id. Those made now, with their ids. Each is in `made` from before the engine has it, so that
+/// one who looks meanwhile knows it to be new.
+fn volumes(
+    c: &mut Client,
+    want: &Want,
+    made: &Mutex<BTreeSet<String>>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut ids = BTreeMap::new();
+    if want.volumes.is_empty() {
+        return Ok(ids);
+    }
+    let have = all_volumes(c)?;
     for name in &want.volumes {
         if have.iter().any(|v| &v.name == name) {
             continue;
         }
-        let mut labels = BTreeMap::from([(STACK_LABEL.to_owned(), want.stack.clone())]);
-        labels.insert(DATA_LABEL.to_owned(), crate::random::hex(8)?);
-        match c.call(Op::VolumeCreate {
+        let id = new_id()?;
+        let labels = BTreeMap::from([
+            (STACK_LABEL.to_owned(), want.stack.clone()),
+            (BLOCK_LABEL.to_owned(), want.block.clone()),
+            (VOLUME_LABEL.to_owned(), id.clone()),
+        ]);
+        crate::lock(made).insert(name.clone());
+        let Err(f) = c.call(Op::VolumeCreate {
             name: name.clone(),
             labels,
-        }) {
-            Ok(_) => {}
-            Err(f) if f.code == ErrorCode::Conflict => {}
-            Err(f) => return Err(said(&format!("creating volume {name}"), &f)),
+        }) else {
+            ids.insert(name.clone(), id);
+            continue;
+        };
+        crate::lock(made).remove(name);
+        if f.code != ErrorCode::Conflict {
+            return Err(said(&format!("creating volume {name}"), &f));
         }
     }
-    Ok(())
+    Ok(ids)
 }
 
 /// Container `name`'s id, and which data it holds: the word on each volume it mounts, and the name of each that nobody
@@ -246,7 +322,7 @@ pub fn data_of(
     let mut data: Vec<String> = all
         .into_iter()
         .filter(|vol| vol.used_by.contains(&v.id))
-        .map(|mut vol| vol.labels.remove(DATA_LABEL).unwrap_or(vol.name))
+        .map(|mut vol| vol.labels.remove(VOLUME_LABEL).unwrap_or(vol.name))
         .collect();
     data.sort();
     let data = if data.is_empty() {

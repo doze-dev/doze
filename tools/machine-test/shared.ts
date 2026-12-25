@@ -21,7 +21,7 @@
 // It touches nothing of the person's: no launchd job, no sudo, names off, ports that were free, HOME and DOZE_HOME in a
 // temporary folder. It needs a Mac or Linux with the engine set, about 2 GB of memory, and the network once.
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -73,12 +73,17 @@ if (socket.length > 103) {
   process.exit(2);
 }
 mkdirSync(home);
+// This machine's names service is in use: no daemon here joins it, neither a project's nor that of the shared containers,
+// which has names on unless this file is there.
+mkdirSync(join(home, "shared"));
+writeFileSync(join(home, "shared", "names-off"), "");
 const env: Record<string, string> = {
   PATH: process.env.PATH ?? "/usr/bin:/bin",
   TMPDIR: tmpdir(),
   HOME: work,
   DOZE_HOME: home,
   LANG: "en_US.UTF-8",
+  DOZE_ZONE: "off",
   // A release build would ask the network for a newer one.
   DOZE_NO_UPDATE_NOTIFIER: "1",
 };

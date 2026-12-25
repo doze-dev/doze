@@ -103,13 +103,17 @@ fn cpu(p: f64) -> String {
     }
 }
 
-/// The stacks' resident memory and CPU, or `None` while an awake service has not been measured yet.
+/// The stacks' resident memory and CPU, less their containers' memory, which is in the engine's part; or `None` while an awake service has not been measured yet.
 fn stacks_cost(stacks: &[StackView]) -> Option<(u64, f64)> {
     let (mut ram, mut cpu) = (0u64, 0f64);
     for st in stacks.iter().filter(|s| s.running) {
         let snap = st.words();
         for (wire, i) in st.instances.iter().zip(&snap.instances) {
             if !i.counts() || !words::awake_now(i) {
+                continue;
+            }
+            if i.kind == Kind::Container {
+                cpu += wire.cpu.max(0.0);
                 continue;
             }
             if wire.ram <= 0 {
@@ -283,7 +287,7 @@ pub fn containers(e: &EngineState, docker: Option<&DockerSaid>, now_ms: u64) -> 
         .filter(|_| v.vm != VmPhase::Awake)
         .map(|ms| format!("Wakes in {}.", took(std::time::Duration::from_millis(ms))));
     Containers {
-        count: e.containers.len().to_string(),
+        count: crate::containers::Census::of(e).all.to_string(),
         sub,
         line: [cost, wakes]
             .into_iter()

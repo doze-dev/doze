@@ -3,7 +3,7 @@
 use super::host::{Host, No, joined, would_join};
 use super::judge::Wanted;
 use super::shares::Connected;
-use super::{Shares, project, words};
+use super::{Shares, project, reached, words};
 use crate::Daemon;
 use crate::unary::{aligned, code, failed};
 use doze_config::SharedSettings;
@@ -126,15 +126,17 @@ async fn asked(
         would_join(d, host, shares, &wanted)
             .await
             .map_err(|no| refused(no, &wanted))?;
-        return Ok(told(d, shares, ask));
+        let address = reached::would_be(d, shares, ask, &wanted.project).await?;
+        return Ok(told(shares, ask, address));
     }
     joined(d, host, shares, &wanted)
         .await
         .map_err(|no| refused(no, &wanted))?;
+    let address = reached::by(d, host, shares, ask, &wanted.project).await?;
     if op == Op::ShareReady {
-        return awake(d, shares, ask, &wanted.project).await;
+        return awake(d, shares, ask, &wanted.project, address).await;
     }
-    Ok(told(d, shares, ask))
+    Ok(told(shares, ask, address))
 }
 
 fn named(name: &str) -> Result<(), Refused> {
@@ -188,12 +190,30 @@ pub(super) fn refused(no: No, w: &Wanted) -> Refused {
 }
 
 /// Where the container is, and which data it has.
-fn told(d: &Daemon, shares: &Shares, ask: &ShareAsk) -> ShareView {
+fn told(shares: &Shares, ask: &ShareAsk, address: String) -> ShareView {
     ShareView {
-        address: address(d, &ask.name, ask),
+        address,
         data: shares.data(&ask.name),
         differs: None,
     }
+}
+
+/// It is not turned off. A reset turns it off for as long as it lasts, and is waited for.
+async fn not_off(d: &Daemon, name: &str) -> Result<(), Refused> {
+    let off = || d.engine().get(name).is_some_and(|i| i.off);
+    if off()
+        && let Some(host) = &d.inner.host
+    {
+        drop(host.turn(name).await);
+    }
+    if !off() {
+        return Ok(());
+    }
+    // One that a reset left half done is no person's off, and is not turned on.
+    Err(match crate::admin::half_reset(d, name) {
+        Some(why) => Refused::new(words::not_ready(name, &words::in_its_words(name, &why)), ""),
+        None => Refused::new(words::off(name), fault::OFF),
+    })
 }
 
 /// The container awake and ready, and connections going through to it.
@@ -202,14 +222,19 @@ async fn awake(
     shares: &Shares,
     ask: &ShareAsk,
     project: &ShareProject,
+    address: String,
 ) -> Result<ShareView, Refused> {
     let name = &ask.name;
-    if d.engine().get(name).is_some_and(|i| i.off) {
-        return Err(Refused::new(words::off(name), fault::OFF));
-    }
+    not_off(d, name).await?;
     aligned(d, name).await;
     let cause = Cause::Dependency(project.name.clone());
-    if let Err(e) = d.engine().wake(name, cause).await {
+    let mut woken = d.engine().wake(name, cause.clone()).await;
+    if matches!(woken, Err(Error::Off(_))) {
+        // A reset came between.
+        not_off(d, name).await?;
+        woken = d.engine().wake(name, cause).await;
+    }
+    if let Err(e) = woken {
         let (why, code) = match &e {
             Error::Off(_) => (words::off(name), fault::OFF),
             // It runs on, and may be ready in a while: asked again, it answers.
@@ -226,7 +251,7 @@ async fn awake(
             gates.opened(name).await;
             // Told while it is open, and not of data that is new again since.
             let turn = gates.turn(name);
-            let told = told(d, shares, ask);
+            let told = told(shares, ask, address.clone());
             if gates.is_open(name) && gates.turn(name) == turn {
                 return told;
             }
@@ -235,18 +260,6 @@ async fn awake(
     tokio::time::timeout(limits.answer + limits.start + SLACK, opens)
         .await
         .map_err(|_| Refused::new(shares.why_shut(name), fault::STARTING))
-}
-
-/// Where the container is reached by the project that asks: its name, or, for one with names off, the loopback address
-/// it also listens on when it has one.
-fn address(d: &Daemon, name: &str, ask: &ShareAsk) -> String {
-    let Some(l) = d.label(name) else {
-        return String::new();
-    };
-    if ask.no_names && !l.localhost.is_empty() {
-        return l.localhost;
-    }
-    doze_control::address::address(&l.domain, &l.endpoint)
 }
 
 #[cfg(test)]

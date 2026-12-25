@@ -25,11 +25,7 @@ pub(crate) const INGRESS_KEY: &str = "_ingress";
 pub(crate) const INGRESS_TLS_KEY: &str = "_ingress_tls";
 
 fn env_or(var: &str, default: &str) -> String {
-    std::env::var(var)
-        .ok()
-        .map(|a| a.trim().to_string())
-        .filter(|a| !a.is_empty())
-        .unwrap_or_else(|| default.into())
+    crate::moved_to(var).unwrap_or_else(|| default.into())
 }
 
 /// Where the front door listens: [`INGRESS_BIND`], unless [`ENV_INGRESS`] moves it.

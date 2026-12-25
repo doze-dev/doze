@@ -1,2 +1,2 @@
-const db = env("DATABASE_URL");
-const cache = env("REDIS_URL");
+const db = connect(process.env.DATABASE_URL);
+const { REDIS_URL: cache, PORT = "3000" } = process.env;

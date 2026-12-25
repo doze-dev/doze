@@ -47,11 +47,27 @@ impl Differs {
         self.why.sentence(&self.name)
     }
 
-    /// Both ways out that touch no other stack.
+    /// Both ways out that touch no other stack, for `stack`, which asks for it.
     #[must_use]
-    pub fn ways_out(&self) -> String {
-        self.why.fix()
+    pub fn ways_out(&self, stack: &str) -> String {
+        self.why.fix(&self.name, stack)
     }
+}
+
+/// What a script writes for `action`: the runs its button makes, without what only the app reads.
+fn script(action: &StackAction) -> String {
+    let line = |run: &Vec<String>| {
+        let words = run
+            .iter()
+            .filter(|w| !matches!(w.as_str(), "--json" | "-y"));
+        words.fold("doze".to_owned(), |line, w| format!("{line} {w}"))
+    };
+    action
+        .runs()
+        .iter()
+        .map(line)
+        .collect::<Vec<_>>()
+        .join(" && ")
 }
 
 /// Every other stack that uses one of `all`, each once.
@@ -121,7 +137,7 @@ pub fn differs_dialog(
     ));
     // One way out for all of them: the first one's, which names who has the settings.
     if let Some(d) = all.first() {
-        facts.push(says("or", format!("cancel, and {}", d.ways_out())));
+        facts.push(says("or", format!("cancel, and {}", d.ways_out(me))));
     }
     if !turned.is_empty() {
         facts.extend(turned_facts(st, turned));
@@ -145,7 +161,7 @@ pub fn differs_dialog(
             Button::cancel(),
         ],
         default: 1,
-        foot: vec!["From a script: doze up --change-shared".to_owned()],
+        foot: vec![format!("From a script: {}", script(&change))],
         ..Dialog::default()
     }
 }

@@ -17,7 +17,7 @@ use doze_projects::StackKey;
 use std::time::Duration;
 
 /// How long a read (status, logs) waits for the daemon's answer.
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// This project's stack.
 #[derive(Debug, Clone)]
@@ -84,6 +84,15 @@ impl Stack {
     /// The stack's run folder (the socket, pid file, log and lock).
     pub(crate) fn run_dir(&self) -> doze_daemon::ctl::RunDir {
         doze_daemon::ctl::RunDir::of(self.key.dir())
+    }
+
+    /// Refused when no daemon could serve this stack: the way out is a shorter folder, and never a bug report.
+    pub(crate) fn fits(&self) -> Result<(), Diagnostic> {
+        let Some(why) = self.run_dir().too_long() else {
+            return Ok(());
+        };
+        let fix = "write data_dir = \"/a/short/folder\" in doze.hcl, or set DOZE_HOME to a shorter folder, or give the project's folder a shorter name";
+        Err(Diagnostic::new(ids::DAEMON_REFUSED, why).fix(fix))
     }
 
     fn client(&self, timeout: Duration) -> Client {

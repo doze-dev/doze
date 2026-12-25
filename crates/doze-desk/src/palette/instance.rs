@@ -51,7 +51,7 @@ pub fn instance_commands(st: &StackView, s: Svc<'_>, _now: SystemTime) -> Vec<Ro
     out.extend(copies(&key, s));
     out.extend(keeps(&key, s));
     out.push(open_page);
-    if v.kind == Kind::Module {
+    if matches!(v.kind, Kind::Module | Kind::Container) {
         let mut r = verb_row(&key, n, ("⚠", format!("Reset {n}…")), ("reset", format!("doze reset {n}")), "wipe", true);
         r.bad = true;
         "deletes its data; asks first".clone_into(&mut r.note);

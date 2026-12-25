@@ -52,7 +52,9 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
         // A cancel drops the start where it is: a process it spawned is a Tree (dropped: killed), a step's record goes
         // with its guard. Then the machine hears it, and the instance is asleep. A task watches its cancel itself: its
         // command is asked to stop, and its end journalled (Go's "was stopped").
-        let res = if task {
+        let res = if !rerun && let Some(err) = barred(&e, &name, boot) {
+            Err(err)
+        } else if task {
             crate::tasks::run::run(&e, &name, boot, &cause, force, cancel.clone()).await
         } else {
             tokio::select! {
@@ -83,6 +85,11 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
             Err(err) => Phase::Failed(err),
         });
     });
+}
+
+/// Why start `boot` of `name`, of any kind, may not begin.
+fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
+    launch::blocked(e, &e.service(name).ok()?, boot)
 }
 
 /// What the waiters of a cancelled start of `name` hear.
@@ -130,9 +137,6 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         e.run(fx);
         err
     };
-    if let Some(err) = launch::blocked(e, &svc, boot) {
-        return Err(err);
-    }
     let woken = wake_needs(e, &svc, boot).await.map_err(fail)?;
     let ctx = plan_ctx(e, name, woken.at);
     let (planned, log, pids, started_unit) = match launch::launch(e, &svc, &ctx).await {

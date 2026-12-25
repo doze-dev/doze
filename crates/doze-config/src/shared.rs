@@ -190,27 +190,28 @@ impl<'a> Loader<'a, '_> {
                     projects: vec![title(Kind::Container, "", &first.name)],
                     settings: shared.settings.differs(&other.settings),
                 };
-                return Err(self.not_had(r, &d.sentence(name), d.fix()));
+                return Err(self.not_had(r, &d.sentence(name), d.fix(name, &cfg.stack())));
             }
             all.push((r, shared));
         }
         for (r, shared) in all {
+            let stack = cfg.stack();
+            let who = Who {
+                stack: &stack,
+                dir: &cfg.dir,
+                names: cfg.defaults.names,
+            };
             let answer = if self.shape {
                 Answer::Nobody
             } else {
-                let stack = cfg.stack();
-                let who = Who {
-                    stack: &stack,
-                    dir: &cfg.dir,
-                    names: cfg.defaults.names,
-                };
                 self.opts.shares.join(who, &shared)
             };
             let address = match answer {
                 Answer::Ready(j) => j.address,
                 Answer::Nobody => shared.address(cfg.defaults.names),
                 Answer::Differs(d) => {
-                    return Err(self.not_had(r, &d.sentence(&shared.name), d.fix()));
+                    let fix = d.fix(&shared.name, who.stack);
+                    return Err(self.not_had(r, &d.sentence(&shared.name), fix));
                 }
                 Answer::NotAvailable(why) => return Err(self.not_had(r, &why, String::new())),
             };

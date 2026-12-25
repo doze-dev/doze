@@ -210,22 +210,22 @@ fn one_that_no_stack_uses_can_be_deleted() {
         p.menu,
         [SharedAct::Off, SharedAct::Reset, SharedAct::Delete]
     );
-    let d = delete_dialog(mysql);
+    let d = delete_dialog(mysql, &loses("mysql-8"));
     assert!(d.needed && d.danger && d.default == 1);
     assert_eq!(
         read(&d),
         [
             "delete mysql-8 · no stack uses it",
-            "deletes: the container and everything in it",
+            "deletes: *container shared-mysql-8, volume shared-mysql-8-data*",
             "then: a stack that asks for mysql-8 again gets a new, empty one",
             "way back: *none.* There is no snapshot.",
             "type mysql-8",
-            "From a script: doze containers rm mysql-8 --yes",
+            "From a script: doze containers rm -v mysql-8 --yes",
             "Delete mysql-8 | Cancel",
         ]
     );
     assert!(
-        !delete_dialog(&w.postgres()).needed,
+        !delete_dialog(&w.postgres(), &loses("postgres-18")).needed,
         "not from under a stack"
     );
 }
@@ -251,12 +251,21 @@ fn one_with_new_data_says_whom_it_waits_for() {
 #[test]
 fn a_reset_deletes_everything_in_it_for_every_stack() {
     let w = World::new();
-    let d = reset_dialog(&w.postgres());
+    let mut plan = loses("postgres-18");
+    let d = reset_dialog(&w.postgres(), &plan);
+    assert_eq!(
+        d.agreed,
+        Some(vec![
+            "shared-postgres-18".to_owned(),
+            "shared-postgres-18-data".to_owned()
+        ])
+    );
     assert_eq!(
         read(&d),
         [
             "reset postgres-18 · this deletes the data of 2 stacks",
-            "deletes: everything in it: the data of *market* and *shop*",
+            "deletes: *container shared-postgres-18, volume shared-postgres-18-data*",
+            "with it: the data of *market* and *shop*",
             "keeps: its name, its address and its settings",
             "stops: postgres-18, for every stack connected to it",
             "then: it starts empty, and the tasks of market and shop that need it run again",
@@ -267,6 +276,37 @@ fn a_reset_deletes_everything_in_it_for_every_stack() {
         ]
     );
     assert!(d.danger && d.default == 1, "Cancel is the default");
+    // With something left that it writes to, nothing is promised of its data.
+    plan.leaves = vec![item("folder", "/work/seed", "a folder of this machine")];
+    plan.empty = false;
+    let said = read(&reset_dialog(&w.postgres(), &plan));
+    for want in [
+        "leaves: folder /work/seed (a folder of this machine)",
+        "then: it starts on what is left; its old data may be there",
+    ] {
+        assert!(said.contains(&want.to_owned()), "{said:?}");
+    }
+}
+
+fn item(what: &str, name: &str, why: &str) -> doze_display::ResetItem {
+    doze_display::ResetItem {
+        what: what.into(),
+        name: name.into(),
+        bytes: 0,
+        why: why.into(),
+    }
+}
+
+/// What its daemon says a reset of `name` deletes.
+fn loses(name: &str) -> doze_display::Reset {
+    doze_display::Reset {
+        deletes: vec![
+            item("container", &format!("shared-{name}"), ""),
+            item("volume", &format!("shared-{name}-data"), ""),
+        ],
+        empty: true,
+        ..doze_display::Reset::default()
+    }
 }
 
 #[test]
@@ -368,8 +408,8 @@ fn changing_one_that_others_use_asks_and_names_the_settings() {
             "differ: *POSTGRES_PASSWORD* and *command*",
             "changes: postgres-18 is made again with shop’s settings; its volumes stay",
             "then: market runs on; its next start is refused until its doze.hcl says the same",
-            "or: cancel, and write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
-            "From a script: doze up --change-shared",
+            "or: cancel, and write the settings as market has them, or give this one a name of its own, as in shared_name = \"shop-postgres-18\"",
+            "From a script: doze down && doze up --last --change-shared",
             "Change it for both | Cancel",
         ]
     );
@@ -418,8 +458,8 @@ fn a_change_that_also_leaves_data_behind_says_both() {
 fn a_refusal_gives_both_ways_out_and_no_value() {
     let d = differs("postgres-18", &["market"], &["POSTGRES_PASSWORD=hunter2"]);
     assert_eq!(
-        format!("{} · {}", d.refusal(), d.ways_out()),
-        "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs · write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\""
+        format!("{} · {}", d.refusal(), d.ways_out("shop")),
+        "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs · write the settings as market has them, or give this one a name of its own, as in shared_name = \"shop-postgres-18\""
     );
 }
 

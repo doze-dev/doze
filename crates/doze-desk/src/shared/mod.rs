@@ -15,7 +15,7 @@ pub use asks::{
     turned_dialog,
 };
 pub use differs::{Differs, differs_dialog};
-pub use group::{GROUP, engine_name, group, lead, unread};
+pub use group::{GROUP, counted, engine_name, group, lead, unread};
 pub use page::{Connect, SharedPage, UserRow, Why, page, sleeps};
 
 use crate::view::StackView;

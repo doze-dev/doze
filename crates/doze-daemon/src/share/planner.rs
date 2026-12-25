@@ -29,7 +29,8 @@ impl Planner for SharedPlanner {
     }
 
     fn blocked(&self) -> Option<String> {
-        self.container.blocked()
+        let why = self.container.blocked()?;
+        Some(super::in_its_words(&self.container.want().block, &why))
     }
 
     fn before_serving(&self) -> BoxFuture<'_, ()> {

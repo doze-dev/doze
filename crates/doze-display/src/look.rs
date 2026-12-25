@@ -74,7 +74,7 @@ pub enum Look {
     Waiting,
     /// Shared with other stacks, and this one was started without it: others use it with other settings.
     Refused,
-    /// Shared with other stacks, and doze cannot tell what it does now: its own process for it was killed, or lost the engine.
+    /// Shared with other stacks, and nobody can say now how it is.
     Unknown,
 }
 
@@ -150,11 +150,11 @@ impl Look {
     #[must_use]
     pub fn tone(self) -> Tone {
         match self {
-            Self::Paused | Self::Off | Self::NotRun | Self::Asleep | Self::Unknown => Tone::Dim,
+            Self::Paused | Self::Off | Self::NotRun | Self::Asleep => Tone::Dim,
             Self::Running | Self::Waking | Self::Restarting | Self::Waiting => Tone::Cool,
             Self::Failed | Self::Crashing | Self::Tainted | Self::Refused => Tone::Bad,
             Self::Done | Self::Awake => Tone::Good,
-            Self::Dozing => Tone::Warn,
+            Self::Dozing | Self::Unknown => Tone::Warn,
         }
     }
 }

@@ -102,10 +102,10 @@ fn every_state_one_can_be_in_is_said() {
         ("restarting", "restarting · doze is bringing it back"),
         ("failed", "failed · its log says why"),
         ("unavailable", "failed · not available"),
-        ("unknown", "unknown · doze lost sight of it"),
+        ("unknown", "unknown · the containers engine does not say"),
         (
             "refused",
-            "refused · market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD and command differ; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+            "refused · market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD and command differ; write the settings as market has them, or give this one a name of its own, as in shared_name = \"shop-postgres-18\"",
         ),
     ] {
         assert_eq!(says(&st, name), want);
@@ -164,7 +164,13 @@ fn asked(d: &FixtureDaemon) -> Vec<String> {
     d.requests()
         .into_iter()
         .filter(|r| !["", "status", "subscribe", "cancel"].contains(&r.op.as_str()))
-        .map(|r| format!("{} {}{}", r.op, r.db, if r.wipe { ", wiped" } else { "" }))
+        .map(|r| {
+            let wiped = if r.wipe { ", wiped" } else { "" };
+            let agreed = r
+                .agreed
+                .map_or_else(String::new, |a| format!(", only {}", a.join(" and ")));
+            format!("{} {}{wiped}{agreed}", r.op, r.db)
+        })
         .collect()
 }
 
@@ -180,13 +186,16 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
         SharedAct::Restart,
         SharedAct::Off,
         SharedAct::On,
-        SharedAct::Reset,
     ] {
-        w.hub.shared_act("shared:valkey-9", act).unwrap();
+        w.hub.shared_act("shared:valkey-9", act, &[]).unwrap();
     }
-    w.hub
-        .shared_act("shared:mysql-8", SharedAct::Delete)
-        .unwrap();
+    for (key, act) in [
+        ("shared:valkey-9", SharedAct::Reset),
+        ("shared:mysql-8", SharedAct::Delete),
+    ] {
+        let agreed = w.hub.shared_reset_plan(key).unwrap().agreed();
+        w.hub.shared_act(key, act, &agreed).unwrap();
+    }
     assert_eq!(
         asked(&w.owner),
         [
@@ -195,14 +204,19 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
             "restart valkey-9",
             "off valkey-9",
             "on valkey-9",
-            "reset valkey-9",
-            "remove mysql-8, wiped",
+            "resetplan valkey-9",
+            "reset valkey-9, only shared-valkey-9 and shared-valkey-9-data",
+            "resetplan mysql-8",
+            "remove mysql-8, wiped, only shared-mysql-8 and shared-mysql-8-data",
         ]
     );
     wait("it is not listed any more", || {
         doze_desk::shared::find(&w.hub.shared(), "mysql-8").is_none()
     });
-    let e = w.hub.shared_act("mysql-9", SharedAct::Sleep).unwrap_err();
+    let e = w
+        .hub
+        .shared_act("mysql-9", SharedAct::Sleep, &[])
+        .unwrap_err();
     assert!(e.to_string().contains("nothing was sent"), "{e}");
 }
 

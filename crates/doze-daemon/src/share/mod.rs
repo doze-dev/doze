@@ -12,6 +12,7 @@
 //! - `host.rs`: one added to this daemon while it runs, changed, and brought back at its start.
 //! - `absent.rs`: one of the record that cannot be here: seen all the same, and tried again.
 //! - `answer.rs`: the control socket's `share.` ops.
+//! - `reached.rs`: where a project is told to reach one: its name, or a port on 127.0.0.1.
 //! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
@@ -46,6 +47,7 @@ mod moved;
 mod on_disk;
 mod planner;
 mod project;
+mod reached;
 mod renewed;
 mod shares;
 #[cfg(all(test, unix))]
@@ -57,10 +59,8 @@ mod users;
 mod using;
 mod words;
 
-pub(crate) use absent::on_absent;
 pub(crate) use again::watch;
 pub(crate) use answer::{answer, connected};
-pub(crate) use gone::{remove, reset};
 pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
 pub(crate) use host::{Host, bring_all};
@@ -70,9 +70,24 @@ pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
 pub(crate) use told::Told;
 pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};
+pub(crate) use words::in_its_words;
 
 use doze_config::Config;
+use doze_control::{Op, Request, Response};
 use std::path::{Path, PathBuf};
+
+/// `op` on the shared container `req` names, when it is done otherwise than on any stack's; `None`: it is not.
+pub(crate) async fn of_its_own(d: &crate::Daemon, op: Op, req: &Request) -> Option<Response> {
+    if let Some(done) = absent::on_absent(d, op, &req.db).await {
+        return Some(done);
+    }
+    Some(match op {
+        Op::Reset => gone::reset(d, &req.db, req.agreed.clone()).await,
+        Op::ResetPlan => gone::reset_plan(d, &req.db).await,
+        Op::Remove => gone::remove(d, req).await,
+        _ => return None,
+    })
+}
 
 /// Whether `cfg` is what the daemon of the shared containers starts with. A project's file that would pass for it is not
 /// loaded.

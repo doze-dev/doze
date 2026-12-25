@@ -168,11 +168,11 @@ fn each_has_its_own_page_and_an_unused_one_is_deleted_there(cx: &mut TestAppCont
             c.shared_press("shared:mysql-8", SharedAct::Delete, cx);
         });
     });
-    vcx.run_until_parked();
+    until(vcx, "the question", |vcx| over(&root, vcx) == "dialog");
     type_in(&root, vcx, "mysql-8");
     vcx.simulate_keystrokes("enter");
     until(vcx, "it was deleted", |_| {
-        src.asked_of_shared() == ["remove mysql-8"]
+        src.asked_of_shared() == ["remove mysql-8: shared-mysql-8, shared-mysql-8-data"]
     });
     until(vcx, "the list, without it", |vcx| {
         vcx.update(|_, cx| {
@@ -229,7 +229,7 @@ fn everybodys_reset_needs_the_name_typed(cx: &mut TestAppContext) {
             c.shared_press("shared:postgres-18", SharedAct::Reset, cx)
         });
     });
-    vcx.run_until_parked();
+    until(vcx, "the question", |vcx| over(&root, vcx) == "dialog");
     assert_eq!(
         title(&root, vcx),
         "reset postgres-18 · this deletes the data of 2 stacks"
@@ -237,7 +237,7 @@ fn everybodys_reset_needs_the_name_typed(cx: &mut TestAppContext) {
     type_in(&root, vcx, "postgres-18");
     vcx.simulate_keystrokes("enter");
     until(vcx, "its daemon reset it", |_| {
-        src.asked_of_shared() == ["reset postgres-18"]
+        src.asked_of_shared() == ["reset postgres-18: shared-postgres-18, shared-postgres-18-data"]
     });
 }
 
@@ -312,4 +312,64 @@ fn looking_asks_their_daemon_for_no_act(cx: &mut TestAppContext) {
     page(&root, vcx, "mysql-8");
     std::thread::sleep(Duration::from_millis(200));
     assert!(src.asked_of_shared().is_empty());
+}
+
+/// Each "From a script" line of a shared container's questions is one doze reads, and says what the button does: the
+/// data goes with the delete, and a change is allowed for the same services.
+#[test]
+fn what_a_script_writes_is_what_the_button_does() {
+    use clap::Parser as _;
+    use doze_cli::cli::{Cli, Cmd};
+    use doze_containers_cli::args::ContainersCmd;
+    let read = |d: &doze_desk::act::Dialog| -> Vec<Cli> {
+        let line = d
+            .foot
+            .last()
+            .unwrap()
+            .strip_prefix("From a script: ")
+            .unwrap();
+        line.split(" && ")
+            .map(|run| Cli::try_parse_from(run.split(' ')).unwrap_or_else(|e| panic!("{run}: {e}")))
+            .collect()
+    };
+    let one = doze_desk::shared::Shared {
+        name: "mysql-8".into(),
+        image: "mysql:8".into(),
+        known: true,
+        recorded: false,
+        view: doze_control::InstanceView::default(),
+        users: Vec::new(),
+    };
+    let plan = doze_display::Reset::default();
+    let of = |d: &doze_desk::act::Dialog| {
+        let [cli] = <[Cli; 1]>::try_from(read(d)).ok().unwrap();
+        assert!(cli.global.yes);
+        match cli.command {
+            Some(Cmd::Containers(c)) => c.command.unwrap(),
+            _ => panic!("not of the containers"),
+        }
+    };
+    let ContainersCmd::Rm(rm) = of(&doze_desk::shared::delete_dialog(&one, &plan)) else {
+        panic!("not rm");
+    };
+    assert!(rm.volumes && !rm.force);
+    assert_eq!(rm.names, ["mysql-8"]);
+    let ContainersCmd::Reset(reset) = of(&doze_desk::shared::reset_dialog(&one, &plan)) else {
+        panic!("not reset");
+    };
+    assert_eq!(reset.names, ["mysql-8"]);
+
+    let st = doze_desk::StackView::new(StackKey::new("/tmp/shop"));
+    let differs = [doze_desk::shared::Differs::default()];
+    for (action, names) in [
+        (StackAction::Restart, vec![]),
+        (StackAction::Up(vec!["api".into()]), vec!["api"]),
+    ] {
+        let d = doze_desk::shared::differs_dialog(&st, &differs, &[], &action);
+        let Some(Cmd::Up(up)) = read(&d).pop().unwrap().command else {
+            panic!("not up");
+        };
+        assert!(up.change_shared);
+        assert_eq!(up.services, names);
+    }
 }

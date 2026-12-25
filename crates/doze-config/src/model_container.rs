@@ -30,6 +30,9 @@ pub struct Container {
     pub sleep: Sleep,
     pub volumes: Vec<Volume>,
     pub mounts: Vec<Mount>,
+    /// The mounts it starts without, as nothing sets the variable their folder comes from ([`crate::unset`]).
+    #[serde(skip)]
+    pub unset_mounts: Vec<UnsetMount>,
     /// `linux/amd64`, `linux/arm64`; empty: this machine's.
     pub platform: String,
     pub user: String,
@@ -62,6 +65,15 @@ pub struct Mount {
     /// Where it is in the container.
     pub path: String,
     pub read_only: bool,
+}
+
+/// A mount whose folder comes from a variable nothing sets.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UnsetMount {
+    pub variable: String,
+    /// Where it would be in the container.
+    pub path: String,
 }
 
 /// A `container` block's name and ports, known before any block is decoded (its references need them).

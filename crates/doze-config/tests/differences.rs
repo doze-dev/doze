@@ -42,6 +42,8 @@
 //!     the config folder's (Go: the working folder's, and the daemon's own base); and a `dir` or `env_file` that is
 //!     not there is a warning (Go found out at start). The oracle's answers leave those warnings out.
 //! 17. An override of a kind that has none is told every kind that has: Go's list lacks tasks and containers.
+//! 18. `env()` reads the project's `.env` after the environment, and lint says which variables are set in neither: in
+//!     `dotenv.rs`.
 
 #![allow(
     clippy::unwrap_used,

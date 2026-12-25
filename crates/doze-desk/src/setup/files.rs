@@ -20,6 +20,23 @@ pub fn config_files(dir: &Path) -> Vec<PathBuf> {
     }
 }
 
+pub use doze_config::dotenv::NAME as DOTENV;
+
+/// Whether one of `files`, a stack's config, calls `env()`, which reads the project's `.env`: an edit to that is then
+/// an edit to the config. By its text alone, as a load would cost more than it saves.
+#[must_use]
+pub fn reads_dotenv(files: &[PathBuf]) -> bool {
+    let calls = |text: String| {
+        text.match_indices("env(").any(|(at, _)| {
+            let before = text.get(..at).and_then(|t| t.chars().next_back());
+            !before.is_some_and(|c| c.is_alphanumeric() || ['_', '-'].contains(&c))
+        })
+    };
+    files
+        .iter()
+        .any(|f| std::fs::read_to_string(f).is_ok_and(calls))
+}
+
 /// The files in `dir` whose names `want`, sorted by name.
 fn names(dir: &Path, want: impl Fn(&str) -> bool) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {

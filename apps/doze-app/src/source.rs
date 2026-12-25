@@ -179,7 +179,12 @@ impl Source {
                 doze_control::Verb::parse(&r.op).is_some()
                     || r.op == doze_control::Op::Remove.as_str()
             })
-            .map(|r| format!("{} {}", r.op, r.db))
+            .map(|r| {
+                let agreed = r
+                    .agreed
+                    .map_or_else(String::new, |a| format!(": {}", a.join(", ")));
+                format!("{} {}{agreed}", r.op, r.db)
+            })
             .collect()
     }
 

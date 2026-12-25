@@ -1,5 +1,5 @@
-//! The verbs on one service at a time (Go cmd/doze/verbs.go): `wake` (`boot`), `sleep` (`reap`), `restart`, `reset`,
-//! `off`, `on`. Each asks the daemon, one service after another, and says what happened to each as it happens; the
+//! The verbs on one service at a time (Go cmd/doze/verbs.go): `wake` (`boot`), `sleep` (`reap`), `restart`, `off`,
+//! `on` (`reset` is `reset.rs`). Each asks the daemon, one service after another, and says what happened to each as it happens; the
 //! first that fails stops the run, and Ctrl-C stops it with exit 130 ([`crate::cmd::ask`]). A name given twice is
 //! acted on once. Every one takes `--dry-run`: the plan, from the daemon's snapshot, and nothing asked
 //! ([`crate::cmd::dry`]).
@@ -17,8 +17,10 @@ use crate::cmd::report::Report;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
+use crate::shared;
 use crate::stack::{self, Stack};
 use crate::view::View;
+use doze_containers_cli::SharedAct;
 use doze_control::{Connection, Snapshot, Verb};
 use std::time::{Duration, Instant};
 
@@ -60,6 +62,7 @@ pub(crate) fn wake(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
 pub(crate) fn restart(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     let names = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&looked.snap.instances, &names, SharedAct::Restart)?;
     if a.dry.dry_run {
         let plan = dry::restart(&looked.snap, &names);
         return Ok(Done::ok(View::Plan(looked.planned(plan))));
@@ -113,10 +116,11 @@ pub(crate) fn timed(
 
 /// `doze sleep [name…]`: with no name, everything awake; the daemon keeps running.
 pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
-    let stack = Stack::find(ctx, mode)?;
-    let Some(conn) = stack.open(mode.timeout)? else {
-        // Nothing runs, so nothing is awake: done, with no results, once the names are doze.hcl's (Go checks first).
-        stack::check_offline(&stack, &stack::unique(&a.names))?;
+    let names = stack::unique(&a.names);
+    let Looked { conn, snap, .. } = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&snap.instances, &names, SharedAct::Sleep)?;
+    let Some(conn) = conn else {
+        // Nothing of the project runs, so nothing of it is awake: done, with no results.
         let r = Report::new(mode);
         r.say(
             ctx.out,
@@ -126,9 +130,6 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         );
         return Ok(Done::ok(View::Verbs(r)));
     };
-    let snap = stack::snapshot(&conn)?;
-    let names = stack::unique(&a.names);
-    stack::check_names(&snap, &names)?;
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(dry::sleep(&snap, &names))));
     }
@@ -151,90 +152,24 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         ctx.out,
         &format!("{} everything is asleep", mode.out().ok("✓")),
     );
-    Ok(Done::ok(View::Verbs(r)))
-}
-
-/// `doze reset <name…>`: deletes the data; asks first, or needs `-y` with no terminal.
-pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
-    let names = stack::unique(&a.names);
-    let looked = Looked::new(ctx, mode, &names)?;
-    if a.dry.dry_run {
-        let plan = dry::reset(&looked.snap, &names);
-        return Ok(Done::ok(View::Plan(looked.planned(plan))));
-    }
-    let r = Report::new(mode);
-    if !mode.yes {
-        match confirm_reset(ctx, mode, &names, &shared_said(&looked.snap, &names)) {
-            Ok(true) => {}
-            Ok(false) => {
-                r.say(ctx.out, &mode.out().dim("nothing was reset"));
-                return Ok(Done::ok(View::Verbs(r)));
-            }
-            Err(d) => return Err(d),
-        }
-    }
-    // Asked first, as Go asks: nothing is started for a reset the user declines.
-    let (_, ask) = looked.connect(ctx, mode, "doze reset")?;
-    let line = "reset — its data is gone; the next wake provisions it fresh";
-    each(ctx, &ask, r, Verb::Reset, &names, ("reset", line))
-}
-
-/// What else there is to say of the shared containers among `names`, a sentence each; empty when there is none.
-fn shared_said(snap: &doze_control::Snapshot, names: &[String]) -> String {
-    let named = snap.instances.iter().filter(|v| names.contains(&v.name));
-    named
+    let names: Vec<String> = stack::declared(&snap)
         .filter(|v| !v.shared.is_empty())
-        .map(|v| {
-            format!(
-                "{} is the shared {}: only this project's data in it goes, and the apps that use it restart. ",
-                v.name, v.shared
-            )
-        })
-        .collect()
-}
-
-/// Asks on a terminal; refuses (exit 9) where no one can answer. `shared` is what [`shared_said`] of them.
-fn confirm_reset(
-    ctx: &mut Ctx<'_>,
-    mode: &Mode,
-    names: &[String],
-    shared: &str,
-) -> Result<bool, Diagnostic> {
-    let list = names.join(", ");
-    if ctx.interactive() && !mode.json {
-        let _ = write!(
-            ctx.err,
-            "Reset {list}? The data is deleted and provisioned fresh on the next wake. {shared}[y/N] "
-        );
-        let _ = ctx.err.flush();
-        if let Some(yes) = ctx.host.ask() {
-            return Ok(yes);
-        }
+        .map(|v| v.shared.clone())
+        .collect();
+    if let Some(left) = shared::left(&stack::unique(&names)) {
+        r.say(ctx.out, &format!("  {}", mode.out().dim(&left)));
     }
-    let mut loses = if names.len() == 1 {
-        format!("{list} loses its data; it starts fresh on its next wake")
-    } else {
-        format!("{list} lose their data; each starts fresh on its next wake")
-    };
-    if !shared.is_empty() {
-        loses = format!("{loses}. {}", shared.trim_end());
-    }
-    Err(
-        Diagnostic::new(ids::NEEDS_YES, "reset deletes data and will not guess")
-            .note(loses)
-            .fix(format!(
-                "doze reset -y {} · --dry-run shows what goes",
-                names.join(" ")
-            )),
-    )
+    Ok(Done::ok(View::Verbs(r)))
 }
 
 /// `doze off <name…>` and `doze on <name…>`.
 pub(crate) fn on_off(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames, off: bool) -> Outcome {
     let what = if off { "doze off" } else { "doze on" };
-    let (_, ask, snap) = open(ctx, mode, what, &a.names)?;
     let names = stack::unique(&a.names);
-    stack::check_names(&snap, &names)?;
+    let Looked { conn, snap, .. } = Looked::new(ctx, mode, &names)?;
+    let act = if off { SharedAct::Off } else { SharedAct::On };
+    shared::not_for_one(&snap.instances, &names, act)?;
+    let ask = Asker::new(conn.ok_or_else(|| stack::down(what))?, ctx, mode);
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(dry::on_off(&snap, &names, off))));
     }
@@ -274,8 +209,9 @@ fn each(
 /// with doze stopped is doze.hcl's instances, all asleep. Nothing is started until [`Looked::connect`], so a dry run
 /// and a declined question start nothing.
 pub(crate) struct Looked {
-    stack: Stack,
-    conn: Option<Connection>,
+    pub(crate) stack: Stack,
+    /// `None` while no daemon runs the stack.
+    pub(crate) conn: Option<Connection>,
     pub(crate) snap: Snapshot,
 }
 
@@ -328,23 +264,4 @@ impl Looked {
         };
         Ok((self.stack, Asker::new(conn, ctx, mode)))
     }
-}
-
-/// The stack, a connection to its daemon that watches for Ctrl-C, and the snapshot, for a verb that needs it
-/// running.
-pub(crate) fn open(
-    ctx: &Ctx<'_>,
-    mode: &Mode,
-    what: &str,
-    names: &[String],
-) -> Result<(Stack, Asker, Snapshot), Diagnostic> {
-    let stack = Stack::find(ctx, mode)?;
-    let Some(conn) = stack.open(mode.timeout)? else {
-        // Go reads doze.hcl and checks the names before it finds the daemon down: a typo is exit 4, a broken
-        // config exit 5, and only then "not running" (exit 7).
-        stack::check_offline(&stack, &stack::unique(names))?;
-        return Err(stack::down(what));
-    };
-    let snap = stack::snapshot(&conn)?;
-    Ok((stack, Asker::new(conn, ctx, mode), snap))
 }

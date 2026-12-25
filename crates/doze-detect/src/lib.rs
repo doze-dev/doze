@@ -14,7 +14,6 @@
 
 mod compose;
 mod container;
-mod dotenv;
 mod expr;
 mod files;
 mod free;
@@ -28,7 +27,6 @@ mod yaml;
 
 pub use compose::compose_blocks;
 pub use container::Container;
-pub use dotenv::dotenv;
 pub use files::{make_targets, slug};
 pub use free::{free_name, free_port};
 pub use go::requires;
@@ -272,7 +270,7 @@ impl<'a> Scan<'a> {
     fn database(&self, dir: &Path, containers: &[Container]) -> Option<&'static str> {
         for file in [".env", ".env.example"] {
             let text = files::read_small(&dir.join(file)).unwrap_or_default();
-            let vars = dotenv(&text);
+            let vars = doze_os::dotenv::parse(&text);
             let Some((scheme, _)) = vars.get("DATABASE_URL").and_then(|v| v.split_once(':')) else {
                 continue;
             };

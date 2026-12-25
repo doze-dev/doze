@@ -63,7 +63,7 @@ pub fn side(e: &EngineState) -> Vec<SideItem> {
             pane,
             title: pane.title(),
             count: match pane {
-                Pane::Containers => Some(e.containers.len()),
+                Pane::Containers => Some(super::Census::of(e).all),
                 Pane::Images => Some(e.images.len()),
                 Pane::Volumes => Some(e.volumes.len()),
                 Pane::Engine => None,
@@ -146,7 +146,7 @@ pub fn containers(e: &EngineState, all: bool, now_ms: u64) -> ListPage {
         },
     );
     ListPage {
-        summary: list::summary(&e.containers).plain(),
+        summary: super::Census::of(e).summary(),
         groups: groups
             .iter()
             .map(|g| ListGroup {

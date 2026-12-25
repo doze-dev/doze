@@ -2,7 +2,7 @@
 //! this project reaches it. Only the daemon that runs it knows, so the loader asks through [`Shares`], as it asks
 //! [`crate::Modules`] about a module. The shape pass asks nobody.
 
-use crate::shared_settings::SharedContainer;
+use crate::shared_settings::{SharedContainer, valid_name};
 
 /// The project that asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,16 +65,29 @@ impl Differs {
         )
     }
 
-    /// Both ways out of it.
+    /// Both ways out of it, for the project `stack` that asks for `name`: the name it is given to write is its own,
+    /// never the one that clashes.
     #[must_use]
-    pub fn fix(&self) -> String {
+    pub fn fix(&self, name: &str, stack: &str) -> String {
         let theirs = match self.projects.as_slice() {
             [one] => format!("as {one} has them"),
             _ => "as they have them".to_owned(),
         };
         format!(
-            "write the settings {theirs}, or give this one a name of its own, as in shared_name = \"analytics\""
+            "write the settings {theirs}, or give this one a name of its own, as in shared_name = {:?}",
+            own_name(name, stack)
         )
+    }
+}
+
+/// A name for `stack`'s own container in place of the shared `name`: `shop-postgres-18`, or `<name>` when the two make
+/// none.
+fn own_name(name: &str, stack: &str) -> String {
+    let own = format!("{stack}-{name}").to_lowercase();
+    if valid_name(&own) {
+        own
+    } else {
+        "<name>".to_owned()
     }
 }
 

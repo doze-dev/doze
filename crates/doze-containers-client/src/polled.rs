@@ -6,6 +6,7 @@
 
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
@@ -18,18 +19,56 @@ const BOUND: Timespec = Timespec {
 
 /// See the module documentation.
 #[derive(Debug)]
-pub(crate) struct Polled(pub(crate) UnixStream);
+pub(crate) struct Polled {
+    stream: UnixStream,
+    /// How long one read waits for a byte before it fails; `None`: for as long as the peer is there.
+    limit: Option<Duration>,
+    /// When a read that has had nothing gives up; `None`: never.
+    pub(crate) until: Option<Instant>,
+}
+
+impl Polled {
+    pub(crate) fn new(stream: UnixStream, limit: Option<Duration>) -> Self {
+        Self {
+            stream,
+            limit,
+            until: None,
+        }
+    }
+
+    /// How long the next `poll` of a read begun at `from` waits; an error once its limit or `until` has passed.
+    fn wait(&self, from: Instant) -> io::Result<Timespec> {
+        let late = |why: String| Err(io::Error::new(io::ErrorKind::TimedOut, why));
+        let limit = self.limit.map(|l| l.saturating_sub(from.elapsed()));
+        if let (Some(limit), Some(Duration::ZERO)) = (self.limit, limit) {
+            return late(format!("it said nothing for {limit:?}"));
+        }
+        let until = self.until;
+        let until = until.map(|u| u.saturating_duration_since(Instant::now()));
+        if until == Some(Duration::ZERO) {
+            return late("no answer in time".into());
+        }
+        let left = limit.into_iter().chain(until).min();
+        let left = left.filter(|l| l.as_secs() < 1);
+        Ok(left.map_or(BOUND, |l| Timespec {
+            tv_sec: 0,
+            tv_nsec: l.subsec_nanos().into(),
+        }))
+    }
+}
 
 impl Read for Polled {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let from = Instant::now();
         loop {
-            let mut fds = [PollFd::new(&self.0, PollFlags::IN)];
-            match poll(&mut fds, Some(&BOUND)) {
+            let bound = self.wait(from)?;
+            let mut fds = [PollFd::new(&self.stream, PollFlags::IN)];
+            match poll(&mut fds, Some(&bound)) {
                 Ok(0) | Err(rustix::io::Errno::INTR) => continue,
                 Ok(_) => {}
                 Err(e) => return Err(e.into()),
             }
-            match self.0.read(buf) {
+            match self.stream.read(buf) {
                 Err(e)
                     if matches!(
                         e.kind(),

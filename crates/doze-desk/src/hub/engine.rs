@@ -124,6 +124,9 @@ impl Hub {
             .collect();
         // A fixed state (a board) may say it itself.
         e.stack_off.extend(off);
+        if e.shared.is_empty() {
+            e.shared = self.shared_counted();
+        }
         e
     }
 

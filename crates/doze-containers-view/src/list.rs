@@ -188,7 +188,12 @@ pub fn awake<'a>(items: impl IntoIterator<Item = &'a ContainerView>) -> usize {
 /// so no two places disagree: the list's summary, the status line, the live view's line and `dzc`'s footer.
 #[must_use]
 pub fn counts(items: &[ContainerView]) -> Vec<String> {
-    let by = statuses(items);
+    counts_said(&statuses(items))
+}
+
+/// [`counts`] of what [`statuses`] says: the app counts containers that the engine does not hold too.
+#[must_use]
+pub fn counts_said(by: &[(Status, usize)]) -> Vec<String> {
     Status::ALL
         .into_iter()
         .filter_map(|s| {
@@ -267,15 +272,21 @@ pub fn statuses(items: &[ContainerView]) -> Vec<(Status, usize)> {
 #[must_use]
 pub fn summary(items: &[ContainerView]) -> Line {
     let mut parts = counts(items);
-    let held: u64 = items
-        .iter()
-        .filter(|c| container::is_awake(c))
-        .filter_map(|c| c.memory_bytes)
-        .sum();
+    let held = held_now(items);
     if held > 0 {
         parts.push(self::held(held));
     }
     Line::new().span(Tone::Dim, parts.join(" · "))
+}
+
+/// What the awake ones of `items` hold.
+#[must_use]
+pub fn held_now(items: &[ContainerView]) -> u64 {
+    items
+        .iter()
+        .filter(|c| container::is_awake(c))
+        .filter_map(|c| c.memory_bytes)
+        .sum()
 }
 
 #[cfg(test)]

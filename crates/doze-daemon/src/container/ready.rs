@@ -59,9 +59,19 @@ impl Readiness for ContainerPlanner {
             until: Instant::now() + self.want.ready_timeout.unwrap_or(ENGINES_OWN) + PATIENCE,
             over: over.clone(),
         };
+        let (first, block) = (self.first.clone(), self.want.block.clone());
         Box::pin(async move {
             let _over = Over(over);
-            tokio::task::spawn_blocking(move || wait.run())
+            let run = move || {
+                let said = wait.run();
+                if said.is_ok()
+                    && let Err(e) = first.settle()
+                {
+                    crate::say::say(format_args!("container {block}: {e}"));
+                }
+                said
+            };
+            tokio::task::spawn_blocking(run)
                 .await
                 .unwrap_or_else(|e| Err(NotReady::Broken(e.to_string())))
         })

@@ -434,7 +434,7 @@ fn two_blocks_of_one_name_have_the_same_settings() {
     let other = twin.replace("PASSWORD = \"hunter2x\"", "PASSWORD = \"hunter3x\"");
     assert_eq!(
         refused(&format!("{DB}{other}")),
-        "8:1 | container \"twin\": container \"db\" uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs | write the settings as container \"db\" has them, or give this one a name of its own, as in shared_name = \"analytics\""
+        "8:1 | container \"twin\": container \"db\" uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs | write the settings as container \"db\" has them, or give this one a name of its own, as in shared_name = \"market-postgres-18\""
     );
 }
 
@@ -458,11 +458,11 @@ fn why_it_cannot_be_had_is_said_at_the_block() {
     };
     assert_eq!(
         refuse(differs(&["market"], &["POSTGRES_PASSWORD"])),
-        "1:1 | container \"db\": market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs | write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\""
+        "1:1 | container \"db\": market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs | write the settings as market has them, or give this one a name of its own, as in shared_name = \"market-postgres-18\""
     );
     assert_eq!(
         refuse(differs(&["blog", "market", "shop"], &["image", "port"])),
-        "1:1 | container \"db\": blog, market and shop use the shared container \"postgres-18\" with other settings: image and port differ | write the settings as they have them, or give this one a name of its own, as in shared_name = \"analytics\""
+        "1:1 | container \"db\": blog, market and shop use the shared container \"postgres-18\" with other settings: image and port differ | write the settings as they have them, or give this one a name of its own, as in shared_name = \"market-postgres-18\""
     );
 }
 

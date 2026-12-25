@@ -15,12 +15,6 @@ doze-engine = { path = ".." }
 [workspace]
 
 [[bin]]
-name = "fuzz_env"
-path = "fuzz_targets/fuzz_env.rs"
-test = false
-doc = false
-
-[[bin]]
 name = "fuzz_glob"
 path = "fuzz_targets/fuzz_glob.rs"
 test = false

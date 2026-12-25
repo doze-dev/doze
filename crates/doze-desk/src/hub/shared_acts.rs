@@ -5,9 +5,11 @@ use doze_control::{Connection, Verb};
 use doze_projects::StackKey;
 
 use super::Hub;
+use super::keeper::Asked;
 use crate::error::Error;
 use crate::shared::{self, Differs, SharedAct, Turned};
 use crate::stack::lock;
+use crate::view::StackView;
 
 /// What the plan says of a container that is shared now (or shared under another name), or is the stack's own again:
 /// its data does not come along.
@@ -32,12 +34,24 @@ impl Hub {
         })
     }
 
+    /// Each of them as the counts take it.
+    pub(super) fn shared_counted(&self) -> Vec<crate::containers::Counted> {
+        shared::all(shared::Seen {
+            owner: self.sharing().as_ref(),
+            stacks: &self.stacks(),
+            // Who uses one changes no count: no folder is looked for.
+            folder: &|_| false,
+        })
+        .iter()
+        .map(shared::counted)
+        .collect()
+    }
+
     /// Sleeps, wakes, restarts, turns off or on, resets or deletes the shared container `open` (its key), for every
     /// stack: the op of that name (`sleep`, `wake`, `restart`, `off`, `on`, `reset`; `remove` with `wipe`) on its name.
-    pub fn shared_act(&self, open: &str, act: SharedAct) -> Result<(), Error> {
-        let name = shared::name_of(open).unwrap_or(open);
-        let owner = self.sharing().ok_or(Error::Restarting)?;
-        doze_control::shared::container(&owner.instances, name).ok_or(Error::Restarting)?;
+    /// `agreed`: what a person agreed to lose, by [`Hub::shared_reset_plan`]'s names; nothing else is deleted.
+    pub fn shared_act(&self, open: &str, act: SharedAct, agreed: &[String]) -> Result<(), Error> {
+        let (owner, name) = self.shared_owner(open)?;
         let verb = match act {
             SharedAct::Sleep => Some(Verb::Sleep),
             SharedAct::Wake => Some(Verb::Wake),
@@ -48,22 +62,48 @@ impl Hub {
             SharedAct::Delete => None,
         };
         let mut ask = |c: &Connection| match verb {
+            Some(Verb::Reset) => c.reset(name, Some(agreed.to_vec())).map(drop),
             Some(verb) => c.run_verb(verb, name).map(drop),
-            None => c.remove(name, true),
+            None => c.remove_all(name, agreed.to_vec()),
         };
-        match &self.shared.o.keeper {
-            Some(k) => {
-                let twice = !matches!(act, SharedAct::Reset | SharedAct::Delete);
-                k.ask(self.home(), twice, &mut ask)?;
-            }
-            None => ask(&self.live_client(&owner.key)?.dial()?)?,
-        }
+        let deletes = matches!(act, SharedAct::Reset | SharedAct::Delete);
+        self.ask_owner(&owner, !deletes, &mut ask)?;
         match verb {
             Some(verb) if owner.running => self
                 .stack_followed(&owner.key, verb, name)
                 .map_err(Error::NotDone),
             _ => Ok(()),
         }
+    }
+
+    /// What a reset or a delete of the shared container `open` would delete and leave, as its daemon says; a daemon is
+    /// started to look when none runs. One that cannot be reset now is an error: there is nothing to ask.
+    pub fn shared_reset_plan(&self, open: &str) -> Result<doze_display::Reset, Error> {
+        let (owner, name) = self.shared_owner(open)?;
+        let mut plan = None;
+        let asked = self.ask_owner(&owner, true, &mut |c| {
+            plan = Some(c.reset_plan(name)?);
+            Ok(())
+        });
+        let plan = asked.and_then(|()| plan.ok_or(Error::Restarting));
+        super::verbs::resettable(name, plan)
+    }
+
+    /// The daemon's view, and the name `open` has there.
+    fn shared_owner<'a>(&self, open: &'a str) -> Result<(StackView, &'a str), Error> {
+        let name = shared::name_of(open).unwrap_or(open);
+        let owner = self.sharing().ok_or(Error::Restarting)?;
+        doze_control::shared::container(&owner.instances, name).ok_or(Error::Restarting)?;
+        Ok((owner, name))
+    }
+
+    /// Asks that daemon, which the keeper finds or starts.
+    fn ask_owner(&self, owner: &StackView, twice: bool, ask: Asked<'_>) -> Result<(), Error> {
+        match &self.shared.o.keeper {
+            Some(k) => k.ask(self.home(), twice, ask)?,
+            None => ask(&self.reset_client(&owner.key)?.dial()?)?,
+        }
+        Ok(())
     }
 
     /// What restarting the running stack `key` on the doze.hcl on disk would do to the containers it shares: those

@@ -1,10 +1,11 @@
 stack = "compose-another-database"
 
 # compose.yaml has a mysql service
+# `ready` signs this block's user in at each start, so drivers can use its plain url without TLS, but Bun before 1.5 needs ?sslmode=require; another account needs that with any Bun, and ?allowPublicKeyRetrieval=true with mysql2 and mariadb
 container "legacy" {
   image = "mysql:8.4"
   port  = 3306
-  ready = exec("mysqladmin ping -h 127.0.0.1 --silent")
+  ready = exec("mysqladmin ping -h 127.0.0.1 -uroot --password=\"$MYSQL_ROOT_PASSWORD\" --silent")
   url   = "mysql://root:pw@$HOST:$PORT"
 
   env = {

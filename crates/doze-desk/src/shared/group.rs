@@ -8,7 +8,7 @@ use doze_display::{self as words, Look as Word};
 
 use super::Shared;
 use crate::containers::order::{Sort, SortBy};
-use crate::containers::{EngineState, ListGroup, ListPage};
+use crate::containers::{Counted, EngineState, ListGroup, ListPage};
 use crate::overview::{Look, Row, and_list};
 
 /// The group's key and its title.
@@ -25,6 +25,20 @@ fn status(l: Word) -> Option<Status> {
         Word::Unknown => return None,
         _ => Status::Asleep,
     })
+}
+
+/// It as the counts take it (`crate::containers::Census`): what its row says.
+#[must_use]
+pub fn counted(s: &Shared) -> Counted {
+    let v = s.words();
+    Counted {
+        status: status(words::look(&v)),
+        held: if words::awake_now(&v) {
+            u64::try_from(s.view.ram).unwrap_or(0)
+        } else {
+            0
+        },
+    }
 }
 
 /// When the engine made it, in ms; `None` while it holds none yet.
