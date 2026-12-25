@@ -257,7 +257,8 @@ What a project's own daemon does with a shared container (`share/using.rs`, `ren
 was told as it read doze.hcl, because its apps were wired with that.
 
 - **Reading doze.hcl** joins each one, by name and settings. `doze up` asks the same before it stops the daemon that runs
-  (`shares.rs`), changing nothing and starting nothing for it. When somebody else joins with other settings in between, the
+  (`shares.rs`), changing nothing and starting nothing for it. A join that has to wait, for a container that stops or an
+  image that is fetched, is said in the log every 3 s: `doze up` gives up a daemon that says nothing for 10. When somebody else joins with other settings in between, the
   project starts all the same; that container is not available, with the reason, and is asked for again at each start of
   what needs it.
 - **Settings are said once**, at that start. Afterwards the project asks for the container as it is, so it goes on when

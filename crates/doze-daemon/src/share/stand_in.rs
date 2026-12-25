@@ -28,6 +28,8 @@ pub(super) struct State {
     pub differs: bool,
     /// The project is not on the record.
     pub forgot: bool,
+    /// How long a `share.join` takes.
+    pub joins_in: Duration,
     /// The container runs, and is not ready in its time.
     pub late: bool,
     /// Why the container cannot be had.
@@ -189,6 +191,10 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
         s.asked.push(format!("{}{settings}{check}", op.as_str()));
         // Written as the real one writes it: a link to a folder is that folder.
         s.project = crate::share::project::who(&ask.project).unwrap();
+    }
+    if op == Op::ShareJoin {
+        let takes = state.lock().unwrap().joins_in;
+        tokio::time::sleep(takes).await;
     }
     while op == Op::ShareReady && state.lock().unwrap().shut {
         tokio::time::sleep(Duration::from_millis(10)).await;

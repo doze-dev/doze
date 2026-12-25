@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+use crate::share::stand_in::{NAME, StandIn};
 use doze_os::local_async::Listener;
 
 /// Its folder is short: a socket's path has to fit in 103 bytes.
@@ -25,5 +26,37 @@ async fn the_next_one_is_found_however_late_it_comes() {
     let _next = Listener::bind(&socket).unwrap();
     let found = tokio::time::timeout(LATER + Duration::from_secs(1), needed).await;
     assert!(found.is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The container of a join stops first, for as long as that takes. A start of the project waits for that, and whoever waits
+/// for the start reads why: a daemon that says nothing for 10 s is given up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_join_that_takes_its_time_says_so() {
+    let dir = folder("j");
+    let hidden = Hidden::of(&dir, dir.join("no-such-doze"), "dev");
+    let there = StandIn::at(&hidden.run.socket());
+    let ask = ShareAsk {
+        project: ShareProject {
+            name: "shop".into(),
+            dir: std::env::temp_dir().to_string_lossy().into_owned(),
+        },
+        name: NAME.into(),
+        ..ShareAsk::default()
+    };
+    for (takes, lines) in [(0, 0), (7, 2)] {
+        there.now().joins_in = Duration::from_secs(takes);
+        let (hidden, ask) = (hidden.clone(), ask.clone());
+        let said = tokio::task::spawn_blocking(move || {
+            let said = std::sync::Mutex::new(Vec::new());
+            let says = |line: &str| said.lock().unwrap().push(line.to_owned());
+            hidden.join_saying(&ask, says).unwrap();
+            said.into_inner().unwrap()
+        });
+        let said = said.await.unwrap();
+        assert_eq!(said.len(), lines, "{said:?}");
+        assert!(said.iter().all(|l| l.contains(NAME)), "{said:?}");
+    }
+    drop(there);
     let _ = std::fs::remove_dir_all(&dir);
 }

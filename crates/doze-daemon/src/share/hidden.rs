@@ -13,6 +13,7 @@ use doze_control::{
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::Notify;
@@ -20,7 +21,7 @@ use tokio::sync::Notify;
 /// How long one waits for another that is starting it, or for one that is stopping to be gone: past what either takes
 /// when all is well (a whole stop is 130 s at most).
 const TURN: Duration = Duration::from_secs(180);
-/// How often the wait is said: whoever starts this stack's daemon takes one that writes nothing for 10 s for hung.
+/// How often a wait is said: whoever starts this stack's daemon takes one that writes nothing for 10 s for hung.
 const SAY_EVERY: Duration = Duration::from_secs(3);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 /// How long a check waits for one that starts or ends: it may be stopping what a killed one left (15 s).
@@ -114,12 +115,28 @@ impl Hidden {
 
     /// `share.join` with what `ask` says, asked of the next daemon when the one that was asked is ending or gone. Blocks.
     pub(crate) fn join(&self, ask: &ShareAsk) -> Result<ShareAnswer, String> {
+        self.join_saying(ask, say)
+    }
+
+    /// The same, each line of the wait given to `says`. It answers when a container that changes was stopped, which takes as
+    /// long as that one has to end, and its image fetched.
+    fn join_saying(
+        &self,
+        ask: &ShareAsk,
+        says: impl Fn(&str) + Send + Sync,
+    ) -> Result<ShareAnswer, String> {
+        let waits = format!(
+            "waiting for the shared {}: the daemon that runs it is making it ready for this project",
+            ask.name
+        );
         let ask = ShareAsk {
             opens_engine: self.opens_engine(),
             ..ask.clone()
         };
-        self.ask(true, |c| c.share_ask(Op::ShareJoin, ask.clone()))
-            .map_err(|e| said(&e))
+        self.ask(true, |c| {
+            aloud(&waits, &says, || c.share_ask(Op::ShareJoin, ask.clone()))
+        })
+        .map_err(|e| said(&e))
     }
 
     /// Whether this process may open the socket of the containers engine that daemon uses.
@@ -129,8 +146,13 @@ impl Hidden {
 
     /// `share.keep`: `project` uses `names` and no other, asked as [`Hidden::join`]. Blocks.
     pub(super) fn keep(&self, project: &ShareProject, names: &[String]) -> Result<(), String> {
-        self.ask(true, |c| c.share_keep(project.clone(), names.to_vec()))
-            .map_err(|e| said(&e))
+        let waits = "waiting for the daemon that runs them to hear which ones this project uses";
+        self.ask(true, |c| {
+            aloud(waits, &say, || {
+                c.share_keep(project.clone(), names.to_vec())
+            })
+        })
+        .map_err(|e| said(&e))
     }
 
     /// See [`ask_daemon`].
@@ -416,6 +438,21 @@ impl Turn {
         std::thread::sleep(LOOK_EVERY);
         Ok(())
     }
+}
+
+/// What `ask` answers, with `waits` given to `says` every [`SAY_EVERY`] until it does.
+fn aloud<T>(waits: &str, says: &(impl Fn(&str) + Sync), ask: impl FnOnce() -> T) -> T {
+    let (answered, over) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        s.spawn(move || {
+            while over.recv_timeout(SAY_EVERY) == Err(RecvTimeoutError::Timeout) {
+                says(waits);
+            }
+        });
+        let answer = ask();
+        drop(answered);
+        answer
+    })
 }
 
 /// `f` on a thread of its own: it may wait minutes for another process, and the daemon has four threads for blocking
