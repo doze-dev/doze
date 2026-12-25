@@ -46,6 +46,8 @@ pub struct Differs {
     pub settings: Vec<String>,
     /// Of those projects, the ones that have no doze.hcl to look into, a sentence each.
     pub unwritten: Vec<String>,
+    /// The volumes it would lose sight of with these settings ([`crate::unseen`]).
+    pub unseen: Vec<crate::Unseen>,
 }
 
 impl Differs {
@@ -69,6 +71,12 @@ impl Differs {
             .chain(self.unwritten.iter().cloned())
             .collect::<Vec<_>>()
             .join("; ")
+    }
+
+    /// What the change costs, whoever agrees to it.
+    #[must_use]
+    pub fn costs(&self) -> String {
+        crate::unseen::costs(&self.unseen)
     }
 
     /// Both ways out of it, for the project `stack` that asks for `name`: the name it is given to write is its own,
@@ -114,7 +122,7 @@ fn own_name(name: &str, stack: &str) -> String {
 }
 
 /// `a`, `a and b`, `a, b and c`.
-fn listed(all: &[String]) -> String {
+pub(crate) fn listed(all: &[String]) -> String {
     match all.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
         _ => all.concat(),

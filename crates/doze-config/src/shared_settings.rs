@@ -105,6 +105,14 @@ impl SharedSettings {
         self.port
     }
 
+    /// The volumes that `other` does not name, each with its path.
+    #[must_use]
+    pub fn volumes_not_in(&self, other: &SharedSettings) -> Vec<(String, String)> {
+        let named = |v: &&Volume| other.container.volumes.iter().any(|o| o.name == v.name);
+        let mine = self.container.volumes.iter().filter(|v| !named(v));
+        mine.map(|v| (v.name.clone(), v.path.clone())).collect()
+    }
+
     /// The settings that are not the same in `other`, by the names doze.hcl gives them, a variable of `env` by its own
     /// (`port`, `volume "data"`, `POSTGRES_PASSWORD`); empty when the two are the same.
     #[must_use]

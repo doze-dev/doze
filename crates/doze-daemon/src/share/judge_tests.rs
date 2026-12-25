@@ -1,5 +1,5 @@
 //! The table of `judge.rs`, row by row, and each taken back.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use super::*;
 use crate::share::fake::{SECRET, settings};
@@ -18,7 +18,8 @@ fn wants(project: &str, image: &str) -> Wanted {
         name: NAME.into(),
         settings: Some(serde_json::from_value(settings(image, 5000)).unwrap()),
         project: p(project),
-        change: false,
+        change: Agreed::No,
+        unseen: Vec::new(),
     }
 }
 
@@ -35,22 +36,22 @@ fn used_by(users: &Users) -> Vec<&str> {
 /// agreed to the rest.
 #[test]
 fn a_port_moves_when_nobody_else_was_told_it() {
-    let at = |project: &str, port: u16, change: bool| Wanted {
+    let at = |project: &str, port: u16, change: Agreed| Wanted {
         settings: Some(serde_json::from_value(settings("db:1", port)).unwrap()),
         change,
         ..wants(project, "db:1")
     };
     for (others, moves) in [(false, true), (true, false)] {
         let mut users = Users::new();
-        asks(&mut users, &at("shop", 5000, false)).unwrap();
+        asks(&mut users, &at("shop", 5000, Agreed::No)).unwrap();
         if others {
-            asks(&mut users, &at("blog", 5000, false)).unwrap();
+            asks(&mut users, &at("blog", 5000, Agreed::No)).unwrap();
         }
         let s = users.get_mut(NAME).unwrap();
         (s.port, s.named) = (Some(5000), Some(5000));
         s.by_port = [p("shop").dir].into();
         let before = users.clone();
-        let w = at("shop", 6000, true);
+        let w = at("shop", 6000, Agreed::Any);
         let did = asks(&mut users, &w).unwrap();
         let told = (users[NAME].port, users[NAME].named);
         assert_eq!(told == (None, None), moves, "{told:?}");
@@ -61,7 +62,7 @@ fn a_port_moves_when_nobody_else_was_told_it() {
         asks(
             &mut users,
             &Wanted {
-                change: true,
+                change: Agreed::Any,
                 ..wants("shop", "db:2")
             },
         )
@@ -81,6 +82,7 @@ fn each_row_of_the_table_and_back() {
             "db:2",
             Verdict::Change {
                 joined: false,
+                others: false,
                 was: Box::new(Was {
                     settings: wants("shop", "db:1").settings.unwrap().into(),
                     port: None,
@@ -96,6 +98,7 @@ fn each_row_of_the_table_and_back() {
             Verdict::Differs(ShareDiffers {
                 projects: vec![p("shop")],
                 settings: vec!["image".into()],
+                unseen: vec![],
             }),
         ),
     ];
@@ -114,7 +117,7 @@ fn each_row_of_the_table_and_back() {
     assert_eq!(used_by(&users), ["shop", "blog"]);
     // A person agreed. The other's file has the old settings, so its next ask is refused, until it has them too.
     let agreed = Wanted {
-        change: true,
+        change: Agreed::Any,
         ..wants("wiki", "db:3")
     };
     let did = asks(&mut users, &agreed).unwrap();
@@ -167,7 +170,7 @@ fn settings_nobody_can_read_are_put_right_by_one_alone_or_a_person() {
     assert!(matches!(no, Not::Read(_)), "{no:?}");
     assert_eq!(users, before);
     let agreed = Wanted {
-        change: true,
+        change: Agreed::Any,
         ..wants("blog", "db:1")
     };
     for w in [wants("shop", "db:1"), agreed] {
@@ -210,6 +213,7 @@ fn names_alone_tell_them_apart_and_no_value_is_said() {
     let differs = ShareDiffers {
         projects: vec![p("shop")],
         settings: vec!["PASSWORD".into()],
+        unseen: vec![],
     };
     assert_eq!(did, Verdict::Differs(differs.clone()));
     let words = words::differs(NAME, &differs, &w.project);
@@ -230,4 +234,54 @@ fn one_that_joins_while_it_is_shut_is_not_waited_for() {
     asks(&mut users, &wants("blog", "db:1")).unwrap();
     let quiet = &users[NAME].shut.as_ref().unwrap().quiet;
     assert_eq!(quiet.iter().collect::<Vec<_>>(), ["/code/blog"]);
+}
+
+/// A yes covers what the person was shown, and nobody and nothing besides.
+#[test]
+fn a_yes_covers_what_was_shown_and_no_more() {
+    let volume = |name: &str| UnseenVolume {
+        volume: format!("shared.db.{name}"),
+        name: name.into(),
+        path: "/data".into(),
+    };
+    let mut users = Users::new();
+    for project in ["shop", "blog"] {
+        asks(&mut users, &wants(project, "db:1")).unwrap();
+    }
+    let lost = Wanted {
+        unseen: vec![volume("data")],
+        ..wants("wiki", "db:2")
+    };
+    let Verdict::Differs(shown) = asks(&mut users, &lost).unwrap() else {
+        panic!("others use it");
+    };
+    assert_eq!(shown.unseen, [volume("data")]);
+    let with = |shown: &ShareDiffers| Wanted {
+        change: Agreed::To(shown.clone()),
+        ..lost.clone()
+    };
+    let less = [
+        ShareDiffers {
+            projects: vec![p("shop")],
+            ..shown.clone()
+        },
+        ShareDiffers {
+            settings: vec!["env".into()],
+            ..shown.clone()
+        },
+        ShareDiffers {
+            unseen: vec![volume("other")],
+            ..shown.clone()
+        },
+    ];
+    for less in less {
+        let before = users.clone();
+        let again = asks(&mut users, &with(&less)).unwrap();
+        assert_eq!(again, Verdict::Differs(shown.clone()));
+        assert_eq!(users, before);
+    }
+    // One of them went meanwhile: that is less than was shown.
+    users.get_mut(NAME).unwrap().projects.remove(1);
+    let did = asks(&mut users, &with(&shown)).unwrap();
+    assert!(matches!(did, Verdict::Change { others: true, .. }));
 }

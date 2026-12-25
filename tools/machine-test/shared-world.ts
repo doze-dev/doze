@@ -168,7 +168,7 @@ export class World {
     for (const m of this.members.values()) {
       const name = shareName(m.db);
       if (!m.up || !name) continue;
-      const sql = new Bun.SQL(`postgres://postgres:${SECRET}@127.0.0.1:${this.port(name)}/${m.name}?sslmode=disable`, { max: 1, connectionTimeout: 20 });
+      const sql = new Bun.SQL(`postgres://postgres:${SECRET}@127.0.0.1:${this.port(name)}/${m.db.database ?? m.name}?sslmode=disable`, { max: 1, connectionTimeout: 20 });
       const got = await sql`SELECT count(*)::int AS n FROM rows`.then((r) => `${r[0].n} rows`, String);
       await sql.end().catch(() => {});
       said.push(`${m.name} in ${name}, from here: ${got}`);

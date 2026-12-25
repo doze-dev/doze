@@ -82,11 +82,29 @@ By name and settings, as one table (`share/judge.rs`):
 | nothing | any | | it is made |
 | the name | the same | | it is this project's too |
 | the name | others | no | it is made again with these, at the same port unless that is what changed, its volumes kept |
-| the name | others | yes | refused (`differs`): which projects, which settings, and both ways out. Nothing is stopped |
-| the name | others | yes, and a person agreed (`change`) | it is made again for all. The others run on; their next start is refused until their files match |
-| the name | cannot be read | no, or a person agreed | it is made again with this project's, at the same port, its volumes kept |
+| the name | others | yes | refused (`differs`): which projects, which settings, which data would not be used any more, and both ways out. Nothing is stopped |
+| the name | others | yes, and a person agreed to all of that (`change`) | it is made again for all. The others run on; their next start is refused until their files match |
+| the name | cannot be read | no, or a person agreed to whatever it is | it is made again with this project's, at the same port, its volumes kept |
 | the name | cannot be read | yes, or none said | refused, with a sentence: it is not available |
 | the name | none said | | as it is now, for a project that uses it; else refused (`not_a_user`) |
+
+**A yes covers what the person was shown.** The ask carries it (`agreed`: the `differs` of the refusal), and one more
+project by its folder, one more setting or one more volume is refused again, with what there is now: `doze up` at a terminal
+asks again. `--change-shared` in a script has shown nothing, and covers whatever it is.
+
+**What others use is changed last.** The new image is fetched first, however long that takes, and nobody waits for it: the
+name's turn is let go meanwhile, and what the ask gets is judged anew after it, for somebody may have come, or have changed
+it. Then its volumes are made. Only then is the record written and the container stopped. When the image or a volume cannot be
+had, the record, the container and the other projects are as they were, and who asked is told why. A daemon that is killed
+before the record is written has changed nothing; one killed after it finds the image there. A container of one project
+alone is changed at once, and its image is fetched as it starts: a mistake in it is that project's own.
+
+**Data that a change leaves behind** (`container/unseen.rs`, the one place that works it out from the container there is and
+the new settings): a volume with a name that the new settings do not name, and an unnamed one of the image where they mount
+something now. Nothing is deleted. The refusal, the question, the dry run, `--json` (`unseen`) and the app all say that the
+container "starts without what is in" it. A project that is the only one, and a stack for its own containers, is not asked:
+`doze up` says it as a warning, with what to write to have the data back. With the old settings back it is: a named volume by its name, an
+unnamed one by the note that doze keeps (`container/kept.rs`) until a reset deletes both.
 
 `check` asks what would be said, and writes nothing. It is the same function, so the two answers cannot differ. With no
 daemon running, `share::judge_on_disk` gives it from the record, under the lock a daemon would hold: asking starts nothing.
@@ -100,7 +118,7 @@ A new one is added in this order, one at a time for each name:
 3. Its front opens. Nobody else's is closed or bound again.
 4. The container is made, and woken when a project wants to use it.
 
-A step that fails takes back what the steps before it did, and a change that fails leaves the container as it was. A
+A step that fails takes back what the steps before it did. A
 daemon that stops after step 1 finishes at its next start, before it answers anybody.
 
 ## Its port
@@ -191,8 +209,8 @@ once for each holder, and again when somebody asks. Each ask is a try too, so no
 of them has its numbers from the status: `conns`, the open connections, and `used_by`, the projects.
 
 - **`remove`** is refused while a project uses it (`in_use`, with who). The container goes, and its volumes stay: the next
-  one of the name has them again. The answer names them. A container that had none is gone with all that was in it, and the
-  answer says so. A project whose folder has no doze.hcl is no reason when a person let go of it (`release`).
+  one of the name has them again, the unnamed ones of its image too, which are written down before the container goes. The
+  answer names them all. A container that had none is gone with all that was in it, and the answer says so. A project whose folder has no doze.hcl is no reason when a person let go of it (`release`).
 - **`reset`** deletes everything in it and keeps its name, settings, port and projects. It is the reset of any container
   (`crate::reset_note`, `crate::wipe`): `resetplan` says what goes, and nothing goes that the person did not agree to by
   name; what is to go is written down first, and a daemon that starts finishes one that was cut short before anything can
