@@ -48,6 +48,9 @@ pub struct Stopped {
     /// Leftovers removed (a socket, a pid file). Not in Go's result; left out when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cleared: Vec<String>,
+    /// The containers this project shares with others, which were left as they are; left out when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shared: Vec<String>,
 }
 
 impl Stopped {
@@ -58,6 +61,9 @@ impl Stopped {
         }
         if self.stopped {
             out.push_str(&format!("{} doze stopped\n", p.ok("✓")));
+            if let Some(left) = crate::shared::left(&self.shared) {
+                out.push_str(&format!("  {}\n", p.dim(&left)));
+            }
         } else {
             out.push_str(&format!("{}\n", p.dim("doze is not running")));
         }
@@ -96,9 +102,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
     if a.dry_run {
         return Ok(Done::ok(View::Plan(plan(&stack, &found)?)));
     }
-    if !matches!(found, Found::Unknown | Found::Held(_)) {
-        remember(ctx, notices, &stack);
-    }
+    let shared = match found {
+        Found::Unknown | Found::Held(_) => Vec::new(),
+        Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack),
+    };
     let stopped = match found {
         Found::Unknown => return Err(unknown()),
         Found::Held(who) => return Err(held(&who)),
@@ -127,7 +134,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
         }
     };
     let cleared = clear(&leftovers(&stack.key));
-    Ok(Done::ok(View::Stopped(Stopped { stopped, cleared })))
+    Ok(Done::ok(View::Stopped(Stopped {
+        stopped,
+        cleared,
+        shared,
+    })))
 }
 
 fn decide(stack: &Stack) -> Result<Found, Diagnostic> {
@@ -228,8 +239,8 @@ fn unknown() -> Diagnostic {
 
 /// What was awake, remembered first so the next `up` can offer it (Go `rememberDown`). A config that does not load
 /// does not keep the stack from stopping (Go exited 5 and left running the stack the user asked to stop): a warning
-/// names the config's error, and nothing is remembered.
-fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) {
+/// names the config's error, and nothing is remembered. The shared containers of doze.hcl, by their names.
+fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) -> Vec<String> {
     let cfg = match stack.loader.shape(&stack.project) {
         Ok(cfg) => cfg,
         Err(d) => {
@@ -237,12 +248,14 @@ fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) {
                 "doze.hcl does not load ({}); down goes on, and what was awake is not remembered for the next up",
                 d.message
             ));
-            return;
+            return Vec::new();
         }
     };
     let snap = stack.read().ok().flatten().and_then(|c| c.snapshot().ok());
     let dir = crate::cmd::remember::record_dir(&cfg, stack.key.dir());
     crate::cmd::remember::remember_down(ctx, notices, (&cfg, &dir), snap.as_ref());
+    let shared = cfg.instances.iter().filter_map(|i| i.shared());
+    crate::stack::unique(&shared.map(|s| s.name.clone()).collect::<Vec<_>>())
 }
 
 /// SIGTERM to exactly `pid`, then wait for it to go. False: the pid was not ours to signal after all (another user's,

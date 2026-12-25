@@ -1,0 +1,171 @@
+//! Every state the owner's daemon can say of a shared container, and what a stack that uses it says then.
+#![allow(clippy::indexing_slicing)]
+
+use super::{Owner, said};
+use crate::{DiffersView, GoDuration, HolderView, InstanceView, Timestamp, words};
+use std::time::{Duration, UNIX_EPOCH};
+
+/// The block's own view, as the project's daemon sends it.
+fn view() -> InstanceView {
+    InstanceView {
+        name: "db".into(),
+        kind: "container".into(),
+        run: "postgres:18".into(),
+        state: "shared".into(),
+        shared: "postgres-18".into(),
+        address: "postgres-18.shared.doze:5432".into(),
+        ..InstanceView::default()
+    }
+}
+
+fn container(state: &str) -> InstanceView {
+    InstanceView {
+        name: "postgres-18".into(),
+        kind: "container".into(),
+        run: "postgres:18".into(),
+        state: state.into(),
+        ram: 64 << 20,
+        cpu: 3.0,
+        ..InstanceView::default()
+    }
+}
+
+/// How the stack's row reads: the word, then what stands beside it.
+fn reads(owner: &[InstanceView]) -> String {
+    reads_of(&view(), owner)
+}
+
+fn reads_of(view: &InstanceView, owner: &[InstanceView]) -> String {
+    let now = UNIX_EPOCH + Duration::from_secs(1_000);
+    let folded = said(
+        view,
+        (!owner.is_empty()).then(|| Owner {
+            instances: owner,
+            idle_timeout: GoDuration::from_std(Duration::from_secs(120)),
+        }),
+    );
+    let snap = words::snapshot(Duration::ZERO, std::slice::from_ref(&folded));
+    let v = &snap.instances[0];
+    assert_eq!(
+        (v.ram, folded.cpu),
+        (0, 0.0),
+        "its memory is not the stack's"
+    );
+    format!(
+        "{} · {}",
+        doze_display::look(v).word(),
+        doze_display::because(v, &snap, now)
+    )
+}
+
+#[test]
+fn a_stack_says_what_the_owner_knows() {
+    let mut busy = container("active");
+    busy.holders = vec![HolderView {
+        kind: "connection".into(),
+        count: 12,
+        ..HolderView::default()
+    }];
+    let mut idle = container("idle");
+    idle.idle_since = Timestamp::from_system_time(UNIX_EPOCH + Duration::from_secs(960));
+    let mut off = container("reaped");
+    off.disabled = true;
+    let mut waits = container("active");
+    waits.waits_for = vec![crate::ShareProject {
+        name: "market".into(),
+        dir: "/code/market".into(),
+    }];
+    let table = [
+        (waits, "waiting · for market to stop its apps"),
+        (container("reaped"), "asleep · wakes on a connection"),
+        (container("booting"), "waking · 5432 does not listen yet"),
+        (busy, "awake · 12 connections, all stacks"),
+        (idle, "dozing · sleeps in 1:20"),
+        (off, "off · turned off in Containers"),
+        (container("crashing"), "crashing · its log says why"),
+        (container("failed"), "failed · its log says why"),
+    ];
+    for (c, want) in table {
+        assert_eq!(reads(std::slice::from_ref(&c)), want, "{}", c.state);
+    }
+}
+
+/// Started without it: why stands on the stack's own view, and is what it says whatever the container does. With none of
+/// its own, the container's error is the one to read.
+#[test]
+fn a_stacks_own_error_stands_before_the_containers() {
+    let why =
+        "market uses the shared container \"postgres-18\" with other settings: command differs";
+    let mut own = view();
+    own.last_error = why.into();
+    let mut failed = container("failed");
+    failed.last_error = "exit status 1".into();
+    let owner = |c: &'static str| {
+        (
+            c,
+            if c == "failed" {
+                failed.clone()
+            } else {
+                container(c)
+            },
+        )
+    };
+    for (state, c) in ["active", "idle", "reaped", "booting", "failed"].map(owner) {
+        let all = std::slice::from_ref(&c);
+        assert_eq!(reads_of(&own, all), format!("refused · {why}"), "{state}");
+        let o = Owner {
+            instances: all,
+            idle_timeout: GoDuration::default(),
+        };
+        assert_eq!(said(&own, Some(o)).last_error, why, "{state}");
+        assert_eq!(said(&view(), Some(o)).last_error, c.last_error, "{state}");
+    }
+    assert_eq!(
+        reads_of(&own, &[]),
+        format!("refused · {why}"),
+        "its daemon is away"
+    );
+}
+
+/// doze's own process for it is away, or has not taken this one up yet.
+#[test]
+fn with_no_owner_it_is_restarting() {
+    let want = "restarting · doze is bringing it back";
+    assert_eq!(reads(&[]), want);
+    let mut other = container("active");
+    other.name = "postgres-17".into();
+    assert_eq!(reads(&[other]), want);
+}
+
+/// Two of one image are two containers: each stack is told of the one it names.
+#[test]
+fn two_of_one_image_are_told_apart_by_name() {
+    let mut analytics = container("active");
+    analytics.name = "analytics".into();
+    let ours = container("reaped");
+    let want = "asleep · wakes on a connection";
+    assert_eq!(reads(&[analytics.clone(), ours.clone()]), want);
+    assert_eq!(reads(&[ours, analytics]), want);
+}
+
+#[test]
+fn a_view_of_its_own_is_left_as_it_was() {
+    let v = InstanceView {
+        ram: 7,
+        state: "active".into(),
+        ..InstanceView::default()
+    };
+    assert_eq!(said(&v, None), v);
+}
+
+/// Additive on the wire: a view of anything else is the bytes it was, and a refusal that no older reader sees.
+#[test]
+fn the_new_fields_are_sent_only_when_set() {
+    let text = serde_json::to_string(&InstanceView::default()).unwrap();
+    assert!(!text.contains("\"shared\""));
+    let text = serde_json::to_string(&crate::Response::default()).unwrap();
+    assert!(!text.contains("differs"));
+    let sent = serde_json::json!({"instance": "db", "name": "postgres-18", "projects": [{"name": "market", "dir": "/code/market"}], "settings": ["memory"]});
+    let d: DiffersView = serde_json::from_value(sent.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&d).unwrap(), sent);
+}

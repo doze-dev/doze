@@ -30,9 +30,7 @@ impl Drop for Home {
 
 impl Home {
     fn new() -> Home {
-        let home = Home(setup::prepare(&[]).0);
-        setup::names_off(&home.0);
-        home
+        Home(setup::prepare(&[]).0)
     }
 
     /// This doze, kept from the machine's names and from its containers engine.

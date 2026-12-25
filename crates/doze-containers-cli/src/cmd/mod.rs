@@ -23,6 +23,7 @@ mod power;
 mod request;
 mod run;
 mod settings;
+mod shared;
 mod sleep;
 mod stacked;
 mod status;
@@ -37,6 +38,7 @@ use crate::Io;
 use crate::args::{Containers, ContainersCmd, EngineCmd};
 use crate::out::{self, Mode, Outcome};
 use doze_containers_view::engine::StopVerb;
+use doze_containers_view::shared::SharedAct;
 use doze_containers_view::{Invocation, Line, problem};
 
 /// One run: its surroundings, how it prints, and the front door it came through.
@@ -117,6 +119,9 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::Start(n)) => verbs::start(x, n),
         Some(ContainersCmd::Stop(s)) => verbs::stop(x, s),
         Some(ContainersCmd::Restart(s)) => verbs::restart(x, s),
+        Some(ContainersCmd::Off(s)) => shared::only(x, SharedAct::Off, s),
+        Some(ContainersCmd::On(s)) => shared::only(x, SharedAct::On, s),
+        Some(ContainersCmd::Reset(s)) => shared::only(x, SharedAct::Reset, s),
         Some(ContainersCmd::Rm(r)) => verbs::rm(x, r),
         Some(ContainersCmd::Pull(p)) => verbs::pull(x, p),
         Some(ContainersCmd::Images) => verbs::images(x),

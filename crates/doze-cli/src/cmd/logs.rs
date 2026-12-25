@@ -8,23 +8,29 @@ use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
+use crate::shared;
 use crate::stack::{self, Stack};
 use crate::stream::{self, Ended};
 use crate::view::View;
-use doze_control::{Connection, LogFrame, LogQuery, Subscription, Timestamp, Topic};
+use doze_control::{
+    Connection, InstanceView, LogFrame, LogQuery, Stream, Subscription, Timestamp, Topic,
+};
 use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::SystemTime;
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Logs) -> Outcome {
     let stack = Stack::find(ctx, mode)?;
     let conn = stack.read()?;
-    let names = names(&stack, conn.as_ref(), &a.names)?;
+    let named = names(&stack, conn.as_ref(), &a.names)?;
+    let names = &named.names;
     // `--since` is positive by its parser (`values::duration`).
     let since = match a.since {
         Some(d) => Some(ctx.now.checked_sub(d).unwrap_or(SystemTime::UNIX_EPOCH)),
         None => None,
     };
-    let page = Page::of(ctx, &names);
+    let page = Page::of(ctx, names);
     if a.follow {
         if a.run != 0 {
             return Err(Diagnostic::new(
@@ -34,12 +40,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Logs) -> Outcome {
             .fix(format!("doze logs --run {} (no -f)", a.run)));
         }
         let conn = conn.ok_or_else(|| stack::down("doze logs -f"))?;
-        let sub = Subscription {
-            names: names.clone(),
-            backlog: a.tail.map_or(0, i64::from),
-            ..Subscription::to(&[Topic::Logs])
-        };
-        return follow(ctx, mode, &conn, &sub, since, &page);
+        let (own, theirs) = named.sources(&ctx.home, a.tail.map_or(0, i64::from))?;
+        return follow(ctx, mode, (&conn, own.as_ref(), theirs), since, &page);
     }
     let q = |instance: &str| LogQuery {
         instance: instance.to_owned(),
@@ -48,10 +50,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Logs) -> Outcome {
         since: since.map_or_else(Timestamp::zero, Timestamp::from_system_time),
     };
     let mut lines: Vec<LogFrame> = Vec::new();
-    for name in &names {
+    for name in names {
         let got = match &conn {
+            _ if named.shared.contains_key(name) => shared_lines(ctx, &named, name, &q(name)),
             Some(c) => c.logs(&q(name)).map_err(|e| stack::daemon_error(&e, None)),
-            None => disk(&stack, &q(name)),
+            None => disk(&doze_logstore::dir_of(stack.key.dir()), &q(name)),
         };
         match got {
             Ok(mut l) => lines.append(&mut l),
@@ -67,37 +70,136 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Logs) -> Outcome {
     })))
 }
 
+/// The services whose lines are asked for.
+#[derive(Debug, Default)]
+struct Named {
+    names: Vec<String>,
+    /// Of these, each that is a shared container, and the name of that: its lines are with the daemon that runs it.
+    shared: BTreeMap<String, String>,
+}
+
+impl Named {
+    fn of(names: Vec<String>, views: &[InstanceView]) -> Named {
+        let shared = views
+            .iter()
+            .filter(|v| !v.shared.is_empty() && names.contains(&v.name))
+            .map(|v| (v.name.clone(), v.shared.clone()))
+            .collect();
+        Named { names, shared }
+    }
+
+    /// What `-f` follows: the stack's own services (`None` when none of them is asked for: a subscription to no name
+    /// is one to all), and the shared ones, where a daemon runs them.
+    fn sources(
+        &self,
+        home: &Path,
+        backlog: i64,
+    ) -> Result<(Option<Subscription>, Option<Theirs>), Diagnostic> {
+        let sub = |names: Vec<String>| {
+            (!names.is_empty()).then(|| Subscription {
+                names,
+                backlog,
+                ..Subscription::to(&[Topic::Logs])
+            })
+        };
+        let is_own = |n: &&String| !self.shared.contains_key(*n);
+        let own = sub(self.names.iter().filter(is_own).cloned().collect());
+        let Some(asked) = sub(self.shared.values().cloned().collect()) else {
+            return Ok((own, None));
+        };
+        let Some(conn) = shared::open(home, stack::READ_TIMEOUT)? else {
+            return Ok((own, None));
+        };
+        let stream = conn
+            .subscribe(&asked)
+            .map_err(|e| stack::daemon_error(&e, None))?;
+        let block = self.shared.iter().map(|(b, s)| (s.clone(), b.clone()));
+        Ok((
+            own,
+            Some(Theirs {
+                stream,
+                block: block.collect(),
+            }),
+        ))
+    }
+}
+
+/// The lines of the shared containers, as they are written.
+pub(crate) struct Theirs {
+    stream: Stream,
+    /// The block of this project that each of them is, by the shared container's name.
+    block: BTreeMap<String, String>,
+}
+
+impl Theirs {
+    /// The next line that is there now, under the block's name.
+    fn next(&self) -> Option<LogFrame> {
+        loop {
+            let mut l = self.stream.frames().try_recv().ok()?.log;
+            if let Some(l) = &mut l
+                && let Some(b) = self.block.get(&l.instance)
+            {
+                l.instance.clone_from(b);
+            }
+            if l.is_some() {
+                return l;
+            }
+        }
+    }
+}
+
+/// The lines of the shared container that the block `name` is, under the block's name: from the daemon that runs it, or
+/// from the files while it does not run.
+fn shared_lines(
+    ctx: &Ctx<'_>,
+    named: &Named,
+    name: &str,
+    q: &LogQuery,
+) -> Result<Vec<LogFrame>, Diagnostic> {
+    let q = LogQuery {
+        instance: named.shared.get(name).cloned().unwrap_or_default(),
+        ..q.clone()
+    };
+    let mut lines = match shared::open(&ctx.home, stack::READ_TIMEOUT)? {
+        Some(c) => c.logs(&q).map_err(|e| stack::daemon_error(&e, None)),
+        None => disk(&shared::logs(&ctx.home), &q),
+    }?;
+    for l in &mut lines {
+        name.clone_into(&mut l.instance);
+    }
+    Ok(lines)
+}
+
 /// The named services (checked against what the stack declares when doze runs it), or every one.
-fn names(
-    stack: &Stack,
-    conn: Option<&Connection>,
-    asked: &[String],
-) -> Result<Vec<String>, Diagnostic> {
+fn names(stack: &Stack, conn: Option<&Connection>, asked: &[String]) -> Result<Named, Diagnostic> {
     match conn {
         Some(c) => {
             let snap = stack::snapshot(c)?;
-            if asked.is_empty() {
-                Ok(stack::declared(&snap).map(|v| v.name.clone()).collect())
+            let names = if asked.is_empty() {
+                stack::declared(&snap).map(|v| v.name.clone()).collect()
             } else {
                 stack::check_names(&snap, asked)?;
-                Ok(asked.to_vec())
-            }
+                asked.to_vec()
+            };
+            Ok(Named::of(names, &snap.instances))
         }
         // With doze down, the names doze.hcl declares (Go's `cfg.Instances`), checked against it.
         None => {
             let all = stack::check_offline(stack, asked)?;
-            Ok(if asked.is_empty() {
+            let names = if asked.is_empty() {
                 all
             } else {
                 asked.to_vec()
-            })
+            };
+            let cfg = stack.loader.shape(&stack.project)?;
+            Ok(Named::of(names, &crate::cmd::declared::views(&cfg)))
         }
     }
 }
 
 /// The lines from the files, as the daemon would give them.
-fn disk(stack: &Stack, q: &LogQuery) -> Result<Vec<LogFrame>, Diagnostic> {
-    let store = doze_logstore::Store::open(doze_logstore::dir_of(stack.key.dir()));
+fn disk(dir: &Path, q: &LogQuery) -> Result<Vec<LogFrame>, Diagnostic> {
+    let store = doze_logstore::Store::open(dir);
     let tail = usize::try_from(q.tail)
         .ok()
         .filter(|n| *n > 0)
@@ -122,23 +224,23 @@ fn disk(stack: &Stack, q: &LogQuery) -> Result<Vec<LogFrame>, Diagnostic> {
         .collect())
 }
 
-/// `logs -f`: the backlog and then every line as it is written, from one subscription so none falls between.
+/// `logs -f`: the backlog and then every line as it is written, from one subscription so none falls between; those of
+/// shared containers from one to the daemon that runs them. With no subscription of the stack's own its connection still
+/// says when the stack stops.
 pub(crate) fn follow(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    conn: &Connection,
-    sub: &Subscription,
+    (conn, sub, theirs): (&Connection, Option<&Subscription>, Option<Theirs>),
     since: Option<SystemTime>,
     page: &Page,
 ) -> Outcome {
     let s = conn
-        .subscribe(sub)
+        .subscribe(sub.unwrap_or(&Subscription::to(&[Topic::Instances])))
         .map_err(|e| stack::daemon_error(&e, None))?;
     let interrupt = ctx.host.watch_interrupt();
     let since = since.map(|t| Timestamp::from_system_time(t).unix_nanos().unwrap_or(0));
     let p = mode.out();
-    let ended = stream::follow(&s, &interrupt, |f| {
-        let Some(l) = f.log else { return Ok(()) };
+    let mut line = |l: LogFrame| {
         if since.is_some_and(|s| l.time.unix_nanos().unwrap_or(0) < s) || mode.quiet {
             return Ok(());
         }
@@ -147,6 +249,12 @@ pub(crate) fn follow(
         }
         writeln!(ctx.out, "{}", page.line(&l, p))?;
         ctx.out.flush()
+    };
+    let ended = stream::follow(&s, &interrupt, |f| {
+        while let Some(l) = theirs.as_ref().and_then(Theirs::next) {
+            line(l)?;
+        }
+        f.and_then(|f| f.log).map_or(Ok(()), &mut line)
     });
     s.cancel();
     let problem = match ended {

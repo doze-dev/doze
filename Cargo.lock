@@ -1802,6 +1802,7 @@ dependencies = [
  "doze-containers-client",
  "doze-containers-tui",
  "doze-containers-view",
+ "doze-display",
  "doze-runspec",
  "hex",
  "ratatui-crossterm",

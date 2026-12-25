@@ -169,12 +169,13 @@ fn converge(
         (None, None) => return Ok((conn, Vec::new())),
         (None, Some(urls)) if reread::urls(stack, cfg, &conn) => {
             if !mode.quiet {
-                let line = format!("read {urls} again from doze.hcl; nothing restarted for it");
+                let file = drift.file();
+                let line = format!("read {urls} again from {file}; nothing restarted for it");
                 let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
             }
             return Ok((conn, Vec::new()));
         }
-        (None, Some(urls)) => format!("{urls} changed in doze.hcl"),
+        (None, Some(urls)) => format!("{urls} changed in {}", drift.file()),
     };
     let why = why.as_str();
     let r = reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
@@ -387,7 +388,7 @@ fn follow(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, procs: &[String]) {
         ..Subscription::to(&[Topic::Logs])
     };
     let page = logs::Page::of(ctx, procs);
-    let ended = logs::follow(ctx, mode, &ask.conn, &sub, None, &page);
+    let ended = logs::follow(ctx, mode, (&ask.conn, Some(&sub), None), None, &page);
     let problem = match ended {
         Ok(d) => d.problem,
         Err(d) => Some(d),

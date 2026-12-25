@@ -1,0 +1,66 @@
+# What cuts the projects of a shared container off, or deletes, asks a person at a terminal: no is no, and nothing is done.
+@ unix
+@ tty
+@ no-json
+@ shared shared-owner
+@ now 2026-12-04T09:00:00Z
+@ types n
+@ types y
+@ types n
+@ types y
+
+$ doze containers off postgres-18
+exit 9
+stderr:
+| error[DZ0705]: off of a shared container cuts projects off and will not guess
+|   market and shop use it, and cannot connect to it until it is on again
+|   fix: doze containers off postgres-18 -y
+tty exit 1
+tty stderr:
+|   market and shop use it, and cannot connect to it until it is on again
+|   Turn postgres-18 off? [y/N]   nothing was done
+tty spawned:
+| __refresh --latest
+
+$ doze containers reset postgres-18
+exit 9
+stderr:
+| error[DZ0705]: reset of a shared container deletes data and will not guess
+|   everything in postgres-18 is deleted, for market and shop: it starts empty, and their tasks that need it run again
+|   it deletes container shared-postgres-18, volume shared-postgres-18-data
+|   fix: doze containers reset postgres-18 -y
+tty exit 0
+tty stdout:
+|   ⟨38;5;35m✓⟨0m postgres-18 is empty ⟨38;5;245m· the tasks of market and shop that need it run again⟨0m
+tty stderr:
+|   everything in postgres-18 is deleted, for market and shop: it starts empty, and their tasks that need it run again
+|   it deletes container shared-postgres-18, volume shared-postgres-18-data
+|   Reset postgres-18? [y/N] 
+
+$ doze containers rm analytics
+exit 9
+stderr:
+| error[DZ0705]: rm of a shared container deletes what is in none of its volumes and will not guess
+|   analytics goes, and its volumes stay; no project uses it
+|   fix: doze containers rm analytics -y
+tty exit 1
+tty stderr:
+|   analytics goes, and its volumes stay; no project uses it
+|   Remove analytics? [y/N]   nothing was done
+
+$ doze containers rm -v analytics
+exit 9
+stderr:
+| error[DZ0705]: rm -v of a shared container deletes data and will not guess
+|   analytics goes, with its volumes and everything in them; no project uses it
+|   it deletes container shared-analytics, volume shared-analytics-data
+|   it leaves folder /work/seed (a folder of this machine), with what is in it
+|   fix: doze containers rm -v analytics -y
+tty exit 0
+tty stdout:
+|   ⟨38;5;35m✓⟨0m analytics is deleted ⟨38;5;245m· a project that asks for it again gets a new, empty one⟨0m
+tty stderr:
+|   analytics goes, with its volumes and everything in them; no project uses it
+|   it deletes container shared-analytics, volume shared-analytics-data
+|   it leaves folder /work/seed (a folder of this machine), with what is in it
+|   Delete analytics? [y/N] 
