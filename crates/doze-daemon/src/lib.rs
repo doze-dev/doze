@@ -250,6 +250,9 @@ pub(crate) struct Inner {
     pub(crate) rt: tokio::runtime::Handle,
     pub(crate) socket: PathBuf,
     pub(crate) stopping: AtomicBool,
+    /// Told true as the daemon of the shared containers ends: every connection is then answered and closed. Each has a
+    /// receiver until that is done.
+    pub(crate) leaves: tokio::sync::watch::Sender<bool>,
     /// Connections open now.
     pub(crate) open: Arc<AtomicUsize>,
     /// Long blocking jobs a request can start (an add's config pass, lint, deleting a data folder): two at a time, so
@@ -315,6 +318,7 @@ impl Daemon {
             rt: tokio::runtime::Handle::current(),
             socket,
             stopping: AtomicBool::new(false),
+            leaves: tokio::sync::watch::Sender::new(false),
             open: Arc::default(),
             heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
             meters: meters::Ring::default(),
@@ -485,7 +489,9 @@ impl Daemon {
                     // Shared with the connection's requests and streams: a request that outlives its client keeps the
                     // slot until it ends, so the connection cap bounds what clients that have gone left running.
                     let open = Arc::new(open);
-                    tokio::spawn(session::serve(self.clone(), r, w, open, Arc::clone(&all)));
+                    let leaves = self.inner.leaves.subscribe();
+                    let all = Arc::clone(&all);
+                    tokio::spawn(session::serve(self.clone(), r, w, open, all, leaves));
                 }
                 Err(err) => {
                     tracing::warn!("control: accept: {err}");

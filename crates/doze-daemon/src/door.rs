@@ -3,7 +3,8 @@
 //! connection is counted before anything is done for it, or finds the door shut and is never served.
 //!
 //! Only the daemon of the containers projects share is ever shut this way: a newer doze takes its place (`share.stop`),
-//! or nobody used them for a while.
+//! nobody used them for a while, or it is told to stop, whoever is inside. What is asked of it later did nothing, and is
+//! asked of the next daemon.
 
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
@@ -32,11 +33,13 @@ impl Default for Door {
 
 /// One that is inside, until it is dropped.
 #[derive(Debug)]
-pub struct Entered(Arc<Mutex<Room>>);
+pub struct Entered {
+    room: Arc<Mutex<Room>>,
+}
 
 impl Drop for Entered {
     fn drop(&mut self) {
-        let mut room = crate::lock(&self.0);
+        let mut room = crate::lock(&self.room);
         room.inside = room.inside.saturating_sub(1);
     }
 }
@@ -50,7 +53,20 @@ impl Door {
             return None;
         }
         room.inside += 1;
-        Some(Entered(self.room.clone()))
+        Some(Entered {
+            room: self.room.clone(),
+        })
+    }
+
+    /// Shuts it for good, whoever is inside.
+    pub fn close(&self) {
+        crate::lock(&self.room).shut = true;
+        self.shut.send_replace(true);
+    }
+
+    #[must_use]
+    pub fn is_shut(&self) -> bool {
+        crate::lock(&self.room).shut
     }
 
     /// Shuts it for good if nobody is inside and `idle`, asked under the same lock, says so too. Whether it is shut now.
@@ -94,6 +110,14 @@ mod tests {
         assert!(door.shut_if_empty(|| true));
         assert!(door.enter().is_none());
         assert!(door.shut_if_empty(|| false), "asked again, it is shut");
+    }
+
+    #[test]
+    fn closed_it_lets_nobody_in_whoever_is_inside() {
+        let door = Door::default();
+        let _inside = door.enter().unwrap();
+        door.close();
+        assert!(door.is_shut() && door.enter().is_none());
     }
 
     /// Whoever got in was inside when the door was tried: it was never shut on one.

@@ -17,7 +17,12 @@ is where any stack's is, `<doze home>/projects/shared-*`. No project may be call
 
 It starts from its record, which may be empty, and adds, changes and removes containers while it runs (`doze-daemon`,
 `share/host.rs`). It ends by itself in two cases, both decided under the lock that lets connections and asks in, so that
-nobody is cut off in the middle (`door.rs`). Whoever comes too late is told `leaving`, and asks the next one.
+nobody is cut off in the middle (`door.rs`). Whoever comes too late is told `leaving`, and asks the next one. Told to stop by
+a signal, it shuts the same door first, whoever is inside: a client's connection ends with its container, and what was asked
+before is answered, or told `leaving` when the stop made it fail and it can be asked twice. As its last word it says
+`leaving` on every connection (`Frame::leaving`), after it answered all that it took there. So whoever got no answer knows
+that nothing was begun, and asks the next one, also for a reset or a removal (`Error::not_begun`). A connection that ends
+without that word is of a daemon that was killed: only what may be done twice is asked again.
 
 - **A newer doze takes its place** when nobody is connected (`share.stop`, `../core/behaviours/daemon.md`).
 - **Nobody used it for 10 minutes** without a break: no project is connected, no client is, and every container is asleep
