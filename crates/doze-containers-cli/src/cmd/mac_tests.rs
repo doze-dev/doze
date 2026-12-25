@@ -8,10 +8,10 @@
     clippy::indexing_slicing
 )]
 
-use super::super::engine_set::tests::{Dir, make_set};
+use super::super::engine_set::tests::{Dir, make_set, make_set_with};
 use crate::{Host, Invocation, Io, Terminals};
 use doze_containers_client::fake::FakeEngine;
-use doze_containers_client::launchd::{LABEL, agent_file};
+use doze_containers_client::launchd::{DAEMON_BEFORE, LABEL, agent_file};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -144,6 +144,20 @@ impl Mac {
         let dir = self.sets.join(format!("{version}-{commit}"));
         make_set(&dir, version, commit, false, commit);
         dir
+    }
+
+    /// A set from when the daemon had its name before.
+    fn set_before(&self, version: &str, commit: &str) -> PathBuf {
+        let dir = self.sets.join(format!("{version}-{commit}"));
+        make_set_with(DAEMON_BEFORE, &dir, version, commit, false, commit);
+        dir
+    }
+
+    /// The daemon the job runs, by its file's name; it is there.
+    fn daemon(&self) -> String {
+        let program = super::program_of(&self.plist().unwrap()).unwrap();
+        assert!(program.is_file(), "{}", program.display());
+        program.file_name().unwrap().to_string_lossy().into_owned()
     }
 
     fn dzc(&self, args: &[&str]) -> (u8, String, String) {
@@ -311,6 +325,30 @@ fn a_newer_set_switches_keeps_one_back_and_an_older_one_never_replaces_it() {
     assert_eq!(mac.running().as_deref(), Some("0.3.0-333333333333"));
 }
 
+/// The daemon's name changed with an engine: the job goes from the one to the other, back and forward again, and is one
+/// job all along. A command in between finds nothing to put right.
+#[test]
+fn an_upgrade_over_the_daemons_new_name_and_back_points_the_job_at_a_daemon_that_is_there() {
+    let mac = Mac::new("name");
+    let (old, new) = (
+        mac.set_before("0.1.10", "1111111111111111"),
+        mac.set("0.1.11", "2222222222222222"),
+    );
+    assert_eq!(mac.install(&old).0, 0);
+    assert_eq!(mac.daemon(), "doze-containersd");
+    for _ in 0..2 {
+        mac.calls();
+        assert_eq!(mac.install(&new).0, 0);
+        assert_eq!(mac.daemon(), "doze-containerd");
+        assert_eq!(mac.calls().len(), 2, "one bootout, one bootstrap");
+        assert_eq!(mac.stand.loaded.borrow().len(), 1);
+        mac.dzc(&["env"]);
+        assert_eq!(mac.calls(), Vec::<String>::new(), "nothing to repair");
+        assert_eq!(mac.dzc(&["install", "--previous"]).0, 0);
+        assert_eq!(mac.daemon(), "doze-containersd");
+    }
+}
+
 #[test]
 fn with_containers_running_a_newer_engine_waits_and_stop_switches_to_it() {
     let mac = Mac::new("busy");
@@ -430,7 +468,7 @@ fn the_program_is_read_back_from_a_plist_with_markup_in_its_path() {
     );
     assert_eq!(
         super::program_of(&job.plist()).unwrap(),
-        Path::new("/U/R&D <x>/.doze/containers/engine/0.1.0-a/doze-containersd")
+        Path::new("/U/R&D <x>/.doze/containers/engine/0.1.0-a/doze-containerd")
     );
 }
 

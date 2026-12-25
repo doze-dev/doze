@@ -1,5 +1,5 @@
 //! The light client of Doze Containers: what the doze CLI, the app and doze-aws link to talk to the engine
-//! (`doze-containersd`) over its control protocol, without linking the engine.
+//! (`doze-containerd`) over its control protocol, without linking the engine.
 //!
 //! - [`control`], [`Fault`], [`ErrorCode`], [`StreamTicket`], [`wire`]: the protocol's types and codec, re-exported
 //!   from `doze-containers-proto` (one set of wire types, held to the protocol's golden tests there).
