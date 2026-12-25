@@ -7,6 +7,7 @@
 //! a developer's set (built from a tree with uncommitted changes) never goes over a released one. The copy in use
 //! and the one before it are kept: going back one step is pointing the job at the one before.
 
+use doze_containers_client::launchd::{DAEMON, DAEMON_BEFORE};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
@@ -264,8 +265,26 @@ fn fill(set: &Set, partial: &Path) -> Result<(), String> {
             ));
         }
     }
+    if set.manifest.files.contains_key(DAEMON) && !set.manifest.files.contains_key(DAEMON_BEFORE) {
+        link_for_older_programs(partial)?;
+    }
     let manifest = partial.join(MANIFEST);
     std::fs::write(&manifest, &set.raw).map_err(|e| format!("{}: {e}", manifest.display()))
+}
+
+/// The daemon's old name in a copy, as a link to it. A program from before the new name (another front door, not upgraded
+/// yet) writes the job for whatever copy is in use, by the name it knows, at any of its commands: with nothing there
+/// launchd would hold the engine's socket for a daemon it cannot start.
+#[cfg(unix)]
+fn link_for_older_programs(copy: &Path) -> Result<(), String> {
+    let link = copy.join(DAEMON_BEFORE);
+    std::os::unix::fs::symlink(DAEMON, &link).map_err(|e| format!("{}: {e}", link.display()))
+}
+
+#[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps)] // WHY: the Unix one can fail
+fn link_for_older_programs(_: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// Removes every copy but `keep` (and any copy left half made). Returns what went.

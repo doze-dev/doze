@@ -26,7 +26,7 @@ fn the_default_homes_job_is_these_names_and_this_command_line() {
     assert_eq!(SOCKET_NAME, "Listener");
     assert_eq!(
         job.program,
-        Path::new("/Users/me/.doze/containers/engine/0.3.0-abcdef012345/doze-containersd")
+        Path::new("/Users/me/.doze/containers/engine/0.3.0-abcdef012345/doze-containerd")
     );
     assert_eq!(
         job.arguments,
@@ -53,6 +53,22 @@ fn the_default_homes_job_is_these_names_and_this_command_line() {
         Path::new("/Users/me/Library/LaunchAgents/dev.doze.containers.plist")
     );
     assert_eq!(domain(UID), "gui/501");
+}
+
+/// The engine is found in a set of either name, and the newer name wins where a copy has both.
+#[test]
+fn the_daemon_is_found_in_a_set_of_either_name() {
+    let set = std::env::temp_dir().join(format!("dcc-daemon-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&set);
+    std::fs::create_dir_all(&set).unwrap();
+    assert_eq!(daemon_in(&set), set.join("doze-containerd"), "none there");
+    for name in ["doze-containersd", "doze-containerd"] {
+        std::fs::write(set.join(name), "").unwrap();
+        assert_eq!(daemon_in(&set), set.join(name));
+        let job = Job::engine(Path::new("/h"), Path::new(USER), Path::new("/t"), &set);
+        assert_eq!(job.program, set.join(name));
+    }
+    std::fs::remove_dir_all(&set).unwrap();
 }
 
 /// Another home has a label of its own, by the hash that names its run directory when that falls back: a test's
@@ -102,7 +118,7 @@ fn the_plist_is_this_file() {
 	<string>dev.doze.containers</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/me/.doze/containers/engine/0.3.0-abcdef012345/doze-containersd</string>
+		<string>/Users/me/.doze/containers/engine/0.3.0-abcdef012345/doze-containerd</string>
 		<string>--launchd</string>
 		<string>--home</string>
 		<string>/Users/me/.doze</string>
