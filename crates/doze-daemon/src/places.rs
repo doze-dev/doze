@@ -6,6 +6,7 @@
 
 use crate::ctl::{self, RunDir};
 use doze_config::{Config, Kind};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -90,7 +91,7 @@ pub fn refusal(moves: &[Move]) -> Option<String> {
 pub fn accept(run: &RunDir, cfg: &Config) -> io::Result<()> {
     let mut all = then(run);
     all.extend(now(cfg));
-    let words: BTreeMap<&str, &str> = all.iter().map(|(b, p)| (b.as_str(), p.word())).collect();
+    let words: BTreeMap<&str, &str> = all.iter().map(|(b, p)| (b.as_str(), p.word())).keyed();
     let text = serde_json::to_vec_pretty(&words)?;
     doze_os::fs::private_dir(run.path())?;
     doze_fs::fs::write_durably_private(&doze_fs::fs::RealFs, &file(run), &text)
@@ -111,7 +112,7 @@ fn now(cfg: &Config) -> Places {
             };
             Some((i.name.clone(), place))
         })
-        .collect()
+        .keyed()
 }
 
 /// As written down; a container block of a stack that last ran with a doze from before that was its own.
@@ -120,7 +121,7 @@ fn then(run: &RunDir) -> Places {
     let own = blocks
         .into_iter()
         .filter(|(_, b)| b.kind == Kind::Container);
-    let mut all: Places = own.map(|(name, _)| (name, Place::Own)).collect();
+    let mut all: Places = own.map(|(name, _)| (name, Place::Own)).keyed();
     let text = std::fs::read(file(run)).unwrap_or_default();
     let words: BTreeMap<String, String> = serde_json::from_slice(&text).unwrap_or_default();
     all.extend(words.into_iter().map(|(b, w)| (b, Place::read(&w))));

@@ -6,6 +6,7 @@ use crate::Container;
 use crate::container::{self, GroupKind, Memory};
 use crate::invocation::Invocation;
 use doze_containers_proto::control::ContainerStatsView;
+use doze_order::Order;
 
 /// How the rows are ordered inside their groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +44,7 @@ impl Sort {
             Memory::Now(b) => b,
             Memory::Slept(_) | Memory::Unknown => 0,
         };
-        rows.sort_by(|a, b| {
+        rows.order_by(|a, b| {
             let o = match self.by {
                 Column::Name => Ordering::Equal,
                 Column::State => a.row.state.cmp(&b.row.state),
@@ -105,7 +106,7 @@ pub struct Table<'a> {
 #[must_use]
 pub fn groups(t: &Table<'_>) -> Vec<Group> {
     let mut by_kind = container::groups(t.containers);
-    by_kind.sort_by(|a, b| {
+    by_kind.order_by(|a, b| {
         let own = |k: &GroupKind| *k == GroupKind::OnTheirOwn;
         own(&a.0)
             .cmp(&own(&b.0))

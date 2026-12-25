@@ -10,6 +10,7 @@ use crate::error::Error;
 use crate::events::Cause;
 use crate::stack::{Kind, PlanCtx};
 use doze_module_proto::msg::instance::Object;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 /// The file Go's daemon writes in an instance's data folder once its structure converged (with the spec's
@@ -119,7 +120,7 @@ impl Engine {
 
     async fn sync_lock(&self, path: &std::path::Path) -> Result<applied::Locked, Error> {
         let p = path.to_path_buf();
-        tokio::task::spawn_blocking(move || applied::lock(&p))
+        doze_os::task::blocking(move || applied::lock(&p))
             .await
             .map_err(|e| Error::Failed(e.to_string()))?
             .map_err(|e| Error::Failed(e.to_string()))
@@ -158,7 +159,7 @@ impl Engine {
             needs
                 .into_iter()
                 .filter_map(|n| c.live.get(&n).map(|l| (n.clone(), l.endpoint.clone())))
-                .collect()
+                .keyed()
         });
         PlanCtx {
             name: name.into(),

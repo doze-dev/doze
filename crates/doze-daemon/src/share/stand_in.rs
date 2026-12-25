@@ -68,7 +68,7 @@ impl StandIn {
         std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
         let listener = Listener::bind(socket).unwrap();
         let shared = state.clone();
-        let serving = tokio::spawn(async move {
+        let serving = doze_os::task::spawn(async move {
             let mut conns = JoinSet::new();
             while let Ok((from, to)) = listener.accept().await {
                 conns.spawn(serve(shared.clone(), from, to));

@@ -4,6 +4,7 @@
 use super::{ConvError, apply, err, exists as conv_exists, unify};
 use crate::types::{ObjectType, Type};
 use crate::value::Value;
+use doze_order::{Keyed, TryKeyed};
 use std::collections::BTreeMap;
 
 pub(super) fn exists(from: &Type, to: &Type, unsafe_: bool) -> bool {
@@ -218,7 +219,7 @@ fn tuple_to_collection(
         .iter()
         .map(|e| apply(e, ety, unsafe_))
         .collect::<Result<_, _>>()?;
-    let keyed: BTreeMap<usize, Value> = out.into_iter().enumerate().collect();
+    let keyed: BTreeMap<usize, Value> = out.into_iter().enumerate().keyed();
     let out: Vec<Value> = unify_indexed(keyed, unsafe_)?.into_values().collect();
     Value::list(Type::Dynamic, out)
         .map_err(|_| err("element types must all match for conversion to list"))
@@ -288,7 +289,7 @@ fn unify_values(
     elems
         .into_iter()
         .map(|(k, v)| apply(&v, &target, unsafe_).map(|v| (k, v)))
-        .collect()
+        .try_keyed()
 }
 
 fn unify_indexed(
@@ -302,5 +303,5 @@ fn unify_indexed(
     elems
         .into_iter()
         .map(|(k, v)| apply(&v, &target, unsafe_).map(|v| (k, v)))
-        .collect()
+        .try_keyed()
 }

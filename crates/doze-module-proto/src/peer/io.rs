@@ -33,9 +33,9 @@ pub(crate) fn start(
         minor: AtomicU16::new(crate::version::CURRENT.minor),
         caps: AtomicU64::new(0),
     });
-    tokio::spawn(writer(w, rx));
+    doze_os::task::spawn(writer(w, rx));
     let i = inner.clone();
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         let why = match reader(r, &i, handler, notices).await {
             Ok(()) => "the other side closed the channel".to_string(),
             Err(e) => e.message,

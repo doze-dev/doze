@@ -7,6 +7,7 @@ use crate::container::GroupKind;
 use crate::format::{ago, bytes, count};
 use crate::stock::{ImageRow, VolumeRow};
 use doze_containers_proto::control::{DiskReclaimView, DiskView, ImageView, VolumeView};
+use doze_order::Order;
 
 /// The titles over the images, in [`ImageLine`]'s order.
 pub const IMAGE_HEADER: [&str; 6] = ["Image", "Built for", "Own", "Shared", "Pulled", "Used by"];
@@ -101,7 +102,7 @@ pub fn images(
         .iter()
         .map(|i| ImageLine::of(i, containers, host_arch, now_ms))
         .collect();
-    out.sort_by(|a, b| {
+    out.order_by(|a, b| {
         a.used_by
             .is_empty()
             .cmp(&b.used_by.is_empty())
@@ -218,7 +219,7 @@ pub fn volumes(items: &[VolumeView], containers: &[Container]) -> Vec<VolumeLine
             }
         })
         .collect();
-    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.order_by(|a, b| a.name.cmp(&b.name));
     out
 }
 

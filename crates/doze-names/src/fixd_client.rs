@@ -131,7 +131,7 @@ mod imp {
             }
             return Asked::Failed(format!("reading the reply: {e}"));
         }
-        match serde_json::from_str::<Reply>(line.trim_end()) {
+        match serde_json::from_slice::<Reply>(line.trim_end().as_bytes()) {
             Ok(r) if r.ok => Asked::Done(r),
             Ok(r) => Asked::Refused(r),
             Err(_) if line.is_empty() => {

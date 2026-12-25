@@ -7,6 +7,7 @@ use super::{Spec, arg, str_arg};
 use crate::function::{FuncError, Param};
 use crate::types::Type;
 use crate::value::Value;
+use doze_order::Keyed;
 use regex::{Regex, RegexBuilder};
 use std::collections::BTreeMap;
 
@@ -52,10 +53,7 @@ fn result_type(names: &[Option<String>]) -> Result<Type, String> {
         (0, 0) => Ok(Type::String),
         (u, 0) => Ok(Type::Tuple(vec![Type::String; u])),
         (0, _) => Ok(Type::object(
-            named
-                .into_iter()
-                .map(|n| (n.clone(), Type::String))
-                .collect(),
+            named.into_iter().map(|n| (n.clone(), Type::String)).keyed(),
         )),
         _ => Err(
             "invalid regexp pattern: cannot mix both named and unnamed capture groups".to_owned(),

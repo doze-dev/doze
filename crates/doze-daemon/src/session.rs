@@ -136,7 +136,7 @@ pub(crate) async fn serve(
 ) {
     let limits = d.limits;
     let (tx, rx) = Writer::new(limits.outbox_bytes);
-    let writer = tokio::spawn(write_out(w, rx, Arc::clone(&tx.bytes)));
+    let writer = doze_os::task::spawn(write_out(w, rx, Arc::clone(&tx.bytes)));
     let mut reader = Reader {
         r,
         dec: Decoder::new(),
@@ -323,7 +323,7 @@ where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Option<Frame>> + Send + 'static,
 {
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         let ran = caught(run()).await;
         let last = ran.unwrap_or_else(|error| {
             Some(Frame {
@@ -351,7 +351,7 @@ where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Response> + Send + 'static,
 {
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         let response = caught(answer()).await.unwrap_or_else(|error| Response {
             error,
             ..Response::default()

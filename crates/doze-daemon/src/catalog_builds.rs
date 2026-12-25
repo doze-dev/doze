@@ -2,6 +2,7 @@
 //! of their own, as `type@major` in the pool.
 
 use super::{Catalog, Manifest};
+use doze_order::Keyed;
 
 impl Catalog {
     /// `first` when it serves `version`'s major; else the build found for that major (looked for once), or `first`
@@ -90,6 +91,6 @@ impl Catalog {
                 !(k.contains('@') && why.starts_with("no ") && why.contains(" build serves "))
             })
             .map(|(k, why)| (k.split('@').next().unwrap_or(k).to_string(), why.clone()))
-            .collect()
+            .keyed()
     }
 }

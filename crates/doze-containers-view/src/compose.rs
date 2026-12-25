@@ -5,6 +5,7 @@
 //! condition (`service_healthy`, `service_completed_successfully`) is not waited for: a member is asked to start
 //! once the engine has started the ones before it.
 
+use doze_order::Order;
 use std::collections::BTreeSet;
 
 use crate::Container;
@@ -52,7 +53,7 @@ pub fn waits_for(c: &Container) -> Vec<&str> {
 #[must_use]
 pub fn start_order<'a>(members: &[&'a Container]) -> Vec<&'a Container> {
     let mut by_name: Vec<&'a Container> = members.to_vec();
-    by_name.sort_by(|a, b| a.name.cmp(&b.name));
+    by_name.order_by(|a, b| a.name.cmp(&b.name));
     let mut out = Vec::with_capacity(by_name.len());
     let (mut done, mut seen) = (BTreeSet::new(), BTreeSet::new());
     for c in &by_name {

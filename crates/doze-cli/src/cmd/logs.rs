@@ -15,6 +15,7 @@ use crate::view::View;
 use doze_control::{
     Connection, InstanceView, LogFrame, LogQuery, Stream, Subscription, Timestamp, Topic,
 };
+use doze_order::{Keyed, Order};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -62,7 +63,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Logs) -> Outcome {
             Err(_) => {} // one service with no such run does not hide the others
         }
     }
-    lines.sort_by_key(|l| l.time.unix_nanos().unwrap_or(0));
+    lines.order_by_key(|l| l.time.unix_nanos().unwrap_or(0));
     Ok(Done::ok(View::Logs(Report {
         lines,
         alone: (names.len() == 1).then(|| names.join("")),
@@ -84,7 +85,7 @@ impl Named {
             .iter()
             .filter(|v| !v.shared.is_empty() && names.contains(&v.name))
             .map(|v| (v.name.clone(), v.shared.clone()))
-            .collect();
+            .keyed();
         Named { names, shared }
     }
 
@@ -118,7 +119,7 @@ impl Named {
             own,
             Some(Theirs {
                 stream,
-                block: block.collect(),
+                block: block.keyed(),
             }),
         ))
     }

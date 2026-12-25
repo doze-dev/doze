@@ -318,7 +318,7 @@ impl Front {
     }
 
     fn accept(&self, name: &str, listener: &str, l: TcpListener) -> JoinHandle<()> {
-        tokio::spawn(accept(
+        doze_os::task::spawn(accept(
             self.shared.clone(),
             name.to_owned(),
             listener.to_owned(),
@@ -436,10 +436,10 @@ async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListe
             Ok((conn, peer)) => {
                 // Counted before anything else is done, so no connection is ever between the two.
                 let Some(inside) = shared.door.enter() else {
-                    tokio::spawn(hang_up(conn));
+                    doze_os::task::spawn(hang_up(conn));
                     continue;
                 };
-                tokio::spawn(connection(
+                doze_os::task::spawn(connection(
                     shared.clone(),
                     name.clone(),
                     listener.clone(),

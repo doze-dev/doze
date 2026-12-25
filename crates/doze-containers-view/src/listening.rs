@@ -22,6 +22,7 @@ use crate::loopback;
 use crate::names;
 use crate::page::Fact;
 use doze_containers_proto::control::ContainerPhase;
+use doze_order::Order;
 
 /// Who holds doze's front door, as [`names::NO_FRONT_DOOR`] says it.
 const FRONT_DOOR_HOLDERS: &str = "the Doze app, or a stack that is up";
@@ -100,7 +101,7 @@ pub fn of(c: &Container, fronted: bool) -> Option<Vec<Listen>> {
         why_not: Some(loopback::said(c, *p)),
         loopback: true,
     }));
-    out.sort_by_key(|l| l.port);
+    out.order_by_key(|l| l.port);
     out.dedup_by_key(|l| l.port);
     Some(out)
 }

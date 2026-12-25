@@ -84,7 +84,7 @@ pub(crate) fn context_state(config: Option<&Path>, host: &str) -> ContextState {
     let Ok(text) = std::fs::read_to_string(context_meta(config)) else {
         return ContextState::Absent;
     };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(text.as_bytes()) else {
         return ContextState::Foreign;
     };
     if v.pointer("/Metadata/Description").and_then(|d| d.as_str()) != Some(CONTEXT_DESCRIPTION) {
@@ -101,7 +101,7 @@ pub(crate) fn context_state(config: Option<&Path>, host: &str) -> ContextState {
 fn current_context(x: &Run<'_, '_>, config: Option<&Path>) -> Option<String> {
     x.io.var("DOCKER_CONTEXT").or_else(|| {
         let text = std::fs::read_to_string(config?.join("config.json")).ok()?;
-        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let v: serde_json::Value = serde_json::from_slice(text.as_bytes()).ok()?;
         v.get("currentContext")?.as_str().map(str::to_owned)
     })
 }

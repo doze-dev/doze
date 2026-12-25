@@ -1,3 +1,4 @@
+use doze_order::Order;
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -245,7 +246,7 @@ pub fn mount_plan(
             options: vec!["bind".to_owned(), "ro".to_owned(), "rslave".to_owned()],
         });
     }
-    late.sort_by_key(|m| depth(&m.destination));
+    late.order_by_key(|m| depth(&m.destination));
     mounts.extend(late);
     let open = security.system_paths_unconfined;
     let listed = |paths: &[&str]| -> Vec<String> {

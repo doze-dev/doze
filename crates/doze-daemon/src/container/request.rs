@@ -4,6 +4,7 @@
 use doze_config::model::{Container, Probe, Transport};
 use doze_config::{Config, Instance};
 use doze_containers_proto::shared;
+use doze_order::Keyed;
 use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -212,7 +213,7 @@ fn others(cfg: &Config, stack: &str, i: &Instance) -> BTreeMap<String, String> {
                 .into_iter()
                 .map(|v| (v, o.name.clone()))
         })
-        .collect()
+        .keyed()
 }
 
 /// `env_file`'s variables, then the block's `env` over them, as `KEY=VALUE`.

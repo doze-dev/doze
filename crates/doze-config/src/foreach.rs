@@ -8,6 +8,7 @@ use doze_hcl::Value;
 use doze_hcl::decode::Attr;
 use doze_hcl::eval::Context;
 use doze_hcl::value::quote::go_quote;
+use doze_order::Order;
 use std::collections::BTreeMap;
 
 /// The most copies one `count` makes (a known difference from Go, which has no limit).
@@ -90,7 +91,7 @@ fn for_each_stamps(src: &dyn Sources, a: &Attr<'_>, ctx: &Context<'_>) -> Result
         }
         _ => return Err(invalid("value must be a map or a set of strings")),
     }
-    out.sort_by(|x, y| x.suffix.cmp(&y.suffix));
+    out.order_by(|x, y| x.suffix.cmp(&y.suffix));
     Ok(out)
 }
 

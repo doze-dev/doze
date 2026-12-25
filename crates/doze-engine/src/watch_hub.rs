@@ -84,7 +84,7 @@ impl Hub {
             );
             if !st.running {
                 st.running = true;
-                tokio::spawn(hub_loop(std::sync::Arc::downgrade(self)));
+                doze_os::task::spawn(hub_loop(std::sync::Arc::downgrade(self)));
             }
             id
         };
@@ -185,7 +185,7 @@ async fn hub_loop(hub: std::sync::Weak<Hub>) {
         let Some(sets) = h.wanted() else {
             return;
         };
-        let looked = tokio::task::spawn_blocking(move || {
+        let looked = doze_os::task::blocking(move || {
             sets.into_iter()
                 .map(|s| {
                     let snap = snapshot(std::slice::from_ref(&s));

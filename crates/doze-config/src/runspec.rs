@@ -7,6 +7,7 @@ use crate::model::{DEFAULT_READY_TIMEOUT, Probe, Sleep};
 use doze_hcl::Value;
 use doze_hcl::function::{FuncError, Function, Functions, Param};
 use doze_hcl::types::{ObjectType, Type};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ fn probe_type() -> Type {
         [("arg", Type::String), ("kind", Type::String)]
             .into_iter()
             .map(|(k, t)| (k.to_owned(), t))
-            .collect(),
+            .keyed(),
     ))
 }
 

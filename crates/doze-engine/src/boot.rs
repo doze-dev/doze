@@ -40,7 +40,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
         force,
     } = s;
     let (e, name) = (e.clone(), name.to_string());
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         let task = !rerun && e.is_task(&name);
         let run = async {
             if rerun {
@@ -430,7 +430,7 @@ fn register(
     if ok {
         crate::health::follow(e, &svc.name, generation, &handle, notify);
     }
-    tokio::spawn(crate::stop::watch(
+    doze_os::task::spawn(crate::stop::watch(
         e.clone(),
         svc.name.clone(),
         generation,

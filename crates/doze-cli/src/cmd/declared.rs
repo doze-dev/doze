@@ -6,6 +6,7 @@
 
 use doze_config::{Config, Instance, Kind, Spec};
 use doze_control::InstanceView;
+use doze_order::Keyed;
 
 /// Every declared instance, asleep, with the machine's names registry as it is now (who holds the front door).
 pub(crate) fn views(cfg: &Config) -> Vec<InstanceView> {
@@ -114,5 +115,5 @@ pub(crate) fn written(cfg: &Config) -> std::collections::BTreeMap<String, Writte
             };
             (i.name.clone(), w)
         })
-        .collect()
+        .keyed()
 }

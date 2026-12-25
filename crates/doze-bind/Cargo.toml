@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 doze-names = { path = "../doze-names" }
 doze-module-proto = { path = "../doze-module-proto" }
 

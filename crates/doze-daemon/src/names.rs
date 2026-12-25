@@ -16,6 +16,7 @@ use crate::front::Fronted;
 use doze_bind::{Addressing, Bound, ListenerPlan, Plan};
 use doze_module_proto::msg::instance::Address;
 use doze_names::{Lease, Name, Registry, StackLease};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -331,7 +332,7 @@ impl Zone {
                         i.granted(l, backend_of(f, &i.name, l, run_dir)),
                     )
                 })
-                .collect(),
+                .keyed(),
         }
     }
 

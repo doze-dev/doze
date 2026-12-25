@@ -10,6 +10,7 @@ use crate::image::Image;
 use crate::recipes::Recipe;
 use crate::render::quote;
 use crate::yaml::Node;
+use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The words of a service that are read here, and those that change nothing on this machine.
@@ -197,7 +198,7 @@ impl Reader<'_, '_> {
         }
         let read = |v: &str| Value::read(v).resolve(&self.file.dotenv);
         let values: BTreeMap<&str, Option<String>> =
-            found.iter().map(|(k, v)| (*k, read(v))).collect();
+            found.iter().map(|(k, v)| (*k, read(v))).keyed();
         self.writer.ports(&mut out, &values);
         out
     }

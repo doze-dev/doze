@@ -23,6 +23,7 @@ use crate::table::Table;
 use crate::view::View;
 use doze_control::{InstanceView, Snapshot, words};
 use doze_display::{Look, Tone};
+use doze_order::Order;
 use serde::Serialize;
 use std::borrow::Cow;
 use std::time::{Duration, SystemTime};
@@ -133,7 +134,7 @@ impl Report {
             if rows.is_empty() {
                 continue;
             }
-            rows.sort_by(|a, b| a.name.cmp(&b.name));
+            rows.order_by(|a, b| a.name.cmp(&b.name));
             t.label(label);
             for v in rows {
                 t.row(self.cells(v, p));
@@ -453,7 +454,7 @@ fn phase(v: &InstanceView) -> &str {
 /// The order Go's `status --json` lists services in: doze.hcl's modules and apps, then its services, then its tasks.
 /// Within each the daemon's order stands (it is doze.hcl's declaration order).
 pub(crate) fn go_order(mut views: Vec<InstanceView>) -> Vec<InstanceView> {
-    views.sort_by_key(|v| match v.kind.as_str() {
+    views.order_by_key(|v| match v.kind.as_str() {
         "service" => 1,
         "task" => 2,
         _ => 0,

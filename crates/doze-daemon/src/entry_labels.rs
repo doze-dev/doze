@@ -6,6 +6,7 @@ use crate::front::Fronted;
 use crate::planners::Grant;
 use doze_config::{Instance, Kind, Spec};
 use doze_module_proto::msg::console::ConsoleSpec;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -28,7 +29,7 @@ pub(super) fn labels(
             crate::own_url::from_inside(&mut l, i, &stack);
             (i.name.clone(), l)
         })
-        .collect()
+        .keyed()
 }
 
 /// What the config says about one instance, and what the zone granted it (its name, its listeners).
@@ -181,7 +182,7 @@ pub(crate) fn bound_ports(b: &doze_bind::BoundInstance) -> BTreeMap<String, u16>
     b.listeners
         .iter()
         .map(|(n, l)| (n.clone(), l.public.port()))
-        .collect()
+        .keyed()
 }
 
 /// Where a module's web console is and the tab it opens on, when it declares one (a lean build declares none) and

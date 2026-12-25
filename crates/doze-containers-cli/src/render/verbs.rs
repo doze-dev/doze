@@ -162,19 +162,20 @@ impl Render for Images {
 /// or empty).
 fn pruned(v: Value) -> Value {
     match v {
-        Value::Object(m) => Value::Object(
-            m.into_iter()
-                .map(|(k, v)| (k, pruned(v)))
-                .filter(|(_, v)| match v {
+        Value::Object(mut m) => {
+            m.retain(|_, v| {
+                *v = pruned(v.take());
+                match v {
                     Value::Null => false,
                     Value::Bool(b) => *b,
                     Value::Number(n) => n.as_f64() != Some(0.0),
                     Value::String(s) => !s.is_empty(),
                     Value::Array(a) => !a.is_empty(),
                     Value::Object(o) => !o.is_empty(),
-                })
-                .collect(),
-        ),
+                }
+            });
+            Value::Object(m)
+        }
         Value::Array(a) => Value::Array(a.into_iter().map(pruned).collect()),
         other => other,
     }

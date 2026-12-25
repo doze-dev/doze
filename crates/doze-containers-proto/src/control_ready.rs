@@ -126,7 +126,7 @@ fn argv_of(command: &str) -> Result<Vec<String>, String> {
             command.to_owned(),
         ]);
     }
-    let argv: Vec<String> = serde_json::from_str(command)
+    let argv: Vec<String> = serde_json::from_slice(command.as_bytes())
         .map_err(|e| format!("ready probe exec:{command}: not a JSON list of strings ({e})"))?;
     if argv.first().is_none_or(String::is_empty) {
         return Err(format!("ready probe exec:{command}: no program"));

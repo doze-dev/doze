@@ -18,6 +18,7 @@ mod read;
 mod stamp;
 mod write;
 
+use doze_order::Order;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -178,7 +179,7 @@ impl Store {
                 })
             })
             .collect();
-        out.sort_by_key(|s| (s.run, s.seg));
+        out.order_by_key(|s| (s.run, s.seg));
         Ok(out)
     }
 

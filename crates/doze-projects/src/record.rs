@@ -2,6 +2,7 @@
 //! and `projects.List` read it (written by `write.rs`).
 
 use crate::gojson::{self, is};
+use doze_order::Order;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
@@ -173,6 +174,6 @@ pub fn list(home: &Path) -> Vec<Project> {
         .filter(|d| d.join(FILE_NAME).symlink_metadata().is_ok())
         .filter_map(|d| load(&d).ok().flatten())
         .collect();
-    out.sort_by_key(|p| std::cmp::Reverse(p.last_used()));
+    out.order_by_key(|p| std::cmp::Reverse(p.last_used()));
     out
 }

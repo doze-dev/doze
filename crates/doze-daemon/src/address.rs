@@ -35,7 +35,7 @@ impl crate::Daemon {
         let Some(zone) = self.zone().filter(|z| z.addressing().named()) else {
             return;
         };
-        if let Ok(true) = tokio::task::spawn_blocking(move || zone.look()).await {
+        if let Ok(true) = doze_os::task::blocking(move || zone.look()).await {
             self.engine().nudge();
         }
     }

@@ -7,6 +7,7 @@ use crate::archive;
 use crate::http::{self, ARCHIVE_LIMIT, Failure};
 use crate::registry::signed;
 use crate::registry::yaml::{self, YamlError, entries, sub, text};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -47,7 +48,7 @@ pub fn parse_manifest(src: &str) -> Result<BTreeMap<String, EngineManifest>, Yam
             .into_iter()
             .flat_map(entries)
             .filter_map(|(k, v)| yaml::scalar(v).map(|v| (k, v)))
-            .collect();
+            .keyed();
         let mut artifacts = BTreeMap::new();
         for (full, by_triple) in sub(m, "artifacts")?.into_iter().flat_map(entries) {
             let yaml_rust2::Yaml::Hash(by_triple) = by_triple else {
@@ -67,7 +68,7 @@ pub fn parse_manifest(src: &str) -> Result<BTreeMap<String, EngineManifest>, Yam
                         },
                     ))
                 })
-                .collect();
+                .keyed();
             artifacts.insert(full, arts);
         }
         out.insert(

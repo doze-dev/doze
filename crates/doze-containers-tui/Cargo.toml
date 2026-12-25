@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 # Every word, mark and figure drawn comes from here; this crate adds none.
 doze-containers-view = { path = "../doze-containers-view" }
 # The engine over its control protocol: the views and events the model is made of, and (on Unix) the connection.

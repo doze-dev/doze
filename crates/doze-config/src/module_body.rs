@@ -7,6 +7,7 @@ use crate::model::{ModuleBlock, ModuleBody};
 use doze_hcl::diag::Diagnostics;
 use doze_hcl::eval::Context;
 use doze_hcl::syntax::Source;
+use doze_order::Order;
 use hcl_edit::structure::Body as Syntax;
 
 /// The body after the arguments every block has were taken.
@@ -36,7 +37,7 @@ fn read(
         .attributes()
         .filter(|a| !took(a.key.as_str()))
         .collect();
-    attrs.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
+    attrs.order_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
     for a in attrs {
         let (v, d) = eval_expr(&a.value, src, file, ctx);
         let failed = d.has_errors();
@@ -84,7 +85,7 @@ fn print_into(
         .attributes()
         .filter(|a| !took(a.key.as_str()))
         .collect();
-    attrs.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
+    attrs.order_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
     for a in attrs {
         let (v, d) = eval_expr(&a.value, src, file, ctx);
         if d.has_errors() {

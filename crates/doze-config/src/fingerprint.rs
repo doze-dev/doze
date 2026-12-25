@@ -9,6 +9,7 @@
 //! Prints are only ever compared with prints from the same build, so they need not agree with Go's.
 
 use crate::model::{Config, Instance, Kind, Spec};
+use doze_order::Keyed;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -122,7 +123,7 @@ impl Config {
                     },
                 )
             })
-            .collect()
+            .keyed()
     }
 
     /// The print of each stack-wide setting, by its name in doze.hcl: what the daemon runs with that is no block's.
@@ -160,6 +161,6 @@ impl Config {
         ]
         .into_iter()
         .map(|(name, text)| (name.to_owned(), print_of(text)))
-        .collect()
+        .keyed()
     }
 }

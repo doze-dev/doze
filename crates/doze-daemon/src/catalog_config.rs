@@ -7,6 +7,7 @@ use doze_config::modules::{Attributes, Call, Endpoint, Listener, ModuleInfo, Mod
 use doze_module_proto::msg::hello::Manifest;
 use doze_module_proto::msg::instance::{Address, Granted, Instance};
 use doze_module_proto::network::MAIN;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 /// The instance a module is asked about while the config loads: reached at `endpoint`, its backend there too.
@@ -147,7 +148,7 @@ impl Modules for Catalog {
                 .extras
                 .iter()
                 .map(|(k, v)| (k.clone(), spec_tree::back(v)))
-                .collect(),
+                .keyed(),
         }
     }
 

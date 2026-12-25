@@ -9,6 +9,7 @@ use doze_hcl::decode::{Attr, Schema};
 use doze_hcl::diag::{Diagnostic, Diagnostics};
 use doze_hcl::eval::Context;
 use doze_hcl::types::Type;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 /// A field's Go type.
@@ -198,7 +199,7 @@ fn field<'a>(attr: &Attr<'a>, ctx: &Context<'_>, ty: Ty) -> Result<Got<'a>, Diag
                 Value::Map(_, m) => Got::Map(
                     m.into_iter()
                         .map(|(k, v)| (k, v.as_str().unwrap_or_default().to_owned()))
-                        .collect(),
+                        .keyed(),
                 ),
                 _ => Got::Map(BTreeMap::new()),
             }

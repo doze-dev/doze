@@ -7,6 +7,7 @@ use crate::view::ClientTemplate;
 use doze_control::{ClientView, InsideView, InstanceView};
 use doze_module_proto::msg::hints::ClientCommand;
 use doze_module_proto::msg::value::Value;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 /// `cmd` for an instance whose connection URL is `url`, and whose module publishes `extras`: each text attribute is a
@@ -26,7 +27,7 @@ pub(crate) fn template(
                 Value::String(s) => Some((k.clone(), s.clone())),
                 _ => None,
             })
-            .collect(),
+            .keyed(),
         inside: None,
     }
 }
@@ -61,7 +62,7 @@ fn filled(t: &ClientTemplate, host: &str, port: &str) -> (Vec<String>, BTreeMap<
         .extras
         .iter()
         .map(|(k, v)| (k.as_str(), v.clone()))
-        .collect();
+        .keyed();
     vars.extend([
         (
             "host",

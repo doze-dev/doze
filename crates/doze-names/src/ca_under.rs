@@ -15,6 +15,7 @@
 
 use crate::Error;
 use crate::ca::{CERTS, Ca, Leaf, UNDER, ca_err};
+use doze_order::Order;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -185,7 +186,7 @@ fn prune(dir: &Path, cap: usize) -> usize {
     if all.len() <= cap {
         return all.len();
     }
-    all.sort_by_key(|(at, _)| *at);
+    all.order_by_key(|(at, _)| *at);
     let extra = all.len() - cap;
     for (_, files) in all.drain(..extra) {
         for f in files {

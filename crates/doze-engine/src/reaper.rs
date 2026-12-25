@@ -36,8 +36,8 @@ impl Drop for Background {
 impl Engine {
     /// Starts the reaper and the health prober.
     pub fn background(&self) -> Background {
-        let reaper = tokio::spawn(reap_loop(self.clone()));
-        let health = tokio::spawn(health_loop(self.clone()));
+        let reaper = doze_os::task::spawn(reap_loop(self.clone()));
+        let health = doze_os::task::spawn(health_loop(self.clone()));
         Background {
             tasks: vec![reaper, health],
         }

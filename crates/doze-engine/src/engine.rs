@@ -268,7 +268,7 @@ impl Engine {
                 }
                 Effect::RestartNow { name } => {
                     let e = self.clone();
-                    tokio::spawn(async move {
+                    doze_os::task::spawn(async move {
                         if let Err(err) = e.wake(&name, Cause::Restart).await {
                             tracing::warn!("restart of \"{name}\" failed: {err}");
                         }
@@ -296,7 +296,7 @@ impl Engine {
             }
             c.boots.get(&boot).cloned()
         };
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             if let Some(mut rx) = rx {
                 let _ = rx.wait_for(|p| !matches!(p, Phase::Booting)).await;
             }

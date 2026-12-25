@@ -1731,6 +1731,7 @@ version = "0.0.0"
 dependencies = [
  "doze-module-proto",
  "doze-names",
+ "doze-order",
  "serde_json",
 ]
 
@@ -1763,6 +1764,7 @@ dependencies = [
  "doze-module-proto",
  "doze-module-release",
  "doze-names",
+ "doze-order",
  "doze-os",
  "doze-projects",
  "ed25519-dalek",
@@ -1785,6 +1787,7 @@ dependencies = [
  "doze-module-proto",
  "doze-names",
  "doze-oci",
+ "doze-order",
  "doze-os",
  "doze-projects",
  "hcl-edit",
@@ -1830,6 +1833,7 @@ name = "doze-containers-proto"
 version = "0.0.0"
 dependencies = [
  "doze-oci",
+ "doze-order",
  "doze-runspec",
  "proptest",
  "serde",
@@ -1843,6 +1847,7 @@ version = "0.0.0"
 dependencies = [
  "doze-containers-client",
  "doze-containers-view",
+ "doze-order",
  "ratatui-core",
  "ratatui-crossterm",
  "rustix",
@@ -1856,6 +1861,7 @@ version = "0.0.0"
 dependencies = [
  "doze-containers-proto",
  "doze-display",
+ "doze-order",
  "doze-runspec",
  "serde_json",
 ]
@@ -1895,6 +1901,7 @@ dependencies = [
  "doze-module-proto",
  "doze-names",
  "doze-oci",
+ "doze-order",
  "doze-os",
  "doze-projects",
  "doze-runspec",
@@ -1949,6 +1956,7 @@ dependencies = [
  "doze-config",
  "doze-hcl",
  "doze-module-proto",
+ "doze-order",
  "doze-os",
  "regex",
  "serde_json",
@@ -1967,6 +1975,7 @@ dependencies = [
 name = "doze-display"
 version = "0.0.0"
 dependencies = [
+ "doze-order",
  "serde",
  "serde_json",
 ]
@@ -1990,6 +1999,7 @@ dependencies = [
  "doze-logstore",
  "doze-module-host",
  "doze-module-proto",
+ "doze-order",
  "doze-os",
  "hex",
  "proptest",
@@ -2011,6 +2021,7 @@ dependencies = [
  "doze-dial",
  "doze-module-host",
  "doze-module-proto",
+ "doze-order",
  "doze-os",
  "ed25519-dalek",
  "flate2",
@@ -2046,6 +2057,7 @@ dependencies = [
 name = "doze-hcl"
 version = "0.0.0"
 dependencies = [
+ "doze-order",
  "hcl-edit",
  "num-bigint",
  "num-traits",
@@ -2075,6 +2087,7 @@ dependencies = [
 name = "doze-logstore"
 version = "0.0.0"
 dependencies = [
+ "doze-order",
  "tempfile",
  "tokio",
 ]
@@ -2137,6 +2150,7 @@ dependencies = [
 name = "doze-module-proto"
 version = "0.0.0"
 dependencies = [
+ "doze-order",
  "doze-os",
  "minicbor",
  "serde_json",
@@ -2174,6 +2188,7 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "doze-containers-proto",
+ "doze-order",
  "doze-os",
  "getrandom 0.3.4",
  "hex",
@@ -2224,10 +2239,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-order"
+version = "0.0.0"
+
+[[package]]
 name = "doze-os"
 version = "0.0.0"
 dependencies = [
  "block2 0.6.2",
+ "doze-order",
  "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -2243,6 +2263,7 @@ dependencies = [
 name = "doze-projects"
 version = "0.0.0"
 dependencies = [
+ "doze-order",
  "doze-os",
  "hex",
  "serde",
@@ -2257,6 +2278,7 @@ name = "doze-runspec"
 version = "0.0.0"
 dependencies = [
  "doze-oci",
+ "doze-order",
  "proptest",
  "serde",
  "serde_json",

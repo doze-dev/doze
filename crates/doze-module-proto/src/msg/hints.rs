@@ -1,6 +1,7 @@
 //! What protocol 1's core hard-coded per engine and a protocol-2 module declares in its manifest instead: the shell
 //! client that opens a session on an instance, and how `doze init` recognises a project that uses the engine.
 
+use doze_order::Keyed;
 use minicbor::{Decode, Encode};
 use std::collections::BTreeMap;
 
@@ -53,7 +54,7 @@ impl ClientCommand {
             .iter()
             .map(|(k, v)| (k.clone(), fill(v, vars)))
             .filter(|(_, v)| !v.is_empty())
-            .collect();
+            .keyed();
         (args, env)
     }
 }
