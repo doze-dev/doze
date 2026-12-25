@@ -4,8 +4,8 @@
 //! error says to pass the value instead), and becomes what a block in doze.hcl becomes: the engine's service (module
 //! instances planned through the catalog), its labels, its front. Something doze does not front and that runs by
 //! itself (an app without a port, a supervised module) is started at once; a refused start undoes the add. A remove
-//! is refused while another instance needs it (Go left the need dangling); `wipe` also deletes its data, sockets and
-//! logs. Nothing here names a module.
+//! is refused while another instance needs it (Go left the need dangling), and leaves its data: only a reset deletes
+//! that. Nothing here names a module.
 
 use crate::catalog::Catalog;
 use crate::front::Front;
@@ -396,8 +396,21 @@ fn forget(d: &Daemon, name: &str) {
     crate::write(&d.inner.modules).remove(name);
 }
 
-/// The `remove` op: stops `name`, closes its front, forgets it; with `wipe`, deletes its data, sockets and logs.
-pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
+/// The `remove` op of a stack's own instance. Its data is deleted by a reset alone, which says what goes, asks, and
+/// finishes what was cut short; once the instance is forgotten nobody could ask for the rest.
+pub(crate) async fn remove_asked(d: &Daemon, req: &doze_control::Request) -> Response {
+    let name = &req.db;
+    if req.wipe {
+        let why = format!(
+            "nothing of {name:?} was removed: remove leaves its data. Delete that first: doze reset {name}"
+        );
+        return failed(why, fault::USAGE);
+    }
+    remove(d, name).await
+}
+
+/// Stops `name`, closes its front and forgets it.
+pub(crate) async fn remove(d: &Daemon, name: &str) -> Response {
     if name.is_empty() {
         return failed("remove needs an instance name".into(), "");
     }
@@ -417,40 +430,14 @@ pub(crate) async fn remove(d: &Daemon, name: &str, wipe: bool) -> Response {
         return failed(err.to_string(), "");
     }
     forget(d, name);
-    // Its containers: removed with its data, else stopped (it is gone, so nothing would stop them later).
-    match (wipe, module) {
-        (true, mi) => crate::container::for_modules::remove_owned_by(mi).await,
-        (false, Some(mi)) => crate::container::for_modules::stop_one(&mi).await,
-        (false, None) => {}
-    }
-    if wipe {
-        // Data folders and logs can be many files: on a blocking thread.
-        let (e, name) = (e.clone(), name.to_owned());
-        let wiped = d.heavy(move || wipe_all(&e, &name)).await;
-        if let Err(err) = wiped.and_then(|r| r) {
-            return failed(err, "");
-        }
+    // Its containers are stopped: it is gone, so nothing would stop them later.
+    if let Some(mi) = module {
+        crate::container::for_modules::stop_one(&mi).await;
     }
     Response {
         ok: true,
         ..Response::default()
     }
-}
-
-/// Deletes `name`'s data, sockets and logs. It blocks.
-fn wipe_all(e: &doze_engine::Engine, name: &str) -> Result<(), String> {
-    let stack = e.stack();
-    for dir in [stack.cluster_dir(name), stack.run_dir().join(name)] {
-        match std::fs::remove_dir_all(&dir) {
-            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
-                return Err(format!("removing {}: {err}", dir.display()));
-            }
-            _ => {}
-        }
-    }
-    e.logs()
-        .remove(name)
-        .map_err(|err| format!("removing the logs of {name:?}: {err}"))
 }
 
 impl Live {

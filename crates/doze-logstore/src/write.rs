@@ -66,18 +66,6 @@ impl Store {
         Ok(run)
     }
 
-    /// Deletes everything kept for `instance`, closing its live run first.
-    pub fn remove(&self, instance: &str) -> io::Result<()> {
-        let live = lock(&self.inner.live).get(instance).cloned();
-        if let Some(run) = live {
-            run.close();
-        }
-        match std::fs::remove_dir_all(self.inner.dir.join(instance)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
-    }
-
     /// Deletes what is over the limits for `instance`: whole runs beyond the run limit, then the oldest segments while
     /// the total is over the byte limit. The segment being written is never deleted.
     fn prune(&self, instance: &str, live_run: u32, live_seg: u32) {

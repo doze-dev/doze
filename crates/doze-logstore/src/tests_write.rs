@@ -282,9 +282,9 @@ fn tail_reads_from_the_end() {
 }
 
 /// Rust's own: a line longer than [`MAX_LINE`] without a newline is cut into lines of that size, so a process
-/// that never prints one cannot grow doze's memory; `remove` deletes everything and closes the live run.
+/// that never prints one cannot grow doze's memory.
 #[test]
-fn an_endless_line_is_cut_and_remove_deletes_everything() {
+fn an_endless_line_is_cut() {
     let t = tempfile::tempdir().unwrap();
     let s = Store::open(t.path());
     let r = s.begin("api").unwrap();
@@ -294,9 +294,6 @@ fn an_endless_line_is_cut_and_remove_deletes_everything() {
     let (lines, _) = s.read("api", Cursor::default(), 10).unwrap();
     let lens: Vec<usize> = lines.iter().map(|l| l.text.len()).collect();
     assert_eq!(lens, [MAX_LINE, MAX_LINE, 10]);
-    s.remove("api").unwrap();
-    assert!(!t.path().join("api").exists() && r.is_closed());
-    assert!(s.live("api").is_none());
 }
 
 /// E2 audit 1, m8: a chunk of many lines goes in one write, and still moves to a new segment at a quarter of the cap

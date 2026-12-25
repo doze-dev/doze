@@ -1,6 +1,6 @@
 //! `add` and `remove` over the wire with the echo module (Go's `AddInstance`, `RemoveInstance`): a block read alone
 //! becomes an instance with its module's labels and its front, a connection wakes it, a refused block says why, and a
-//! remove stops it, closes its front and (with `wipe`) takes its data.
+//! remove stops it, closes its front and leaves its data, which a reset takes.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 mod daemon_support;
@@ -83,11 +83,15 @@ async fn an_added_block_is_fronted_woken_and_removed_with_its_data() {
         "{backend}"
     );
 
-    let r = ask(
-        &sock,
-        r#"{"id":2,"op":"remove","db":"late","wipe":true}"#.into(),
-    )
-    .await;
+    // Its data goes by a reset alone: asked of a remove, nothing is removed.
+    let wipe = r#"{"id":2,"op":"remove","db":"late","wipe":true}"#;
+    let r = ask(&sock, wipe.into()).await;
+    let error = r["error"].as_str().unwrap_or_default();
+    assert!(error.contains("doze reset late"), "{r}");
+    assert!(d.engine().get("late").is_some() && data.exists());
+    let r = ask(&sock, r#"{"id":3,"op":"reset","db":"late"}"#.into()).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let r = ask(&sock, r#"{"id":4,"op":"remove","db":"late"}"#.into()).await;
     assert_eq!(r["ok"], true, "{r}");
     assert!(d.engine().get("late").is_none() && !data.exists());
     // The front's listener is dropped by its own task once the remove returns, so a busy runner may still accept for a

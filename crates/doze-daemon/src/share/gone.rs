@@ -87,7 +87,7 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         whole = did.reset;
     }
     if d.engine().get(name).is_some() {
-        let gone = crate::live::remove(d, name, false).await;
+        let gone = crate::live::remove(d, name).await;
         if !gone.ok {
             return gone;
         }
