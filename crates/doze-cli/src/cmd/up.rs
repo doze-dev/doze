@@ -89,10 +89,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     if agreed == Agreed::No {
         return Ok(shares::declined(ctx, mode));
     }
-    if let Some(declined) = let_go::ask(ctx, mode, (&cfg, &closure), Asked::Start)? {
-        return Ok(declined);
-    }
-    if let Some(declined) = moving::ask(ctx, mode, run)? {
+    if let Some(declined) = data(ctx, mode, run, &closure)? {
         return Ok(declined);
     }
     // The stack lock, held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken
@@ -111,6 +108,19 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     };
     let closure = with(&cfg, targets, again).unwrap_or(closure);
     boot(ctx, mode, run, conn, (&closure, a.follow), Some(lock))
+}
+
+/// Asks about the data that a start would take from another project, or leave behind; `Some`: the answer was no.
+fn data(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    (stack, cfg): (&Stack, &Config),
+    closure: &[String],
+) -> Result<Option<Done>, Diagnostic> {
+    match let_go::ask(ctx, mode, (cfg, closure), Asked::Start)? {
+        Some(declined) => Ok(Some(declined)),
+        None => moving::ask(ctx, mode, (stack, cfg)),
+    }
 }
 
 /// A container that starts without what it needs is said before anything starts (doze lint says it too).

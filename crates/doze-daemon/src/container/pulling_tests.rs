@@ -1,6 +1,6 @@
 //! Images whose registry never answers, and containers that are never ready, on a daemon's own runtime: what they keep
 //! others from is counted here.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::reset_after_start_tests::never_started;
 use super::reset_tests::*;

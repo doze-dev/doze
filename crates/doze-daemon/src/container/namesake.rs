@@ -99,7 +99,7 @@ impl Other {
         let folder = self.folder.display();
         match self.file {
             File::Missing => format!(
-                "{}, which may be on another git branch: that project last ran with the same stack name, {stack},",
+                "{} (it may be on another git branch): that project last ran with the same stack name, {stack},",
                 self.no_file(stack)
             ),
             File::Away => format!(
@@ -423,19 +423,21 @@ fn not_to_reset(o: &Other, want: &Want) -> String {
         format!(
             "so the two share the container {container} and its volumes, and its data would go too"
         )
-    } else if o.has_no_file() {
-        format!(
-            "so the container {container} and its volumes may be its own, and its data would go with them. `doze reset {}`, at a terminal, asks whether to let it go first",
-            want.block
-        )
     } else {
         format!(
             "so the container {container} and its volumes may be its own too, whatever its doze.hcl says now, and its data would go with them"
         )
     };
+    let or = match o.has_no_file() {
+        true => format!(
+            ". Or `doze reset {}`, at a terminal, asks whether to let the other go first",
+            want.block
+        ),
+        false => String::new(),
+    };
     let has = o.has(&want.stack);
     format!(
-        "{has} {shares}: to keep them apart, give one of the two another `stack = \"…\"` in its doze.hcl and start it. A renamed stack starts empty, and no longer sees the data it has now"
+        "{has} {shares}: to keep them apart, give one of the two another `stack = \"…\"` in its doze.hcl and start it. A renamed stack starts empty, and no longer sees the data it has now{or}"
     )
 }
 

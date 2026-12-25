@@ -236,7 +236,9 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `dev.doze.block`, `dev.doze.spec` (fingerprint), `dev.doze.ca` (its volumes: `dev.doze.stack`, `dev.doze.block` and
   `dev.doze.volume`, a random id of the data in it), and its port published on `127.0.0.1:<private>`
   (picked once at create, read back from the view after). `doze up` then wakes it as it wakes every block it starts
-  (the CLI's rule, the same for apps), and it sleeps after its idle time.
+  (the CLI's rule, the same for apps), and it sleeps after its idle time. A pull has a thread of its own, eight at most at
+  once in a daemon, and so has the wait for a container to be ready: neither keeps another project waiting
+  (`container/pulling.rs`).
 - Wake: a `Planner` (`ContainerPlanner`) whose plan is one process, `doze __container <socket> <id>`: it
   `container.start`s (which also wakes one asleep), follows `container.logs` into the stack's log for that instance,
   and on the engine's stop signal calls `container.sleep` and exits 0; an engine older than that op gets
@@ -310,8 +312,11 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     removed, and so is a reset. That folder's own start and reset never are. The other's daemon does not stop the
     container, put it to sleep or take it up either.
   - A folder has the container when its doze.hcl gives the same names, or when it last ran under that stack name (it is
-    on another branch, or was renamed and has not been started since). One whose doze.hcl is gone has nothing, so a
-    folder that was moved starts as before, and the note follows it.
+    on another branch, or was renamed and has not been started since). One that is there without a doze.hcl (a git branch
+    that has none) keeps it. One that is not there has nothing, nor has one with only what doze writes in it, so a folder
+    that was moved starts as before, and the note follows it. On a disk that is not plugged in, a folder is not gone.
+  - For a folder without a doze.hcl, `doze up` and `doze reset` in the other ask at a terminal whether to let it go and
+    take the container and its data (`container/let_go.rs`). `-y` does not answer that, and with nobody to ask they refuse.
   - A name nobody has a container or a volume under is free, whatever the note says.
   - From before there were notes: the folder that alone has started the block has it. When both have, nothing says who
     was first: both may start, as they could, and neither may reset.
