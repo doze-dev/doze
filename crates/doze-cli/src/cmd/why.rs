@@ -25,6 +25,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
             };
             let words_snap = words::snapshot(snap.idle_timeout.to_std(), &snap.instances);
             let mut because = doze_display::because(&words::instance(&v), &words_snap, ctx.now);
+            // A row has no room for the reason; here it is the answer.
+            if because == doze_display::RUNS_ON
+                && let Some(up) = doze_display::stays_up(&words::instance(&v))
+            {
+                because = up;
+            }
             let why = doze_display::first_line(&v.last_error);
             if !v.shared.is_empty() && !why.is_empty() {
                 // Its row says to look elsewhere for it; here is the one that asks.

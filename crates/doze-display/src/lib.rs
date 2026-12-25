@@ -36,6 +36,7 @@ mod rows;
 mod runs;
 mod series;
 mod shared;
+mod stays;
 mod streak;
 mod tabs;
 mod usage;
@@ -79,6 +80,7 @@ pub use series::{
     squeeze, squeeze_timed, stats,
 };
 pub use shared::{REFUSED, SHARED_MARK, shared_as, shared_error};
+pub use stays::{RUNS_ON, Stays, stays_up};
 pub use streak::{STEADY_AFTER, cause, gave_up, in_streak, tries};
 pub use tabs::{
     TAB_LAST_RUN, TAB_LOGS, TAB_OVERVIEW, TAB_WEB, Tab, console_body, console_tabs, has_web, tabs,

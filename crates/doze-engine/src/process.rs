@@ -327,6 +327,44 @@ pub fn idle_policy(supervised: bool, proxied: bool, sleep: Sleep) -> (bool, Opti
     }
 }
 
+/// Why an instance is never put to sleep for being idle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stays {
+    /// Its block says `sleep = "never"`.
+    Told,
+    /// It has no port, so no connection could wake it.
+    NoPort,
+    /// It has one and holds it itself: `direct = true`, or a module doze does not sit in front of.
+    OwnPort,
+}
+
+impl Stays {
+    /// Its word on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Stays::Told => "told",
+            Stays::NoPort => "no_port",
+            Stays::OwnPort => "own_port",
+        }
+    }
+}
+
+/// Why `i`, run as `svc` says, stays up; `None` when it sleeps ([`idle_policy`] decided which).
+pub fn stays(i: &crate::Instance, svc: &crate::Service) -> Option<Stays> {
+    if !i.always_on {
+        return None;
+    }
+    let port = match &svc.kind {
+        crate::stack::Kind::Process(spec) => spec.port.is_some(),
+        _ => !i.backend.is_empty(),
+    };
+    Some(match (svc.sleep, port) {
+        (Sleep::Never, _) => Stays::Told,
+        (_, true) => Stays::OwnPort,
+        (_, false) => Stays::NoPort,
+    })
+}
+
 /// What an `env_file` sets, read as every `.env` is ([`doze_os::dotenv`]). A missing file gives nothing.
 pub fn parse_env_file(path: &Path) -> BTreeMap<String, String> {
     doze_os::dotenv::parse(&std::fs::read_to_string(path).unwrap_or_default())

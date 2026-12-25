@@ -288,3 +288,23 @@ fn a_blocks_own_path_wins_over_the_login_shells() {
     assert_eq!(env["PATH"], "/my/bin");
     assert_eq!(env["PROTO_HOME"], "/Users/p/.proto");
 }
+
+#[test]
+fn what_stays_up_says_which_of_the_three_reasons_it_is() {
+    let of = |port: Option<u16>, direct: bool, sleep: Sleep| {
+        let mut spec = ProcessSpec::new(["x"], "/");
+        spec.port = port;
+        spec.direct = direct;
+        let (always_on, _) = idle_policy(true, spec.proxied(), sleep);
+        let i = crate::Instance {
+            always_on,
+            ..Default::default()
+        };
+        stays(&i, &crate::Service::process("x", spec).sleep(sleep))
+    };
+    assert_eq!(of(Some(80), false, Sleep::Never), Some(Stays::Told));
+    assert_eq!(of(None, false, Sleep::Never), Some(Stays::Told));
+    assert_eq!(of(None, false, Sleep::Default), Some(Stays::NoPort));
+    assert_eq!(of(Some(80), true, Sleep::Default), Some(Stays::OwnPort));
+    assert_eq!(of(Some(80), false, Sleep::Default), None);
+}
