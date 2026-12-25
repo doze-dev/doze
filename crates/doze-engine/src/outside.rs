@@ -5,7 +5,8 @@
 use crate::Endpoint;
 use crate::engine::Engine;
 use crate::error::Error;
-use crate::stack::{BoxFuture, Kind, Service, Stack};
+use crate::stack::{BoxFuture, Kind, Service, Stack, When};
+use crate::tasks::needing;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -52,6 +53,20 @@ impl Stack {
     /// The services this stack runs: the ones that have a state.
     pub fn run_here(&self) -> impl Iterator<Item = &Service> {
         self.services.iter().filter(|s| s.as_outside().is_none())
+    }
+
+    /// Whose data the task `task` runs against, of what this stack does not run: what it needs, itself or through other
+    /// tasks. The same rule as a reset's ([`crate::tasks::needing`]), but for a need of its own that it does not wait for:
+    /// that one is not woken to be asked.
+    pub(crate) fn outside_of(&self, task: &Service) -> Vec<(&str, &Arc<dyn Outside>)> {
+        let lazy = |n: &str| {
+            let mut its = task.needs.iter().filter(|need| need.name == n);
+            its.any(|need| need.when == When::Lazy)
+        };
+        let all = self.services.iter();
+        all.filter_map(|s| Some((s.name.as_str(), s.as_outside()?)))
+            .filter(|(n, _)| needing(&self.nodes, n).contains(&task.name) && !lazy(n))
+            .collect()
     }
 
     /// What works on the data of `name`: what needs it, and what needs a task that does. In declaration order.
