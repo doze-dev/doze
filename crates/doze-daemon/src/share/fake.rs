@@ -23,7 +23,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 /// It makes nothing.
 #[derive(Debug)]
-pub(super) struct Nothing;
+pub(crate) struct Nothing;
 
 impl Maker for Nothing {
     fn made(&self, _: &Instance, _: &Shares) -> Result<Made, String> {
@@ -32,7 +32,7 @@ impl Maker for Nothing {
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Seen {
+pub(crate) struct Seen {
     /// Making a container fails.
     pub broken: AtomicBool,
     /// It does not say which data it has.
@@ -47,7 +47,7 @@ pub(super) struct Seen {
 
 impl Seen {
     /// The volumes of `name` are deleted, and made again empty.
-    pub(super) fn emptied(&self, name: &str) {
+    pub(crate) fn emptied(&self, name: &str) {
         let start = format!("{name}/");
         for (volume, n) in crate::lock(&self.volumes).iter_mut() {
             *n += u64::from(volume.starts_with(&start));
@@ -190,7 +190,7 @@ fn in_engine(home: &Path, i: &Instance) -> Arc<ContainerPlanner> {
 }
 
 /// The daemon of the shared containers over a state folder that outlives it.
-pub(super) struct Shared {
+pub(crate) struct Shared {
     pub d: Daemon,
     pub seen: Arc<Seen>,
     pub dir: PathBuf,
@@ -198,12 +198,12 @@ pub(super) struct Shared {
     pub port: u16,
 }
 
-pub(super) async fn daemon(dir: &Path) -> Shared {
+pub(crate) async fn daemon(dir: &Path) -> Shared {
     daemon_with(dir, Addressing::Off).await
 }
 
 /// [`daemon`] on a machine that gives names so.
-pub(super) async fn daemon_with(dir: &Path, addressing: Addressing) -> Shared {
+pub(crate) async fn daemon_with(dir: &Path, addressing: Addressing) -> Shared {
     let limits = Limits {
         answer: Duration::from_secs(30),
         start: Duration::ZERO,
@@ -214,7 +214,7 @@ pub(super) async fn daemon_with(dir: &Path, addressing: Addressing) -> Shared {
 }
 
 /// [`daemon`] with these limits, over the volumes `seen` has.
-pub(super) async fn daemon_of(
+pub(crate) async fn daemon_of(
     dir: &Path,
     addressing: Addressing,
     limits: Limits,
@@ -271,14 +271,14 @@ pub(super) async fn daemon_of(
     }
 }
 
-pub(super) fn folder(tag: &str) -> PathBuf {
+pub(crate) fn folder(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("dzd-host-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
 
 /// Settings as the wire has them.
-pub(super) fn settings(image: &str, port: u16) -> serde_json::Value {
+pub(crate) fn settings(image: &str, port: u16) -> serde_json::Value {
     serde_json::json!({
         "port": port,
         "container": {
@@ -291,10 +291,10 @@ pub(super) fn settings(image: &str, port: u16) -> serde_json::Value {
 }
 
 /// The value of an `env`, which nothing says.
-pub(super) const SECRET: &str = "pa55word-in-env";
+pub(crate) const SECRET: &str = "pa55word-in-env";
 
 impl Shared {
-    pub(super) fn project(&self, name: &str) -> ShareProject {
+    pub(crate) fn project(&self, name: &str) -> ShareProject {
         let dir = self.dir.join("code").join(name);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("doze.hcl"), "").unwrap();
@@ -305,7 +305,7 @@ impl Shared {
     }
 
     /// What `project` asks for `name`, an echo.
-    pub(super) fn ask(&self, name: &str, project: &str) -> ShareAsk {
+    pub(crate) fn ask(&self, name: &str, project: &str) -> ShareAsk {
         ShareAsk {
             project: self.project(project),
             name: name.into(),
@@ -315,27 +315,27 @@ impl Shared {
         }
     }
 
-    pub(super) fn shares(&self) -> &Shares {
+    pub(crate) fn shares(&self) -> &Shares {
         self.d.inner.shares.as_ref().unwrap()
     }
 
-    pub(super) async fn call(&self, op: Op, ask: ShareAsk) -> Response {
+    pub(crate) async fn call(&self, op: Op, ask: ShareAsk) -> Response {
         crate::unary::answer(&self.d, &Request::share(op, ask)).await
     }
 
     /// Where `project` reaches `name`, ready.
-    pub(super) async fn ready(&self, name: &str, project: &str) -> String {
+    pub(crate) async fn ready(&self, name: &str, project: &str) -> String {
         self.told(Op::ShareReady, name, project).await.address
     }
 
-    pub(super) async fn told(&self, op: Op, name: &str, project: &str) -> ShareView {
+    pub(crate) async fn told(&self, op: Op, name: &str, project: &str) -> ShareView {
         let r = self.call(op, self.ask(name, project)).await;
         assert!(r.ok, "{name} for {project}: {}", r.error);
         r.share.unwrap()
     }
 
     /// `project`'s doze.hcl has `names` alone.
-    pub(super) async fn keeps(&self, project: &str, names: &[&str]) {
+    pub(crate) async fn keeps(&self, project: &str, names: &[&str]) {
         let ask = ShareAsk {
             project: self.project(project),
             names: names.iter().map(|n| (*n).to_owned()).collect(),
@@ -345,7 +345,7 @@ impl Shared {
         assert!(r.ok, "{}", r.error);
     }
 
-    pub(super) async fn quiet(&self, name: &str, project: &str, data: &str) {
+    pub(crate) async fn quiet(&self, name: &str, project: &str, data: &str) {
         let ask = ShareAsk {
             data: data.into(),
             settings: serde_json::Value::Null,
@@ -355,36 +355,36 @@ impl Shared {
         assert!(r.ok, "{}", r.error);
     }
 
-    pub(super) fn running(&self, name: &str) -> bool {
+    pub(crate) fn running(&self, name: &str) -> bool {
         self.d.engine().get(name).unwrap().state.running()
     }
 
     /// Everybody sees this of `name`.
-    pub(super) async fn view(&self, name: &str) -> InstanceView {
+    pub(crate) async fn view(&self, name: &str) -> InstanceView {
         let r = crate::unary::answer(&self.d, &Request::op(Op::Status)).await;
         r.instances.into_iter().find(|i| i.name == name).unwrap()
     }
 
-    pub(super) async fn act(&self, op: Op, on: &str) -> Response {
+    pub(crate) async fn act(&self, op: Op, on: &str) -> Response {
         crate::unary::answer(&self.d, &Request::on(op, on)).await
     }
 
-    pub(super) fn names(&self) -> Vec<String> {
+    pub(crate) fn names(&self) -> Vec<String> {
         let all = self.d.engine().snapshot();
         all.into_iter().map(|i| i.name).collect()
     }
 
-    pub(super) fn record(&self) -> String {
+    pub(crate) fn record(&self) -> String {
         std::fs::read_to_string(self.dir.join("shares.json")).unwrap_or_default()
     }
 
     /// The daemon stopped, and another started from what it left.
-    pub(super) async fn again(self) -> Shared {
+    pub(crate) async fn again(self) -> Shared {
         daemon(&self.stopped().await).await
     }
 
     /// The daemon stopped, with its listeners closed; what it left is in this folder.
-    pub(super) async fn stopped(self) -> PathBuf {
+    pub(crate) async fn stopped(self) -> PathBuf {
         self.d.engine().shutdown().await;
         // In a process of its own it would do nothing more.
         for name in self.names() {
@@ -398,13 +398,13 @@ impl Shared {
         self.dir.clone()
     }
 
-    pub(super) async fn end(self) {
+    pub(crate) async fn end(self) {
         self.d.engine().shutdown().await;
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
-pub(super) async fn echoes(at: &str) -> bool {
+pub(crate) async fn echoes(at: &str) -> bool {
     let Ok(mut c) = TcpStream::connect(at).await else {
         return false;
     };

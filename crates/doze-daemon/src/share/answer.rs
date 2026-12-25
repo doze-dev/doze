@@ -133,8 +133,11 @@ async fn asked(
         would_join(d, host, shares, &wanted)
             .await
             .map_err(|no| refused(no, &wanted))?;
-        let address = reached::would_be(d, shares, ask, &wanted.project).await?;
-        return Ok(told(shares, ask, address));
+        let (address, new_port) = reached::would_be(d, shares, ask, &wanted.project).await?;
+        return Ok(ShareView {
+            new_port,
+            ..told(shares, ask, address)
+        });
     }
     joined(d, host, shares, &wanted)
         .await
@@ -201,7 +204,7 @@ fn told(shares: &Shares, ask: &ShareAsk, address: String) -> ShareView {
     ShareView {
         address,
         data: shares.data(&ask.name),
-        differs: None,
+        ..ShareView::default()
     }
 }
 

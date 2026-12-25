@@ -94,6 +94,9 @@ pub struct InstanceView {
     /// A name this instance wanted that another program holds, and which.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name_held: String,
+    /// Rust daemon, additive: the `.doze` names in the environment it is started with ([`crate::given`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given_names: Vec<String>,
     /// The full connection string.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,

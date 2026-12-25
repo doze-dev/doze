@@ -19,6 +19,8 @@ use doze_names::{Lease, Name, Registry, StackLease};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// The owner this daemon signs the registry as (Go's: the same word, so either language's peers read it).
 pub const OWNER: &str = "doze";
@@ -37,6 +39,10 @@ pub struct Zone {
     serving: Mutex<Option<Serving>>,
     /// Whether an app that looks a name up gets its address here ([`Zone::leads`]).
     leads: Leads,
+    /// Whether this machine leads any name to doze, and what the last look said ([`Zone::look`]).
+    routed: Routed,
+    lost: AtomicBool,
+    looked: Mutex<Option<Instant>>,
     /// `<stack>.doze`, exact, while this daemon serves: the front door's page of the stack's names.
     index: Mutex<Option<Lease>>,
 }
@@ -52,6 +58,12 @@ impl std::fmt::Debug for Zone {
 
 /// Whether the machine leads a name to the address a registry has for it.
 type Leads = Box<dyn Fn(&Registry, &str) -> bool + Send + Sync>;
+
+/// How long what a look said counts.
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
+
+/// Whether the machine asks doze for its names at all.
+type Routed = Box<dyn Fn() -> bool + Send + Sync>;
 
 /// How long a name may take to lead here before it is said that it does not.
 const LEADS_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
@@ -175,6 +187,13 @@ impl Zone {
             leads: Box::new(|reg, host| {
                 doze_names::settle::system_leads_here(reg, host, LEADS_WITHIN)
             }),
+            routed: Box::new(|| {
+                // A test's home is not the machine's, which says nothing for it.
+                doze_os::guard::kept_from_the_machine()
+                    || doze_names::trust_store::domain_routed(doze_names::SUFFIX).0
+            }),
+            lost: AtomicBool::new(false),
+            looked: Mutex::default(),
             index: Mutex::default(),
         }
     }
@@ -230,6 +249,41 @@ impl Zone {
 
     pub fn addressing(&self) -> Addressing {
         self.addressing
+    }
+
+    /// Looks whether this machine asks doze for names at all: they may have been taken away since this daemon started, or
+    /// were never set up. Whether that changed. Blocks, for a moment.
+    pub(crate) fn look(&self) -> bool {
+        {
+            // Asked of another program on Linux: not by everybody who reads the state at once.
+            let mut looked = crate::lock(&self.looked);
+            if looked.is_some_and(|at: Instant| at.elapsed() < LOOK_AGAIN) {
+                return false;
+            }
+            *looked = Some(Instant::now());
+        }
+        let lost = self.addressing.named() && !(self.routed)();
+        self.lost.swap(lost, Ordering::Relaxed) != lost
+    }
+
+    /// What the last look said: names lead nowhere here.
+    pub(crate) fn lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+
+    /// The next [`Self::look`] looks, however short ago the last was.
+    #[cfg(test)]
+    pub(crate) fn look_again(&self) {
+        *crate::lock(&self.looked) = None;
+    }
+
+    /// The machine asks doze for names when `routed` says so.
+    #[cfg(test)]
+    pub(crate) fn routed_by(self, routed: impl Fn() -> bool + Send + Sync + 'static) -> Zone {
+        Zone {
+            routed: Box::new(routed),
+            ..self
+        }
     }
 
     /// The shared registry.

@@ -70,6 +70,9 @@ pub struct ShareView {
     /// Where the container is reached, as `InstanceView::address`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub address: String,
+    /// The answer to a `check` alone: it would be a port on 127.0.0.1 that is not chosen yet, so `address` is empty.
+    #[serde(skip_serializing_if = "is_false")]
+    pub new_port: bool,
     /// Which data is in it (`InstanceView::data`): another word whenever it starts empty. From `share.join` it is
     /// empty until the container was first made.
     #[serde(skip_serializing_if = "String::is_empty")]

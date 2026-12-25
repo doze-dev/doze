@@ -34,7 +34,7 @@ mod absent;
 mod again;
 mod answer;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 mod fresh;
 mod gone;
 mod hidden;

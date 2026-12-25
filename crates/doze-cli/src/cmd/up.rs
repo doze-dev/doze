@@ -50,9 +50,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     stack.fits(&cfg)?;
     let conn = stack.open(mode.timeout)?;
     // What a running daemon would have to read again: doze.hcl changed since it started.
+    // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is done.
+    let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
+    let now = snap.as_ref().map_or(&[][..], |s| &s.instances);
     let drift = conn
         .as_ref()
-        .map(|_| Drift::of(&stack, &cfg))
+        .map(|_| Drift::of(&stack, &cfg).with_moved(shares::moved(ctx, &cfg, now)))
         .unwrap_or_default();
     if drift.reason().is_some() {
         // The restart asks it again, right before it stops anything; asked here too, a refused file is not planned,
@@ -60,8 +63,6 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         reread::judge(ctx, &stack)?;
     }
     warn(notices, &cfg);
-    // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
-    let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
     let targets = if asked.is_empty() {
