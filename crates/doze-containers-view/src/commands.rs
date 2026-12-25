@@ -2,10 +2,10 @@
 //! label, a note, and the terminal's way of doing the same, typed through the front door in use (`doze containers
 //! logs blog-db-1` in the app; `dzc …` alone).
 
-use crate::Container;
 use crate::container::GroupKind;
 use crate::format::{count, seconds};
 use crate::invocation::Invocation;
+use crate::{Container, Here};
 use doze_containers_proto::control::{ContainerPhase, EngineView, VmPhase};
 
 /// What a command does.
@@ -155,21 +155,21 @@ fn power(c: &Container, engine: Option<&EngineView>, inv: &Invocation, off: bool
     }
 }
 
-/// The commands of one container, the likeliest first; `inv` is how the terminal's command is typed, `fronted`: a doze
-/// program holds the front door here; `off`: its doze stack turned it off (its daemon says so).
+/// The commands of one container, the likeliest first; `inv` is how the terminal's command is typed, `here`: how
+/// far a name gets on this machine; `off`: its doze stack turned it off (its daemon says so).
 #[must_use]
 pub fn of_container(
     c: &Container,
     engine: Option<&EngineView>,
     inv: &Invocation,
-    (fronted, off): (bool, bool),
+    (here, off): (Here, bool),
 ) -> Vec<Command> {
     let name = &c.name;
     let cmd = |what, glyph, label: String, note: String, cli: String| {
         cmd(name, what, glyph, [label, note, cli])
     };
     let mut out = vec![power(c, engine, inv, off)];
-    if crate::page::can_sleep(c, fronted) && !off {
+    if crate::page::can_sleep(c, here) && !off {
         out.push(cmd(
             What::Sleep,
             "↓",
@@ -200,7 +200,7 @@ pub fn of_container(
             inv.cmd(&format!("exec -it {name} sh")),
         ));
     }
-    if let Some(a) = crate::address::of(c, fronted) {
+    if let Some(a) = crate::address::of(c, here) {
         out.push(cmd(
             What::CopyAddress(a.copy.clone()),
             "⎘",

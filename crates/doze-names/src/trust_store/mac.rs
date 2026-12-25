@@ -76,18 +76,7 @@ pub(super) fn route_written(domain: &str) -> Option<std::time::SystemTime> {
         .ok()
 }
 
-/// The port the zone's resolver listens on, as a resolver file spells it.
-pub(crate) fn resolver_port() -> String {
-    let addr = crate::resolver_addr();
-    addr.rsplit_once(':')
-        .map(|(_, p)| p.to_string())
-        .unwrap_or(addr)
-}
-
-/// Whether a resolver file's text points at this zone's resolver.
-pub(crate) fn points_here(text: &str) -> bool {
-    text.contains("127.0.0.1") && text.contains(&resolver_port())
-}
+pub(crate) use crate::here::{points_here, resolver_port};
 
 /// The folder route files are read from: /etc/resolver, or, for a test on this thread, a folder of its own.
 fn resolver_dir() -> std::path::PathBuf {

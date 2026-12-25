@@ -44,6 +44,39 @@ fn the_url_of_a_routed_name_follows_the_front_door() {
     }
 }
 
+/// The network daemon's own front door makes a name port-less where it has an address of its own, and nowhere else; a
+/// program's front door still says where it was moved to.
+#[test]
+fn the_daemons_front_door_is_for_names_with_an_address_of_their_own() {
+    let host = "web.containers.doze";
+    let netd = (
+        "_ingress_netd",
+        json!({"owner": "doze-netd", "target": "198.19.0.1:50080"}),
+    );
+    let at = |ip: &str| {
+        let mut e = route("127.0.0.1:8080");
+        e["ip"] = json!(ip);
+        (host, e)
+    };
+    let own = crate::Net::native().at(0x0902).to_string();
+    let p = file(&[at(&own), netd.clone()]);
+    assert_eq!(p.front_door_port(), Some("80"));
+    assert!(p.netd_fronts() && p.ingress_holder().is_none());
+    assert_eq!(
+        p.url_for(host).as_deref(),
+        Some("http://web.containers.doze")
+    );
+    let shared = file(&[at("10.1.2.3"), netd.clone()]);
+    assert_eq!(
+        shared.url_for(host).as_deref(),
+        Some("http://web.containers.doze:8080"),
+        "claimed before the daemon ran"
+    );
+    let moved = json!({"owner": "doze", "target": "127.0.0.1:18080"});
+    let both = file(&[at(&own), netd, ("_ingress", moved)]);
+    assert_eq!(both.front_door_port(), Some("18080"));
+}
+
 #[test]
 fn a_name_without_a_route_has_no_url() {
     let p = file(&[("db.shop.doze", route(""))]);

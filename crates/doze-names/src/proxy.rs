@@ -5,7 +5,7 @@
 
 use crate::Registry;
 use crate::domains::{lookup_domain, valid_domain};
-use crate::front::INGRESS_TLS_KEY;
+use crate::front::{INGRESS_NETD_TLS_KEY, INGRESS_TLS_KEY};
 use bytes::Bytes;
 use http::header::{CONNECTION, HOST, LOCATION, UPGRADE};
 use http::{HeaderValue, Request, Response, StatusCode};
@@ -94,7 +94,13 @@ pub(crate) async fn handle(
     let name = crate::normalize(host_only(&host));
     if !tls && !crate::in_zone(&name) && valid_domain(&name).is_ok() {
         let snap = reg.snapshot();
-        if lookup_domain(&snap, &name).is_some() && snap.contains_key(INGRESS_TLS_KEY) {
+        // The network daemon's https reaches a name with an address of its own, and no other.
+        let secure = |e: &crate::Entry| {
+            snap.contains_key(INGRESS_TLS_KEY)
+                || (snap.contains_key(INGRESS_NETD_TLS_KEY)
+                    && e.addr().is_some_and(|ip| reg.net().in_pool(ip)))
+        };
+        if lookup_domain(&snap, &name).is_some_and(|(e, _)| secure(&e)) {
             let path = req.uri().path_and_query().map_or("/", |p| p.as_str());
             let mut r = text(StatusCode::TEMPORARY_REDIRECT, String::new());
             if let Ok(v) = HeaderValue::from_str(&format!("https://{name}{path}")) {

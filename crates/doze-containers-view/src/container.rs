@@ -3,6 +3,7 @@
 //! list's order, groups and the lines under it.
 
 use crate::Container;
+use crate::Here;
 use crate::docker::Docker;
 use crate::engine;
 use crate::format::{bytes, count, held, seconds, span};
@@ -269,9 +270,9 @@ pub const HEADER: [&str; 8] = [
 ];
 
 impl Row {
-    /// The row of `c`, as of `now_ms`; `fronted`: a doze program holds the front door here.
+    /// The row of `c`, as of `now_ms`; `here`: how far a name gets on this machine.
     #[must_use]
-    pub fn of(c: &Container, now_ms: u64, fronted: bool) -> Row {
+    pub fn of(c: &Container, now_ms: u64, here: Here) -> Row {
         let mark = mark(c);
         Row {
             mark,
@@ -283,7 +284,7 @@ impl Row {
             },
             tone: mark.tone,
             image: c.image.clone(),
-            address: crate::address::cell(crate::address::of(c, fronted).as_ref()),
+            address: crate::address::cell(crate::address::of(c, here).as_ref()),
             memory: Memory::of(c),
             age: age(c, now_ms),
             project: GroupKind::of(c).tag(),

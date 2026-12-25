@@ -7,6 +7,7 @@ use crate::paint::Paint;
 use crate::table::{self, Give};
 use doze_containers_client::control::ImageView;
 use doze_containers_view::Container;
+use doze_containers_view::Here;
 use doze_containers_view::format::bytes;
 use doze_containers_view::stock::ImageRow;
 use doze_containers_view::verbs::{self, Did};
@@ -24,8 +25,8 @@ pub(crate) struct Acted {
 pub(crate) struct Verbed {
     pub acted: Vec<Acted>,
     pub notes: Vec<Line>,
-    /// A doze program holds the front door here: a web container's address needs no port.
-    pub fronted: bool,
+    /// How far a name gets on this machine.
+    pub here: Here,
     /// The names it was refused for, as error documents naming the container (`sleep`): after the others in JSON.
     pub refused: Vec<Value>,
 }
@@ -49,7 +50,7 @@ impl Render for Verbed {
             if a.did == Did::Removed {
                 return doc("Removed", json!({"id": a.view.id, "name": a.view.name}));
             }
-            let mut d = container_doc(&a.view, self.fronted);
+            let mut d = container_doc(&a.view, self.here);
             if let Value::Object(m) = &mut d {
                 m.insert("did".into(), a.did.words().into());
                 if let Some(ms) = a.took_ms {
@@ -184,13 +185,13 @@ fn pruned(v: Value) -> Value {
 /// `inspect`: each container as the engine keeps it, JSON in every mode.
 pub(crate) struct Inspected {
     pub all: Vec<Container>,
-    /// A doze program holds the front door here: a web container's address needs no port.
-    pub fronted: bool,
+    /// How far a name gets on this machine.
+    pub here: Here,
 }
 
 impl Inspected {
     fn one(&self, c: &Container) -> Value {
-        let mut d = container_doc(c, self.fronted);
+        let mut d = container_doc(c, self.here);
         if let (Value::Object(m), Ok(request)) = (&mut d, serde_json::to_value(&c.request)) {
             m.insert("request".into(), pruned(request));
         }

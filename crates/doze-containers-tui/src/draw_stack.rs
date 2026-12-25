@@ -316,7 +316,7 @@ fn logs(m: &Model, s: &Stack, l: &Layout, pen: &mut Pen<'_>) {
 /// The keys under the services or the file, from what the group's members would let them do.
 fn part_keys(m: &Model, s: &Stack) -> Vec<Key> {
     let members = crate::stack::members(m, &s.kind);
-    let (sleeps, _) = words::to_sleep(&members, m.fronted);
+    let (sleeps, _) = words::to_sleep(&members, m.here);
     let failed = m.vm() == Some(doze_containers_client::control::VmPhase::Failed);
     let offers = Offers {
         up: words::up(&members)

@@ -34,6 +34,7 @@ mod table;
 pub mod terminal;
 
 pub use client::{ClientInside, ClientRan, client_inside};
+use doze_containers_view::Here;
 pub use doze_containers_view::{Invocation, Problem, problem::Code};
 pub use standalone::{command, main};
 use std::io::{self, Write};
@@ -62,6 +63,11 @@ pub trait Host {
     /// A system file's path (`/var/run/docker.sock`, a systemd unit): the real one, or under a test's root.
     fn system_file(&self, path: &str) -> PathBuf {
         PathBuf::from(path)
+    }
+    /// How far a `.doze` name gets on this machine, for the Doze home `home`: names, or `localhost` ports. Files are
+    /// read and nothing is asked, so nothing is woken.
+    fn names_here(&self, home: &Path) -> Here {
+        Here::read(home, &self.system_file(doze_names::MAC_RESOLVER_DIR))
     }
     /// Runs `program` with `args` to its end and gives its exit code and standard output.
     fn output(&self, program: &Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {

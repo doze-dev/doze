@@ -9,6 +9,7 @@
 
 use super::Key;
 use crate::Container;
+use crate::Here;
 use crate::compose;
 use crate::container::GroupKind;
 use crate::format::{bytes, count, tilde};
@@ -249,7 +250,7 @@ pub fn up<'a>(members: &[&'a Container]) -> Option<(&'static str, Vec<&'a Contai
 #[must_use]
 pub fn to_sleep<'a>(
     members: &[&'a Container],
-    fronted: bool,
+    here: Here,
 ) -> (Vec<&'a Container>, Vec<(&'a Container, &'static str)>) {
     let awake = members
         .iter()
@@ -257,7 +258,7 @@ pub fn to_sleep<'a>(
         .filter(|c| matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing));
     let (mut sleeps, mut stays) = (Vec::new(), Vec::new());
     for c in awake {
-        match crate::page::sleep_refused(c, fronted) {
+        match crate::page::sleep_refused(c, here) {
             None => sleeps.push(c),
             Some(why) => stays.push((c, why)),
         }

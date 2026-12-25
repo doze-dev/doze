@@ -5,6 +5,7 @@
 //! is said on its own (`localhost:18480 → 80`), and a port the engine picked is never said.
 
 use crate::Container;
+use crate::Here;
 use crate::container;
 use crate::names::{self, NO_FRONT_DOOR};
 
@@ -138,7 +139,7 @@ pub fn is_stacks(c: &Container) -> bool {
 /// stack's port for a known database or cache (served as TCP: `pg.shop.doze:5432`). With the front door not held
 /// (the stack's names off), the port of this machine that the stack said it serves it on (`localhost:28918`), else
 /// nothing: the port its label has is the container's own, and the one the engine publishes is the stack's plumbing.
-fn stacks(c: &Container, fronted: bool) -> Option<Address> {
+fn stacks(c: &Container, here: Here) -> Option<Address> {
     let port = stack_port(c);
     let web = !matches!(kind(&c.image), Kind::Client(_));
     if let Some(p) = c.told.port {
@@ -146,7 +147,7 @@ fn stacks(c: &Container, fronted: bool) -> Option<Address> {
     }
     let named = c.hostname.clone().or_else(|| of_stack(c));
     let host = match named {
-        Some(h) if fronted && (c.hostname.is_some() || port.is_some()) => h,
+        Some(h) if here.fronted() && (c.hostname.is_some() || port.is_some()) => h,
         _ => return None,
     };
     Some(match (web, port) {
@@ -164,8 +165,8 @@ fn stacks(c: &Container, fronted: bool) -> Option<Address> {
 
 /// Whether `c` is a stack's, with a port the stack serves, and nothing here knows where on this machine that is.
 #[must_use]
-pub fn unsaid(c: &Container, fronted: bool) -> bool {
-    is_stacks(c) && stack_port(c).is_some() && of(c, fronted).is_none()
+pub fn unsaid(c: &Container, here: Here) -> bool {
+    is_stacks(c) && stack_port(c).is_some() && of(c, here).is_none()
 }
 
 /// The port of `address` when it is one of this machine's own (`127.0.0.1:28918`): what a doze with names off says.
@@ -203,13 +204,13 @@ fn at_port(host: &str, port: u16, web: bool, note: Option<&'static str>) -> Addr
     }
 }
 
-/// How `c` is reached; `fronted`: a doze program holds the front door here (the Doze app, or a stack that is up).
+/// How `c` is reached; `here`: how far a name gets on this machine (the Doze app, or a stack that is up).
 /// `None`: it has no name and publishes no fixed port, so nothing on this machine reaches it. Its other addresses
 /// (`more`) never repeat the one shown, nor each other: a published host port that is also its own port (nginx at
 /// `-p 8080:8080`, nothing holding the front door) is said once.
 #[must_use]
-pub fn of(c: &Container, fronted: bool) -> Option<Address> {
-    reach(c, fronted).map(|mut a| {
+pub fn of(c: &Container, here: Here) -> Option<Address> {
+    reach(c, here).map(|mut a| {
         let mut seen = vec![same(&a.shown)];
         a.more.retain(|m| {
             let key = same(m);
@@ -236,13 +237,17 @@ fn same(address: &str) -> String {
 }
 
 /// [`of`] before its other addresses are made distinct.
-fn reach(c: &Container, fronted: bool) -> Option<Address> {
+fn reach(c: &Container, here: Here) -> Option<Address> {
     if is_stacks(c) {
-        return stacks(c, fronted);
+        return stacks(c, here);
     }
     let web = is_web(c);
     let ports = own_ports(c);
-    let Some(host) = names::name_of(c) else {
+    let Some(host) = names::usable(c, here) else {
+        let note = match names::name_of(c) {
+            Some(_) => names::NOT_HERE,
+            None => NO_NAME,
+        };
         let hp = host_port(c, &FRONT_DOOR)?;
         let shown = format!("localhost:{hp}");
         return Some(Address {
@@ -260,7 +265,7 @@ fn reach(c: &Container, fronted: bool) -> Option<Address> {
                 .filter(|p| *p != hp)
                 .map(|p| format!("localhost:{p}"))
                 .collect(),
-            note: Some(NO_NAME),
+            note: Some(note),
             shown,
         });
     };
@@ -271,7 +276,7 @@ fn reach(c: &Container, fronted: bool) -> Option<Address> {
         } else {
             "http"
         };
-        let (shown, note) = match (fronted, host_port(c, &FRONT_DOOR)) {
+        let (shown, note) = match (here.fronted(), host_port(c, &FRONT_DOOR)) {
             (true, _) => (host.to_owned(), None),
             (false, Some(hp)) => (at(hp), None),
             (false, None) => (host.to_owned(), Some(NO_FRONT_DOOR)),

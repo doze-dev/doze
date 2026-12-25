@@ -497,7 +497,7 @@ fn on_enter(m: &Model, cmds: &mut Vec<Cmd>) {
             });
         }
         ContainerPhase::Running | ContainerPhase::Dozing => {
-            cmds.extend(crate::actions::address(c, m.fronted).map(Cmd::Open));
+            cmds.extend(crate::actions::address(c, m.here).map(Cmd::Open));
         }
         _ => {}
     }

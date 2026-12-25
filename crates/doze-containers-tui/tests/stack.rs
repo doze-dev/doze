@@ -6,6 +6,7 @@ mod support;
 
 use doze_containers_client::control::{ContainerView, EventKind};
 use doze_containers_tui::{Cmd, Key, Msg, Screen};
+use doze_containers_view::Here;
 use serde_json::json;
 use support::group::*;
 use support::*;
@@ -489,7 +490,7 @@ fn a_stacks_doze_is_asked_where_its_containers_are_served() {
         .labels
         .insert("dev.doze.port".into(), "5432".into());
     let mut run = Run::new();
-    run.model.fronted = false;
+    run.model.here = Here::Ports;
     run.send(Msg::Snapshot(Box::new(
         doze_containers_view::fold::Snapshot {
             engine: awake(),

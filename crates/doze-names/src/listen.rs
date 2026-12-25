@@ -238,11 +238,27 @@ impl Drop for Forwarding {
 /// The file beside a zone's registry naming the network daemon that serves it (written by the daemon).
 pub const NETD_SERVING_FILE: &str = "netd.pid";
 
+#[cfg(any(test, feature = "fake-store"))]
+thread_local! {
+    static PRETEND: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// For a test on this thread: whether a network daemon serves the zone, in place of the machine's (`None`: the
+/// machine's). A machine's daemon cannot be started or stopped by a test.
+#[cfg(any(test, feature = "fake-store"))]
+pub fn pretend_served(up: Option<bool>) {
+    PRETEND.set(up);
+}
+
 /// Whether names in the zone whose home is `home` can have addresses of their own: [`pool_usable`], and where the
 /// addresses are translated (macOS) a network daemon serving this very zone. A daemon serving another home's registry
 /// (the machine's real zone, while this one is a test's) never translates this zone's addresses, so its interface
 /// being up says nothing for it.
 pub fn zone_usable(home: &std::path::Path, net: crate::Net) -> bool {
+    #[cfg(any(test, feature = "fake-store"))]
+    if let Some(up) = PRETEND.get() {
+        return up;
+    }
     if !net.virtual_ {
         return pool_usable(net);
     }

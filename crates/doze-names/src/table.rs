@@ -1,7 +1,10 @@
 //! What the macOS daemon translates from: every live name's registered ports, by address, and the rule for how stale
 //! its copy may be.
 
-use crate::front::{INGRESS_BIND, INGRESS_KEY, INGRESS_TLS_BIND, INGRESS_TLS_KEY};
+use crate::front::{
+    INGRESS_BIND, INGRESS_KEY, INGRESS_NETD_KEY, INGRESS_NETD_TLS_KEY, INGRESS_TLS_BIND,
+    INGRESS_TLS_KEY,
+};
 use crate::in_zone;
 use crate::nat::PortTable;
 use crate::pool::Net;
@@ -16,10 +19,28 @@ use std::time::Duration;
 
 /// The ports the shared front door answers on, by the entry that records it and the bind that makes it reachable at
 /// the daemon's address (the wildcard). Go answered port 80 only; https to a routed name was refused on macOS.
-const FRONT_DOOR: [(&str, &str, u16); 2] = [
-    (INGRESS_KEY, INGRESS_BIND, 80),
-    (INGRESS_TLS_KEY, INGRESS_TLS_BIND, 443),
+/// While no program holds it, the daemon's own (its key last), at the port it says it is on.
+const FRONT_DOOR: [(&str, &str, u16, &str); 2] = [
+    (INGRESS_KEY, INGRESS_BIND, 80, INGRESS_NETD_KEY),
+    (INGRESS_TLS_KEY, INGRESS_TLS_BIND, 443, INGRESS_NETD_TLS_KEY),
 ];
+
+/// Where each of the front door's ports is answered now: the public port and the one it is translated to. A program
+/// holding the wildcard answers on the same port; else the daemon itself does, on a port of its own at the gateway;
+/// else nobody, and the port is refused.
+fn doors(m: &BTreeMap<String, Entry>, net: Net) -> Vec<(u16, u16)> {
+    let live = |key: &str| m.get(key).filter(|e| alive(e));
+    FRONT_DOOR
+        .iter()
+        .filter_map(|(key, bind, public, netd)| {
+            if live(key).is_some_and(|e| e.target == *bind) {
+                return Some((*public, *public));
+            }
+            let at: std::net::SocketAddrV4 = live(netd)?.target.parse().ok()?;
+            (*at.ip() == net.gateway() && at.port() != 0).then(|| (*public, at.port()))
+        })
+        .collect()
+}
 
 fn alive(e: &Entry) -> bool {
     u32::try_from(e.pid).is_ok_and(doze_os::process::alive)
@@ -37,11 +58,7 @@ pub fn read_port_table(path: &Path, net: Net) -> PortTable {
         return t;
     };
     let side = read_ports(path);
-    let doors: Vec<u16> = FRONT_DOOR
-        .iter()
-        .filter(|(key, bind, _)| m.get(*key).is_some_and(|e| alive(e) && e.target == *bind))
-        .map(|(_, _, port)| *port)
-        .collect();
+    let doors = doors(&m, net);
     for (host, e) in &m {
         let Some(ip) = e.addr().filter(|ip| net.in_pool(*ip)) else {
             continue;
@@ -77,9 +94,9 @@ pub fn read_port_table(path: &Path, net: Net) -> PortTable {
         // (`containers.doze`, a stack's `shop.doze`: held exact, with no route), whose page the front door serves.
         // Without it the index's address refused port 80 and 443 on a Mac (found 9 Dec).
         if !e.target.is_empty() || e.exact {
-            for port in &doors {
-                if !ports.contains_key(&port.to_string()) {
-                    t.add(v, *port, *port);
+            for (public, private) in &doors {
+                if !ports.contains_key(&public.to_string()) {
+                    t.add(v, *public, *private);
                 }
             }
         }

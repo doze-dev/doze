@@ -473,13 +473,7 @@ fn legend(m: &Model, pen: &mut Pen<'_>) {
     let answering = m.link == Link::Up;
     let mut keys = match &m.on_group {
         Some(kind) => crate::draw_stack::heading_keys(m, kind),
-        None => top::legend(
-            m.engine.as_ref(),
-            m.selected(),
-            answering,
-            exited,
-            m.fronted,
-        ),
+        None => top::legend(m.engine.as_ref(), m.selected(), answering, exited, m.here),
     };
     if m.pulling().is_some() {
         keys.insert(keys.len().saturating_sub(1), top::pull_key(m.pull_open));

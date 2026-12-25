@@ -192,7 +192,7 @@ fn fetch() -> u8 {
 pub fn main(argv: Vec<OsString>) -> u8 {
     // The network daemon dns-setup installs is this program: it runs before anything else (Go `names.Helper()`).
     if argv.get(1).is_some_and(|a| a == doze_names::HELPER_ARG) {
-        return crate::machine::netd(argv.get(2..).unwrap_or_default());
+        return doze_names::netd::main(argv.get(2..).unwrap_or_default(), "doze", "doze dns-setup");
     }
     if let Some(code) = fixd_words(&argv) {
         return code;

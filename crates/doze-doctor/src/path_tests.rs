@@ -17,6 +17,7 @@ fn machine(root: &Path, os: Os) -> Machine {
                 args: Vec::new(),
             },
             user: Some((501, 20)),
+            by: doze_names::setup::By::Doze,
         },
         zone_off: false,
         homes: Vec::new(),

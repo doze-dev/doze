@@ -15,6 +15,8 @@ workspace = true
 # What is said, and how it reads: every word a command prints comes from here.
 doze-containers-view = { path = "../doze-containers-view" }
 doze-display = { path = "../doze-display" }
+# Whether `.doze` names work on this machine. Claims only here; what sets names up is macOS's alone, below.
+doze-names = { path = "../doze-names", default-features = false, features = ["claim"] }
 # The engine over its control protocol; never the engine itself.
 doze-containers-client = { path = "../doze-containers-client" }
 # Whether this is a test, which never gets the system's engine (`guard`).

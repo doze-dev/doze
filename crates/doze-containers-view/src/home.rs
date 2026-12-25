@@ -4,6 +4,7 @@
 //! A container of a stack is the stack's: it is not listed here.
 
 use crate::Container;
+use crate::Here;
 use crate::address;
 use crate::container::{self, GroupKind};
 use crate::format::{bytes, count, held, span, tilde};
@@ -150,7 +151,7 @@ fn last(members: &[&Container], now_ms: u64) -> String {
 }
 
 fn row(kind: GroupKind, members: &[&Container], now_ms: u64, at: At<'_>) -> HomeRow {
-    let At { home, fronted } = at;
+    let At { home, here } = at;
     let (name, sub, made_of) = match (&kind, members) {
         (GroupKind::Compose(project), _) => {
             let dir = members
@@ -181,7 +182,7 @@ fn row(kind: GroupKind, members: &[&Container], now_ms: u64, at: At<'_>) -> Home
         made_of,
         addresses: members
             .iter()
-            .filter_map(|c| address::of(c, fronted))
+            .filter_map(|c| address::of(c, here))
             .map(|a| a.shown)
             .collect(),
         last: last(members, now_ms),
@@ -199,8 +200,8 @@ pub fn outside(c: &Container) -> bool {
 pub struct At<'a> {
     /// The person's home folder, written `~` in a project's path.
     pub home: Option<&'a str>,
-    /// A doze program holds the front door here: a web container's name needs no port.
-    pub fronted: bool,
+    /// How far a name gets on this machine.
+    pub here: Here,
 }
 
 /// The section's rows: each Compose project by name, then each container on its own by name.
@@ -311,6 +312,8 @@ pub const INVITE_IMAGE: &str = "nginx";
 
 /// Home's invitation while no container exists, before the command it offers and the address that gets.
 pub const INVITE: &str = "None yet. Run any image and it gets a name:";
+/// [`INVITE`] where names do not work.
+pub const INVITE_PORTS: &str = "None yet. Run any image:";
 
 /// Said at the foot when a command was copied (Home's invitation, the Containers screen's day-one card).
 pub const COPIED_COMMAND: &str = "copied the command to the clipboard";
@@ -335,16 +338,25 @@ pub fn removed_on(day: &str) -> String {
     format!("you removed it on {day}")
 }
 
-/// The command Home's invitation offers to copy, through `inv`'s front door: `doze containers run --name nginx nginx`.
+/// The port the invitation publishes where names do not work, and the image's own.
+const INVITE_PORT: (u16, u16) = (8080, 80);
+
+/// The command Home's invitation offers to copy, through `inv`'s front door: `doze containers run --name nginx nginx`,
+/// with a published port where a name would reach nothing.
 #[must_use]
-pub fn invite_command(inv: &Invocation) -> String {
-    inv.cmd(&format!("run --name {INVITE_IMAGE} {INVITE_IMAGE}"))
+pub fn invite_command(inv: &Invocation, here: Here) -> String {
+    let port = if here.named() {
+        String::new()
+    } else {
+        format!("-p {}:{} ", INVITE_PORT.0, INVITE_PORT.1)
+    };
+    inv.cmd(&format!("run --name {INVITE_IMAGE} {port}{INVITE_IMAGE}"))
 }
 
 /// The address [`invite_command`]'s container will have, as the listing will show it (`nginx.containers.doze`):
-/// [`address::of`] over the container it makes. `fronted`: a doze program holds the front door here.
+/// [`address::of`] over the container it makes. `here`: how far a name gets on this machine.
 #[must_use]
-pub fn invite_address(fronted: bool) -> Option<String> {
+pub fn invite_address(here: Here) -> Option<String> {
     let c = Container::from(doze_containers_proto::control::ContainerView {
         owner: Default::default(),
         id: String::new(),
@@ -360,7 +372,18 @@ pub fn invite_address(fronted: bool) -> Option<String> {
         names: Vec::new(),
         created_ms: 0,
         started_ms: None,
-        request: doze_runspec::ContainerRequest::default(),
+        request: doze_runspec::ContainerRequest {
+            ports: (!here.named())
+                .then(|| doze_runspec::PortMapping {
+                    host_ip: None,
+                    host_port: doze_runspec::HostPort::Fixed(INVITE_PORT.0),
+                    container_port: INVITE_PORT.1,
+                    protocol: doze_runspec::Protocol::Tcp,
+                })
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        },
         sleep: doze_containers_proto::control::Sleep::Default,
         slept_at_ms: None,
         last_memory_bytes: None,
@@ -377,7 +400,7 @@ pub fn invite_address(fronted: bool) -> Option<String> {
         loopback_only: None,
         ready: None,
     });
-    address::of(&c, fronted).map(|a| a.shown)
+    address::of(&c, here).map(|a| a.shown)
 }
 
 #[cfg(test)]

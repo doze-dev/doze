@@ -13,6 +13,7 @@
 //! again (its file, written as it starts, is the signal). On Linux that is all it does: a name's address is local
 //! there, and the daemon runs as the user from the start.
 
+use crate::front_door::FrontConfig;
 use crate::nat::{packet_len, translate_in};
 use crate::pool::Net;
 use crate::prefer::{NETD_RESOLVER_FILE, remove_resolver_file, write_resolver_file};
@@ -36,9 +37,14 @@ pub const OWNER: &str = crate::prefer::NETD_OWNER;
 /// preferred holder of the resolver ([`crate::prefer`]): it records itself in [`NETD_RESOLVER_FILE`] and removes it
 /// when asked to stop. 8 (macOS), 2026-12-12: UDP is translated as TCP is, a datagram to a port nobody registered
 /// is answered with an ICMP port unreachable, ICMP errors about translated packets are turned round, and UDP fragments
-/// pass (`crate::nat_udp`; docs/port/names/reachability.md).
+/// pass (`crate::nat_udp`; docs/port/names/reachability.md). 9 (macOS), 2026-12-26: the daemon fronts the names itself
+/// while no program does ([`FrontConfig::for_netd`]), so `http://web.containers.doze` and `https://` work on a machine
+/// with the containers engine alone.
+///
+/// It is also what orders two helpers: setup never puts a lower one over a higher one (`setup::NetdState::Newer`), so
+/// whatever the daemon or the repair helper does differently has to raise it.
 pub const VERSION_LINUX: &str = "4";
-pub const VERSION_DARWIN: &str = "8";
+pub const VERSION_DARWIN: &str = "9";
 
 /// The file beside the registry naming the daemon that serves it.
 pub const SERVING_FILE: &str = crate::listen::NETD_SERVING_FILE;
@@ -97,7 +103,7 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
         registry.display()
     ));
     write_serving(registry);
-    serve_zone(registry)?;
+    serve_zone(registry, Some(gw))?;
     let cache = Arc::new(TableCache::new(registry, net));
     let watcher = Arc::clone(&cache);
     let dir = registry.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -156,7 +162,7 @@ pub fn run_zone(registry: &Path) -> Result<(), Error> {
         registry.display(),
         crate::resolver_addr()
     ));
-    serve_zone(registry)?;
+    serve_zone(registry, None)?;
     loop {
         std::thread::park();
     }
@@ -170,12 +176,16 @@ pub fn run_zone(registry: &Path) -> Result<(), Error> {
 /// [`NETD_RESOLVER_FILE`] is written before the resolver starts: the write wakes a program holding the socket, which
 /// lets go, and the daemon, standing by, takes it at the registry write that letting go makes. Asked to stop (launchd's
 /// SIGTERM), it removes the file before it exits, which wakes the programs to take over at once.
-fn serve_zone(registry: &Path) -> Result<(), Error> {
+///
+/// With `gateway` (macOS, where the daemon translates every name) it also fronts the names there
+/// ([`FrontConfig::for_netd`]), on the same thread: idle, two sockets nobody connects to.
+fn serve_zone(registry: &Path, gateway: Option<std::net::Ipv4Addr>) -> Result<(), Error> {
     let file = registry
         .parent()
         .unwrap_or(Path::new("."))
         .join(NETD_RESOLVER_FILE);
     let cfg = zone_config(registry);
+    let front = gateway.map(|gw| front_config(registry, gw));
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -186,6 +196,7 @@ fn serve_zone(registry: &Path) -> Result<(), Error> {
                 doze_os::log_line::line(format_args!("netd: cannot record that it serves {} ({e}); programs will not leave it the resolver", file.display()));
             }
             let _resolver = serve(cfg);
+            let _front = front.map(crate::front_door::serve);
             match stop {
                 Ok(stop) => {
                     let _ = stop.requested().await;
@@ -209,6 +220,47 @@ pub fn zone_config(registry: &Path) -> ResolverConfig {
     let mut cfg = ResolverConfig::from_registry(&Registry::open(home, OWNER));
     cfg.log = Arc::new(|line| doze_os::log_line::line(format_args!("netd: {line}")));
     cfg
+}
+
+/// The daemon's front door at `gateway`: the names in the registry at `registry`, the authority beside it.
+pub fn front_config(registry: &Path, gateway: std::net::Ipv4Addr) -> FrontConfig {
+    let home = registry.parent().unwrap_or(Path::new("."));
+    let reg = Registry::open(home, OWNER);
+    let mut cfg = FrontConfig::for_netd(&reg, &crate::ca::ca_dir(home), gateway);
+    cfg.log = Arc::new(|line| doze_os::log_line::line(format_args!("netd: {line}")));
+    cfg
+}
+
+/// A whole program's turn as the daemon, for one that carries it ([`crate::HELPER_ARG`]): the arguments its job gives
+/// (`<registry> [<uid> <gid>]`: on macOS the person to drop to, on Linux none), and the exit code. It must run
+/// before anything else in the process (no logging, no runtime). `program` and `setup` are for its usage line.
+pub fn main(args: &[std::ffi::OsString], program: &str, setup: &str) -> u8 {
+    let args: Vec<String> = args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let usage = || {
+        eprintln!(
+            "usage: {program} {} <registry> [<uid> <gid>] (started by the job {setup} installs)",
+            crate::HELPER_ARG
+        );
+        2
+    };
+    let result = match args.as_slice() {
+        [registry, uid, gid] => match (uid.parse(), gid.parse()) {
+            (Ok(uid), Ok(gid)) => run_translating(registry.as_ref(), uid, gid),
+            _ => return usage(),
+        },
+        [registry] => run_zone(registry.as_ref()),
+        _ => return usage(),
+    };
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("doze network daemon: {e}");
+            1
+        }
+    }
 }
 
 /// Whether `p` opens a TCP connection (a SYN without ACK): the moment the table is checked against the files.

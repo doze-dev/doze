@@ -23,6 +23,12 @@ pub const TLS_UNCHECKED: &str = "https+insecure://";
 pub(crate) const RESOLVER_KEY: &str = "_resolver";
 pub(crate) const INGRESS_KEY: &str = "_ingress";
 pub(crate) const INGRESS_TLS_KEY: &str = "_ingress_tls";
+/// The network daemon's own front door (macOS, `FrontConfig::for_netd`): its http and https listeners on the gateway
+/// address, at ports the system picked. Under keys of their own, not [`INGRESS_KEY`]: a doze from before them reads
+/// that one as "port-less at every address of this machine", which these are not. Only a name with an address of its
+/// own reaches them, through the daemon's translation (`table.rs`).
+pub(crate) const INGRESS_NETD_KEY: &str = "_ingress_netd";
+pub(crate) const INGRESS_NETD_TLS_KEY: &str = "_ingress_netd_tls";
 
 fn env_or(var: &str, default: &str) -> String {
     crate::moved_to(var).unwrap_or_else(|| default.into())
@@ -97,6 +103,12 @@ impl Registry {
     /// The doze process holding the https front door, if one is.
     pub fn ingress_tls_holder(&self) -> Option<Entry> {
         self.holder(INGRESS_TLS_KEY)
+    }
+
+    /// The network daemon, when it fronts the zone's names itself ([`INGRESS_NETD_KEY`]): what answers port-less
+    /// names while no program holds the front door.
+    pub fn netd_ingress_holder(&self) -> Option<Entry> {
+        self.holder(INGRESS_NETD_KEY)
     }
 
     /// Whether `port` is the front door's at every address of this machine: a doze program listens there, or nobody

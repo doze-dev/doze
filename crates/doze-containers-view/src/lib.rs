@@ -73,6 +73,9 @@ pub mod stack;
 pub mod stack_remove;
 pub mod stock;
 pub mod text;
+/// How far a `.doze` name gets on this machine (doze-names'): what every address here follows. Off: a name reaches
+/// nothing, so `localhost:PORT` is said instead.
+pub use doze_names::Here;
 mod told;
 pub use told::{Container, Told};
 pub mod top;

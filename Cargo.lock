@@ -1808,6 +1808,7 @@ dependencies = [
  "doze-containers-tui",
  "doze-containers-view",
  "doze-display",
+ "doze-names",
  "doze-os",
  "doze-runspec",
  "hex",
@@ -1861,6 +1862,7 @@ version = "0.0.0"
 dependencies = [
  "doze-containers-proto",
  "doze-display",
+ "doze-names",
  "doze-order",
  "doze-runspec",
  "serde_json",

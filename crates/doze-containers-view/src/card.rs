@@ -2,6 +2,7 @@
 //! next, in a frame.
 
 use crate::Container;
+use crate::Here;
 use crate::format::span;
 use crate::invocation::Invocation;
 use crate::text::Line;
@@ -13,10 +14,10 @@ const KEY: usize = 9;
 /// The card of `c`, in at most `width` columns; `None` where a line of it would not fit, and the one-line hint says
 /// what to do instead.
 #[must_use]
-pub fn ran_card(c: &Container, fronted: bool, inv: &Invocation, width: usize) -> Option<Vec<Line>> {
+pub fn ran_card(c: &Container, here: Here, inv: &Invocation, width: usize) -> Option<Vec<Line>> {
     let mut rows: Vec<(&str, Line)> = Vec::new();
     // A web container is opened; anything else is connected to with its own client.
-    if let Some(at) = crate::address::of(c, fronted) {
+    if let Some(at) = crate::address::of(c, here) {
         if at.web {
             rows.push(("open", Line::new().cool(at.copy)));
         } else if let Some(connect) = crate::address::connect(c, &at) {
@@ -98,7 +99,7 @@ mod tests {
                 container_port: port,
                 protocol: Protocol::Tcp,
             });
-            let card = ran_card(&c, false, &Invocation::DZC, 90).expect("it fits");
+            let card = ran_card(&c, Here::Ports, &Invocation::DZC, 90).expect("it fits");
             let said: Vec<String> = card.iter().map(Line::plain).collect();
             assert!(said.iter().any(|l| l.contains(row)), "{said:?}");
         }
@@ -106,7 +107,7 @@ mod tests {
 
     #[test]
     fn every_line_of_the_card_is_as_wide_as_the_rest_and_a_narrow_window_has_none() {
-        let card = ran_card(&web(), false, &Invocation::DZC, 80).expect("it fits");
+        let card = ran_card(&web(), Here::Ports, &Invocation::DZC, 80).expect("it fits");
         let widths: Vec<usize> = card.iter().map(Line::width).collect();
         assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
         let said: Vec<String> = card.iter().map(Line::plain).collect();
@@ -115,6 +116,6 @@ mod tests {
             "{said:?}"
         );
         assert!(said[2].contains("dzc logs -f web"), "{said:?}");
-        assert_eq!(ran_card(&web(), false, &Invocation::DZC, 30), None);
+        assert_eq!(ran_card(&web(), Here::Ports, &Invocation::DZC, 30), None);
     }
 }

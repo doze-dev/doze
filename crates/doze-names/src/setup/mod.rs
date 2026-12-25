@@ -14,19 +14,26 @@
 //!   systemd unit, the marked `/etc/hosts` block and the privileged-port sysctl.
 //! - Windows (`windows.rs`): a Name Resolution Policy Table rule sending `.doze` to the resolver.
 
+mod by;
+#[cfg(any(test, feature = "fake-store"))]
+pub mod fake;
 pub mod forget;
 pub mod hosts;
 mod linux;
 mod linux_units;
 mod mac;
+mod parts;
 mod run;
+mod standing;
 pub mod trust;
 mod trust_scripts;
 mod who;
 mod windows;
 
+pub use by::By;
 #[doc(hidden)]
 pub use linux_units::netd_serves;
+pub use parts::{CANCELLED, Refused, run_parts};
 pub use run::{
     AS_YOU_FIRST_NOTE, AS_YOU_NOTE, How, MAC_DIALOG_CANCELLED, Options, UserPart, UserRefused,
     pasteable, run as run_plan, run_as_user, shell_quote, user_outcome,
@@ -57,7 +64,9 @@ pub enum NetdState {
     Absent,
     /// Installed by an older doze or another build of it: setup's to do again, and why ([`OLDER_NETD`], [`OLDER_BUILD`]).
     Old(&'static str),
-    /// This build's.
+    /// Installed by a newer doze than this one: never replaced by this one's.
+    Newer,
+    /// This build's, or one as good ([`By::replaces_other_builds`]).
     Current,
 }
 
@@ -262,6 +271,8 @@ pub struct Setup {
     /// The person running setup (also under sudo: [`setup_user`]); `None` where there are no numeric ids, or when
     /// run as root with no `SUDO_UID`.
     pub user: Option<(u32, u32)>,
+    /// The program this is run from.
+    pub by: By,
 }
 
 impl Setup {
@@ -273,6 +284,7 @@ impl Setup {
             home: setup_home(),
             daemon,
             user: setup_user().ok(),
+            by: By::Doze,
         }
     }
 
@@ -293,22 +305,24 @@ impl Setup {
     /// Where the network daemon's job stands on macOS, as one answer: setup's check and plan, doctor's repairs and the
     /// stack daemon all read this (one-owner machine row 10).
     pub fn netd_state(&self) -> NetdState {
-        if self.os != Os::Mac || !self.paths.launchd_job.exists() {
+        if self.os != Os::Mac {
             return NetdState::Absent;
         }
-        match mac::older(
-            mac::netd_outdated(&self.paths.launchd_job),
-            crate::helper_build::differs(&self.paths.helper),
-        ) {
-            Some(why) => NetdState::Old(why),
-            None => NetdState::Current,
-        }
+        mac::installed(self).map_or(NetdState::Absent, |i| {
+            standing::standing(i, mac::versions(), self.by)
+        })
     }
 
-    /// macOS: whether the network daemon's job is installed and is this build's (a repair may start it; an older one
-    /// needs setup again, which installs the repair helper too).
+    /// macOS: whether the network daemon's job is installed and as good as this build's (a repair may start it; an
+    /// older one needs setup again, which installs the repair helper too).
     pub fn netd_job_current(&self) -> bool {
-        self.netd_state() == NetdState::Current
+        matches!(self.netd_state(), NetdState::Current | NetdState::Newer)
+    }
+
+    /// macOS: the doze home the installed network daemon serves, when it is not this one.
+    pub fn serves_another(&self) -> Option<PathBuf> {
+        let job = std::fs::read_to_string(&self.paths.launchd_job).ok()?;
+        standing::home_in(&job).filter(|h| *h != self.home)
     }
 
     /// macOS: the zone resolver's port the repair helper was installed with (its job's last argument), when its job

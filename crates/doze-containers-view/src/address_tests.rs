@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
+use crate::Here;
 use crate::container::tests::container;
 use doze_containers_proto::control::{ContainerPhase, NameView};
 use doze_runspec::{HostPort, PortMapping, Protocol};
@@ -32,7 +33,7 @@ fn one(image: &str, name: &str) -> Container {
 fn a_database_is_reached_at_its_own_port_never_80() {
     let mut db = one("postgres:16-alpine", "db");
     named(&mut db, "db.containers.doze", &[5432]);
-    let a = of(&db, true).unwrap();
+    let a = of(&db, Here::Fronted).unwrap();
     assert_eq!(
         (a.shown.as_str(), a.copy.as_str(), a.web),
         ("db.containers.doze:5432", "db.containers.doze:5432", false)
@@ -42,18 +43,21 @@ fn a_database_is_reached_at_its_own_port_never_80() {
         "psql -h db.containers.doze -p 5432 -U postgres"
     );
     // Fronted or not: its port never needed the front door.
-    assert_eq!(of(&db, false).unwrap().shown, "db.containers.doze:5432");
+    assert_eq!(
+        of(&db, Here::Ports).unwrap().shown,
+        "db.containers.doze:5432"
+    );
     // Published elsewhere on this Mac, it is still its own port at its name; the mapping is said on its own.
     let mut cache = one("redis:7-alpine", "cache");
     named(&mut cache, "cache.containers.doze", &[]);
     publish(&mut cache, HostPort::Fixed(16379), 6379, Protocol::Tcp);
     assert_eq!(
-        of(&cache, true).unwrap().shown,
+        of(&cache, Here::Fronted).unwrap().shown,
         "cache.containers.doze:6379"
     );
     assert_eq!(published(&cache), ["localhost:16379 → 6379"]);
     assert_eq!(
-        connect(&cache, &of(&cache, true).unwrap()).unwrap(),
+        connect(&cache, &of(&cache, Here::Fronted).unwrap()).unwrap(),
         "redis-cli -h cache.containers.doze -p 6379"
     );
 }
@@ -63,7 +67,7 @@ fn a_web_server_is_its_name_and_copies_with_its_scheme() {
     let mut web = one("nginx:alpine", "web");
     named(&mut web, "web.containers.doze", &[]);
     publish(&mut web, HostPort::Fixed(18480), 80, Protocol::Tcp);
-    let a = of(&web, true).unwrap();
+    let a = of(&web, Here::Fronted).unwrap();
     assert_eq!(
         (a.shown.as_str(), a.copy.as_str(), a.web),
         ("web.containers.doze", "http://web.containers.doze", true)
@@ -71,7 +75,7 @@ fn a_web_server_is_its_name_and_copies_with_its_scheme() {
     assert_eq!(connect(&web, &a), None);
     assert_eq!(published(&web), ["localhost:18480 → 80"]);
     // Nothing holds the front door: the published host port, which the network carries at the name.
-    let a = of(&web, false).unwrap();
+    let a = of(&web, Here::Ports).unwrap();
     assert_eq!(
         (a.shown.as_str(), a.copy.as_str()),
         (
@@ -80,18 +84,21 @@ fn a_web_server_is_its_name_and_copies_with_its_scheme() {
         )
     );
     web.request.ports.clear();
-    assert_eq!(of(&web, false).unwrap().note, Some(NO_FRONT_DOOR));
+    assert_eq!(of(&web, Here::Ports).unwrap().note, Some(NO_FRONT_DOOR));
     // https when its web port speaks only TLS.
     web.names[0].https = true;
     web.names[0].port = Some(8443);
-    assert_eq!(of(&web, true).unwrap().copy, "https://web.containers.doze");
+    assert_eq!(
+        of(&web, Here::Fronted).unwrap().copy,
+        "https://web.containers.doze"
+    );
 }
 
 #[test]
 fn an_unknown_image_is_web_only_once_its_web_port_is_known() {
     let mut api = one("node:22-alpine", "api");
     named(&mut api, "api.shop.containers.doze", &[3000, 9090]);
-    let a = of(&api, true).unwrap();
+    let a = of(&api, Here::Fronted).unwrap();
     assert_eq!(a.shown, "api.shop.containers.doze:3000");
     assert_eq!(a.more, ["api.shop.containers.doze:9090"]);
     assert_eq!(cell(Some(&a)), "api.shop.containers.doze:3000 +1");
@@ -100,7 +107,7 @@ fn an_unknown_image_is_web_only_once_its_web_port_is_known() {
         "nc -vz api.shop.containers.doze 3000"
     );
     api.names[0].port = Some(3000);
-    let a = of(&api, true).unwrap();
+    let a = of(&api, Here::Fronted).unwrap();
     assert_eq!(
         (a.shown.as_str(), a.web),
         ("api.shop.containers.doze", true)
@@ -112,13 +119,16 @@ fn the_request_gives_the_ports_an_older_engine_does_not_say() {
     let mut db = one("postgres", "db");
     named(&mut db, "db.containers.doze", &[]);
     assert_eq!(
-        of(&db, true).unwrap().shown,
+        of(&db, Here::Fronted).unwrap().shown,
         "db.containers.doze",
         "no port known: the name alone"
     );
     db.request.expose = vec!["5432/tcp".into(), "53/udp".into()];
     assert_eq!(own_ports(&db), [5432]);
-    assert_eq!(of(&db, true).unwrap().shown, "db.containers.doze:5432");
+    assert_eq!(
+        of(&db, Here::Fronted).unwrap().shown,
+        "db.containers.doze:5432"
+    );
 }
 
 #[test]
@@ -126,14 +136,14 @@ fn without_a_name_the_published_port_is_the_way_in_and_a_picked_port_is_never_sa
     let mut db = one("postgres", "db");
     publish(&mut db, HostPort::Any, 8080, Protocol::Tcp);
     assert_eq!(
-        of(&db, true),
+        of(&db, Here::Fronted),
         None,
         "a port the engine picked is no address"
     );
     assert!(published(&db).is_empty());
     assert_eq!(cell(None), "-");
     publish(&mut db, HostPort::Fixed(15432), 5432, Protocol::Tcp);
-    let a = of(&db, true).unwrap();
+    let a = of(&db, Here::Fronted).unwrap();
     assert_eq!(
         (a.shown.as_str(), a.note),
         ("localhost:15432", Some(NO_NAME))
@@ -144,7 +154,10 @@ fn without_a_name_the_published_port_is_the_way_in_and_a_picked_port_is_never_sa
     );
     let mut web = one("nginx", "web");
     publish(&mut web, HostPort::Fixed(8080), 80, Protocol::Tcp);
-    assert_eq!(of(&web, true).unwrap().copy, "http://localhost:8080");
+    assert_eq!(
+        of(&web, Here::Fronted).unwrap().copy,
+        "http://localhost:8080"
+    );
     publish(&mut web, HostPort::Fixed(5353), 53, Protocol::Udp);
     assert_eq!(published(&web)[1], "localhost:5353 → 53/udp");
 }
@@ -157,7 +170,7 @@ fn a_stacks_container_is_its_stacks_name_never_its_private_port() {
     crate::container::tests::stack(&mut mail, "post");
     crate::container::tests::block(&mut mail, "mail");
     publish(&mut mail, HostPort::Fixed(49207), 8025, Protocol::Tcp);
-    let a = of(&mail, true).unwrap();
+    let a = of(&mail, Here::Fronted).unwrap();
     assert_eq!(
         (a.shown.as_str(), a.copy.as_str(), a.web),
         ("mail.post.doze", "http://mail.post.doze", true)
@@ -167,16 +180,20 @@ fn a_stacks_container_is_its_stacks_name_never_its_private_port() {
         "the stack's private port is not the person's"
     );
     assert_eq!(
-        of(&mail, false),
+        of(&mail, Here::Ports),
         None,
         "names off: the stack's own port, which the engine does not know"
     );
     assert!(
-        unsaid(&mail, false) && !unsaid(&mail, true),
+        unsaid(&mail, Here::Ports) && !unsaid(&mail, Here::Fronted),
         "it is said so"
     );
     mail.request.ports.clear();
-    assert_eq!(of(&mail, true), None, "a block with no port is not fronted");
+    assert_eq!(
+        of(&mail, Here::Fronted),
+        None,
+        "a block with no port is not fronted"
+    );
 }
 
 #[test]
@@ -226,7 +243,7 @@ fn also_at_never_repeats_the_address() {
         if let Some(h) = host {
             publish(&mut c, HostPort::Fixed(h), port, Protocol::Tcp);
         }
-        let got = of(&c, fronted);
+        let got = of(&c, Here::of(true, fronted));
         let case = format!("{image} {port} published {host:?} names {names_on} fronted {fronted}");
         assert_eq!(
             got.as_ref().map(|a| (a.shown.as_str(), a.more.clone())),
@@ -241,6 +258,56 @@ fn also_at_never_repeats_the_address() {
             assert_eq!(all.len(), a.more.len() + 1, "{case}: distinct");
             let plus = cell(Some(&a));
             assert_eq!(plus.contains(" +"), !a.more.is_empty(), "{case}: {plus}");
+        }
+    }
+}
+
+/// Where names do not work, a container is said as one with no name would be: its published port, or nothing; and never
+/// a name, in no field, whatever it is and however it is published.
+#[test]
+fn where_names_do_not_work_none_is_ever_said() {
+    for (image, port) in [
+        ("nginx", 80),
+        ("nginx", 8080),
+        ("postgres", 5432),
+        ("me/x", 9000),
+    ] {
+        for host in [None, Some(HostPort::Any), Some(HostPort::Fixed(18_080))] {
+            for https in [false, true] {
+                let mut c = one(image, "c");
+                named(&mut c, "c.containers.doze", &[port]);
+                c.names[0].https = https;
+                c.names[0].port = (image != "postgres").then_some(port);
+                c.request.expose = vec![format!("{port}/tcp")];
+                if let Some(h) = &host {
+                    publish(&mut c, h.clone(), port, Protocol::Tcp);
+                }
+                c.listening = Some(vec![port]);
+                let case = format!("{image} {port} published {host:?} https {https}");
+                let got = of(&c, Here::Off);
+                let fixed = matches!(host, Some(HostPort::Fixed(_)));
+                assert_eq!(got.is_some(), fixed, "{case}");
+                if let Some(a) = &got {
+                    assert_eq!(a.shown, "localhost:18080", "{case}");
+                    assert_eq!(a.note, Some(names::NOT_HERE), "{case}");
+                    assert!(
+                        !format!("{a:?}").contains("containers.doze"),
+                        "{case}: {a:?}"
+                    );
+                }
+                for l in crate::listening::of(&c, Here::Off).unwrap() {
+                    assert!(
+                        !l.said().contains("containers.doze"),
+                        "{case}: {}",
+                        l.said()
+                    );
+                    assert_eq!(l.at.is_some(), fixed, "{case}");
+                }
+                assert!(
+                    crate::page::can_sleep(&c, Here::Off),
+                    "{case}: another container wakes it by its name"
+                );
+            }
         }
     }
 }
@@ -272,14 +339,14 @@ fn with_names_off_each_is_at_the_port_it_is_served_on() {
         c.told.port = served;
         c
     };
-    let said = |c: &Container| of(c, false).map(|a| a.shown);
+    let said = |c: &Container| of(c, Here::Ports).map(|a| a.shown);
     let own = of_stack("shop", "db", Some(21_000));
     let shared = of_stack("shared", "postgres-18", Some(28_918));
     assert_eq!(said(&own).as_deref(), Some("localhost:21000"));
     assert_eq!(said(&shared).as_deref(), Some("localhost:28918"));
     let unknown = of_stack("shop", "db", None);
     assert_eq!(said(&unknown), None);
-    assert!(unsaid(&unknown, false));
+    assert!(unsaid(&unknown, Here::Ports));
     assert_eq!(here("127.0.0.1:28918"), Some(28_918));
     assert_eq!(here("db.shop.doze:5432"), None, "a name says its own");
 }

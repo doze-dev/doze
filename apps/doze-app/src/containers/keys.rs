@@ -88,7 +88,7 @@ impl ContainersView {
         let Some(c) = self.state.containers.iter().find(|c| c.name == name) else {
             return;
         };
-        match doze_containers_view::page::sleep_refused(c, self.state.fronted) {
+        match doze_containers_view::page::sleep_refused(c, self.state.here) {
             None => self.ask(Ask::Sleep, &name, false, cx),
             Some(why) => self.say(format!("{name} {why}."), cx),
         }

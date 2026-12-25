@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
+use crate::Here;
 use crate::container::tests::container;
 use doze_containers_proto::control::WakeView;
 use doze_runspec::{HostPort, PortMapping, Protocol};
@@ -66,7 +67,7 @@ fn about<'a>(
         images,
         now_ms: NOW,
         os: Os::Mac,
-        fronted: true,
+        here: Here::Fronted,
         inv: crate::invocation::Invocation::DOZE,
         stack_off: false,
     }
@@ -263,14 +264,18 @@ fn the_verbs_by_state() {
     for (what, c, want) in table {
         let p = page(&c, &about(None, &[], &[]));
         assert_eq!(p.verbs, want, "{what}");
-        assert_eq!(can_sleep(&c, true), want.contains(&Verb::Sleep), "{what}");
+        assert_eq!(
+            can_sleep(&c, Here::Fronted),
+            want.contains(&Verb::Sleep),
+            "{what}"
+        );
         if c.phase == ContainerPhase::Asleep {
             assert_eq!((p.card.as_str(), p.state.as_str()), ("Asleep", "asleep"));
             assert!(!p.sentence.starts_with("It is stopped"), "{}", p.sentence);
         }
     }
     assert_eq!(Verb::Sleep.label(), "Sleep now");
-    let said = |c: &Container| sleep_refused(c, true);
+    let said = |c: &Container| sleep_refused(c, Here::Fronted);
     assert_eq!(said(&db()), Some("is asleep already"));
     assert_eq!(
         said(&bare(ContainerPhase::Running)),

@@ -6,9 +6,9 @@
 //! daemon, the resolver route and this. The authority is files under the doze home (no privilege), made just before the
 //! script runs, so a dry run shows the real script and makes nothing.
 
-use crate::{Check, FIX_HTTPS, FIX_ROTATE, Machine, State};
+use crate::{Check, Machine, State};
 use doze_names::ca::{Ca, ca_dir};
-use doze_names::setup::{Os, Plan};
+use doze_names::setup::{By, Os, Plan};
 use doze_names::trust_store::ca_trusted;
 
 /// The check's name: under `names: `, which the app's Settings › Machine groups by.
@@ -51,6 +51,8 @@ pub fn check(m: &Machine) -> Option<Check> {
     if !applies(m) {
         return None;
     }
+    let by = m.setup.by;
+    let fix = by.fix_https();
     Some(match Https::probe(m) {
         Https::Trusted(where_, ca) => Check::new(NAME, State::Ok, "https:// names are trusted on this machine")
             .more(in_use(&ca, &where_)),
@@ -58,27 +60,27 @@ pub fn check(m: &Machine) -> Option<Check> {
             NAME,
             State::Fail,
             format!(
-                "the certificate in use is not trusted here, so clients refuse https:// names — run {FIX_HTTPS} \
+                "the certificate in use is not trusted here, so clients refuse https:// names — run {fix} \
                  (one password)"
             ),
         )
-        .fix(FIX_HTTPS)
+        .fix(fix)
         .more(in_use(&ca, "not trusted on this machine")),
         Https::Missing => Check::new(
             NAME,
             State::Fail,
             format!(
-                "no certificate authority yet: https:// names are refused until {FIX_HTTPS} (one password) makes \
+                "no certificate authority yet: https:// names are refused until {fix} (one password) makes \
                  and trusts one"
             ),
         )
-        .fix(FIX_HTTPS),
+        .fix(fix),
         Https::Broken(why) => Check::new(
             NAME,
             State::Fail,
             format!("the certificate authority cannot be used ({why}), so https:// names are refused"),
         )
-        .fix(FIX_ROTATE),
+        .fix(by.fix_rotate()),
     })
 }
 
@@ -106,6 +108,11 @@ pub fn orphans(m: &Machine) -> Vec<doze_names::trust_store::Orphan> {
 /// Remove runs. The line says what it means; which certificate it is (its name, when it became valid, its
 /// fingerprint) is in the details, beside the one in use, so the two never read the same.
 pub fn orphan_checks(m: &Machine) -> Vec<Check> {
+    // `dzc` has no command for one certificate: its doctor removes every one, as doze's --fix does.
+    let one = |fp: &str| match m.setup.by {
+        By::Doze => format!("{FORGET} {fp}"),
+        By::Containers => m.setup.by.fix_https().to_owned(),
+    };
     let found = orphans(m);
     let many = found.len() > 1;
     found
@@ -118,7 +125,7 @@ pub fn orphan_checks(m: &Machine) -> Vec<Check> {
                 EARLIER.to_owned()
             };
             Check::new(format!("names: {name}"), State::Warn, ORPHAN)
-                .action(&format!("{FORGET} {}", o.fingerprint))
+                .action(&one(&o.fingerprint))
                 .more(vec![
                     format!("{EARLIER}: {}", or_unnamed(&o.common_name)),
                     format!("valid from {}", o.valid_from),

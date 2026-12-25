@@ -5,7 +5,10 @@
 //! stops being proxied to the moment it stops answering DNS.
 
 use crate::certs::{CA_CHECK_EVERY, CaSource, Certs, Chosen, Refused};
-use crate::front::{INGRESS_KEY, INGRESS_TLS_KEY, ingress_bind, ingress_tls_bind};
+use crate::front::{
+    INGRESS_KEY, INGRESS_NETD_KEY, INGRESS_NETD_TLS_KEY, INGRESS_TLS_KEY, ingress_bind,
+    ingress_tls_bind,
+};
 use crate::resolver::Log;
 use crate::standby::Standby;
 use crate::{Registry, SUFFIX};
@@ -59,6 +62,8 @@ pub struct FrontConfig {
     pub registry: Registry,
     pub plain: String,
     pub tls: String,
+    /// The registry's keys this front door's holder is recorded under: http's and https's.
+    keys: (&'static str, &'static str),
     /// The certificate authority's folder (it may not exist yet: it is followed as it appears).
     pub ca_dir: std::path::PathBuf,
     pub ca_check_every: Duration,
@@ -72,9 +77,23 @@ impl FrontConfig {
             registry: reg.clone(),
             plain: ingress_bind(),
             tls: ingress_tls_bind(),
+            keys: (INGRESS_KEY, INGRESS_TLS_KEY),
             ca_dir: ca_dir.to_path_buf(),
             ca_check_every: CA_CHECK_EVERY,
             log: Arc::new(|_| {}),
+        }
+    }
+
+    /// The network daemon's own front door: at `gateway`, on ports the system picks, so it takes no port anyone else
+    /// wants (a container's `-p 80:80`, a web server of the person's) and never competes with a program for the
+    /// machine's 80 and 443. The daemon's table sends a name's 80 and 443 here while no program holds those
+    /// (`table.rs`), so `http://web.containers.doze` works with nothing of doze running but the daemon.
+    pub fn for_netd(reg: &Registry, ca_dir: &Path, gateway: std::net::Ipv4Addr) -> FrontConfig {
+        FrontConfig {
+            plain: format!("{gateway}:0"),
+            tls: format!("{gateway}:0"),
+            keys: (INGRESS_NETD_KEY, INGRESS_NETD_TLS_KEY),
+            ..FrontConfig::for_zone(reg, ca_dir)
         }
     }
 }
@@ -114,7 +133,7 @@ pub fn serve(cfg: FrontConfig) -> FrontDoor {
     let plain = doze_os::task::spawn(hold(
         cfg.clone(),
         cfg.plain.clone(),
-        INGRESS_KEY,
+        cfg.keys.0,
         None,
         stop_rx.clone(),
         Some(bound_tx),
@@ -124,7 +143,7 @@ pub fn serve(cfg: FrontConfig) -> FrontDoor {
         tasks.push(doze_os::task::spawn(hold(
             cfg.clone(),
             cfg.tls.clone(),
-            INGRESS_TLS_KEY,
+            cfg.keys.1,
             Some(acceptor),
             stop_rx,
             None,
@@ -166,15 +185,20 @@ async fn hold(
         // IPv4 0.0.0.0:80, leaving a socket no client reaches.
         match TcpListener::bind(&bind).await {
             Ok(listener) => {
-                let _ = cfg.registry.claim_holder(key, &bind);
+                // Where it is, when the system picked the port: that is what the record is for.
+                let at = match listener.local_addr() {
+                    Ok(a) if bind.ends_with(":0") => a.to_string(),
+                    _ => bind.clone(),
+                };
+                let _ = cfg.registry.claim_holder(key, &at);
                 if let Some(b) = &bound {
                     let _ = b.send(true);
                 }
-                (cfg.log)(format!("names: fronting {SUFFIX} on {bind}"));
+                (cfg.log)(format!("names: fronting {SUFFIX} on {at}"));
                 announced = false;
                 accept_until_stopped(&cfg, &listener, tls.as_ref(), &mut stop).await;
                 // Only this listener's own record, while it still holds the port (see the resolver's `run`).
-                let _ = cfg.registry.release_holder(key, &bind);
+                let _ = cfg.registry.release_holder(key, &at);
                 if *stop.borrow() {
                     return;
                 }

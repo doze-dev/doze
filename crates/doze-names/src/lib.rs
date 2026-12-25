@@ -53,6 +53,7 @@ pub mod front;
 pub mod front_door;
 #[cfg(feature = "serve")]
 pub mod helper_build;
+pub mod here;
 #[cfg(feature = "serve")]
 mod index;
 pub mod labels;
@@ -94,6 +95,7 @@ pub(crate) mod wire;
 
 pub use claims::{Lease, StackLease};
 pub use error::Error;
+pub use here::Here;
 pub use listen::{Forwarding, Listener, UdpListener, pool_usable, zone_usable};
 pub use peek::{Peek, peek};
 pub use pool::Net;

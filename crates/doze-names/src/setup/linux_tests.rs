@@ -16,6 +16,7 @@ fn machine(root: &Path) -> Setup {
             args: vec![crate::HELPER_ARG.into()],
         },
         user: Some((1000, 1000)),
+        by: crate::setup::By::Doze,
     }
 }
 

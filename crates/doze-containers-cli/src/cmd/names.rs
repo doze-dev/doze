@@ -7,14 +7,14 @@ use crate::paint::Paint;
 use crate::place::{self, Conn};
 use crate::table::{self, Give};
 use doze_containers_view::names::{self, Listed};
-use doze_containers_view::{Invocation, Line};
+use doze_containers_view::{Here, Invocation, Line};
 use serde_json::{Value, json};
 
 struct Names {
     rows: Vec<Listed>,
     refused: Vec<String>,
-    /// Said once when names need their port: nothing holds the front door.
-    unfronted: bool,
+    /// Said once, when names do not work here or need their port.
+    short: Option<String>,
     inv: Invocation,
 }
 
@@ -59,8 +59,8 @@ impl Render for Names {
             .iter()
             .map(|r| format!("{} {r}\n", p.warn("!")))
             .collect();
-        if self.unfronted {
-            out.push_str(&format!("{} {}\n", p.warn("!"), names::NO_FRONT_DOOR));
+        if let Some(why) = &self.short {
+            out.push_str(&format!("{} {why}\n", p.warn("!")));
         }
         if !self.rows.is_empty() {
             let open = self.inv.cmd("open <container>");
@@ -90,10 +90,14 @@ pub(crate) fn run(x: &mut Run<'_, '_>) -> Outcome {
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let all = super::told(x, conn.containers()?);
-    let fronted = super::open::front_door_held(x);
-    let rows = names::listing(&all, fronted);
+    let here = super::open::here(x);
+    let rows = names::listing(&all, here);
     Ok(Done::ok(Names {
-        unfronted: !fronted && rows.iter().any(|r| r.web),
+        short: match here {
+            Here::Off => Some(names::not_here(x.inv)),
+            Here::Ports if rows.iter().any(|r| r.web) => Some(names::NO_FRONT_DOOR.to_owned()),
+            _ => None,
+        },
         rows,
         refused: all.iter().flat_map(names::refused).collect(),
         inv: *x.inv,

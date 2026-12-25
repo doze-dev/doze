@@ -22,6 +22,7 @@ fn machine(root: &Path) -> Machine {
                 args: vec![doze_names::HELPER_ARG.into()],
             },
             user: Some((501, 20)),
+            by: doze_names::setup::By::Doze,
         },
         zone_off: false,
         homes: Vec::new(),
@@ -82,7 +83,7 @@ fn nothing_set_up_is_repaired_by_the_zone_install() {
             == Some(if c.name == crate::https::NAME {
                 crate::FIX_HTTPS
             } else {
-                crate::FIX_NAMES
+                "doze dns-setup"
             })
         && !c.ok));
     let https = failing

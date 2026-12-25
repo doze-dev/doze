@@ -1,4 +1,4 @@
-//! Whether doze's front door is held here, and copying a container's address. Sat at this machine, its own clipboard
+//! How far `.doze` names get here, and copying a container's address. Sat at this machine, its own clipboard
 //! program is used: Apple's Terminal and GNOME's ignore OSC 52 and say nothing. Over ssh, or with no such program,
 //! the terminal is asked with OSC 52 (tmux passes it on only inside its own wrapping, added when `TMUX` is set), and
 //! the words say only that it was asked.
@@ -8,16 +8,15 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use crate::msg::Address;
-use doze_containers_view::names;
+use doze_containers_view::{Here, names};
 
-/// Whether a live doze program holds the front door here: the registry under the Doze home (`DOZE_HOME`, else `~/.doze`)
-/// names its holder, and it is alive.
-pub(super) fn front_door_held() -> bool {
+/// How far a name gets on this machine, for the Doze home (`DOZE_HOME`, else `~/.doze`).
+pub(super) fn names_here() -> Here {
     let home = std::env::var_os("DOZE_HOME")
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".doze")));
-    home.is_some_and(|h| doze_containers_client::front_door::held(&h))
+    home.map_or(Here::Off, |h| Here::at(&h))
 }
 
 /// Copies `a` as it is shown (a web address with its scheme); the words that say so, or why not.

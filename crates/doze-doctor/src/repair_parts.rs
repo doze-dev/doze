@@ -32,7 +32,7 @@ pub(crate) fn domains(
     };
     let auth = Authority::probe(m.home());
     if let Some(why) = auth.broken.as_ref().filter(|_| !stacks.is_empty()) {
-        cannot.push(format!("{AUTHORITY}: {why} (doze trust --rotate)"));
+        cannot.push(format!("{AUTHORITY}: {why} ({})", m.setup.by.fix_rotate()));
     }
     for stack in stacks.iter().filter(|s| !s.domains.is_empty()) {
         let trusted_already = out.requests.iter().any(|r| r.ca.is_some());

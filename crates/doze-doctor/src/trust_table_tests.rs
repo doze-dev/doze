@@ -117,6 +117,7 @@ fn machine(root: &Path, homes: Vec<PathBuf>) -> Machine {
                 args: vec![doze_names::HELPER_ARG.into()],
             },
             user: Some((501, 20)),
+            by: doze_names::setup::By::Doze,
         },
         zone_off: false,
         homes,

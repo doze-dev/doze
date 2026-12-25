@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
+use crate::Here;
 use crate::container::tests::container;
 use doze_runspec::{HostPort, PortMapping, Protocol};
 
@@ -54,7 +55,7 @@ fn a_compose_project_and_a_lone_container_each_read_as_a_stacks_row_does() {
         NOW,
         At {
             home: Some("/Users/you"),
-            fronted: true,
+            here: Here::Fronted,
         },
     );
     assert_eq!(got.len(), 2, "the stack's container is the stack's");
@@ -103,7 +104,7 @@ fn a_project_that_sleeps_says_what_it_held_and_that_use_wakes_it() {
         NOW,
         At {
             home: None,
-            fronted: true,
+            here: Here::Fronted,
         },
     );
     let b = &got[0];
@@ -128,7 +129,7 @@ fn a_stopped_container_is_not_asleep_and_a_failed_one_is_marked() {
         NOW,
         At {
             home: None,
-            fronted: true,
+            here: Here::Fronted,
         },
     );
     assert_eq!(got[0].running.plain(), "exited (1)");
@@ -144,7 +145,7 @@ fn a_stopped_container_is_not_asleep_and_a_failed_one_is_marked() {
             NOW,
             At {
                 home: None,
-                fronted: true
+                here: Here::Fronted
             }
         )[0]
         .running
@@ -159,7 +160,7 @@ fn a_stopped_container_is_not_asleep_and_a_failed_one_is_marked() {
         container_port: 80,
         protocol: Protocol::Tcp,
     });
-    assert!(crate::address::of(&any, true).is_none());
+    assert!(crate::address::of(&any, Here::Fronted).is_none());
 }
 
 /// Storyboard app-02 and app-03: the day-one card and the quiet line.
@@ -195,18 +196,27 @@ fn an_unused_side_is_one_quiet_line_that_says_what_the_engine_costs() {
 #[test]
 fn the_invitation_promises_the_address_the_listing_will_show() {
     assert_eq!(
-        invite_command(&Invocation::DOZE),
+        invite_command(&Invocation::DOZE, Here::Fronted),
         "doze containers run --name nginx nginx"
     );
     assert_eq!(
-        invite_command(&Invocation::dzc()),
+        invite_command(&Invocation::dzc(), Here::Ports),
         "dzc run --name nginx nginx"
     );
-    for fronted in [true, false] {
+    assert_eq!(
+        invite_command(&Invocation::dzc(), Here::Off),
+        "dzc run --name nginx -p 8080:80 nginx"
+    );
+    assert_eq!(
+        invite_address(Here::Off).as_deref(),
+        Some("localhost:8080"),
+        "a name that reaches nothing is never promised"
+    );
+    for here in [true, false] {
         assert_eq!(
-            invite_address(fronted).as_deref(),
+            invite_address(Here::of(true, here)).as_deref(),
             Some("nginx.containers.doze"),
-            "fronted {fronted}"
+            "fronted {here}"
         );
     }
     assert_eq!(

@@ -143,7 +143,7 @@ pub fn containers(e: &EngineState, all: bool, now_ms: u64) -> ListPage {
         now_ms,
         doze_containers_view::home::At {
             home: home.as_deref(),
-            fronted: e.fronted,
+            here: e.here,
         },
     );
     ListPage {
@@ -339,7 +339,7 @@ fn kvs(facts: &[page::Fact]) -> Vec<Kv> {
 }
 
 /// The page of the container named `name`, as of `now_ms`; nothing when the engine has no such container. Whether its
-/// name needs no port is `e.fronted`, as for the list.
+/// name needs no port is `e.here`, as for the list.
 #[must_use]
 pub fn container_page(e: &EngineState, name: &str, now_ms: u64) -> Option<ContainerPage> {
     let c = e.containers.iter().find(|c| c.name == name)?;
@@ -352,7 +352,7 @@ pub fn container_page(e: &EngineState, name: &str, now_ms: u64) -> Option<Contai
             images: &e.images,
             now_ms,
             os: Os::here(),
-            fronted: e.fronted,
+            here: e.here,
             inv: doze_containers_view::Invocation::DOZE,
             stack_off: e.stack_off.contains(&c.name),
         },

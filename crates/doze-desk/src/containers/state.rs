@@ -3,6 +3,7 @@
 //! pure (the event carries its own time), so every in-between of a transition can be tested frame by frame.
 
 use doze_containers_client::control::{DiskReclaimView, Event, EventKind, VmPhase};
+use doze_containers_view::Here;
 use doze_containers_view::fold::EngineModel;
 
 /// Whether the engine answers.
@@ -36,10 +37,10 @@ pub struct EngineState {
     pub vm: super::vitals::VmSeries,
     /// Each container's readings over the last minute it was sampled, for its page's charts.
     pub history: super::live::History,
-    /// A doze program holds the front door here (the names registry says so, looked at on the hub's refresh): a web
-    /// container's name needs no port (docs/containers/addresses.md). The one answer the list, a container's page and
+    /// How far a name gets on this machine (looked at on the hub's refresh): off, a container is said by its published
+    /// port; fronted, a web container's name needs no port (docs/containers/addresses.md). The one answer the list, a container's page and
     /// its menus all read, so they never show the same container at two addresses.
-    pub fronted: bool,
+    pub here: Here,
     /// The engine was uninstalled on purpose (its note in the install record), read while nothing answers: what tells
     /// "you removed it" from "not set up" (both offer Set up, which clears it). `None` while it answers.
     pub uninstalled: Option<doze_containers_client::uninstalled::Uninstalled>,
@@ -122,11 +123,10 @@ impl EngineState {
         changed
     }
 
-    /// Whether a doze program holds the front door, as the hub last looked (`crate::Hub::refresh`). Says whether it
-    /// moved. Nothing else sets it: a connection to the engine coming or going leaves it as it was.
-    pub fn front_door(&mut self, held: bool) -> bool {
-        let moved = self.fronted != held;
-        self.fronted = held;
+    /// How far a name gets here, as the hub last looked (`crate::Hub::refresh`). Says whether it moved. Nothing else sets it: a connection to the engine coming or going leaves it as it was.
+    pub fn names_here(&mut self, here: Here) -> bool {
+        let moved = self.here != here;
+        self.here = here;
         moved
     }
 

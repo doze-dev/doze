@@ -100,7 +100,7 @@ pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
         && !cannot.iter().any(|c| c.starts_with(AUTHORITY))
         && let crate::https::Https::Broken(why) = crate::https::Https::probe(m)
     {
-        cannot.push(format!("{AUTHORITY}: {why} (doze trust --rotate)"));
+        cannot.push(format!("{AUTHORITY}: {why} ({})", m.setup.by.fix_rotate()));
     }
     if !domains_trust && let Some((plan, make)) = crate::https::plan(m) {
         if make {
@@ -201,7 +201,11 @@ impl Repair {
                 wait.min(doze_names::setup::trust::TRUST_SETTLE),
             )
         {
-            missing.push(format!("{}: {}", crate::https::NAME, trust_not_taken(&ca)));
+            missing.push(format!(
+                "{}: {}",
+                crate::https::NAME,
+                trust_not_taken(&ca, m.setup.by.fix_https())
+            ));
         }
         for req in &mut self.requests {
             if let Some(home) = &req.home {
@@ -231,11 +235,12 @@ impl Repair {
 
 /// What is said when the trust step ran as the person (macOS's dialog was answered, `security` said nothing was wrong)
 /// and macOS still does not trust the root.
-pub fn trust_not_taken(ca: &doze_names::ca::Ca) -> String {
+/// `fix`: the command that tries again.
+pub fn trust_not_taken(ca: &doze_names::ca::Ca, fix: &str) -> String {
     format!(
         "the trust step ran as you and macOS's dialog was answered, but macOS still does not trust {} ({}): \
          `security verify-cert -L -l -q -p basic -c {}` (the check doze makes) refuses it — open Keychain Access › System, find that certificate and set \
-         Trust to Always Trust, or run doze doctor --fix again",
+         Trust to Always Trust, or run {fix} again",
         ca.common_name(),
         ca.fingerprint().get(..12).unwrap_or_default(),
         crate::shown(&ca.root_path())
