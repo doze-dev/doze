@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::time::SystemTime;
 
+use doze_containers_client::control::ContainerView;
 use doze_containers_view::format::bytes;
 use doze_display::{self as words, Cause, EventKind, Look, SHARED_MARK, Tone, first_line};
 
@@ -24,12 +25,17 @@ pub struct Once<'a> {
 }
 
 impl<'a> Once<'a> {
-    /// From doze's own daemon, the stacks, and the disk.
+    /// From doze's own daemon, the stacks, the engine's containers, and the disk.
     #[must_use]
-    pub fn new(owner: Option<&'a StackView>, stacks: &'a [StackView]) -> Once<'a> {
+    pub fn new(
+        owner: Option<&'a StackView>,
+        stacks: &'a [StackView],
+        engine: &'a [ContainerView],
+    ) -> Once<'a> {
         Once::of(Seen {
             owner,
             stacks,
+            engine,
             folder: &on_disk,
         })
     }

@@ -39,6 +39,7 @@ pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
         listening: None,
         loopback_only: None,
         ready: None,
+        told: Default::default(),
     }
 }
 

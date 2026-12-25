@@ -17,7 +17,10 @@ use doze_display::Tone;
 /// the rule is said (`sleeps after 5m idle`), and a connection count only when the engine counts them.
 #[must_use]
 pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Option<String> {
-    match c.phase {
+    match crate::container::phase(c) {
+        ContainerPhase::Asleep if c.told.rests => {
+            Some("starts with the next project that uses it".to_owned())
+        }
         ContainerPhase::Asleep => Some(
             if engine.is_some_and(|e| e.vm == VmPhase::Failed) {
                 "cannot wake: the engine is down"
@@ -238,7 +241,7 @@ impl Status {
     #[must_use]
     pub fn of(c: &ContainerView) -> Status {
         use crate::ending::Ending;
-        match (c.phase, c.exit_code) {
+        match (container::phase(c), c.exit_code) {
             (ContainerPhase::Running | ContainerPhase::Waking, _) => Status::Awake,
             (ContainerPhase::Asleep | ContainerPhase::Dozing, _) => Status::Asleep,
             (ContainerPhase::Exited, Some(code)) => match Ending::of_container(c, code) {

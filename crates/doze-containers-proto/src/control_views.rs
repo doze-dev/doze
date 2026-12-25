@@ -284,6 +284,18 @@ pub struct ContainerView {
     /// port itself. Absent while it does not run (asleep and waking included), and from an engine that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready: Option<ReadyView>,
+    /// Not the engine's, and never sent: what a client knows of it from the doze that runs its stack.
+    #[serde(skip)]
+    pub told: Told,
+}
+
+/// What the doze that runs a container's stack says of it, which the engine cannot know. Empty where no doze was asked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Told {
+    /// The port of this machine that its stack serves it on, with the stack's names off.
+    pub port: Option<u16>,
+    /// It is stopped, because doze put it down when nobody used it any more: it reads as asleep.
+    pub rests: bool,
 }
 
 /// One `.doze` name of a container.

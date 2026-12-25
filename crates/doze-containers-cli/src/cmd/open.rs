@@ -68,7 +68,7 @@ impl Render for Reached {
 pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
     let place = Place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
-    let all = conn.containers()?;
+    let all = super::told(x, conn.containers()?);
     let c = find(&all, asked).ok_or_else(|| {
         Problem::new(codes::ENGINE_NO_SUCH, format!("no container {asked}"))
             .fix(format!("{} lists them", x.inv.cmd("")))

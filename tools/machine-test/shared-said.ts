@@ -168,14 +168,16 @@ export class Screens {
     };
     const items = (JSON.parse(ls.out).items as { name: string; state: string; address?: string }[]).filter((i) => i.name.startsWith("shared."));
     const held = new Map(items.map((i) => [i.name.slice("shared.".length), i]));
-    // The engine keeps one that is off as a container that ended, and none that was not made yet.
+    // The engine keeps one that is off as a container that ended.
     const inEngine = (w: string) => (AWAKE.includes(w) ? "awake" : w === "off" ? "exited" : w);
     differ("which there are", said.shared.map((s) => s.name).sort(), [...held.keys()].sort());
     for (const s of said.shared) {
       const i = held.get(s.name);
       if (!i) continue;
       differ(`${s.name} in doze containers`, inEngine(s.word), i.state);
-      differ(`${s.name}'s address in doze containers`, s.address.replace("127.0.0.1", "localhost"), i.address);
+      // While its daemon is away nobody serves it: the page has the record's address, the command none.
+      const at = s.recorded ? undefined : s.address.replace("127.0.0.1", "localhost");
+      differ(`${s.name}'s address in doze containers`, at, i.address);
     }
     differ("the rows of the group Shared", said.list.find((g) => g.title === "Shared")?.rows.sort() ?? [], [...held.keys()].sort());
     differ("rows of a shared one elsewhere", said.list.filter((g) => g.title !== "Shared").flatMap((g) => g.rows).filter((n) => held.has(n) || n.startsWith("shared.")), []);

@@ -152,9 +152,10 @@ pub fn sleep_refused(c: &ContainerView, fronted: bool) -> Option<&'static str> {
             Some("is stopped, and a stopped container does not sleep")
         }
         ContainerPhase::Waking => Some("is waking"),
-        ContainerPhase::Running | ContainerPhase::Dozing => address::of(c, fronted)
-            .is_none()
-            .then_some("has no address, so nothing would wake it again: Stop it instead"),
+        // A stack's is asked of its daemon, which holds its port whether or not it is known here.
+        ContainerPhase::Running | ContainerPhase::Dozing => (address::of(c, fronted).is_none()
+            && !address::unsaid(c, fronted))
+        .then_some("has no address, so nothing would wake it again: Stop it instead"),
     }
 }
 
@@ -199,7 +200,11 @@ fn addresses(c: &ContainerView, fronted: bool) -> Vec<Fact> {
         return vec![fact(
             "Address",
             "-",
-            "no .doze name and no published port: nothing on this machine reaches it",
+            if address::unsaid(c, fronted) {
+                address::NAMES_OFF
+            } else {
+                "no .doze name and no published port: nothing on this machine reaches it"
+            },
             false,
         )];
     };

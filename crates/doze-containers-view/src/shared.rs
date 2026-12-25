@@ -5,6 +5,7 @@
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::Line;
+use doze_containers_proto::control::{ContainerPhase, ContainerView};
 use doze_containers_proto::shared as engine;
 use doze_display::Reset;
 
@@ -49,6 +50,15 @@ impl SharedContainer {
 #[must_use]
 pub fn block_of(asked: &str) -> Option<&str> {
     engine::name_of(asked).or_else(|| asked.strip_suffix(".shared.doze"))
+}
+
+/// How the container `c` of the engine came to be stopped: `Some(true)` when it was put down (doze did, when nobody used it
+/// any more, or somebody asked for it), `Some(false)` when it ended by itself, `None` while it is not stopped. This alone
+/// decides whether a shared one that no daemon runs reads as asleep, in the app and in `doze containers`.
+#[must_use]
+pub fn put_down(c: &ContainerView) -> Option<bool> {
+    (c.phase == ContainerPhase::Exited)
+        .then(|| c.stopped_by.as_deref().is_some_and(|by| !by.is_empty()))
 }
 
 /// `a`, `a and b`, `a, b and c`.

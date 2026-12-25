@@ -19,6 +19,9 @@ pub use group::{GROUP, counted, engine_name, group, lead, unread};
 pub use page::{Connect, SharedPage, UserRow, Why, page, sleeps};
 
 use crate::view::StackView;
+use doze_containers_client::control::ContainerView;
+use doze_containers_view::Invocation;
+use doze_containers_view::verbs::stack_of;
 use doze_control::{InstanceView, ShareProject, words as wire};
 use doze_display::{self as words, Instance, SHARED_MARK, Snapshot};
 use doze_projects::StackKey;
@@ -30,6 +33,8 @@ pub struct Seen<'a> {
     pub owner: Option<&'a StackView>,
     /// Every stack the app knows, running or not.
     pub stacks: &'a [StackView],
+    /// The containers as the engine has them: how one that is stopped came to be so.
+    pub engine: &'a [ContainerView],
     /// Whether a project's folder is still there.
     pub folder: &'a dyn Fn(&str) -> bool,
 }
@@ -142,8 +147,14 @@ impl Shared {
 /// does not say (it is away, or was not asked yet), which reads "restarting".
 #[must_use]
 pub fn all(seen: Seen<'_>) -> Vec<Shared> {
-    // The record says what it knows too; a daemon that does not answer says nothing that still holds.
+    // The record says what it knows too. A daemon that does not answer says nothing that still holds: the daemon of a
+    // stack that uses the container brings it back. With no such stack it has ended because nobody needs it, and its last
+    // word stands until the record is read.
     let live = seen.owner.is_some_and(|o| o.link.is_live() || !o.running);
+    let needed = |v: &InstanceView| {
+        let uses = |s: &StackView| s.running && v.used_by.iter().any(|u| u.dir == s.dir);
+        seen.stacks.iter().any(uses)
+    };
     let mut out: Vec<Shared> = seen
         .owner
         .into_iter()
@@ -151,8 +162,11 @@ pub fn all(seen: Seen<'_>) -> Vec<Shared> {
         .filter(|(_, v)| !v.run.is_empty() && v.kind != "task")
         .map(|(o, v)| {
             let mut v = v.clone();
-            if !live {
+            if !live && needed(&v) {
                 SHARED_MARK.clone_into(&mut v.state);
+            }
+            if !o.running {
+                ended_by_itself(&mut v, seen.engine);
             }
             if v.idle_after.is_zero() {
                 v.idle_after = doze_control::GoDuration::from_std(o.idle_timeout);
@@ -186,6 +200,20 @@ pub fn all(seen: Seen<'_>) -> Vec<Shared> {
     }
     out.sort_by(|a, b| words::natural_cmp(&a.name, &b.name));
     out
+}
+
+/// `v` of the record, which calls each asleep: one that ended by itself, by the engine, says so instead.
+fn ended_by_itself(v: &mut InstanceView, engine: &[ContainerView]) {
+    let its = |c: &&ContainerView| {
+        stack_of(c).is_some_and(|(s, b)| s == doze_projects::shared::NAME && b == v.name)
+    };
+    let c = engine.iter().find(its);
+    let c = c.filter(|c| doze_containers_view::shared::put_down(c) == Some(false));
+    let said = c.and_then(|c| doze_containers_view::ending::sentence(c, &Invocation::DOZE));
+    if let Some(why) = said.filter(|_| wire::look(v) == words::Look::Asleep) {
+        "failed".clone_into(&mut v.state);
+        v.last_error = why;
+    }
 }
 
 /// The one a page was opened by, among `all`: by its key, or its name.

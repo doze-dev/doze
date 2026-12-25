@@ -36,7 +36,17 @@ pub fn state(c: &ContainerView) -> &'static str {
     if is_starting(c) {
         Look::Waking.word()
     } else {
-        state_word(c.phase)
+        state_word(phase(c))
+    }
+}
+
+/// Where `c` is, as a person is told: the engine's phase, but asleep for one that doze put down when nobody used it any
+/// more ([`crate::shared::put_down`]). [`docker_state`] keeps to the engine's.
+#[must_use]
+pub fn phase(c: &ContainerView) -> ContainerPhase {
+    match c.phase {
+        ContainerPhase::Exited if c.told.rests => ContainerPhase::Asleep,
+        p => p,
     }
 }
 
@@ -80,7 +90,7 @@ pub fn mark(c: &ContainerView) -> Mark {
         glyph: l.glyph(),
         tone: l.tone(),
     };
-    match c.phase {
+    match phase(c) {
         ContainerPhase::Running if is_starting(c) => look(Look::Waking),
         ContainerPhase::Running if unhealthy(c) || late(c).is_some() => Mark::BANG,
         ContainerPhase::Running => look(Look::Awake),
@@ -218,7 +228,8 @@ impl Memory {
 /// started.
 #[must_use]
 pub fn age(c: &ContainerView, now_ms: u64) -> String {
-    let at = match c.phase {
+    let at = match phase(c) {
+        ContainerPhase::Asleep if c.told.rests => c.finished_ms,
         ContainerPhase::Asleep => c.slept_at_ms.or(c.started_ms),
         ContainerPhase::Created => Some(c.created_ms),
         ContainerPhase::Exited => c.finished_ms,
@@ -352,7 +363,7 @@ fn owner_name(c: &ContainerView) -> Option<&str> {
 pub fn listed(mut items: Vec<ContainerView>, all: bool) -> (Vec<ContainerView>, usize) {
     let before = items.len();
     if !all {
-        items.retain(|c| !matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created));
+        items.retain(|c| !matches!(phase(c), ContainerPhase::Exited | ContainerPhase::Created));
     }
     items.sort_by(|a, b| {
         owner_name(a)

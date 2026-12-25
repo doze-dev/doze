@@ -590,6 +590,7 @@ fn a_shared_container_counts_once_whoever_uses_it() {
     let once = Once::of(crate::shared::Seen {
         owner: Some(&owner),
         stacks: &stacks,
+        engine: &[],
         folder: &|d| d != "~/Code/wiki",
     });
     assert_eq!(once.awake(), (3, 5));
@@ -620,7 +621,7 @@ fn a_shared_container_counts_once_whoever_uses_it() {
 fn recent_says_a_shared_containers_wakes_and_sleeps() {
     let owner = sharing("shared");
     let stacks = [sharing("market"), sharing("shop")];
-    let once = Once::new(Some(&owner), &stacks);
+    let once = Once::new(Some(&owner), &stacks, &[]);
     let said: Vec<String> = once
         .recent(fixture_now(), Zone::UTC)
         .into_iter()
@@ -640,7 +641,7 @@ fn recent_says_a_shared_containers_wakes_and_sleeps() {
 #[test]
 fn a_home_that_shares_nothing_says_nothing_of_it() {
     let st = [market()];
-    let once = Once::new(None, &st);
+    let once = Once::new(None, &st, &[]);
     let e = EngineState::default();
     let (mut a, mut c) = (tiles::asleep(&st, &e), tiles::containers(&e, None, 0));
     let before = (a.clone(), c.clone());

@@ -5,7 +5,9 @@
 
 use crate::diag::{Diagnostic, ids};
 use crate::stack::{READ_TIMEOUT as READ, daemon_error};
-use doze_containers_cli::{SharedAct, SharedContainer, StackVerb};
+use doze_containers_cli::{
+    ContainerView, SharedAct, SharedContainer, StackVerb, Told, here, put_down, stack_of,
+};
 use doze_control::{
     Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
     Snapshot, Subscription, Topic, Verb, shared,
@@ -27,6 +29,35 @@ pub(crate) fn open(home: &Path, timeout: Duration) -> Result<Option<Connection>,
         Ok(conn) => Ok(Some(conn)),
         Err(Error::Connect(_)) => Ok(None),
         Err(e) => Err(daemon_error(&e, None)),
+    }
+}
+
+/// Fills in what that daemon says of its containers among `all`: the port it serves each on, while it answers, and which
+/// it put down.
+pub(crate) fn tell(home: &Path, all: &mut [ContainerView]) {
+    let live = open(home, READ).ok().flatten();
+    let live = live.and_then(|conn| conn.snapshot().ok());
+    let answers = live.is_some();
+    let Some(said) = live.or_else(|| read(home)) else {
+        return;
+    };
+    for c in all {
+        let Some((_, name)) = stack_of(c).filter(|(s, _)| s == doze_projects::shared::NAME) else {
+            continue;
+        };
+        let Some(v) = shared::container(&said.instances, &name) else {
+            continue;
+        };
+        c.told = told(c, v, answers);
+    }
+}
+
+/// What `v`, of that daemon or of the record it left, says of the engine's `c`. A record serves no port.
+fn told(c: &ContainerView, v: &InstanceView, answers: bool) -> Told {
+    let asleep = doze_control::words::look(v) == doze_display::Look::Asleep;
+    Told {
+        port: answers.then(|| here(&v.address)).flatten(),
+        rests: asleep && put_down(c) == Some(true),
     }
 }
 
@@ -385,6 +416,33 @@ mod tests {
         }
         assert!(no_pin(&views, &names(&["db"])).is_err());
         assert!(no_pin(&views, &names(&["api"])).is_ok());
+    }
+
+    #[test]
+    fn one_that_was_put_down_reads_asleep_and_one_that_ended_by_itself_does_not() {
+        use doze_containers_view::{container as said, ending};
+        let v = InstanceView {
+            address: "127.0.0.1:28918".into(),
+            state: "reaped".into(),
+            ..view("postgres-18", "")
+        };
+        let mut c: ContainerView = serde_json::from_value(serde_json::json!({
+            "id": "", "name": "shared.postgres-18", "image": "postgres:18", "created_ms": 0, "phase": "exited",
+            "image_digest": format!("sha256:{}", "0".repeat(64)), "exit_code": 0, "stopped_by": "doze",
+            "request": {}, "sleep": {"rule": "never"}
+        }))
+        .unwrap();
+        c.told = told(&c, &v, false);
+        assert_eq!(
+            (said::state(&c), said::docker_state(c.phase)),
+            ("asleep", "exited")
+        );
+        assert_eq!(c.told.port, None, "nobody serves it now");
+        assert_eq!(told(&c, &v, true).port, Some(28918));
+        c.stopped_by = None;
+        c.exit_code = Some(1);
+        c.told = told(&c, &v, false);
+        assert_eq!(ending::state(&c), "exited (1)");
     }
 
     #[test]

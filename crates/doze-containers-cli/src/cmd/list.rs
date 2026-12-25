@@ -6,15 +6,16 @@ use super::{Run, docker};
 use crate::out::{Done, Outcome};
 use crate::place::{Conn, Place};
 use crate::render::container::Listing;
+use doze_containers_view::address;
 use doze_containers_view::container;
 use doze_containers_view::shared;
-use doze_containers_view::text::Mark;
+use doze_containers_view::text::{Line, Mark};
 use std::collections::BTreeSet;
 
 pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
     let place = Place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
-    let every = conn.containers()?;
+    let every = super::told(x, conn.containers()?);
     let names: BTreeSet<String> = every.iter().map(|c| c.name.clone()).collect();
     let crashed = |c: &&_| container::mark(c) == Mark::CROSS;
     let failed = if all {
@@ -28,6 +29,10 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
     let all_shared = x.io.host.shared().unwrap_or_default();
     let mut shared = shared::troubles(&all_shared);
     shared.extend(shared::not_made(&all_shared, |n| names.contains(n)));
+    let fronted = super::open::front_door_held(x);
+    if items.iter().any(|c| address::unsaid(c, fronted)) {
+        shared.push(Line::of(address::NAMES_OFF.to_owned()));
+    }
     // Docker's side is said only under an empty list: it is not looked at otherwise.
     let docker = (items.is_empty() && hidden == 0).then(|| docker::facts(x, &place, false));
     Ok(Done::ok(Listing {
@@ -39,7 +44,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
         docker,
         shared,
         inv: *x.inv,
-        fronted: super::open::front_door_held(x),
+        fronted,
         styled: x.mode.color_out && x.mode.columns.is_some(),
     }))
 }

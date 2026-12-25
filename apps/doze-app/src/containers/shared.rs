@@ -50,8 +50,11 @@ impl ContainersView {
         let s = shared::find(&self.shared, key)?;
         let now = self.hub.now();
         let (owner, stacks) = (self.hub.sharing(), self.hub.stacks());
-        let activity =
-            Once::new(owner.as_ref(), &stacks).activity(&s.name, now, crate::instance::zone());
+        let activity = Once::new(owner.as_ref(), &stacks, &self.state.containers).activity(
+            &s.name,
+            now,
+            crate::instance::zone(),
+        );
         let by = (None, order::Sort::default());
         let ms = self.hub.now_ms();
         let mut p = order::arrange(

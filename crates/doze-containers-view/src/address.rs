@@ -14,6 +14,9 @@ pub(crate) const FRONT_DOOR: [u16; 2] = [80, 443];
 /// Said beside an address with no `.doze` name.
 pub const NO_NAME: &str = "no .doze name: reached by its published port";
 
+/// Said for a stack's container whose port on this Mac is not known: the engine knows only the container's own.
+pub const NAMES_OFF: &str = "names are off: `doze status` in its project says its port";
+
 /// How a container is reached.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Address {
@@ -132,20 +135,18 @@ pub fn is_stacks(c: &ContainerView) -> bool {
 
 /// A stack's container: its stack's name, alone for http (the stack fronts it through the front door), with the
 /// stack's port for a known database or cache (served as TCP: `pg.shop.doze:5432`). With the front door not held
-/// (the stack's names off), the stack's port on this machine (`localhost:8025`) when its label says it, else nothing:
-/// the port the engine publishes is the stack's plumbing.
+/// (the stack's names off), the port of this machine that the stack said it serves it on (`localhost:28918`), else
+/// nothing: the port its label has is the container's own, and the one the engine publishes is the stack's plumbing.
 fn stacks(c: &ContainerView, fronted: bool) -> Option<Address> {
-    let label = c
-        .request
-        .labels
-        .get(PORT_LABEL)
-        .and_then(|p| p.parse::<u16>().ok());
     let port = stack_port(c);
     let web = !matches!(kind(&c.image), Kind::Client(_));
+    if let Some(p) = c.told.port {
+        return Some(at_port("localhost", p, web, None));
+    }
     let named = c.hostname.clone().or_else(|| of_stack(c));
     let host = match named {
         Some(h) if fronted && (c.hostname.is_some() || port.is_some()) => h,
-        _ => return label.map(|p| at_port("localhost", p, web, Some(NO_NAME))),
+        _ => return None,
     };
     Some(match (web, port) {
         (false, Some(p)) => at_port(&host, p, false, None),
@@ -158,6 +159,21 @@ fn stacks(c: &ContainerView, fronted: bool) -> Option<Address> {
             shown: host,
         },
     })
+}
+
+/// Whether `c` is a stack's, with a port the stack serves, and nothing here knows where on this machine that is.
+#[must_use]
+pub fn unsaid(c: &ContainerView, fronted: bool) -> bool {
+    is_stacks(c) && stack_port(c).is_some() && of(c, fronted).is_none()
+}
+
+/// The port of `address` when it is one of this machine's own (`127.0.0.1:28918`): what a doze with names off says.
+#[must_use]
+pub fn here(address: &str) -> Option<u16> {
+    let (host, port) = address.rsplit_once(':')?;
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+        .then(|| port.parse().ok())
+        .flatten()
 }
 
 /// The container port a stack serves its container on: its label's, else the first it publishes.

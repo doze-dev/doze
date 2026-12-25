@@ -97,7 +97,7 @@ pub fn forced_note(c: &ContainerView) -> Option<String> {
 /// How `c` ended, `killed (137)`, while it is exited with a code; `None` otherwise.
 #[must_use]
 pub fn ending(c: &ContainerView) -> Option<String> {
-    match (c.phase, c.exit_code) {
+    match (crate::container::phase(c), c.exit_code) {
         (ContainerPhase::Exited, Some(code)) => {
             Some(format!("{} ({code})", Ending::of_container(c, code).word()))
         }
@@ -138,7 +138,7 @@ pub fn sentence(c: &ContainerView, inv: &Invocation) -> Option<String> {
 /// `out of memory` once it is exited with a code, else [`crate::container::state_word`].
 #[must_use]
 pub fn word(c: &ContainerView) -> &'static str {
-    match (c.phase, c.exit_code) {
+    match (crate::container::phase(c), c.exit_code) {
         (ContainerPhase::Exited, Some(code)) => Ending::of_container(c, code).word(),
         (phase, _) => crate::container::state_word(phase),
     }

@@ -125,7 +125,12 @@ impl Hub {
         // A fixed state (a board) may say it itself.
         e.stack_off.extend(off);
         if e.shared.is_empty() {
-            e.shared = self.shared_counted();
+            e.shared = self.shared_counted(&e.containers);
+        }
+        for c in &mut e.containers {
+            if let Some(port) = self.served_port(c) {
+                c.told.port = Some(port);
+            }
         }
         e
     }
@@ -144,6 +149,19 @@ impl Hub {
                 key: None,
                 parts: crate::changed::Parts::ENGINE,
             })
+    }
+
+    /// The port of this machine that the stack of `c` serves it on, as its running daemon says; `None` with names on.
+    fn served_port(&self, c: &ContainerView) -> Option<u16> {
+        let (stack, block) = doze_containers_view::verbs::stack_of(c)?;
+        let view = if stack == doze_projects::shared::NAME {
+            self.sharing()
+        } else {
+            self.stack(&self.stack_named(&stack)?)
+        };
+        let view = view.filter(|v| v.link.is_live())?;
+        let its = view.instances.iter().find(|i| i.name == block)?;
+        doze_containers_view::address::here(&its.address)
     }
 
     /// Whether the doze stack that owns `c` turned it off (`doze off <block>`), as its running daemon says.

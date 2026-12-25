@@ -109,6 +109,12 @@ pub trait Host {
         let _ = (url, limit);
         Err("this program does not download".to_owned())
     }
+    /// Fills in, for the containers of doze's stacks, what the doze that runs each says of it ([`Told`]). Nothing is asked
+    /// when there is none among `all`. This program knows no doze.
+    fn tell(&self, all: &mut [ContainerView]) {
+        let _ = all;
+    }
+
     /// The engine release this program is pinned to: the text of doze's `packaging/containers-engine.pin` (`engine
     /// X.Y.Z`, then that release's `SHA256SUMS` lines). `install` on Linux then fetches that version, checked against
     /// these sums. `None` (dzc, a test): the program's own version, checked against the release's `SHA256SUMS`.
@@ -160,7 +166,10 @@ pub trait Host {
     }
 }
 
-pub use doze_containers_view::shared::{SharedAct, SharedContainer};
+pub use doze_containers_client::control::{ContainerView, Told};
+pub use doze_containers_view::address::here;
+pub use doze_containers_view::shared::{SharedAct, SharedContainer, put_down};
+pub use doze_containers_view::verbs::stack_of;
 
 /// The daemon of the shared containers is not reached from here (`dzc` on its own).
 #[must_use]

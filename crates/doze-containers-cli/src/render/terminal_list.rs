@@ -36,7 +36,7 @@ fn headline(items: &[ContainerView], p: Paint) -> String {
         (
             Look::Asleep.glyph(),
             Look::Asleep.tone(),
-            phase(|c| c.phase == ContainerPhase::Asleep),
+            phase(|c| container::phase(c) == ContainerPhase::Asleep),
             "asleep",
         ),
         (

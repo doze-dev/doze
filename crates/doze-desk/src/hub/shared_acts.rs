@@ -27,18 +27,24 @@ impl Hub {
     /// The shared containers there are, with who uses each (`crate::shared::all`).
     #[must_use]
     pub fn shared(&self) -> Vec<shared::Shared> {
+        let engine = lock(&self.shared.engine).containers.clone();
         shared::all(shared::Seen {
             owner: self.sharing().as_ref(),
             stacks: &self.stacks(),
+            engine: &engine,
             folder: &shared::on_disk,
         })
     }
 
     /// Each of them as the counts take it.
-    pub(super) fn shared_counted(&self) -> Vec<crate::containers::Counted> {
+    pub(super) fn shared_counted(
+        &self,
+        engine: &[doze_containers_client::control::ContainerView],
+    ) -> Vec<crate::containers::Counted> {
         shared::all(shared::Seen {
             owner: self.sharing().as_ref(),
             stacks: &self.stacks(),
+            engine,
             // Who uses one changes no count: no folder is looked for.
             folder: &|_| false,
         })

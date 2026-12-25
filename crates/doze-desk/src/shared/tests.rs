@@ -47,6 +47,7 @@ impl World {
         all(Seen {
             owner: self.owner.as_ref(),
             stacks: &self.stacks,
+            engine: &[],
             folder: &|d| d != "~/Code/wiki",
         })
     }
@@ -149,6 +150,52 @@ fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known(
     assert!(
         p.verbs.is_empty() && p.menu.is_empty(),
         "nobody is there to ask"
+    );
+}
+
+/// Its daemon gone: a stack that uses it brings it back. With none up it has ended because nobody needs it, and the last
+/// word stands until the record is read.
+#[test]
+fn an_orderly_end_does_not_read_restarting() {
+    let mut w = World::new();
+    w.owner.as_mut().unwrap().link.conn = Conn::Down;
+    let word = |w: &World| words::look(&w.postgres().words()).word();
+    assert_eq!(word(&w), "restarting");
+    for s in &mut w.stacks {
+        s.running = false;
+    }
+    assert_eq!(word(&w), "awake");
+}
+
+/// The record calls each asleep. One that ended by itself, by the engine, keeps its own word.
+#[test]
+fn on_the_record_one_that_ended_by_itself_is_not_asleep() {
+    let mut w = World::new();
+    let owner = w.owner.as_mut().unwrap();
+    owner.running = false;
+    for v in Arc::make_mut(&mut owner.instances) {
+        "reaped".clone_into(&mut v.state);
+    }
+    let mut e = crate::containers::fixtures::shared();
+    for c in &mut e.known.containers {
+        c.phase = doze_containers_client::control::ContainerPhase::Exited;
+        c.exit_code = Some(1);
+        c.stopped_by = (!c.name.contains("analytics")).then(|| "doze".into());
+    }
+    let all = all(Seen {
+        owner: w.owner.as_ref(),
+        stacks: &w.stacks,
+        engine: &e.known.containers,
+        folder: &|_| true,
+    });
+    let word = |n: &str| words::look(&find(&all, n).unwrap().words()).word();
+    assert_eq!(
+        (word("postgres-18"), word("analytics")),
+        ("asleep", "failed")
+    );
+    assert_eq!(
+        find(&all, "analytics").unwrap().view.last_error,
+        "It exited with code 1"
     );
 }
 
