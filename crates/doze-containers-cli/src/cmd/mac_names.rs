@@ -28,7 +28,7 @@ pub(crate) enum Went {
     On(Vec<String>),
     /// The same, but macOS's own window about the certificate was closed: https is not trusted.
     OnUntrusted,
-    /// A person said no, or there was no one to ask.
+    /// A person said no, or there was no one to ask: names are as they were.
     Off,
     /// It cannot be set up here (another Doze home's names are), and nothing was asked: said, and no failure.
     Cannot(String),
@@ -62,7 +62,14 @@ impl Went {
                     .span(Tone::Warn, "!")
                     .text(format!("  {}", words::on_untrusted(x.inv))),
             ],
-            Went::Off => vec![Line::new().dim(format!("·  {}", words::off(x.inv)))],
+            Went::Off => {
+                let said = if x.io.host.names_here(&x.io.home).named() {
+                    words::as_they_were(x.inv)
+                } else {
+                    words::off(x.inv)
+                };
+                vec![Line::new().dim(format!("·  {said}"))]
+            }
             Went::Cannot(why) => vec![
                 Line::new()
                     .span(Tone::Warn, "!")

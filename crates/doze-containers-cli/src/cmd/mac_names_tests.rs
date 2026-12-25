@@ -292,6 +292,9 @@ fn answered(was: Was, answer: Answer) -> (bool, &'static str) {
         }
         (Was::AnotherHome, _) => (true, "names were not set up"),
         (_, Answer::Yes) => (true, "names are on"),
+        (Was::DozeOlder | Was::NotTrusted, Answer::No | Answer::Nobody) => {
+            (true, "names work, and their setup is as it was")
+        }
         (_, Answer::No | Answer::Nobody) => (true, "dzc doctor turns names on"),
         (_, Answer::ClosesTheWindow) if untrusted => (true, "https:// is not trusted here"),
         // Nothing of the certificate was missing: macOS had no window to show.

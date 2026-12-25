@@ -149,6 +149,15 @@ pub fn off(inv: &Invocation) -> String {
     )
 }
 
+/// The same on a Mac where names work already and only a part of them was to be put right.
+#[must_use]
+pub fn as_they_were(inv: &Invocation) -> String {
+    format!(
+        "names work, and their setup is as it was; {} puts the rest right",
+        inv.cmd("doctor")
+    )
+}
+
 /// The one line the first `dzc` says: it never asks for a password itself.
 #[must_use]
 pub fn hint(inv: &Invocation) -> Line {
