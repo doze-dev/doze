@@ -225,7 +225,7 @@ impl Module for Mariadb {
     }
 }
 
-/// A program of the toolchain: the one it names in `tools`, else the one in `bin_dir` (as postgres and ferret find theirs).
+/// A program of the toolchain: the one it names in `tools`, else the one in `bin_dir` (as postgres finds its own).
 fn tool(tc: &Toolchain, name: &str) -> std::path::PathBuf {
     match tc.tools.get(name) {
         Some(p) => std::path::PathBuf::from(p),

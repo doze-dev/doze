@@ -26,7 +26,7 @@ export type Plan = {
   crates: string[];
   changed: string[];
   jobs: Record<string, JobPlan>;
-  /** Module-acceptance parts to run (valkey, kvrocks, temporal, mariadb, ferret, postgres, names, hcl). */
+  /** Module-acceptance parts to run (valkey, kvrocks, temporal, mariadb, postgres, names, hcl). */
   modules: string[];
   /** Fuzz crates (crates/<name>/fuzz) whose targets run. */
   fuzz: string[];
@@ -83,7 +83,6 @@ export const MODULE_PARTS: Record<string, string> = {
   kvrocks: "doze-module-kvrocks",
   temporal: "doze-module-temporal",
   mariadb: "doze-module-mariadb",
-  ferret: "doze-module-ferret",
   postgres: "doze-module-postgres",
   names: "doze-names",
   hcl: "doze-hcl",

@@ -4,6 +4,10 @@ Status: proposed 2026-11-12, not approved. Owner's brief: "Doze-modules and doze
 rust before the core", no Go/Rust stitching, no relic of the past. doze-binaries (build tooling), doze-names
 (reference only, to be deleted), doze-examples and doze-website stay out of scope.
 
+Amended 2026-12-23: doze has no ferret module (the owner's decision: it was little used, and FerretDB's own project is no
+longer kept up in the open). What this plan says of ferret (D6, step 10, the ferret items in the bug list) records the
+port as it was made; the crate, its acceptance in CI and its release are gone.
+
 Grounding: three read-only audits on 2026-11-12 (doze-sdk support packages; the six modules on branch `pgext`;
 what the Go core demands of a module, at doze `23b73d6`, SDK v0.12.0), my own read of `doze-sdk/engine` and
 `plugin/server.go`, and the go-plugin host spike (`~/Code/doze-dev/doze-plugin-spike/REPORT.md`).
@@ -141,7 +145,7 @@ is the code that ships.
   `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`.
   (Intel Mac stays out.)
 - **Every module carries an explicit compatibility set, and ships only where it works.** What has no Windows
-  engine (valkey, kvrocks, ferret today) does not ship for Windows; more come incrementally.
+  engine (valkey, kvrocks today) does not ship for Windows; more come incrementally.
 - **Users bring their own engine where no module exists**, with the built-in `process` engine and the
   command they run (e.g. a Redis-compatible server on Windows).
 - **Run lines are portable**: one `doze.hcl` works on all three systems.
@@ -229,7 +233,7 @@ Steps S0 to 6 are the SDK and platform layer (~37 days: the three-platform work 
 spread over steps 1 to 6). Steps 7 to 13 are the six modules (~33, plus about 2 for Windows acceptance of
 postgres, mariadb and temporal, once doze-binaries has Windows engine builds). kafka and aws faces (~7) depend
 on their engines. Expected first compatibility sets: postgres, mariadb, temporal, kafka, aws on all five;
-valkey, kvrocks, ferret on macOS and Linux only.
+valkey, kvrocks on macOS and Linux only.
 The core's own Windows work (daemon, names, local CA in the Windows store, named-pipe admin socket, the
 portable `process` engine, the app's tray and notifications) belongs to the core plan, not this one.
 

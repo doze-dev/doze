@@ -16,7 +16,7 @@ are discovered in that one folder, so the folder of the file that declares a blo
 | `env_file` and `mount.source` on a `container` | the folder of the declaring file; a container has no host `dir`, so `defaults.dir` does not move them |
 | `tls.cert`, `tls.key`; an app's `cert`, `key` | the folder of the declaring file |
 | `home`, `data_dir` | the config folder, not the folder the process starts in, so the CLI and the daemon agree |
-| module paths (a ferret `seed`, a postgres `source`) | the folder of the declaring file (`Instance.dir`); `defaults.dir` does not move them |
+| module paths (a postgres `source`) | the folder of the declaring file (`Instance.dir`); `defaults.dir` does not move them |
 
 An absolute path stays as written.
 

@@ -34,7 +34,7 @@ on:
       module:
         description: "The module"
         type: choice
-        options: [postgres, mariadb, ferret, valkey, kvrocks, temporal]
+        options: [postgres, mariadb, valkey, kvrocks, temporal]
       version:
         description: "Its version, without the v (1.2.0)"
         required: true
@@ -82,8 +82,8 @@ jobs:
             module=$INPUT_MODULE; version=${INPUT_VERSION#v}; dry_run=$INPUT_DRY_RUN
           fi
           case "$module" in
-            postgres|mariadb|ferret|valkey|kvrocks|temporal) crate=doze-module-$module ;;
-            *) echo "::error::'$module' is not a module this workflow releases (postgres mariadb ferret valkey kvrocks temporal; kafka and aws release from doze-broker and doze-cloud)"; exit 1 ;;
+            postgres|mariadb|valkey|kvrocks|temporal) crate=doze-module-$module ;;
+            *) echo "::error::'$module' is not a module this workflow releases (postgres mariadb valkey kvrocks temporal; kafka and aws release from doze-broker and doze-cloud)"; exit 1 ;;
           esac
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::version '$version' is not X.Y.Z"; exit 1; }
           { echo "module=$module"; echo "crate=$crate"; echo "version=$version"; echo "dry_run=$dry_run"; } >> "$GITHUB_OUTPUT"
@@ -111,8 +111,6 @@ jobs:
       KVROCKS: "2.16.0"
       TEMPORAL: "1.8.2"
       MARIADB: "11.4.13"
-      FERRETDB: "2.7.0"
-      DOCUMENTDB: "0.112-0"
       POSTGRES: "18.7.0"
     steps:
       - uses: actions/checkout@v4
@@ -130,7 +128,6 @@ jobs:
             kvrocks) engines="DOZE_KVROCKS_BINDIR:kvrocks:kvrocks:$KVROCKS" ;;
             temporal) engines="DOZE_TEMPORAL_BINDIR:temporal:temporal:$TEMPORAL" ;;
             mariadb) engines="DOZE_MARIADB_BINDIR:mariadb:mariadb:$MARIADB" ;;
-            ferret) engines="DOZE_FERRET_BINDIR:ferretdb:ferretdb:$FERRETDB DOZE_DOCUMENTDB_BINDIR:documentdb:documentdb:$DOCUMENTDB" ;;
             postgres) engines="DOZE_POSTGRES_BINDIR:postgres:postgresql:$POSTGRES" ;;
           esac
           for e in $engines; do

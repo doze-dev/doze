@@ -1,35 +1,3 @@
-{"id":"ferret/000-example","engine":"ferret","version":"2.7","hcl":"ferret \"shop\" {\n  version = \"2.7\"\n\n  database \"catalog\" {\n    collection \"products\" { seed = \"./seed/products.json\" }\n    collection \"orders\" {}\n  }\n}\n"}
-{"id":"ferret/001-version-2","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n}\n"}
-{"id":"ferret/002-arg-seed","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = \"value-0\"\n}\n"}
-{"id":"ferret/003-arg-settings","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  settings = { alpha = \"1\", beta = \"two\" }\n}\n"}
-{"id":"ferret/004-arg-auth","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  auth = true\n}\n"}
-{"id":"ferret/005-arg-seed-alt","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = \"value-1\"\n}\n"}
-{"id":"ferret/006-arg-settings-alt","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  settings = { tuning = \"on\" }\n}\n"}
-{"id":"ferret/007-arg-auth-alt","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  auth = false\n}\n"}
-{"id":"ferret/008-all-args","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = \"value-0\"\n  settings = { alpha = \"1\", beta = \"two\" }\n  auth = true\n}\n"}
-{"id":"ferret/009-pair-seed-settings","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = \"value-3\"\n  settings = { tuning = \"on\" }\n}\n"}
-{"id":"ferret/010-block-database","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  database \"first\" {\n\n  }\n}\n"}
-{"id":"ferret/011-block-database-two","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  database \"first\" {\n\n  }\n  database \"second\" {\n\n  }\n}\n"}
-{"id":"ferret/012-block-database-duplicate","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  database \"same\" {\n\n  }\n  database \"same\" {\n\n  }\n}\n"}
-{"id":"ferret/013-block-database-","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  database {\n\n  }\n}\n"}
-{"id":"ferret/014-block-database-with-args","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = \"value-0\"\n  settings = { alpha = \"1\", beta = \"two\" }\n  auth = true\n  database \"first\" {\n\n  }\n}\n"}
-{"id":"ferret/015-block-collection","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  collection \"first\" {\n\n  }\n}\n"}
-{"id":"ferret/016-block-collection-two","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  collection \"first\" {\n\n  }\n  collection \"second\" {\n\n  }\n}\n"}
-{"id":"ferret/017-block-collection-duplicate","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  collection \"same\" {\n\n  }\n  collection \"same\" {\n\n  }\n}\n"}
-{"id":"ferret/018-block-collection-","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  collection {\n\n  }\n}\n"}
-{"id":"ferret/019-block-collection-with-args","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = \"value-0\"\n  settings = { alpha = \"1\", beta = \"two\" }\n  auth = true\n  collection \"first\" {\n\n  }\n}\n"}
-{"id":"ferret/020-block-index","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  index \"first\" {\n\n  }\n}\n"}
-{"id":"ferret/021-block-index-two","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  index \"first\" {\n\n  }\n  index \"second\" {\n\n  }\n}\n"}
-{"id":"ferret/022-block-index-duplicate","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  index \"same\" {\n\n  }\n  index \"same\" {\n\n  }\n}\n"}
-{"id":"ferret/023-block-index-","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  index {\n\n  }\n}\n"}
-{"id":"ferret/024-block-index-with-args","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = \"value-0\"\n  settings = { alpha = \"1\", beta = \"two\" }\n  auth = true\n  index \"first\" {\n\n  }\n}\n"}
-{"id":"ferret/025-block-user","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  user \"first\" {\n\n  }\n}\n"}
-{"id":"ferret/026-block-user-two","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  user \"first\" {\n\n  }\n  user \"second\" {\n\n  }\n}\n"}
-{"id":"ferret/027-block-user-duplicate","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  user \"same\" {\n\n  }\n  user \"same\" {\n\n  }\n}\n"}
-{"id":"ferret/028-block-user-","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  user {\n\n  }\n}\n"}
-{"id":"ferret/029-block-user-with-args","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = \"value-0\"\n  settings = { alpha = \"1\", beta = \"two\" }\n  auth = true\n  user \"first\" {\n\n  }\n}\n"}
-{"id":"ferret/030-unknown-arg","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  bogus_setting = 1\n}\n"}
-{"id":"ferret/031-wrong-type-seed","engine":"ferret","version":"2","hcl":"ferret \"t\" {\n  version = \"2\"\n  seed = [\"not\", \"a\", \"string\"]\n}\n"}
 {"id":"kvrocks/000-example","engine":"kvrocks","version":"2","hcl":"kvrocks \"store\" {\n  version  = 2\n  port     = 6380\n  workers  = 4\n  password = \"admin\"\n\n  settings = {\n    rocksdb.block_cache_size = \"256\"\n  }\n\n  namespace \"tenant_a\" {\n    token = \"tenant-a-token\"\n  }\n\n  namespace \"tenant_b\" {\n    token = \"tenant-b-token\"\n  }\n}\n"}
 {"id":"kvrocks/001-version-2","engine":"kvrocks","version":"2","hcl":"kvrocks \"t\" {\n  version = \"2\"\n}\n"}
 {"id":"kvrocks/002-arg-workers","engine":"kvrocks","version":"2","hcl":"kvrocks \"t\" {\n  version = \"2\"\n  workers = 7\n}\n"}

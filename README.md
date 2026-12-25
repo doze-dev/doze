@@ -14,7 +14,7 @@ one config file, and puts what you are not using to sleep. One Cargo workspace, 
 | The doze CLI, its stack daemon, `.doze` names and the doctor | `crates/doze-*` |
 | The desktop app | `apps/doze-app` |
 | The module SDK (what every module builds against) | `crates/doze-module*`, `doze-os`, `doze-runtime`, `doze-store`, `doze-fs`, `doze-hostguard`, … (`tools/ci-plan/guard.ts`, `SDK`) |
-| The engine modules: postgres, valkey, kvrocks, mariadb, ferret, temporal | `crates/doze-module-*` |
+| The engine modules: postgres, valkey, kvrocks, mariadb, temporal | `crates/doze-module-*` |
 
 Elsewhere, each in its own repository and using this one's SDK by git (2026-12, the repository split):
 

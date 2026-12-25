@@ -4,7 +4,7 @@
 
 doze runs local development infrastructure from one config file (`doze.hcl`) and puts what is not in use to sleep.
 This repository is the platform: the `doze` CLI and its stack daemon, the desktop app, `.doze` names, the doctor, the
-engine modules (postgres, valkey, kvrocks, mariadb, ferret, temporal), and the SDK that modules are built against.
+engine modules (postgres, valkey, kvrocks, mariadb, temporal), and the SDK that modules are built against.
 It is a rewrite in Rust and not ready for use yet.
 
 | Repository | What |
@@ -29,7 +29,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-dial` | opening a connection by racing IPv6 and IPv4; the one pin of ureq (`doze_dial::ureq`). SDK: doze-fetch and the container engine dial with it |
 | `crates/doze-names`, `doze-bind`, `doze-doctor` | `.doze` names; where each instance is reached; the doctor |
 | `crates/doze-desk`, `apps/doze-app` | the app's logic (no UI); the desktop app (GPUI; checked on a Mac, not in CI) |
-| `crates/doze-module-{postgres,valkey,kvrocks,mariadb,ferret,temporal}` | the engine modules |
+| `crates/doze-module-{postgres,valkey,kvrocks,mariadb,temporal}` | the engine modules |
 | `crates/doze-module*`, `doze-os`, `doze-runtime`, `doze-store`, `doze-fs`, … | the SDK (`SDK` in `guard.ts`) |
 | `crates/doze-containers-{proto,client}`, `doze-oci`, `doze-runspec` | the containers protocol and client |
 | `crates/doze-oci-registry` | the server side of the OCI Distribution API over doze-oci's store, as request handling. SDK: the engine's registry and doze-cloud's ECR |
