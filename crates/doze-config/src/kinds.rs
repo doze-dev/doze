@@ -29,12 +29,18 @@ pub const CONTAINER_INSTEAD: [(&str, &str); 6] = [
     ("ferret", "mongo:8.0"),
 ];
 
+/// What `doze add` calls the program of module type `ty`, when that runs as a container: its own name, but for ferret,
+/// whose image is MongoDB itself. `None` for a type that can be a module.
+pub fn added_as(ty: &str) -> Option<&str> {
+    let known = CONTAINER_INSTEAD.iter().any(|(t, _)| *t == ty);
+    known.then_some(if ty == "ferret" { "mongo" } else { ty })
+}
+
 /// What is said of a block of module type `ty`, when that is a program to run as a container: the summary, and what to
 /// write instead.
 fn container_instead(ty: &str, name: &str) -> Option<(String, String)> {
     let (_, image) = CONTAINER_INSTEAD.iter().find(|(t, _)| *t == ty)?;
-    // What `doze add` calls it, and where the image is from: ferret's is MongoDB itself.
-    let what = if ty == "ferret" { "mongo" } else { ty };
+    let what = added_as(ty)?;
     let q = go_quote(name);
     Some((
         format!("doze has no {ty} module: {what} runs as a container"),

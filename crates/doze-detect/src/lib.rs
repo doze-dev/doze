@@ -152,11 +152,12 @@ const ANY_DATABASE: &str = "database";
 const DATABASES: [&str; 3] = ["postgres", "mysql", "mongodb"];
 
 /// The modules that stand for something no recipe does: a module the table has containers for is left out, as two
-/// answers for one sign would be two databases.
+/// answers for one sign would be two databases; so is one doze.hcl refuses, whatever the registry still lists.
 pub fn beside_recipes(declared: &[Declared]) -> Vec<&Declared> {
     let known = |i: &String| recipes::for_image(i).is_some();
     declared
         .iter()
+        .filter(|d| doze_config::kinds::added_as(&d.module).is_none())
         .filter(|d| recipes::recipe(&d.module).is_none() && !d.detect.images.iter().any(known))
         .collect()
 }
