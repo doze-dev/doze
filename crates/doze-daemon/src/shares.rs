@@ -1,7 +1,7 @@
 //! Whether a stack can have the shared containers its doze.hcl asks for, as doze's daemon for them says. `doze up` asks before
 //! it stops the daemon that runs the stack now: the new one asks the same as it reads doze.hcl.
 //!
-//! [`refusals`] changes nothing. [`change`] is for the settings of a container that other projects use too, once a person
+//! [`look`] changes nothing. [`change`] is for the settings of a container that other projects use too, once a person
 //! agreed to change it for all of them, as they were shown it.
 
 use crate::share::{Hidden, asks, in_words, unseen_in_words};
