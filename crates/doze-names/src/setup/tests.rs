@@ -48,19 +48,6 @@ fn the_macos_script_boots_out_before_bootstrap() {
             shell_quote(&p(&s.paths.old_launchd_job))
         )) < at("cp ")
     );
-    // Never written over while it runs: made beside it, then renamed.
-    let copy = shell_quote(&format!("{}.new", p(&s.paths.helper)));
-    let made = at(&format!(
-        "cp '/Applications/Doze.app/Contents/MacOS/doze' {copy}"
-    ));
-    assert!(
-        made < at(&format!(
-            "mv -f {copy} {}",
-            shell_quote(&p(&s.paths.helper))
-        ))
-    );
-    // Each job is seen to be gone before it is loaded again.
-    assert!(at("gone dev.doze.netd\n") < made && at("gone dev.doze.fixd\n") < made);
     let port = crate::trust_store::mac_resolver_port();
     // The route is written whole beside /etc/resolver and renamed into it (configd never reads it empty), then
     // configd poked to read it, then mDNSResponder told to, then the caches flushed, in the same script (one prompt).
@@ -95,6 +82,28 @@ fn the_macos_script_boots_out_before_bootstrap() {
         )) && un.ends_with("echo cleanup\n"),
         "{un}"
     );
+}
+
+#[test]
+fn the_helper_is_never_written_over_and_each_job_is_gone_before_it_is_loaded() {
+    let s = mac(Path::new("/r"));
+    let plist = mac::launchd_plist(&s, 501, 20);
+    let script = mac::plan_for(&s, &plist, &mac::fixd_plist(&s, 501)).script;
+    let at = |needle: &str| at_in(&script, needle);
+    let p = |path: &Path| path.display().to_string();
+    // Never written over while it runs: made beside it, then renamed.
+    let copy = shell_quote(&format!("{}.new", p(&s.paths.helper)));
+    let made = at(&format!(
+        "cp '/Applications/Doze.app/Contents/MacOS/doze' {copy}"
+    ));
+    assert!(
+        made < at(&format!(
+            "mv -f {copy} {}",
+            shell_quote(&p(&s.paths.helper))
+        ))
+    );
+    // Each job is seen to be gone before it is loaded again.
+    assert!(at("gone dev.doze.netd\n") < made && at("gone dev.doze.fixd\n") < made);
 }
 
 /// The daemon's job keeps it alive (a crash restarts it; a held block is waited out inside it, so it never exits

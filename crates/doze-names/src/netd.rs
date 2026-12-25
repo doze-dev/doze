@@ -110,6 +110,16 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
     let watcher = Arc::clone(&cache);
     let dir = registry.parent().unwrap_or(Path::new(".")).to_path_buf();
     std::thread::spawn(move || watcher.follow(&dir, TABLE_REFRESH, TABLE_POLL));
+    carry(&dev, gw, &cache, &conns)
+}
+
+/// The packet loop: each one the interface hands over is translated and handed back, until the interface fails.
+fn carry(
+    dev: &tun_rs::SyncDevice,
+    gw: std::net::Ipv4Addr,
+    cache: &TableCache,
+    conns: &DoorConns,
+) -> Result<(), Error> {
     let mut buf = vec![0u8; 65535];
     // The table is taken again only when it was rebuilt, not per packet.
     let mut seen = cache.generation();
@@ -137,7 +147,7 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
         }
         let through = Through {
             table: &table,
-            conns: &conns,
+            conns,
         };
         if !translate_in(&mut buf, n, gw.octets(), &through) {
             continue;

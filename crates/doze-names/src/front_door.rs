@@ -144,9 +144,11 @@ pub fn serve(cfg: FrontConfig) -> FrontDoor {
     let plain = doze_os::task::spawn(hold(
         cfg.clone(),
         room.clone(),
-        cfg.plain.clone(),
-        cfg.keys.0,
-        None,
+        Port {
+            bind: cfg.plain.clone(),
+            key: cfg.keys.0,
+            tls: None,
+        },
         stop_rx.clone(),
         Some(bound_tx),
     ));
@@ -155,9 +157,11 @@ pub fn serve(cfg: FrontConfig) -> FrontDoor {
         tasks.push(doze_os::task::spawn(hold(
             cfg.clone(),
             room,
-            cfg.tls.clone(),
-            cfg.keys.1,
-            Some(acceptor),
+            Port {
+                bind: cfg.tls.clone(),
+                key: cfg.keys.1,
+                tls: Some(acceptor),
+            },
             stop_rx,
             None,
         )));
@@ -182,13 +186,19 @@ impl FrontDoor {
     }
 }
 
-/// Takes `bind` when free and serves on it until stopped, standing by and trying again while someone has it.
-async fn hold(
-    cfg: FrontConfig,
-    room: Room,
+/// One of the front door's two ports: where it is bound, the registry's key its holder is recorded under, and the
+/// certificates for the one that speaks https.
+struct Port {
     bind: String,
     key: &'static str,
     tls: Option<Tls>,
+}
+
+/// Takes its `bind` when free and serves on it until stopped, standing by and trying again while someone has it.
+async fn hold(
+    cfg: FrontConfig,
+    room: Room,
+    Port { bind, key, tls }: Port,
     mut stop: watch::Receiver<bool>,
     bound: Option<watch::Sender<bool>>,
 ) {

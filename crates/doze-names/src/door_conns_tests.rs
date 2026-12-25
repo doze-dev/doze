@@ -93,6 +93,6 @@ fn an_old_connections_end_is_not_a_new_ones() {
         table: &programs,
         conns: &conns,
     };
-    assert_eq!(goes(&t, 50001, 443).2, true, "443 is nobody's");
+    assert!(goes(&t, 50001, 443).2, "443 is nobody's");
     drop(second);
 }

@@ -360,7 +360,7 @@ fn the_job_says_who_set_the_names_up() {
     assert_eq!(s.set_up_by(), Some(by(By::Containers, &me)));
     let job = crate::setup::mac::launchd_plist(&doze, 501, 20);
     assert_eq!(set_up_by(&job), by(By::Doze, "/a & b/doze"));
-    assert_eq!(by_anyone(&job).contains("DOZE_NAMES"), false);
+    assert!(!by_anyone(&job).contains("DOZE_NAMES"));
     let before = SetUpBy {
         by: By::Doze,
         program: None,
