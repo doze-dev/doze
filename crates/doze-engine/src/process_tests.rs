@@ -189,7 +189,7 @@ fn only_a_fronted_app_may_sleep() {
     let err = ProcessSpec::new(["x"], &d).check_block(ten).unwrap_err();
     assert_eq!(
         err,
-        "sleep = \"10m0s\" needs doze to hold the app's port, so that a connection can wake it: declare a `port`, and do not set `direct`"
+        "sleep = \"10m\" needs doze to hold the app's port, so that a connection can wake it: declare a `port`, and do not set `direct`"
     );
     let mut direct = ProcessSpec::new(["x"], &d).port(8080);
     direct.direct = true;

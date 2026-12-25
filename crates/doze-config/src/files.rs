@@ -5,7 +5,7 @@ use crate::error::{Error, Result, Sources, diag_error};
 use crate::host::Host;
 use crate::version;
 use doze_hcl::diag::{Diagnostic, Diagnostics, Severity};
-use doze_hcl::syntax::{Source, parse_body};
+use doze_hcl::syntax::{Source, parse_named};
 use hcl_edit::structure::Body;
 use std::path::{Path, PathBuf};
 
@@ -36,7 +36,7 @@ impl Files {
     /// Parses `text` as the file `name`. A syntax error is refused as Go refuses it.
     pub fn push(&mut self, name: &str, text: &str, current: &str) -> Result<()> {
         let src = Source::new(text);
-        match parse_body(&src) {
+        match parse_named(&src, name) {
             Ok(body) => {
                 self.files.push(File {
                     name: name.to_owned(),

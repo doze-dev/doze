@@ -13,6 +13,8 @@ use doze_hcl::diag::{Diagnostics, Range};
 use doze_hcl::syntax::{Source, parse_body};
 use serde_json::{Value as Json, json};
 
+mod support;
+
 fn rng(file: &str, r: Range) -> Json {
     json!({"file": file, "start": {"line": r.start.line, "col": r.start.column, "byte": r.start.byte},
            "end": {"line": r.end.line, "col": r.end.column, "byte": r.end.byte}})
@@ -129,7 +131,7 @@ fn check_set(set: &str, go_set: &str) {
     let go: Vec<Json> = std::fs::read_to_string(format!("{dir}/{go_set}.jsonl"))
         .unwrap()
         .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+        .map(|l| serde_json::from_str(&support::our_places(l)).unwrap())
         .collect();
     assert_eq!(cases.len(), go.len());
     let mut diffs = Vec::new();

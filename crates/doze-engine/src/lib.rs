@@ -17,7 +17,7 @@ pub mod error;
 pub mod events;
 pub mod exec;
 pub mod explain;
-pub mod godur;
+pub mod spoken;
 pub mod graph;
 pub mod health;
 pub mod leftovers;

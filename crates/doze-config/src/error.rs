@@ -23,19 +23,11 @@ impl At {
     }
 }
 
-/// Go's `hcl.Range.String()`: `file:line,col-col`, or `file:line,col-line,col` across lines.
+/// Where it starts, `file:line:col`: one form for errors and warnings, and the one an editor opens (Go wrote a warning's
+/// as its range, `file:line,col-col`).
 impl fmt::Display for At {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (s, e) = (self.range.start, self.range.end);
-        if s.line == e.line {
-            write!(f, "{}:{},{}-{}", self.file, s.line, s.column, e.column)
-        } else {
-            write!(
-                f,
-                "{}:{},{}-{},{}",
-                self.file, s.line, s.column, e.line, e.column
-            )
-        }
+        f.write_str(&doze_hcl::check::place(&self.file, self.range))
     }
 }
 
@@ -59,6 +51,9 @@ pub struct Error {
     /// What to do about a refusal without a position, when the refusal knows (`add names = true …`); not part of
     /// [`Error::text`], which is Go's word for word. A caller with none says its own generic fix.
     pub fix: Option<String>,
+    /// The block or argument a refusal without diagnostics is about, when it is known: where the CLI draws it. Not part
+    /// of [`Error::text`].
+    pub at: Option<At>,
 }
 
 impl Error {
@@ -69,7 +64,15 @@ impl Error {
             diags: Diagnostics::default(),
             text: text.into(),
             fix: None,
+            at: None,
         }
+    }
+
+    /// The same refusal, about what is `at` (nowhere, when that is not known).
+    #[must_use]
+    pub fn about(mut self, at: Option<At>) -> Error {
+        self.at = at;
+        self
     }
 
     /// The same refusal, with what to do about it.
@@ -137,6 +140,7 @@ pub fn diag_error(src: &dyn Sources, diags: Diagnostics) -> Error {
         ),
         diags,
         fix: None,
+        at: None,
     }
 }
 

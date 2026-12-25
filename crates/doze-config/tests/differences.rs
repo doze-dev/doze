@@ -38,7 +38,7 @@
 //!     stays lexical). The oracle's `multi` corpus compares each case's own slug.
 //! 15. The `container` block (Go refused it as a module without `module`): its own tests are in `container.rs`.
 //! 16. The path model, in `paths.rs`: `defaults.dir` and the `path` variables are new; an `env_file` is relative to its
-//!     block's `dir` (Go: the declaring file's folder); a relative `home`, `data_dir`, `tls.cert` and `tls.key` are
+//!     block's `dir` (Go: the declaring file's folder), a container's to the stack's base folder; a relative `home`, `data_dir`, `tls.cert` and `tls.key` are
 //!     the config folder's (Go: the working folder's, and the daemon's own base); and a `dir` or `env_file` that is
 //!     not there is a warning (Go found out at start). The oracle's answers leave those warnings out.
 //! 17. An override of a kind that has none is told every kind that has: Go's list lacks tasks and containers.
@@ -47,6 +47,9 @@
 //! 19. The only modules are doze's own (`aws`, `kafka`): a block of one of the databases that were modules is refused
 //!     with the container block to write (`container_instead.rs`), and the example of a module block is a kafka one.
 //!     The recorded corpus had those names in most of its sources; they are made-up ones there now (its README).
+//! 20. A warning, and a detail that points at another place, says that place as an error's own is said:
+//!     `doze.hcl:13:1`, which an editor opens. Go wrote its range there, `doze.hcl:13,1-12` (and `x.hcl` for the file of
+//!     a mistake its parser found). The oracle's answers are read with their places said our way.
 
 #![allow(
     clippy::unwrap_used,
@@ -433,6 +436,26 @@ fn a_source_parses_on_its_own() {
     let e = parse("app \"w\" {", "doze.hcl", &o, false).unwrap_err();
     assert!(e.is_invalid());
     assert!(Path::new(&c.home).ends_with(".doze"));
+}
+
+/// Difference 20: one form for a place, and the file's own name in it.
+#[test]
+fn a_place_is_the_file_the_line_and_the_column_in_errors_and_warnings() {
+    let c = load_one(
+        "place-warning",
+        "\ntask \"seed\" {\n  run = \"x\"\n}\n",
+        &Fixtures,
+    )
+    .unwrap();
+    assert!(
+        c.warnings.iter().any(|w| w.contains("doze.hcl:2:1: ")),
+        "{:?}",
+        c.warnings
+    );
+    // Found by the parser, which was given no name before: it said "x.hcl".
+    let e = load_one("place-twice", "stack = \"a\"\nstack = \"b\"\n", &Fixtures).unwrap_err();
+    assert!(e.text.contains("doze.hcl:1:1"), "{}", e.text);
+    assert!(!e.text.contains("x.hcl"), "{}", e.text);
 }
 
 #[test]

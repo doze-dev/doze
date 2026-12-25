@@ -211,7 +211,7 @@ impl<'a> Loader<'a, '_> {
         paths::folder_of(self.opts.host, &def.file)
     }
 
-    /// What a block's relative `dir` and `env_file` are resolved against: the stack's `defaults.dir` if it has one,
+    /// What a block's relative `dir`, and a container's `env_file`, are resolved against: the stack's `defaults.dir` if it has one,
     /// else the folder of the file that declares the block.
     pub(crate) fn work_base(&self, cfg: &Config, def: &At) -> String {
         if cfg.defaults.dir.is_empty() {
@@ -351,6 +351,7 @@ fn build<'a>(
     if let Err(e) = l.build(&mut cfg, content, auto) {
         return Err(l.shown.error(e));
     }
+    cfg.places.blocks = std::mem::take(&mut l.decl_ranges);
     cfg.warnings.extend(env.warnings());
     for w in cfg.warnings.iter_mut().chain(&mut cfg.start_warnings) {
         *w = l.shown.owned(std::mem::take(w));
@@ -515,7 +516,10 @@ impl<'a> Loader<'a, '_> {
             let dst = match name.as_str() {
                 "home" => &mut cfg.home,
                 "data_dir" => &mut cfg.data_dir,
-                "stack" => &mut cfg.stack_name,
+                "stack" => {
+                    cfg.places.stack = Some(At::new(attr.file, attr.range));
+                    &mut cfg.stack_name
+                }
                 _ => continue,
             };
             *dst = self

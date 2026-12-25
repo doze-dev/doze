@@ -208,7 +208,7 @@ impl ProcessSpec {
         if let (Sleep::After(d), false) = (sleep, self.proxied()) {
             return Err(format!(
                 "sleep = \"{}\" needs doze to hold the {what}'s port, so that a connection can wake it: declare a `port`, and do not set `direct`",
-                crate::godur::go_duration(d)
+                crate::spoken::duration(d)
             ));
         }
         if let (None, Some(Probe::Tcp | Probe::Http(_))) = (self.port, &self.ready) {

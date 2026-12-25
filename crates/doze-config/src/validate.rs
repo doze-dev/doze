@@ -6,7 +6,7 @@
 //! listener declarations, which come through [`Modules`] once the module catalog declares them.
 
 use crate::attrs::{instance_addr, join_host_port, split_host_port};
-use crate::error::{Error, Result};
+use crate::error::{At, Error, Result};
 use crate::host::{Host, names_disabled};
 use crate::kinds::Head;
 use crate::model::{Config, Instance, Kind, ModuleBody, Spec};
@@ -16,12 +16,14 @@ use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-fn join(errs: Vec<String>) -> Result<()> {
-    if errs.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::msg(errs.join("\n")))
-    }
+/// Every mistake in one refusal, which is drawn at the first one's place.
+fn join(errs: Vec<(String, Option<At>)>) -> Result<()> {
+    let Some((_, at)) = errs.first() else {
+        return Ok(());
+    };
+    let at = at.clone();
+    let all: Vec<String> = errs.into_iter().map(|(e, _)| e).collect();
+    Err(Error::msg(all.join("\n")).about(at))
 }
 
 /// Go's `validatePorts`: every enabled instance needs an address, and no two share one.
@@ -32,7 +34,7 @@ pub fn ports(cfg: &Config, modules: &dyn Modules) -> Result<()> {
         let addr = match instance_addr(d, modules) {
             Ok(a) => a,
             Err(e) => {
-                errs.push(e);
+                errs.push((e, cfg.place(&d.name)));
                 continue;
             }
         };
@@ -43,7 +45,8 @@ pub fn ports(cfg: &Config, modules: &dyn Modules) -> Result<()> {
         uses.extend(extra_listeners(d, modules));
         for (a, what) in uses {
             if let Some(other) = addrs.get(&a) {
-                errs.push(format!("port conflict: {other} and {what} both use {a} — give each instance a unique port (or `defaults {{ names = true }}` to share ports by name)"));
+                let said = format!("port conflict: {other} and {what} both use {a} — give each instance a unique port (or `defaults {{ names = true }}` to share ports by name)");
+                errs.push((said, cfg.place(&d.name)));
                 continue;
             }
             addrs.insert(a, what);
@@ -125,7 +128,8 @@ pub fn stack_name(cfg: &Config) -> Result<()> {
     Err(Error::msg(format!(
         "a stack cannot be called {name:?}{whose}: {has} under that \
          name (<name>.{name}.doze). Set another stack = \"…\" in this project's doze.hcl"
-    )))
+    ))
+    .about(cfg.places.stack.clone()))
 }
 
 /// Go's `validateNetworks`, without route names (see the module docs): what a module's network
@@ -147,7 +151,8 @@ pub fn app_domains(cfg: &Config, host: &dyn Host) -> Result<()> {
                 ))
                 .with_fix(format!(
                     "keep {dom} on one app in doze.hcl, then: doze lint"
-                )));
+                ))
+                .about(cfg.place(&d.name)));
             }
             owner.insert(dom, &d.name);
         }
@@ -157,13 +162,15 @@ pub fn app_domains(cfg: &Config, host: &dyn Host) -> Result<()> {
                     "{} declares domains, but names are switched off here (DOZE_ZONE); unset it to serve them",
                     go_quote(&d.name)
                 ))
-                .with_fix("unset DOZE_ZONE, then: doze lint"));
+                .with_fix("unset DOZE_ZONE, then: doze lint")
+                .about(cfg.place(&d.name)));
             }
             return Err(Error::msg(format!(
                 "{} declares domains, which need names on: add `names = true` to the defaults block",
                 go_quote(&d.name)
             ))
-            .with_fix("add `names = true` to the defaults block in doze.hcl, then: doze lint"));
+            .with_fix("add `names = true` to the defaults block in doze.hcl, then: doze lint")
+            .about(cfg.place(&d.name)));
         }
     }
     Ok(())
@@ -185,7 +192,8 @@ pub fn domains(cfg: &Config) -> Result<()> {
                 go_quote(other),
                 go_quote(&d.name)
             ))
-            .with_fix("rename one of them in doze.hcl, then: doze lint"));
+            .with_fix("rename one of them in doze.hcl, then: doze lint")
+            .about(cfg.place(&d.name)));
         }
         owner.insert(dom, &d.name);
     }

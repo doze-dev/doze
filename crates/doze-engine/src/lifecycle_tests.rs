@@ -1,7 +1,7 @@
 //! Go's `registry_test.go` and `subscribe_test.go`, and the exit decisions of `runtime.watch`, as table tests.
 
 use super::*;
-use crate::godur::go_duration;
+use crate::spoken;
 use crate::restart::{Policy, STABILITY_WINDOW, backoff_for};
 
 fn t0() -> Now {
@@ -206,7 +206,7 @@ fn a_crash_loop_is_crashing_then_failed() {
             v.last_error,
             format!(
                 "exited with status 1; restarting ({attempt}/2) in {}",
-                go_duration(delay)
+                spoken::duration(delay)
             )
         );
     }

@@ -422,9 +422,24 @@ pub struct Config {
     pub path: String,
     /// The folder the config is in, absolute.
     pub dir: String,
+    pub places: Places,
+}
+
+/// Where a config says what it says: for a mistake found once it is read, which its message alone would not place.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Places {
+    /// The header of each block that declares an instance, by the instance's name.
+    pub blocks: BTreeMap<String, crate::error::At>,
+    /// The `stack` argument, when there is one.
+    pub stack: Option<crate::error::At>,
 }
 
 impl Config {
+    /// Where the block that declares `name` is.
+    pub fn place(&self, name: &str) -> Option<crate::error::At> {
+        self.places.blocks.get(name).cloned()
+    }
+
     /// Where the project keeps what doze applied and which tasks ran: `.doze/state.json` in the config's folder
     /// ([`Config::dir`]), the same file whether the config was named as a file, as its folder (`-c <folder>`) or
     /// found from inside it. The daemon writes it and `doze task` reads it.

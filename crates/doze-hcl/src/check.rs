@@ -19,7 +19,7 @@ use crate::lex::{Kind, Token};
 pub(crate) type Ds = Vec<Diagnostic>;
 
 /// Every syntax diagnostic Go gives for this config file, in Go's order. `file` names the source
-/// in details that point elsewhere ("the if directive at x.hcl:1,6-16").
+/// in details that point elsewhere ("the if directive at doze.hcl:1:6"); empty, they say the line and column alone.
 // fuzz:parser fuzz_check
 pub fn check(src: &[u8], file: &str) -> Diagnostics {
     let toks = crate::lex::lex(src);
@@ -41,18 +41,14 @@ pub(crate) fn err(summary: &str, detail: impl Into<String>, at: Range) -> Diagno
     Diagnostic::error(summary, detail, at)
 }
 
-/// Go's `Range.String()` with the file name, for details that point at another place.
+/// Where `r` starts, for details that point at another place: `doze.hcl:1:6`, as an error's own place is said and as an
+/// editor opens it (Go wrote its range there, `doze.hcl:1,6-16`). Without a file's name, `line 1, column 6`.
 pub fn place(file: &str, r: Range) -> String {
-    if r.start.line == r.end.line {
-        format!(
-            "{file}:{},{}-{}",
-            r.start.line, r.start.column, r.end.column
-        )
+    let (line, column) = (r.start.line, r.start.column);
+    if file.is_empty() {
+        format!("line {line}, column {column}")
     } else {
-        format!(
-            "{file}:{},{}-{},{}",
-            r.start.line, r.start.column, r.end.line, r.end.column
-        )
+        format!("{file}:{line}:{column}")
     }
 }
 

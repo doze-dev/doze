@@ -270,3 +270,28 @@ pub fn normalize(v: Json) -> Json {
 pub fn kind_str(k: Kind) -> &'static str {
     k.as_str()
 }
+
+/// Go's answers with each place said our way: `x.hcl:1,6-16` and `x.hcl:1,6-2,3` are `x.hcl:1:6` here, the form an
+/// error's own place has and an editor opens (difference 20 in doze-config's `differences.rs`).
+pub fn our_places(text: &str) -> String {
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let mut parts = text.split(".hcl:");
+    let mut out = parts.next().unwrap_or("").to_owned();
+    for p in parts {
+        out.push_str(".hcl:");
+        let line = digits(p);
+        let rest = p.get(line..).unwrap_or("");
+        let column = rest.strip_prefix(',').map_or(0, digits);
+        let to = rest.get(1 + column..).and_then(|r| r.strip_prefix('-'));
+        let Some(to) = to.filter(|_| line > 0 && column > 0) else {
+            out.push_str(p);
+            continue;
+        };
+        let mut left = to.get(digits(to)..).unwrap_or("");
+        if let Some(l) = left.strip_prefix(',').filter(|l| digits(l) > 0) {
+            left = l.get(digits(l)..).unwrap_or("");
+        }
+        out.push_str(&format!("{}:{}{left}", &p[..line], &rest[1..=column]));
+    }
+    out
+}

@@ -41,6 +41,7 @@ pub(crate) fn read(ctx: &Ctx<'_>, loader: &Loader, project: &Project) -> Result<
     }
     let (docs, unchecked) = Documented::read(ctx, project, &types);
     let config = loader.shape_with(project, &docs)?;
+    loader.stack_name(&config)?;
     loader.ports(&config, &docs)?;
     loader.certificates(&config)?;
     Ok(Whole {

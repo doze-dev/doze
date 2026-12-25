@@ -478,7 +478,7 @@ impl Run<'_> {
         self.e.run(fx);
         tracing::info!(
             "task \"{name}\" done in {}",
-            crate::godur::go_duration(took)
+            crate::spoken::duration(took)
         );
         Endpoint::default()
     }

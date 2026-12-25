@@ -150,6 +150,7 @@ impl Config {
             // Where the file is, as the reader spells it: another folder is another stack.
             path: _,
             dir: _,
+            places: _,
         } = self;
         [
             ("listen", format!("{listen:?}")),
