@@ -190,7 +190,7 @@ fn unknown_op(f: &Fault) -> bool {
     f.code == ErrorCode::Invalid && f.message.contains("container.ready")
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()

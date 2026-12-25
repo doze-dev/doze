@@ -274,6 +274,11 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   containers sleep|stop` and the app read the engine again after the routed verb too (DZ0715), so an older daemon's
   wrong "done" is never shown as done. `doze __container` waits up to 120 s for an engine that went away to come back
   before it gives up on its container.
+- Its output is passed on from a place in the engine's log, never from "now" (`container/output.rs`, `follow.rs`): a
+  start's first lines, its ready line among them, are printed before anything can follow them. Each line of a start is
+  passed on once, over an engine that restarts too, and none of an earlier start. The engine is asked for the newest
+  256 lines with their times, and further back only when the start printed more; the times and `started_ms` are one
+  clock, this machine's. Of a container that ran already when its process came to it, the newest 1024 of that start.
 - One state (2026-12-13, the owner's "multiple commands, multiple states"): a container block's awake or asleep is the
   engine's phase, and the daemon keeps none of its own. It keeps only intent (off, the sleep rule, a wake under way).
   What it says of the block (`state`, and the additive `container` field: `awake`, `asleep`, `stopped`, `gone`,
