@@ -55,6 +55,7 @@ mod unary;
 pub mod view;
 mod wipe;
 mod wire;
+mod work;
 pub mod zone_peer;
 
 pub use view::Labels;
@@ -266,8 +267,8 @@ pub(crate) struct Inner {
     pub(crate) modules: RwLock<entry::Modules>,
     /// What adds an instance at run time (`None`: this daemon cannot).
     pub(crate) live: Option<live::Live>,
-    /// Instances an add, remove or migrate is changing now: one at a time per name.
-    pub(crate) busy: Mutex<BTreeMap<String, &'static str>>,
+    /// Instances an add, change, reset or remove is changing now: one at a time per name.
+    pub(crate) works: work::Works,
     /// The instances a reset of this run left half done, each with whether it was turned off before.
     pub(crate) before_reset: Mutex<BTreeMap<String, bool>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
@@ -325,7 +326,7 @@ impl Daemon {
             usage: Arc::default(),
             modules: RwLock::default(),
             live: None,
-            busy: Mutex::default(),
+            works: work::Works::default(),
             before_reset: Mutex::default(),
             containers: container::Containers::default(),
             uses: share::Uses::default(),
@@ -574,36 +575,5 @@ impl Daemon {
         })
         .await
         .map_err(|e| e.to_string())
-    }
-}
-
-/// An add, remove or migrate holding one instance name; dropping it lets the next one in.
-pub(crate) struct Claim {
-    d: Daemon,
-    name: String,
-}
-
-impl Daemon {
-    /// Holds `name` for an add, remove, reset or migrate; `doing` is what holds it, as the refusal of the next one
-    /// says it ("migrated"). `Err` says what is changing it now.
-    pub(crate) fn claim(&self, name: &str, doing: &'static str) -> Result<Claim, String> {
-        let mut busy = lock(&self.inner.busy);
-        if let Some(now) = busy.get(name) {
-            return Err(format!(
-                "instance {name:?} is being {now} right now, so it cannot be {doing}; try again when that ends"
-            ));
-        }
-        busy.insert(name.to_owned(), doing);
-        drop(busy);
-        Ok(Claim {
-            d: self.clone(),
-            name: name.to_owned(),
-        })
-    }
-}
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        lock(&self.d.inner.busy).remove(&self.name);
     }
 }

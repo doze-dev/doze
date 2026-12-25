@@ -1,6 +1,6 @@
 //! `add` and `remove` over the wire with the echo module (Go's `AddInstance`, `RemoveInstance`): a block read alone
 //! becomes an instance with its module's labels and its front, a connection wakes it, a refused block says why, and a
-//! remove stops it, closes its front and (with `wipe`) takes its data.
+//! remove stops it, closes its front and leaves its data, which a reset takes.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 mod daemon_support;
@@ -83,11 +83,15 @@ async fn an_added_block_is_fronted_woken_and_removed_with_its_data() {
         "{backend}"
     );
 
-    let r = ask(
-        &sock,
-        r#"{"id":2,"op":"remove","db":"late","wipe":true}"#.into(),
-    )
-    .await;
+    // Its data goes by a reset alone: asked of a remove, nothing is removed.
+    let wipe = r#"{"id":2,"op":"remove","db":"late","wipe":true}"#;
+    let r = ask(&sock, wipe.into()).await;
+    let error = r["error"].as_str().unwrap_or_default();
+    assert!(error.contains("doze reset late"), "{r}");
+    assert!(d.engine().get("late").is_some() && data.exists());
+    let r = ask(&sock, r#"{"id":3,"op":"reset","db":"late"}"#.into()).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let r = ask(&sock, r#"{"id":4,"op":"remove","db":"late"}"#.into()).await;
     assert_eq!(r["ok"], true, "{r}");
     assert!(d.engine().get("late").is_none() && !data.exists());
     // The front's listener is dropped by its own task once the remove returns, so a busy runner may still accept for a
@@ -155,54 +159,6 @@ async fn a_block_that_cannot_be_added_says_why_and_leaves_nothing() {
         r["error"], "instance \"e\" is needed by \"show\"; remove it first",
         "a remove of what another needs is refused: {r}"
     );
-    s.stop();
-    front.close();
-    d.engine().shutdown().await;
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn migrate_is_the_module_s_own_with_the_instance_stopped() {
-    let (dir, _port) = project("migrate");
-    let Some((d, s, sock, front)) = serve(&dir).await else {
-        return;
-    };
-    let r = ask(&sock, r#"{"id":1,"op":"migrate","db":"show"}"#.into()).await;
-    assert_eq!(
-        r["error"],
-        "show is process; its module has no migration (it keeps its data across versions, or has no such step)",
-        "{r}"
-    );
-    let r = ask(&sock, r#"{"id":2,"op":"migrate","db":"e"}"#.into()).await;
-    assert_eq!(
-        r["error"], "e has no data yet: there is nothing to move",
-        "{r}"
-    );
-    d.engine()
-        .wake("e", doze_engine::Cause::Command)
-        .await
-        .unwrap();
-    let r = ask(&sock, r#"{"id":3,"op":"migrate","db":"e"}"#.into()).await;
-    assert_eq!(r["error"], "e is already on echo 2; nothing to move", "{r}");
-    let marker = d.engine().stack().cluster_dir("e").join("ECHO_VERSION");
-    std::fs::write(&marker, "1").unwrap();
-    d.engine()
-        .wake("e", doze_engine::Cause::Command)
-        .await
-        .unwrap();
-    let r = ask(&sock, r#"{"id":4,"op":"migrate","db":"e"}"#.into()).await;
-    assert_eq!(
-        r["result"], "e is on echo 2 now (its echo 2.4.1 data was read)",
-        "the module fetched during its migrate: {r}"
-    );
-    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "2");
-    let e = d.engine().get("e").unwrap();
-    assert!(
-        !e.state.running() && !e.off,
-        "stopped for it, and wakes again: {e:?}"
-    );
-    let calls = std::fs::read_to_string(dir.join("calls")).unwrap_or_default();
-    assert!(calls.lines().any(|l| l == "migrate"), "{calls}");
     s.stop();
     front.close();
     d.engine().shutdown().await;

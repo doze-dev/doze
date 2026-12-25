@@ -27,7 +27,6 @@ pub(crate) mod init;
 mod let_go;
 pub(crate) mod lint;
 pub(crate) mod logs;
-pub(crate) mod migrate;
 pub(crate) mod modules;
 pub(crate) mod moving;
 pub(crate) mod names_off;
@@ -116,7 +115,6 @@ pub(crate) fn dispatch(
         Cmd::Output(o) => outputs::run(ctx, mode, &o),
         Cmd::Url(u) => env::url(ctx, mode, &u),
         Cmd::Sync(s) => sync::run(ctx, mode, &s),
-        Cmd::Migrate(m) => migrate::run(ctx, mode, &m),
         Cmd::Connect(c) => connect::run(ctx, mode, &c),
         Cmd::Open(o) => open::run(ctx, mode, &o, notices),
         Cmd::Modules(m) => match m.command {

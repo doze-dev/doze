@@ -52,6 +52,16 @@ pub struct InstancePlan {
     pub listeners: Vec<ListenerPlan>,
 }
 
+impl ListenerPlan {
+    /// Whether it may listen on another port than its own when something else has that one: a web page beside the main
+    /// listener, whose port a module fixes and nobody can set, and which is found by its name (when the front door
+    /// routes to it) or by the address doze shows. The main listener stays where the person put it.
+    pub(crate) fn moves(&self, named: bool) -> bool {
+        let found = !named || !self.routes.is_empty();
+        self.name != MAIN && self.http && self.transport == Transport::Tcp && found
+    }
+}
+
 impl InstancePlan {
     /// The URL a person or a client uses for a listener, as the grant will say it, before anything is bound: fronted
     /// HTTP is port-less, other HTTP carries its port, TCP has none (its address is [`InstancePlan::addr`]).
@@ -150,7 +160,7 @@ pub fn plan(stack: &str, decls: &[Decl], addressing: Addressing) -> Result<Plan,
             Err(e) => errs.extend(e.into_iter().map(|e| format!("{}: {e}", d.name))),
         }
     }
-    errs.extend(collisions(&instances, addressing == Addressing::Own));
+    errs.extend(collisions(&instances, addressing));
     if errs.is_empty() {
         let stack = stack.to_string();
         Ok(Plan {
@@ -245,8 +255,8 @@ fn route_hosts(l: &Listener, host: &str) -> Result<Vec<RouteHost>, Vec<String>> 
 }
 
 /// What two instances of one stack can both want: a host (a sibling route `sync-@` of `cloud` is `sync-cloud`'s own
-/// name), or, without addresses of their own, a port on 127.0.0.1.
-fn collisions(instances: &[InstancePlan], own: bool) -> Vec<String> {
+/// name), or, without addresses of their own, a port on 127.0.0.1. Of two that may move, the second does.
+fn collisions(instances: &[InstancePlan], addressing: Addressing) -> Vec<String> {
     let mut errs = Vec::new();
     let mut hosts: BTreeMap<String, String> = BTreeMap::new();
     for i in instances {
@@ -254,7 +264,7 @@ fn collisions(instances: &[InstancePlan], own: bool) -> Vec<String> {
             hosts.insert(h.clone(), format!("{:?}", i.name));
         }
     }
-    let mut ports: BTreeMap<u16, Vec<(String, Transport)>> = BTreeMap::new();
+    let mut ports: BTreeMap<u16, Vec<(String, &ListenerPlan)>> = BTreeMap::new();
     for i in instances {
         for l in &i.listeners {
             for r in l.routes.iter().filter(|r| r.twin) {
@@ -265,14 +275,17 @@ fn collisions(instances: &[InstancePlan], own: bool) -> Vec<String> {
                     ));
                 }
             }
-            if !own {
+            if addressing != Addressing::Own {
                 let what = describe(i, l);
+                let may_move = |l: &ListenerPlan| l.moves(addressing.named());
                 let on = ports.entry(l.port).or_default();
                 let clash = on
                     .iter()
-                    .find(|(_, t)| t.overlaps(l.transport))
+                    .find(|(_, o)| {
+                        o.transport.overlaps(l.transport) && !(may_move(o) && may_move(l))
+                    })
                     .map(|(o, _)| o.clone());
-                on.push((what.clone(), l.transport));
+                on.push((what.clone(), l));
                 if let Some(other) = clash {
                     errs.push(format!(
                         "{other} and {what} both use port {}, but services are not on addresses of their own here \

@@ -275,7 +275,7 @@ fn remove_migrating_note(data: &Path) -> Result<(), NotReset> {
     }
 }
 
-/// The note a module leaves beside an instance's data folder while a `migrate` of it is under way
+/// The note a module of an earlier doze left beside an instance's data folder while it moved the data to another version
 /// (`<data folder>.migrating`, a plain file). It refuses every start until the move is mended. A reset starts over,
 /// so the note goes with the data: nobody is left to remove a file by hand before an empty instance starts.
 fn migrating_note(data: &Path) -> Option<std::path::PathBuf> {

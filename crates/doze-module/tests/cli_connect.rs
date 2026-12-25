@@ -10,7 +10,6 @@ mod daemon_support;
 use daemon_support::*;
 use doze_daemon::catalog::Catalog;
 use doze_daemon::{Daemon, StackInfo};
-use doze_engine::modules::Pinned;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -107,10 +106,7 @@ async fn connect_wakes_the_instance_and_runs_the_modules_own_client() {
     let cat = Arc::new(Catalog::new(
         tokio::runtime::Handle::current(),
         Arc::new(Find::default()),
-        Arc::new(Pinned {
-            inner: Shared(Arc::new(Fetch::default())),
-            pins: doze_daemon::catalog::lock_pins(&lock),
-        }),
+        Arc::new(EchoEngine),
         lock,
         dir.join("home"),
     ));

@@ -53,7 +53,7 @@ pub(crate) struct OffRule<T> {
 }
 
 /// Runs `work` on `name` (`doing` says what it is, as in "is being reset") while nothing can start it: holds the
-/// name (one reset, migrate, add or remove at a time), turns the instance off, which stops it and refuses every wake,
+/// name (one reset, add or remove at a time), turns the instance off, which stops it and refuses every wake,
 /// and when `work` ends puts it back as it was. A stop alone is not enough for work on an instance's data: stopping
 /// a database drops its clients, a pooled client reconnects within milliseconds, and that connection would start
 /// the engine on the folder being worked on.
@@ -78,7 +78,7 @@ where
     let held = d.claim(name, doing)?;
     let (d, owned) = (d.clone(), name.to_owned());
     let job = tokio::spawn(async move {
-        let (_held, name) = (held, owned);
+        let (held, name) = (held, owned);
         let e = d.engine().clone();
         let was_off = (rule.was_off)(&d, &name);
         // For a task that ends without reaching its last lines (its work panicked).
@@ -88,6 +88,9 @@ where
             owed: !was_off,
         };
         first.await;
+        if !was_off {
+            held.keeps_off();
+        }
         e.set_off(&name, true)
             .await
             .map_err(|err| format!("stopping {name:?}: {err}"))?;
@@ -294,7 +297,7 @@ pub(crate) fn not_reset(name: &str, why: &str) -> String {
     )
 }
 
-/// Waits, for at most `bound`, until no instance is being reset, migrated, added or removed, and says what it waits
+/// Waits, for at most `bound`, until no instance is being reset, added or removed, and says what it waits
 /// for. A daemon asked to stop calls it before it stops anything: work on an instance's data is not cut off in the
 /// middle when a moment more would let it end.
 pub(crate) async fn let_work_end(
@@ -303,13 +306,7 @@ pub(crate) async fn let_work_end(
     say: &mut (dyn FnMut(String) + Send),
 ) {
     const LOOK: std::time::Duration = std::time::Duration::from_millis(50);
-    let under_way = || {
-        crate::lock(&d.inner.busy)
-            .iter()
-            .map(|(name, doing)| format!("{name:?} is being {doing}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
+    let under_way = || d.inner.works.said().join(", ");
     let first = under_way();
     if first.is_empty() {
         return;
@@ -326,7 +323,7 @@ pub(crate) async fn let_work_end(
         }
     }
     say(format!(
-        "stopping all the same: {}; the next start finishes a reset, and says how to mend a migration",
+        "stopping all the same: {}; the next start finishes a reset",
         under_way()
     ));
 }
@@ -460,73 +457,6 @@ pub(crate) async fn admin(d: &Daemon, req: &doze_control::Request) -> Response {
             field: err.field.clone().unwrap_or_default(),
             ..failed(err.describe(), "")
         },
-    }
-}
-
-/// `migrate` (additive): the instance's module moves its data to the
-/// version its block declares. It is stopped and kept from waking while its module works; nothing here knows what
-/// the module does.
-pub(crate) async fn migrate(d: &Daemon, name: &str) -> Response {
-    if name.is_empty() {
-        return failed("migrate needs an instance name".into(), "");
-    }
-    if let Some(why) = half_reset(d, name) {
-        return failed(format!("{name} is not migrated: {why}"), "");
-    }
-    let engine = d.label(name).map(|l| l.engine).unwrap_or_default();
-    let none = || {
-        failed(
-            format!(
-                "{name} is {engine}; its module has no migration (it keeps its data across versions, or has no such step)"
-            ),
-            "",
-        )
-    };
-    let mi = match module(d, name) {
-        Ok(Some(mi)) => mi,
-        Ok(None) => return none(),
-        Err(r) => return *r,
-    };
-    match mi.has_migrate().await {
-        Ok(true) => {}
-        Ok(false) => return none(),
-        Err(err) => return failed(err, ""),
-    }
-    let ctx = d.engine().ctx_for(name);
-    let KeptOff {
-        made: moved,
-        put_back,
-        ..
-    } = match while_kept_off(
-        d,
-        name,
-        "migrated",
-        OffRule {
-            was_off: off_now,
-            // A migrate that failed leaves its own note, which refuses the start and says how to mend it.
-            back: |_| true,
-        },
-        async {},
-        move |_| async move { mi.migrate(&ctx).await },
-    )
-    .await
-    {
-        Ok(kept) => kept,
-        Err(err) => return failed(err, ""),
-    };
-    if let Err(err) = put_back {
-        return match moved {
-            Ok(said) => failed(format!("the migration ran ({said}), but {err}"), ""),
-            Err(why) => failed(format!("{why}; and {err}"), ""),
-        };
-    }
-    match moved {
-        Ok(said) => Response {
-            ok: true,
-            result: said,
-            ..Response::default()
-        },
-        Err(err) => failed(err, ""),
     }
 }
 

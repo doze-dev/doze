@@ -111,15 +111,6 @@ pub struct SomeNames {
 }
 
 #[derive(Debug, Args)]
-pub struct OneName {
-    /// The service
-    #[arg(value_name = "name", add = clap_complete::ArgValueCandidates::new(crate::complete::services))]
-    pub name: String,
-    #[command(flatten)]
-    pub dry: DryRun,
-}
-
-#[derive(Debug, Args)]
 pub struct Task {
     /// The task to run (none: list them)
     #[arg(value_name = "name", add = clap_complete::ArgValueCandidates::new(crate::complete::tasks))]

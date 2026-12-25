@@ -95,8 +95,7 @@ impl RunDir {
 /// `recordBlocks`) each block's kind, type and fingerprint, in Go's shape (`{"<name>": {"kind", "type", "fp"}}`), with
 /// the print of its `url` when it writes one. The daemon reads doze.hcl when it starts, and after that only its `url`s
 /// and outputs again (`reread`, which writes this anew), so `doze up` and `doze sync` compare the file as it is now
-/// with this and say what differs and what applying it restarts; `doze migrate` restarts the daemon first when its
-/// block differs. Written from doze.hcl's shape (read without modules), the way the CLI reads it, so the two prints are
+/// with this and say what differs and what applying it restarts. Written from doze.hcl's shape (read without modules), the way the CLI reads it, so the two prints are
 /// made the same way.
 pub fn write_record(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
     let settings: String = cfg

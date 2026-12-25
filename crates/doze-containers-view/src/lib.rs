@@ -58,6 +58,7 @@ pub mod machine;
 pub mod matrix;
 pub mod names;
 pub mod needs;
+mod overlap;
 pub mod page;
 pub mod problem;
 pub mod pull;

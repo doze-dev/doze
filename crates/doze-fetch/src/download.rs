@@ -12,8 +12,8 @@
 
 use crate::archive;
 use crate::http;
-use crate::mirror::{DOWNLOAD_BUDGET, lock_build, said};
 use crate::registry::signed;
+use crate::verified::{DOWNLOAD_BUDGET, lock_build, said};
 use std::path::{Path, PathBuf};
 
 /// Where a URL is cached under the doze home.

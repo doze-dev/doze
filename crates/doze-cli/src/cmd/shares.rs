@@ -2,7 +2,7 @@
 //! before it stops, starts or wakes anything: change it for all of them, or not. `--change-shared` is that yes from a
 //! script; `-y` is not, for it says nothing of other people's projects. A yes to the question covers what the question
 //! showed: more than that is asked again. The app shows the question itself, and hands over what it showed
-//! (`--change-shared-as`). `doze lint --to-start` and `doze migrate` refuse.
+//! (`--change-shared-as`). `doze lint --to-start` refuses.
 
 use crate::cmd::report::Report;
 use crate::ctx::Ctx;

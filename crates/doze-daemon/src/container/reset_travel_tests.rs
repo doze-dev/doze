@@ -699,8 +699,6 @@ async fn nothing_starts_on_a_half_deleted_folder_whatever_it_is() {
         let on = unary::off(&d, "db", false).await.unwrap_err().to_string();
         assert!(on.contains("`doze reset db` finishes it"), "{on}");
         assert!(unary::wake(&d, "db").await.is_err());
-        let moved = admin::migrate(&d, "db").await.error;
-        assert!(moved.contains("not migrated: a reset of it"), "{moved}");
         if last == "off" {
             unary::off(&d, "db", true).await.unwrap();
         }

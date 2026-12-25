@@ -33,8 +33,7 @@ Nothing here names a module: everything comes from the module's own answers.
 | References (`module.db.url`, `.env.X`) | `attributesFor` | the module's `connection` and (with the capability) `attributes` | `published_as_the_module_says` |
 | The main listener's backend | a socket in the run folder | a socket file `run/<name>/<backend_socket>` (`{port}` filled in) where the system has sockets, the listener is not `tcp` and the path fits 104 bytes; else a loopback port | live (postgres needs a socket); the echo test takes the long-path fallback |
 | The endpoint | the grant | the grant, else the first process's check (postgres's check is a command) | live |
-| Engine pins | written by `up` | each pin a module's `resolve` reports is kept for the instance's later starts and written to doze.lock (`record_pins`) | `the_engine_pin_a_module_reports_is_written_to_the_lock` |
-| Pins in front of downloads | — | `Pinned<ChildDownloads>`: the lock's hash wins over the module's | `daemon_catalog` (`sha256:pinned`) |
+| Engine pins | written by `up` | none: doze fetches no engine builds since 2026-12-25; what an older doze pinned stays in the file | `a_module_that_asks_for_an_engine_build_is_told_there_are_none` |
 
 ## The front (`front`, D2)
 
@@ -67,6 +66,7 @@ With `defaults { names = true }` the daemon takes the stack's name in the shared
 | Its own name held by another program | `up` fails, naming the name and the holder | the same with `Own`; with `Shared` the name is noted (`name_held`) and the instance is reached by port, as Go's `noteHeld` | the same |
 | A route name held (`sync-aws`) | noted, the rest runs | the same (`BoundInstance::held`) | `doze-bind apply_tests a_route_name_another_program_holds_is_said_and_the_rest_is_bound` |
 | A routed listener's port taken, on a shared address | the start failed | listens on a free port; the front door still reaches it by name; said in the log (`events: console: events.mods.doze:9093 is taken; it is reached by its name only`) | `doze-bind apply_tests on_a_shared_address_a_routed_listener_whose_port_is_taken_is_reached_by_name` |
+| A console's port taken, with names off | the start failed | a module fixes that port, so nobody can set another: it listens on a free one, the views and its module are told where, and the log says it (`console: 127.0.0.1:4567 is taken; it is at 127.0.0.1:53211 instead`). The same for two in one stack. The main listener's port is the person's to change, so that one taken still fails the instance | `doze-bind` `without_names_a_console_whose_port_is_taken_listens_elsewhere`, `doze-module tests/daemon_listeners.rs a_console_whose_port_another_project_has_is_served_elsewhere` |
 | An app's port | the front door routes `<app>.<stack>.doze` (no port) to doze's listener; with an address of its own it is also on 127.0.0.1 at its port when free (`name_only` otherwise) | the same for an app or a service; a container is on 127.0.0.1 only at its `host_port`, never at its image's `port` (a stack takes only the 127.0.0.1 ports its doze.hcl fixes, so start order decides nothing: docs/containers/addresses.md) | `doze-cli tests/daemon_names.rs`, `doze-daemon entry_labels only_a_port_doze_hcl_fixes_is_also_taken_on_127_0_0_1` |
 | An app's `domains` | twinned onto its name, the person's cert recorded on them, `RecordDomains`; the CA made and `caEnv` set when one has no cert | the same (`Zone::domains`, `names::ca_env`); D1's `ca_env` read `<home>/tls/ca.pem`, a path nothing writes, so it is gone | |
 | The resolver and the front door | joined (first-come, take-over) | the same: `doze_names::resolver::serve`, `front_door::serve`; left at shutdown, after the listeners close | `TestDozeAndAStandaloneToolShareTheZone` both orders |
@@ -142,12 +142,12 @@ Both are filled from the module's own answer (`Catalog::published`). A container
 
 ## D1 catalog audit (session 8, independent): what was found and done
 
-1. Two instances recording pins at once lost pins and failed the save (shared temporary name): `record_pins` takes a process-wide lock. *Fixed; no concurrent test.*
+1. Two instances recording pins at once lost pins and failed the save (shared temporary name): `record_pins` takes a process-wide lock. *Fixed; gone with the engine builds.*
 2. The module reaper could stop a module mid-call (idle counted from a call's start; a download in `resolve` takes minutes): a module is idle only with no call in flight, counted from the last call's end (`Running::idle_for`). *Fixed; no test yet.*
 3. Supervised modules slept and got a front: `ModuleInstance::supervised` from the manifest; no front for them. *Fixed.*
 4. The backend port is chosen at daemon start and could be taken later; when no port could be had the backend fell back to the declared address, so the front dialled itself. *Fixed (session 10): a loopback backend is granted as `127.0.0.1:0` and the engine chooses the port at each start (`ModuleInstance::choose_ports`), kept for that start's later calls; no free port fails the start with why.*
 5. Front errors went to `tracing`, which `doze` does not install: they go to the daemon's log. *Fixed.*
-6. Mutations that survived: pins kept for a later start (now `the_engine_pin_a_module_reports…`: the mirror is asked once over two starts), the enabled filter (a disabled module in the test gets no front), the socket branch and its fallbacks (`planners::tests`). The endpoint taken from the grant and `run()`'s wiring: tested in session 10 (below).
+6. Mutations that survived: pins kept for a later start (gone with the engine builds), the enabled filter (a disabled module in the test gets no front), the socket branch and its fallbacks (`planners::tests`). The endpoint taken from the grant and `run()`'s wiring: tested in session 10 (below).
 7. `listen = "unix:/x"`: the declared socket is the engine's backend; a port that is not a number takes the manifest's default. *Fixed.*
 8. A second instance of a type with another major uses the first's build (one build per type). *Fixed (session 10): when the first build does not serve a major, the build found for it runs as `type@major` in the pool (`catalog_builds.rs`); test `two_majors_no_build_serves_both_run_on_two_builds`.*
 9. Pins were filtered by type, not engine: every lock pin is passed and the module takes its own. *Fixed.*
@@ -185,11 +185,11 @@ Differences: an instance's engine word in "has no data actions" is the config's 
 | | Go | Rust | Test |
 |---|---|---|---|
 | `add` | the block parsed alone (`config.Parse`), its engine looked up, a listener and a name, a supervised process booted; references to other instances refused with "pass the literal value instead" | the same through doze-config's `parse` and the catalog (`live.rs`): the engine's service (`Engine::add`: name new, needs declared, no cycle, checked as at build), labels, a front for what doze fronts; an app without a port or a supervised module starts at once, and a refused start or a port someone holds takes the add back. Answers the new instance's view | `doze-engine tests/live.rs`, `doze-module tests/daemon_live.rs`, the real `__daemon` in `doze-cli tests/daemon.rs` |
-| `remove` | stops it, closes its listener and name, drops it from the config; `wipe` deletes its data, logs and sockets; a need on it was left dangling | the same; refused while another instance needs it ("is needed by \"api\"; remove it first"); it is taken out of the run before it is stopped, so nothing wakes it meanwhile, then the machine forgets it | the same |
-| `migrate` (additive op) | the CLI's own postgres dump and restore, stack down | protocol call `migrate` (method 25, capability `MIGRATE`), the instance's module does its own move; `fetch.*` callbacks are allowed during it (a callback's scope is now a list: `resolve` or `migrate`) so a module fetches the old major. The daemon takes the instance out of the run, asks, puts it back; `Response.result` is what the module said. A module without the capability: "db is valkey; its module has no migration (…)" | `daemon_live.rs migrate_is_the_module_s_own_with_the_instance_stopped` (echo) |
+| `remove` | stops it, closes its listener and name, drops it from the config; `wipe` deletes its data, logs and sockets; a need on it was left dangling | the same; refused while another instance needs it ("is needed by \"api\"; remove it first"); it is taken out of the run before it is stopped, so nothing wakes it meanwhile, then the machine forgets it. Its data stays: `wipe` is refused with the way to do it, a `reset` first, which alone deletes data (a shared container's `remove` with `wipe` is a reset and then the deletion) | the same |
+| `migrate` | the CLI's own postgres dump and restore, stack down | none since 2026-12-25: no module of doze's moves data between versions, so the op and the command went with the engine modules. The protocol keeps the call (docs/port/modules/protocol.md) | – |
 | `lint` (additive op) | the CLI loaded doze.hcl with its modules | the stack's doze.hcl, as on disk now, loaded through the daemon's catalog; `ok` with warnings in `lines`, `unchecked` for types the registry could not be reached for; the load's error otherwise; another stack's file is refused | `daemon_live.rs lint_loads_the_file_on_disk_through_the_modules` |
 
-Open for other tracks: the postgres module (core-m1) answers `migrate` with Go's dump, set-aside and restore (`cmd/doze/migrate.go`, through `cx.fetch()` for both majors); the CLI (core-c2c) sends `migrate` and `lint` and prints their answers.
+The CLI (core-c2c) sends `lint` and prints its answer.
 
 Tests added for the audit's untested paths: the endpoint taken from the grant (the echo with `settings.ready = "log"` has no check naming its address), `run()`'s wiring (add/remove and a second daemon on the real binary), the module idle fix (`doze-module tests/host.rs a_module_is_not_idle_while_a_call_is_in_flight`), the pin writer's lock (`catalog::tests::pins_recorded_at_once_are_all_kept`).
 
@@ -237,8 +237,7 @@ Not shown: a module console tab (neither registry build, postgres or valkey 0.9.
 ### From C2c (session 11): what the CLI's track added to the daemon
 
 - `run/blocks.json` (Go's `recordBlocks`): written by `entry::no_daemon_yet` once the daemon's lock is held, from doze.hcl's
-  shape, through `ctl::write_blocks`; read by `ctl::blocks`. `doze sync` names the blocks that differ, and `doze migrate`
-  restarts the daemon first when the instance's block differs (audit item 6 above).
+  shape, through `ctl::write_blocks`; read by `ctl::blocks`. `doze sync` names the blocks that differ.
 - `doze __daemon --lint --config <path>` (`entry::LINT_ARG`): the `lint` op's module pass once, with no daemon serving, its
   answer as one JSON line; the catalog's module processes are stopped before it answers (`Pool::stop_all`, doze-module-host).
 - The `__fetch` child's stderr is inherited (the daemon's log), and the child says an engine download as it starts.

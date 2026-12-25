@@ -2,8 +2,8 @@
 //! one port, an output that does not resolve, a module's arguments and versions as this machine knows them).
 //!
 //! [`starts`] is the one answer to "would a new daemon of this doze start this file", asked before a running one is
-//! stopped to read it: the new one would refuse it, and the stack would be down. `doze up` and `doze migrate` ask it here
-//! ([`crate::cmd::reread::judge`]), with their own `--var`s; `doze lint --to-start` is the same question from outside,
+//! stopped to read it: the new one would refuse it, and the stack would be down. `doze up` asks it here
+//! ([`crate::cmd::reread::judge`]), with its own `--var`s; `doze lint --to-start` is the same question from outside,
 //! put by `doze update` to the new doze ([`crate::cmd::accepts`]) and by the app before it restarts a stack.
 //!
 //! Not known here: what a module says of its block once it runs, whether a module's build can be had, a certificate's

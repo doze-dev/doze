@@ -230,11 +230,6 @@ impl Drift {
         }
     }
 
-    /// Whether `name`'s block differs from the one the daemon started with.
-    pub(crate) fn differs(&self, name: &str) -> bool {
-        self.changes.iter().any(|(n, _, _)| n == name)
-    }
-
     /// Go's section: nothing when nothing differs.
     fn human(&self, p: crate::paint::Paint) -> String {
         use doze_config::Kind;
@@ -455,6 +450,11 @@ mod tests {
     use doze_config::{BlockPrint, Kind};
     use std::collections::BTreeMap;
 
+    /// Whether `name`'s block differs from the one the daemon started with.
+    fn differs(d: &Drift, name: &str) -> bool {
+        d.changes.iter().any(|(n, _, _)| n == name)
+    }
+
     fn print(kind: Kind, fp: &str) -> BlockPrint {
         BlockPrint {
             kind,
@@ -475,7 +475,7 @@ mod tests {
         let now: BTreeMap<_, _> = [("db".to_owned(), at("1", "b"))].into();
         let d = Drift::between(&then, &now);
         assert_eq!((d.reason(), d.urls().as_deref()), (None, Some("db's url")));
-        assert!(!d.differs("db"));
+        assert!(!differs(&d, "db"));
         assert_eq!(
             d.human(crate::paint::Paint::new(false)),
             "doze.hcl differs from what the running daemon started with:\n\n  \
@@ -550,7 +550,9 @@ mod tests {
         ]
         .into();
         let d = Drift::between(&then, &now);
-        assert!(d.differs("api") && d.differs("mail") && d.differs("old") && !d.differs("same"));
+        assert!(
+            differs(&d, "api") && differs(&d, "mail") && differs(&d, "old") && !differs(&d, "same")
+        );
         let text = d.human(crate::paint::Paint::new(false));
         assert_eq!(
             text,
@@ -611,6 +613,6 @@ mod tests {
             d.reason().as_deref(),
             Some("search is new in doze.hcl; doze.lock moved doze/aws from 0.3.10 to 0.3.11")
         );
-        assert!(!d.differs("cloud"), "a block's own drift is its block's");
+        assert!(!differs(&d, "cloud"), "a block's own drift is its block's");
     }
 }

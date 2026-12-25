@@ -318,24 +318,6 @@ fn a_lock_whose_version_is_a_path_is_refused() {
         );
     }
     assert!(crate::lock::parse("modules:\n    doze/viewdb:\n        version: 0.3.0+b1\n").is_ok());
-    let place_req = crate::child::Request::Ensure {
-        engine: "../viewdb".into(),
-        full: "9.1.1".into(),
-        target: "t".into(),
-        expected_sha: None,
-    };
-    let reg = registry("plain", &[("0.3.0", 2, &["9"])], "");
-    let place = crate::child::Place {
-        mirror: crate::mirror::Mirror {
-            root: "file:///nowhere".into(),
-            home: reg.home.clone(),
-            key: None,
-        },
-        modules: modules(&reg),
-        lock_writes: true,
-    };
-    let r = crate::child::serve(&place_req, &place);
-    assert!(r.error.unwrap_or_default().starts_with("refused"));
 }
 
 /// Go's `TestProtocolGates`, the other side: every release speaks a newer protocol, so doze is what needs updating.

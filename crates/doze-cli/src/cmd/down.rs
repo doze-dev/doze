@@ -29,7 +29,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-/// Past the daemon's whole stop: at most 20 s for a reset or a migrate under way to end (doze-daemon's `WORK_WAIT`),
+/// Past the daemon's whole stop: at most 20 s for a reset under way to end (doze-daemon's `WORK_WAIT`),
 /// then dependants before what they need, every wave under one 120 s deadline (doze-engine's
 /// `SHUTDOWN_LIMIT`), then at most 5 s for the kills and hurried stops it makes at the deadline, then its runtime's 5 s.
 /// Go waited 20 s, which a stack two needs deep with a slow stopper at each level can pass: `down` would report a

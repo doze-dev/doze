@@ -36,18 +36,8 @@ impl Boot {
         log: (PathBuf, bool),
         name: &str,
     ) -> Boot {
-        Boot::begin_as(err, paint, log, name, "waking")
-    }
-
-    /// [`Boot::begin`] for another slow call: "→ name <doing>…" (`migrating`).
-    pub(crate) fn begin_as(
-        err: &mut dyn Write,
-        paint: Paint,
-        (log, tty): (PathBuf, bool),
-        name: &str,
-        doing: &str,
-    ) -> Boot {
-        let status = format!("{} {name} {doing}…", paint.dim("→"));
+        let (log, tty) = log;
+        let status = format!("{} {name} waking…", paint.dim("→"));
         let _ = if tty {
             write!(err, "{status}")
         } else {

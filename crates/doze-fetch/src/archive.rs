@@ -84,7 +84,7 @@ fn unpack_via(
     Ok(bin)
 }
 
-/// The most an archive may unpack to (the largest engine build is a few hundred MB): a small archive that inflates
+/// The most an archive may unpack to (the largest module build is some tens of MB): a small archive that inflates
 /// without end is refused instead of filling the disk.
 const UNPACKED_LIMIT: u64 = 4 << 30;
 

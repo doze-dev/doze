@@ -334,7 +334,7 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
     let lost = beside.filter(|port| added.is_ok() && !has(*port));
     let added = match lost {
         Some(port) => {
-            crate::live::remove(d, name, false).await;
+            crate::live::remove(d, name).await;
             Err(host.taken(d, name, port).await)
         }
         None => added,
@@ -370,7 +370,7 @@ async fn change(
     let moves = shares.of(name, |s| (s.port, s.named)) == Some((None, None));
     if moves || was.settings.read()?.instance(name)?.protocol != inst.protocol {
         // It listens somewhere else or in another way, so its front is made again too.
-        let gone = crate::live::remove(d, name, false).await;
+        let gone = crate::live::remove(d, name).await;
         if !gone.ok {
             return Err(gone.error);
         }

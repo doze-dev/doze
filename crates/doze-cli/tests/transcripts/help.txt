@@ -4,10 +4,10 @@
 $ doze --help
 exit 0
 stdout:
-| doze runs real local services and your containers, side by side: stacks of
-| Postgres, MariaDB, Valkey, Kvrocks, Temporal, Kafka and the whole local AWS, and
-| the containers any docker client starts on its engine. Each wakes on its first
-| connection and sleeps when it is idle.
+| doze runs real local services and your containers, side by side: the
+| databases, caches and other images your apps need, Kafka, the whole local AWS,
+| and the containers any docker client starts on its engine. Each wakes on its
+| first connection and sleeps when it is idle.
 | 
 | `doze` alone opens the app; over SSH it is the dash, and piped it prints the
 | status table. Everything the app does is also a command here, for scripts,
@@ -29,7 +29,6 @@ stdout:
 |   sleep (reap)              Put services to sleep, keeping their data (no name: everything awake)
 |   restart                   Stop services and start them again
 |   reset                     Delete services' data; each starts fresh on its next wake
-|   migrate                   Move a module's data to the major version doze.hcl now declares
 |   task                      Run a task now, or list the tasks and how they last ran
 |   pin (keepawake)           Keep services awake past their idle time (--off lets them sleep again)
 |   off                       Take services out of this run: stop them, and nothing wakes them until doze on

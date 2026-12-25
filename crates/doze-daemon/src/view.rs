@@ -110,6 +110,8 @@ pub(crate) struct Around {
     /// What this stack uses of containers another daemon runs.
     pub(crate) uses: crate::share::Uses,
     pub(crate) shares: Option<crate::share::Shares>,
+    /// What work under way keeps out of the run, though nobody turned it off.
+    pub(crate) kept_off: crate::work::KeptOff,
     /// Names lead nowhere on this machine, as far as it was looked at ([`crate::names::Zone::lost`]).
     pub(crate) names_lost: bool,
 }
@@ -237,7 +239,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         waits_for: shares.map(|s| s.waits_for(&i.name)).unwrap_or_default(),
         held_by: around.held.of(&i.last_error),
         tainted: i.tainted,
-        disabled: i.off || l.is_some_and(|l| l.paused),
+        disabled: (i.off && !around.kept_off.has(&i.name)) || l.is_some_and(|l| l.paused),
         keep_awake: i.keep_awake,
         restart_count: i64::from(i.restart_count),
         restart_max: i64::from(i.restart_max),

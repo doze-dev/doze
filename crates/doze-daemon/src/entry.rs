@@ -7,14 +7,13 @@
 //! connection) is what the config and the views see. The instances doze sits in front of get a listener on their
 //! declared address ([`crate::front`]): a connection wakes them.
 
-use crate::catalog::{Catalog, Fetched};
+use crate::catalog::{Catalog, Fetched, NoEngineBuilds};
 use crate::ctl::{self, RunDir};
 use crate::front::{Front, Fronted};
 use crate::names::{BindError, Zone};
 use crate::planners::Grant;
 use crate::{Daemon, Labels, StackInfo};
 use doze_config::Kind;
-use doze_engine::modules::Pinned;
 use doze_fetch::child::ChildDownloads;
 use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
@@ -139,9 +138,9 @@ pub async fn assemble(
             .collect();
         let (grants, bound, unreachable) = bind_all(&zone, &fronted, &run_dir)?;
         zone.record_domains(&app_domains(&cfg));
-        let stack = stack(&cfg, &catalog, &grants, &joins);
-        let uses = (joins.hidden().clone(), joins.uses());
         let placed = as_bound(&grants, &bound);
+        let stack = stack(&cfg, &catalog, &placed, &joins);
+        let uses = (joins.hidden().clone(), joins.uses());
         let mut labels = labels(&cfg, catalog.as_ref(), &placed, &uses.1);
         for (name, b) in &bound {
             if let Some(l) = labels.get_mut(name) {
@@ -296,7 +295,7 @@ fn bound_labels(l: &mut Labels, b: Option<&doze_bind::BoundInstance>, zone: &Zon
     }
 }
 
-/// How long a daemon asked to stop waits for a reset, a migrate, an add or a remove that is under way. `doze down`
+/// How long a daemon asked to stop waits for a reset, an add or a remove that is under way. `doze down`
 /// waits this much longer for the daemon (its `STOP_WAIT`).
 const WORK_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -392,8 +391,8 @@ pub(crate) fn this_doze() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|e| format!("this program's path: {e}"))
 }
 
-/// The catalog for the stack at `config`: module builds through a `__fetch` child of this very program, the lock
-/// beside doze.hcl, and the lock's engine pins in front of the downloads modules ask for.
+/// The catalog for the stack at `config`: module builds through a `__fetch` child of this very program, and the lock
+/// beside doze.hcl.
 pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
     let program = this_doze()?;
     let fetch = ChildDownloads {
@@ -402,10 +401,6 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
         env: Vec::new(),
     };
     let lock = crate::started_pins::lock_of(config);
-    let downloads = Arc::new(Pinned {
-        inner: fetch.clone(),
-        pins: crate::catalog::lock_pins(&lock),
-    });
     let home = doze_os::home::doze_home().map_err(|e| format!("the doze home: {e}"))?;
     let services = crate::downloads::ServiceDownloads {
         child: fetch.clone(),
@@ -415,7 +410,7 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
     Ok(Catalog::new(
         tokio::runtime::Handle::current(),
         Arc::new(Fetched(fetch)),
-        downloads,
+        Arc::new(NoEngineBuilds),
         lock,
         home,
     )

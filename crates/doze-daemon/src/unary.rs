@@ -65,7 +65,6 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
         Op::Plan => return plan(d, &req.db).await,
-        Op::Migrate => return crate::admin::migrate(d, &req.db).await,
         Op::Lint => return crate::lint::lint(d, &req.input).await,
         Op::Outputs => {
             return Response {
@@ -82,7 +81,7 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
             return crate::share::answer(d, op, req.share.as_ref()).await;
         }
         Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
-        Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
+        Op::Remove => return crate::live::remove_asked(d, req).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel => {
             return failed(&format!("unknown op: {}", req.op), "");
@@ -308,7 +307,7 @@ fn pin(d: &Daemon, name: &str) -> Result<(), Error> {
     d.engine().toggle_pin(name).map(|_| ())
 }
 
-/// `doze off` and `doze on`. Each holds the name while it runs, as a reset or a migrate does: an on during work on
+/// `doze off` and `doze on`. Each holds the name while it runs, as a reset does: an on during work on
 /// the instance's data would put it back into the run under the work, and an off would be undone at its end, so
 /// both are refused then, with what is under way.
 pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> {

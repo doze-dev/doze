@@ -1,6 +1,5 @@
 //! A running stack's daemon made to read doze.hcl again. The daemon reads doze.hcl once, when it starts, so a block
-//! added, removed or changed since then is not part of the running stack until it starts again. `doze up` and
-//! `doze migrate` stop it and start it again from the file as it is now, the caller holding the stack lock; what was
+//! added, removed or changed since then is not part of the running stack until it starts again. `doze up` stops it and starts it again from the file as it is now, the caller holding the stack lock; what was
 //! awake is handed back to be woken again, and what a restart does not carry over is named.
 //!
 //! A block's `url` is the exception: it changes nothing that runs, so the daemon reads it again itself ([`urls`]).

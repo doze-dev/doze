@@ -1,4 +1,4 @@
-//! The child's own decisions: what a module may ask for, and how a pin reaches `doze.lock` when several children save
+//! The child's own decisions: what it says of a module it fetched, and how a pin reaches `doze.lock` when several children save
 //! it at once.
 
 use super::*;
@@ -31,40 +31,9 @@ fn a_module_reply_says_when_its_documentation_is_missing_or_old() {
 
 fn place(m: Modules) -> Place {
     Place {
-        mirror: Mirror {
-            root: "file:///nowhere".into(),
-            home: m.home.clone(),
-            key: None,
-        },
         modules: m,
         lock_writes: true,
     }
-}
-
-/// Audit F1, M1: an ensure names a real platform, or this machine's; anything else becomes no cache folder.
-#[test]
-fn an_ensure_for_an_unknown_platform_is_refused() {
-    let reg = registry("triple", &[("0.3.0", 2, &["9"])], "");
-    let p = place(modules(&reg));
-    let ask = |target: &str| Request::Ensure {
-        engine: "viewdb".into(),
-        full: "9.1.1".into(),
-        target: target.into(),
-        expected_sha: None,
-    };
-    let r = serve(&ask("sparc-sun-solaris"), &p);
-    assert!(
-        r.error
-            .as_deref()
-            .is_some_and(|e| e.contains("not a platform")),
-        "{r:?}"
-    );
-    // A real platform passes the check (and then fails at the unreachable mirror).
-    let r = serve(&ask("x86_64-unknown-linux-gnu"), &p);
-    assert!(
-        r.error.as_deref().is_some_and(|e| !e.contains("refused")),
-        "{r:?}"
-    );
 }
 
 /// Audit F1, minor 10: a module request that persists writes the pin and says so once; a read command does neither.
@@ -175,30 +144,6 @@ fn a_lock_from_a_newer_doze_is_said() {
             == "doze.lock was written by doze 9.9.9, newer than this doze (0.3.0); if a module will not start, update doze"),
         "{r:?}"
     );
-}
-
-/// F1 audit 2, major 1: with a real platform, an engine or version that is a path is refused as a name.
-#[test]
-fn an_ensure_whose_names_are_paths_is_refused() {
-    let reg = registry("names", &[("0.3.0", 2, &["9"])], "");
-    let p = place(modules(&reg));
-    for (engine, full) in [("../x", "9.1.1"), ("viewdb", "/abs"), ("viewdb", "../../x")] {
-        let r = serve(
-            &Request::Ensure {
-                engine: engine.into(),
-                full: full.into(),
-                target: "x86_64-unknown-linux-gnu".into(),
-                expected_sha: None,
-            },
-            &p,
-        );
-        assert!(
-            r.error
-                .as_deref()
-                .is_some_and(|e| e.contains("not a plain name")),
-            "{engine} {full}: {r:?}"
-        );
-    }
 }
 
 /// A child whose daemon was started for a dry run (`lock_writes` off) resolves as any other, and writes no pin.

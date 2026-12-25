@@ -38,9 +38,3 @@ name = "fuzz_lock"
 path = "fuzz_targets/fuzz_lock.rs"
 test = false
 doc = false
-
-[[bin]]
-name = "fuzz_manifest"
-path = "fuzz_targets/fuzz_manifest.rs"
-test = false
-doc = false

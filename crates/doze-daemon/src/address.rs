@@ -20,6 +20,7 @@ impl crate::Daemon {
             held: self.inner.held.clone(),
             uses: self.inner.uses.clone(),
             shares: self.inner.shares.clone(),
+            kept_off: self.kept_off(),
             names_lost: self.zone().is_some_and(|z| z.lost()),
         }
     }

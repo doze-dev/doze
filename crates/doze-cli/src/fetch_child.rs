@@ -5,7 +5,6 @@
 use crate::ctx::VERSION;
 use crate::registry;
 use doze_fetch::child::{self, Place};
-use doze_fetch::mirror::Mirror;
 use doze_fetch::modules::Modules;
 use std::path::Path;
 
@@ -22,7 +21,6 @@ pub fn serve(home: &Path, registry: registry::Config) -> u8 {
 /// only answers `__daemon` and `__fetch` has nothing to start.
 pub fn serve_then(home: &Path, registry: registry::Config, document: impl FnOnce(&str)) -> u8 {
     let place = Place {
-        mirror: Mirror::from_env(home),
         modules: Modules {
             registry,
             home: home.into(),

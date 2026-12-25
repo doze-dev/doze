@@ -92,7 +92,8 @@ pub struct BoundInstance {
     /// Route names another program holds, said as `"<host> is held by <owner> (pid <n>)"`: the instance runs without
     /// them (its own name held is an error instead).
     pub held: Vec<String>,
-    /// Routed listeners whose port something else had, said as "`<listener>`: `<addr>` is taken; it is reached by its
+    /// Listeners whose port something else had. With no name, a web page beside the main listener (a console), said as
+    /// "`<listener>`: `<addr>` is taken; it is at `<addr>` instead". Else routed ones, said as "… it is reached by its
     /// name only": on a shared address (no machine setup) a console's conventional port is often another program's,
     /// and the front door reaches the listener by name wherever it listens.
     pub moved: Vec<String>,
@@ -165,10 +166,11 @@ fn bind_loopback(
     backend: &dyn Fn(&str, &ListenerPlan) -> Address,
 ) -> Result<BoundInstance, Failed> {
     let mut listeners = BTreeMap::new();
+    let mut moved = Vec::new();
     for l in &i.listeners {
         let at = SocketAddrV4::new(crate::LOOPBACK, l.port);
         let socket = match l.transport.tcp() {
-            true => Some(listening(TcpListener::bind(at), at.to_string())?),
+            true => Some(open_loopback(l, at, &mut moved)?),
             false => None,
         };
         // UDP on the port TCP got (the same number, when the plan said 0), or the planned one.
@@ -185,7 +187,11 @@ fn bind_loopback(
             (None, Some(u)) => u.local_addr()?,
             (None, None) => std::net::SocketAddr::V4(at),
         };
-        let granted = granted(i, l, backend(&i.name, l));
+        let own = ListenerPlan {
+            port: if l.port == 0 { 0 } else { public.port() },
+            ..l.clone()
+        };
+        let granted = granted(i, &own, backend(&i.name, l));
         let bl = BoundListener {
             target: public.to_string(),
             public,
@@ -202,8 +208,26 @@ fn bind_loopback(
         listeners,
         lease: None,
         held: Vec::new(),
-        moved: Vec::new(),
+        moved,
     })
+}
+
+/// Listens for `l` at `at`, or on a port of the system's when that one is taken and `l` may move.
+fn open_loopback(
+    l: &ListenerPlan,
+    at: SocketAddrV4,
+    moved: &mut Vec<String>,
+) -> Result<TcpListener, Failed> {
+    match TcpListener::bind(at) {
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && l.moves(false) => {
+            let any = SocketAddrV4::new(crate::LOOPBACK, 0);
+            let opened = listening(TcpListener::bind(any), at.to_string())?;
+            let now = opened.local_addr()?;
+            moved.push(format!("{}: {at} is taken; it is at {now} instead", l.name));
+            Ok(opened)
+        }
+        r => listening(r, at.to_string()),
+    }
 }
 
 /// Claims `host` (at `at`, or at an address of its own) and listens on it.

@@ -282,7 +282,7 @@ impl Request {
         }
     }
 
-    /// Tear an instance down, and optionally wipe its data.
+    /// Tear an instance down; `wipe` deletes a shared container's data too.
     pub fn remove(name: &str, wipe: bool) -> Request {
         Request {
             wipe,

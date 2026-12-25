@@ -1,6 +1,6 @@
 //! The echo's second listener, for the daemon's tests of a module that declares more than `main` (kafka's `registry`):
-//! with the setting `side` (a port) the module declares a TCP listener `side` there and runs a
-//! second engine on what the host granted for it; a copy of this program named `…-supervised` is supervised, so
+//! with the setting `side` (a port, `http:` before it for one that a browser opens) the module declares a listener `side`
+//! there and runs a second engine on what the host granted for it; a copy of this program named `…-supervised` is supervised, so
 //! nothing fronts it.
 
 use doze_module::proto::msg::error::{Error, ErrorKind};
@@ -36,8 +36,8 @@ pub(crate) fn network(settings: &BTreeMap<String, String>) -> Vec<Listener> {
     };
     let side = settings.get(SIDE).map(|p| Listener {
         name: SIDE.into(),
-        port: p.parse().unwrap_or(0),
-        http: false,
+        port: p.trim_start_matches("http:").parse().unwrap_or(0),
+        http: p.starts_with("http:"),
         routes: Vec::new(),
         tcp: true,
         ..Default::default()
@@ -64,6 +64,12 @@ pub(crate) fn process(
 ) -> doze_module::Result<Option<Process>> {
     if !settings.contains_key(SIDE) {
         return Ok(None);
+    }
+    // Where it was told its clients reach `side`, for a test to read.
+    if let Some((_, told)) = env(settings, instance) {
+        let file = std::path::Path::new(&instance.data_dir).join("side.addr");
+        std::fs::write(&file, told)
+            .map_err(|e| Error::new(ErrorKind::Internal, format!("{}: {e}", file.display())))?;
     }
     let addr = match instance.listeners.get(SIDE).map(|g| &g.backend) {
         Some(Address::Tcp(a)) => a.clone(),

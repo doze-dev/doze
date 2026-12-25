@@ -161,6 +161,15 @@ fn without_names_everything_is_on_loopback_and_ports_must_differ() {
         Addressing::Own,
     )
     .unwrap();
+    // A console's port is its module's, and nobody can set it: two of them are no clash, the second one moves.
+    let two = |port| {
+        let mut b = kafka();
+        (b.name, b.port) = ("other".into(), Some(port));
+        [kafka(), b]
+    };
+    plan("shop", &two(9192), Addressing::Off).unwrap();
+    let errs = plan("shop", &two(9093), Addressing::Off).unwrap_err();
+    assert!(errs[0].contains("both use port 9093"), "{errs:?}");
     let errs = plan(
         "shop",
         &[kafka(), decl("schema", Some(8081), 0, vec![])],

@@ -132,10 +132,7 @@ fn added_at_run_time(run: &RunDir, root: &Path) {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(marker.exists(), "the added app ran");
-    let removed = ask(
-        &run.socket(),
-        r#"{"id":4,"op":"remove","db":"late","wipe":true}"#,
-    );
+    let removed = ask(&run.socket(), r#"{"id":4,"op":"remove","db":"late"}"#);
     assert!(removed.contains("\"ok\":true"), "{removed}");
     let t = Instant::now();
     while doze_os::process::alive(pid) && t.elapsed() < Duration::from_secs(10) {

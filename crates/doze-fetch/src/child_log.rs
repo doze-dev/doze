@@ -24,40 +24,27 @@ pub fn busy(line: &str) -> Option<bool> {
     }
 }
 
-/// What `req` is about to do that takes a while, in a line for the log: an engine build or a download not yet on this
-/// machine, or a module build that is not pinned and cached here (its index is fetched, and its build when new).
+/// What `req` is about to do that takes a while, in a line for the log: a download not yet on this machine, or a
+/// module build that is not pinned and cached here (its index is fetched, and its build when new).
 pub(super) fn starting(req: &Request, place: &Place) -> Option<String> {
-    if let Request::Module { source, lock, .. } = req {
-        let src = Source::parse(source)?;
-        return (!module_cached(place, &src, lock.as_deref())).then(|| {
-            let from = place
-                .modules
-                .registry
-                .bases
-                .first()
-                .map_or_else(String::new, |b| format!(" from {}", b.name()));
-            format!("fetching module {src}{from}…")
-        });
+    match req {
+        Request::Module { source, lock, .. } => {
+            let src = Source::parse(source)?;
+            (!module_cached(place, &src, lock.as_deref())).then(|| {
+                let from = place
+                    .modules
+                    .registry
+                    .bases
+                    .first()
+                    .map_or_else(String::new, |b| format!(" from {}", b.name()));
+                format!("fetching module {src}{from}…")
+            })
+        }
+        Request::Download { url, .. } => {
+            let cached = archive_cached(&place.modules.home, url);
+            (!cached).then(|| format!("downloading {url}…"))
+        }
     }
-    if let Request::Download { url, .. } = req {
-        let cached = archive_cached(&place.modules.home, url);
-        return (!cached).then(|| format!("downloading {url}…"));
-    }
-    let Request::Ensure {
-        engine,
-        full,
-        target,
-        ..
-    } = req
-    else {
-        return None;
-    };
-    (!place.mirror.has(engine, full, target)).then(|| {
-        format!(
-            "downloading {engine} {full} ({target}) from {}…",
-            place.mirror.source(engine)
-        )
-    })
 }
 
 /// Whether `src` is pinned in the lock at `lock` and that build is in the cache: resolving it touches no network.

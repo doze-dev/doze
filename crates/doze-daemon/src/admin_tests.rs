@@ -159,13 +159,13 @@ async fn work_outlives_a_request_given_up_and_then_puts_the_instance_back() {
 
 /// A reset asked for while the instance's data is being moved is refused, and the refusal says what holds it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_reset_during_a_migrate_says_a_migrate_is_under_way() {
+async fn a_reset_during_a_change_says_a_change_is_under_way() {
     let (d, e, dir) = stack("resetmig");
-    let _migrating = d.claim("db", "migrated").unwrap();
+    let _changing = d.claim("db", "changed").unwrap();
     let r = reset(&d, "db", None).await;
     assert!(!r.ok);
     assert!(
-        r.error.contains("is being migrated right now") && r.error.contains("cannot be reset"),
+        r.error.contains("is being changed right now") && r.error.contains("cannot be reset"),
         "{}",
         r.error
     );
@@ -196,12 +196,12 @@ async fn a_reset_takes_the_note_of_an_unfinished_migrate() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `doze on` and `doze off` are refused while the instance is being reset or migrated: an on would put it back
+/// `doze on` and `doze off` are refused while the instance is being reset or changed: an on would put it back
 /// into the run under the work, and an off would be undone when the work ends.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn on_and_off_are_refused_while_the_instance_is_worked_on() {
     let (d, e, dir) = stack("onoff");
-    for doing in ["reset", "migrated"] {
+    for doing in ["reset", "changed"] {
         let held = d.claim("db", doing).unwrap();
         e.set_off("db", true).await.unwrap();
         let on = crate::unary::off(&d, "db", false).await;
@@ -378,12 +378,12 @@ async fn a_stop_waits_for_work_under_way_up_to_its_bound() {
         said,
         ["waiting up to 5s before stopping: \"db\" is being reset"]
     );
-    let _held = d.claim("db", "migrated").unwrap();
+    let _held = d.claim("db", "changed").unwrap();
     let from = std::time::Instant::now();
     let_work_end(&d, Duration::from_millis(200), &mut |line| said.push(line)).await;
     assert!(from.elapsed() < Duration::from_secs(2));
     assert!(
-        said[2].starts_with("stopping all the same: \"db\" is being migrated"),
+        said[2].starts_with("stopping all the same: \"db\" is being changed"),
         "{said:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);

@@ -143,7 +143,7 @@ impl std::fmt::Debug for SettingsView {
     }
 }
 
-/// A range of the machine's own that the engine's address range overlaps: traffic to one of the two goes astray.
+/// A range of the machine's own that the engine's address range, or a network made before, overlaps: traffic to one of the two goes astray.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Overlap {
     /// The machine's range (`10.200.4.0/24`).
@@ -202,7 +202,7 @@ pub struct SettingsView {
     pub address_pool: String,
     /// The engine's own range, which an empty setting goes back to.
     pub address_pool_default: String,
-    /// The machine's ranges the range in use overlaps, as last looked (when this view was made).
+    /// The machine's ranges that the range in use or an existing network overlaps, as last looked (when this view was made).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlaps: Vec<Overlap>,
 }

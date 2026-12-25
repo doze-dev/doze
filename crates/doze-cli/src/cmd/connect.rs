@@ -228,7 +228,7 @@ fn no_client_for_url(v: &InstanceView) -> Diagnostic {
     .fix(format!("doze url {name} gives that address to another client"))
 }
 
-pub(crate) fn article(kind: &str) -> &'static str {
+fn article(kind: &str) -> &'static str {
     if kind.starts_with(['a', 'e', 'i', 'o', 'u']) {
         "an"
     } else {
