@@ -32,6 +32,12 @@ pub(super) fn projects(all: &[ShareProject]) -> String {
     list(&named(all, None))
 }
 
+/// Those whose folder has no doze.hcl, a sentence each.
+pub(super) fn unwritten(all: &[ShareProject]) -> Vec<String> {
+    let said = |p: &ShareProject| doze_projects::shared::no_file(&p.name, &p.dir);
+    all.iter().filter_map(said).collect()
+}
+
 fn uses(all: &[ShareProject]) -> &'static str {
     if all.len() == 1 { "uses" } else { "use" }
 }
@@ -41,6 +47,8 @@ pub(super) fn differs(name: &str, d: &ShareDiffers, me: &ShareProject) -> String
     let said = Differs {
         projects: named(&d.projects, Some(me)),
         settings: d.settings.clone(),
+        unwritten: unwritten(&d.projects),
+        unseen: Vec::new(),
     };
     format!("{}; {}", said.sentence(name), said.fix(name, &me.name))
 }
@@ -67,6 +75,11 @@ pub(super) fn not_here(name: &str, why: &str) -> String {
     format!("the shared container {name} is not available: {why}")
 }
 
+/// What its new settings need cannot be had, which was seen before anything of it was touched.
+pub(super) fn not_changed(name: &str, why: &str) -> String {
+    format!("the shared container {name} is not changed, and runs on as it was: {why}")
+}
+
 /// It did not start, or not in time.
 pub(super) fn not_ready(name: &str, why: &str) -> String {
     format!("the shared container {name}: {why}")
@@ -85,11 +98,19 @@ pub(super) fn off(name: &str) -> String {
 
 /// Why it cannot be deleted.
 pub(super) fn in_use(name: &str, by: &[ShareProject]) -> String {
-    format!(
-        "{} {} the shared container {name}. Take it out of doze.hcl there first, and start that project again",
-        projects(by),
-        uses(by),
-    )
+    let said = format!("{} {} the shared container {name}", projects(by), uses(by));
+    let unwritten = unwritten(by);
+    if unwritten.len() == by.len() {
+        return format!(
+            "{said}, and {}. `doze containers rm {name}` at a terminal asks whether to let go of it",
+            list(&unwritten)
+        );
+    }
+    std::iter::once(said)
+        .chain(unwritten)
+        .chain(["Take it out of doze.hcl there first, and start that project again".to_owned()])
+        .collect::<Vec<_>>()
+        .join(". ")
 }
 
 /// The engine did not delete it.
@@ -101,7 +122,7 @@ pub(super) fn not_gone(name: &str, why: &str) -> String {
 pub(super) fn removed(name: &str, volumes: &[String]) -> String {
     match volumes {
         [] => format!(
-            "the shared container {name} is gone, with all that was in it: it had no volume with a name"
+            "the shared container {name} is gone, with all that was in it: it had no volume"
         ),
         _ => format!(
             "the shared container {name} is gone; its data stays in {}, and is used again by the next one of this name",
@@ -127,6 +148,11 @@ pub(crate) fn in_its_words(name: &str, said: &str) -> String {
 
 /// Why nobody is let in to it yet.
 pub(super) fn waits(name: &str, on: &[ShareProject]) -> String {
+    if on.is_empty() {
+        return format!(
+            "the data in the shared container {name} is new, and nobody is waited for any more: it takes connections in a moment"
+        );
+    }
     format!(
         "the data in the shared container {name} is new, and nothing connects to it before {} stopped what uses it",
         projects(on)
@@ -136,6 +162,13 @@ pub(super) fn waits(name: &str, on: &[ShareProject]) -> String {
 /// Why nobody is let in: it cannot be told whether its data is new.
 pub(super) fn no_data(name: &str, why: &str) -> String {
     format!("it cannot be told which data the shared container {name} has: {why}")
+}
+
+/// Why nobody is let in, though nobody is waited for.
+pub(super) fn not_opened(name: &str, why: &str) -> String {
+    format!(
+        "the shared container {name} is ready, and takes no connection before that is written down, which is tried again: {why}"
+    )
 }
 
 /// Its port is another program's; `holder` is who, when that is known.
@@ -163,6 +196,7 @@ mod tests {
         let d = ShareDiffers {
             projects: vec![p("market", "/m")],
             settings: vec!["POSTGRES_PASSWORD".into()],
+            unseen: Vec::new(),
         };
         assert_eq!(
             differs("postgres-18", &d, &p("shop", "/s")),
@@ -172,6 +206,7 @@ mod tests {
         let d = ShareDiffers {
             projects: vec![p("api", "/a"), p("shop", "/x")],
             settings: vec!["image".into(), "port".into(), "volume".into()],
+            unseen: Vec::new(),
         };
         let said = differs("db", &d, &p("shop", "/s"));
         assert!(

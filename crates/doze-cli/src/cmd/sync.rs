@@ -112,6 +112,8 @@ pub(crate) struct Drift {
     pins: Vec<(String, String, String)>,
     /// The containers of doze.hcl that projects share.
     shared: Vec<String>,
+    /// Why its shared containers are reached elsewhere than it was told ([`Self::with_moved`]).
+    moved: Vec<String>,
     /// It is the project's `.env` that was edited since, and doze.hcl was not.
     dotenv: bool,
 }
@@ -135,6 +137,11 @@ impl Drift {
             d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
         }
         d
+    }
+
+    /// With each shared container that is reached elsewhere now, in words: its apps start again to be told.
+    pub(crate) fn with_moved(self, moved: Vec<String>) -> Drift {
+        Drift { moved, ..self }
     }
 
     fn between(
@@ -177,6 +184,7 @@ impl Drift {
             self.blocks_reason().into_iter().chain(settings).collect()
         };
         all.extend(pins);
+        all.extend(self.moved.iter().cloned());
         (!all.is_empty()).then(|| all.join("; "))
     }
 

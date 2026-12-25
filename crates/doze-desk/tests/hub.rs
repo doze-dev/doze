@@ -3,10 +3,14 @@
 
 mod common;
 
-use common::{Home, daemon, daemon_at, script, until, wait};
+#[cfg(unix)]
+use common::script;
+use common::{Home, daemon, daemon_at, until, wait};
 use doze_control::fixture::{Script, Step, temp_socket};
 use doze_control::{Event, Frame, InstanceView, Op, Response, Verb};
-use doze_desk::{Conn, Error, Hub, Parts, StackView, name_from_key};
+#[cfg(unix)]
+use doze_desk::StackView;
+use doze_desk::{Conn, Error, Hub, Parts, name_from_key};
 use std::path::Path;
 use std::time::Duration;
 

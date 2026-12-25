@@ -229,7 +229,8 @@ impl From<String> for NotUp {
 }
 
 /// [`start_relaying`] for a daemon that outlives the stack whose daemon this process is, and has nothing to do with it:
-/// it gets none of that stack's `--var`s and is not in its folder. `home` is the doze home it is of.
+/// it gets none of that stack's environment but what any program needs ([`crate::share::passed`]), and is not in its folder.
+/// `home` is the doze home it is of.
 pub(crate) fn start_apart(
     run: &RunDir,
     s: &Start<'_>,
@@ -237,10 +238,11 @@ pub(crate) fn start_apart(
     say: &mut dyn FnMut(&str),
 ) -> Result<u32, NotUp> {
     spawn(run, s, say, |cmd| {
-        for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("DOZE_VAR_") {
-                cmd.env_remove(name);
-            }
+        cmd.env_clear();
+        cmd.envs(crate::share::passed(std::env::vars_os()));
+        // Told by variables of cargo's, which are not passed on.
+        if doze_os::guard::under_test() {
+            cmd.env(doze_os::guard::UNDER_TEST, "1");
         }
         cmd.env(doze_os::home::HOME_ENV, home);
         cmd.current_dir(run.path());

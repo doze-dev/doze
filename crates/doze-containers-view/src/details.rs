@@ -3,7 +3,7 @@
 //! say. Before this they were only in Inspect's whole view. The value of a name that looks secret (a password, a
 //! token, a key) and the password in an address (`postgres://app:…@db`) are hidden until the person asks to see them.
 
-use doze_containers_proto::control::ContainerView;
+use crate::Container;
 use doze_runspec::{Mount, NetworkMode, RestartPolicy};
 
 /// One variable of its environment.
@@ -121,7 +121,7 @@ fn word(w: &str) -> String {
     format!("'{}'", w.replace('\'', r"'\''"))
 }
 
-fn command(c: &ContainerView) -> Option<String> {
+fn command(c: &Container) -> Option<String> {
     let given = |v: &Option<Vec<String>>| {
         v.as_ref()
             .filter(|v| v.iter().any(|w| !w.is_empty()))
@@ -136,7 +136,7 @@ fn command(c: &ContainerView) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
-fn mounts(c: &ContainerView, home: Option<&str>) -> Vec<String> {
+fn mounts(c: &Container, home: Option<&str>) -> Vec<String> {
     c.request
         .mounts
         .iter()
@@ -159,7 +159,7 @@ fn mounts(c: &ContainerView, home: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-fn networks(c: &ContainerView) -> Option<String> {
+fn networks(c: &Container) -> Option<String> {
     let first = match &c.request.network_mode {
         NetworkMode::Bridge => "the default bridge".to_owned(),
         NetworkMode::Host => "the engine's own (host)".to_owned(),
@@ -173,7 +173,7 @@ fn networks(c: &ContainerView) -> Option<String> {
     Some(all.join(", "))
 }
 
-fn restart(c: &ContainerView) -> Option<String> {
+fn restart(c: &Container) -> Option<String> {
     match c.request.restart {
         RestartPolicy::No => None,
         RestartPolicy::Always => Some("always".to_owned()),
@@ -188,7 +188,7 @@ fn restart(c: &ContainerView) -> Option<String> {
 
 /// What `c` was asked to be; `home` is the person's home folder, written `~`.
 #[must_use]
-pub fn details(c: &ContainerView, home: Option<&str>) -> Details {
+pub fn details(c: &Container, home: Option<&str>) -> Details {
     Details {
         command: command(c),
         env: c.request.env.iter().map(|l| env(l)).collect(),

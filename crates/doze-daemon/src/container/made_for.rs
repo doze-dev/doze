@@ -3,8 +3,13 @@
 //!
 //! Names run together (the stack `a` with the block `b-c`, and `a-b` with `c`, are both `a-b-c`), so a name says nothing.
 //! The labels are written once, when the thing is made. What they say another block's is, is never this one's.
+//!
+//! | It says nothing | It is |
+//! |-----------------|-------|
+//! | a container     | nobody's of doze's: every container doze ever made says its stack. A person made it, by hand or with Docker's tools, and may have work in it ([`Want::container_elses`]) |
+//! | a volume        | a person's too, and theirs to give: a block that names it uses it, and a reset leaves it |
 
-use super::request::{BLOCK_LABEL, STACK_LABEL, Want};
+use super::request::{BLOCK_LABEL, STACK_LABEL, Want, is_shared};
 use std::collections::BTreeMap;
 
 /// What the labels say.
@@ -16,7 +21,7 @@ pub(super) enum Made {
     Stack,
     /// Made for another block.
     Elses(Elses),
-    /// Nothing: made before doze wrote labels, or not by doze.
+    /// Nothing: not made by doze.
     Unsaid,
 }
 
@@ -27,6 +32,8 @@ pub(super) enum Elses {
     Stack(String, Option<String>),
     /// Another block's of this stack.
     Block(String),
+    /// A container that doze did not make. `shared`: the block that wants its name is a shared container's.
+    NotDozes { shared: bool },
 }
 
 impl Want {
@@ -48,6 +55,17 @@ impl Want {
             _ => None,
         }
     }
+
+    /// Whose the container with `labels` is, when it is not this block's.
+    pub(super) fn container_elses(&self, labels: &BTreeMap<String, String>) -> Option<Elses> {
+        match self.made(labels) {
+            Made::Unsaid => Some(Elses::NotDozes {
+                shared: is_shared(&self.stack),
+            }),
+            Made::Elses(who) => Some(who),
+            Made::Here | Made::Stack => None,
+        }
+    }
 }
 
 impl Elses {
@@ -62,6 +80,12 @@ impl Elses {
                 "this stack its own `stack = \"…\"`, or ",
             ),
             Elses::Block(b) => (format!("the block {b} of this stack"), ""),
+            Elses::NotDozes { shared } => {
+                let key = if *shared { "shared_name" } else { "name" };
+                return format!(
+                    "the {what} {name} has the name that this block's gets, and doze did not make it, so it stays as it is. Rename it, or remove it (`doze containers rm {name}`), or give the block another {key} in doze.hcl"
+                );
+            }
         };
         let volume = match what {
             "volume" => " or its volume",
@@ -72,3 +96,7 @@ impl Elses {
         )
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "made_for_tests.rs"]
+mod tests;

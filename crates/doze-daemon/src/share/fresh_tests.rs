@@ -4,6 +4,7 @@
 use super::*;
 use crate::gate::Gates;
 use crate::share::fake::{Seen, daemon_of, echoes, folder};
+use crate::share::judge::Agreed;
 use crate::share::judge::Wanted;
 use crate::share::shares::{Data, Limits};
 use doze_bind::Addressing;
@@ -14,6 +15,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 const LONG: Limits = Limits {
     answer: Duration::from_secs(30),
@@ -75,6 +77,57 @@ async fn until(what: &str, mut is: impl FnMut() -> bool) {
 async fn wakes(s: &crate::share::fake::Shared) {
     let cause = doze_engine::Cause::Dependency("test".into());
     s.d.engine().wake("db", cause).await.unwrap();
+}
+
+/// A connection on its way to a container that is made again reaches the new one as soon as that listens, which is before
+/// anybody here looked at its data. So they are cut off before it starts, with an end and not a reset, also when nobody
+/// opens the gate for the new data yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_was_connected_to_the_container_before_does_not_reach_the_next_one() {
+    let s = daemon_of(&folder("before"), Addressing::Off, LONG, Arc::default()).await;
+    let at = s.ready("db", "shop").await;
+    let mut old = client(&at).await;
+    assert!(s.act(Op::Sleep, "db").await.ok);
+    assert!(served(&mut old).await);
+    s.seen.deaf.store(true, Ordering::SeqCst);
+    s.shares().starts("db", "another".into());
+    let end = tokio::time::timeout(Duration::from_secs(2), old.read(&mut [0u8; 2])).await;
+    assert!(matches!(end, Ok(Ok(0))), "{end:?}");
+    s.end().await;
+}
+
+async fn client(at: &str) -> tokio::net::TcpStream {
+    let mut c = tokio::net::TcpStream::connect(at).await.unwrap();
+    assert!(served(&mut c).await);
+    c
+}
+
+async fn served(c: &mut tokio::net::TcpStream) -> bool {
+    let mut back = [0u8; 2];
+    c.write_all(b"hi").await.is_ok() && c.read_exact(&mut back).await.is_ok()
+}
+
+/// Nothing ends a connection to a container that is the same: not that it starts, for this connection or for another one,
+/// nor that its process here is started again beside it. (The echo outlives each start here, as a container does that is
+/// taken up again.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_of_the_same_container_ends_no_connection() {
+    let s = daemon_of(&folder("same"), Addressing::Off, LONG, Arc::default()).await;
+    let at = s.ready("db", "shop").await;
+    let mut all = vec![client(&at).await];
+    for op in [Op::Sleep, Op::Restart, Op::Sleep] {
+        assert!(s.act(op, "db").await.ok);
+        // Many at once: one wakes it, the others wait for the same start.
+        let (a, b, c) = tokio::join!(client(&at), client(&at), client(&at));
+        all.extend([a, b, c]);
+        // It was awake already for this one.
+        all.push(client(&at).await);
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for (n, c) in all.iter_mut().enumerate() {
+        assert!(served(c).await, "connection {n}");
+    }
+    s.end().await;
 }
 
 /// The whole exchange, seen from the projects: the new id is there before anybody gets in, those who were connected are
@@ -262,6 +315,35 @@ async fn while_nobody_can_tell_the_data_nobody_gets_in() {
     s.end().await;
 }
 
+/// Nobody is waited for, and the disk does not take that it opens: whoever asks is told what the disk said.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_that_cannot_be_written_is_the_reason_that_is_said() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let s = daemon_of(&folder("full"), Addressing::Off, LONG, Arc::default()).await;
+    let at = s.ready("db", "shop").await;
+    let shop = s.shares().connected(&s.project("shop"));
+    s.act(Op::Sleep, "db").await;
+    s.seen.emptied("db");
+    wakes(&s).await;
+    assert!(
+        s.shares()
+            .why_shut("db")
+            .contains("before shop stopped what uses it")
+    );
+    let may = |mode| std::fs::set_permissions(&s.dir, std::fs::Permissions::from_mode(mode));
+    may(0o500).unwrap();
+    drop(shop);
+    let why = || s.shares().why_shut("db");
+    until("said", || why().contains("could not be written to")).await;
+    assert!(why().contains("ermission denied"), "{}", why());
+    assert!(!echoes(&at).await);
+    may(0o700).unwrap();
+    until("open", || s.shares().gates().is_open("db")).await;
+    assert!(echoes(&at).await && !why().contains("written"));
+    s.end().await;
+}
+
 /// Data that says what it is told to.
 #[derive(Debug, Default)]
 struct Says(Mutex<String>);
@@ -308,7 +390,8 @@ fn begun() -> (SimFs, Arc<Says>) {
             name: "db".into(),
             settings: serde_json::from_value(crate::share::fake::settings("db:1", 1)).ok(),
             project: p(project),
-            change: false,
+            change: Agreed::No,
+            unseen: Vec::new(),
         };
         // Their folders are not there, which is another test's business.
         let of = w.clone();

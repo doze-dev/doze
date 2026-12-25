@@ -112,6 +112,9 @@ pub enum Holder {
     Connections(u32),
     /// Pinned awake (`pin`).
     Pin,
+    /// A use inside its container that doze was told of when it wanted to put it to sleep (`session`), in words that
+    /// follow its name: `a command run in it has not ended`.
+    Session(String),
     /// A holder this crate does not know.
     Other,
 }
@@ -247,6 +250,8 @@ pub struct Instance {
     pub shared: Option<String>,
     /// `waits_for`: the stacks a shared container whose data is new waits for: each stops the apps that used the old.
     pub waits_for: Vec<String>,
+    /// `unserved`: no daemon runs this shared container, so nobody listens for a connection to wake it.
+    pub unserved: bool,
     /// A shared container that cannot be here at all (its port is another program's, its settings cannot be read): it was
     /// never started, so it has no log that says why; `last_error` does.
     pub absent: bool,

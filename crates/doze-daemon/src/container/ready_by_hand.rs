@@ -2,7 +2,7 @@
 //! and asked for a query the moment the wake answers. Run by hand against a throwaway engine, never one in use:
 //!
 //! ```sh
-//! doze-containersd --data $D/data --run $D/run --assets $SET --no-names --idle-exit-secs never &
+//! doze-containerd --data $D/data --run $D/run --assets $SET --no-names --idle-exit-secs never &
 //! cargo build -p doze-cli
 //! DOZE_READY_SOCKET=$D/run/engine.sock DOZE_READY_DOZE=target/debug/doze \
 //!   cargo test -p doze-daemon ready_by_hand -- --ignored --nocapture
@@ -125,7 +125,7 @@ async fn asleep_in(p: &ContainerPlanner) -> Duration {
 
 /// A first start that is still at work when its hour is over is not cut off by the stack's idle rule, says that it is
 /// kept awake for it, and has all of its data; one that does nothing and is never ready sleeps once the hour is over.
-/// The engine is a debug build with an hour of 40 s: `DOZE_TEST_SETTING_UP_MS=40000 doze-containersd …`.
+/// The engine is a debug build with an hour of 40 s: `DOZE_TEST_SETTING_UP_MS=40000 doze-containerd …`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a throwaway containers engine with a short hour: see the comment"]
 async fn a_first_start_at_work_past_the_hour_is_not_cut_off() {
@@ -310,7 +310,10 @@ async fn a_slow_container_freezes_no_other() {
         c.call(op(p.want.container.clone())).unwrap();
     };
     let start = |container| Op::ContainerStart { container };
-    let sleep = |container| Op::ContainerSleep { container };
+    let sleep = |container| Op::ContainerSleep {
+        container,
+        if_unused: false,
+    };
     let state = |name: &str| e.get(name).unwrap().state;
     let [slow, quick] = &all;
     let begun = Instant::now();

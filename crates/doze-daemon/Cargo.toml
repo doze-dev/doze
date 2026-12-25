@@ -61,6 +61,8 @@ time = "0.3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
 
 [target.'cfg(unix)'.dependencies]
+# Why the engine does not answer, and what mends that, in the commands' own words.
+doze-containers-view = { path = "../doze-containers-view" }
 # `doze __container`'s stop: a handler that writes to a socket pair, no runtime (already in `doze` through
 # doze-containers-cli).
 signal-hook = { version = "0.3", default-features = false }

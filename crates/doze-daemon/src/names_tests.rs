@@ -14,8 +14,18 @@ impl Drop for World {
     }
 }
 
-const REFUSED: &str = "a stack cannot be called \"shared\": the containers that projects share have their addresses under \
-                       that name (<name>.shared.doze). Set another stack = \"…\" in this project's doze.hcl";
+/// The sentence; `folder`: the name is the project folder's.
+fn refused(folder: bool) -> String {
+    let whose = if folder {
+        ", as this one is after its folder"
+    } else {
+        ""
+    };
+    format!(
+        "a stack cannot be called \"shared\"{whose}: the containers that projects share have their addresses under that \
+         name (<name>.shared.doze). Set another stack = \"…\" in this project's doze.hcl"
+    )
+}
 
 impl World {
     fn new(tag: &str) -> World {
@@ -51,7 +61,7 @@ impl World {
 #[test]
 fn no_project_is_called_shared() {
     let w = World::new("table");
-    for (dir, stack, refused) in [
+    for (dir, stack, not) in [
         ("work/shop", Some("shared"), true),
         // The stack's name is a DNS label, so this is the same name.
         ("work/shop", Some("Shared"), true),
@@ -64,11 +74,11 @@ fn no_project_is_called_shared() {
     ] {
         // The name is as wrong on 127.0.0.1 as it is in the zone.
         for names in [true, false] {
-            let stack = stack.map_or_else(String::new, |s| format!("stack = \"{s}\"\n"));
-            let hcl = format!("{stack}defaults {{\n  names = {names}\n}}\n");
+            let line = stack.map_or_else(String::new, |s| format!("stack = \"{s}\"\n"));
+            let hcl = format!("{line}defaults {{\n  names = {names}\n}}\n");
             let got = w.zone(dir, Some(&hcl)).map(drop);
-            let want = if refused {
-                Err(REFUSED.to_owned())
+            let want = if not {
+                Err(refused(stack.is_none()))
             } else {
                 Ok(())
             };
@@ -97,4 +107,55 @@ fn a_projects_own_home_does_not_make_it_that_daemon() {
     let got = w.zone("work/shared", Some(&format!("home = \"{work}\"\n")));
     let why = got.map(drop).unwrap_err();
     assert!(why.contains("cannot have the folder above"), "{why}");
+}
+
+/// The front door listens at every address, so nothing else can have its port at its own.
+#[test]
+fn a_port_that_the_front_door_has_is_said_with_what_works_instead() {
+    let at = |at: &str| doze_bind::Error {
+        instance: "web".into(),
+        source: doze_names::Error::Io(std::io::ErrorKind::AddrInUse.into()),
+        at: Some(at.into()),
+    };
+    let doors = ["0.0.0.0:80", "0.0.0.0:443"];
+    let said = |a: &str| super::front_door_has(&at(a), doors.into_iter());
+    assert_eq!(
+        said("web.shop.doze:80").unwrap(),
+        "web cannot listen on web.shop.doze:80: doze's own front door has port 80, and only a web server with a \
+         .doze name is reached through it. Give it another port (host_port = 8080 in a container), and it is reached at \
+         web.shop.doze:8080"
+    );
+    assert!(
+        said("web.shop.doze:443")
+            .unwrap()
+            .contains("host_port = 8443")
+    );
+    assert_eq!(said("web.shop.doze:8080"), None);
+    assert_eq!(
+        super::front_door_has(&at("web.shop.doze:80"), [].into_iter()),
+        None
+    );
+}
+
+/// Linux without the setup: a user may not have port 80, and the setup is what lets it.
+#[test]
+fn a_port_that_the_machine_keeps_from_its_users_is_said_with_what_helps() {
+    let said = |at: &str| {
+        super::not_allowed(&doze_bind::Error {
+            instance: "web".into(),
+            source: doze_names::Error::Io(std::io::ErrorKind::PermissionDenied.into()),
+            at: Some(at.into()),
+        })
+    };
+    assert_eq!(
+        said("web.shop.doze:80").unwrap(),
+        "web cannot listen on web.shop.doze:80: this machine keeps the ports below 1024 from its users. Set this machine \
+         up for doze's names (doze doctor --fix), or give it another port (host_port = 8080 in a container)"
+    );
+    let off = said("127.0.0.1:443").unwrap();
+    assert!(
+        off.contains("users. Give it another port (host_port = 8443"),
+        "{off}"
+    );
+    assert_eq!(said("web.shop.doze:8080"), None);
 }

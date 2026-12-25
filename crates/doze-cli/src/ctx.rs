@@ -125,7 +125,7 @@ pub trait Host {
     fn system_file(&self, path: &str) -> PathBuf {
         PathBuf::from(path)
     }
-    /// Runs `program` with `args` to its end and gives its exit code and standard output (`doze-containersd --doctor
+    /// Runs `program` with `args` to its end and gives its exit code and standard output (`doze-containerd --doctor
     /// --json`, `docker --version`). Nothing is run by default: only the real process does.
     fn output(&self, program: &std::path::Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
         let _ = (program, args);

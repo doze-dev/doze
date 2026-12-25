@@ -109,7 +109,22 @@ impl Hidden {
 
     /// `share.join` with what `ask` says, asked of the next daemon when the one that was asked is ending or gone. Blocks.
     pub(crate) fn join(&self, ask: &ShareAsk) -> Result<ShareAnswer, String> {
+        let ask = ShareAsk {
+            opens_engine: self.opens_engine(),
+            ..ask.clone()
+        };
         self.ask(true, |c| c.share_ask(Op::ShareJoin, ask.clone()))
+            .map_err(|e| said(&e))
+    }
+
+    /// Whether this process may open the socket of the containers engine that daemon uses.
+    pub(super) fn opens_engine(&self) -> bool {
+        super::login::opens_engine(&self.home)
+    }
+
+    /// `share.keep`: `project` uses `names` and no other, asked as [`Hidden::join`]. Blocks.
+    pub(super) fn keep(&self, project: &ShareProject, names: &[String]) -> Result<(), String> {
+        self.ask(true, |c| c.share_keep(project.clone(), names.to_vec()))
             .map_err(|e| said(&e))
     }
 

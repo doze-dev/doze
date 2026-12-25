@@ -51,11 +51,11 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     out.state.clone_from(&c.state);
     out.disabled |= c.disabled;
     out.conns = c.conns;
-    // A dependant there is no stack's business here; connections are everybody's.
+    // A dependant there is no stack's business here; connections and what is done in the container are everybody's.
     out.holders = c
         .holders
         .iter()
-        .filter(|h| h.kind == "connection")
+        .filter(|h| matches!(h.kind.as_str(), "connection" | "session"))
         .cloned()
         .collect();
     out.started_at = c.started_at.clone();
@@ -71,6 +71,7 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     out.checks.clone_from(&c.checks);
     out.container.clone_from(&c.container);
     out.waits_for.clone_from(&c.waits_for);
+    out.unserved = c.unserved;
     if out.address.is_empty() {
         out.address.clone_from(&c.address);
     }

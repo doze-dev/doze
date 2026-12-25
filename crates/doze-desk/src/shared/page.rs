@@ -44,6 +44,8 @@ pub struct UserRow {
     pub folder: String,
     /// Its stack runs: the dot before its name.
     pub running: bool,
+    /// `no doze.hcl in this folder`, else nothing.
+    pub note: &'static str,
     /// The stack to open, when the app knows it.
     pub open: Option<StackKey>,
 }
@@ -72,6 +74,11 @@ fn user(u: &User, home: Option<&str>) -> UserRow {
         stack: u.stack.clone(),
         folder: words::tilde(&u.dir, home).into_owned(),
         running: u.running,
+        note: if u.unwritten {
+            "no doze.hcl in this folder"
+        } else {
+            ""
+        },
         open: u.key.clone(),
     }
 }
@@ -162,7 +169,8 @@ fn why(s: &Shared, look: Word, now: SystemTime) -> Why {
 
 /// Why nobody knows its state, or why it does not run though it should.
 fn not_well(s: &Shared, look: Word) -> Why {
-    let error = words::first_line(&s.view.last_error).trim_end_matches('.');
+    let v = s.words();
+    let error = words::shared_error(&v).trim_end_matches('.');
     let (title, then) = match look {
         Word::Unknown if s.recorded => (
             "Why its state is not known",
@@ -172,18 +180,17 @@ fn not_well(s: &Shared, look: Word) -> Why {
             "Why its state is not known",
             "doze lost sight of the containers engine, and is looking for it again.".to_owned(),
         ),
-        _ if s.words().absent => {
-            // The title has said that much of its sentence.
-            let said = format!("the shared container {} is not available: ", s.name);
-            let why = error.strip_prefix(&said).unwrap_or(error);
-            (
-                "Why it is not available",
-                format!("{}. Wake tries again.", capital(why)),
-            )
-        }
+        _ if v.absent && error.is_empty() => (
+            "Why it is not available",
+            "It did not say why. Wake tries again.".to_owned(),
+        ),
+        _ if v.absent => (
+            "Why it is not available",
+            format!("{}. Wake tries again.", capital(error)),
+        ),
         _ if error.is_empty() => (
             "Why it failed",
-            "Its log says why. The next connection tries again.".to_owned(),
+            "It did not say why. The next connection tries again.".to_owned(),
         ),
         _ => (
             "Why it failed",
@@ -254,7 +261,7 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
         ),
     };
     let (verbs, mut menu) = (verbs, menu);
-    if n == 0 && look != Word::Restarting {
+    if s.deletable() && look != Word::Restarting {
         menu.push(SharedAct::Delete);
     }
     let [memory, conns] = figures(s, look);
@@ -279,10 +286,6 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
         },
         memory,
         conns,
-        quiet: if s.recorded {
-            "Nothing now: doze’s own process for the shared containers does not run, and starts with the next stack that uses one."
-        } else {
-            "Nothing yet."
-        },
+        quiet: "Nothing yet.",
     }
 }

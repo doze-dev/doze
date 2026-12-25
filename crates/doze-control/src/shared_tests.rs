@@ -66,6 +66,12 @@ fn a_stack_says_what_the_owner_knows() {
         count: 12,
         ..HolderView::default()
     }];
+    let mut used = container("idle");
+    used.holders = vec![HolderView {
+        kind: "session".into(),
+        name: "a command run in it has not ended".into(),
+        ..HolderView::default()
+    }];
     let mut idle = container("idle");
     idle.idle_since = Timestamp::from_system_time(UNIX_EPOCH + Duration::from_secs(960));
     let mut off = container("reaped");
@@ -80,10 +86,11 @@ fn a_stack_says_what_the_owner_knows() {
         (container("reaped"), "asleep · wakes on a connection"),
         (container("booting"), "waking · 5432 does not listen yet"),
         (busy, "awake · 12 connections, all stacks"),
+        (used, "dozing · a command run in it has not ended"),
         (idle, "dozing · sleeps in 1:20"),
         (off, "off · turned off in Containers"),
-        (container("crashing"), "crashing · its log says why"),
-        (container("failed"), "failed · its log says why"),
+        (container("crashing"), "crashing · it did not say why"),
+        (container("failed"), "failed · it did not say why"),
     ];
     for (c, want) in table {
         assert_eq!(reads(std::slice::from_ref(&c)), want, "{}", c.state);

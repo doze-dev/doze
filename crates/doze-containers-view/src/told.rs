@@ -1,0 +1,53 @@
+//! A container as doze's surfaces hold it: the engine's view of it, and beside that what the doze that runs its stack says
+//! of it, which the engine cannot know. The view alone goes over the wire.
+
+use doze_containers_proto::control::ContainerView;
+use std::ops::{Deref, DerefMut};
+
+/// What the doze that runs a container's stack says of it. Empty where no doze was asked (`dzc`), or none answered.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Told {
+    /// The port of this machine that its stack serves it on, with the stack's names off.
+    pub port: Option<u16>,
+    /// It is stopped, because doze put it down when nobody used it any more: it reads as asleep.
+    pub rests: bool,
+}
+
+/// A container, with what was told of it. It reads as the engine's view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Container {
+    /// The engine's.
+    pub view: ContainerView,
+    /// doze's.
+    pub told: Told,
+}
+
+impl Container {
+    /// The engine's list, before any doze was asked.
+    #[must_use]
+    pub fn all(views: Vec<ContainerView>) -> Vec<Container> {
+        views.into_iter().map(Container::from).collect()
+    }
+}
+
+impl From<ContainerView> for Container {
+    fn from(view: ContainerView) -> Container {
+        Container {
+            view,
+            told: Told::default(),
+        }
+    }
+}
+
+impl Deref for Container {
+    type Target = ContainerView;
+    fn deref(&self) -> &ContainerView {
+        &self.view
+    }
+}
+
+impl DerefMut for Container {
+    fn deref_mut(&mut self) -> &mut ContainerView {
+        &mut self.view
+    }
+}

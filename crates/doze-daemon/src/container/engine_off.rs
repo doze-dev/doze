@@ -4,19 +4,13 @@ use super::first_start::FirstStart;
 use super::request::Want;
 use super::usage::Sampled;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What a ready container is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
     pub id: String,
     pub private_port: Option<u16>,
-}
-
-/// The engine's control socket under doze's home.
-pub fn socket(home: &Path) -> PathBuf {
-    let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
-    doze_containers_client::socket(&dirs.run)
 }
 
 /// No container ever ran here.
@@ -49,6 +43,16 @@ pub fn ensure(
     ))
 }
 
+/// Refused, as [`ensure`].
+pub fn provide(_socket: &Path, _want: &Want) -> Result<(), String> {
+    Err("containers run on macOS and Linux".into())
+}
+
+/// The same.
+pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
+    provide(socket, want).map(|()| false)
+}
+
 /// Not known: no engine answers here.
 pub(super) fn is_gone(_socket: &Path, _id: &str) -> bool {
     false
@@ -64,8 +68,27 @@ pub fn data_of(
 }
 
 /// Nothing to remove: there is no container.
-pub fn remove(_socket: &Path, _name: &str) -> Result<(), String> {
-    Ok(())
+pub(super) fn remove(_socket: &Path, _want: &Want, _notes: &Path) -> Result<Vec<String>, String> {
+    Ok(Vec::new())
+}
+
+/// The same.
+pub(super) fn provide_volumes(
+    socket: &Path,
+    want: &Want,
+    _first: &FirstStart,
+    _noted: &std::sync::Mutex<super::Volumes>,
+) -> Result<(), String> {
+    provide(socket, want)
+}
+
+/// Not known: no engine answers here.
+pub(super) fn unseen(
+    _socket: &Path,
+    _want: &Want,
+    _limit: std::time::Duration,
+) -> Result<Option<Vec<doze_config::Unseen>>, String> {
+    Err("containers run on macOS and Linux".into())
 }
 
 /// Not known: no engine answers here.

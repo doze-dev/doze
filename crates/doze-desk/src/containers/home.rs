@@ -1,7 +1,8 @@
 //! Home's containers (storyboard app-01 to app-04): the Containers section as rows of the shape a stack's row
 //! has, each stack's "Made of", the engine on the machine line, the head's two counts and its one figure.
 
-use doze_containers_client::control::{ContainerView, VmPhase};
+use doze_containers_client::control::VmPhase;
+use doze_containers_view::Container;
 use doze_containers_view::machine::{self, Seen};
 use doze_containers_view::{Line, Os, Tone, home};
 use doze_display as words;
@@ -129,7 +130,7 @@ fn row(r: &home::HomeRow, any_awake: bool) -> LibStack {
     }
 }
 
-fn awake_bytes(containers: &[ContainerView]) -> u64 {
+fn awake_bytes(containers: &[Container]) -> u64 {
     containers.iter().filter_map(|c| c.memory_bytes).sum()
 }
 

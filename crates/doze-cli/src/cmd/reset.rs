@@ -9,6 +9,7 @@
 use crate::cli::args::SomeNames;
 use crate::cmd::ask::Asker;
 use crate::cmd::dry;
+use crate::cmd::let_go;
 use crate::cmd::report::Report;
 use crate::cmd::verbs::Looked;
 use crate::ctx::Ctx;
@@ -19,6 +20,7 @@ use crate::stack;
 use crate::view::View;
 use doze_containers_cli::SharedAct;
 use doze_control::{Error, Request};
+use doze_daemon::container::let_go::Asked;
 use doze_display::Reset;
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -30,10 +32,17 @@ pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     let names = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &names)?;
     shared::not_for_one(&looked.snap.instances, &names, SharedAct::Reset)?;
-    let targets = targets(&looked, &names)?;
+    let mut targets = targets(&looked, &names)?;
     if a.dry.dry_run {
         let plan = dry::reset(&looked.snap, &targets);
         return Ok(Done::ok(View::Plan(looked.planned(plan))));
+    }
+    if refused(&targets).is_some() && ctx.interactive() && !mode.json {
+        let cfg = looked.stack.loader.shape(&looked.stack.project)?;
+        if let Some(declined) = let_go::ask(ctx, mode, (&cfg, &names), Asked::Reset)? {
+            return Ok(declined);
+        }
+        targets = self::targets(&looked, &names)?;
     }
     if let Some((name, r)) = refused(&targets) {
         return Err(Diagnostic::new(

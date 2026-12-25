@@ -17,6 +17,7 @@
 //! so.
 
 pub mod args;
+mod client;
 #[cfg(unix)]
 mod cmd;
 mod out;
@@ -32,6 +33,7 @@ mod table;
 #[cfg(unix)]
 pub mod terminal;
 
+pub use client::{ClientInside, ClientRan, client_inside};
 pub use doze_containers_view::{Invocation, Problem, problem::Code};
 pub use standalone::{command, main};
 use std::io::{self, Write};
@@ -109,6 +111,13 @@ pub trait Host {
         let _ = (url, limit);
         Err("this program does not download".to_owned())
     }
+    /// Fills in, for the containers of doze's stacks, what the doze that runs each says of it ([`Told`]). Nothing is asked
+    /// when there is none among them. Another thread can own it: the live view asks while it keeps drawing. This program
+    /// knows no doze.
+    fn teller(&self) -> Teller {
+        std::sync::Arc::new(|_| {})
+    }
+
     /// The engine release this program is pinned to: the text of doze's `packaging/containers-engine.pin` (`engine
     /// X.Y.Z`, then that release's `SHA256SUMS` lines). `install` on Linux then fetches that version, checked against
     /// these sums. `None` (dzc, a test): the program's own version, checked against the release's `SHA256SUMS`.
@@ -144,9 +153,9 @@ pub trait Host {
         Err(unreached(name, SharedAct::Reset))
     }
 
-    /// Has that daemon do `act` to its container `name`; what of it a person `agreed` to lose, by the names of
-    /// [`Host::shared_reset`], is all that is deleted with its data. What the daemon says of it, which may be nothing.
-    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Problem> {
+    /// Has that daemon do `act` to its container `name`: of its data, what a person `agreed` to lose by the names of
+    /// [`Host::shared_reset`] is all that is deleted. What the daemon says of it, which may be nothing.
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &Agreed) -> Result<String, Problem> {
         let _ = agreed;
         Err(unreached(name, act))
     }
@@ -160,7 +169,12 @@ pub trait Host {
     }
 }
 
-pub use doze_containers_view::shared::{SharedAct, SharedContainer};
+pub use doze_containers_view::address::here;
+pub use doze_containers_view::shared::{
+    Agreed, BRANCH, SharedAct, SharedContainer, Unwritten, put_down,
+};
+pub use doze_containers_view::verbs::stack_of;
+pub use doze_containers_view::{Container, Told};
 
 /// The daemon of the shared containers is not reached from here (`dzc` on its own).
 #[must_use]
@@ -169,6 +183,9 @@ pub fn unreached(name: &str, act: SharedAct) -> Problem {
 }
 
 pub use doze_containers_view::stack::StackVerb;
+
+/// [`Host::teller`]'s answer.
+pub type Teller = std::sync::Arc<dyn Fn(&mut [Container]) + Send + Sync>;
 
 /// [`Host::stack_asker`]'s answer: a stack's name, its block and what is asked.
 pub type StackAsker =
@@ -310,6 +327,31 @@ pub fn docker_side(
         mode: &mode,
         inv: &Invocation::DOZE,
     })
+}
+
+/// Whether the engine of the doze home `home` answers, asked as a command of this library asks it: a connection starts its
+/// daemon where the system holds its socket, and never a VM.
+///
+/// # Errors
+/// Why not, and what mends it.
+#[cfg(unix)]
+pub fn engine_answers(host: &dyn Host, home: &Path, version: &str) -> Result<(), Problem> {
+    let (mut out, mut err) = (io::sink(), io::sink());
+    let mut io = Io {
+        host,
+        out: &mut out,
+        err: &mut err,
+        term: Terminals::default(),
+        home: home.to_path_buf(),
+        version,
+    };
+    let mode = out::Mode::new(None, &Globals::default(), &io);
+    let x = cmd::Run {
+        io: &mut io,
+        mode: &mode,
+        inv: &Invocation::DOZE,
+    };
+    place::Conn::open_as(&x, &place::of(x.io), "doctor").map(drop)
 }
 
 /// Where a change to where docker points is made (`DOCKER_CONFIG` or `~/.docker`'s config file and contexts, the

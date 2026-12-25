@@ -31,7 +31,7 @@ fn script(settings: &[Value]) -> String {
         line("engine.status", json!([{"ok": {"engine": state.engine}}])),
         line(
             "container.list",
-            json!([{"ok": {"containers": state.containers}}]),
+            json!([{"ok": {"containers": state.containers.iter().map(|c| &c.view).collect::<Vec<_>>()}}]),
         ),
         line("image.list", json!([{"ok": {"images": []}}])),
         line("volume.list", json!([{"ok": {"volumes": []}}])),

@@ -10,6 +10,7 @@ fn c(projects: &[&str], connections: u64) -> SharedContainer {
         connections,
         asleep: false,
         trouble: String::new(),
+        unwritten: Vec::new(),
     }
 }
 
@@ -253,4 +254,44 @@ fn a_reset_names_what_goes_and_what_is_left() {
     lost.refused = "the volume is mounted by peek too".into();
     let p = stuck(&used, &lost).unwrap();
     assert!(p.message.contains("nothing was deleted"), "{p:?}");
+}
+
+/// Another git branch may bring its doze.hcl back, so a person lets go of it, and `-y` does not.
+#[test]
+fn a_project_with_no_doze_hcl_is_let_go_of_by_a_person() {
+    let mut one = c(&["market"], 0);
+    let said = "market's folder /m has no doze.hcl now";
+    one.unwritten = vec![Unwritten {
+        dir: "/m".into(),
+        said: said.into(),
+    }];
+    let inv = Invocation::doze();
+    assert!(in_use(&one).is_none());
+    for (act, question) in [
+        (SharedAct::Remove, "Let market go, and remove postgres-18?"),
+        (SharedAct::Delete, "Let market go, and delete postgres-18?"),
+    ] {
+        assert!(act.lets_go(&one));
+        let (lines, asked) = act.asks(&one).unwrap();
+        assert_eq!(asked, question);
+        assert!(lines.iter().any(|l| l.plain() == said));
+        let p = act.needs_a_yes(&one, &inv);
+        assert_eq!(p.message, "postgres-18 is not deleted: market uses it");
+        assert_eq!(
+            p.fix.unwrap(),
+            format!(
+                "doze containers {} postgres-18, at a terminal, which asks",
+                act.word()
+            )
+        );
+    }
+    assert!(!SharedAct::Off.lets_go(&one));
+    // Another one has it in its doze.hcl.
+    one.projects.push("shop".into());
+    let p = in_use(&one).unwrap();
+    assert_eq!(
+        p.message,
+        "postgres-18 is not deleted: market and shop use it"
+    );
+    assert!(p.notes.iter().any(|n| n == said));
 }

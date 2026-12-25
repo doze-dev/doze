@@ -98,7 +98,7 @@ pub(crate) fn instance_item(
 /// A container shared with other stacks that failed: one item however many stacks use it. What is done about it is done
 /// in Containers.
 fn shared_item(key: &str, v: &Instance, name: &str) -> Item {
-    let why = words::first_line(&v.last_error).to_owned();
+    let why = words::shared_error(v).to_owned();
     Item {
         id: crate::shared::key(name),
         print: format!("{}|{}", words::look(v).word(), words::cause(&why)),
@@ -112,7 +112,7 @@ fn shared_item(key: &str, v: &Instance, name: &str) -> Item {
             format!("the shared {name} failed to start")
         },
         detail: if why.is_empty() {
-            "its log says why".to_owned()
+            "it did not say why".to_owned()
         } else {
             why
         },

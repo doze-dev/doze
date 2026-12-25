@@ -95,7 +95,8 @@ fn each_ask_is_one_operation_and_none_of_the_reads_is_a_wake() {
     assert_eq!(
         op(Ask::Sleep, "web", false),
         Op::ContainerSleep {
-            container: "web".into()
+            container: "web".into(),
+            if_unused: false,
         }
     );
     let evening = evening();

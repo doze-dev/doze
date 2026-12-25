@@ -6,13 +6,22 @@ use crate::conn::Conn;
 use crate::containers::EngineState;
 use crate::containers::order::{Sort, SortBy, Status};
 use doze_control::fixture::Script;
-use doze_control::{DiffersView, ShareDiffers, ShareProject};
+use doze_control::{DiffersView, ShareDiffers, ShareProject, UnseenVolume};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The fixture's moment.
 fn now() -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(1_791_727_480)
+}
+
+/// wiki's folder is gone.
+pub(crate) fn folder(dir: &str) -> Folder {
+    if dir == "~/Code/wiki" {
+        Folder::Gone
+    } else {
+        Folder::Project
+    }
 }
 
 /// A stack as the hub has it, from a script of the shared-containers fixture.
@@ -47,7 +56,8 @@ impl World {
         all(Seen {
             owner: self.owner.as_ref(),
             stacks: &self.stacks,
-            folder: &|d| d != "~/Code/wiki",
+            engine: &[],
+            folder: &folder,
         })
     }
 
@@ -152,6 +162,52 @@ fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known(
     );
 }
 
+/// Its daemon gone: a stack that uses it brings it back. With none up it has ended because nobody needs it, and the last
+/// word stands until the record is read.
+#[test]
+fn an_orderly_end_does_not_read_restarting() {
+    let mut w = World::new();
+    w.owner.as_mut().unwrap().link.conn = Conn::Down;
+    let word = |w: &World| words::look(&w.postgres().words()).word();
+    assert_eq!(word(&w), "restarting");
+    for s in &mut w.stacks {
+        s.running = false;
+    }
+    assert_eq!(word(&w), "awake");
+}
+
+/// The record calls each asleep. One that ended by itself, by the engine, keeps its own word.
+#[test]
+fn on_the_record_one_that_ended_by_itself_is_not_asleep() {
+    let mut w = World::new();
+    let owner = w.owner.as_mut().unwrap();
+    owner.running = false;
+    for v in Arc::make_mut(&mut owner.instances) {
+        "reaped".clone_into(&mut v.state);
+    }
+    let mut e = crate::containers::fixtures::shared();
+    for c in &mut e.known.containers {
+        c.phase = doze_containers_client::control::ContainerPhase::Exited;
+        c.exit_code = Some(1);
+        c.stopped_by = (!c.name.contains("analytics")).then(|| "doze".into());
+    }
+    let all = all(Seen {
+        owner: w.owner.as_ref(),
+        stacks: &w.stacks,
+        engine: &e.known.containers,
+        folder: &|_| Folder::Project,
+    });
+    let word = |n: &str| words::look(&find(&all, n).unwrap().words()).word();
+    assert_eq!(
+        (word("postgres-18"), word("analytics")),
+        ("asleep", "failed")
+    );
+    assert_eq!(
+        find(&all, "analytics").unwrap().view.last_error,
+        "It exited with code 1"
+    );
+}
+
 #[test]
 fn the_page_says_who_uses_it_why_it_is_awake_and_how_to_connect() {
     let w = World::new();
@@ -210,7 +266,7 @@ fn one_that_no_stack_uses_can_be_deleted() {
         p.menu,
         [SharedAct::Off, SharedAct::Reset, SharedAct::Delete]
     );
-    let d = delete_dialog(mysql, &loses("mysql-8"));
+    let d = delete_dialog(mysql, &loses("mysql-8"), &[]);
     assert!(d.needed && d.danger && d.default == 1);
     assert_eq!(
         read(&d),
@@ -225,9 +281,58 @@ fn one_that_no_stack_uses_can_be_deleted() {
         ]
     );
     assert!(
-        !delete_dialog(&w.postgres(), &loses("postgres-18")).needed,
+        !delete_dialog(&w.postgres(), &loses("postgres-18"), &[]).needed,
         "not from under a stack"
     );
+}
+
+/// A folder that is there without a doze.hcl counts as a user, and a person can let go of it: a yes of its own, then the
+/// question about the data. One that runs, or a project with its file, is let go of by nobody here.
+#[test]
+fn a_folder_without_a_doze_hcl_is_let_go_of_by_a_yes_of_its_own() {
+    let w = World::new();
+    let no_file = |d: &str| match d {
+        "~/Code/wiki" | "~/Code/shop" => Folder::NoFile,
+        _ => Folder::Project,
+    };
+    let all = all(Seen {
+        owner: w.owner.as_ref(),
+        stacks: &w.stacks,
+        engine: &[],
+        folder: &no_file,
+    });
+    let mysql = find(&all, "mysql-8").unwrap();
+    let p = page(mysql, now(), None);
+    assert_eq!(p.lead, "shared · asleep · 1 stack uses it");
+    assert_eq!(p.used[0].note, "no doze.hcl in this folder");
+    assert!(p.menu.contains(&SharedAct::Delete));
+    let ask = let_go_dialog(mysql, None).unwrap();
+    assert_eq!(
+        read(&ask),
+        [
+            "delete mysql-8 · wiki still counts as using it",
+            "lets go of: *~/Code/wiki*",
+            "why: it has no doze.hcl now; that may be on another git branch",
+            "then: if it comes back, wiki gets a new, empty mysql-8",
+            "next: you are asked about what is deleted",
+            "Let wiki go | Cancel",
+        ]
+    );
+    assert_eq!(ask.default, 1);
+    assert_eq!(ask.buttons[0].targets, ["shared:mysql-8", "~/Code/wiki"]);
+    let plan = loses("mysql-8");
+    assert!(!delete_dialog(mysql, &plan, &[]).needed, "nobody said yes");
+    let d = delete_dialog(mysql, &plan, &ask.buttons[0].targets[1..]);
+    assert!(d.needed);
+    assert_eq!(d.title, "delete mysql-8 · it lets go of wiki");
+    assert_eq!(d.buttons[0].targets, ask.buttons[0].targets);
+    assert_eq!(
+        d.foot,
+        ["At a terminal: doze containers rm -v mysql-8, which asks the same"]
+    );
+    let used = find(&all, "postgres-18").unwrap();
+    assert!(used.users.iter().all(|u| !u.unwritten), "shop runs");
+    assert!(let_go_dialog(used, None).is_none());
 }
 
 #[test]
@@ -376,7 +481,11 @@ fn turning_shared_on_or_off_moves_no_data_and_says_so() {
 }
 
 fn differs(name: &str, stacks: &[&str], settings: &[&str]) -> Differs {
-    Differs::from(DiffersView {
+    Differs::from(answered(name, stacks, settings))
+}
+
+fn answered(name: &str, stacks: &[&str], settings: &[&str]) -> DiffersView {
+    DiffersView {
         instance: "db".into(),
         name: name.into(),
         why: ShareDiffers {
@@ -388,8 +497,28 @@ fn differs(name: &str, stacks: &[&str], settings: &[&str]) -> Differs {
                 })
                 .collect(),
             settings: settings.iter().map(|s| (*s).into()).collect(),
+            unseen: Vec::new(),
         },
-    })
+    }
+}
+
+/// A volume that the new settings do not have: it is not said that its volumes are kept, and what is not used is named.
+#[test]
+fn a_change_that_loses_sight_of_data_says_so() {
+    let w = World::new();
+    let mut one = answered("postgres-18", &["market"], &["volume \"data\""]);
+    one.why.unseen = vec![UnseenVolume {
+        volume: "shared.postgres-18.data".into(),
+        name: "data".into(),
+        path: "/data".into(),
+    }];
+    let d = differs_dialog(&w.stacks[1], &[one.into()], &[], &StackAction::Restart);
+    let said = read(&d);
+    assert!(
+        said.contains(&"changes: postgres-18 is made again with shop’s settings; what was written in it outside volumes is deleted".to_owned())
+            && said.contains(&"but: postgres-18 starts without what is in volume \"data\", which stays and is not used; to have it back, write volume \"data\" { path = \"/data\" }".to_owned()),
+        "{said:?}"
+    );
 }
 
 #[test]
@@ -425,11 +554,56 @@ fn changing_one_that_others_use_asks_and_names_the_settings() {
     // Its yes is the same start, with the change allowed.
     let b = &d.buttons[0];
     let yes = StackAction::parse(&b.verb, &b.targets).unwrap();
-    assert_eq!(yes, StackAction::ChangeShared(Box::new(up)));
+    let nothing = yes.runs().remove(0);
     assert_eq!(
-        yes.runs(),
-        [["--json", "-y", "up", "api", "web", "--change-shared"]]
+        nothing[2..],
+        ["up", "api", "web", "--change-shared-as", "[]"]
     );
+    // As far as it was shown.
+    let shown: Vec<DiffersView> = two.iter().map(|d| d.shown.clone()).collect();
+    assert_eq!(d.shown, shown);
+    let yes = yes.having_shown(&d.shown);
+    assert_eq!(
+        yes,
+        StackAction::ChangeShared(Box::new(up.clone()), shown.clone())
+    );
+    let sent = yes.runs().remove(0).pop().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Vec<DiffersView>>(&sent).unwrap(),
+        shown
+    );
+}
+
+/// Agreed to, and refused for what came since: that is said first, and the yes to it covers all of it.
+#[test]
+fn asked_again_it_says_what_is_new() {
+    let w = World::new();
+    let shop = &w.stacks[1];
+    let first = answered("postgres-18", &["market"], &["command"]);
+    let agreed = StackAction::ChangeShared(Box::new(StackAction::Restart), vec![first.clone()]);
+    let mut now = answered("postgres-18", &["market", "rac"], &["command", "memory"]);
+    now.why.unseen = vec![UnseenVolume {
+        volume: "shared.postgres-18.data".into(),
+        name: "data".into(),
+        path: "/data".into(),
+    }];
+    let other = answered("valkey-9", &["rac"], &["command"]);
+    let all = [now.clone().into(), other.clone().into()];
+    let d = differs_dialog(shop, &all, &[], &agreed);
+    assert_eq!(
+        read(&d)[1..5],
+        [
+            "new: rac uses postgres-18 now too",
+            "new: memory differs now too",
+            "new: postgres-18 would lose sight of data now",
+            "new: rac uses valkey-9 now too",
+        ]
+    );
+    assert_eq!(d.shown, [now, other]);
+    assert_eq!(d.buttons[0].verb, "change-shared restart");
+    // Nothing is new in what was shown before.
+    let d = differs_dialog(shop, &[first.into()], &[], &agreed);
+    assert!(!read(&d).iter().any(|l| l.starts_with("new")));
 }
 
 /// Both at once are one question: nothing is found out only after the yes.

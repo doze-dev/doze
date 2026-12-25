@@ -4,10 +4,11 @@
 //! shown.
 
 use super::Key;
+use crate::Container;
 use crate::container::Row;
 use crate::page::{self, About, Fact};
 use crate::text::Line;
-use doze_containers_proto::control::{ContainerView, VmPhase};
+use doze_containers_proto::control::VmPhase;
 
 /// What the details screen says of one container.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +36,7 @@ fn row(f: &Fact) -> (String, Line) {
 
 /// The details of `c`.
 #[must_use]
-pub fn details(c: &ContainerView, a: &About<'_>) -> Details {
+pub fn details(c: &Container, a: &About<'_>) -> Details {
     let p = page::page(c, a);
     let age = Row::of(c, a.now_ms, a.fronted).age;
     Details {
@@ -70,7 +71,7 @@ pub enum Pane {
 
 /// The environment a container was made with, one variable a line; what to say when it has none.
 #[must_use]
-pub fn env(c: &ContainerView) -> Vec<String> {
+pub fn env(c: &Container) -> Vec<String> {
     if c.request.env.is_empty() {
         return vec![
             "no environment was set when it was made (the image's own is not shown here)"
@@ -82,7 +83,7 @@ pub fn env(c: &ContainerView) -> Vec<String> {
 
 /// The screen's keys: the log and a shell as the table offers them, then its own panes.
 #[must_use]
-pub fn legend(c: &ContainerView, vm: Option<VmPhase>, pane: Pane) -> Vec<Key> {
+pub fn legend(c: &Container, vm: Option<VmPhase>, pane: Pane) -> Vec<Key> {
     let key = |key, does: &str| Key {
         key,
         does: does.to_owned(),

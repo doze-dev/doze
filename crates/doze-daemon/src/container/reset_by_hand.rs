@@ -4,7 +4,7 @@
 //! project's folder that shares the container; a project copied, and moved, with a reset half done; and a set that changed since it was agreed to. Run by hand against a throwaway engine, never one in use:
 //!
 //! ```sh
-//! doze-containersd --data $D/data --run $D/run --assets $SET --no-names --idle-exit-secs never &
+//! doze-containerd --data $D/data --run $D/run --assets $SET --no-names --idle-exit-secs never &
 //! cargo build -p doze-cli
 //! DOZE_RESET_SOCKET=$D/run/engine.sock DOZE_RESET_DOZE=target/debug/doze \
 //!   cargo test -p doze-daemon reset_by_hand -- --ignored --nocapture
@@ -239,7 +239,11 @@ fn mount_by_name(p: &ContainerPlanner, volume: &str, state: Other) {
         .unwrap();
     }
     if state == Other::Asleep {
-        c.call(Op::ContainerSleep { container }).unwrap();
+        c.call(Op::ContainerSleep {
+            container,
+            if_unused: false,
+        })
+        .unwrap();
     }
 }
 
@@ -537,7 +541,7 @@ async fn after_a_reset_the_volume_is_filled_with_the_new_password() {
         .unwrap()
     };
     // `changed` asks the engine at the home's own socket.
-    let run = super::engine::socket(&home_of(&dir));
+    let run = super::engine_socket(&home_of(&dir));
     std::fs::create_dir_all(run.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(std::env::var("DOZE_RESET_SOCKET").unwrap(), &run).unwrap();
     let warned = |src: &str| {

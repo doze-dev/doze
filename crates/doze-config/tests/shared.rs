@@ -454,6 +454,8 @@ fn why_it_cannot_be_had_is_said_at_the_block() {
         Answer::Differs(Differs {
             projects: owned(projects),
             settings: owned(settings),
+            unwritten: Vec::new(),
+            unseen: Vec::new(),
         })
     };
     assert_eq!(

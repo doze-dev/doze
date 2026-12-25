@@ -121,18 +121,6 @@ pub(crate) fn apex_services() -> Vec<(&'static str, u16)> {
     all
 }
 
-/// Stack names kept for something else: `containers` is where the containers engine names its containers
-/// (`web.containers.doze`), and a stack of that name would answer for them.
-const RESERVED_STACKS: &[&str] = &["containers"];
-
-/// Whether a stack may not be called `name`: its services would sit under a machine-wide name (a stack called "aws"
-/// puts db.aws.doze under aws.doze, which belongs to whichever local AWS holds the apex), or among the containers
-/// engine's names.
-pub fn reserved_stack(name: &str) -> bool {
-    let l = crate::label(name);
-    APEX_OFFSET.iter().any(|(s, _)| *s == l) || RESERVED_STACKS.contains(&l.as_str())
-}
-
 /// FNV-1a, 32 bits: Go's `hash/fnv` New32a.
 pub(crate) fn fnv1a32(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0x811c_9dc5_u32, |h, b| {
@@ -204,21 +192,5 @@ mod tests {
         let b = address_for(VIRTUAL, &n, &BTreeSet::new()).unwrap();
         assert_eq!(LOOPBACK.offset(a), VIRTUAL.offset(b));
         assert_eq!(&b.octets()[..2], &[198, 19]);
-    }
-
-    #[test]
-    fn stack_names_that_would_collide_with_the_apex() {
-        // Go: TestStackNamesThatWouldCollideWithTheApex.
-        for (name, want) in [
-            ("aws", true),
-            ("kafka", true),
-            ("AWS", true),
-            ("shop", false),
-            ("awsome", false),
-            ("Containers", true),
-            ("containers2", false),
-        ] {
-            assert_eq!(reserved_stack(name), want, "{name}");
-        }
     }
 }

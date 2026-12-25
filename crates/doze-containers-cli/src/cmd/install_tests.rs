@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::plan::*;
-use super::sha256;
+use super::{sha256, version_in};
 
 const INV: Invocation = Invocation::DOZE;
 use doze_containers_view::Invocation;
@@ -170,7 +170,7 @@ fn the_install_script_checks_the_file_again_and_installs_from_it() {
     let prefix = root.join("prefix");
     std::fs::write(
         src.join("install.sh"),
-        "#!/bin/sh\nset -eu\n[ \"$1\" = --prefix ]\nmkdir -p \"$2/lib/doze-containers\"\necho ran > \"$2/lib/doze-containers/doze-containersd\"\n",
+        "#!/bin/sh\nset -eu\n[ \"$1\" = --prefix ]\nmkdir -p \"$2/lib/doze-containers\"\necho ran > \"$2/lib/doze-containers/doze-containerd\"\n",
     )
     .unwrap();
     std::fs::write(src.join("uninstall.sh"), "#!/bin/sh\necho removed\n").unwrap();
@@ -202,7 +202,7 @@ fn the_install_script_checks_the_file_again_and_installs_from_it() {
         std::fs::read_to_string(lib.join("RELEASE")).unwrap(),
         "0.4.0\n"
     );
-    assert!(lib.join("doze-containersd").exists() && lib.join("uninstall.sh").exists());
+    assert!(lib.join("doze-containerd").exists() && lib.join("uninstall.sh").exists());
 
     // The same script with another file's sum: refused, nothing more installed.
     std::fs::remove_dir_all(&prefix).unwrap();
@@ -235,4 +235,35 @@ fn the_group_is_added_for_the_person_named_and_quoted() {
         group_script("ann"),
         "set -e\nusermod -aG doze-containers 'ann'\n"
     );
+}
+
+/// A person's own file is of the version it says, not of the one this program would fetch.
+#[test]
+fn a_file_says_its_own_version() {
+    let dir = std::env::temp_dir().join(format!("dz-version-in-{}", std::process::id()));
+    let set = dir.join("doze-containers");
+    std::fs::create_dir_all(&set).unwrap();
+    // As `xtask containers-assets` writes them: VERSION is the commit.
+    std::fs::write(set.join("VERSION"), "fec68bd497a1").unwrap();
+    let manifest = "{\n  \"format\": 1,\n  \"engine\": \"0.1.99\",\n  \"dirty\": false\n}\n";
+    std::fs::write(set.join("manifest.json"), manifest).unwrap();
+    let file = dir.join("it.tar.gz");
+    let run = |program: &str, args: &[&str]| {
+        let out = Command::new(program).args(args).output().ok()?;
+        let said = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        out.status.success().then_some(said)
+    };
+    let (dir_s, file_s) = (dir.to_str().unwrap(), file.to_str().unwrap());
+    run("tar", &["-C", dir_s, "-czf", file_s, "doze-containers"]).unwrap();
+    let said = version_in(run, &Kind::Tarball, &file);
+    std::fs::remove_file(set.join("manifest.json")).unwrap();
+    run("tar", &["-C", dir_s, "-czf", file_s, "doze-containers"]).unwrap();
+    let unsaid = version_in(run, &Kind::Tarball, &file);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(said.as_deref(), Some("0.1.99"));
+    assert_eq!(unsaid, None);
+    // A package's has its packaging release too.
+    let deb = |_: &str, _: &[&str]| Some("0.1.99-1".to_owned());
+    let deb = version_in(deb, &Kind::Package(Pm::Deb), &file);
+    assert_eq!(deb.as_deref(), Some("0.1.99"));
 }

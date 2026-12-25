@@ -1,93 +1,43 @@
 //! The engine as the commands reach it: where its directories are, and one connection over its control protocol
 //! through the light client (`doze-containers-client`), never the engine itself.
 //!
-//! Where, as the engine computes it (`doze_containers_client::dirs`): on macOS under Doze's home
-//! (`<home>/containers/{run,data,logs/engine.log}`, the run directory under `$TMPDIR` when its socket path would be
-//! too long); on Linux the root service's `/run/doze-containers`. `DOZE_CONTAINERS_RUN` and `DOZE_CONTAINERS_DATA`
-//! override them, as they do for the daemon, so one variable points both at a test engine.
+//! Where is `doze_containers_client::place`'s to say, for these as for a stack's daemon and the app.
 
 use crate::Io;
 use crate::cmd::Run;
-use doze_containers_client::control::{Answer, ContainerView, DiskView, EngineView, Event, Op};
-use doze_containers_client::dirs::{self, Dirs};
+use doze_containers_client::control::{Answer, DiskView, EngineView, Event, Op};
+use doze_containers_client::place::{Asked, RUN_VAR};
 use doze_containers_client::{Client, ConnectError, Fault};
+use doze_containers_view::Container;
 use doze_containers_view::problem::{self, Down};
 use doze_containers_view::{Os, Problem};
 use std::path::PathBuf;
 
-/// The engine's directories on this machine.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Place {
-    pub run: PathBuf,
-    pub data: PathBuf,
-    /// The daemon's own log. A Linux root service logs to journald instead.
-    pub log: PathBuf,
-    /// The run directory is the system's (a Linux root service).
-    pub system: bool,
-}
+pub(crate) use doze_containers_client::place::Place;
 
-impl Place {
-    pub(crate) fn of(io: &Io<'_>) -> Place {
-        let tmp = io
-            .var("TMPDIR")
-            .map_or_else(std::env::temp_dir, PathBuf::from);
-        let home = Dirs::under(&io.home, &tmp);
-        let system = cfg!(target_os = "linux");
-        let (run, data) = if system {
-            (
-                PathBuf::from(dirs::SYSTEM_RUN),
-                PathBuf::from(dirs::SYSTEM_DATA),
-            )
-        } else {
-            (home.run, home.data)
-        };
-        let run_var = io.var("DOZE_CONTAINERS_RUN").map(PathBuf::from);
-        Place {
-            system: system && run_var.is_none(),
-            run: run_var.unwrap_or(run),
-            data: io.var("DOZE_CONTAINERS_DATA").map_or(data, PathBuf::from),
-            log: home.log,
-        }
-    }
-
-    /// The socket the commands speak the control protocol on. Every socket the daemon listens on speaks both
-    /// protocols; a Linux root service has one, the Docker socket (systemd holds only that one, 0660 for the
-    /// group), so it is used there. Elsewhere the daemon's own control socket.
-    pub(crate) fn socket(&self) -> PathBuf {
-        if self.system {
-            self.docker_socket()
-        } else {
-            self.run.join(dirs::CONTROL_SOCKET)
-        }
-    }
-
-    /// The Docker Engine API's socket.
-    pub(crate) fn docker_socket(&self) -> PathBuf {
-        self.run.join(dirs::DOCKER_SOCKET)
-    }
-
-    /// `unix:///…/docker.sock`: what DOCKER_HOST is set to.
-    pub(crate) fn docker_host(&self) -> String {
-        format!("unix://{}", self.docker_socket().display())
-    }
+/// The engine these commands talk to.
+pub(crate) fn of(io: &Io<'_>) -> Place {
+    let tmp = io
+        .var("TMPDIR")
+        .map_or_else(std::env::temp_dir, PathBuf::from);
+    let asked = Asked {
+        home: &io.home,
+        tmp: &tmp,
+        test: doze_os::guard::kept_from_the_machine(),
+    };
+    Place::of(&asked, |name| io.var(name))
 }
 
 /// Nothing answers at `socket`: said with what was found there and the one fix.
 /// An engine uninstalled on purpose (its note in the install record) is said as that, with `install` as the fix,
 /// unless the engine was named elsewhere (`DOZE_CONTAINERS_RUN`).
 pub(crate) fn down(x: &Run<'_, '_>, socket: &std::path::Path, why: &std::io::Error) -> Problem {
-    if x.io.var("DOZE_CONTAINERS_RUN").is_none()
+    if x.io.var(RUN_VAR).is_none()
         && let Some(gone) = doze_containers_client::uninstalled::read(&x.io.home)
     {
         return doze_containers_view::activation::uninstalled(&gone.day(), x.inv);
     }
-    let found = if why.kind() == std::io::ErrorKind::PermissionDenied {
-        Down::Denied
-    } else if socket.exists() {
-        Down::Dead(why.to_string())
-    } else {
-        Down::Missing
-    };
+    let found = Down::found(socket, why, doze_os::privilege::joined_since);
     let (start, found_daemon) = start(x);
     problem::engine_down(
         &socket.display().to_string(),
@@ -157,9 +107,9 @@ impl Conn {
     }
 
     /// `container.list`: from stored state, never wakes anything.
-    pub(crate) fn containers(&mut self) -> Result<Vec<ContainerView>, Problem> {
+    pub(crate) fn containers(&mut self) -> Result<Vec<Container>, Problem> {
         match self.call(Op::ContainerList)? {
-            Answer::Containers(c) => Ok(c),
+            Answer::Containers(c) => Ok(Container::all(c)),
             _ => Err(problem::unexpected("container.list")),
         }
     }

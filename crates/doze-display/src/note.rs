@@ -84,6 +84,7 @@ fn held(v: &Instance, idle: Duration, now: SystemTime) -> String {
     if !by.is_empty() {
         parts.push(format!("held by {}", by.join(", ")));
     }
+    parts.extend(v.holders.iter().filter_map(session).map(str::to_owned));
     if v.keep_awake {
         parts.push("pinned".to_owned());
     }
@@ -108,6 +109,14 @@ fn held(v: &Instance, idle: Duration, now: SystemTime) -> String {
         }
     }
     parts.join(" · ")
+}
+
+/// What uses it inside its container.
+pub(crate) fn session(h: &Holder) -> Option<&str> {
+    match h {
+        Holder::Session(by) => Some(by),
+        _ => None,
+    }
 }
 
 pub(crate) fn dependant(h: &Holder) -> Option<&str> {

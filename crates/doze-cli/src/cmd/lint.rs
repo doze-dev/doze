@@ -117,7 +117,8 @@ fn offline(
         let whole = whole::starts(ctx, &loader, project)?;
         let stack = crate::stack::Stack::find(ctx, mode)?;
         crate::cmd::moving::refuse(&stack, &whole.config)?;
-        shares::judge(ctx, &whole.config, a.change_shared, shares::UNTOUCHED)?;
+        let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
+        shares::judge(ctx, &whole.config, given.as_ref(), shares::UNTOUCHED)?;
         whole
     } else {
         whole::read(ctx, &loader, project)?

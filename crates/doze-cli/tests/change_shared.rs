@@ -1,6 +1,6 @@
 //! Two projects ask for one shared container with other settings: `doze up` of the second changes nothing that the first
-//! has before somebody said so, and `--change-shared` says it. Real daemons in a doze home of their own; no containers
-//! engine is there, and no container is woken.
+//! has before somebody said so, and `--change-shared` says it. Real daemons in a doze home of their own, and a scripted
+//! containers engine; no container is woken.
 #![cfg(unix)]
 #![allow(
     clippy::unwrap_used,
@@ -15,107 +15,12 @@ mod fixture;
 #[path = "support/setup.rs"]
 mod setup;
 
-use doze_projects::StackKey;
-use std::io::{Read as _, Write as _};
+#[allow(dead_code)]
+#[path = "support/two.rs"]
+mod two;
+
 use std::path::PathBuf;
-use std::process::Command;
-
-/// The projects `market` and `shop` in one doze home, and the port of their container: one that is free here, for the
-/// tests run side by side and names are off.
-struct Two(fixture::Sandbox, u16);
-
-impl Drop for Two {
-    fn drop(&mut self) {
-        let home = self.0.home();
-        let keys = ["market", "shop"].map(|p| StackKey::for_config(&home, &self.config(p)));
-        for key in keys.into_iter().chain([doze_projects::shared::key(&home)]) {
-            if let Some(p) = doze_projects::daemon_pid(&key).filter(|p| p.alive) {
-                let _ = doze_os::process::terminate(p.pid);
-            }
-        }
-    }
-}
-
-/// What a run gave: its code, and stdout and stderr as one text.
-struct Said(Option<i32>, String);
-
-impl Two {
-    fn new() -> Two {
-        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = free.local_addr().unwrap().port();
-        let two = Two(setup::prepare(&[]).0, port);
-        two.write("market", "one-secret");
-        two.write("shop", "other-secret");
-        two
-    }
-
-    fn config(&self, project: &str) -> PathBuf {
-        self.0.root.join(project).join("doze.hcl")
-    }
-
-    fn write(&self, project: &str, password: &str) {
-        let (config, port) = (self.config(project), self.1);
-        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let hcl = format!(
-            "stack = \"{project}\"\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n\ncontainer \"db\" {{\n  image  = \"postgres:18\"\n  port   = {port}\n  shared = true\n  env    = {{ POSTGRES_PASSWORD = \"{password}\" }}\n}}\n"
-        );
-        std::fs::write(config, hcl).unwrap();
-    }
-
-    fn command(&self, project: &str, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_doze"));
-        c.args(args)
-            .current_dir(self.config(project).parent().unwrap())
-            .env("DOZE_HOME", self.0.home())
-            .env("DOZE_CONTAINERS_RUN", self.0.root.join("run"))
-            .env("DOZE_ZONE", "off")
-            .env("DOZE_NO_UPDATE_NOTIFIER", "1")
-            .env_remove("CI");
-        c
-    }
-
-    /// `doze <args>` in the folder of `project`. It says no value of `env`, whatever it says.
-    fn doze(&self, project: &str, args: &[&str]) -> Said {
-        let out = self
-            .command(project, args)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        let text = [out.stdout, out.stderr].concat();
-        let text = String::from_utf8_lossy(&text).into_owned();
-        assert!(
-            !text.contains("-secret"),
-            "{args:?} says a password: {text}"
-        );
-        Said(out.status.code(), text)
-    }
-
-    fn ok(&self, project: &str, args: &[&str]) -> String {
-        let Said(code, text) = self.doze(project, args);
-        assert_eq!(code, Some(0), "{project}: doze {args:?}\n{text}");
-        text
-    }
-
-    /// `doze <args>` in `project` is refused, and says who has it with what other setting.
-    fn refused(&self, project: &str, other: &str, args: &[&str]) -> String {
-        let Said(code, text) = self.doze(project, args);
-        assert_ne!(code, Some(0), "{project}: doze {args:?}\n{text}");
-        for words in [
-            &format!("{other} uses the shared container"),
-            "POSTGRES_PASSWORD",
-            "doze up --change-shared",
-            "shared_name",
-        ] {
-            assert!(text.contains(words), "{args:?}: {words:?} in {text}");
-        }
-        text
-    }
-
-    fn runs(&self, project: &str) -> bool {
-        let key = StackKey::for_config(&self.0.home(), &self.config(project));
-        doze_projects::daemon_pid(&key).is_some_and(|p| p.alive)
-    }
-}
+use two::{Said, Two};
 
 #[test]
 fn up_changes_what_another_project_uses_only_when_told_to() {
@@ -186,7 +91,7 @@ fn up_is_told_of_it_by_a_project_that_came_up_meanwhile() {
     let script = format!(
         "#!/bin/sh\nexport DOZE_HOME={home} DOZE_CONTAINERS_RUN={run} DOZE_ZONE=off\ncase \"$*\" in\n*/shop/doze.hcl*) (cd {folder} && {doze} up web) >/dev/null 2>&1 </dev/null || exit 9 ;;\nesac\nexec {doze} \"$@\"\n",
         home = q(two.0.home()),
-        run = q(two.0.root.join("run")),
+        run = q(two.0.home().join("containers/run")),
         folder = q(market.parent().unwrap().to_owned()),
         doze = q(PathBuf::from(env!("CARGO_BIN_EXE_doze"))),
     );
@@ -238,33 +143,6 @@ fn up_is_told_of_it_while_no_daemon_runs() {
     two.ok("shop", &["up", "web", "--change-shared"]);
 }
 
-impl Two {
-    /// `doze <args>` in `project` at a terminal, where the person types `answer`: its code, and what it drew.
-    fn typed(&self, project: &str, args: &[&str], answer: &str) -> Said {
-        let mut pty = doze_os::pty::open().unwrap();
-        let mut cmd = self.command(project, args);
-        cmd.stdin(pty.terminal.try_clone().unwrap())
-            .stdout(pty.terminal.try_clone().unwrap())
-            .stderr(pty.terminal.try_clone().unwrap());
-        pty.controller
-            .write_all(format!("{answer}\n").as_bytes())
-            .unwrap();
-        let mut child = cmd.spawn().unwrap();
-        drop(cmd);
-        drop(pty.terminal);
-        let reader = std::thread::spawn(move || {
-            let (mut all, mut buf) = (Vec::new(), [0u8; 4096]);
-            while let Ok(n @ 1..) = pty.controller.read(&mut buf) {
-                all.extend_from_slice(&buf[..n]);
-            }
-            all
-        });
-        let code = child.wait().unwrap().code();
-        let drawn = String::from_utf8_lossy(&reader.join().unwrap()).into_owned();
-        Said(code, drawn)
-    }
-}
-
 /// At a terminal it is asked: a no changes nothing, a yes changes it for both.
 #[test]
 fn a_person_at_a_terminal_is_asked() {
@@ -284,4 +162,106 @@ fn a_person_at_a_terminal_is_asked() {
     assert_eq!(code, Some(0), "{drawn}");
     assert!(drawn.contains(question), "{drawn}");
     two.refused("market", "shop", &["lint", "--to-start"]);
+}
+
+/// What a program reads of the refusal, for its own question.
+fn differs(said: &str) -> serde_json::Value {
+    let v: serde_json::Value = serde_json::from_str(said.trim()).unwrap();
+    v["error"]["differs"].clone()
+}
+
+/// The yes of a program that asked a person itself covers what it showed them: who came since is not among it.
+#[test]
+fn a_yes_does_not_cover_who_came_after_the_question() {
+    if !setup::sockets() {
+        return;
+    }
+    let two = Two::new();
+    two.ok("market", &["up", "web"]);
+    let up = ["--json", "-y", "up", "web"];
+    let shown = differs(&two.refused("shop", "market", &up));
+    two.write("wiki", "one-secret");
+    two.ok("wiki", &["up", "web"]);
+    let with = |shown: &serde_json::Value| {
+        let mut all = up.map(str::to_owned).to_vec();
+        all.extend(["--change-shared-as".into(), shown.to_string()]);
+        all
+    };
+    let args = with(&shown);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let Said(code, said) = two.doze("shop", &args);
+    assert_ne!(code, Some(0), "{said}");
+    let now = differs(&said);
+    let users = now[0]["projects"].as_array().unwrap();
+    let users: Vec<&str> = users.iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(users, ["market", "wiki"]);
+    assert!(!two.runs("shop"));
+    two.ok("market", &["lint", "--to-start"]);
+    let args = with(&now);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    two.ok("shop", &args);
+    let Said(code, said) = two.doze("wiki", &["lint", "--to-start"]);
+    assert_ne!(code, Some(0));
+    assert!(said.contains("market and shop use the shared"), "{said}");
+}
+
+/// A volume that is not named any more: the only project is told, and with another one the question says it.
+#[test]
+fn the_data_it_loses_sight_of_is_said() {
+    if !setup::sockets() {
+        return;
+    }
+    let two = Two::new();
+    let volume = |name: &str| format!("  volume \"{name}\" {{ path = \"/data\" }}\n");
+    two.write_with("market", "one-secret", &volume("data"));
+    let first = two.ok("market", &["up", "web"]);
+    assert!(!first.contains("starts without"), "{first}");
+    two.write_with("market", "one-secret", &volume("store"));
+    let without = "starts without what is in volume \"data\", which stays and is not used";
+    for args in [&["up", "web", "--dry-run"][..], &["up", "web"]] {
+        let said = two.ok("market", args);
+        assert!(said.contains(without), "{args:?}: {said}");
+        assert!(
+            said.contains("to have it back, write volume \"data\" { path = \"/data\" }"),
+            "{said}"
+        );
+    }
+    two.write_with("shop", "one-secret", &volume("data"));
+    let Said(code, said) = two.doze("shop", &["up", "web"]);
+    assert_ne!(code, Some(0));
+    assert!(
+        said.contains("starts without what is in volume \"store\""),
+        "{said}"
+    );
+    assert!(!said.contains("keeps its volumes"), "{said}");
+    let Said(_, said) = two.doze("shop", &["--json", "up", "web"]);
+    assert_eq!(
+        differs(&said)[0]["unseen"][0]["volume"],
+        "shared.postgres-18.store"
+    );
+    let Said(_, drawn) = two.typed("shop", &["up", "web"], "n");
+    assert!(drawn.contains("volume \"store\""), "{drawn}");
+}
+
+/// An image that cannot be had changes nothing for the others.
+#[test]
+fn an_image_that_is_not_there_is_no_change() {
+    if !setup::sockets() {
+        return;
+    }
+    let two = Two::new();
+    two.ok("market", &["up", "web"]);
+    let hcl = std::fs::read_to_string(two.config("shop")).unwrap();
+    let typo = hcl.replace(
+        "postgres:18\"",
+        "postgres:81\"\n  shared_name = \"postgres-18\"",
+    );
+    std::fs::write(two.config("shop"), typo).unwrap();
+    let Said(code, said) = two.doze("shop", &["up", "web", "--change-shared"]);
+    assert_ne!(code, Some(0));
+    for words in ["is not changed", "there is no such image"] {
+        assert!(said.contains(words), "{words:?} in {said}");
+    }
+    assert!(!two.runs("shop"));
+    two.ok("market", &["lint", "--to-start"]);
 }

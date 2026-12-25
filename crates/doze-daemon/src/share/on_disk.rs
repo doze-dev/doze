@@ -5,13 +5,17 @@
 use super::absent::row;
 use super::answer::{refused, wanted};
 use super::host::No;
-use super::judge::{Verdict, Wanted, judge};
+use super::judge::{Agreed, Verdict, Wanted, judge};
+use super::kept::Kept;
 use super::store::{Shared, Store};
 use super::{project, words};
 use crate::LockHolder;
 use crate::container::truth::{Seen, shown};
 use doze_config::SharedSettings;
-use doze_control::{Error, InstanceView, Op, Response, ShareAnswer, ShareProject, ShareView};
+use doze_control::{
+    Error, InstanceView, Op, Response, ShareAnswer, ShareDiffers, ShareProject, ShareView,
+    UnseenVolume,
+};
 use doze_engine::State;
 use doze_fs::fs::RealFs;
 use std::path::Path;
@@ -30,6 +34,7 @@ pub fn judge_on_disk(
     settings: Option<&SharedSettings>,
 ) -> Option<Result<ShareAnswer, Error>> {
     in_folder(
+        home,
         doze_projects::shared::key(home).dir(),
         project,
         name,
@@ -39,12 +44,13 @@ pub fn judge_on_disk(
 
 /// [`judge_on_disk`] with the record in the state folder `dir`.
 fn in_folder(
+    home: &Path,
     dir: &Path,
     project: &ShareProject,
     name: &str,
     settings: Option<&SharedSettings>,
 ) -> Option<Result<ShareAnswer, Error>> {
-    let judged = wanted(project, name, settings.cloned(), false).and_then(|w| {
+    let judged = wanted(project, name, settings.cloned(), Agreed::No).and_then(|w| {
         let read = match crate::look(dir) {
             // The lock is let go before anything that may take long: a daemon that starts waits a moment for it.
             Ok(lock) => {
@@ -53,9 +59,19 @@ fn in_folder(
                 read
             }
             Err(LockHolder::Named { .. } | LockHolder::Unnamed) => return Ok(None),
-            Err(_) => Err(No::Why(words::not_here(name, words::NO_LOCK))),
+            Err(_) => Err(ReadNo::Other(No::Why(words::not_here(
+                name,
+                words::NO_LOCK,
+            )))),
         };
-        let told = read.and_then(|found| free(name, found));
+        let told = match read {
+            Ok(found) => free(name, found, home, &w),
+            Err(ReadNo::Differs(mut differs, is)) => {
+                differs.unseen = unseen(home, &w, &is);
+                Err(No::Differs(differs))
+            }
+            Err(ReadNo::Other(no)) => Err(no),
+        };
         told.map(Some).map_err(|no| refused(no, &w))
     });
     let said = match judged {
@@ -75,9 +91,34 @@ struct Found {
     data: String,
     /// Its port on 127.0.0.1, when its projects were told one.
     told: Option<u16>,
+    /// What it is made with, when that would change.
+    was: Option<Kept>,
 }
 
-fn read(dir: &Path, w: &Wanted) -> Result<Found, No> {
+/// Why `w` does not get it.
+enum ReadNo {
+    /// What it is made with is there too: which volumes that has is asked without the lock.
+    Differs(ShareDiffers, Box<Kept>),
+    Other(No),
+}
+
+impl From<String> for ReadNo {
+    fn from(why: String) -> ReadNo {
+        ReadNo::Other(why.into())
+    }
+}
+
+/// The volumes it would lose sight of. It may take a moment.
+fn unseen(home: &Path, w: &Wanted, is: &Kept) -> Vec<UnseenVolume> {
+    let Some(asked) = &w.settings else {
+        return Vec::new();
+    };
+    let there = asked.instance(&w.name).ok();
+    let there = there.and_then(|i| super::maker::there(home, &i));
+    super::unseen::of(there.as_ref(), &w.name, is, asked)
+}
+
+fn read(dir: &Path, w: &Wanted) -> Result<Found, ReadNo> {
     if let Some(s) = &w.settings {
         s.instance(&w.name)?;
     }
@@ -87,20 +128,26 @@ fn read(dir: &Path, w: &Wanted) -> Result<Found, No> {
         || Found {
             data: String::new(),
             told: None,
+            was: None,
         },
         |s| Found {
             data: s.data.clone(),
             told: s.port.filter(|_| !s.projects.is_empty()),
+            was: None,
         },
     );
-    match judge(&mut users, w, &project::gone).map_err(|no| No::of(no, &w.name))? {
-        Verdict::Differs(differs) => Err(No::Differs(differs)),
-        Verdict::New | Verdict::Same { .. } | Verdict::Change { .. } => Ok(found),
+    let is = users.get(&w.name).map(|s| s.settings.clone());
+    match judge(&mut users, w, &project::gone).map_err(|no| ReadNo::Other(No::of(no, &w.name)))? {
+        Verdict::Differs(differs) => {
+            Err(ReadNo::Differs(differs, Box::new(is.unwrap_or_default())))
+        }
+        Verdict::Change { .. } => Ok(Found { was: is, ..found }),
+        Verdict::New | Verdict::Same { .. } => Ok(found),
     }
 }
 
 /// Its port is its own to have, or nobody's yet.
-fn free(name: &str, found: Found) -> Result<ShareView, No> {
+fn free(name: &str, found: Found, home: &Path, w: &Wanted) -> Result<ShareView, No> {
     if let Some(port) = found.told.filter(|p| !super::listed::nobody_has(*p)) {
         let holder = crate::held::who_else(port, None, doze_projects::shared::NAME);
         let why = words::port_taken(port, holder.as_deref());
@@ -108,6 +155,7 @@ fn free(name: &str, found: Found) -> Result<ShareView, No> {
     }
     Ok(ShareView {
         data: found.data,
+        unseen: found.was.map_or_else(Vec::new, |is| unseen(home, w, &is)),
         ..ShareView::default()
     })
 }
@@ -130,6 +178,22 @@ pub struct OnDisk {
 pub fn list_on_disk(home: &Path) -> Option<Result<OnDisk, String>> {
     let named = crate::entry::host_has_names(home);
     listed_in(doze_projects::shared::key(home).dir(), named)
+}
+
+/// The last `n` things that happened to the shared containers under the doze home `home`, oldest first, from the journal
+/// their daemon left. None where it left none.
+#[must_use]
+pub fn events_on_disk(home: &Path, n: usize) -> Vec<doze_control::Event> {
+    let kept = doze_journal::tail(&doze_projects::shared::key(home).journal(), n);
+    let kept = kept.unwrap_or_default();
+    kept.iter().filter_map(crate::topics::wire_event).collect()
+}
+
+/// Whether there is a shared container `name` under the doze home `home`, by the record, whoever runs them. One that a
+/// project was refused is not on it. A record that cannot be read says nothing against it.
+pub(crate) fn on_record(home: &Path, name: &str) -> bool {
+    let users = Store::open(RealFs, doze_projects::shared::key(home).dir()).users();
+    users.map_or(true, |users| users.contains_key(name))
 }
 
 fn listed_in(dir: &Path, named: bool) -> Option<Result<OnDisk, String>> {
@@ -164,6 +228,7 @@ fn listed(name: &str, s: &Shared, named: bool, crashed: bool) -> InstanceView {
     InstanceView {
         state: shown(State::Reaped, seen).into(),
         container: seen.word().into(),
+        unserved: true,
         ..v
     }
 }

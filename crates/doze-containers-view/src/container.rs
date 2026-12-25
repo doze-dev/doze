@@ -2,15 +2,14 @@
 //! address, its memory (in brackets what it held when it fell asleep), how long it has been so, its project; the
 //! list's order, groups and the lines under it.
 
+use crate::Container;
 use crate::docker::Docker;
 use crate::engine;
 use crate::format::{bytes, count, held, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::{Line, Mark};
 use crate::wake;
-use doze_containers_proto::control::{
-    ContainerPhase, ContainerView, EngineView, Owner, ReadyState, VmPhase,
-};
+use doze_containers_proto::control::{ContainerPhase, EngineView, Owner, ReadyState, VmPhase};
 use doze_display::{Look, Tone};
 use doze_runspec::HostPort;
 
@@ -32,29 +31,39 @@ pub fn state_word(phase: ContainerPhase) -> &'static str {
 /// The state word of `c`: its phase's, except that one whose program is not ready yet is still `waking`, as the stack
 /// that owns it says.
 #[must_use]
-pub fn state(c: &ContainerView) -> &'static str {
+pub fn state(c: &Container) -> &'static str {
     if is_starting(c) {
         Look::Waking.word()
     } else {
-        state_word(c.phase)
+        state_word(phase(c))
+    }
+}
+
+/// Where `c` is, as a person is told: the engine's phase, but asleep for one that doze put down when nobody used it any
+/// more ([`crate::shared::put_down`]). [`docker_state`] keeps to the engine's.
+#[must_use]
+pub fn phase(c: &Container) -> ContainerPhase {
+    match c.phase {
+        ContainerPhase::Exited if c.told.rests => ContainerPhase::Asleep,
+        p => p,
     }
 }
 
 /// Its process runs and the engine is still waiting for its program to be ready.
 #[must_use]
-pub fn is_starting(c: &ContainerView) -> bool {
+pub fn is_starting(c: &Container) -> bool {
     readiness(c) == Some(ReadyState::Starting)
 }
 
 /// Its process runs, and its program was not ready in the time it was given: why, as the engine says it.
 #[must_use]
-pub fn late(c: &ContainerView) -> Option<&str> {
+pub fn late(c: &Container) -> Option<&str> {
     let ready = c.ready.as_ref()?;
     (readiness(c) == Some(ReadyState::NotReady))
         .then(|| ready.why.as_deref().unwrap_or("not ready"))
 }
 
-fn readiness(c: &ContainerView) -> Option<ReadyState> {
+fn readiness(c: &Container) -> Option<ReadyState> {
     (c.phase == ContainerPhase::Running)
         .then(|| c.ready.as_ref().map(|r| r.state))
         .flatten()
@@ -75,12 +84,12 @@ pub fn docker_state(phase: ContainerPhase) -> &'static str {
 
 /// The mark before its name.
 #[must_use]
-pub fn mark(c: &ContainerView) -> Mark {
+pub fn mark(c: &Container) -> Mark {
     let look = |l: Look| Mark {
         glyph: l.glyph(),
         tone: l.tone(),
     };
-    match c.phase {
+    match phase(c) {
         ContainerPhase::Running if is_starting(c) => look(Look::Waking),
         ContainerPhase::Running if unhealthy(c) || late(c).is_some() => Mark::BANG,
         ContainerPhase::Running => look(Look::Awake),
@@ -96,13 +105,13 @@ pub fn mark(c: &ContainerView) -> Mark {
 
 /// Running, and its own health check says it does not work.
 #[must_use]
-pub fn unhealthy(c: &ContainerView) -> bool {
+pub fn unhealthy(c: &Container) -> bool {
     c.phase == ContainerPhase::Running && c.health.as_deref() == Some("unhealthy")
 }
 
 /// Whether it counts as awake for a command that would stop it (running, dozing or waking).
 #[must_use]
-pub fn is_awake(c: &ContainerView) -> bool {
+pub fn is_awake(c: &Container) -> bool {
     matches!(
         c.phase,
         ContainerPhase::Running | ContainerPhase::Waking | ContainerPhase::Dozing
@@ -122,7 +131,7 @@ pub struct Port {
 
 /// The ports its request publishes.
 #[must_use]
-pub fn ports(c: &ContainerView) -> Vec<Port> {
+pub fn ports(c: &Container) -> Vec<Port> {
     c.request
         .ports
         .iter()
@@ -155,7 +164,7 @@ pub const SLEPT: &str = "when it slept";
 impl Memory {
     /// A container's memory as the list shows it.
     #[must_use]
-    pub fn of(c: &ContainerView) -> Memory {
+    pub fn of(c: &Container) -> Memory {
         match c.phase {
             ContainerPhase::Asleep => c.last_memory_bytes.map_or(Memory::Unknown, Memory::Slept),
             ContainerPhase::Running | ContainerPhase::Dozing | ContainerPhase::Waking => {
@@ -217,8 +226,9 @@ impl Memory {
 /// ended (`-` from an engine that does not say when: since it started would be another figure), otherwise since it
 /// started.
 #[must_use]
-pub fn age(c: &ContainerView, now_ms: u64) -> String {
-    let at = match c.phase {
+pub fn age(c: &Container, now_ms: u64) -> String {
+    let at = match phase(c) {
+        ContainerPhase::Asleep if c.told.rests => c.finished_ms,
         ContainerPhase::Asleep => c.slept_at_ms.or(c.started_ms),
         ContainerPhase::Created => Some(c.created_ms),
         ContainerPhase::Exited => c.finished_ms,
@@ -260,7 +270,7 @@ pub const HEADER: [&str; 8] = [
 impl Row {
     /// The row of `c`, as of `now_ms`; `fronted`: a doze program holds the front door here.
     #[must_use]
-    pub fn of(c: &ContainerView, now_ms: u64, fronted: bool) -> Row {
+    pub fn of(c: &Container, now_ms: u64, fronted: bool) -> Row {
         let mark = mark(c);
         Row {
             mark,
@@ -309,7 +319,7 @@ pub enum GroupKind {
 impl GroupKind {
     /// The group a container belongs to: its owner, as the engine said it.
     #[must_use]
-    pub fn of(c: &ContainerView) -> GroupKind {
+    pub fn of(c: &Container) -> GroupKind {
         match &c.owner {
             Owner::Compose { project, .. } => GroupKind::Compose(project.clone()),
             Owner::DozeStack { stack, .. } => GroupKind::Stack(stack.clone()),
@@ -338,7 +348,7 @@ impl GroupKind {
 }
 
 /// The name of a container's stack or Compose project, as the engine said it; `None` for one on its own.
-fn owner_name(c: &ContainerView) -> Option<&str> {
+fn owner_name(c: &Container) -> Option<&str> {
     match &c.owner {
         Owner::DozeStack { stack, .. } => Some(stack),
         Owner::Compose { project, .. } => Some(project),
@@ -349,10 +359,10 @@ fn owner_name(c: &ContainerView) -> Option<&str> {
 /// The containers in the list's order (by project, then by name), without the stopped ones unless `all`; and how
 /// many were left out.
 #[must_use]
-pub fn listed(mut items: Vec<ContainerView>, all: bool) -> (Vec<ContainerView>, usize) {
+pub fn listed(mut items: Vec<Container>, all: bool) -> (Vec<Container>, usize) {
     let before = items.len();
     if !all {
-        items.retain(|c| !matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created));
+        items.retain(|c| !matches!(phase(c), ContainerPhase::Exited | ContainerPhase::Created));
     }
     items.sort_by(|a, b| {
         owner_name(a)
@@ -365,8 +375,8 @@ pub fn listed(mut items: Vec<ContainerView>, all: bool) -> (Vec<ContainerView>, 
 
 /// The containers by group: on their own first, then each project or stack by name.
 #[must_use]
-pub fn groups(items: &[ContainerView]) -> Vec<(GroupKind, Vec<&ContainerView>)> {
-    let mut out: Vec<(GroupKind, Vec<&ContainerView>)> = Vec::new();
+pub fn groups(items: &[Container]) -> Vec<(GroupKind, Vec<&Container>)> {
+    let mut out: Vec<(GroupKind, Vec<&Container>)> = Vec::new();
     for c in items {
         let kind = GroupKind::of(c);
         match out.iter_mut().find(|(k, _)| *k == kind) {
@@ -398,7 +408,7 @@ pub struct Under<'a> {
 }
 
 /// `3 containers · 2 awake · 1 stopped`: how many, then [`crate::list::counts`], the words the app and `top` count in.
-fn counts(items: &[ContainerView]) -> String {
+fn counts(items: &[Container]) -> String {
     let mut parts = vec![count(items.len(), "container", "containers")];
     parts.extend(crate::list::counts(items));
     parts.join(" · ")
@@ -406,7 +416,7 @@ fn counts(items: &[ContainerView]) -> String {
 
 /// `engine · asleep · 7.9 MB · port 5432 is still held: a connection wakes pg (usually 0.7 s)`: what the machine
 /// pays while everything sleeps, and what brings it back.
-fn asleep_line(items: &[ContainerView], e: &EngineView) -> Line {
+fn asleep_line(items: &[Container], e: &EngineView) -> Line {
     let mut l = Line::of("engine ").then(engine::state(e.vm));
     if let Some(b) = e.daemon_bytes {
         l = l.text(format!(" · {}", bytes(b)));
@@ -440,7 +450,7 @@ fn asleep_line(items: &[ContainerView], e: &EngineView) -> Line {
 /// The lines under the list: the counts, the stopped ones left out, the engine while everything sleeps, the last
 /// wake while it is fresh; under an empty list, the engine and what to do next.
 #[must_use]
-pub fn under(items: &[ContainerView], u: &Under<'_>) -> Vec<Line> {
+pub fn under(items: &[Container], u: &Under<'_>) -> Vec<Line> {
     let mut out = Vec::new();
     if items.is_empty() {
         let mut first = Line::of(count(0, "container", "containers"));
@@ -490,7 +500,7 @@ pub fn under(items: &[ContainerView], u: &Under<'_>) -> Vec<Line> {
     out
 }
 
-fn last_line(shown: &wake::Shown<'_>, items: &[ContainerView], inv: &Invocation) -> Line {
+fn last_line(shown: &wake::Shown<'_>, items: &[Container], inv: &Invocation) -> Line {
     Line::new()
         .dim("last   ")
         .then(wake::line(shown, items, inv, false))

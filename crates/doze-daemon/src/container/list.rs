@@ -1,5 +1,5 @@
 //! The containers a daemon runs, as they are now: those of doze.hcl from the start, and in the daemon of the shared
-//! containers one more each time a project asks for an image nobody had yet. Everybody who looks at them all (the views,
+//! containers one more each time a project asks for a name nobody had yet. Everybody who looks at them all (the views,
 //! the follower, a sleep of everything, the daemon's end) looks here, so none is ever left out of one of them.
 
 use super::ContainerPlanner;

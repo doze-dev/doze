@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Engine } from "./shared-engine";
+import { Written } from "./shared-model";
 import { freePorts } from "./shared-port";
 import { Screens } from "./shared-said";
 import { World } from "./shared-world";
@@ -31,6 +32,7 @@ if (!a.doze || !a.app || !a.set) {
 const app = resolve(a.app);
 const PG = "postgres-18";
 const OWN = "analytics";
+const LEFT = "left";
 
 const work = mkdtempSync(join(tmpdir(), "/"));
 const home = join(work, "h");
@@ -66,6 +68,10 @@ async function idle(name: string): Promise<void> {
   await p.exited;
 }
 
+function expect(ok: unknown, what: string): void {
+  if (!ok) throw new Error(what);
+}
+
 async function main(): Promise<number> {
   if (a.images) {
     mkdirSync(join(home, "containers"));
@@ -74,10 +80,11 @@ async function main(): Promise<number> {
   }
   await engine.start();
   await engine.pull("postgres:18");
-  const [pa, pb, pc] = (await freePorts(3)) as [number, number, number];
+  const [pa, pb, pc, pd, pr] = (await freePorts(5)) as [number, number, number, number, number];
   const alpha = world.add("alpha", pa, { shared: "postgres:18" });
   const beta = world.add("beta", pb, { shared: "postgres:18" });
   const gamma = world.add("gamma", pc, { shared: "postgres:18", as: OWN });
+  const rac = world.add("rac", pr, { shared: "postgres:18", timezone: "Asia/Kolkata" });
   await screens.start();
   await screens.step("nothing is shared yet", null, {}, async () => {});
   await screens.step("three projects start", PG, { word: "awake" }, async () => {
@@ -101,6 +108,21 @@ async function main(): Promise<number> {
     await world.up(beta, "--change-shared");
     await world.writes(beta);
   });
+  const other = { shared: "postgres:18", timezone: "Asia/Kolkata", volume: "store" };
+  await screens.step("beta's start asks to change its volume, and rac joins before the yes", PG, { word: "awake", users: ["alpha", "beta", "rac"] }, async () => {
+    world.rewrite(beta, other);
+    const first = await screens.act("up beta");
+    expect(first.question?.startsWith("alpha uses postgres-18 too"), `alpha's use is asked about: ${first.question}`);
+    expect(first.says?.some((l) => l.includes('starts without what is in volume "data"') && l.includes("to have it back")), `its data is said: ${first.says}`);
+    await world.up(rac);
+    const second = await screens.act("yes beta");
+    expect(second.says?.[0] === "rac uses postgres-18 now too", `rac is new: ${second.says}`);
+    const third = await screens.act("yes beta");
+    expect(!third.question && !third.without?.length, "the yes covers all of it, and nothing is said twice");
+    beta.wrote = new Written(beta.name);
+    await world.writes(beta);
+    await world.down(rac);
+  });
   await screens.step("reset, by the page's button", PG, { word: "awake" }, async () => {
     await screens.act(`reset ${PG}`);
     await world.writes(beta);
@@ -111,12 +133,28 @@ async function main(): Promise<number> {
     if (!pid) throw new Error("no shared daemon runs");
     process.kill(pid, "SIGKILL");
   });
+  await screens.step("gamma, alone, starts with another volume: said once", OWN, { word: "awake" }, async () => {
+    world.rewrite(gamma, { shared: "postgres:18", as: OWN, volume: "store" });
+    const first = await screens.act("up gamma");
+    expect(!first.question && first.without?.length === 1 && first.without[0]?.includes('volume "data"'), `it is said: ${JSON.stringify(first)}`);
+    const again = await screens.act("up gamma");
+    expect(!again.without?.length, "it is said once");
+    gamma.wrote = new Written(gamma.name);
+    await world.writes(gamma);
+  });
   await screens.step("gamma uses the other one", OWN, { users: [] }, async () => {
-    world.rewrite(gamma, { shared: "postgres:18", timezone: "Asia/Kolkata" });
+    world.rewrite(gamma, other);
     // What it has now stays behind, in the other one: that is asked about.
     await world.up(gamma, "-y");
   });
   await screens.step("delete, by the page's button", OWN, { gone: true }, () => screens.act(`delete ${OWN}`));
+  const delta = world.add("delta", pd, { shared: "postgres:18", as: LEFT });
+  await screens.step("delta goes down, and its doze.hcl is gone", LEFT, { users: ["delta"], unwritten: ["delta"] }, async () => {
+    await world.up(delta);
+    await world.down(delta);
+    rmSync(join(delta.dir, "doze.hcl"));
+  });
+  await screens.step("delete, which lets go of delta", LEFT, { gone: true }, () => screens.act(`delete ${LEFT}`));
   await screens.step("every project is down and their daemon ends", PG, { recorded: true }, async () => {
     await world.down(beta);
     await world.down(gamma);

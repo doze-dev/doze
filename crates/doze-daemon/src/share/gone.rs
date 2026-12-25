@@ -13,7 +13,7 @@ use super::words;
 use crate::Daemon;
 use crate::container::ContainerPlanner;
 use crate::unary::failed;
-use doze_control::{Request, Response, fault};
+use doze_control::{Request, Response, ShareProject, fault};
 use std::sync::Arc;
 
 /// This daemon shares nothing.
@@ -57,7 +57,8 @@ async fn known(d: &Daemon, name: &str) -> Result<Listed, Box<Response>> {
 }
 
 /// The `remove` op: the container out of the daemon, the engine and the record, in this order. Its volumes stay, and are
-/// named in the answer; with `wipe` it is emptied first, of what was `agreed` to.
+/// named in the answer; with `wipe` it is emptied first, of what was `agreed` to. A project counts no more once its folder
+/// has no doze.hcl and a person let go of it (`release`).
 pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
     let name = &req.db;
     let (Some(host), Some(shares)) = (&d.inner.host, &d.inner.shares) else {
@@ -68,8 +69,10 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         Ok(listed) => listed,
         Err(no) => return *no,
     };
-    if !listed.projects.is_empty() {
-        return failed(&words::in_use(name, &listed.projects), fault::IN_USE);
+    let uses = |p: &&ShareProject| !super::project::released(p, &req.release);
+    let users: Vec<ShareProject> = listed.projects.iter().filter(uses).cloned().collect();
+    if !users.is_empty() {
+        return failed(&words::in_use(name, &users), fault::IN_USE);
     }
     let mut whole = None;
     if req.wipe {
@@ -93,17 +96,17 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         Ok(container) => container,
         Err(why) => return failed(&words::not_gone(name, &why), ""),
     };
-    let volumes = container.as_ref().map(|c| c.want().volumes.clone());
+    let mut volumes = Vec::new();
     if let Some(c) = container {
         match d.heavy(move || c.remove_there()).await {
-            Ok(Ok(())) => {}
+            Ok(Ok(stay)) => volumes = stay,
             // It is still on the record, so the next daemon has it, and it can be asked again.
             Ok(Err(why)) | Err(why) => return failed(&words::not_gone(name, &why), ""),
         }
     }
     d.inner.containers.remove(name);
     shares.take(name);
-    if let Err(why) = shares.drop_unused(name).await {
+    if let Err(why) = shares.drop_unused(name, &req.release).await {
         // On the record it still is, so it comes back.
         let again = shares.readable(name);
         shares.absent(
@@ -120,7 +123,7 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         ok: true,
         result: match &whole {
             Some(_) => words::removed_whole(name),
-            None => words::removed(name, &volumes.unwrap_or_default()),
+            None => words::removed(name, &volumes),
         },
         reset: whole,
         ..Response::default()

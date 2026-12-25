@@ -11,7 +11,7 @@ use std::process::Command;
 use doze_control::DiffersView;
 use serde::Deserialize;
 
-use super::failure::{Failure, failure_of};
+use super::failure::{Advice, Failure, failure_of};
 
 /// What to do to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,8 +26,8 @@ pub enum StackAction {
     /// Down, then up as last time, unless the stack would not start again.
     Restart,
     /// This one (an up or a restart), and what it changes of a shared container is changed for every stack that uses
-    /// it: the person was asked.
-    ChangeShared(Box<StackAction>),
+    /// it: the person was asked, and agreed to what they were shown.
+    ChangeShared(Box<StackAction>, Vec<DiffersView>),
     /// Stop it, and stop listing it; every file stays.
     Remove,
 }
@@ -93,8 +93,9 @@ impl StackAction {
     /// The action Go's pages name (`up-last`, `up-all`, `up` with `chosen`, `down`, `restart`, `remove`/`forget`).
     pub fn parse(action: &str, chosen: &[String]) -> Option<StackAction> {
         if let Some(inner) = action.strip_prefix("change-shared ") {
+            // With nothing shown it covers nothing ([`StackAction::having_shown`]).
             return StackAction::parse(inner, chosen)
-                .map(|a| StackAction::ChangeShared(Box::new(a)));
+                .map(|a| StackAction::ChangeShared(Box::new(a), Vec::new()));
         }
         Some(match action {
             "up-last" => StackAction::UpLast,
@@ -107,6 +108,15 @@ impl StackAction {
         })
     }
 
+    /// It, with what the question before it showed.
+    #[must_use]
+    pub fn having_shown(self, shown: &[DiffersView]) -> StackAction {
+        match self {
+            StackAction::ChangeShared(a, _) => StackAction::ChangeShared(a, shown.to_vec()),
+            a => a,
+        }
+    }
+
     /// Its name, as [`StackAction::parse`] takes it.
     pub fn name(&self) -> &'static str {
         match self {
@@ -116,7 +126,7 @@ impl StackAction {
             StackAction::Down => "down",
             StackAction::Restart => "restart",
             StackAction::Remove => "remove",
-            StackAction::ChangeShared(a) => match **a {
+            StackAction::ChangeShared(a, _) => match **a {
                 StackAction::UpAll => "change-shared up-all",
                 StackAction::Up(_) => "change-shared up",
                 StackAction::Restart => "change-shared restart",
@@ -129,7 +139,7 @@ impl StackAction {
     pub fn chosen(&self) -> Vec<String> {
         match self {
             StackAction::Up(names) => names.clone(),
-            StackAction::ChangeShared(a) => a.chosen(),
+            StackAction::ChangeShared(a, _) => a.chosen(),
             _ => Vec::new(),
         }
     }
@@ -141,7 +151,7 @@ impl StackAction {
             StackAction::Down => Busy::Stopping,
             StackAction::Restart => Busy::Restarting,
             StackAction::Remove => Busy::Removing,
-            StackAction::ChangeShared(a) => a.busy(),
+            StackAction::ChangeShared(a, _) => a.busy(),
         }
     }
 
@@ -154,7 +164,7 @@ impl StackAction {
             StackAction::Down => format!("stopping {stack}…"),
             StackAction::Restart => format!("restarting {stack} on the new doze.hcl…"),
             StackAction::Remove => format!("removing {stack} from doze…"),
-            StackAction::ChangeShared(a) => a.said(stack),
+            StackAction::ChangeShared(a, _) => a.said(stack),
         }
     }
 
@@ -175,8 +185,8 @@ impl StackAction {
         let mut l = line(&["lint", "--to-start"]);
         match self {
             StackAction::Restart => Some(l),
-            StackAction::ChangeShared(a) if **a == StackAction::Restart => {
-                l.push("--change-shared".to_owned());
+            StackAction::ChangeShared(a, shown) if **a == StackAction::Restart => {
+                l.extend(as_shown(shown));
                 Some(l)
             }
             _ => None,
@@ -196,16 +206,25 @@ impl StackAction {
             StackAction::Down => vec![line(&["down"])],
             StackAction::Restart => vec![line(&["down"]), line(&["up", "--last"])],
             StackAction::Remove => Vec::new(),
-            StackAction::ChangeShared(a) => {
+            StackAction::ChangeShared(a, shown) => {
                 let mut runs = a.runs();
                 for l in runs.iter_mut().filter(|l| l.iter().any(|w| w == "up")) {
-                    l.push("--change-shared".to_owned());
+                    l.extend(as_shown(shown));
                 }
                 runs
             }
         }
     }
 }
+
+/// The change allowed, as far as it was shown: a project, a setting or a volume that came since is asked about again.
+fn as_shown(shown: &[DiffersView]) -> [String; 2] {
+    let shown = serde_json::to_string(shown).unwrap_or_else(|_| "[]".to_owned());
+    [CHANGE_AS.to_owned(), shown]
+}
+
+/// The flag that [`as_shown`] writes: its value is what was shown.
+pub(crate) const CHANGE_AS: &str = "--change-shared-as";
 
 /// The command line `a`, for a program to read: one envelope, no questions.
 fn line(a: &[&str]) -> Vec<String> {
@@ -231,12 +250,18 @@ pub struct Ran {
     pub ok: bool,
     /// What it printed on stderr (its progress, its warnings), then its error, as a person would have read it.
     pub printed: String,
+    /// What its error says beside the message.
+    pub advice: Advice,
     /// The shared containers it was refused for.
     pub differs: Vec<DiffersView>,
+    /// The data its containers start without now, a sentence each.
+    pub without: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 struct Envelope {
+    #[serde(default)]
+    warnings: Vec<String>,
     #[serde(default)]
     ok: bool,
     #[serde(default)]
@@ -247,6 +272,10 @@ struct Envelope {
 struct EnvelopeError {
     #[serde(default)]
     message: String,
+    #[serde(default)]
+    notes: Vec<String>,
+    #[serde(default)]
+    fix: String,
     #[serde(default)]
     differs: Vec<DiffersView>,
     /// Where in doze.hcl, when it is a mistake there.
@@ -286,14 +315,23 @@ impl Cli {
     }
 
     /// Does `action` to the stack in `dir` named `stack`: its question, then each of its runs in turn, stopping at the
-    /// first that fails.
-    pub fn stack(&self, action: &StackAction, stack: &str, dir: &Path) -> Result<(), Failure> {
-        let done = |args: &[String]| {
+    /// first that fails. `without` gets the data that containers start without since: it is said once, by the run that
+    /// made them again, whatever became of the rest.
+    pub fn stack(
+        &self,
+        action: &StackAction,
+        (stack, dir): (&str, &Path),
+        without: &mut Vec<String>,
+    ) -> Result<(), Failure> {
+        let mut done = |args: &[String], tell: bool| {
             let ran = self.run(dir, args);
+            if tell {
+                without.extend(ran.without);
+            }
             if ran.ok {
                 return Ok(());
             }
-            let f = failure_of(&action.failed(stack), dir, &ran.printed);
+            let f = failure_of(&action.failed(stack), dir, &ran.printed).beside(ran.advice);
             if ran.differs.is_empty() {
                 return Err(f);
             }
@@ -301,9 +339,9 @@ impl Cli {
             Err(f.refused(differs, stack, action))
         };
         if let Some(args) = action.question() {
-            done(&args).map_err(|f| Failure { kept: true, ..f })?;
+            done(&args, false).map_err(|f| Failure { kept: true, ..f })?;
         }
-        action.runs().iter().try_for_each(|args| done(args))
+        action.runs().iter().try_for_each(|args| done(args, true))
     }
 }
 
@@ -339,13 +377,22 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
         }
         _ => {}
     }
+    let env = env.unwrap_or(Envelope {
+        ok: true,
+        ..Envelope::default()
+    });
+    let error = env.error.unwrap_or_default();
     Ran {
-        ok: exit_ok && env.as_ref().is_none_or(|e| e.ok),
+        ok: exit_ok && env.ok,
         printed,
-        differs: env
-            .and_then(|e| e.error)
-            .map(|e| e.differs)
-            .unwrap_or_default(),
+        without: (env.warnings.into_iter())
+            .filter(|w| doze_config::unseen::is_said_in(w))
+            .collect(),
+        differs: error.differs,
+        advice: Advice {
+            notes: error.notes,
+            fix: error.fix,
+        },
     }
 }
 
@@ -388,20 +435,35 @@ mod tests {
         );
         let names: Vec<&str> = r.differs.iter().map(|d| d.name.as_str()).collect();
         assert_eq!((r.ok, names), (false, vec!["postgres-18"]));
-        let restart = StackAction::ChangeShared(Box::new(StackAction::Restart));
+        let restart = StackAction::ChangeShared(Box::new(StackAction::Restart), r.differs.clone());
         assert_eq!(
-            StackAction::parse(restart.name(), &[]),
+            StackAction::parse(restart.name(), &[]).map(|a| a.having_shown(&r.differs)),
             Some(restart.clone())
+        );
+        let shown = r#"[{"instance":"db","name":"postgres-18","projects":[{"name":"market","dir":"/m"}],"settings":["memory"]}]"#;
+        assert_eq!(
+            restart.question().map(|q| q[2..].join(" ")),
+            Some(format!("lint --to-start --change-shared-as {shown}"))
         );
         let last = restart.runs().pop();
         assert_eq!(
             last,
             Some(
-                ["--json", "-y", "up", "--last", "--change-shared"]
+                ["--json", "-y", "up", "--last", "--change-shared-as", shown]
                     .map(String::from)
                     .to_vec()
             )
         );
+    }
+
+    /// Of what `doze up` warns of, the data that is not used any more is told, whether the rest worked or not.
+    #[test]
+    fn what_a_container_starts_without_is_read_of_either_end() {
+        let said = "container \"db\" starts without what is in volume \"data\", which stays and is not used";
+        for ok in [true, false] {
+            let env = serde_json::json!({"ok": ok, "warnings": ["no image yet", said]});
+            assert_eq!(read_ran(ok, &env.to_string(), "").without, [said]);
+        }
     }
 
     #[test]

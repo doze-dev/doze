@@ -44,6 +44,8 @@ pub struct Labels {
     pub localhost: String,
     /// Which of its names another program holds, said for status and doctor.
     pub name_held: String,
+    /// The `.doze` names in the environment it is started with.
+    pub given_names: Vec<String>,
     /// Where its module serves a web console, its address filled in; the tab the console asks to open on.
     pub web_url: String,
     pub console_front: String,
@@ -77,6 +79,16 @@ pub struct ClientTemplate {
     pub cmd: doze_module_proto::msg::hints::ClientCommand,
     pub url: String,
     pub extras: std::collections::BTreeMap<String, String>,
+    /// For a container: where the client reaches it from inside.
+    pub inside: Option<Inside>,
+}
+
+/// A container as a program in it reaches what it serves: on 127.0.0.1, at the container's own port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inside {
+    /// Its name in the containers engine.
+    pub container: String,
+    pub port: u16,
 }
 
 /// The client `doze connect` runs on `l`'s instance, at the address the view says (`endpoint`), never the one the
@@ -97,6 +109,8 @@ pub(crate) struct Around {
     /// What this stack uses of containers another daemon runs.
     pub(crate) uses: crate::share::Uses,
     pub(crate) shares: Option<crate::share::Shares>,
+    /// Names lead nowhere on this machine, as far as it was looked at ([`crate::names::Zone::lost`]).
+    pub(crate) names_lost: bool,
 }
 
 /// Every declared instance, in the engine's (name) order, and among them the shared containers that cannot be here. A
@@ -179,6 +193,7 @@ pub(crate) fn declared(
         name_only: l.name_only,
         localhost: l.localhost,
         name_held: l.name_held,
+        given_names: l.given_names,
         url,
         url_shown: l.url_shown,
         env_var: l.env_var,
@@ -195,6 +210,8 @@ pub(crate) fn declared(
 /// One instance, with what is `around` it read for this view.
 pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around) -> InstanceView {
     let shares = around.shares.as_ref();
+    let lost = l.filter(|_| around.names_lost);
+    let lost = lost.and_then(|l| doze_control::given::said(&l.given_names));
     let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
     InstanceView {
         task: task.map(|r| task_view(&r)),
@@ -225,8 +242,23 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         restart_max: i64::from(i.restart_max),
         next_restart: stamp(i.next_restart),
         healthy: i.healthy,
-        checks: i.conditions.iter().map(check_view).collect(),
+        checks: i
+            .conditions
+            .iter()
+            .map(check_view)
+            .chain(lost.map(names_off))
+            .collect(),
         ..declared(&i.name, l, around.names.as_ref())
+    }
+}
+
+/// The condition of a program whose names lead nowhere: `why`.
+fn names_off(why: String) -> doze_control::CheckView {
+    doze_control::CheckView {
+        id: doze_control::given::NAMES_OFF.into(),
+        name: why,
+        status: "warn".into(),
+        ..Default::default()
     }
 }
 
@@ -260,6 +292,7 @@ fn holder_view(h: &Holder) -> HolderView {
         Holder::Dependant(n) => (n.clone(), 0),
         Holder::Pin => (String::new(), 0),
         Holder::Connections(c) => (String::new(), i64::from(*c)),
+        Holder::Session(by) => (by.clone(), 0),
     };
     HolderView {
         kind: h.kind().into(),
@@ -277,3 +310,7 @@ fn task_view(r: &TaskRecord) -> TaskView {
         why: r.why.clone(),
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "view_names_off_tests.rs"]
+mod names_off_tests;

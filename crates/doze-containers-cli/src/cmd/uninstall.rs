@@ -8,7 +8,7 @@ use super::install_plan::{self as plan, DATA, GROUP, PACKAGE, PREFIX};
 use super::{Run, default};
 use crate::args::UninstallEngine;
 use crate::out::Outcome;
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_view::install::{self as words, Kept};
 use doze_containers_view::problem::{Problem, codes};
@@ -104,7 +104,7 @@ pub(super) fn agreed(
 /// daemon runs (the socket then starts one, which the uninstall stops a moment later): on Linux the agent keeps
 /// containers running after an idle daemon exits, so no daemon does not mean no containers.
 pub(super) fn engine_now(x: &Run<'_, '_>) -> (Vec<String>, Kept) {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut kept = Kept {
         data: DATA.to_owned(),
         ..Kept::default()
@@ -117,7 +117,7 @@ pub(super) fn engine_now(x: &Run<'_, '_>) -> (Vec<String>, Kept) {
         .map(|cs| {
             cs.into_iter()
                 .filter(container::is_awake)
-                .map(|c| c.name)
+                .map(|c| c.name.clone())
                 .collect()
         })
         .unwrap_or_default();

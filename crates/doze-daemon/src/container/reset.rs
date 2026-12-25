@@ -118,7 +118,7 @@ pub(crate) fn was_container(owed: &Owed, folder: Option<ResetItemView>) -> Reset
 /// Why nothing is removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Refusal {
-    /// The container of its name was not made by doze.
+    /// The container of its name does not say that this block made it.
     NotOurs(String),
     /// It was made by another block, of this stack or another.
     Elses(Elses),
@@ -215,13 +215,10 @@ impl Sorting<'_> {
     /// The block's container, and one an earlier reset owes under the name it had.
     fn containers(&mut self) -> Result<(), Refusal> {
         for c in &self.has.containers {
-            let made = self.want.made(&c.request.labels);
-            let ours = made == Made::Here;
+            let ours = self.want.made(&c.request.labels) == Made::Here;
             if c.name == self.want.container && !ours {
-                return Err(match made {
-                    Made::Elses(who) => Refusal::Elses(who),
-                    _ => Refusal::NotOurs(c.name.clone()),
-                });
+                let who = self.want.container_elses(&c.request.labels);
+                return Err(who.map_or_else(|| Refusal::NotOurs(c.name.clone()), Refusal::Elses));
             }
             if !ours && let Err(why) = self.owed_to(&c.request.labels, &c.name) {
                 self.leave("container", &c.name, why);

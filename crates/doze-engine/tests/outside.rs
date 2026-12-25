@@ -276,8 +276,8 @@ async fn a_done_task_runs_again_when_its_data_is_new() {
     e.shutdown().await;
 }
 
-/// The container was given another `setup`: the part counts as not made until it was set up again, in the same data. The
-/// migration has run in that data, so it does not run again.
+/// Which data it has cannot be told for a while, and then it is the same: the migration has run in that data, so it does
+/// not run again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_done_task_is_left_alone_when_its_data_turns_out_to_be_the_same() {
     let d = Dir::new("outsidesame");

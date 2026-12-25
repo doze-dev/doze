@@ -8,7 +8,7 @@
 use super::Run;
 use crate::args::EngineLogs;
 use crate::out::{Done, Outcome, SCHEMA, View, text};
-use crate::place::Place;
+use crate::place;
 use doze_containers_view::problem::{Problem, codes};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -78,7 +78,7 @@ fn identity(path: &Path) -> Option<(u64, u64)> {
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>, a: &EngineLogs) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let log = place.log.clone();
     if !log.exists() && !previous(&log).exists() {
         let d = Problem::new(

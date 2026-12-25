@@ -2,9 +2,11 @@
 //! `reset` and `rm`. Every project that uses it feels the act, so each says which they are, and the ones that cut them
 //! off or delete ask first. doze's own daemon for the shared containers does them, never the engine behind its back.
 
+use crate::Container;
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::Line;
+use doze_containers_proto::control::ContainerPhase;
 use doze_containers_proto::shared as engine;
 use doze_display::Reset;
 
@@ -19,12 +21,32 @@ pub struct SharedContainer {
     pub name: String,
     /// The projects that use it, each as a person tells it from the others.
     pub projects: Vec<String>,
+    /// Those of them whose folder is there and has no doze.hcl.
+    pub unwritten: Vec<Unwritten>,
     /// The connections that are open to it, from any of them.
     pub connections: u64,
     /// It sleeps, so there is nothing to put to sleep.
     pub asleep: bool,
     /// Why nobody can use it now, in its daemon's words; empty while they can.
     pub trouble: String,
+}
+
+/// A project that uses a shared container, and has no doze.hcl that says so any more: it may be on another git branch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unwritten {
+    /// Its folder, by which it is let go of.
+    pub dir: String,
+    /// `shop's folder /code/shop has no doze.hcl now`.
+    pub said: String,
+}
+
+/// What a person said yes to, before an act on a shared container.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Agreed {
+    /// The names of the data that goes. Nothing else does.
+    pub loses: Vec<String>,
+    /// The folders of the projects that are let go of ([`Unwritten::dir`]).
+    pub lets_go: Vec<String>,
 }
 
 impl SharedContainer {
@@ -51,6 +73,15 @@ pub fn block_of(asked: &str) -> Option<&str> {
     engine::name_of(asked).or_else(|| asked.strip_suffix(".shared.doze"))
 }
 
+/// How the container `c` of the engine came to be stopped: `Some(true)` when it was put down (doze did, when nobody used it
+/// any more, or somebody asked for it), `Some(false)` when it ended by itself, `None` while it is not stopped. This alone
+/// decides whether a shared one that no daemon runs reads as asleep, in the app and in `doze containers`.
+#[must_use]
+pub fn put_down(c: &Container) -> Option<bool> {
+    (c.phase == ContainerPhase::Exited)
+        .then(|| c.stopped_by.as_deref().is_some_and(|by| !by.is_empty()))
+}
+
 /// `a`, `a and b`, `a, b and c`.
 fn list(all: &[String]) -> String {
     match all.split_last() {
@@ -58,6 +89,9 @@ fn list(all: &[String]) -> String {
         _ => all.concat(),
     }
 }
+
+/// Why a project that has no doze.hcl is not simply let go of.
+pub const BRANCH: &str = "its doze.hcl may be on another git branch";
 
 /// What is done to one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +129,12 @@ impl SharedAct {
     #[must_use]
     pub fn cmd(self, name: &str, inv: &Invocation) -> String {
         inv.cmd(&format!("{} {name}", self.word()))
+    }
+
+    /// Whether it takes `c` from projects that have no doze.hcl. A person says yes to that at a terminal; `-y` does not.
+    #[must_use]
+    pub fn lets_go(self, c: &SharedContainer) -> bool {
+        matches!(self, SharedAct::Remove | SharedAct::Delete) && !c.unwritten.is_empty()
     }
 
     /// What is said before it is done to `c`, and the question. `None`: it is done without one.
@@ -137,12 +177,39 @@ impl SharedAct {
                 format!("Delete {name}?"),
             ),
         };
-        Some((vec![Line::of(said)], question))
+        let mut lines = vec![Line::of(said)];
+        if !self.lets_go(c) {
+            return Some((lines, question));
+        }
+        lines.extend(c.unwritten.iter().map(|u| Line::of(u.said.clone())));
+        lines.push(Line::of(BRANCH.to_owned()));
+        let gone = match self {
+            SharedAct::Delete => "delete",
+            _ => "remove",
+        };
+        Some((lines, format!("Let {who} go, and {gone} {name}?")))
     }
 
-    /// Nobody can be asked, and there was no `-y`.
+    /// Nobody can be asked, and there was no `-y`, or it is not enough.
     #[must_use]
     pub fn needs_a_yes(self, c: &SharedContainer, inv: &Invocation) -> Problem {
+        if self.lets_go(c) {
+            let p = Problem::new(
+                codes::NEEDS_YES,
+                format!("{} is not deleted: {}", c.name, c.used()),
+            );
+            let said = c.unwritten.iter().map(|u| u.said.clone());
+            return said
+                .chain([
+                    BRANCH.to_owned(),
+                    "-y does not let go of a project".to_owned(),
+                ])
+                .fold(p, Problem::note)
+                .fix(format!(
+                    "{}, at a terminal, which asks",
+                    self.cmd(&c.name, inv)
+                ));
+        }
         let what = match self {
             SharedAct::Reset | SharedAct::Delete => "deletes data",
             SharedAct::Remove => "deletes what is in none of its volumes",
@@ -302,15 +369,18 @@ pub fn not_made(all: &[SharedContainer], has: impl Fn(&str) -> bool) -> Vec<Line
         .collect()
 }
 
-/// Why `rm` leaves one that is used; `None` when nobody uses it.
+/// Why `rm` leaves one that is used; `None` when nobody uses it, or only projects that a person can let go of.
 #[must_use]
 pub fn in_use(c: &SharedContainer) -> Option<Problem> {
-    (!c.projects.is_empty()).then(|| {
-        Problem::new(
+    (c.projects.len() > c.unwritten.len()).then(|| {
+        let p = Problem::new(
             codes::ENGINE_REFUSED,
             format!("{} is not deleted: {}", c.name, c.used()),
-        )
-        .fix("take it out of doze.hcl there, then doze up in that project")
+        );
+        let unwritten = c.unwritten.iter().map(|u| u.said.clone());
+        unwritten
+            .fold(p, Problem::note)
+            .fix("take it out of doze.hcl there, then doze up in that project")
     })
 }
 

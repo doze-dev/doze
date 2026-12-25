@@ -154,6 +154,8 @@ pub(crate) fn in_words(d: &ShareDiffers) -> Differs {
     Differs {
         projects: d.projects.iter().map(|p| p.name.clone()).collect(),
         settings: d.settings.clone(),
+        unwritten: super::words::unwritten(&d.projects),
+        unseen: super::unseen::in_words(&d.unseen),
     }
 }
 
@@ -388,6 +390,7 @@ impl Share {
             project: self.ask.project.clone(),
             name: self.ask.name.clone(),
             no_names: self.ask.no_names,
+            opens_engine: self.hidden.opens_engine(),
             ..ShareAsk::default()
         }
     }

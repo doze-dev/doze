@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use doze_containers_proto::control::{
-    Answer, Create, Frame, FrameBody, Greeting, Op, Request, Sleep,
+    Answer, Create, EventKind, Frame, FrameBody, Greeting, Op, Request, Sleep,
 };
 use doze_containers_proto::wire::{Decoder, MAX_LINE, decode, encode};
 use doze_containers_proto::{ErrorCode, Fault, Hello, StreamTicket, guest};
@@ -128,11 +128,46 @@ fn container_sleep_reads_as_documented() {
         id: 6,
         op: Op::ContainerSleep {
             container: "post-mail".into(),
+            if_unused: false,
         },
     };
     let text = r#"{"id":6,"op":"container.sleep","container":"post-mail"}"#;
     assert_eq!(line(&sleep), text);
     assert_eq!(decode::<Request>(text.as_bytes()).unwrap(), sleep);
+    // Only if nothing uses it: the word is there only when it was asked so, and the refusal has a code of its own.
+    let idle = Request {
+        id: 7,
+        op: Op::ContainerSleep {
+            container: "post-mail".into(),
+            if_unused: true,
+        },
+    };
+    let text = r#"{"id":7,"op":"container.sleep","container":"post-mail","if_unused":true}"#;
+    assert_eq!(line(&idle), text);
+    assert_eq!(decode::<Request>(text.as_bytes()).unwrap(), idle);
+    assert_eq!(line(&ErrorCode::InUse), r#""in-use""#);
+}
+
+#[test]
+fn an_ended_command_says_whose_it_was_when_it_was_a_use() {
+    let event = |container: Option<&str>| EventKind::ExecExited {
+        stream: StreamTicket("x-1".into()),
+        exit_code: 0,
+        container: container.map(str::to_owned),
+    };
+    for (event, text) in [
+        (
+            event(None),
+            r#"{"event":"exec-exited","stream":"x-1","exit_code":0}"#,
+        ),
+        (
+            event(Some("c1")),
+            r#"{"event":"exec-exited","stream":"x-1","exit_code":0,"container":"c1"}"#,
+        ),
+    ] {
+        assert_eq!(line(&event), text);
+        assert_eq!(decode::<EventKind>(text.as_bytes()).unwrap(), event);
+    }
 }
 
 #[test]

@@ -51,6 +51,11 @@ fn wire_instance() -> wire::InstanceView {
                 ..Default::default()
             },
             wire::HolderView {
+                kind: "session".into(),
+                name: "a terminal is attached to it".into(),
+                count: 0,
+            },
+            wire::HolderView {
                 kind: "lease".into(),
                 ..Default::default()
             },
@@ -80,12 +85,14 @@ fn wire_instance() -> wire::InstanceView {
         resource: "arn:x".into(),
         env_var: "API_URL".into(),
         // The Rust daemon's additive fields (the desk does not show them yet).
+        given_names: Vec::new(),
         env: Default::default(),
         client: String::new(),
         connect: None,
         data_dir: "/data/api".into(),
         used_by: Vec::new(),
         data: String::new(),
+        unserved: false,
         waits_for: Vec::new(),
         last_error: "panic: boom".into(),
         tainted: true,
@@ -155,6 +162,7 @@ fn an_instance_carries_every_field_the_words_read() {
             words::Holder::Dependant("web".into()),
             words::Holder::Connections(3),
             words::Holder::Pin,
+            words::Holder::Session("a terminal is attached to it".into()),
             words::Holder::Other,
         ],
         started_at: Some(t(2)),
@@ -187,6 +195,7 @@ fn an_instance_carries_every_field_the_words_read() {
         next_restart: Some(t(4)),
         shared: Some("postgres-18".into()),
         waits_for: Vec::new(),
+        unserved: false,
         absent: false,
         held_by: Some(held_by()),
         checks: vec![words::Check {

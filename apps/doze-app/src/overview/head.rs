@@ -30,42 +30,38 @@ pub(super) fn head(
     } else {
         line_rest(h)
     };
-    let mut row = title_row(t, &h.stack, (&h.dir, &rest), mark);
-    if v.view == View::List {
-        let e = cx.entity();
-        row = row.child(density(t, v.density, move |d| {
-            let e = e.clone();
-            Box::new(move |_, _, cx| e.update(cx, |this, cx| this.set_density(d, cx)))
-        }));
-    }
+    let line = title_line(t, &h.stack, (&h.dir, &rest), mark);
     let busy = v.busy(cx).0;
-    let row = row
+    let switch = up(
+        t,
+        (h.running, busy),
+        (&h.key, v.menu),
+        h.stopped.as_ref().is_some_and(|s| !s.problem.is_empty()),
+        cx,
+    )
+    .into_any_element();
+    let head = div()
         .relative()
-        .child(views(t, v, cx))
-        // Setup is the stack's file, not a way to see its services (the owner, 2026-12-14): a quiet link like All
-        // logs, on the same key (5).
-        .child(go(
-            t,
-            "doze.hcl",
-            "5",
-            titles::SETUP,
-            &crate::actions::ViewSetup,
-        ))
-        // Go's key on it is L (shift-l: `e.key` "L"); ⌘L also opens All logs.
-        .child(go(
-            t,
-            "All logs",
-            "L",
-            titles::ALL_LOGS,
-            &crate::actions::AllLogs,
-        ))
-        .child(up(
-            t,
-            (h.running, busy),
-            (&h.key, v.menu),
-            h.stopped.as_ref().is_some_and(|s| !s.problem.is_empty()),
-            cx,
-        ));
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(12.))
+        .px(px(28.))
+        .pt(px(22.))
+        .pb(px(18.))
+        .min_h(px(58.));
+    let ways = ways(t, v, cx);
+    let row = if v.width < ONE_LINE {
+        // The ways to see the stack take a line of their own, in every view: the switch and the ⋯ are always there.
+        head.child(line.child(switch)).child(
+            line_of()
+                .children(ways.0)
+                .child(div().flex_1())
+                .children(ways.1),
+        )
+    } else {
+        head.child(line.children(ways.0).children(ways.1).child(switch))
+    };
     // Go: the same `StackMenu` as the Library row's, for this stack.
     let st = doze_desk::library::LibStack {
         key: h.key.clone(),
@@ -86,7 +82,47 @@ pub(super) fn head(
     })
 }
 
-/// Where the head's menu hangs: 8 px into the head's foot, as Go's `top: calc(100% - 8px)`.
+/// The window the whole head fits on one line in, with a stack's name of ordinary length, a status and the List's
+/// density switch.
+const ONE_LINE: f32 = 1040.;
+
+/// The ways to see the stack: the views (and the List's density before them), then the links to its file and its logs.
+fn ways(
+    t: &Tokens,
+    v: &OverviewView,
+    cx: &mut Context<OverviewView>,
+) -> (Vec<gpui::AnyElement>, Vec<gpui::AnyElement>) {
+    let mut seen = Vec::new();
+    if v.view == View::List {
+        let e = cx.entity();
+        let pick = density(t, v.density, move |d| {
+            let e = e.clone();
+            Box::new(move |_, _, cx| e.update(cx, |this, cx| this.set_density(d, cx)))
+        });
+        seen.push(pick.into_any_element());
+    }
+    seen.push(views(t, v, cx).into_any_element());
+    // Setup is the stack's file, not a way to see its services (the owner, 2026-12-14): a quiet link like All logs, on
+    // the same key (5).
+    let file = go(
+        t,
+        "doze.hcl",
+        "5",
+        titles::SETUP,
+        &crate::actions::ViewSetup,
+    );
+    // Go's key on it is L (shift-l: `e.key` "L"); ⌘L also opens All logs.
+    let logs = go(
+        t,
+        "All logs",
+        "L",
+        titles::ALL_LOGS,
+        &crate::actions::AllLogs,
+    );
+    (seen, vec![file.into_any_element(), logs.into_any_element()])
+}
+
+/// Where the head's menu hangs: 8 px into the foot of a head of one line, as Go's `top: calc(100% - 8px)`.
 const MENU_AT: f32 = 70.;
 
 /// The segmented switch: Tiles · List · Map · Grid (no "new" tag: the owner's call, the whole app is new). Setup is
@@ -193,13 +229,16 @@ fn up(
                     d.on_click(cx.listener(|this, _, _, cx| this.flip_stack(cx)))
                 }),
         )
-        .child(crate::library::menu::more(
-            t,
-            "stack-more",
-            menu,
-            |this: &mut OverviewView, _| this.menu = !this.menu,
-            cx,
-        ))
+        .child(
+            crate::library::menu::more(
+                t,
+                "stack-more",
+                menu,
+                |this: &mut OverviewView, _| this.menu = !this.menu,
+                cx,
+            )
+            .debug_selector(|| "stack-more".to_owned()),
+        )
 }
 
 /// The rest of the head's line, after the folder and the status: asleep, how long up, or stopped and when.
@@ -265,9 +304,14 @@ fn status(
     )
 }
 
+/// One line of the head.
+fn line_of() -> gpui::Div {
+    div().flex().items_center().gap(px(12.)).min_w_0()
+}
+
 /// The head's left: the stack's name, its folder, its status (an action under way, connecting) and the rest of the
 /// line (asleep, how long it is up, or stopped and when).
-fn title_row(
+fn title_line(
     t: &Tokens,
     stack: &str,
     (dir, rest): (&str, &str),
@@ -282,7 +326,7 @@ fn title_row(
     let name = div()
         .min_w(px(72.))
         .max_w(relative(0.4))
-        .flex_none()
+        .flex_shrink(1.)
         .text_size(px(ty::XL))
         .font_weight(ty::HEADING)
         .text_color(t.bright)
@@ -291,20 +335,13 @@ fn title_row(
         .text_ellipsis()
         .child(s(stack));
     let folder = div()
-        .flex_shrink(1.)
+        // It gives way first, all of it, before the name does.
+        .flex_shrink(1000.)
         .min_w_0()
         .overflow_hidden()
         .text_ellipsis()
         .whitespace_nowrap();
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(12.))
-        .px(px(28.))
-        .pt(px(22.))
-        .pb(px(18.))
-        .min_h(px(58.))
+    line_of()
         .child(name)
         .child(folder.text_color(t.dim).child(s(path)))
         .children(status)

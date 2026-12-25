@@ -55,7 +55,7 @@ impl Source {
             Some(state) => doze_desk::EngineSource::Fixed(Box::new(state)),
             None => doze_desk::EngineSource::under(&o.home),
         };
-        o.keeper = Some(std::sync::Arc::new(crate::keeper::Daemon));
+        o.keeper = Some(std::sync::Arc::new(crate::keeper::Daemon::default()));
         // The machine's files, watched: doctor, the status line's docker and About read again when theirs change.
         o.spots = Some(doze_desk::Spots {
             newest: vec![o.home.join(doze_cli::update::FILE)],
@@ -183,7 +183,13 @@ impl Source {
                 let agreed = r
                     .agreed
                     .map_or_else(String::new, |a| format!(": {}", a.join(", ")));
-                format!("{} {}{agreed}", r.op, r.db)
+                let gone: String = r
+                    .release
+                    .iter()
+                    .filter_map(|dir| std::path::Path::new(dir).file_name())
+                    .map(|n| format!(", without {}", n.display()))
+                    .collect();
+                format!("{} {}{agreed}{gone}", r.op, r.db)
             })
             .collect()
     }

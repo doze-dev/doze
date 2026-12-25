@@ -4,16 +4,18 @@
 //! happened while the window was closed, said once. What acting knows goes in too: a stack action that failed is an
 //! item until dismissed or tried again, and a stack mid-action carries its items as they were (Go's steadiness).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, SystemTime};
 
 use doze_desk::StackView;
+use doze_desk::act::Left;
 use doze_desk::attention::{
-    self as attention, Attention, Item, MachinePart, StackFacts, StackFailure, Steady, away::Away,
+    self as attention, Attention, Item, MachinePart, StackFacts, Steady, away::Away,
 };
 use gpui::{AsyncApp, Context, Entity, WeakEntity};
 
 use super::{Root, Screen};
+use crate::act::Acting;
 use crate::facts::Facts;
 
 /// How long an item waiting out its grace or its "fixed" waits before the list is built again.
@@ -40,8 +42,8 @@ pub(crate) struct Attn {
     pub(crate) parts: Option<Vec<MachinePart>>,
     /// The machine's parts Needs you was last built from: the status bar's Names part counts the same fold.
     pub(crate) machine: Vec<MachinePart>,
-    /// Acting's facts as last built from: the stacks mid-action, and each failed action's words, by stack.
-    acting: (BTreeSet<String>, BTreeMap<String, String>),
+    /// Acting's facts as last built from.
+    acting: Acting,
 }
 
 impl Attn {
@@ -60,7 +62,7 @@ impl Attn {
             timer: false,
             parts: None,
             machine: Vec::new(),
-            acting: (BTreeSet::new(), BTreeMap::new()),
+            acting: Acting::default(),
         }
     }
 
@@ -154,12 +156,16 @@ pub(crate) fn engine_items(
 
 pub(crate) fn items_now(
     stacks: &[StackView],
-    failed: &HashMap<String, StackFailure>,
+    left: &HashMap<String, Left>,
     m: &Machine,
     now: SystemTime,
 ) -> Vec<Item> {
     let mut out = Vec::new();
+    let nothing = Left::default();
     for st in stacks {
+        let left = left
+            .get(&*st.key.dir().to_string_lossy())
+            .unwrap_or(&nothing);
         let missing = doze_desk::library::missing_files(&st.dir);
         // The newest of the config's files.
         let last = crate::facts::stamp(std::path::Path::new(&st.dir));
@@ -175,7 +181,8 @@ pub(crate) fn items_now(
             .and_then(|s| doze_desk::overview::config_changed(s.what, s.saved, st.read_at(), now))
             .filter(|_| config.is_none() && !m.checking.contains(&st.dir));
         let f = StackFacts {
-            failed: failed.get(&*st.key.dir().to_string_lossy()),
+            failed: left.failed.as_ref(),
+            without: &left.without,
             config: config.as_ref(),
             missing: &missing,
             changed: changed.as_ref(),
@@ -208,11 +215,8 @@ impl Root {
             return;
         }
         self.attn.building = true;
-        let (busy, failed) = self.acting_now(cx);
-        self.attn.acting = (
-            busy.clone(),
-            failed.iter().map(|(k, f)| (k.clone(), f.said())).collect(),
-        );
+        self.attn.acting = self.acts.read(cx).now();
+        let said = self.attn.acting.1.clone();
         let stacks = self.hub.stacks();
         let now = self.hub.now();
         let home = self.hub.home().to_path_buf();
@@ -253,7 +257,7 @@ impl Root {
             repairable: doze_os::privilege::admin_supported(),
             containers: engine_items(&self.hub, self.status.docker.as_ref()),
         };
-        self.build_items(stacks, failed, machine, now, cx);
+        self.build_items(stacks, said, machine, now, cx);
     }
 
     /// Needs you's items, off the UI thread, in the grain the window reads in (`clock`): glanced at, to the minute,
@@ -261,7 +265,7 @@ impl Root {
     fn build_items(
         &mut self,
         stacks: Vec<StackView>,
-        failed: HashMap<String, StackFailure>,
+        left: HashMap<String, Left>,
         machine: Machine,
         now: SystemTime,
         cx: &mut Context<Self>,
@@ -269,9 +273,9 @@ impl Root {
         let coarse = doze_display::is_coarse();
         let job = cx.background_executor().spawn(async move {
             let (items, next) = if coarse {
-                doze_display::coarse(|| items_now(&stacks, &failed, &machine, now))
+                doze_display::coarse(|| items_now(&stacks, &left, &machine, now))
             } else {
-                (items_now(&stacks, &failed, &machine, now), None)
+                (items_now(&stacks, &left, &machine, now), None)
             };
             (items, next, stacks)
         });
@@ -304,13 +308,15 @@ impl Root {
         );
         let bell_open = self.bell_open();
         let changed = self.attn.take(a, bell_open);
-        // A failed stack action whose page is on screen: its banner says it, so no alert (the bell keeps the item).
+        // What a stack's action left to say, with its page on screen: the banner says it, so no alert (the bell keeps the item).
         // On Home, Needs you leads the page with every item, so nothing alerts over it.
         let shown = self.key().map(|k| k.dir().to_string_lossy().into_owned());
         let home = self.screen == Screen::Library;
         let before = self.attn.alerts.len();
         self.attn.alerts.retain(|it| {
-            !(home || (it.kind == "failed" && shown.as_deref() == Some(it.key.as_str())))
+            !(home
+                || (matches!(it.kind, "failed" | "without")
+                    && shown.as_deref() == Some(it.key.as_str())))
         });
         // The menu bar and the notifications read the window's list while it is open (M3).
         let busy = self.attn.acting.0.clone();
@@ -341,23 +347,10 @@ impl Root {
         }
     }
 
-    /// What acting knows now: the stacks mid-action, and the failed actions, by stack folder (Needs you's keys).
-    fn acting_now(&self, cx: &Context<Self>) -> (BTreeSet<String>, HashMap<String, StackFailure>) {
-        let a = self.acts.read(cx);
-        let dir = |k: &doze_desk::StackKey| k.dir().to_string_lossy().into_owned();
-        (
-            a.busy.keys().map(dir).collect(),
-            a.failed.iter().map(|(k, f)| (dir(k), f.clone())).collect(),
-        )
-    }
-
-    /// Acting moved: Needs you is built again only when a stack began or ended an action, or a failure came or went
+    /// Acting moved: Needs you is built again only when a stack began or ended an action, or what one left to say came or went
     /// (a toast alone changes nothing here).
     pub(crate) fn acting_moved(&mut self, cx: &mut Context<Self>) {
-        let (busy, failed) = self.acting_now(cx);
-        let said: BTreeMap<String, String> =
-            failed.iter().map(|(k, f)| (k.clone(), f.said())).collect();
-        if (busy, said) != self.attn.acting {
+        if self.acts.read(cx).now() != self.attn.acting {
             self.rebuild_attention(cx);
         }
     }

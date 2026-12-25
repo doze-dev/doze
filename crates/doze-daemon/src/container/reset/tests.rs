@@ -204,7 +204,11 @@ fn a_volume_in_use_elsewhere_or_a_container_of_another_maker_refuses_the_whole_r
     );
     let market = Elses::Stack("market".into(), Some("db".into()));
     for (foreign, refusal) in [
-        (json!({}), Refusal::NotOurs("shop-db".into())),
+        (json!({}), Refusal::Elses(Elses::NotDozes { shared: false })),
+        (
+            json!({"dev.doze.stack": "shop"}),
+            Refusal::NotOurs("shop-db".into()),
+        ),
         (labels("market", "db"), Refusal::Elses(market)),
         (
             labels("shop", "search"),

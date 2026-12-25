@@ -63,7 +63,7 @@ fn the_app_and_the_terminal_ui_fold_the_same_events_to_the_same_model() {
     engine.seq = Some(7);
     let snapshot = Snapshot {
         engine,
-        containers: d.containers.clone(),
+        containers: d.containers.iter().map(|c| c.view.clone()).collect(),
         images: d.images.clone(),
         volumes: d.volumes.clone(),
         disk: d.disk,

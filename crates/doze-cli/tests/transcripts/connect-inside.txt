@@ -1,0 +1,51 @@
+# connect to a container on a machine that has none of the client's programs: the client in the container's own image is
+# run there, on the container's own port, its password in its variables. The first of its names that the image has is
+# taken (valkey-cli, then redis-cli); what it prints comes back on the stream it was written to, and doze exits with its
+# code. An image that has none, and a container that is not there, are said with what to do.
+@ unix
+@ file project/doze.hcl container "db" {\n  image = "postgres:18"\n  port  = 5432\n}\ncontainer "cache" {\n  image = "redis:8"\n  port  = 6379\n}\ncontainer "slim" {\n  image = "pg-slim:1"\n  port  = 5432\n}\ncontainer "sql" {\n  image = "postgres:18"\n  port  = 5432\n}\ncontainer "gone" {\n  image = "postgres:18"\n  port  = 5432\n}\n
+@ daemon connect-inside
+@ engine client
+@ env PATH={sandbox}/bin
+@ no-json
+
+$ doze connect db
+exit 0
+stdout:
+|  count 
+| -------
+|      3
+stderr:
+| → db waking…
+| → the container's own psql on db · psql is not installed here
+
+$ doze connect cache
+exit 0
+stdout:
+| PONG
+stderr:
+| → cache waking…
+| → the container's own redis-cli on cache · valkey-cli is not installed here
+
+$ doze connect sql
+exit 2
+stderr:
+| → sql waking…
+| → the container's own psql on sql · psql is not installed here
+| psql: error: FATAL:  role "shop" does not exist
+| error[DZ0710]: psql exited with status 2
+|   fix: doze logs sql shows what the server said of it
+
+$ doze connect slim
+exit 1
+stderr:
+| → slim waking…
+| error[DZ0711]: there is no client for slim: no psql on PATH, and none in its container
+|   fix: install psql here, or look around in the container with doze containers exec -it bare-slim sh
+
+$ doze connect gone
+exit 4
+stderr:
+| → gone waking…
+| error[DZ0713]: No such container: bare-gone
+|   fix: doze containers ps -a

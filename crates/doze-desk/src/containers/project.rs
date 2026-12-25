@@ -4,7 +4,7 @@
 //! stopped, dependants first. Each is the engine's per-container asks, one after another. A doze stack's group has
 //! none of this: its tab and its daemon own it.
 
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::compose;
 use doze_containers_view::container::GroupKind;
 use serde::Serialize;
@@ -62,7 +62,7 @@ pub fn key(kind: &GroupKind) -> String {
 
 /// Every member of the Compose project `name`, as the engine lists them.
 #[must_use]
-pub fn members<'a>(e: &'a EngineState, name: &str) -> Vec<&'a ContainerView> {
+pub fn members<'a>(e: &'a EngineState, name: &str) -> Vec<&'a Container> {
     e.containers
         .iter()
         .filter(|c| matches!(GroupKind::of(c), GroupKind::Compose(p) if p == name))
@@ -76,7 +76,7 @@ pub fn of(e: &EngineState, name: &str) -> Option<Project> {
     if m.is_empty() {
         return None;
     }
-    let names = |cs: Vec<&ContainerView>| cs.into_iter().map(|c| c.name.clone()).collect();
+    let names = |cs: Vec<&Container>| cs.into_iter().map(|c| c.name.clone()).collect();
     Some(Project {
         name: name.to_owned(),
         awake: compose::awake_of(&m),
@@ -122,7 +122,7 @@ impl ProjectAct {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run<'a> {
     pub busy: Busy,
-    pub pressed: Vec<(&'a ContainerView, Busy)>,
+    pub pressed: Vec<(&'a Container, Busy)>,
     pub stop: Vec<String>,
     pub start: Vec<String>,
 }
@@ -131,8 +131,8 @@ pub struct Run<'a> {
 #[must_use]
 pub fn run<'a>(e: &'a EngineState, name: &str, act: ProjectAct) -> Run<'a> {
     let m = members(e, name);
-    let names = |cs: &[&ContainerView]| cs.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
-    let with = |cs: &[&'a ContainerView], b: Busy| cs.iter().map(|c| (*c, b)).collect::<Vec<_>>();
+    let names = |cs: &[&Container]| cs.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+    let with = |cs: &[&'a Container], b: Busy| cs.iter().map(|c| (*c, b)).collect::<Vec<_>>();
     match act {
         ProjectAct::StartAll => {
             let start = compose::to_start(&m);

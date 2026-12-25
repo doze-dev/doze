@@ -538,3 +538,26 @@ fn a_running_instances_condition_is_in_needs_you_beside_nothing_else() {
     assert_eq!(a.items[0].title, "events: 2 partitions are offline");
     assert_eq!(a.items[0].fixes[0].verb, "restart");
 }
+
+/// Data that is not used any more is a yellow item that shows the stack's page, and leaves without "fixed".
+#[test]
+fn unused_data_is_said_and_leaves_quietly() {
+    let st = running(json!([]));
+    let said = ["container \"db\" starts without what is in volume \"data\"".to_owned()];
+    let facts = StackFacts {
+        without: &said,
+        ..StackFacts::default()
+    };
+    let items = stack_items(&st, &facts, t0());
+    let one: Vec<&Item> = items.iter().filter(|i| i.kind == "without").collect();
+    assert_eq!(one.len(), 1);
+    assert!(!one[0].red && one[0].detail == said[0] && one[0].show.is_some());
+    let mut steady = Steady::default();
+    let none = BTreeMap::new();
+    let of = |a: &Attention| a.items.iter().filter(|i| i.kind == "without").count();
+    let stacks = [st];
+    let a = steady.step(items, &stacks, &|_| false, &none, t0());
+    assert_eq!(of(&a), 1);
+    let a = steady.step(Vec::new(), &stacks, &|_| false, &none, t0());
+    assert_eq!(of(&a), 0);
+}

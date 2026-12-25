@@ -15,7 +15,7 @@ mod picks;
 #[cfg(all(test, feature = "capture"))]
 mod tests;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
 
 use doze_desk::Hub;
@@ -290,7 +290,7 @@ fn rebuild(cx: &mut App) {
     }
     a.building = true;
     let (hub, machine) = (a.hub.clone(), a.machine.clone());
-    let (busy, failed) = acting(cx);
+    let (busy, left) = crate::act::acts(cx).map_or_else(Default::default, |a| a.read(cx).now());
     let job = cx.background_executor().spawn(async move {
         let (stacks, now) = (hub.stacks(), hub.now());
         // The machine's parts are the window's last word (doctor runs for a window only); the engine's items are
@@ -299,7 +299,7 @@ fn rebuild(cx: &mut App) {
             containers: crate::shell::attn::engine_items(&hub, None),
             ..crate::shell::attn::Machine::default()
         };
-        let mut items = crate::shell::attn::items_now(&stacks, &failed, &live, now);
+        let mut items = crate::shell::attn::items_now(&stacks, &left, &live, now);
         items.extend(machine);
         (items, stacks, now)
     });
@@ -348,24 +348,6 @@ fn took(
         })
         .detach();
     }
-}
-
-/// What acting knows now: the stacks mid-action, and the failed actions, by stack folder (Needs you's keys).
-fn acting(
-    cx: &App,
-) -> (
-    BTreeSet<String>,
-    HashMap<String, doze_desk::attention::StackFailure>,
-) {
-    let Some(acts) = crate::act::acts(cx) else {
-        return Default::default();
-    };
-    let a = acts.read(cx);
-    let dir = |k: &doze_desk::StackKey| k.dir().to_string_lossy().into_owned();
-    (
-        a.busy.keys().map(dir).collect(),
-        a.failed.iter().map(|(k, f)| (dir(k), f.clone())).collect(),
-    )
 }
 
 /// The app's [`Around`], once [`start`] made it.

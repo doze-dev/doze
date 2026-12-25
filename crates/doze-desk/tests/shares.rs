@@ -5,6 +5,7 @@
 mod common;
 
 use common::{Home, daemon, shared_script, until, wait};
+use doze_containers_view::shared::Agreed;
 use doze_control::Frame;
 use doze_control::fixture::FixtureDaemon;
 use doze_desk::{Batch, Hub, Parts, StackKey, StackView};
@@ -97,11 +98,17 @@ fn every_state_one_can_be_in_is_said() {
         ("asleep", "asleep · wakes on a connection"),
         ("waking", "waking · 5432 does not listen yet"),
         ("waiting", "waiting · for market to stop its apps"),
-        ("crashing", "crashing · its log says why"),
+        ("crashing", "crashing · exit status 1"),
         ("off", "off · turned off in Containers"),
         ("restarting", "restarting · doze is bringing it back"),
-        ("failed", "failed · its log says why"),
-        ("unavailable", "failed · not available"),
+        (
+            "failed",
+            "failed · data directory was initialized by another version",
+        ),
+        (
+            "unavailable",
+            "failed · its port 5432 on 127.0.0.1 is held by postgres (pid 812)",
+        ),
         ("unknown", "unknown · the containers engine does not say"),
         (
             "refused",
@@ -159,6 +166,86 @@ fn a_change_there_is_a_change_of_each_stack_that_shares_and_its_end_reads_restar
     });
 }
 
+/// The daemon that runs them is found as soon as a stack that shares one says something, not at the next look.
+#[test]
+fn a_stacks_word_has_its_shared_containers_daemon_looked_for() {
+    let home = Home::new();
+    let Some(s) = daemon("sh-early", shared_script("shop")) else {
+        return;
+    };
+    let owner = daemon("sh-late", shared_script("shared")).unwrap();
+    let shop = home.stack("shop-1", &s);
+    let mut o = home.options();
+    o.every = std::time::Duration::from_secs(600);
+    let hub = Hub::start(o);
+    until(&hub, &shop, "shop is live", |s| {
+        s.link.is_live() && !s.instances.is_empty()
+    });
+    assert!(hub.sharing().is_none(), "nobody runs them yet");
+    home.sharing(&owner);
+    s.push(&Frame {
+        topic: "instances".into(),
+        instances: s.status().instances,
+        ..Frame::default()
+    });
+    wait("the owner is found", || {
+        hub.sharing().is_some_and(|o| o.link.is_live())
+    });
+}
+
+/// On its way out its daemon turns it off: that is no word for one the person deletes. When the delete fails, what its
+/// daemon says stands.
+#[test]
+fn one_that_is_deleted_keeps_its_last_word_until_it_is_gone() {
+    use doze_desk::shared::{SharedAct, find};
+    for fails in [false, true] {
+        let mut script = shared_script("shared");
+        script.verb_delay = std::time::Duration::from_millis(400);
+        if fails {
+            script.fail.push(doze_control::fixture::Fail {
+                key: "remove".into(),
+                error: "it is in use".into(),
+                code: String::new(),
+            });
+        }
+        let home = Home::new();
+        let Some(d) = daemon("sh-leaves", script) else {
+            return;
+        };
+        let _key = home.sharing(&d);
+        let hub = Hub::start(home.options());
+        let look = |hub: &Hub| find(&hub.shared(), "mysql-8").map(|s| words::look(&s.words()));
+        wait("the owner is live", || look(&hub) == Some(Look::Asleep));
+        let other = hub.clone();
+        let deleting = std::thread::spawn(move || {
+            other.shared_act("shared:mysql-8", SharedAct::Delete, &Agreed::default())
+        });
+        wait("it is asked", || {
+            d.requests().iter().any(|r| r.op == "remove")
+        });
+        let mut off = d.status().instances;
+        off.retain(|v| v.name == "mysql-8");
+        for v in &mut off {
+            v.disabled = true;
+        }
+        d.push(&Frame {
+            topic: "instances".into(),
+            instances: off,
+            ..Frame::default()
+        });
+        while !deleting.is_finished() {
+            assert_eq!(look(&hub), Some(Look::Asleep));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(deleting.join().unwrap().is_err(), fails);
+        if fails {
+            wait("what its daemon says", || look(&hub) == Some(Look::Off));
+        } else {
+            wait("it is gone", || look(&hub).is_none());
+        }
+    }
+}
+
 /// What the daemon was asked, as `op target`, reads aside.
 fn asked(d: &FixtureDaemon) -> Vec<String> {
     d.requests()
@@ -187,13 +274,18 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
         SharedAct::Off,
         SharedAct::On,
     ] {
-        w.hub.shared_act("shared:valkey-9", act, &[]).unwrap();
+        w.hub
+            .shared_act("shared:valkey-9", act, &Agreed::default())
+            .unwrap();
     }
     for (key, act) in [
         ("shared:valkey-9", SharedAct::Reset),
         ("shared:mysql-8", SharedAct::Delete),
     ] {
-        let agreed = w.hub.shared_reset_plan(key).unwrap().agreed();
+        let agreed = Agreed {
+            loses: w.hub.shared_reset_plan(key).unwrap().agreed(),
+            lets_go: Vec::new(),
+        };
         w.hub.shared_act(key, act, &agreed).unwrap();
     }
     assert_eq!(
@@ -215,7 +307,7 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
     });
     let e = w
         .hub
-        .shared_act("mysql-9", SharedAct::Sleep, &[])
+        .shared_act("mysql-9", SharedAct::Sleep, &Agreed::default())
         .unwrap_err();
     assert!(e.to_string().contains("nothing was sent"), "{e}");
 }
@@ -240,7 +332,7 @@ fn a_reset_says_what_it_did() {
             .is_some_and(|s| s.link.is_live() && !s.instances.is_empty())
     });
     let did = hub
-        .shared_act("shared:analytics", SharedAct::Reset, &[])
+        .shared_act("shared:analytics", SharedAct::Reset, &Agreed::default())
         .unwrap();
     assert_eq!(
         did.as_deref(),
@@ -270,6 +362,7 @@ fn what_a_restart_touches_of_the_shared_ones_is_read_from_the_plan() {
                 dir: "/code/market".into(),
             }],
             settings: vec!["memory".into()],
+            unseen: Vec::new(),
         },
     }];
     let Some(d) = daemon("sh-turn", s) else {

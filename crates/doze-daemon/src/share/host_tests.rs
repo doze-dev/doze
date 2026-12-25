@@ -4,6 +4,7 @@
 
 use crate::names::Zone;
 use crate::share::fake::{SECRET, Shared, daemon, daemon_with, echoes, folder, settings};
+use crate::share::host::AGAIN;
 use crate::share::store::Users;
 use doze_bind::Addressing;
 use doze_control::{Op, ShareAsk, fault};
@@ -235,6 +236,60 @@ async fn settings_change_when_nobody_else_uses_it_or_a_person_agreed() {
     s.end().await;
 }
 
+/// Somebody came after the question was asked, so it is asked again, and nothing was changed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_does_not_cover_who_joined_after_the_question() {
+    let s = daemon(&folder("since")).await;
+    s.ready("db", "shop").await;
+    let asked = |agreed, change, image| ShareAsk {
+        settings: settings(image, s.port),
+        change,
+        agreed,
+        ..s.ask("db", "blog")
+    };
+    let shown = s.call(Op::ShareJoin, asked(None, false, "echo:2")).await;
+    let shown = shown.share.unwrap().differs;
+    s.ready("db", "wiki").await;
+    let record = s.record();
+    let r = s.call(Op::ShareJoin, asked(shown, true, "echo:2")).await;
+    assert_eq!(r.code, fault::DIFFERS);
+    let now = r.share.unwrap().differs.unwrap();
+    assert_eq!(now.projects, [s.project("shop"), s.project("wiki")]);
+    assert_eq!(s.record(), record);
+    let r = s
+        .call(Op::ShareJoin, asked(Some(now), true, "echo:2"))
+        .await;
+    assert!(r.ok, "{}", r.error);
+    assert!(s.record().contains("echo:2"));
+    s.end().await;
+}
+
+/// A volume of another name: the refusal and the check say that what is in the old one is not seen any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_names_the_volumes_it_loses_sight_of() {
+    let s = daemon(&folder("sight")).await;
+    s.ready("db", "shop").await;
+    let mut ask = s.ask("db", "shop");
+    ask.settings["container"]["volumes"][0]["name"] = "store".into();
+    ask.check = true;
+    let alone = s.call(Op::ShareJoin, ask.clone()).await.share.unwrap();
+    s.ready("db", "blog").await;
+    let r = s.call(Op::ShareJoin, ask).await;
+    let differs = r.share.unwrap().differs.unwrap();
+    for unseen in [alone.unseen, differs.unseen] {
+        let [one] = unseen.as_slice() else {
+            panic!("{unseen:?}");
+        };
+        assert_eq!(
+            (one.volume.as_str(), one.name.as_str(), one.path.as_str()),
+            ("shared.db.data", "data", "/data")
+        );
+    }
+    let kept = s.call(Op::ShareJoin, s.ask("db", "blog")).await;
+    assert!(kept.share.unwrap().unseen.is_empty());
+    s.end().await;
+}
+
 /// New settings that cannot be run leave the container as it was.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_change_that_fails_is_taken_back() {
@@ -300,6 +355,65 @@ async fn a_port_that_projects_were_told_is_never_changed() {
     assert_eq!(s.names(), ["db", "other"]);
     assert_eq!(s.ready("db", "shop").await, at);
     assert!(echoes(&at).await);
+    s.end().await;
+}
+
+/// Who has the port is looked up once, however often it is tried by itself, and again when somebody asks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_holds_a_port_is_looked_up_once_and_for_whoever_asks() {
+    let s = daemon(&folder("holder")).await;
+    let at = s.ready("db", "shop").await;
+    let dir = s.stopped().await;
+    let stranger = std::net::TcpListener::bind(&at).unwrap();
+    let s = daemon(&dir).await;
+    let looked = || {
+        let host = s.d.inner.host.as_ref().unwrap();
+        crate::lock(&host.held).get("db").map(|h| h.looked)
+    };
+    let first = looked().unwrap();
+    let still = || ShareAsk {
+        settings: serde_json::Value::Null,
+        ..s.ask("db", "shop")
+    };
+    // By itself it was tried by now, and a project looked whether it is there again.
+    tokio::time::sleep(AGAIN + Duration::from_millis(500)).await;
+    assert!(!s.call(Op::ShareJoin, still()).await.ok);
+    assert_eq!(looked(), Some(first));
+    assert!(!s.call(Op::ShareReady, still()).await.ok);
+    let second = looked().unwrap();
+    assert!(second > first);
+    // A crowd is told one answer.
+    for _ in 0..5 {
+        assert!(!s.call(Op::ShareReady, still()).await.ok);
+    }
+    assert_eq!(looked(), Some(second));
+    // Free again, it is there for whoever asks, however long the next try by itself would be.
+    drop(stranger);
+    assert_eq!(s.ready("db", "shop").await, at);
+    assert_eq!(looked(), None);
+    s.end().await;
+}
+
+/// The only project that uses it may move it; with another one it stays where that one was told it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn its_only_project_can_move_it() {
+    let mut s = daemon(&folder("moves")).await;
+    let port = |at: &str| at.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
+    let first = s.ready("db", "shop").await;
+    s.port = doze_engine::ports::free_port().unwrap();
+    let second = s.ready("db", "shop").await;
+    assert_eq!(port(&second), s.port);
+    assert!(echoes(&second).await && !echoes(&first).await);
+    s.ready("db", "blog").await;
+    let stays = s.port;
+    s.port = doze_engine::ports::free_port().unwrap();
+    let ask = ShareAsk {
+        change: true,
+        ..s.ask("db", "shop")
+    };
+    let r = s.call(Op::ShareReady, ask).await;
+    assert_eq!(port(&r.share.unwrap().address), stays);
+    assert!(echoes(&second).await);
     s.end().await;
 }
 

@@ -5,7 +5,10 @@
 
 use crate::diag::{Diagnostic, ids};
 use crate::stack::{READ_TIMEOUT as READ, daemon_error};
-use doze_containers_cli::{SharedAct, SharedContainer, StackVerb};
+use doze_containers_cli::{
+    Agreed, Container, SharedAct, SharedContainer, StackVerb, Told, Unwritten, here, put_down,
+    stack_of,
+};
 use doze_control::{
     Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
     Snapshot, Subscription, Topic, Verb, shared,
@@ -27,6 +30,35 @@ pub(crate) fn open(home: &Path, timeout: Duration) -> Result<Option<Connection>,
         Ok(conn) => Ok(Some(conn)),
         Err(Error::Connect(_)) => Ok(None),
         Err(e) => Err(daemon_error(&e, None)),
+    }
+}
+
+/// Fills in what that daemon says of its containers among `all`: the port it serves each on, while it answers, and which
+/// it put down.
+pub(crate) fn tell(home: &Path, all: &mut [Container]) {
+    let live = open(home, READ).ok().flatten();
+    let live = live.and_then(|conn| conn.snapshot().ok());
+    let answers = live.is_some();
+    let Some(said) = live.or_else(|| read(home)) else {
+        return;
+    };
+    for c in all {
+        let Some((_, name)) = stack_of(c).filter(|(s, _)| s == doze_projects::shared::NAME) else {
+            continue;
+        };
+        let Some(v) = shared::container(&said.instances, &name) else {
+            continue;
+        };
+        c.told = told(c, v, answers);
+    }
+}
+
+/// What `v`, of that daemon or of the record it left, says of the engine's `c`. A record serves no port.
+fn told(c: &Container, v: &InstanceView, answers: bool) -> Told {
+    let asleep = doze_control::words::look(v) == doze_display::Look::Asleep;
+    Told {
+        port: answers.then(|| here(&v.address)).flatten(),
+        rests: asleep && put_down(c) == Some(true),
     }
 }
 
@@ -217,6 +249,7 @@ fn container(v: &InstanceView) -> SharedContainer {
     SharedContainer {
         name: v.name.clone(),
         projects: projects(&v.used_by),
+        unwritten: v.used_by.iter().filter_map(unwritten).collect(),
         connections: u64::try_from(v.conns).unwrap_or(0),
         asleep: doze_control::words::look(v) == doze_display::Look::Asleep,
         trouble: if crate::cmd::status::awake(&v.state) {
@@ -225,6 +258,13 @@ fn container(v: &InstanceView) -> SharedContainer {
             doze_display::first_line(&v.last_error).to_owned()
         },
     }
+}
+
+fn unwritten(p: &ShareProject) -> Option<Unwritten> {
+    Some(Unwritten {
+        said: doze_projects::shared::no_file(&p.name, &p.dir)?,
+        dir: p.dir.clone(),
+    })
 }
 
 /// The projects by name, with the folder of each whose name another has too.
@@ -243,7 +283,7 @@ pub(crate) fn act(
     home: &Path,
     exe: Option<PathBuf>,
     name: &str,
-    (act, agreed): (SharedAct, &[String]),
+    (act, agreed): (SharedAct, &Agreed),
 ) -> Result<String, Diagnostic> {
     // It put them all to sleep as it stopped. After a crash one may still be awake, and it is the one to look.
     if act == SharedAct::Sleep
@@ -278,7 +318,7 @@ pub(crate) fn verb(
             });
         }
     };
-    act(home, exe, name, (does, &[])).map(drop)
+    act(home, exe, name, (does, &Agreed::default())).map(drop)
 }
 
 fn to_daemon<T>(
@@ -331,17 +371,22 @@ pub(crate) fn reset_plan(
     .map_err(|e| daemon_error(&e, None))
 }
 
-/// `agreed`: the names a person agreed to lose. Nothing else is deleted with its data.
-fn ask(conn: &Connection, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Error> {
+/// `agreed`: what a person said yes to. Nothing else is deleted with its data, and no other project is let go of.
+fn ask(conn: &Connection, name: &str, act: SharedAct, agreed: &Agreed) -> Result<String, Error> {
     let done = match act {
         SharedAct::Sleep => conn.run_verb(Verb::Sleep, name),
         SharedAct::Restart => conn.run_verb(Verb::Restart, name),
         SharedAct::Off => conn.run_verb(Verb::Off, name),
         SharedAct::On => conn.run_verb(Verb::On, name),
-        SharedAct::Reset => conn.reset(name, Some(agreed.to_vec())).map(drop),
+        SharedAct::Reset => conn.reset(name, Some(agreed.loses.clone())).map(drop),
         // It alone knows whether it had volumes, which stay.
-        SharedAct::Remove => return conn.remove(name, false),
-        SharedAct::Delete => conn.remove_all(name, agreed.to_vec()),
+        SharedAct::Remove => {
+            return conn.remove_and_let_go(name, None, agreed.lets_go.clone());
+        }
+        SharedAct::Delete => {
+            let (loses, lets_go) = (agreed.loses.clone(), agreed.lets_go.clone());
+            conn.remove_and_let_go(name, Some(loses), lets_go).map(drop)
+        }
     };
     done.map(|()| String::new())
 }
@@ -385,6 +430,34 @@ mod tests {
         }
         assert!(no_pin(&views, &names(&["db"])).is_err());
         assert!(no_pin(&views, &names(&["api"])).is_ok());
+    }
+
+    #[test]
+    fn one_that_was_put_down_reads_asleep_and_one_that_ended_by_itself_does_not() {
+        use doze_containers_view::{container as said, ending};
+        let v = InstanceView {
+            address: "127.0.0.1:28918".into(),
+            state: "reaped".into(),
+            ..view("postgres-18", "")
+        };
+        let made: doze_containers_client::control::ContainerView = serde_json::from_value(serde_json::json!({
+            "id": "", "name": "shared.postgres-18", "image": "postgres:18", "created_ms": 0, "phase": "exited",
+            "image_digest": format!("sha256:{}", "0".repeat(64)), "exit_code": 0, "stopped_by": "doze",
+            "request": {}, "sleep": {"rule": "never"}
+        }))
+        .unwrap();
+        let mut c = Container::from(made);
+        c.told = told(&c, &v, false);
+        assert_eq!(
+            (said::state(&c), said::docker_state(c.phase)),
+            ("asleep", "exited")
+        );
+        assert_eq!(c.told.port, None, "nobody serves it now");
+        assert_eq!(told(&c, &v, true).port, Some(28918));
+        c.stopped_by = None;
+        c.exit_code = Some(1);
+        c.told = told(&c, &v, false);
+        assert_eq!(ending::state(&c), "exited (1)");
     }
 
     #[test]

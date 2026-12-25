@@ -1,9 +1,9 @@
 //! The live view against a real engine: runs made by hand, never by the gates or CI (they need a running
-//! `doze-containersd` under a throwaway home; nothing here starts or stops one).
+//! `doze-containerd` under a throwaway home; nothing here starts or stops one).
 use super::{Top, frame, until};
 use std::time::{Duration, Instant};
 
-/// The live view against a real engine: `DOZE_TOP_REAL_HOME=<home of a running doze-containersd>
+/// The live view against a real engine: `DOZE_TOP_REAL_HOME=<home of a running doze-containerd>
 /// DOZE_TOP_FRAMES=<file> cargo test -p doze-cli --test containers_top real -- --ignored`. It opens the view,
 /// keeps each screen as it stood, presses `w` (the person choosing to wake; without the engine's kernel that
 /// fails, honestly), reads the engine's log and the engine screen, and leaves. `DOZE_TOP_REAL_KEYS` replaces the

@@ -102,14 +102,21 @@ async fn it_says_what_the_daemon_says_and_writes_nothing() {
     let before = files(&dir);
     for (ask, said) in asks.iter().zip(said) {
         let settings = ask.settings(port);
-        let told = in_folder(&dir, &ask.project, ask.name, settings.as_ref()).unwrap();
+        let told = in_folder(
+            &dir.join("home"),
+            &dir,
+            &ask.project,
+            ask.name,
+            settings.as_ref(),
+        )
+        .unwrap();
         assert_eq!(plain(told), said, "{} {:?}", ask.name, ask.image);
     }
     assert_eq!(files(&dir), before);
     // Its port is another program's now.
     let _held = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     let shop = &asks[0];
-    let told = in_folder(&dir, &shop.project, "db", None).unwrap();
+    let told = in_folder(&dir.join("home"), &dir, &shop.project, "db", None).unwrap();
     let (why, _) = plain(told).unwrap_err();
     assert!(
         why.contains(&format!("(pid {})", std::process::id())),
@@ -126,7 +133,7 @@ fn a_daemon_is_asked_when_there_is_one_and_a_broken_record_is_said() {
         dir: std::env::temp_dir().to_string_lossy().into_owned(),
     };
     let wants: SharedSettings = serde_json::from_value(settings("db:1", 5000)).unwrap();
-    let ask = || in_folder(&dir, &project, "db", Some(&wants));
+    let ask = || in_folder(&dir.join("home"), &dir, &project, "db", Some(&wants));
     // Nothing ever ran here, and nothing is made.
     assert!(matches!(ask(), Some(Ok(ShareAnswer::Given(_)))));
     assert!(!dir.exists());
@@ -191,6 +198,8 @@ async fn they_are_listed_as_the_daemon_lists_them() {
             assert_eq!(v.state, state, "{}", v.name);
             assert_eq!(v.last_error.is_empty(), v.name != "bad");
             assert_eq!(v.run, "echo:1");
+            // Nobody listens for it. What cannot be used says that instead.
+            assert_eq!((v.unserved, live.unserved), (v.name != "bad", false));
         }
         assert_eq!(list.instances[1].address, at);
         assert!(!format!("{list:?}").contains(SECRET));

@@ -100,6 +100,10 @@ pub struct Request {
     /// Rust daemon, additive. The `share.` ops: which shared container, and who asks; `subscribe`: whose stream it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub share: Option<super::share::ShareAsk>,
+    /// Rust daemon, additive. `remove` of a shared container: the folders of the projects that a person let go of, none of
+    /// which has a doze.hcl. One that has it again by then is a reason to refuse, as any other project that uses it is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub release: Vec<String>,
     /// Rust daemon, additive. `share.stop`: the doze that asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build: Option<super::frame::Build>,

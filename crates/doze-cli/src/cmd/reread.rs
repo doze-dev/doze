@@ -58,7 +58,7 @@ pub(crate) fn restart(
 ) -> Result<Restarted, Diagnostic> {
     judge(ctx, stack)?;
     let cfg = stack.loader.shape(&stack.project)?;
-    shares::judge(ctx, &cfg, false, UNTOUCHED)?;
+    shares::judge(ctx, &cfg, None, UNTOUCHED)?;
     let snap = stack::snapshot(&conn)?;
     let awake: Vec<String> = snap
         .instances

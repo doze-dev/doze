@@ -5,7 +5,8 @@
 use crate::model::{Filter, Model};
 use crate::msg::{Cmd, Key};
 use crate::update::PAGE;
-use doze_containers_client::control::{ContainerView, DiskReclaimView, VmPhase};
+use doze_containers_client::control::{DiskReclaimView, VmPhase};
+use doze_containers_view::Container;
 use doze_containers_view::machine;
 
 use doze_containers_view::shelf::{self, ImageLine, VolumeLine};
@@ -133,7 +134,7 @@ impl Model {
 
     /// The container the details screen is about.
     #[must_use]
-    pub fn detailed(&self) -> Option<&ContainerView> {
+    pub fn detailed(&self) -> Option<&Container> {
         match &self.screen {
             Screen::Details { id, .. } => self.containers.iter().find(|c| c.id == *id),
             _ => None,
@@ -334,7 +335,7 @@ fn on_details(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) {
     ) {
         if key == Key::Esc {
             m.screen = Screen::Details {
-                id: c.id,
+                id: c.id.clone(),
                 pane: Pane::Facts,
                 down: 0,
             };

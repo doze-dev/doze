@@ -4,7 +4,8 @@
 //! every surface reads them from its view as it reads a module's.
 
 use crate::Labels;
-use crate::view::ClientTemplate;
+use crate::container::name_of;
+use crate::view::{ClientTemplate, Inside};
 use doze_config::Instance;
 use doze_module_proto::msg::hints::ClientCommand;
 use doze_runspec::known::Client;
@@ -25,6 +26,26 @@ pub(crate) fn say(l: &mut Labels, i: &Instance, address: &str) {
     }
     l.url_shown = i.url_shown(address).unwrap_or_default();
     (l.url, l.own_url) = (url, true);
+}
+
+/// Says where the client of `i`, when it is a container with one, is found in the containers engine: the container of
+/// the stack `stack`, or the shared one it uses, which is another daemon's. Its image most often has the client in the
+/// version that fits.
+pub(crate) fn from_inside(l: &mut Labels, i: &Instance, stack: &str) {
+    let Some(t) = l.connect.as_mut() else {
+        return;
+    };
+    let port = |i: &Instance| i.container().map(|c| c.port);
+    let (container, port) = match i.shared() {
+        Some(s) => {
+            let own = s.settings.instance(&s.name).ok();
+            let name = name_of(doze_projects::shared::NAME, &s.name);
+            (name, own.as_ref().and_then(port))
+        }
+        None => (name_of(stack, &i.name), port(i)),
+    };
+    let port = port.filter(|p| *p > 0);
+    t.inside = port.map(|port| Inside { container, port });
 }
 
 /// The variable a block's `url` is given under: its name in capitals with `_URL` (`db` → `DB_URL`, `app-cache` →
@@ -73,6 +94,7 @@ fn client(url: &str) -> Option<ClientTemplate> {
             .chain(asked)
             .map(|(k, v)| (k.to_owned(), v))
             .collect(),
+        inside: None,
     })
 }
 

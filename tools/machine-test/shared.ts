@@ -107,7 +107,7 @@ async function main(a: Exclude<typeof args, string>): Promise<number> {
     signals = await Signals.build(work, [world.doze, world.old]);
     Object.assign(world.env, signals.env);
   }
-  const [pa, pb, pc, pd, pe, pf] = (await freePorts(6)) as [number, number, number, number, number, number];
+  const [pa, pb, pc, pd, pe, pf, pg] = (await freePorts(7)) as [number, number, number, number, number, number, number];
   world.add("alpha", pa, { shared: IMAGE.eighteen });
   world.add("beta", pb, { shared: IMAGE.eighteen });
   world.add("gamma", pc, { shared: IMAGE.eighteen, as: ANALYTICS });
@@ -115,6 +115,7 @@ async function main(a: Exclude<typeof args, string>): Promise<number> {
   world.add("bare", pd, { shared: IMAGE.eighteen, as: "unnamed", bare: true });
   world.add("lone", pe, { own: pe + 1000, bare: true });
   world.add("twin", pf, { shared: IMAGE.eighteen, as: "twins", twice: true });
+  world.add("swap", pg, { shared: IMAGE.eighteen, as: "swap-0" });
   for (const [i, name] of names.entries()) {
     const step = STEPS[name];
     if (!step) continue;

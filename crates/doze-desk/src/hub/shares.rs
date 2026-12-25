@@ -19,10 +19,11 @@ impl Inner {
 
     /// That daemon as last seen; while it does not run, what the record has (`hub::keeper`), as one that does not.
     pub(super) fn owner(&self) -> Option<StackView> {
-        match self.stacks.get(self.owner_key.as_ref()?) {
-            Some(s) => Some(running_view(s, &|k| self.acting.contains(k))),
-            None => self.owner_on_record(),
-        }
+        let said = match self.stacks.get(self.owner_key.as_ref()?) {
+            Some(s) => running_view(s, &|k| self.acting.contains(k)),
+            None => self.owner_on_record()?,
+        };
+        Some(self.with_last_words(said))
     }
 }
 
@@ -41,6 +42,13 @@ pub(super) fn folded(mut view: StackView, owner: Option<&StackView>) -> StackVie
 }
 
 impl Hub {
+    /// Whether that daemon is found already.
+    pub(super) fn follows_owner(&self) -> bool {
+        let inner = lock(&self.shared.inner);
+        let key = inner.owner_key.as_ref();
+        key.is_some_and(|k| inner.stacks.contains_key(k))
+    }
+
     /// doze's own daemon for the shared containers, as a view of its containers, journal and meters; while it does
     /// not run, of what the record has of them (`running` is false then). It is in no list of stacks.
     #[must_use]

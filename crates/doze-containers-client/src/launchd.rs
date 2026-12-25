@@ -1,25 +1,26 @@
-//! The engine as a per-user launchd job on macOS: launchd holds the engine's socket and starts `doze-containersd`
+//! The engine as a per-user launchd job on macOS: launchd holds the engine's socket and starts `doze-containerd`
 //! on the first connection, so nothing of the engine runs until something connects, and the daemon may exit when
 //! idle.
 //!
 //! Pure: the job's names and its plist. Installing it (the plans, carrying them out) is `doze-containers-cli`'s,
 //! the one installer both front doors share (`dzc install`, `doze containers install`); taking the socket launchd
-//! holds is the engine's (`doze-containersd --launchd`). Both take the names from here, so the job one writes is
+//! holds is the engine's (`doze-containerd --launchd`). Both take the names from here, so the job one writes is
 //! the job the other reads (`docs/port/containers/PACKAGING.md` in doze-dev/doze-containers, section 4).
 
 use std::path::{Path, PathBuf};
 
 use crate::dirs::{CONTROL_SOCKET, DOCKER_SOCKET, Dirs, fnv1a};
 
+mod daemon;
 #[cfg(test)]
 mod tests;
+
+pub use daemon::{DAEMON, DAEMON_BEFORE, daemon_in};
 
 /// The job's label for Doze's default home (`~/.doze`). Another home has [`label_for`]'s.
 pub const LABEL: &str = "dev.doze.containers";
 /// The name of the job's one `Sockets` entry: what the daemon asks launchd for.
 pub const SOCKET_NAME: &str = "Listener";
-/// The daemon's file name in an engine copy.
-pub const DAEMON: &str = "doze-containersd";
 
 /// The job's label for `home`: [`LABEL`] for the default home (`<user_home>/.doze`), else [`LABEL`] with a hash
 /// of the home after it, so that a test's or a second home's engine never takes the person's job. The hash is
@@ -62,17 +63,18 @@ pub struct Job {
 
 impl Job {
     /// The engine's job for `home` (Doze's home), run from the engine copy in `engine` (the versioned directory
-    /// `doze containers install` made: the daemon, the helper, the kernel, the initramfs and their manifest).
-    /// `tmp` is the per-user temporary directory, for a run directory whose socket path would be too long under
-    /// the home. The run directory is passed to the daemon outright, so that the path launchd listens on and the
-    /// one the daemon believes in are one whatever `TMPDIR` launchd gives it.
+    /// `doze containers install` made: the daemon, under the name that copy has it by, the helper, the kernel,
+    /// the initramfs and their manifest). `tmp` is the per-user temporary directory, for a run directory whose
+    /// socket path would be too long under the home. The run directory is passed to the daemon outright, so
+    /// that the path launchd listens on and the one the daemon believes in are one whatever `TMPDIR` launchd
+    /// gives it.
     #[must_use]
     pub fn engine(home: &Path, user_home: &Path, tmp: &Path, engine: &Path) -> Self {
         let dirs = Dirs::under(home, tmp);
         let text = |path: &Path| path.display().to_string();
         Self {
             label: label_for(home, user_home),
-            program: engine.join(DAEMON),
+            program: daemon_in(engine),
             arguments: vec![
                 "--launchd".to_owned(),
                 "--home".to_owned(),

@@ -56,7 +56,7 @@ impl Room {
 
     /// The room of the container `c` (`None`: no such container): a doze stack's own asleep one is woken by its stack.
     #[must_use]
-    pub fn of_container(c: Option<&doze_containers_client::control::ContainerView>) -> Room {
+    pub fn of_container(c: Option<&doze_containers_view::Container>) -> Room {
         match Room::of(c.map(|c| c.phase)) {
             Room::Asleep
                 if c.is_some_and(|c| doze_containers_view::verbs::stack_of(c).is_some()) =>

@@ -19,6 +19,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+/// The release that is written down of a person's own file, which no later `install` takes for a published one.
+const LOCAL: &str = "local";
 /// The most `SHA256SUMS` may be.
 const SUMS_LIMIT: u64 = 1 << 20;
 /// The most an engine's release file may be.
@@ -44,11 +46,13 @@ pub(super) fn present(x: &Run<'_, '_>) -> Present {
                 .map(|v| (Pm::Rpm, v))
         });
     let lib = x.io.host.system_file(&plan::lib(PREFIX));
-    let script = lib.join("doze-containersd").exists().then(|| {
-        std::fs::read_to_string(lib.join("RELEASE"))
-            .map(|s| s.trim().to_owned())
-            .unwrap_or_default()
-    });
+    let script = doze_containers_client::launchd::daemon_in(&lib)
+        .exists()
+        .then(|| {
+            std::fs::read_to_string(lib.join("RELEASE"))
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default()
+        });
     let enabled = ask(x, "systemctl", &["is-enabled", "doze-containers.socket"]).is_some();
     Present {
         package,
@@ -56,6 +60,25 @@ pub(super) fn present(x: &Run<'_, '_>) -> Present {
         enabled,
         uninstaller: lib.join("uninstall.sh").exists(),
     }
+}
+
+/// The version of the release file `file`, a person's own (`--from`), as the file itself says it.
+fn version_in(
+    ask: impl Fn(&str, &[&str]) -> Option<String>,
+    kind: &Kind,
+    file: &Path,
+) -> Option<String> {
+    let file = file.to_str()?;
+    let said = match kind {
+        // Its `VERSION` is the commit it was built from.
+        Kind::Tarball => ask("tar", &["-xzOf", file, "doze-containers/manifest.json"])
+            .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+            .and_then(|m| Some(m.get("engine")?.as_str()?.to_owned())),
+        Kind::Package(Pm::Deb) => ask("dpkg-deb", &["-f", file, "Version"]),
+        Kind::Package(Pm::Rpm) => ask("rpm", &["-qp", "--qf", "%{VERSION}", file]),
+    }?;
+    let said = plan::upstream(said.trim());
+    (!said.is_empty()).then(|| said.to_owned())
 }
 
 /// The package manager that owns this program, if one does.
@@ -160,7 +183,7 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
         return Err(not_linux(x, "install"));
     }
     let pin = pinned(x);
-    let version = pin.as_ref().map_or(x.io.version, |p| p.version.as_str());
+    let pinned = pin.as_ref().map_or(x.io.version, |p| p.version.as_str());
     let now = present(x);
     let from_name = a
         .from
@@ -169,10 +192,15 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
         .map(|n| n.to_string_lossy().into_owned());
     let kind = decide(&now, owner(x), from_name.as_deref(), x.inv)?;
     let user = person(x).filter(|u| !in_group(x, u));
-    let current = now.version().is_some_and(|v| plan::upstream(v) == version) && now.enabled;
+    let current = now.version().is_some_and(|v| plan::upstream(v) == pinned) && now.enabled;
     if current && a.from.is_none() {
-        return group_only(x, a, version, user);
+        return group_only(x, a, pinned, user);
     }
+    // What a file is, it says itself; one that does not is a local build.
+    let own = a.from.as_deref().map(|file| {
+        version_in(|p, args| ask(x, p, args), &kind, file).unwrap_or_else(|| LOCAL.to_owned())
+    });
+    let version = own.as_deref().unwrap_or(pinned);
     let (file, sha, shown_from) = match &a.from {
         Some(path) => {
             let bytes = std::fs::read(path).map_err(|e| {
@@ -189,7 +217,7 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
         json!({"version": version, "kind": kind_word(&kind), "from": shown_from, "sha256": sha,
             "addsToGroup": user, "did": did, "dryRun": a.dry_run})
     };
-    let release = if a.from.is_some() { "local" } else { version };
+    let release = if a.from.is_some() { LOCAL } else { version };
     let script = plan::install_script(
         &kind,
         &file.display().to_string(),

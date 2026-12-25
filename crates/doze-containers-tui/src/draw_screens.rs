@@ -7,7 +7,7 @@ use crate::draw_panel;
 use crate::model::Model;
 use crate::paint::Ink;
 use crate::screens::{Ask, Screen};
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::logs::crumbs;
 use doze_containers_view::machine;
 use doze_containers_view::page::About;
@@ -367,7 +367,7 @@ pub(crate) fn folded(text: &str, width: usize) -> Vec<String> {
 }
 
 /// `c` as Inspect shows it: its secrets masked until `v` asks for them.
-fn shown_env(m: &Model, c: &ContainerView) -> Vec<String> {
+fn shown_env(m: &Model, c: &Container) -> Vec<String> {
     if c.request.env.is_empty() {
         return details::env(c);
     }
@@ -382,7 +382,7 @@ fn shown_env(m: &Model, c: &ContainerView) -> Vec<String> {
 }
 
 /// Whether `c` was made with anything that is hidden until asked.
-pub(crate) fn has_secrets(c: &ContainerView) -> bool {
+pub(crate) fn has_secrets(c: &Container) -> bool {
     doze_containers_view::details::details(c, None)
         .env
         .iter()
@@ -406,7 +406,7 @@ pub(crate) fn whole(line: &Line, room: usize) -> Vec<Line> {
 }
 
 /// The facts pane: how it stands, why it stopped, and what is said of it.
-fn facts_lines(m: &Model, c: &ContainerView, width: usize) -> Vec<Line> {
+fn facts_lines(m: &Model, c: &Container, width: usize) -> Vec<Line> {
     let d = details_of(m, c);
     let room = width.saturating_sub(2);
     let indented = |l: Line| Line::of(" ").then(l);
@@ -438,7 +438,7 @@ fn facts_lines(m: &Model, c: &ContainerView, width: usize) -> Vec<Line> {
 }
 
 /// Every line of `pane` in `width` columns.
-fn pane_lines(m: &Model, c: &ContainerView, pane: Pane, width: usize) -> Vec<Line> {
+fn pane_lines(m: &Model, c: &Container, pane: Pane, width: usize) -> Vec<Line> {
     let text: Vec<String> = match pane {
         Pane::Facts => return facts_lines(m, c, width),
         // The files pane draws itself ([`crate::draw_files`]) and scrolls by its own state.
@@ -449,7 +449,7 @@ fn pane_lines(m: &Model, c: &ContainerView, pane: Pane, width: usize) -> Vec<Lin
             if !c.request.env.is_empty() {
                 c.request.env = shown_env(m, &c);
             }
-            let json = serde_json::to_string_pretty(&c).unwrap_or_default();
+            let json = serde_json::to_string_pretty(&c.view).unwrap_or_default();
             json.lines().map(str::to_owned).collect()
         }
     };
@@ -482,7 +482,7 @@ pub(crate) fn most_down(m: &Model) -> usize {
 }
 
 /// What is said of `c`: the details screen's words, which the home screen's panel says too.
-pub(crate) fn details_of(m: &Model, c: &ContainerView) -> details::Details {
+pub(crate) fn details_of(m: &Model, c: &Container) -> details::Details {
     let about = About {
         containers: &m.containers,
         engine: m.engine.as_ref(),
@@ -583,7 +583,7 @@ fn gone(m: &Model, pen: &mut Pen<'_>) {
 }
 
 /// One pane of the details screen, from line `down`, saying how much is above and below.
-fn pane_body(m: &Model, c: &ContainerView, pane: Pane, down: usize, pen: &mut Pen<'_>) {
+fn pane_body(m: &Model, c: &Container, pane: Pane, down: usize, pen: &mut Pen<'_>) {
     let lines = pane_lines(m, c, pane, usize::from(pen.area.width));
     let rows = pane_rows(lines.len(), pen.area.height);
     let down = down.min(lines.len().saturating_sub(rows));
@@ -622,7 +622,7 @@ pub(crate) fn draw(m: &Model, pen: &mut Pen<'_>) {
 }
 
 /// Why the container on the details screen stopped, as lines, when it failed: from the lines read of its log.
-pub(crate) fn why_lines(m: &Model, c: &ContainerView) -> Vec<Line> {
+pub(crate) fn why_lines(m: &Model, c: &Container) -> Vec<Line> {
     let read = m.why.as_ref().filter(|(id, _)| *id == c.id);
     let lines = read.map(|(_, l)| l.as_slice()).unwrap_or_default();
     let facts = doze_containers_view::why::Facts {

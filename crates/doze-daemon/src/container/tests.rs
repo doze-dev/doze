@@ -274,8 +274,9 @@ fn no_engine_is_said_with_where_it_was_looked_for() {
     let w = want(&s.0, BLOCK);
     let at = s.0.join("run").join("engine.sock");
     let e = ensure(&at, &w, &record(&s.0), &Default::default()).unwrap_err();
+    assert!(e.contains(&at.display().to_string()), "{e}");
     assert!(
-        e.contains("the containers engine does not answer at"),
+        e.contains("no containers engine answers") && e.contains("doze containers install"),
         "{e}"
     );
 }
@@ -291,6 +292,7 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         dir: PathBuf::new(),
         place: Default::default(),
         agreed: Default::default(),
+        making: Default::default(),
         work: Default::default(),
         volumes: Default::default(),
         says_within: std::time::Duration::from_secs(1),
@@ -298,6 +300,7 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         first: record(&s.0),
         ready: Default::default(),
         seen: Default::default(),
+        uses_ended: Default::default(),
     };
     let fronted = p.planned(&Prepared {
         id: "i".into(),
@@ -338,6 +341,7 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
             dir: PathBuf::new(),
             place: Default::default(),
             agreed: Default::default(),
+            making: Default::default(),
             work: Default::default(),
             volumes: Default::default(),
             says_within: std::time::Duration::from_secs(1),
@@ -345,6 +349,7 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
             first: record(&s.0),
             ready: Default::default(),
             seen: Default::default(),
+            uses_ended: Default::default(),
         }
     };
     let install = home.join("containers/engine/state.json");

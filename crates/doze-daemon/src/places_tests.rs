@@ -54,6 +54,7 @@ fn shared(name: &str) -> String {
 fn each_way_the_data_can_move_is_said_with_what_is_kept() {
     let w = World::new("each");
     let (first, other) = (shared("postgres-18"), shared("analytics"));
+    crate::share::record(&w.0.join("home"), "postgres-18");
     assert!(
         w.said(&first).is_empty(),
         "it never ran: nothing is left behind"
@@ -103,4 +104,15 @@ fn a_stack_of_an_older_doze_had_containers_of_its_own() {
     ctl::write_record(&w.run(), &w.cfg(OWN)).unwrap();
     assert_eq!(w.said(&shared("postgres-18")).len(), 1);
     assert!(w.said(OWN).is_empty());
+}
+
+/// The project was refused the shared container, or it was deleted: nothing of the block is in it, and nothing is asked.
+#[test]
+fn nothing_is_left_behind_in_a_shared_container_that_never_was() {
+    let w = World::new("never");
+    accept(&w.run(), &w.cfg(&shared("postgres-18"))).unwrap();
+    assert!(w.said(OWN).is_empty());
+    assert!(w.said(&shared("analytics")).is_empty());
+    crate::share::record(&w.0.join("home"), "postgres-18");
+    assert_eq!(w.said(OWN).len(), 1);
 }

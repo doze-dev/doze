@@ -84,7 +84,7 @@ fn a_folder_that_cannot_be_looked_at_may_be_there() {
 fn a_disk_that_is_not_plugged_in_is_not_a_project_that_is_gone() {
     let there =
         |dirs: &'static [&'static str]| move |p: &Path| dirs.iter().any(|d| Path::new(d) == p);
-    let cases: [(&str, &'static [&'static str], bool); 9] = [
+    let cases: [(&str, &'static [&'static str], bool); 12] = [
         ("/Volumes/Work/shop", &["/", "/Volumes"], true),
         (
             "/Volumes/Work/shop",
@@ -99,6 +99,20 @@ fn a_disk_that_is_not_plugged_in_is_not_a_project_that_is_gone() {
             &["/", "/run", "/run/media", "/run/media/ann"],
             true,
         ),
+        // Made anew at each start of the machine, with the first disk.
+        ("/run/media/ann/work/shop", &["/", "/run"], true),
+        (
+            "/run/media/ann/work/shop",
+            &[
+                "/",
+                "/run",
+                "/run/media",
+                "/run/media/ann",
+                "/run/media/ann/work",
+            ],
+            false,
+        ),
+        ("/run/shop", &["/", "/run"], false),
         ("/home/ann/shop", &["/", "/home", "/home/ann"], false),
         ("/home/ann/code/shop", &["/", "/home"], false),
         ("/home/ann/shop", &[], true),

@@ -6,7 +6,7 @@ use doze_runspec::{HostPort, PortMapping, Protocol};
 const NOW: u64 = 1_796_374_800_000;
 const MB: u64 = 1 << 20;
 
-fn publish(c: &mut ContainerView, host: u16) {
+fn publish(c: &mut Container, host: u16) {
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: HostPort::Fixed(host),
@@ -15,7 +15,7 @@ fn publish(c: &mut ContainerView, host: u16) {
     });
 }
 
-fn blog(name: &str, phase: ContainerPhase, port: u16, mem: u64) -> ContainerView {
+fn blog(name: &str, phase: ContainerPhase, port: u16, mem: u64) -> Container {
     let mut c = container(name, phase);
     crate::container::tests::compose(&mut c, "blog");
     c.request
@@ -31,7 +31,7 @@ fn blog(name: &str, phase: ContainerPhase, port: u16, mem: u64) -> ContainerView
 }
 
 /// Storyboard app-01: blog (two awake, one asleep), happy_kare on its own, and market's container left to market.
-fn day() -> Vec<ContainerView> {
+fn day() -> Vec<Container> {
     let mut kare = container("happy_kare", ContainerPhase::Running);
     kare.memory_bytes = Some(9 * MB);
     kare.started_ms = Some(NOW - 2 * 60_000);
@@ -94,7 +94,7 @@ fn a_compose_project_and_a_lone_container_each_read_as_a_stacks_row_does() {
 /// Storyboard app-04: late evening, everything asleep.
 #[test]
 fn a_project_that_sleeps_says_what_it_held_and_that_use_wakes_it() {
-    let all: Vec<ContainerView> = [("blog-web-1", 118), ("blog-api-1", 60)]
+    let all: Vec<Container> = [("blog-web-1", 118), ("blog-api-1", 60)]
         .iter()
         .map(|(name, mb)| blog(name, ContainerPhase::Asleep, 3000, mb * MB))
         .collect();

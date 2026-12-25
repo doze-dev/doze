@@ -13,8 +13,10 @@
 //! - `absent.rs`: one of the record that cannot be here: seen all the same, and tried again.
 //! - `answer.rs`: the control socket's `share.` ops.
 //! - `reached.rs`: where a project is told to reach one: its name, or a port on 127.0.0.1.
+//! - `unseen.rs`: which of its data one would lose sight of with other settings.
 //! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
+//! - `login.rs`: it makes room for one that may open the containers engine's socket, when it may not.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
 //! - `unused.rs`: it ends by itself, when nobody used them for a while.
 //! - `words.rs`: every sentence about them.
@@ -32,8 +34,10 @@
 mod absent;
 mod again;
 mod answer;
+#[cfg(all(test, unix))]
+mod change_tests;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 mod fresh;
 mod gone;
 mod hidden;
@@ -42,18 +46,21 @@ mod judge;
 mod kept;
 mod leave;
 mod listed;
+mod login;
 mod maker;
 mod moved;
 mod on_disk;
 mod planner;
-mod project;
+pub(crate) mod project;
 mod reached;
 mod renewed;
 mod shares;
 #[cfg(all(test, unix))]
 mod stand_in;
 mod store;
+mod surroundings;
 mod told;
+mod unseen;
 mod unused;
 mod users;
 mod using;
@@ -61,20 +68,34 @@ mod words;
 
 pub(crate) use again::watch;
 pub(crate) use answer::{answer, connected};
+#[cfg(test)]
+pub(crate) use fake::record;
 pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
-pub(crate) use host::{Host, bring_all};
+pub(crate) use host::Host;
 pub(crate) use leave::{LEAVING, stop};
-pub use on_disk::{OnDisk, judge_on_disk, list_on_disk};
+pub(crate) use on_disk::on_record;
+
+pub use on_disk::{OnDisk, events_on_disk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
+pub(crate) use surroundings::passed;
 pub(crate) use told::Told;
+pub use told::{owed_goodbye, say_goodbye};
+pub(crate) use unseen::in_words as unseen_in_words;
 pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};
 pub(crate) use words::in_its_words;
 
 use doze_config::Config;
 use doze_control::{Op, Request, Response};
 use std::path::{Path, PathBuf};
+
+/// Before the daemon `d` answers anybody: every container it has for others is here, and those its project uses no more are
+/// let go of.
+pub(crate) async fn begin(d: &crate::Daemon, hidden: &Hidden, told: &Told) {
+    host::bring_all(d).await;
+    told.settle(hidden).await;
+}
 
 /// `op` on the shared container `req` names, when it is done otherwise than on any stack's; `None`: it is not.
 pub(crate) async fn of_its_own(d: &crate::Daemon, op: Op, req: &Request) -> Option<Response> {

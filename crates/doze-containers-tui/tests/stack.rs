@@ -478,3 +478,46 @@ fn a_sample_that_reorders_the_members_reads_no_log_again_and_keeps_the_selection
     assert_eq!(reads(&run), before, "the members' logs were read again");
     assert_eq!(picked(&run), on, "the selection moved to another service");
 }
+
+/// The engine does not know where a stack's container is served with names off: its doze is asked, when the list is read and
+/// when one of its containers moves, and what it says is on the row.
+#[test]
+fn a_stacks_doze_is_asked_where_its_containers_are_served() {
+    let more = json!({"owner": {"kind": "doze-stack", "stack": "shop", "block": "db"}});
+    let mut db = container("shop-db", "running", &[], more);
+    db.request
+        .labels
+        .insert("dev.doze.port".into(), "5432".into());
+    let mut run = Run::new();
+    run.model.fronted = false;
+    run.send(Msg::Snapshot(Box::new(
+        doze_containers_view::fold::Snapshot {
+            engine: awake(),
+            containers: vec![db.clone()],
+            images: Vec::new(),
+            volumes: Vec::new(),
+            disk: None,
+            reclaimable: None,
+        },
+    )));
+    assert_eq!(run.asked, [Cmd::Tell]);
+    assert!(!run.asked[0].wakes());
+    assert!(
+        !run.text(140, 20).contains("localhost"),
+        "the container's own port is not this machine's"
+    );
+    let told = doze_containers_view::Told {
+        port: Some(28_918),
+        rests: false,
+    };
+    run.send(Msg::Told(vec![(id("shop-db"), told)]));
+    assert!(run.text(140, 20).contains("localhost:28918"));
+    // Its figures move: nobody is asked. It stops: its doze may have ended.
+    run.asked.clear();
+    db.wakes = 3;
+    run.send(event(EventKind::Container(Box::new(db.clone()))));
+    assert_eq!(run.asked, []);
+    db.phase = doze_containers_client::control::ContainerPhase::Exited;
+    run.send(event(EventKind::Container(Box::new(db))));
+    assert_eq!(run.asked, [Cmd::Tell]);
+}

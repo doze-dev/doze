@@ -48,6 +48,15 @@ pub struct Lint {
     /// With --to-start: as after `doze up --change-shared`; changes nothing itself
     #[arg(long, requires = "to_start")]
     pub change_shared: bool,
+    /// The same, for what this list says and no more
+    #[arg(
+        long,
+        value_name = "JSON",
+        hide = true,
+        requires = "to_start",
+        conflicts_with = "change_shared"
+    )]
+    pub change_shared_as: Option<String>,
 }
 
 #[derive(Debug, Args)]

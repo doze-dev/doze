@@ -247,6 +247,7 @@ pub fn in_use(v: &Instance) -> Option<String> {
         .filter_map(|h| match h {
             Holder::Dependant(name) => Some(Cow::Borrowed(name.as_str())),
             Holder::Connections(n) => Some(Cow::Owned(format!("{n} connection(s)"))),
+            Holder::Session(by) => Some(Cow::Borrowed(by.as_str())),
             Holder::Pin | Holder::Other => None,
         })
         .collect();

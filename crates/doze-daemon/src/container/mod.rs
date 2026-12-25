@@ -20,11 +20,16 @@ pub mod engine;
 #[path = "engine_off.rs"]
 pub mod engine;
 pub mod first_start;
+#[cfg(unix)]
+mod follow;
+#[cfg(all(test, unix))]
+mod follow_tests;
 pub mod for_modules;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod kept;
 #[cfg(all(test, unix))]
 mod kept_tests;
+pub mod let_go;
 mod list;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod made_for;
@@ -32,6 +37,13 @@ mod made_for;
 mod namesake;
 #[cfg(all(test, unix))]
 mod namesake_start_tests;
+#[cfg(unix)]
+mod output;
+#[cfg(all(test, unix))]
+mod output_tests;
+pub(crate) mod pulling;
+#[cfg(all(test, unix))]
+mod pulling_tests;
 #[cfg(unix)]
 mod ready;
 #[cfg(all(test, unix))]
@@ -56,9 +68,15 @@ mod reset_run;
 #[cfg(all(test, unix))]
 mod reset_steps_tests;
 #[cfg(all(test, unix))]
+mod reset_stopped_tests;
+#[cfg(all(test, unix))]
 pub(crate) mod reset_tests;
 #[cfg(all(test, unix))]
 mod reset_travel_tests;
+#[cfg(unix)]
+mod rest;
+#[cfg(all(test, unix))]
+mod rest_tests;
 #[cfg(unix)]
 pub mod run;
 #[cfg(not(unix))]
@@ -74,6 +92,10 @@ pub mod truth;
 mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
+#[cfg(unix)]
+mod unseen;
+#[cfg(all(test, unix))]
+mod unseen_tests;
 pub mod usage;
 
 use crate::reset_note::Place;
@@ -87,6 +109,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
 pub use list::Containers;
+pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
 pub use settle::{keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
@@ -136,8 +159,18 @@ const STOP_WAIT_MS: u32 = 120_000;
 /// hold the name, and every later reset of it, for good.
 const SAYS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// Where the engine that has the containers of the doze home `home` answers: the rule every program of doze's goes by.
+pub(crate) fn engine_socket(home: &std::path::Path) -> PathBuf {
+    let test = doze_os::guard::kept_from_the_machine();
+    doze_containers_client::place::Place::here(home, test).socket()
+}
+
+/// How long the engine may take to say which volumes a container has, before a person is asked about them.
+const SAYS_UNSEEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// What this daemon knows of the volumes a block names, by name.
 #[derive(Debug, Default)]
+#[cfg_attr(not(unix), allow(dead_code))]
 pub struct Volumes {
     /// Those it made: empty until the container runs (`reset::never_ran`).
     made: BTreeSet<String>,
@@ -169,8 +202,9 @@ pub struct ContainerPlanner {
     place: Place,
     /// This program, which runs the container's process.
     program: PathBuf,
-    /// Held for as long as its container is being made, or its data deleted: an image can take minutes to pull, so only a
-    /// thread that may block waits for it.
+    /// Held while its image is pulled and its container made; a wait for it takes no thread (`pulling.rs`).
+    making: Arc<tokio::sync::Mutex<pulling::Failed>>,
+    /// Held while its container is made, or its data deleted: only a thread that may block waits for it.
     work: Arc<Mutex<()>>,
     /// What [`engine::ensure`] found or made, once it has. Held for a moment at a time.
     ready: Arc<Mutex<Option<engine::Prepared>>>,
@@ -180,6 +214,9 @@ pub struct ContainerPlanner {
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
     /// it is not): the one awake or asleep the stack says of it (`truth::shown`), and what is said of a late one.
     seen: Arc<watch::Sender<truth::Heard>>,
+    /// Moves each time a use of it in the engine may have ended (`rest.rs`).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    uses_ended: Arc<watch::Sender<u64>>,
     /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
     agreed: Arc<Mutex<Vec<String>>>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
@@ -193,16 +230,18 @@ impl ContainerPlanner {
         let c: &Container = i.container()?;
         Some(Self {
             want: Want::new(cfg, i, c),
-            socket: engine::socket(std::path::Path::new(&cfg.home)),
+            socket: engine_socket(std::path::Path::new(&cfg.home)),
             home: PathBuf::from(&cfg.home),
             dir: PathBuf::from(&cfg.dir),
             place: Place::declared(cfg),
             program,
+            making: Arc::default(),
             work: Arc::default(),
             ready: Arc::default(),
             volumes: Arc::default(),
             first: first_start::FirstStart::of(cfg, &i.name),
             seen: Arc::new(watch::Sender::default()),
+            uses_ended: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
             says_within: SAYS_WITHIN,
         })
@@ -245,17 +284,16 @@ impl ContainerPlanner {
         })
     }
 
-    /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls only ask whether it is still
-    /// there: one that a person deleted is made again.
+    /// Makes the container ready (blocking). Once it is, later calls only ask whether it is still there: one that a person
+    /// deleted is made again. Its image is there by now (`make_ready`), and is pulled here only when it was deleted
+    /// in between.
     pub fn prepare(&self) -> Result<engine::Prepared, String> {
         // First, so that no thread waits for a reset under way: there are few, and one can take long.
         if let Some(why) = self.half_reset() {
             return Err(why);
         }
         let _held = crate::lock(&self.work);
-        if let Some(p) = self.prepared()
-            && !engine::is_gone(&self.socket, &p.id)
-        {
+        if let Some(p) = self.made() {
             return Ok(p);
         }
         // Again: a reset may have had the work until now, and not finished.
@@ -268,13 +306,49 @@ impl ContainerPlanner {
         Ok(p)
     }
 
-    /// The container gone from the engine, its volumes left (blocking). It waits for one that is being made ready, which
-    /// would come after it otherwise.
-    pub fn remove_there(&self) -> Result<(), String> {
+    /// The container that was made ready, when the engine has it still (blocking).
+    fn made(&self) -> Option<engine::Prepared> {
+        self.prepared()
+            .filter(|p| !engine::is_gone(&self.socket, &p.id))
+    }
+
+    /// The container gone from the engine, its volumes left for the next one, and which they are (blocking). It waits for one
+    /// that is being made ready, which would come after it otherwise.
+    pub fn remove_there(&self) -> Result<Vec<String>, String> {
         let _held = crate::lock(&self.work);
-        engine::remove(&self.socket, &self.want.container)?;
+        let stay = engine::remove(&self.socket, &self.want, self.first.folder())?;
         *crate::lock(&self.ready) = None;
-        Ok(())
+        Ok(stay)
+    }
+
+    /// Its image in the engine, pulled when it is missing (blocking, for minutes). It takes no turn, says at once that nothing
+    /// is missing, and may run twice at once.
+    ///
+    /// # Errors
+    /// Why the image cannot be had.
+    pub fn provide(&self) -> Result<(), String> {
+        match self.uninstalled() {
+            Some(why) => Err(why),
+            None => engine::provide(&self.socket, &self.want),
+        }
+    }
+
+    /// Its volumes in the engine, made when missing (blocking).
+    pub(crate) fn provide_volumes(&self) -> Result<(), String> {
+        let _held = crate::lock(&self.work);
+        engine::provide_volumes(&self.socket, &self.want, &self.first, &self.volumes)
+    }
+
+    /// The volumes of the container that is there now which one of this block would not mount; `None` when there is no
+    /// container (blocking, for a moment).
+    ///
+    /// # Errors
+    /// The engine does not say.
+    pub(crate) fn unseen(&self) -> Result<Option<Vec<doze_config::Unseen>>, String> {
+        match self.uninstalled() {
+            Some(why) => Err(why),
+            None => engine::unseen(&self.socket, &self.want, SAYS_UNSEEN_WITHIN),
+        }
     }
 
     /// The container as it was made ready; `None`: not yet. It never waits.
@@ -296,6 +370,12 @@ impl ContainerPlanner {
                 self.want.block
             ),
         })
+    }
+
+    fn blocked_now(&self) -> Option<String> {
+        self.uninstalled()
+            .or_else(|| self.half_reset())
+            .or_else(|| self.taken())
     }
 
     fn planned(&self, p: &engine::Prepared) -> Planned {
@@ -354,23 +434,23 @@ impl Planner for ContainerPlanner {
     /// is left of its data is not data to start on) and another project or block that has its container: failed with
     /// why, never counted as a failure in a row.
     fn blocked(&self) -> Option<String> {
-        self.uninstalled()
-            .or_else(|| self.half_reset())
-            .or_else(|| self.taken())
+        self.blocked_now()
     }
 
     fn plan<'a>(&'a self, _ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {
         Box::pin(async move {
-            let me = self.clone();
-            let p = tokio::task::spawn_blocking(move || me.prepare())
-                .await
-                .map_err(|e| e.to_string())??;
+            let p = self.make_ready().await?;
             Ok(self.planned(&p))
         })
     }
 
     #[cfg(unix)]
     fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {
+        Some(self)
+    }
+
+    #[cfg(unix)]
+    fn rest(&self) -> Option<&dyn doze_engine::rest::Rest> {
         Some(self)
     }
 
@@ -390,14 +470,32 @@ impl Planner for ContainerPlanner {
 pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
     for p in all.iter().filter(|p| p.half_reset().is_none()) {
         let p = p.clone();
-        tokio::task::spawn_blocking(move || {
-            if let Err(e) = p.prepare() {
-                {
-                    crate::say::say(format_args!("container {}: {e}", p.want.block));
-                }
+        tokio::spawn(async move {
+            if let Err(e) = p.make_ready().await {
+                crate::say::say(format_args!("container {}: {e}", p.want.block));
             }
         });
     }
+}
+
+/// The containers of `cfg` that lose sight of volumes when they are made again as doze.hcl has them now, each as a person
+/// names it. The engine is asked, for a moment; one that does not answer says nothing. The shared ones are another daemon's.
+#[must_use]
+pub fn unseen_by(cfg: &Config) -> Vec<(String, Vec<doze_config::Unseen>)> {
+    let mut out = Vec::new();
+    let own = |i: &&Instance| i.enabled && i.shared().is_none();
+    for i in cfg.instances.iter().filter(own) {
+        let Some(p) = ContainerPlanner::new(cfg, i, PathBuf::new()) else {
+            continue;
+        };
+        match p.unseen() {
+            Ok(Some(all)) if !all.is_empty() => out.push((i.title(), all)),
+            Ok(_) => {}
+            // Nor will it say more of the next.
+            Err(_) => break,
+        }
+    }
+    out
 }
 
 impl crate::Daemon {

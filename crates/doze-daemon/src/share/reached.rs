@@ -49,7 +49,7 @@ pub(super) async fn by(
     at.map_err(|why| words::no_port(name, &project.name, &why).into())
 }
 
-/// What [`by`] would say; nothing is changed. Empty when it would listen at a port that nobody was told yet.
+/// What [`by`] would say, and whether that is a port nobody was told yet, which is empty here; nothing is changed.
 ///
 /// # Errors
 /// As [`by`]'s.
@@ -58,13 +58,13 @@ pub(super) async fn would_be(
     shares: &Shares,
     ask: &ShareAsk,
     project: &ShareProject,
-) -> Result<String, Refused> {
+) -> Result<(String, bool), Refused> {
     let Some(l) = d.label(&ask.name) else {
-        return Ok(String::new());
+        return Ok((String::new(), false));
     };
     Ok(match needs_port(d, shares, ask, project, &l).await {
-        true => l.localhost,
-        false => at_name(&l),
+        true => (l.localhost.clone(), l.localhost.is_empty()),
+        false => (at_name(&l), false),
     })
 }
 

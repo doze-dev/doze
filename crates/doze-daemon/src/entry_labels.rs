@@ -17,13 +17,15 @@ pub(super) fn labels(
     grants: &BTreeMap<String, Grant>,
     uses: &crate::share::Uses,
 ) -> BTreeMap<String, Labels> {
+    let stack = cfg.stack();
     cfg.instances
         .iter()
         .map(|i| {
-            let l = match uses.get(&i.name) {
+            let mut l = match uses.get(&i.name) {
                 Some(share) => shared_label(i, cat, share.address()),
                 None => label(i, cat, grants.get(&i.name)),
             };
+            crate::own_url::from_inside(&mut l, i, &stack);
             (i.name.clone(), l)
         })
         .collect()
@@ -44,6 +46,7 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
         endpoint: doze_config::instance_addr(i, cat).unwrap_or_default(),
         domain: host,
         paused: !i.enabled,
+        given_names: i.command().map(names_of).unwrap_or_default(),
         ..Labels::default()
     };
     if named && let Some(first) = i.domains.first() {
@@ -84,6 +87,12 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
     (l.kind, l.has_console) = kind_and_console(i.kind(), described);
     l.open = crate::address::open_of(i.kind(), &l, main);
     l
+}
+
+/// The `.doze` names a program on this machine is started with.
+fn names_of(c: &doze_config::model::Command) -> Vec<String> {
+    let env = c.env.values().map(String::as_str);
+    doze_control::given::names_in(env.chain([c.run.as_str()]))
 }
 
 /// What the config says about `i`, a container another daemon runs, for this stack that was told `address` for it: as it

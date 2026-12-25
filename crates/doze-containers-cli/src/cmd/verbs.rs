@@ -8,12 +8,13 @@ use super::stacked::{self, Turned};
 use super::wait::{self, NOTICEABLE, millis};
 use crate::args::{Names, PullArgs, RmArgs, StopArgs};
 use crate::out::{Done, Outcome};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Images, Inspected, Pulled, Verbed};
 use doze_containers_client::control::{
-    Answer, ContainerPhase, ContainerView, EventKind, ImageView, Op, PullProgress, VmPhase,
+    Answer, ContainerPhase, EventKind, ImageView, Op, PullProgress, VmPhase,
 };
 use doze_containers_client::{ErrorCode, Fault};
+use doze_containers_view::Container;
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
 use doze_containers_view::shared::SharedAct;
@@ -31,19 +32,15 @@ pub(crate) fn refused(f: &Fault, name: &str, inv: &Invocation) -> Problem {
     }
 }
 
-pub(crate) fn container_of(a: Answer, op: &str) -> Result<ContainerView, Problem> {
+pub(crate) fn container_of(a: Answer, op: &str) -> Result<Container, Problem> {
     match a {
-        Answer::Container(c) => Ok(*c),
+        Answer::Container(c) => Ok((*c).into()),
         _ => Err(problem::unexpected(op)),
     }
 }
 
 /// One container, as the engine keeps it (never wakes anything).
-pub(crate) fn find(
-    conn: &mut Conn,
-    name: &str,
-    inv: &Invocation,
-) -> Result<ContainerView, Problem> {
+pub(crate) fn find(conn: &mut Conn, name: &str, inv: &Invocation) -> Result<Container, Problem> {
     let op = Op::ContainerInspect {
         container: name.to_owned(),
     };
@@ -77,7 +74,8 @@ impl Each {
             self.fronted = super::open::front_door_held(x);
         }
         match r {
-            Ok((a, notes)) => {
+            Ok((mut a, notes)) => {
+                super::tell(x, &mut a.view);
                 self.acted.push(a);
                 self.notes.extend(notes);
             }
@@ -141,7 +139,7 @@ pub(crate) fn start(x: &mut Run<'_, '_>, n: &Names) -> Outcome {
     if let Some(done) = super::shared::named(x, SharedAct::On, &n.names) {
         return done;
     }
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut each = Each::new();
     for name in &n.names {
         let r = start_one(x, &place, name);
@@ -196,7 +194,7 @@ pub(crate) fn stop(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     if let Some(done) = super::shared::named(x, SharedAct::Off, names) {
         return done;
     }
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in names {
@@ -212,7 +210,7 @@ pub(crate) fn restart(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     if let Some(done) = super::shared::named(x, SharedAct::Restart, names) {
         return done;
     }
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut each = Each::new();
     for name in names {
         let host = x.io.host;
@@ -239,7 +237,7 @@ pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
     if let Some(done) = super::shared::named(x, act, &r.names) {
         return done;
     }
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
     for name in &r.names {
@@ -307,7 +305,7 @@ pub(crate) fn pull_image(
 
 /// `pull IMAGE`.
 pub(crate) fn pull(x: &mut Run<'_, '_>, a: &PullArgs) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let image = pull_image(x, &mut conn, &a.image)?;
     Ok(Done::ok(Pulled(image)))
@@ -315,7 +313,7 @@ pub(crate) fn pull(x: &mut Run<'_, '_>, a: &PullArgs) -> Outcome {
 
 /// `images`: never wakes anything.
 pub(crate) fn images(x: &mut Run<'_, '_>) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let items = match conn.call(Op::ImageList)? {
         Answer::Images(i) => i,
@@ -329,7 +327,7 @@ pub(crate) fn images(x: &mut Run<'_, '_>) -> Outcome {
 
 /// `inspect NAME…`: never wakes anything.
 pub(crate) fn inspect(x: &mut Run<'_, '_>, names: &[String]) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let mut all = Vec::new();
     for name in names {

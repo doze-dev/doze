@@ -1,7 +1,8 @@
 //! The Containers tab (storyboard app-06 to app-09): its side list, the containers by group as List rows, the
 //! images and volumes, the engine's page, and one container's page as the cards a service's page has.
 
-use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_client::control::{ContainerPhase, VmPhase};
+use doze_containers_view::Container;
 use doze_containers_view::machine::{self, DiskPart, Memory, Warm, WarmControl};
 use doze_containers_view::shelf::{self, ImageLine, VolumeLine};
 use doze_containers_view::{Invocation, Os, Tone, commands, container, ending, list, page, wake};
@@ -98,7 +99,7 @@ pub struct ListPage {
 }
 
 /// A row's look: its mark, and the state word alone (`stopped`, `crashed`, not the code: the row has no room).
-fn look(c: &ContainerView, tone: Tone, glyph: &'static str) -> Look {
+fn look(c: &Container, tone: Tone, glyph: &'static str) -> Look {
     Look {
         word: ending::word(c),
         glyph,
@@ -106,7 +107,7 @@ fn look(c: &ContainerView, tone: Tone, glyph: &'static str) -> Look {
     }
 }
 
-fn row(r: &list::ListRow, c: &ContainerView) -> Row {
+fn row(r: &list::ListRow, c: &Container) -> Row {
     let trouble = r.row.tone == Tone::Bad;
     Row {
         name: r.row.name.clone(),

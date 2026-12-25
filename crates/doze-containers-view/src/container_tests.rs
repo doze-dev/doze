@@ -7,8 +7,8 @@ use doze_runspec::{ContainerRequest, PortMapping, Protocol};
 const NOW: u64 = 1_796_374_800_000;
 
 /// A container in `phase`, started 41 minutes before [`NOW`].
-pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
-    ContainerView {
+pub(crate) fn container(name: &str, phase: ContainerPhase) -> Container {
+    Container::from(doze_containers_proto::control::ContainerView {
         owner: Default::default(),
         id: format!("{name:0<64}"),
         name: name.to_owned(),
@@ -39,10 +39,10 @@ pub(crate) fn container(name: &str, phase: ContainerPhase) -> ContainerView {
         listening: None,
         loopback_only: None,
         ready: None,
-    }
+    })
 }
 
-fn publish(c: &mut ContainerView, host: u16, inside: u16) {
+fn publish(c: &mut Container, host: u16, inside: u16) {
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: HostPort::Fixed(host),
@@ -93,7 +93,7 @@ fn readiness_is_said_in_the_word_the_mark_and_the_reason() {
         });
         c
     };
-    let said = |c: &ContainerView| {
+    let said = |c: &Container| {
         (
             state(c),
             mark(c).glyph,
@@ -122,7 +122,7 @@ fn readiness_is_said_in_the_word_the_mark_and_the_reason() {
     }
 }
 
-fn pg_asleep() -> ContainerView {
+fn pg_asleep() -> Container {
     let mut pg = container("pg", ContainerPhase::Asleep);
     pg.image = "postgres:17".into();
     pg.slept_at_ms = Some(NOW - 125 * 60_000);
@@ -253,7 +253,7 @@ fn every_phase_has_its_word_mark_and_dockers_word() {
 /// published host port; never a mapping, never a port the engine picked.
 #[test]
 fn the_address_is_the_name_when_there_is_one_and_never_a_mapping() {
-    let address = |c: &ContainerView| Row::of(c, NOW, true).address;
+    let address = |c: &Container| Row::of(c, NOW, true).address;
     let mut c = container("web", ContainerPhase::Running);
     assert_eq!(address(&c), "-");
     c.request.ports.push(PortMapping {
@@ -460,21 +460,21 @@ fn the_project_cell_tells_a_stack_from_a_compose_project() {
     crate::container::tests::compose(&mut blog, "blog");
     let mut mail = container("post-mail", ContainerPhase::Asleep);
     crate::container::tests::stack(&mut mail, "post");
-    let cell = |c: &ContainerView| Row::of(c, NOW, true).cells()[7].plain();
+    let cell = |c: &Container| Row::of(c, NOW, true).cells()[7].plain();
     assert_eq!(cell(&own), "-");
     assert_eq!(cell(&blog), "blog · compose");
     assert_eq!(cell(&mail), "post · stack");
 }
 
 /// Makes `c` a container of the doze stack `stack`, as the stack daemon labels it and the engine then says it.
-pub(crate) fn stack(c: &mut ContainerView, stack: &str) {
+pub(crate) fn stack(c: &mut Container, stack: &str) {
     use doze_containers_proto::labels;
     c.request.labels.insert(labels::STACK.into(), stack.into());
     c.owner = doze_containers_proto::control::Owner::of(&c.request.labels);
 }
 
 /// Makes `c` a container of the Compose project `project`, as Compose labels it and the engine then says it.
-pub(crate) fn compose(c: &mut ContainerView, project: &str) {
+pub(crate) fn compose(c: &mut Container, project: &str) {
     use doze_containers_proto::labels;
     c.request.labels.remove(labels::STACK);
     c.request
@@ -484,7 +484,7 @@ pub(crate) fn compose(c: &mut ContainerView, project: &str) {
 }
 
 /// Gives `c` the block of its stack's `doze.hcl` it was made from.
-pub(crate) fn block(c: &mut ContainerView, block: &str) {
+pub(crate) fn block(c: &mut Container, block: &str) {
     use doze_containers_proto::labels;
     c.request.labels.insert(labels::BLOCK.into(), block.into());
     c.owner = doze_containers_proto::control::Owner::of(&c.request.labels);

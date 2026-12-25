@@ -11,11 +11,13 @@ mod check;
 mod run;
 mod shared;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-use doze_desk::act::{Busy, Cli, Dialog, Failure, Notices, Preflight, StackAction, StartSheet};
+use doze_desk::act::{
+    Busy, Cli, Dialog, Failure, Left, Notices, Preflight, StackAction, StartSheet,
+};
 use doze_desk::{Hub, StackKey};
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
 
@@ -70,6 +72,8 @@ pub(crate) struct Acts {
     pub(crate) begun: HashMap<StackKey, (Instant, Vec<String>)>,
     /// The last stack action that did not work, by stack, until dismissed.
     pub(crate) failed: HashMap<StackKey, Failure>,
+    /// The data each stack's containers start without since its last up from here, until put away or up again.
+    pub(crate) without: HashMap<StackKey, Vec<String>>,
     /// Services with a verb in flight.
     pub(crate) doing: HashMap<(StackKey, String), doze_control::Verb>,
     /// The Recent popover is open.
@@ -78,6 +82,9 @@ pub(crate) struct Acts {
     pub(crate) writing: Option<(PathBuf, String)>,
     expiry: Option<Task<()>>,
 }
+
+/// The stacks mid-action, and what the last action of each left to say ([`Acts::now`]).
+pub(crate) type Acting = (BTreeSet<String>, HashMap<String, Left>);
 
 impl EventEmitter<ActsEvent> for Acts {}
 
@@ -115,6 +122,7 @@ pub(crate) fn ensure(hub: &Hub, mode: &crate::facts::Mode, cx: &mut App) -> Enti
         busy: HashMap::new(),
         begun: HashMap::new(),
         failed: HashMap::new(),
+        without: HashMap::new(),
         doing: HashMap::new(),
         recent: false,
         writing: None,
@@ -247,6 +255,26 @@ impl Acts {
         if self.failed.remove(key).is_some() {
             cx.notify();
         }
+    }
+
+    /// Puts away what a stack's containers start without.
+    pub(crate) fn dismiss_without(&mut self, key: &StackKey, cx: &mut Context<Self>) {
+        if self.without.remove(key).is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The stacks mid-action, and what the last action of each left to say, by stack folder (Needs you's keys).
+    pub(crate) fn now(&self) -> Acting {
+        let dir = |k: &StackKey| k.dir().to_string_lossy().into_owned();
+        let mut left: HashMap<String, Left> = HashMap::new();
+        for (k, f) in &self.failed {
+            left.entry(dir(k)).or_default().failed = Some(f.clone());
+        }
+        for (k, w) in &self.without {
+            left.entry(dir(k)).or_default().without.clone_from(w);
+        }
+        (self.busy.keys().map(dir).collect(), left)
     }
 
     /// The start sheet for a stopped stack.

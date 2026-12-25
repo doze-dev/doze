@@ -35,6 +35,9 @@ pub enum ErrorCode {
     Conflict,
     /// The thing is already as asked (already started, already stopped). Not a failure to most callers.
     Unchanged,
+    /// It was asked for only if nothing uses the thing, and something does (`container.sleep` with `if_unused`); the
+    /// message says what. Sent only to a client that asked so, since one from before it cannot read it.
+    InUse,
     /// The engine does not do this, and says so instead of pretending.
     Unsupported,
     /// The VM, or a service, could not be started. Nothing was retried.

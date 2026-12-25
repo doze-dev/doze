@@ -16,8 +16,8 @@ use crate::widgets::{Mono as _, switch};
 /// The state word in its tone, and why (or, while an ask is under way, what it is doing, in the cool tone and
 /// alone): wide enough for the longest the view says with its figure whole
 /// (`awake · woken by a connection · 702 ms`, moves-01) when the row has room. Beside a long image it gives way, its
-/// why cut, so the image is whole (`image_width`).
-fn state(t: &Tokens, r: &Row) -> gpui::Div {
+/// why cut, so the image is whole (`image_width`). In a window narrower than [`WIDE`] the why takes a second line.
+fn state(t: &Tokens, r: &Row, wide: bool) -> gpui::Div {
     let (word, tone) = if r.doing.is_empty() {
         (r.look.word, word_tone(t, r))
     } else {
@@ -28,12 +28,20 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
     } else {
         format!(" · {}", r.because)
     };
-    div()
+    let cell = div()
         .w(px(STATE_W))
         // It gives way in a narrow window (Home's Containers tab at 900 px), so the address stays whole.
         .min_w(px(90.))
-        .flex_shrink(1.)
-        .flex()
+        .flex_shrink(1.);
+    if !wide {
+        let because = if why.is_empty() { "" } else { &r.because };
+        return cell
+            .line_clamp(2)
+            .text_ellipsis()
+            .text_color(if r.trouble { t.bad } else { t.dim })
+            .child(crate::kit::word_line(word, tone, &[because]));
+    }
+    cell.flex()
         .whitespace_nowrap()
         .overflow_hidden()
         .child(
@@ -56,7 +64,7 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
 /// The Containers screen's fixed columns: the name, the image's least, Created, the switch and the ⋯. In a window
 /// narrower than [`WIDE`] the image's column gives way first and Created goes (as `top`'s columns leave).
 pub(super) const WIDE: f32 = 1180.;
-/// In a window narrower than this the address goes too, so that a name is whole: it is what tells two of one image
+/// In a window narrower than this the address goes too, and what is left of the image, so that a name is whole: it is what tells two of one image
 /// apart. The row's menu and its page still have the address.
 pub(super) const ADDRESSED: f32 = 900.;
 /// The least a name takes without the address: about 13 characters.
@@ -99,10 +107,16 @@ pub(crate) struct Shape<'a> {
     pub(crate) image_min: f32,
     /// The space between its cells ([`cell_gap`]).
     pub(crate) gap: f32,
+    /// Every column has its room ([`WIDE`]); without it the state takes two lines.
+    pub(crate) wide: bool,
 }
 
 /// The row's middle: the state word and why, and the image; or, on Home, what the container is part of.
-fn middle(t: &Tokens, r: &Row, (part, image_min): (Option<(&str, f32)>, f32)) -> Vec<AnyElement> {
+fn middle(
+    t: &Tokens,
+    r: &Row,
+    (part, image_min, wide): (Option<(&str, f32)>, f32, bool),
+) -> Vec<AnyElement> {
     match part {
         Some((part, w)) => vec![
             div()
@@ -118,7 +132,7 @@ fn middle(t: &Tokens, r: &Row, (part, image_min): (Option<(&str, f32)>, f32)) ->
                 .into_any_element(),
         ],
         None => vec![
-            state(t, r).into_any_element(),
+            state(t, r, wide).into_any_element(),
             cell(&r.engine, None, t.dim)
                 .min_w(px(image_min))
                 .into_any_element(),
@@ -152,7 +166,8 @@ pub(crate) fn row_el(
         .flex()
         .items_center()
         .gap(px(shape.gap))
-        .h(px(40.))
+        .min_h(px(40.))
+        .py(px(5.))
         .px(px(16.))
         .border_t_1()
         .border_color(t.line)
@@ -175,7 +190,12 @@ pub(crate) fn row_el(
                 .text_ellipsis()
                 .child(s(&r.name)),
         )
-        .children(middle(t, r, (shape.part, shape.image_min)))
+        .children(
+            // Where the address went the image has no room either: the state takes its place.
+            middle(t, r, (shape.part, shape.image_min, shape.wide))
+                .into_iter()
+                .take(if shape.addr_w > 0. { 2 } else { 1 }),
+        )
         .when(shape.addr_w > 0., |d| d.child(addr))
         // On Home the columns are as wide as what they hold, so the slack goes before the memory, at the right.
         .when(shape.part.is_some(), |d| d.child(div().flex_1()))
@@ -279,6 +299,7 @@ fn row(
         dimmed: false,
         image_min,
         gap: cell_gap(v.wide),
+        wide: v.wide,
     };
     let cells = Cells {
         addr: Some(super::row_menu::address_cell(t, v, r, addr_w, cx)),

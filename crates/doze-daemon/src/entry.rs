@@ -36,7 +36,8 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     // Small on purpose: a stack daemon mostly waits, and the default (a worker per core, 512 blocking threads) left it at
     // ~40 threads; the control socket runs on the two workers too. Four blocking threads take the disk and process-table
     // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (add, lint, a
-    // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). Past four, jobs queue.
+    // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). A pull and the wait for a
+    // container to be ready have a thread of their own (`container/pulling.rs`). Past four, jobs queue.
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
@@ -362,7 +363,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         .sharing_if(&cfg, crate::entry::this_program());
     crate::resets_owed::hold(&daemon, resets);
     daemon.answer_front_of(&front, tls, cfg.stack());
-    crate::share::bring_all(&daemon).await;
+    crate::share::begin(&daemon, &hidden, &told).await;
     let (meters, owned) = running::watch(&daemon);
     let shared = crate::share::watch(&daemon, hidden, told);
     let (stack, socket) = (cfg.stack(), run.socket());

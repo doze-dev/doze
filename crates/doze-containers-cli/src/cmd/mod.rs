@@ -3,6 +3,7 @@
 
 mod carry;
 mod clean;
+mod client;
 mod default;
 mod docker;
 mod doctor;
@@ -37,9 +38,21 @@ mod warm;
 use crate::Io;
 use crate::args::{Containers, ContainersCmd, EngineCmd};
 use crate::out::{self, Mode, Outcome};
+use doze_containers_view::Container;
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::shared::SharedAct;
 use doze_containers_view::{Invocation, Line, problem};
+
+/// `all`, with what the doze that runs each one's stack says of it.
+fn told(x: &Run<'_, '_>, mut all: Vec<Container>) -> Vec<Container> {
+    (x.io.host.teller())(&mut all);
+    all
+}
+
+/// The same of one container.
+fn tell(x: &Run<'_, '_>, c: &mut Container) {
+    (x.io.host.teller())(std::slice::from_mut(c));
+}
 
 /// One run: its surroundings, how it prints, and the front door it came through.
 pub(crate) struct Run<'a, 'b> {
@@ -48,6 +61,8 @@ pub(crate) struct Run<'a, 'b> {
     pub inv: &'a Invocation,
 }
 
+/// A client program run in its container (`crate::client_inside`).
+pub(crate) use client::client_inside;
 /// Docker's side of this machine and what `default` would do (`crate::docker_side`).
 pub(crate) use docker::side as docker_side;
 pub(crate) use docker::spots as docker_spots;

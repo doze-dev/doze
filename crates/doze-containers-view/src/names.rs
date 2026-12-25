@@ -1,7 +1,7 @@
 //! A container's `.doze` name: the one it holds, and those a label asked for that it was refused. How the name is
 //! said with its port is [`crate::address`]'s.
 
-use doze_containers_proto::control::ContainerView;
+use crate::Container;
 
 /// The containers engine's zone: a container's own name is under it.
 pub const ZONE: &str = "containers.doze";
@@ -14,7 +14,7 @@ pub fn own(name: &str) -> String {
 
 /// The name it is reached by: the first it holds (its own, then its label's), else the one the engine reported.
 #[must_use]
-pub fn name_of(c: &ContainerView) -> Option<&str> {
+pub fn name_of(c: &Container) -> Option<&str> {
     c.names
         .iter()
         .find(|n| n.refused.is_none())
@@ -64,7 +64,7 @@ pub struct Listed {
 /// A stopped container has none: nothing answers until it is started. `fronted`: a doze program holds the front
 /// door here.
 #[must_use]
-pub fn listing(all: &[ContainerView], fronted: bool) -> Vec<Listed> {
+pub fn listing(all: &[Container], fronted: bool) -> Vec<Listed> {
     use doze_containers_proto::control::ContainerPhase;
     all.iter()
         .filter(|c| !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited))
@@ -97,7 +97,7 @@ pub const NONE_LISTED: &str = "No container answers at a name: none is running o
 
 /// The names a label asked for that it does not have, each with why: `api.shop.doze: a label may name only …`.
 #[must_use]
-pub fn refused(c: &ContainerView) -> Vec<String> {
+pub fn refused(c: &Container) -> Vec<String> {
     c.names.iter().filter_map(|n| n.refused.clone()).collect()
 }
 

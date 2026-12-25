@@ -238,6 +238,15 @@ impl FakeEngine {
         sent
     }
 
+    /// Hangs up on every connection there is, as an engine that restarts does; new ones are served.
+    pub fn hang_up(&self) {
+        let mut shared = lock(&self.shared);
+        for c in shared.conns.drain(..) {
+            let _ = c.shutdown(std::net::Shutdown::Both);
+        }
+        shared.open.clear();
+    }
+
     /// Puts a script line before the others, so the next request for its op gets this answer: what the engine
     /// holds has changed.
     ///
@@ -254,11 +263,8 @@ impl Drop for FakeEngine {
     fn drop(&mut self) {
         let mut shared = lock(&self.shared);
         shared.gone = true;
-        for c in shared.conns.drain(..) {
-            let _ = c.shutdown(std::net::Shutdown::Both);
-        }
-        shared.open.clear();
         drop(shared);
+        self.hang_up();
         let _ = std::fs::remove_file(&self.socket);
         // Wake the accept loop so it sees the engine has gone.
         let _ = UnixStream::connect(&self.socket);

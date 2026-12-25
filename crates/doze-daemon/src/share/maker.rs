@@ -47,6 +47,17 @@ impl Maker for InEngine {
     }
 }
 
+/// The container `i` as [`InEngine`] has it, for one who only looks while no daemon runs: under the doze home `home`.
+pub(super) fn there(home: &std::path::Path, i: &Instance) -> Option<ContainerPlanner> {
+    let env = [("DOZE_HOME".to_owned(), home.to_string_lossy().into_owned())];
+    let path = doze_projects::shared::config(home);
+    let stack = format!("stack = {:?}\n", doze_projects::shared::NAME);
+    let cfg = crate::entry::with_options("", &doze_config::NoModules, env.into(), |o| {
+        doze_config::parse(&stack, &path.to_string_lossy(), o, false)
+    });
+    ContainerPlanner::new(&cfg.ok()?, i, PathBuf::new())
+}
+
 /// The data of a container in the engine: that of its volumes, or its own when it has none.
 #[derive(Debug)]
 struct Volumes {

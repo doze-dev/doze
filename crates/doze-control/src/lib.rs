@@ -21,6 +21,7 @@ pub mod codec;
 pub mod conn;
 mod duration;
 mod error;
+pub mod given;
 mod json;
 pub mod shared;
 pub mod skew;
@@ -54,7 +55,7 @@ pub use types::frame::{
     Response, UncheckedView,
 };
 pub use types::instance::{
-    ClientView, HeldByView, HolderView, InstanceView, ProcView, StatView, TaskView,
+    ClientView, HeldByView, HolderView, InsideView, InstanceView, ProcView, StatView, TaskView,
 };
 pub use types::journal::{Cause, Event};
 pub use types::ops::{
@@ -62,4 +63,4 @@ pub use types::ops::{
 };
 pub use types::request::Request;
 pub use types::reset::{ResetItemView, ResetView};
-pub use types::share::{ShareAsk, ShareDiffers, ShareProject, ShareView};
+pub use types::share::{ShareAsk, ShareDiffers, ShareProject, ShareView, UnseenVolume};

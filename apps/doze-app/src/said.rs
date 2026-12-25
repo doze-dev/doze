@@ -1,28 +1,37 @@
 //! `doze-app said --home PATH`: what the screens say of the shared containers, without a window: the app's own hub and its
 //! keeper on a real doze home, read through the models the pages are drawn from. One line of JSON whenever that changes,
-//! with the time; a line on stdin is an act (`sleep postgres-18`, `reset analytics`), done as its button does it. For the
+//! with the time; a line on stdin is an act (`sleep postgres-18`, `reset analytics`), done as its button does it. `up shop`
+//! starts a stack as last time and answers with the question it leads to, if any, which `yes shop` says yes to. For the
 //! proof that the screens and the commands say the same (`tools/machine-test/shared-screens.ts`).
 
+use std::collections::HashMap;
 use std::io::{BufRead as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use doze_containers_view::shared::Agreed;
 use doze_desk::Hub;
+use doze_desk::act::{Cli, Dialog, StackAction};
 use doze_desk::containers::{Census, containers, order};
 use doze_desk::shared::{self, SharedAct};
 use doze_display as words;
 use serde_json::{Value, json};
 
-pub(crate) fn run(home: PathBuf) -> ExitCode {
-    let source = crate::source::Source::live(home, None);
+pub(crate) fn run(home: PathBuf, doze: Option<PathBuf>) -> ExitCode {
+    let source = crate::source::Source::live(home.clone(), None);
+    let starts = Arc::new(Starts {
+        cli: doze.map(|program| Cli { program, home }),
+        asked: Mutex::default(),
+    });
     let hub = source.hub.clone();
     hub.set_visible(true);
     let asks = hub.clone();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            let hub = asks.clone();
-            std::thread::spawn(move || tell(&act(&hub, &line)));
+            let (hub, starts) = (asks.clone(), starts.clone());
+            std::thread::spawn(move || tell(&act(&hub, &starts, &line)));
         }
         // Whoever reads this has gone.
         std::process::exit(0);
@@ -46,25 +55,76 @@ fn tell(line: &Value) {
     let _ = out.flush();
 }
 
+/// The doze that starts stacks, and the question each start led to, by stack.
+struct Starts {
+    cli: Option<Cli>,
+    asked: Mutex<HashMap<String, Dialog>>,
+}
+
+impl Starts {
+    /// `up`, or `yes` to the question before it, as the stack's page does them.
+    fn act(&self, hub: &Hub, yes: bool, name: &str) -> Result<Value, String> {
+        let cli = self.cli.as_ref().ok_or("no --doze to start it with")?;
+        let stacks = hub.stacks();
+        let st = stacks
+            .iter()
+            .find(|s| s.name == name)
+            .ok_or("no such stack")?;
+        let mut asked = self.asked.lock().map_err(|e| e.to_string())?;
+        let action = if yes {
+            let d = asked.remove(name).ok_or("it was not asked")?;
+            let b = d.buttons.first().ok_or("no button")?;
+            let a = StackAction::parse(&b.verb, &b.targets).ok_or("no such action")?;
+            a.having_shown(&d.shown)
+        } else {
+            StackAction::UpLast
+        };
+        let mut without = Vec::new();
+        let dir = std::path::Path::new(&st.dir);
+        let Err(f) = cli.stack(&action, (name, dir), &mut without) else {
+            return Ok(json!({ "without": without }));
+        };
+        let (differs, action) = *f.differs.ok_or(f.problem)?;
+        let d = shared::differs_dialog(st, &differs, &[], &action);
+        let says: Vec<String> = (d.facts.iter())
+            .map(|f| f.spans.iter().map(|s| s.text.as_str()).collect::<String>())
+            .collect();
+        let said = json!({ "question": d.title, "says": says, "without": without });
+        asked.insert(name.to_owned(), d);
+        Ok(said)
+    }
+}
+
 /// `word name`: the question its button asks is answered with yes, by the names it says.
-fn act(hub: &Hub, line: &str) -> Value {
+fn act(hub: &Hub, starts: &Starts, line: &str) -> Value {
     let from = Instant::now();
     let done = || -> Result<Value, String> {
         let (word, name) = line.split_once(' ').ok_or("an act and a name")?;
+        if matches!(word, "up" | "yes") {
+            return starts.act(hub, word == "yes", name);
+        }
         let act = SharedAct::of(word).ok_or("no such act")?;
         let key = shared::key(name);
         let mut asked = Value::Null;
-        let mut agreed = Vec::new();
+        let mut agreed = Agreed::default();
         if matches!(act, SharedAct::Reset | SharedAct::Delete) {
             let plan = hub.shared_reset_plan(&key).map_err(|e| e.to_string())?;
             let all = hub.shared();
             let s = shared::find(&all, &key).ok_or("it is gone")?;
             let d = match act {
                 SharedAct::Reset => shared::reset_dialog(s, &plan),
-                _ => shared::delete_dialog(s, &plan),
+                _ => {
+                    // The question before it, answered with yes too.
+                    agreed.lets_go =
+                        shared::let_go_dialog(s, None).map_or_else(Vec::new, |_| s.unwritten());
+                    shared::delete_dialog(s, &plan, &agreed.lets_go)
+                }
             };
-            agreed = d.agreed.clone().unwrap_or_default();
-            asked = json!({ "title": d.title, "agreed": d.agreed, "command": d.command });
+            if !d.needed {
+                return Err(format!("{} is not asked: it is in use", d.title));
+            }
+            agreed.loses = d.agreed.clone().unwrap_or_default();
+            asked = json!({ "title": d.title, "lets_go": agreed.lets_go, "agreed": d.agreed, "command": d.command });
         }
         let did = hub
             .shared_act(&key, act, &agreed)
@@ -99,7 +159,7 @@ fn of_shared(s: &shared::Shared, now: std::time::SystemTime) -> Value {
     json!({
         "name": s.name, "word": p.look.word, "why": p.why.title, "pill": p.why.pill, "conns": p.conns.0,
         "address": p.connect.address, "recorded": s.recorded,
-        "used_by": s.users.iter().map(|u| json!({ "stack": u.stack, "runs": u.running })).collect::<Vec<_>>(),
+        "used_by": s.users.iter().map(|u| json!({ "stack": u.stack, "runs": u.running, "unwritten": u.unwritten })).collect::<Vec<_>>(),
         "verbs": p.verbs.iter().chain(&p.menu).map(|v| v.word()).collect::<Vec<_>>(),
     })
 }
