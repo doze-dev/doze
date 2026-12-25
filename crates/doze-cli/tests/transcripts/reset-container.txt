@@ -12,7 +12,7 @@ stdout:
 |   - volume shop-db-data           38M
 |   - volume shop-db-old            doze.hcl no longer names it
 |   → leave folder /work/shop/seed  a folder of this machine
-|   → leave volume shop-db-extra    not made by doze
+|   → leave volume shop-db-extra    it does not say that doze made it
 |   → run migrate again             it ran against the old data of db; when it is next needed
 |   → leave seed as it is           it reached the old data of db through an app; `doze task seed` runs it
 |   → leave api running             it is awake, and needs what runs again; `doze restart api` runs that
@@ -49,7 +49,7 @@ json:
 |             "subject": "leave folder /work/shop/seed"
 |           },
 |           {
-|             "detail": "not made by doze",
+|             "detail": "it does not say that doze made it",
 |             "op": "→",
 |             "subject": "leave volume shop-db-extra"
 |           },
@@ -123,7 +123,7 @@ exit 9
 stderr:
 | error[DZ0705]: reset deletes data and will not guess
 |   db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)
-|   db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)
+|   db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (it does not say that doze made it)
 |   db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it
 |   fix: doze reset -y db · --dry-run shows what goes
 json exit 9
@@ -139,7 +139,7 @@ json:
 |     "id": "DZ0705",
 |     "notes": [
 |       "db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)",
-|       "db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)",
+|       "db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (it does not say that doze made it)",
 |       "db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it"
 |     ],
 |     "fix": "doze reset -y db · --dry-run shows what goes"
@@ -152,7 +152,7 @@ stderr:
 | error[DZ0705]: reset deletes data and will not guess
 |   cache loses its data; it starts fresh on its next wake
 |   db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)
-|   db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)
+|   db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (it does not say that doze made it)
 |   db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it
 |   fix: doze reset -y db cache · --dry-run shows what goes
 json exit 9
@@ -169,7 +169,7 @@ json:
 |     "notes": [
 |       "cache loses its data; it starts fresh on its next wake",
 |       "db: deletes container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it)",
-|       "db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze)",
+|       "db: leaves folder /work/shop/seed (a folder of this machine), volume shop-db-extra (it does not say that doze made it)",
 |       "db: the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it"
 |     ],
 |     "fix": "doze reset -y db cache · --dry-run shows what goes"
@@ -179,7 +179,7 @@ json:
 $ doze reset -y db cache
 exit 0
 stdout:
-| ✓ db reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it
+| ✓ db reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (it does not say that doze made it); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it
 | ✓ cache reset — its data is gone; the next wake provisions it fresh
 json exit 0
 json:
@@ -190,7 +190,7 @@ json:
 |   "data": {
 |     "results": [
 |       {
-|         "detail": "reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (not made by doze); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it",
+|         "detail": "reset — deleted container shop-db, volume shop-db-data, volume shop-db-old (doze.hcl no longer names it); left folder /work/shop/seed (a folder of this machine), volume shop-db-extra (it does not say that doze made it); the next wake starts it empty, and migrate runs again when it is next needed; api is awake already: `doze restart api` runs it now; seed reached its old data through an app, so it does not run again by itself: `doze task seed` runs it",
 |         "name": "db",
 |         "state": "reset"
 |       },

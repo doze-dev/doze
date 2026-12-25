@@ -176,13 +176,12 @@ fn each(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, mut r: Report, targets: &[T
                 });
             }
         };
-        let line = did.as_ref().map_or_else(
-            || "reset — its data is gone; the next wake provisions it fresh".to_owned(),
-            |d| d.done(home.as_deref()),
-        );
-        r.ok(ctx.out, name, "reset", &line, Duration::ZERO);
-        if did.is_some() {
-            r.detail(&line);
+        match did {
+            Some(did) => r.reset(ctx.out, name, &did, &did.done(home.as_deref())),
+            None => {
+                let line = "reset — its data is gone; the next wake provisions it fresh";
+                r.ok(ctx.out, name, "reset", line, Duration::ZERO);
+            }
         }
     }
     Ok(Done::ok(View::Verbs(r)))
