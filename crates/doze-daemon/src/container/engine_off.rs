@@ -74,8 +74,32 @@ pub fn data_of(
 }
 
 /// Nothing to remove: there is no container.
-pub fn remove(_socket: &Path, _name: &str) -> Result<(), String> {
-    Ok(())
+pub(super) fn remove(_socket: &Path, _want: &Want, _notes: &Path) -> Result<Vec<String>, String> {
+    Ok(Vec::new())
+}
+
+/// Refused, as [`ensure`].
+pub fn provide(_socket: &Path, _want: &Want) -> Result<(), String> {
+    Err("containers run on macOS and Linux".into())
+}
+
+/// The same.
+pub(super) fn provide_volumes(
+    socket: &Path,
+    want: &Want,
+    _first: &FirstStart,
+    _noted: &std::sync::Mutex<super::Volumes>,
+) -> Result<(), String> {
+    provide(socket, want)
+}
+
+/// Not known: no engine answers here.
+pub(super) fn unseen(
+    _socket: &Path,
+    _want: &Want,
+    _limit: std::time::Duration,
+) -> Result<Option<Vec<doze_config::Unseen>>, String> {
+    Err("containers run on macOS and Linux".into())
 }
 
 /// Not known: no engine answers here.

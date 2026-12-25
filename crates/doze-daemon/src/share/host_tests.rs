@@ -236,6 +236,60 @@ async fn settings_change_when_nobody_else_uses_it_or_a_person_agreed() {
     s.end().await;
 }
 
+/// Somebody came after the question was asked, so it is asked again, and nothing was changed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_does_not_cover_who_joined_after_the_question() {
+    let s = daemon(&folder("since")).await;
+    s.ready("db", "shop").await;
+    let asked = |agreed, change, image| ShareAsk {
+        settings: settings(image, s.port),
+        change,
+        agreed,
+        ..s.ask("db", "blog")
+    };
+    let shown = s.call(Op::ShareJoin, asked(None, false, "echo:2")).await;
+    let shown = shown.share.unwrap().differs;
+    s.ready("db", "wiki").await;
+    let record = s.record();
+    let r = s.call(Op::ShareJoin, asked(shown, true, "echo:2")).await;
+    assert_eq!(r.code, fault::DIFFERS);
+    let now = r.share.unwrap().differs.unwrap();
+    assert_eq!(now.projects, [s.project("shop"), s.project("wiki")]);
+    assert_eq!(s.record(), record);
+    let r = s
+        .call(Op::ShareJoin, asked(Some(now), true, "echo:2"))
+        .await;
+    assert!(r.ok, "{}", r.error);
+    assert!(s.record().contains("echo:2"));
+    s.end().await;
+}
+
+/// A volume of another name: the refusal and the check say that what is in the old one is not seen any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_names_the_volumes_it_loses_sight_of() {
+    let s = daemon(&folder("sight")).await;
+    s.ready("db", "shop").await;
+    let mut ask = s.ask("db", "shop");
+    ask.settings["container"]["volumes"][0]["name"] = "store".into();
+    ask.check = true;
+    let alone = s.call(Op::ShareJoin, ask.clone()).await.share.unwrap();
+    s.ready("db", "blog").await;
+    let r = s.call(Op::ShareJoin, ask).await;
+    let differs = r.share.unwrap().differs.unwrap();
+    for unseen in [alone.unseen, differs.unseen] {
+        let [one] = unseen.as_slice() else {
+            panic!("{unseen:?}");
+        };
+        assert_eq!(
+            (one.volume.as_str(), one.name.as_str(), one.path.as_str()),
+            ("shared.db.data", "data", "/data")
+        );
+    }
+    let kept = s.call(Op::ShareJoin, s.ask("db", "blog")).await;
+    assert!(kept.share.unwrap().unseen.is_empty());
+    s.end().await;
+}
+
 /// New settings that cannot be run leave the container as it was.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_change_that_fails_is_taken_back() {

@@ -21,7 +21,7 @@ use super::{Shares, words};
 use crate::Daemon;
 use crate::live::RunAs;
 use doze_config::Instance;
-use doze_control::ShareDiffers;
+use doze_control::{ShareDiffers, UnseenVolume};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -132,17 +132,72 @@ impl No {
     }
 }
 
+/// How `w`'s container would be run with the settings it asks for, if there can be such a one.
+fn made_of(host: &Host, shares: &Shares, w: &Wanted) -> Result<Option<Made>, String> {
+    let Some(s) = &w.settings else {
+        return Ok(None);
+    };
+    host.made(&s.instance(&w.name)?, shares).map(Some)
+}
+
+/// What `w` would get, and `w` with the volumes its settings would lose sight of. In its name's turn.
+async fn judged(
+    d: &Daemon,
+    shares: &Shares,
+    w: &Wanted,
+    made: Option<&Made>,
+) -> Result<(Verdict, Wanted), No> {
+    let unread = |why: String| words::not_here(&w.name, &why);
+    let no = |no| No::of(no, &w.name);
+    let mut w = w.clone();
+    let verdict = shares.would(&w).await.map_err(unread)?;
+    // One whose settings cannot be read by this doze is made anew when that was agreed to, whatever is in it.
+    let changes = matches!(verdict, Ok(Verdict::Change { .. } | Verdict::Differs(_)));
+    let (Some(made), Some(asked), true) = (made, w.settings.clone(), changes) else {
+        return Ok((verdict.map_err(no)?, w));
+    };
+    let Some(is) = shares.listed(&w.name).await? else {
+        return Ok((verdict.map_err(no)?, w));
+    };
+    let (container, name) = (made.container.clone(), w.name.clone());
+    w.unseen = d
+        .heavy(move || super::unseen::of(container.as_deref(), &name, &is.settings, &asked))
+        .await?;
+    let verdict = shares.would(&w).await.map_err(unread)?;
+    Ok((verdict.map_err(no)?, w))
+}
+
 /// The container `w` asks for here, and its project on the record; it is not woken.
+///
+/// One that others use too is changed only once its image and its volumes are there. The image can take minutes, so the
+/// name's turn is let go meanwhile, and what `w` gets is judged anew after it: others may have come, or have changed it.
+/// Until then nothing is on the record, and nothing was stopped.
 ///
 /// # Errors
 /// Why it cannot be had. Nothing of a first ask is left then, and one that was here is as it was.
 pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted) -> Result<(), No> {
-    let _turn = host.turn(&w.name).await;
+    let mut turn = host.turn(&w.name).await;
     // Whether there can be such a container, before anything is written or stopped.
-    if let Some(s) = &w.settings {
-        host.made(&s.instance(&w.name)?, shares)?;
-    }
+    let made = made_of(host, shares, w)?;
+    let (mut verdict, mut asked) = judged(d, shares, w, made.as_ref()).await?;
     let unread = |why: String| words::not_here(&w.name, &why);
+    if let Some(c) = made.as_ref().and_then(|m| m.container.clone())
+        && for_others(&verdict)
+    {
+        let not = |why: String| No::Why(words::not_changed(&w.name, &why));
+        drop(turn);
+        let image = c.clone();
+        crate::container::pulling::pulling(move || image.provide())
+            .await?
+            .map_err(not)?;
+        turn = host.turn(&w.name).await;
+        (verdict, asked) = judged(d, shares, w, made.as_ref()).await?;
+        if for_others(&verdict) {
+            d.heavy(move || c.provide_volumes()).await?.map_err(not)?;
+        }
+    }
+    let _turn = turn;
+    let w = &asked;
     let entered = shares.enter(w).await.map_err(unread)?;
     let did = entered.map_err(|no| No::of(no, &w.name))?;
     let had = match &did {
@@ -163,7 +218,12 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     Err(No::Why(words::not_here(&w.name, &why)))
 }
 
-/// What [`joined`] would say to `w`; nothing is changed.
+/// It changes what another project uses.
+fn for_others(v: &Verdict) -> bool {
+    matches!(v, Verdict::Change { others: true, .. })
+}
+
+/// What [`joined`] would say to `w`, and the volumes the container would lose sight of; nothing is changed.
 ///
 /// # Errors
 /// As [`joined`]'s.
@@ -172,14 +232,11 @@ pub(super) async fn would_join(
     host: &Host,
     shares: &Shares,
     w: &Wanted,
-) -> Result<(), No> {
+) -> Result<Vec<UnseenVolume>, No> {
     let _turn = host.turn(&w.name).await;
-    if let Some(s) = &w.settings {
-        host.made(&s.instance(&w.name)?, shares)?;
-    }
-    let unread = |why: String| words::not_here(&w.name, &why);
-    let would = shares.would(w).await.map_err(unread)?;
-    if let Verdict::Differs(differs) = would.map_err(|no| No::of(no, &w.name))? {
+    let made = made_of(host, shares, w)?;
+    let (verdict, asked) = judged(d, shares, w, made.as_ref()).await?;
+    if let Verdict::Differs(differs) = verdict {
         return Err(No::Differs(differs));
     }
     if d.engine().get(&w.name).is_none()
@@ -190,7 +247,7 @@ pub(super) async fn would_join(
         let why = host.taken(d, &w.name, port).await;
         return Err(No::Why(words::not_here(&w.name, &why)));
     }
-    Ok(())
+    Ok(asked.unseen)
 }
 
 /// What is needed to run `name` with `settings`.

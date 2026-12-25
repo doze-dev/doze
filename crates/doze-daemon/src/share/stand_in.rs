@@ -217,6 +217,7 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
                     dir: "/code/blog".into(),
                 }],
                 settings: vec!["TZ".into()],
+                unseen: Vec::new(),
             };
             return Response {
                 share: Some(ShareView {

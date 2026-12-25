@@ -388,8 +388,28 @@ fn differs(name: &str, stacks: &[&str], settings: &[&str]) -> Differs {
                 })
                 .collect(),
             settings: settings.iter().map(|s| (*s).into()).collect(),
+            unseen: Vec::new(),
         },
     })
+}
+
+/// A volume that the new settings do not have: it is not said that its volumes are kept, and what is not used is named.
+#[test]
+fn a_change_that_loses_sight_of_data_says_so() {
+    let w = World::new();
+    let mut one = differs("postgres-18", &["market"], &["volume \"data\""]);
+    one.why.unseen = vec![doze_config::Unseen {
+        volume: "shared.postgres-18.data".into(),
+        name: "data".into(),
+        path: "/data".into(),
+    }];
+    let d = differs_dialog(&w.stacks[1], &[one], &[], &StackAction::Restart);
+    let said = read(&d);
+    assert!(
+        said.contains(&"changes: postgres-18 is made again with shop’s settings; what was written in it outside volumes is deleted".to_owned())
+            && said.contains(&"but: postgres-18 starts without what is in volume \"data\", which stays and is not used".to_owned()),
+        "{said:?}"
+    );
 }
 
 #[test]

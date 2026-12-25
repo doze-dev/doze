@@ -185,8 +185,10 @@ gives the container another name.
   "POSTGRES_PASSWORD differs". No value is said. Two blocks of one file with one name must agree as well.
 - **To change a setting that others have too**, answer yes to `doze up`'s question, or give it `--change-shared` from a
   script: the container is made again with this project's settings, for all of them, and each of the others is to write
-  them too. `-y` does not say it. Nothing is stopped, started or changed before. `doze lint --to-start` refuses in the same
-  words, and with `--change-shared` judges the file as if it was said. `--json` has who and what in `error.differs`.
+  them too. The question says which data the container then starts without, if any. A yes to it covers the projects, settings
+  and volumes that it showed; more than that is asked again. `-y` does not say it. Nothing is stopped, started or changed before. `doze lint --to-start` refuses in the same
+  words, and with `--change-shared` judges the file as if it was said. `--json` has who and what in `error.differs`,
+  and the hidden `--change-shared-as <that list>` is the yes of a program that showed it to a person.
 - **In a project**, `doze status`, `why` and `logs` show it as any other block: its state and its lines are read from the
   daemon that runs it. `sleep`, `restart`, `off`, `on`, `reset` and `pin` of it are refused before anything is done, with
   the command that does it for every project. `doze sleep` and `doze down` leave it as it is, and say so.
@@ -298,7 +300,10 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 - A changed setting makes the container again, on the volumes it has. The old one goes only when the image is there and so
   are the volumes. Its unnamed volumes (an image's `VOLUME` that the block names none for) are mounted in the new one at the
   same paths, but for a path where the block mounts something itself now. They are written down first, in
-  `kept-volumes.json` beside the block's data, so a daemon killed between the two finds them (`container/kept.rs`). What was
+  `kept-volumes.json` beside the block's data, so a daemon killed between the two finds them (`container/kept.rs`). One whose
+  path the block has taken stays on that note, and is mounted again once the block mounts nothing there. When the new
+  container starts without what is in a volume that the old one has (that one, or a volume the block does not name any
+  more), `doze up` says so, that the volume stays, and what to write to have it back (`container/unseen.rs`). What was
   written in the container outside its volumes goes.
 - A volume that somebody deletes in the moment before the container is created is made by the engine, with no word on whose
   it is. doze looks once more before anything starts: it then removes that container, starts nothing, names the volume, and

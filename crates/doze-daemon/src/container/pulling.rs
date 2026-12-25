@@ -78,7 +78,7 @@ impl ContainerPlanner {
             There::Nothing => {
                 let (me, mut turn) = (self.clone(), turn);
                 let pulled = pulling(move || {
-                    let done = engine::provide(&me.socket, &me.want);
+                    let done = me.provide();
                     *turn = done.clone().err().map(|why| (Instant::now(), why));
                     (done, turn)
                 });

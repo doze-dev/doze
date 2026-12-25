@@ -76,7 +76,7 @@ pub fn ensure(
     if let Some(v) = &old
         && v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
     {
-        super::kept::forget(first.folder())?;
+        super::kept::settle(first.folder(), v)?;
         return Ok(Prepared {
             private_port: published(v),
             id: v.id.clone(),
@@ -105,6 +105,19 @@ pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
     let there = inspect(&mut c, &want.container)?;
     let made = there.is_some_and(|v| v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()));
     Ok(!made && !has_image(&mut c, &want.image)?)
+}
+
+/// The volumes of `want` in the engine, made when missing, as [`ensure`] would.
+pub(super) fn provide_volumes(
+    socket: &Path,
+    want: &Want,
+    first: &FirstStart,
+    noted: &Mutex<super::Volumes>,
+) -> Result<(), String> {
+    if want.volumes.is_empty() {
+        return Ok(());
+    }
+    super::create::volumes(&mut connect(socket)?, want, first, noted).map(drop)
 }
 
 /// The container `id`, made from an older block, stopped and removed; its volumes stay.
@@ -192,9 +205,25 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
     }
 }
 
-/// Container `name` gone from the engine, and its volumes left; one that is not there is as good.
-pub fn remove(socket: &Path, name: &str) -> Result<(), String> {
+/// The container of `want` gone from the engine; one that is not there is as good. Its volumes stay, and are answered by
+/// name. The unnamed ones are written down in `notes` first, for the next container of the name.
+pub(super) fn remove(socket: &Path, want: &Want, notes: &Path) -> Result<Vec<String>, String> {
     let mut c = connect(socket)?;
+    let old = inspect(&mut c, &want.container)?;
+    let all = all_volumes(&mut c)?;
+    let known = super::kept::known(notes, old.as_ref(), &all)?;
+    super::kept::write(notes, &known)?;
+    gone(&mut c, &want.container)?;
+    let mounts = old.map(|v| v.request.mounts).unwrap_or_default();
+    let names: std::collections::BTreeSet<&str> = super::kept::named(&mounts)
+        .chain(want.volumes.iter().map(String::as_str))
+        .filter(|n| all.iter().any(|v| v.name == *n && !v.anonymous))
+        .chain(super::kept::named(&known))
+        .collect();
+    Ok(names.into_iter().map(str::to_owned).collect())
+}
+
+fn gone(c: &mut Client, name: &str) -> Result<(), String> {
     match c.call(Op::ContainerRemove {
         container: name.to_owned(),
         force: true,
@@ -250,6 +279,8 @@ fn pull(c: &mut Client, image: &str) -> Result<(), String> {
         Err(format!("pulling {image} ended without the image"))
     }
 }
+
+pub(super) use super::unseen::unseen;
 
 /// Every volume the engine has.
 pub(super) fn all_volumes(c: &mut Client) -> Result<Vec<VolumeView>, String> {

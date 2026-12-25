@@ -4,7 +4,7 @@
 
 use super::engine::{Prepared, data_of, ensure};
 use super::first_start::FirstStart;
-use super::kept::{FILE, named, names};
+use super::kept::{FILE, known, named, names, taken};
 use super::request::{KEPT_LABEL, Want};
 use super::reset::{Has, never_ran};
 use doze_containers_client::fake::FakeEngine;
@@ -16,20 +16,20 @@ use std::path::{Path, PathBuf};
 
 const DATA: &str = "/var/lib/postgresql";
 
-fn id(first: &str) -> String {
+pub(super) fn id(first: &str) -> String {
     format!("{first:0<64}")
 }
 
 /// The unnamed volume of the old container, and of the image's.
-fn data() -> String {
+pub(super) fn data() -> String {
     id("da7a")
 }
 
-fn unnamed(name: &str, by: &str) -> Value {
+pub(super) fn unnamed(name: &str, by: &str) -> Value {
     json!({"name": name, "bytes": 9, "used_by": [by], "anonymous": true})
 }
 
-fn mount(name: &str, target: &str) -> Mount {
+pub(super) fn mount(name: &str, target: &str) -> Mount {
     Mount::Volume {
         name: Some(name.to_owned()),
         target: target.to_owned(),
@@ -40,7 +40,7 @@ fn mount(name: &str, target: &str) -> Mount {
 }
 
 /// The container `id` as the engine shows it, made of `request`.
-fn container(id: &str, request: Value) -> Value {
+pub(super) fn container(id: &str, request: Value) -> Value {
     json!({"id": id, "name": "shop-db", "image": "db:1", "image_digest": format!("sha256:{}", self::id("bb")),
         "phase": "created", "created_ms": 1, "request": request, "sleep": {"rule": "never"}})
 }
@@ -55,7 +55,7 @@ fn volumes(all: &[Value]) -> Value {
     line
 }
 
-struct Stack(PathBuf);
+pub(super) struct Stack(PathBuf);
 
 impl Drop for Stack {
     fn drop(&mut self) {
@@ -64,13 +64,13 @@ impl Drop for Stack {
 }
 
 impl Stack {
-    fn new(tag: &str) -> Stack {
+    pub(super) fn new(tag: &str) -> Stack {
         let dir = std::env::temp_dir().join(format!("dzkp-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Stack(dir)
     }
 
-    fn want(&self, body: &str) -> (Want, FirstStart) {
+    pub(super) fn want(&self, body: &str) -> (Want, FirstStart) {
         let src = format!("stack = \"shop\"\ncontainer \"db\" {{\n  image = \"db:1\"\n{body}}}\n");
         let path = self.0.join("doze.hcl").to_string_lossy().into_owned();
         let home = self.0.join("h").to_string_lossy().into_owned();
@@ -256,8 +256,58 @@ fn only_an_unnamed_volume_with_its_place_free_is_taken_over() {
     let named = json!({"name": "cache", "bytes": 1, "used_by": [old], "anonymous": false});
     let all = [unnamed(&id("a"), &old), unnamed(&id("b"), &old), named];
     let all = serde_json::from_value::<Vec<_>>(json!(all)).unwrap();
-    let kept = super::kept::of(&view, &all, &want);
+    let known = known(&s.0, Some(&view), &all).unwrap();
+    let (kept, set_aside) = taken(known, &want);
     assert_eq!(kept, [mount(&id("b"), "/logs")]);
+    assert_eq!(set_aside, [mount(&id("a"), "/data")]);
+}
+
+/// The block mounts a volume of its own in the place of the unnamed one: that is set aside, and is back in its place with the
+/// old settings. A container that is deleted leaves it for the next one all the same.
+#[test]
+fn one_set_aside_is_mounted_again_with_the_old_settings() {
+    let s = Stack::new("aside");
+    let (first, second, third) = (id("01d0"), id("5ea7"), id("7e1d"));
+    let here = |id: &str, mounts: Vec<Mount>| {
+        on(
+            "container.inspect",
+            json!({"container": container(id, json!({"mounts": mounts}))}),
+        )
+    };
+    let makes = |id: &str| {
+        on(
+            "container.create",
+            json!({"container": container(id, json!({}))}),
+        )
+    };
+    let named = json!({"name": "shop-db-data", "bytes": 1, "used_by": [], "anonymous": false, "labels": {"dev.doze.stack": "shop"}});
+    let all = [unnamed(&data(), &first), named];
+    let [stop, remove] = gone();
+    let with = s.want(&format!("  volume \"data\" {{ path = \"{DATA}\" }}\n"));
+    let without = s.want("");
+    let old = here(&first, vec![mount(&data(), DATA)]);
+    let fake = s.engine(&[
+        old,
+        volumes(&all),
+        stop.clone(),
+        remove.clone(),
+        makes(&second),
+    ]);
+    made(&fake, &with).unwrap();
+    assert!(!targets(&asked(&fake)).iter().any(|(n, _)| *n == data()));
+    assert_eq!(names(without.1.folder()).unwrap(), [data()]);
+    drop(fake);
+    let now = here(&second, vec![mount("shop-db-data", DATA)]);
+    let fake = s.engine(&[now, volumes(&all), stop, remove.clone(), makes(&third)]);
+    made(&fake, &without).unwrap();
+    assert_eq!(targets(&asked(&fake)), [(data(), DATA.to_owned())]);
+    assert!(names(without.1.folder()).unwrap().is_empty());
+    drop(fake);
+    let now = here(&third, vec![mount(&data(), DATA)]);
+    let fake = s.engine(&[now, volumes(&all), remove]);
+    let stay = super::engine::remove(fake.socket(), &without.0, without.1.folder()).unwrap();
+    assert_eq!(stay, [data()]);
+    assert_eq!(names(without.1.folder()).unwrap(), [data()]);
 }
 
 /// Made and never started, it has data all the same: a reset has to name it.
