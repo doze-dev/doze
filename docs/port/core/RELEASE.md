@@ -2,7 +2,7 @@
 
 How a doze release is built and published from doze-rs, what each step needs, and what the owner has to do before the
 first real one. Written 2026-11-19 with the pipeline itself (`.github/workflows/release.yml`,
-`.github/workflows/modules-release.yml`, `scripts/install.sh`, `packaging/`).
+`scripts/install.sh`, `packaging/`).
 
 ## Where releases go
 
@@ -19,8 +19,7 @@ The owner's decision of 2026-11-19 (publish where Go's releases were) is kept by
 
 The release workflow uploads with the run's own token (no cross-repository token).
 
-Modules are different: each goes to its own rolling release **in this repository, tag = the module's name** (see
-"Modules" below).
+Modules are different: each goes to a rolling release of its own repository (see "Modules" below).
 
 ## What a release contains
 
@@ -135,9 +134,6 @@ Cloudflare pair). A dry run needs none of them.
 The Go repository used other names for the signing secrets (`DEVELOPER_ID_P12`, `NOTARY_KEY`, …) but has none of them
 set either.
 
-`modules-release.yml` needs no secret: it uploads to this repository with `github.token`. The registry hook it leaves commented
-needs `REGISTRY_DISPATCH_TOKEN` (Contents: read and write on doze-dev/doze-registry) when it is turned on.
-
 ## Owner steps before the first real release
 
 1. Add the secrets above to doze-dev/doze (Settings › Secrets and variables › Actions).
@@ -164,43 +160,20 @@ stops with "could not find the latest release".
 
 ## Modules
 
-`.github/workflows/modules-release.yml` releases one module: postgres, mariadb, valkey, kvrocks or temporal.
+doze has two modules, `kafka` and `aws`, and each releases from its own repository: doze-broker (with its standalone
+download) and doze-cloud each carry a `modules-release.yml`. This repository releases none. What it has is the tool they
+publish with (`doze-module-release`) and the reading side (doze-fetch).
 
-**kafka and aws release from their own repositories** since the repository split (2026-12): doze-broker and
-doze-cloud each carry a `modules-release.yml` of their own (and doze-broker the standalone download, now named
-doze-broker). Their earlier releases here, the bare-name `kafka` and `aws` releases and the `module/kafka/v*` and
-`module/aws/v*` tags, **stay forever**: doze.lock files and the signed registry index name their URLs. doze-registry's
-`registry/doze/<name>/source` says which repository it reads a module from.
-
-For the six engine modules here (their macOS targets are still built on GitHub's Mac runner, as these modules are to be
-removed from doze):
-
-- trigger: a tag `module/<name>/v<X.Y.Z>`, or a manual run with `module`, `version` and `dry_run` (default true);
-- on each target (x86_64 and aarch64 Linux on 22.04, aarch64 macOS) it downloads the engine builds from
-  doze-binaries (the same versions as ci.yml's `modules` job: keep the two in step), runs the module's tests with
-  `DOZE_ACCEPTANCE=1`, and builds the module;
-- `package` fetches the module's published `index.yaml` (404: a first release; any other failure stops the run, or
-  older versions would be dropped from the index) and runs `doze-module-release --accepted` once per target, the
-  x86_64 Linux binary answering `--describe`; the result (archives, `index.yaml`, `meta.yaml`) is the run's artifact;
-- `publish` (real runs) uploads it to the module's rolling release **in doze-dev/doze, tag = the module's name**,
-  creating it the first time.
-
-### The hand-off to doze-registry
-
-doze-registry signs; doze-rs only uploads. Since doze-registry #7 (2026-11-21) its `publish.yml` reads each module from
-its rolling release here (`https://github.com/doze-dev/doze/releases/download/<name>`: `index.yaml`, `meta.yaml` and
-the archives), and its hourly schedule is back: it lists this repository's bare-name releases, so a new module or a
-new version is signed within the hour with no token in doze-rs. To sign at once:
+Until 2026-12-25 the engine modules postgres, valkey, kvrocks, mariadb and temporal (and ferret before them) were built
+and released here; their databases run as containers now. The bare-name releases of every module that was ever released
+here, and the `module/kafka/v*` and `module/aws/v*` tags, **stay**: doze.lock files and the signed registry index name
+their URLs. doze-registry's `registry/doze/<name>/source` says which repository it reads a module from, and it signs a new
+version within the hour; to sign at once:
 
     gh workflow run publish.yml -R doze-dev/doze-registry -f modules="<name> ..."
 
-The commented dispatch step at the end of the `publish` job is the faster path; it needs `REGISTRY_DISPATCH_TOKEN`
-(owner), which does not exist.
-
-Versions: each Rust module starts above every withdrawn Go-built version of that module: **0.3.0** for postgres,
-valkey, kvrocks, temporal and mariadb (Go reached postgres 0.2.4); kafka and aws did the same in what are now
-their own repositories. Those Go versions are withdrawn (doze-registry `withdrawn.yaml`, which now names versions) and may never be
-published again. Every Rust release is protocol 2; the Go doze takes only protocol-1 releases, so it never selects one.
+Every Rust release is module protocol 2, numbered above every withdrawn Go-built version of that module (doze-registry
+`withdrawn.yaml`), which may never be published again.
 
 ### The standalone kafka download
 
@@ -209,15 +182,13 @@ stay.
 
 ## Testing the pipeline
 
-GitHub starts a manual run only of a workflow that is already on main, so a change to either workflow is tried on its
-pull request with a label: `release-dry-run` runs `release.yml` as a dry run of the pull request's code, and
-`modules-release-dry-run` runs `modules-release.yml` as a dry run of valkey. (Like any label, each also starts ci.yml
-with nothing to do; put `ci` on last.) Once on main:
+GitHub starts a manual run only of a workflow that is already on main, so a change to the workflow is tried on its
+pull request with a label: `release-dry-run` runs `release.yml` as a dry run of the pull request's code. (Like any
+label, it also starts ci.yml with nothing to do; put `ci` on last.) Once on main:
 
 - `gh workflow run release --ref <branch> -f dry_run=true` builds every file and keeps it as the run's artifacts; with
   no signing secrets on the branch it signs ad hoc and says so.
-- `gh workflow run modules-release --ref <branch> -f module=valkey -f version=0.0.1 -f dry_run=true` likewise.
-- Never push a `v*` or `module/*` tag to try something: tags are real releases.
+- Never push a `v*` tag to try something: tags are real releases.
 
 ## The containers engine: the pin
 

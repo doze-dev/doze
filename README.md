@@ -4,8 +4,8 @@
 > **Work in progress.** This is doze, rewritten in Rust, and it is not ready for use yet. Expect breaking
 > changes, missing pieces and plans that move.
 
-doze runs local development infrastructure (Postgres, a Kafka-compatible broker, local cloud APIs, and more) from
-one config file, and puts what you are not using to sleep. One Cargo workspace, each part its own crate.
+doze runs local development infrastructure (your apps, any container, a Kafka-compatible broker, local cloud APIs) from
+one config file, and puts what you are not using to sleep. A database is a container: `doze add postgres` writes its block. One Cargo workspace, each part its own crate.
 
 ## What is here
 
@@ -14,7 +14,6 @@ one config file, and puts what you are not using to sleep. One Cargo workspace, 
 | The doze CLI, its stack daemon, `.doze` names and the doctor | `crates/doze-*` |
 | The desktop app | `apps/doze-app` |
 | The module SDK (what every module builds against) | `crates/doze-module*`, `doze-os`, `doze-runtime`, `doze-store`, `doze-fs`, `doze-hostguard`, … (`tools/ci-plan/guard.ts`, `SDK`) |
-| The engine modules: postgres, valkey, kvrocks, mariadb, temporal | `crates/doze-module-*` |
 
 Elsewhere, each in its own repository and using this one's SDK by git (2026-12, the repository split):
 

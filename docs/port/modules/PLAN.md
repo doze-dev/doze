@@ -8,6 +8,11 @@ Amended 2026-12-23: doze has no ferret module (the owner's decision: it was litt
 longer kept up in the open). What this plan says of ferret (D6, step 10, the ferret items in the bug list) records the
 port as it was made; the crate, its acceptance in CI and its release are gone.
 
+Amended 2026-12-25: doze has no engine modules (the owner's decision of 2026-12-23). Postgres, Valkey, Kvrocks, MariaDB and
+Temporal run as `container` blocks, which `doze add` and `doze init` write; doze's own modules are `kafka` and `aws`. What this
+plan says of those five records the port as it was made; the crates, their acceptance in CI and their releases are gone.
+The SDK, the protocol and the host stay as they are.
+
 Grounding: three read-only audits on 2026-11-12 (doze-sdk support packages; the six modules on branch `pgext`;
 what the Go core demands of a module, at doze `23b73d6`, SDK v0.12.0), my own read of `doze-sdk/engine` and
 `plugin/server.go`, and the go-plugin host spike (`~/Code/doze-dev/doze-plugin-spike/REPORT.md`).

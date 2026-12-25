@@ -4,6 +4,10 @@ Status: **approved 2026-11-14** with the owner decisions in [section 8](#8-owner
 for the entire finish." When this plan is done, doze is Rust end to end: engine and daemon, doze.hcl, the full CLI, every
 module, names and setup, the app. The Go product is then only an oracle.
 
+Amended 2026-12-25: doze has no engine modules (the owner's decision of 2026-12-23). Postgres, Valkey, Kvrocks, MariaDB and
+Temporal run as `container` blocks, which `doze add` and `doze init` write; doze's own modules are `kafka` and `aws`. Where
+this plan counts, ships or releases those five modules (M1, M2), it records what was planned and built then.
+
 Standing rules this plan obeys: the whole suite in Rust, no Go/Rust stitching (`all-rust-no-go-stitching`); ground-up Rust
 idioms, Go read for *what*, never for *how* (`rust-port-write-it-in-rust`); honest sizing; prior art and the file
 breakdown up front; a phase is done on evidence and an independent audit, not self-judged; Go is the floor, not the bar
