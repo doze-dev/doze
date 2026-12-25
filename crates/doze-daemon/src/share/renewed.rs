@@ -105,10 +105,23 @@ pub(super) fn by_name<'a>(shares: impl Iterator<Item = &'a Arc<Share>>) -> Vec<O
     all.into_values().collect()
 }
 
-/// Does what is new for the container `one`, for as long as this stack's daemon runs.
-pub(super) async fn keep_up(d: Daemon, one: One, waiting: Arc<Waiting>) {
+/// Does what is new for the container `one`, for as long as this stack's daemon runs. It listens from this call on, not
+/// from when the task first runs: news that came in between would count as seen, and it is said once.
+pub(super) fn keep_up(
+    d: Daemon,
+    one: One,
+    waiting: Arc<Waiting>,
+) -> impl Future<Output = ()> + Send + 'static {
+    let news = one.first().map(|first| first.news.subscribe());
+    async move {
+        if let Some(news) = news {
+            follow(d, one, waiting, news).await;
+        }
+    }
+}
+
+async fn follow(d: Daemon, one: One, waiting: Arc<Waiting>, mut news: watch::Receiver<News>) {
     let Some(first) = one.first() else { return };
-    let mut news = first.news.subscribe();
     let mut said = String::new();
     while news.changed().await.is_ok() {
         loop {
