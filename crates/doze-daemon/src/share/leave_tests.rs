@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-/// A process, and an echo elsewhere that its clients are sent to.
+/// A process that takes so long to be planned, and an echo elsewhere that its clients are sent to.
 #[derive(Debug)]
-struct Echo(String);
+struct Echo(String, Duration);
 
 impl Planner for Echo {
     fn plan<'a>(&'a self, _: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {
@@ -46,7 +46,10 @@ impl Planner for Echo {
             supervised: false,
             ready_within: Duration::from_secs(5),
         };
-        Box::pin(async { Ok(planned) })
+        Box::pin(async {
+            tokio::time::sleep(self.1).await;
+            Ok(planned)
+        })
     }
 }
 
@@ -91,6 +94,11 @@ impl Drop for Served {
 
 /// The daemon of the shared containers, doze v0.3.0, with `db` behind its front.
 async fn served(tag: &str) -> Served {
+    served_after(tag, Duration::ZERO).await
+}
+
+/// The same, with a `db` that takes so long to be planned.
+async fn served_after(tag: &str, planned: Duration) -> Served {
     let dir = std::env::temp_dir().join(format!("dzd-leave-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -105,7 +113,10 @@ async fn served(tag: &str) -> Served {
         }
     });
     let e = Engine::builder("shared", &dir)
-        .service(Service::planned("db", Arc::new(Echo(backend.clone()))))
+        .service(Service::planned(
+            "db",
+            Arc::new(Echo(backend.clone(), planned)),
+        ))
         .build()
         .unwrap();
     let mut cfg = doze_config::Config {
@@ -269,4 +280,59 @@ async fn a_client_that_connects_in_the_same_instant_is_served_whole_or_not_at_al
         assert!(s.d.engine().snapshot().iter().all(|i| i.conns == 0));
         s.d.engine().shutdown().await;
     }
+}
+
+/// What the daemon says on `c` until it closes it.
+async fn heard(c: &mut doze_os::local_async::ReadHalf) -> Vec<doze_control::Frame> {
+    let (mut frames, mut said) = (doze_control::codec::Decoder::new(), Vec::new());
+    let mut buf = [0u8; 4096];
+    loop {
+        match c.read(&mut buf).await {
+            Ok(0) | Err(_) => return said,
+            Ok(n) => frames.push(&buf[..n]),
+        }
+        while let Some(f) = frames.next_frame().unwrap() {
+            said.push(f);
+        }
+    }
+}
+
+/// It ends with a request under way: that one is answered, then it says on every connection that it leaves, and what
+/// came after that was never begun.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn its_last_word_comes_after_every_answer_and_nothing_is_begun_after_it() {
+    let s = served_after("word", Duration::from_millis(500)).await;
+    let serving = s.d.serve().unwrap();
+    let say = |r: Request| doze_control::codec::encode(&r).unwrap();
+    let wake = |id| Request {
+        id,
+        ..Request::on(Op::Wake, "db")
+    };
+    let sock = s.d.socket().to_path_buf();
+    let (mut asks, mut to) = doze_os::local_async::connect(&sock).await.unwrap();
+    to.write_all(&say(Request::hello("asks"))).await.unwrap();
+    to.write_all(&say(wake(1))).await.unwrap();
+    let (mut silent, _open) = doze_os::local_async::connect(&sock).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    s.d.closes();
+    serving.stop();
+    let ends = tokio::spawn({
+        let d = s.d.clone();
+        async move { d.last_words().await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!ends.is_finished(), "it does not wait for its answer");
+    to.write_all(&say(wake(2))).await.unwrap();
+    let said = heard(&mut asks).await;
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].hello.is_some());
+    assert!(said[1].id == 1 && said[1].response.as_ref().unwrap().ok);
+    assert_eq!(said[2], doze_control::Frame::leaving(LEAVING));
+    // One that had not said hello yet is told as well.
+    assert_eq!(
+        heard(&mut silent).await,
+        [doze_control::Frame::leaving(LEAVING)]
+    );
+    ends.await.unwrap();
+    s.d.engine().shutdown().await;
 }

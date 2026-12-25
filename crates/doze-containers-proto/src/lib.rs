@@ -155,6 +155,7 @@ mod guest_net;
 mod guest_ops;
 mod guest_replies;
 pub mod labels;
+pub mod shared;
 pub mod wire;
 
 mod b64;

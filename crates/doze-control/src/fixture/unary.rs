@@ -107,6 +107,7 @@ fn canned(state: &State, req: &Request, op: Op) -> Option<Response> {
             | Op::Admin
             | Op::ResetPlan
             | Op::Reset
+            | Op::Remove
             | Op::ShareJoin
             | Op::ShareReady
     ) {

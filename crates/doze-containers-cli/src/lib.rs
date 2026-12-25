@@ -145,8 +145,8 @@ pub trait Host {
     }
 
     /// Has that daemon do `act` to its container `name`; what of it a person `agreed` to lose, by the names of
-    /// [`Host::shared_reset`], is all that is deleted with its data.
-    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<(), Problem> {
+    /// [`Host::shared_reset`], is all that is deleted with its data. What the daemon says of it, which may be nothing.
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Problem> {
         let _ = agreed;
         Err(unreached(name, act))
     }

@@ -23,7 +23,7 @@ json:
 |   }
 | }
 
-$ doze containers sleep shared-postgres-18
+$ doze containers sleep shared.postgres-18
 exit 0
 stdout:
 |   ✓ postgres-18 is asleep · market and shop use it; its 3 open connections were closed; a connection wakes it
@@ -125,7 +125,7 @@ exit 9
 stderr:
 | error[DZ0705]: reset of a shared container deletes data and will not guess
 |   everything in postgres-18 is deleted, for market and shop: it starts empty, and their tasks that need it run again
-|   it deletes container shared-postgres-18, volume shared-postgres-18-data
+|   it deletes container shared.postgres-18, volume shared.postgres-18.data
 |   fix: doze containers reset postgres-18 -y
 json exit 2
 json:
@@ -185,7 +185,7 @@ $ doze containers rm analytics
 exit 9
 stderr:
 | error[DZ0705]: rm of a shared container deletes what is in none of its volumes and will not guess
-|   analytics goes, and its volumes stay; no project uses it
+|   analytics goes, with all that is in none of its volumes; no project uses it
 |   fix: doze containers rm analytics -y
 json exit 2
 json:
@@ -205,7 +205,7 @@ json:
 $ doze containers rm analytics -y
 exit 0
 stdout:
-|   ✓ analytics is removed · its volumes stay, and the next one of this name uses them
+|   ✓ the shared container analytics is gone; its data stays in shared.analytics.data, and is used again by the next one of this name
 json exit 2
 json:
 | {
@@ -262,7 +262,7 @@ json:
 |   }
 | }
 
-$ dzc off shared-postgres-18
+$ dzc off shared.postgres-18
 exit 1
 stderr:
 | error[DZ0712]: postgres-18 is a container that projects share: its own daemon acts on it

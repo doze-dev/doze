@@ -110,7 +110,7 @@ impl doze_containers_cli::Host for Machine<'_> {
             None => Err(doze_containers_cli::unreached(name, SharedAct::Reset)),
         }
     }
-    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<(), Problem> {
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Problem> {
         match &self.home {
             Some(home) => {
                 shared::act(home, self.host.daemon_exe(), name, (act, agreed)).map_err(problem_of)

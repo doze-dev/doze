@@ -43,7 +43,7 @@ fn one_that_the_engine_does_not_have_is_said_under_the_list() {
         let lines = not_made(&all, |n| n == has);
         lines.iter().map(Line::plain).collect()
     };
-    assert!(said("shared-postgres-18").is_empty());
+    assert!(said("shared.postgres-18").is_empty());
     assert_eq!(
         said("postgres-18"),
         [
@@ -57,7 +57,7 @@ fn it_answers_to_its_name_its_address_and_its_name_in_the_engine() {
     let one = c(&[], 0);
     for asked in [
         "postgres-18",
-        "shared-postgres-18",
+        "shared.postgres-18",
         "postgres-18.shared.doze",
     ] {
         assert!(one.is(asked), "{asked}");
@@ -105,7 +105,7 @@ fn off_reset_and_rm_ask_and_say_whom_they_touch() {
             Remove,
             &none,
             Some(
-                "postgres-18 goes, and its volumes stay; no project uses it | Remove postgres-18?",
+                "postgres-18 goes, with all that is in none of its volumes; no project uses it | Remove postgres-18?",
             ),
         ),
         (
@@ -160,7 +160,7 @@ fn what_was_done_is_said_with_the_projects() {
         ),
         (
             Remove,
-            "postgres-18 is removed · its volumes stay, and the next one of this name uses them",
+            "postgres-18 is removed · what is in a volume of its own stays for the next one of this name",
         ),
         (
             Delete,
@@ -190,7 +190,7 @@ fn a_name_that_is_not_one_or_is_two_says_what_to_type() {
     let fix = |p: Problem| p.fix.unwrap();
     assert!(
         fix(two("postgres-18", SharedAct::Remove, &inv))
-            .starts_with("doze containers rm shared-postgres-18,")
+            .starts_with("doze containers rm shared.postgres-18,")
     );
     assert!(
         fix(mixed(&["a", "b"], SharedAct::Sleep, &inv)).starts_with("doze containers sleep a b,")
@@ -220,8 +220,8 @@ fn a_reset_names_what_goes_and_what_is_left() {
     };
     let mut lost = Reset {
         deletes: vec![
-            item("container", "shared-postgres-18", ""),
-            item("volume", "shared-postgres-18-data", ""),
+            item("container", "shared.postgres-18", ""),
+            item("volume", "shared.postgres-18.data", ""),
         ],
         empty: true,
         ..Reset::default()
@@ -234,7 +234,7 @@ fn a_reset_names_what_goes_and_what_is_left() {
     };
     assert_eq!(
         says(&lost),
-        ["it deletes container shared-postgres-18, volume shared-postgres-18-data"]
+        ["it deletes container shared.postgres-18, volume shared.postgres-18.data"]
     );
     assert_eq!(done(&lost).0, "postgres-18 is empty");
     assert_eq!(stuck(&used, &lost), None);

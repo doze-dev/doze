@@ -190,7 +190,7 @@ gives the container another name.
 - **In a project**, `doze status`, `why` and `logs` show it as any other block: its state and its lines are read from the
   daemon that runs it. `sleep`, `restart`, `off`, `on`, `reset` and `pin` of it are refused before anything is done, with
   the command that does it for every project. `doze sleep` and `doze down` leave it as it is, and say so.
-- **For every project**: `doze containers sleep|restart|off|on|reset|rm <name>`, by the shared name (`shared-<name>` when
+- **For every project**: `doze containers sleep|restart|off|on|reset|rm <name>`, by the shared name (`shared.<name>` when
   another container has that one too). Each says which projects it touches. `off` (while projects use it), `reset` and
   `rm` ask first, and want `-y` with no terminal. `rm` leaves its volumes for the next one of the name, `rm -v` deletes
   them, and neither goes while a project uses it. `reset` and `rm -v` name what they delete, and what they leave because
@@ -198,7 +198,7 @@ gives the container another name.
   just read), and nothing else is deleted. Their daemon is started for that list, as only it can look.
 - **While their daemon does not run** (it ends when nobody used them for a while), a question is answered from its record
   and starts nothing; an act starts it. `sleep` has nothing to do then, unless it crashed: a container may be awake after
-  that, so its state is said to be unknown, and `sleep` starts the daemon, which looks. When the connection is cut during
+  that, so its state is said to be unknown, and `sleep` starts the daemon, which looks. When that daemon is killed during
   an act, `restart`, `off`, `on` and `sleep` are asked once more; of `reset` and `rm` it is said that nobody knows
   whether they were done.
 - **`url` is no setting**: it is how this project's clients reach the container, and in which database, so each project

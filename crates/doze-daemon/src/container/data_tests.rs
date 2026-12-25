@@ -13,7 +13,7 @@ fn id(first: &str) -> String {
 
 fn container(id: &str) -> Value {
     json!({"on": "container.inspect", "frames": [{"ok": {"container": {
-        "id": id, "name": "shared-db", "image": "db:1", "image_digest": format!("sha256:{}", self::id("bb")),
+        "id": id, "name": "shared.db", "image": "db:1", "image_digest": format!("sha256:{}", self::id("bb")),
         "phase": "running", "created_ms": 1, "request": {}, "sleep": {"rule": "never"}}}}]})
 }
 
@@ -40,7 +40,7 @@ fn asked(
     ]
     .join("\n");
     let fake = FakeEngine::start(&dir, &script).unwrap();
-    let got = data_of(fake.socket(), "shared-db", known).unwrap();
+    let got = data_of(fake.socket(), "shared.db", known).unwrap();
     let ops = fake.ops();
     drop(fake);
     let _ = std::fs::remove_dir_all(&dir);
@@ -51,8 +51,8 @@ fn asked(
 fn it_is_the_words_of_the_volumes_it_mounts_and_of_no_other() {
     let (me, other) = (id("5ea7"), id("0713"));
     let all = [
-        volume("shared-db-wal", Some("w2"), &me),
-        volume("shared-db-data", Some("w1"), &me),
+        volume("shared.db.wal", Some("w2"), &me),
+        volume("shared.db.data", Some("w1"), &me),
         volume("shop-db-data", Some("no"), &other),
     ];
     let ((i, data), _) = asked("own", &me, &all, None);
@@ -71,7 +71,7 @@ fn a_volume_without_a_word_counts_by_its_name_and_none_at_all_by_the_container()
 #[test]
 fn what_is_known_stands_for_the_same_container_alone() {
     let (me, before) = (id("5ea7"), id("01d0"));
-    let new = [volume("shared-db-data", Some("new"), &me)];
+    let new = [volume("shared.db.data", Some("new"), &me)];
     let known = (me.clone(), "old".to_owned());
     let ((_, data), ops) = asked("same", &me, &new, Some(known));
     assert_eq!(

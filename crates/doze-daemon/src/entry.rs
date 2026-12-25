@@ -372,6 +372,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     ctl::write_pid(&run).map_err(|e| format!("writing the pid file: {e}"))?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
     until_asked(&mut stop, &daemon).await;
+    daemon.closes();
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.
@@ -381,6 +382,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     drop((background, shared));
     running::shut_down(&engine, stop).await;
     running::settle_containers(settling, &containers, &daemon, owned).await;
+    daemon.last_words().await;
     front.close();
     zone.close().await;
     let _ = std::fs::remove_file(run.pid_file());

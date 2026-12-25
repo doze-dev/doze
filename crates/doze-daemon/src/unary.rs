@@ -27,6 +27,15 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
     let Some(_inside) = d.inner.door.enter() else {
         return failed(crate::share::LEAVING, fault::LEAVING);
     };
+    let done = asked(d, op, req).await;
+    // It was told to stop meanwhile, and that is why, or may be: the next daemon says how it is.
+    if !done.ok && twice(op) && d.inner.door.is_shut() {
+        return failed(crate::share::LEAVING, fault::LEAVING);
+    }
+    done
+}
+
+async fn asked(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
     if d.inner.host.is_some() && !req.db.is_empty() {
         let mut done = match crate::share::of_its_own(d, op, req).await {
             Some(done) => done,
@@ -86,6 +95,26 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         },
         Err(err) => failed(&err.to_string(), code(&err)),
     }
+}
+
+/// The ops that may be asked of the next daemon although this one began them: done twice they are as done once. What
+/// deletes or runs something is not one, and its failure is told as it is.
+fn twice(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Up
+            | Op::Boot
+            | Op::Wake
+            | Op::Down
+            | Op::Sleep
+            | Op::Restart
+            | Op::Off
+            | Op::On
+            | Op::ShareJoin
+            | Op::ShareReady
+            | Op::ShareKeep
+            | Op::ShareQuiet
+    )
 }
 
 /// The ops that change nothing.

@@ -12,9 +12,6 @@ use std::time::Duration;
 pub(crate) const LEAVING: &str =
     "the daemon of the shared containers is about to end; asked again, the next one answers";
 
-/// Between the yes and the end: the answer is still written to whoever asked.
-const LAST_WORDS: Duration = Duration::from_millis(250);
-
 pub(crate) fn stop(d: &Daemon, asks: Option<&Build>) -> Response {
     let own = &d.inner.info.build;
     if d.inner.host.is_none() {
@@ -52,14 +49,34 @@ pub(crate) fn stop(d: &Daemon, asks: Option<&Build>) -> Response {
     )
 }
 
+/// How long, after everything stopped, what was asked before the stop is waited for: its wakes and starts have failed by
+/// then.
+const ANSWERS: Duration = Duration::from_secs(5);
+
 impl Daemon {
+    /// This daemon stops, whatever for. From now on what is asked of the one of the shared containers does nothing, and is
+    /// told so, and no client gets in; any other daemon goes on as it is.
+    pub(crate) fn closes(&self) {
+        if self.inner.host.is_some() {
+            self.inner.door.close();
+        }
+    }
+
+    /// Everything has stopped. Whoever still asks the daemon of the shared containers is answered, and told on every
+    /// connection that it leaves, before it is gone: what then has no answer was never begun.
+    pub(crate) async fn last_words(&self) {
+        if self.inner.host.is_some() {
+            self.inner.leaves.send_replace(true);
+            let _ = tokio::time::timeout(ANSWERS, self.inner.leaves.closed()).await;
+        }
+    }
+
     /// Comes back when this daemon is to end because a newer doze takes its place, or nobody uses what it runs.
     pub(crate) async fn left(&self) {
         tokio::select! {
             () = self.inner.door.shut() => {}
             () = super::unused::unused(self) => {}
         }
-        tokio::time::sleep(LAST_WORDS).await;
     }
 }
 
