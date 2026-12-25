@@ -10,6 +10,7 @@ use doze_config::model::ModuleBody;
 use doze_hcl::Value as Hcl;
 use doze_module_proto::msg::hello::Schema;
 use doze_module_proto::msg::value::{Node, Value};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 /// The block `body`, read against the module's `schema` (for its blocks' label names).
@@ -41,7 +42,7 @@ fn map(
                 let key = names.get(i).cloned().unwrap_or_else(|| format!("label{i}"));
                 (key, Node::bare(Value::String(l.clone())))
             })
-            .collect();
+            .keyed();
         let node = Node::bare(Value::Map(map(&b.body, &sub, labelled)));
         nested.entry(b.ty.clone()).or_default().push(node);
     }
@@ -64,7 +65,7 @@ pub fn value(v: &Hcl) -> Value {
         Hcl::Map(_, m) | Hcl::Object(m) => Value::Map(
             m.iter()
                 .map(|(k, x)| (k.clone(), Node::bare(value(x))))
-                .collect(),
+                .keyed(),
         ),
     }
 }
@@ -77,7 +78,7 @@ pub fn back(v: &Value) -> Hcl {
         Value::Number(n) => doze_hcl::Number::parse(n).map_or_else(|| Hcl::string(n), Hcl::number),
         Value::String(s) => Hcl::string(s),
         Value::List(xs) => Hcl::Tuple(xs.iter().map(|n| back(&n.value)).collect()),
-        Value::Map(m) => Hcl::Object(m.iter().map(|(k, n)| (k.clone(), back(&n.value))).collect()),
+        Value::Map(m) => Hcl::Object(m.iter().map(|(k, n)| (k.clone(), back(&n.value))).keyed()),
     }
 }
 

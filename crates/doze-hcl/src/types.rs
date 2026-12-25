@@ -1,6 +1,7 @@
 //! cty's types. `Dynamic` is cty's `DynamicPseudoType`: "any type", the type of a value not yet
 //! known and the wildcard in a type constraint.
 
+use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -93,7 +94,7 @@ impl Type {
                 o.attrs
                     .iter()
                     .map(|(k, t)| (k.clone(), t.without_optional()))
-                    .collect(),
+                    .keyed(),
             ),
             t => t.clone(),
         }

@@ -5,6 +5,7 @@
 
 use doze_hcl::Value;
 use doze_hcl::eval::Context;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 /// The engine's name for this machine, inside its VM (Docker's).
@@ -18,7 +19,7 @@ pub(crate) fn seen_from_vm(ctx: &Context<'_>) -> BTreeMap<String, Value> {
     ADDRESSED
         .iter()
         .filter_map(|k| ctx.get(k).map(|v| ((*k).to_owned(), rewrite(v))))
-        .collect()
+        .keyed()
 }
 
 fn rewrite(v: &Value) -> Value {
@@ -34,7 +35,7 @@ fn rewrite(v: &Value) -> Value {
 }
 
 fn each(m: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
-    m.iter().map(|(k, v)| (k.clone(), rewrite(v))).collect()
+    m.iter().map(|(k, v)| (k.clone(), rewrite(v))).keyed()
 }
 
 /// One text with each loopback host (`127.0.0.1`, `[::1]`, `localhost` as a host) in place of [`HOST_FROM_VM`].

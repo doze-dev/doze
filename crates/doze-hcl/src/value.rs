@@ -9,6 +9,7 @@ mod set;
 
 use crate::number::Number;
 use crate::types::{ObjectType, Type};
+use doze_order::Keyed;
 pub use refine::Refinement;
 use std::collections::BTreeMap;
 use unicode_normalization::UnicodeNormalization;
@@ -92,7 +93,7 @@ impl Value {
             Value::Map(e, _) => Type::map(e.clone()),
             Value::Tuple(es) => Type::Tuple(es.iter().map(Value::ty).collect()),
             Value::Object(attrs) => Type::Object(ObjectType::new(
-                attrs.iter().map(|(k, v)| (k.clone(), v.ty())).collect(),
+                attrs.iter().map(|(k, v)| (k.clone(), v.ty())).keyed(),
             )),
         }
     }

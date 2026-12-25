@@ -13,6 +13,7 @@ use crate::reset_note::{Place, Record, Whose};
 use crate::wipe::{UnderOldName, Wipe};
 use doze_control::ResetView;
 use doze_engine::Engine;
+use doze_order::Order;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,7 +73,7 @@ pub(crate) async fn finish(
     for inst in e.snapshot() {
         owed.extend(owed_of(e, containers, &inst.name, say));
     }
-    owed.sort_by_key(|j| (j.asks_engine, j.old_name.is_some()));
+    owed.order_by_key(|j| (j.asks_engine, j.old_name.is_some()));
     wait(e, work_through(e, owed), pace, say).await
 }
 
@@ -242,7 +243,7 @@ fn work_through(e: &Engine, jobs: Vec<Job>) -> Vec<Unfinished> {
     }
     if !todo.is_empty() {
         let e = e.clone();
-        tokio::task::spawn_blocking(move || {
+        doze_os::task::blocking(move || {
             for (job, tell) in todo {
                 let _ = tell.send(done(&e, &job));
             }
@@ -358,7 +359,7 @@ pub(crate) fn hold(d: &Daemon, left: Vec<Unfinished>) {
         // One under another stack name is no work on what the instance has now.
         let held = (!u.old_name).then(|| d.claim(&u.name, "reset"));
         let (e, shares) = (d.engine().clone(), d.inner.shares.clone());
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             let _held = held;
             let done = (&mut u.ended).await;
             let mut say = |line: String| crate::say::say(format_args!("{line}"));

@@ -2,6 +2,7 @@
 //! surface shows. The CLI's table and the app's pages list and count the same stack the same way because both take
 //! it from here.
 
+use doze_order::Order;
 use std::collections::{HashMap, HashSet};
 
 use crate::look::{Look, awake_now, look};
@@ -99,7 +100,7 @@ pub fn rows(snap: &Snapshot) -> Vec<Row<'_>> {
         .iter()
         .filter_map(|v| Group::of(v.kind).map(|group| Row { v, group }))
         .collect();
-    out.sort_by(|a, b| {
+    out.order_by(|a, b| {
         a.group
             .cmp(&b.group)
             .then_with(|| crate::natural_cmp(&a.v.name, &b.v.name))

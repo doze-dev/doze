@@ -272,7 +272,7 @@ async fn decide(
         // input on a thread nothing waits for (and that the daemon's exit would wait for).
         let abandon = Abandon::default();
         let flag = abandon.0.clone();
-        let hashed = tokio::task::spawn_blocking(move || {
+        let hashed = doze_os::task::blocking(move || {
             super::inputs::hash_unless(&dir, &globs, &flag).map(|(h, _)| h)
         });
         match hashed.await {

@@ -51,7 +51,7 @@ impl BuiltIn {
         f: impl FnOnce(PathBuf) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         let home = self.home.clone();
-        tokio::task::spawn_blocking(move || f(home))
+        doze_os::task::blocking(move || f(home))
             .await
             .map_err(|e| e.to_string())?
     }
@@ -213,7 +213,7 @@ pub fn stop_with_instances(d: &crate::Daemon) -> tokio::task::JoinHandle<()> {
     use tokio::sync::broadcast::error::RecvError;
     let mut events = d.engine().events();
     let d = d.clone();
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         loop {
             let ev = match events.recv().await {
                 Ok(ev) => ev,

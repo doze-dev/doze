@@ -7,6 +7,7 @@
 //! pid on line one), `doze.log` and `blocks.json` (the blocks the daemon started with, for `doze sync`). The lock is the Rust doze's own (`doze.ctl.lock`, an advisory lock the OS drops
 //! when its holder dies); Go had none.
 
+use doze_order::TryKeyed;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -104,18 +105,15 @@ pub fn write_record(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
         .map(|(name, print)| format!("{name} {print}\n"))
         .collect();
     std::fs::write(run.settings_file(), settings)?;
-    let map: serde_json::Map<String, serde_json::Value> = cfg
-        .block_fingerprints()
-        .into_iter()
-        .map(|(name, p)| {
-            let mut entry =
-                serde_json::json!({ "kind": p.kind.as_str(), "type": p.ty, "fp": p.fingerprint });
-            if let Some(e) = entry.as_object_mut().filter(|_| !p.url.is_empty()) {
-                e.insert("url".into(), p.url.into());
-            }
-            (name, entry)
-        })
-        .collect();
+    let mut map = serde_json::Map::new();
+    map.extend(cfg.block_fingerprints().into_iter().map(|(name, p)| {
+        let mut entry =
+            serde_json::json!({ "kind": p.kind.as_str(), "type": p.ty, "fp": p.fingerprint });
+        if let Some(e) = entry.as_object_mut().filter(|_| !p.url.is_empty()) {
+            e.insert("url".into(), p.url.into());
+        }
+        (name, entry)
+    }));
     let text =
         serde_json::to_string_pretty(&serde_json::Value::Object(map)).map_err(io::Error::other)?;
     std::fs::write(run.blocks_file(), text)
@@ -126,9 +124,10 @@ pub fn write_record(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
 pub fn settings(run: &RunDir) -> Option<std::collections::BTreeMap<String, String>> {
     let text = std::fs::read_to_string(run.settings_file()).ok()?;
     text.lines()
-        .map(|l| l.split_once(' '))
+        .map(|l| l.split_once(' ').ok_or(()))
         .map(|l| l.map(|(name, print)| (name.to_owned(), print.to_owned())))
-        .collect()
+        .try_keyed()
+        .ok()
 }
 
 /// The blocks the running daemon started with, by name; `None` when there is no record, or it is not one (a Go
@@ -149,7 +148,9 @@ pub fn blocks(run: &RunDir) -> Option<std::collections::BTreeMap<String, doze_co
             };
             Some((name, print))
         })
-        .collect()
+        .map(|entry| entry.ok_or(()))
+        .try_keyed()
+        .ok()
 }
 
 /// Whether a daemon accepts control connections here (Go's `Running`).

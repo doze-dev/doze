@@ -136,6 +136,8 @@ export const SDK = new Set([
   // Opening a connection by racing a host's IPv6 and IPv4 addresses, and the one pin of ureq (`doze_dial::ureq`): for
   // doze-fetch here and the container engine's registry transport in doze-containers.
   "doze-dial",
+  // Sorting a list and building a sorted map, compiled once: doze-hcl, doze-engine, the views and the commands use it.
+  "doze-order",
   // The server side of the OCI Distribution API over doze-oci's store: the container engine's registry here, and
   // doze-cloud's ECR (and any later module that serves images) without linking the engine.
   "doze-oci-registry",

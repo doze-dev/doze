@@ -144,7 +144,7 @@ impl Engine {
         drop(self.run(fx));
         // After the hurry: the stops it just made are on the list too.
         let stopping = self.stopping_handles();
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             tokio::time::sleep(HURRY_GRACE).await;
             for h in &stopping {
                 h.kill(Why::AskedAgain);
@@ -205,7 +205,7 @@ impl Engine {
                 "not sweeping leftovers: this engine already runs something; sweep before anything starts".into(),
             ));
         }
-        tokio::task::spawn_blocking(move || crate::leftovers::sweep(&run_dir, &mut say))
+        doze_os::task::blocking(move || crate::leftovers::sweep(&run_dir, &mut say))
             .await
             .map_err(|e| Error::Failed(format!("sweeping leftovers: {e}")))
     }
@@ -215,7 +215,7 @@ impl Engine {
 /// machine it is gone.
 pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandle<()> {
     let e = e.clone();
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         let handle = e.update(|c| {
             unwatch(c, &name);
             c.handles.get(&generation).cloned()
@@ -292,7 +292,7 @@ fn unwatch(c: &mut crate::engine::Core, name: &str) {
 /// Reports restart `timer` of `name` due after `delay`.
 pub(crate) fn spawn_timer(e: &Engine, name: String, timer: u64, delay: Duration) {
     let e = e.clone();
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         tokio::time::sleep(delay).await;
         let fx = e.update(|c| c.m.restart_due(&name, timer));
         e.run(fx);

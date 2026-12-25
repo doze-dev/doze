@@ -27,6 +27,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-cli`, `doze-daemon`, `doze-control` | the `doze` binary, the stack daemon inside it, their protocol |
 | `crates/doze-hcl`, `doze-config`, `doze-detect`, `doze-fetch` | `doze.hcl`: syntax, meaning, scaffolding, downloads |
 | `crates/doze-dial` | opening a connection by racing IPv6 and IPv4; the one pin of ureq (`doze_dial::ureq`). SDK: doze-fetch and the container engine dial with it |
+| `crates/doze-order` | sorting a list and building a sorted map with one compiled sort: `order_by`, `order_by_key`, `keyed`, in place of `sort_by` and `collect()` into a `BTreeMap` in what the `doze` binary links |
 | `crates/doze-names`, `doze-bind`, `doze-doctor` | `.doze` names; where each instance is reached; the doctor |
 | `crates/doze-desk`, `apps/doze-app` | the app's logic (no UI); the desktop app (GPUI; checked on a Mac, not in CI) |
 | `crates/doze-module-{postgres,valkey,kvrocks,mariadb,ferret,temporal}` | the engine modules |

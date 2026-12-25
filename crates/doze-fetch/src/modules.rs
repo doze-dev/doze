@@ -16,6 +16,7 @@ use crate::registry::select::{self, Fit, Here};
 use crate::registry::source::Source;
 use crate::registry::{self, FetchError};
 use doze_module_proto::version;
+use doze_order::Keyed;
 use std::path::{Path, PathBuf};
 
 /// The file beside a cached module build that names the protocol its verified release speaks.
@@ -207,7 +208,7 @@ impl Modules {
                         format!("sha256:{}", a.sha256.to_ascii_lowercase()),
                     )
                 })
-                .collect(),
+                .keyed(),
             doze: rel.doze.clone(),
         };
         // "pinned … in doze.lock" is said by whoever saves the lock, once it is saved (Go logged it after `Save`).

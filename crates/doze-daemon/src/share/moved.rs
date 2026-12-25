@@ -121,7 +121,7 @@ impl Waiting {
             return;
         }
         let (d, block) = (d.clone(), block.to_owned());
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             for name in stopped {
                 super::hidden::say(&match d.engine().wake(&name, Cause::Command).await {
                     Ok(_) => format!("{block} is there again, and {name} runs again"),

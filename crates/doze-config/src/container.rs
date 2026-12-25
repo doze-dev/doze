@@ -17,6 +17,7 @@ use crate::runspec;
 use doze_hcl::Value;
 use doze_hcl::decode::Schema;
 use doze_hcl::value::quote::go_quote;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
@@ -447,7 +448,7 @@ pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
         }
         (c.name.clone(), Value::Object(attrs))
     })
-    .collect()
+    .keyed()
 }
 
 #[cfg(test)]

@@ -48,7 +48,7 @@ pub(crate) fn ask(exe: &Path, home: &Path, config: &Path, limit: Duration) -> Re
         Ok(said) => said,
         Err(why) => return unsaid(&why),
     };
-    let Ok(answer) = serde_json::from_str::<Answer>(said.trim()) else {
+    let Ok(answer) = serde_json::from_slice::<Answer>(said.trim().as_bytes()) else {
         return unsaid("its answer could not be read");
     };
     match answer {

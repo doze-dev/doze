@@ -18,6 +18,7 @@ mod ask;
 #[cfg(test)]
 mod tests;
 
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -196,7 +197,7 @@ impl Own {
             path: std::env::var("PATH").ok(),
             resolving: std::env::var_os(RESOLVING_ENV).is_some(),
             home: std::env::var_os("HOME").map(PathBuf::from),
-            vars: std::env::vars().filter(|(k, _)| taken(k)).collect(),
+            vars: std::env::vars().filter(|(k, _)| taken(k)).keyed(),
         }
     }
 }
@@ -239,7 +240,7 @@ pub fn decide(
             let mut vars: BTreeMap<String, String> = env
                 .into_iter()
                 .filter(|(k, v)| taken(k) && own.vars.get(k) != Some(v))
-                .collect();
+                .keyed();
             vars.insert("PATH".into(), path);
             Found::Shell { shell, vars }
         }

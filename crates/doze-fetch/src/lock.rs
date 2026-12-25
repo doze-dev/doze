@@ -8,6 +8,7 @@
 use crate::registry::yaml::{self, YamlError, entries, get, scalar, sub, text, texts};
 use crate::yaml_out::{key_order, scalar as out};
 use doze_module_proto::version;
+use doze_order::{Keyed, Order};
 use std::collections::BTreeMap;
 use std::path::Path;
 use yaml_rust2::Yaml;
@@ -55,7 +56,7 @@ fn hashes(h: &yaml_rust2::yaml::Hash) -> Result<BTreeMap<String, String>, YamlEr
         .into_iter()
         .flat_map(entries)
         .filter_map(|(t, v)| scalar(v).map(|v| (t, v)))
-        .collect())
+        .keyed())
 }
 
 // fuzz:parser fuzz_lock
@@ -289,7 +290,7 @@ pub fn update<T>(
 
 fn sorted<V>(m: &BTreeMap<String, V>) -> Vec<(&String, &V)> {
     let mut v: Vec<_> = m.iter().collect();
-    v.sort_by(|a, b| key_order(a.0, b.0));
+    v.order_by(|a, b| key_order(a.0, b.0));
     v
 }
 

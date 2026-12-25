@@ -87,7 +87,7 @@ pub(crate) async fn once(config: &std::path::Path, version: &str) -> doze_contro
         config.to_string_lossy().into_owned(),
         version.to_owned(),
     );
-    let answer = tokio::task::spawn_blocking(move || check(&cat, &path, &version))
+    let answer = doze_os::task::blocking(move || check(&cat, &path, &version))
         .await
         .unwrap_or_else(|e| failed(e.to_string()));
     catalog.pool.stop_all().await;

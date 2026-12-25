@@ -14,6 +14,7 @@ use doze_hcl::eval::{Context, Evaluator};
 use doze_hcl::syntax::Source;
 use doze_hcl::types::Type;
 use doze_hcl::value::quote::go_quote;
+use doze_order::Order;
 use hcl_edit::Span;
 use hcl_edit::expr::{Expression as E, Object, ObjectKey};
 use hcl_edit::structure::Body as Syntax;
@@ -107,7 +108,7 @@ impl Shown {
             }
         }
         // Stable, so that of two spellings of one length the first noted is found first.
-        self.texts.sort_by_key(|(t, _)| std::cmp::Reverse(t.len()));
+        self.texts.order_by_key(|(t, _)| std::cmp::Reverse(t.len()));
     }
 
     /// Everything of `other`, too.

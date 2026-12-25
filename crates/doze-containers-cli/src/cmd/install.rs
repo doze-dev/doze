@@ -72,7 +72,7 @@ fn version_in(
     let said = match kind {
         // Its `VERSION` is the commit it was built from.
         Kind::Tarball => ask("tar", &["-xzOf", file, "doze-containers/manifest.json"])
-            .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+            .and_then(|m| serde_json::from_slice::<serde_json::Value>(m.as_bytes()).ok())
             .and_then(|m| Some(m.get("engine")?.as_str()?.to_owned())),
         Kind::Package(Pm::Deb) => ask("dpkg-deb", &["-f", file, "Version"]),
         Kind::Package(Pm::Rpm) => ask("rpm", &["-qp", "--qf", "%{VERSION}", file]),

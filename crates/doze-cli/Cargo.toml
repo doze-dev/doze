@@ -23,6 +23,7 @@ name = "doze"
 path = "src/main.rs"
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 doze-os = { path = "../doze-os" }
 # The zone: setup and trust (feature `setup`), and the network daemon dns-setup installs, which is this program run as
 # `__doze-netd` (feature `netd`, part of `setup`).

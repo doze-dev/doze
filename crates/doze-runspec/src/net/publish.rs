@@ -1,3 +1,4 @@
+use doze_order::Order;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use serde::{Deserialize, Serialize};
@@ -143,7 +144,7 @@ fn bind_all(
         ))
     };
     let mut ordered: Vec<&PortMapping> = mappings.iter().collect();
-    ordered.sort_by_key(|m| (m.container_port, m.protocol));
+    ordered.order_by_key(|m| (m.container_port, m.protocol));
     for mapping in ordered {
         let on = listen_addresses(mapping.host_ip);
         let host_port = match mapping.host_port {

@@ -1,3 +1,4 @@
+use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
@@ -222,7 +223,7 @@ fn furnish(subnet: Cidr, request: &Parsed) -> Subnet {
         .iter()
         .filter(|(_, a)| subnet.contains(*a))
         .map(|(n, a)| (n.clone(), *a))
-        .collect();
+        .keyed();
     let given = request
         .gateways
         .iter()

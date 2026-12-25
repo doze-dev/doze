@@ -3,6 +3,7 @@
 use crate::plan::{Addressing, InstancePlan, ListenerPlan, Plan};
 use doze_module_proto::msg::instance::{Address, Granted};
 use doze_names::{Forwarding, Lease, Name, Registry, Tier};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::net::{SocketAddrV4, TcpListener, UdpSocket};
 
@@ -103,7 +104,7 @@ impl BoundInstance {
         self.listeners
             .iter()
             .map(|(k, l)| (k.clone(), l.granted.clone()))
-            .collect()
+            .keyed()
     }
 }
 

@@ -50,7 +50,7 @@ impl Handle {
             kill: kill_rx,
             killed: killed.clone(),
         };
-        tokio::spawn(run(unit, task));
+        doze_os::task::spawn(run(unit, task));
         Handle {
             pid,
             pids,

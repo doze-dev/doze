@@ -17,6 +17,7 @@
 //! Otherwise it is left where it is, and the caller says where.
 
 use crate::paths::{StackKey, absolute, config_root, project_dirs, real, slug_of_root};
+use doze_order::Order;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -405,6 +406,6 @@ pub fn set_aside(home: &Path) -> Vec<SetAside> {
             })
         })
         .collect();
-    out.sort_by(|a, b| a.dir.cmp(&b.dir));
+    out.order_by(|a, b| a.dir.cmp(&b.dir));
     out
 }

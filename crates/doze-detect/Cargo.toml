@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 # What a module declares it is recognised by (its `detect`).
 doze-module-proto = { path = "../doze-module-proto" }
 # The written file is laid out as hclwrite lays it out (Go formats the scaffold the same way).

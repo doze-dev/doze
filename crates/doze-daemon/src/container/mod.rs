@@ -122,7 +122,7 @@ pub fn follow_engine(
     _engine: &doze_engine::Engine,
     _all: &Containers,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async {})
+    doze_os::task::spawn(async {})
 }
 
 /// Where the containers engine's client does not build: nothing to align.
@@ -470,7 +470,7 @@ impl Planner for ContainerPlanner {
 pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
     for p in all.iter().filter(|p| p.half_reset().is_none()) {
         let p = p.clone();
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             if let Err(e) = p.make_ready().await {
                 crate::say::say(format_args!("container {}: {e}", p.want.block));
             }

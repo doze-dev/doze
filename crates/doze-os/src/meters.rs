@@ -8,6 +8,9 @@
 //! of the machine, ~25 ms of CPU on a desktop with 800). Windows has no `ps`: nothing is measured there (Go read RSS
 //! alone and got none either).
 
+use doze_order::Keyed;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use doze_order::Order;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(target_os = "linux")]
@@ -101,7 +104,7 @@ async fn in_process(roots: &[u32]) -> Option<BTreeMap<u32, Meters>> {
         raws = trees_off_worker(roots).await?;
     }
     let mut procs = rate::rated(raws, std::time::Instant::now());
-    procs.sort_by_key(|p| p.pid);
+    procs.order_by_key(|p| p.pid);
     Some(of_roots(&procs, roots))
 }
 
@@ -110,7 +113,7 @@ async fn in_process(roots: &[u32]) -> Option<BTreeMap<u32, Meters>> {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn trees_off_worker(roots: &[u32]) -> Option<Vec<Raw>> {
     let roots = roots.to_vec();
-    tokio::task::spawn_blocking(move || trees(&roots))
+    crate::task::blocking(move || trees(&roots))
         .await
         .ok()
         .flatten()
@@ -201,7 +204,7 @@ fn command(s: &str) -> String {
 
 /// Each root's meters from `procs`.
 pub fn of_roots(procs: &[Proc], roots: &[u32]) -> BTreeMap<u32, Meters> {
-    let by_pid: BTreeMap<u32, &Proc> = procs.iter().map(|p| (p.pid, p)).collect();
+    let by_pid: BTreeMap<u32, &Proc> = procs.iter().map(|p| (p.pid, p)).keyed();
     let mut kids: BTreeMap<u32, Vec<&Proc>> = BTreeMap::new();
     for p in procs {
         kids.entry(p.ppid).or_default().push(p);

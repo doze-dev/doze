@@ -134,7 +134,7 @@ fn within(cancel: &Cancel, deadline_ms: Option<u32>) -> Arc<std::sync::atomic::A
     let timed_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
     if let Some(ms) = deadline_ms {
         let (c, t) = (cancel.clone(), timed_out.clone());
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             tokio::time::sleep(Duration::from_millis(u64::from(ms))).await;
             if !c.is_cancelled() {
                 t.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -151,10 +151,10 @@ fn within(cancel: &Cancel, deadline_ms: Option<u32>) -> Arc<std::sync::atomic::A
 /// finish: it may be half-way through a change.
 fn serve(serving: impl Future<Output = ()> + Send + 'static, cut: Option<Cancel>) {
     let Some(cut) = cut else {
-        tokio::spawn(serving);
+        doze_os::task::spawn(serving);
         return;
     };
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         // The handler first: one that was about to send hears `Cancelled` from its item before it is dropped.
         tokio::select! {
             biased;

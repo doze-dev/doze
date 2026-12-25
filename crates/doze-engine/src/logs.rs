@@ -112,11 +112,11 @@ impl RunLog {
         let mut pumps = self.pumps.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(out) = tree.take_stdout() {
             let w = self.run.writer(&format!("{}{part}", doze_logstore::STDOUT));
-            pumps.push(tokio::spawn(pump(out, w, None)));
+            pumps.push(doze_os::task::spawn(pump(out, w, None)));
         }
         if let Some(err) = tree.take_stderr() {
             let w = self.run.writer(&format!("{}{part}", doze_logstore::STDERR));
-            pumps.push(tokio::spawn(pump(err, w, None)));
+            pumps.push(doze_os::task::spawn(pump(err, w, None)));
         }
     }
 
@@ -130,11 +130,11 @@ impl RunLog {
         let mut out = Vec::new();
         if let Some(o) = tree.take_stdout() {
             let w = self.run.writer(stream);
-            out.push(tokio::spawn(pump(o, w, Some(capture.clone()))));
+            out.push(doze_os::task::spawn(pump(o, w, Some(capture.clone()))));
         }
         if let Some(e) = tree.take_stderr() {
             let w = self.run.writer(stream);
-            out.push(tokio::spawn(pump(e, w, Some(capture.clone()))));
+            out.push(doze_os::task::spawn(pump(e, w, Some(capture.clone()))));
         }
         out
     }

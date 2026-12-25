@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 # Input types only (ImageConfig, RuntimeConfig, HealthCheck, Platform).
 doze-oci = { path = "../doze-oci", default-features = false }
 serde = { version = "1", features = ["derive"] }

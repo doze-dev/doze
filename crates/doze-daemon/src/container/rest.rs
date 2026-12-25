@@ -22,7 +22,7 @@ impl Rest for ContainerPlanner {
         let mut ended = self.uses_ended.subscribe();
         let (socket, name) = (self.socket.clone(), self.want.container.clone());
         Box::pin(async move {
-            let asked = tokio::task::spawn_blocking(move || sleep_if_unused(&socket, &name));
+            let asked = doze_os::task::blocking(move || sleep_if_unused(&socket, &name));
             let by = asked.await.ok().flatten()?;
             let over = Box::pin(async move {
                 let _ = ended.changed().await;

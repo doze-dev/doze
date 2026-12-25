@@ -5,6 +5,7 @@
 
 use super::yaml::{self, YamlError, get, text, texts};
 use doze_module_proto::msg::hints::{ClientCommand, Detect};
+use doze_order::Keyed;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use yaml_rust2::Yaml;
@@ -103,7 +104,7 @@ fn strings_map(h: &Hash, key: &str) -> BTreeMap<String, String> {
         .map(|m| {
             m.iter()
                 .filter_map(|(k, v)| Some((yaml::scalar(k)?, yaml::scalar(v)?)))
-                .collect()
+                .keyed()
         })
         .unwrap_or_default()
 }
@@ -130,7 +131,7 @@ fn detect(h: &Hash) -> Detect {
                     };
                     Some((yaml::scalar(k)?, names))
                 })
-                .collect()
+                .keyed()
         })
         .unwrap_or_default();
     Detect {

@@ -56,7 +56,7 @@ pub fn read(stdout: &str) -> Option<Build> {
         ok: bool,
         data: Option<Data>,
     }
-    let e: Envelope = serde_json::from_str(stdout.trim()).ok()?;
+    let e: Envelope = serde_json::from_slice(stdout.trim().as_bytes()).ok()?;
     let d = e.data.filter(|_| e.ok)?;
     (!d.version.is_empty()).then(|| Build {
         version: d.version,

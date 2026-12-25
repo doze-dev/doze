@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 # What to run is doze-runspec's to define; the protocols carry it.
 doze-runspec = { path = "../doze-runspec" }
 doze-oci = { path = "../doze-oci", default-features = false }

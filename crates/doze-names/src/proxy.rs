@@ -136,7 +136,7 @@ async fn forward(
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|e| e.to_string())?;
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         let _ = conn.with_upgrades().await;
     });
     let (mut parts, body) = req.into_parts();
@@ -176,7 +176,7 @@ async fn forward(
         && let Some(client_side) = client_side
     {
         let backend_side = hyper::upgrade::on(&mut resp);
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             if let (Ok(c), Ok(b)) = (client_side.await, backend_side.await) {
                 let _ =
                     tokio::io::copy_bidirectional(&mut TokioIo::new(c), &mut TokioIo::new(b)).await;

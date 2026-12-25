@@ -62,7 +62,7 @@ impl<F: Fs> Shares<F> {
         };
         if let Err(why) = self.look(name, &here).await {
             crate::say::say(format_args!("{}", words::no_data(name, &why)));
-            tokio::spawn(look_again(
+            doze_os::task::spawn(look_again(
                 Arc::downgrade(&self.0),
                 name.to_owned(),
                 Arc::downgrade(&here),
@@ -202,7 +202,7 @@ impl<F: Fs> Shares<F> {
     /// Opens the gate of `name`, as it is shut now, when nobody is waited for any more.
     pub(super) fn wait_for_quiet(&self, name: &str) {
         if let Some(turn) = self.gates().turn(name) {
-            tokio::spawn(opens(Arc::downgrade(&self.0), name.to_owned(), turn));
+            doze_os::task::spawn(opens(Arc::downgrade(&self.0), name.to_owned(), turn));
         }
     }
 }

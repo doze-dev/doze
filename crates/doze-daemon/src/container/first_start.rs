@@ -21,6 +21,7 @@
 //! equal, but a short password can be guessed from one: it is no more open than doze.hcl beside it.
 
 use super::Want;
+use doze_order::Keyed;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -116,14 +117,11 @@ impl FirstStart {
                         .as_object()?
                         .iter()
                         .filter_map(|(k, h)| Some((k.clone(), h.as_str()?.to_owned())))
-                        .collect(),
+                        .keyed(),
                 })
             };
             let each = v.as_object()?.iter();
-            Some(
-                each.filter_map(|(k, f)| Some((k.clone(), one(f)?)))
-                    .collect(),
-            )
+            Some(each.filter_map(|(k, f)| Some((k.clone(), one(f)?))).keyed())
         };
         read().unwrap_or_default()
     }
@@ -133,13 +131,11 @@ impl FirstStart {
         if before == all {
             return Ok(());
         }
-        let json: serde_json::Map<String, serde_json::Value> = all
-            .iter()
-            .map(|(k, f)| {
-                let f = serde_json::json!({"id": f.id, "settled": f.settled, "values": f.values});
-                (k.clone(), f)
-            })
-            .collect();
+        let mut json = serde_json::Map::new();
+        json.extend(all.iter().map(|(k, f)| {
+            let f = serde_json::json!({"id": f.id, "settled": f.settled, "values": f.values});
+            (k.clone(), f)
+        }));
         let put = || -> std::io::Result<()> {
             if let Some(dir) = self.0.parent() {
                 std::fs::create_dir_all(dir)?;
@@ -168,7 +164,7 @@ fn hashed(id: &str, want: &Want) -> BTreeMap<String, String> {
             let hash = Sha256::digest(format!("{id}\0{k}\0{v}"));
             (k.to_owned(), hex::encode(hash))
         })
-        .collect()
+        .keyed()
 }
 
 /// A new volume's id.

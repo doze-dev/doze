@@ -1,3 +1,4 @@
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::IpAddr;
@@ -104,7 +105,7 @@ impl Network {
             options: options
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect(),
+                .keyed(),
             ..Self::default()
         }
     }

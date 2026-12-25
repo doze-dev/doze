@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 tokio = { version = "1.54", default-features = false, features = ["sync", "rt"] }
 
 [dev-dependencies]

@@ -7,6 +7,7 @@
 use super::Value;
 use super::quote::go_quote;
 use crate::types::Type;
+use doze_order::Order;
 use std::cmp::Ordering;
 
 pub(super) fn normalize(ety: &Type, elems: Vec<Value>) -> Vec<Value> {
@@ -28,8 +29,8 @@ pub(super) fn normalize(ety: &Type, elems: Vec<Value>) -> Vec<Value> {
     }
     // Go lists buckets in hash order, then sorts stably: elements cty's order ties (such as 0 and
     // -0) keep their bucket order.
-    kept.sort_by_key(|(h, _)| crc32(h));
-    kept.sort_by(|(ha, a), (hb, b)| order(ety, (ha, a), (hb, b)));
+    kept.order_by_key(|(h, _)| crc32(h));
+    kept.order_by(|(ha, a), (hb, b)| order(ety, (ha, a), (hb, b)));
     kept.into_iter().map(|(_, v)| v).collect()
 }
 

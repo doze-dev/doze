@@ -9,6 +9,7 @@
 //! created private (Go's `os.CreateTemp` makes it 0600).
 
 use crate::record::{FILE_NAME, Project, SCHEMA, load};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -89,7 +90,7 @@ pub fn encode(p: &Project) -> io::Result<Vec<u8>> {
             .extra
             .iter()
             .map(|(k, v)| (k.clone(), go_escape(&compact(v.bytes()))))
-            .collect();
+            .keyed();
         all.extend(ours);
         all.into_iter().collect()
     };

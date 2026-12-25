@@ -221,7 +221,7 @@ fn stream(
         req.panel.clone(),
         req.selector.clone(),
     );
-    Some(AbortOnDrop(tokio::spawn(async move {
+    Some(AbortOnDrop(doze_os::task::spawn(async move {
         let out = Out { w: &w, id, name };
         let ctx = d.engine().ctx_for(&out.name);
         let mut rows = match mi.tail(&ctx, &panel, &selector).await {

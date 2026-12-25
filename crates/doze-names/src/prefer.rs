@@ -120,7 +120,7 @@ impl Prefer {
         }
         if good != Some(id) {
             let started = self.started;
-            let at = tokio::task::spawn_blocking(move || started(id.pid))
+            let at = doze_os::task::blocking(move || started(id.pid))
                 .await
                 .ok()
                 .flatten();

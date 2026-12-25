@@ -4,6 +4,7 @@
 //! in the binary for it), and `doze up` and `doze sync`
 //! compare them with doze.lock as it is now, as they compare doze.hcl's blocks with `run/blocks.json`.
 
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,7 +20,7 @@ pub fn in_lock(lock: &Path) -> BTreeMap<String, String> {
             l.modules
                 .into_iter()
                 .map(|(source, pin)| (source, pin.version))
-                .collect()
+                .keyed()
         })
         .unwrap_or_default()
 }
@@ -60,7 +61,7 @@ pub fn started(run: &RunDir) -> Option<BTreeMap<String, String>> {
         text.lines()
             .filter_map(|l| l.split_once(' '))
             .map(|(source, version)| (source.to_owned(), version.to_owned()))
-            .collect(),
+            .keyed(),
     )
 }
 

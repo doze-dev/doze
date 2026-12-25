@@ -5,6 +5,7 @@
 use crate::Container;
 use crate::invocation::Invocation;
 use doze_containers_proto::control::NeedsYouView;
+use doze_order::Order;
 
 /// The conditions the engine reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +161,7 @@ pub fn items(standing: &[NeedsYouView], containers: &[Container]) -> Vec<Item> {
         .filter(|n| !n.cleared)
         .map(|n| item(n, containers))
         .collect();
-    out.sort_by_key(|i| i.since_ms);
+    out.order_by_key(|i| i.since_ms);
     out
 }
 

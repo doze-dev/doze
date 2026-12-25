@@ -11,6 +11,7 @@ use doze_containers_proto::control::{
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_containers_view::problem::{Down, engine_down};
 use doze_containers_view::{Invocation, Os};
+use doze_order::Keyed;
 use doze_runspec::HostPort;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -308,7 +309,7 @@ pub fn usage(socket: &Path) -> Option<BTreeMap<String, Sampled>> {
             };
             (c.id, s)
         };
-        out = Some(view.containers.into_iter().map(one).collect());
+        out = Some(view.containers.into_iter().map(one).keyed());
         false
     });
     asked.ok().and(out)

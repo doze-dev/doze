@@ -14,6 +14,7 @@ use crate::stack::Stack;
 use crate::view::View;
 use doze_config::Config;
 use doze_control::{Timestamp, Verb};
+use doze_order::Order;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant, SystemTime};
@@ -131,7 +132,7 @@ fn list(ctx: &Ctx<'_>, stack: &Stack) -> Outcome {
             last: state.tasks.get(&t.name).cloned(),
         })
         .collect();
-    tasks.sort_by(|a, b| a.name.cmp(&b.name));
+    tasks.order_by(|a, b| a.name.cmp(&b.name));
     Ok(Done::ok(View::Tasks(Listing {
         tasks,
         now: Some(ctx.now),

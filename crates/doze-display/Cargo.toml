@@ -13,6 +13,7 @@ workspace = true
 
 # No dependencies: the words are plain functions of plain data, shared by the app and the CLI.
 [dependencies]
+doze-order = { path = "../doze-order" }
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }

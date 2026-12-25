@@ -7,6 +7,7 @@ use super::{Spec, arg, list, str_arg};
 use crate::function::{FuncError, Param};
 use crate::types::Type;
 use crate::value::{Refinement, Value};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 pub(super) fn functions() -> Vec<(&'static str, Spec)> {
@@ -185,7 +186,7 @@ fn csvdecode(args: &[Value], ret: &Type) -> Out {
                     Value::string(&c),
                 )
             })
-            .collect();
+            .keyed();
         rows.push(Value::Object(row));
     }
     if rows.is_empty() {

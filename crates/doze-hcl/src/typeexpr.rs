@@ -5,6 +5,7 @@
 use crate::diag::{Diagnostic, Diagnostics, Range};
 use crate::syntax::Source;
 use crate::types::{ObjectType, Type};
+use doze_order::Order;
 use hcl_edit::Span;
 use hcl_edit::expr::{Expression, FuncCall, ObjectKey};
 use std::collections::{BTreeMap, BTreeSet};
@@ -231,7 +232,7 @@ impl Reader<'_> {
         // In source order, with the items a later key redefined (Go sees every item).
         let mut all: Vec<(&ObjectKey, &hcl_edit::expr::ObjectValue)> = items.iter().collect();
         all.extend(items.redefined().iter().map(|(k, v)| (k, v)));
-        all.sort_by_key(|(k, _)| k.span().map_or(0, |s| s.start));
+        all.order_by_key(|(k, _)| k.span().map_or(0, |s| s.start));
         for (key, value) in all {
             let key_at = self.range(key);
             let name = match key {

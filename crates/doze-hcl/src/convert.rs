@@ -7,6 +7,7 @@ mod sort;
 mod structural;
 mod unify;
 
+use doze_order::Keyed;
 pub use message::mismatch;
 pub use unify::{Unified, unify};
 
@@ -126,7 +127,7 @@ pub(crate) fn dynamic_replace(from: &Type, to: &Type) -> Type {
                 o.attrs
                     .iter()
                     .map(|(k, t)| (k.clone(), dynamic_replace(fe, t)))
-                    .collect(),
+                    .keyed(),
             ),
             Type::Object(fo) => Type::object(
                 o.attrs
@@ -139,7 +140,7 @@ pub(crate) fn dynamic_replace(from: &Type, to: &Type) -> Type {
                                 .map_or_else(|| t.clone(), |ft| dynamic_replace(ft, t)),
                         )
                     })
-                    .collect(),
+                    .keyed(),
             ),
             _ => Type::empty_object(),
         },

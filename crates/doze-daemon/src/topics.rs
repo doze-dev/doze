@@ -268,7 +268,7 @@ async fn journal(d: &Daemon, w: &Writer, id: u64, since: u64) -> Done {
 /// The journal's events after `seq`, read from disk on a blocking thread (the whole file is read).
 async fn kept(j: &doze_journal::Journal, seq: u64) -> Result<Vec<doze_journal::Event>, String> {
     let j = j.clone();
-    tokio::task::spawn_blocking(move || j.since(seq))
+    doze_os::task::blocking(move || j.since(seq))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
@@ -338,7 +338,7 @@ async fn follow_one(d: &Daemon, w: &Writer, id: u64, name: &str, backlog: i64) -
     let n = usize::try_from(backlog).unwrap_or(0);
     // The backlog is read from disk: on a blocking thread, as the follow reads.
     let (s, inst) = (store.clone(), name.to_owned());
-    let (lines, from) = tokio::task::spawn_blocking(move || s.tail_at(&inst, 0, n))
+    let (lines, from) = doze_os::task::blocking(move || s.tail_at(&inst, 0, n))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;

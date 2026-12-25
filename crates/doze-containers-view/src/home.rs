@@ -11,6 +11,7 @@ use crate::invocation::Invocation;
 use crate::text::{Line, Mark};
 use doze_containers_proto::control::{ContainerPhase, EngineView, VmPhase};
 use doze_display::{Look, Tone};
+use doze_order::Order;
 
 pub use doze_containers_proto::labels::COMPOSE_DIR;
 /// What a row says when everything in it sleeps: the words a sleeping stack's row says, in its tone (cool).
@@ -214,7 +215,7 @@ pub fn rows(items: &[Container], now_ms: u64, at: At<'_>) -> Vec<HomeRow> {
             GroupKind::Compose(_) => out.push(row(kind, &members, now_ms, at)),
         }
     }
-    alone.sort_by(|a, b| a.name.cmp(&b.name));
+    alone.order_by(|a, b| a.name.cmp(&b.name));
     out.extend(
         alone
             .into_iter()

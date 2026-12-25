@@ -115,7 +115,7 @@ pub(crate) async fn relay(socket: Arc<UdpSocket>, backend: Arc<dyn Backend>, lim
                 limits,
                 id: next,
             };
-            tokio::spawn(run.session(rx));
+            doze_os::task::spawn(run.session(rx));
         }
         if let Some(s) = all.get_mut(&peer) {
             s.seen = Instant::now();
@@ -274,7 +274,7 @@ pub(crate) fn serve(
         name: name.to_owned(),
         listener: listener.to_owned(),
     });
-    Ok(tokio::spawn(relay(s, backend, Limits::default())))
+    Ok(doze_os::task::spawn(relay(s, backend, Limits::default())))
 }
 
 #[cfg(test)]
