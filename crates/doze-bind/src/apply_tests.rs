@@ -383,3 +383,32 @@ fn the_front_door_speaks_tls_to_what_serves_443() {
     l.port = 443;
     assert_eq!(target(&l, at), "https+insecure://127.0.0.9:40123");
 }
+
+/// Another project's console, or another program, has the port that a module fixes for its console: nobody can set it,
+/// so it listens elsewhere, and what is granted says where.
+#[test]
+fn without_names_a_console_whose_port_is_taken_listens_elsewhere() {
+    let reg = Registry::open(&home(), "doze");
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy = taken.local_addr().unwrap().port();
+    let planned = |main: u16, console: u16| {
+        let mut k = kafka();
+        k.port = Some(main);
+        k.listeners[1].port = free_port();
+        k.listeners[2].port = console;
+        (plan("shop", &[k], Addressing::Off).unwrap(), ())
+    };
+    let (bound, ()) = bind_on_free_ports(&reg, || planned(free_port(), busy));
+    let e = &bound.instances["events"];
+    let console = &e.listeners["console"];
+    let at = console.socket.as_ref().unwrap().local_addr().unwrap();
+    assert_ne!(at.port(), busy);
+    assert_eq!(console.public, at);
+    assert_eq!(console.granted.addr, at.to_string());
+    assert_eq!(console.granted.url, format!("http://{at}"));
+    let said = format!("console: 127.0.0.1:{busy} is taken; it is at {at} instead");
+    assert!(e.moved.contains(&said), "{:?}", e.moved);
+    // The main listener's port is the person's: that one taken is an error.
+    let err = bind(&planned(busy, free_port()).0, &reg, &sock).unwrap_err();
+    assert!(err.to_string().contains(&busy.to_string()), "{err}");
+}

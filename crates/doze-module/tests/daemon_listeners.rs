@@ -77,3 +77,44 @@ async fn a_supervised_module_is_granted_every_listener_it_declares() {
     a.engine.shutdown().await;
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// With names off, another project has the port a module fixes for its console: the instance runs all the same, its
+/// console is elsewhere, and its module is told where.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_console_whose_port_another_project_has_is_served_elsewhere() {
+    let (d, main) = project("listeners-console");
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = other.local_addr().unwrap();
+    let hcl = format!(
+        "module echo \"s\" {{\n  version = \"2\"\n  port = {main}\n  settings = {{\n    side = \"http:{}\"\n  }}\n}}\n",
+        taken.port()
+    );
+    std::fs::write(d.join("doze.hcl"), hcl).unwrap();
+    let Some((daemon, s, sock, front)) = serve(&d).await else {
+        return;
+    };
+    let line = r#"{"id":1,"op":"status"}"#;
+    let r = tokio::task::spawn_blocking(move || Raw::open(&sock).ask(line))
+        .await
+        .unwrap();
+    let at = r["instances"][0]["env"]["ECHO_SIDE"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        at.starts_with("127.0.0.1:") && at != taken.to_string(),
+        "{at}"
+    );
+    let c = tokio::net::TcpStream::connect(&at).await.unwrap();
+    let mut c = BufReader::new(c);
+    c.get_mut().write_all(b"ping\n").await.unwrap();
+    let mut line = String::new();
+    c.read_line(&mut line).await.unwrap();
+    assert_eq!(line, "ping\n", "its console at {at}");
+    let data = daemon.engine().stack().cluster_dir("s");
+    assert_eq!(std::fs::read_to_string(data.join("side.addr")).unwrap(), at);
+    s.stop();
+    front.close();
+    daemon.engine().shutdown().await;
+    let _ = std::fs::remove_dir_all(&d);
+}

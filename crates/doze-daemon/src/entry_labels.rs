@@ -161,8 +161,7 @@ pub(crate) fn console_of(
 }
 
 /// `grant` with each listener at the port it was really bound to. A grant is made from the plan, before anything is
-/// bound, and a routed listener whose port was taken is bound on another one (`doze_bind`: "reached by its name
-/// only"): a link that names the planned port points at someone else's listener. `ports` is each bound listener's
+/// bound, and a console whose port was taken is bound on another one (`doze_bind::BoundInstance::moved`): a link that names the planned port points at someone else's listener. `ports` is each bound listener's
 /// public port; a listener it does not name, or names as 0, keeps the planned address.
 pub(crate) fn at_ports(grant: &Grant, ports: &BTreeMap<String, u16>) -> Grant {
     let mut out = grant.clone();
@@ -171,7 +170,12 @@ pub(crate) fn at_ports(grant: &Grant, ports: &BTreeMap<String, u16>) -> Grant {
             continue;
         };
         if let Some((host, _)) = doze_config::split_host_port(&g.addr) {
-            g.addr = doze_config::join_host_port(&host, &port.to_string());
+            let at = doze_config::join_host_port(&host, &port.to_string());
+            // The URL of one the front door routes to has no port.
+            if g.url == format!("http://{}", g.addr) {
+                g.url = format!("http://{at}");
+            }
+            g.addr = at;
         }
     }
     out
@@ -418,6 +422,23 @@ mod tests {
         assert_eq!(
             web_url("http://{address:registry}", Some(&moved)).as_deref(),
             Some("http://registry.events.shop.doze:40001")
+        );
+    }
+
+    #[test]
+    fn a_console_that_moved_with_names_off_says_so_in_its_url() {
+        let g = Granted {
+            url: "http://127.0.0.1:9093".into(),
+            ..granted("127.0.0.1:9093", &[])
+        };
+        let moved = at_ports(
+            &grant(&[("console", g)]),
+            &BTreeMap::from([("console".to_owned(), 40001)]),
+        );
+        let console = &moved.listeners["console"];
+        assert_eq!(
+            (console.addr.as_str(), console.url.as_str()),
+            ("127.0.0.1:40001", "http://127.0.0.1:40001")
         );
     }
 

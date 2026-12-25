@@ -138,9 +138,9 @@ pub async fn assemble(
             .collect();
         let (grants, bound, unreachable) = bind_all(&zone, &fronted, &run_dir)?;
         zone.record_domains(&app_domains(&cfg));
-        let stack = stack(&cfg, &catalog, &grants, &joins);
-        let uses = (joins.hidden().clone(), joins.uses());
         let placed = as_bound(&grants, &bound);
+        let stack = stack(&cfg, &catalog, &placed, &joins);
+        let uses = (joins.hidden().clone(), joins.uses());
         let mut labels = labels(&cfg, catalog.as_ref(), &placed, &uses.1);
         for (name, b) in &bound {
             if let Some(l) = labels.get_mut(name) {
