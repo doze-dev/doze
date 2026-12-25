@@ -156,6 +156,9 @@ fn one_that_a_person_deleted_is_made_again() {
     let p = planner(&s.0, BLOCK);
     let there = CREATED.replace("container.create", "container.inspect");
     let made = [
+        // Whose the names are.
+        NOT_THERE,
+        NO_VOLUMES,
         NOT_THERE,
         NO_IMAGES,
         PULLED,

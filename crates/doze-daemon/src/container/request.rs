@@ -68,7 +68,7 @@ pub(super) fn volume_of(stack: &str, block: &str, volume: &str) -> String {
 }
 
 /// No project's stack may have that name.
-fn is_shared(stack: &str) -> bool {
+pub(super) fn is_shared(stack: &str) -> bool {
     stack == doze_projects::shared::NAME
 }
 

@@ -202,11 +202,19 @@ fn a_volume_in_use_elsewhere_or_a_container_of_another_maker_refuses_the_whole_r
             by: OTHER.into()
         })
     );
-    for foreign in [json!({}), labels("market", "db"), labels("shop", "search")] {
+    let market = Elses::Stack("market".into(), Some("db".into()));
+    for (foreign, refusal) in [
+        (json!({}), Refusal::NotOurs("shop-db".into())),
+        (labels("market", "db"), Refusal::Elses(market)),
+        (
+            labels("shop", "search"),
+            Refusal::Elses(Elses::Block("search".into())),
+        ),
+    ] {
         let c = container(&foreign, &json!([]));
         assert_eq!(
             sort(&with(""), Some(&c), &[], &Owed::default()),
-            Err(Refusal::NotOurs("shop-db".into())),
+            Err(refusal),
             "{foreign}"
         );
     }

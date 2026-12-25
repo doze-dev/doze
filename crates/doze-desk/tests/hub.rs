@@ -3,10 +3,10 @@
 
 mod common;
 
-use common::{Home, daemon, daemon_at, until, wait};
+use common::{Home, daemon, daemon_at, script, until, wait};
 use doze_control::fixture::{Script, Step, temp_socket};
 use doze_control::{Event, Frame, InstanceView, Op, Response, Verb};
-use doze_desk::{Conn, Error, Hub, Parts, name_from_key};
+use doze_desk::{Conn, Error, Hub, Parts, StackView, name_from_key};
 use std::path::Path;
 use std::time::Duration;
 
@@ -313,5 +313,40 @@ fn a_containers_reset_is_planned_then_said() {
         said("old").contains("from an older doze"),
         "{}",
         said("old")
+    );
+}
+
+/// A daemon that was killed and is back between two looks: its follower reaches the new one by itself, and the look that
+/// finds the other pid keeps what it says.
+#[cfg(unix)]
+#[test]
+fn a_new_daemon_the_follower_found_is_not_followed_afresh() {
+    let home = Home::new();
+    let Some(d) = daemon("hub-back", script("market")) else {
+        return;
+    };
+    let key = home.stack("market-1", &d);
+    let pid = |p: u32| std::fs::write(key.run_dir().join("doze.pid"), p.to_string()).unwrap();
+    pid(std::process::id());
+    let mut o = home.options();
+    // Only the looks this test asks for.
+    o.every = Duration::from_secs(3600);
+    let hub = Hub::start(o);
+    hub.refresh();
+    let told = |s: &StackView| s.link.is_live() && !s.instances.is_empty();
+    until(&hub, &key, "it is live", told);
+    let before = d.accepted();
+    d.hang_up();
+    // The second is the question a follower asks once it is live: by then the loss was heard.
+    wait("its follower is back", || d.accepted() >= before + 2);
+    until(&hub, &key, "it is live again", told);
+    pid(std::os::unix::process::parent_id());
+    hub.refresh();
+    let s = hub.stack(&key).unwrap();
+    assert!(
+        told(&s),
+        "{:?} with {} services",
+        s.link.conn,
+        s.instances.len()
     );
 }

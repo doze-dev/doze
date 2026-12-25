@@ -27,7 +27,11 @@ pub(crate) mod kept;
 mod kept_tests;
 mod list;
 #[cfg_attr(not(unix), allow(dead_code))]
+mod made_for;
+#[cfg_attr(not(unix), allow(dead_code))]
 mod namesake;
+#[cfg(all(test, unix))]
+mod namesake_start_tests;
 #[cfg(unix)]
 mod ready;
 #[cfg(all(test, unix))]
@@ -255,9 +259,10 @@ impl ContainerPlanner {
             return Ok(p);
         }
         // Again: a reset may have had the work until now, and not finished.
-        if let Some(why) = self.blocked() {
+        if let Some(why) = self.uninstalled().or_else(|| self.half_reset()) {
             return Err(why);
         }
+        let _first = self.take()?;
         let p = engine::ensure(&self.socket, &self.want, &self.first, &self.volumes)?;
         *crate::lock(&self.ready) = Some(p.clone());
         Ok(p)
@@ -346,9 +351,12 @@ impl ContainerPlanner {
 
 impl Planner for ContainerPlanner {
     /// The containers engine uninstalled on purpose blocks it, and so does a reset of it that is not finished (what
-    /// is left of its data is not data to start on): failed with why, never counted as a failure in a row.
+    /// is left of its data is not data to start on) and another project or block that has its container: failed with
+    /// why, never counted as a failure in a row.
     fn blocked(&self) -> Option<String> {
-        self.uninstalled().or_else(|| self.half_reset())
+        self.uninstalled()
+            .or_else(|| self.half_reset())
+            .or_else(|| self.taken())
     }
 
     fn plan<'a>(&'a self, _ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {

@@ -104,6 +104,31 @@ pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
     .map_err(|f| said("removing the container made from an older block", &f))
 }
 
+/// What the engine has by the names of `want`: its container and its volumes, whoever made them. One that says nothing
+/// for `limit` fails.
+pub(super) fn find(
+    socket: &Path,
+    want: &Want,
+    limit: std::time::Duration,
+) -> Result<super::reset::Has, String> {
+    let mut c = connect_within(socket, limit)?;
+    let containers = inspect(&mut c, &want.container)?.into_iter().collect();
+    let mut volumes = Vec::new();
+    if !want.volumes.is_empty() {
+        volumes = all_volumes(&mut c)?;
+        volumes.retain(|v| want.volumes.contains(&v.name));
+    }
+    Ok(super::reset::Has {
+        containers,
+        volumes,
+    })
+}
+
+/// The container of the name of `want`, whoever made it.
+pub(super) fn found(socket: &Path, want: &Want) -> Result<Option<ContainerView>, String> {
+    inspect(&mut connect(socket)?, &want.container)
+}
+
 /// The container named `name`, if there is one.
 pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, String> {
     match c.call(Op::ContainerInspect {

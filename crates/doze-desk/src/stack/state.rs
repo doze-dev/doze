@@ -22,6 +22,8 @@ pub(crate) struct StackState {
     replays: HashMap<String, Vec<String>>,
     /// When the hub first saw the daemon.
     first_seen: SystemTime,
+    /// The connection was lost and is back since the hub last looked: whoever answers now, it is the daemon of now.
+    pub(crate) back: bool,
 }
 
 impl StackState {
@@ -35,6 +37,7 @@ impl StackState {
             rates: HashMap::new(),
             replays: HashMap::new(),
             first_seen: now,
+            back: false,
         }
     }
 
@@ -77,6 +80,8 @@ impl StackState {
 
     /// What the follower said about its connection.
     pub(crate) fn link(&mut self, e: &FollowEvent, now: SystemTime) -> Parts {
+        let down = self.view.link.conn == crate::Conn::Down;
+        self.back |= down && matches!(e, FollowEvent::Live);
         if self.view.link.on(e, now) {
             Parts::CONN
         } else {
