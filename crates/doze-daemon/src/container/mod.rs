@@ -68,6 +68,8 @@ mod reset_run;
 #[cfg(all(test, unix))]
 mod reset_steps_tests;
 #[cfg(all(test, unix))]
+mod reset_stopped_tests;
+#[cfg(all(test, unix))]
 pub(crate) mod reset_tests;
 #[cfg(all(test, unix))]
 mod reset_travel_tests;
@@ -283,7 +285,7 @@ impl ContainerPlanner {
     }
 
     /// Makes the container ready (blocking). Once it is, later calls only ask whether it is still there: one that a person
-    /// deleted is made again. Its image is there by now ([`Self::make_ready`]), and is pulled here only when it was deleted
+    /// deleted is made again. Its image is there by now (`make_ready`), and is pulled here only when it was deleted
     /// in between.
     pub fn prepare(&self) -> Result<engine::Prepared, String> {
         // First, so that no thread waits for a reset under way: there are few, and one can take long.
