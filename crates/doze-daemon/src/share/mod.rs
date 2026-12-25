@@ -64,10 +64,14 @@ mod words;
 
 pub(crate) use again::watch;
 pub(crate) use answer::{answer, connected};
+#[cfg(test)]
+pub(crate) use fake::record;
 pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
 pub(crate) use host::Host;
 pub(crate) use leave::{LEAVING, stop};
+pub(crate) use on_disk::on_record;
+
 pub use on_disk::{OnDisk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};

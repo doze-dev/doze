@@ -411,3 +411,21 @@ pub(super) async fn echoes(at: &str) -> bool {
     let mut back = [0u8; 2];
     c.write_all(b"hi").await.is_ok() && c.read_exact(&mut back).await.is_ok()
 }
+
+/// Puts a shared container called `name` on the record of the doze home `home`, as if a project had asked for it.
+pub(crate) fn record(home: &Path, name: &str) {
+    use crate::share::store::{Shared, Store};
+    let dir = doze_projects::shared::key(home).dir().to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    let one = Shared {
+        settings: serde_json::from_value(settings("postgres:18", 5432)).unwrap(),
+        ..Shared::default()
+    };
+    let store = Store::open(doze_fs::fs::RealFs, &dir);
+    store
+        .change(|users| {
+            users.insert(name.to_owned(), one);
+            Ok(())
+        })
+        .unwrap();
+}
