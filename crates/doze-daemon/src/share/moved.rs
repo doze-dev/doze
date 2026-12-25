@@ -7,6 +7,7 @@
 //! | says it cannot have it there (another program has the port) | the same |
 //! | has it at another address | stopped, and stay so: a start is refused with what to do |
 
+use super::hidden::Left;
 use super::users::{stay_stopped, stop_users, stopped_until};
 use super::using::{Refused, Share};
 use crate::Daemon;
@@ -26,8 +27,8 @@ const AT_MOST: Duration = Duration::from_secs(30);
 #[derive(Debug, Default)]
 pub(super) struct Waiting {
     stopped: Mutex<BTreeMap<String, BTreeSet<String>>>,
-    /// Those that cannot be had, by their own names.
-    refused: Mutex<BTreeSet<String>>,
+    /// Those that cannot be had, or that nobody could be asked about, by their own names.
+    unsettled: Mutex<BTreeSet<String>>,
     /// One of them can be, by now.
     there: Notify,
 }
@@ -38,8 +39,10 @@ enum Now {
     There,
     Moved(String),
     Refused(String),
-    /// Nobody could be asked.
+    /// Nobody could be asked, though the daemon that runs it is there: it is slow, or just starts or leaves.
     Unknown,
+    /// There is no such daemon now. The next one is asked.
+    Gone,
 }
 
 impl Waiting {
@@ -55,7 +58,7 @@ impl Waiting {
     pub(super) async fn settle(self: &Arc<Self>, d: &Daemon) {
         let mut wait = AGAIN;
         loop {
-            let mut refused = BTreeSet::new();
+            let mut unsettled = BTreeSet::new();
             for share in d.inner.uses.values() {
                 match now(share).await {
                     Now::There => self.wake(d, share.block()),
@@ -64,14 +67,17 @@ impl Waiting {
                         crate::lock(&self.stopped).remove(share.block());
                     }
                     Now::Refused(why) => {
-                        refused.insert(share.name().to_owned());
+                        unsettled.insert(share.name().to_owned());
                         self.stop(d, share, &why, stopped_until).await;
                     }
-                    Now::Unknown => {}
+                    Now::Unknown => {
+                        unsettled.insert(share.name().to_owned());
+                    }
+                    Now::Gone => {}
                 }
             }
-            let done = refused.is_empty();
-            *crate::lock(&self.refused) = refused;
+            let done = unsettled.is_empty();
+            *crate::lock(&self.unsettled) = unsettled;
             if done {
                 return;
             }
@@ -84,11 +90,11 @@ impl Waiting {
 
     /// The daemon that runs them says `said` of some: one that could not be had is asked for at once when it is there.
     pub(super) fn there(&self, said: &[InstanceView]) {
-        let refused = crate::lock(&self.refused);
+        let unsettled = crate::lock(&self.unsettled);
         let failed = State::Failed.as_str();
         if said
             .iter()
-            .any(|v| v.state != failed && refused.contains(&v.name))
+            .any(|v| v.state != failed && unsettled.contains(&v.name))
         {
             self.there.notify_one();
         }
@@ -162,7 +168,8 @@ async fn now(share: &Share) -> Now {
     match share.still().await {
         Ok(true) => Now::There,
         Ok(false) => Now::Moved(share.moved()),
-        Err(Refused::Unreached(_)) => Now::Unknown,
+        Err(Refused::Unreached(_)) if share.hidden.left() == Left::Running => Now::Unknown,
+        Err(Refused::Unreached(_)) => Now::Gone,
         Err(Refused::Answered(why) | Refused::NotAUser(why) | Refused::NotYet(why)) => {
             Now::Refused(why)
         }
@@ -178,7 +185,7 @@ mod tests {
     #[tokio::test]
     async fn only_one_that_was_refused_and_is_there_ends_the_wait() {
         let waiting = Waiting::default();
-        crate::lock(&waiting.refused).insert("db".to_owned());
+        crate::lock(&waiting.unsettled).insert("db".to_owned());
         let view = |name: &str, state: State| InstanceView {
             name: name.to_owned(),
             state: state.as_str().to_owned(),

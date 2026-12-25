@@ -277,6 +277,8 @@ were made again. Each project does this for itself:
 1. It hears the id of the new data, on the stream it holds open. No connection goes through to the container yet.
 2. It stops everything of its own that uses the container, through any block of its doze.hcl that names it, and kills what does not end in its grace.
 3. It says `share.quiet` for that data. What it cannot stop is said in its log and tried again, and it does not say so.
+   When that daemon runs and cannot be told, it is told again every 2 seconds. Only one that is gone or leaves is not: the
+   next one asks by itself.
 4. It wakes what was awake, once the container is ready: one that is late with its new data is asked for after 2 seconds,
    then less often, down to once in 30. That start asks `share.ready`, which answers when all projects are quiet. The tasks see an id they
    did not run against, so they run, and then the apps. A task that needs the container only through other tasks is one

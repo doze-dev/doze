@@ -139,9 +139,28 @@ fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
     }
 }
 
+struct Mute {
+    state: Arc<Mutex<crate::share::stand_in::State>>,
+    _lock: std::fs::File,
+}
+
 impl World {
     fn hidden(&self) -> &StandIn {
         self.hidden.as_ref().unwrap()
+    }
+
+    /// The daemon for shared containers is there, for it has its lock, and answers nobody until [`World::answers`].
+    fn goes_mute(&mut self) -> Mute {
+        let hidden = self.hidden.take().unwrap();
+        let run = crate::ctl::RunDir::of(doze_projects::shared::key(&self.dir).dir());
+        Mute {
+            state: hidden.state.clone(),
+            _lock: crate::entry::daemon_lock(&run).unwrap(),
+        }
+    }
+
+    fn answers(&mut self, mute: &Mute) {
+        self.hidden = Some(StandIn::with(&socket(&self.dir), mute.state.clone()));
     }
 
     fn running(&self, name: &str) -> bool {
@@ -456,6 +475,62 @@ async fn what_is_said_before_the_answering_task_runs_is_answered() {
     w.watch.spawn(answers);
     w.hidden().quiet(1).await;
     assert_eq!(w.hidden().now().quiet, ["three"]);
+    w.end().await;
+}
+
+/// It could not be told that the project is quiet, and it still waits for that: it is told as soon as it answers, though it
+/// does not ask again. What was stopped runs again then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_is_there_and_does_not_answer_is_told_later() {
+    let mut w = world(42, |_| {});
+    w.wake("api").await.unwrap();
+    // Nobody else answers or hears.
+    w.watch.shutdown().await;
+    w.hidden().renew("two");
+    w.hidden().now().quiet.clear();
+    let said = super::super::stand_in::view(&w.hidden().now());
+    let mute = w.goes_mute();
+    let one = crate::share::renewed::by_name(w.d.inner.uses.values()).remove(0);
+    let answers = crate::share::renewed::keep_up(w.d.clone(), one, Arc::default());
+    crate::share::renewed::hear(w.d.inner.uses.values(), &[said]);
+    w.watch.spawn(answers);
+    w.until("api was stopped", || !w.running("api")).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!w.running("api") && mute.state.lock().unwrap().quiet.is_empty());
+    w.answers(&mute);
+    w.hidden().quiet(1).await;
+    assert_eq!(w.hidden().now().quiet, ["two"]);
+    w.until("api runs again", || w.running("api")).await;
+    assert_eq!(w.migrated(), 2);
+    w.end().await;
+}
+
+/// It is there and does not say where the container is: it is asked until it does, or is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_is_there_and_does_not_answer_is_asked_again() {
+    let mut w = world(43, |_| {});
+    w.wake("api").await.unwrap();
+    w.watch.shutdown().await;
+    for comes_back in [true, false] {
+        let waiting = Arc::new(Waiting::default());
+        waiting.absent(&w.d, "it is not back").await;
+        assert!(!w.running("api"));
+        let mute = w.goes_mute();
+        let settles = tokio::spawn({
+            let (waiting, d) = (waiting.clone(), w.d.clone());
+            async move { waiting.settle(&d).await }
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!settles.is_finished(), "it gave up on one that is there");
+        if comes_back {
+            w.answers(&mute);
+            w.until("api runs again", || w.running("api")).await;
+        } else {
+            drop(mute);
+        }
+        let done = tokio::time::timeout(Duration::from_secs(10), settles).await;
+        done.expect("it does not end").unwrap();
+    }
     w.end().await;
 }
 
