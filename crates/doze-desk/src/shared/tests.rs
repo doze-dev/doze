@@ -162,6 +162,17 @@ fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known(
     );
 }
 
+/// Its page has the address that every stack has, not that of the stack which was asked.
+#[test]
+fn one_known_only_from_a_stack_has_the_common_address() {
+    let mut w = World::new();
+    w.owner = None;
+    let p = w.postgres();
+    assert!(!p.known);
+    assert_eq!(p.view.address, "postgres-18.shared.doze:5432");
+    assert_eq!(p.view.shared_address, "");
+}
+
 /// Its daemon gone: a stack that uses it brings it back. With none up it has ended because nobody needs it, and the last
 /// word stands until the record is read.
 #[test]

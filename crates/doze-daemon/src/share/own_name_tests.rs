@@ -9,6 +9,7 @@ use crate::share::Limits;
 use doze_bind::Addressing;
 use doze_config::Config;
 use doze_control::{Op, ShareAsk};
+use doze_engine::outside::Outside;
 use doze_names::{Name, Registry};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -111,6 +112,7 @@ async fn the_apps_have_the_stacks_own_name_where_there_is_one() {
         (true, common, false, common),
         // Names lead nowhere here, or this project has them off.
         (true, port, false, port),
+        (true, port, true, port),
         (false, port, false, port),
     ]
     .into_iter()
@@ -130,6 +132,7 @@ async fn the_apps_have_the_stacks_own_name_where_there_is_one() {
         assert_eq!(view.shared_address, if own { told } else { "" });
         // It is compared with what it was told, not with what it calls it.
         assert!(db.still().await.unwrap());
+        assert_eq!(db.ready().await.unwrap().endpoint.backend, want);
         // The file read again while it runs says the same, and asks nobody.
         let again = AsTold::of(&uses);
         assert_eq!(
@@ -150,6 +153,10 @@ async fn a_project_that_starts_without_it_has_its_name_too() {
     let view = uses["db"].view(None, None);
     assert!(view.last_error.contains("other settings"), "{view:?}");
     assert_eq!(view.shared_address, "");
+    // The other project's settings are the same by now.
+    hidden.now().differs = false;
+    let ready = uses["db"].ready().await.unwrap();
+    assert_eq!(ready.endpoint.backend, "db.shop.doze:5432");
 }
 
 #[tokio::test(flavor = "multi_thread")]

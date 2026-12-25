@@ -90,6 +90,15 @@ fn the_network_daemon_has_the_ports_of_the_address_once() {
     let table = || crate::table::read_port_table(shop.path(), crate::pool::LOOPBACK);
     let before = table();
     shop.also(&host(SECOND), FIRST).unwrap();
+    // One that comes after the first in the file, too.
+    shop.also(&host("zdb.shop.doze"), FIRST).unwrap();
+    // A network daemon from before second names reads no port of its own there, and not the front door's.
+    let raw = std::fs::read(shop.path()).unwrap();
+    let file: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(
+        file[SECOND]["ports"],
+        serde_json::json!({"443": 0, "80": 0})
+    );
     let (after, at) = (table(), lease.ip.octets());
     assert_eq!(after.len(), before.len());
     assert_eq!(after.owner(at), Some(std::process::id()));
@@ -233,7 +242,11 @@ fn the_first_name_is_no_second_one() {
     shop.claim_at(&Name::domain("dev.acme.com"), Ipv4Addr::LOCALHOST)
         .unwrap();
     shop.also(&host("c.shop.doze"), "dev.acme.com").unwrap();
-    for name in ["a.shop.doze", "b.shop.doze", "c.shop.doze"] {
+    first(&shop);
+    shop.also(&host("d.shop.doze"), FIRST).unwrap();
+    shop.also(&host("e.shop.doze"), "d.shop.doze").unwrap();
+    assert!(shop.resolve("d.shop.doze").is_some());
+    for name in ["a.shop.doze", "b.shop.doze", "c.shop.doze", "e.shop.doze"] {
         assert_eq!(shop.resolve(name), None, "{name}");
     }
 }

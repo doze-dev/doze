@@ -155,6 +155,20 @@ mod tests {
         assert_eq!(names(listed(&s, "nothing.doze")).len(), 3);
     }
 
+    /// A stack's own name for a shared container: the ports are those of the name it stands for.
+    #[test]
+    fn a_second_name_is_listed_with_the_ports_of_the_first() {
+        let mut s = snapshot();
+        let second = Entry {
+            same_as: "db.containers.doze".into(),
+            ..entry("doze", "1.2.3.4:6", &["80", "443"])
+        };
+        s.insert("db.shop.doze".into(), second);
+        let rows = listed(&s, "shop.doze");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.first().unwrap().2, ["5432"]);
+    }
+
     #[test]
     fn the_page_links_each_name_escapes_and_has_no_script() {
         let rows = listed(&snapshot(), "containers.doze");
