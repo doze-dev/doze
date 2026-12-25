@@ -37,7 +37,10 @@ pub enum Error {
     /// A stream's first frame was not its acknowledgement.
     #[error("the daemon answered {0:?} with no acknowledgement")]
     NoAck(String),
-    /// The connection ended while a request was waiting.
+    /// The connection ended before this request was sent whole: the daemon never began it.
+    #[error("the connection to the daemon closed: {0}")]
+    NotSent(String),
+    /// The connection ended while a request was waiting. Whether the daemon did it is not known.
     #[error("the connection to the daemon closed: {0}")]
     Closed(String),
     /// The daemon did not answer in time. What was asked may still happen: the daemon finishes a command whose
@@ -66,11 +69,21 @@ impl Error {
         }
     }
 
+    /// Whether the daemon certainly did nothing of what was asked, because it ends or was gone already: any request is safe to
+    /// ask again of the next one.
+    pub fn not_begun(&self) -> bool {
+        matches!(self, Error::NotSent(_)) || self.code() == Some(crate::fault::LEAVING)
+    }
+
     /// Whether the daemon was never reached or the connection is gone: the caller may try again later.
     pub fn is_unreachable(&self) -> bool {
         matches!(
             self,
-            Error::Connect(_) | Error::Io(_) | Error::Closed(_) | Error::NoHello(_)
+            Error::Connect(_)
+                | Error::Io(_)
+                | Error::NotSent(_)
+                | Error::Closed(_)
+                | Error::NoHello(_)
         )
     }
 }

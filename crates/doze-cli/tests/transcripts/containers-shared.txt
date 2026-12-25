@@ -1,0 +1,294 @@
+# `doze containers` acts on a container that projects share by its name, through the daemon that runs it: it says which
+# projects it touches, and off, reset and rm ask first.
+@ unix
+@ shared shared-owner
+@ now 2026-12-04T09:00:00Z
+
+$ doze containers sleep postgres-18
+exit 0
+stdout:
+|   ✓ postgres-18 is asleep · market and shop use it; its 3 open connections were closed; a connection wakes it
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers sleep",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers sleep shared.postgres-18
+exit 0
+stdout:
+|   ✓ postgres-18 is asleep · market and shop use it; its 3 open connections were closed; a connection wakes it
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers sleep",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers restart postgres-18
+exit 0
+stdout:
+|   ✓ postgres-18 restarted · market and shop use it; its 3 open connections were closed
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers restart",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers off postgres-18
+exit 9
+stderr:
+| error[DZ0705]: off of a shared container cuts projects off and will not guess
+|   market and shop use it, and cannot connect to it until it is on again
+|   fix: doze containers off postgres-18 -y
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers off",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers off postgres-18 -y
+exit 0
+stdout:
+|   ✓ postgres-18 is off · market and shop use it; its 3 open connections were closed; nothing wakes it until doze containers on postgres-18
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers off",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers on postgres-18
+exit 0
+stdout:
+|   ✓ postgres-18 is on · market and shop use it; a connection wakes it
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers on",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers reset postgres-18
+exit 9
+stderr:
+| error[DZ0705]: reset of a shared container deletes data and will not guess
+|   everything in postgres-18 is deleted, for market and shop: it starts empty, and their tasks that need it run again
+|   it deletes container shared.postgres-18, volume shared.postgres-18.data
+|   fix: doze containers reset postgres-18 -y
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers reset",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers reset postgres-18 -y
+exit 0
+stdout:
+|   ✓ postgres-18 is empty · the tasks of market and shop that need it run again
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers reset",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers rm postgres-18 -y
+exit 1
+stderr:
+| error[DZ0712]: postgres-18 is not deleted: market and shop use it
+|   fix: take it out of doze.hcl there, then doze up in that project
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers rm",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers rm analytics
+exit 9
+stderr:
+| error[DZ0705]: rm of a shared container deletes what is in none of its volumes and will not guess
+|   analytics goes, with all that is in none of its volumes; no project uses it
+|   fix: doze containers rm analytics -y
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers rm",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers rm analytics -y
+exit 0
+stdout:
+|   ✓ the shared container analytics is gone; its data stays in shared.analytics.data, and is used again by the next one of this name
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers rm",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers rm -v analytics -y
+exit 0
+stdout:
+|   ✓ analytics is deleted · a project that asks for it again gets a new, empty one
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers rm",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers off nginx
+exit 4
+stderr:
+| error[DZ0713]: there is no shared container nginx
+|   doze containers off is for a container that projects share
+|   fix: doze containers stop nginx
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers off",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ doze containers sleep analytics nginx
+exit 2
+stderr:
+| error[DZ0101]: some of these containers are shared by projects, and some are not; nothing was done
+|   fix: doze containers sleep analytics, then the others by themselves
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers sleep",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }
+
+$ dzc off shared.postgres-18
+exit 1
+stderr:
+| error[DZ0712]: postgres-18 is a container that projects share: its own daemon acts on it
+|   dzc does not reach doze's daemons
+|   fix: doze containers off postgres-18
+json exit 2
+json stderr:
+| error[DZ0101]: `--json` is not something this command takes
+|   to pass '--json' as a value, use '-- --json'
+|   fix: dzc off --help

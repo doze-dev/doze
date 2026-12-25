@@ -127,6 +127,22 @@ fn a_durable_write_replaces_the_whole_file<F: Fs>(fs: &F, root: &Path) {
     assert!(!names.iter().any(|n| n.ends_with(".tmp")), "{names:?}");
 }
 
+/// A private file is its owner's alone from the start, also when an open one of its temporary name was left behind.
+#[cfg(unix)]
+#[test]
+fn a_private_durable_write_is_its_owners_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let path = scratch.0.join("secret");
+    let tmp = scratch.0.join("secret.tmp");
+    std::fs::write(&tmp, b"left half-written").unwrap();
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
+    write_durably_private(&RealFs, &path, b"1").unwrap();
+    assert_eq!(read_file(&RealFs, &path).unwrap(), Some(b"1".to_vec()));
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
 #[test]
 fn the_real_file_system_keeps_the_contract() {
     let scratch = Scratch::new();

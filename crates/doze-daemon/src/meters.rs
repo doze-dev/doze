@@ -103,7 +103,7 @@ async fn containers<'a>(
     d: &Daemon,
     running: impl Iterator<Item = &'a str> + Clone,
 ) -> Option<BTreeMap<String, Usage>> {
-    let all = &d.inner.containers;
+    let all = d.inner.containers.now();
     let awake: Vec<_> = all
         .iter()
         .filter(|p| running.clone().any(|n| n == p.want().block))
@@ -116,7 +116,7 @@ async fn containers<'a>(
 }
 
 fn is_container(d: &Daemon, name: &str) -> bool {
-    d.inner.containers.iter().any(|p| p.want().block == name)
+    d.inner.containers.of_block(name).is_some()
 }
 
 fn bytes(n: u64) -> i64 {

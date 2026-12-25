@@ -11,7 +11,7 @@
 
 use crate::outbox::{Out, gone, write_out};
 pub(crate) use crate::outbox::{Writer, send};
-use crate::{Daemon, Open, lock, topics, unary};
+use crate::{Daemon, Open, lock, stop_asked, topics, unary};
 use doze_control::codec::{self, CodecError, Decoder};
 use doze_control::{Build, Frame, Hello, Op, PROTO_VERSION, Request, Response};
 use doze_os::local_async::{ReadHalf, WriteHalf};
@@ -20,7 +20,7 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 
 /// What ends each stream of this connection, by request id.
 type Streams = Arc<Mutex<BTreeMap<u64, watch::Sender<bool>>>>;
@@ -124,13 +124,15 @@ pub(crate) async fn turn_away(mut r: ReadHalf, mut w: WriteHalf, open: usize) {
 }
 
 /// Serves one connection until its client goes. `open` is its connection slot, `all` the daemon's places for requests
-/// and streams over every connection.
+/// and streams over every connection. Once `leaves` says so it takes no more requests: it answers those it took, and says
+/// that it leaves ([`Frame::leaving`]), so the client knows that whatever got no answer was never begun.
 pub(crate) async fn serve(
     d: Daemon,
     r: ReadHalf,
     w: WriteHalf,
     open: Arc<Open>,
     all: Arc<Semaphore>,
+    mut leaves: watch::Receiver<bool>,
 ) {
     let limits = d.limits;
     let (tx, rx) = Writer::new(limits.outbox_bytes);
@@ -140,10 +142,13 @@ pub(crate) async fn serve(
         dec: Decoder::new(),
     };
     // A client says hello at once (doze-control's waits HELLO_TIMEOUT for the answer): one that does not is closed.
-    let greeted = tokio::time::timeout(limits.hello, greet(&tx, &mut reader, &d.inner.info.build))
-        .await
-        .unwrap_or(false);
+    let hello = greet(&tx, &mut reader, &d.inner.info.build);
+    let greeted = tokio::select! {
+        g = tokio::time::timeout(limits.hello, hello) => g.unwrap_or(false),
+        () = stop_asked(&mut leaves) => return say_leaving(&tx, writer).await,
+    };
     if greeted {
+        let (asked, mut answered) = mpsc::channel(1);
         let conn = Conn {
             d,
             w: tx,
@@ -151,33 +156,37 @@ pub(crate) async fn serve(
             in_flight: Arc::new(Semaphore::new(limits.in_flight)),
             all,
             open,
+            asked,
         };
-        loop {
-            let next = tokio::select! {
-                n = reader.next() => n,
-                // The writer could not write to the client: it has gone.
-                () = conn.w.closed() => None,
-            };
-            match next {
-                Some(Ok(req)) => {
-                    if conn.dispatch(req).await.is_err() {
-                        break;
-                    }
-                }
-                Some(Err(e)) => {
-                    let _ = send(&conn.w, &refusal(format!("bad request: {e}"))).await;
-                    break;
-                }
-                None => break,
-            }
+        let left = tokio::select! {
+            () = conn.take_requests(&mut reader) => false,
+            () = stop_asked(&mut leaves) => true,
+        };
+        let Conn {
+            w, streams, asked, ..
+        } = conn;
+        if left {
+            // Ends when the last request that holds a copy has queued its answer.
+            drop(asked);
+            let _ = answered.recv().await;
+            say_leaving(&w, writer).await;
         }
-        // The client went away: the streams it started end with it (unary requests run on, holding its slot).
-        for end in lock(&conn.streams).values() {
+        // The client went away, or is told to: the streams it started end with it (unary requests run on, holding its slot).
+        for end in lock(&streams).values() {
             let _ = end.send(true);
         }
+        return;
     }
     // The writer ends on its own once every task holding the queue has let it go: what they queued still goes.
     drop(writer);
+}
+
+/// The last frame to this client, written before this comes back.
+async fn say_leaving(w: &Writer, writer: tokio::task::JoinHandle<()>) {
+    if let Ok(line) = codec::encode(&Frame::leaving(crate::share::LEAVING)) {
+        let _ = w.tx.send(Out::Last(line)).await;
+        let _ = writer.await;
+    }
 }
 
 /// One greeted connection: the daemon, the client's queue, its streams, and the places its requests take.
@@ -190,6 +199,8 @@ struct Conn {
     /// The daemon's ([`crate::Limits::all_in_flight`]).
     all: Arc<Semaphore>,
     open: Arc<Open>,
+    /// A copy is held by each request that is not answered yet.
+    asked: mpsc::Sender<()>,
 }
 
 /// What a running request or stream holds until it ends, whether or not its client is still there: its place on its
@@ -199,9 +210,34 @@ pub(crate) struct Held {
     _conn: OwnedSemaphorePermit,
     _all: OwnedSemaphorePermit,
     _open: Arc<Open>,
+    /// A request's, not a stream's ([`Conn::asked`]).
+    _asked: Option<mpsc::Sender<()>>,
 }
 
 impl Conn {
+    /// Starts each request of the client, until it is gone or says something that is none.
+    async fn take_requests(&self, reader: &mut Reader) {
+        loop {
+            let next = tokio::select! {
+                n = reader.next() => n,
+                // The writer could not write to the client: it has gone.
+                () = self.w.closed() => None,
+            };
+            match next {
+                Some(Ok(req)) => {
+                    if self.dispatch(req).await.is_err() {
+                        return;
+                    }
+                }
+                Some(Err(e)) => {
+                    let _ = send(&self.w, &refusal(format!("bad request: {e}"))).await;
+                    return;
+                }
+                None => return,
+            }
+        }
+    }
+
     /// Starts `req` as a task of its own; `Err` once the connection is gone.
     async fn dispatch(&self, req: Request) -> io::Result<()> {
         if req.known_op() == Some(Op::Cancel) {
@@ -210,7 +246,7 @@ impl Conn {
             }
             return Ok(());
         }
-        let held = match self.places() {
+        let held = match self.places(!req.is_stream()) {
             Ok(h) => h,
             Err(busy) => {
                 let busy = Response {
@@ -256,8 +292,9 @@ impl Conn {
         Ok(())
     }
 
-    /// A place on this connection and one in the daemon, or why there is none.
-    fn places(&self) -> Result<Held, String> {
+    /// A place on this connection and one in the daemon, or why there is none. `answers`: for a request that is answered
+    /// once.
+    fn places(&self, answers: bool) -> Result<Held, String> {
         let Ok(conn) = Arc::clone(&self.in_flight).try_acquire_owned() else {
             let cap = self.d.limits.in_flight;
             return Err(format!(
@@ -274,6 +311,7 @@ impl Conn {
             _conn: conn,
             _all: all,
             _open: Arc::clone(&self.open),
+            _asked: answers.then(|| self.asked.clone()),
         })
     }
 }

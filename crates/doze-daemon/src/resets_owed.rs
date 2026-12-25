@@ -70,36 +70,75 @@ pub(crate) async fn finish(
 ) -> Vec<Unfinished> {
     let mut owed = Vec::new();
     for inst in e.snapshot() {
-        let block = containers.iter().find(|p| p.want().block == inst.name);
-        match look(e, &inst.name, block) {
-            Look::Nothing => {}
-            Look::Waits(why, new) => {
-                say(format!("{:?} does not start: {why}", inst.name));
-                if new && let Err(err) = e.data_is_new(&inst.name) {
-                    say(format!(
-                        "the tasks that ran against the data of {:?} could not be told to run again: {err}",
-                        inst.name
-                    ));
-                }
-            }
-            Look::Ours(job) => {
+        owed.extend(owed_of(e, containers, &inst.name, say));
+    }
+    owed.sort_by_key(|j| (j.asks_engine, j.old_name.is_some()));
+    wait(e, work_through(e, owed), pace, say).await
+}
+
+/// [`finish`] for the container `block` alone, which came to a daemon that runs: a shared one. Nothing starts on it
+/// before (`crate::reset_note`).
+pub(crate) async fn finish_one(d: &Daemon, block: &Arc<ContainerPlanner>) {
+    let e = d.engine();
+    let mut say = |line: String| {
+        let line = crate::share::in_its_words(&block.want().block, &line);
+        crate::say::say(format_args!("{line}"));
+    };
+    let owed = owed_of(
+        e,
+        std::slice::from_ref(block),
+        &block.want().block,
+        &mut say,
+    );
+    let left = wait(e, work_through(e, owed), START, &mut say).await;
+    hold(d, left);
+}
+
+/// What is owed of the instance `name` and may be finished here; each is said.
+fn owed_of(
+    e: &Engine,
+    containers: &[Arc<ContainerPlanner>],
+    name: &str,
+    say: &mut (dyn FnMut(String) + Send),
+) -> Vec<Job> {
+    let mut owed = Vec::new();
+    let block = containers.iter().find(|p| p.want().block == name);
+    match look(e, name, block) {
+        Look::Nothing => {}
+        Look::Waits(why, new) => {
+            say(format!("{:?} does not start: {why}", name));
+            if new && let Err(err) = e.data_is_new(name) {
                 say(format!(
-                    "finishing the reset of {:?} that an earlier doze daemon was stopped in the middle of",
-                    inst.name
+                    "the tasks that ran against the data of {:?} could not be told to run again: {err}",
+                    name
                 ));
-                owed.push(job);
             }
         }
-        for job in block.map(|p| under_old_names(e, p)).into_iter().flatten() {
+        Look::Ours(job) => {
             say(format!(
-                "finishing the reset of {:?} that was asked for while the stack had another name",
-                inst.name
+                "finishing the reset of {:?} that an earlier doze daemon was stopped in the middle of",
+                name
             ));
             owed.push(job);
         }
     }
-    owed.sort_by_key(|j| (j.asks_engine, j.old_name.is_some()));
-    let jobs = work_through(e, owed);
+    for job in block.map(|p| under_old_names(e, p)).into_iter().flatten() {
+        say(format!(
+            "finishing the reset of {:?} that was asked for while the stack had another name",
+            name
+        ));
+        owed.push(job);
+    }
+    owed
+}
+
+/// Waits for `jobs`, and answers those that outlast `pace.within`.
+async fn wait(
+    e: &Engine,
+    jobs: Vec<Unfinished>,
+    pace: Pace,
+    say: &mut (dyn FnMut(String) + Send),
+) -> Vec<Unfinished> {
     let from = Instant::now();
     let (end, mut next) = (from + pace.within, from + pace.say_every);
     let mut left = Vec::new();
@@ -318,12 +357,15 @@ pub(crate) fn hold(d: &Daemon, left: Vec<Unfinished>) {
     for mut u in left {
         // One under another stack name is no work on what the instance has now.
         let held = (!u.old_name).then(|| d.claim(&u.name, "reset"));
-        let e = d.engine().clone();
+        let (e, shares) = (d.engine().clone(), d.inner.shares.clone());
         tokio::spawn(async move {
             let _held = held;
             let done = (&mut u.ended).await;
             let mut say = |line: String| crate::say::say(format_args!("{line}"));
-            if ended(&e, &u, done, &mut say).await && !u.old_name {
+            // A shared one that a person turned off is off in the next daemon too.
+            let off = |s: &crate::share::Shares| s.is_off(&u.name);
+            let whole = ended(&e, &u, done, &mut say).await;
+            if whole && !u.old_name && !shares.as_ref().is_some_and(off) {
                 let _ = e.set_off(&u.name, false).await;
             }
         });

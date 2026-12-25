@@ -554,7 +554,7 @@ async fn a_record_in_the_projects_own_folder_asks_a_person() {
         .unwrap();
     let sock = s.0.join("a.sock");
     let d = Daemon::at(e.clone(), Default::default(), StackInfo::default(), sock)
-        .with_containers(vec![p.clone()]);
+        .with_containers(crate::container::Containers::new(vec![p.clone()]));
     half_done(&e, &owes(&e));
     let fake = whole(&s.0);
     let said = started(&e, Some(&p)).await;
@@ -813,7 +813,7 @@ async fn a_task_that_reached_db_through_an_app_is_named() {
     }
     let sock = s.0.join("a.sock");
     let d = Daemon::at(e.clone(), Default::default(), StackInfo::default(), sock)
-        .with_containers(vec![p]);
+        .with_containers(crate::container::Containers::new(vec![p]));
     let fake = willing(&s.0, true, &[data(&[OURS])], &[]);
     let plan = crate::reset_plan::answer(&d, "db").await.reset.unwrap();
     // `report` never ran.

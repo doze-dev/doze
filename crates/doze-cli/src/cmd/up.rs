@@ -15,9 +15,9 @@
 
 use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
+use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, logs, remember, reread, stub, verbs};
-use crate::config::whole;
+use crate::cmd::{dry, logs, moving, remember, reread, stub, verbs};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
@@ -58,18 +58,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // The restart asks it again, right before it stops anything; asked here too, a refused file is not planned,
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
-    } else {
-        whole::uses(&cfg)?;
     }
-    // A container that starts without what it needs is said before anything starts (doze lint says it too).
-    for w in cfg.start_warnings.iter().cloned() {
-        notices.add(w);
-    }
-    for w in crate::cmd::first_start::warnings(&cfg) {
-        notices.add(w);
-    }
+    warn(notices, &cfg);
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
+    let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
     let targets = if asked.is_empty() {
         let quiet = Mode {
@@ -83,37 +76,74 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     };
     let closure = remember::closure(&cfg, &targets);
     if a.dry.dry_run {
-        let shown = snap.unwrap_or_else(|| Snapshot {
+        let starts = conn.is_none();
+        let snap = snap.unwrap_or_else(|| Snapshot {
             instances: crate::cmd::declared::views(&cfg),
             ..Snapshot::default()
         });
-        let starts = conn.is_none();
-        let mut plan = dry::wake_as("doze up", &shown, &closure, (&targets, &asked), starts);
-        reread_step(&mut plan, &drift);
-        return Ok(Done::ok(View::Plan(plan)));
+        let plan = dry::wake_as("doze up", &snap, &closure, (&targets, &asked), starts);
+        return planned(ctx, plan, run, &drift, a.change_shared);
+    }
+    let agreed = shares::agree(ctx, mode, &cfg, a.change_shared, shares::UNTOUCHED)?;
+    if agreed == Agreed::No {
+        return Ok(shares::declined(ctx, mode));
+    }
+    if let Some(declined) = moving::ask(ctx, mode, run)? {
+        return Ok(declined);
     }
     // The stack lock, held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken
     // after the question, so a `down` elsewhere does not wait on someone's answer.
     let lock = stack::lock(ctx, &stack)?;
+    if agreed == Agreed::Change {
+        shares::change(ctx, &cfg)?;
+    }
     remember::remember_up(ctx, notices, (&cfg, &dir), &targets, snap.as_ref());
     let (conn, again) = match conn {
-        Some(c) => converge(ctx, mode, (&stack, &cfg), c, &drift)?,
-        None => (start(ctx, mode, &stack)?, Vec::new()),
+        Some(c) => converge(ctx, mode, run, c, &drift)?,
+        None => match first(ctx, mode, run, agreed)? {
+            Some(c) => (c, Vec::new()),
+            None => return Ok(shares::declined(ctx, mode)),
+        },
     };
-    // What was awake before a restart comes up again with what was asked, if doze.hcl still declares it.
-    let closure = if again.is_empty() {
-        closure
-    } else {
-        let declared = crate::cmd::declared::names(&cfg);
-        let mut all = targets.clone();
-        all.extend(again.into_iter().filter(|n| declared.contains(n)));
-        remember::closure(&cfg, &stack::unique(&all))
-    };
-    let lock = Some(lock);
-    boot(ctx, mode, (&stack, &cfg), conn, (&closure, a.follow), lock)
+    let closure = with(&cfg, targets, again).unwrap_or(closure);
+    boot(ctx, mode, run, conn, (&closure, a.follow), Some(lock))
 }
 
-/// `--dry-run`: what the running daemon does about a doze.hcl that changed since it read it, before anything wakes.
+/// A container that starts without what it needs is said before anything starts (doze lint says it too).
+fn warn(notices: &mut Notices, cfg: &Config) {
+    let starts = cfg.start_warnings.iter().cloned();
+    for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
+        notices.add(w);
+    }
+}
+
+/// What comes up when a restart put `again` to sleep: that comes up with what was asked, if doze.hcl still declares it.
+/// `None` when it put nothing to sleep.
+fn with(cfg: &Config, targets: Vec<String>, again: Vec<String>) -> Option<Vec<String>> {
+    if again.is_empty() {
+        return None;
+    }
+    let declared = crate::cmd::declared::names(cfg);
+    let mut all = targets;
+    all.extend(again.into_iter().filter(|n| declared.contains(n)));
+    Some(remember::closure(cfg, &stack::unique(&all)))
+}
+
+/// `--dry-run`: what comes before anything wakes, in front of `plan`.
+fn planned(
+    ctx: &Ctx<'_>,
+    mut plan: Plan,
+    (stack, cfg): (&Stack, &Config),
+    drift: &Drift,
+    change_shared: bool,
+) -> Outcome {
+    reread_step(&mut plan, drift);
+    shares::steps(ctx, &mut plan, cfg, change_shared)?;
+    moving::steps(&mut plan, stack, cfg);
+    Ok(Done::ok(View::Plan(plan)))
+}
+
+/// What the running daemon does about a doze.hcl that changed since it read it, before anything wakes.
 fn reread_step(plan: &mut Plan, drift: &Drift) {
     if let Some(why) = drift.reason() {
         let detail = format!("{why}; what is awake wakes again");
@@ -139,12 +169,13 @@ fn converge(
         (None, None) => return Ok((conn, Vec::new())),
         (None, Some(urls)) if reread::urls(stack, cfg, &conn) => {
             if !mode.quiet {
-                let line = format!("read {urls} again from doze.hcl; nothing restarted for it");
+                let file = drift.file();
+                let line = format!("read {urls} again from {file}; nothing restarted for it");
                 let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
             }
             return Ok((conn, Vec::new()));
         }
-        (None, Some(urls)) => format!("{urls} changed in doze.hcl"),
+        (None, Some(urls)) => format!("{urls} changed in {}", drift.file()),
     };
     let why = why.as_str();
     let r = reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;
@@ -153,6 +184,26 @@ fn converge(
         let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
     }
     Ok((r.conn, r.awake))
+}
+
+/// The daemon of a stack that was not running, started. The one for the shared containers may not have been either, and
+/// runs now: what it was not there to say before is asked now, while nothing is awake. `None`: the answer was no.
+fn first(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    (stack, cfg): (&Stack, &Config),
+    agreed: Agreed,
+) -> Result<Option<Connection>, Diagnostic> {
+    let conn = start(ctx, mode, stack)?;
+    if agreed == Agreed::Nothing {
+        let note = "doze runs the stack, and woke nothing of it";
+        match shares::agree(ctx, mode, cfg, false, note)? {
+            Agreed::Nothing => {}
+            Agreed::Change => shares::change(ctx, cfg)?,
+            Agreed::No => return Ok(None),
+        }
+    }
+    Ok(Some(conn))
 }
 
 /// Starts the stack's daemon (Go `startDaemon`), the caller holding the stack lock ([`stack::lock`]), unless another
@@ -182,6 +233,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
+    moving::refuse(stack, &stack.loader.shape(&stack.project)?)?;
     let exe = ctx.host.daemon_exe().ok_or_else(|| {
         refused("could not find this doze program to start the daemon with".into())
     })?;
@@ -336,7 +388,7 @@ fn follow(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, procs: &[String]) {
         ..Subscription::to(&[Topic::Logs])
     };
     let page = logs::Page::of(ctx, procs);
-    let ended = logs::follow(ctx, mode, &ask.conn, &sub, None, &page);
+    let ended = logs::follow(ctx, mode, (&ask.conn, Some(&sub), None), None, &page);
     let problem = match ended {
         Ok(d) => d.problem,
         Err(d) => Some(d),

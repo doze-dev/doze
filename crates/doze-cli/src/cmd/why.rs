@@ -18,12 +18,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     let stack = Stack::find(ctx, mode)?;
     let live = match stack.read()? {
         Some(c) => {
-            let snap = stack::snapshot(&c)?;
+            let mut snap = stack::snapshot(&c)?;
+            crate::shared::fold(&ctx.home, &mut snap.instances, true);
             let Some(v) = stack::declared(&snap).find(|v| v.name == a.name).cloned() else {
                 return Err(stack::not_declared(&snap, &a.name));
             };
             let words_snap = words::snapshot(snap.idle_timeout.to_std(), &snap.instances);
-            let because = doze_display::because(&words::instance(&v), &words_snap, ctx.now);
+            let mut because = doze_display::because(&words::instance(&v), &words_snap, ctx.now);
+            let why = doze_display::first_line(&v.last_error);
+            if !v.shared.is_empty() && !why.is_empty() {
+                // Its row says to look elsewhere for it; here is the one that asks.
+                why.clone_into(&mut because);
+            }
             Some((v, because))
         }
         None => None,

@@ -59,6 +59,10 @@ pub(super) fn left_late(
             e.update(|c| c.m.late_said(&svc.name, generation, &said, Now::current()));
             known = Some(said);
         }
+        tokio::select! {
+            () = &mut ended => return,
+            () = p.before_serving() => {}
+        }
         let took = started.elapsed();
         let fx = e.update(|c| c.m.late_ready(&svc.name, generation, took, Now::current()));
         e.run(fx);

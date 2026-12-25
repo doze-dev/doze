@@ -22,6 +22,7 @@ pub mod conn;
 mod duration;
 mod error;
 mod json;
+pub mod shared;
 pub mod skew;
 pub mod time;
 pub mod types;
@@ -32,8 +33,8 @@ pub mod fixture;
 pub mod words;
 
 pub use client::{
-    Backoff, CALL_TIMEOUT, Client, Connection, Follow, FollowEvent, HELLO_TIMEOUT, Pending, Stream,
-    StreamEvent,
+    Backoff, CALL_TIMEOUT, Client, Connection, Follow, FollowEvent, HELLO_TIMEOUT, Pending,
+    ShareAnswer, Stream, StreamEvent,
 };
 pub use duration::{format_go_duration, parse_go_duration};
 pub use error::Error;
@@ -47,6 +48,7 @@ pub use types::console::{
     CELL_RUNTIME, ConsoleColumn, ConsoleExtension, ConsoleFrame, ConsoleNode, ConsolePanel,
     ConsoleRow, ConsoleSpec, ConsoleTab,
 };
+pub use types::differs::DiffersView;
 pub use types::frame::{
     ActionView, Build, ChangeView, EventFrame, Frame, Hello, LogFrame, OutputView, ResourceView,
     Response, UncheckedView,
@@ -60,3 +62,4 @@ pub use types::ops::{
 };
 pub use types::request::Request;
 pub use types::reset::{ResetItemView, ResetView};
+pub use types::share::{ShareAsk, ShareDiffers, ShareProject, ShareView};

@@ -21,10 +21,12 @@ mod client;
 mod console;
 pub mod container;
 pub mod ctl;
+pub mod door;
 pub mod downloads;
 pub mod entry;
 pub mod front;
 mod front_udp;
+pub mod gate;
 mod held;
 pub mod lint;
 pub mod live;
@@ -33,6 +35,7 @@ pub mod names;
 pub mod notices;
 mod outbox;
 mod own_url;
+pub mod places;
 pub mod planners;
 mod reopen;
 mod reread;
@@ -42,6 +45,7 @@ mod resets_owed;
 mod say;
 mod session;
 mod settle;
+pub mod share;
 pub mod shares;
 pub mod spec_tree;
 pub mod started_pins;
@@ -107,20 +111,29 @@ pub enum LockHolder {
 /// really holds it.
 #[must_use]
 pub fn lock_holder(data_dir: &Path) -> LockHolder {
+    look(data_dir).err().unwrap_or(LockHolder::Nobody)
+}
+
+/// The daemon lock held shared, so no daemon starts until it is dropped; `None` inside: none ever ran here, and there is
+/// no lock. A daemon that starts waits a moment for it, and no longer.
+///
+/// # Errors
+/// Who holds it.
+pub(crate) fn look(data_dir: &Path) -> Result<Option<std::fs::File>, LockHolder> {
     let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
     let lock = match std::fs::OpenOptions::new().read(true).open(&file) {
         Ok(lock) => lock,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LockHolder::Nobody,
-        Err(_) => return LockHolder::Unknown,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(LockHolder::Unknown),
     };
     match lock.try_lock_shared() {
-        Ok(()) => LockHolder::Nobody,
-        Err(std::fs::TryLockError::Error(_)) => LockHolder::Unknown,
-        Err(std::fs::TryLockError::WouldBlock) => match std::fs::read_to_string(&file) {
+        Ok(()) => Ok(Some(lock)),
+        Err(std::fs::TryLockError::Error(_)) => Err(LockHolder::Unknown),
+        Err(std::fs::TryLockError::WouldBlock) => Err(match std::fs::read_to_string(&file) {
             Ok(said) => holder_said(&said),
             Err(_) if cfg!(windows) => LockHolder::Unnamed,
             Err(_) => LockHolder::Unknown,
-        },
+        }),
     }
 }
 
@@ -237,6 +250,9 @@ pub(crate) struct Inner {
     pub(crate) rt: tokio::runtime::Handle,
     pub(crate) socket: PathBuf,
     pub(crate) stopping: AtomicBool,
+    /// Told true as the daemon of the shared containers ends: every connection is then answered and closed. Each has a
+    /// receiver until that is done.
+    pub(crate) leaves: tokio::sync::watch::Sender<bool>,
     /// Connections open now.
     pub(crate) open: Arc<AtomicUsize>,
     /// Long blocking jobs a request can start (an add's config pass, lint, deleting a data folder): two at a time, so
@@ -255,7 +271,15 @@ pub(crate) struct Inner {
     /// The instances a reset of this run left half done, each with whether it was turned off before.
     pub(crate) before_reset: Mutex<BTreeMap<String, bool>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
-    pub(crate) containers: Vec<Arc<container::ContainerPlanner>>,
+    pub(crate) containers: container::Containers,
+    /// The shared containers this stack uses, by block.
+    pub(crate) uses: share::Uses,
+    /// What is known of the containers that projects share, in the daemon that runs them (`share`); `None` in any other.
+    pub(crate) shares: Option<share::Shares>,
+    /// How that daemon adds and changes them.
+    pub(crate) host: Option<share::Host>,
+    /// Who is inside: connections and the work of requests (`door`).
+    pub(crate) door: door::Door,
     /// Who holds the port each failed start could not have, beside the words it wrote (`held`): views' `held_by`.
     pub(crate) held: Arc<held::Said>,
 }
@@ -294,6 +318,7 @@ impl Daemon {
             rt: tokio::runtime::Handle::current(),
             socket,
             stopping: AtomicBool::new(false),
+            leaves: tokio::sync::watch::Sender::new(false),
             open: Arc::default(),
             heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
             meters: meters::Ring::default(),
@@ -302,7 +327,11 @@ impl Daemon {
             live: None,
             busy: Mutex::default(),
             before_reset: Mutex::default(),
-            containers: Vec::new(),
+            containers: container::Containers::default(),
+            uses: share::Uses::default(),
+            shares: None,
+            host: None,
+            door: door::Door::default(),
             held: Arc::default(),
         };
         Daemon {
@@ -331,7 +360,17 @@ impl Daemon {
     #[must_use]
     pub fn with_live(mut self, live: live::Live) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.door = live.front().door().clone();
             inner.live = Some(live);
+        }
+        self
+    }
+
+    /// The shared containers this stack uses. Before [`Daemon::serve`] and before it is cloned.
+    #[must_use]
+    pub(crate) fn with_uses(mut self, uses: share::Uses) -> Daemon {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.uses = uses;
         }
         self
     }
@@ -450,7 +489,9 @@ impl Daemon {
                     // Shared with the connection's requests and streams: a request that outlives its client keeps the
                     // slot until it ends, so the connection cap bounds what clients that have gone left running.
                     let open = Arc::new(open);
-                    tokio::spawn(session::serve(self.clone(), r, w, open, Arc::clone(&all)));
+                    let leaves = self.inner.leaves.subscribe();
+                    let all = Arc::clone(&all);
+                    tokio::spawn(session::serve(self.clone(), r, w, open, all, leaves));
                 }
                 Err(err) => {
                     tracing::warn!("control: accept: {err}");

@@ -135,6 +135,9 @@ impl Routed {
     /// The command it is in a terminal: `doze sleep mail   (in post)`.
     #[must_use]
     pub fn cmd(&self) -> String {
+        if self.stack == crate::shared::STACK {
+            return format!("doze containers {} {}", self.verb.word(), self.block);
+        }
         format!(
             "doze {} {}   (in {})",
             self.verb.word(),

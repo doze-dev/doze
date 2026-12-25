@@ -25,6 +25,7 @@ pub mod lifecycle;
 pub mod logs;
 pub mod machine;
 pub mod modules;
+pub mod outside;
 pub mod pidfile;
 pub mod ports;
 pub mod porttrap;

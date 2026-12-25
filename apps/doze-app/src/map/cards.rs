@@ -425,7 +425,6 @@ fn shared_card(
         (Kind::Service, _) => "brought in by you".to_string(),
         // A container block: its own word, never a module's engine (the engine there is the containers engine).
         (Kind::Container, _) => "container".to_string(),
-        (Kind::Use, _) => "shared container".to_string(),
         (_, Some(e)) if !e.is_empty() => e,
         _ => "module".to_string(),
     };

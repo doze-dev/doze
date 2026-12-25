@@ -1,15 +1,20 @@
-# --shared is the machine's shared stack, in <doze home>/shared, from any folder: read, given with -c too, and where one file is wanted.
-@ project shop
-@ file home/shared/doze.hcl stack = "shared"\n\napp "ours" {\n  run  = "x"\n  port = 7070\n}\n
+# A container that projects share, in one of them: its state is read from doze's own daemon for the shared containers and
+# folded in, and what one project may not do to it says the command that does it for all of them.
+@ project bare
+@ daemon shared-user
+@ shared shared-owner
+@ now 2026-12-04T09:00:00Z
 
-$ doze status --shared
+$ doze status
 exit 0
 stdout:
-| doze is not running — showing declared services
-| 
-|       NAME   ENGINE   STATE    ENDPOINT         CONNS   MEM   CPU   NOTE
+|       NAME   ENGINE        STATE   ENDPOINT                       CONNS   MEM   CPU   NOTE
 | Apps
-|   ·   ours   app      asleep   127.0.0.1:7070   -       -     -
+|   ●   api    app           awake   127.0.0.1:8080                 -       40M   -
+| Containers
+|   ●   db     postgres:18   awake   postgres-18.shared.doze:5432   3c      -     -     3 connections, all stacks
+| 
+| 1 awake · 40M resident · connect to any endpoint to wake it
 json exit 0
 json:
 | {
@@ -18,72 +23,471 @@ json:
 |   "ok": true,
 |   "data": {
 |     "daemon": {
-|       "running": false
+|       "running": true
 |     },
 |     "services": [
 |       {
-|         "address": "127.0.0.1:7070",
 |         "conns": 0,
-|         "cpuPercent": 0,
-|         "enabled": true,
-|         "endpoint": "127.0.0.1:7070",
-|         "engine": "process",
-|         "fixed": [
-|           {
-|             "port": 7070,
-|             "why": "port = 7070"
-|           }
+|         "cpuPercent": 0.1,
+|         "dependsOn": [
+|           "db"
 |         ],
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:8080",
+|         "engine": "process",
 |         "group": "app",
+|         "live": {
+|           "conns": 0,
+|           "cpu": 0.1,
+|           "declared": true,
+|           "endpoint": "127.0.0.1:8080",
+|           "engine": "process",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "app",
+|           "name": "api",
+|           "needs": [
+|             "db"
+|           ],
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 4401,
+|           "ram": 41943040,
+|           "started_at": "2026-12-04T08:19:00Z",
+|           "state": "active",
+|           "version": ""
+|         },
+|         "memBytes": 41943040,
+|         "name": "api",
+|         "state": "active",
+|         "word": "awake"
+|       },
+|       {
+|         "address": "postgres-18.shared.doze:5432",
+|         "conns": 3,
+|         "cpuPercent": 0,
+|         "domain": "postgres-18.shared.doze",
+|         "enabled": true,
+|         "endpoint": "postgres-18.shared.doze:5432",
+|         "engine": "containers",
+|         "group": "container",
+|         "live": {
+|           "address": "postgres-18.shared.doze:5432",
+|           "conns": 3,
+|           "declared": true,
+|           "domain": "postgres-18.shared.doze",
+|           "endpoint": "postgres-18.shared.doze:5432",
+|           "engine": "containers",
+|           "holders": [
+|             {
+|               "count": 3,
+|               "kind": "connection"
+|             }
+|           ],
+|           "idle_after": 120000000000,
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "container",
+|           "name": "db",
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 0,
+|           "run": "postgres:18",
+|           "shared": "postgres-18",
+|           "started_at": "2026-12-04T08:19:00Z",
+|           "state": "active",
+|           "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|           "version": ""
+|         },
 |         "memBytes": 0,
-|         "name": "ours",
-|         "openUrl": "http://127.0.0.1:7070",
-|         "port": 7070,
-|         "run": "x",
-|         "state": "reaped",
-|         "version": "builtin",
-|         "word": "asleep"
+|         "name": "db",
+|         "shared": "postgres-18",
+|         "state": "active",
+|         "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|         "word": "awake"
 |       }
 |     ]
 |   }
 | }
 
-$ doze status -c doze.hcl --shared
-exit 2
-stderr:
-| error[DZ0104]: --shared and -c both say which stack
-|   fix: use one
-json exit 2
+$ doze status --graph
+exit 0
+stdout:
+| ● api app  awake  127.0.0.1:8080  40M
+| └─ ● db postgres:18  awake  postgres-18.shared.doze:5432  3c
+| 
+| 1 awake · 40M resident
+json exit 0
 json:
 | {
 |   "schema": "doze/v1",
 |   "command": "doze status",
-|   "ok": false,
-|   "error": {
-|     "code": "usage",
-|     "message": "--shared and -c both say which stack",
-|     "exit": 2,
-|     "id": "DZ0104",
-|     "fix": "use one"
+|   "ok": true,
+|   "data": {
+|     "daemon": {
+|       "running": true
+|     },
+|     "services": [
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0.1,
+|         "dependsOn": [
+|           "db"
+|         ],
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:8080",
+|         "engine": "process",
+|         "group": "app",
+|         "live": {
+|           "conns": 0,
+|           "cpu": 0.1,
+|           "declared": true,
+|           "endpoint": "127.0.0.1:8080",
+|           "engine": "process",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "app",
+|           "name": "api",
+|           "needs": [
+|             "db"
+|           ],
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 4401,
+|           "ram": 41943040,
+|           "started_at": "2026-12-04T08:19:00Z",
+|           "state": "active",
+|           "version": ""
+|         },
+|         "memBytes": 41943040,
+|         "name": "api",
+|         "state": "active",
+|         "word": "awake"
+|       },
+|       {
+|         "address": "postgres-18.shared.doze:5432",
+|         "conns": 3,
+|         "cpuPercent": 0,
+|         "domain": "postgres-18.shared.doze",
+|         "enabled": true,
+|         "endpoint": "postgres-18.shared.doze:5432",
+|         "engine": "containers",
+|         "group": "container",
+|         "live": {
+|           "address": "postgres-18.shared.doze:5432",
+|           "conns": 3,
+|           "declared": true,
+|           "domain": "postgres-18.shared.doze",
+|           "endpoint": "postgres-18.shared.doze:5432",
+|           "engine": "containers",
+|           "holders": [
+|             {
+|               "count": 3,
+|               "kind": "connection"
+|             }
+|           ],
+|           "idle_after": 120000000000,
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "container",
+|           "name": "db",
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 0,
+|           "run": "postgres:18",
+|           "shared": "postgres-18",
+|           "started_at": "2026-12-04T08:19:00Z",
+|           "state": "active",
+|           "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|           "version": ""
+|         },
+|         "memBytes": 0,
+|         "name": "db",
+|         "shared": "postgres-18",
+|         "state": "active",
+|         "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|         "word": "awake"
+|       }
+|     ]
 |   }
 | }
 
-$ doze add valkey --shared
+$ doze why db
+exit 0
+stdout:
+| db is awake
+|   3 connections, all stacks
+|   no restarts
+|   the journal has nothing about it yet
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze why",
+|   "ok": true,
+|   "data": {
+|     "because": "3 connections, all stacks",
+|     "events": [],
+|     "live": {
+|       "address": "postgres-18.shared.doze:5432",
+|       "conns": 3,
+|       "declared": true,
+|       "domain": "postgres-18.shared.doze",
+|       "endpoint": "postgres-18.shared.doze:5432",
+|       "engine": "containers",
+|       "holders": [
+|         {
+|           "count": 3,
+|           "kind": "connection"
+|         }
+|       ],
+|       "idle_after": 120000000000,
+|       "idle_since": "0001-01-01T00:00:00Z",
+|       "kind": "container",
+|       "name": "db",
+|       "next_restart": "0001-01-01T00:00:00Z",
+|       "pid": 0,
+|       "run": "postgres:18",
+|       "shared": "postgres-18",
+|       "started_at": "2026-12-04T08:19:00Z",
+|       "state": "active",
+|       "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|       "version": ""
+|     },
+|     "name": "db",
+|     "restarts": 0,
+|     "running": true,
+|     "state": "awake"
+|   }
+| }
+
+$ doze logs
+exit 0
+stdout:
+| 13:49:00 db  │ err database system is ready to accept connections
+| 13:49:01 api │ listening
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze logs",
+|   "ok": true,
+|   "data": {
+|     "lines": [
+|       {
+|         "instance": "db",
+|         "line": "database system is ready to accept connections",
+|         "run": 1,
+|         "stream": "e",
+|         "time": "2026-12-04T08:19:00Z"
+|       },
+|       {
+|         "instance": "api",
+|         "line": "listening",
+|         "run": 1,
+|         "stream": "o",
+|         "time": "2026-12-04T08:19:01Z"
+|       }
+|     ]
+|   }
+| }
+
+$ doze logs db
+exit 0
+stdout:
+| 13:49:00 err database system is ready to accept connections
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze logs",
+|   "ok": true,
+|   "data": {
+|     "lines": [
+|       {
+|         "instance": "db",
+|         "line": "database system is ready to accept connections",
+|         "run": 1,
+|         "stream": "e",
+|         "time": "2026-12-04T08:19:00Z"
+|       }
+|     ]
+|   }
+| }
+
+$ doze sleep db
 exit 1
 stderr:
-| error[DZ0310]: --shared names a folder ({sandbox}/home/shared); this writes one file
-|   fix: name the file to write: -c {sandbox}/home/shared/doze.hcl
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers sleep postgres-18
 json exit 1
 json:
 | {
 |   "schema": "doze/v1",
-|   "command": "doze add",
+|   "command": "doze sleep",
 |   "ok": false,
 |   "error": {
 |     "code": "failed",
-|     "message": "--shared names a folder ({sandbox}/home/shared); this writes one file",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
 |     "exit": 1,
-|     "id": "DZ0310",
-|     "fix": "name the file to write: -c {sandbox}/home/shared/doze.hcl"
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers sleep postgres-18"
+|   }
+| }
+
+$ doze restart db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers restart postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze restart",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers restart postgres-18"
+|   }
+| }
+
+$ doze off db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers off postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze off",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers off postgres-18"
+|   }
+| }
+
+$ doze on db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers on postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze on",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers on postgres-18"
+|   }
+| }
+
+$ doze reset db -y
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers reset postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze reset",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers reset postgres-18"
+|   }
+| }
+
+$ doze reset --dry-run db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, which other projects may use too: nothing was done
+|   the command below is for all of them
+|   fix: doze containers reset postgres-18
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze reset",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, which other projects may use too: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "notes": [
+|       "the command below is for all of them"
+|     ],
+|     "fix": "doze containers reset postgres-18"
+|   }
+| }
+
+$ doze pin db
+exit 1
+stderr:
+| error[DZ0703]: db is the shared container postgres-18, and one project cannot keep it awake: nothing was done
+|   fix: sleep = "never" in its block, in every project that uses it
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze pin",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "db is the shared container postgres-18, and one project cannot keep it awake: nothing was done",
+|     "exit": 1,
+|     "id": "DZ0703",
+|     "fix": "sleep = \"never\" in its block, in every project that uses it"
+|   }
+| }
+
+$ doze sleep
+exit 0
+stdout:
+| ✓ everything is asleep
+|   the shared container postgres-18 was left as it is: other projects may use it
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze sleep",
+|   "ok": true,
+|   "data": {
+|     "results": [
+|       {
+|         "name": "api",
+|         "state": "asleep"
+|       }
+|     ]
 |   }
 | }

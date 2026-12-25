@@ -111,10 +111,12 @@ dependencies = [
  "doze-hcl",
  "doze-logstore",
  "doze-module-proto",
+ "doze-oci",
  "doze-os",
  "doze-projects",
  "hcl-edit",
  "hex",
+ "serde",
  "sha2",
 ]
 
@@ -193,6 +195,15 @@ dependencies = [
  "minicbor",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "doze-oci"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

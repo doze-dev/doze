@@ -35,6 +35,8 @@ pub struct Zone {
     /// Per instance, which of its names another program holds (`"<host> is held by <owner> (pid <n>)"`).
     held: Mutex<BTreeMap<String, String>>,
     serving: Mutex<Option<Serving>>,
+    /// Whether an app that looks a name up gets its address here ([`Zone::leads`]).
+    leads: Leads,
     /// `<stack>.doze`, exact, while this daemon serves: the front door's page of the stack's names.
     index: Mutex<Option<Lease>>,
 }
@@ -47,6 +49,12 @@ impl std::fmt::Debug for Zone {
             .finish_non_exhaustive()
     }
 }
+
+/// Whether the machine leads a name to the address a registry has for it.
+type Leads = Box<dyn Fn(&Registry, &str) -> bool + Send + Sync>;
+
+/// How long a name may take to lead here before it is said that it does not.
+const LEADS_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The resolver and the front door, while this daemon takes its turn at them.
 struct Serving {
@@ -84,8 +92,8 @@ impl std::fmt::Display for BindError {
 
 impl Zone {
     /// The zone for a loaded config: joined (the stack's name claimed) when names are on, else a handle that claims
-    /// nothing. Refuses a reserved stack name and one another project holds, as Go did, and the shared stack's name
-    /// anywhere but in its own folder, names on or off: another stack of that name would pass for it either way.
+    /// nothing. Refuses a reserved stack name and one another project holds, as Go did, and the name the
+    /// addresses of shared containers use, names on or off, but for doze's own daemon that runs them.
     pub fn for_config(cfg: &doze_config::Config) -> Result<Zone, String> {
         let home = PathBuf::from(&cfg.home);
         let stack = cfg.stack();
@@ -143,6 +151,9 @@ impl Zone {
             lease,
             held: Mutex::default(),
             serving: Mutex::default(),
+            leads: Box::new(|reg, host| {
+                doze_names::settle::system_leads_here(reg, host, LEADS_WITHIN)
+            }),
             index: Mutex::default(),
         }
     }
@@ -158,6 +169,42 @@ impl Zone {
             String::new(),
             None,
         )
+    }
+
+    /// Every name leads here when `leads` says so.
+    #[cfg(test)]
+    pub(crate) fn given_leading(
+        home: &Path,
+        stack: &str,
+        addressing: Addressing,
+        leads: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Zone {
+        Zone {
+            leads: Box::new(move |_, _| leads()),
+            ..Zone::given(home, stack, addressing)
+        }
+    }
+
+    /// A zone of a test: the registry of `home` alone, with `addressing` as if the machine had it.
+    #[cfg(test)]
+    pub(crate) fn given(home: &Path, stack: &str, addressing: Addressing) -> Zone {
+        let net = doze_names::pool::TRANSLATED_LOOPBACK;
+        let reg = Registry::open(home, OWNER).with_net(net);
+        let project = home.to_string_lossy().into_owned();
+        Zone::new(
+            reg,
+            addressing,
+            stack.into(),
+            home.to_path_buf(),
+            project,
+            None,
+        )
+    }
+
+    /// Whether an app on this machine that looks `host` up gets its address here. Not on a machine that was never set up for
+    /// doze's names, or whose names service does not answer. Blocks, for seconds at worst.
+    pub(crate) fn leads(&self, host: &str) -> bool {
+        (self.leads)(&self.reg, host)
     }
 
     pub fn addressing(&self) -> Addressing {
@@ -432,18 +479,15 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
     }
 }
 
-/// An error when the stack has the shared stack's name and is not the shared stack (`cfg.shared`: its folder is not
-/// the one in the machine's doze home).
+/// An error when the stack is called what only doze may call one: its services would sit among the shared containers.
 fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
-    use doze_projects::shared;
-    if cfg.shared || cfg.stack() != shared::NAME {
+    use doze_projects::shared::NAME;
+    if crate::share::is_host(cfg) || cfg.stack() != NAME {
         return Ok(());
     }
     Err(format!(
-        "a stack cannot be called {:?}: that is the stack whose containers every project can use ({}). Set another \
-         stack = \"…\" in this project's doze.hcl",
-        shared::NAME,
-        cfg.shared_dir().display()
+        "a stack cannot be called {NAME:?}: the containers that projects share have their addresses under that name \
+         (<name>.{NAME}.doze). Set another stack = \"…\" in this project's doze.hcl"
     ))
 }
 

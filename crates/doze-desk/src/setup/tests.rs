@@ -132,7 +132,7 @@ fn a_for_in_an_object_is_no_block() {
 #[test]
 fn instance_blocks_are_headers_with_their_names() {
     let src = "stack = \"s\"\n\nmodule postgres \"db\" {\n  version = 16\n}\n\napp \"api\" {\n  env = { A = \"b\" }\n  \
-               volume \"data\" { path = \"/d\" }\n}\ndefaults {\n}\ncontainer \"search\" {}\nuse \"cache\" {}\n";
+               volume \"data\" { path = \"/d\" }\n}\ndefaults {\n}\ncontainer \"search\" {}\n";
     let (lines, heads) = paint(src);
     let got: Vec<(usize, &str, &str, &str)> = heads
         .iter()
@@ -151,7 +151,6 @@ fn instance_blocks_are_headers_with_their_names() {
             (2, "module", "db", "\"db\""),
             (6, "app", "api", "\"api\""),
             (12, "container", "search", "\"search\""),
-            (13, "use", "cache", "\"cache\""),
         ]
     );
 }

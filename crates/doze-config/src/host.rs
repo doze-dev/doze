@@ -16,8 +16,7 @@ pub trait Host {
     fn cwd(&self) -> PathBuf;
     /// The user's home folder (Go's `os.UserHomeDir`).
     fn home_dir(&self) -> Option<PathBuf>;
-    /// The machine's doze home: `$DOZE_HOME`, else the platform's place. The shared stack is in it, whatever a stack's
-    /// own `home` says ([`Config::machine_home`](crate::Config)).
+    /// The machine's doze home: `$DOZE_HOME`, else the platform's place. A stack's own `home` does not move it.
     fn doze_home(&self) -> Option<PathBuf> {
         match self.env("DOZE_HOME").filter(|h| !h.is_empty()) {
             Some(home) => Some(PathBuf::from(home)),

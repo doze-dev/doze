@@ -101,7 +101,14 @@ fn outputs(state: &State) -> Response {
 fn canned(state: &State, req: &Request, op: Op) -> Option<Response> {
     if !matches!(
         op,
-        Op::Value | Op::Children | Op::Admin | Op::ResetPlan | Op::Reset
+        Op::Value
+            | Op::Children
+            | Op::Admin
+            | Op::ResetPlan
+            | Op::Reset
+            | Op::Remove
+            | Op::ShareJoin
+            | Op::ShareReady
     ) {
         return None;
     }

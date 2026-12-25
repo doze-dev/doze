@@ -24,12 +24,31 @@ pub fn ensure(
     _socket: &Path,
     want: &Want,
     _first: &FirstStart,
-    _made: &std::sync::Mutex<std::collections::BTreeSet<String>>,
+    _noted: &std::sync::Mutex<super::Volumes>,
 ) -> Result<Prepared, String> {
     Err(format!(
         "container {}: containers run on macOS and Linux; on Windows set enabled = false on it",
         want.block
     ))
+}
+
+/// Not known: no engine answers here.
+pub(super) fn is_gone(_socket: &Path, _id: &str) -> bool {
+    false
+}
+
+/// No container, so no data.
+pub fn data_of(
+    _socket: &Path,
+    _name: &str,
+    _known: Option<(String, String)>,
+) -> Result<(String, String), String> {
+    Err("containers run on macOS and Linux".into())
+}
+
+/// Nothing to remove: there is no container.
+pub fn remove(_socket: &Path, _name: &str) -> Result<(), String> {
+    Ok(())
 }
 
 /// Not known: no engine answers here.

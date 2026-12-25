@@ -245,10 +245,7 @@ impl Check<'_, '_> {
     }
 
     fn value(&mut self, part: Part<'_>, name: &str, ty: &Type, expr: &hcl_edit::expr::Expression) {
-        if matches!(ty, Type::Any)
-            || self.stand_in(expr, part.src)
-            || crate::stand_in::reads_one(expr, part.src, self.ctx)
-        {
+        if matches!(ty, Type::Any) || self.stand_in(expr, part.src) {
             return;
         }
         let (v, ds) = crate::eval::eval_expr(expr, part.src, part.file, self.ctx);

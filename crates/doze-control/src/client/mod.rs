@@ -6,11 +6,13 @@ mod blocks;
 pub(crate) mod connection;
 mod follow;
 mod ops;
+mod share;
 mod stream;
 pub(crate) mod wait;
 
 pub use connection::{Connection, HELLO_TIMEOUT};
 pub use follow::{Backoff, Follow, FollowEvent};
+pub use share::ShareAnswer;
 pub use stream::{Pending, Stream, StreamEvent};
 
 use crate::conn::{Dialer, SocketDialer};

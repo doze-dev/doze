@@ -143,6 +143,9 @@ pub struct Response {
     /// An `admin` form's failure: the field it is about, for the form to mark (Rust daemon, additive).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub field: String,
+    /// What the `share.` ops tell a project (Rust daemon, additive).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share: Option<super::share::ShareView>,
 }
 
 /// One instance-tagged log line (Go `LogFrame`).
@@ -230,6 +233,25 @@ pub struct ActionView {
 }
 
 impl Frame {
+    /// The last frame on a connection, of a daemon that ends: it answered every request that it took, so one without an
+    /// answer was never begun. It answers no request, and a client that does not know it drops it.
+    pub fn leaving(why: &str) -> Frame {
+        Frame {
+            response: Some(Response {
+                error: why.to_owned(),
+                code: crate::fault::LEAVING.to_owned(),
+                ..Response::default()
+            }),
+            ..Frame::default()
+        }
+    }
+
+    /// Why the daemon leaves, if this is [`Frame::leaving`].
+    pub fn leaves(&self) -> Option<&Response> {
+        let r = self.response.as_ref().filter(|_| self.id == 0)?;
+        (r.code == crate::fault::LEAVING).then_some(r)
+    }
+
     /// The topic, if it is one this protocol knows.
     pub fn known_topic(&self) -> Option<crate::Topic> {
         crate::Topic::parse(&self.topic)

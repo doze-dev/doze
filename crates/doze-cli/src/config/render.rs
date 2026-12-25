@@ -6,7 +6,7 @@
 //! - the location as `file:line:column` (relative to where the person is), the source line, a caret under the span;
 //! - a trailing `Did you mean "x"?` becomes the caret's label, the rest of the detail a note under it.
 
-use crate::diag::{Diagnostic, Span, ids};
+use crate::diag::{Diagnostic, More, Span, ids};
 use doze_hcl::diag::{Range, Severity};
 use std::path::Path;
 
@@ -44,8 +44,18 @@ pub(crate) fn diagnose(e: &doze_config::Error, cwd: &Path) -> Diagnostic {
         0 => format!("correct it in {file}, then: doze lint"),
         n => format!("correct these {} in {file}, then: doze lint", n + 1),
     };
-    first.more = (!more.is_empty()).then(|| more.into_boxed_slice());
+    first.more = further(more);
     first.fix(fix)
+}
+
+/// The problems after the first, where there are any.
+fn further(problems: Vec<Diagnostic>) -> Option<Box<More>> {
+    (!problems.is_empty()).then(|| {
+        Box::new(More {
+            problems,
+            ..More::default()
+        })
+    })
 }
 
 /// A file that does not parse (`fmt` leaves it as it is): the refusal, then each syntax error in it.
@@ -68,7 +78,7 @@ pub(crate) fn unparsable(
         .filter(|d| d.severity == Severity::Error)
         .map(|d| one(d, Some(&name), cwd))
         .collect();
-    out.more = (!more.is_empty()).then(|| more.into_boxed_slice());
+    out.more = further(more);
     out.fix(format!(
         "correct the syntax in {}, then: doze fmt",
         shown(&name, cwd)

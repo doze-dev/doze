@@ -24,7 +24,7 @@
 //! by the stack name it was made under, which the record holds; what is there still and is not the block's to delete is
 //! left, and said. What the block has under its new name is none of that reset's.
 
-use super::request::{BLOCK_LABEL, STACK_LABEL, Want};
+use super::request::{BLOCK_LABEL, KEPT_LABEL, STACK_LABEL, Want};
 use crate::reset_note::Owed;
 use doze_containers_proto::control::{ContainerPhase, ContainerView, VolumeView};
 use doze_control::{ResetItemView, ResetView};
@@ -276,7 +276,7 @@ impl Sorting<'_> {
 
     /// Named as the block's are, by an older doze that wrote only the stack on a volume.
     fn may_be_its(&self, v: &VolumeView) -> bool {
-        let start = format!("{}-", self.want.container);
+        let start = super::request::volume_of(&self.want.stack, &self.want.block, "");
         v.labels.get(STACK_LABEL) == Some(&self.want.stack)
             && !v.labels.contains_key(BLOCK_LABEL)
             && !self.want.others.contains_key(&v.name)
@@ -287,7 +287,7 @@ impl Sorting<'_> {
     /// `Err`: why not.
     fn owed_to(&self, labels: &BTreeMap<String, String>, name: &str) -> Result<(), String> {
         let Some(stack) = labels.get(STACK_LABEL) else {
-            return Err("not made by doze".into());
+            return Err("it does not say that doze made it".into());
         };
         if !self.owed.stacks.contains(stack) {
             return Err(format!("the stack {stack} made it"));
@@ -374,7 +374,11 @@ pub(super) fn never_ran(
     match has.containers.iter().find(|c| c.name == want.container) {
         None if making => made.iter().cloned().collect(),
         Some(c) if c.phase == ContainerPhase::Created && c.started_ms.is_none() => {
-            let its = has.volumes.iter().filter(|v| v.anonymous && mounts(c, v));
+            let kept = c.request.labels.get(KEPT_LABEL);
+            let kept: Vec<&str> = kept.map_or(Vec::new(), |all| all.split(',').collect());
+            // What the container before it wrote is in those it took over.
+            let new = |v: &&VolumeView| v.anonymous && !kept.contains(&v.name.as_str());
+            let its = has.volumes.iter().filter(new).filter(|v| mounts(c, v));
             let unnamed = its.map(|v| v.name.clone());
             let named = made.iter().cloned();
             [c.name.clone()]
@@ -395,7 +399,7 @@ fn made_by(labels: &std::collections::BTreeMap<String, String>, want: &Want) -> 
 fn maker(v: &VolumeView, want: &Want) -> Maker {
     let (stack, block) = (v.labels.get(STACK_LABEL), v.labels.get(BLOCK_LABEL));
     match (stack, block, want.others.get(&v.name)) {
-        (None, ..) => Maker::Other("not made by doze".into()),
+        (None, ..) => Maker::Other("it does not say that doze made it".into()),
         (Some(s), ..) if *s != want.stack => Maker::Other(format!("the stack {s} made it")),
         (_, Some(b), _) if *b != want.block => Maker::Other(format!("made for {b}")),
         (_, None, Some(rival)) => Maker::Other(format!("{rival} names it too")),

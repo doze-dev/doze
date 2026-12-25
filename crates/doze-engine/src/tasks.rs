@@ -240,6 +240,19 @@ pub fn why_run(
     }
 }
 
+/// The need whose data is not what a task ran against (`then`), now that it is `now`: the first by name. One that is
+/// needed no more, or was run here then, counts too: the task ran against something else.
+pub(crate) fn other_data<'a>(
+    then: &'a BTreeMap<String, String>,
+    now: &'a BTreeMap<String, String>,
+) -> Option<&'a str> {
+    let names: std::collections::BTreeSet<&String> = then.keys().chain(now.keys()).collect();
+    names
+        .into_iter()
+        .find(|n| then.get(*n) != now.get(*n))
+        .map(String::as_str)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

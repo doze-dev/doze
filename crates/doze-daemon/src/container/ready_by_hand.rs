@@ -138,7 +138,10 @@ async fn a_first_start_at_work_past_the_hour_is_not_cut_off() {
     }
     let e = b.build().unwrap();
     let all = [seed.clone(), never.clone()];
-    let (follower, _reaper) = (follow(&e, &all), e.background());
+    let (follower, _reaper) = (
+        follow(&e, &super::Containers::new(all.to_vec())),
+        e.background(),
+    );
     let t = Instant::now();
     let (a, b) = tokio::join!(
         e.wake("seed", Cause::Connection),
@@ -215,7 +218,10 @@ async fn a_first_start_past_its_bound_keeps_all_its_data() {
         (e.unwrap(), p)
     };
     let (e, p) = run("  ready_timeout = \"8s\"\n");
-    let (follower, _reaper) = (follow(&e, std::slice::from_ref(&p)), e.background());
+    let (follower, _reaper) = (
+        follow(&e, &super::Containers::new(vec![p.clone()])),
+        e.background(),
+    );
     let t = Instant::now();
     let why = e.wake("seed", Cause::Connection).await.unwrap_err();
     let first = why.to_string().lines().next().unwrap().to_owned();
@@ -245,10 +251,10 @@ async fn a_first_start_past_its_bound_keeps_all_its_data() {
     let made = p.prepare().unwrap().id;
     // The first daemon ends, and its follower with it: left to run, it would put to sleep what the next one wakes.
     e.shutdown().await;
-    follower.unwrap().abort();
+    follower.abort();
 
     let (e, p) = run("  ready = exec(\"pg_isready -h 127.0.0.1\")\n");
-    let _follower = follow(&e, std::slice::from_ref(&p));
+    let _follower = follow(&e, &super::Containers::new(vec![p.clone()]));
     let at = e.wake("seed", Cause::Connection).await.unwrap().backend;
     assert_eq!(rows(at).await, "1000", "after a sleep");
     assert_eq!(
@@ -297,7 +303,7 @@ async fn a_slow_container_freezes_no_other() {
         b = b.service(Service::planned(&p.want.block, p.clone()));
     }
     let e = b.build().unwrap();
-    let _follower = follow(&e, &all);
+    let _follower = follow(&e, &super::Containers::new(all.to_vec()));
     // Someone else starts them and puts one to sleep: the stack only hears of it.
     let ask = |p: &ContainerPlanner, op: fn(String) -> Op| {
         let mut c = super::engine::connect(&p.socket).unwrap();
@@ -381,7 +387,7 @@ async fn a_wake_answers_when_the_program_does() {
         b = b.service(Service::planned(&p.want.block, p.clone()));
     }
     let e = b.build().unwrap();
-    let _follower = follow(&e, &all);
+    let _follower = follow(&e, &super::Containers::new(all.to_vec()));
     for name in ["plain", "exec"] {
         for round in 0..5 {
             let t = Instant::now();

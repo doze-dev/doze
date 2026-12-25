@@ -153,7 +153,11 @@ pub fn sentence(e: &Event) -> String {
             Some(("bad" | "warn", title)) => title.to_owned(),
             _ => detail.clone(),
         },
-        EventKind::Other(kind) => kind.clone(),
+        EventKind::Other(kind) => match kind.as_str() {
+            "share.new" => "started empty: its data is new".to_owned(),
+            "share.late" => format!("went on without {detail}: not stopped in time"),
+            _ => kind.clone(),
+        },
     }
 }
 

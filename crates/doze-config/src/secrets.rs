@@ -1,6 +1,5 @@
-//! Which variables, locals and blocks' `url`s carry a `sensitive` variable's value (a `use`'s always holds a password),
-//! so that nothing doze prints shows it: an output that reads one is sensitive too, as if it said so itself; an error
-//! about a sensitive variable's value does not quote the value; and a block's text that reads one is shown as doze.hcl
+//! Which variables, locals and blocks' `url`s carry a `sensitive` variable's value, so that nothing doze prints shows it: an output that reads one is sensitive too, as if it said so itself;
+//! an error about a sensitive variable's value does not quote the value; and a block's text that reads one is shown as doze.hcl
 //! writes it ([`crate::shown`]).
 
 use crate::body::Block;
@@ -74,20 +73,12 @@ impl Secrets {
     /// Whether the traversal reads a secret. One that names no variable (`var` whole, `var[local.k]`, a `for` over
     /// `var`) may read any of them, so it is secret when any is.
     pub(crate) fn is_secret(&self, t: &refs::Traversal) -> bool {
-        let step = |n: usize| match t.steps.get(n) {
-            Some(refs::Step::Attr(n) | refs::Step::Index(n)) => Some(n.as_str()),
-            None => None,
-        };
         // Read whole (`jsonencode(container.db)`), a block hands over its url with the rest.
-        if step(1).is_none_or(|attr| attr == crate::url::WORD)
+        if t.step(1).is_none_or(|attr| attr == crate::url::WORD)
             && self.urls.iter().any(|b| {
-                b.kind.as_str() == t.root.as_str() && step(0).is_none_or(|name| name == b.name)
+                b.kind.as_str() == t.root.as_str() && t.step(0).is_none_or(|name| name == b.name)
             })
         {
-            return true;
-        }
-        // The URL of this stack's part of a shared container has its password in it, always.
-        if t.root == crate::uses::BLOCK && step(1).is_none_or(|attr| attr == crate::url::WORD) {
             return true;
         }
         let names = match t.root.as_str() {
@@ -95,8 +86,8 @@ impl Secrets {
             "local" => &self.locals,
             _ => return false,
         };
-        match t.steps.first() {
-            Some(refs::Step::Attr(n) | refs::Step::Index(n)) => names.contains(n),
+        match t.step(0) {
+            Some(n) => names.contains(n),
             None => !names.is_empty(),
         }
     }

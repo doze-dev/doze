@@ -3,12 +3,12 @@
 //! follower's looks and events.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use super::ContainerPlanner;
 use super::truth::Asked;
-use super::truth_run::{after_look, follow_once};
+use super::truth_run::{Added, after_look, follow_once};
+use super::{ContainerPlanner, Containers};
 use doze_containers_client::fake::FakeEngine;
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -262,7 +262,7 @@ fn the_follower_looks_at_each_container_then_follows_its_events() {
     let events = json!({"on": "events", "frames": [{"ok": {"done": {}}}]}).to_string();
     let fake = Arc::new(engine(&s, &[events]));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let names = BTreeSet::from([NAME.to_owned()]);
+    let names = Containers::new(vec![Arc::new(planner(&s.0, fake.socket()))]);
     let ended = Arc::new(Mutex::new(None));
     let (socket, done) = (fake.socket().to_owned(), ended.clone());
     let t = std::thread::spawn(move || {
@@ -305,7 +305,52 @@ fn the_follower_looks_at_each_container_then_follows_its_events() {
     // With nothing answering, it says it did not connect.
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let gone = s.0.join("none").join("engine.sock");
-    assert!(!follow_once(&gone, &BTreeSet::new(), &tx));
+    assert!(!follow_once(&gone, &Containers::default(), &tx));
+}
+
+/// Nothing is added to `all`, or what is, is looked at while the engine `runs`.
+fn added_to(all: &Containers, runs: bool) -> Added {
+    let there = all.now();
+    Added {
+        looked_at: there.iter().map(|p| p.want.container.clone()).collect(),
+        changes: all.changes(),
+        engine_runs: Box::new(move || runs),
+    }
+}
+
+/// One added while the others are followed is looked at once, by a look of its own; with no engine running it is asleep,
+/// and nobody dials, which would start one.
+#[test]
+fn one_added_later_is_looked_at_and_starts_no_engine() {
+    use super::truth::Seen;
+    let s = Scratch::new("added");
+    let (fake, all) = two(&s);
+    fake.answer(&always(
+        "container.inspect",
+        "post-push",
+        &[named("post-push", "asleep", "ready")],
+    ))
+    .unwrap();
+    runtime().block_on(async {
+        for (runs, looks) in [(false, 0), (true, 1)] {
+            let e = stack(&s, &all);
+            all[1].heard(Seen::Unknown);
+            let listed = Containers::new(vec![all[0].clone()]);
+            let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let added = added_to(&listed, runs);
+            let task = tokio::spawn(super::truth_run::settle_all(
+                e.clone(),
+                listed.clone(),
+                rx,
+                added,
+            ));
+            let before = fake.ops().len();
+            listed.add(all[1].clone());
+            until("the added one is heard", || all[1].seen() == Seen::Asleep).await;
+            assert_eq!(fake.ops().len() - before, looks, "engine runs: {runs}");
+            task.abort();
+        }
+    });
 }
 
 /// The stack's engine over `all`.
@@ -444,14 +489,16 @@ fn a_slow_adoption_holds_up_no_other_container() {
     use super::truth::Seen;
     let s = Scratch::new("two");
     let (fake, all) = two(&s);
-    let by_name: BTreeMap<_, _> = all
-        .iter()
-        .map(|p| (p.want.container.clone(), p.clone()))
-        .collect();
+    let listed = Containers::new(all.to_vec());
     runtime().block_on(async {
         let e = stack(&s, &all);
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = tokio::spawn(super::truth_run::settle_all(e.clone(), by_name, rx));
+        let task = tokio::spawn(super::truth_run::settle_all(
+            e.clone(),
+            listed.clone(),
+            rx,
+            added_to(&listed, true),
+        ));
         tx.send(NAME.into()).unwrap();
         let waited = || fake.ops().iter().any(|o| o == "container.ready");
         until("the adoption waits", waited).await;
