@@ -24,7 +24,7 @@ pub fn name_of(c: &Container) -> Option<&str> {
 }
 
 /// Said beside a web address that carries its port, or cannot, because nothing holds the front door.
-pub const NO_FRONT_DOOR: &str = "no doze program holds the front door here (the Doze app, or a stack that is up), so the name needs its port";
+pub const NO_FRONT_DOOR: &str = "no doze program holds the front door here (its network helper, the Doze app, or a stack that is up), so the name needs its port";
 
 /// Said beside a `localhost` address of a container whose name reaches nothing on this machine.
 pub const NOT_HERE: &str = ".doze names do not work on this machine";

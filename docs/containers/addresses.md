@@ -14,7 +14,7 @@ A container's address is its `.doze` name, with the port a person would type aft
 | A Compose service | `api.shop.containers.doze:8080` | the same rules |
 | A stack's container | `mail.post.doze` | the stack fronts its block's port as http through the front door, by the stack's name (a known database, or a block whose `url` is not http, at its name and port: `db.post.doze:5432`). The port the engine publishes for it is the stack's plumbing on 127.0.0.1, picked at random: never shown, not even under Published. With the stack's names off, `localhost:28918`: the port the stack serves it on, as the stack's running doze says. `-` when no doze answers for it, and always in `dzc`, which knows no doze: the engine knows only the container's own port. The list then says that names are off |
 | A container several stacks share (`shared = true`) | `db.shop.doze:5432` in the stack shop, `postgres-18.shared.doze:5432` on its own page | each stack has its own name for it, made of its block and the stack, as for a container of its own. All of them, and the one name every stack has (`postgres-18.shared.doze`), are names of the one container: the same server, the same data. Beside the stack's own name stands `shared as postgres-18` |
-| No name (names are off for it, or doze is not installed) | `localhost:15432` | the published host port, the only way in; said as "no .doze name" where there is room |
+| No name (names are off for it, or not set up on this machine: [names.md](names.md)) | `localhost:15432` | the published host port, the only way in; said as "no .doze name" where there is room |
 | No name and nothing published | `-` | nothing on this Mac reaches it |
 
 Every port in the address answers at the name. The engine listens at the name on each TCP port the container
@@ -30,7 +30,7 @@ front door has found it serves http). It is web when the engine found or was tol
 (`names[].port`), when it serves 80 or 443, or when its image is a known web server (nginx, httpd, caddy, traefik). A
 known database is never web, whatever port it has.
 
-**When nothing holds the front door** (no Doze app open and no stack up), http by name has nowhere to go. A web
+**When nothing holds the front door** (no Doze app open, no stack up, and a network helper from before version 9), http by name has nowhere to go. A web
 container's address is then its name with its published host port (`web.containers.doze:18480`, which the network
 still carries), else its name alone with that said beside it. Other containers are unchanged: their ports never
 needed the front door.
@@ -151,7 +151,7 @@ each with where it is reached (`doze-containers-view`'s `listening` module), und
 | the web port the front door found, or a web server's 80 or 443, while a doze program holds the front door | `reach it at http://web.containers.doze` |
 | published with a fixed host port, no name | `reach it at localhost:15432` |
 | a stack's container's port it serves | its stack's address; any other port is the stack's own business |
-| the web port, or a web server's 80, while nothing holds the front door | `not reached now: http by name needs doze's front door (the Doze app, or a stack that is up)` |
+| the web port, or a web server's 80, while nothing holds the front door | `not reached now: http by name needs doze's front door (doze's network helper, the Doze app, or a stack that is up)` |
 | anything else | `not reached from this machine`, and what would: `--expose 9229`, or `-p 9229` without a name |
 | on its loopback alone (`loopback_only` in its view: a dev server on 127.0.0.1) | `inside the container only (127.0.0.1): nothing outside it reaches this. Start the server on 0.0.0.0 (for Vite, --host).` |
 

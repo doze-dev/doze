@@ -27,7 +27,7 @@ use doze_containers_proto::control::ContainerPhase;
 use doze_order::Order;
 
 /// Who holds doze's front door, as [`names::NO_FRONT_DOOR`] says it.
-const FRONT_DOOR_HOLDERS: &str = "the Doze app, or a stack that is up";
+const FRONT_DOOR_HOLDERS: &str = "doze's network helper, the Doze app, or a stack that is up";
 
 /// The most ports a page lists; the rest are counted.
 pub const SHOWN_MOST: usize = 8;

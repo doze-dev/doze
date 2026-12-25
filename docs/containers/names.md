@@ -9,6 +9,31 @@ open http://web.containers.doze          # https://web.containers.doze works too
 psql -h db.containers.doze -U postgres   # any port the container exposes, by its name
 ```
 
+## What it needs
+
+macOS sends no `.doze` lookup anywhere until it is told to, so names are set up once per Mac:
+
+| Part | Where | What it is for |
+|---|---|---|
+| A rule for `.doze` lookups | `/etc/resolver/doze` | macOS asks doze for `.doze` names, and for no others |
+| The network helper | `/Library/LaunchDaemons/dev.doze.netd` | starts with the Mac, answers those lookups, carries `db.containers.doze:5432` to the engine, and answers `http://` and `https://` by name while no other doze program does. It runs as you, not as root, once its network is up |
+| The repair helper | `/Library/LaunchDaemons/dev.doze.fixd` | puts the two above right later without asking for a password again |
+| Doze's certificate | System keychain | `https://` names are trusted. It is made on your Mac and its key stays there |
+
+- **With doze**, `doze doctor` or the app sets this up.
+- **With the engine alone** (`brew install doze-dev/tap/doze-containers`), `dzc install` offers it: it says what it
+  changes and asks. Your Mac password is asked once in the terminal, then macOS asks in its own window whether to trust
+  the certificate. Say no and nothing is changed. `dzc doctor` offers it again whenever you like, and mends it.
+  The first plain `dzc` never asks; it says in one line how to turn names on. Nothing is asked in a script or a pipe.
+- **Both on one Mac** share one setup. Install doze later and it takes over the same helper; install `dzc` later and
+  nothing changes. A newer helper is never replaced by an older one.
+- **`dzc uninstall`** takes all of it away, unless doze or a running stack uses it: then it stays, and `dzc uninstall`
+  says so.
+- **Without it**, containers work at their published ports. `dzc`, its live view and `dzc open` then show and use
+  `localhost:PORT` in place of a name that would not answer. `dzc doctor` says why and what to do.
+
+Containers already running when names are turned on have theirs the next time they are listed. None is restarted.
+
 ## What you get
 
 | | doze | OrbStack | Kiri |
@@ -78,11 +103,14 @@ docs.orbstack.dev/docker/domains.
 - **Unlisted ports.** Ports a container neither exposes nor was found listening on, when the first browser came, are
   not reachable by name. Add `--expose`.
 - **Ports bound to the container's own loopback.** These are not reached. The same is true under Docker.
-- **Without a front door.** Port-less names need a doze program holding the front door: the Doze app, or a stack that
-  is up. A CLI-only install with no stack up gets `web.containers.doze:<port>` until one runs. `dzc` shows the port in
-  that case.
-- **Linux.** There are no names for containers yet: the registry is one person's, and the Linux engine is a system
-  service.
+- **Without a front door.** Port-less names need a doze program answering `http://` by name: the network helper, the
+  Doze app, or a stack that is up. A helper from before version 9 does not, so there `web.containers.doze:<port>` is
+  shown until the app opens, a stack runs, or `doze doctor` or `dzc doctor` brings the helper up to date.
+- **Linux.** Containers have no `.doze` names there, with doze or with the engine alone: the names belong to one person,
+  and the Linux engine is a system service. Published ports (`-p 8080:80`, then `localhost:8080`) work as they always
+  do, and containers on one network reach each other by name. A doze stack's own names (`web.shop.doze`) work on Linux.
+- **Two people on one Mac.** The names are one person's at a time. For another person's, or another `DOZE_HOME`'s,
+  `dzc doctor` says whose they are and changes nothing.
 - **Speed limit.** Names travel through the engine, at about 1.2 GB/s over all connections. For bulk transfers, a
   published port's NAT road is faster.
 

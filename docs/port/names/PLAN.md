@@ -211,6 +211,8 @@ crates/doze-names/src/
                 run.rs: one script under one prompt, or printed; hosts.rs: the marked block; mac.rs (netd job,
                 /etc/resolver), linux.rs + linux_units.rs (resolved, dnsmasq, doze0, hosts, sysctl, netd unit),
                 windows.rs (NRPT); trust.rs + trust_scripts.rs (keychain, ca-certificates, certutil + Root store)
+                by.rs who sets up (doze, or the engine alone); standing.rs whose the parts are and how old
+  here.rs       whether names work on this machine, and how far: the one answer every surface reads
   netd/         the daemon: tunnel loop, translate (nat.rs), table cache, resolver when no program holds it
 crates/doze-os/src/tun/       utun on macOS
 ```
@@ -339,3 +341,15 @@ elevated Windows runners). Tests never touch the real zone: a private home with 
     ceiling is to be measured again on the owner's Mac after the helper reinstall.
   - Job versions: VERSION_DARWIN 5, VERSION_LINUX 3, so `doze setup` installs the new daemon (it holds the resolver
     from boot, so the SOA reaches clients only once it is reinstalled).
+- **2026-12-26, names with the engine alone** (`dzc`, no doze; user page: docs/containers/names.md):
+  - One owner: `dzc install`, `dzc doctor` and `dzc uninstall` run `setup` and doze-doctor's checks. `setup/by.rs` says
+    who asks (its command's words, its fix lines); `setup/standing.rs` says what stands (nothing, partly, ours, older,
+    newer, another home's), and `standing_tests.rs` holds the whole table.
+  - The helper is whichever program installed it: `dzc` answers `__doze-netd` and `--doze-fixd` as `doze` does, so
+    there is no second program to ship. A newer helper is never replaced. Of the same version, doze's replaces dzc's
+    (its program is the one that stays up to date) and dzc leaves doze's. Two builds of one version cannot be put in
+    order, so **a change in what the helper does must raise its version**.
+  - netd 9 has a front door of its own, on private ports at the gateway that its tunnel carries 80 and 443 to. It
+    never binds the Mac's own port 80, so `-p 80:80` still works. It stands behind any doze program that holds the door.
+  - `Here` (`Off`, `Ports`, `Fronted`) is whether names work here, read from files and the helper's record: nothing
+    is asked over the network and nothing is woken.

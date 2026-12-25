@@ -107,7 +107,7 @@ fn the_web_port_the_front_door_found_is_reached_by_name_alone_while_something_ho
     assert_eq!(
         said(&c, Here::Ports),
         [
-            "Listening on 3000 — not reached now: http by name needs doze's front door (the Doze app, or a stack that is up)"
+            "Listening on 3000 — not reached now: http by name needs doze's front door (doze's network helper, the Doze app, or a stack that is up)"
         ]
     );
     publish(&mut c, HostPort::Fixed(13000), 3000);
@@ -129,7 +129,7 @@ fn a_web_servers_80_is_the_front_doors_and_reached_by_name() {
     assert_eq!(
         said(&c, Here::Ports),
         [
-            "Listening on 80 — not reached now: http by name needs doze's front door (the Doze app, or a stack that is up)"
+            "Listening on 80 — not reached now: http by name needs doze's front door (doze's network helper, the Doze app, or a stack that is up)"
         ]
     );
     // A port 80 of a container that is no web server stays the front door's, held or not.
