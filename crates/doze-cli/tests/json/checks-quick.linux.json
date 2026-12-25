@@ -7,7 +7,7 @@
       "state": "ok"
     },
     {
-      "detail": "doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers): the host's checks were not made",
+      "detail": "doze-containerd is not beside this program (Doze.app's Resources, or libexec/doze-containers): the host's checks were not made",
       "fix": "doze containers install",
       "name": "program",
       "ok": true,
