@@ -243,3 +243,31 @@ fn with_no_daemon_up_starts_one_or_says_why_it_could_not() {
     };
     assert!(ran.stderr.contains(why), "{}", ran.stderr);
 }
+
+/// A task that is run by hand is not run by `up`, so `up` does not say that it was: nothing of it when it was not asked for,
+/// and how it is run when it was.
+#[test]
+fn a_task_run_by_hand_is_not_said_to_be_done() {
+    if !setup::sockets() {
+        return;
+    }
+    let (sb, host, _daemon) = setup::prepare(&["daemon up".to_owned()]);
+    std::fs::write(
+        sb.project().join("doze.hcl"),
+        "task \"migrate\" { run = \"true\" }\ntask \"seed\" {\n  run    = \"true\"\n  manual = true\n}\n",
+    )
+    .unwrap();
+    let up = |args: &[&str]| fixture::run(&sb, &host, Terminals::default(), false, args);
+    let bare = up(&["up"]);
+    assert_eq!(bare.code, 0, "{}", bare.stderr);
+    assert!(bare.stdout.contains("✓ migrate done"), "{}", bare.stdout);
+    let all = [bare.stdout, bare.stderr].concat();
+    assert!(!all.contains("seed"), "{all}");
+    let plan = up(&["up", "--dry-run"]);
+    assert!(!plan.stdout.contains("seed"), "{}", plan.stdout);
+    let asked = up(&["up", "seed"]);
+    assert_eq!(asked.code, 0, "{}", asked.stderr);
+    let all = [asked.stdout, asked.stderr].concat();
+    assert!(all.contains("seed runs by hand: doze task seed"), "{all}");
+    assert!(!all.contains("done") && !all.contains("waking"), "{all}");
+}

@@ -61,7 +61,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    warn(notices, &cfg);
+    warn(notices, &cfg, &asked);
     let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
@@ -77,7 +77,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     } else {
         asked.clone()
     };
-    let closure = remember::closure(&cfg, &targets);
+    let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
         let starts = conn.is_none();
         let snap = snap.unwrap_or_else(|| Snapshot {
@@ -128,7 +128,10 @@ fn data(
 
 /// A container that starts without what it needs is said before anything starts (doze lint says it too), and one that
 /// starts without the data it has now.
-fn warn(notices: &mut Notices, cfg: &Config) {
+fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
+    for name in asked.iter().filter(|n| by_hand(cfg, n)) {
+        notices.add(format!("{name} runs by hand: doze task {name}"));
+    }
     let starts = cfg.start_warnings.iter().cloned();
     for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
         notices.add(w);
@@ -147,7 +150,18 @@ fn with(cfg: &Config, targets: Vec<String>, again: Vec<String>) -> Option<Vec<St
     let declared = crate::cmd::declared::names(cfg);
     let mut all = targets;
     all.extend(again.into_iter().filter(|n| declared.contains(n)));
-    Some(remember::closure(cfg, &stack::unique(&all)))
+    Some(starts(cfg, &stack::unique(&all)))
+}
+
+/// What comes up with `targets`: they and what they need, but for a task that is run by hand, which `up` does not run.
+fn starts(cfg: &Config, targets: &[String]) -> Vec<String> {
+    let mut all = remember::closure(cfg, targets);
+    all.retain(|n| !by_hand(cfg, n));
+    all
+}
+
+fn by_hand(cfg: &Config, name: &str) -> bool {
+    cfg.task(name).is_some_and(|t| t.manual)
 }
 
 /// `--dry-run`: what comes before anything wakes, in front of `plan`.
