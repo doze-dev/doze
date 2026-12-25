@@ -75,6 +75,8 @@ async function resetShared(w: World, name: string, seconds = 120): Promise<void>
     const plan = await w.asked("resetplan", name).catch(() => null);
     const agreed = plan?.reset?.deletes?.map((d) => d.name) ?? [];
     const said = await w.asked("reset", name, { agreed }).catch((e) => ({ ok: false, error: String(e) }));
+    const left = said.reset?.leaves ?? [];
+    need(left.length === 0, `the reset of ${name} left ${JSON.stringify(left)}`);
     if (said.ok) return;
     need(performance.now() < end, `${name} was not reset: ${said.error}`);
     await sleep(500);

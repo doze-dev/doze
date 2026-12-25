@@ -92,6 +92,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             NO_VOLUMES,
             VOLUME_MADE,
             CREATED,
+            NO_VOLUMES,
         ]),
     )
     .unwrap();
@@ -104,7 +105,8 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             "image.pull",
             "volume.list",
             "volume.create",
-            "container.create"
+            "container.create",
+            "volume.list"
         ]
     );
     assert!(p.private_port.is_some_and(|p| p > 0));
@@ -160,6 +162,7 @@ fn one_that_a_person_deleted_is_made_again() {
         NO_VOLUMES,
         VOLUME_MADE,
         CREATED,
+        NO_VOLUMES,
     ];
     let mut lines = made.to_vec();
     lines.extend([there.as_str(), NOT_THERE]);
@@ -221,6 +224,7 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
             have_image,
             have_volume,
             CREATED,
+            have_volume,
         ]),
     )
     .unwrap();
@@ -233,7 +237,8 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
             "container.remove",
             "image.list",
             "volume.list",
-            "container.create"
+            "container.create",
+            "volume.list"
         ]
     );
     let remove = fake

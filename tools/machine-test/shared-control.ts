@@ -4,7 +4,7 @@
 import { connect } from "node:net";
 
 export type Service = { name: string; state: string; conns?: number; used_by?: { name: string }[]; domain?: string; endpoint?: string };
-export type Answer = { ok?: boolean; error?: string; instances?: Service[]; reset?: { deletes?: { name: string }[] } };
+export type Answer = { ok?: boolean; error?: string; instances?: Service[]; reset?: { deletes?: { name: string }[]; leaves?: { name: string; why?: string }[] } };
 
 /** Asks `op` (of `db`, when given) of the daemon at `socket`. */
 export function ask(socket: string, op: string, db?: string, more: object = {}): Promise<Answer> {

@@ -1,13 +1,12 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
-use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
-use super::request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, Want};
+use super::first_start::{FirstStart, VOLUME_LABEL};
+use super::request::{SPEC_LABEL, Want};
 use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
-    Answer, ContainerPhase, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
-    VolumeView,
+    Answer, ContainerPhase, ContainerView, Event, EventKind, Op, PullProgress, VolumeView,
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::HostPort;
@@ -93,25 +92,11 @@ pub fn ensure(
     if !has_image(&mut c, &want.image)? {
         pull(&mut c, &want.image)?;
     }
-    first.begin(want, &volumes(&mut c, want, made)?)?;
     let private = match want.port {
         Some(_) => Some(free_port()?),
         None => None,
     };
-    let made = c
-        .call(Op::ContainerCreate(Box::new(Create {
-            name: Some(want.container.clone()),
-            image: want.image.clone(),
-            request: want.request(private),
-            // doze's daemon decides when it sleeps (`container.sleep`); the engine never does on its own.
-            sleep: Sleep::Never,
-            stack: Some(want.stack.clone()),
-            auto_remove: false,
-        })))
-        .map_err(|f| said("creating it", &f))?;
-    let Answer::Container(v) = made else {
-        return Err("the engine answered container.create with something else".into());
-    };
+    let v = super::create::create(&mut c, want, private, first, made)?;
     Ok(Prepared {
         id: v.id,
         private_port: private,
@@ -257,45 +242,6 @@ pub fn volume_id(socket: &Path, name: &str) -> Option<String> {
     let all = all_volumes(&mut connect(socket).ok()?).ok()?;
     let volume = all.into_iter().find(|v| v.name == name)?;
     volume.labels.get(VOLUME_LABEL).cloned()
-}
-
-/// Its volumes, made when missing, labelled with the stack and the block, which say that they are this block's to delete
-/// (`reset.rs`), and with an id. Those made now, with their ids. Each is in `made` from before the engine has it, so that
-/// one who looks meanwhile knows it to be new.
-fn volumes(
-    c: &mut Client,
-    want: &Want,
-    made: &Mutex<BTreeSet<String>>,
-) -> Result<BTreeMap<String, String>, String> {
-    let mut ids = BTreeMap::new();
-    if want.volumes.is_empty() {
-        return Ok(ids);
-    }
-    let have = all_volumes(c)?;
-    for name in &want.volumes {
-        if have.iter().any(|v| &v.name == name) {
-            continue;
-        }
-        let id = new_id()?;
-        let labels = BTreeMap::from([
-            (STACK_LABEL.to_owned(), want.stack.clone()),
-            (BLOCK_LABEL.to_owned(), want.block.clone()),
-            (VOLUME_LABEL.to_owned(), id.clone()),
-        ]);
-        crate::lock(made).insert(name.clone());
-        let Err(f) = c.call(Op::VolumeCreate {
-            name: name.clone(),
-            labels,
-        }) else {
-            ids.insert(name.clone(), id);
-            continue;
-        };
-        crate::lock(made).remove(name);
-        if f.code != ErrorCode::Conflict {
-            return Err(said(&format!("creating volume {name}"), &f));
-        }
-    }
-    Ok(ids)
 }
 
 /// Container `name`'s id, and which data it holds: the word on each volume it mounts, and the name of each that nobody
