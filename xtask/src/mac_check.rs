@@ -18,7 +18,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Instant;
 
-use crate::mac_parts::{CI_ENV, NARROWING, NEEDS, PARTS, Part};
+use crate::mac_parts::{CI_ENV, NARROWING, PARTS, Part};
 use crate::stamp;
 
 /// The word a stamp has when every part was run whole.
@@ -61,12 +61,6 @@ fn check(all: bool) -> Result<ExitCode, String> {
     if todo.is_empty() {
         println!("mac-check: nothing to run (--all runs every part)");
         return Ok(ExitCode::SUCCESS);
-    }
-    if let Some(need) = NEEDS
-        .iter()
-        .find(|n| reaches(&todo, n.word) && !n.answers())
-    {
-        return Err(format!("`{}` does not run, and {}", need.tool, need.how));
     }
     // What the parts download or build beside `target/` goes here, and goes away with it.
     let tmp = std::env::temp_dir().join(format!("doze-mac-check-{}", std::process::id()));
@@ -192,11 +186,6 @@ fn words_of(part: &str, words: &[String]) -> Vec<String> {
         .filter(|w| part_of(w) == part)
         .cloned()
         .collect()
-}
-
-/// Whether a run of `todo` gets to `word`: the word itself, its part whole, or, when `word` is a part, any of it.
-fn reaches(todo: &[String], word: &str) -> bool {
-    holds(todo, word) || todo.iter().any(|t| part_of(t) == word)
 }
 
 /// The names a part's words narrow it to; none when it runs whole.
@@ -372,14 +361,5 @@ mod tests {
             "macos-check",
             &words("macos-check:a macos-check:b")
         ));
-    }
-
-    #[test]
-    fn a_tool_is_needed_only_by_a_run_that_gets_to_it() {
-        assert!(reaches(&words("macos-check:a"), "macos-check:a"));
-        assert!(reaches(&words("macos-check"), "macos-check:a"));
-        assert!(reaches(&words("macos-check:a"), "macos-check"));
-        assert!(!reaches(&words("macos-check:b macos-x"), "macos-check:a"));
-        assert!(!reaches(&words("macos-check:b"), "macos-x"));
     }
 }

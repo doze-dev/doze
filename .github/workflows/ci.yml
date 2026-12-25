@@ -15,8 +15,8 @@ name: ci
 #
 # No job here runs on macOS, for any event (owner 2026-12-24: GitHub rarely has a Mac runner free). What the four macOS
 # jobs checked is `cargo xtask mac-check`, run on a Mac before a push: .githooks/pre-push asks for its stamp when the
-# planner says the change could reach macOS (docs/port/ci-health.md, "macOS"). The signed app and the engine
-# modules are still released from macOS runners; the CLI's macOS build is the owner's Mac's (tools/release-mac).
+# planner says the change could reach macOS (docs/port/ci-health.md, "macOS"). The signed app is
+# still released from a macOS runner; the CLI's macOS build is the owner's Mac's (tools/release-mac).
 on:
   workflow_dispatch:
     inputs:
@@ -67,14 +67,12 @@ jobs:
       crates: ${{ steps.plan.outputs.crates }}
       check_scope: ${{ steps.plan.outputs.check_scope }}
       os_pkgs: ${{ steps.plan.outputs.os_pkgs }}
-      modules: ${{ steps.plan.outputs.modules }}
       fuzz_matrix: ${{ steps.plan.outputs.fuzz_matrix }}
       check_themes: ${{ steps.plan.outputs.check_themes }}
       check_tools: ${{ steps.plan.outputs.check_tools }}
       run_check: ${{ steps.plan.outputs.run_check }}
       run_windows: ${{ steps.plan.outputs.run_windows }}
       run_os: ${{ steps.plan.outputs.run_os }}
-      run_modules: ${{ steps.plan.outputs.run_modules }}
       run_weight_doze: ${{ steps.plan.outputs.run_weight_doze }}
       run_supply_chain: ${{ steps.plan.outputs.run_supply_chain }}
       run_fuzz: ${{ steps.plan.outputs.run_fuzz }}
@@ -173,31 +171,6 @@ jobs:
         if: matrix.os == 'windows-latest' && contains(format(' {0} ', needs.plan.outputs.os_pkgs), ' doze-names ')
         shell: bash
         run: DOZE_NAMES_ROOT_E2E=1 DOZE_HOME="$RUNNER_TEMP/doze-names-e2e" cargo test -p doze-names --features setup --test setup_root -- --nocapture
-
-  # Module acceptance (docs/port/modules/PLAN.md D12): each module boots the engine build doze-binaries publishes, on every
-  # Linux target it declares (on macOS, `cargo xtask mac-check`); only the modules the change reaches. DOZE_ACCEPTANCE
-  # turns a missing build into a failure.
-  modules:
-    needs: plan
-    if: needs.plan.outputs.run_modules == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu]
-    runs-on: ${{ matrix.target == 'aarch64-unknown-linux-gnu' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: modules-${{ matrix.target }}
-          save-if: ${{ github.event_name == 'schedule' }}
-      - run: .github/ci/modules.sh ${{ matrix.target }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CI_MODULE_PARTS: ${{ needs.plan.outputs.modules }}
 
   # Windows: every crate the change reaches must at least compile there (a Windows-only lint was once caught here alone).
   windows:
@@ -298,7 +271,7 @@ jobs:
   # a plan that never ran (a label other than `ci`).
   all-green:
     if: always()
-    needs: [gate, plan, check, os, modules, windows, weight-doze, supply-chain, fuzz]
+    needs: [gate, plan, check, os, windows, weight-doze, supply-chain, fuzz]
     runs-on: ubuntu-24.04
     steps:
       - name: Every planned job passed

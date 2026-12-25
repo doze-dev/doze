@@ -26,8 +26,6 @@ export type Plan = {
   crates: string[];
   changed: string[];
   jobs: Record<string, JobPlan>;
-  /** Module-acceptance parts to run (valkey, kvrocks, temporal, mariadb, postgres, names, hcl). */
-  modules: string[];
   /** Fuzz crates (crates/<name>/fuzz) whose targets run. */
   fuzz: string[];
   /** The os script's packages to run. */
@@ -48,22 +46,21 @@ export type Plan = {
 };
 
 /** What only a Mac can check, by part. CI has no macOS job (owner 2026-12-24: GitHub rarely has a Mac runner free);
- * these were four of its jobs, and `cargo xtask mac-check` runs all of them (xtask/src/mac_check.rs, held to this
+ * these were its jobs, and `cargo xtask mac-check` runs all of them (xtask/src/mac_check.rs, held to this
  * list by its test). */
-export const MAC_CHECKS = ["macos-app", "macos-check", "macos-os", "macos-modules"] as const;
+export const MAC_CHECKS = ["macos-app", "macos-check", "macos-os"] as const;
 export type MacCheck = (typeof MAC_CHECKS)[number];
 
 /** What `cargo xtask mac-check` is asked to run (`plan.ts --mac-checks`), as words: `macos-check` is that part whole,
  * `macos-check:doze-cli` that part for one name. A Mac's stamp holds the same words, and `.githooks/pre-push` wants every
  * one of them. A list that is all of a part's names is the part whole. The names narrow the scripts as CI's plan narrowed
- * the jobs: macos-check to the affected crates, macos-os to its affected packages, macos-modules to the affected modules.
+ * the jobs: macos-check to the affected crates, macos-os to its affected packages.
  * macos-app is one program, so it is always whole. */
-function macWords(mac: Record<MacCheck, JobPlan>, crates: string[] | "all", osPkgs: string[], modules: string[]): string[] {
+function macWords(mac: Record<MacCheck, JobPlan>, crates: string[] | "all", osPkgs: string[]): string[] {
   const names: Record<MacCheck, string[] | "all"> = {
     "macos-app": "all",
     "macos-check": crates,
     "macos-os": osPkgs.length === OS_PKGS.length ? "all" : osPkgs,
-    "macos-modules": modules.length === Object.keys(MODULE_PARTS).length ? "all" : modules,
   };
   return MAC_CHECKS.filter((n) => mac[n].run).flatMap((n) => {
     const of = names[n];
@@ -72,21 +69,10 @@ function macWords(mac: Record<MacCheck, JobPlan>, crates: string[] | "all", osPk
 }
 
 /** The jobs of ci.yml the plan decides. `gate`, `plan`, `all-green` and `nightly-report` are not planned. */
-export const JOBS = ["check", "windows", "os", "modules", "weight-doze", "supply-chain", "fuzz"] as const;
+export const JOBS = ["check", "windows", "os", "weight-doze", "supply-chain", "fuzz"] as const;
 
 /** doze-os and the module protocol: .github/ci/os.sh's packages. */
-export const OS_PKGS = ["doze-os", "doze-module-proto", "doze-module", "doze-module-host", "doze-module-test", "doze-module-release", "doze-resp", "doze-module-valkey", "doze-module-kvrocks", "doze-module-temporal", "doze-module-mariadb", "doze-names", "doze-control", "doze-projects", "doze-journal", "doze-display", "doze-desk", "doze-cli", "doze-doctor", "doze-logstore", "doze-bind", "doze-dial", "doze-fetch", "doze-detect", "doze-hcl", "doze-config", "doze-engine", "doze-daemon", "doze-module-derive"];
-
-/** Module acceptance: each part and the member whose change runs it. */
-export const MODULE_PARTS: Record<string, string> = {
-  valkey: "doze-module-valkey",
-  kvrocks: "doze-module-kvrocks",
-  temporal: "doze-module-temporal",
-  mariadb: "doze-module-mariadb",
-  postgres: "doze-module-postgres",
-  names: "doze-names",
-  hcl: "doze-hcl",
-};
+export const OS_PKGS = ["doze-os", "doze-module-proto", "doze-module", "doze-module-host", "doze-module-test", "doze-module-release", "doze-names", "doze-control", "doze-projects", "doze-journal", "doze-display", "doze-desk", "doze-cli", "doze-doctor", "doze-logstore", "doze-bind", "doze-dial", "doze-fetch", "doze-detect", "doze-hcl", "doze-config", "doze-engine", "doze-daemon", "doze-module-derive"];
 
 /** The binaries the weight jobs build, by job. */
 export const WEIGHED = { "weight-doze": "doze-cli" } as const;
@@ -198,12 +184,9 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
   j.windows = job(nonApp.length > 0, `${nonApp.length} crates affected`, "no crate affected");
   const osPkgs = wide.has("os") || wide.has("macos-os") ? OS_PKGS : OS_PKGS.filter(has);
   j.os = job(osPkgs.length > 0, `${osPkgs.length} of the os packages affected`, "no os package affected");
-  const modules = (wide.has("modules") || wide.has("macos-modules") ? Object.keys(MODULE_PARTS) : Object.entries(MODULE_PARTS).filter(([, m]) => has(m)).map(([p]) => p));
-  j.modules = job(modules.length > 0, `acceptance of ${modules.join(", ")}`, "no module affected");
   mac["macos-app"] = job(has("doze-app") || themes || profileJobs.has("macos-app"), profileJobs.has("macos-app") && !has("doze-app") ? "a release profile the app is built in changed" : "the app or a crate it uses changed", "the app is not affected");
   mac["macos-check"] = job(nonApp.length > 0, `${nonApp.length} crates affected`, "no crate affected");
   mac["macos-os"] = job(osPkgs.length > 0, "os packages affected", "no os package affected");
-  mac["macos-modules"] = job(modules.length > 0, `acceptance of ${modules.join(", ")}`, "no module affected");
   for (const [name, bin] of Object.entries(WEIGHED)) {
     // What the binary is built from: its normal and build dependencies only. A test-only change never reaches it.
     const tree = new Set([bin, ...closure(ws, bin, "builds")]);
@@ -224,7 +207,6 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
     crates,
     changed: [...direct, ...local].filter((d) => ws.dirs.has(d)).sort(),
     jobs: j,
-    modules,
     fuzz,
     osPkgs,
     checkScope: checkWide ? "all" : nonApp.length ? "crates" : "none",
@@ -235,6 +217,6 @@ export function decide(ws: Workspace, fuzzCrates: string[], c: Change): Plan {
     unplaced,
     wide: isFull ? [...JOBS, ...MAC_CHECKS] : [...wide].sort(),
     mac,
-    macWords: macWords(mac, checkWide || wide.has("macos-check") ? "all" : nonApp, osPkgs, modules),
+    macWords: macWords(mac, checkWide || wide.has("macos-check") ? "all" : nonApp, osPkgs),
   };
 }

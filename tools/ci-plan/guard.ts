@@ -72,8 +72,8 @@ const covered = (reader: string, path: string): string | undefined => {
   if (owner && owner !== reader && closure(ws, reader).has(owner) && !testOnly(ws.dirs.get(owner) as string, path)) return `a dependency (${owner})`;
   return undefined;
 };
-// `"../x"`, and the spellings joined to CARGO_MANIFEST_DIR: `"/../x"` (concat!) and `"{}/../x"` (format!). doze-module-
-// postgres read kafka-server's TLS fixtures as `"{}/../kafka-server/…/{name}"`, which the first spelling alone missed.
+// `"../x"`, and the spellings joined to CARGO_MANIFEST_DIR: `"/../x"` (concat!) and `"{}/../x"` (format!), which the
+// first spelling alone misses.
 const literal = /"(?:\{\})?\/?((?:\.\.\/)+[^"]*|\.\.)"/g;
 for (const [name, dir] of ws.dirs) {
   const crateDir = join(root, dir);
