@@ -123,10 +123,10 @@ mod calls {
 
     use crate::Client;
 
-    fn unexpected(op: &str, answer: &Answer) -> Fault {
+    fn unexpected(op: &str) -> Fault {
         Fault::new(
             ErrorCode::Protocol,
-            format!("the engine answered {op} with {answer:?}"),
+            format!("the engine answered {op} with something else"),
         )
     }
 
@@ -150,7 +150,7 @@ mod calls {
             };
             match self.call(op)? {
                 Answer::Files(listing) => Ok(listing),
-                other => Err(unexpected("container.files", &other)),
+                _ => Err(unexpected("container.files")),
             }
         }
 
@@ -175,7 +175,7 @@ mod calls {
             };
             match self.call(op)? {
                 Answer::Chunk(chunk) => Ok(chunk),
-                other => Err(unexpected("container.read", &other)),
+                _ => Err(unexpected("container.read")),
             }
         }
     }
