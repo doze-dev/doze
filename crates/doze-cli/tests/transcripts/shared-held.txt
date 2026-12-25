@@ -13,7 +13,7 @@ stdout:
 | Apps
 |   ●   api    app           awake    127.0.0.1:8080        -       40M   -
 | Containers
-|   ✗   db     postgres:18   failed   db.market.doze:5432   -       -     -     shared as postgres-18 · its port 5432 on 127.0.0.1 is held by postgres (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free
+|   ✗   db     postgres:18   failed   db.market.doze:5432   -       -     -     its port 5432 on 127.0.0.1 is held by postgres (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free · shared as postgres-18
 | 
 | 1 awake · 40M resident · connect to any endpoint to wake it
 json exit 0

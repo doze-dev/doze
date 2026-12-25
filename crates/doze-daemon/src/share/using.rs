@@ -323,9 +323,13 @@ impl Share {
             group: l.group.clone(),
             ..crate::Labels::default()
         });
-        let common = refused.is_empty() && self.told != self.own.address;
+        let shared_address = if refused.is_empty() && self.told != self.own.address {
+            self.told.clone()
+        } else {
+            String::new()
+        };
         InstanceView {
-            shared_address: common.then(|| self.told.clone()).unwrap_or_default(),
+            shared_address,
             state: SHARED.into(),
             shared: self.ask.name.clone(),
             last_error: refused,

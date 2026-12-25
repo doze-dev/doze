@@ -5,7 +5,7 @@
 //!
 //! The entry has the address and the route too, for the programs that read only those: the network daemon and a front
 //! door from before there were second names. They are never said by its holder: each write of the file takes them from the
-//! first name again ([`follow`]), under the file's lock, and so does each read.
+//! first name again (`follow`), under the file's lock, and so does each read.
 
 use crate::registry::{Entry, Registry};
 use crate::{Error, Name, in_zone, normalize};
