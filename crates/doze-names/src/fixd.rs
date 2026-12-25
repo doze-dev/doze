@@ -268,7 +268,7 @@ pub fn parse_request(line: &[u8]) -> Result<Verb, Refusal> {
     if text.contains('\n') || !text.trim_start().starts_with('{') {
         return Err(Refusal::Malformed);
     }
-    let req: Request = serde_json::from_str(text).map_err(|_| Refusal::Malformed)?;
+    let req: Request = serde_json::from_slice(text.as_bytes()).map_err(|_| Refusal::Malformed)?;
     Verb::from_word(&req.verb).ok_or(Refusal::UnknownVerb)
 }
 

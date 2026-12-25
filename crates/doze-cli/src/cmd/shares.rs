@@ -33,7 +33,7 @@ pub(crate) fn given(change: bool, shown: Option<&str>) -> Result<Option<Yes>, Di
     let Some(shown) = shown else {
         return Ok(change.then_some(Yes::Whatever));
     };
-    match serde_json::from_str(shown) {
+    match serde_json::from_slice(shown.as_bytes()) {
         Ok(all) => Ok(Some(Yes::To(all))),
         Err(e) => Err(Diagnostic::new(
             ids::FLAGS_DISAGREE,
