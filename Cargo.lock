@@ -1808,6 +1808,7 @@ dependencies = [
  "doze-containers-tui",
  "doze-containers-view",
  "doze-display",
+ "doze-doctor",
  "doze-names",
  "doze-os",
  "doze-runspec",

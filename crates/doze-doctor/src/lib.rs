@@ -128,6 +128,23 @@ pub struct Machine {
     pub homes: Vec<std::path::PathBuf>,
 }
 
+/// The other doze homes whose roots are never leftovers: the person's own (`person`: `~/.doze` from the user database,
+/// so a run under sudo with root's `HOME` still finds it) when `home` is another, and every home recorded there.
+#[must_use]
+pub fn other_homes(
+    person: Option<std::path::PathBuf>,
+    home: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
+    let Some(person) = person else {
+        return Vec::new();
+    };
+    let mut out = vec![person.clone()];
+    out.extend(doze_names::ca_history::known_homes(&person));
+    out.retain(|h| h != home);
+    out.dedup();
+    out
+}
+
 impl Machine {
     /// The doze home whose names and domains are checked.
     pub fn home(&self) -> &std::path::Path {

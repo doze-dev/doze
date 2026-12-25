@@ -70,6 +70,8 @@ pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
     {
         out.push(row);
     }
+    #[cfg(target_os = "macos")]
+    out.extend(super::mac_names::rows(x));
     out.extend(host_rows(x, &place));
     out.push(doctor::socket_path(
         socket.as_os_str().len(),
@@ -134,7 +136,9 @@ fn host_rows(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>, quick: bool) -> Outcome {
+    let repaired = if quick { Vec::new() } else { names(x) };
     let mut checks = rows(x);
+    checks.extend(repaired);
     let engine_ok = checks.first().is_some_and(|c| c.state == State::Ok);
     if !quick && engine_ok {
         if x.io.term.stderr && !x.mode.v2 && !x.mode.quiet {
@@ -160,6 +164,28 @@ pub(crate) fn run(x: &mut Run<'_, '_>, quick: bool) -> Outcome {
         });
     }
     Ok(done)
+}
+
+/// Before the checks, on a Mac where names are `dzc`'s: what can be put right with no password is, and what needs one
+/// is offered. The rows of the repairs tried; how the offer went is said at once, and the checks then say what stands.
+#[cfg(target_os = "macos")]
+fn names(x: &mut Run<'_, '_>) -> Vec<Check> {
+    use super::mac_names::{self, Went};
+    let repaired = mac_names::unasked(x);
+    let went = mac_names::turn_on(x);
+    if matches!(went, Went::On(_) | Went::OnUntrusted | Went::Failed(..))
+        && !x.mode.quiet
+        && !x.mode.v2
+    {
+        let text = x.mode.err().block(&went.lines(x));
+        let _ = writeln!(x.io.err, "{text}");
+    }
+    repaired
+}
+
+#[cfg(not(target_os = "macos"))]
+fn names(_: &mut Run<'_, '_>) -> Vec<Check> {
+    Vec::new()
 }
 
 /// The exit code of failed checks with nothing more said: the rows and the verdict line said it.

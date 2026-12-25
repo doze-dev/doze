@@ -23,6 +23,8 @@ struct Stand {
     /// Loaded jobs: label → the plist they were bootstrapped from, as it was then.
     loaded: RefCell<BTreeMap<String, String>>,
     calls: RefCell<Vec<String>>,
+    /// The Mac `.doze` names are set up on, for the tests of them; none: they are not this program's.
+    names: Option<names::Stand>,
     /// `DOZE_CONTAINERS_ASSETS`: the set this program carries, as Homebrew's libexec would.
     assets: RefCell<Option<String>>,
 }
@@ -35,6 +37,39 @@ impl Host for Stand {
             "DOZE_CONTAINERS_ASSETS" => self.assets.borrow().clone(),
             _ => None,
         }
+    }
+    fn system_file(&self, path: &str) -> PathBuf {
+        match &self.names {
+            Some(n) => n.root.join(path.trim_start_matches('/')),
+            None => PathBuf::from(path),
+        }
+    }
+    fn names_here(&self, home: &Path) -> doze_containers_view::Here {
+        self.names
+            .as_ref()
+            .map_or_else(Default::default, |n| n.here(home))
+    }
+    fn names_machine(&self, home: &Path) -> Option<doze_doctor::Machine> {
+        self.names.as_ref().map(|n| n.machine(home))
+    }
+    fn names_plan(
+        &self,
+        plan: &doze_names::setup::Plan,
+        what: &str,
+    ) -> Result<(), doze_names::setup::Refused> {
+        self.names
+            .as_ref()
+            .unwrap()
+            .run(&self.user_home.join(".doze"), plan, what)
+    }
+    fn names_repair(&self, verb: doze_names::fixd::Verb) -> doze_names::fixd_client::Asked {
+        self.names.as_ref().unwrap().repair(verb)
+    }
+    fn names_settle(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+    fn ask(&self) -> Option<bool> {
+        self.names.as_ref()?.answer()
     }
     fn output(&self, program: &Path, args: &[String]) -> std::io::Result<(i32, Vec<u8>)> {
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -134,6 +169,7 @@ impl Mac {
                 loaded: RefCell::default(),
                 calls: RefCell::default(),
                 assets: RefCell::default(),
+                names: None,
             },
             _dir: dir,
             _tmp: short,
@@ -165,12 +201,16 @@ impl Mac {
     }
 
     fn typed(&self, inv: &Invocation, args: &[&str]) -> (u8, String, String) {
+        self.at(Terminals::default(), inv, args)
+    }
+
+    fn at(&self, term: Terminals, inv: &Invocation, args: &[&str]) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let mut io = Io {
             host: &self.stand,
             out: &mut out,
             err: &mut err,
-            term: Terminals::default(),
+            term,
             home: self.home.clone(),
             version: "0.1.0",
         };
@@ -477,3 +517,6 @@ mod first;
 
 #[path = "mac_gone_tests.rs"]
 mod gone;
+
+#[path = "mac_names_tests.rs"]
+mod names;

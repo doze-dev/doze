@@ -17,6 +17,8 @@ mod live;
 mod logs;
 mod mac;
 mod mac_first;
+#[cfg(target_os = "macos")]
+mod mac_names;
 mod names;
 mod open;
 mod pin;
@@ -96,7 +98,12 @@ pub(crate) fn dispatch(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
                     .mode
                     .err()
                     .line(&doze_containers_view::activation::set_up());
-                let _ = writeln!(x.io.err, "  {said}\n");
+                let _ = writeln!(x.io.err, "  {said}");
+                #[cfg(target_os = "macos")]
+                if let Some(hint) = mac_names::hint(x) {
+                    let _ = writeln!(x.io.err, "  {}", x.mode.err().line(&hint));
+                }
+                let _ = writeln!(x.io.err);
             }
             Some(Err(why)) => {
                 let _ = writeln!(

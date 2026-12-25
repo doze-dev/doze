@@ -57,6 +57,7 @@ pub mod loopback;
 pub mod machine;
 pub mod matrix;
 pub mod names;
+pub mod names_setup;
 pub mod needs;
 mod overlap;
 pub mod page;

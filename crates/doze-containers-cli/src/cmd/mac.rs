@@ -13,14 +13,14 @@ use super::engine_set::{self as set, Adopt, Set, State, Why};
 use super::launchd_plan::{self as plan, File, Link, Machine, Step};
 use super::{Run, install, uninstall as linux};
 use crate::args::{InstallEngine, UninstallEngine};
-use crate::out::Outcome;
+use crate::out::{Done, Outcome};
 use crate::place::{self, Conn};
 use doze_containers_client::control::Op;
 use doze_containers_client::launchd::{Job, agent_file, domain};
 use doze_containers_client::{ErrorCode, dirs};
-use doze_containers_view::Problem;
 use doze_containers_view::activation::{self as words, Kept};
 use doze_containers_view::problem::codes;
+use doze_containers_view::{Line, Problem};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -315,9 +315,34 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     // Installed again: the note that it was uninstalled on purpose goes.
     state.uninstalled = None;
     state.write(&m.engines).map_err(|why| machine(&why))?;
-    let fields = json!({"engine": own.manifest.engine, "name": own.name(), "decided": decided.word(),
+    let mut fields = json!({"engine": own.manifest.engine, "name": own.name(), "decided": decided.word(),
         "inUse": state.in_use, "previous": state.previous, "pending": state.pending});
-    Ok(install::done(said, None, fields))
+    let mut lines = vec![Line::new().good("✓").text(format!("  {said}"))];
+    let problem = names(x, &mut lines, &mut fields);
+    Ok(Done {
+        problem,
+        ..install::done_lines(lines, fields)
+    })
+}
+
+/// `install`'s last step: `.doze` names, offered when they are not set up. The engine is in whatever comes of it.
+#[cfg(target_os = "macos")]
+fn names(
+    x: &mut Run<'_, '_>,
+    lines: &mut Vec<Line>,
+    fields: &mut serde_json::Value,
+) -> Option<Problem> {
+    let went = super::mac_names::turn_on(x);
+    if let Some(f) = fields.as_object_mut() {
+        f.insert("names".to_owned(), went.word().into());
+    }
+    lines.extend(went.lines(x));
+    went.problem(x)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn names(_: &mut Run<'_, '_>, _: &mut Vec<Line>, _: &mut serde_json::Value) -> Option<Problem> {
+    None
 }
 
 /// Which way: a copy waiting for the engine to be idle is this set's, so it is installed now if it can be.
@@ -485,6 +510,8 @@ pub(crate) fn dry_run(
     shown.extend(steps.iter().map(ToString::to_string));
     shown.push(String::new());
     shown.push(job.plist());
+    #[cfg(target_os = "macos")]
+    shown.extend(super::mac_names::would(x));
     let said = match (decided, in_use) {
         (Adopt::Newer, Some(used)) => format!(
             "would switch the containers engine from {} to {} (when no container runs):",
@@ -516,7 +543,13 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     let job = m.job(&m.in_use().map_or_else(|| m.engines.join("none"), |s| s.dir));
     let now = observe(x, &m, &job);
     let steps = plan::remove(&job, m.uid, &m.user_home, now);
+    #[cfg(target_os = "macos")]
+    let names = super::mac_names::going(x);
     if steps.is_empty() && !has_copies(&m.engines) {
+        #[cfg(target_os = "macos")]
+        if let Some(done) = super::mac_names::alone(x, &names, a.dry_run) {
+            return done;
+        }
         return Err(match &state.uninstalled {
             Some(gone) => words::already_uninstalled(&day(gone.at_ms), x.inv),
             None => words::not_installed(),
@@ -535,13 +568,19 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         "steps": steps.iter().map(ToString::to_string).collect::<Vec<_>>()})
     };
     if a.dry_run {
-        let lines = doze_containers_view::install::uninstall_preview(
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))] // WHY: names are a Mac's
+        let mut lines = doze_containers_view::install::uninstall_preview(
             awake.len(),
             &kept,
             a.delete_data,
             doze_containers_view::Os::Mac,
             x.inv,
         );
+        // Above "nothing removed", the preview's last line.
+        #[cfg(target_os = "macos")]
+        if let Some(line) = names.would(x) {
+            lines.insert(lines.len().saturating_sub(1), line);
+        }
         return Ok(install::done_lines(
             lines,
             crate::out::object(fields("uninstall")),
@@ -566,9 +605,12 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
             x.inv.cmd("default --undo")
         ));
     }
-    Ok(install::done(
-        said,
-        None,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))] // WHY: names are a Mac's
+    let mut lines = vec![Line::new().good("✓").text(format!("  {said}"))];
+    #[cfg(target_os = "macos")]
+    lines.extend(names.go(x));
+    Ok(install::done_lines(
+        lines,
         crate::out::object(fields("removed")),
     ))
 }

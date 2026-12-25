@@ -62,6 +62,8 @@ pub fn apply(s: &Setup, root: &Path, script: &str) -> Result<(), String> {
                 std::fs::write(to, text.unwrap_or_default()).map_err(io)?;
             }
             ("mv", [from, to]) => std::fs::rename(from, to).map_err(io)?,
+            // `trust_store::fake` reads the certificate's lines of a combined script.
+            ("security" | "[" | "if" | "fi", _) => {}
             ("set" | "(" | ")" | "chown" | "chmod" | "killall" | "dscacheutil" | "printf", _) => {}
             _ => return Err(format!("setup's stand-in does not know: {line}")),
         }

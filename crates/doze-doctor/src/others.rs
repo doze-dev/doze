@@ -53,6 +53,13 @@ pub fn using(m: &Machine, apps: &[PathBuf]) -> Vec<String> {
     out
 }
 
+/// After the setup was taken away: the files that were the person's own go too (the authority, whose trust went with
+/// it, and the routes record), and `why` is kept in the authority's history.
+pub fn forget_files(m: &Machine, why: &str) {
+    let _ = doze_names::ca_history::remove_keeping_history(&doze_names::ca::ca_dir(m.home()), why);
+    Routes::open(m.home()).remove_all();
+}
+
 /// How many projects this home keeps state for; `None` for none.
 fn stacks(home: &Path) -> Option<usize> {
     let n = std::fs::read_dir(home.join("projects"))

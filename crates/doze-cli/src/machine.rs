@@ -30,21 +30,8 @@ pub(crate) fn machine(ctx: &Ctx<'_>) -> Machine {
             by: By::Doze,
         },
         zone_off: doze_doctor::zone_off(ctx.var(doze_names::ENV_ZONE).as_deref()),
-        homes: other_homes(ctx),
+        homes: doze_doctor::other_homes(ctx.host.person_home(), &ctx.home),
     }
-}
-
-/// The other doze homes whose roots are never leftovers: the person's own `~/.doze` (from the user database, so a run
-/// under sudo with root's `HOME` still finds it) when this run's home is another, and every home recorded there.
-fn other_homes(ctx: &Ctx<'_>) -> Vec<std::path::PathBuf> {
-    let Some(default) = ctx.host.person_home() else {
-        return Vec::new();
-    };
-    let mut out = vec![default.clone()];
-    out.extend(doze_names::ca_history::known_homes(&default));
-    out.retain(|h| h != &ctx.home);
-    out.dedup();
-    out
 }
 
 /// Whether the person asked for the system's prompt instead of sudo (the app does, it has no terminal).
