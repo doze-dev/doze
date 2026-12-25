@@ -20,6 +20,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 /// One instance doze fronts, as the plan needs it.
@@ -86,6 +87,8 @@ impl std::fmt::Debug for Front {
 }
 
 pub(crate) struct Shared {
+    /// Whether connections are taken yet. Until then they wait in the listeners, which are bound: nobody is refused.
+    takes: watch::Sender<bool>,
     /// Every connection comes in through it.
     pub(crate) door: Door,
     /// And then through its instance's, if it has one.
@@ -95,6 +98,11 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// Comes back once connections are taken.
+    pub(crate) async fn taking(&self) {
+        let _ = self.takes.subscribe().wait_for(|takes| *takes).await;
+    }
+
     /// The wake of `name` for a connection that has `pass`: decided on what the containers engine has a container block
     /// doing, then the stack's engine asked. The container that answers is the one that `pass` is for from then on.
     pub(crate) async fn wake(
@@ -149,6 +157,7 @@ impl Front {
     pub fn new(engine: &Engine, zone: Arc<Zone>) -> Front {
         Front {
             shared: Arc::new(Shared {
+                takes: watch::Sender::new(true),
                 door: Door::default(),
                 gates: Gates::default(),
                 engine: engine.clone(),
@@ -162,7 +171,7 @@ impl Front {
     }
 
     /// Opens every instance `bound` (bound when its stack was assembled), and joins the zone's resolver and front
-    /// door.
+    /// door. No connection is taken before [`Front::take`].
     pub fn open(
         engine: &Engine,
         zone: Arc<Zone>,
@@ -170,6 +179,7 @@ impl Front {
         mut bound: BTreeMap<String, Bound>,
     ) -> Front {
         let front = Front::new(engine, zone);
+        front.shared.takes.send_replace(false);
         for f in fronted {
             if let Some(b) = bound.remove(&f.name) {
                 front.serve(f, b);
@@ -179,6 +189,11 @@ impl Front {
         }
         front.zone.serve();
         front
+    }
+
+    /// Takes connections from now on, those that wait already first.
+    pub fn take(&self) {
+        self.shared.takes.send_replace(true);
     }
 
     /// Where the daemon answers what a connection needs (module listeners, hand-offs). Once.
@@ -431,6 +446,7 @@ fn tokio_listener(s: &std::net::TcpListener) -> std::io::Result<TcpListener> {
 }
 
 async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListener) {
+    shared.taking().await;
     loop {
         match l.accept().await {
             Ok((conn, peer)) => {

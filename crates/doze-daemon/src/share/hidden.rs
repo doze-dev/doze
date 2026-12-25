@@ -276,7 +276,11 @@ impl Hidden {
             frames.push(read.get(..n).unwrap_or_default());
             loop {
                 match frames.next_frame::<Frame>() {
-                    Ok(Some(frame)) => hear(&frame.instances),
+                    Ok(Some(frame)) if frame.topic == Topic::Instances.as_str() => {
+                        hear(&frame.instances);
+                    }
+                    // Its hello.
+                    Ok(Some(_)) => {}
                     Ok(None) => break,
                     // A frame of a newer doze that this one cannot read; the next may be one it can.
                     Err(codec::CodecError::Json(_)) => {}

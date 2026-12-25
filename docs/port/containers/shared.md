@@ -263,6 +263,8 @@ was told as it read doze.hcl, because its apps were wired with that.
   what needs it.
 - **Settings are said once**, at that start. Afterwards the project asks for the container as it is, so it goes on when
   its settings were changed for all. When the daemon does not know the project any more, it joins as at a start.
+- **Its front takes connections last**: after its stream to that daemon is open, or 5 s. A connection wakes an app, and new
+  data waits for the projects that are connected. Who connects sooner waits in the listener and is not refused.
 - **A start** of what needs one asks `share.ready` first, each time.
 - **`sleep`, `restart`, `off` and `reset`** of one are refused in a project, naming `doze containers …`: it is not the
   project's alone.

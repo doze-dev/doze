@@ -123,6 +123,7 @@ async fn connect_wakes_the_instance_and_runs_the_modules_own_client() {
         .unwrap();
     // The front on the instance's port, as the daemon's own start opens it: the client connects there.
     let front = a.open_front();
+    front.take();
     let d = Daemon::at(a.engine, a.labels, StackInfo::default(), sock).with_modules(a.modules);
     let s = d.serve().unwrap();
 
