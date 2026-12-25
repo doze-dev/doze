@@ -15,6 +15,14 @@ pub struct Who<'a> {
     pub names: bool,
 }
 
+/// The block that names the shared container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Named<'a> {
+    pub block: &'a str,
+    /// The block's own name in its stack, `db.shop.doze`; empty when it can have none.
+    pub host: &'a str,
+}
+
 /// What a project is told of a shared container it asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
@@ -131,8 +139,8 @@ pub(crate) fn listed(all: &[String]) -> String {
 
 /// Who answers for the containers projects share.
 pub trait Shares: Send + Sync {
-    /// Asks for `shared`, by its name and its settings, for the project `who`.
-    fn join(&self, who: Who<'_>, shared: &SharedContainer) -> Answer;
+    /// Asks for `shared`, by its name and its settings, for the block `named` of the project `who`.
+    fn join(&self, who: Who<'_>, named: Named<'_>, shared: &SharedContainer) -> Answer;
 }
 
 /// Nobody to ask: a load that only checks the file (`doze lint`), and tests.
@@ -140,7 +148,7 @@ pub trait Shares: Send + Sync {
 pub struct NoShares;
 
 impl Shares for NoShares {
-    fn join(&self, _who: Who<'_>, _shared: &SharedContainer) -> Answer {
+    fn join(&self, _who: Who<'_>, _named: Named<'_>, _shared: &SharedContainer) -> Answer {
         Answer::Nobody
     }
 }

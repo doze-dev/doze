@@ -281,10 +281,9 @@ impl Registry {
             });
         }
         let pid = i64::from(self.pid);
-        let mine = self
-            .snapshot()
-            .into_iter()
-            .find(|(host, e)| e.pid == pid && e.addr() == Some(ip) && in_zone(host));
+        let mine = self.snapshot().into_iter().find(|(host, e)| {
+            e.pid == pid && e.addr() == Some(ip) && in_zone(host) && !e.is_second()
+        });
         let (host, e) = mine.ok_or_else(|| Error::NotMine(addr.to_string()))?;
         let lease = Lease {
             name: crate::Name {

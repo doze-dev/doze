@@ -261,7 +261,7 @@ fn every_views_head_keeps_its_menu_in_the_window(cx: &mut TestAppContext) {
 fn a_name_that_is_gone_is_said_where_status_says_it(cx: &mut TestAppContext) {
     let (src, root, vcx) = window_with(cx, "shared-names", Some("shared"));
     let shop = stack(&src, "shop");
-    let said = "it was given postgres-18.shared.doze, and .doze names lead nowhere on this machine now: doze up gives it a port instead";
+    let said = "it was given db.shop.doze, and .doze names lead nowhere on this machine now: doze up gives it a port instead";
     until(vcx, "shop's daemon", |_| {
         src.hub.stack(&shop).is_some_and(|s| s.link.is_live())
     });

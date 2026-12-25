@@ -42,6 +42,8 @@ pub struct SharedPage {
 pub struct UserRow {
     pub stack: String,
     pub folder: String,
+    /// `db.shop.doze:5432`: that stack's own name for it, or names; empty while it has none.
+    pub at: String,
     /// Its stack runs: the dot before its name.
     pub running: bool,
     /// `no doze.hcl in this folder`, else nothing.
@@ -73,6 +75,7 @@ fn user(u: &User, home: Option<&str>) -> UserRow {
     UserRow {
         stack: u.stack.clone(),
         folder: words::tilde(&u.dir, home).into_owned(),
+        at: u.at.join(", "),
         running: u.running,
         note: if u.unwritten {
             "no doze.hcl in this folder"

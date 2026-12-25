@@ -123,9 +123,17 @@ pub fn declared(
     names: &doze_names::Peek,
 ) -> Declared {
     let on = cfg.defaults.names;
-    let addr = doze_config::instance_addr(i, &doze_config::NoModules).unwrap_or_default();
+    // A shared container has no address of this stack's, but a name in it.
+    let shared = i.shared().filter(|_| on);
+    let shared = shared.and_then(|_| cfg.declared_container(&i.name));
+    let addr = match shared {
+        Some(c) => c.address.clone(),
+        None => doze_config::instance_addr(i, &doze_config::NoModules).unwrap_or_default(),
+    };
     let by_name = on && fronted_by_name(i);
-    let domain = if on && (by_name || (!addr.is_empty() && !addr.starts_with("unix:"))) {
+    let domain = if shared.is_some() {
+        doze_config::split_host_port(&addr).map_or_else(String::new, |(host, _)| host)
+    } else if on && (by_name || (!addr.is_empty() && !addr.starts_with("unix:"))) {
         cfg.domain_for(&i.name)
     } else {
         String::new()
@@ -353,6 +361,13 @@ container "gone" {
   url     = "postgres://$HOST:$PORT"
   enabled = false
 }
+container "store" {
+  image       = "postgres:18"
+  port        = 5432
+  shared      = true
+  shared_name = "analytics"
+  url         = "postgres://$HOST:$PORT"
+}
 "#;
 
     /// [`STOPPED`], loaded in a folder named for the test that asks.
@@ -414,6 +429,8 @@ container "gone" {
             ),
             ("cache", "cache.shop.doze:6379", "", ""),
             ("gone", "gone.shop.doze:5434", "", ""),
+            // Shared: by the name this stack has for it, at the port every stack has.
+            ("store", "store.shop.doze:5432", "", ""),
         ];
         for (name, address, open_held, open_free) in rows {
             let i = cfg.instance(name).unwrap();
@@ -440,6 +457,7 @@ container "gone" {
             ("cache", "redis://cache.shop.doze:6379/0"),
             // Out of the run: no URL, as a running daemon says none for it.
             ("gone", ""),
+            ("store", "postgres://store.shop.doze:5432"),
             // No `url` written: none said here, as before the argument existed.
             ("pg", ""),
             ("site", ""),

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// How long a name may be: it is a label of an address.
-const LONGEST: usize = 63;
+pub(crate) const LONGEST: usize = 63;
 
 /// A shared container as one project's doze.hcl asks for it.
 #[derive(Debug, Clone, PartialEq, Eq)]

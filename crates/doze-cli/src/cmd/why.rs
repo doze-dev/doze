@@ -100,6 +100,15 @@ pub struct Why {
     live: Option<InstanceView>,
 }
 
+/// Which shared container it is, and where any project reaches that.
+fn which_one(v: &InstanceView) -> Option<String> {
+    let which = doze_display::shared_as(&words::instance(v))?;
+    Some(match v.shared_address.as_str() {
+        "" => which,
+        at => format!("{which}, one container for every project that uses it: {at}"),
+    })
+}
+
 impl Why {
     /// What `why` says of `name`: its look's word (`doze_display::look`) and what holds it, while it runs.
     pub(crate) fn of(name: &str, live: Option<(InstanceView, String)>, events: Vec<Said>) -> Why {
@@ -122,6 +131,9 @@ impl Why {
         if self.running {
             out.push_str(&format!("{} is {}\n", p.bold(&self.name), self.state));
             out.push_str(&format!("  {}\n", self.because));
+            if let Some(which) = self.live.as_ref().and_then(which_one) {
+                out.push_str(&format!("  {which}\n"));
+            }
         } else {
             out.push_str(&format!(
                 "{} {}\n",

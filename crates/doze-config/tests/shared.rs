@@ -13,7 +13,9 @@ mod support;
 mod world;
 
 use doze_config::container_vm::{EngineHost, warnings_on};
-use doze_config::{Answer, Config, Differs, Joined, Kind, NoShares, SharedContainer, Shares, Who};
+use doze_config::{
+    Answer, Config, Differs, Joined, Kind, Named, NoShares, SharedContainer, Shares, Who,
+};
 use doze_engine::outside::{Outside, Ready};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -43,13 +45,15 @@ impl Recording {
 }
 
 impl Shares for Recording {
-    fn join(&self, who: Who<'_>, shared: &SharedContainer) -> Answer {
+    fn join(&self, who: Who<'_>, named: Named<'_>, shared: &SharedContainer) -> Answer {
         let folder = std::path::Path::new(who.dir).file_name().unwrap();
         self.asked.lock().unwrap().push(format!(
-            "{} in {} names={}: {} {}",
+            "{} in {} names={}: {} at {:?}: {} {}",
             who.stack,
             folder.display(),
             who.names,
+            named.block,
+            named.host,
             shared.name,
             shared.settings.image()
         ));
@@ -61,7 +65,7 @@ impl Shares for Recording {
 struct Nobody;
 
 impl Shares for Nobody {
-    fn join(&self, _who: Who<'_>, shared: &SharedContainer) -> Answer {
+    fn join(&self, _who: Who<'_>, _named: Named<'_>, shared: &SharedContainer) -> Answer {
         panic!("somebody was asked for {}", shared.name)
     }
 }
@@ -339,21 +343,66 @@ fn the_shape_pass_asks_nobody_and_the_full_load_asks_for_each() {
     let cfg = w.shape(&src, &Nobody).unwrap();
     assert_eq!(
         env(&cfg, "api")["DATABASE_URL"],
-        "postgres://postgres:hunter2x@postgres-18.shared.doze:5432/market"
+        "postgres://postgres:hunter2x@db.market.doze:5432/market"
     );
-    assert_eq!(env(&cfg, "api")["AT"], "postgres-18.shared.doze:5432");
+    assert_eq!(env(&cfg, "api")["AT"], "db.market.doze:5432");
 
     let shares = Recording::at("elsewhere.shared.doze:5432");
     let cfg = w.load(&src, &shares).unwrap();
     assert_eq!(
         *shares.asked.lock().unwrap(),
         [
-            "market in market names=true: postgres-18 postgres:18",
-            "market in market names=true: analytics postgres:18"
+            "market in market names=true: db at \"db.market.doze\": postgres-18 postgres:18",
+            "market in market names=true: reports at \"reports.market.doze\": analytics postgres:18"
         ]
     );
     assert_eq!(env(&cfg, "api")["AT"], "elsewhere.shared.doze:5432");
     assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+}
+
+/// The name a block of the stack `stack` asks for: its own in the stack, when that is a name and no other block's.
+#[test]
+fn a_block_has_a_name_of_its_own_in_the_stack_where_there_can_be_one() {
+    let long = "a".repeat(64);
+    let w = World::new();
+    for (stack, block, more, want) in [
+        ("market", "db", "", "db.market.doze"),
+        ("Market", "My_DB", "", "my-db.market.doze"),
+        // It is no part of a host name, or too long for one.
+        ("market", "__", "", ""),
+        ("market", &long, "", ""),
+        (&long, "db", "", ""),
+        // It would be the name of all, and nobody is asked for that before the stack's name is refused.
+        ("shared", "postgres-18", "", ""),
+        // Another block has the same.
+        ("market", "my_db", "app \"my-db\" {\n  run = \"x\"\n}\n", ""),
+    ] {
+        let src = format!(
+            "stack = \"{stack}\"\ndefaults {{\n  names = true\n}}\n{}{more}",
+            DB.replace("\"db\"", &format!("\"{block}\""))
+        );
+        let shares = Recording::at("postgres-18.shared.doze:5432");
+        let read = w.load(&src, &shares);
+        let asked = shares.asked.lock().unwrap().concat();
+        assert!(asked.contains(&format!(" at {want:?}:")), "{asked}");
+        if stack == "shared" {
+            assert!(read.is_err());
+            continue;
+        }
+        // Nobody to ask: a stopped stack says the same name, or the common one.
+        let cfg = w.load(&src, &NoShares).unwrap();
+        let host = if want.is_empty() {
+            "postgres-18.shared.doze"
+        } else {
+            want
+        };
+        let declared = cfg.containers.iter().find(|c| c.name == block).unwrap();
+        assert_eq!(declared.address, format!("{host}:5432"));
+    }
+    // With names off there is none.
+    let shares = Recording::at("127.0.0.1:5432");
+    w.load(DB, &shares).unwrap();
+    assert!(shares.asked.lock().unwrap().concat().contains(" at \"\":"));
 }
 
 #[test]

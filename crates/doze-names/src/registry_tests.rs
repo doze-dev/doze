@@ -22,7 +22,7 @@ pub(crate) fn home() -> PathBuf {
     d
 }
 
-pub(super) fn reg(home: &Path, owner: &str) -> Registry {
+pub(crate) fn reg(home: &Path, owner: &str) -> Registry {
     let mut r = Registry::open(home, owner);
     r.net = LOOPBACK;
     r
@@ -42,10 +42,10 @@ pub(crate) fn apart<T>(start: impl FnOnce() -> T) -> T {
 }
 
 /// A living process that is not this one, killed when dropped.
-pub(super) struct Other(pub(super) Child);
+pub(crate) struct Other(pub(crate) Child);
 
 impl Other {
-    pub(super) fn spawn() -> Other {
+    pub(crate) fn spawn() -> Other {
         // Apart from a free port's socket, which it would otherwise keep for its minute (macOS).
         let child = apart(|| {
             if cfg!(windows) {
@@ -59,7 +59,7 @@ impl Other {
         });
         Other(child.unwrap())
     }
-    pub(super) fn pid(&self) -> u32 {
+    pub(crate) fn pid(&self) -> u32 {
         self.0.id()
     }
 }

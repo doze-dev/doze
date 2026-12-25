@@ -33,7 +33,10 @@ fn running(s: &Shared, project: &str) -> ShareAsk {
 async fn told(s: &Shared, ask: ShareAsk) -> String {
     let r = s.call(Op::ShareReady, ask).await;
     assert!(r.ok, "{}", r.error);
-    r.share.unwrap().address
+    let told = r.share.unwrap();
+    // A name may have a second one, and a port none.
+    assert_eq!(told.second, !told.address.starts_with("127."));
+    told.address
 }
 
 /// Its container has an address of its own, and a project cannot use a name: it was told the name.

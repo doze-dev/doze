@@ -412,6 +412,11 @@ fn user(t: &Tokens, (i, u): (usize, &UserRow), cx: &mut Context<ContainersView>)
                     ty::SM,
                     t.dim,
                 )))
+                .when(!u.at.is_empty(), |d| {
+                    let at = mono(s(&u.at), ty::SM, t.text);
+                    d.py(px(8.))
+                        .child(div().overflow_hidden().text_ellipsis().child(at))
+                })
                 .when(!u.note.is_empty(), |d| {
                     d.py(px(8.)).child(div().text_color(t.warn).child(u.note))
                 }),

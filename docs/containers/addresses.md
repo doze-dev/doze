@@ -13,6 +13,7 @@ A container's address is its `.doze` name, with the port a person would type aft
 | Anything else (postgres, redis, mysql, mongo, an API on 3000) | `db.containers.doze:5432` | the container's **own** port, the one its image is known by: 5432, 6379, 3306, 27017. Never 80 |
 | A Compose service | `api.shop.containers.doze:8080` | the same rules |
 | A stack's container | `mail.post.doze` | the stack fronts its block's port as http through the front door, by the stack's name (a known database, or a block whose `url` is not http, at its name and port: `db.post.doze:5432`). The port the engine publishes for it is the stack's plumbing on 127.0.0.1, picked at random: never shown, not even under Published. With the stack's names off, `localhost:28918`: the port the stack serves it on, as the stack's running doze says. `-` when no doze answers for it, and always in `dzc`, which knows no doze: the engine knows only the container's own port. The list then says that names are off |
+| A container several stacks share (`shared = true`) | `db.shop.doze:5432` in the stack shop, `postgres-18.shared.doze:5432` on its own page | each stack has its own name for it, made of its block and the stack, as for a container of its own. All of them, and the one name every stack has (`postgres-18.shared.doze`), are names of the one container: the same server, the same data. Beside the stack's own name stands `shared as postgres-18` |
 | No name (names are off for it, or doze is not installed) | `localhost:15432` | the published host port, the only way in; said as "no .doze name" where there is room |
 | No name and nothing published | `-` | nothing on this Mac reaches it |
 
@@ -48,6 +49,28 @@ never decides who has a port.
 
 "With names on" is a Mac (or Linux) where each name has an address of its own. Where it cannot (the network daemon is
 not set up), names share `127.0.0.1`, and every block is at `127.0.0.1` at its port, as with names off.
+
+### The names of a shared container
+
+```hcl
+stack = "shop"
+
+container "db" {
+  image  = "postgres:18"
+  port   = 5432
+  shared = true
+}
+```
+
+- Shop's apps get `db.shop.doze:5432` from `container.db.address`, `.host`, `.url` and `$HOST`, and `doze status`,
+  `doze env`, `doze connect` and the app say the same.
+- `postgres-18.shared.doze:5432` leads to it as well, for every stack and program on this machine.
+- A stack's own name is there while the stack is up. After `doze down` it leads nowhere; the common name stays.
+- Take `shared` out, and at the next `doze up` `db.shop.doze` is shop's own container.
+- When another program already has `db.shop.doze`, `doze status` says which, and shop uses the common name. The same goes for
+  two blocks that make one name (`my_db` and `my-db`).
+- With names off, or where they lead nowhere, it is `127.0.0.1` and a port, and there is no second name.
+- A web server's page opens at both, `https` too.
 
 ### A web server on port 80 or 443
 

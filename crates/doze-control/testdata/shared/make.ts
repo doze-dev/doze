@@ -20,10 +20,11 @@ const PG = "postgres:18";
 const VALKEY = "valkey/valkey:9";
 const RABBIT = "rabbitmq:4";
 
-/** What a stack's own daemon says of a container it shares: which one, where, and nothing of its state. */
-const shares = (name: string, image: string, shared: string, port: number, url = "", env = ""): Any => ({
+/** What the daemon of `stack` says of a container it shares: which one, where by its own name and by the common one, and nothing of its state. */
+const shares = (stack: string, name: string, image: string, shared: string, port: number, url = "", env = ""): Any => ({
   name, kind: "container", engine: "docker", run: image, state: "shared", shared,
-  address: `${shared}.shared.doze:${port}`, endpoint: `${shared}.shared.doze:${port}`, url, url_shown: url.replace(/:[^:@/]+@/, ":••••@"), env_var: env, declared: true,
+  address: `${name}.${stack}.doze:${port}`, endpoint: `${name}.${stack}.doze:${port}`, domain: `${name}.${stack}.doze`,
+  shared_address: `${shared}.shared.doze:${port}`, url, url_shown: url.replace(/:[^:@/]+@/, ":••••@"), env_var: env, declared: true,
 });
 
 const lines = (entries: Any[]) => entries.map((e) => JSON.stringify(e)).join("\n") + "\n";
@@ -44,8 +45,8 @@ for (const e of go) {
   if (e.status) {
     e.status.dir = "~/Code/market";
     e.status.instances = e.status.instances.map((v: Any) =>
-      v.name === "postgres" ? shares("postgres", PG, "postgres-18", 5432, "postgres://market:sample@postgres-18.shared.doze:5432/market", "DATABASE_URL")
-      : v.name === "redis" ? shares("redis", VALKEY, "valkey-9", 6379)
+      v.name === "postgres" ? shares("market", "postgres", PG, "postgres-18", 5432, "postgres://market:sample@postgres.market.doze:5432/market", "DATABASE_URL")
+      : v.name === "redis" ? shares("market", "redis", VALKEY, "valkey-9", 6379)
       : { ...v, holders: v.holders?.filter((h: Any) => !shared.has(h.name)) });
   }
   if (e.log && shared.has(e.log.instance)) continue;
@@ -79,10 +80,10 @@ const shop = [
   app("web", "active", 140, 3000, ["api"]),
   app("worker", "reaped", 0, 8081, ["events", "queue", "db"]),
   app("reports", "active", 61, 8082, ["reports-db"]),
-  shares("db", PG, "postgres-18", 5432, "postgres://shop:sample@postgres-18.shared.doze:5432/shop", "DATABASE_URL"),
-  shares("reports-db", PG, "analytics", 5433, "postgres://reports:sample@analytics.shared.doze:5433/reports", "DATABASE_URL"),
-  shares("cache", VALKEY, "valkey-9", 6379),
-  shares("queue", RABBIT, "rabbitmq-4", 5672),
+  shares("shop", "db", PG, "postgres-18", 5432, "postgres://shop:sample@db.shop.doze:5432/shop", "DATABASE_URL"),
+  shares("shop", "reports-db", PG, "analytics", 5433, "postgres://reports:sample@reports-db.shop.doze:5433/reports", "DATABASE_URL"),
+  shares("shop", "cache", VALKEY, "valkey-9", 6379),
+  shares("shop", "queue", RABBIT, "rabbitmq-4", 5672),
   own("search", "getmeili/meilisearch:v1.11", "active", 92, 7700, 1),
   own("mail", "axllent/mailpit:v1.21", "reaped", 0, 1025, 0),
   { name: "events", kind: "module", engine: "kafka", state: "reaped", started_at: never, idle_since: never, address: "events.shop.doze:9092", domain: "events.shop.doze" },
@@ -143,7 +144,7 @@ const states: [string, number, string, Any][] = [
   ["unavailable", 14, "failed", { last_error: "the shared container postgres-14 is not available: its port 5432 on 127.0.0.1 is held by postgres (pid 812)" }],
   ["unknown", 8, "unknown", { container: "unknown" }],
 ];
-const db = (n: string, tag: number) => shares(n, `postgres:${tag}`, `postgres-${tag}`, 5432);
+const db = (n: string, tag: number) => shares("shop", n, `postgres:${tag}`, `postgres-${tag}`, 5432);
 await Bun.write(`${here}/shop-states.ndjson`, lines([
   // The owner knows nothing of the last one: what a stack is told while doze's daemon for it is away.
   shopIs([app("api", "active", 84, 8080, []), ...states.map(([n, tag]) => db(n, tag)), db("restarting", 10),

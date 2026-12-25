@@ -342,7 +342,7 @@ pub(crate) fn address_of(v: &InstanceView, i: &words::Instance) -> (String, Stri
     if v.kind == "task" {
         return (String::new(), String::new());
     }
-    // Every stack's address of it, not this stack's connection string: that one is on its page.
+    // The name this stack has for it, not its connection string: that one is on its page.
     if !v.shared.is_empty() {
         return (v.address.clone(), String::new());
     }

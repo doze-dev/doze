@@ -447,7 +447,7 @@ impl<'a> Loader<'a, '_> {
             self.declare_runnable(cfg, b)?;
         }
         let known = declared(cfg);
-        self.join_shared(cfg)?;
+        self.join_shared(cfg, &known)?;
         self.publish_runnables(cfg);
         self.evaluate(cfg, &mut pending, &known)?;
         self.decode_runnables(cfg, &known)?;

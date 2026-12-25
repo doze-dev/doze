@@ -19,6 +19,8 @@ pub(super) const NAME: &str = "postgres-18";
 #[derive(Debug, Default)]
 pub(super) struct State {
     pub address: String,
+    /// It knows of second names.
+    pub second: bool,
     pub data: String,
     /// No connection goes through, and `share.ready` waits, until the project was quiet for the data.
     pub shut: bool,
@@ -255,6 +257,7 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
                 ok: true,
                 share: Some(ShareView {
                     address: s.address.clone(),
+                    second: s.second,
                     data: s.data.clone(),
                     ..ShareView::default()
                 }),

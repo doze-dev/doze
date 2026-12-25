@@ -184,10 +184,19 @@ impl Report {
     fn cells(&self, v: &InstanceView, p: Paint) -> Vec<String> {
         let up = awake(&v.state);
         let dash = || p.dim("-").into_owned();
-        let mut note = doze_display::note(&doze_control::words::instance(v), self.idle, self.now);
+        let words = doze_control::words::instance(v);
+        let mut note = doze_display::note(&words, self.idle, self.now);
         if !self.running && v.state.is_empty() {
             // As declared: nothing says yet when it would wake.
             note.text.clear();
+        }
+        if let Some(which) = doze_display::shared_as(&words) {
+            note.text = match note.text.as_str() {
+                "" => which,
+                // What is wrong comes first: a narrow window cuts the end.
+                text if note.bad => format!("{text} · {which}"),
+                text => format!("{which} · {text}"),
+            };
         }
         vec![
             glyph(v, p),
@@ -364,6 +373,9 @@ struct Service<'a> {
     /// The shared container it is (`doze containers` acts on it by this name); absent for the stack's own.
     #[serde(skip_serializing_if = "str::is_empty")]
     shared: &'a str,
+    /// The address every project has for that container, when `address` is this stack's own name for it.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    shared_address: &'a str,
     /// The engine's phase, for scripts: `reaped`, `booting`, `active`, `idle`, `crashing`, `failed`, `done`.
     state: &'a str,
     /// The state as every surface says it (`doze_display::look`): `awake`, `dozing`, `off`, `paused`, `tainted`, …
@@ -423,6 +435,7 @@ fn service<'a>(
             Category::Container => "container",
         },
         shared: &v.shared,
+        shared_address: &v.shared_address,
         state: phase(v),
         word: words::look(v).word(),
         enabled: !v.paused,

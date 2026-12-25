@@ -226,13 +226,14 @@ fn the_page_says_who_uses_it_why_it_is_awake_and_how_to_connect() {
     let used: Vec<_> = p
         .used
         .iter()
-        .map(|u| (&*u.stack, &*u.folder, u.running, u.open.is_some()))
+        .map(|u| (&*u.stack, &*u.folder, &*u.at, u.open.is_some()))
         .collect();
     assert_eq!(
         used,
         [
-            ("market", "~/Code/market", true, true),
-            ("shop", "~/Code/shop", true, true),
+            // Each by the name it has for it.
+            ("market", "~/Code/market", "postgres.market.doze:5432", true),
+            ("shop", "~/Code/shop", "db.shop.doze:5432", true),
         ]
     );
     assert_eq!(p.why.title, "Why it’s awake");

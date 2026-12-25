@@ -23,7 +23,7 @@ pub(super) fn labels(
         .iter()
         .map(|i| {
             let mut l = match uses.get(&i.name) {
-                Some(share) => shared_label(i, cat, share.address()),
+                Some(share) => label_of(share, i, cat),
                 None => label(i, cat, grants.get(&i.name)),
             };
             crate::own_url::from_inside(&mut l, i, &stack);
@@ -96,9 +96,17 @@ fn names_of(c: &doze_config::model::Command) -> Vec<String> {
     doze_control::given::names_in(env.chain([c.run.as_str()]))
 }
 
+/// What is said of `share`, which the block `i` names.
+pub(crate) fn label_of(share: &crate::share::Share, i: &Instance, cat: &Catalog) -> Labels {
+    Labels {
+        name_held: share.name_held().to_owned(),
+        ..shared_label(i, cat, share.address())
+    }
+}
+
 /// What the config says about `i`, a container another daemon runs, for this stack that was told `address` for it: as it
 /// would be of one that this stack runs and doze listens for there.
-pub(crate) fn shared_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
+fn shared_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
     let host = doze_config::split_host_port(address).map_or_else(String::new, |(host, _)| host);
     let named = !host.is_empty() && host.parse::<std::net::IpAddr>().is_err();
     let own = i.shared().and_then(|s| s.settings.instance(&i.name).ok());

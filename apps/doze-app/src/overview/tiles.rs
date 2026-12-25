@@ -70,7 +70,7 @@ pub(super) fn row_switch(
     let n = r.name.clone();
     // Nothing here turns it on or off for the other stacks: the mark stands where the switch would.
     if !r.shared.is_empty() {
-        return crate::shared_mark::pill(t, &r.name).into_any_element();
+        return crate::shared_mark::pill(t, &r.name, &r.shared).into_any_element();
     }
     if turning {
         return turning_switch(t, r);

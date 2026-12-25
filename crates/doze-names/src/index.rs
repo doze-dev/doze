@@ -28,7 +28,8 @@ pub(crate) fn listed(
     rows.into_iter()
         .map(|(h, e)| {
             let route = e.target.rsplit_once(':').map(|(_, p)| p);
-            let ports = e
+            let first = snapshot.get(&e.same_as).unwrap_or(e);
+            let ports = first
                 .ports
                 .keys()
                 .filter(|p| Some(p.as_str()) != route && !matches!(p.as_str(), "80" | "443"))

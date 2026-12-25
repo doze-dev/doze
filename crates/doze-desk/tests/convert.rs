@@ -117,6 +117,7 @@ fn wire_instance() -> wire::InstanceView {
         }],
         container: String::new(),
         shared: "postgres-18".into(),
+        shared_address: String::new(),
         held_by: Some(wire::HeldByView {
             address: "127.0.0.1:8080".into(),
             port: 8080,

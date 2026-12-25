@@ -34,6 +34,13 @@ pub(crate) fn names(cfg: &Config) -> Vec<String> {
 
 fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
     let d = doze_daemon::address::declared(cfg, i, names);
+    let common = i.shared().filter(|_| cfg.defaults.names);
+    let common = common.map(|s| s.address(true)).unwrap_or_default();
+    let shared_address = if common == d.address {
+        String::new()
+    } else {
+        common
+    };
     InstanceView {
         name: i.name.clone(),
         kind: i.kind().as_str().to_owned(),
@@ -50,6 +57,7 @@ fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
         declared: true,
         paused: !i.enabled,
         shared: i.shared().map(|s| s.name.clone()).unwrap_or_default(),
+        shared_address,
         // A container's image, where the daemon puts it too (what the engine column shows).
         run: match &i.spec {
             Spec::Container(_) | Spec::Shared(_) => i.run_shown(),

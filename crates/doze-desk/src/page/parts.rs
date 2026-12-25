@@ -214,6 +214,16 @@ pub fn connect_rows(wire: &wire::InstanceView, v: &words::Instance) -> Vec<Kv> {
     if let Some(a) = words::address(v) {
         rows.push(Kv::mono(ADDRESS, &a, &a));
     }
+    if !wire.shared.is_empty() {
+        // One container, whatever each stack calls it.
+        rows.push(match wire.shared_address.as_str() {
+            "" => Kv::mono("Shared as", &wire.shared, ""),
+            at => Kv {
+                note: "the same container, by its name in every stack".to_owned(),
+                ..Kv::mono("Shared as", at, at)
+            },
+        });
+    }
     if !wire.data_dir.is_empty() {
         let home = words::home();
         let data = words::tilde(&wire.data_dir, home.as_deref());

@@ -29,6 +29,12 @@ pub(crate) fn look_of(v: &Instance) -> Option<Look> {
     }
 }
 
+/// `shared as postgres-18`: which one it is, beside a name of this stack's own, so that nobody takes it for another server.
+#[must_use]
+pub fn shared_as(v: &Instance) -> Option<String> {
+    v.shared.as_ref().map(|name| format!("shared as {name}"))
+}
+
 /// `for market to stop its apps`.
 fn waits(v: &Instance) -> String {
     match v.waits_for.as_slice() {

@@ -209,6 +209,7 @@ pub(super) fn refused(no: No, w: &Wanted) -> Refused {
 /// Where the container is, and which data it has.
 fn told(shares: &Shares, ask: &ShareAsk, address: String) -> ShareView {
     ShareView {
+        second: super::reached::is_name(&address),
         address,
         data: shares.data(&ask.name),
         ..ShareView::default()

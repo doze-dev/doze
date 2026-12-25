@@ -53,7 +53,9 @@ impl Registry {
         let taken: BTreeSet<Ipv4Addr> = m
             .iter()
             .filter(|(host, e)| {
-                **host != name.host && !(e.addr() == parked_at && (e.is_parked() || e.pid == pid))
+                **host != name.host
+                    && !e.is_second()
+                    && !(e.addr() == parked_at && (e.is_parked() || e.pid == pid))
             })
             .filter_map(|(_, e)| e.addr())
             .collect();
@@ -69,6 +71,7 @@ impl Registry {
                 **host != name.host
                     && e.addr() == Some(ip)
                     && !(shared && e.pid == pid)
+                    && !e.is_second()
                     && !e.is_parked()
             });
             if let Some((host, e)) = clash {
@@ -94,7 +97,7 @@ impl Registry {
             // A parked name is nobody's: whoever claims it takes it (the stack that parked it, coming back up, most
             // often).
             if let Some(cur) = m.get(&name.host)
-                && cur.pid != pid
+                && (cur.pid != pid || cur.is_second())
                 && !cur.is_parked()
             {
                 return Err(Error::Held {
