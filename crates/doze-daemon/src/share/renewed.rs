@@ -9,7 +9,7 @@
 //!
 //! What cannot be stopped is said, tried again, and never called quiet.
 
-use super::hidden::{Hidden, apart};
+use super::hidden::{Hidden, Left, apart};
 use super::moved::Waiting;
 use super::users::stop_users;
 use super::using::Share;
@@ -121,12 +121,13 @@ pub(super) fn keep_up(
 }
 
 async fn follow(d: Daemon, one: One, waiting: Arc<Waiting>, mut news: watch::Receiver<News>) {
-    let Some(first) = one.first() else { return };
     let mut said = String::new();
+    // The data that was said to be new last.
+    let mut heard = String::new();
     while news.changed().await.is_ok() {
         loop {
             let now = news.borrow_and_update().clone();
-            match renew(&d, &one, first, &waiting, &now).await {
+            match renew(&d, &one, &waiting, &now, &mut heard).await {
                 Ok(()) => break,
                 Err(why) if why == said => {}
                 Err(why) => {
@@ -139,14 +140,19 @@ async fn follow(d: Daemon, one: One, waiting: Arc<Waiting>, mut news: watch::Rec
     }
 }
 
-/// The project is waited for as a whole, so it is quiet once the users of every block of `one` are; `first` is any of them.
+/// The project is waited for as a whole, so it is quiet once the users of every block of `one` are. Until that is said the
+/// data counts as unknown here, so what failed is done again as a whole, and nothing starts on it. `heard` is the data that
+/// was said to be new last.
 async fn renew(
     d: &Daemon,
     one: &One,
-    first: &Share,
     waiting: &Waiting,
     now: &News,
+    heard: &mut String,
 ) -> Result<(), String> {
+    let Some(first) = one.first() else {
+        return Ok(());
+    };
     let other = |s: &&Arc<Share>| !s.known.is(&now.data) && !s.known.unknown();
     let renewed: Vec<_> = one.iter().filter(other).collect();
     let mut again = Vec::new();
@@ -164,7 +170,8 @@ async fn renew(
             ));
         }
     }
-    if !renewed.is_empty() {
+    if !renewed.is_empty() && *heard != now.data {
+        heard.clone_from(&now.data);
         let who = match again.as_slice() {
             [] => String::new(),
             all => format!(": {} is started again, tasks first", all.join(", ")),
@@ -174,11 +181,11 @@ async fn renew(
             first.name()
         ));
     }
-    for share in one {
-        share.known.set(&now.data);
-    }
     if now.waits || !renewed.is_empty() {
         quiet(&first.hidden, first, &now.data).await?;
+    }
+    for share in one {
+        share.known.set(&now.data);
     }
     for share in renewed {
         waiting.wake(d, share.block());
@@ -186,18 +193,26 @@ async fn renew(
     Ok(())
 }
 
-/// Says that nothing of this project from before `data` runs. When the daemon it is said to is gone, the next one asks.
+/// Says that nothing of this project from before `data` runs. When the daemon it is said to is gone or leaves, the next one
+/// asks. One that is there and could not be told goes on waiting, and does not ask again by itself: that is an error.
 async fn quiet(hidden: &Hidden, share: &Share, data: &str) -> Result<(), String> {
     let (hidden, project) = (hidden.clone(), share.project().clone());
     let (name, data) = (share.name().to_owned(), data.to_owned());
-    apart(move || match hidden.there() {
-        Err(_) => Ok(()),
-        Ok(c) => match c.share_quiet(project, &name, &data) {
-            Err(e) if !super::hidden::gone(&e) && !super::hidden::leaving(&e) => Err(format!(
-                "the shared {name} was not told that this project is stopped: {e}"
-            )),
-            _ => Ok(()),
-        },
+    apart(move || {
+        let (why, answered) = match hidden.there() {
+            Err(why) => (why, false),
+            Ok(c) => match c.share_quiet(project, &name, &data) {
+                Ok(_) => return Ok(()),
+                Err(e) if super::hidden::leaving(&e) => return Ok(()),
+                Err(e) => (e.to_string(), !super::hidden::gone(&e)),
+            },
+        };
+        if !answered && hidden.left() != Left::Running {
+            return Ok(());
+        }
+        Err(format!(
+            "the shared {name} was not told that this project is stopped: {why}"
+        ))
     })
     .await
 }

@@ -228,8 +228,9 @@ pub trait Planner: Send + Sync + Debug {
         None
     }
 
-    /// What there is to do in it each time it became ready, before anybody who waits for it hears so (which data a
-    /// shared container has looked at). It bounds itself: the start waits for it. It has no failure to give: the instance runs
+    /// What there is to do in it each time a start of it is over, before anybody who waits for it hears so and before a
+    /// connection goes through (which data a shared container has looked at): once it is ready, and also when it runs on
+    /// and is late ([`crate::ready::Late`]), and then again when it is ready after all. It bounds itself: the start waits for it. It has no failure to give: the instance runs
     /// whatever comes of it.
     fn before_serving(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {})

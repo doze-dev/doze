@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::gate::Gates;
-use crate::share::fake::{Seen, daemon_of, echoes, folder};
+use crate::share::fake::{Seen, daemon_of, echoes, echoes_datagram, folder};
 use crate::share::judge::Agreed;
 use crate::share::judge::Wanted;
 use crate::share::shares::{Data, Limits};
@@ -192,6 +192,69 @@ async fn nobody_gets_in_before_each_connected_project_has_answered() {
     s.end().await;
 }
 
+/// The container `db` for TCP and UDP, ready once for shop, and asleep; and where it is.
+async fn by_both(tag: &str) -> (crate::share::fake::Shared, String) {
+    let s = daemon_of(&folder(tag), Addressing::Off, LONG, Arc::default()).await;
+    let mut ask = s.ask("db", "shop");
+    ask.settings["protocol"] = "both".into();
+    let r = s.call(Op::ShareReady, ask).await;
+    assert!(r.ok, "{}", r.error);
+    let at = r.share.unwrap().address;
+    assert!(echoes(&at).await && echoes_datagram(&at).await);
+    assert!(s.act(Op::Sleep, "db").await.ok);
+    (s, at)
+}
+
+/// It is not ready in its time and runs on: connections are tried there from then on, but not on new data before the
+/// project has answered for it. After that they are, though it is still late.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_gets_in_to_new_data_in_one_that_is_late_either() {
+    let (s, at) = by_both("late-new").await;
+    let _shop = s.shares().connected(&s.project("shop"));
+    s.seen.late.store(true, Ordering::SeqCst);
+    s.seen.emptied("db");
+    let mut events = s.d.engine().events();
+    // The first one starts it. The next ones find it running, and late.
+    for n in 0..3 {
+        assert!(!echoes(&at).await, "connection {n}");
+        assert!(!echoes_datagram(&at).await, "datagram {n}");
+    }
+    let view = s.view("db").await;
+    assert!(s.running("db") && view.last_error.contains("not ready within"));
+    assert_eq!(view.waits_for, [s.project("shop")]);
+    s.quiet("db", "shop", &s.shares().data("db")).await;
+    until("open", || s.shares().gates().is_open("db")).await;
+    assert!(echoes(&at).await && echoes_datagram(&at).await);
+    assert!(s.view("db").await.last_error.contains("not ready within"));
+    // Ready after all, with the data everybody knows by now.
+    let mut on = client(&at).await;
+    s.seen.late.store(false, Ordering::SeqCst);
+    let late = || s.d.engine().get("db").unwrap().last_error;
+    until("ready", || late().is_empty()).await;
+    assert!(served(&mut on).await && echoes(&at).await);
+    let mut new = 0;
+    while let Ok(e) = events.try_recv() {
+        new += usize::from(e.kind.as_str() == "share.new");
+    }
+    assert_eq!(new, 1);
+    s.end().await;
+}
+
+/// The data is what everybody knows: one that is late takes connections as soon as its time is over, and nobody is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_is_late_with_the_same_data_shuts_nobody_out() {
+    let (s, at) = by_both("late-same").await;
+    let _shop = s.shares().connected(&s.project("shop"));
+    s.seen.late.store(true, Ordering::SeqCst);
+    // Who starts it hears that it is late.
+    assert!(!echoes(&at).await && s.running("db"));
+    let soon = Duration::from_millis(400);
+    let both = async { echoes(&at).await && echoes_datagram(&at).await };
+    assert_eq!(tokio::time::timeout(soon, both).await, Ok(true));
+    assert!(s.view("db").await.waits_for.is_empty());
+    s.end().await;
+}
+
 /// Emptied again before all have answered for the first time: those answers are for nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_resets_close_together_ask_twice() {
@@ -360,7 +423,7 @@ async fn starts(fs: &SimFs, says: &Arc<Says>, e: &Engine) -> Shares<SimFs> {
     s.attach(e, &Gates::default());
     s.put("db", says.clone());
     s.began();
-    s.became_ready("db").await;
+    s.started("db").await;
     s
 }
 
@@ -369,7 +432,7 @@ async fn story(fs: &SimFs, says: &Arc<Says>, e: &Engine, said: &AtomicBool) {
     let s = starts(fs, says, e).await;
     let connected = [s.connected(&p("shop")), s.connected(&p("blog"))];
     *says.0.lock().unwrap() = "d2".into();
-    s.became_ready("db").await;
+    s.started("db").await;
     let _ = s.quiet(p("shop"), "db".into(), "d2".into()).await;
     said.store(true, Ordering::SeqCst);
     let _ = s.quiet(p("blog"), "db".into(), "d2".into()).await;
@@ -444,7 +507,7 @@ async fn stopped_at_any_operation_nobody_gets_in_too_early() {
             let had = s.of("db", |s| (s.data.clone(), s.shut.clone())).unwrap();
             s.put("db", says.clone());
             s.began();
-            s.became_ready("db").await;
+            s.started("db").await;
             assert_eq!(s.data("db"), "d2", "{at}");
             tokio::time::sleep(Duration::from_millis(2)).await;
             let both = had.0 == "d2" && had.1.as_ref().is_none_or(|s| s.quiet.len() == 2);

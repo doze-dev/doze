@@ -269,12 +269,16 @@ pub(crate) fn serve(
     let s = socket.try_clone()?;
     s.set_nonblocking(true)?;
     let s = Arc::new(UdpSocket::from_std(s)?);
+    let front = shared.clone();
     let backend = Arc::new(Woken {
         shared: shared.clone(),
         name: name.to_owned(),
         listener: listener.to_owned(),
     });
-    Ok(doze_os::task::spawn(relay(s, backend, Limits::default())))
+    Ok(doze_os::task::spawn(async move {
+        front.taking().await;
+        relay(s, backend, Limits::default()).await;
+    }))
 }
 
 #[cfg(test)]

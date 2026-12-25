@@ -22,7 +22,7 @@ use crate::Daemon;
 use doze_engine::stack::BoxFuture;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -30,6 +30,8 @@ const FIRST: Duration = Duration::from_secs(1);
 const MOST: Duration = Duration::from_secs(30);
 /// How long the apps wait for one that was stopped or is starting: a newer doze stops one to put its own there.
 const GRACE: Duration = Duration::from_secs(10);
+/// How long a project's front waits at most for that daemon to take the project's stream: it answered this project a moment ago.
+const CONNECTS: Duration = Duration::from_secs(5);
 /// One that ran this long before it crashed is not one that crashes as it starts.
 const LIVED: Duration = Duration::from_secs(60);
 /// How often one that is still stopping or starting is looked at.
@@ -117,16 +119,29 @@ async fn keep(it: &impl Watched) {
     }
 }
 
+/// Whether the daemon that runs them has this project connected, or none was there to connect to.
+#[derive(Debug)]
+pub(super) struct Connects(watch::Receiver<bool>);
+
+impl Connects {
+    /// Until that is so for the first time, or for [`CONNECTS`].
+    pub(super) async fn first(mut self) {
+        let _ = tokio::time::timeout(CONNECTS, self.0.wait_for(|tried| *tried)).await;
+    }
+}
+
 /// Has the daemon `hidden`, of the shared containers `d` uses, started again when it crashes, and does what it says is new,
-/// until this is dropped. A project that uses none only says goodbye, if it still has to.
-pub(crate) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> JoinSet<()> {
+/// until the first of these is dropped. A project that uses none only says goodbye, if it still has to.
+pub(super) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> (JoinSet<()>, Connects) {
     let mut tasks = JoinSet::new();
     if d.inner.uses.is_empty() {
         if told.owed() {
             tasks.spawn(async move { told.goodbye(&hidden).await });
         }
-        return tasks;
+        return (tasks, Connects(watch::Sender::new(true).subscribe()));
     }
+    let tried = watch::Sender::new(false);
+    let connects = Connects(tried.subscribe());
     let waiting = Arc::new(Waiting::default());
     for one in super::renewed::by_name(d.inner.uses.values()) {
         tasks.spawn(super::renewed::keep_up(d.clone(), one, waiting.clone()));
@@ -147,9 +162,10 @@ pub(crate) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> JoinSet<()> {
         waiting,
         told,
         back,
+        tried,
     };
     tasks.spawn(async move { keep(&it).await });
-    tasks
+    (tasks, connects)
 }
 
 /// The daemon that runs the shared containers of `stack`.
@@ -160,6 +176,8 @@ struct Theirs {
     told: Told,
     /// Another one is there: where the containers are is asked again, beside what else it has to say.
     back: Arc<Notify>,
+    /// It had this project connected once, or was not there.
+    tried: watch::Sender<bool>,
 }
 
 /// What `back` answers, with the apps told `why` when that takes longer than they may wait.
@@ -180,10 +198,13 @@ impl Watched for Theirs {
             let uses = &self.stack.inner.uses;
             let project = uses.values().next()?.project();
             let stream = self.hidden.follow(project, |said| {
+                // It says how they are once it counts this project among the connected ones.
+                self.tried.send_replace(true);
                 super::renewed::hear(uses.values(), said);
                 self.waiting.there(said);
             });
             let (stream, _) = tokio::join!(stream, self.told.tell(&self.hidden));
+            self.tried.send_replace(true);
             stream.ok()?;
             Some(from.elapsed())
         })

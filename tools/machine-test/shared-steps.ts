@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Member, World } from "./shared-world";
 import { both, elsewhere, need, until, volumesOf, withZone, writing } from "./shared-acts";
 import { CHANGES } from "./shared-changes";
+import { Written } from "./shared-model";
 import { type Database, SECRET, shareName } from "./shared-stacks";
 import { others } from "./shared-images";
 import { listen, type Listening } from "./shared-port";
@@ -15,6 +16,8 @@ import { alive, say, sleep } from "./sys";
 /** When `reset-killed` kills, in ms after the reset was asked for: the next each time. */
 const CUTS = [40, 80, 10, 150, 60, 100, 25, 300];
 let cuts = 0;
+/** Each `late-new-data` has a container that nobody used before. */
+let lates = 0;
 
 /** The images the projects ask for. */
 export const IMAGE = { eighteen: "postgres:18", seventeen: "postgres:17" };
@@ -363,6 +366,27 @@ export const STEPS: Record<string, Step> = {
       });
     },
   },
+  "late-new-data": {
+    title: "a container that is not ready in its time is reset while an app signs in again and again: it sees nothing before its task",
+    run: async (w) => {
+      const m = w.get("swap");
+      lates += 1;
+      m.wrote = new Written(m.name);
+      w.rewrite(m, { shared: IMAGE.eighteen, as: `late-${lates}`, late: true });
+      const held = await listen(5432);
+      try {
+        // It is told that the container is not ready yet, and asks again.
+        await until("swap is up", 120, async () => (await w.in(m, "up", "api", "-y")).code === 0);
+      } finally {
+        await held?.close();
+      }
+      m.up = true;
+      await looping(w, [m], () => emptied(w, (reset) => writing(w, m, reset.then(() => sleep(8_000))), [m]));
+      const wrong = await w.check();
+      need(wrong.length === 0, wrong.join("\n"));
+      await w.down(m);
+    },
+  },
   differs: {
     title: "beta wants another setting while alpha uses it: refused, and nothing is stopped",
     run: async (w) => {
@@ -478,7 +502,7 @@ export const STEPS: Record<string, Step> = {
 /** Every step, in a fixed order. */
 export const IN_ORDER = [
   "first", "sleep", "silent-session", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing", "port-taken",
-  "stop-shared", "kill-engine", "reset-writing", "reset-down", "reset-killed", "volume-gone", "volume-gone-awake", "differs", "change-agreed", "two-names",
+  "stop-shared", "kill-engine", "reset-writing", "reset-down", "reset-killed", "volume-gone", "volume-gone-awake", "late-new-data", "differs", "change-agreed", "two-names",
   "no-volume-block", "two-blocks", "off-and-on", "version-and-back",
   "removed-and-back", "out-of-sight", "joined-since", "no-such-image", "any-image", "upgrade-used", "upgrade-idle",
 ];

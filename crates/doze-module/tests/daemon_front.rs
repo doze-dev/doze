@@ -65,6 +65,7 @@ async fn served() -> Served {
     let wire = cat.manifest("echo").unwrap().caps & doze_module_proto::msg::hello::caps::WIRE;
     assert_eq!(wire, 0, "the copy does not take its clients");
     let front = Arc::new(a.open_front());
+    front.take();
     cat.attach(&a.engine);
     let tls = a.tls.clone();
     let e = a.modules.get("e").cloned().unwrap();

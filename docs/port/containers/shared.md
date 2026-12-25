@@ -190,7 +190,8 @@ What doze cannot prevent:
 ## New data
 
 An app that is awake must not write into an empty container before its project's tasks have run. So the daemon looks at
-the data each time a container became ready, before any connection goes through (`share/fresh.rs`). The id is a random word
+the data each time a start of a container is over, before any connection goes through (`share/fresh.rs`). It is over when the
+container is ready, and also when it is not ready in its time: it runs on then, and connections are tried there. The id is a random word
 on each volume that doze makes (the label `dev.doze.volume`), so a volume deleted by any means and made again is seen. A
 volume without that word counts by its name: an unnamed one of the image, which goes with the container when that is made
 again for a changed setting (`container/kept.rs`). A container without any volume keeps its data for as long as it is not
@@ -256,11 +257,14 @@ What a project's own daemon does with a shared container (`share/using.rs`, `ren
 was told as it read doze.hcl, because its apps were wired with that.
 
 - **Reading doze.hcl** joins each one, by name and settings. `doze up` asks the same before it stops the daemon that runs
-  (`shares.rs`), changing nothing and starting nothing for it. When somebody else joins with other settings in between, the
+  (`shares.rs`), changing nothing and starting nothing for it. A join that has to wait, for a container that stops or an
+  image that is fetched, is said in the log every 3 s: `doze up` gives up a daemon that says nothing for 10. When somebody else joins with other settings in between, the
   project starts all the same; that container is not available, with the reason, and is asked for again at each start of
   what needs it.
 - **Settings are said once**, at that start. Afterwards the project asks for the container as it is, so it goes on when
   its settings were changed for all. When the daemon does not know the project any more, it joins as at a start.
+- **Its front takes connections last**: after its stream to that daemon is open, or 5 s. A connection wakes an app, and new
+  data waits for the projects that are connected. Who connects sooner waits in the listener and is not refused.
 - **A start** of what needs one asks `share.ready` first, each time.
 - **`sleep`, `restart`, `off` and `reset`** of one are refused in a project, naming `doze containers …`: it is not the
   project's alone.
@@ -276,7 +280,10 @@ were made again. Each project does this for itself:
 1. It hears the id of the new data, on the stream it holds open. No connection goes through to the container yet.
 2. It stops everything of its own that uses the container, through any block of its doze.hcl that names it, and kills what does not end in its grace.
 3. It says `share.quiet` for that data. What it cannot stop is said in its log and tried again, and it does not say so.
-4. It wakes what was awake. That asks `share.ready`, which answers when all projects are quiet. The tasks see an id they
+   When that daemon runs and cannot be told, it is told again every 2 seconds. Only one that is gone or leaves is not: the
+   next one asks by itself.
+4. It wakes what was awake, once the container is ready: one that is late with its new data is asked for after 2 seconds,
+   then less often, down to once in 30. That start asks `share.ready`, which answers when all projects are quiet. The tasks see an id they
    did not run against, so they run, and then the apps. A task that needs the container only through other tasks is one
    of them: it is the rule of a reset (`doze_engine::tasks::needing`).
 
@@ -286,7 +293,8 @@ stops nothing and runs nothing again, whatever else was restarted.
 ### When the daemon that runs it is gone
 
 - After a crash (its pid file is left) every project's daemon starts it again at once, then after 1 s, doubling to 30 s.
-  Its lock lets one do it. After an orderly stop nobody does until a start needs it.
+  Its lock lets one do it. After an orderly stop nobody does until a start needs it. The daemons of the other projects see
+  that within a second, or within 30 when it was away for more than a minute, and wake what they had stopped.
 - Meanwhile nobody holds the ports of its containers, and an app that is awake dials the one it was given, whoever listens
   there. So the apps that use one are stopped when it is not back after 10 s, cannot be started, crashed again so soon
   that its start waits, or says that another program has the port. They are woken when it is where it was. At another

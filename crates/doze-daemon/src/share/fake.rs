@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 /// It makes nothing.
 #[derive(Debug)]
@@ -37,6 +37,8 @@ pub(crate) struct Seen {
     pub broken: AtomicBool,
     /// It does not say which data it has.
     pub deaf: AtomicBool,
+    /// What starts is not ready in its time, and is ready as soon as this is no more so.
+    pub late: AtomicBool,
     /// The machine does not lead `.doze` names here.
     pub lost: AtomicBool,
     /// The containers engine has the containers: a scripted one, where [`Shared::home`] says. A process is still what runs.
@@ -128,7 +130,7 @@ impl Planner for Sleeper {
     }
 
     fn before_serving(&self) -> BoxFuture<'_, ()> {
-        Box::pin(self.shares.became_ready(&self.name))
+        Box::pin(self.shares.started(&self.name))
     }
 
     fn blocked(&self) -> Option<String> {
@@ -136,7 +138,8 @@ impl Planner for Sleeper {
     }
 
     fn readiness(&self) -> Option<&dyn Readiness> {
-        self.late.then_some(self)
+        let late = self.late || self.holds.seen.late.load(Ordering::SeqCst);
+        late.then_some(self)
     }
 }
 
@@ -153,7 +156,12 @@ impl Readiness for Sleeper {
         &self,
         _: Option<doze_engine::ready::Late>,
     ) -> BoxFuture<'_, Option<doze_engine::ready::Late>> {
-        Box::pin(std::future::pending())
+        Box::pin(async {
+            while self.late || self.holds.seen.late.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            None
+        })
     }
 }
 
@@ -228,8 +236,20 @@ pub(crate) async fn daemon_of(
     seen: Arc<Seen>,
 ) -> Shared {
     std::fs::create_dir_all(dir).unwrap();
-    let echo = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (echo, datagrams) = loop {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // The same port for UDP, which something else may have.
+        if let Ok(udp) = UdpSocket::bind(tcp.local_addr().unwrap()).await {
+            break (tcp, udp);
+        }
+    };
     let at = echo.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 64];
+        while let Ok((n, from)) = datagrams.recv_from(&mut buf).await {
+            let _ = datagrams.send_to(&buf[..n], from).await;
+        }
+    });
     tokio::spawn(async move {
         while let Ok((c, _)) = echo.accept().await {
             tokio::spawn(async move {
@@ -417,6 +437,17 @@ pub(crate) async fn echoes(at: &str) -> bool {
     };
     let mut back = [0u8; 2];
     c.write_all(b"hi").await.is_ok() && c.read_exact(&mut back).await.is_ok()
+}
+
+/// The same for a datagram, from a new client.
+pub(crate) async fn echoes_datagram(at: &str) -> bool {
+    let c = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    c.connect(at).await.unwrap();
+    c.send(b"hi").await.unwrap();
+    let mut buf = [0u8; 2];
+    let back = c.recv(&mut buf);
+    let back = tokio::time::timeout(Duration::from_millis(500), back).await;
+    matches!(back, Ok(Ok(2)))
 }
 
 /// Puts a shared container called `name` on the record of the doze home `home`, as if a project had asked for it.

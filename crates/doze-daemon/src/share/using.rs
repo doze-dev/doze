@@ -376,6 +376,15 @@ impl Share {
         }
     }
 
+    /// Whether it is ready, asked of the daemon that is there: one that was stopped on purpose is not started for it.
+    pub(super) async fn had_ready(&self) -> Result<(), Refused> {
+        let hidden = self.hidden.clone();
+        let c = apart(move || hidden.there()).await;
+        let c = c.map_err(Refused::Unreached)?;
+        let told = answer_of(&c, Op::ShareReady, self.as_it_is()).await;
+        told.map(drop).map_err(|e| Refused::of(&e))
+    }
+
     /// Said when it is not.
     pub(super) fn moved(&self) -> String {
         let ShareAsk { name, project, .. } = &self.ask;
@@ -442,6 +451,8 @@ pub(super) enum Refused {
     Answered(String),
     /// It does not know that this project uses it.
     NotAUser(String),
+    /// It is on its way, and asked again it answers.
+    NotYet(String),
     /// Nobody could be asked.
     Unreached(String),
 }
@@ -451,6 +462,7 @@ impl Refused {
     fn of(e: &Error) -> Refused {
         match e {
             Error::Daemon { code, .. } if code == fault::NOT_A_USER => Refused::NotAUser(said(e)),
+            Error::Daemon { code, .. } if code == fault::STARTING => Refused::NotYet(said(e)),
             Error::Daemon { .. } if !leaving(e) => Refused::Answered(said(e)),
             _ => Refused::Unreached(said(e)),
         }
@@ -458,7 +470,10 @@ impl Refused {
 
     fn said(&self) -> &str {
         match self {
-            Refused::Answered(why) | Refused::NotAUser(why) | Refused::Unreached(why) => why,
+            Refused::Answered(why)
+            | Refused::NotAUser(why)
+            | Refused::NotYet(why)
+            | Refused::Unreached(why) => why,
         }
     }
 }

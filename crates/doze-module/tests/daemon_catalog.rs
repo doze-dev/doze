@@ -75,6 +75,7 @@ async fn wake_through_the_front(a: &mut doze_daemon::entry::Assembled, addr: &st
     let fronted: Vec<String> = a.fronted().into_iter().map(|f| f.name).collect();
     assert_eq!(fronted, ["e"], "a disabled module gets no front");
     let front = a.open_front();
+    front.take();
     let conn = tokio::net::TcpStream::connect(addr).await.unwrap();
     let (r, mut w) = conn.into_split();
     w.write_all(b"ping\n").await.unwrap();
