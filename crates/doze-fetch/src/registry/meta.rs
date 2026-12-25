@@ -69,6 +69,15 @@ pub struct Meta {
     pub detect: Option<Detect>,
 }
 
+/// A published example as a doze.hcl has it. A module released before 0.3.0 leaves out the word `module`, and doze refuses
+/// the block then.
+fn as_doze_hcl(example: String) -> String {
+    match example.trim_start().starts_with("module ") || example.trim().is_empty() {
+        true => example,
+        false => format!("module {}", example.trim_start()),
+    }
+}
+
 // fuzz:parser fuzz_meta
 /// Reads a module's documentation.
 pub fn parse(src: &str) -> Result<Meta, YamlError> {
@@ -80,7 +89,7 @@ pub fn parse(src: &str) -> Result<Meta, YamlError> {
         category: text(&h, "category"),
         engine: text(&h, "engine"),
         port: get(&h, "port").as_i64().and_then(|p| u16::try_from(p).ok()),
-        example: text(&h, "example"),
+        example: as_doze_hcl(text(&h, "example")),
         description: text(&h, "description"),
         homepage: text(&h, "homepage"),
         arguments: config.map(args).unwrap_or_default(),
@@ -186,5 +195,9 @@ mod tests {
             (m.title.as_str(), m.engine.as_str(), m.port),
             ("Viewdb", "viewdb", Some(6379))
         );
+        // Written without the word `module`, and shown as doze takes it; one written with it is left as it is.
+        assert_eq!(m.example, "module viewdb \"cache\" {}");
+        assert_eq!(as_doze_hcl(m.example.clone()), m.example);
+        assert_eq!(as_doze_hcl(String::new()), "");
     }
 }

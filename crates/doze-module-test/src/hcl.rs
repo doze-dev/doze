@@ -64,7 +64,8 @@ fn label(l: &BlockLabel) -> String {
     }
 }
 
-/// Parses `src`, which must hold exactly one block `<engine> "<name>" { … }`, against the module's schema.
+/// Parses `src`, which must hold exactly one block, against the module's schema: `module <engine> "<name>" { … }`, as a
+/// doze.hcl has it and a module's example should, or without the word `module`.
 pub fn parse_block(src: &str, schema: &Schema) -> Result<Parsed, HclError> {
     let body =
         hcl_edit::parser::parse_body(src).map_err(|e| HclError(format!("not valid HCL: {e}")))?;
@@ -75,8 +76,14 @@ pub fn parse_block(src: &str, schema: &Schema) -> Result<Parsed, HclError> {
             blocks.len()
         )));
     };
-    let [name] = block.labels.as_slice() else {
-        return Err(HclError("an engine block has one label, its name".into()));
+    let (engine, name) = match block.labels.as_slice() {
+        [engine, name] if block.ident.as_str() == "module" => (label(engine), name),
+        [name] if block.ident.as_str() != "module" => (block.ident.as_str().to_owned(), name),
+        _ => {
+            return Err(HclError(
+                "a module's block is `module <engine> \"<name>\" { … }`".into(),
+            ));
+        }
     };
     let spec = body_node(&block.body, schema, &[], span_of(block.span()))?;
     let version = match spec.get("version").map(|n| &n.value) {
@@ -92,7 +99,7 @@ pub fn parse_block(src: &str, schema: &Schema) -> Result<Parsed, HclError> {
     };
     entries.retain(|k, _| !CORE_ARGUMENTS.contains(&k.as_str()));
     Ok(Parsed {
-        engine: block.ident.as_str().to_string(),
+        engine,
         name: label(name),
         version,
         port,
@@ -249,6 +256,17 @@ mod tests {
             chans[1].get("name").map(|n| &n.value),
             Some(&Value::String("b".into()))
         );
+    }
+
+    #[test]
+    fn a_block_is_read_as_a_doze_hcl_has_it() {
+        let with = parse_block("module echo \"e\" { buffer = 1 }", &schema()).unwrap();
+        assert_eq!((with.engine.as_str(), with.name.as_str()), ("echo", "e"));
+        let without = parse_block("echo \"e\" { buffer = 1 }", &schema()).unwrap();
+        assert_eq!((without.engine, without.name), (with.engine, with.name));
+        for bad in ["module \"e\" {}", "module echo {}", "echo e \"f\" {}"] {
+            assert!(parse_block(bad, &schema()).is_err(), "{bad}");
+        }
     }
 
     #[test]

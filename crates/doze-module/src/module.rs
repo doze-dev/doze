@@ -32,7 +32,8 @@ pub struct About {
     pub supervised: bool,
     /// The backend socket's file name in the instance's socket directory (`{port}` is filled in).
     pub backend_socket: Option<String>,
-    /// A complete example block, checked by the module's acceptance tests.
+    /// A complete example block, checked by the module's acceptance tests, which a person can copy into doze.hcl as it is:
+    /// `module <engine> "<name>" { … }`.
     pub example: String,
     pub console: Option<ConsoleSpec>,
     pub actions: Vec<Action>,
