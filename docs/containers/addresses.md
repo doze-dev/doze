@@ -72,6 +72,28 @@ container "db" {
 - With names off, or where they lead nowhere, it is `127.0.0.1` and a port, and there is no second name.
 - A web server's page opens at both, `https` too.
 
+### A service with a web page beside its port
+
+```hcl
+service "mailpit" {
+  run     = "./mailpit --smtp $HOST:$PORT --listen 127.0.0.1:8025"
+  port    = 2525
+  console = "http://127.0.0.1:8025"
+}
+```
+
+A `console` at `127.0.0.1`, `localhost` or `[::1]` with a port is the service's web page, and its plain name leads there:
+
+- `http://mailpit.shop.doze` (and `https`, where doze's authority is trusted) is the page, which is what Open opens, with the
+  path that `console` gives. `mailpit.shop.doze:2525` is the service's `port`, whatever it speaks.
+- A visit wakes the service and keeps it awake, as a connection to its port does.
+- Doze listens for the name on a port of its own. `127.0.0.1:8025` stays the program's.
+- With names off, with `direct`, or without a `port`, there is no such name: Open opens the `console` as written, and a visit
+  there does not wake the service.
+- A `console` on another host is never fetched. The name leads to the `port`, as for a service without one; so it does for a
+  `console` at port 80 or 443, where the front door itself listens.
+- An `app`'s name is the app, also when it has a `console`.
+
 ### A web server on port 80 or 443
 
 An nginx with `port = 80` simply works, with names on: it is at `http://web.shop.doze`. doze's front door listens on 80 and

@@ -595,6 +595,7 @@ async fn add(front: &Front, dir: &Path, name: &str, transport: Transport) -> Str
             routes: false,
             listeners: vec![main],
             default_port: 0,
+            page: None,
         },
         app: true,
         localhost: None,

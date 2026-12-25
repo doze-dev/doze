@@ -31,6 +31,7 @@ pub(crate) fn decl(
         routes: true,
         listeners,
         default_port,
+        page: None,
     }
 }
 
@@ -267,5 +268,54 @@ fn shared_addressing_names_everything_and_still_needs_distinct_ports() {
     assert!(
         errs[0].contains("\"db\" and \"replica\" both use port 5432"),
         "on one address the ports must differ: {errs:?}"
+    );
+}
+
+/// A mail catcher: SMTP on its port, its web page on 127.0.0.1:8025.
+pub(crate) fn mail(port: u16, page: u16, tls: bool) -> Decl {
+    Decl {
+        page: Some(Page {
+            at: format!("127.0.0.1:{page}"),
+            port: page,
+            tls,
+        }),
+        ..decl(
+            "mail",
+            Some(port),
+            0,
+            vec![listener("main", 0, true, &["@"])],
+        )
+    }
+}
+
+/// A page beside the port has the instance's plain name, and the port keeps its address; with no name to lead there,
+/// or routes turned off, there is no listener for it, so doze never takes the program's own port.
+#[test]
+fn a_page_beside_the_port_has_the_plain_name() {
+    for addressing in [Addressing::Own, Addressing::Shared] {
+        let p = plan("shop", &[mail(2525, 8025, false)], addressing).unwrap();
+        let i = only(&p, "mail");
+        let (main, page) = (listener_of(&i, "main"), listener_of(&i, PAGE));
+        assert!(main.routes.is_empty(), "{main:?}");
+        assert_eq!(i.addr(main), "mail.shop.doze:2525");
+        assert_eq!(i.url(main), "http://mail.shop.doze:2525");
+        assert_eq!(i.url(page), "http://mail.shop.doze");
+    }
+    let off = plan("shop", &[mail(2525, 8025, false)], Addressing::Off).unwrap();
+    let mut unrouted = mail(2525, 8025, false);
+    unrouted.routes = false;
+    let unrouted = plan("shop", &[unrouted], Addressing::Own).unwrap();
+    for p in [off, unrouted] {
+        assert_eq!(only(&p, "mail").listeners.len(), 1, "{p:?}");
+    }
+    // Another block's port with the page's number is no clash of doze's: it does not listen there for the page.
+    let other = decl("web", Some(8025), 0, vec![]);
+    assert!(
+        plan(
+            "shop",
+            &[mail(2525, 8025, false), other],
+            Addressing::Shared
+        )
+        .is_ok()
     );
 }
