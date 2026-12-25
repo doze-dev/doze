@@ -290,7 +290,8 @@ stops nothing and runs nothing again, whatever else was restarted.
 ### When the daemon that runs it is gone
 
 - After a crash (its pid file is left) every project's daemon starts it again at once, then after 1 s, doubling to 30 s.
-  Its lock lets one do it. After an orderly stop nobody does until a start needs it.
+  Its lock lets one do it. After an orderly stop nobody does until a start needs it. The daemons of the other projects see
+  that within a second, or within 30 when it was away for more than a minute, and wake what they had stopped.
 - Meanwhile nobody holds the ports of its containers, and an app that is awake dials the one it was given, whoever listens
   there. So the apps that use one are stopped when it is not back after 10 s, cannot be started, crashed again so soon
   that its start waits, or says that another program has the port. They are woken when it is where it was. At another

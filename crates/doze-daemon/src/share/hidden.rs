@@ -27,8 +27,13 @@ const LOOK_EVERY: Duration = Duration::from_millis(50);
 const CHECK_WAIT: Duration = Duration::from_secs(20);
 /// How often a daemon that went away between being found and being asked is looked for again.
 const TRIES: u32 = 3;
-/// How long after an orderly stop another daemon in its place is looked for: a newer doze starts its own at once.
+/// How long after an orderly stop another daemon in its place is looked for each second: a newer doze starts its own at
+/// once.
 const NEXT_ONE: Duration = Duration::from_secs(60);
+/// And how often from then on, for as long as it takes: another project may start it hours later, and what was stopped here
+/// is woken then. A look is one connect that fails, so this is two wakeups a minute, of a daemon whose shared containers
+/// are all off. Nobody waits for it with a request: whoever needs one starts that daemon and is not made to wait.
+const LATER: Duration = Duration::from_secs(30);
 
 /// Where it is, and which doze starts it.
 #[derive(Debug, Clone)]
@@ -206,14 +211,11 @@ impl Hidden {
     /// that was stopped.
     pub(super) async fn needed(&self) {
         let successor = async {
-            let until = tokio::time::Instant::now() + NEXT_ONE;
-            while tokio::time::Instant::now() < until {
-                if ctl::running(&self.run) {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_secs(1)).await;
+            let from = tokio::time::Instant::now();
+            while !ctl::running(&self.run) {
+                let soon = from.elapsed() < NEXT_ONE;
+                tokio::time::sleep(if soon { Duration::from_secs(1) } else { LATER }).await;
             }
-            std::future::pending().await
         };
         tokio::select! {
             () = self.reached.notified() => {}
@@ -429,3 +431,7 @@ pub(super) async fn apart<T: Send + 'static>(
     rx.await
         .unwrap_or_else(|_| Err("the thread that asked ended".into()))
 }
+
+#[cfg(all(test, unix))]
+#[path = "hidden_tests.rs"]
+mod tests;
