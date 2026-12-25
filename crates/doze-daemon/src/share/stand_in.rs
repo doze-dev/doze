@@ -163,7 +163,7 @@ async fn stream(state: &Mutex<State>, to: &mut WriteHalf, id: u64) {
     }
 }
 
-fn view(s: &State) -> InstanceView {
+pub(super) fn view(s: &State) -> InstanceView {
     InstanceView {
         name: NAME.into(),
         data: s.data.clone(),

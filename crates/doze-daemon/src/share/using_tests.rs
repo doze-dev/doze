@@ -423,6 +423,25 @@ async fn a_start_while_the_door_is_shut_is_quiet_first() {
     w.end().await;
 }
 
+/// The daemon that runs the container may say that it waits before the task that answers has run at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_is_said_before_the_answering_task_runs_is_answered() {
+    let mut w = world(40, |s| s.renew("two"));
+    // Nobody else answers.
+    w.watch.shutdown().await;
+    w.hidden().now().quiet.clear();
+    w.hidden().renew("three");
+    let uses = &w.d.inner.uses;
+    let one = crate::share::renewed::by_name(uses.values()).remove(0);
+    let answers = crate::share::renewed::keep_up(w.d.clone(), one, Arc::default());
+    let said = super::super::stand_in::view(&w.hidden().now());
+    crate::share::renewed::hear(uses.values(), &[said]);
+    w.watch.spawn(answers);
+    w.hidden().quiet(1).await;
+    assert_eq!(w.hidden().now().quiet, ["three"]);
+    w.end().await;
+}
+
 /// The project's daemon was not there when the data became new: its next start runs the tasks again, and one with the
 /// same data does not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
