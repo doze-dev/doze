@@ -80,6 +80,6 @@ impl Daemon {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "leave_tests.rs"]
 mod tests;

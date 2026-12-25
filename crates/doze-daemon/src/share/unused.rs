@@ -62,6 +62,6 @@ fn nobody(d: &Daemon, shares: &Shares) -> bool {
             .all(|i| rests(i) && i.conns == 0)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "unused_tests.rs"]
 mod tests;

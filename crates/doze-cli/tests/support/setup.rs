@@ -13,6 +13,8 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
     // The machine's files under the sandbox, and the zone off: what the machine's setup checks differs by system, so
     // transcripts (one text for every system) leave it out; tests/privileged.rs covers it, system by system.
     let mut host = host_for(&sb);
+    // The times it prints are the same wherever it runs; `@ env TZ=` says another zone.
+    host.env.insert("TZ".into(), "UTC".into());
     let mut daemon = None;
     for d in setup {
         let (verb, arg) = d.split_once(' ').unwrap_or((d, ""));

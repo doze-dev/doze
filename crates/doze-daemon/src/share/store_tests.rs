@@ -6,11 +6,13 @@ use crate::share::fake::{SECRET, settings};
 use doze_fs::sim::{Cut, DataCut, NameCut, SimFs};
 
 const DIR: &str = "/s";
+/// Where the projects are: a whole path needs its drive on Windows.
+const CODE: &str = if cfg!(windows) { "C:/code" } else { "/code" };
 
 fn project(name: &str) -> ShareProject {
     ShareProject {
         name: name.into(),
-        dir: format!("/code/{name}"),
+        dir: format!("{CODE}/{name}"),
     }
 }
 

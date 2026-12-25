@@ -1,5 +1,7 @@
 //! What is said with no daemon, beside what the daemon says.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+// What is compared with the daemon is not there on Windows, where none runs yet.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use super::*;
 use crate::share::fake::{SECRET, Shared, daemon, folder, settings};
@@ -74,6 +76,7 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     all
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn it_says_what_the_daemon_says_and_writes_nothing() {
     let s = daemon(&folder("on-disk")).await;
@@ -158,6 +161,7 @@ fn a_daemon_is_asked_when_there_is_one_and_a_broken_record_is_said() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn they_are_listed_as_the_daemon_lists_them() {
     let s = daemon(&folder("on-disk-list")).await;

@@ -1,5 +1,5 @@
 //! `share.stop` against real connections: it says yes to a newer doze alone, and never while somebody is served.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
 use crate::front::{Front, Fronted};
