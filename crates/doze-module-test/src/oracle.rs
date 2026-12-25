@@ -82,7 +82,7 @@ fn instance(case: &Json, parsed: hcl::Parsed, backend: &str) -> Instance {
 
 /// Grants each listener that needs TCP (`Listener::tcp`) the way a protocol-1 host did: the engine listened on its
 /// conventional port itself (the instance's `port` for "main", its own `port` for the others). Go modules of that kind
-/// (temporal) bound those ports directly, so this is the grant under which their answers are comparable.
+/// bound those ports directly, so this is the grant under which their answers are comparable.
 fn regrant(inst: &mut Instance, listeners: &[Listener], main_port: u16) {
     for l in listeners.iter().filter(|l| l.tcp) {
         let main = l.name == doze_module_proto::network::MAIN;
@@ -162,7 +162,7 @@ fn slash(v: &Json) -> Json {
     }
 }
 
-/// A program path as on Unix: forward slashes, and no `.exe` (on Windows a module names `kvrocks.exe`, rightly).
+/// A program path as on Unix: forward slashes, and no `.exe` (on Windows a module names `engine.exe`, rightly).
 fn program(v: &Json) -> Json {
     match slash(v) {
         Json::String(s) => Json::String(s.strip_suffix(".exe").unwrap_or(&s).to_string()),

@@ -357,7 +357,7 @@ impl doze_module::caps::Wire for Echo {
 
 impl doze_module::caps::Migrate for Echo {
     /// Moves the data's version marker to the declared version, after asking the host for the old major's build (as
-    /// postgres reads its old data with its old server).
+    /// a database reads its old data with its old server).
     async fn migrate(&self, cx: &Cx<EchoSpec>, _pins: &[Pin], _target: &str) -> Result<String> {
         use doze_module::proto::msg::error::{Error, ErrorKind};
         record(&cx.spec, "migrate");

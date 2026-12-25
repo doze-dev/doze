@@ -35,7 +35,7 @@ pub trait Prune: Module {
     ) -> impl Future<Output = Result<()>> + Send;
 }
 
-/// Attributes beyond the baseline, under the instance's reference (`postgres.db.owner`).
+/// Attributes beyond the baseline, under the instance's reference (`module.db.owner`).
 pub trait Attributes: Module {
     fn attributes(&self, cx: &Cx<Self::Spec>) -> Result<BTreeMap<String, Value>>;
 }
@@ -162,7 +162,7 @@ impl Rows<'_> {
     }
 }
 
-/// Takes over client connections (the postgres filter: TLS, startup, cancel), boots the backend through the host,
+/// Takes over client connections (a filter that answers the first packets itself: TLS, startup, cancel), boots the backend through the host,
 /// and splices. The connection stays with the module until `accept` returns.
 pub trait Wire: Module {
     fn accept(
@@ -225,7 +225,7 @@ impl WireHost {
     }
 }
 
-/// Moves an instance's data to the version its block now declares (postgres's dump and restore between majors). The
+/// Moves an instance's data to the version its block now declares (a dump and restore between majors). The
 /// host has stopped the instance; `cx.fetch()` gets the builds it needs, the old one included. What it returns is said
 /// to the person who asked.
 pub trait Migrate: Module {
