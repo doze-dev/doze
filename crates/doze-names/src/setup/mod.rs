@@ -30,9 +30,9 @@ mod trust_scripts;
 mod who;
 mod windows;
 
-pub use by::By;
 #[doc(hidden)]
-pub use linux_units::netd_serves;
+pub use crate::here::netd_serves;
+pub use by::By;
 pub use parts::{CANCELLED, Refused, run_parts};
 pub use run::{
     AS_YOU_FIRST_NOTE, AS_YOU_NOTE, How, MAC_DIALOG_CANCELLED, Options, UserPart, UserRefused,
@@ -229,7 +229,7 @@ impl Paths {
             hosts: p("etc/hosts"),
             resolv_conf: p("etc/resolv.conf"),
             resolver_dir: p("etc/resolver"),
-            launchd_job: p(crate::fixd::NETD_PLIST.trim_start_matches('/')),
+            launchd_job: p(crate::MAC_NETD_JOB.trim_start_matches('/')),
             helper: p("Library/PrivilegedHelperTools/dev.doze.netd"),
             helper_log: p("var/log/doze-netd.log"),
             old_launchd_job: p("Library/LaunchDaemons/dev.doze.loopback.plist"),
@@ -350,8 +350,7 @@ impl Setup {
 
     /// macOS: the doze home the installed network daemon serves, when it is not this one.
     pub fn serves_another(&self) -> Option<PathBuf> {
-        let job = std::fs::read_to_string(&self.paths.launchd_job).ok()?;
-        standing::home_in(&job).filter(|h| *h != self.home)
+        crate::here::serves_another(&self.paths.launchd_job, &self.home)
     }
 
     /// macOS: the zone resolver's port the repair helper was installed with (its job's last argument), when its job

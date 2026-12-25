@@ -66,6 +66,7 @@ impl<'a> Loader<'a, '_> {
         Ok(ContainerDecl {
             url: self.url_attr(body, run, &name, port)?,
             port,
+            host_port: host > 0,
             inside,
             protocol,
             name,

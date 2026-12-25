@@ -363,7 +363,7 @@ async fn plan_for(
                     return Err(Error::Failed(format!(
                         "planning \"{}\" did not finish within {}",
                         svc.name,
-                        crate::godur::go_duration(limit)
+                        crate::spoken::duration(limit)
                     )));
                 }
             }

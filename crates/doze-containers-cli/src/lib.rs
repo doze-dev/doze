@@ -67,7 +67,7 @@ pub trait Host {
     /// How far a `.doze` name gets on this machine, for the Doze home `home`: names, or `localhost` ports. Files are
     /// read and nothing is asked, so nothing is woken.
     fn names_here(&self, home: &Path) -> Here {
-        Here::read(home, &self.system_file(doze_names::MAC_RESOLVER_DIR))
+        Here::read(home, &|p| self.system_file(p))
     }
     /// Runs `program` with `args` to its end and gives its exit code and standard output.
     fn output(&self, program: &Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {

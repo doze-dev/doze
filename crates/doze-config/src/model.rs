@@ -379,11 +379,36 @@ pub struct Defaults {
     pub dir: String,
     /// Zero: only blocks with a sleep of their own sleep.
     pub idle_timeout: Duration,
-    /// `names = true`: every instance gets `<name>.<stack>.doze`.
+    /// Every instance has its name, `<name>.<stack>.doze`: unless doze.hcl says `names = false`, and where the machine
+    /// leads names to doze.
     pub names: bool,
+    /// Why there are no names here though doze.hcl does not turn them off: each block is then at 127.0.0.1 and a port.
+    pub unnamed: Option<Unnamed>,
     pub log_runs: i64,
     pub log_bytes: i64,
     pub commands: CommandDefaults,
+}
+
+/// Why a stack that would have names has none on this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unnamed {
+    /// `DOZE_ZONE=off`.
+    SwitchedOff,
+    /// The machine was not set up for them, or for another doze home.
+    NotSetUp,
+}
+
+impl Defaults {
+    /// Whether doze.hcl gives the stack names, wherever it runs: what a file may say does not depend on the machine.
+    pub fn wants_names(&self) -> bool {
+        self.names || self.unnamed.is_some()
+    }
+
+    /// Names as `wanted`, where `unnamed` says why there are none here.
+    pub(crate) fn set_names(&mut self, wanted: bool, unnamed: impl FnOnce() -> Option<Unnamed>) {
+        self.unnamed = if wanted { unnamed() } else { None };
+        self.names = wanted && self.unnamed.is_none();
+    }
 }
 
 /// The `tls` block.
@@ -422,9 +447,24 @@ pub struct Config {
     pub path: String,
     /// The folder the config is in, absolute.
     pub dir: String,
+    pub places: Places,
+}
+
+/// Where a config says what it says: for a mistake found once it is read, which its message alone would not place.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Places {
+    /// The header of each block that declares an instance, by the instance's name.
+    pub blocks: BTreeMap<String, crate::error::At>,
+    /// The `stack` argument, when there is one.
+    pub stack: Option<crate::error::At>,
 }
 
 impl Config {
+    /// Where the block that declares `name` is.
+    pub fn place(&self, name: &str) -> Option<crate::error::At> {
+        self.places.blocks.get(name).cloned()
+    }
+
     /// Where the project keeps what doze applied and which tasks ran: `.doze/state.json` in the config's folder
     /// ([`Config::dir`]), the same file whether the config was named as a file, as its folder (`-c <folder>`) or
     /// found from inside it. The daemon writes it and `doze task` reads it.

@@ -25,6 +25,7 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         idle_since: time(&v.idle_since),
         idle_after: v.idle_after.to_std(),
         always_on: v.always_on,
+        stays: words::Stays::parse(&v.stays),
         ram: u64::try_from(v.ram).unwrap_or(0),
         endpoint: v.endpoint.clone(),
         address: v.address.clone(),

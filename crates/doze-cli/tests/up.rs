@@ -68,7 +68,7 @@ fn up_wakes_what_is_asked_and_what_it_needs_then_remembers_it() {
     assert_eq!(ups(&d, &mut seen), ["up db", "up api"]);
     assert_eq!(
         ran.stdout,
-        "✓ db awake in 38ms\n✓ api awake in 1.2s\n› up — supervised in the background. doze for the dash · doze down to stop\n"
+        "✓ db awake in 38ms\n✓ api awake in 1.2s\n› up — supervised in the background. doze status shows it · doze down stops it\n"
     );
     let r = record(&sb);
     assert_eq!(r.last_set, ["api"]);
@@ -242,6 +242,59 @@ fn with_no_daemon_up_starts_one_or_says_why_it_could_not() {
         "could not find this doze program"
     };
     assert!(ran.stderr.contains(why), "{}", ran.stderr);
+}
+
+/// `doze wake` is everything too, and means the same by it: the task that empties a database is not among it. By its name
+/// it is.
+#[test]
+fn a_bare_wake_leaves_a_task_run_by_hand_alone_too() {
+    let (sb, host, _daemon) = setup::prepare(&["project bare".to_owned()]);
+    std::fs::write(
+        sb.project().join("doze.hcl"),
+        "task \"migrate\" { run = \"true\" }\ntask \"seed\" {\n  run    = \"true\"\n  manual = true\n}\n",
+    )
+    .unwrap();
+    let plan = |args: &[&str]| fixture::run(&sb, &host, Terminals::default(), false, args).stdout;
+    let all = plan(&["wake", "--dry-run"]);
+    assert!(all.contains("migrate") && !all.contains("seed"), "{all}");
+    let one = plan(&["wake", "seed", "--dry-run"]);
+    assert!(one.contains("seed"), "{one}");
+}
+
+/// What a moved project kept is under its old folder's name: `up` says where, once, and moves nothing.
+#[test]
+fn a_project_that_was_moved_is_told_where_its_old_data_is() {
+    let (sb, host, _daemon) = setup::prepare(&["project bare".to_owned()]);
+    let hcl = "stack = \"moved\"\ntask \"t\" { run = \"true\" }\n";
+    std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
+    let old = sb.home().join("projects/old-00000000");
+    std::fs::create_dir_all(&old).unwrap();
+    let from = sb.home().join("gone/doze.hcl");
+    let record = |config: &std::path::Path| {
+        doze_projects::update(&old, |p| {
+            p.name = "moved".into();
+            p.config = config.display().to_string();
+            p.last_up = time::OffsetDateTime::from_unix_timestamp(1_800_000_000).ok();
+        })
+        .unwrap();
+    };
+    let up = || {
+        let ran = fixture::run(
+            &sb,
+            &host,
+            Terminals::default(),
+            false,
+            &["up", "--dry-run"],
+        );
+        [ran.stdout, ran.stderr].concat()
+    };
+    record(&from);
+    let said = up();
+    assert!(said.contains("which is not there any more"), "{said}");
+    assert!(said.contains("projects/old-00000000"), "{said}");
+    // Another project of that name, which is where it was: nothing of this one's.
+    std::fs::create_dir_all(sb.home().join("gone")).unwrap();
+    assert!(!up().contains("any more"));
 }
 
 /// A task that is run by hand is not run by `up`, so `up` does not say that it was: nothing of it when it was not asked for,

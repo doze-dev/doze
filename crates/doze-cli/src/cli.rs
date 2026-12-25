@@ -23,6 +23,9 @@ use std::time::Duration;
 pub struct Cli {
     #[command(flatten)]
     pub global: Global,
+    /// Print the doze version, as `doze version` does
+    #[arg(short = 'V', long)]
+    pub version: bool,
     #[command(subcommand)]
     pub command: Option<Cmd>,
 }
@@ -43,7 +46,7 @@ pub struct Global {
     /// Print nothing on stdout: the exit code is the answer
     #[arg(short, long, global = true)]
     pub quiet: bool,
-    /// Answer yes to every question (DOZE_YES=1)
+    /// Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
     /// How long to wait for one service to become ready
@@ -62,15 +65,19 @@ pub enum Cmd {
     Up(Up),
     /// Put every service to sleep and stop doze, then check nothing is left running
     Down(DryRun),
-    /// Converge the stack with doze.hcl: create what is new, change what changed, remove what went
+    /// Apply what changed inside module blocks (topics, buckets, queues); a changed app or container takes doze up
     Sync(Sync),
     /// Every service: its state, its address and what it uses
     #[command(after_help = examples::STATUS)]
     #[command(visible_aliases = ["tree", "ls", "ps"])]
     Status(Status),
     /// The services' connection variables, as exports to eval (or lines for a .env)
+    ///
+    /// The addresses are the running daemon's: when doze is stopped this starts it, and wakes no service.
     Env(Env),
     /// The stack's output values (a sensitive one shows when asked for by name)
+    ///
+    /// The values are the running daemon's: when doze is stopped this starts it, and wakes no service.
     Output(Output),
     /// Run a command with the stack up (with --env, its variables set)
     Run(Run),
@@ -109,9 +116,14 @@ pub enum Cmd {
     #[command(after_help = examples::LOGS)]
     Logs(Logs),
     /// A service's connect line (pipe it to your clipboard)
+    ///
+    /// The address is the running daemon's: when doze is stopped this starts it, and wakes no service.
     #[command(visible_alias = "copy")]
     Url(Service),
-    /// Open a service's own client (psql, valkey-cli), signed in
+    /// Open a service's own client, signed in: the one on this machine, or the one inside its container
+    ///
+    /// The client is picked by the service's URL: psql for postgres://, valkey-cli or redis-cli for redis://, and so on.
+    /// Wakes the service, and starts doze first when it is stopped.
     Connect(Service),
     /// Why a service is awake or asleep: what woke it, what keeps it, when it sleeps
     #[command(after_help = examples::WHY)]
@@ -153,7 +165,7 @@ pub enum Cmd {
     // Other
     /// Print the doze version
     Version,
-    /// Update doze the way it was installed, without stopping services
+    /// Update doze the way it was installed; what is awake restarts once on the new one
     #[command(after_help = examples::UPDATE)]
     Update(DryRun),
     /// Write a bug report (versions, the stack's shape, recent logs) to a file

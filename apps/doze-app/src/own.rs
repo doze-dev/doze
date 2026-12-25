@@ -159,6 +159,8 @@ mod tests {
             "why",
             "help",
             "version",
+            "--version",
+            "-V",
             "__refresh",
             "dns-setup",
             "--doze-fixd",

@@ -4,6 +4,7 @@
 //!
 //! - one `error[DZ0301]` per diagnostic, its summary as the message;
 //! - the location as `file:line:column` (relative to where the person is), the source line, a caret under the span;
+//! - a refusal found once the whole file was read (two blocks on one port) is drawn at the block it is about;
 //! - a trailing `Did you mean "x"?` becomes the caret's label, the rest of the detail a note under it.
 
 use crate::diag::{Diagnostic, More, Span, ids};
@@ -19,8 +20,9 @@ pub(crate) fn diagnose(e: &doze_config::Error, cwd: &Path) -> Diagnostic {
         .filter(|d| d.severity == Severity::Error)
         .map(|d| one(d, None, cwd));
     let Some(mut first) = drawn.next() else {
-        // A refusal without a position: its own fix when it knows one; else a config that does not hold together is
-        // corrected (it was read fine), and one that could not be read is looked at.
+        // A refusal about the whole: its own fix when it knows one; else a config that does not hold together is
+        // corrected (it was read fine), and one that could not be read is looked at. Drawn at the block it names, when
+        // it is about one.
         let (id, fix) = if e.is_invalid() {
             (ids::CONFIG_INVALID, "correct doze.hcl, then: doze lint")
         } else {
@@ -29,8 +31,13 @@ pub(crate) fn diagnose(e: &doze_config::Error, cwd: &Path) -> Diagnostic {
                 "check the config's files can be read, then: doze lint",
             )
         };
-        return Diagnostic::new(id, e.text.clone())
-            .fix(e.fix.clone().unwrap_or_else(|| fix.into()));
+        let mut out =
+            Diagnostic::new(id, e.text.clone()).fix(e.fix.clone().unwrap_or_else(|| fix.into()));
+        if let Some(at) = &e.at {
+            let source = std::fs::read_to_string(cwd.join(&*at.file)).ok();
+            out = out.span(span(&shown(&at.file, cwd), source.as_deref(), at.range));
+        }
+        return out;
     };
     let more: Vec<Diagnostic> = drawn.collect();
     let file = e

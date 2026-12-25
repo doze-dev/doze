@@ -263,7 +263,7 @@ pub fn rows(v: &SettingsView, warm_secs: Option<u64>, inv: &Invocation) -> Vec<R
         Row {
             label: Setting::Cpus.label(),
             value: Line::of(cpus_word(v)),
-            notes: Vec::new(),
+            notes: waits(true),
             change: "cpus 4",
         },
         Row {
@@ -575,15 +575,12 @@ mod tests {
                 "10.210.0.0/16",
             ]
         );
-        assert!(
-            rows.first()
-                .unwrap()
-                .notes
-                .first()
-                .unwrap()
-                .text
-                .ends_with("doze containers sleep")
-        );
+        // The CPUs wait for the VM's next start as the memory does.
+        for label in ["Memory", "CPUs"] {
+            let row = rows.iter().find(|r| r.label == label).unwrap();
+            let note = row.notes.first().unwrap();
+            assert!(note.text.ends_with("doze containers sleep"), "{label}");
+        }
         let notes = &rows.last().unwrap().notes;
         assert!(notes.first().unwrap().warns);
         assert_eq!(

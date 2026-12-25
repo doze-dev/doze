@@ -35,7 +35,8 @@ doze-module-proto = { path = "../doze-module-proto" }
 doze-journal = { path = "../doze-journal" }
 doze-logstore = { path = "../doze-logstore" }
 # The config's domain checks (`__daemon` loads doze.hcl as the CLI does).
-doze-names = { path = "../doze-names" }
+# `setup`: whether this machine sends .doze names to doze (`here`), which decides what a stack is told of its addresses.
+doze-names = { path = "../doze-names", features = ["setup"] }
 # shares.json, written whole and flushed before anything in it is given out.
 doze-fs = { path = "../doze-fs" }
 serde = { version = "1", features = ["derive"] }

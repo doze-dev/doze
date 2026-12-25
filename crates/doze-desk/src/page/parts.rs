@@ -272,12 +272,8 @@ pub fn with_direct(wire: &wire::InstanceView, rows: Vec<Kv>) -> Vec<Kv> {
 /// Why it is awake, as pills with a word on each, and the sentence under them. (Go `holders`.)
 pub fn holders(v: &words::Instance, idle: Duration) -> (Vec<Pill>, String) {
     let pills = pills(v);
-    if v.always_on {
-        return (
-            pills,
-            "It runs until stopped: it has no port, so nothing can hold it, and it never sleeps on its own."
-                .to_owned(),
-        );
+    if let Some(up) = doze_display::stays_up(v) {
+        return (pills, format!("It {up}."));
     }
     sentence(v, idle, pills)
 }

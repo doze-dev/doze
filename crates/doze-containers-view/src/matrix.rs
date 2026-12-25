@@ -53,7 +53,7 @@ const fn row(what: &'static str, mark: Mark, note: &'static str) -> Row {
 }
 
 /// The matrix, as of the engine's status notes of 9 December 2026.
-pub const ROWS: [Row; 18] = [
+pub const ROWS: [Row; 19] = [
     row(
         "docker run, start, stop, restart, kill, rm, rename",
         Mark::Works,
@@ -135,9 +135,14 @@ pub const ROWS: [Row; 18] = [
         "refused",
     ),
     row(
-        "Insecure registries, certs.d, client certificates",
+        "Registries on plain HTTP, or with a certificate that does not check out",
+        Mark::Works,
+        "once named: `settings insecure host:port`; localhost needs no naming",
+    ),
+    row(
+        "certs.d, client certificates for a registry",
         Mark::Refused,
-        "a private CA goes in this machine's trust store; plain HTTP only to localhost",
+        "a private CA goes in this machine's trust store instead",
     ),
     row(
         "Swarm, services, secrets, configs, plugins, image search",

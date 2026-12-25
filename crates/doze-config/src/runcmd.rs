@@ -103,7 +103,23 @@ pub(crate) fn boot_edges(
     deps
 }
 
-/// Go's `parseDownload`: a URL, or a map of platform to URL.
+/// The endings of what a release page offers and doze does not unpack. A name with none of them may still be one: what is
+/// fetched is looked at too (doze-fetch's `download`).
+const NOT_UNPACKED: [&str; 16] = [
+    ".zip", ".tar", ".tar.xz", ".txz", ".tar.bz2", ".tbz", ".tbz2", ".tar.zst", ".xz", ".bz2",
+    ".zst", ".7z", ".dmg", ".pkg", ".deb", ".rpm",
+];
+
+/// The ending of the file `url` names, when that says doze cannot unpack it. A query is no part of the name.
+fn packed_as(url: &str) -> Option<&'static str> {
+    let path = url.split(['?', '#']).next()?.to_ascii_lowercase();
+    // The longest that fits: `.tar.xz` says more than `.xz`.
+    let fits = NOT_UNPACKED.iter().filter(|e| path.ends_with(**e));
+    fits.max_by_key(|e| e.len()).copied()
+}
+
+/// Go's `parseDownload`: a URL, or a map of platform to URL. One that doze could not unpack is refused here, at the line
+/// that names it, and not when the block first starts.
 pub(crate) fn parse_download(v: &Value) -> std::result::Result<BTreeMap<String, String>, String> {
     if v.is_null() {
         return Ok(BTreeMap::new());
@@ -115,13 +131,18 @@ pub(crate) fn parse_download(v: &Value) -> std::result::Result<BTreeMap<String, 
         )
     };
     let check = |u: &str| {
-        if u.starts_with("https://") || u.starts_with("http://") {
-            Ok(())
-        } else {
-            Err(format!(
+        if !(u.starts_with("https://") || u.starts_with("http://")) {
+            return Err(format!(
                 "download = {}: want an http:// or https:// URL",
                 go_quote(u)
-            ))
+            ));
+        }
+        match packed_as(u) {
+            Some(ending) => Err(format!(
+                "download = {}: doze does not unpack a {ending}, only .tar.gz (.tgz) archives and single executables; name one of those",
+                go_quote(u)
+            )),
+            None => Ok(()),
         }
     };
     match v {

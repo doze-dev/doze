@@ -2,6 +2,7 @@
 //! folder, and the domain and certificate checks (which belong to doze-names). Tests give the
 //! oracle's machine; the CLI gives [`OsHost`].
 
+use crate::model::Unnamed;
 use std::path::{Path, PathBuf};
 
 pub trait Host {
@@ -30,6 +31,15 @@ pub trait Host {
     /// doze-names' `CheckCertificate`: the reason the pair does not serve `domain`.
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String>;
 
+    /// Why this machine does not lead the `.doze` names of `home` to it, given what `DOZE_ZONE` says; `None` where it
+    /// does. doze-names' `here` decides, for a stack as for every list.
+    fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed>;
+    /// Whether a stack that says nothing of `names` has them. Only Go's oracle says no: it is held to a doze that had
+    /// them off.
+    fn names_by_default(&self) -> bool {
+        true
+    }
+
     /// `path` made absolute against [`Host::cwd`] (Go's `filepath.Abs`), lexically cleaned.
     fn abs(&self, path: &Path) -> PathBuf {
         crate::paths::clean(&if path.is_absolute() {
@@ -40,14 +50,9 @@ pub trait Host {
     }
 }
 
-/// `DOZE_ZONE` switches names off (`off`, `0`, `false`, `no`; doze-names' `Disabled`).
-pub fn names_disabled(host: &dyn Host) -> bool {
-    host.env("DOZE_ZONE").is_some_and(|z| {
-        matches!(
-            z.trim().to_lowercase().as_str(),
-            "off" | "0" | "false" | "no"
-        )
-    })
+/// Why a stack that would have names has none on this machine; `None` where it has them. Nobody is asked anything.
+pub(crate) fn unnamed(host: &dyn Host, home: &Path) -> Option<Unnamed> {
+    host.unnamed(home, host.env("DOZE_ZONE").as_deref())
 }
 
 /// The process's own environment, working folder and home, with doze-names' checks given by the
@@ -61,6 +66,7 @@ pub trait DomainChecks {
     fn valid_domain(&self, host: &str) -> Result<(), String>;
     fn route_domain(&self, host: &str) -> String;
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String>;
+    fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed>;
 }
 
 impl std::fmt::Debug for OsHost<'_> {
@@ -95,5 +101,8 @@ impl Host for OsHost<'_> {
     }
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String> {
         self.domains.check_certificate(cert, key, domain)
+    }
+    fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        self.domains.unnamed(home, zone)
     }
 }

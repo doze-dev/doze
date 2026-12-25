@@ -66,7 +66,7 @@ impl Stand {
     }
 
     pub(super) fn here(&self, home: &Path) -> Here {
-        Here::read(home, &Paths::under(&self.root).resolver_dir)
+        Here::read(home, &|p| self.root.join(p.trim_start_matches('/')))
     }
 
     pub(super) fn answer(&self) -> Option<bool> {

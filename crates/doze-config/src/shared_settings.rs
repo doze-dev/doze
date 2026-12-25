@@ -106,6 +106,11 @@ impl SharedSettings {
         self.port
     }
 
+    /// The folders and files of this machine it mounts.
+    pub(crate) fn mounts(&self) -> &[Mount] {
+        &self.container.mounts
+    }
+
     /// The volumes that `other` does not name, each with its path.
     #[must_use]
     pub fn volumes_not_in(&self, other: &SharedSettings) -> Vec<(String, String)> {

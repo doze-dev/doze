@@ -344,7 +344,7 @@ case "$1" in
 esac
 case "$*" in
   *lint*) [ "$DOZE_FIXTURE_UP" = ok ] && { echo '{"schema":"doze/v1","command":"doze lint","ok":true}'; exit 0; }
-    echo '{"schema":"doze/v1","command":"doze lint","ok":false,"error":{"code":"config_invalid","message":"port conflict: \"api\" and \"admin\" both use 127.0.0.1:8080 — give each instance a unique port (or `defaults { names = true }` to share ports by name)","exit":5}}'; exit 5;;
+    echo '{"schema":"doze/v1","command":"doze lint","ok":false,"error":{"code":"config_invalid","message":"port conflict: \"api\" and \"admin\" both use 127.0.0.1:8080 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own","exit":5}}'; exit 5;;
 esac
 sleep 2
 case "$*" in

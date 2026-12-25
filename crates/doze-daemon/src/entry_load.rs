@@ -1,6 +1,7 @@
 //! Reading doze.hcl: the stack, or one block alone, through doze-config with this process's machine and doze-names'
 //! domain checks.
 
+use doze_config::model::Unnamed;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,6 +44,7 @@ pub(super) fn read(
     if let Some(home) = home.filter(|h| doze_projects::shared::is_config(h, Path::new(path))) {
         let mut cfg = doze_config::parse(HOST, path, opts, shape)?;
         cfg.defaults.names = host_has_names(&home);
+        cfg.defaults.unnamed = None;
         return Ok(cfg);
     }
     let cfg = match shape {
@@ -189,12 +191,28 @@ impl doze_config::host::Host for Overlay<'_> {
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String> {
         self.os.check_certificate(cert, key, domain)
     }
+    fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        self.os.unnamed(home, zone)
+    }
+}
+
+/// Why a stack of `home` has no `.doze` names here, in the config's words: doze-names' one answer.
+pub fn unnamed(home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+    use doze_names::here::{Lead, Switch};
+    match Lead::of(home, Switch::of(zone)) {
+        Lead::Here => None,
+        Lead::SwitchedOff => Some(Unnamed::SwitchedOff),
+        Lead::NotSetUp => Some(Unnamed::NotSetUp),
+    }
 }
 
 /// doze-names' domain checks for the config.
 struct Domains;
 
 impl doze_config::host::DomainChecks for Domains {
+    fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        unnamed(home, zone)
+    }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         doze_names::domains::valid_domain(host)
     }

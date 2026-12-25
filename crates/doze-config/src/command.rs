@@ -225,7 +225,7 @@ pub fn bind_port(c: &mut Command, port: u16) -> Result<(), String> {
         let what = if c.service { "service" } else { "app" };
         return Err(format!(
             "sleep = \"{}\" needs doze to hold the {what}'s port, so that a connection can wake it: declare a `port`, and do not set `direct`",
-            gotime::format(c.sleep.after)
+            doze_engine::spoken::duration(c.sleep.after)
         ));
     }
     if c.proxied() {

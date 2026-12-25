@@ -348,18 +348,55 @@ fn lint_is_quiet_when_they_exist_or_a_download_makes_the_folder() {
     assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
 }
 
+/// The one base of every block's `env_file`: an app's and a container's of the same name are the same file.
 #[test]
-fn lint_says_a_containers_env_file_is_not_moved_by_defaults_dir() {
-    let src = "defaults {\n  dir = \"services\"\n}\ncontainer \"c\" {\n  image = \"busybox\"\n  env_file = \"c.env\"\n}\n";
-    let (p, cfg) = loaded("container", src);
+fn a_containers_env_file_is_in_the_stacks_base_folder_as_an_apps_is() {
+    let src = "defaults {\n  dir = \"services\"\n}\napp \"a\" {\n  run = \"x\"\n  env_file = \"c.env\"\n}\ncontainer \"c\" {\n  image = \"busybox\"\n  env_file = \"c.env\"\n  mount {\n    source = \"seed\"\n    path = \"/seed\"\n  }\n}\n";
+    let files = [
+        ("doze.hcl", src),
+        ("services/c.env", "A=1\n"),
+        ("seed/x", ""),
+    ];
+    let p = Project::new("container", &files);
+    let cfg = p.load().unwrap();
+    assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+    let c = cfg.instance("c").unwrap().container().unwrap();
+    assert_eq!(c.env_file, under(&p.stack(), "services/c.env"));
+    assert_eq!(paths(&cfg, "a").1, c.env_file);
+    assert_eq!(c.mounts[0].source, under(&p.stack(), "seed"));
+}
+
+const MOUNTS: &str = "container \"c\" {\n  image = \"busybox\"\n  mount {\n    source = \"dist\"\n    path = \"/www\"\n  }\n}\n";
+
+#[test]
+fn lint_warns_about_a_mounted_folder_that_is_not_there() {
+    let (p, cfg) = loaded("mount", MOUNTS);
     let w = warned(&cfg);
     assert_eq!(w.len(), 1, "{w:?}");
+    let says = format!("mount source {} does not exist", under(&p.stack(), "dist"));
     assert!(
-        w[0].contains(&format!(
-            "env_file {} does not exist",
-            under(&p.stack(), "c.env")
-        )),
+        w[0].contains(&says) && w[0].contains("doze.hcl:1:1"),
         "{w:?}"
     );
-    assert!(w[0].contains("defaults.dir does not move it"), "{w:?}");
+    let shared = MOUNTS.replace("source = \"dist\"", "source = \"${path.root}/dist\"");
+    let shared = shared.replace("image =", "shared = true\n  image =");
+    let (_p, cfg) = loaded("mount-shared", &shared);
+    assert_eq!(warned(&cfg).len(), 1, "{:?}", cfg.warnings);
+}
+
+/// The file says who makes it, whole or in part.
+#[test]
+fn lint_is_quiet_about_a_folder_that_a_task_of_the_stack_makes() {
+    for made in ["dist", "dist/index.html", "."] {
+        let src = format!(
+            "{MOUNTS}task \"build\" {{\n  run = \"x\"\n  manual = true\n  outputs = [\"{made}\"]\n}}\n"
+        );
+        let (_p, cfg) = loaded("mount-made", &src);
+        assert!(cfg.warnings.is_empty(), "{made}: {:?}", cfg.warnings);
+    }
+    let src = format!(
+        "{MOUNTS}task \"build\" {{\n  run = \"x\"\n  manual = true\n  outputs = [\"other\"]\n}}\n"
+    );
+    let (_p, cfg) = loaded("mount-other", &src);
+    assert_eq!(warned(&cfg).len(), 1, "{:?}", cfg.warnings);
 }

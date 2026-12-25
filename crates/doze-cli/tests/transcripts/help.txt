@@ -9,8 +9,8 @@ stdout:
 | and the containers any docker client starts on its engine. Each wakes on its
 | first connection and sleeps when it is idle.
 | 
-| `doze` alone opens the app; over SSH it is the dash, and piped it prints the
-| status table. Everything the app does is also a command here, for scripts,
+| `doze` alone opens the app; over SSH, and piped, it prints the status table
+| (doze status -w keeps it on screen). Everything the app does is also a command here, for scripts,
 | Makefiles and CI.
 | 
 | Usage: doze [command] [flags]
@@ -18,7 +18,7 @@ stdout:
 | The stack:
 |   up                        Bring the stack up in the background: converge it with doze.hcl, then wake every service
 |   down                      Put every service to sleep and stop doze, then check nothing is left running
-|   sync                      Converge the stack with doze.hcl: create what is new, change what changed, remove what went
+|   sync                      Apply what changed inside module blocks (topics, buckets, queues); a changed app or container takes doze up
 |   status (tree, ls, ps)     Every service: its state, its address and what it uses
 |   env                       The services' connection variables, as exports to eval (or lines for a .env)
 |   output                    The stack's output values (a sensitive one shows when asked for by name)
@@ -35,7 +35,7 @@ stdout:
 |   on                        Put services back into this run; each wakes on its next connection
 |   logs                      What services printed, also while asleep, after a crash, or with doze down
 |   url (copy)                A service's connect line (pipe it to your clipboard)
-|   connect                   Open a service's own client (psql, valkey-cli), signed in
+|   connect                   Open a service's own client, signed in: the one on this machine, or the one inside its container
 |   why                       Why a service is awake or asleep: what woke it, what keeps it, when it sleeps
 | 
 | Set up and edit:
@@ -58,7 +58,7 @@ stdout:
 | 
 | Other:
 |   version                   Print the doze version
-|   update                    Update doze the way it was installed, without stopping services
+|   update                    Update doze the way it was installed; what is awake restarts once on the new one
 |   bug                       Write a bug report (versions, the stack's shape, recent logs) to a file
 |   completion                Print the completion script for a shell
 |   help                      Help for doze or one of its commands
@@ -68,9 +68,10 @@ stdout:
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
-|   -y, --yes                 Answer yes to every question (DOZE_YES=1)
+|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
 |       --timeout <duration>  How long to wait for one service to become ready
 |       --no-color            No colour (NO_COLOR=1)
+|   -V, --version             Print the doze version, as `doze version` does
 |   -h, --help                Help (doze help <command> for one command)
 | 
 | `doze help <command>` shows a command's own flags.
@@ -97,7 +98,7 @@ stdout:
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
-|   -y, --yes                 Answer yes to every question (DOZE_YES=1)
+|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
 |       --timeout <duration>  How long to wait for one service to become ready [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 | 
@@ -128,6 +129,146 @@ stdout:
 |       --var <name=value>    Set a config variable (repeatable)
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
-|   -y, --yes                 Answer yes to every question (DOZE_YES=1)
+|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
 |       --timeout <duration>  How long to wait for one service to become ready [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
+
+$ doze help connect
+exit 0
+stdout:
+| Open a service's own client, signed in: the one on this machine, or the one inside its container
+| 
+| The client is picked by the service's URL: psql for postgres://, valkey-cli or redis-cli for redis://, and so on. Wakes the service, and starts doze first when it is stopped.
+| 
+| Usage: doze connect [OPTIONS] <name>
+| 
+| Arguments:
+|   <name>
+|           The service
+| 
+| Options:
+|   -h, --help
+|           Print help (see a summary with '-h')
+| 
+| Flags for every command:
+|   -c, --config <path>
+|           Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
+| 
+|       --var <name=value>
+|           Set a config variable (repeatable)
+| 
+|       --json
+|           Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
+| 
+|   -q, --quiet
+|           Print nothing on stdout: the exit code is the answer
+| 
+|   -y, --yes
+|           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+| 
+|       --timeout <duration>
+|           How long to wait for one service to become ready
+|           
+|           [default: 5m]
+| 
+|       --no-color
+|           No colour (NO_COLOR=1)
+
+$ doze help env
+exit 0
+stdout:
+| The services' connection variables, as exports to eval (or lines for a .env)
+| 
+| The addresses are the running daemon's: when doze is stopped this starts it, and wakes no service.
+| 
+| Usage: doze env [OPTIONS] [service]...
+| 
+| Arguments:
+|   [service]...
+|           Only these services' variables (none: every one's)
+| 
+| Options:
+|       --dotenv
+|           KEY=value lines for a .env file
+| 
+|   -h, --help
+|           Print help (see a summary with '-h')
+| 
+| Flags for every command:
+|   -c, --config <path>
+|           Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
+| 
+|       --var <name=value>
+|           Set a config variable (repeatable)
+| 
+|       --json
+|           Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
+| 
+|   -q, --quiet
+|           Print nothing on stdout: the exit code is the answer
+| 
+|   -y, --yes
+|           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+| 
+|       --timeout <duration>
+|           How long to wait for one service to become ready
+|           
+|           [default: 5m]
+| 
+|       --no-color
+|           No colour (NO_COLOR=1)
+
+$ doze help trust
+exit 0
+stdout:
+| Set this machine up for the stack's own domains: routes and https (one sudo)
+| 
+| Usage: doze trust [OPTIONS]
+| 
+| Options:
+|       --check            Report what is set up (no sudo)
+|       --remove           Remove this stack's routes (needs sudo); the certificate authority stays: doze dns-setup --uninstall removes it
+|       --rotate           Make a new certificate authority and trust it
+|       --forget <sha256>  Remove an earlier doze certificate whose key is gone (its SHA-256, or the first 8+ characters), with the rest of the machine's repair, under one password
+|       --dry-run          Show the privileged script instead of running it
+|   -h, --help             Print help
+| 
+| Flags for every command:
+|   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
+|       --var <name=value>    Set a config variable (repeatable)
+|       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
+|   -q, --quiet               Print nothing on stdout: the exit code is the answer
+|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|       --timeout <duration>  How long to wait for one service to become ready [default: 5m]
+|       --no-color            No colour (NO_COLOR=1)
+| 
+| Examples:
+|   doze trust --check         the stack's domains: routed? https trusted?
+|   doze trust                 route them here and trust https (one password)
+|   doze trust --remove        undo it for this stack
+|   doze trust --rotate        replace the certificate authority
+
+$ doze help lint
+exit 0
+stdout:
+| Check doze.hcl (offline: runs nothing, writes nothing)
+| 
+| Usage: doze lint [OPTIONS]
+| 
+| Options:
+|       --modules  Also run the modules, which may download and pin them in doze.lock
+|   -h, --help     Print help
+| 
+| Flags for every command:
+|   -c, --config <path>       Path to doze.hcl (a directory: all its *.hcl together); found here or in a parent when not given
+|       --var <name=value>    Set a config variable (repeatable)
+|       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
+|   -q, --quiet               Print nothing on stdout: the exit code is the answer
+|   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
+|       --timeout <duration>  How long to wait for one service to become ready [default: 5m]
+|       --no-color            No colour (NO_COLOR=1)
+| 
+| Examples:
+|   doze lint                  the file, and each module block against its module's docs on this machine
+|   doze lint --modules        also run the modules (may download and pin them); exit 11 if one could not run
+|   doze --json lint | jq '.data.unchecked'

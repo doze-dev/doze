@@ -1,0 +1,315 @@
+//! Whether a stack has `.doze` names (difference 21), row by row of docs/port/names/default.md: what doze.hcl says, what
+//! `DOZE_ZONE` says, whether the machine was set up, and what each block is reached at then.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+mod support;
+
+use doze_config::model::Unnamed;
+use doze_config::{Config, Host, NoShares, Options, load, load_shape};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use support::{Fixtures, OracleHost};
+
+/// A machine that was set up for names or not, with a `DOZE_ZONE` or none.
+struct Machine {
+    os: OracleHost,
+    set_up: bool,
+}
+
+impl Host for Machine {
+    fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
+        let of: doze_hcl::funcs::EnvLookup = self.os.env_lookup();
+        Arc::new(move |name: &str| of(name))
+    }
+    fn cwd(&self) -> PathBuf {
+        self.os.cwd()
+    }
+    fn home_dir(&self) -> Option<PathBuf> {
+        self.os.home_dir()
+    }
+    fn valid_domain(&self, host: &str) -> Result<(), String> {
+        self.os.valid_domain(host)
+    }
+    fn route_domain(&self, host: &str) -> String {
+        self.os.route_domain(host)
+    }
+    fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String> {
+        self.os.check_certificate(cert, key, domain)
+    }
+    fn unnamed(&self, _home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        support::unnamed(zone, self.set_up)
+    }
+}
+
+const SET_UP: (bool, Option<&str>) = (true, None);
+const NOT_SET_UP: (bool, Option<&str>) = (false, None);
+
+fn read(
+    tag: &str,
+    src: &str,
+    (set_up, zone): (bool, Option<&str>),
+    shape: bool,
+) -> Result<Config, doze_config::Error> {
+    let dir = std::env::temp_dir().join(format!("doze-names-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("doze.hcl");
+    std::fs::write(&file, src).unwrap();
+    let host = Machine {
+        os: OracleHost {
+            home: dir.join("home"),
+            cwd: dir.clone(),
+            zone: zone.map(str::to_owned),
+        },
+        set_up,
+    };
+    let opts = Options {
+        host: &host,
+        modules: &Fixtures,
+        vars: Default::default(),
+        version: "dev".into(),
+        shares: &NoShares,
+    };
+    let path = file.to_string_lossy().into_owned();
+    let c = match shape {
+        true => load_shape(&path, &opts),
+        false => load(&path, &opts),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    c
+}
+
+/// Two databases at their usual port and an app that is told both.
+const SHOP: &str = r#"
+stack = "shop"
+
+container "db" {
+  image = "postgres:18"
+  port  = 5432
+  url   = "postgres://u:p@$HOST:$PORT/a"
+}
+
+container "reports" {
+  image = "postgres:18"
+  port  = 5432
+  url   = "postgres://u:p@$HOST:$PORT/b"
+}
+
+app "api" {
+  run  = "x"
+  port = 8080
+  env = {
+    DB      = container.db.url
+    REPORTS = container.reports.url
+  }
+}
+"#;
+
+fn env(c: &Config, name: &str) -> String {
+    let api = c.instances.iter().find(|i| i.name == "api").unwrap();
+    let doze_config::Spec::Command(cmd) = &api.spec else {
+        panic!("not an app")
+    };
+    cmd.env[name].clone()
+}
+
+#[test]
+fn a_stack_has_names_unless_it_or_the_machine_says_otherwise() {
+    let with = |line: &str| format!("defaults {{\n  {line}\n}}\n{SHOP}");
+    let unwritten = SHOP.to_owned();
+    let no_word = with("sleep = \"2m\"");
+    let on = with("names = true");
+    let off = with("names = false");
+    let not = Some(Unnamed::NotSetUp);
+    let switched = Some(Unnamed::SwitchedOff);
+    let rows = [
+        ("unwritten", &unwritten, SET_UP, (true, None)),
+        (
+            "a defaults block without it",
+            &no_word,
+            SET_UP,
+            (true, None),
+        ),
+        ("true is the same", &on, SET_UP, (true, None)),
+        ("false", &off, SET_UP, (false, None)),
+        ("not set up", &unwritten, NOT_SET_UP, (false, not)),
+        ("true, not set up", &on, NOT_SET_UP, (false, not)),
+        ("false, not set up", &off, NOT_SET_UP, (false, None)),
+        (
+            "zone off",
+            &unwritten,
+            (true, Some("off")),
+            (false, switched),
+        ),
+        ("zone off, false", &off, (true, Some("0")), (false, None)),
+        (
+            "zone on, not looked at",
+            &unwritten,
+            (false, Some("on")),
+            (true, None),
+        ),
+        ("zone on, false", &off, (false, Some("on")), (false, None)),
+        ("zone empty", &unwritten, (false, Some("")), (false, not)),
+    ];
+    for (what, src, machine, (names, unnamed)) in rows {
+        for shape in [false, true] {
+            let c = match read("rows", src, machine, shape) {
+                Ok(c) => c,
+                // Its two databases are at one port, and it said it wants no names.
+                Err(e) if !names && unnamed.is_none() && !shape => {
+                    assert!(e.text.contains("port conflict"), "{what}: {}", e.text);
+                    assert!(e.text.contains("names = false"), "{what}: {}", e.text);
+                    assert!(!e.text.contains("names = true"), "{what}: {}", e.text);
+                    continue;
+                }
+                Err(e) => panic!("{what}: {}", e.text),
+            };
+            assert_eq!(
+                (c.defaults.names, c.defaults.unnamed),
+                (names, unnamed),
+                "{what}"
+            );
+            assert_eq!(
+                c.defaults.wants_names(),
+                names || unnamed.is_some(),
+                "{what}"
+            );
+        }
+    }
+}
+
+#[test]
+fn apps_are_told_names_where_they_open_and_127_0_0_1_where_they_do_not() {
+    let named = read("told", SHOP, SET_UP, false).unwrap();
+    assert_eq!(env(&named, "DB"), "postgres://u:p@db.shop.doze:5432/a");
+    assert_eq!(
+        env(&named, "REPORTS"),
+        "postgres://u:p@reports.shop.doze:5432/b"
+    );
+    assert!(
+        named.start_warnings.is_empty(),
+        "{:?}",
+        named.start_warnings
+    );
+    for machine in [NOT_SET_UP, (true, Some("off"))] {
+        for shape in [false, true] {
+            let c = read("told-not", SHOP, machine, shape).unwrap();
+            assert_eq!(env(&c, "DB"), "postgres://u:p@127.0.0.1:5432/a");
+            // The second at a port of its own, and what reads its address is told that one.
+            assert_eq!(env(&c, "REPORTS"), "postgres://u:p@127.0.0.1:5433/b");
+            let moved = "reports is at port 5433 here, not 5432";
+            assert_eq!(c.start_warnings.len(), 1, "{:?}", c.start_warnings);
+            assert!(
+                c.start_warnings[0].starts_with(moved),
+                "{:?}",
+                c.start_warnings
+            );
+            // Of the machine and not of the file: `doze lint` has nothing to say.
+            assert!(
+                !c.warnings.iter().any(|w| w.contains(moved)),
+                "{:?}",
+                c.warnings
+            );
+        }
+    }
+}
+
+#[test]
+fn what_a_person_fixed_keeps_its_port_and_the_rest_make_way() {
+    let src = r#"
+container "db" {
+  image = "x:1"
+  port  = 3000
+}
+container "mail" {
+  image     = "x:1"
+  port      = 80
+  host_port = 3001
+}
+container "site" {
+  image = "nginx"
+  port  = 80
+}
+module "recorddb" "a" {
+  version = "1"
+}
+module "recorddb" "b" {
+  version = "1"
+}
+app "off" {
+  run     = "x"
+  port    = 3000
+  enabled = false
+}
+app "web" {
+  run  = "x"
+  port = 3000
+}
+"#;
+    let c = read("fixed", src, NOT_SET_UP, false).unwrap();
+    let port = |name: &str| c.instances.iter().find(|i| i.name == name).unwrap().port;
+    assert_eq!(port("web"), 3000, "an app's own port");
+    assert_eq!(port("mail"), 3001, "a host_port");
+    assert_eq!(port("db"), 3002, "the next that no block has or wants");
+    assert_eq!((port("a"), port("b")), (5432, 5433), "two modules");
+    // At its name the front door leads to it; 127.0.0.1:80 is the front door's, or the system's.
+    assert_eq!(port("site"), 8080);
+    let named = read("fixed-named", src, SET_UP, false).unwrap();
+    assert_eq!(
+        named
+            .instances
+            .iter()
+            .find(|i| i.name == "db")
+            .unwrap()
+            .port,
+        3000
+    );
+}
+
+#[test]
+fn an_apps_domains_are_no_mistake_on_a_machine_that_cannot_serve_them() {
+    let src = "app \"web\" {\n  run = \"x\"\n  port = 3000\n  domains = [\"shop.example\"]\n}\n";
+    assert!(read("dom", src, SET_UP, false).is_ok());
+    let c = read("dom-not", src, NOT_SET_UP, false).unwrap();
+    assert!(
+        c.start_warnings.is_empty(),
+        "the one line of `doze up` says it: {:?}",
+        c.start_warnings
+    );
+    let c = read("dom-off", src, (true, Some("off")), false).unwrap();
+    assert!(
+        c.start_warnings[0].contains("shop.example is not served here"),
+        "{:?}",
+        c.start_warnings
+    );
+    let off = format!("defaults {{\n  names = false\n}}\n{src}");
+    let e = read("dom-false", &off, SET_UP, false).unwrap_err();
+    assert!(e.text.contains("take `names = false` out"), "{}", e.text);
+}
+
+#[test]
+fn a_file_is_right_or_wrong_wherever_it_is_read() {
+    // Two blocks with one name: a mistake with names, so also where there are none.
+    let twice = "app \"a-b\" {\n  run = \"x\"\n  port = 1\n}\napp \"a_b\" {\n  run = \"x\"\n  port = 2\n}\n";
+    let said: Vec<String> = [SET_UP, NOT_SET_UP, (true, Some("off"))]
+        .into_iter()
+        .map(|m| read("same", twice, m, false).unwrap_err().text)
+        .collect();
+    assert!(said.windows(2).all(|w| w[0] == w[1]), "{said:?}");
+}
+
+/// After the set-up the next `doze up` moves the stack: its setting prints and its apps' differ.
+#[test]
+fn a_stack_moves_onto_names_at_the_next_start_after_the_set_up() {
+    let before = read("move", SHOP, NOT_SET_UP, false).unwrap();
+    let after = read("move", SHOP, SET_UP, false).unwrap();
+    let settings = doze_config::differing(&before.setting_prints(), &after.setting_prints());
+    assert_eq!(settings, ["names"]);
+    let print = |c: &Config| c.block_fingerprints()["api"].fingerprint.clone();
+    assert_ne!(print(&before), print(&after));
+}

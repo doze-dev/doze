@@ -77,10 +77,10 @@ Turn the gate on for good (the variable) once the Linux app passes its checklist
    Linux machine, `brew install doze-dev/tap/doze` and `brew install --cask doze-dev/tap/doze` once the tap pull
    request is merged.
 
-What a release does not do yet: the CLI's ambient update line reads the registry's signed `latest.yaml`
-(compat.md rule 7; doze-fetch `registry/latest.rs`), which doze-registry does not publish yet. Until a step in its
-`publish.mjs` writes it, `doze update` finds nothing newer and says nothing; the app's About page (GitHub's API) does see
-the release.
+6. Tell doze about it: the CLI's update line and `doze update` read the registry's signed `latest.yaml` (compat.md rule 7;
+   doze-fetch `registry/latest.rs`). The coordinator runs doze-registry's workflow `announce` with the version and one or
+   two lines of news, which writes and signs it. Until then `doze update` finds nothing newer and says nothing; the app's
+   About page (GitHub's API) does see the release.
 
 ## The macOS CLI from the owner's Mac
 

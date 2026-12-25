@@ -110,8 +110,15 @@ pub fn cards(e: &EngineState) -> Cards {
     let rows = settings::rows(v, warm, &Invocation::DOZE);
     let of = |label: &str| rows.iter().find(|r| r.label == label);
     let sizes: Vec<&settings::Row> = sheets::SIZES.iter().filter_map(|l| of(l)).collect();
+    // Memory and CPUs wait for the same sleep: said once for both.
+    let mut waits: Vec<Note> = Vec::new();
+    for n in sizes.iter().flat_map(|r| &r.notes) {
+        if !waits.contains(n) {
+            waits.push(n.clone());
+        }
+    }
     Cards::Known(Box::new(Known {
-        waits: sizes.iter().flat_map(|r| r.notes.clone()).collect(),
+        waits,
         sizes: sizes
             .iter()
             .map(|r| Size {

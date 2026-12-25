@@ -3,6 +3,7 @@
 //! putting its daemon over a newer one.
 
 use super::{By, NetdState, SetUpBy};
+use crate::here::unescaped;
 use std::path::{Path, PathBuf};
 
 /// What is installed, read from the jobs and the helper.
@@ -107,26 +108,6 @@ pub(crate) fn by_anyone(job: &str) -> String {
         }
     }
     out
-}
-
-/// The text a job's escapes stand for.
-fn unescaped(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-}
-
-/// The doze home the job's text says the daemon serves: the folder of the registry among its arguments.
-pub(crate) fn home_in(job: &str) -> Option<PathBuf> {
-    job.split("<string>")
-        .skip(1)
-        .filter_map(|s| s.split_once("</string>").map(|(a, _)| a))
-        .map(|a| PathBuf::from(unescaped(a)))
-        .find(|p| {
-            p.file_name()
-                .is_some_and(|n| n == crate::registry::FILE_NAME)
-        })
-        .and_then(|p| p.parent().map(Path::to_path_buf))
 }
 
 #[cfg(test)]

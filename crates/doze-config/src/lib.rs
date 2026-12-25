@@ -59,6 +59,7 @@ mod shared;
 pub mod shared_settings;
 pub mod shares;
 pub mod shown;
+mod spread;
 pub mod stack;
 pub mod unseen;
 pub mod unset;

@@ -142,6 +142,16 @@ fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
     for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
         notices.add(w);
     }
+    let home = std::path::Path::new(&cfg.home);
+    let state = std::path::Path::new(&cfg.data_dir);
+    if let Some(old) = doze_projects::moved::left_behind(home, state, &cfg.stack()) {
+        notices.add(format!(
+            "this stack last ran from {}, which is not there any more, so its apps, services and modules start with no \
+             data here (containers keep theirs). The old data is still in {}",
+            old.config,
+            old.dir().display()
+        ));
+    }
     for (title, unseen) in doze_daemon::container::unseen_by(cfg) {
         notices.add(doze_config::unseen::without(&title, &unseen));
     }
@@ -167,7 +177,7 @@ fn starts(cfg: &Config, targets: &[String]) -> Vec<String> {
 }
 
 fn by_hand(cfg: &Config, name: &str) -> bool {
-    cfg.task(name).is_some_and(|t| t.manual)
+    remember::by_hand(cfg).iter().any(|n| n == name)
 }
 
 /// `--dry-run`: what comes before anything wakes, in front of `plan`.
@@ -370,7 +380,7 @@ fn boot(
         let line = format!(
             "{} up — supervised in the background. {}",
             p.dim("›"),
-            p.dim("doze for the dash · doze down to stop")
+            p.dim("doze status shows it · doze down stops it")
         );
         r.say(ctx.out, &line);
         return Ok(done);
@@ -399,7 +409,7 @@ fn check(cfg: &Config, asked: &[String], a: &Up) -> Result<(), Diagnostic> {
             ids::NOTHING_TO_DO,
             "nothing to bring up (no enabled services declared)",
         )
-        .fix("doze add <module>"));
+        .fix(stack::ADD_ONE));
     }
     Ok(())
 }
@@ -418,7 +428,7 @@ fn processes(cfg: &Config, closure: &[String]) -> Vec<String> {
 fn follow(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, procs: &[String]) {
     let p = mode.out();
     if procs.is_empty() {
-        let line = "up — no process services to follow; the dash (doze) has the backend logs";
+        let line = "up — no app or service to follow; doze logs -f shows what the rest prints";
         let _ = writeln!(ctx.out, "{}", p.dim(line));
         return;
     }

@@ -217,7 +217,7 @@ fn levenshtein(a: &str, b: &str) -> usize {
 pub fn eval_attribute(text: &str, name: &str, ctx: &Context<'_>) -> Result<Out, Box<Diagnostic>> {
     let src = Source::new(text);
     let body =
-        crate::syntax::parse_body(&src).map_err(|ds| {
+        crate::syntax::parse_named(&src, "x.hcl").map_err(|ds| {
             let p = src.pos(0);
             Box::new(ds.0.into_iter().next().unwrap_or_else(|| {
                 Diagnostic::error("Syntax error", "", Range { start: p, end: p })

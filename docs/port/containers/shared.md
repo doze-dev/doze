@@ -144,7 +144,8 @@ The next `doze up` asks again where each shared container is reached. When that 
 whole stack is started again**, as for a changed doze.hcl: every app and container of it is away for a moment, not only those that
 use the shared one, and then what was awake wakes again. Other projects, and the shared container, are left alone. It goes both
 ways: also after `doze doctor --fix`.
-A stack's own names are what its doze.hcl says (`names = true`), so for those only `doze doctor --fix` helps.
+A stack's own names are there unless its doze.hcl says `names = false` or the machine was not set up for them
+([default.md](../names/default.md)).
 
 **A name outlives the daemon.** One with an address of its own goes on resolving for 24 hours after the daemon stopped by itself,
 and nobody answers there: a client is refused, and tries again, where "no such name" would be kept by its cache. The next daemon

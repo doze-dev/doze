@@ -5,8 +5,8 @@
 //! dependant is refused with why, and only a person lets it go (a command, a watched file, a stop).
 
 use super::{AfterExit, Exit, Now, Slot, Table};
-use crate::godur::go_duration;
 use crate::restart::{Restart, STABILITY_WINDOW, STREAK_GAP, backoff_for};
+use crate::spoken;
 use crate::state::State;
 use std::time::Duration;
 
@@ -84,7 +84,7 @@ impl Table {
         s.view.last_error = format!(
             "{text}; restarting ({attempt}/{}) in {}",
             r.max_retries,
-            go_duration(delay)
+            spoken::duration(delay)
         );
         AfterExit::Restart {
             delay,
@@ -148,7 +148,7 @@ impl Table {
         };
         Some(format!(
             "{name} {failed}; the next try is in {} (`doze restart {name}` tries now): {first}",
-            go_duration(round_up(wait))
+            spoken::duration(round_up(wait))
         ))
     }
 

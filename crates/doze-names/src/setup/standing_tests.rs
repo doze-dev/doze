@@ -3,6 +3,7 @@
 //! twice.
 
 use super::*;
+use crate::here::home_in;
 use crate::setup::{Daemon, Os, Paths, Setup, fake};
 use std::cmp::Ordering;
 

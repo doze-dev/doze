@@ -158,7 +158,7 @@ fn an_edit_to_a_stack_wide_setting_changes_its_print() {
         ("stack", BASE.replace("stack = \"s\"", "stack = \"t\"")),
         ("home", top("home = \"elsewhere\"\ndata_dir = \"d\"")),
         ("data_dir", top("data_dir = \"d\"")),
-        ("defaults", BASE.replace("names = true", "names = false")),
+        ("names", BASE.replace("names = true", "names = false")),
         ("defaults", with(DEFAULTS, "sleep = \"9m\"")),
         ("defaults", with(DEFAULTS, "log_size = \"3MB\"")),
         ("defaults", with(DEFAULTS, "log_runs = 3")),

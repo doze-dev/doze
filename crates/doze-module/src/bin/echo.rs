@@ -53,7 +53,7 @@ impl Module for Echo {
             default_port: 7000,
             supervised: side::supervised(),
             backend_socket: Some("echo.sock".into()),
-            example: "echo \"e\" {\n  version = \"2\"\n}\n".into(),
+            example: "module echo \"e\" {\n  version = \"2\"\n}\n".into(),
             console: Some(blocks::console()),
             // The engine's own build has a client: `doze connect` runs it there, at doze's address for the instance.
             client: Some(doze_module::proto::msg::hello::ClientCommand {

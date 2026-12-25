@@ -2,7 +2,7 @@
 
 #![allow(dead_code, unreachable_pub)]
 
-use doze_config::model::{Command, Config, Instance, ModuleBody, Probe, Sleep, Spec};
+use doze_config::model::{Command, Config, Instance, ModuleBody, Probe, Sleep, Spec, Unnamed};
 use doze_config::modules::{ModuleInfo, Modules};
 use doze_config::{Host, Kind};
 use doze_hcl::Value;
@@ -10,6 +10,16 @@ use doze_hcl::types::Type;
 use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// What a machine that was set up for names, or not, answers with that `DOZE_ZONE`: doze-names' rule.
+pub fn unnamed(zone: Option<&str>, set_up: bool) -> Option<Unnamed> {
+    use doze_names::here::{Lead, Switch};
+    match Lead::decided(Switch::of(zone), || set_up) {
+        Lead::Here => None,
+        Lead::SwitchedOff => Some(Unnamed::SwitchedOff),
+        Lead::NotSetUp => Some(Unnamed::NotSetUp),
+    }
+}
 
 /// The oracle's machine: only `PATH` and `HOME` are set.
 pub struct OracleHost {
@@ -40,6 +50,13 @@ impl Host for OracleHost {
     }
     fn route_domain(&self, host: &str) -> String {
         doze_names::domains::route_domain(host)
+    }
+    fn unnamed(&self, _home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        unnamed(zone, true)
+    }
+    /// Go had them off until a doze.hcl asked (difference 21 in `differences.rs`).
+    fn names_by_default(&self) -> bool {
+        false
     }
     fn check_certificate(&self, _cert: &Path, _key: &Path, _domain: &str) -> Result<(), String> {
         Ok(())
@@ -269,4 +286,42 @@ pub fn normalize(v: Json) -> Json {
 
 pub fn kind_str(k: Kind) -> &'static str {
     k.as_str()
+}
+
+/// Go's answers with each place said our way: `x.hcl:1,6-16` and `x.hcl:1,6-2,3` are `x.hcl:1:6` here, the form an
+/// error's own place has and an editor opens (difference 20 in doze-config's `differences.rs`).
+pub fn our_places(text: &str) -> String {
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let mut parts = text.split(".hcl:");
+    let mut out = parts.next().unwrap_or("").to_owned();
+    for p in parts {
+        out.push_str(".hcl:");
+        let line = digits(p);
+        let rest = p.get(line..).unwrap_or("");
+        let column = rest.strip_prefix(',').map_or(0, digits);
+        let to = rest.get(1 + column..).and_then(|r| r.strip_prefix('-'));
+        let Some(to) = to.filter(|_| line > 0 && column > 0) else {
+            out.push_str(p);
+            continue;
+        };
+        let mut left = to.get(digits(to)..).unwrap_or("");
+        if let Some(l) = left.strip_prefix(',').filter(|l| digits(l) > 0) {
+            left = l.get(digits(l)..).unwrap_or("");
+        }
+        out.push_str(&format!("{}:{}{left}", &p[..line], &rest[1..=column]));
+    }
+    out
+}
+
+/// Go's two refusals that said to turn names on, as doze says them: they are on unless doze.hcl turns them off
+/// (difference 21). `text` is a line of JSON.
+pub fn our_names(text: &str) -> String {
+    text.replace(
+        "a unique port (or `defaults { names = true }` to share ports by name)",
+        "a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
+    )
+    .replace(
+        "which need names on: add `names = true` to the defaults block",
+        "which need names: take `names = false` out of the defaults block",
+    )
 }

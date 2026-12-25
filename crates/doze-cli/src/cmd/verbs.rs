@@ -25,21 +25,28 @@ use doze_control::{Connection, Snapshot, Verb};
 use std::time::{Duration, Instant};
 
 /// `doze wake [name…]`: starts each with what it needs, needs first (Go `bootClosure`), and waits until each is
-/// ready. With no name, every service doze.hcl does not turn off.
+/// ready. With no name, every service doze.hcl does not turn off, and no task that is run by hand.
 pub(crate) fn wake(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     let asked = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &asked)?;
     let snap = looked.snap.clone();
-    let targets = stack::targets(&snap, &asked)?;
+    let by_hand = if asked.is_empty() {
+        by_hand(&looked)
+    } else {
+        Vec::new()
+    };
+    let mut targets = stack::targets(&snap, &asked)?;
+    targets.retain(|n| !by_hand.contains(n));
     if targets.is_empty() {
         return Err(Diagnostic::new(
             ids::NOTHING_TO_DO,
             "nothing to wake: the stack declares no services",
         )
-        .fix("doze add <module>"));
+        .fix(stack::ADD_ONE));
     }
     let closure: Vec<String> = dry::wake_order(&snap, &targets)
         .into_iter()
+        .filter(|n| !by_hand.iter().any(|b| b == n))
         .map(str::to_owned)
         .collect();
     if a.dry.dry_run {
@@ -56,6 +63,19 @@ pub(crate) fn wake(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     timed(ctx, mode, (&stack, &ask), Verb::Wake, &closure, &|_| {
         ("awake", "awake")
     })
+}
+
+/// The tasks that only a person runs, by `doze task`: everything does not mean them, as for `up`. What a running daemon
+/// says of a task does not tell them apart, so doze.hcl does; one that no longer reads leaves every task out, for a task
+/// may be the one that empties the database.
+fn by_hand(looked: &Looked) -> Vec<String> {
+    match looked.stack.loader.shape(&looked.stack.project) {
+        Ok(cfg) => crate::cmd::remember::by_hand(&cfg),
+        Err(_) => stack::declared(&looked.snap)
+            .filter(|v| v.kind == "task")
+            .map(|v| v.name.clone())
+            .collect(),
+    }
 }
 
 /// `doze restart <name…>`.

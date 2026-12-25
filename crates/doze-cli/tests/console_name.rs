@@ -107,7 +107,7 @@ fn up(test: &str, names: bool, blocks: &str) -> Stack {
         .env("DOZE_ZONE_RESOLVER", format!("127.0.0.1:{}", free_tcp()))
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{}", s.front))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", free_tcp()))
-        .env_remove("DOZE_ZONE")
+        .env("DOZE_ZONE", "on")
         .stderr(std::fs::File::create(s.root.join("daemon.log")).unwrap())
         .spawn()
         .unwrap();
@@ -156,7 +156,7 @@ impl Stack {
             .args(["--json", "status"])
             .current_dir(self.root.join("p"))
             .env("DOZE_HOME", self.root.join("h"))
-            .env_remove("DOZE_ZONE")
+            .env("DOZE_ZONE", "on")
             .output()
             .unwrap();
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();

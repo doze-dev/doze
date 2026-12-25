@@ -181,7 +181,7 @@ impl Drift {
             let said = (!read.is_empty()).then(|| format!(".env changed ({})", read.join(", ")));
             said.into_iter().collect()
         } else {
-            let settings = settings.map(|name| format!("{name} changed in doze.hcl"));
+            let settings = settings.map(setting_reason);
             self.blocks_reason().into_iter().chain(settings).collect()
         };
         all.extend(pins);
@@ -321,6 +321,14 @@ impl Drift {
             p.dim(" restarts it to apply this (data is kept)")
         ));
         out
+    }
+}
+
+/// Why a setting that differs takes a restart. Names are turned on by the machine's set-up as well as in doze.hcl.
+fn setting_reason(name: &str) -> String {
+    match name {
+        "names" => ".doze names were turned on or off".to_owned(),
+        name => format!("{name} changed in doze.hcl"),
     }
 }
 

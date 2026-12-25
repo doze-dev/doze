@@ -1,8 +1,8 @@
-# add: the port of a new block. One that another block has is moved on this machine (host_port), not in the
-# container; `--port` is kept as typed. A module's block that names no port holds its usual one, and a second block of
-# that module is moved from it.
+# add with `names = false`: the port of a new block. One that another block has is moved on this machine (host_port),
+# not in the container; `--port` is kept as typed. A module's block that names no port holds its usual one, and a
+# second block of that module is moved from it.
 @ registry
-@ file project/doze.hcl stack = "shop"\n\ncontainer "cache" {\n  image = "valkey/valkey:9"\n  port  = 6379\n}\n\nmodule recorddb "db" {\n  version = 17\n}\n
+@ file project/doze.hcl stack = "shop"\n\ndefaults {\n  names = false\n}\n\ncontainer "cache" {\n  image = "valkey/valkey:9"\n  port  = 6379\n}\n\nmodule recorddb "db" {\n  version = 17\n}\n
 @ no-json
 
 $ doze add valkey --dry-run

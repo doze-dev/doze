@@ -63,6 +63,7 @@ pub struct Status {
 
 #[derive(Debug, Args)]
 pub struct Env {
+    /// Only these services' variables (none: every one's)
     #[arg(value_name = "service", add = clap_complete::ArgValueCandidates::new(crate::complete::services))]
     pub services: Vec<String>,
     /// KEY=value lines for a .env file

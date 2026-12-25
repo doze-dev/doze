@@ -233,8 +233,9 @@ const KEYS: [&[(&str, &str)]; 12] = [
         ("a z x", "in it: start, sleep, stop all"),
     ],
     &[
-        ("w", "wake the engine"),
-        ("Z", "sleep the engine (asks while containers run)"),
+        ("w r", "wake it, try again"),
+        ("Z", "sleep the engine"),
+        ("p", "a pull's layers"),
     ],
     &[
         ("1…8", "sort by column"),

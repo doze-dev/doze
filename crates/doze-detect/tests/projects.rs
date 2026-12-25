@@ -94,6 +94,9 @@ impl Host for Machine {
     fn route_domain(&self, host: &str) -> String {
         host.to_owned()
     }
+    fn unnamed(&self, _: &Path, _: Option<&str>) -> Option<doze_config::model::Unnamed> {
+        None
+    }
     fn check_certificate(&self, _: &Path, _: &Path, _: &str) -> Result<(), String> {
         Ok(())
     }

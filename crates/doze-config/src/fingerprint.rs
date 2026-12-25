@@ -104,6 +104,14 @@ impl Instance {
     }
 }
 
+fn without_names(d: &crate::model::Defaults) -> crate::model::Defaults {
+    crate::model::Defaults {
+        names: false,
+        unnamed: None,
+        ..d.clone()
+    }
+}
+
 impl Config {
     /// Every block's print, by name.
     pub fn block_fingerprints(&self) -> BTreeMap<String, BlockPrint> {
@@ -150,13 +158,16 @@ impl Config {
             // Where the file is, as the reader spells it: another folder is another stack.
             path: _,
             dir: _,
+            places: _,
         } = self;
         [
             ("listen", format!("{listen:?}")),
             ("home", format!("{home:?}")),
             ("data_dir", format!("{data_dir:?}")),
             ("stack", format!("{stack_name:?}")),
-            ("defaults", format!("{defaults:?}")),
+            ("defaults", format!("{:?}", without_names(defaults))),
+            // Not only doze.hcl decides them: the machine's setup does too.
+            ("names", format!("{:?}", defaults.names)),
             ("tls", format!("{tls:?}")),
         ]
         .into_iter()

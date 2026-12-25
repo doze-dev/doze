@@ -141,7 +141,8 @@ pub const ENV_INGRESS: &str = "DOZE_ZONE_INGRESS";
 pub const ENV_INGRESS_TLS: &str = "DOZE_ZONE_INGRESS_TLS";
 /// The shared doze home, as doze core names it.
 pub const ENV_HOME: &str = "DOZE_HOME";
-/// Turns the zone off for every doze program at once: `DOZE_ZONE=off` (or 0, false, no).
+/// Turns the zone off for every doze program at once: `DOZE_ZONE=off` (or 0, false, no). A stack takes `on` (or 1, true,
+/// yes) for "this machine leads the names here", and does not look for itself ([`here`]).
 pub const ENV_ZONE: &str = "DOZE_ZONE";
 
 /// Which tier a name is in.
@@ -263,6 +264,9 @@ pub const ROUTES_FILE: &str = "routes.json";
 /// macOS's per-domain resolver folder, where setup writes the zone's route.
 pub const MAC_RESOLVER_DIR: &str = "/etc/resolver";
 
+/// macOS: the network daemon's launchd job, which says whose names it serves.
+pub const MAC_NETD_JOB: &str = "/Library/LaunchDaemons/dev.doze.netd.plist";
+
 /// Where names' machine state lives, for a watcher that asks doctor again when it changes (the app): the names and
 /// routes files under the doze home, the authority's folder, and on macOS the resolver folder. Files and folders.
 pub fn machine_spots(home: &std::path::Path) -> Vec<PathBuf> {
@@ -279,18 +283,13 @@ pub fn machine_spots(home: &std::path::Path) -> Vec<PathBuf> {
 
 /// Whether the zone has been switched off with [`ENV_ZONE`].
 pub fn disabled() -> bool {
-    disabled_by(std::env::var(ENV_ZONE).ok().as_deref())
+    here::Switch::here() == here::Switch::Off
 }
 
 /// Whether a [`ENV_ZONE`] value switches the zone off (`off`, `0`, `false`, `no`; Go `names.Disabled`): for a caller
 /// that was handed the environment rather than reading its own (doctor).
 pub fn disabled_by(value: Option<&str>) -> bool {
-    value.is_some_and(|v| {
-        matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "off" | "0" | "false" | "no"
-        )
-    })
+    here::Switch::of(value) == here::Switch::Off
 }
 
 /// Whether the zone is where the machine has it, whatever the environment says.

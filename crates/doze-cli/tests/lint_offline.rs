@@ -34,7 +34,7 @@ fn writes_nothing(tag: &str, args: &[&str]) {
         .current_dir(&project)
         .env("DOZE_HOME", &home)
         .env(doze_fetch::registry::OVERRIDE_VAR, &registry)
-        .env_remove("DOZE_ZONE")
+        .env("DOZE_ZONE", "on")
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&out.stdout).into_owned();

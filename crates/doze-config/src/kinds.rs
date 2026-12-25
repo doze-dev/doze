@@ -159,6 +159,41 @@ pub fn check_old_forms(files: &Files) -> Result<()> {
     Ok(())
 }
 
+/// Words other tools have a block or a section for, and how a stack does the same: the advice an unknown block with a name
+/// gets otherwise, to put `module` in front of it, would lead nowhere.
+const ELSEWHERE: [(&[&str], &str); 6] = [
+    (
+        &["include", "import", "extends"],
+        "nothing to include: doze reads every *.doze.hcl file beside doze.hcl by itself. Put the blocks in one of those, and delete this one",
+    ),
+    (
+        &["profile", "profiles", "environment", "workspace"],
+        "a stack has no profiles: set `enabled` on a block from a variable (`--var name=value`), or start a part of the stack by name (`doze up web`)",
+    ),
+    (
+        &["network", "networks"],
+        "the blocks of a stack reach each other already: write container.db.address, or module.events.url, where a block needs another's address",
+    ),
+    (
+        &["volume", "volumes", "mount"],
+        "it goes inside the container it is for: container \"db\" { volume \"data\" { path = \"/var/lib/data\" } }",
+    ),
+    (
+        &["resource", "provider", "data", "terraform"],
+        "doze runs a stack on this machine and makes nothing in a cloud: a topic, a queue or a bucket goes inside its module's block (doze modules docs aws)",
+    ),
+    (
+        &["database", "image", "build", "compose"],
+        "a program that comes as an image is a container block: container \"db\" { image = \"postgres:18\" }; `doze add postgres` writes the whole of one",
+    ),
+];
+
+/// What a stack does in place of another tool's block `ty`.
+fn elsewhere(ty: &str) -> Option<&'static str> {
+    let known = ELSEWHERE.iter().find(|(words, _)| words.contains(&ty));
+    known.map(|(_, how)| *how)
+}
+
 fn old_block(files: &Files, def: &At, ty: &str, labels: &[String]) -> Error {
     let label = labels.last().map_or("<name>", String::as_str);
     let q = go_quote(label);
@@ -192,6 +227,8 @@ fn old_block(files: &Files, def: &At, ty: &str, labels: &[String]) -> Error {
                 "write: app {q} {{ … }}, with `run` in place of `command` and `dir` in place of `cwd`"
             ),
         )
+    } else if let Some(how) = elsewhere(ty) {
+        (format!("doze has no `{ty}` block"), how.to_owned())
     } else if let Some(kw) = near_keyword(ty) {
         (
             format!("unknown block {}", go_quote(ty)),

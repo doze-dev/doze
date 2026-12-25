@@ -74,15 +74,15 @@ fn domains_on_a_service_are_said_to_be_for_apps() {
 }
 
 #[test]
-fn domains_without_names_say_how_to_turn_them_on() {
+fn domains_with_names_off_say_what_to_take_out() {
     let src = "app \"web\" {\n  run = \"x\"\n  port = 8080\n  domains = [\"dev.acme.com\"]\n}\n";
     let e = load_one("names-off", src).unwrap_err();
     assert_eq!(
         e.text,
-        "\"web\" declares domains, which need names on: add `names = true` to the defaults block"
+        "\"web\" declares domains, which need names: take `names = false` out of the defaults block"
     );
     assert_eq!(
         e.fix.as_deref(),
-        Some("add `names = true` to the defaults block in doze.hcl, then: doze lint")
+        Some("take `names = false` out of the defaults block in doze.hcl, then: doze lint")
     );
 }

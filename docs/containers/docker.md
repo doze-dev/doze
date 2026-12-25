@@ -26,7 +26,8 @@ succeed. `dzc doctor --docker` prints the same table.
 | docker pause, commit, export, update, events, system df | ◐ not checked | served; not each checked against a real client |
 | Network drivers other than bridge (overlay, macvlan) | ✗ refused | only bridge networks are built |
 | Custom seccomp profiles, host devices | ✗ refused | refused |
-| Insecure registries, certs.d, client certificates | ✗ refused | a private CA goes in this machine's trust store; plain HTTP only to localhost |
+| Registries on plain HTTP, or with a certificate that does not check out | ● works | once named: `settings insecure host:port`; localhost needs no naming |
+| certs.d, client certificates for a registry | ✗ refused | a private CA goes in this machine's trust store instead |
 | Swarm, services, secrets, configs, plugins, image search | ✗ refused | not served: refused in words |
 
 What was checked, and how, is in doze-containers' `docs/port/containers/STATUS.md`.

@@ -136,7 +136,9 @@ pub async fn assemble(
                 fronted_one(i, catalog.as_ref(), supervised.contains(&i.name), &run_dir)
             })
             .collect();
-        let (grants, bound, unreachable) = bind_all(&zone, &fronted, &run_dir)?;
+        let (grants, bound, unreachable) = bind_all(&zone, &fronted, &run_dir, |name| {
+            names_would_help(&cfg, name)
+        })?;
         zone.record_domains(&app_domains(&cfg));
         let placed = as_bound(&grants, &bound);
         let stack = stack(&cfg, &catalog, &placed, &joins);
@@ -205,8 +207,24 @@ type Binds = (
     Vec<(String, String)>,
 );
 
-/// Grants and binds every fronted instance of the plan (see [`Binds`]).
-fn bind_all(zone: &Zone, fronted: &[Fronted], run_dir: &Path) -> Result<Binds, String> {
+/// What to add to a port that is taken on 127.0.0.1, when `name` is there only because this machine has no names.
+fn names_would_help(cfg: &doze_config::Config, name: &str) -> &'static str {
+    let missing = cfg.defaults.unnamed == Some(doze_config::model::Unnamed::NotSetUp);
+    match cfg.instance(name) {
+        Some(i) if missing && !doze_config::ports::holds_own_port(i) => {
+            ". With .doze names it has an address of its own, and no other program is in its way: doze dns-setup"
+        }
+        _ => "",
+    }
+}
+
+/// Grants and binds every fronted instance of the plan (see [`Binds`]); `help` is what to add to a port that is taken.
+fn bind_all(
+    zone: &Zone,
+    fronted: &[Fronted],
+    run_dir: &Path,
+    help: impl Fn(&str) -> &'static str,
+) -> Result<Binds, String> {
     let plan = zone.plan(fronted)?;
     let mut grants = BTreeMap::new();
     let mut bound = BTreeMap::new();
@@ -221,8 +239,13 @@ fn bind_all(zone: &Zone, fronted: &[Fronted], run_dir: &Path) -> Result<Binds, S
             // Go refused to start the stack. The rest of it runs here; this instance is failed with the reason (which
             // names the address), and every wake of it fails with that, so `status` and `up` say so.
             Err(e) => {
-                eprintln_daemon(&e.to_string());
-                unreachable.push((f.name.clone(), e.to_string()));
+                let more = match &e {
+                    BindError::Busy(_) => help(&f.name),
+                    _ => "",
+                };
+                let said = format!("{e}{more}");
+                eprintln_daemon(&said);
+                unreachable.push((f.name.clone(), said));
             }
         }
     }
@@ -535,6 +558,7 @@ fn refuse_if_running(run: &RunDir) -> Result<(), String> {
 
 #[path = "entry_load.rs"]
 mod load;
+pub use load::unnamed;
 pub(crate) use load::{host_has_names, load, parse_block, with_options};
 
 #[cfg(debug_assertions)]
@@ -565,6 +589,7 @@ pub(crate) use labels::{
 mod tests {
     use super::info_of;
     use doze_config::model::Output;
+    use doze_config::model::Unnamed;
 
     fn run_dir(tag: &str) -> (std::path::PathBuf, super::RunDir) {
         let dir = std::env::temp_dir().join(format!("dzd-lock-{tag}-{}", std::process::id()));
@@ -651,6 +676,76 @@ mod tests {
         let served = daemon.is_ok_and(|d| super::serve(&d, &run).is_ok());
         assert!(!served);
         assert!(run.pid_file().exists(), "it reads as stopped in order");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `name`, at `port` of 127.0.0.1.
+    fn fronted(name: &str, port: u16) -> super::Fronted {
+        super::Fronted {
+            name: name.into(),
+            decl: doze_bind::Decl {
+                name: name.into(),
+                port: Some(port),
+                routes: false,
+                listeners: vec![doze_module_proto::msg::instance::Listener {
+                    name: doze_module_proto::network::MAIN.into(),
+                    tcp: true,
+                    ..Default::default()
+                }],
+                default_port: 0,
+                page: None,
+            },
+            app: true,
+            localhost: None,
+            domains: Vec::new(),
+            cert: String::new(),
+            key: String::new(),
+            main_backend: doze_module_proto::msg::instance::Address::Tcp(String::new()),
+        }
+    }
+
+    /// Another program has the port of each on 127.0.0.1. On a machine without names a database is there for want of a name, and
+    /// is told so; an app is there because its doze.hcl says so, and so is every block with `names = false`.
+    #[test]
+    fn a_port_that_is_taken_is_said_with_names_where_they_would_help() {
+        let held = [(); 2].map(|()| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+        let [db, api] = held.each_ref().map(|l| l.local_addr().unwrap().port());
+        let (dir, _) = run_dir("busy");
+        let block = |name: &str, port: u16| doze_config::Instance {
+            name: name.into(),
+            enabled: true,
+            port,
+            spec: match name {
+                "db" => doze_config::model::Spec::Container(Default::default()),
+                _ => doze_config::model::Spec::Command(Default::default()),
+            },
+            ..doze_config::Instance::default()
+        };
+        let mut cfg = doze_config::Config {
+            instances: vec![block("db", db), block("api", api)],
+            ..doze_config::Config::default()
+        };
+        cfg.data_dir = dir.display().to_string();
+        cfg.home = dir.display().to_string();
+        let said = |cfg: &doze_config::Config| {
+            let zone = super::Zone::for_config(cfg).unwrap();
+            let fronted: Vec<_> = cfg
+                .instances
+                .iter()
+                .map(|i| fronted(&i.name, i.port))
+                .collect();
+            let help = |name: &str| super::names_would_help(cfg, name);
+            let (_, _, failed) = super::bind_all(&zone, &fronted, &dir.join("run"), help).unwrap();
+            failed
+                .into_iter()
+                .map(|(name, why)| (name, why.contains("doze dns-setup")))
+                .collect::<Vec<_>>()
+        };
+        for (unnamed, db) in [(Unnamed::NotSetUp, true), (Unnamed::SwitchedOff, false)] {
+            cfg.defaults.unnamed = Some(unnamed);
+            let want = [("db".to_owned(), db), ("api".to_owned(), false)];
+            assert_eq!(said(&cfg), want, "{unnamed:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

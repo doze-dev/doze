@@ -450,7 +450,7 @@ database first; "sleep catalog's needs" puts to sleep a container only a sleepin
 
 ## 4. Names and addresses
 
-- From the host: the front door fronts `port` like an app's, so with `defaults { names = true }` the container is
+- From the host: the front door fronts `port` like an app's, so with names the container is
   `search.market.doze:7700` (its own address, the stack's certificate), otherwise `127.0.0.1:7700`. This is the
   stack's claim path (`doze-bind`, `names.rs`, `front.rs`), the one every instance uses; nothing new in doze-names.
 - Every connection goes through the front door (wakes, counts as a holder), so there is no per-stack network:

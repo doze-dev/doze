@@ -74,7 +74,7 @@ fn normalize(text: &str, sb: &Sandbox) -> String {
         .replace(" s on this machine", " s on this Mac")
         .replace("not installed on this machine", "not installed on this Mac")
         .replace("every tool on this machine", "every tool on this Mac")
-        // A Mac says where the engine's program comes from (it has no install command): one text for both.
+        // A Mac says where the engine's program comes from (its install has nothing to install without it): one text for both.
         .replace(MAC_PROGRAM, "")
         .replace(LINUX_HAS_NO_VM, "")
         .replace("\x1b[", "⟨")

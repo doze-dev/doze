@@ -189,7 +189,7 @@ fn only_a_fronted_app_may_sleep() {
     let err = ProcessSpec::new(["x"], &d).check_block(ten).unwrap_err();
     assert_eq!(
         err,
-        "sleep = \"10m0s\" needs doze to hold the app's port, so that a connection can wake it: declare a `port`, and do not set `direct`"
+        "sleep = \"10m\" needs doze to hold the app's port, so that a connection can wake it: declare a `port`, and do not set `direct`"
     );
     let mut direct = ProcessSpec::new(["x"], &d).port(8080);
     direct.direct = true;
@@ -287,4 +287,24 @@ fn a_blocks_own_path_wins_over_the_login_shells() {
     with_extra(&mut env, &extra);
     assert_eq!(env["PATH"], "/my/bin");
     assert_eq!(env["PROTO_HOME"], "/Users/p/.proto");
+}
+
+#[test]
+fn what_stays_up_says_which_of_the_three_reasons_it_is() {
+    let of = |port: Option<u16>, direct: bool, sleep: Sleep| {
+        let mut spec = ProcessSpec::new(["x"], "/");
+        spec.port = port;
+        spec.direct = direct;
+        let (always_on, _) = idle_policy(true, spec.proxied(), sleep);
+        let i = crate::Instance {
+            always_on,
+            ..Default::default()
+        };
+        stays(&i, &crate::Service::process("x", spec).sleep(sleep))
+    };
+    assert_eq!(of(Some(80), false, Sleep::Never), Some(Stays::Told));
+    assert_eq!(of(None, false, Sleep::Never), Some(Stays::Told));
+    assert_eq!(of(None, false, Sleep::Default), Some(Stays::NoPort));
+    assert_eq!(of(Some(80), true, Sleep::Default), Some(Stays::OwnPort));
+    assert_eq!(of(Some(80), false, Sleep::Default), None);
 }
