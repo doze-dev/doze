@@ -1,7 +1,7 @@
 //! The real `doze` binary, as a person and as a script meet it: on a pseudo-terminal (colour, and no update line for
 //! this development build) and in a pipe (no colour), and how long the read commands take. No network: the doze home
-//! holds a fresh valkey index (signed with the fixture's throwaway key, which this debug binary is told to trust
-//! through DOZE_TEST_REGISTRY_KEY) and the real valkey docs, so nothing has a reason to go out.
+//! holds a fresh kafka index (signed with the fixture's throwaway key, which this debug binary is told to trust
+//! through DOZE_TEST_REGISTRY_KEY) and the real kafka docs, so nothing has a reason to go out.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,34 +19,34 @@ use std::time::{Duration, Instant};
 
 const DOZE: &str = env!("CARGO_BIN_EXE_doze");
 
-/// A sandbox whose home knows doze 9.9.9 is out (checked just now, so no check starts), with a valkey 0.2.1 index
-/// signed with the fixture key, the real valkey docs, and a project pinning valkey 0.2.1.
+/// A sandbox whose home knows doze 9.9.9 is out (checked just now, so no check starts), with a kafka 0.2.1 index
+/// signed with the fixture key, the real kafka docs, and a project pinning kafka 0.2.1.
 fn sandbox(tag: &str) -> Sandbox {
     let sb = Sandbox::new(tag);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let state = serde_json::json!({"checked_at": now, "latest": {"version": "9.9.9", "news": ["valkey sleeps with a snapshot"], "security": false}});
+    let state = serde_json::json!({"checked_at": now, "latest": {"version": "9.9.9", "news": ["a stack sleeps as one"], "security": false}});
     std::fs::write(sb.home().join("update.json"), state.to_string()).unwrap();
     let real =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/real/doze/valkey");
-    let cache = sb.home().join("registry/doze/valkey");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/real/doze/kafka");
+    let cache = sb.home().join("registry/doze/kafka");
     std::fs::create_dir_all(&cache).unwrap();
     std::fs::copy(real.join("meta.yaml"), cache.join("meta.yaml")).unwrap();
     std::fs::write(
         cache.join("index.yaml"),
-        fixture::index_text(&fixture::index_for("valkey", &[("0.2.1", 1, "")])),
+        fixture::index_text(&fixture::index_for("kafka", &[("0.2.1", 1, "")])),
     )
     .unwrap();
     std::fs::write(
         sb.project().join("doze.hcl"),
-        "valkey \"cache\" { version = 9 }\n",
+        "kafka \"events\" { version = 4 }\n",
     )
     .unwrap();
     std::fs::write(
         sb.project().join("doze.lock"),
-        "modules:\n    doze/valkey:\n        version: 0.2.1\n        protocol: 1\n",
+        "modules:\n    doze/kafka:\n        version: 0.2.1\n        protocol: 1\n",
     )
     .unwrap();
     sb
@@ -166,7 +166,7 @@ fn read_commands_answer_within_the_budget() {
     // run times `version` alone. Put the registry commands back here once the Rust modules publish and a real signed
     // index can be a fixture again.
     let registry: &[&[&str]] = if cfg!(debug_assertions) {
-        &[&["modules", "docs", "valkey"], &["modules"]]
+        &[&["modules", "docs", "kafka"], &["modules"]]
     } else {
         &[]
     };
@@ -249,7 +249,7 @@ fn idle_process(sb: &Sandbox) -> Command {
 #[test]
 fn release_ignores_the_test_key() {
     let sb = sandbox("release-key");
-    let out = doze(&sb, &["modules", "docs", "valkey"])
+    let out = doze(&sb, &["modules", "docs", "kafka"])
         .stdin(Stdio::null())
         .output()
         .unwrap();

@@ -47,6 +47,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, args: &Docs, notices: &mut Not
         )
         .fix("a module is named like kafka, or namespace/module"));
     };
+    // Also when this machine still has the docs of the module it was.
+    if let Some(d) = fetch::a_container_now(src.name()) {
+        return Err(d);
+    }
     if args.web {
         let url = web_url(&src);
         return match ctx.host.open_url(&url) {

@@ -203,6 +203,18 @@ fn unreachable(src: &Source, why: &FetchError) -> Diagnostic {
     .fix("check the network and run it again · doze doctor checks the registry")
 }
 
+/// What is said of a module type that doze once had and that now runs as a container.
+pub(crate) fn a_container_now(ty: &str) -> Option<Diagnostic> {
+    let what = doze_config::kinds::added_as(ty)?;
+    Some(
+        Diagnostic::new(
+            ids::NO_SUCH_MODULE,
+            format!("doze has no {ty} module: {what} runs as a container"),
+        )
+        .fix(format!("doze add {what}")),
+    )
+}
+
 /// "No module called X", with the nearest name the registry (or this machine) knows.
 fn no_such_module(ctx: &Ctx<'_>, src: &Source) -> Diagnostic {
     let mut known = Cache::new(&ctx.home).modules(src.ns());

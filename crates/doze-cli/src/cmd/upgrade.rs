@@ -138,6 +138,9 @@ fn chosen(
                 .find(|(t, _)| t == n)
                 .cloned()
                 .ok_or_else(|| {
+                    if let Some(d) = super::fetch::a_container_now(n) {
+                        return d;
+                    }
                     let d = Diagnostic::new(
                         ids::NO_SUCH_SERVICE,
                         format!("doze.hcl declares no {n} module"),
@@ -145,6 +148,9 @@ fn chosen(
                     match crate::suggest::nearest(n, &types) {
                         Some(near) => {
                             d.fix(format!("did you mean {near}? doze modules upgrade {near}"))
+                        }
+                        None if types.is_empty() => {
+                            d.fix("it declares no module at all: doze add kafka adds one")
                         }
                         None => d.fix(format!(
                             "the modules doze.hcl declares: {}",

@@ -131,13 +131,22 @@ pub(crate) fn find(ctx: &Ctx<'_>, mode: &Mode) -> Result<Project, Diagnostic> {
     })
 }
 
-/// The project's lock: empty when there is none, a pointed error when it cannot be read.
+/// The pins of `lock` that are of use: a module that is a container now stays in a doze.lock written before, and there
+/// is nothing to look up, verify or upgrade for it.
+pub(crate) fn in_use(mut lock: Lock) -> Lock {
+    lock.modules.retain(|source, _| {
+        Source::parse(source).is_none_or(|s| doze_config::kinds::added_as(s.name()).is_none())
+    });
+    lock
+}
+
+/// The project's lock, with the pins [`in_use`]: empty when there is none, a pointed error when it cannot be read.
 pub(crate) fn read_lock(p: &Project) -> Result<Lock, Diagnostic> {
     let path = p.lock();
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(Lock::default());
     };
-    lock::parse(&text).map_err(|e| {
+    lock::parse(&text).map(in_use).map_err(|e| {
         let d = Diagnostic::new(
             ids::LOCK_UNREADABLE,
             format!("doze.lock can't be read: {}", e.message),

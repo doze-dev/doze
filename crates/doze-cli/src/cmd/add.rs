@@ -202,12 +202,8 @@ fn block(
     if in_container && kind.contains(['/', ':', '@']) {
         return Ok(container::image(ed, &a.what, a, config));
     }
-    if let Some(what) = doze_config::kinds::added_as(kind).filter(|_| a.run_as.is_none()) {
-        return Err(Diagnostic::new(
-            ids::NO_SUCH_MODULE,
-            format!("doze has no {kind} module: {what} runs as a container"),
-        )
-        .fix(format!("doze add {what}")));
+    if let Some(d) = super::fetch::a_container_now(kind).filter(|_| a.run_as.is_none()) {
+        return Err(d);
     }
     match lookup(ctx, kind, a.run_as.is_some())? {
         Some(_) if a.run_as.is_some() => Err(Diagnostic::new(
