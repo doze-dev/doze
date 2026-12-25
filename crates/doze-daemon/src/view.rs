@@ -260,6 +260,7 @@ fn holder_view(h: &Holder) -> HolderView {
         Holder::Dependant(n) => (n.clone(), 0),
         Holder::Pin => (String::new(), 0),
         Holder::Connections(c) => (String::new(), i64::from(*c)),
+        Holder::Session(by) => (by.clone(), 0),
     };
     HolderView {
         kind: h.kind().into(),

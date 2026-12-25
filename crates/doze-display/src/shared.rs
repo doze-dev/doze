@@ -80,9 +80,12 @@ pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String 
             0 => "no connection right now".to_owned(),
             n => format!("{n} connection{}, all stacks", plural(u64::from(n))),
         },
-        Look::Dozing => {
-            crate::words::hint(v, snap, now).unwrap_or_else(|| "quiet; sleeps soon".to_owned())
-        }
+        Look::Dozing => match v.holders.iter().find_map(crate::note::session) {
+            Some(used) => used.to_owned(),
+            None => {
+                crate::words::hint(v, snap, now).unwrap_or_else(|| "quiet; sleeps soon".to_owned())
+            }
+        },
         _ => "wakes on a connection".to_owned(),
     }
 }
@@ -119,6 +122,8 @@ mod tests {
         awake.holders = vec![Holder::Connections(12)];
         let mut dozing = db("idle");
         dozing.idle_since = Some(UNIX_EPOCH + Duration::from_secs(960));
+        let mut used = dozing.clone();
+        used.holders = vec![Holder::Session("a terminal is attached to it".into())];
         let mut off = db("reaped");
         off.disabled = true;
         let (mut one, mut two) = (db("booting"), db("active"));
@@ -133,6 +138,7 @@ mod tests {
         let table = [
             (awake, "awake · 12 connections, all stacks"),
             (dozing, "dozing · sleeps in 1:20"),
+            (used, "dozing · a terminal is attached to it"),
             (db("reaped"), "asleep · wakes on a connection"),
             (db("booting"), "waking · 5432 does not listen yet"),
             (one, "waiting · for market to stop its apps"),

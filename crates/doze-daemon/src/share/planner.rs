@@ -41,6 +41,10 @@ impl Planner for SharedPlanner {
         self.container.readiness()
     }
 
+    fn rest(&self) -> Option<&dyn doze_engine::rest::Rest> {
+        self.container.rest()
+    }
+
     fn structure(&self) -> Option<&dyn Structure> {
         self.container.structure()
     }

@@ -51,6 +51,11 @@ fn wire_instance() -> wire::InstanceView {
                 ..Default::default()
             },
             wire::HolderView {
+                kind: "session".into(),
+                name: "a terminal is attached to it".into(),
+                count: 0,
+            },
+            wire::HolderView {
                 kind: "lease".into(),
                 ..Default::default()
             },
@@ -155,6 +160,7 @@ fn an_instance_carries_every_field_the_words_read() {
             words::Holder::Dependant("web".into()),
             words::Holder::Connections(3),
             words::Holder::Pin,
+            words::Holder::Session("a terminal is attached to it".into()),
             words::Holder::Other,
         ],
         started_at: Some(t(2)),

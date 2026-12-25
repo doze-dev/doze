@@ -241,6 +241,12 @@ pub trait Planner: Send + Sync + Debug {
         None
     }
 
+    /// Who puts it to sleep when it has been idle for its time, when something outside this engine sees uses of it that this one does
+    /// not (the containers engine: a command run in a container). `None`: this engine stops it.
+    fn rest(&self) -> Option<&dyn crate::rest::Rest> {
+        None
+    }
+
     /// Its structural objects (roles, databases, queues), when its module manages any: what `sync` creates, updates
     /// and prunes (Go's `engine.Inventory` and `engine.Pruner`). `None`: it has none, and `sync` skips it.
     fn structure(&self) -> Option<&dyn Structure> {

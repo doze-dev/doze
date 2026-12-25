@@ -49,10 +49,21 @@ impl Engine {
     }
 
     /// One pass of the reaper: stops what has been idle for its time (decided under the lock, so a client that just
-    /// connected is never cut off). Returns what it stopped.
+    /// connected is never cut off). Where somebody else sees uses that this engine does not, they are asked first
+    /// ([`crate::rest`]). Returns what it stopped.
     pub async fn reap_once(&self) -> Vec<String> {
-        let fx = self.update(|c| c.m.reap(Now::current()));
-        let slept: Vec<String> = fx
+        let elsewhere = self.asked_elsewhere();
+        let is_asked = |name: &str| elsewhere.iter().any(|(n, _)| n == name);
+        let (fx, ask) = self.update(|c| c.m.reap_or_ask(&is_asked, Now::current()));
+        let asked: Vec<_> = ask
+            .into_iter()
+            .filter_map(|(name, run)| {
+                let (_, planner) = elsewhere.iter().find(|(n, _)| *n == name)?;
+                let answer = self.ask_to_rest(name.clone(), run, planner.clone());
+                Some((name, answer))
+            })
+            .collect();
+        let mut slept: Vec<String> = fx
             .iter()
             .filter_map(|f| match f {
                 crate::machine::Effect::StopUnit { name, .. } => Some(name.clone()),
@@ -61,6 +72,11 @@ impl Engine {
             .collect();
         for w in self.run(fx) {
             let _ = w.await;
+        }
+        for (name, answer) in asked {
+            if answer.await.unwrap_or(false) {
+                slept.push(name);
+            }
         }
         for name in &slept {
             tracing::info!("\"{name}\" went to sleep: nothing held it for its idle time");

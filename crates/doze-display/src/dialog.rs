@@ -124,6 +124,17 @@ pub fn held_sentence(v: &Instance) -> Vec<Span> {
     } else {
         " is running and needs it"
     };
+    let mut sessions = v.holders.iter().filter_map(crate::note::session);
+    if deps.is_empty()
+        && conns == 0
+        && let Some(by) = sessions.next()
+    {
+        return vec![
+            Span::plain("In use: "),
+            Span::strong(by.to_owned()),
+            Span::plain("."),
+        ];
+    }
     if deps.is_empty() {
         return vec![Span::strong(count), Span::plain(open)];
     }
@@ -234,6 +245,10 @@ mod tests {
             (
                 vec![Holder::Connections(1)],
                 "1 connection is open to it right now.",
+            ),
+            (
+                vec![Holder::Session("a command run in it has not ended".into())],
+                "In use: a command run in it has not ended.",
             ),
         ] {
             let v = Instance {

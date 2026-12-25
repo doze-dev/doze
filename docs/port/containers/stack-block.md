@@ -276,6 +276,12 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   containers sleep|stop` and the app read the engine again after the routed verb too (DZ0715), so an older daemon's
   wrong "done" is never shown as done. `doze __container` waits up to 120 s for an engine that went away to come back
   before it gives up on its container.
+- Idle is the stack's to say, unused is the engine's: when a container's idle time is up, the daemon asks the engine to
+  sleep it only if it is unused (`container.sleep` with `if_unused`). The engine refuses with `in-use` while a terminal,
+  a command or a connection of somebody's is open in it, by the rule of its own idle policy; a health check is no use. The
+  container then stays awake, `doze why` says what holds it, and the idle time starts again when that use has ended.
+  `doze sleep`, `down`, `stop` and `reset` do not ask. An engine before 0.1.11 does not know the field and puts it to
+  sleep.
 - Its output is passed on from a place in the engine's log, never from "now" (`container/output.rs`, `follow.rs`): a
   start's first lines, its ready line among them, are printed before anything can follow them. Each line of a start is
   passed on once, over an engine that restarts too, and none of an earlier start. The engine is asked for the newest

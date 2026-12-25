@@ -269,8 +269,8 @@ pub struct TaskView {
     pub why: String,
 }
 
-/// One reason an instance is awake (Go `HolderView`): a `dependant` (with `name`), a `pin`, or open client
-/// `connection`s (with `count`).
+/// One reason an instance is awake (Go `HolderView`): a `dependant` (with `name`), a `pin`, open client
+/// `connection`s (with `count`), or a `session` in its container (Rust daemon, additive: `name` says what uses it).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HolderView {

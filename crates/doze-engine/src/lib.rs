@@ -32,6 +32,7 @@ pub mod porttrap;
 pub mod process;
 pub mod ready;
 pub mod reaper;
+pub mod rest;
 pub mod restart;
 pub mod stack;
 pub mod state;

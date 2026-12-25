@@ -92,6 +92,8 @@ struct Slot {
     blocked: Option<String>,
     /// It runs, but was not ready in its time ([`Table::mark_late`]): what was missing, and whether it may sleep.
     late: Option<crate::ready::Late>,
+    /// What uses it that this engine does not see ([`Table::mark_used`]).
+    used: Option<String>,
     /// What each of its running processes with a health channel last reported, by process name (`health`).
     reports: BTreeMap<String, Vec<doze_module_proto::msg::health::Condition>>,
 }
@@ -376,11 +378,13 @@ impl Table {
 }
 
 /// When `s` sleeps if nothing changes: idle, unheld, unpinned, its own idle time (else `default`) after it went idle;
-/// one that is late not while it may be setting itself up ([`crate::ready::Late::setting_up`]).
+/// one that is late not while it may be setting itself up ([`crate::ready::Late::setting_up`]), and none while it is in
+/// use in a way this engine was told of ([`Table::mark_used`]).
 fn sleeps_at(s: &Slot, default: Option<Duration>) -> Option<Instant> {
     let own = s.view.idle_after.filter(|d| !d.is_zero());
     let limit = own.or(default).filter(|d| !d.is_zero())?;
-    if s.view.keep_awake || s.view.state != State::Idle || s.view.conns != 0 || late::held(s) {
+    let held = s.view.keep_awake || s.view.conns != 0 || late::held(s) || used::held(s);
+    if held || s.view.state != State::Idle {
         return None;
     }
     s.idle_since?.checked_add(limit)
@@ -397,6 +401,7 @@ fn clear_runtime(s: &mut Slot) {
     if s.late.take().is_some_and(|l| l.why == s.view.last_error) {
         s.view.last_error.clear();
     }
+    s.used = None;
     s.view.healthy = None;
     health::clear(s);
     s.view.restart_max = 0;
@@ -407,7 +412,7 @@ fn view_of(s: &Slot, now: Now) -> Instance {
     let mut v = s.view.clone();
     v.started_at = s.started.map(|t| now.wall_of(t));
     // One that is not to sleep has no idle time to count down.
-    let idle = s.idle_since.filter(|_| !late::held(s));
+    let idle = s.idle_since.filter(|_| !late::held(s) && !used::held(s));
     v.idle_since = idle.map(|t| now.wall_of(t));
     v.next_restart = s.next_restart.map(|t| now.wall_of(t));
     // Whatever else moved it (a stop says reaped), an instance nothing can reach is failed, and says why.
@@ -437,6 +442,9 @@ pub use health::Change;
 
 #[path = "lifecycle_late.rs"]
 mod late;
+
+#[path = "lifecycle_used.rs"]
+mod used;
 
 #[path = "lifecycle_fail.rs"]
 mod fail;

@@ -91,15 +91,19 @@ pub enum Holder {
     Pin,
     /// Client connections open to it through doze (dependants not counted).
     Connections(u32),
+    /// A use that doze does not see itself and was told of when it wanted to put it to sleep, in words: a command that
+    /// somebody runs in its container.
+    Session(String),
 }
 
 impl Holder {
-    /// Go's kind word: `dependant`, `pin`, `connection`.
+    /// Go's kind word: `dependant`, `pin`, `connection`; and `session`, which it did not have.
     pub fn kind(&self) -> &'static str {
         match self {
             Holder::Dependant(_) => "dependant",
             Holder::Pin => "pin",
             Holder::Connections(_) => "connection",
+            Holder::Session(_) => "session",
         }
     }
 }

@@ -68,6 +68,10 @@ pub(crate) mod reset_tests;
 #[cfg(all(test, unix))]
 mod reset_travel_tests;
 #[cfg(unix)]
+mod rest;
+#[cfg(all(test, unix))]
+mod rest_tests;
+#[cfg(unix)]
 pub mod run;
 #[cfg(not(unix))]
 #[path = "run_off.rs"]
@@ -196,6 +200,9 @@ pub struct ContainerPlanner {
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
     /// it is not): the one awake or asleep the stack says of it (`truth::shown`), and what is said of a late one.
     seen: Arc<watch::Sender<truth::Heard>>,
+    /// Moves each time a use of it in the engine may have ended (`rest.rs`).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    uses_ended: Arc<watch::Sender<u64>>,
     /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
     agreed: Arc<Mutex<Vec<String>>>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
@@ -219,6 +226,7 @@ impl ContainerPlanner {
             volumes: Arc::default(),
             first: first_start::FirstStart::of(cfg, &i.name),
             seen: Arc::new(watch::Sender::default()),
+            uses_ended: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
             says_within: SAYS_WITHIN,
         })
@@ -417,6 +425,11 @@ impl Planner for ContainerPlanner {
 
     #[cfg(unix)]
     fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {
+        Some(self)
+    }
+
+    #[cfg(unix)]
+    fn rest(&self) -> Option<&dyn doze_engine::rest::Rest> {
         Some(self)
     }
 
