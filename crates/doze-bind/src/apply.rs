@@ -71,8 +71,10 @@ pub struct BoundListener {
     /// Where UDP arrives, for a listener that carries it (doze.hcl `protocol = "udp"` or `"both"`).
     pub udp: Option<UdpSocket>,
     /// Where clients reach it: the name's address and the public port (the socket itself may be a private port of
-    /// the network daemon's interface, where addresses are translated).
+    /// the network daemon's interface, where addresses are translated, or one behind the front door's port).
     pub public: std::net::SocketAddr,
+    /// Where the front door sends what comes for its names (`doze_names::Lease::route`).
+    pub target: String,
     pub granted: Granted,
     _forwarding: Vec<Forwarding>,
 }
@@ -184,6 +186,7 @@ fn bind_loopback(
         };
         let granted = granted(i, l, backend(&i.name, l));
         let bl = BoundListener {
+            target: public.to_string(),
             public,
             socket,
             udp,
@@ -228,34 +231,15 @@ fn bind_named(
             listeners.insert(l.name.clone(), bind_udp(i, l, &lease, backend)?);
             continue;
         }
-        let opened = match lease.listen(l.port) {
-            // Shared address, a routed listener, its port taken: listen anywhere, the route still finds it.
-            Err(doze_names::Error::Io(e))
-                if at.is_some()
-                    && !l.routes.is_empty()
-                    && e.kind() == std::io::ErrorKind::AddrInUse =>
-            {
-                moved.push(format!(
-                    "{}: {} is taken; it is reached by its name only",
-                    l.name,
-                    i.addr(l)
-                ));
-                listening(lease.listen_any(), i.addr(l))?
-            }
-            r => listening(r, i.addr(l))?,
-        };
-        let public = opened.addr();
+        let (opened, public) = open(i, l, reg, &lease, at.is_some(), &mut moved)?;
+        let target = target(l, opened.addr());
         let (socket, forwarding) = opened.into_parts();
-        // The front door dials the name's address and public port, as every client does (Go's route was the public
-        // address too). Where addresses are translated the socket is on the network daemon's own address, which this
-        // machine routes into the daemon's tunnel, and the daemon only turns a name's address into a private port:
-        // a dial to the socket itself is dropped, and a request through the front door hangs.
-        let target = public.to_string();
         route(&lease, l, &target, leases, &mut held)?;
         let mut bl = BoundListener {
             socket: Some(socket),
             udp: None,
             public,
+            target,
             granted: granted(i, l, backend(&i.name, l)),
             _forwarding: forwarding.into_iter().collect(),
         };
@@ -274,6 +258,50 @@ fn bind_named(
         held,
         moved,
     })
+}
+
+/// Listens for `l` on its name, and says where clients reach it. `shared`: the address is not its own.
+fn open(
+    i: &InstancePlan,
+    l: &ListenerPlan,
+    reg: &Registry,
+    lease: &Lease,
+    shared: bool,
+    moved: &mut Vec<String>,
+) -> Result<(doze_names::listen::Listener, std::net::SocketAddr), Failed> {
+    // On the front door's port the name is answered by the front door, at every address that can be bound: it listens
+    // behind it, and a client that connects to the name's own port is brought here by the route.
+    if !l.routes.is_empty() && !lease.translated() && reg.front_door_takes(l.port) {
+        let opened = listening(lease.listen_any(), i.addr(l))?;
+        return Ok((opened, SocketAddrV4::new(lease.ip, l.port).into()));
+    }
+    let opened = match lease.listen(l.port) {
+        // Shared address, a routed listener, its port taken: listen anywhere, the route still finds it.
+        Err(doze_names::Error::Io(e))
+            if shared && !l.routes.is_empty() && e.kind() == std::io::ErrorKind::AddrInUse =>
+        {
+            moved.push(format!(
+                "{}: {} is taken; it is reached by its name only",
+                l.name,
+                i.addr(l)
+            ));
+            listening(lease.listen_any(), i.addr(l))?
+        }
+        r => listening(r, i.addr(l))?,
+    };
+    let public = opened.addr();
+    Ok((opened, public))
+}
+
+/// Where the front door dials `l`, which listens at `at`: the name's address and public port, as every client does (Go's
+/// route was the public address too). Where addresses are translated the socket is on the network daemon's own address,
+/// which this machine routes into the daemon's tunnel, and the daemon only turns a name's address into a private port: a
+/// dial to the socket itself is dropped, and a request through the front door hangs. What serves 443 speaks TLS.
+fn target(l: &ListenerPlan, at: std::net::SocketAddr) -> String {
+    match l.port {
+        443 => format!("{}{at}", doze_names::front::TLS_UNCHECKED),
+        _ => at.to_string(),
+    }
 }
 
 /// A listener's routes to `target`: on the name itself, or on a twin name claimed beside it (one held elsewhere is
@@ -319,6 +347,7 @@ fn bind_udp(
     let bl = BoundListener {
         socket: None,
         public: std::net::SocketAddr::V4(SocketAddrV4::new(lease.ip, l.port)),
+        target: String::new(),
         udp: Some(udp),
         granted: granted(i, l, backend(&i.name, l)),
         _forwarding: forwarding.into_iter().collect(),
