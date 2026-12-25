@@ -2,7 +2,8 @@
 //! ones, two of them of one image) and `shared-states` (a shop whose shared containers stand in every state there is).
 //! Each stack has its own daemon and its own folder under `work`. blog, which uses two of them, is stopped, and asks for
 //! `analytics` with other settings than it runs with; wiki, which used one, has no folder any more, and in
-//! `shared-nofile` a folder with no doze.hcl in it. In `shared-long` shop has a long name.
+//! `shared-nofile` a folder with no doze.hcl in it. In `shared-long` shop has a long name, and in
+//! `shared-names` the machine's names are gone, which shop's api was given.
 
 use std::path::Path;
 
@@ -15,7 +16,7 @@ use super::live;
 /// The scripts a name plays beside market's: shop's, and doze's own daemon's.
 fn beside(name: &str) -> Option<(&'static str, &'static str)> {
     match name {
-        "shared" | "shared-nofile" | "shared-long" => Some(("shop", "shared")),
+        "shared" | "shared-nofile" | "shared-long" | "shared-names" => Some(("shop", "shared")),
         "shared-states" => Some(("shop-states", "shared-states")),
         _ => None,
     }
@@ -60,6 +61,7 @@ pub(super) fn keeper(
         domain: v.domain,
         used_by: v.used_by,
         run: v.run,
+        unserved: true,
         kind: v.kind,
         engine: v.engine,
         name: v.name,
@@ -164,12 +166,28 @@ pub(super) fn start(
         if name == "shared-long" && file == "shop" {
             LONG.clone_into(&mut s.status.stack);
         }
+        if name == "shared-names" && file == "shop" {
+            names_gone(&mut s);
+        }
         let meters = live::last_meters(&s);
         let d = FixtureDaemon::start(&temp_socket("app"), s).context("fixture daemon")?;
         live::tick(d.pusher(), meters);
         Ok((key, d))
     })
     .collect()
+}
+
+/// What the daemon says of an app that began with names that lead nowhere now.
+fn names_gone(s: &mut Script) {
+    let given = ["postgres-18.shared.doze".to_owned()];
+    for v in s.status.instances.iter_mut().filter(|v| v.name == "api") {
+        v.checks = vec![doze_control::CheckView {
+            id: doze_control::given::NAMES_OFF.to_owned(),
+            name: doze_control::given::said(&given).unwrap_or_default(),
+            status: "warn".to_owned(),
+            ..doze_control::CheckView::default()
+        }];
+    }
 }
 
 /// A stack's name that no head has room for in a narrow window.

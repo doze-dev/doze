@@ -22,7 +22,7 @@ pub use detect::{Detected, Found, detect};
 pub use dialog::{Button, Dialog, Fact, Kv, Span, dialog_of, reset_container_dialog};
 pub use doze_detect::Declared;
 pub use empty::{Empty, Way, empty_of, no_config, record, setup, stack_name};
-pub use failure::{Failure, LINES_KEPT, failure_of};
+pub use failure::{Advice, Failure, LINES_KEPT, failure_of};
 pub use left::{Left, unused_data};
 pub use notice::{BAD_FOR, GOOD_FOR, NOTICES_KEPT, Notice, Notices, TOASTS_SHOWN, Toast};
 pub use preflight::{

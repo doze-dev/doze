@@ -11,7 +11,7 @@ use std::process::Command;
 use doze_control::DiffersView;
 use serde::Deserialize;
 
-use super::failure::{Failure, failure_of};
+use super::failure::{Advice, Failure, failure_of};
 
 /// What to do to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,6 +250,8 @@ pub struct Ran {
     pub ok: bool,
     /// What it printed on stderr (its progress, its warnings), then its error, as a person would have read it.
     pub printed: String,
+    /// What its error says beside the message.
+    pub advice: Advice,
     /// The shared containers it was refused for.
     pub differs: Vec<DiffersView>,
     /// The data its containers start without now, a sentence each.
@@ -270,6 +272,10 @@ struct Envelope {
 struct EnvelopeError {
     #[serde(default)]
     message: String,
+    #[serde(default)]
+    notes: Vec<String>,
+    #[serde(default)]
+    fix: String,
     #[serde(default)]
     differs: Vec<DiffersView>,
     /// Where in doze.hcl, when it is a mistake there.
@@ -325,7 +331,7 @@ impl Cli {
             if ran.ok {
                 return Ok(());
             }
-            let f = failure_of(&action.failed(stack), dir, &ran.printed);
+            let f = failure_of(&action.failed(stack), dir, &ran.printed).beside(ran.advice);
             if ran.differs.is_empty() {
                 return Err(f);
             }
@@ -371,17 +377,22 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
         }
         _ => {}
     }
+    let env = env.unwrap_or(Envelope {
+        ok: true,
+        ..Envelope::default()
+    });
+    let error = env.error.unwrap_or_default();
     Ran {
-        ok: exit_ok && env.as_ref().is_none_or(|e| e.ok),
+        ok: exit_ok && env.ok,
         printed,
-        without: (env.iter().flat_map(|e| &e.warnings))
+        without: (env.warnings.into_iter())
             .filter(|w| doze_config::unseen::is_said_in(w))
-            .cloned()
             .collect(),
-        differs: env
-            .and_then(|e| e.error)
-            .map(|e| e.differs)
-            .unwrap_or_default(),
+        differs: error.differs,
+        advice: Advice {
+            notes: error.notes,
+            fix: error.fix,
+        },
     }
 }
 

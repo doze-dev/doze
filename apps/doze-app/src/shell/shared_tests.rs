@@ -255,6 +255,35 @@ fn every_views_head_keeps_its_menu_in_the_window(cx: &mut TestAppContext) {
     }
 }
 
+/// An app that was given a name which leads nowhere now says so as `doze status` does: beside its state, on its page and in
+/// Needs you.
+#[gpui::test]
+fn a_name_that_is_gone_is_said_where_status_says_it(cx: &mut TestAppContext) {
+    let (src, root, vcx) = window_with(cx, "shared-names", Some("shared"));
+    let shop = stack(&src, "shop");
+    let said = "it was given postgres-18.shared.doze, and .doze names lead nowhere on this machine now: doze up gives it a port instead";
+    until(vcx, "shop's daemon", |_| {
+        src.hub.stack(&shop).is_some_and(|s| s.link.is_live())
+    });
+    let st = src.hub.stack(&shop).unwrap();
+    let snap = st.words();
+    let api = snap.find("api").unwrap();
+    let now = src.hub.now();
+    assert!(
+        doze_display::because(api, &snap, now).contains(said),
+        "{}",
+        doze_display::because(api, &snap, now)
+    );
+    until(vcx, "it is in Needs you", |vcx| {
+        vcx.update(|_, cx| {
+            let items = &root.read(cx).attn.list.items;
+            items
+                .iter()
+                .any(|i| i.instance == "api" && i.title.ends_with(said))
+        })
+    });
+}
+
 #[gpui::test]
 fn no_stacks_page_sleeps_a_shared_one(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);

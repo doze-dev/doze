@@ -401,6 +401,16 @@ fn failure_words(
                 .child(s(&f.what)),
         )
         .child(div().text_size(px(ty::SM)).text_color(tone).child(line))
+        .children(
+            f.advice
+                .notes
+                .iter()
+                .map(|n| div().text_size(px(ty::SM)).text_color(t.dim).child(s(n))),
+        )
+        .when(!f.advice.fix.is_empty(), |d| {
+            let fix = format!("What to do: {}", f.advice.fix);
+            d.child(div().text_size(px(ty::SM)).text_color(t.bright).child(fix))
+        })
         // Go folds what doze printed away only when there is something: no lines, no fold.
         .when(!f.lines.is_empty(), |d| {
             d.child(
