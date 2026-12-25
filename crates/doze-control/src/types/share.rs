@@ -40,6 +40,9 @@ pub struct ShareAsk {
     /// The asking project has names off: it is told an address without one, if there is one.
     #[serde(skip_serializing_if = "is_false")]
     pub no_names: bool,
+    /// `share.join`, `share.ready`: the asker may open the containers engine's socket. A daemon that may not ends for it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub opens_engine: bool,
     /// `share.join`: answered as it would be, and nothing is changed: nothing on the record, no container made, changed or
     /// woken, and the project uses nothing that it did not use before.
     #[serde(skip_serializing_if = "is_false")]

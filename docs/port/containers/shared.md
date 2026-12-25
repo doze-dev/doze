@@ -37,6 +37,10 @@ without that word is of a daemon that was killed: only what may be done twice is
 container to sleep: it stays awake, with its memory, and is reached by nobody. The next daemon does it as it starts, when a
 project needs a shared container again. With a project connected that is at once, as its daemon starts the next one.
 
+**It may have been started before its user was let in to the engine.** On Linux the engine's socket is for a group, and a program
+has the groups that its login had. When the daemon may not open the socket and the project that asks may, the daemon ends, and the
+project starts the next one, which has the new groups (`share/login.rs`). When neither may, the refusal says to log in again.
+
 It has little of the environment of whoever started it: who and where the person is, the locale and doze's own variables, by
 name (`share/surroundings.rs`). It runs on for every project, so nothing that one of them exported lives in it.
 

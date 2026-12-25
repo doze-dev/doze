@@ -389,6 +389,7 @@ impl Share {
             project: self.ask.project.clone(),
             name: self.ask.name.clone(),
             no_names: self.ask.no_names,
+            opens_engine: self.hidden.opens_engine(),
             ..ShareAsk::default()
         }
     }
