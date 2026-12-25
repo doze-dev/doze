@@ -107,7 +107,7 @@ mod tests {
         ];
         // The engine's own of the awake one: said by its shared row.
         let mut held = e.containers.first().unwrap().clone();
-        held.name = "shared-postgres-18".into();
+        held.name = "shared.postgres-18".into();
         held.owner = doze_containers_client::control::Owner::DozeStack {
             stack: doze_projects::shared::NAME.into(),
             block: Some("postgres-18".into()),

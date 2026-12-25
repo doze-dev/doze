@@ -205,9 +205,9 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
             "off valkey-9",
             "on valkey-9",
             "resetplan valkey-9",
-            "reset valkey-9, only shared-valkey-9 and shared-valkey-9-data",
+            "reset valkey-9, only shared.valkey-9 and shared.valkey-9.data",
             "resetplan mysql-8",
-            "remove mysql-8, wiped, only shared-mysql-8 and shared-mysql-8-data",
+            "remove mysql-8, wiped, only shared.mysql-8 and shared.mysql-8.data",
         ]
     );
     wait("it is not listed any more", || {

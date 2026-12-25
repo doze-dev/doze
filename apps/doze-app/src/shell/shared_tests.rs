@@ -172,7 +172,7 @@ fn each_has_its_own_page_and_an_unused_one_is_deleted_there(cx: &mut TestAppCont
     type_in(&root, vcx, "mysql-8");
     vcx.simulate_keystrokes("enter");
     until(vcx, "it was deleted", |_| {
-        src.asked_of_shared() == ["remove mysql-8: shared-mysql-8, shared-mysql-8-data"]
+        src.asked_of_shared() == ["remove mysql-8: shared.mysql-8, shared.mysql-8.data"]
     });
     until(vcx, "the list, without it", |vcx| {
         vcx.update(|_, cx| {
@@ -237,7 +237,7 @@ fn everybodys_reset_needs_the_name_typed(cx: &mut TestAppContext) {
     type_in(&root, vcx, "postgres-18");
     vcx.simulate_keystrokes("enter");
     until(vcx, "its daemon reset it", |_| {
-        src.asked_of_shared() == ["reset postgres-18: shared-postgres-18, shared-postgres-18-data"]
+        src.asked_of_shared() == ["reset postgres-18: shared.postgres-18, shared.postgres-18.data"]
     });
 }
 

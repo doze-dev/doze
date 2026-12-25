@@ -114,7 +114,7 @@ const owner = [
 ];
 /** What a reset or a delete of one would delete: its container and the volume its image asks for; a RabbitMQ's folder of settings stays. */
 const loses = (name: string, leaves: Any[] = []): Any => ({ answer: { op: "resetplan", instance: name, response: { ok: true, reset: {
-  deletes: [{ what: "container", name: `shared-${name}` }, { what: "volume", name: `shared-${name}-data`, bytes: mb(39) }],
+  deletes: [{ what: "container", name: `shared.${name}` }, { what: "volume", name: `shared.${name}.data`, bytes: mb(39) }],
   ...(leaves.length ? { leaves } : {}), empty: true } } } });
 const ownerPlays = [
   { hold: true },

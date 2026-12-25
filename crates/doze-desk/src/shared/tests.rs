@@ -216,7 +216,7 @@ fn one_that_no_stack_uses_can_be_deleted() {
         read(&d),
         [
             "delete mysql-8 · no stack uses it",
-            "deletes: *container shared-mysql-8, volume shared-mysql-8-data*",
+            "deletes: *container shared.mysql-8, volume shared.mysql-8.data*",
             "then: a stack that asks for mysql-8 again gets a new, empty one",
             "way back: *none.* There is no snapshot.",
             "type mysql-8",
@@ -256,15 +256,15 @@ fn a_reset_deletes_everything_in_it_for_every_stack() {
     assert_eq!(
         d.agreed,
         Some(vec![
-            "shared-postgres-18".to_owned(),
-            "shared-postgres-18-data".to_owned()
+            "shared.postgres-18".to_owned(),
+            "shared.postgres-18.data".to_owned()
         ])
     );
     assert_eq!(
         read(&d),
         [
             "reset postgres-18 · this deletes the data of 2 stacks",
-            "deletes: *container shared-postgres-18, volume shared-postgres-18-data*",
+            "deletes: *container shared.postgres-18, volume shared.postgres-18.data*",
             "with it: the data of *market* and *shop*",
             "keeps: its name, its address and its settings",
             "stops: postgres-18, for every stack connected to it",
@@ -301,8 +301,8 @@ fn item(what: &str, name: &str, why: &str) -> doze_display::ResetItem {
 fn loses(name: &str) -> doze_display::Reset {
     doze_display::Reset {
         deletes: vec![
-            item("container", &format!("shared-{name}"), ""),
-            item("volume", &format!("shared-{name}-data"), ""),
+            item("container", &format!("shared.{name}"), ""),
+            item("volume", &format!("shared.{name}.data"), ""),
         ],
         empty: true,
         ..doze_display::Reset::default()
