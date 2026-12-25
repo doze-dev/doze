@@ -185,7 +185,8 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
         let check = if ask.check { " check" } else { "" };
         let mut s = state.lock().unwrap();
         s.asked.push(format!("{}{settings}{check}", op.as_str()));
-        s.project = ask.project.clone();
+        // Written as the real one writes it: a link to a folder is that folder.
+        s.project = crate::share::project::who(&ask.project).unwrap();
     }
     while op == Op::ShareReady && state.lock().unwrap().shut {
         tokio::time::sleep(Duration::from_millis(10)).await;

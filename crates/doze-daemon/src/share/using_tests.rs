@@ -56,10 +56,33 @@ fn joins(dir: &Path) -> Joins {
 
 /// `shop`'s doze.hcl, read as its daemon reads it.
 fn read(dir: &Path, joins: &Joins) -> Config {
+    read_as(dir, joins, &hcl(true))
+}
+
+fn read_as(dir: &Path, joins: &Joins, src: &str) -> Config {
     let path = dir.join("doze.hcl");
-    std::fs::write(&path, hcl(true)).unwrap();
+    std::fs::write(&path, src).unwrap();
     let path = path.to_string_lossy();
     crate::entry::load(&path, "0.0.0", &doze_config::NoModules, env(dir), joins).unwrap()
+}
+
+/// An app that takes two seconds to end.
+fn slow(dir: &Path) -> ProcessSpec {
+    let run = "trap 'sleep 2; exit 0' TERM; : > slow-is-up; while :; do sleep 0.1; done";
+    ProcessSpec::new(["/bin/sh", "-c", run], dir)
+}
+
+fn told(dir: &Path, cfg: &Config) -> Told {
+    let run = crate::ctl::RunDir::of(&dir.join("state"));
+    std::fs::create_dir_all(run.path()).unwrap();
+    Told::of(&run, cfg).unwrap()
+}
+
+/// Another block that shares the same container.
+fn block(name: &str) -> String {
+    format!(
+        "container \"{name}\" {{\n  image = \"postgres:18\"\n  port = 5432\n  shared = true\n  env = {{ POSTGRES_PASSWORD = \"{SECRET}\" }}\n}}\n"
+    )
 }
 
 fn shop(dir: &Path) -> (Daemon, Hidden, Told) {
@@ -73,21 +96,16 @@ fn shop(dir: &Path) -> (Daemon, Hidden, Told) {
         )
     };
     let migrate = TaskSpec::new(["/bin/sh", "-c", "echo ran >> ran"], dir);
-    // It takes two seconds to end.
-    let slow = "trap 'sleep 2; exit 0' TERM; : > slow-is-up; while :; do sleep 0.1; done";
-    let slow = ProcessSpec::new(["/bin/sh", "-c", slow], dir);
     let e = Engine::builder("shop", dir.join("state"))
         .service(Service::outside("db", db))
         .service(Service::task("migrate", migrate).needs("db"))
         .service(app("api").needs_when("db", When::Healthy).needs("migrate"))
         .service(app("web"))
-        .service(Service::process("slow", slow).needs_when("db", When::Healthy))
+        .service(Service::process("slow", slow(dir)).needs_when("db", When::Healthy))
         .build()
         .unwrap();
     let hidden = joins.hidden().clone();
-    let run = crate::ctl::RunDir::of(&dir.join("state"));
-    std::fs::create_dir_all(run.path()).unwrap();
-    let told = Told::of(&run, &cfg).unwrap();
+    let told = told(dir, &cfg);
     let info = crate::StackInfo::default();
     let uses = joins.uses();
     let label = |s: &Arc<Share>| crate::Labels {
@@ -523,4 +541,51 @@ async fn apps_get_the_address_that_was_told_as_names_are() {
         drop(hidden);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two blocks of one doze.hcl that name one container: the project is quiet once the apps of both have stopped, and says so
+/// once. `slow` uses the second and takes two seconds to end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_blocks_of_one_container_are_quiet_together() {
+    let dir = folder(31);
+    let hidden = StandIn::at(&socket(&dir));
+    let (d, at, told) = tokio::task::block_in_place(|| {
+        let joins = joins(&dir);
+        let cfg = read_as(&dir, &joins, &format!("{}{}", hcl(true), block("db2")));
+        let share = |b: &str| joins.share(cfg.instance(b).unwrap()).unwrap();
+        let app = ProcessSpec::new(["/bin/sh", "-c", "exec sleep 600"], &dir);
+        let e = Engine::builder("shop", dir.join("state"))
+            .service(Service::outside("db", share("db")))
+            .service(Service::outside("db2", share("db2")))
+            .service(Service::process("api", app).needs_when("db", When::Healthy))
+            .service(Service::process("slow", slow(&dir)).needs_when("db2", When::Healthy))
+            .build()
+            .unwrap();
+        let (at, told) = (joins.hidden().clone(), told(&dir, &cfg));
+        let info = crate::StackInfo::default();
+        let d = Daemon::at(e, BTreeMap::new(), info, dir.join("shop.sock"));
+        (d.with_uses(joins.uses()), at, told)
+    });
+    let w = World {
+        hidden: Some(hidden),
+        watch: watched(&d, at, told),
+        dir,
+        d,
+    };
+    w.wake("api").await.unwrap();
+    w.wake("slow").await.unwrap();
+    let up = w.dir.join("slow-is-up");
+    w.until("slow listens for the signal", || up.exists()).await;
+    let (api, slow) = (w.pid("api"), w.pid("slow"));
+    w.hidden().now().watched = Some(slow);
+    w.hidden().renew("two");
+    w.hidden().quiet(1).await;
+    assert!(!w.hidden().now().alive_at_quiet, "slow still runs");
+    let again = |n: &str, was: u32| w.running(n) && w.pid(n) != was;
+    w.until("both run again", || {
+        again("api", api) && again("slow", slow)
+    })
+    .await;
+    assert_eq!(w.hidden().now().quiet, ["two"]);
+    w.end().await;
 }

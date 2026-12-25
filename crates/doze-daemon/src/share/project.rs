@@ -23,12 +23,17 @@ pub(super) fn who(p: &ShareProject) -> Result<ShareProject, String> {
             p.dir
         ));
     }
-    // A link to it is the same folder. One that is not there now keeps the name it was called.
-    let dir = dir.canonicalize();
-    Ok(ShareProject {
-        name: p.name.clone(),
-        dir: dir.map_or_else(|_| p.dir.clone(), |d| d.to_string_lossy().into_owned()),
-    })
+    Ok(of(&p.name, &p.dir))
+}
+
+/// The project `name` in the folder `dir`, as every daemon writes it: a link to a folder is that folder, so that one project
+/// is never two. One that is not there now keeps the name it was called.
+pub(super) fn of(name: &str, dir: &str) -> ShareProject {
+    let real = Path::new(dir).canonicalize();
+    ShareProject {
+        name: name.to_owned(),
+        dir: real.map_or_else(|_| dir.to_owned(), |d| d.to_string_lossy().into_owned()),
+    }
 }
 
 /// Whether the project's folder is gone, and not only away.
