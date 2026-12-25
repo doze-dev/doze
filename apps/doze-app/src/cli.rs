@@ -21,6 +21,7 @@
 //!          [--real [N]] [--screen home|tiles|list|map|grid|service|logs|containers] [--select NAME] [--tab ID] [--on-top]
 //!          [--settled MB] [--closed-budget MB]      a real stack of N services under its own daemon (bench/real.rs)
 //!          [--churn]                                maximise, resize, minimise, hide and bring back (bench/churn.rs)
+//! doze-app said --home PATH                                      what the screens say of a real home's shared containers, as JSON
 //! doze-app fixture-serve NAME ROOT                               a fixture daemon alone, on its own socket under ROOT/home
 //! doze-app status | logs | wake | …                              the doze CLI, whole (main.rs `as_cli`)
 //! ```
@@ -184,6 +185,9 @@ pub(crate) enum Cmd {
     /// `doze-app fixture-serve NAME ROOT`: a fixture daemon alone, on its stack's own socket under `ROOT/home`, so an app
     /// in another process can be measured without the fixture in it (feature `fixtures`).
     FixtureServe(String, std::path::PathBuf),
+    /// `doze-app said --home PATH`: what the screens say of the shared containers of a real home, as lines of JSON
+    /// (`crate::said`, feature `capture`).
+    Said(PathBuf),
 }
 
 fn value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {
@@ -216,6 +220,13 @@ pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Cmd, Strin
             let name = value(&mut args, "fixture-serve")?;
             let root = value(&mut args, "fixture-serve")?;
             Ok(Cmd::FixtureServe(name, root.into()))
+        }
+        Some("said") => {
+            args.next();
+            match args.next().as_deref() {
+                Some("--home") => Ok(Cmd::Said(value(&mut args, "--home")?.into())),
+                _ => Err("said needs --home PATH: never the real home by default".into()),
+            }
         }
         _ => app(args).map(Cmd::App),
     }
