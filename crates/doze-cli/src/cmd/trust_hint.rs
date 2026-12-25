@@ -9,8 +9,8 @@ use doze_config::{Config, Kind};
 use doze_names::ca::{Ca, ca_dir};
 use doze_names::domains::route_domains;
 use doze_names::routes::Routes;
-use doze_names::setup::{By, Os};
 use doze_names::setup::trust::{TrustRequest, trust_status};
+use doze_names::setup::{By, Os};
 use std::path::{Path, PathBuf};
 
 /// Whether the stack has `.doze` web names: names on, and an app or service with a port (what the front door serves).
