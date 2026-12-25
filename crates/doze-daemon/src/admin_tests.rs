@@ -313,8 +313,8 @@ async fn a_reset_cut_short_is_finished_by_the_next_daemon() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// db was a container when its reset was cut short, and doze.hcl has it as something else now. Its folder is finished
-/// with and it may start, but its container's volumes are not said to be gone: they are named, and stay in the note for
+/// db was a container when its reset was cut short, and doze.hcl has it as something else now. Its folder is left
+/// and it may start, but its container's volumes are not said to be gone: they are named, and stay in the note for
 /// when it is a container again. What db holds after that is new, and no later daemon touches it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_container_that_became_something_else_keeps_what_its_reset_owes() {
@@ -338,7 +338,7 @@ async fn a_container_that_became_something_else_keeps_what_its_reset_owes() {
         said[1].contains("left volume t-db-data (of the container it was"),
         "{said:?}"
     );
-    assert!(!data.exists() && !e.get("db").unwrap().off);
+    assert!(data.join("base").exists() && !e.get("db").unwrap().off);
     let owes = || place.owing("db", None).record.unwrap().owed.volumes;
     assert_eq!(owes(), ["t-db-data"]);
     // The next daemon, with what db has made since.

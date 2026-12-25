@@ -341,7 +341,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     volume of the container (an image's `VOLUME`) no other container mounts;
   - removed too, and said with why ("doze.hcl no longer names it"): a volume with both labels the block has stopped
     naming. It is the block's data, and would come back with its old rows when the name did;
-  - left, and said with why: a `mount` (a folder of this machine), a volume that does not say that doze made it, an
+  - left, and said with why: what is in the block's folder under doze's home (`clusters/<n>`) but doze's own notes on
+    the volumes, for a module or an app of that name filled it; a `mount` (a folder of this machine), a volume that does not say that doze made it, an
     unnamed one another container mounts, and one named like the block's that carries the stack alone and that doze.hcl
     names nowhere (its name is no proof);
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another
@@ -394,8 +395,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   for those that ran. A task that is done and needs the block only through an app may have filled it through that app,
   which nothing records: it stays done, and the question, the dry run and the line after name it with the `doze task`
   that runs it. A module's reset does none of this.
-- A block that has become a module or an app while a reset of it was owed: its folder is finished with and it may
-  start, and its container's volumes are said to be left, by name. The record keeps them, and they go when it is a
+- A block that has become a module or an app while a reset of it was owed: it may start, on its folder as it is
+  but for doze's own notes, and its container's volumes are said to be left, by name. The record keeps them, and they go when it is a
   container again.
 - A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first. The
   daemon remembers which that was, in memory: off is of one run of a daemon.

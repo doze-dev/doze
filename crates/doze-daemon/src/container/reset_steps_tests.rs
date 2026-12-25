@@ -146,7 +146,8 @@ async fn wherever_the_daemon_dies_the_next_start_finishes_the_reset() {
         let (_d, e, p) = daemon(&s.0, DB);
         let folder = e.stack().cluster_dir("db");
         if r.folder {
-            std::fs::create_dir_all(folder.join("base")).unwrap();
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(crate::container::first_start::FILE), "{}").unwrap();
         }
         ran(&e, "migrate");
         if r.written {
@@ -199,10 +200,9 @@ async fn the_record_is_whole_before_the_first_thing_goes() {
     assert!(asked(&fake, "container.remove").is_empty());
 }
 
-/// db is no container any more. Its folder goes once, and is not touched after it has filled
-/// again; the names of its container's volumes are kept for when it is a container again.
+/// db is no container any more. Its folder is not touched, for the reset was of a container; the names of its container's volumes are kept for when it is a container again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_block_that_is_no_container_any_more_starts_once_its_folder_went() {
+async fn a_block_that_is_no_container_any_more_keeps_its_folder() {
     let s = Scratch::new("stepkind");
     let (_d, e, _p) = daemon(&s.0, DB);
     let base = e.stack().cluster_dir("db").join("base");
@@ -210,13 +210,16 @@ async fn a_block_that_is_no_container_any_more_starts_once_its_folder_went() {
     half_done(&e, &whole(&e));
     let mut said = Vec::new();
     owed::finish(&e, &[], owed::START, &mut |l| said.push(l)).await;
-    assert!(said.len() == 2 && !base.exists(), "{said:?}");
+    assert!(said.len() == 2 && base.exists(), "{said:?}");
+    assert!(
+        said[1].contains("left folder") || said[1].contains(", folder"),
+        "{said:?}"
+    );
     let kept = Owed {
         folders: Vec::new(),
         ..whole(&e)
     };
     assert_eq!(still_owed(&e), Some(kept));
-    std::fs::create_dir_all(&base).unwrap();
     owed::finish(&e, &[], owed::START, &mut |l| said.push(l)).await;
     assert!(said.len() == 2 && base.exists(), "{said:?}");
     assert!(!e.get("db").unwrap().off);
