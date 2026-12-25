@@ -12,7 +12,7 @@ $ doze containers doctor --quick
 exit 0
 stdout:
 |   ✓  engine          answers at {sandbox}/run/engine.sock · asleep
-|   !  program         doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers)
+|   !  program         doze-containerd is not beside this program (Doze.app's Resources, or libexec/doze-containers)
 |                      the host's checks were not made
 |   ✓  socket path     {n} characters (the limit is 103)
 |   ✓  docker          {sandbox}/bin/docker · not pointed here yet
@@ -23,7 +23,7 @@ $ doze containers doctor
 exit 1
 stdout:
 |   ✓  engine          answers at {sandbox}/run/engine.sock · asleep
-|   !  program         doze-containersd is not beside this program (Doze.app's Resources, or libexec/doze-containers)
+|   !  program         doze-containerd is not beside this program (Doze.app's Resources, or libexec/doze-containers)
 |                      the host's checks were not made
 |   ✓  socket path     {n} characters (the limit is 103)
 |   ✓  docker          {sandbox}/bin/docker · not pointed here yet
