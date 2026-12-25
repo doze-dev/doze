@@ -106,7 +106,10 @@ fn go_escape(json: &[u8]) -> Vec<u8> {
 
 /// What the file or folder at `path` holds is on the disk.
 fn kept(path: &Path) -> io::Result<()> {
-    std::fs::File::open(path)?.sync_all()?;
+    // Windows flushes only what is open for writing; elsewhere a folder cannot be opened so.
+    let mut how = std::fs::OpenOptions::new();
+    how.read(true).write(cfg!(windows));
+    how.open(path)?.sync_all()?;
     #[cfg(test)]
     tests::KEPT.with_borrow_mut(|all| all.push(path.to_path_buf()));
     Ok(())

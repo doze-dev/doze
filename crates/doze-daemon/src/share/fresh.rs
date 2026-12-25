@@ -291,6 +291,6 @@ async fn look_again<F: Fs>(of: Weak<Inner<F>>, name: String, here: Weak<Here>) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "fresh_tests.rs"]
 mod tests;
