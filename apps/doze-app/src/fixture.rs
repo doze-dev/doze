@@ -13,6 +13,8 @@ use doze_desk::{Options, StackKey};
 mod live;
 mod seed;
 mod shared;
+#[cfg(all(test, feature = "capture"))]
+pub(crate) use shared::LONG;
 mod time;
 
 use time::epoch;

@@ -132,6 +132,15 @@ pub fn list_on_disk(home: &Path) -> Option<Result<OnDisk, String>> {
     listed_in(doze_projects::shared::key(home).dir(), named)
 }
 
+/// The last `n` things that happened to the shared containers under the doze home `home`, oldest first, from the journal
+/// their daemon left. None where it left none.
+#[must_use]
+pub fn events_on_disk(home: &Path, n: usize) -> Vec<doze_control::Event> {
+    let kept = doze_journal::tail(&doze_projects::shared::key(home).journal(), n);
+    let kept = kept.unwrap_or_default();
+    kept.iter().filter_map(crate::topics::wire_event).collect()
+}
+
 fn listed_in(dir: &Path, named: bool) -> Option<Result<OnDisk, String>> {
     let _lock = match crate::look(dir) {
         Ok(lock) => lock,

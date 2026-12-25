@@ -64,6 +64,7 @@ fn of(v: InstanceView, crashed: bool) -> Option<Result<Recorded, String>> {
     Some(Ok(Recorded {
         instances: vec![v],
         crashed,
+        ..Recorded::default()
     }))
 }
 
@@ -102,6 +103,28 @@ fn looking_reads_the_record_and_starts_nothing() {
         assert!(hub.stacks().is_empty(), "it is no stack");
         assert!(fake.asked.lock().unwrap().is_empty());
     }
+}
+
+/// What its last daemon wrote is its Activity, and is not Home's: no stack is up.
+#[test]
+fn activity_is_there_while_no_daemon_runs() {
+    use doze_desk::pulse::Once;
+    let h = Home::new();
+    let slept = serde_json::from_value(serde_json::json!({
+        "seq": 1, "time": "2026-10-11T14:00:00Z", "kind": "sleep", "instance": "postgres-18", "cause": { "kind": "idle" }
+    }));
+    let says = Recorded {
+        instances: vec![one("reaped", "asleep", "")],
+        events: Arc::new(vec![slept.unwrap()].into()),
+        ..Recorded::default()
+    };
+    let (hub, _) = hub(&h, Some(Ok(says)));
+    let owner = hub.sharing();
+    let all = Once::new(owner.as_ref(), &[], &[]);
+    let zone = doze_desk::page::time::Zone::UTC;
+    let rows = all.activity("postgres-18", hub.now(), zone);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].what, "postgres-18 slept");
 }
 
 /// An act asks for the daemon, which may be started for it; only what may be done two times over is asked again.

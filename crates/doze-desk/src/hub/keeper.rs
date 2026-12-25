@@ -2,6 +2,7 @@
 //! this crate does not link: the app hands them in as a [`Keeper`].
 
 use super::{Hub, Inner};
+use crate::events::Journal;
 use crate::stack::lock;
 use crate::view::StackView;
 use doze_control::{Connection, InstanceView};
@@ -32,6 +33,8 @@ pub struct Recorded {
     pub instances: Vec<InstanceView>,
     /// Their last daemon did not get to stop: what each does now is not known.
     pub crashed: bool,
+    /// What their last daemon wrote of them.
+    pub events: Arc<Journal>,
 }
 
 impl Inner {
@@ -41,6 +44,7 @@ impl Inner {
         let mut v = StackView::new(self.owner_key.clone()?);
         doze_projects::shared::NAME.clone_into(&mut v.name);
         v.instances = Arc::new(read.instances.clone());
+        v.events = Arc::clone(&read.events);
         Some(v)
     }
 

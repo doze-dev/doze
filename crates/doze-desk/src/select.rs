@@ -60,13 +60,23 @@ pub(crate) fn any<C: Send, E: Send>(
     events: &[&Receiver<E>],
     turn: usize,
 ) -> Woke<C, E> {
+    any_until(commands, events, turn, None).unwrap_or(Woke::Command(None))
+}
+
+/// [`any`], or `None` once it is `deadline`.
+pub(crate) fn any_until<C: Send, E: Send>(
+    commands: &Receiver<C>,
+    events: &[&Receiver<E>],
+    turn: usize,
+    deadline: Option<Instant>,
+) -> Option<Woke<C, E>> {
     let mut cmd = pin!(commands.recv());
     let mut futs: Vec<Recv<'_, E>> = events
         .iter()
         .map(|r| Box::pin(r.recv()) as Recv<'_, E>)
         .collect();
     let n = futs.len();
-    let woke = block_on(
+    block_on(
         poll_fn(|cx| {
             if let Poll::Ready(r) = cmd.as_mut().poll(cx) {
                 return Poll::Ready(Woke::Command(r.ok()));
@@ -80,7 +90,6 @@ pub(crate) fn any<C: Send, E: Send>(
             }
             Poll::Pending
         }),
-        None,
-    );
-    woke.unwrap_or(Woke::Command(None))
+        deadline,
+    )
 }

@@ -5,6 +5,7 @@ mod acting;
 mod blocks;
 mod engine;
 mod keeper;
+mod leaving;
 mod machine;
 mod refresh;
 mod shared_acts;
@@ -111,6 +112,9 @@ struct Shared {
     /// Closed when the hub goes, which ends the discovery thread.
     _alive: Sender<()>,
     alive: Receiver<()>,
+    /// A stack that shares a container said something: the daemon that runs it may be there now.
+    look: Sender<()>,
+    looks: Receiver<()>,
 }
 
 /// What to do with the engine's word of how each open shell ended, by its stream ticket.
@@ -145,6 +149,8 @@ struct Inner {
     owner_key: Option<StackKey>,
     /// What the record says of the shared containers while no daemon runs them (`hub::keeper`).
     recorded: Option<Result<Recorded, String>>,
+    /// The shared containers this app is deleting, as they were (`hub::leaving`).
+    leaving: HashMap<String, leaving::Leaving>,
 }
 
 impl Hub {
@@ -157,6 +163,7 @@ impl Hub {
             .name("doze-desk coalesce".into())
             .spawn(move || coalesce::run(Coalescer::new(policy), &rx, &out));
         let (alive_tx, alive) = async_channel::bounded(1);
+        let (look, looks) = async_channel::bounded(1);
         let hub = Hub {
             shared: Arc::new(Shared {
                 o,
@@ -167,6 +174,8 @@ impl Hub {
                 updates,
                 _alive: alive_tx,
                 alive,
+                look,
+                looks,
             }),
         };
         engine::start(&hub.shared);
@@ -182,17 +191,27 @@ impl Hub {
         let hub = Hub::new(o);
         hub.refresh();
         let weak = Arc::downgrade(&hub.shared);
-        let alive = hub.shared.alive.clone();
+        let (alive, looks) = (hub.shared.alive.clone(), hub.shared.looks.clone());
         let _ = thread::Builder::new()
             .name("doze-desk discover".into())
             .spawn(move || {
-                // `alive` never carries a message: waiting on it is a sleep that ends early when the hub goes.
-                while crate::select::block_on(alive.recv(), Some(Instant::now() + every)).is_none()
-                {
-                    match weak.upgrade() {
-                        Some(shared) => Hub { shared }.refresh(),
-                        None => return,
+                use crate::select::{Woke, any_until};
+                let mut next = Instant::now() + every;
+                loop {
+                    // `alive` never carries a message: waiting on it is a sleep that ends early when the hub goes.
+                    let woke = any_until(&alive, &[&looks], 0, Some(next));
+                    if matches!(woke, Some(Woke::Command(_) | Woke::Event(_, None))) {
+                        return;
                     }
+                    let Some(shared) = weak.upgrade() else {
+                        return;
+                    };
+                    let hub = Hub { shared };
+                    if woke.is_some() && hub.follows_owner() {
+                        continue;
+                    }
+                    hub.refresh();
+                    next = Instant::now() + every;
                 }
             });
         hub
@@ -241,6 +260,7 @@ impl Hub {
             clock: self.shared.o.clock.clone(),
             backoff: self.shared.o.backoff,
             out: self.shared.input.clone(),
+            look: self.shared.look.clone(),
         }
     }
 

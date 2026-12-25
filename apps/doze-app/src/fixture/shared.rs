@@ -2,7 +2,7 @@
 //! ones, two of them of one image) and `shared-states` (a shop whose shared containers stand in every state there is).
 //! Each stack has its own daemon and its own folder under `work`. blog, which uses two of them, is stopped, and asks for
 //! `analytics` with other settings than it runs with; wiki, which used one, has no folder any more, and in
-//! `shared-nofile` a folder with no doze.hcl in it.
+//! `shared-nofile` a folder with no doze.hcl in it. In `shared-long` shop has a long name.
 
 use std::path::Path;
 
@@ -15,7 +15,7 @@ use super::live;
 /// The scripts a name plays beside market's: shop's, and doze's own daemon's.
 fn beside(name: &str) -> Option<(&'static str, &'static str)> {
     match name {
-        "shared" | "shared-nofile" => Some(("shop", "shared")),
+        "shared" | "shared-nofile" | "shared-long" => Some(("shop", "shared")),
         "shared-states" => Some(("shop-states", "shared-states")),
         _ => None,
     }
@@ -65,12 +65,17 @@ pub(super) fn keeper(
         name: v.name,
         ..doze_control::InstanceView::default()
     };
-    let mut instances: Vec<_> = script("shared", work)?
-        .status
-        .instances
-        .into_iter()
-        .map(row)
+    let script = script("shared", work)?;
+    // What the daemon wrote before it went.
+    let events: Vec<_> = script
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            doze_control::fixture::Step::Frame(f) => f.event.clone(),
+            doze_control::fixture::Step::Wait(_) => None,
+        })
         .collect();
+    let mut instances: Vec<_> = script.status.instances.into_iter().map(row).collect();
     if let Some(v) = instances.iter_mut().find(|v| v.name == "rabbitmq-4") {
         "failed".clone_into(&mut v.state);
         v.container.clear();
@@ -79,6 +84,7 @@ pub(super) fn keeper(
     Ok(Some(std::sync::Arc::new(Kept(doze_desk::Recorded {
         instances,
         crashed,
+        events: std::sync::Arc::new(events.into()),
     }))))
 }
 
@@ -154,7 +160,10 @@ pub(super) fn start(
     .map(|(key, file)| {
         std::fs::create_dir_all(key.run_dir()).context("fixture home")?;
         std::fs::write(key.socket(), "").context("fixture socket marker")?;
-        let s = script(file, work)?;
+        let mut s = script(file, work)?;
+        if name == "shared-long" && file == "shop" {
+            LONG.clone_into(&mut s.status.stack);
+        }
         let meters = live::last_meters(&s);
         let d = FixtureDaemon::start(&temp_socket("app"), s).context("fixture daemon")?;
         live::tick(d.pusher(), meters);
@@ -162,6 +171,9 @@ pub(super) fn start(
     })
     .collect()
 }
+
+/// A stack's name that no head has room for in a narrow window.
+pub(crate) const LONG: &str = "northwind-checkout-and-payments-staging";
 
 /// blog: stopped, up yesterday.
 pub(super) fn seed_blog(home: &Path, work: &Path) -> anyhow::Result<()> {

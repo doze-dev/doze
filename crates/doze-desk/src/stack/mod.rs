@@ -55,6 +55,8 @@ pub(crate) struct Ctx {
     pub(crate) clock: Clock,
     pub(crate) backoff: Backoff,
     pub(crate) out: Sender<Input>,
+    /// Asks the hub to look for daemons now: this stack shares a container.
+    pub(crate) look: Sender<()>,
 }
 
 /// A running stack, as the hub holds it. Dropping it stops its thread.

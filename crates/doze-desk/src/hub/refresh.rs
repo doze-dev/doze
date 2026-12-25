@@ -22,6 +22,7 @@ impl Hub {
         let mut list = self.read_record(seen.contains(&doze_projects::shared::key(&home)));
         let mut inner = lock(&self.shared.inner);
         inner.owner_key = Some(doze_projects::shared::key(&home));
+        inner.forget_gone();
         for r in running {
             // Another pid on the socket is a new daemon (a restart quicker than a look): it is followed afresh, so
             // its connection starts at Connecting, not at the last one's Down. Not when its follower has found the new one

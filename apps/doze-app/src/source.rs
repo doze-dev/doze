@@ -55,7 +55,7 @@ impl Source {
             Some(state) => doze_desk::EngineSource::Fixed(Box::new(state)),
             None => doze_desk::EngineSource::under(&o.home),
         };
-        o.keeper = Some(std::sync::Arc::new(crate::keeper::Daemon));
+        o.keeper = Some(std::sync::Arc::new(crate::keeper::Daemon::default()));
         // The machine's files, watched: doctor, the status line's docker and About read again when theirs change.
         o.spots = Some(doze_desk::Spots {
             newest: vec![o.home.join(doze_cli::update::FILE)],

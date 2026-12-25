@@ -166,6 +166,86 @@ fn a_change_there_is_a_change_of_each_stack_that_shares_and_its_end_reads_restar
     });
 }
 
+/// The daemon that runs them is found as soon as a stack that shares one says something, not at the next look.
+#[test]
+fn a_stacks_word_has_its_shared_containers_daemon_looked_for() {
+    let home = Home::new();
+    let Some(s) = daemon("sh-early", shared_script("shop")) else {
+        return;
+    };
+    let owner = daemon("sh-late", shared_script("shared")).unwrap();
+    let shop = home.stack("shop-1", &s);
+    let mut o = home.options();
+    o.every = std::time::Duration::from_secs(600);
+    let hub = Hub::start(o);
+    until(&hub, &shop, "shop is live", |s| {
+        s.link.is_live() && !s.instances.is_empty()
+    });
+    assert!(hub.sharing().is_none(), "nobody runs them yet");
+    home.sharing(&owner);
+    s.push(&Frame {
+        topic: "instances".into(),
+        instances: s.status().instances,
+        ..Frame::default()
+    });
+    wait("the owner is found", || {
+        hub.sharing().is_some_and(|o| o.link.is_live())
+    });
+}
+
+/// On its way out its daemon turns it off: that is no word for one the person deletes. When the delete fails, what its
+/// daemon says stands.
+#[test]
+fn one_that_is_deleted_keeps_its_last_word_until_it_is_gone() {
+    use doze_desk::shared::{SharedAct, find};
+    for fails in [false, true] {
+        let mut script = shared_script("shared");
+        script.verb_delay = std::time::Duration::from_millis(400);
+        if fails {
+            script.fail.push(doze_control::fixture::Fail {
+                key: "remove".into(),
+                error: "it is in use".into(),
+                code: String::new(),
+            });
+        }
+        let home = Home::new();
+        let Some(d) = daemon("sh-leaves", script) else {
+            return;
+        };
+        let _key = home.sharing(&d);
+        let hub = Hub::start(home.options());
+        let look = |hub: &Hub| find(&hub.shared(), "mysql-8").map(|s| words::look(&s.words()));
+        wait("the owner is live", || look(&hub) == Some(Look::Asleep));
+        let other = hub.clone();
+        let deleting = std::thread::spawn(move || {
+            other.shared_act("shared:mysql-8", SharedAct::Delete, &Agreed::default())
+        });
+        wait("it is asked", || {
+            d.requests().iter().any(|r| r.op == "remove")
+        });
+        let mut off = d.status().instances;
+        off.retain(|v| v.name == "mysql-8");
+        for v in &mut off {
+            v.disabled = true;
+        }
+        d.push(&Frame {
+            topic: "instances".into(),
+            instances: off,
+            ..Frame::default()
+        });
+        while !deleting.is_finished() {
+            assert_eq!(look(&hub), Some(Look::Asleep));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(deleting.join().unwrap().is_err(), fails);
+        if fails {
+            wait("what its daemon says", || look(&hub) == Some(Look::Off));
+        } else {
+            wait("it is gone", || look(&hub).is_none());
+        }
+    }
+}
+
 /// What the daemon was asked, as `op target`, reads aside.
 fn asked(d: &FixtureDaemon) -> Vec<String> {
     d.requests()

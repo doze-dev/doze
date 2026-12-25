@@ -224,6 +224,37 @@ fn one_whose_only_user_has_no_doze_hcl_is_deleted_after_two_questions(cx: &mut T
     });
 }
 
+/// The stack's switch and its ⋯ are in the window in every view, at the least width there is and just under one line's,
+/// however long the stack's name is.
+#[gpui::test]
+fn every_views_head_keeps_its_menu_in_the_window(cx: &mut TestAppContext) {
+    use crate::overview::View;
+    let (src, root, vcx) = window_with(cx, "shared-long", Some("shared"));
+    let name = crate::fixture::LONG;
+    until(vcx, "the stack with the long name", |_| {
+        src.hub
+            .stacks()
+            .iter()
+            .any(|s| s.name == name && s.link.is_live())
+    });
+    go(&root, vcx, Screen::Stack(stack(&src, name)));
+    for width in [760., 900., 1039., 1040., 1280.] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+        for view in [View::Tiles, View::List, View::Map, View::Grid, View::Setup] {
+            vcx.update(|_, cx| {
+                let o = root.read(cx).overview.clone();
+                o.update(cx, |o, cx| o.set_view(view, cx));
+            });
+            vcx.run_until_parked();
+            let more = vcx.debug_bounds("stack-more").unwrap();
+            assert!(
+                more.right() <= gpui::px(width - 28. + 0.5),
+                "{view:?} at {width}: {more:?}"
+            );
+        }
+    }
+}
+
 #[gpui::test]
 fn no_stacks_page_sleeps_a_shared_one(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
