@@ -3,7 +3,8 @@
 //! A project says who it is, over a socket only this user can open: its name, for people, and its folder, which is what
 //! tells it from another. It uses a container from its first ask until it says that its doze.hcl has it no more
 //! (`share.keep`), or its folder is gone. A folder that cannot be looked at, or is on a disk that is not plugged in, may
-//! be there.
+//! be there. One that is there with no doze.hcl may have it again on another git branch: it uses what it used until a
+//! person who deletes the container lets go of it.
 
 use doze_control::ShareProject;
 use std::path::Path;
@@ -40,6 +41,11 @@ pub(super) fn of(name: &str, dir: &str) -> ShareProject {
 pub(super) fn gone(dir: &str) -> bool {
     let dir = Path::new(dir);
     matches!(dir.try_exists(), Ok(false)) && !away(dir, &|p| p.exists())
+}
+
+/// Whether a person let go of `p`: its folder is among `release`, and still has no doze.hcl.
+pub(super) fn released(p: &ShareProject, release: &[String]) -> bool {
+    release.contains(&p.dir) && doze_projects::shared::without_file(Path::new(&p.dir))
 }
 
 /// Whether `dir`, which is not there, is on a disk that is not there either: the nearest folder above it that exists is

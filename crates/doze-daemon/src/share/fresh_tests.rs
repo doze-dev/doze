@@ -262,6 +262,35 @@ async fn while_nobody_can_tell_the_data_nobody_gets_in() {
     s.end().await;
 }
 
+/// Nobody is waited for, and the disk does not take that it opens: whoever asks is told what the disk said.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_that_cannot_be_written_is_the_reason_that_is_said() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let s = daemon_of(&folder("full"), Addressing::Off, LONG, Arc::default()).await;
+    let at = s.ready("db", "shop").await;
+    let shop = s.shares().connected(&s.project("shop"));
+    s.act(Op::Sleep, "db").await;
+    s.seen.emptied("db");
+    wakes(&s).await;
+    assert!(
+        s.shares()
+            .why_shut("db")
+            .contains("before shop stopped what uses it")
+    );
+    let may = |mode| std::fs::set_permissions(&s.dir, std::fs::Permissions::from_mode(mode));
+    may(0o500).unwrap();
+    drop(shop);
+    let why = || s.shares().why_shut("db");
+    until("said", || why().contains("could not be written to")).await;
+    assert!(why().contains("ermission denied"), "{}", why());
+    assert!(!echoes(&at).await);
+    may(0o700).unwrap();
+    until("open", || s.shares().gates().is_open("db")).await;
+    assert!(echoes(&at).await && !why().contains("written"));
+    s.end().await;
+}
+
 /// Data that says what it is told to.
 #[derive(Debug, Default)]
 struct Says(Mutex<String>);

@@ -60,14 +60,14 @@ async fn keep_lets_go_of_what_is_not_named_and_deletes_nothing() {
         assert_eq!(users(&s, "a").await, ["blog"]);
         assert_eq!(users(&s, "b").await, ["shop", "blog"]);
     }
-    let why = s.drop_unused("a").await.unwrap_err();
+    let why = s.drop_unused("a", &[]).await.unwrap_err();
     assert!(why.starts_with("blog uses the shared container a"), "{why}");
     s.keep(who("blog"), Vec::new()).await.unwrap();
     // The next daemon has the one that nobody uses.
     let s = shares(&fs);
     assert_eq!(s.names().await.unwrap(), ["a", "b"]);
     assert!(users(&s, "a").await.is_empty());
-    s.drop_unused("a").await.unwrap();
+    s.drop_unused("a", &[]).await.unwrap();
     assert_eq!(s.names().await.unwrap(), ["b"]);
 }
 

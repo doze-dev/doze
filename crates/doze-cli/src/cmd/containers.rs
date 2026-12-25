@@ -13,8 +13,8 @@ use crate::stack::READ_TIMEOUT;
 use crate::view::View;
 use doze_containers_cli::args::Containers;
 use doze_containers_cli::{
-    Code, Container, Globals, Invocation, Io, Problem, SharedAct, SharedContainer, StackAsker,
-    StackRefused, StackVerb, Teller, Terminals, here, stack_of,
+    Agreed, Code, Container, Globals, Invocation, Io, Problem, SharedAct, SharedContainer,
+    StackAsker, StackRefused, StackVerb, Teller, Terminals, here, stack_of,
 };
 use doze_names::setup::{Plan, Shell};
 use std::collections::BTreeSet;
@@ -112,7 +112,7 @@ impl doze_containers_cli::Host for Machine<'_> {
             None => Err(doze_containers_cli::unreached(name, SharedAct::Reset)),
         }
     }
-    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Problem> {
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &Agreed) -> Result<String, Problem> {
         match &self.home {
             Some(home) => {
                 shared::act(home, self.host.daemon_exe(), name, (act, agreed)).map_err(problem_of)

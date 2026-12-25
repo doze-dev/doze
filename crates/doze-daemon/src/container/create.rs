@@ -10,6 +10,7 @@
 
 use super::engine::{all_volumes, free_port, said, stop_old};
 use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
+use super::made_for::Elses;
 use super::request::{BLOCK_LABEL, STACK_LABEL, Want};
 use super::{Volumes, kept};
 use doze_containers_client::Client;
@@ -47,7 +48,7 @@ pub(super) fn create(
         None => kept::read(notes, &all_volumes(c)?)?,
     };
     let v = create_once(c, want, private, &kept)?;
-    let lost = lost(c, &its, &kept).inspect_err(|_| {
+    let lost = lost(c, want, &its, &kept).inspect_err(|_| {
         // Not looked at, it would be taken for a good one the next time.
         let _ = take_back(c, &v);
     })?;
@@ -58,6 +59,7 @@ pub(super) fn create(
         }
         take_back(c, &v)?;
         return Err(match lost {
+            Lost::ToAnother(name, who) => who.refusal("volume", name),
             Lost::Named(name) => not_known(name),
             Lost::Unnamed(name) => format!(
                 "its unnamed volume {name} was deleted while the container was made again, and there is another of that name now. Nothing was started on it, and doze does not delete it. Start again: the container then begins with a new, empty volume"
@@ -118,12 +120,15 @@ fn create_once(
 enum Lost<'a> {
     Named(&'a str),
     Unnamed(&'a str),
+    /// Another block's now.
+    ToAnother(&'a str, Elses),
 }
 
-/// The volume that said something of itself `before`, and says nothing now, or the one of `kept` that is no unnamed one now.
+/// The volume that said something of itself `before`, and says nothing now or is another block's, or the one of `kept` that is no unnamed one now.
 /// One that a person made without a word, before doze came, says nothing before and after.
 fn lost<'a>(
     c: &mut Client,
+    want: &Want,
     before: &'a Labels,
     kept: &'a [Mount],
 ) -> Result<Option<Lost<'a>>, String> {
@@ -135,6 +140,12 @@ fn lost<'a>(
     let mut known = before.iter().filter(|(_, l)| !l.is_empty());
     if let Some((name, _)) = known.find(|(n, _)| mute(n)) {
         return Ok(Some(Lost::Named(name)));
+    }
+    for name in before.keys() {
+        let now = now.iter().find(|v| v.name == *name);
+        if let Some(who) = now.and_then(|v| want.elses(&v.labels)) {
+            return Ok(Some(Lost::ToAnother(name, who)));
+        }
     }
     let there = |name: &str| now.iter().any(|v| v.name == name && v.anonymous);
     Ok(kept::named(kept).find(|n| !there(n)).map(Lost::Unnamed))

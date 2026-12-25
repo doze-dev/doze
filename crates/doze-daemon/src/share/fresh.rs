@@ -168,11 +168,26 @@ impl<F: Fs> Shares<F> {
     /// Why nobody is let in to `name`.
     pub(super) fn why_shut(&self, name: &str) -> String {
         let here = crate::read(&self.0.here).get(name).cloned();
-        let unknown = here.and_then(|h| crate::lock(&h.unknown).clone());
-        match unknown {
-            Some(why) => words::no_data(name, &why),
-            None => words::waits(name, &self.waits_for(name)),
+        if let Some(here) = here {
+            if let Some(why) = crate::lock(&here.unknown).as_ref() {
+                return words::no_data(name, why);
+            }
+            if let Some(why) = crate::lock(&here.unwritten).as_ref() {
+                return words::not_opened(name, why);
+            }
         }
+        words::waits(name, &self.waits_for(name))
+    }
+
+    /// Why `name` could not be opened, or `None` once it was; whether that is another reason than before.
+    fn unopened(&self, name: &str, why: Option<&str>) -> bool {
+        let here = crate::read(&self.0.here).get(name).cloned();
+        here.is_some_and(|h| {
+            let mut had = crate::lock(&h.unwritten);
+            let new = had.as_deref() != why;
+            *had = why.map(str::to_owned);
+            new
+        })
     }
 
     /// Opens the gate of `name`, as it is shut now, when nobody is waited for any more.
@@ -203,13 +218,16 @@ async fn opens<F: Fs>(of: Weak<Inner<F>>, name: String, turn: Turn) {
         if waits.is_empty() || next.is_zero() {
             match me.open(&name, &data, turn).await {
                 Ok(()) => {
+                    me.unopened(&name, None);
                     if !waits.is_empty() {
                         me.tell(&name, Kind::ShareLate, &words::projects(&waits));
                     }
                     return;
                 }
                 Err(why) => {
-                    crate::say::say(format_args!("{name}: {why}"));
+                    if me.unopened(&name, Some(&why)) {
+                        crate::say::say(format_args!("{}", words::not_opened(&name, &why)));
+                    }
                     next = limits.again;
                 }
             }

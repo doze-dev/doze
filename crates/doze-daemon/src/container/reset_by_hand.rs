@@ -602,7 +602,7 @@ async fn a_branch_with_its_own_stack_name_keeps_its_rows() {
 }
 
 /// A project is copied, and then moved, with a reset of its database half done. The copy deletes nothing and starts
-/// nothing, and works by itself once the project that asked has finished; the moved one finishes it.
+/// nothing, also once the project that asked has finished: the container is that one's. The moved one finishes it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a throwaway containers engine: see the comment"]
 async fn a_copied_and_a_moved_project_with_a_reset_half_done() {
@@ -628,18 +628,16 @@ async fn a_copied_and_a_moved_project_with_a_reset_half_done() {
     let s = stack(&a, PLAIN);
     assert!(finished(&s).await[1].starts_with("finished"));
     s.is_new().await;
-    s.e.shutdown().await;
-    let ran = c.ran().len();
+    s.marked().await;
     // A connection does not try one that was just refused again at once.
     tokio::time::sleep(Duration::from_secs(6)).await;
-    c.is_new().await;
-    c.e.wake("migrate", Cause::Connection).await.unwrap();
-    assert_eq!(
-        c.ran().len(),
-        ran + 2,
-        "migrate did not run again in the copy"
-    );
+    let why = c.e.wake("db", Cause::Connection).await.unwrap_err();
+    assert!(why.to_string().contains("the same stack name"), "{why}");
     c.e.shutdown().await;
+    s.has_its_row().await;
+    // Empty again for the second half, which writes the row itself.
+    assert!(yes(&s.d).await.ok);
+    s.e.shutdown().await;
     std::fs::remove_dir_all(&copy).unwrap();
 
     half_reset(&a).await;
@@ -701,6 +699,9 @@ async fn another_folder_that_shares_the_container_refuses_the_reset() {
         .unwrap();
     };
     ran_as("resetproof");
+    // From before there were notes of whose a container is, and both have started db.
+    std::fs::remove_file(s.p.home.join("held/resetproof-db.json")).unwrap();
+    std::fs::create_dir_all(s.p.home.join("projects/two/clusters/db")).unwrap();
     let r = yes(&s.d).await;
     println!("{}", r.error);
     assert!(!r.ok && r.error.contains("two"), "{}", r.error);
@@ -758,23 +759,14 @@ async fn a_set_that_changed_since_it_was_agreed_to_is_asked_for_again() {
     let agreed = s.plan().await.words().agreed();
     let first = unnamed(&s.p);
     s.e.shutdown().await;
-    // The block changes, and the next daemon makes the container again.
+    // The block changes: the next daemon makes the container again, on the same unnamed volume, which was agreed to.
     let s = stack(
         &dir,
         &UNNAMED.replace("\"trust\" }", "\"trust\", MORE = \"1\" }"),
     );
-    s.is_new().await;
-    let r = admin::reset(&s.d, "db", Some(agreed)).await;
-    println!("{}", r.error);
-    assert!(!r.ok && r.error.contains("unnamed volume"), "{}", r.error);
-    let name = &s.p.want.container;
-    let still = inspect(&mut connect(&s.p.socket).unwrap(), name).unwrap();
-    assert!(still.is_some(), "the container went");
-    let agreed = s.plan().await.words().agreed();
-    assert!(
-        agreed.contains(&first),
-        "the first one is forgotten: {agreed:?}"
-    );
+    s.has_its_row().await;
+    assert_eq!(unnamed(&s.p), first);
+    assert!(agreed.contains(&first), "{agreed:?}");
     let r = admin::reset(&s.d, "db", Some(agreed.clone())).await;
     assert!(r.ok, "{}", r.error);
     println!("db {}", r.reset.unwrap().words().done(None));

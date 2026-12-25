@@ -112,7 +112,7 @@ fn shared_item(key: &str, v: &Instance, name: &str) -> Item {
             format!("the shared {name} failed to start")
         },
         detail: if why.is_empty() {
-            "its log says why".to_owned()
+            "it did not say why".to_owned()
         } else {
             why
         },

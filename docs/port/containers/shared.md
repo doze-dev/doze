@@ -37,6 +37,9 @@ without that word is of a daemon that was killed: only what may be done twice is
 container to sleep: it stays awake, with its memory, and is reached by nobody. The next daemon does it as it starts, when a
 project needs a shared container again. With a project connected that is at once, as its daemon starts the next one.
 
+It has little of the environment of whoever started it: who and where the person is, the locale and doze's own variables, by
+name (`share/surroundings.rs`). It runs on for every project, so nothing that one of them exported lives in it.
+
 ## The record
 
 `shares.json` in that state folder is the only list. For each name it has:
@@ -61,6 +64,13 @@ project needs a shared container again. With a project connected that is at once
   (`share.keep`, every name it has; an empty list is an answer), or its folder is gone. A folder that cannot be looked at,
   or is on a disk that is not plugged in (nothing there below `/Volumes`, `/media`, `/run/media` or `/mnt`), counts as
   there. A project that was moved is a new one, and the old one is gone.
+- **A folder that is there and has no doze.hcl** counts too, because another git branch may bring it back. Every refusal
+  because of it says so and names the folder. A person can let go of it, by answering `doze containers rm` at a terminal
+  (`-y` does not) or in the app: `remove` then has that folder in `release`, and is refused all the same when the file is
+  back by then.
+- **Known limits.** An older doze does not read a record that a newer one wrote with something it does not know: nothing is
+  shared then, and the sentence says why. And a project on a disk that is mounted anywhere but below the folders above counts as gone while
+  the disk is not plugged in.
 - **A container that nobody uses stays**, with its data, until a person deletes it.
 
 ## What an ask gets
@@ -71,7 +81,7 @@ By name and settings, as one table (`share/judge.rs`):
 |---|---|---|---|
 | nothing | any | | it is made |
 | the name | the same | | it is this project's too |
-| the name | others | no | it is made again with these, at the same port, its volumes kept |
+| the name | others | no | it is made again with these, at the same port unless that is what changed, its volumes kept |
 | the name | others | yes | refused (`differs`): which projects, which settings, and both ways out. Nothing is stopped |
 | the name | others | yes, and a person agreed (`change`) | it is made again for all. The others run on; their next start is refused until their files match |
 | the name | cannot be read | no, or a person agreed | it is made again with this project's, at the same port, its volumes kept |
@@ -106,10 +116,11 @@ decided when the project starts and is on the record (`by_port`), so a running p
 
 With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one.
 
-**A port that a project was told never changes** while any project uses the container, because an app that is
-awake goes on asking there. doze's daemon listens on it whatever the container does: asleep, off, restarting, made again. If
+**A port that a project was told never changes** while another project uses the container, because an app that is
+awake goes on asking there. Its only project can move it with `port`; for several, `doze up --change-shared` says that it stays. doze's daemon listens on it whatever the container does: asleep, off, restarting, made again. If
 the daemon was away and another program has the port when it comes back, the container stays out; an ask is answered with
-the port and who holds it, and the container is back a moment after the port is free. With names on, a port that was told
+the port and who holds it, and the container is back at the next ask after the port is free, or by itself ("One that is not
+available"). With names on, a port that was told
 before is held as well as the name, and with names off again it is the port once more.
 
 **A name can come to lead to 127.0.0.1**, and that port is kept like the others. With addresses of their own (the network
@@ -136,7 +147,9 @@ What doze cannot prevent:
 An app that is awake must not write into an empty container before its project's tasks have run. So the daemon looks at
 the data each time a container became ready, before any connection goes through (`share/fresh.rs`). The id is a random word
 on each volume that doze makes (the label `dev.doze.volume`), so a volume deleted by any means and made again is seen. A
-container without a volume that has a name keeps its data for as long as it is not made again, and its own id counts.
+volume without that word counts by its name: an unnamed one of the image, which goes with the container when that is made
+again for a changed setting (`container/kept.rs`). A container without any volume keeps its data for as long as it is not
+made again, and its own id counts.
 
 When the id is another than the record's:
 
@@ -168,7 +181,9 @@ Its port is another program's, or its settings on the record cannot be read (`sh
 the stream of instances all the same: `state` is `failed`, `last_error` has the sentence, and its image, `used_by`, `data`,
 `disabled` and the address that projects were told are there. `up`, `wake` and `restart` of it try again at once, and answer
 with that sentence if it still cannot be; `off` is kept for when it can; `remove` works as on any other, also on what the
-containers engine still has of it. One that waiting may help is tried every 2 seconds, and is an ordinary one from then on.
+containers engine still has of it. One that waiting may help is tried by itself after 2 seconds, then less often, down to
+once in 30, and is an ordinary one from then on. Such a try only looks whether the port is free. Who holds it is looked up
+once for each holder, and again when somebody asks. Each ask is a try too, so nobody waits for the next one.
 
 ## Acts on one
 
@@ -177,7 +192,7 @@ of them has its numbers from the status: `conns`, the open connections, and `use
 
 - **`remove`** is refused while a project uses it (`in_use`, with who). The container goes, and its volumes stay: the next
   one of the name has them again. The answer names them. A container that had none is gone with all that was in it, and the
-  answer says so.
+  answer says so. A project whose folder has no doze.hcl is no reason when a person let go of it (`release`).
 - **`reset`** deletes everything in it and keeps its name, settings, port and projects. It is the reset of any container
   (`crate::reset_note`, `crate::wipe`): `resetplan` says what goes, and nothing goes that the person did not agree to by
   name; what is to go is written down first, and a daemon that starts finishes one that was cut short before anything can
@@ -202,8 +217,8 @@ was told as it read doze.hcl, because its apps were wired with that.
 - **`sleep`, `restart`, `off` and `reset`** of one are refused in a project, naming `doze containers …`: it is not the
   project's alone.
 - **Its names** are told at each start (`share.keep`), so the ones a file has no longer are let go. What may still be on
-  the record is in `run/shares-told.json` until it was told. A project that shares nothing any more says so when that
-  daemon next runs, and does not start it for that.
+  the record is in `run/shares-told.json` until it was told. One that is let go of is told before `doze up` or `doze down` is
+  back, and that daemon is started for it when it does not run: the next project that asks is not refused for this one.
 
 ### New data
 
@@ -211,10 +226,11 @@ Every project's tasks must run before its apps when a container starts with noth
 were made again. Each project does this for itself:
 
 1. It hears the id of the new data, on the stream it holds open. No connection goes through to the container yet.
-2. It stops everything of its own that uses the container, and kills what does not end in its grace.
+2. It stops everything of its own that uses the container, through any block of its doze.hcl that names it, and kills what does not end in its grace.
 3. It says `share.quiet` for that data. What it cannot stop is said in its log and tried again, and it does not say so.
 4. It wakes what was awake. That asks `share.ready`, which answers when all projects are quiet. The tasks see an id they
-   did not run against, so they run, and then the apps.
+   did not run against, so they run, and then the apps. A task that needs the container only through other tasks is one
+   of them: it is the rule of a reset (`doze_engine::tasks::needing`).
 
 A project that is down has nothing to stop. Its tasks run at its next start, by the same id. An id that did not change
 stops nothing and runs nothing again, whatever else was restarted.
@@ -226,7 +242,8 @@ stops nothing and runs nothing again, whatever else was restarted.
 - Meanwhile nobody holds the ports of its containers, and an app that is awake dials the one it was given, whoever listens
   there. So the apps that use one are stopped when it is not back after 10 s, cannot be started, crashed again so soon
   that its start waits, or says that another program has the port. They are woken when it is where it was. At another
-  address they stay stopped, and a start says to run `doze down`, then `doze up`.
+  address they stay stopped, and a start says to run `doze down`, then `doze up`. A project asks again after 2 seconds, then
+  less often, down to once in 30, and at once when that daemon says that it has the container.
 
 ### What this does not cover
 

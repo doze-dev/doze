@@ -83,6 +83,8 @@ fn engine(dir: &Path, state: &str) -> FakeEngine {
         &[
             always("container.ready", &ready),
             always("container.inspect", &made(OURS, "shop-db", &ours())),
+            // Before the start, for the plan, and for the reset.
+            on("volume.list", &had),
             on("volume.list", &had),
             on("volume.list", &had),
             always("volume.list", &volumes(&[])),

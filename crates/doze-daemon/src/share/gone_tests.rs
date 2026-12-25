@@ -10,7 +10,7 @@ use crate::reset_note::{Owed, Place};
 use crate::share::Limits;
 use doze_bind::Addressing;
 use doze_containers_client::fake::FakeEngine;
-use doze_control::{Op, Request, Response, fault as code};
+use doze_control::{Op, Request, Response, ShareProject, fault as code};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -208,6 +208,33 @@ async fn one_that_is_half_done_stays_shut_until_it_is_finished() {
     seen.emptied("db");
     let again = s.told(Op::ShareReady, "db", "shop").await;
     assert!(again.address == first.address && again.data != first.data);
+    s.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_with_no_doze_hcl_is_let_go_of_by_a_person_alone() {
+    let s = contained(&folder("letgo"), Arc::default()).await;
+    s.told(Op::ShareReady, "db", "shop").await;
+    let shop = s.project("shop");
+    let file = Path::new(&shop.dir).join("doze.hcl");
+    let _fake = engine(&s.dir, true, 1, false);
+    let rm = |release: &[&ShareProject]| Request {
+        release: release.iter().map(|p| p.dir.clone()).collect(),
+        ..Request::remove("db", false)
+    };
+    // It has one, whatever the person saw.
+    let r = crate::unary::answer(&s.d, &rm(&[&shop])).await;
+    assert_eq!(r.code, code::IN_USE);
+    assert!(!r.error.contains("has no doze.hcl"), "{}", r.error);
+    std::fs::remove_file(&file).unwrap();
+    let r = crate::unary::answer(&s.d, &rm(&[])).await;
+    assert_eq!(r.code, code::IN_USE);
+    let said = format!("shop's folder {} has no doze.hcl now", shop.dir);
+    assert!(r.error.contains(&said), "{}", r.error);
+    assert!(s.record().contains("\"db\""));
+    let r = crate::unary::answer(&s.d, &rm(&[&shop])).await;
+    assert!(r.ok, "{}", r.error);
+    assert!(!s.record().contains("\"db\""));
     s.end().await;
 }
 

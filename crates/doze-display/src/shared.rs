@@ -38,6 +38,20 @@ fn waits(v: &Instance) -> String {
     }
 }
 
+/// Why it failed. One that never ran has no log, so nobody is sent to one.
+fn failed(v: &Instance) -> String {
+    let why = crate::first_line(&v.last_error);
+    let whole = v.shared.as_ref().and_then(|name| {
+        // "failed" beside it says that much.
+        why.strip_prefix(&format!("the shared container {name} is not available: "))
+    });
+    match whole.unwrap_or(why) {
+        "" if v.absent => "not available".to_owned(),
+        "" => "it did not say why".to_owned(),
+        why => why.to_owned(),
+    }
+}
+
 /// What stands beside the word. Connections are every stack's: doze cannot tell which one a connection is from.
 pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     match look(v) {
@@ -50,8 +64,7 @@ pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String 
             why => why.to_owned(),
         },
         Look::Off => "turned off in Containers".to_owned(),
-        Look::Failed if v.absent => "not available".to_owned(),
-        Look::Failed | Look::Crashing => "its log says why".to_owned(),
+        Look::Failed | Look::Crashing => failed(v),
         Look::Waking => crate::addr::port_of(&v.address).map_or_else(
             || "starting".to_owned(),
             |port| format!("{port} does not listen yet"),
@@ -108,6 +121,8 @@ mod tests {
         absent.absent = true;
         let mut crashed = db("unknown");
         crashed.last_error = "its daemon ended".into();
+        let mut held = db("failed");
+        held.last_error = "its port 5432 is held by nginx (pid 7)\nbind: in use".into();
         let table = [
             (awake, "awake · 12 connections, all stacks"),
             (dozing, "dozing · sleeps in 1:20"),
@@ -117,14 +132,15 @@ mod tests {
             (two, "waiting · for market and shop to stop their apps"),
             (off, "off · turned off in Containers"),
             (db("shared"), "restarting · doze is bringing it back"),
-            (db("failed"), "failed · its log says why"),
+            (db("failed"), "failed · it did not say why"),
             (absent, "failed · not available"),
+            (held, "failed · its port 5432 is held by nginx (pid 7)"),
             (
                 db("unknown"),
                 "unknown · the containers engine does not say",
             ),
             (crashed, "unknown · its daemon ended"),
-            (db("crashing"), "crashing · its log says why"),
+            (db("crashing"), "crashing · it did not say why"),
         ];
         for (v, want) in table {
             assert_eq!(says(&v), want);

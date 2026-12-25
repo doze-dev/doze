@@ -193,3 +193,27 @@ fn one_whose_volumes_cannot_be_looked_at_is_taken_back() {
     a.ensure().unwrap_err();
     assert_eq!(a.fake.ops().last().unwrap(), "container.remove");
 }
+
+/// The volume went, and another block's daemon made its own of that name in the moment before the container was created.
+#[test]
+fn a_volume_that_became_another_blocks_is_left_to_it() {
+    let me = id("a1");
+    let theirs = json!({"name": VOLUME, "bytes": 0, "used_by": [], "anonymous": false,
+        "labels": {STACK_LABEL: "shop-db", BLOCK_LABEL: "x"}});
+    let a = asked(
+        "another",
+        &[
+            list(&[volume(true, &[])]),
+            created(&me),
+            list(&[theirs]),
+            done("container.remove"),
+        ],
+    );
+    let why = a.ensure().unwrap_err();
+    assert!(why.contains("the block x of the stack shop-db"), "{why}");
+    assert_eq!(
+        (a.times("container.remove"), a.times("volume.remove")),
+        (1, 0)
+    );
+    assert_eq!(a.times("container.start"), 0);
+}
