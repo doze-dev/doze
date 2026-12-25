@@ -2,7 +2,7 @@
 use super::*;
 use crate::container::tests::container;
 
-fn post_mail(phase: ContainerPhase) -> ContainerView {
+fn post_mail(phase: ContainerPhase) -> Container {
     let mut c = container("post-mail", phase);
     crate::container::tests::stack(&mut c, "post");
     crate::container::tests::block(&mut c, "mail");
@@ -19,7 +19,7 @@ fn the_route_by_owner_and_state() {
     crate::container::tests::compose(&mut compose, "post");
     let mut no_block = container("search", Running);
     crate::container::tests::stack(&mut no_block, "market");
-    let table: [(&str, ContainerView, StackVerb, Option<&str>); 11] = [
+    let table: [(&str, Container, StackVerb, Option<&str>); 11] = [
         (
             "a stack's, awake",
             post_mail(Running),
@@ -68,7 +68,7 @@ fn the_route_by_owner_and_state() {
 fn off_and_on_go_to_the_stack_whatever_its_state() {
     use ContainerPhase::{Asleep, Created, Exited, Running};
     use StackVerb::{Off, On};
-    let table: [(&str, ContainerView, StackVerb, Option<&str>); 8] = [
+    let table: [(&str, Container, StackVerb, Option<&str>); 8] = [
         (
             "a stack's, awake: off",
             post_mail(Running),

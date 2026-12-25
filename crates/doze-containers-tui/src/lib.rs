@@ -43,7 +43,7 @@ mod update;
 
 pub use draw::view;
 #[cfg(unix)]
-pub use edge::{Ask as AskStack, Options, Stacks, run};
+pub use edge::{Ask as AskStack, Options, Stacks, Tell, run};
 pub use files::{Body, Files, Folder, Preview, Refusal};
 pub use history::{History, Spell};
 pub use logs::{Feed, Logs};

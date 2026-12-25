@@ -7,7 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use doze_containers_client::control::{ContainerPhase, ContainerView};
+use doze_containers_client::control::ContainerPhase;
+use doze_containers_view::Container;
 
 use super::tab::{ContainerPage, ListPage};
 use crate::act::Busy;
@@ -65,7 +66,7 @@ impl Settled {
 }
 
 /// Whether the engine's word on `c` shows `a` done.
-fn done(a: &Asked, c: &ContainerView) -> bool {
+fn done(a: &Asked, c: &Container) -> bool {
     let restarted = c.started_ms.is_some() && c.started_ms != a.started_ms;
     match a.busy {
         Busy::Starting => {
@@ -80,11 +81,11 @@ fn done(a: &Asked, c: &ContainerView) -> bool {
 impl Pending {
     /// The person pressed `busy` on `c`. `false` when `c` is already under way, so that a second press (or a
     /// double click) asks the engine nothing more and keeps the first press's clock.
-    pub fn press(&mut self, c: &ContainerView, busy: Busy, now_ms: u64) -> bool {
+    pub fn press(&mut self, c: &Container, busy: Busy, now_ms: u64) -> bool {
         self.mark_asked(c, busy, Some(now_ms))
     }
 
-    fn mark_asked(&mut self, c: &ContainerView, busy: Busy, at_ms: Option<u64>) -> bool {
+    fn mark_asked(&mut self, c: &Container, busy: Busy, at_ms: Option<u64>) -> bool {
         if self.asked.contains_key(&c.name) {
             return false;
         }
@@ -108,7 +109,7 @@ impl Pending {
         &mut self,
         key: &str,
         busy: Busy,
-        members: &[(&ContainerView, Busy)],
+        members: &[(&Container, Busy)],
     ) -> Vec<String> {
         if self.groups.contains_key(key) {
             return Vec::new();
@@ -168,7 +169,7 @@ impl Pending {
 
     /// Reads the engine's word on each ask as of `now_ms`: done ones and late ones leave; a group leaves with its
     /// last member. Says what left, in name order.
-    pub fn settle(&mut self, containers: &[ContainerView], now_ms: u64) -> Vec<Settled> {
+    pub fn settle(&mut self, containers: &[Container], now_ms: u64) -> Vec<Settled> {
         let mut out = Vec::new();
         self.asked.retain(|name, a| {
             let gone = match containers.iter().find(|c| c.name == *name) {

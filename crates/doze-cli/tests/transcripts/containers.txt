@@ -18,6 +18,7 @@ stdout:
 stderr:
 |   3 containers · 2 awake · 1 asleep
 |   1 stopped container not shown (1 failed): doze containers -a
+|   shop-web-1: with names off, `doze status` in the project says the port
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m       ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
@@ -27,6 +28,7 @@ tty stdout:
 tty stderr:
 |   3 containers · 2 awake · 1 asleep
 |   1 stopped container not shown (1 failed): ⟨38;5;37mdoze containers -a⟨0m
+|   shop-web-1: with names off, `doze status` in the project says the port
 tty spawned:
 | __refresh --latest
 
@@ -40,6 +42,7 @@ stdout:
 |   ●   shop-worker-1   awake        node:22-alpine   -                45 MB     41m        shop · stack
 stderr:
 |   4 containers · 2 awake · 1 asleep · 1 failed
+|   shop-web-1: with names off, `doze status` in the project says the port
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m            ⟨1mSTATE⟨0m        ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m       ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
@@ -49,6 +52,7 @@ tty stdout:
 |   ⟨38;5;35m●⟨0m   shop-worker-1   ⟨38;5;35mawake⟨0m        node:22-alpine   -                45 MB     41m        shop · stack
 tty stderr:
 |   4 containers · 2 awake · 1 asleep · 1 failed
+|   shop-web-1: with names off, `doze status` in the project says the port
 
 $ doze containers status
 exit 0

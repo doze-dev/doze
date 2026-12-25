@@ -3,12 +3,13 @@
 //! [`crate::stack`]), and the refusal of a verb typed the way the engine's used to be (`stop` with no container was
 //! the engine's; it is `engine stop` now).
 
+use crate::Container;
 use crate::format::seconds;
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::Line;
+use doze_containers_proto::control::ContainerPhase;
 use doze_containers_proto::control::Owner;
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
 use doze_display::Look;
 
 pub use doze_containers_proto::labels::BLOCK as BLOCK_LABEL;
@@ -82,7 +83,7 @@ pub fn did_line(name: &str, did: Did, took_ms: Option<u64>) -> Line {
 /// The doze stack `c` belongs to, and its block in that stack's `doze.hcl`: `None` for a container run by hand or by
 /// Compose.
 #[must_use]
-pub fn stack_of(c: &ContainerView) -> Option<(String, String)> {
+pub fn stack_of(c: &Container) -> Option<(String, String)> {
     let Owner::DozeStack { stack, block } = &c.owner else {
         return None;
     };
@@ -96,7 +97,7 @@ pub fn stack_of(c: &ContainerView) -> Option<(String, String)> {
 /// `None` when it can be put to sleep, or is asleep already (said, not refused). A doze stack's container is not
 /// refused: its sleep is asked of its stack's daemon ([`crate::stack`]).
 #[must_use]
-pub fn sleep_refusal(c: &ContainerView, fronted: bool, inv: &Invocation) -> Option<Problem> {
+pub fn sleep_refusal(c: &Container, fronted: bool, inv: &Invocation) -> Option<Problem> {
     if c.phase == ContainerPhase::Asleep {
         return None;
     }
@@ -174,7 +175,7 @@ pub fn stream_failed(why: &str) -> Problem {
 
 /// After `run -d`: what to type next, as a `Next:` line.
 #[must_use]
-pub fn ran_detached(c: &ContainerView, inv: &Invocation) -> Line {
+pub fn ran_detached(c: &Container, inv: &Invocation) -> Line {
     Line::of("Next: ")
         .cool(inv.cmd(&format!("logs -f {}", c.name)))
         .dim(format!("   ·   {}", inv.cmd(&format!("stop {}", c.name))))

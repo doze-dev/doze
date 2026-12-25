@@ -7,8 +7,9 @@ use super::now_ms;
 use crate::model::Model;
 use crate::msg::Msg;
 use crate::update;
-use doze_containers_client::control::{Answer, ContainerPhase, ContainerView, Exec, Op};
+use doze_containers_client::control::{Answer, ContainerPhase, Exec, Op};
 use doze_containers_client::{Client, StreamTicket};
+use doze_containers_view::Container;
 use doze_containers_view::logs::crumbs;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::{Line, Tone, shell as words, top};
@@ -63,12 +64,7 @@ fn catch_up(model: &mut Model, rx: &Receiver<Msg>) {
 /// The wake the shell caused, as every surface says a wake: the one the view saw go by, else the one the engine
 /// keeps on the container. The engine keeps it there before it answers the exec, while its event comes on the
 /// view's other connection and may not have arrived yet; `before` is the wake the container had until now.
-fn woke(
-    client: &mut Client,
-    model: &Model,
-    c: &ContainerView,
-    before: Option<u64>,
-) -> Option<Line> {
+fn woke(client: &mut Client, model: &Model, c: &Container, before: Option<u64>) -> Option<Line> {
     let engine = model.engine.as_ref()?;
     if let Some(seen) = model
         .woke
@@ -86,6 +82,7 @@ fn woke(
     let Ok(Answer::Containers(all)) = client.call(Op::ContainerList) else {
         return None;
     };
+    let all = Container::all(all);
     let now = all.iter().find(|n| n.id == c.id)?;
     let w = now.last_wake.as_ref().filter(|w| Some(w.at_ms) != before)?;
     Some(top::woke_line(engine, w, Some(now), &all, &model.inv))

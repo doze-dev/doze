@@ -3,6 +3,7 @@
 //! (`doze_desk::Hub::shared_act`), off the UI thread. One that closes connections, or deletes, asks
 //! first and names the stacks that use it. The page is drawn by `shared_page`.
 
+use doze_containers_view::shared::Agreed;
 use doze_desk::containers::{ListGroup, order};
 use doze_desk::pulse::{Once, Recent};
 use doze_desk::shared::{self, Shared, SharedAct, SharedPage};
@@ -50,8 +51,11 @@ impl ContainersView {
         let s = shared::find(&self.shared, key)?;
         let now = self.hub.now();
         let (owner, stacks) = (self.hub.sharing(), self.hub.stacks());
-        let activity =
-            Once::new(owner.as_ref(), &stacks).activity(&s.name, now, crate::instance::zone());
+        let activity = Once::new(owner.as_ref(), &stacks, &self.state.containers).activity(
+            &s.name,
+            now,
+            crate::instance::zone(),
+        );
         let by = (None, order::Sort::default());
         let ms = self.hub.now_ms();
         let mut p = order::arrange(
@@ -115,8 +119,11 @@ impl ContainersView {
             return;
         }
         let ask = match act {
+            SharedAct::Delete if !s.unwritten().is_empty() => {
+                shared::let_go_dialog(&s, doze_display::home().as_deref())
+            }
             SharedAct::Reset | SharedAct::Delete => {
-                self.shared_look(key, act, cx);
+                self.shared_look(key, act, Vec::new(), cx);
                 return;
             }
             SharedAct::Sleep | SharedAct::Restart | SharedAct::Off => {
@@ -126,13 +133,19 @@ impl ContainersView {
         };
         match ask {
             Some(d) => cx.emit(ContainersEvent::Ask(Box::new(d))),
-            None => self.shared_run(key, act, Vec::new(), cx),
+            None => self.shared_run(key, act, Agreed::default(), cx),
         }
     }
 
     /// Asks its daemon what `act` would delete, then the person, by those names; when it would delete nothing now, that
-    /// is said and nothing is asked.
-    fn shared_look(&mut self, key: &str, act: SharedAct, cx: &mut Context<Self>) {
+    /// is said and nothing is asked. `lets_go`: the folders of the projects that a person let go of already.
+    fn shared_look(
+        &mut self,
+        key: &str,
+        act: SharedAct,
+        lets_go: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.shared_begin(key, act, true, cx) {
             return;
         }
@@ -152,10 +165,12 @@ impl ContainersView {
                         let d = if act == SharedAct::Reset {
                             shared::reset_dialog(&s, &plan)
                         } else {
-                            shared::delete_dialog(&s, &plan)
+                            shared::delete_dialog(&s, &plan, &lets_go)
                         };
                         if d.needed {
                             cx.emit(ContainersEvent::Ask(Box::new(d)));
+                        } else {
+                            v.fail(format!("{} is in use again.", s.name), cx);
                         }
                     }
                     (Err(e), _) => {
@@ -189,7 +204,8 @@ impl ContainersView {
         true
     }
 
-    /// A question's answer: the act its button names, on what it was asked about, and what may be deleted.
+    /// A question's answer: the act its button names, on what it was asked about (the shared container, then the folders of
+    /// the projects to let go of), and what may be deleted.
     pub(crate) fn shared_chosen(
         &mut self,
         word: &str,
@@ -197,21 +213,22 @@ impl ContainersView {
         agreed: Vec<String>,
         cx: &mut Context<Self>,
     ) {
-        let Some(target) = targets.first() else {
+        let Some((target, lets_go)) = targets.split_first() else {
             return;
         };
-        if let Some(act) = SharedAct::of(word) {
+        let lets_go = lets_go.to_vec();
+        if word == shared::LET_GO {
+            self.shared_look(target, SharedAct::Delete, lets_go, cx);
+        } else if let Some(act) = SharedAct::of(word) {
+            let agreed = Agreed {
+                loses: agreed,
+                lets_go,
+            };
             self.shared_run(target, act, agreed, cx);
         }
     }
 
-    fn shared_run(
-        &mut self,
-        key: &str,
-        act: SharedAct,
-        agreed: Vec<String>,
-        cx: &mut Context<Self>,
-    ) {
+    fn shared_run(&mut self, key: &str, act: SharedAct, agreed: Agreed, cx: &mut Context<Self>) {
         if !self.shared_begin(key, act, false, cx) {
             return;
         }

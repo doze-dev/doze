@@ -9,7 +9,7 @@ const NOW: u64 = 1_796_374_800_000;
 const MIN: u64 = 60_000;
 
 /// Storyboard app-07: blog-db-1, asleep.
-fn db() -> ContainerView {
+fn db() -> Container {
     let mut c = container("blog-db-1", ContainerPhase::Asleep);
     c.image = "postgres:17".into();
     c.created_ms = NOW - 2 * 86_400_000;
@@ -231,7 +231,7 @@ fn the_verbs_by_state() {
     dozing.phase = ContainerPhase::Dozing;
     let mut stopped = db();
     stopped.phase = ContainerPhase::Exited;
-    let table: [(&str, ContainerView, &[Verb]); 7] = [
+    let table: [(&str, Container, &[Verb]); 7] = [
         (
             "awake, a connection wakes it",
             awake(),
@@ -270,7 +270,7 @@ fn the_verbs_by_state() {
         }
     }
     assert_eq!(Verb::Sleep.label(), "Sleep now");
-    let said = |c: &ContainerView| sleep_refused(c, true);
+    let said = |c: &Container| sleep_refused(c, true);
     assert_eq!(said(&db()), Some("is asleep already"));
     assert_eq!(
         said(&bare(ContainerPhase::Running)),
@@ -303,7 +303,7 @@ fn a_stacks_container_turns_off_and_on_where_one_of_its_own_stops_and_starts() {
         c.phase = phase;
         c
     };
-    let table: [(&str, ContainerView, bool, &[Verb]); 13] = [
+    let table: [(&str, Container, bool, &[Verb]); 13] = [
         ("awake", stacks(Running), false, &[Sleep, TurnOff, Remove]),
         ("asleep", stacks(Asleep), false, &[Wake, TurnOff, Remove]),
         ("waking", stacks(Waking), false, &[TurnOff, Remove]),

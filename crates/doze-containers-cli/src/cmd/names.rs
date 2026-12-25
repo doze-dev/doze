@@ -89,7 +89,7 @@ impl Render for Names {
 pub(crate) fn run(x: &mut Run<'_, '_>) -> Outcome {
     let place = Place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
-    let all = conn.containers()?;
+    let all = super::told(x, conn.containers()?);
     let fronted = super::open::front_door_held(x);
     let rows = names::listing(&all, fronted);
     Ok(Done::ok(Names {

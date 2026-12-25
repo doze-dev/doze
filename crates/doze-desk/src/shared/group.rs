@@ -170,10 +170,7 @@ pub fn engine_name(e: &EngineState, name: &str) -> Option<String> {
     held(e, name).map(|c| c.name.clone())
 }
 
-fn held<'a>(
-    e: &'a EngineState,
-    name: &str,
-) -> Option<&'a doze_containers_client::control::ContainerView> {
+fn held<'a>(e: &'a EngineState, name: &str) -> Option<&'a doze_containers_view::Container> {
     e.containers.iter().find(|c| {
         doze_containers_view::verbs::stack_of(c)
             .is_some_and(|(s, b)| s == doze_projects::shared::NAME && b == name)

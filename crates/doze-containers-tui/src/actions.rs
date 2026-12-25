@@ -6,7 +6,8 @@ use crate::logs::{ENGINE, Logs};
 use crate::model::{Link, Model};
 use crate::msg::{Address, Cmd, Key};
 use crate::screens::Ask;
-use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_client::control::{ContainerPhase, VmPhase};
+use doze_containers_view::Container;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::actions;
 
@@ -25,7 +26,7 @@ fn awake(m: &Model) -> Vec<String> {
 }
 
 /// A container's address as the table shows it; `None`: it has neither a name nor a published port.
-pub(crate) fn address(c: &ContainerView, fronted: bool) -> Option<Address> {
+pub(crate) fn address(c: &Container, fronted: bool) -> Option<Address> {
     let at = doze_containers_view::address::of(c, fronted)?;
     Some(Address {
         container: c.name.clone(),

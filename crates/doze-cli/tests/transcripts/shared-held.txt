@@ -158,6 +158,7 @@ stderr:
 |   1 stopped container not shown (1 failed): doze containers -a
 |   postgres-18: its port 5432 on 127.0.0.1 is held by postgres (pid 812). Its projects' apps look for it there, so doze gives it no other: it comes back once the port is free
 |   analytics: no project uses it; the engine has no container of it now, and the next connection makes one
+|   shop-web-1: with names off, `doze status` in the project says the port
 json exit 2
 json:
 | {

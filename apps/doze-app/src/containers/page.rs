@@ -141,7 +141,7 @@ fn inspect(t: &Tokens, v: &ContainersView, name: &str) -> gpui::Div {
         .containers
         .iter()
         .find(|c| c.name == name)
-        .and_then(|c| serde_json::to_string_pretty(c).ok())
+        .and_then(|c| serde_json::to_string_pretty(&c.view).ok())
         .unwrap_or_default();
     card(t)
         .child(heading(

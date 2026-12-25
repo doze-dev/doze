@@ -211,7 +211,7 @@ pub(crate) struct Seen {
 }
 
 pub(crate) fn seen(
-    containers: &[ContainerView],
+    containers: &[doze_containers_view::Container],
     images: &[ImageView],
     volumes: &[VolumeView],
     reclaimable: Option<&DiskReclaimView>,

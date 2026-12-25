@@ -202,10 +202,17 @@ fn tile_top(
         .child(row_switch(t, r, (stack, turning), cx))
 }
 
-/// The word, in its tone, and why.
+/// The word, in its tone, and why: on two lines for a shared one in trouble, whose error stands nowhere else on the tile.
 fn tile_state(t: &Tokens, r: &Row) -> impl IntoElement {
+    let long = r.trouble && !r.shared.is_empty();
     div()
-        .whitespace_nowrap()
+        .map(|d| {
+            if long {
+                d.line_clamp(2)
+            } else {
+                d.whitespace_nowrap()
+            }
+        })
         .overflow_hidden()
         .text_ellipsis()
         .text_color(t.dim)

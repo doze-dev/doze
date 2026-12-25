@@ -1,13 +1,16 @@
 // What the app's screens say (`doze-app said`), and what the commands and the daemon say beside it.
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import { type World } from "./shared-world";
 import { run, say, sleep } from "./sys";
 
-type One = { name: string; word: string; why: string; pill: string; conns: string; address: string; recorded: boolean; used_by: { stack: string; runs: boolean }[]; verbs: string[] };
+type One = { name: string; word: string; why: string; pill: string; conns: string; address: string; recorded: boolean; used_by: { stack: string; runs: boolean; unwritten: boolean }[]; verbs: string[] };
 type Said = { shared: One[]; stacks: { name: string; runs: boolean; services: { name: string; shared: string; word: string; why: string }[] }[]; list: { title: string; rows: string[] }[]; counts: string[] };
 type Line = { at: number; said: Said };
 /** What a step waits for the screens to say of one. */
-export type Want = { word?: string; users?: string[]; runs?: string[]; gone?: boolean; recorded?: boolean; /** It was away, and is back. */ again?: boolean };
+export type Want = { word?: string; users?: string[]; runs?: string[]; /** Whose folders have no doze.hcl. */ unwritten?: string[]; gone?: boolean; recorded?: boolean; /** It was away, and is back. */ again?: boolean };
 
 /** The words of a state on the wire. */
 const WORDS: Record<string, string> = { active: "awake", ready: "awake", idle: "awake", reaped: "asleep", asleep: "asleep", booting: "waking", crashed: "crashing" };
@@ -83,7 +86,8 @@ export class Screens {
     if (!one) return false;
     const users = one.used_by.map((u) => u.stack).sort();
     const runs = one.used_by.filter((u) => u.runs).map((u) => u.stack).sort();
-    return (!w.word || (w.word === "awake" ? AWAKE.includes(one.word) : one.word === w.word)) && (!w.users || `${users}` === `${w.users}`) && (!w.runs || `${runs}` === `${w.runs}`) && (!w.recorded || one.recorded);
+    const unwritten = one.used_by.filter((u) => u.unwritten).map((u) => u.stack).sort();
+    return (!w.unwritten || `${unwritten}` === `${w.unwritten}`) && (!w.word || (w.word === "awake" ? AWAKE.includes(one.word) : one.word === w.word)) && (!w.users || `${users}` === `${w.users}`) && (!w.runs || `${runs}` === `${w.runs}`) && (!w.recorded || one.recorded);
   }
 
   /** `act`, then what the screens say of `name` until it is what is wanted, and whether the commands agree. */
@@ -157,6 +161,14 @@ export class Screens {
     for (const f of found) this.fail(f);
   }
 
+  /** What the live view draws on a terminal in its first seconds; `null` where no terminal can be made for it. */
+  private async top(): Promise<string | null> {
+    if (process.platform !== "darwin") return null;
+    const view = `stty cols 200 rows 50; exec "${this.world.doze}" containers top`;
+    const r = await run(["/bin/sh", "-c", `(sleep 4; printf q) | /usr/bin/script -q /dev/null /bin/sh -c '${view}'`], { env: { ...this.world.env, TERM: "xterm-256color" }, cwd: this.world.work, timeoutMs: 30_000 });
+    return r.out.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "");
+  }
+
   private async differences(): Promise<string[]> {
     const env = this.world.env;
     const found: string[] = [];
@@ -168,20 +180,28 @@ export class Screens {
     };
     const items = (JSON.parse(ls.out).items as { name: string; state: string; address?: string }[]).filter((i) => i.name.startsWith("shared."));
     const held = new Map(items.map((i) => [i.name.slice("shared.".length), i]));
-    // The engine keeps one that is off as a container that ended, and none that was not made yet.
+    // The engine keeps one that is off as a container that ended.
     const inEngine = (w: string) => (AWAKE.includes(w) ? "awake" : w === "off" ? "exited" : w);
     differ("which there are", said.shared.map((s) => s.name).sort(), [...held.keys()].sort());
     for (const s of said.shared) {
       const i = held.get(s.name);
       if (!i) continue;
       differ(`${s.name} in doze containers`, inEngine(s.word), i.state);
-      differ(`${s.name}'s address in doze containers`, s.address.replace("127.0.0.1", "localhost"), i.address);
+      // While its daemon is away nobody serves it: the page has the record's address, the command none.
+      const at = s.recorded ? undefined : s.address.replace("127.0.0.1", "localhost");
+      differ(`${s.name}'s address in doze containers`, at, i.address);
+    }
+    const drawn = await this.top();
+    if (drawn !== null) {
+      const seen = [...new Set(drawn.match(/localhost:\d+/g) ?? [])].sort();
+      differ("the addresses in doze containers top", seen, items.flatMap((i) => i.address ?? []).sort());
     }
     differ("the rows of the group Shared", said.list.find((g) => g.title === "Shared")?.rows.sort() ?? [], [...held.keys()].sort());
     differ("rows of a shared one elsewhere", said.list.filter((g) => g.title !== "Shared").flatMap((g) => g.rows).filter((n) => held.has(n) || n.startsWith("shared.")), []);
     for (const m of this.world.members.values()) {
       const st = said.stacks.find((x) => x.name === m.name);
-      if (!st) continue;
+      // One without a doze.hcl is no project to a command run in it.
+      if (!st || !existsSync(join(m.dir, "doze.hcl"))) continue;
       const r = await run([this.world.doze, "status", "--json"], { env, cwd: m.dir, timeoutMs: 60_000 });
       const data = JSON.parse(r.out).data as { daemon: { running: boolean }; services: { name: string; word: string; shared?: string; conns: number; address: string }[] };
       differ(`whether ${m.name} runs`, st.runs, data.daemon.running);

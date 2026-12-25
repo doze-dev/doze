@@ -80,7 +80,7 @@ fn a_container_that_cannot_sleep_is_refused_with_the_apps_words_and_a_fix() {
     let mut stack = with("shop-api", ContainerPhase::Running);
     crate::container::tests::stack(&mut stack, "shop");
     crate::container::tests::block(&mut stack, "api");
-    let table: [(ContainerView, Option<(&str, &str)>); 7] = [
+    let table: [(Container, Option<(&str, &str)>); 7] = [
         (with("web", ContainerPhase::Running), None),
         (with("web", ContainerPhase::Dozing), None),
         (with("pg", ContainerPhase::Asleep), None),

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
+use doze_containers_view::shared::Agreed;
 use doze_desk::Hub;
 use doze_desk::containers::{Census, containers, order};
 use doze_desk::shared::{self, SharedAct};
@@ -54,17 +55,25 @@ fn act(hub: &Hub, line: &str) -> Value {
         let act = SharedAct::of(word).ok_or("no such act")?;
         let key = shared::key(name);
         let mut asked = Value::Null;
-        let mut agreed = Vec::new();
+        let mut agreed = Agreed::default();
         if matches!(act, SharedAct::Reset | SharedAct::Delete) {
             let plan = hub.shared_reset_plan(&key).map_err(|e| e.to_string())?;
             let all = hub.shared();
             let s = shared::find(&all, &key).ok_or("it is gone")?;
             let d = match act {
                 SharedAct::Reset => shared::reset_dialog(s, &plan),
-                _ => shared::delete_dialog(s, &plan),
+                _ => {
+                    // The question before it, answered with yes too.
+                    agreed.lets_go =
+                        shared::let_go_dialog(s, None).map_or_else(Vec::new, |_| s.unwritten());
+                    shared::delete_dialog(s, &plan, &agreed.lets_go)
+                }
             };
-            agreed = d.agreed.clone().unwrap_or_default();
-            asked = json!({ "title": d.title, "agreed": d.agreed, "command": d.command });
+            if !d.needed {
+                return Err(format!("{} is not asked: it is in use", d.title));
+            }
+            agreed.loses = d.agreed.clone().unwrap_or_default();
+            asked = json!({ "title": d.title, "lets_go": agreed.lets_go, "agreed": d.agreed, "command": d.command });
         }
         let did = hub
             .shared_act(&key, act, &agreed)
@@ -99,7 +108,7 @@ fn of_shared(s: &shared::Shared, now: std::time::SystemTime) -> Value {
     json!({
         "name": s.name, "word": p.look.word, "why": p.why.title, "pill": p.why.pill, "conns": p.conns.0,
         "address": p.connect.address, "recorded": s.recorded,
-        "used_by": s.users.iter().map(|u| json!({ "stack": u.stack, "runs": u.running })).collect::<Vec<_>>(),
+        "used_by": s.users.iter().map(|u| json!({ "stack": u.stack, "runs": u.running, "unwritten": u.unwritten })).collect::<Vec<_>>(),
         "verbs": p.verbs.iter().chain(&p.menu).map(|v| v.word()).collect::<Vec<_>>(),
     })
 }

@@ -423,7 +423,9 @@ fn a_named_container_opens_and_copies_by_its_name() {
         "{}",
         run.text(100, 8)
     );
-    let at = |c, fronted| doze_containers_view::address::of(c, fronted).unwrap();
+    let at = |c: &doze_containers_client::control::ContainerView, fronted| {
+        doze_containers_view::address::of(&c.clone().into(), fronted).unwrap()
+    };
     let address = doze_containers_tui::Address {
         container: "web".into(),
         at: at(&web, true),
@@ -479,6 +481,7 @@ fn a_stacks_container_is_turned_off_and_on_by_its_stack() {
     };
 
     let mut run = Run::opened(awake(), vec![owned("post-mail", "running")]);
+    assert_eq!(std::mem::take(&mut run.asked), [Cmd::Tell]);
     assert!(run.text(100, 13).contains("x turn off"));
     run.keys("x");
     assert_eq!(
@@ -500,6 +503,7 @@ fn a_stacks_container_is_turned_off_and_on_by_its_stack() {
     );
 
     let mut run = Run::opened(awake(), vec![owned("post-mail", "asleep")]);
+    assert_eq!(std::mem::take(&mut run.asked), [Cmd::Tell]);
     run.keys("\n");
     assert_eq!(
         run.asked,
@@ -520,10 +524,10 @@ fn a_restart_says_when_it_is_done() {
     assert!(run.text(100, 13).contains(&format!("restarting {name}")));
     let mut back = run.model.selected().cloned().unwrap();
     back.phase = ContainerPhase::Exited;
-    run.send(event(EventKind::Container(Box::new(back.clone()))));
+    run.send(event(EventKind::Container(Box::new(back.view.clone()))));
     assert!(run.text(100, 13).contains(&format!("restarting {name}")));
     back.phase = ContainerPhase::Running;
-    run.send(event(EventKind::Container(Box::new(back))));
+    run.send(event(EventKind::Container(Box::new(back.view))));
     let after = run.text(100, 13);
     assert!(after.contains(&format!("{name} restarted")), "{after}");
     assert!(!after.contains("restarting"));

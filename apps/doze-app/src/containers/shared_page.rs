@@ -407,9 +407,14 @@ fn user(t: &Tokens, (i, u): (usize, &UserRow), cx: &mut Context<ContainersView>)
                 .flex_1()
                 .min_w_0()
                 .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
-                .child(mono(s(&u.folder), ty::SM, t.dim)),
+                .child(div().overflow_hidden().text_ellipsis().child(mono(
+                    s(&u.folder),
+                    ty::SM,
+                    t.dim,
+                )))
+                .when(!u.note.is_empty(), |d| {
+                    d.py(px(8.)).child(div().text_color(t.warn).child(u.note))
+                }),
         )
         // As wide in every row, whatever it says, so the columns stay in line.
         .child(
@@ -430,13 +435,7 @@ fn used_by(t: &Tokens, p: &SharedPage, cx: &mut Context<ContainersView>) -> gpui
                 .child("No stack uses it. It stays, with its data, until you delete it."),
         );
         if p.menu.contains(&SharedAct::Delete) {
-            let key = p.key.clone();
-            let delete = copy_link(t, "ct-unused-delete", SharedAct::Delete.label())
-                .text_color(t.bad)
-                .on_click(cx.listener(move |v, _, _, cx| {
-                    v.shared_press(&key, SharedAct::Delete, cx);
-                }));
-            c = c.child(div().flex().child(delete));
+            c = c.child(delete(t, p, cx));
         }
         return c;
     }
@@ -444,7 +443,21 @@ fn used_by(t: &Tokens, p: &SharedPage, cx: &mut Context<ContainersView>) -> gpui
     for u in p.used.iter().enumerate() {
         c = c.child(user(t, u, cx));
     }
+    if p.menu.contains(&SharedAct::Delete) {
+        c = c.child(delete(t, p, cx));
+    }
     c
+}
+
+/// Its Delete…, under who uses it.
+fn delete(t: &Tokens, p: &SharedPage, cx: &mut Context<ContainersView>) -> gpui::Div {
+    let key = p.key.clone();
+    let link = copy_link(t, "ct-unused-delete", SharedAct::Delete.label())
+        .text_color(t.bad)
+        .on_click(cx.listener(move |v, _, _, cx| {
+            v.shared_press(&key, SharedAct::Delete, cx);
+        }));
+    div().flex().child(link)
 }
 
 fn why(t: &Tokens, w: &Why, look: gpui::Hsla) -> gpui::Div {

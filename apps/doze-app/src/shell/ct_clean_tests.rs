@@ -40,7 +40,7 @@ fn script(real: &Value) -> String {
         line(
             "container.list",
             json!({}),
-            json!([{"ok": {"containers": day().containers}}]),
+            json!([{"ok": {"containers": day().containers.iter().map(|c| &c.view).collect::<Vec<_>>()}}]),
             true,
         ),
         line(

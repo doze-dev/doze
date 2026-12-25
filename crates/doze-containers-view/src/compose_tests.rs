@@ -3,7 +3,7 @@ use super::*;
 use crate::container::tests::{compose, container};
 use doze_containers_proto::control::ContainerPhase;
 
-fn member(name: &str, service: &str, phase: ContainerPhase, waits: &str) -> ContainerView {
+fn member(name: &str, service: &str, phase: ContainerPhase, waits: &str) -> Container {
     let mut c = container(name, phase);
     c.request
         .labels
@@ -15,7 +15,7 @@ fn member(name: &str, service: &str, phase: ContainerPhase, waits: &str) -> Cont
     c
 }
 
-fn names(cs: &[&ContainerView]) -> Vec<String> {
+fn names(cs: &[&Container]) -> Vec<String> {
     cs.iter().map(|c| c.name.clone()).collect()
 }
 

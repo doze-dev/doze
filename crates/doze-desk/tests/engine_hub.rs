@@ -28,12 +28,13 @@ fn line(on: &str, frames: Value) -> String {
 /// A script that answers everything the hub reads with what `state` holds, and leaves its streams open.
 fn script(state: &EngineState) -> String {
     let done = json!([{"ok": {"done": {}}}]);
+    let containers: Vec<_> = state.containers.iter().map(|c| &c.view).collect();
     [
         json!({"hello": {"proto": 1, "version": "0.1.2"}}).to_string(),
         line("engine.status", json!([{"ok": {"engine": state.engine}}])),
         line(
             "container.list",
-            json!([{"ok": {"containers": state.containers}}]),
+            json!([{"ok": {"containers": containers}}]),
         ),
         line("image.list", json!([{"ok": {"images": state.images}}])),
         line("volume.list", json!([{"ok": {"volumes": state.volumes}}])),

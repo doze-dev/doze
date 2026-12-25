@@ -6,7 +6,7 @@ use doze_runspec::{HostPort, PortMapping, Protocol};
 const NOW: u64 = 1_796_374_800_000;
 const MB: u64 = 1 << 20;
 
-fn publish(mut c: ContainerView, host: u16) -> ContainerView {
+fn publish(mut c: Container, host: u16) -> Container {
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: HostPort::Fixed(host),
@@ -24,7 +24,7 @@ fn engine(vm: VmPhase) -> EngineView {
 }
 
 /// Storyboard app-06.
-fn tab() -> Vec<ContainerView> {
+fn tab() -> Vec<Container> {
     let blog = |name: &str, phase, port, mem: u64| {
         let mut c = publish(container(name, phase), port);
         crate::container::tests::compose(&mut c, "blog");
@@ -273,7 +273,7 @@ fn each_container_counts_under_one_status_and_the_empty_ones_go() {
             matches!(want, Status::Stopped | Status::Failed)
         );
     }
-    let items: Vec<ContainerView> = table.iter().map(|(c, _)| c.clone()).collect();
+    let items: Vec<Container> = table.iter().map(|(c, _)| c.clone()).collect();
     assert_eq!(
         statuses(&items),
         [
@@ -375,6 +375,6 @@ fn each_way_a_container_ends_reads_and_counts_as_the_table_says() {
         Some("It was stopped by dzc: it didn't exit on its own, so it was ended after 10 s (137)")
     );
     assert!(!crate::why::failed(&cron, &[]), "nothing to explain");
-    let items: Vec<ContainerView> = table.iter().map(|(how, ..)| ended(how)).collect();
+    let items: Vec<Container> = table.iter().map(|(how, ..)| ended(how)).collect();
     assert_eq!(counts(&items), ["0 awake", "6 stopped", "7 failed"]);
 }

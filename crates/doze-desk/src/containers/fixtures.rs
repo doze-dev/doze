@@ -3,6 +3,7 @@
 
 use super::state::{EngineState, Reach};
 use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_view::Container;
 use doze_containers_view::fold::EngineModel;
 use serde_json::{Value, json};
 
@@ -57,7 +58,7 @@ struct C {
     stack: Option<&'static str>,
 }
 
-fn container(c: &C) -> Option<ContainerView> {
+fn container(c: &C) -> Option<Container> {
     let asleep = c.phase == ContainerPhase::Asleep;
     let mut labels = serde_json::Map::new();
     if let Some(p) = c.project {
@@ -83,7 +84,7 @@ fn container(c: &C) -> Option<ContainerView> {
         "request": {"labels": labels, "ports": [{"host_ip": null, "host_port": {"Fixed": c.port}, "container_port": c.port, "protocol": "Tcp"}]},
         "sleep": if c.project.is_some() || c.stack.is_some() { json!({"rule": "after", "idle_secs": 300}) } else { json!({"rule": "default"}) },
     });
-    let mut view: ContainerView = read(v)?;
+    let mut view = Container::from(read::<ContainerView>(v)?);
     view.owner = doze_containers_client::control::Owner::of(&view.request.labels);
     if asleep {
         view.slept_at_ms = Some(NOW - 125 * MIN);

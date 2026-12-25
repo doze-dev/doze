@@ -153,7 +153,7 @@ fn chips(f: &Facts<'_>) -> Vec<Chip> {
 /// Home, as of the facts.
 #[must_use]
 pub fn pulse(f: &Facts<'_>) -> Pulse {
-    let once = Once::new(f.sharing, f.stacks);
+    let once = Once::new(f.sharing, f.stacks, &f.engine.containers);
     let day = wakes::day(f.stacks, once.wakes(), f.now, f.zone);
     let mut four = Tiles {
         running: tiles::running(f.stacks, f.own, f.engine),

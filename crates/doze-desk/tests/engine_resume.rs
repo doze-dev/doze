@@ -33,7 +33,7 @@ fn until(what: &str, mut ok: impl FnMut() -> bool) {
 
 /// A container of the evening's, renamed, in `phase`.
 fn container(name: &str, phase: ContainerPhase) -> ContainerView {
-    let mut c = evening().containers[0].clone();
+    let mut c = evening().containers[0].view.clone();
     c.id = format!("{name:0<64}");
     c.name = name.to_owned();
     c.phase = phase;
@@ -54,6 +54,7 @@ fn told(seq: u64, c: &ContainerView) -> Value {
 /// containers, nothing else kept, and `events` as `streams` say (`since` → its frames; `"open"` leaves it open).
 fn script(seqs: &[u64], streams: &[(u64, Vec<Value>, bool)]) -> String {
     let e = evening();
+    let containers: Vec<_> = e.containers.iter().map(|c| &c.view).collect();
     let mut lines = vec![json!({"hello": {"proto": 1, "version": "0.1.7"}}).to_string()];
     for (n, seq) in seqs.iter().enumerate() {
         let mut v = serde_json::to_value(e.known.engine.as_ref().unwrap()).unwrap();
@@ -67,7 +68,7 @@ fn script(seqs: &[u64], streams: &[(u64, Vec<Value>, bool)]) -> String {
     for (on, frames) in [
         (
             "container.list",
-            json!([{"ok": {"containers": e.containers}}]),
+            json!([{"ok": {"containers": containers}}]),
         ),
         ("image.list", json!([{"ok": {"images": []}}])),
         ("volume.list", json!([{"ok": {"volumes": []}}])),

@@ -1,7 +1,8 @@
 //! The fixture homes with containers several stacks share: `shared` (market, shop, and doze's own daemon for the shared
 //! ones, two of them of one image) and `shared-states` (a shop whose shared containers stand in every state there is).
 //! Each stack has its own daemon and its own folder under `work`. blog, which uses two of them, is stopped, and asks for
-//! `analytics` with other settings than it runs with; wiki, which used one, has no folder any more.
+//! `analytics` with other settings than it runs with; wiki, which used one, has no folder any more, and in
+//! `shared-nofile` a folder with no doze.hcl in it.
 
 use std::path::Path;
 
@@ -14,7 +15,7 @@ use super::live;
 /// The scripts a name plays beside market's: shop's, and doze's own daemon's.
 fn beside(name: &str) -> Option<(&'static str, &'static str)> {
     match name {
-        "shared" => Some(("shop", "shared")),
+        "shared" | "shared-nofile" => Some(("shop", "shared")),
         "shared-states" => Some(("shop-states", "shared-states")),
         _ => None,
     }
@@ -131,6 +132,9 @@ pub(super) fn start(
         return Ok(Vec::new());
     };
     seed_blog(home, work)?;
+    if name == "shared-nofile" {
+        std::fs::create_dir_all(work.join("wiki")).context("wiki's folder")?;
+    }
     let dir = work.join("shop");
     std::fs::create_dir_all(&dir).context("shop's folder")?;
     std::fs::write(dir.join("doze.hcl"), SHOP).context("shop's doze.hcl")?;
