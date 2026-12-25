@@ -45,7 +45,9 @@ pub fn ports(cfg: &Config, modules: &dyn Modules) -> Result<()> {
         uses.extend(extra_listeners(d, modules));
         for (a, what) in uses {
             if let Some(other) = addrs.get(&a) {
-                let said = format!("port conflict: {other} and {what} both use {a} — give each instance a unique port (or `defaults {{ names = true }}` to share ports by name)");
+                let said = format!(
+                    "port conflict: {other} and {what} both use {a} — give each instance a unique port (or `defaults {{ names = true }}` to share ports by name)"
+                );
                 errs.push((said, cfg.place(&d.name)));
                 continue;
             }

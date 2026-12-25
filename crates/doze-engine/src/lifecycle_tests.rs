@@ -1,8 +1,8 @@
 //! Go's `registry_test.go` and `subscribe_test.go`, and the exit decisions of `runtime.watch`, as table tests.
 
 use super::*;
-use crate::spoken;
 use crate::restart::{Policy, STABILITY_WINDOW, backoff_for};
+use crate::spoken;
 
 fn t0() -> Now {
     Now::current()

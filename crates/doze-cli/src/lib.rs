@@ -67,6 +67,14 @@ pub fn run(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> Exit {
         .try_get_matches_from_mut(argv)
         .and_then(|m| Cli::from_arg_matches(&m).map(|cli| (command_path(&m), cli)));
     let (path, cli) = match parsed {
+        // `doze --version`, which other programs are asked first, is `doze version`.
+        Ok((_, cli)) if cli.version => (
+            "doze version".to_owned(),
+            Cli {
+                command: Some(Cmd::Version),
+                ..cli
+            },
+        ),
         Ok(p) => p,
         Err(e) => return clap_error(ctx, &e, &typed, asked_json),
     };
@@ -192,5 +200,7 @@ pub const HIDDEN_WORDS: &[&str] = &[
 /// program that carries the CLI beside its own face (the desktop app) checks to hand a command line to
 /// [`process::main`].
 pub fn is_command(word: &str) -> bool {
-    word == "help" || HIDDEN_WORDS.contains(&word) || Cli::command().find_subcommand(word).is_some()
+    matches!(word, "help" | "--version" | "-V")
+        || HIDDEN_WORDS.contains(&word)
+        || Cli::command().find_subcommand(word).is_some()
 }

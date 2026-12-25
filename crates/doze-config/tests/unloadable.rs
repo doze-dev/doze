@@ -80,10 +80,7 @@ fn a_download_that_doze_does_not_unpack_is_refused_at_its_block() {
         ("https://x.dev/tool.tar.xz#sha", ".tar.xz"),
         ("https://x.dev/tool.dmg", ".dmg"),
     ] {
-        let forms = [
-            format!("\"{url}\""),
-            format!("{{ mac = \"{url}\" }}"),
-        ];
+        let forms = [format!("\"{url}\""), format!("{{ mac = \"{url}\" }}")];
         for form in forms {
             let src = format!("service \"s\" {{\n  run = \"./tool\"\n  download = {form}\n}}\n");
             let (s, _) = refused(&src);

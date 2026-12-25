@@ -268,6 +268,10 @@ pub(crate) fn not_declared(snap: &Snapshot, name: &str) -> Diagnostic {
     not_in(&all, name)
 }
 
+/// What to do about a stack that declares nothing.
+pub(crate) const ADD_ONE: &str =
+    "doze add postgres (or another image, or a module: doze add kafka)";
+
 /// "the stack has no service called …", with the ones it has (`owned`).
 pub(crate) fn not_in(owned: &[String], name: &str) -> Diagnostic {
     let all: Vec<&str> = owned.iter().map(String::as_str).collect();
@@ -281,7 +285,7 @@ pub(crate) fn not_in(owned: &[String], name: &str) -> Diagnostic {
         None => d,
     };
     if all.is_empty() {
-        d.note("it declares none").fix("doze add <module>")
+        d.note("it declares none").fix(ADD_ONE)
     } else {
         d.note(format!("it has {}", all.join(", ")))
             .fix("doze status")

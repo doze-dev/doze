@@ -352,7 +352,11 @@ fn lint_is_quiet_when_they_exist_or_a_download_makes_the_folder() {
 #[test]
 fn a_containers_env_file_is_in_the_stacks_base_folder_as_an_apps_is() {
     let src = "defaults {\n  dir = \"services\"\n}\napp \"a\" {\n  run = \"x\"\n  env_file = \"c.env\"\n}\ncontainer \"c\" {\n  image = \"busybox\"\n  env_file = \"c.env\"\n  mount {\n    source = \"seed\"\n    path = \"/seed\"\n  }\n}\n";
-    let files = [("doze.hcl", src), ("services/c.env", "A=1\n"), ("seed/x", "")];
+    let files = [
+        ("doze.hcl", src),
+        ("services/c.env", "A=1\n"),
+        ("seed/x", ""),
+    ];
     let p = Project::new("container", &files);
     let cfg = p.load().unwrap();
     assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
@@ -370,7 +374,10 @@ fn lint_warns_about_a_mounted_folder_that_is_not_there() {
     let w = warned(&cfg);
     assert_eq!(w.len(), 1, "{w:?}");
     let says = format!("mount source {} does not exist", under(&p.stack(), "dist"));
-    assert!(w[0].contains(&says) && w[0].contains("doze.hcl:1:1"), "{w:?}");
+    assert!(
+        w[0].contains(&says) && w[0].contains("doze.hcl:1:1"),
+        "{w:?}"
+    );
     let shared = MOUNTS.replace("source = \"dist\"", "source = \"${path.root}/dist\"");
     let shared = shared.replace("image =", "shared = true\n  image =");
     let (_p, cfg) = loaded("mount-shared", &shared);

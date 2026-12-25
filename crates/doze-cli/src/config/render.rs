@@ -31,8 +31,8 @@ pub(crate) fn diagnose(e: &doze_config::Error, cwd: &Path) -> Diagnostic {
                 "check the config's files can be read, then: doze lint",
             )
         };
-        let mut out = Diagnostic::new(id, e.text.clone())
-            .fix(e.fix.clone().unwrap_or_else(|| fix.into()));
+        let mut out =
+            Diagnostic::new(id, e.text.clone()).fix(e.fix.clone().unwrap_or_else(|| fix.into()));
         if let Some(at) = &e.at {
             let source = std::fs::read_to_string(cwd.join(&*at.file)).ok();
             out = out.span(span(&shown(&at.file, cwd), source.as_deref(), at.range));

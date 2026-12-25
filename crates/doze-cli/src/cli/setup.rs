@@ -46,7 +46,7 @@ pub struct Lint {
     #[arg(long, hide = true, conflicts_with = "modules")]
     pub to_start: bool,
     /// With --to-start: as after `doze up --change-shared`; changes nothing itself
-    #[arg(long, requires = "to_start")]
+    #[arg(long, hide = true, requires = "to_start")]
     pub change_shared: bool,
     /// The same, for what this list says and no more
     #[arg(
@@ -114,7 +114,7 @@ pub struct Trust {
     /// Report what is set up (no sudo)
     #[arg(long)]
     pub check: bool,
-    /// Remove this stack's routes, and the authority's trust with the last stack (needs sudo)
+    /// Remove this stack's routes (needs sudo); the certificate authority stays: doze dns-setup --uninstall removes it
     #[arg(long)]
     pub remove: bool,
     /// Make a new certificate authority and trust it

@@ -32,8 +32,8 @@ databases, caches and other images your apps need, Kafka, the whole local AWS,
 and the containers any docker client starts on its engine. Each wakes on its
 first connection and sleeps when it is idle.
 
-`doze` alone opens the app; over SSH it is the dash, and piped it prints the
-status table. Everything the app does is also a command here, for scripts,
+`doze` alone opens the app; over SSH, and piped, it prints the status table
+(doze status -w keeps it on screen). Everything the app does is also a command here, for scripts,
 Makefiles and CI.";
 
 /// The root help text, drawn from the command tree so it cannot drift from it.
@@ -111,6 +111,11 @@ fn flag_rows(cmd: &Command) -> Vec<(String, String)> {
             )
         })
         .collect();
+    let root_only = |a: &&clap::Arg| a.get_id() == "version";
+    if let Some(v) = cmd.get_arguments().find(root_only) {
+        let about = v.get_help().map(ToString::to_string).unwrap_or_default();
+        rows.push(("-V, --version".into(), about));
+    }
     rows.push((
         "-h, --help".into(),
         "Help (doze help <command> for one command)".into(),

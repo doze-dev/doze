@@ -5,8 +5,8 @@
 //! dependant is refused with why, and only a person lets it go (a command, a watched file, a stop).
 
 use super::{AfterExit, Exit, Now, Slot, Table};
-use crate::spoken;
 use crate::restart::{Restart, STABILITY_WINDOW, STREAK_GAP, backoff_for};
+use crate::spoken;
 use crate::state::State;
 use std::time::Duration;
 
