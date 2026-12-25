@@ -598,13 +598,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
-    let mut said = words::removed(&data, a.delete_data, &others(&state, x), x.inv);
-    if super::default::record_path(&x.io.home).exists() {
-        said.push_str(&format!(
-            "; /var/run/docker.sock still points at it: {}",
-            x.inv.cmd("default --undo")
-        ));
-    }
+    let said = removed(x, &data, a.delete_data, &state);
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))] // WHY: names are a Mac's
     let mut lines = vec![Line::new().good("✓").text(format!("  {said}"))];
     #[cfg(target_os = "macos")]
@@ -613,6 +607,18 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         lines,
         crate::out::object(fields("removed")),
     ))
+}
+
+/// What `uninstall` says when it is done, with the machine's Docker socket when that still points here.
+fn removed(x: &Run<'_, '_>, data: &str, deleted: bool, state: &State) -> String {
+    let mut said = words::removed(data, deleted, &others(state, x), x.inv);
+    if super::default::record_path(&x.io.home).exists() {
+        said.push_str(&format!(
+            "; /var/run/docker.sock still points at it: {}",
+            x.inv.cmd("default --undo")
+        ));
+    }
+    said
 }
 
 /// The install record left holding only the note that the engine was uninstalled on purpose: when, and by which

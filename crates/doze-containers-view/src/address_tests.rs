@@ -280,7 +280,7 @@ fn where_names_do_not_work_none_is_ever_said() {
                 c.names[0].port = (image != "postgres").then_some(port);
                 c.request.expose = vec![format!("{port}/tcp")];
                 if let Some(h) = &host {
-                    publish(&mut c, h.clone(), port, Protocol::Tcp);
+                    publish(&mut c, *h, port, Protocol::Tcp);
                 }
                 c.listening = Some(vec![port]);
                 let case = format!("{image} {port} published {host:?} https {https}");

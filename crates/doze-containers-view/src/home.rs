@@ -374,7 +374,7 @@ pub fn invite_address(here: Here) -> Option<String> {
         started_ms: None,
         request: doze_runspec::ContainerRequest {
             ports: (!here.named())
-                .then(|| doze_runspec::PortMapping {
+                .then_some(doze_runspec::PortMapping {
                     host_ip: None,
                     host_port: doze_runspec::HostPort::Fixed(INVITE_PORT.0),
                     container_port: INVITE_PORT.1,

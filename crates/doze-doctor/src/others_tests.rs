@@ -25,21 +25,13 @@ fn write(at: &Path, text: &str) {
     std::fs::write(at, text).unwrap();
 }
 
-/// Every single way another user shows keeps the setup, each on its own, and what is not one does not.
-#[test]
-fn one_other_user_is_enough_and_the_engines_own_names_are_none() {
-    let me = std::process::id();
-    let job = |home: &str, version: u32| {
-        format!(
-            "<key>DOZE_NETD_VERSION</key><string>{version}</string><string>x</string>\
-             <string>{home}/names.json</string>"
-        )
-    };
-    let names = |owner: &str, pid: u32| {
-        format!(r#"{{"x.shop.doze":{{"pid":{pid},"owner":"{owner}","ip":"198.19.9.9"}}}}"#)
-    };
-    type Stage = Box<dyn Fn(&Path)>;
-    let rows: Vec<(&str, Stage, Option<&str>)> = vec![
+type Stage = Box<dyn Fn(&Path)>;
+/// What is on the machine, and how the one user it makes is said (none when it makes none).
+type Row = (&'static str, Stage, Option<&'static str>);
+
+/// Doze itself, installed or used.
+fn installed() -> Vec<Row> {
+    vec![
         ("nothing", Box::new(|_| {}), None),
         (
             "the app",
@@ -66,6 +58,22 @@ fn one_other_user_is_enough_and_the_engines_own_names_are_none() {
             Box::new(|r| std::fs::create_dir_all(r.join("home/projects")).unwrap()),
             None,
         ),
+    ]
+}
+
+/// Names served now, and whose helper serves them.
+fn serving() -> Vec<Row> {
+    let me = std::process::id();
+    let job = |home: &str, version: u32| {
+        format!(
+            "<key>DOZE_NETD_VERSION</key><string>{version}</string><string>x</string>\
+             <string>{home}/names.json</string>"
+        )
+    };
+    let names = |owner: &str, pid: u32| {
+        format!(r#"{{"x.shop.doze":{{"pid":{pid},"owner":"{owner}","ip":"198.19.9.9"}}}}"#)
+    };
+    vec![
         (
             "a stack's name, its program alive",
             Box::new(move |r| write(&r.join("home/names.json"), &names("doze", me))),
@@ -106,8 +114,13 @@ fn one_other_user_is_enough_and_the_engines_own_names_are_none() {
             }),
             Some("a newer doze"),
         ),
-    ];
-    for (what, stage, want) in rows {
+    ]
+}
+
+/// Every single way another user shows keeps the setup, each on its own, and what is not one does not.
+#[test]
+fn one_other_user_is_enough_and_the_engines_own_names_are_none() {
+    for (what, stage, want) in installed().into_iter().chain(serving()) {
         let dir = tempfile::tempdir().unwrap();
         stage(dir.path());
         let m = alone(dir.path());

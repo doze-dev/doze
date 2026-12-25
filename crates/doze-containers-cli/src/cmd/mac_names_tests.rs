@@ -198,7 +198,7 @@ impl Names {
     }
 
     /// The installed job's version made `version`, its program another's.
-    fn from_version(&self, version: &str) {
+    fn as_version(&self, version: &str) {
         let p = self.paths();
         let job = std::fs::read_to_string(&p.launchd_job).unwrap();
         let ours = format!(
@@ -223,15 +223,15 @@ impl Names {
             Was::Doze => self.doze_sets_up(&home),
             Was::DozeOtherBuild => {
                 self.doze_sets_up(&home);
-                self.from_version(doze_names::netd::VERSION_DARWIN);
+                self.as_version(doze_names::netd::VERSION_DARWIN);
             }
             Was::DozeOlder => {
                 self.doze_sets_up(&home);
-                self.from_version("3");
+                self.as_version("3");
             }
             Was::DozeNewer => {
                 self.doze_sets_up(&home);
-                self.from_version("4000");
+                self.as_version("4000");
             }
             Was::RouteOnly => {
                 self.doze_sets_up(&home);
@@ -283,6 +283,58 @@ const EVERY: [Was; 9] = [
     Was::AnotherHome,
 ];
 
+/// What `install` ends with and says, for each answer to its question.
+fn answered(was: Was, answer: Answer) -> (bool, &'static str) {
+    let untrusted = matches!(was, Was::Nothing | Was::NotTrusted);
+    match (was, answer) {
+        (Was::Doze | Was::DozeOtherBuild | Was::DozeNewer, _) => {
+            (true, "already set up on this Mac")
+        }
+        (Was::AnotherHome, _) => (true, "names were not set up"),
+        (_, Answer::Yes) => (true, "names are on"),
+        (_, Answer::No | Answer::Nobody) => (true, "dzc doctor turns names on"),
+        (_, Answer::ClosesTheWindow) if untrusted => (true, "https:// is not trusted here"),
+        // Nothing of the certificate was missing: macOS had no window to show.
+        (_, Answer::ClosesTheWindow) => (true, "names are on"),
+        (_, Answer::NoPassword) => (false, "names were not set up"),
+    }
+}
+
+/// One cell of the table.
+fn install_from(n: &Names, was: Was, answer: Answer) {
+    n.arrange(was);
+    let before = n.snapshot();
+    let at = format!("{was:?}, {answer:?}");
+    let offered = !matches!(
+        was,
+        Was::Doze | Was::DozeOtherBuild | Was::DozeNewer | Was::AnotherHome
+    );
+    let ran = offered && !matches!(answer, Answer::No | Answer::Nobody);
+
+    let (code, said) = n.install(answer);
+    assert_eq!(n.0.copies().len(), 1, "{at}: the engine is in: {said}");
+    let asked = usize::from(offered && answer != Answer::Nobody);
+    assert_eq!(n.stand().asked.get(), asked, "{at}");
+    assert_eq!(
+        n.plans().len(),
+        usize::from(ran),
+        "{at}: one password or none"
+    );
+    if !ran || answer == Answer::NoPassword {
+        assert_eq!(n.snapshot(), before, "{at}: nothing changed");
+    }
+    let (well, words) = answered(was, answer);
+    assert_eq!(code == 0, well, "{at}: {said}");
+    assert!(said.contains(words), "{at}: {said}");
+    assert_eq!(said.contains("[y/N]"), asked == 1, "{at}: {said}");
+    if matches!(answer, Answer::Yes | Answer::ClosesTheWindow) && was != Was::AnotherHome {
+        assert!(
+            n.stand().here(&n.0.home).named(),
+            "{at}: names work: {said}"
+        );
+    }
+}
+
 /// The whole table: every state × every answer. The engine is installed in all of them; the Mac changes only on a yes
 /// with a password; what Doze set up whole is not touched; and the same command again asks nothing once names are on.
 #[test]
@@ -297,79 +349,17 @@ fn install_from_every_state_with_every_answer() {
     for (i, was) in EVERY.into_iter().enumerate() {
         for (k, answer) in answers.into_iter().enumerate() {
             let n = Names::new(&format!("nt{i}{k}"));
-            n.arrange(was);
-            let before = n.snapshot();
-            let at = format!("{was:?}, {answer:?}");
-            let (code, said) = n.install(answer);
-            assert_eq!(n.0.copies().len(), 1, "{at}: the engine is in: {said}");
-            let whole = matches!(was, Was::Doze | Was::DozeOtherBuild | Was::DozeNewer);
-            let offered = !whole && was != Was::AnotherHome;
-            assert_eq!(
-                n.stand().asked.get(),
-                usize::from(offered && answer != Answer::Nobody),
-                "{at}"
-            );
-            let ran = offered && !matches!(answer, Answer::No | Answer::Nobody);
-            assert_eq!(
-                n.plans().len(),
-                usize::from(ran),
-                "{at}: one password or none"
-            );
-            if !ran || answer == Answer::NoPassword {
-                assert_eq!(n.snapshot(), before, "{at}: nothing changed");
-            }
-            if whole {
-                assert_eq!(code, 0, "{at}: {said}");
-                assert!(said.contains("already set up on this Mac"), "{at}: {said}");
-            } else if was == Was::AnotherHome {
-                assert!(
-                    code == 0 && said.contains("names were not set up"),
-                    "{at}: {said}"
-                );
-                assert!(!said.contains("[y/N]"), "{at}: {said}");
-            } else {
-                match answer {
-                    Answer::Yes => {
-                        assert!(code == 0 && said.contains("names are on"), "{at}: {said}")
-                    }
-                    Answer::No | Answer::Nobody => {
-                        assert!(
-                            code == 0 && said.contains("dzc doctor turns names on"),
-                            "{at}: {said}"
-                        );
-                    }
-                    // Nothing of the certificate was missing: macOS had no window to show.
-                    Answer::ClosesTheWindow if !matches!(was, Was::Nothing | Was::NotTrusted) => {
-                        assert!(code == 0 && said.contains("names are on"), "{at}: {said}");
-                    }
-                    Answer::ClosesTheWindow => {
-                        assert!(
-                            code == 0 && said.contains("https:// is not trusted here"),
-                            "{at}: {said}"
-                        );
-                    }
-                    Answer::NoPassword => {
-                        assert!(
-                            code != 0 && said.contains("names were not set up"),
-                            "{at}: {said}"
-                        );
-                    }
-                }
-            }
-            let here = n.stand().here(&n.0.home);
-            if matches!(answer, Answer::Yes | Answer::ClosesTheWindow) && was != Was::AnotherHome {
-                assert!(here.named(), "{at}: names work: {said}");
-            }
-            if answer == Answer::Yes && offered {
+            install_from(&n, was, answer);
+            if answer == Answer::Yes && was != Was::AnotherHome {
                 let (code, said) = n.install(Answer::Yes);
                 assert!(
                     code == 0 && said.contains("already set up on this Mac"),
-                    "{at} again: {said}"
+                    "{was:?} again: {said}"
                 );
                 assert_eq!(
                     (n.stand().asked.get(), n.plans().len()),
                     (0, 0),
-                    "{at}: again asks nothing"
+                    "{was:?} again"
                 );
             }
         }

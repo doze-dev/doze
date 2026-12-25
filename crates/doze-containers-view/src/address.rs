@@ -244,30 +244,7 @@ fn reach(c: &Container, here: Here) -> Option<Address> {
     let web = is_web(c);
     let ports = own_ports(c);
     let Some(host) = names::usable(c, here) else {
-        let note = match names::name_of(c) {
-            Some(_) => names::NOT_HERE,
-            None => NO_NAME,
-        };
-        let hp = host_port(c, &FRONT_DOOR)?;
-        let shown = format!("localhost:{hp}");
-        return Some(Address {
-            copy: if web {
-                format!("http://{shown}")
-            } else {
-                shown.clone()
-            },
-            web,
-            at: (!web).then(|| ("localhost".to_owned(), hp)),
-            more: container::ports(c)
-                .iter()
-                .filter(|p| p.proto == "tcp")
-                .filter_map(|p| p.host)
-                .filter(|p| *p != hp)
-                .map(|p| format!("localhost:{p}"))
-                .collect(),
-            note: Some(note),
-            shown,
-        });
+        return at_localhost(c, web);
     };
     let at = |p: u16| format!("{host}:{p}");
     if web {
@@ -307,6 +284,33 @@ fn reach(c: &Container, here: Here) -> Option<Address> {
             .map(|p| at(*p))
             .collect(),
         note: None,
+        shown,
+    })
+}
+
+/// The address of a container with no name to use here: its published port on localhost, and nothing without one.
+fn at_localhost(c: &Container, web: bool) -> Option<Address> {
+    let hp = host_port(c, &FRONT_DOOR)?;
+    let shown = format!("localhost:{hp}");
+    Some(Address {
+        copy: if web {
+            format!("http://{shown}")
+        } else {
+            shown.clone()
+        },
+        web,
+        at: (!web).then(|| ("localhost".to_owned(), hp)),
+        more: container::ports(c)
+            .iter()
+            .filter(|p| p.proto == "tcp")
+            .filter_map(|p| p.host)
+            .filter(|p| *p != hp)
+            .map(|p| format!("localhost:{p}"))
+            .collect(),
+        note: Some(match names::name_of(c) {
+            Some(_) => names::NOT_HERE,
+            None => NO_NAME,
+        }),
         shown,
     })
 }
