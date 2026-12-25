@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { type World } from "./shared-world";
 import { run, say, sleep } from "./sys";
+import { lastScreen } from "./terminal";
 
 type One = { name: string; word: string; why: string; pill: string; conns: string; address: string; recorded: boolean; used_by: { stack: string; runs: boolean; unwritten: boolean }[]; verbs: string[] };
 type Said = { shared: One[]; stacks: { name: string; runs: boolean; services: { name: string; shared: string; word: string; why: string }[] }[]; list: { title: string; rows: string[] }[]; counts: string[] };
@@ -170,7 +171,7 @@ export class Screens {
     if (process.platform !== "darwin") return null;
     const view = `stty cols 200 rows 50; exec "${this.world.doze}" containers top`;
     const r = await run(["/bin/sh", "-c", `(sleep 4; printf q) | /usr/bin/script -q /dev/null /bin/sh -c '${view}'`], { env: { ...this.world.env, TERM: "xterm-256color" }, cwd: this.world.work, timeoutMs: 30_000 });
-    return r.out.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "");
+    return lastScreen(r.out);
   }
 
   private async differences(): Promise<string[]> {
