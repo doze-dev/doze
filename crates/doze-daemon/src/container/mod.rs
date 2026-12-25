@@ -29,6 +29,7 @@ pub mod for_modules;
 pub(crate) mod kept;
 #[cfg(all(test, unix))]
 mod kept_tests;
+pub mod let_go;
 mod list;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod made_for;

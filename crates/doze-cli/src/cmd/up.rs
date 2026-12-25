@@ -17,7 +17,7 @@ use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, logs, moving, remember, reread, stub, verbs};
+use crate::cmd::{dry, let_go, logs, moving, remember, reread, stub, verbs};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
@@ -28,6 +28,7 @@ use crate::view::View;
 use doze_config::Config;
 use doze_config::model::COMMAND_ENGINE;
 use doze_control::{Connection, Snapshot, Subscription, Topic, Verb};
+use doze_daemon::container::let_go::Asked;
 use doze_daemon::ctl::{self, StackLock};
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
@@ -82,11 +83,14 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
             ..Snapshot::default()
         });
         let plan = dry::wake_as("doze up", &snap, &closure, (&targets, &asked), starts);
-        return planned(ctx, plan, run, &drift, a.change_shared);
+        return planned(ctx, plan, run, (&drift, &closure), a.change_shared);
     }
     let agreed = shares::agree(ctx, mode, &cfg, a.change_shared, shares::UNTOUCHED)?;
     if agreed == Agreed::No {
         return Ok(shares::declined(ctx, mode));
+    }
+    if let Some(declined) = let_go::ask(ctx, mode, (&cfg, &closure), Asked::Start)? {
+        return Ok(declined);
     }
     if let Some(declined) = moving::ask(ctx, mode, run)? {
         return Ok(declined);
@@ -134,12 +138,13 @@ fn planned(
     ctx: &Ctx<'_>,
     mut plan: Plan,
     (stack, cfg): (&Stack, &Config),
-    drift: &Drift,
+    (drift, closure): (&Drift, &[String]),
     change_shared: bool,
 ) -> Outcome {
     reread_step(&mut plan, drift);
     shares::steps(ctx, &mut plan, cfg, change_shared)?;
     moving::steps(&mut plan, stack, cfg);
+    let_go::steps(&mut plan, cfg, closure);
     Ok(Done::ok(View::Plan(plan)))
 }
 

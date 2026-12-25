@@ -14,7 +14,10 @@ use std::sync::Arc;
 fn project(s: &Scratch, name: &str, src: &str, ran_as: &str) -> Arc<ContainerPlanner> {
     let p = planner_in(&s.0, name, DB);
     let hcl = s.0.join(name).join("doze.hcl");
-    std::fs::write(&hcl, src).unwrap();
+    match src {
+        "" => std::fs::write(hcl.with_file_name("README.md"), src).unwrap(),
+        src => std::fs::write(&hcl, src).unwrap(),
+    }
     // By the folder as spelled, so a link to a project has a record of its own here.
     doze_projects::update(&s.0.join("home/projects").join(name), |r| {
         r.config = hcl.to_string_lossy().into_owned();
@@ -88,6 +91,8 @@ const BARE: &str = "stack = \"shop\"\n";
 const TWO: &str = "stack = \"shop-two\"\ncontainer \"db\" {\n  image = \"postgres:17\"\n}\n";
 const SHARES: &str =
     "stack = \"shop\"\ncontainer \"db\" {\n  image = \"postgres:17\"\n  shared = true\n}\n";
+/// Its folder is there with files of its own and no doze.hcl, as on another git branch.
+const NO_FILE: (&str, &str) = ("", "shop");
 const YES: bool = true;
 const NO: bool = false;
 
@@ -103,7 +108,7 @@ type Row = (
 );
 
 #[rustfmt::skip]
-const NOTED: [Row; 10] = [
+const NOTED: [Row; 11] = [
     ("the other's", SHOP, "other", (NO, YES), Has::Container, "other"),
     ("a volume alone", SHOP, "other", (NO, YES), Has::Volume, "other"),
     ("nothing there", SHOP, "other", (NO, YES), Has::Nothing, "here"),
@@ -112,18 +117,21 @@ const NOTED: [Row; 10] = [
     ("ours, no trace", SHOP, "here", (NO, YES), Has::Container, "here"),
     ("a branch without db", (BARE, "shop"), "other", (NO, YES), Has::Container, "other"),
     ("renamed, not run since", (TWO, "shop"), "other", (NO, YES), Has::Container, "other"),
+    ("a branch without doze.hcl", NO_FILE, "other", (NO, YES), Has::Container, "other"),
     ("one it shares", (SHARES, "old"), "other", (NO, YES), Has::Container, "here"),
     ("ran under its new name", (TWO, "shop-two"), "other", (NO, YES), Has::Container, "here"),
 ];
 
 #[rustfmt::skip]
-const NOT_NOTED: [Row; 7] = [
+const NOT_NOTED: [Row; 9] = [
     ("the other alone", SHOP, "", (NO, YES), Has::Container, "other"),
     ("here alone", SHOP, "", (YES, NO), Has::Container, "here"),
     ("both", SHOP, "", (YES, YES), Has::Container, ""),
     ("both, nothing there", SHOP, "", (YES, YES), Has::Nothing, "here"),
     ("neither", SHOP, "", (NO, NO), Has::Container, "here"),
     ("the other does not read", ("stack = ", "shop"), "", (YES, NO), Has::Container, ""),
+    ("the other alone, no doze.hcl", NO_FILE, "", (NO, YES), Has::Container, "other"),
+    ("here alone, the other has no doze.hcl", NO_FILE, "", (YES, NO), Has::Container, ""),
     ("the other as another stack", (DB, "old"), "", (NO, YES), Has::Container, ""),
 ];
 
@@ -222,6 +230,78 @@ fn a_moved_folder_keeps_its_container() {
     project(&s, "worktree", DB, "shop");
     started(&s, "worktree");
     assert_eq!(p.blocked(), None);
+}
+
+/// Whether another folder has it still, by what is on the disk where its doze.hcl was.
+#[test]
+fn the_disk_tells_a_moved_folder_from_a_branch_without_the_file() {
+    let away = Path::new("/Volumes/dz-no-such-disk/first");
+    type Leave = fn(&Path);
+    let gone: Leave = |f| std::fs::remove_dir_all(f).unwrap();
+    let rows: [(&str, Leave, bool); 5] = [
+        ("moved or deleted", gone, false),
+        (
+            "what doze writes is all there is",
+            |f| {
+                std::fs::remove_file(f.join("doze.hcl")).unwrap();
+                std::fs::create_dir_all(f.join(".doze")).unwrap();
+                std::fs::write(f.join(".doze/state.json"), "{}").unwrap();
+            },
+            false,
+        ),
+        (
+            "empty",
+            |f| std::fs::remove_file(f.join("doze.hcl")).unwrap(),
+            false,
+        ),
+        (
+            "another branch",
+            |f| {
+                std::fs::rename(f.join("doze.hcl"), f.join("README.md")).unwrap();
+            },
+            true,
+        ),
+        (
+            "another branch, with a folder alone",
+            |f| {
+                std::fs::remove_file(f.join("doze.hcl")).unwrap();
+                std::fs::create_dir_all(f.join(".git")).unwrap();
+            },
+            true,
+        ),
+    ];
+    for (what, leave, has) in rows {
+        for known in [true, false] {
+            let s = Scratch::new("startdisk");
+            project(&s, "first", DB, "shop");
+            started(&s, "first");
+            write_note(&s, "first");
+            leave(&s.0.join("first"));
+            if !known {
+                std::fs::remove_dir_all(s.0.join("home/projects/first")).unwrap();
+            }
+            let _fake = engine(&s, Has::Container);
+            let p = project(&s, "here", DB, "shop");
+            assert_eq!(p.blocked().is_some(), has, "{what}, known: {known}");
+            assert_eq!(p.not_to_reset().is_some(), has, "{what}, known: {known}");
+        }
+    }
+    // The disk it is on is not plugged in.
+    let s = Scratch::new("startaway");
+    doze_projects::update(&s.0.join("home/projects/first"), |r| {
+        r.config = away.join("doze.hcl").to_string_lossy().into_owned();
+        r.name = "shop".into();
+    })
+    .unwrap();
+    started(&s, "first");
+    let _fake = engine(&s, Has::Container);
+    let p = project(&s, "here", DB, "shop");
+    let why = p.blocked().unwrap();
+    assert!(
+        why.contains("cannot be looked at now") && !why.contains("at a terminal"),
+        "{why}"
+    );
+    assert!(p.not_to_reset().is_some());
 }
 
 /// A link to the folder is the folder.

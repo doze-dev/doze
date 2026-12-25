@@ -46,7 +46,7 @@ mod maker;
 mod moved;
 mod on_disk;
 mod planner;
-mod project;
+pub(crate) mod project;
 mod reached;
 mod renewed;
 mod shares;

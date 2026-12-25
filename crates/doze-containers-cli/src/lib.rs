@@ -160,7 +160,7 @@ pub trait Host {
     }
 }
 
-pub use doze_containers_view::shared::{Agreed, SharedAct, SharedContainer, Unwritten};
+pub use doze_containers_view::shared::{Agreed, BRANCH, SharedAct, SharedContainer, Unwritten};
 
 /// The daemon of the shared containers is not reached from here (`dzc` on its own).
 #[must_use]
