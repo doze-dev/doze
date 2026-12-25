@@ -149,7 +149,8 @@ impl<'a> Loader<'a, '_> {
                 "host_port is where doze fronts the container's `port`: give it a port too".into(),
             ));
         }
-        let mut c = settings(&raw, &base, port).map_err(fail)?;
+        // As an app's: with the stack's base folder. What a mount names stays relative to the file that names it.
+        let mut c = settings(&raw, &self.work_base(cfg, &r.def), port).map_err(fail)?;
         c.port = inside;
         apply_defaults(&mut c, &cfg.defaults.commands, rest);
         for b in &inner.blocks {

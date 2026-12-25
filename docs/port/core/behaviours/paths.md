@@ -13,7 +13,8 @@ are discovered in that one folder, so the folder of the file that declares a blo
 | a block with no `dir` | runs in that same base |
 | `env_file` on an `app`, `service` or `task` | the block's resolved `dir` (not the declaring file's folder) |
 | `run`, `setup`, `on_ready`, `stop`, `watch`, task `inputs` and `outputs` | the block's resolved `dir` |
-| `env_file` and `mount.source` on a `container` | the folder of the declaring file; a container has no host `dir`, so `defaults.dir` does not move them |
+| `env_file` on a `container` | `defaults.dir` when the stack sets one, else the folder of the declaring file: a container has no host `dir`, so its base is the stack's |
+| `mount.source` on a `container` | the folder of the declaring file; `defaults.dir` does not move it |
 | `tls.cert`, `tls.key`; an app's `cert`, `key` | the folder of the declaring file |
 | `home`, `data_dir` | the config folder, not the folder the process starts in, so the CLI and the daemon agree |
 | module paths (a postgres `source`) | the folder of the declaring file (`Instance.dir`); `defaults.dir` does not move them |
@@ -28,8 +29,8 @@ bodies; `path.rot` is answered with "Did you mean path.root?".
 
 ## Missing folders and files
 
-`doze lint` warns when a resolved `dir` or `env_file` is not there (a warning, not an error: `setup`, or another block,
-may make it). A service that has a `download` and no `dir` runs where the download lands, so its `dir` is not checked.
+`doze lint` warns when a resolved `dir`, `env_file` or `mount.source` is not there (a warning, not an error: `setup`, or
+another block, may make it). It says nothing of one that a task lists in its `outputs`, in whole or in part. A service that has a `download` and no `dir` runs where the download lands, so its `dir` is not checked.
 `doze up` still says it before the start, after `setup` ran (engine.md P8).
 
 ## Not changed
