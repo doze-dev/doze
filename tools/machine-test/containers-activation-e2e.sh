@@ -75,7 +75,7 @@ FAILED=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; FAILED=1; fi; }
 loaded() { launchctl print "$TARGET" >/dev/null 2>&1; }
 daemon_pid() { launchctl print "$TARGET" 2>/dev/null | sed -n 's/^[[:space:]]*pid = \([0-9]*\).*/\1/p'; }
-running() { sed -n 's|.*<string>\(.*\)/doze-containersd</string>.*|\1|p' "$PLIST" | xargs basename; }
+running() { sed -n 's|.*<string>\(.*\)/doze-container[a-z]*d</string>.*|\1|p' "$PLIST" | xargs basename; }
 
 d install --from "$SET" >"$TOP/install.out" 2>&1
 RUN=$(sed -n 's|.*<string>\(.*\)/engine.sock</string>.*|\1|p' "$PLIST")

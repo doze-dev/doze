@@ -47,7 +47,7 @@ fn doctor_draws_its_rows_and_says_how_many_passed() {
             "program",
             Some("yes"),
             true,
-            "doze-containersd 0.1.0, files match the manifest",
+            "doze-containerd 0.1.0, files match the manifest",
         ),
         socket_path(72, 103),
         docker_row(&d),
@@ -64,7 +64,7 @@ fn doctor_draws_its_rows_and_says_how_many_passed() {
         said,
         [
             "✓  engine          answers at ~/.doze/containers/run/engine.sock · awake · 2 running",
-            "✓  program         doze-containersd 0.1.0, files match the manifest",
+            "✓  program         doze-containerd 0.1.0, files match the manifest",
             "✓  socket path     72 characters (the limit is 103)",
             "✓  docker          /opt/homebrew/bin/docker 29.1 → doze (this shell)",
             "!  default socket  /var/run/docker.sock belongs to Docker Desktop",
@@ -191,7 +191,7 @@ fn the_real_tests_say_what_failed() {
     );
     assert_eq!(wake_failed("no hypervisor").state, State::Fail);
     // A check that could not be made is a note, exit 11.
-    let (line, problem) = verdict(&[host_unanswered("/x/doze-containersd")]);
+    let (line, problem) = verdict(&[host_unanswered("/x/doze-containerd")]);
     assert!(line.is_none());
     let p = problem.unwrap();
     assert_eq!(

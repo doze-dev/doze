@@ -44,11 +44,13 @@ pub(super) fn present(x: &Run<'_, '_>) -> Present {
                 .map(|v| (Pm::Rpm, v))
         });
     let lib = x.io.host.system_file(&plan::lib(PREFIX));
-    let script = lib.join("doze-containersd").exists().then(|| {
-        std::fs::read_to_string(lib.join("RELEASE"))
-            .map(|s| s.trim().to_owned())
-            .unwrap_or_default()
-    });
+    let script = doze_containers_client::launchd::daemon_in(&lib)
+        .exists()
+        .then(|| {
+            std::fs::read_to_string(lib.join("RELEASE"))
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default()
+        });
     let enabled = ask(x, "systemctl", &["is-enabled", "doze-containers.socket"]).is_some();
     Present {
         package,

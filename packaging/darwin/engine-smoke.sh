@@ -8,9 +8,10 @@
 # (release.yml) cannot run one, so booting it stays a test on a real Mac (`docker run --rm alpine echo ok` against the same files).
 set -eu
 APP=$1
-daemon="$APP/Contents/Helpers/doze-containersd"
 assets="$APP/Contents/Resources/containers"
-[ -x "$daemon" ] || { echo "engine-smoke: no $daemon (app-bundle --engine-pin)" >&2; exit 1; }
+# doze-containerd; doze-containersd in an engine up to 0.1.10.
+daemon=$(ls "$APP"/Contents/Helpers/doze-container*d 2>/dev/null | head -1)
+[ -x "$daemon" ] || { echo "engine-smoke: no doze-containerd in $APP/Contents/Helpers (app-bundle --engine-pin)" >&2; exit 1; }
 # A run directory short enough for a Unix socket's path (at most 103 bytes on macOS).
 run=$(mktemp -d /tmp/dzs.XXXXXX)
 data=$(mktemp -d)

@@ -25,9 +25,21 @@ impl Drop for Dir {
 
 /// A whole set in `dir`: an engine of `version` from `commit`, its files' contents `fill`.
 pub(crate) fn make_set(dir: &Path, version: &str, commit: &str, dirty: bool, fill: &str) -> Set {
+    make_set_with(DAEMON, dir, version, commit, dirty, fill)
+}
+
+/// The same, its daemon under the name `daemon`.
+pub(crate) fn make_set_with(
+    daemon: &str,
+    dir: &Path,
+    version: &str,
+    commit: &str,
+    dirty: bool,
+    fill: &str,
+) -> Set {
     std::fs::create_dir_all(dir).unwrap();
     let mut files = String::new();
-    for (i, name) in ["doze-containersd", "doze-vmm", "Image", "initramfs.cpio"]
+    for (i, name) in [daemon, "doze-vmm", "Image", "initramfs.cpio"]
         .iter()
         .enumerate()
     {
@@ -131,6 +143,29 @@ fn a_copy_is_checked_whole_and_made_once() {
     std::fs::write(&marker, "").unwrap();
     assert_eq!(copy(&set, &engines).unwrap(), copy_dir);
     assert!(marker.exists());
+
+    // A program from before the daemon's new name asks this copy for the old one, and finds the same daemon.
+    let before = copy_dir.join(DAEMON_BEFORE);
+    assert_eq!(std::fs::read_link(&before).unwrap(), Path::new(DAEMON));
+    assert!(before.is_file());
+    // A set of the old name is copied as it is.
+    let old = d.0.join("old");
+    let old = make_set_with(
+        DAEMON_BEFORE,
+        &old,
+        "0.1.10",
+        "aaaaaaaaaaaaaaaa",
+        false,
+        "z",
+    );
+    let old = copy(&old, &engines).unwrap();
+    assert!(
+        old.join(DAEMON_BEFORE)
+            .symlink_metadata()
+            .unwrap()
+            .is_file()
+    );
+    assert!(!old.join(DAEMON).exists());
 
     // A file changed after the set was built: refused, and nothing half made is left.
     let other = make_set(&d.0.join("bad"), "0.4.0", "1234567890abcdef", false, "y");
