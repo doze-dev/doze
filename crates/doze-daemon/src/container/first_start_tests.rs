@@ -1,7 +1,6 @@
 //! The record of what a volume was first filled with, against the scripted engine.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use super::super::engine;
 use super::*;
 use doze_containers_client::fake::FakeEngine;
 use serde_json::json;
@@ -74,7 +73,7 @@ impl Stack {
             "{}\n{list}",
             r#"{"hello": {"proto": 1, "version": "0.1.0"}}"#
         );
-        let socket = engine::socket(Path::new(&cfg.home));
+        let socket = crate::container::engine_socket(Path::new(&cfg.home));
         let fake = FakeEngine::start(socket.parent().unwrap(), &script).unwrap();
         let said = changed(cfg, "db", "/data", &NAMES);
         drop(fake);

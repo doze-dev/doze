@@ -36,11 +36,11 @@ pub enum EngineSource {
 }
 
 impl EngineSource {
-    /// The engine's control socket under the doze home `home`, where its daemon listens.
+    /// The engine of the doze home `home`, where every program of doze's looks for it.
     #[must_use]
     pub fn under(home: &Path) -> EngineSource {
-        let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
-        EngineSource::Socket(doze_containers_client::socket(&dirs.run))
+        let test = doze_os::guard::kept_from_the_machine();
+        EngineSource::Socket(doze_containers_client::place::Place::here(home, test).socket())
     }
 }
 

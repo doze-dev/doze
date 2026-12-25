@@ -64,7 +64,7 @@ fn engine(dir: &Path, container: bool, looks: usize, deaf: bool) -> FakeEngine {
         always("container.remove", &done()),
         always("volume.remove", &done()),
     ]);
-    let at = crate::container::engine::socket(&dir.join("home"));
+    let at = crate::container::engine_socket(&dir.join("home"));
     FakeEngine::start(at.parent().unwrap(), &lines.join("\n")).unwrap()
 }
 

@@ -4,7 +4,7 @@
 
 use super::{Run, docker};
 use crate::out::{Done, Outcome};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use crate::render::container::Listing;
 use doze_containers_view::container;
 use doze_containers_view::shared;
@@ -12,7 +12,7 @@ use doze_containers_view::text::Mark;
 use std::collections::BTreeSet;
 
 pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let every = conn.containers()?;
     let names: BTreeSet<String> = every.iter().map(|c| c.name.clone()).collect();

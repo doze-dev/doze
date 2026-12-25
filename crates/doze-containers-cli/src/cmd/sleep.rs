@@ -10,7 +10,7 @@ use super::verbs::{container_of, find, refused};
 use crate::Host;
 use crate::args::SleepArgs;
 use crate::out::{Done, Outcome, error};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use crate::render::verbs::{Acted, Verbed};
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{ContainerPhase, ContainerView, Op};
@@ -82,7 +82,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
     if let Some(done) = super::shared::named(x, SharedAct::Sleep, &s.names) {
         return done;
     }
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let fronted = super::open::front_door_held(x);
     let (mut acted, mut refused, mut first) = (Vec::new(), Vec::new(), None);

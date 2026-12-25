@@ -7,7 +7,7 @@
 
 use super::{Run, docker};
 use crate::out::{Done, Outcome, Render, SCHEMA, View, text};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use crate::render::engine::Engine;
 use doze_containers_client::control::EventKind;
 use doze_containers_view::problem::{Problem, codes};
@@ -19,7 +19,7 @@ use std::time::Duration;
 const CLEAR: &str = "\x1b[H\x1b[2J";
 
 pub(crate) fn run(x: &mut Run<'_, '_>, watch: bool) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let mut e = Engine::status(conn.status()?, x.now_ms(), *x.inv);
     e.disk = conn.disk().ok();

@@ -11,7 +11,7 @@ use super::wait::{self, NOTICEABLE, millis};
 use crate::args::RunArgs;
 use crate::out::{Done, Outcome, Render};
 use crate::paint::Paint;
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Verbed};
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{
@@ -230,7 +230,7 @@ fn detached(
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let engine = conn.status()?;
     let (made, pulled) = create(x, &mut conn, a)?;

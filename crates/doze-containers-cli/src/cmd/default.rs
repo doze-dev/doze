@@ -20,7 +20,7 @@
 use super::{Run, docker};
 use crate::args::DefaultSocket as Args;
 use crate::out::{Done, Outcome};
-use crate::place::{self, Place};
+use crate::place;
 use crate::render::socket::Changed;
 use doze_containers_view::Problem;
 use doze_containers_view::context::unwritable;
@@ -133,7 +133,7 @@ fn done_with(
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>, a: &Args) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let socket = x.io.host.system_file(DEFAULT_SOCKET);
     let ours = place.docker_socket();
     let record = record_path(&x.io.home);

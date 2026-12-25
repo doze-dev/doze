@@ -98,7 +98,7 @@ fn the_engine_is_found_by_its_status_and_handed_as_its_docker_socket() {
 fn no_engine_is_handed_when_it_is_uninstalled_or_silent() {
     let home = Home::new("none");
     let why = locate(&home.0).unwrap_err();
-    assert!(why.contains("does not answer"), "{why}");
+    assert!(why.contains("no containers engine answers"), "{why}");
     let e = home.engine(&[status()]);
     let record = doze_containers_client::uninstalled::record(&home.0);
     std::fs::create_dir_all(record.parent().unwrap()).unwrap();

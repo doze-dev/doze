@@ -4,19 +4,13 @@ use super::first_start::FirstStart;
 use super::request::Want;
 use super::usage::Sampled;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What a ready container is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
     pub id: String,
     pub private_port: Option<u16>,
-}
-
-/// The engine's control socket under doze's home.
-pub fn socket(home: &Path) -> PathBuf {
-    let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
-    doze_containers_client::socket(&dirs.run)
 }
 
 /// No container ever ran here.

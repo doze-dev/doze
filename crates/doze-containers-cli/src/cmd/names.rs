@@ -4,7 +4,7 @@
 use super::Run;
 use crate::out::{Done, Outcome, Render, list, object};
 use crate::paint::Paint;
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use crate::table::{self, Give};
 use doze_containers_view::names::{self, Listed};
 use doze_containers_view::{Invocation, Line};
@@ -87,7 +87,7 @@ impl Render for Names {
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let all = conn.containers()?;
     let fronted = super::open::front_door_held(x);

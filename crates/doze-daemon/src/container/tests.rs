@@ -274,8 +274,9 @@ fn no_engine_is_said_with_where_it_was_looked_for() {
     let w = want(&s.0, BLOCK);
     let at = s.0.join("run").join("engine.sock");
     let e = ensure(&at, &w, &record(&s.0), &Default::default()).unwrap_err();
+    assert!(e.contains(&at.display().to_string()), "{e}");
     assert!(
-        e.contains("the containers engine does not answer at"),
+        e.contains("no containers engine answers") && e.contains("doze containers install"),
         "{e}"
     );
 }

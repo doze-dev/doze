@@ -16,6 +16,8 @@ pub use admin::{AdminError, admin, admin_supported, prompt};
 #[cfg(windows)]
 mod dacl;
 #[cfg(unix)]
+mod groups;
+#[cfg(unix)]
 mod unix;
 #[cfg(windows)]
 mod windows;
@@ -89,6 +91,33 @@ pub fn home_of(uid: u32) -> Option<std::path::PathBuf> {
     {
         let _ = uid;
         None
+    }
+}
+
+/// Whether the person was put into the group of `file` (a socket they may not open) after this process's login began: a new
+/// login may open it, this process never will. `false` on Windows, or when that is not known.
+pub fn joined_since(file: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        groups::joined_since(file)
+    }
+    #[cfg(windows)]
+    {
+        let _ = file;
+        false
+    }
+}
+
+/// Whether this process may read and write `file`, as a connection to a socket needs. `false` when it is not there.
+pub fn may_open(file: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use rustix::fs::Access;
+        rustix::fs::access(file, Access::READ_OK | Access::WRITE_OK).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        file.exists()
     }
 }
 
