@@ -12,6 +12,9 @@ type Line = { at: number; said: Said };
 /** What a step waits for the screens to say of one. */
 export type Want = { word?: string; users?: string[]; runs?: string[]; /** Whose folders have no doze.hcl. */ unwritten?: string[]; gone?: boolean; recorded?: boolean; /** It was away, and is back. */ again?: boolean };
 
+/** What an `up` or a `yes` led to: a question, or the data that is not used any more. */
+export type Did = { question?: string; says?: string[]; without?: string[] };
+
 /** The words of a state on the wire. */
 const WORDS: Record<string, string> = { active: "awake", ready: "awake", idle: "awake", reaped: "asleep", asleep: "asleep", booting: "waking", crashed: "crashing" };
 
@@ -34,7 +37,7 @@ export class Screens {
   }
 
   async start(): Promise<void> {
-    this.child = Bun.spawn([this.app, "said", "--home", this.world.home], { env: this.world.env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+    this.child = Bun.spawn([this.app, "said", "--home", this.world.home, "--doze", this.world.doze], { env: this.world.env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
     void this.read(this.child.stdout as ReadableStream<Uint8Array>);
     const until = performance.now() + 20_000;
     while (!this.lines.length) {
@@ -66,8 +69,8 @@ export class Screens {
     this.child = null;
   }
 
-  /** The act a button is, with its question answered yes. */
-  async act(line: string): Promise<void> {
+  /** The act a button is, with its question answered yes; `up STACK` stops at its question, and `yes STACK` answers that. */
+  async act(line: string): Promise<Did> {
     const before = this.answers.length;
     (this.child?.stdin as import("bun").FileSink).write(`${line}\n`);
     const until = performance.now() + 120_000;
@@ -78,6 +81,7 @@ export class Screens {
     const a = this.answers[before];
     if (a?.error) throw new Error(`${line}: ${a.error}`);
     say(`     ${line}: answered after ${a?.took} ms ${JSON.stringify(a?.ok)}`);
+    return (a?.ok ?? {}) as Did;
   }
 
   private fits(l: Line, name: string, w: Want): boolean {

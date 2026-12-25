@@ -286,10 +286,6 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
         },
         memory,
         conns,
-        quiet: if s.recorded {
-            "Nothing now: doze’s own process for the shared containers does not run, and starts with the next stack that uses one."
-        } else {
-            "Nothing yet."
-        },
+        quiet: "Nothing yet.",
     }
 }

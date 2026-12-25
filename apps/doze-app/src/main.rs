@@ -155,9 +155,9 @@ fn main() -> ExitCode {
         #[cfg(feature = "capture")]
         Ok(cli::Cmd::Shot(s)) => shot::run(*s),
         #[cfg(feature = "capture")]
-        Ok(cli::Cmd::Said(home)) => said::run(home),
+        Ok(cli::Cmd::Said(home, doze)) => said::run(home, doze),
         #[cfg(not(feature = "capture"))]
-        Ok(cli::Cmd::Shot(_) | cli::Cmd::Said(_)) => {
+        Ok(cli::Cmd::Shot(_) | cli::Cmd::Said(..)) => {
             eprintln!(
                 "doze-app: this build has no offscreen capture (build with --features capture)"
             );

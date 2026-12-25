@@ -31,6 +31,15 @@ impl Unseen {
     }
 }
 
+/// What every sentence of a volume that is not used any more has.
+const STARTS: &str = "starts without what is in ";
+
+/// Whether `line`, a warning of `doze up`, is of data that a container starts without ([`without`]).
+#[must_use]
+pub fn is_said_in(line: &str) -> bool {
+    line.contains(STARTS)
+}
+
 /// `it starts without …`; empty when there is none.
 #[must_use]
 pub fn starts_without(all: &[Unseen]) -> String {
@@ -42,10 +51,7 @@ pub fn starts_without(all: &[Unseen]) -> String {
         [_] => ("stays", "is"),
         _ => ("stay", "are"),
     };
-    format!(
-        "starts without what is in {}, which {stays} and {is} not used",
-        listed(&said)
-    )
+    format!("{STARTS}{}, which {stays} and {is} not used", listed(&said))
 }
 
 /// What to write to have them back.
@@ -111,5 +117,6 @@ mod tests {
         assert!(!costs(&both).contains("keeps its volumes"));
         assert!(costs(&[]).contains("keeps its volumes"));
         assert_eq!(without("db", &[]), "");
+        assert!(is_said_in(&without("db", &both)) && !is_said_in(&costs(&[])));
     }
 }

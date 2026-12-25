@@ -4,6 +4,7 @@
 //! - `shared-reset`, `shared-sleep`, `shared-delete` and `shared-menu` are the open page's in Containers;
 //! - `shared-turned:STACK` restarts a stack whose doze.hcl has just turned `shared` on;
 //! - `shared-up:STACK` starts one whose doze.hcl asks for a container with other settings than others use it with;
+//! - `shared-yes` presses the question's first button;
 //! - `shared-type:TEXT` types into the question's box, and `shared-cancel` puts it away.
 
 use doze_desk::act::StackAction;
@@ -46,6 +47,15 @@ pub(crate) fn start(
             let key = stacks.into_iter().find(|s| s.name == rest)?.key;
             acts.update(cx, |a, cx| a.stack(&key, StackAction::UpLast, cx));
             // The stand-in doze takes two seconds, as a start takes its time.
+            return Some(4_000);
+        }
+        // Its yes: the stand-in doze takes its time again.
+        "shared-yes" => {
+            let d = root.dialog()?;
+            d.update(cx, |d, cx| {
+                let yes = d.ask.dialog.buttons.first().cloned().unwrap_or_default();
+                cx.emit(DialogEvent::Chose(yes, String::new()));
+            });
             return Some(4_000);
         }
         "shared-type" => {

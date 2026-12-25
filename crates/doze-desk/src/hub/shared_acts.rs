@@ -84,7 +84,12 @@ impl Hub {
             }
         };
         let deletes = matches!(act, SharedAct::Reset | SharedAct::Delete);
-        self.ask_owner(&owner, !deletes, &mut ask)?;
+        match doze_control::shared::container(&owner.instances, name) {
+            Some(was) if act == SharedAct::Delete => {
+                self.leaving(was, || self.ask_owner(&owner, false, &mut ask))?;
+            }
+            _ => self.ask_owner(&owner, !deletes, &mut ask)?,
+        }
         if let Some(verb) = verb.filter(|_| owner.running) {
             self.stack_followed(&owner.key, verb, name)
                 .map_err(Error::NotDone)?;

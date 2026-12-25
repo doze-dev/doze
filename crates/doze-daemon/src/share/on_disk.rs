@@ -180,6 +180,15 @@ pub fn list_on_disk(home: &Path) -> Option<Result<OnDisk, String>> {
     listed_in(doze_projects::shared::key(home).dir(), named)
 }
 
+/// The last `n` things that happened to the shared containers under the doze home `home`, oldest first, from the journal
+/// their daemon left. None where it left none.
+#[must_use]
+pub fn events_on_disk(home: &Path, n: usize) -> Vec<doze_control::Event> {
+    let kept = doze_journal::tail(&doze_projects::shared::key(home).journal(), n);
+    let kept = kept.unwrap_or_default();
+    kept.iter().filter_map(crate::topics::wire_event).collect()
+}
+
 /// Whether there is a shared container `name` under the doze home `home`, by the record, whoever runs them. One that a
 /// project was refused is not on it. A record that cannot be read says nothing against it.
 pub(crate) fn on_record(home: &Path, name: &str) -> bool {

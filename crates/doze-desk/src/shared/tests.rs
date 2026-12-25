@@ -6,7 +6,7 @@ use crate::conn::Conn;
 use crate::containers::EngineState;
 use crate::containers::order::{Sort, SortBy, Status};
 use doze_control::fixture::Script;
-use doze_control::{DiffersView, ShareDiffers, ShareProject};
+use doze_control::{DiffersView, ShareDiffers, ShareProject, UnseenVolume};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -481,7 +481,11 @@ fn turning_shared_on_or_off_moves_no_data_and_says_so() {
 }
 
 fn differs(name: &str, stacks: &[&str], settings: &[&str]) -> Differs {
-    Differs::from(DiffersView {
+    Differs::from(answered(name, stacks, settings))
+}
+
+fn answered(name: &str, stacks: &[&str], settings: &[&str]) -> DiffersView {
+    DiffersView {
         instance: "db".into(),
         name: name.into(),
         why: ShareDiffers {
@@ -495,24 +499,24 @@ fn differs(name: &str, stacks: &[&str], settings: &[&str]) -> Differs {
             settings: settings.iter().map(|s| (*s).into()).collect(),
             unseen: Vec::new(),
         },
-    })
+    }
 }
 
 /// A volume that the new settings do not have: it is not said that its volumes are kept, and what is not used is named.
 #[test]
 fn a_change_that_loses_sight_of_data_says_so() {
     let w = World::new();
-    let mut one = differs("postgres-18", &["market"], &["volume \"data\""]);
-    one.why.unseen = vec![doze_config::Unseen {
+    let mut one = answered("postgres-18", &["market"], &["volume \"data\""]);
+    one.why.unseen = vec![UnseenVolume {
         volume: "shared.postgres-18.data".into(),
         name: "data".into(),
         path: "/data".into(),
     }];
-    let d = differs_dialog(&w.stacks[1], &[one], &[], &StackAction::Restart);
+    let d = differs_dialog(&w.stacks[1], &[one.into()], &[], &StackAction::Restart);
     let said = read(&d);
     assert!(
         said.contains(&"changes: postgres-18 is made again with shop’s settings; what was written in it outside volumes is deleted".to_owned())
-            && said.contains(&"but: postgres-18 starts without what is in volume \"data\", which stays and is not used".to_owned()),
+            && said.contains(&"but: postgres-18 starts without what is in volume \"data\", which stays and is not used; to have it back, write volume \"data\" { path = \"/data\" }".to_owned()),
         "{said:?}"
     );
 }
@@ -550,11 +554,56 @@ fn changing_one_that_others_use_asks_and_names_the_settings() {
     // Its yes is the same start, with the change allowed.
     let b = &d.buttons[0];
     let yes = StackAction::parse(&b.verb, &b.targets).unwrap();
-    assert_eq!(yes, StackAction::ChangeShared(Box::new(up)));
+    let nothing = yes.runs().remove(0);
     assert_eq!(
-        yes.runs(),
-        [["--json", "-y", "up", "api", "web", "--change-shared"]]
+        nothing[2..],
+        ["up", "api", "web", "--change-shared-as", "[]"]
     );
+    // As far as it was shown.
+    let shown: Vec<DiffersView> = two.iter().map(|d| d.shown.clone()).collect();
+    assert_eq!(d.shown, shown);
+    let yes = yes.having_shown(&d.shown);
+    assert_eq!(
+        yes,
+        StackAction::ChangeShared(Box::new(up.clone()), shown.clone())
+    );
+    let sent = yes.runs().remove(0).pop().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Vec<DiffersView>>(&sent).unwrap(),
+        shown
+    );
+}
+
+/// Agreed to, and refused for what came since: that is said first, and the yes to it covers all of it.
+#[test]
+fn asked_again_it_says_what_is_new() {
+    let w = World::new();
+    let shop = &w.stacks[1];
+    let first = answered("postgres-18", &["market"], &["command"]);
+    let agreed = StackAction::ChangeShared(Box::new(StackAction::Restart), vec![first.clone()]);
+    let mut now = answered("postgres-18", &["market", "rac"], &["command", "memory"]);
+    now.why.unseen = vec![UnseenVolume {
+        volume: "shared.postgres-18.data".into(),
+        name: "data".into(),
+        path: "/data".into(),
+    }];
+    let other = answered("valkey-9", &["rac"], &["command"]);
+    let all = [now.clone().into(), other.clone().into()];
+    let d = differs_dialog(shop, &all, &[], &agreed);
+    assert_eq!(
+        read(&d)[1..5],
+        [
+            "new: rac uses postgres-18 now too",
+            "new: memory differs now too",
+            "new: postgres-18 would lose sight of data now",
+            "new: rac uses valkey-9 now too",
+        ]
+    );
+    assert_eq!(d.shown, [now, other]);
+    assert_eq!(d.buttons[0].verb, "change-shared restart");
+    // Nothing is new in what was shown before.
+    let d = differs_dialog(shop, &[first.into()], &[], &agreed);
+    assert!(!read(&d).iter().any(|l| l.starts_with("new")));
 }
 
 /// Both at once are one question: nothing is found out only after the yes.

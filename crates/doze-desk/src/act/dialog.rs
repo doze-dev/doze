@@ -32,6 +32,9 @@ pub struct Dialog {
     /// What pressing a container's reset agrees to lose, by name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agreed: Option<Vec<String>>,
+    /// What a change of shared containers was asked with: its yes covers this and no more.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shown: Vec<doze_control::DiffersView>,
     /// How a script does it without being asked.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub command: String,

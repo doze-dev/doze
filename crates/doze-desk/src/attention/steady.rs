@@ -128,6 +128,8 @@ impl Steady {
         let id = prev.id.clone();
         match (state, prev.kind) {
             (StackState::Carry, _) => return Some(prev),
+            // It was read and put away, or the stack came up again: neither says that the data is back.
+            (_, "without") => return None,
             (StackState::Stopped, "task") => {
                 // It cannot run again until its stack is up: say so, keep it red.
                 let name = stacks

@@ -142,9 +142,14 @@ impl<'a> Once<'a> {
         out.shared = format!("{} {SHARED_MARK}{who}", self.list.len());
     }
 
+    /// Their daemon while it runs: Home tells of what is up, as a stack's own lines go with it when it stops.
+    fn up(&self) -> Option<&'a StackView> {
+        self.owner.filter(|o| o.running)
+    }
+
     /// Their wakes, one for all the stacks: `postgres-18`, in no stack.
     pub(super) fn wakes(&self) -> Vec<Wake> {
-        let mut out: Vec<Wake> = self.owner.map(super::wakes::of_stack).unwrap_or_default();
+        let mut out: Vec<Wake> = self.up().map(super::wakes::of_stack).unwrap_or_default();
         for w in &mut out {
             SHARED_MARK.clone_into(&mut w.stack);
         }
@@ -154,7 +159,7 @@ impl<'a> Once<'a> {
     /// What happened to the container `name`, newest first: its page's Activity, in Recent's own lines.
     #[must_use]
     pub fn activity(&self, name: &str, now: SystemTime, zone: Zone) -> Vec<Recent> {
-        let mut all = self.recent(now, zone);
+        let mut all = self.lines(now, zone);
         all.retain(|(_, r)| r.instance == name);
         all.sort_by_key(|(t, _)| std::cmp::Reverse(*t));
         all.into_iter().map(|(_, r)| r).collect()
@@ -162,6 +167,15 @@ impl<'a> Once<'a> {
 
     /// Their lines of Recent, each with when it was.
     pub(super) fn recent(&self, now: SystemTime, zone: Zone) -> Vec<(SystemTime, Recent)> {
+        if self.up().is_some() {
+            self.lines(now, zone)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// What its daemon wrote of them, each with when it was.
+    fn lines(&self, now: SystemTime, zone: Zone) -> Vec<(SystemTime, Recent)> {
         let Some(o) = self.owner else {
             return Vec::new();
         };
