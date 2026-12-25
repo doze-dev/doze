@@ -77,9 +77,7 @@ fn lines(env: &str, url: &str, speaks: &str) -> Vec<(&'static str, String)> {
         ),
         (".env", format!("{env}={url}")),
     ];
-    // TODO(module contract): the psql and redis-cli lines are module-specific. They switch to the client the module
-    // declares (manifest `client`, through the SDK and protocol) once that field lands; until then they stay, for
-    // parity with Go. Nothing else here may know a module.
+    // TODO: `InstanceView.connect` has the client's program and arguments; these lines are made from the URL alone.
     if speaks.starts_with("postgres") {
         out.push(("psql", format!("psql \"{url}\"")));
     }
