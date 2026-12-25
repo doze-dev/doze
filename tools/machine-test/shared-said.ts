@@ -1,13 +1,16 @@
 // What the app's screens say (`doze-app said`), and what the commands and the daemon say beside it.
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import { type World } from "./shared-world";
 import { run, say, sleep } from "./sys";
 
-type One = { name: string; word: string; why: string; pill: string; conns: string; address: string; recorded: boolean; used_by: { stack: string; runs: boolean }[]; verbs: string[] };
+type One = { name: string; word: string; why: string; pill: string; conns: string; address: string; recorded: boolean; used_by: { stack: string; runs: boolean; unwritten: boolean }[]; verbs: string[] };
 type Said = { shared: One[]; stacks: { name: string; runs: boolean; services: { name: string; shared: string; word: string; why: string }[] }[]; list: { title: string; rows: string[] }[]; counts: string[] };
 type Line = { at: number; said: Said };
 /** What a step waits for the screens to say of one. */
-export type Want = { word?: string; users?: string[]; runs?: string[]; gone?: boolean; recorded?: boolean; /** It was away, and is back. */ again?: boolean };
+export type Want = { word?: string; users?: string[]; runs?: string[]; /** Whose folders have no doze.hcl. */ unwritten?: string[]; gone?: boolean; recorded?: boolean; /** It was away, and is back. */ again?: boolean };
 
 /** The words of a state on the wire. */
 const WORDS: Record<string, string> = { active: "awake", ready: "awake", idle: "awake", reaped: "asleep", asleep: "asleep", booting: "waking", crashed: "crashing" };
@@ -83,7 +86,8 @@ export class Screens {
     if (!one) return false;
     const users = one.used_by.map((u) => u.stack).sort();
     const runs = one.used_by.filter((u) => u.runs).map((u) => u.stack).sort();
-    return (!w.word || (w.word === "awake" ? AWAKE.includes(one.word) : one.word === w.word)) && (!w.users || `${users}` === `${w.users}`) && (!w.runs || `${runs}` === `${w.runs}`) && (!w.recorded || one.recorded);
+    const unwritten = one.used_by.filter((u) => u.unwritten).map((u) => u.stack).sort();
+    return (!w.unwritten || `${unwritten}` === `${w.unwritten}`) && (!w.word || (w.word === "awake" ? AWAKE.includes(one.word) : one.word === w.word)) && (!w.users || `${users}` === `${w.users}`) && (!w.runs || `${runs}` === `${w.runs}`) && (!w.recorded || one.recorded);
   }
 
   /** `act`, then what the screens say of `name` until it is what is wanted, and whether the commands agree. */
@@ -196,7 +200,8 @@ export class Screens {
     differ("rows of a shared one elsewhere", said.list.filter((g) => g.title !== "Shared").flatMap((g) => g.rows).filter((n) => held.has(n) || n.startsWith("shared.")), []);
     for (const m of this.world.members.values()) {
       const st = said.stacks.find((x) => x.name === m.name);
-      if (!st) continue;
+      // One without a doze.hcl is no project to a command run in it.
+      if (!st || !existsSync(join(m.dir, "doze.hcl"))) continue;
       const r = await run([this.world.doze, "status", "--json"], { env, cwd: m.dir, timeoutMs: 60_000 });
       const data = JSON.parse(r.out).data as { daemon: { running: boolean }; services: { name: string; word: string; shared?: string; conns: number; address: string }[] };
       differ(`whether ${m.name} runs`, st.runs, data.daemon.running);

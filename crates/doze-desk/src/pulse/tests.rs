@@ -591,7 +591,7 @@ fn a_shared_container_counts_once_whoever_uses_it() {
         owner: Some(&owner),
         stacks: &stacks,
         engine: &[],
-        folder: &|d| d != "~/Code/wiki",
+        folder: &crate::shared::tests::folder,
     });
     assert_eq!(once.awake(), (3, 5));
 
