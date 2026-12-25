@@ -263,10 +263,10 @@ fn refuse_near_miss(ctx: &Ctx<'_>, kind: &str, a: &Add) -> Result<(), Diagnostic
 fn taken(config: &Config, same: Option<&Declared>) -> BTreeMap<u16, String> {
     let mut out = BTreeMap::new();
     for i in &config.instances {
-        for f in doze_config::ports::fixed(i, config.defaults.names) {
+        for f in doze_config::ports::fixed(i, config.defaults.wants_names()) {
             out.entry(f.port).or_insert_with(|| i.name.clone());
         }
-        if i.kind() != doze_config::Kind::Module || i.port != 0 || config.defaults.names {
+        if i.kind() != doze_config::Kind::Module || i.port != 0 || config.defaults.wants_names() {
             continue;
         }
         if let Some(d) = same.filter(|d| i.ty == d.module) {
@@ -290,8 +290,9 @@ fn free_port(want: u16, taken: &BTreeMap<u16, String>) -> (u16, String) {
 fn module_block(ed: &Edit, d: &Declared, a: &Add, config: Option<&Config>) -> Added {
     let name = a.name.clone().unwrap_or_else(|| free_name(ed, &d.label));
     let version = a.version.clone().unwrap_or_else(|| d.version.clone());
-    // With names on, each module has an address of its own, so blocks share the usual port.
-    let (port, port_moved) = match (a.port, config.filter(|c| !c.defaults.names)) {
+    // With names, each module has an address of its own, so blocks share the usual port. Whether this machine has them does
+    // not matter: the file is for every machine.
+    let (port, port_moved) = match (a.port, config.filter(|c| !c.defaults.wants_names())) {
         (Some(p), _) => (p, String::new()),
         (None, Some(c)) => free_port(d.port, &taken(c, Some(d))),
         (None, None) => (d.port, String::new()),

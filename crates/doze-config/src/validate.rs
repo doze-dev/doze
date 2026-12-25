@@ -7,7 +7,7 @@
 
 use crate::attrs::{instance_addr, join_host_port, split_host_port};
 use crate::error::{At, Error, Result};
-use crate::host::{Host, names_disabled};
+use crate::host::Host;
 use crate::kinds::Head;
 use crate::model::{Config, Instance, Kind, ModuleBody, Spec};
 use crate::modules::{Call, Endpoint, Modules};
@@ -42,11 +42,16 @@ pub fn ports(cfg: &Config, modules: &dyn Modules) -> Result<()> {
             continue;
         }
         let mut uses = BTreeMap::from([(addr, go_quote(&d.name))]);
-        uses.extend(extra_listeners(d, modules));
+        // Without names but for this machine, the blocks were kept off them (`spread`); of two modules' the second moves
+        // as it starts.
+        if cfg.defaults.unnamed.is_none() {
+            uses.extend(extra_listeners(d, modules));
+        }
         for (a, what) in uses {
             if let Some(other) = addrs.get(&a) {
                 let said = format!(
-                    "port conflict: {other} and {what} both use {a} — give each instance a unique port (or `defaults {{ names = true }}` to share ports by name)"
+                    "port conflict: {other} and {what} both use {a} — {}",
+                    port_of_its_own(cfg)
                 );
                 errs.push((said, cfg.place(&d.name)));
                 continue;
@@ -57,8 +62,18 @@ pub fn ports(cfg: &Config, modules: &dyn Modules) -> Result<()> {
     join(errs)
 }
 
+/// What to do about two blocks at one address.
+fn port_of_its_own(cfg: &Config) -> &'static str {
+    match cfg.defaults.wants_names() {
+        true => "give each instance a unique port",
+        false => {
+            "give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own"
+        }
+    }
+}
+
 /// Go's `extraListenerAddrs`: a module's other listeners, which hold ports too.
-fn extra_listeners(d: &Instance, modules: &dyn Modules) -> BTreeMap<String, String> {
+pub(crate) fn extra_listeners(d: &Instance, modules: &dyn Modules) -> BTreeMap<String, String> {
     if d.ty == crate::model::COMMAND_ENGINE {
         return BTreeMap::new();
     }
@@ -120,7 +135,9 @@ pub fn stack_name(cfg: &Config) -> Result<()> {
             NAME,
             "the containers that projects share have their addresses",
         ),
-        ENGINES if cfg.defaults.names => (ENGINES, "the containers that you run have their names"),
+        ENGINES if cfg.defaults.wants_names() => {
+            (ENGINES, "the containers that you run have their names")
+        }
         _ => return Ok(()),
     };
     let whose = match cfg.stack_name.is_empty() {
@@ -140,8 +157,29 @@ pub fn networks(_cfg: &Config, _modules: &dyn Modules) -> Result<()> {
     Ok(())
 }
 
-/// Go's `validateAppDomains`: a domain is one app's, and domains need names on.
-pub fn app_domains(cfg: &Config, host: &dyn Host) -> Result<()> {
+/// The domains that are not served on this machine, as names are switched off here. (Where names are not set up, that is
+/// said of the whole stack, with the command.)
+pub(crate) fn unserved(cfg: &Config) -> Vec<String> {
+    if cfg.defaults.unnamed != Some(crate::model::Unnamed::SwitchedOff) {
+        return Vec::new();
+    }
+    let with = cfg
+        .instances
+        .iter()
+        .filter(|i| i.enabled && !i.domains.is_empty());
+    with.map(|i| {
+        format!(
+            "{}: {} is not served here: names are switched off (DOZE_ZONE); it is at its port",
+            i.title(),
+            i.domains.join(", ")
+        )
+    })
+    .collect()
+}
+
+/// Go's `validateAppDomains`: a domain is one app's, and domains need names. That they are not set up on this machine, or
+/// switched off on it, is no mistake of the file: the app runs, at its port.
+pub fn app_domains(cfg: &Config) -> Result<()> {
     let mut owner: BTreeMap<&str, &str> = BTreeMap::new();
     for d in &cfg.instances {
         for dom in &d.domains {
@@ -158,29 +196,21 @@ pub fn app_domains(cfg: &Config, host: &dyn Host) -> Result<()> {
             }
             owner.insert(dom, &d.name);
         }
-        if !d.domains.is_empty() && !cfg.defaults.names {
-            if names_disabled(host) {
-                return Err(Error::msg(format!(
-                    "{} declares domains, but names are switched off here (DOZE_ZONE); unset it to serve them",
-                    go_quote(&d.name)
-                ))
-                .with_fix("unset DOZE_ZONE, then: doze lint")
-                .about(cfg.place(&d.name)));
-            }
+        if !d.domains.is_empty() && !cfg.defaults.wants_names() {
             return Err(Error::msg(format!(
-                "{} declares domains, which need names on: add `names = true` to the defaults block",
+                "{} declares domains, which need names: take `names = false` out of the defaults block",
                 go_quote(&d.name)
             ))
-            .with_fix("add `names = true` to the defaults block in doze.hcl, then: doze lint")
+            .with_fix("take `names = false` out of the defaults block in doze.hcl, then: doze lint")
             .about(cfg.place(&d.name)));
         }
     }
     Ok(())
 }
 
-/// Go's `validateDomains`: with names on, no two blocks may get the same name.
+/// Go's `validateDomains`: with names, no two blocks may get the same one.
 pub fn domains(cfg: &Config) -> Result<()> {
-    if !cfg.defaults.names {
+    if !cfg.defaults.wants_names() {
         return Ok(());
     }
     let mut owner: BTreeMap<String, &str> = BTreeMap::new();

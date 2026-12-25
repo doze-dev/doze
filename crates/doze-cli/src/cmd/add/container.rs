@@ -68,7 +68,7 @@ pub(super) fn image(ed: &Edit, image: &str, a: &Add, config: Option<&Config>) ->
 /// port, or the next free one when names are off and another block has it.
 fn added(mut c: Container, asked: Option<u16>, config: Option<&Config>) -> Added {
     // With names on, each container has an address of its own, so blocks share the usual port.
-    let (port, port_moved) = match (asked, config.filter(|cfg| !cfg.defaults.names)) {
+    let (port, port_moved) = match (asked, config.filter(|cfg| !cfg.defaults.wants_names())) {
         (Some(p), _) => (p, String::new()),
         (None, Some(cfg)) => free_port(c.port, &taken(cfg, None)),
         (None, None) => (c.port, String::new()),

@@ -179,13 +179,13 @@ container "worker" {
     assert_eq!(linux.len(), 1, "{linux:?}");
     assert!(
         linux[0].starts_with("container \"worker\" reads module recorddb \"db\"'s address")
-            && linux[0].contains("cannot reach on Linux"),
+            && linux[0].contains("on Linux a container cannot reach the rest of the project"),
         "{linux:?}"
     );
     assert_eq!(
         cfg.warnings
             .iter()
-            .any(|w| w.contains("cannot reach on Linux")),
+            .any(|w| w.contains("on Linux a container cannot reach the rest of the project")),
         EngineHost::here() == EngineHost::Linux
     );
     assert_eq!(

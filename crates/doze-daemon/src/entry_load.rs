@@ -43,6 +43,7 @@ pub(super) fn read(
     if let Some(home) = home.filter(|h| doze_projects::shared::is_config(h, Path::new(path))) {
         let mut cfg = doze_config::parse(HOST, path, opts, shape)?;
         cfg.defaults.names = host_has_names(&home);
+        cfg.defaults.unnamed = None;
         return Ok(cfg);
     }
     let cfg = match shape {
@@ -189,12 +190,18 @@ impl doze_config::host::Host for Overlay<'_> {
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String> {
         self.os.check_certificate(cert, key, domain)
     }
+    fn leads_names(&self, home: &Path) -> bool {
+        self.os.leads_names(home)
+    }
 }
 
 /// doze-names' domain checks for the config.
 struct Domains;
 
 impl doze_config::host::DomainChecks for Domains {
+    fn leads_names(&self, home: &Path) -> bool {
+        doze_names::here::names_lead_here(home)
+    }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         doze_names::domains::valid_domain(host)
     }

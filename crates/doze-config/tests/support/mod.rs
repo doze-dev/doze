@@ -41,6 +41,13 @@ impl Host for OracleHost {
     fn route_domain(&self, host: &str) -> String {
         doze_names::domains::route_domain(host)
     }
+    fn leads_names(&self, _home: &Path) -> bool {
+        true
+    }
+    /// Go had them off until a doze.hcl asked (difference 21 in `differences.rs`).
+    fn names_by_default(&self) -> bool {
+        false
+    }
     fn check_certificate(&self, _cert: &Path, _key: &Path, _domain: &str) -> Result<(), String> {
         Ok(())
     }
@@ -294,4 +301,17 @@ pub fn our_places(text: &str) -> String {
         out.push_str(&format!("{}:{}{left}", &p[..line], &rest[1..=column]));
     }
     out
+}
+
+/// Go's two refusals that said to turn names on, as doze says them: they are on unless doze.hcl turns them off
+/// (difference 21). `text` is a line of JSON.
+pub fn our_names(text: &str) -> String {
+    text.replace(
+        "a unique port (or `defaults { names = true }` to share ports by name)",
+        "a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
+    )
+    .replace(
+        "which need names on: add `names = true` to the defaults block",
+        "which need names: take `names = false` out of the defaults block",
+    )
 }

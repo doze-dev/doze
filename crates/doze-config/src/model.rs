@@ -379,11 +379,36 @@ pub struct Defaults {
     pub dir: String,
     /// Zero: only blocks with a sleep of their own sleep.
     pub idle_timeout: Duration,
-    /// `names = true`: every instance gets `<name>.<stack>.doze`.
+    /// Every instance has its name, `<name>.<stack>.doze`: unless doze.hcl says `names = false`, and where the machine
+    /// leads names to doze.
     pub names: bool,
+    /// Why there are no names here though doze.hcl does not turn them off: each block is then at 127.0.0.1 and a port.
+    pub unnamed: Option<Unnamed>,
     pub log_runs: i64,
     pub log_bytes: i64,
     pub commands: CommandDefaults,
+}
+
+/// Why a stack that would have names has none on this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unnamed {
+    /// `DOZE_ZONE=off`.
+    SwitchedOff,
+    /// The machine was not set up for them, or for another doze home.
+    NotSetUp,
+}
+
+impl Defaults {
+    /// Whether doze.hcl gives the stack names, wherever it runs: what a file may say does not depend on the machine.
+    pub fn wants_names(&self) -> bool {
+        self.names || self.unnamed.is_some()
+    }
+
+    /// Names as `wanted`, where `unnamed` says why there are none here.
+    pub(crate) fn set_names(&mut self, wanted: bool, unnamed: impl FnOnce() -> Option<Unnamed>) {
+        self.unnamed = if wanted { unnamed() } else { None };
+        self.names = wanted && self.unnamed.is_none();
+    }
 }
 
 /// The `tls` block.

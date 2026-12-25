@@ -82,6 +82,8 @@ pub struct ContainerDecl {
     pub name: String,
     /// The port doze fronts it on, on this machine: `host_port`, else `port`; 0: none.
     pub port: u16,
+    /// A `host_port` fixes it.
+    pub host_port: bool,
     /// Its own port, inside the container (`port`); 0: none.
     pub inside: u16,
     /// What `port` carries (`protocol`): a UDP port has no `url` unless the block writes one.

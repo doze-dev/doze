@@ -110,10 +110,10 @@ pub fn warnings_on(cfg: &crate::Config, host: EngineHost) -> Vec<String> {
         .filter_map(|i| {
             let r = i.refs.iter().find(|r| r.name != i.name)?;
             Some(format!(
-                "{} reads {}'s address, which a container cannot reach on Linux yet: the engine reaches this machine only at its bridge's gateway, and doze serves {} on loopback",
+                "{} reads {}'s address, but on Linux a container cannot reach the rest of the project yet, so its connections there will fail. An app or a service can: run what is in {} as one",
                 i.title(),
                 cfg.instance(&r.name).map_or_else(|| r.to_string(), crate::Instance::title),
-                r.name
+                i.name
             ))
         })
         .collect()
@@ -127,6 +127,11 @@ fn handed_back(cfg: &crate::Config) -> Vec<String> {
     if cfg.defaults.names {
         return Vec::new();
     }
+    let how = match cfg.defaults.unnamed {
+        Some(crate::model::Unnamed::NotSetUp) => "set them up here (doze dns-setup)",
+        Some(crate::model::Unnamed::SwitchedOff) => "unset DOZE_ZONE",
+        None => "take `names = false` out of the defaults block",
+    };
     cfg.instances
         .iter()
         .filter(|i| i.enabled && i.kind() == crate::Kind::Container)
@@ -137,7 +142,7 @@ fn handed_back(cfg: &crate::Config) -> Vec<String> {
                 .filter(|r| r.name != i.name)
                 .find_map(|r| cfg.instance(&r.name).filter(|t| t.hands_back))?;
             Some(format!(
-                "{} reads {}'s address, which it hands back to its clients as 127.0.0.1 while names are off, and inside a container that is the container: turn names on (defaults {{ names = true }}) so it is handed the name",
+                "{} reads {}'s address, which it hands back to its clients as 127.0.0.1 without .doze names, and inside a container that is the container: {how}, so it is handed the name",
                 i.title(),
                 target.title(),
             ))

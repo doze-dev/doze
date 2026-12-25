@@ -72,7 +72,11 @@ impl Home {
 }
 
 fn env(home: &Path) -> BTreeMap<String, String> {
-    BTreeMap::from([("DOZE_HOME".into(), home.to_string_lossy().into_owned())])
+    // The machine leads names here.
+    BTreeMap::from([
+        ("DOZE_HOME".into(), home.to_string_lossy().into_owned()),
+        ("DOZE_ZONE".into(), "on".into()),
+    ])
 }
 
 fn load(path: &Path, home: &Path, shares: &dyn doze_config::Shares) -> Config {

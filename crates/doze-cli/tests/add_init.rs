@@ -130,7 +130,7 @@ fn every_known_image_is_added_as_a_container_without_the_registry() {
 
 #[test]
 fn a_new_block_keeps_what_is_there() {
-    let mine = "# mine\nstack = \"shop\"\n\ncontainer \"db\" {\n  image = \"postgres:16\" # pinned\n  port  = 5432\n}\n\n# the api\napp \"api\" {\n  run  = \"go run .\"\n  port = 8080\n}\n";
+    let mine = "# mine\nstack = \"shop\"\n\ndefaults {\n  names = false\n}\n\ncontainer \"db\" {\n  image = \"postgres:16\" # pinned\n  port  = 5432\n}\n\n# the api\napp \"api\" {\n  run  = \"go run .\"\n  port = 8080\n}\n";
     let (ran, text) = add("keeps", mine, true, &["postgres", "--version", "17"]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     let added = text
@@ -145,7 +145,7 @@ fn a_new_block_keeps_what_is_there() {
          volume \"data\" {\n    path = \"/var/lib/postgresql/data\"\n  }\n}\n"
     );
     // A file whose last line has no end, and a block on one line.
-    let open = "stack = \"x\"\nmodule kafka \"events\" { version = 4 }";
+    let open = "defaults { names = false }\nmodule kafka \"events\" { version = 4 }";
     let (ran, text) = add("no-newline", open, true, &["kafka"]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(text.starts_with(open), "{text}");

@@ -12,8 +12,8 @@
 @ file project/wrongtype/doze.hcl module viewdb "cache" {\n  version          = 9\n  maxmemory_policy = 100\n}\n
 @ file project/nested/doze.hcl module recorddb "db" {\n  version = 17\n  database "app" {\n    ownr = "x"\n  }\n}\n
 @ file project/fine/doze.hcl module viewdb "cache" {\n  version          = 9\n  maxmemory_policy = "allkeys-lru"\n}\n\nmodule recorddb "db" {\n  version = 17\n}\n
-@ file project/ports/doze.hcl module viewdb "cache" {\n  version = 9\n}\n\nmodule recorddb "db" {\n  version = 17\n  port    = 6379\n}\n
-@ file project/blind/doze.hcl module kafka "one" {\n  port = 9000\n}\n\nmodule kafka "two" {\n  port = 9000\n}\n
+@ file project/ports/doze.hcl defaults {\n  names = false\n}\n\nmodule viewdb "cache" {\n  version = 9\n}\n\nmodule recorddb "db" {\n  version = 17\n  port    = 6379\n}\n
+@ file project/blind/doze.hcl defaults {\n  names = false\n}\n\nmodule kafka "one" {\n  port = 9000\n}\n\nmodule kafka "two" {\n  port = 9000\n}\n
 @ file project/old/doze.hcl module viewdb "cache" {\n  version = 7\n}\n
 @ file project/nover/doze.hcl module viewdb "cache" {\n}\n
 @ file project/locked/doze.hcl module viewdb "cache" {\n  version = 10\n}\n
@@ -148,10 +148,10 @@ json:
 $ doze -c ports lint
 exit 5
 stderr:
-| error[DZ0301]: port conflict: "cache" and "db" both use 127.0.0.1:6379 — give each instance a unique port (or `defaults { names = true }` to share ports by name)
-|   --> ports/doze.hcl:5:1
+| error[DZ0301]: port conflict: "cache" and "db" both use 127.0.0.1:6379 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own
+|   --> ports/doze.hcl:9:1
 |    |
-|  5 | module recorddb "db" {
+|  9 | module recorddb "db" {
 |    | ^^^^^^^^^^^^^^^^^^^^
 |   fix: correct doze.hcl, then: doze lint
 json exit 5
@@ -162,12 +162,12 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "config_invalid",
-|     "message": "port conflict: \"cache\" and \"db\" both use 127.0.0.1:6379 — give each instance a unique port (or `defaults { names = true }` to share ports by name)",
+|     "message": "port conflict: \"cache\" and \"db\" both use 127.0.0.1:6379 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
 |     "exit": 5,
 |     "id": "DZ0301",
 |     "span": {
 |       "file": "ports/doze.hcl",
-|       "line": 5,
+|       "line": 9,
 |       "column": 1
 |     },
 |     "fix": "correct doze.hcl, then: doze lint"
@@ -177,10 +177,10 @@ json:
 $ doze -c blind lint
 exit 5
 stderr:
-| error[DZ0301]: port conflict: "one" and "two" both use 127.0.0.1:9000 — give each instance a unique port (or `defaults { names = true }` to share ports by name)
-|   --> blind/doze.hcl:5:1
+| error[DZ0301]: port conflict: "one" and "two" both use 127.0.0.1:9000 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own
+|   --> blind/doze.hcl:9:1
 |    |
-|  5 | module kafka "two" {
+|  9 | module kafka "two" {
 |    | ^^^^^^^^^^^^^^^^^^
 |   fix: correct doze.hcl, then: doze lint
 json exit 5
@@ -191,12 +191,12 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "config_invalid",
-|     "message": "port conflict: \"one\" and \"two\" both use 127.0.0.1:9000 — give each instance a unique port (or `defaults { names = true }` to share ports by name)",
+|     "message": "port conflict: \"one\" and \"two\" both use 127.0.0.1:9000 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
 |     "exit": 5,
 |     "id": "DZ0301",
 |     "span": {
 |       "file": "blind/doze.hcl",
-|       "line": 5,
+|       "line": 9,
 |       "column": 1
 |     },
 |     "fix": "correct doze.hcl, then: doze lint"

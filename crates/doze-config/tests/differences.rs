@@ -50,6 +50,9 @@
 //! 20. A warning, and a detail that points at another place, says that place as an error's own is said:
 //!     `doze.hcl:13:1`, which an editor opens. Go wrote its range there, `doze.hcl:13,1-12` (and `x.hcl` for the file of
 //!     a mistake its parser found). The oracle's answers are read with their places said our way.
+//! 21. A stack has names unless it says `names = false`; Go had them only with `names = true`. Where the machine does not
+//!     lead names to doze the stack is on 127.0.0.1, and blocks that share a port are moved apart (`names_default.rs`).
+//!     The oracle host asks for the old default (`Host::names_by_default`).
 
 #![allow(
     clippy::unwrap_used,
@@ -239,18 +242,19 @@ fn variables_come_from_the_command_line_then_the_environment() {
 }
 
 #[test]
-fn names_switched_off_refuse_domains() {
+fn names_switched_off_say_which_domains_are_not_served() {
     let src = "defaults {\n  names = true\n}\napp \"web\" {\n  run = \"x\"\n  port = 8080\n  domains = [\"dev.acme.com\"]\n}\n";
     let s = Stack::new("zone", &[("doze.hcl", src)]);
     let on = s.host(None);
     assert!(load("doze.hcl", &opts(&on, &Fixtures)).is_ok());
     let off = s.host(Some("off"));
-    let e = load("doze.hcl", &opts(&off, &Fixtures)).unwrap_err();
+    let c = load("doze.hcl", &opts(&off, &Fixtures)).unwrap();
     assert_eq!(
-        e.text,
-        "\"web\" declares domains, but names are switched off here (DOZE_ZONE); unset it to serve them"
+        c.start_warnings,
+        [
+            "app \"web\": dev.acme.com is not served here: names are switched off (DOZE_ZONE); it is at its port"
+        ]
     );
-    assert_eq!(e.fix.as_deref(), Some("unset DOZE_ZONE, then: doze lint"));
 }
 
 /// A module that declares more than the fixtures do.

@@ -104,7 +104,7 @@ fn a_stack_with_names_is_named_resolved_routed_and_gives_every_name_back() {
         .env("DOZE_ZONE_RESOLVER", &dns)
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{front}"))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{front_tls}"))
-        .env_remove("DOZE_ZONE")
+        .env("DOZE_ZONE", "on")
         .stderr(std::fs::File::create(root.0.join("daemon.log")).unwrap())
         .spawn()
         .unwrap();

@@ -89,7 +89,7 @@ fn a_container_reading_an_instance_that_hands_its_address_back_is_told_to_turn_n
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(
         said[0].starts_with("container \"worker\" reads module kafka \"events\"'s address")
-            && said[0].contains("names = true"),
+            && said[0].contains("take `names = false` out"),
         "{said:?}"
     );
     let on = load_src("hands-back-on", &src(true)).unwrap();

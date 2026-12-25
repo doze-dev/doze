@@ -45,7 +45,11 @@ impl Drop for World {
 }
 
 fn env(dir: &Path) -> BTreeMap<String, String> {
-    BTreeMap::from([("DOZE_HOME".into(), dir.to_string_lossy().into_owned())])
+    // The machine leads names here.
+    BTreeMap::from([
+        ("DOZE_HOME".into(), dir.to_string_lossy().into_owned()),
+        ("DOZE_ZONE".into(), "on".into()),
+    ])
 }
 
 fn socket(dir: &Path) -> PathBuf {
