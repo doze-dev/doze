@@ -31,6 +31,7 @@ if (!a.doze || !a.app || !a.set) {
 const app = resolve(a.app);
 const PG = "postgres-18";
 const OWN = "analytics";
+const LEFT = "left";
 
 const work = mkdtempSync(join(tmpdir(), "/"));
 const home = join(work, "h");
@@ -74,7 +75,7 @@ async function main(): Promise<number> {
   }
   await engine.start();
   await engine.pull("postgres:18");
-  const [pa, pb, pc] = (await freePorts(3)) as [number, number, number];
+  const [pa, pb, pc, pd] = (await freePorts(4)) as [number, number, number, number];
   const alpha = world.add("alpha", pa, { shared: "postgres:18" });
   const beta = world.add("beta", pb, { shared: "postgres:18" });
   const gamma = world.add("gamma", pc, { shared: "postgres:18", as: OWN });
@@ -117,6 +118,13 @@ async function main(): Promise<number> {
     await world.up(gamma, "-y");
   });
   await screens.step("delete, by the page's button", OWN, { gone: true }, () => screens.act(`delete ${OWN}`));
+  const delta = world.add("delta", pd, { shared: "postgres:18", as: LEFT });
+  await screens.step("delta goes down, and its doze.hcl is gone", LEFT, { users: ["delta"], unwritten: ["delta"] }, async () => {
+    await world.up(delta);
+    await world.down(delta);
+    rmSync(join(delta.dir, "doze.hcl"));
+  });
+  await screens.step("delete, which lets go of delta", LEFT, { gone: true }, () => screens.act(`delete ${LEFT}`));
   await screens.step("every project is down and their daemon ends", PG, { recorded: true }, async () => {
     await world.down(beta);
     await world.down(gamma);

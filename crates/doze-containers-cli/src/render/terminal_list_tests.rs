@@ -2,7 +2,7 @@
 use super::*;
 use serde_json::json;
 
-fn one(name: &str, phase: &str, held: u64, project: Option<&str>) -> ContainerView {
+fn one(name: &str, phase: &str, held: u64, project: Option<&str>) -> Container {
     let mut v = json!({
         "id": format!("{name:0<64}"), "name": name, "image": "nginx", "phase": phase,
         "image_digest": format!("sha256:{}", "ab".repeat(32)),
@@ -12,7 +12,9 @@ fn one(name: &str, phase: &str, held: u64, project: Option<&str>) -> ContainerVi
     if let Some(p) = project {
         v["owner"] = json!({"kind": "compose", "project": p, "service": name});
     }
-    serde_json::from_value(v).unwrap()
+    serde_json::from_value::<doze_containers_client::control::ContainerView>(v)
+        .unwrap()
+        .into()
 }
 
 #[test]

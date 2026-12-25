@@ -5,7 +5,8 @@ use super::container::container_doc;
 use crate::out::{Render, doc, list, object, rfc3339};
 use crate::paint::Paint;
 use crate::table::{self, Give};
-use doze_containers_client::control::{ContainerView, ImageView};
+use doze_containers_client::control::ImageView;
+use doze_containers_view::Container;
 use doze_containers_view::format::bytes;
 use doze_containers_view::stock::ImageRow;
 use doze_containers_view::verbs::{self, Did};
@@ -14,7 +15,7 @@ use serde_json::{Value, json};
 
 /// One container a verb acted on, as it was left.
 pub(crate) struct Acted {
-    pub view: ContainerView,
+    pub view: Container,
     pub did: Did,
     pub took_ms: Option<u64>,
 }
@@ -181,13 +182,13 @@ fn pruned(v: Value) -> Value {
 
 /// `inspect`: each container as the engine keeps it, JSON in every mode.
 pub(crate) struct Inspected {
-    pub all: Vec<ContainerView>,
+    pub all: Vec<Container>,
     /// A doze program holds the front door here: a web container's address needs no port.
     pub fronted: bool,
 }
 
 impl Inspected {
-    fn one(&self, c: &ContainerView) -> Value {
+    fn one(&self, c: &Container) -> Value {
         let mut d = container_doc(c, self.fronted);
         if let (Value::Object(m), Ok(request)) = (&mut d, serde_json::to_value(&c.request)) {
             m.insert("request".into(), pruned(request));

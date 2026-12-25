@@ -183,7 +183,13 @@ impl Source {
                 let agreed = r
                     .agreed
                     .map_or_else(String::new, |a| format!(": {}", a.join(", ")));
-                format!("{} {}{agreed}", r.op, r.db)
+                let gone: String = r
+                    .release
+                    .iter()
+                    .filter_map(|dir| std::path::Path::new(dir).file_name())
+                    .map(|n| format!(", without {}", n.display()))
+                    .collect();
+                format!("{} {}{agreed}{gone}", r.op, r.db)
             })
             .collect()
     }

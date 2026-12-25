@@ -2,9 +2,10 @@
 
 use super::MARGIN;
 use super::row::{Column, TopRow};
+use crate::Container;
 use crate::container::{self, GroupKind, Memory};
 use crate::invocation::Invocation;
-use doze_containers_proto::control::{ContainerStatsView, ContainerView};
+use doze_containers_proto::control::ContainerStatsView;
 
 /// How the rows are ordered inside their groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +83,7 @@ fn heading(kind: &GroupKind) -> String {
 #[derive(Debug, Clone, Copy)]
 pub struct Table<'a> {
     /// Every container the engine holds.
-    pub containers: &'a [ContainerView],
+    pub containers: &'a [Container],
     /// The last sample of each running one.
     pub stats: &'a [ContainerStatsView],
     /// The ids of the containers asked to stop and not yet said to have: their state says so, in place.

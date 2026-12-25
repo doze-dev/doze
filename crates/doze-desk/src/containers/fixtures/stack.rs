@@ -5,11 +5,12 @@
 use super::{MB, MIN, NOW, day, digest, read};
 use crate::containers::state::EngineState;
 use doze_containers_client::control::{ContainerPhase, ContainerView};
+use doze_containers_view::Container;
 use serde_json::json;
 
 /// `post-mail`, awake or asleep.
 #[must_use]
-pub fn post_mail(asleep: bool) -> Option<ContainerView> {
+pub fn post_mail(asleep: bool) -> Option<Container> {
     let phase = if asleep {
         ContainerPhase::Asleep
     } else {
@@ -26,7 +27,7 @@ pub fn post_mail(asleep: bool) -> Option<ContainerView> {
         "sleep": {"rule": "after", "idle_secs": 120},
         "stack": "post", "hostname": "mail.post.doze",
     });
-    let mut c: ContainerView = read(v)?;
+    let mut c = Container::from(read::<ContainerView>(v)?);
     c.owner = doze_containers_client::control::Owner::of(&c.request.labels);
     if asleep {
         c.slept_at_ms = Some(NOW - 12 * MIN);

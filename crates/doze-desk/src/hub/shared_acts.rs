@@ -1,6 +1,7 @@
 //! What is done to a shared container, asked of doze's own daemon for them: one function an act, each on a short-lived
 //! connection of its own (call them off the UI thread).
 
+use doze_containers_view::shared::Agreed;
 use doze_control::{Connection, Verb};
 use doze_projects::StackKey;
 
@@ -27,20 +28,26 @@ impl Hub {
     /// The shared containers there are, with who uses each (`crate::shared::all`).
     #[must_use]
     pub fn shared(&self) -> Vec<shared::Shared> {
+        let engine = lock(&self.shared.engine).containers.clone();
         shared::all(shared::Seen {
             owner: self.sharing().as_ref(),
             stacks: &self.stacks(),
+            engine: &engine,
             folder: &shared::on_disk,
         })
     }
 
     /// Each of them as the counts take it.
-    pub(super) fn shared_counted(&self) -> Vec<crate::containers::Counted> {
+    pub(super) fn shared_counted(
+        &self,
+        engine: &[doze_containers_view::Container],
+    ) -> Vec<crate::containers::Counted> {
         shared::all(shared::Seen {
             owner: self.sharing().as_ref(),
             stacks: &self.stacks(),
+            engine,
             // Who uses one changes no count: no folder is looked for.
-            folder: &|_| false,
+            folder: &|_| shared::Folder::Gone,
         })
         .iter()
         .map(shared::counted)
@@ -49,13 +56,13 @@ impl Hub {
 
     /// Sleeps, wakes, restarts, turns off or on, resets or deletes the shared container `open` (its key), for every
     /// stack: the op of that name (`sleep`, `wake`, `restart`, `off`, `on`, `reset`; `remove` with `wipe`) on its name.
-    /// `agreed`: what a person agreed to lose, by [`Hub::shared_reset_plan`]'s names; nothing else is deleted. What a reset
-    /// deleted and left is said.
+    /// `agreed`: what a person agreed to lose, by [`Hub::shared_reset_plan`]'s names, and the folders of the projects a
+    /// delete lets go of; nothing else is deleted, and no other project is let go of. What a reset deleted and left is said.
     pub fn shared_act(
         &self,
         open: &str,
         act: SharedAct,
-        agreed: &[String],
+        agreed: &Agreed,
     ) -> Result<Option<String>, Error> {
         let (owner, name) = self.shared_owner(open)?;
         let verb = match act {
@@ -69,9 +76,12 @@ impl Hub {
         };
         let mut did = None;
         let mut ask = |c: &Connection| match verb {
-            Some(Verb::Reset) => c.reset(name, Some(agreed.to_vec())).map(|r| did = r),
+            Some(Verb::Reset) => c.reset(name, Some(agreed.loses.clone())).map(|r| did = r),
             Some(verb) => c.run_verb(verb, name).map(drop),
-            None => c.remove_all(name, agreed.to_vec()),
+            None => {
+                let (loses, lets_go) = (agreed.loses.clone(), agreed.lets_go.clone());
+                c.remove_and_let_go(name, Some(loses), lets_go).map(drop)
+            }
         };
         let deletes = matches!(act, SharedAct::Reset | SharedAct::Delete);
         self.ask_owner(&owner, !deletes, &mut ask)?;

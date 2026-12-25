@@ -112,7 +112,7 @@ impl Root {
         self.library.update(cx, |l, cx| l.feed(fed, cx));
         let stacks = self.hub.stacks();
         let sharing = self.hub.sharing();
-        let (shared_awake, _) = doze_desk::pulse::Once::new(sharing.as_ref(), &stacks).awake();
+        let (shared_awake, _) = doze_desk::pulse::Once::new(sharing.as_ref(), &stacks, &[]).awake();
         let bar = doze_desk::pulse::bar(
             (&stacks, shared_awake),
             &self.status.line,

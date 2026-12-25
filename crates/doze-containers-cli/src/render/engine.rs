@@ -3,7 +3,8 @@
 use super::socket::docker_doc;
 use crate::out::{Render, doc, object, rfc3339};
 use crate::paint::Paint;
-use doze_containers_client::control::{ContainerView, DiskView, EngineView, WakeView};
+use doze_containers_client::control::{DiskView, EngineView, WakeView};
+use doze_containers_view::Container;
 use doze_containers_view::docker::Docker;
 use doze_containers_view::engine::{self, Did, Status};
 use doze_containers_view::{Invocation, Line, Os, disk, wake};
@@ -16,7 +17,7 @@ pub(crate) struct Engine {
     pub now_ms: u64,
     pub disk: Option<DiskView>,
     pub docker: Option<Docker>,
-    pub containers: Vec<ContainerView>,
+    pub containers: Vec<Container>,
     /// What a verb did, when this is a verb's result.
     pub did: Option<Did>,
     pub took_ms: Option<u64>,
@@ -71,7 +72,7 @@ impl Engine {
     }
 }
 
-fn wake_doc(shown: &wake::Shown<'_>, containers: &[ContainerView], inv: &Invocation) -> Value {
+fn wake_doc(shown: &wake::Shown<'_>, containers: &[Container], inv: &Invocation) -> Value {
     let (w, woken) = (shown.wake, shown.woken);
     let stages: Vec<Value> = w
         .stages

@@ -304,7 +304,8 @@ fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: Syste
             row.up = words::ago(now.duration_since(s).unwrap_or_default());
         }
     }
-    if row.trouble && !v.last_error.is_empty() {
+    // A shared one's says it already: it has no count that would stand there.
+    if row.trouble && i.shared.is_none() && !v.last_error.is_empty() {
         // The cause alone: the count is said beside it, and the daemon's own count after the cause would say it twice.
         row.err = words::cause(&v.last_error).to_owned();
     }

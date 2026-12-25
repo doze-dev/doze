@@ -3,7 +3,8 @@
 //! engine's `last_memory_bytes` for a container outside stacks. Only a figure that was measured is given; nothing is
 //! guessed, and a sum is given only when every part of it is known.
 
-use doze_containers_client::control::{ContainerPhase, ContainerView};
+use doze_containers_client::control::ContainerPhase;
+use doze_containers_view::Container;
 use doze_display::{self as words, Kind, Look};
 
 use crate::view::StackView;
@@ -46,7 +47,7 @@ pub fn when_awake(st: &StackView) -> Option<u64> {
 
 /// The asleep containers outside every stack (a stack's are its instances).
 #[must_use]
-pub fn asleep_outside(cs: &[ContainerView]) -> Vec<&ContainerView> {
+pub fn asleep_outside(cs: &[Container]) -> Vec<&Container> {
     cs.iter()
         .filter(|c| doze_containers_view::home::outside(c) && c.phase == ContainerPhase::Asleep)
         .collect()

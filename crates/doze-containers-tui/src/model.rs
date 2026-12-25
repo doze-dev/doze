@@ -2,9 +2,8 @@
 //! has chosen (the row, the filter, the order).
 
 use crate::screens::{Ask, Screen, Shelf};
-use doze_containers_client::control::{
-    ContainerPhase, ContainerStatsView, ContainerView, VmPhase, WakeView,
-};
+use doze_containers_client::control::{ContainerPhase, ContainerStatsView, VmPhase, WakeView};
+use doze_containers_view::Container;
 use doze_containers_view::fold::EngineModel;
 use doze_containers_view::top::{self, Group, Sort, Table};
 use doze_containers_view::{Invocation, Os};
@@ -237,7 +236,7 @@ impl Model {
 
     /// The selected container.
     #[must_use]
-    pub fn selected(&self) -> Option<&ContainerView> {
+    pub fn selected(&self) -> Option<&Container> {
         let id = self.selected.as_ref()?;
         self.containers.iter().find(|c| c.id == *id)
     }

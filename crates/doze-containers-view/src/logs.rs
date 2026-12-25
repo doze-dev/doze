@@ -2,12 +2,13 @@
 //! `container.logs` reads the kept log and wakes nothing, so a sleeping or stopped container's log opens like any
 //! other; following one that sleeps waits for it, and says so.
 
+use crate::Container;
 use crate::container;
 use crate::format::count;
 use crate::invocation::Invocation;
 use crate::text::Line;
 use crate::top::Key;
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::control::ContainerPhase;
 
 /// How many lines the live view keeps of one log.
 pub const KEPT: usize = 2000;
@@ -54,7 +55,7 @@ pub struct Showing {
 /// `● awake · following · 2,000 lines kept`; following a container that sleeps: `· asleep · new lines appear when
 /// it wakes`; with a search, `12 of 2,000 lines`.
 #[must_use]
-pub fn state(c: &ContainerView, s: &Showing) -> Line {
+pub fn state(c: &Container, s: &Showing) -> Line {
     let mark = container::mark(c);
     let word = crate::ending::state(c);
     let l = Line::new().span(mark.tone, format!("{} {word}", mark.glyph));

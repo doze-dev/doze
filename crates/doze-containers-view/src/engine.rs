@@ -1,6 +1,7 @@
 //! The engine as every surface says it: its state with the mark, the engine line, `status`'s lines, what a verb
 //! did, and the question before a verb that would stop containers.
 
+use crate::Container;
 use crate::disk;
 use crate::docker::Docker;
 use crate::format::{bytes, count, seconds, span};
@@ -8,7 +9,7 @@ use crate::invocation::{Invocation, Os};
 use crate::problem::{Problem, codes};
 use crate::text::Line;
 use crate::{needs, wake};
-use doze_containers_proto::control::{ContainerView, DiskView, EngineView, VmPhase};
+use doze_containers_proto::control::{DiskView, EngineView, VmPhase};
 use doze_display::{Look, Tone};
 
 /// The VM's state in Doze's words: what `state` says in a document.
@@ -118,7 +119,7 @@ pub struct Status<'a> {
     /// The last wake, as [`wake::latest`] gives it: the same one, with the same figure, the list says.
     pub last: Option<wake::Shown<'a>>,
     /// The containers, to name the one a wake was for.
-    pub containers: &'a [ContainerView],
+    pub containers: &'a [Container],
     /// The system.
     pub os: Os,
     /// How the program was typed.

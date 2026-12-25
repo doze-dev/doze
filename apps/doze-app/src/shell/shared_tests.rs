@@ -31,7 +31,14 @@ fn until(
 
 /// The window once all three daemons have been read.
 fn opened(cx: &mut TestAppContext) -> (Source, Entity<Root>, &mut VisualTestContext) {
-    let (src, root, vcx) = window_with(cx, "shared", Some("shared"));
+    opened_on(cx, "shared")
+}
+
+fn opened_on<'a>(
+    cx: &'a mut TestAppContext,
+    home: &str,
+) -> (Source, Entity<Root>, &'a mut VisualTestContext) {
+    let (src, root, vcx) = window_with(cx, home, Some("shared"));
     let hub = src.hub.clone();
     until(vcx, "shop and the shared ones", |_| {
         hub.stacks()
@@ -179,6 +186,41 @@ fn each_has_its_own_page_and_an_unused_one_is_deleted_there(cx: &mut TestAppCont
             let c = root.read(cx).containers.read(cx);
             matches!(&c.shown, Shown::List(p) if p.groups[0].rows.iter().all(|r| r.name != "mysql-8"))
         })
+    });
+}
+
+/// wiki's folder is there without its doze.hcl: letting go of it is a question of its own, and Delete the next one.
+#[gpui::test]
+fn one_whose_only_user_has_no_doze_hcl_is_deleted_after_two_questions(cx: &mut TestAppContext) {
+    let (src, root, vcx) = opened_on(cx, "shared-nofile");
+    let press = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| {
+            let c = root.read(cx).containers.clone();
+            c.update(cx, |c, cx| {
+                c.shared_press("shared:mysql-8", SharedAct::Delete, cx);
+            });
+        });
+        vcx.run_until_parked();
+    };
+    page(&root, vcx, "mysql-8");
+    press(vcx);
+    let asks = "delete mysql-8 · wiki still counts as using it";
+    assert_eq!(title(&root, vcx), asks);
+    // Cancel is highlighted: Enter lets go of nothing.
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(over(&root, vcx), "");
+    press(vcx);
+    vcx.simulate_keystrokes("left enter");
+    until(vcx, "what goes with it", |vcx| {
+        over(&root, vcx) == "dialog" && title(&root, vcx) == "delete mysql-8 · it lets go of wiki"
+    });
+    assert!(src.asked_of_shared().is_empty());
+    type_in(&root, vcx, "mysql-8");
+    vcx.simulate_keystrokes("enter");
+    until(vcx, "it was deleted, and wiki let go", |_| {
+        src.asked_of_shared()
+            == ["remove mysql-8: shared.mysql-8, shared.mysql-8.data, without wiki"]
     });
 }
 
@@ -349,7 +391,7 @@ fn what_a_script_writes_is_what_the_button_does() {
             _ => panic!("not of the containers"),
         }
     };
-    let ContainersCmd::Rm(rm) = of(&doze_desk::shared::delete_dialog(&one, &plan)) else {
+    let ContainersCmd::Rm(rm) = of(&doze_desk::shared::delete_dialog(&one, &plan, &[])) else {
         panic!("not rm");
     };
     assert!(rm.volumes && !rm.force);

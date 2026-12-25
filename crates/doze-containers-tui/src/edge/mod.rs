@@ -17,7 +17,7 @@ use crate::model::Model;
 use crate::msg::{Cmd, Msg};
 use crate::{update, view};
 use doze_containers_view::stack::Routed;
-use doze_containers_view::{Invocation, Os};
+use doze_containers_view::{Container, Invocation, Os};
 use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::CrosstermBackend;
 use ratatui_crossterm::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
@@ -31,12 +31,20 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fmt, io};
 
-/// Asks a doze stack's daemon for what is its to do, or says why it was not done. It is called on a thread of its
-/// own, so the view keeps drawing while the daemon works.
+/// The way to the doze stacks' daemons. Both are called on a thread of their own, so the view keeps drawing while a
+/// daemon works.
 #[derive(Clone)]
-pub struct Stacks(pub Arc<Ask>);
+pub struct Stacks {
+    /// Asks a stack's daemon for what is its to do, or says why it was not done.
+    pub ask: Arc<Ask>,
+    /// Fills in what the daemons say of their containers.
+    pub tell: Arc<Tell>,
+}
 
-/// What [`Stacks`] holds: the ask, and the words for why it was not done.
+/// What [`Stacks::tell`] holds.
+pub type Tell = dyn Fn(&mut [Container]) + Send + Sync;
+
+/// What [`Stacks::ask`] holds: the ask, and the words for why it was not done.
 pub type Ask = dyn Fn(&Routed) -> Result<(), String> + Send + Sync;
 
 impl fmt::Debug for Stacks {
