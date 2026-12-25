@@ -19,7 +19,6 @@ use fixture::Ran;
 /// `doze <args>` in a project whose doze.hcl says `hcl`, with no daemon.
 fn doze(hcl: &str, args: &[&str]) -> Ran {
     let (sb, host, _) = setup::prepare(&[]);
-    setup::names_off(&sb);
     std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
     fixture::run(&sb, &host, Terminals::default(), false, args)
 }
@@ -75,7 +74,6 @@ struct Moved {
 impl Moved {
     fn new() -> Moved {
         let (sb, mut host, _) = setup::prepare(&[]);
-        setup::names_off(&sb);
         let config = sb.project().join("doze.hcl");
         // Nothing starts here: what comes after the question is the refusal to run no program.
         host.daemon_exe = None;
@@ -162,7 +160,7 @@ fn minus_y_answers_it() {
 #[test]
 fn no_other_command_starts_it_unasked() {
     let m = Moved::new();
-    for args in [&["reset", "db", "-y"][..], &["lint", "--to-start"]] {
+    for args in [&["wake", "db"][..], &["lint", "--to-start"]] {
         let r = m.doze(None, args);
         assert_eq!(r.code, 9, "{args:?}: {}{}", r.stdout, r.stderr);
         assert!(

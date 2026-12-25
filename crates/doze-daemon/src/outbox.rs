@@ -59,6 +59,8 @@ pub(crate) enum Out {
         /// Its bytes' room in the queue, given back once it is written (or dropped).
         room: OwnedSemaphorePermit,
     },
+    /// The last line to this client: nothing goes after it, and the connection is closed.
+    Last(Vec<u8>),
     /// A new stream reuses `id`: its frames go again.
     Reopen(u64),
 }
@@ -101,6 +103,10 @@ pub(crate) async fn write_out(
             Out::Reopen(id) => {
                 ended.remove(&id);
                 continue;
+            }
+            Out::Last(line) => {
+                let _ = out.write_all(&line).await;
+                break;
             }
             Out::Frame {
                 id,

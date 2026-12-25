@@ -137,9 +137,6 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         e.run(fx);
         err
     };
-    if let Some(err) = launch::blocked(e, &svc, boot) {
-        return Err(err);
-    }
     let woken = wake_needs(e, &svc, boot).await.map_err(fail)?;
     let ctx = plan_ctx(e, name, woken.at);
     let (planned, log, pids, started_unit) = match launch::launch(e, &svc, &ctx).await {

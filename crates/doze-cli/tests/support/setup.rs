@@ -31,7 +31,18 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
             "app" => host.apps.push(install_app(&sb)),
             "now" => host.now = Some(stamp(arg)),
             "version" => host.version = Some(arg.to_owned()),
-            "daemon" => daemon = Some(start_daemon(&sb, arg)),
+            "daemon" => {
+                let key = StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
+                daemon = Some(start_daemon(&sb, &key, arg));
+            }
+            // `@ shared shared-owner`: doze's own daemon for the containers that projects share.
+            "shared" => {
+                let key = doze_projects::shared::key(&sb.home());
+                let owner = start_daemon(&sb, &key, arg);
+                // It runs, so this program is never started for it.
+                host.daemon_exe = Some(sb.root.join("no-such-doze"));
+                host.keep.borrow_mut().push(Box::new(owner));
+            }
             // `@ logfile api r000001.s000.log <line>`: a line in the stack's log store.
             "logfile" => {
                 let mut parts = arg.splitn(3, ' ');
@@ -60,18 +71,7 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
                     std::fs::copy(sb.registry().join("doze").join(arg).join(f), to).unwrap();
                 }
             }
-            "copy" | "copy-bad" => {
-                let (m, v) = arg.split_once(' ').unwrap();
-                let t = doze_cli::platform::triple();
-                let dir = sb.home().join(format!("modules/doze/{m}/{v}-{t}"));
-                std::fs::create_dir_all(&dir).unwrap();
-                let sha = if verb == "copy" {
-                    fixture::archive_sha(m, v)
-                } else {
-                    "1".repeat(64)
-                };
-                std::fs::write(dir.join(".doze-archive-sha"), format!("sha256:{sha}\n")).unwrap();
-            }
+            "copy" | "copy-bad" => module_copy(&sb, arg, verb == "copy"),
             "latest" => {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -86,6 +86,20 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
     (sb, host, daemon)
 }
 
+/// This machine's copy of a module, `valkey 0.2.1`; one that is not `good` has another archive's sum.
+fn module_copy(sb: &Sandbox, arg: &str, good: bool) {
+    let (m, v) = arg.split_once(' ').unwrap();
+    let t = doze_cli::platform::triple();
+    let dir = sb.home().join(format!("modules/doze/{m}/{v}-{t}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sha = if good {
+        fixture::archive_sha(m, v)
+    } else {
+        "1".repeat(64)
+    };
+    std::fs::write(dir.join(".doze-archive-sha"), format!("sha256:{sha}\n")).unwrap();
+}
+
 /// An empty program at `to`, runnable.
 fn exe(to: &Path) {
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -97,9 +111,9 @@ fn exe(to: &Path) {
     }
 }
 
-/// A fixture daemon playing `tests/fixtures/daemon/<name>.ndjson` on the sandbox project's control socket; `{sandbox}`
-/// in it is the sandbox's folder.
-fn start_daemon(sb: &Sandbox, name: &str) -> FixtureDaemon {
+/// A fixture daemon playing `tests/fixtures/daemon/<name>.ndjson` on the control socket of the stack `key`;
+/// `{sandbox}` in it is the sandbox's folder.
+fn start_daemon(sb: &Sandbox, key: &StackKey, name: &str) -> FixtureDaemon {
     let script =
         Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/daemon/{name}.ndjson"));
     let text = std::fs::read_to_string(&script)
@@ -108,7 +122,7 @@ fn start_daemon(sb: &Sandbox, name: &str) -> FixtureDaemon {
     let mut script = Script::parse(name, &text).unwrap();
     // The daemon runs this doze unless the script says another (`{"build":…}`): the "older doze" line is the exception.
     script.build.get_or_insert_with(doze_cli::ctx::build);
-    let sock = StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl")).socket();
+    let sock = key.socket();
     std::fs::create_dir_all(sock.parent().unwrap()).unwrap();
     FixtureDaemon::start(&sock, script).unwrap()
 }
@@ -272,12 +286,3 @@ fn containers(sb: &Sandbox, host: &mut FakeHost, verb: &str, arg: &str) {
 
 #[cfg(not(unix))]
 fn containers(_sb: &Sandbox, _host: &mut FakeHost, _verb: &str, _arg: &str) {}
-
-/// Before anything in `sb` may start the daemon of the shared containers, which has names on otherwise and would take its
-/// turn at the names service of this machine.
-#[allow(dead_code)]
-pub(crate) fn names_off(sb: &Sandbox) {
-    let file = doze_projects::shared::names_off(&sb.home());
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(file, "").unwrap();
-}

@@ -17,8 +17,10 @@ use crate::cmd::report::Report;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
+use crate::shared;
 use crate::stack::{self, Stack};
 use crate::view::View;
+use doze_containers_cli::SharedAct;
 use doze_control::{Connection, Snapshot, Verb};
 use std::time::{Duration, Instant};
 
@@ -60,6 +62,7 @@ pub(crate) fn wake(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
 pub(crate) fn restart(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     let names = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&looked.snap.instances, &names, SharedAct::Restart)?;
     if a.dry.dry_run {
         let plan = dry::restart(&looked.snap, &names);
         return Ok(Done::ok(View::Plan(looked.planned(plan))));
@@ -113,10 +116,11 @@ pub(crate) fn timed(
 
 /// `doze sleep [name…]`: with no name, everything awake; the daemon keeps running.
 pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
-    let stack = Stack::find(ctx, mode)?;
-    let Some(conn) = stack.open(mode.timeout)? else {
-        // Nothing runs, so nothing is awake: done, with no results, once the names are doze.hcl's (Go checks first).
-        stack::check_offline(&stack, &stack::unique(&a.names))?;
+    let names = stack::unique(&a.names);
+    let Looked { conn, snap, .. } = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&snap.instances, &names, SharedAct::Sleep)?;
+    let Some(conn) = conn else {
+        // Nothing of the project runs, so nothing of it is awake: done, with no results.
         let r = Report::new(mode);
         r.say(
             ctx.out,
@@ -126,9 +130,6 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         );
         return Ok(Done::ok(View::Verbs(r)));
     };
-    let snap = stack::snapshot(&conn)?;
-    let names = stack::unique(&a.names);
-    stack::check_names(&snap, &names)?;
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(dry::sleep(&snap, &names))));
     }
@@ -151,15 +152,24 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         ctx.out,
         &format!("{} everything is asleep", mode.out().ok("✓")),
     );
+    let names: Vec<String> = stack::declared(&snap)
+        .filter(|v| !v.shared.is_empty())
+        .map(|v| v.shared.clone())
+        .collect();
+    if let Some(left) = shared::left(&stack::unique(&names)) {
+        r.say(ctx.out, &format!("  {}", mode.out().dim(&left)));
+    }
     Ok(Done::ok(View::Verbs(r)))
 }
 
 /// `doze off <name…>` and `doze on <name…>`.
 pub(crate) fn on_off(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames, off: bool) -> Outcome {
     let what = if off { "doze off" } else { "doze on" };
-    let (_, ask, snap) = open(ctx, mode, what, &a.names)?;
     let names = stack::unique(&a.names);
-    stack::check_names(&snap, &names)?;
+    let Looked { conn, snap, .. } = Looked::new(ctx, mode, &names)?;
+    let act = if off { SharedAct::Off } else { SharedAct::On };
+    shared::not_for_one(&snap.instances, &names, act)?;
+    let ask = Asker::new(conn.ok_or_else(|| stack::down(what))?, ctx, mode);
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(dry::on_off(&snap, &names, off))));
     }
@@ -254,23 +264,4 @@ impl Looked {
         };
         Ok((self.stack, Asker::new(conn, ctx, mode)))
     }
-}
-
-/// The stack, a connection to its daemon that watches for Ctrl-C, and the snapshot, for a verb that needs it
-/// running.
-pub(crate) fn open(
-    ctx: &Ctx<'_>,
-    mode: &Mode,
-    what: &str,
-    names: &[String],
-) -> Result<(Stack, Asker, Snapshot), Diagnostic> {
-    let stack = Stack::find(ctx, mode)?;
-    let Some(conn) = stack.open(mode.timeout)? else {
-        // Go reads doze.hcl and checks the names before it finds the daemon down: a typo is exit 4, a broken
-        // config exit 5, and only then "not running" (exit 7).
-        stack::check_offline(&stack, &stack::unique(names))?;
-        return Err(stack::down(what));
-    };
-    let snap = stack::snapshot(&conn)?;
-    Ok((stack, Asker::new(conn, ctx, mode), snap))
 }

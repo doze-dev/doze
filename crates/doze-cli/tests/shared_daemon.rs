@@ -14,7 +14,7 @@ mod fixture;
 #[path = "support/setup.rs"]
 mod setup;
 
-use doze_control::Error;
+use doze_control::{Error, Op, ShareAnswer, ShareAsk, ShareProject};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
@@ -30,9 +30,7 @@ impl Drop for Home {
 
 impl Home {
     fn new() -> Home {
-        let home = Home(setup::prepare(&[]).0);
-        setup::names_off(&home.0);
-        home
+        Home(setup::prepare(&[]).0)
     }
 
     /// This doze, kept from the machine's names and from its containers engine.
@@ -57,15 +55,37 @@ impl Home {
             .map(|p| p.pid)
     }
 
-    /// Asks it for its status, which is never refused; the daemon that runs then.
+    /// Asks it for its status, as what may not be asked twice; the daemon that runs then.
     fn ask(&self, exe: PathBuf) -> Option<u32> {
         let version = env!("CARGO_PKG_VERSION");
-        // To read it twice does no harm, and one that ends may cut the connection before it answered.
-        doze_daemon::share::ask_daemon(&self.0.home(), exe, version, true, |c| {
+        doze_daemon::share::ask_daemon(&self.0.home(), exe, version, false, |c| {
             c.snapshot().map(drop)
         })
         .unwrap();
         self.pid()
+    }
+
+    /// `project` uses `db`, reached at `port` from now on: asked as what may not be asked twice.
+    fn join(&self, exe: &std::path::Path, project: &str, port: u16) -> Result<ShareAnswer, Error> {
+        let dir = self.0.root.join(project);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ask = ShareAsk {
+            project: ShareProject {
+                name: project.to_owned(),
+                dir: dir.to_string_lossy().into_owned(),
+            },
+            name: "db".to_owned(),
+            settings: serde_json::json!({
+                "port": port,
+                "container": {"image": "echo:1", "port": port},
+            }),
+            no_names: true,
+            ..ShareAsk::default()
+        };
+        let (home, version) = (self.0.home(), env!("CARGO_PKG_VERSION"));
+        doze_daemon::share::ask_daemon(&home, exe.to_path_buf(), version, false, |c| {
+            c.share_ask(Op::ShareJoin, ask.clone())
+        })
     }
 }
 
@@ -97,6 +117,64 @@ fn one_that_is_ending_is_waited_for() {
     // One that answered may be gone when it is looked at.
     while home.ask(exe.clone()).is_none_or(|pid| pid == first) {
         assert!(since.elapsed() < std::time::Duration::from_secs(60));
+    }
+}
+
+/// Projects ask all the while one daemon after another is told to stop. None is cut off in the middle, also not one that
+/// may not be asked twice, and what each was told is so with the last daemon.
+#[test]
+fn what_is_asked_while_it_is_told_to_stop_is_done_by_it_or_by_the_next() {
+    let home = Home::new();
+    let exe = home.exe();
+    home.ask(exe.clone()).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap()
+        .port();
+    let stops = std::sync::atomic::AtomicU32::new(0);
+    let ended = || stops.load(std::sync::atomic::Ordering::SeqCst) >= 6;
+    let told: Vec<String> = std::thread::scope(|s| {
+        let asking: Vec<_> = (0..4)
+            .map(|t| {
+                let (home, exe, ended) = (&home, &exe, &ended);
+                s.spawn(move || {
+                    let mut told = Vec::new();
+                    for n in 0.. {
+                        if ended() {
+                            break;
+                        }
+                        let project = format!("p{t}-{n}");
+                        home.join(exe, &project, port)
+                            .unwrap_or_else(|e| panic!("{project}: {e}"));
+                        told.push(project);
+                        std::thread::sleep(std::time::Duration::from_millis(50 + 7 * t));
+                    }
+                    told
+                })
+            })
+            .collect();
+        while !ended()
+            && !asking
+                .iter()
+                .any(std::thread::ScopedJoinHandle::is_finished)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            if let Some(pid) = home.pid() {
+                let _ = doze_os::process::terminate(pid);
+                stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        asking.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    let version = env!("CARGO_PKG_VERSION");
+    let now = doze_daemon::share::ask_daemon(&home.0.home(), exe.clone(), version, false, |c| {
+        c.snapshot()
+    });
+    let views = now.unwrap().instances;
+    let users: Vec<&str> = views[0].used_by.iter().map(|p| p.name.as_str()).collect();
+    assert!(told.len() > 6);
+    for project in &told {
+        assert!(users.contains(&project.as_str()), "{project} was forgotten");
     }
 }
 

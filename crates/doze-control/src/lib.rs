@@ -22,6 +22,7 @@ pub mod conn;
 mod duration;
 mod error;
 mod json;
+pub mod shared;
 pub mod skew;
 pub mod time;
 pub mod types;

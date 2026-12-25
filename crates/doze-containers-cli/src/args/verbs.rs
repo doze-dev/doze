@@ -130,6 +130,14 @@ pub struct StopArgs {
     pub names: Vec<String>,
 }
 
+/// `off NAME…`, `on NAME…` and `reset NAME…`: containers that projects share.
+#[derive(Debug, Args)]
+pub struct Shared {
+    /// The shared containers, by name (`shared_name`, or the one made from the image: postgres-18)
+    #[arg(required = true, value_name = "container")]
+    pub names: Vec<String>,
+}
+
 /// `sleep [NAME…]`: containers put to sleep now; with none, the engine.
 #[derive(Debug, Args)]
 pub struct SleepArgs {
@@ -147,7 +155,7 @@ pub struct RmArgs {
     /// Stop it first if it runs
     #[arg(short, long)]
     pub force: bool,
-    /// Its unnamed volumes go too
+    /// Its unnamed volumes go too (of one that projects share: every volume it has)
     #[arg(short, long)]
     pub volumes: bool,
     /// The containers

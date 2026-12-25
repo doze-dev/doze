@@ -101,10 +101,11 @@ pub fn holder_named(v: &Instance) -> Option<&str> {
         .filter(|n| !n.is_empty())
 }
 
-/// The memory column: a figure, a dash while it wakes, `0` asleep, and nothing for a task. (Go: `Mem`.)
+/// The memory column: a figure, a dash while it wakes, `0` asleep, and nothing for a task or a container other
+/// stacks use too (its memory is not this stack's). (Go: `Mem`.)
 #[must_use]
 pub fn mem(v: &Instance) -> Cow<'static, str> {
-    if v.kind == Kind::Task {
+    if v.kind == Kind::Task || v.shared.is_some() {
         Cow::Borrowed("")
     } else if v.state == State::Booting {
         Cow::Borrowed("—")

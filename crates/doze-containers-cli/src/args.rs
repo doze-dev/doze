@@ -5,8 +5,8 @@ mod verbs;
 
 use clap::{Args, Subcommand, ValueEnum};
 pub use verbs::{
-    EngineCmd, ExecArgs, InspectArgs, Logs, Names, Ps, PullArgs, RmArgs, RunArgs, SleepArgs,
-    StopArgs,
+    EngineCmd, ExecArgs, InspectArgs, Logs, Names, Ps, PullArgs, RmArgs, RunArgs, Shared,
+    SleepArgs, StopArgs,
 };
 
 /// How a command prints.
@@ -66,6 +66,12 @@ pub enum ContainersCmd {
     Stop(StopArgs),
     /// Stop containers, then start them again
     Restart(StopArgs),
+    /// Turn off containers that projects share: nothing wakes them until `on` (asks first)
+    Off(Shared),
+    /// Turn them on again; a connection wakes them
+    On(Shared),
+    /// Delete everything in containers that projects share; each starts empty (asks first)
+    Reset(Shared),
     /// Remove containers (-f stops a running one first)
     Rm(RmArgs),
     /// Fetch an image, so the next run starts at once
@@ -127,6 +133,9 @@ impl ContainersCmd {
             ContainersCmd::Start(_) => "start",
             ContainersCmd::Stop(_) => "stop",
             ContainersCmd::Restart(_) => "restart",
+            ContainersCmd::Off(_) => "off",
+            ContainersCmd::On(_) => "on",
+            ContainersCmd::Reset(_) => "reset",
             ContainersCmd::Rm(_) => "rm",
             ContainersCmd::Pull(_) => "pull",
             ContainersCmd::Images => "images",

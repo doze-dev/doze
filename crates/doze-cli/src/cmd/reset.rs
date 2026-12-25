@@ -14,8 +14,10 @@ use crate::cmd::verbs::Looked;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
+use crate::shared;
 use crate::stack;
 use crate::view::View;
+use doze_containers_cli::SharedAct;
 use doze_control::{Error, Request};
 use doze_display::Reset;
 use std::fmt::Write as _;
@@ -27,6 +29,7 @@ pub(crate) type Target = (String, Option<Reset>);
 pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     let names = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&looked.snap.instances, &names, SharedAct::Reset)?;
     let targets = targets(&looked, &names)?;
     if a.dry.dry_run {
         let plan = dry::reset(&looked.snap, &targets);

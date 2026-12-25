@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use doze_display::{self as words, EventKind, Kind, Look};
+use doze_display::{self as words, EventKind, Look};
 
 use super::kept;
 use crate::library::{Bit, LibStack};
@@ -49,9 +49,9 @@ fn cell(l: Look) -> Cell {
     match l {
         Look::Awake | Look::Running | Look::Done => Cell::Awake,
         Look::Dozing => Cell::Dozing,
-        Look::Waking => Cell::Waking,
-        Look::Failed | Look::Crashing | Look::Tainted => Cell::Failed,
-        Look::Asleep | Look::NotRun => Cell::Asleep,
+        Look::Waking | Look::Restarting | Look::Waiting => Cell::Waking,
+        Look::Failed | Look::Crashing | Look::Tainted | Look::Refused => Cell::Failed,
+        Look::Asleep | Look::NotRun | Look::Unknown => Cell::Asleep,
         Look::Off | Look::Paused => Cell::Off,
     }
 }
@@ -117,7 +117,7 @@ fn figures(card: &mut Card, st: &StackView) {
         .instances
         .iter()
         .zip(&snap.instances)
-        .filter(|(_, i)| i.kind != Kind::Task && words::awake_now(i))
+        .filter(|(_, i)| i.counts() && words::awake_now(i))
         .collect();
     if awake.is_empty() {
         card.mem = "0 MB".to_owned();
@@ -164,7 +164,7 @@ pub fn card(row: &LibStack, st: &StackView, now: SystemTime) -> Card {
         c.cells = snap
             .instances
             .iter()
-            .filter(|i| i.kind != Kind::Task)
+            .filter(|i| i.counts())
             .map(|i| cell(words::look(i)))
             .collect();
         c.cells.sort_by_key(|c| order(*c));
@@ -192,7 +192,7 @@ pub(super) fn state_words(st: &StackView) -> Vec<Bit> {
     let looks: Vec<Look> = snap
         .instances
         .iter()
-        .filter(|i| i.kind != Kind::Task)
+        .filter(|i| i.counts())
         .map(words::look)
         .collect();
     let n = |l: Look| looks.iter().filter(|x| **x == l).count();

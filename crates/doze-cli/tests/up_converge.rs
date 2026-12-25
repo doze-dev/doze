@@ -347,7 +347,7 @@ fn an_edit_to_dotenv_is_an_edit_to_the_block_that_reads_it() {
     dotenv("DZ_WORD=one # still\nOTHER=1\n");
     s.up_unchanged();
     dotenv("DZ_WORD=two\n");
-    s.up_restarted("web changed in doze.hcl");
+    s.up_restarted(".env changed (web)");
     assert_eq!(s.read("web"), "two");
     s.up_unchanged();
     let down = fixture::run(&s.sb, &s.host, Terminals::default(), false, &["down"]);

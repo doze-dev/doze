@@ -2,7 +2,7 @@
 //! `doze_projects::shared` says, and started when it is not there. Several stacks may need it in the same instant, so
 //! it is started under its stack lock, as `doze up` starts any stack's daemon, and whoever comes second finds it running.
 
-use crate::ctl::{self, RunDir, StackLock, Start};
+use crate::ctl::{self, NotUp, RunDir, StackLock, Start};
 use crate::{LockHolder, lock_holder};
 use doze_config::SharedSettings;
 use doze_control::skew::replaces;
@@ -83,14 +83,21 @@ impl Hidden {
     pub(crate) fn connect(&self) -> Result<Connection, String> {
         let mut last = String::new();
         for _ in 0..TRIES {
-            self.up()?;
+            match self.up() {
+                Ok(()) => {}
+                Err(NotUp::Stopped(why)) => {
+                    last = why;
+                    continue;
+                }
+                Err(NotUp::Failed(why)) => return Err(why),
+            }
             match Client::socket(self.run.socket()).named("stack").dial() {
                 Ok(c) if self.replaced(&c) => "it is ending".clone_into(&mut last),
                 Ok(c) => {
                     self.reached.notify_one();
                     return Ok(c);
                 }
-                Err(e) if gone(&e) => last = e.to_string(),
+                Err(e) if gone(&e) || leaving(&e) => last = e.to_string(),
                 Err(e) => return Err(e.to_string()),
             }
             std::thread::sleep(LOOK_EVERY);
@@ -257,7 +264,7 @@ impl Hidden {
     }
 
     /// It serves: found, waited for while another starts it, or started here.
-    fn up(&self) -> Result<(), String> {
+    fn up(&self) -> Result<(), NotUp> {
         if ctl::running(&self.run) {
             return Ok(());
         }
@@ -288,16 +295,21 @@ impl Hidden {
         };
         ctl::start_apart(&self.run, &start, &self.home, &mut |line| say(line))
             .map(drop)
-            .map_err(|e| format!("doze's daemon for shared containers did not start: {e}"))
+            .map_err(|e| match e {
+                NotUp::Failed(e) => {
+                    format!("doze's daemon for shared containers did not start: {e}").into()
+                }
+                stopped @ NotUp::Stopped(_) => stopped,
+            })
     }
 }
 
 /// Asks doze's daemon for shared containers, the one of the doze home `home`. It is found, waited for while another
 /// process starts or stops it, or started here as `exe`, a doze of `version`. Blocks, for minutes at worst.
 ///
-/// `ask` is called again, with the next daemon, when the one it had ends before it did what it was asked
-/// ([`fault::LEAVING`]). It is called once more too when the connection broke with `twice`, which is for what may be done
-/// two times over: a daemon that is killed does not say whether it did it.
+/// `ask` is called again, with the next daemon, when the one it had ended before it began what it was asked
+/// ([`Error::not_begun`]): one that ends in order always says so. It is called once more too when the connection broke with
+/// `twice`, which is for what may be done two times over: a daemon that is killed does not say whether it did it.
 ///
 /// # Errors
 /// What `ask` returned; or [`Error::Refused`] with the reason, for a person, when no daemon could be had.
@@ -328,10 +340,9 @@ impl Again {
         }
     }
 
-    /// `Some`: after so long, ask again. A daemon that makes room for a newer one did nothing of what it was asked, and
-    /// is gone in a while.
+    /// `Some`: after so long, ask again. A daemon that leaves did nothing of what it was asked, and is gone in a while.
     pub(super) fn after(&mut self, e: &Error) -> Option<Duration> {
-        let again = (leaving(e) && self.since.elapsed() < TURN)
+        let again = (e.not_begun() && self.since.elapsed() < TURN)
             || (gone(e) && std::mem::take(&mut self.cut));
         again.then_some(LOOK_EVERY)
     }
@@ -355,7 +366,7 @@ pub(super) fn said(e: &Error) -> String {
 pub(super) fn gone(e: &Error) -> bool {
     matches!(
         e,
-        Error::Connect(_) | Error::Io(_) | Error::NoHello(_) | Error::Closed(_)
+        Error::Connect(_) | Error::Io(_) | Error::NoHello(_) | Error::NotSent(_) | Error::Closed(_)
     )
 }
 

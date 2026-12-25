@@ -61,7 +61,7 @@ impl Pending {
 
     fn finish(&self, r: Result<Frame, RecvError>) -> Result<Response, Error> {
         match r {
-            Err(_) => Err(Error::Closed(self.conn.shared().why())),
+            Err(_) => Err(self.conn.shared().lost()),
             Ok(Frame { response: None, .. }) => Err(Error::NoResponse(self.op.clone())),
             Ok(Frame {
                 response: Some(r), ..

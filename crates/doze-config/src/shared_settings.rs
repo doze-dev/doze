@@ -6,7 +6,7 @@
 //! An `env` holds passwords, so nothing here prints a value: not the `Debug`, not a refusal, not the comparison.
 
 use crate::container::{self, words as w};
-use crate::model::{Container, Instance, Kind, Mount, Spec, Transport, UnsetMount, Volume};
+use crate::model::{Container, Instance, Kind, Mount, Spec, Transport, Volume};
 use doze_hcl::value::quote::go_quote;
 use doze_oci::Reference;
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,7 @@ impl SharedSettings {
             env.append(&mut container.env);
             container.env = env;
         }
+        container.unset_mounts.clear();
         container.volumes.sort_by(|a, b| a.name.cmp(&b.name));
         container.mounts.sort_by(|a, b| a.path.cmp(&b.path));
         Some(SharedSettings {
@@ -121,7 +122,8 @@ impl SharedSettings {
             sleep,
             volumes,
             mounts,
-            unset_mounts,
+            // One it starts without is not there, for `mounts` too.
+            unset_mounts: _,
             platform,
             user,
             workdir,
@@ -160,9 +162,6 @@ impl SharedSettings {
             format!("{} {}", w::VOLUME, go_quote(&v.name))
         }));
         out.extend(unlike(mounts, &o.mounts, |m: &Mount| {
-            format!("{} at {}", w::MOUNT, m.path)
-        }));
-        out.extend(unlike(unset_mounts, &o.unset_mounts, |m: &UnsetMount| {
             format!("{} at {}", w::MOUNT, m.path)
         }));
         let names: BTreeSet<&String> = env.keys().chain(o.env.keys()).collect();

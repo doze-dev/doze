@@ -31,6 +31,7 @@ pub struct Container {
     pub volumes: Vec<Volume>,
     pub mounts: Vec<Mount>,
     /// The mounts it starts without, as nothing sets the variable their folder comes from ([`crate::unset`]).
+    #[serde(skip)]
     pub unset_mounts: Vec<UnsetMount>,
     /// `linux/amd64`, `linux/arm64`; empty: this machine's.
     pub platform: String,
