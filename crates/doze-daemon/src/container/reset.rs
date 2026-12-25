@@ -9,10 +9,11 @@
 //! | a volume labelled with this stack and no block          | removed, unless another block names it too  |
 //! | an unnamed volume of its container (an image's `VOLUME`)| removed, unless another container mounts it |
 //! | one labelled with this stack alone that no block names   | left: its name is no proof, and it is said  |
-//! | a volume with no stack label, or another stack's, or another block's | left                           |
+//! | a volume with no stack label                            | left                                        |
 //! | a folder of this machine (`mount`)                      | left                                        |
 //! | its own volume, mounted by another container            | the reset is refused: nothing is removed    |
-//! | a container of its name that this block did not make    | the reset is refused: nothing is removed    |
+//! | a container of its name that another block, or no block, made | the reset is refused: nothing is removed    |
+//! | a volume the block names that another stack or block made | the same; a reset taken up again leaves it |
 //! | all of it, with another project folder (`namesake.rs`)   | the reset is refused: nothing is removed    |
 //!
 //! A volume's labels are written once, when it is made, so they say who made it; a name alone proves nothing (anyone
@@ -24,6 +25,7 @@
 //! by the stack name it was made under, which the record holds; what is there still and is not the block's to delete is
 //! left, and said. What the block has under its new name is none of that reset's.
 
+use super::made_for::{Elses, Made};
 use super::request::{BLOCK_LABEL, KEPT_LABEL, STACK_LABEL, Want};
 use crate::reset_note::Owed;
 use doze_containers_proto::control::{ContainerPhase, ContainerView, VolumeView};
@@ -31,13 +33,19 @@ use doze_control::{ResetItemView, ResetView};
 use doze_runspec::Mount;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What the engine has that a reset looks at.
+/// What the engine has that a reset, or a start, looks at.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Has {
     /// The container of the block's name, and those an earlier reset still owes.
     pub(super) containers: Vec<ContainerView>,
     /// Every volume.
     pub(super) volumes: Vec<VolumeView>,
+}
+
+impl Has {
+    pub(super) fn is_empty(&self) -> bool {
+        self.containers.is_empty() && self.volumes.is_empty()
+    }
 }
 
 /// What the engine has of a block's, sorted.
@@ -110,8 +118,10 @@ pub(crate) fn was_container(owed: &Owed, folder: Option<ResetItemView>) -> Reset
 /// Why nothing is removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Refusal {
-    /// The container of its name was not made by this block.
+    /// The container of its name was not made by doze.
     NotOurs(String),
+    /// It was made by another block, of this stack or another.
+    Elses(Elses),
     /// Its volume is mounted by another container (its id) too.
     InUse { volume: String, by: String },
 }
@@ -205,9 +215,13 @@ impl Sorting<'_> {
     /// The block's container, and one an earlier reset owes under the name it had.
     fn containers(&mut self) -> Result<(), Refusal> {
         for c in &self.has.containers {
-            let ours = made_by(&c.request.labels, self.want);
+            let made = self.want.made(&c.request.labels);
+            let ours = made == Made::Here;
             if c.name == self.want.container && !ours {
-                return Err(Refusal::NotOurs(c.name.clone()));
+                return Err(match made {
+                    Made::Elses(who) => Refusal::Elses(who),
+                    _ => Refusal::NotOurs(c.name.clone()),
+                });
             }
             if !ours && let Err(why) = self.owed_to(&c.request.labels, &c.name) {
                 self.leave("container", &c.name, why);
@@ -250,7 +264,7 @@ impl Sorting<'_> {
         let has = self.has;
         let unlisted = |v: &&VolumeView| !v.anonymous && !self.want.volumes.contains(&v.name);
         for v in has.volumes.iter().filter(unlisted).collect::<Vec<_>>() {
-            if made_by(&v.labels, self.want) {
+            if self.want.made(&v.labels) == Made::Here {
                 self.take(v, "doze.hcl no longer names it")?;
             } else if self.owed.volumes.contains(&v.name) {
                 self.owed_volume(v, "it is of a reset that was not finished")?;
@@ -277,8 +291,7 @@ impl Sorting<'_> {
     /// Named as the block's are, by an older doze that wrote only the stack on a volume.
     fn may_be_its(&self, v: &VolumeView) -> bool {
         let start = super::request::volume_of(&self.want.stack, &self.want.block, "");
-        v.labels.get(STACK_LABEL) == Some(&self.want.stack)
-            && !v.labels.contains_key(BLOCK_LABEL)
+        self.want.made(&v.labels) == Made::Stack
             && !self.want.others.contains_key(&v.name)
             && v.name.starts_with(&start)
     }
@@ -391,18 +404,13 @@ pub(super) fn never_ran(
     }
 }
 
-fn made_by(labels: &std::collections::BTreeMap<String, String>, want: &Want) -> bool {
-    labels.get(STACK_LABEL) == Some(&want.stack) && labels.get(BLOCK_LABEL) == Some(&want.block)
-}
-
 /// Who made `v`, by its labels (the module doc's table).
 fn maker(v: &VolumeView, want: &Want) -> Maker {
-    let (stack, block) = (v.labels.get(STACK_LABEL), v.labels.get(BLOCK_LABEL));
-    match (stack, block, want.others.get(&v.name)) {
-        (None, ..) => Maker::Other("it does not say that doze made it".into()),
-        (Some(s), ..) if *s != want.stack => Maker::Other(format!("the stack {s} made it")),
-        (_, Some(b), _) if *b != want.block => Maker::Other(format!("made for {b}")),
-        (_, None, Some(rival)) => Maker::Other(format!("{rival} names it too")),
+    match (want.made(&v.labels), want.others.get(&v.name)) {
+        (Made::Unsaid, _) => Maker::Other("it does not say that doze made it".into()),
+        (Made::Elses(Elses::Stack(s, _)), _) => Maker::Other(format!("the stack {s} made it")),
+        (Made::Elses(Elses::Block(b)), _) => Maker::Other(format!("made for {b}")),
+        (Made::Stack, Some(rival)) => Maker::Other(format!("{rival} names it too")),
         _ => Maker::ThisBlock,
     }
 }

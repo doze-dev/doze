@@ -229,12 +229,20 @@ pub(super) fn follow_once(socket: &Path, all: &Containers, tx: &UnboundedSender<
     true
 }
 
-/// What the engine says of `p`'s container now.
+/// What the engine says of `p`'s container now. One that is another's (`namesake.rs`) is not there: nothing here
+/// then puts it to sleep, stops it or takes it up.
 async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
-    let (socket, name) = (p.socket.clone(), p.want.container.clone());
-    tokio::task::spawn_blocking(move || super::engine::look(&socket, &name))
-        .await
-        .map_err(|e| e.to_string())?
+    let p = p.clone();
+    tokio::task::spawn_blocking(move || {
+        if p.is_another_folders() {
+            return Ok(Seen::Gone.into());
+        }
+        let there = super::engine::found(&p.socket, &p.want)?;
+        let its = there.filter(|v| p.want.elses(&v.request.labels).is_none());
+        Ok(Heard::of_view(its.as_ref()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Looks at one container afresh (an event only says when), and has the stack say what it is.

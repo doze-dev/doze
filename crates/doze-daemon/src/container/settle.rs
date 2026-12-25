@@ -16,7 +16,6 @@
 
 use super::{ContainerPlanner, Containers};
 use doze_engine::events::Kind;
-use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -46,7 +45,7 @@ pub fn keep_off_stopped(
             };
             let off = engine.get(&ev.instance).is_some_and(|i| i.off);
             if let (Kind::Sleep, true, Some(p)) = (ev.kind, off, all.of_block(&ev.instance)) {
-                stop(p.socket.clone(), p.want.container.clone()).await;
+                stop(p).await;
             }
         }
     })
@@ -56,13 +55,18 @@ pub fn keep_off_stopped(
 /// or awake behind the stack's back) is stopped, since no front door is left to wake it and no daemon to sleep it.
 pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
     for p in all {
-        stop(p.socket.clone(), p.want.container.clone()).await;
+        stop(p.clone()).await;
     }
 }
 
-async fn stop(socket: PathBuf, name: String) {
+/// Stops the container of `p`, unless it is another's (`namesake.rs`).
+async fn stop(p: Arc<ContainerPlanner>) {
     let done = tokio::task::spawn_blocking(move || {
-        super::engine::stop_if_up(&socket, &name).map_err(|e| format!("container {name}: {e}"))
+        if p.is_anothers() {
+            return Ok(());
+        }
+        let name = &p.want.container;
+        super::engine::stop_if_up(&p.socket, name).map_err(|e| format!("container {name}: {e}"))
     })
     .await;
     if let Ok(Err(e)) = done {
