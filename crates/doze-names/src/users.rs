@@ -70,6 +70,7 @@ mod tests {
         assert_eq!(installed(&home), both, "the engine is not one");
         std::fs::write(home.join(USERS_DIR).join("doze"), "/nowhere/doze").unwrap();
         assert_eq!(installed(&home).len(), 1);
+        #[cfg(feature = "serve")]
         assert!(NOT_USERS.contains(&crate::prefer::NETD_OWNER));
         note(&home, "../odd");
         assert!(!home.join("odd").exists());
