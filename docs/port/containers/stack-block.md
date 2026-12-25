@@ -317,7 +317,10 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `x-data` and `db-x` with `data` spell one volume. The names stay, for people have data under them. When the labels of
   the container or of a volume the block names say that another stack or block made it, a start and a reset are refused
   before anything is stopped, made or removed (`container/made_for.rs`, one rule for both), saying whose it is and to give this
-  stack its own `stack = "…"`, or the block (or its volume) another name. One without those labels works as before.
+  stack its own `stack = "…"`, or the block (or its volume) another name.
+- A container with the block's name and none of doze's labels was made by a person: every container that doze ever made for a block
+  has them. A start and a reset refuse, name it, and say to rename or remove it, or to give the block another name
+  (`shared_name` for a shared one). A volume without labels works as before, for one may have been put back by hand.
 - `doze reset <n>` asks, then removes the container and the volumes the block owns, and the next wake makes them new.
   Owned is proven by labels, never by a name (doze labels each volume it makes with the stack and the block;
   `container/reset.rs` holds the table, tested row by row):

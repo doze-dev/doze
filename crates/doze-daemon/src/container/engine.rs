@@ -71,6 +71,11 @@ pub fn ensure(
     super::create::refused(&mut c, noted)?;
     let old = inspect(&mut c, &want.container)?;
     if let Some(v) = &old
+        && let Some(who) = want.container_elses(&v.request.labels)
+    {
+        return Err(who.refusal("container", &v.name));
+    }
+    if let Some(v) = &old
         && v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
     {
         super::kept::forget(first.folder())?;
