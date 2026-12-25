@@ -4,7 +4,7 @@
 //! project's folder that shares the container; a project copied, and moved, with a reset half done; and a set that changed since it was agreed to. Run by hand against a throwaway engine, never one in use:
 //!
 //! ```sh
-//! doze-containersd --data $D/data --run $D/run --assets $SET --no-names --idle-exit-secs never &
+//! doze-containerd --data $D/data --run $D/run --assets $SET --no-names --idle-exit-secs never &
 //! cargo build -p doze-cli
 //! DOZE_RESET_SOCKET=$D/run/engine.sock DOZE_RESET_DOZE=target/debug/doze \
 //!   cargo test -p doze-daemon reset_by_hand -- --ignored --nocapture

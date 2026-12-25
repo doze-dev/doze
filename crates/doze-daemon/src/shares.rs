@@ -6,7 +6,7 @@
 
 use crate::share::{Hidden, asks, in_words};
 use doze_config::Config;
-use doze_control::{ShareAnswer, ShareAsk, ShareDiffers};
+use doze_control::{ShareAnswer, ShareAsk, ShareDiffers, ShareProject};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -74,19 +74,43 @@ pub fn refusals(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Vec<R
 }
 
 /// Asks for every shared container of `cfg` with its settings as they are now, for every project that uses it. Those before
-/// the one that is refused stay changed, so [`refusals`] is asked first.
+/// the one that is refused stay changed, so [`refusals`] is asked first. What is given back is said to the person: where one
+/// stays although doze.hcl has another port.
 ///
 /// # Errors
 /// One cannot be had.
-pub fn change(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Result<(), Refusal> {
+pub fn change(
+    cfg: &Config,
+    home: &Path,
+    exe: PathBuf,
+    version: &str,
+) -> Result<Vec<String>, Refusal> {
     let hidden = Hidden::of(home, exe, version);
+    let mut stays = Vec::new();
     for mut w in asks(cfg).map_err(unasked)? {
+        let differs = hidden.check(&w.ask, w.settings);
         w.ask.change = true;
-        if let Some(refused) = refusal(w.block, &w.ask, hidden.join(&w.ask)) {
+        let joined = hidden.join(&w.ask);
+        if let (Ok(ShareAnswer::Differs(d, _)), Ok(ShareAnswer::Given(share))) = (&differs, &joined)
+            && d.settings.iter().any(|s| s == "port")
+        {
+            stays.push(format!(
+                "the shared container {} stays at {}, where {} was told it is; the port of doze.hcl counts once no other project uses it",
+                w.ask.name,
+                share.address,
+                listed(&d.projects)
+            ));
+        }
+        if let Some(refused) = refusal(w.block, &w.ask, joined) {
             return Err(refused);
         }
     }
-    Ok(())
+    Ok(stays)
+}
+
+fn listed(all: &[ShareProject]) -> String {
+    let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
+    names.join(" and ")
 }
 
 /// Nothing could be asked.

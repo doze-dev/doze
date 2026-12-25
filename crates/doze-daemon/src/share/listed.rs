@@ -239,16 +239,17 @@ impl<F: Fs> Shares<F> {
         kept
     }
 
-    /// Takes `name` off the record.
+    /// Takes `name` off the record, whose projects in the folders `release` a person let go of.
     ///
     /// # Errors
     /// A project uses it, or the record's.
-    pub(crate) async fn drop_unused(&self, name: &str) -> Result<(), String> {
-        let name = name.to_owned();
+    pub(crate) async fn drop_unused(&self, name: &str, release: &[String]) -> Result<(), String> {
+        let (name, release) = (name.to_owned(), release.to_vec());
         self.blocking(move |me| {
             me.0.store.change(|users| {
                 if let Some(s) = users.get_mut(&name) {
-                    s.projects.retain(|p| !project::gone(&p.dir));
+                    s.projects
+                        .retain(|p| !project::gone(&p.dir) && !project::released(p, &release));
                     if !s.projects.is_empty() {
                         return Err(words::in_use(&name, &s.projects));
                     }

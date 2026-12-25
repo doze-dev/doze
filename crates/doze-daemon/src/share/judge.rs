@@ -5,7 +5,7 @@
 //! |---------------|----------|-------------------------|------|
 //! | nothing       | any      |                         | [`Verdict::New`] |
 //! | it            | the same |                         | [`Verdict::Same`] |
-//! | it            | others   | no                      | [`Verdict::Change`] |
+//! | it            | others   | no                      | [`Verdict::Change`]; with another port, nobody else was told the old one, and it moves |
 //! | it            | others   | yes, and a person agreed | [`Verdict::Change`] |
 //! | it            | others   | yes                     | [`Verdict::Differs`]: nothing is changed |
 //! | it, and the project uses it | none said |          | [`Verdict::Same`]: as it is now |
@@ -18,6 +18,7 @@ use super::store::{Shared, Shut, Users};
 use super::words;
 use doze_config::SharedSettings;
 use doze_control::{ShareDiffers, ShareProject};
+use std::collections::BTreeSet;
 
 /// What is asked.
 #[derive(Debug, Clone)]
@@ -40,9 +41,18 @@ pub(super) enum Verdict {
     /// `was`: what it was made with.
     Change {
         joined: bool,
-        was: Kept,
+        was: Box<Was>,
     },
     Differs(ShareDiffers),
+}
+
+/// What a container was, less what others may have changed meanwhile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Was {
+    pub settings: Kept,
+    port: Option<u16>,
+    named: Option<u16>,
+    by_port: BTreeSet<String>,
 }
 
 /// Judges `w`, and does to the record what that means. `gone` says whether a project's folder is no more: such a one uses
@@ -96,7 +106,18 @@ pub(super) fn judge(
     if differs.is_empty() {
         return Ok(Verdict::Same { joined });
     }
-    let was = std::mem::replace(&mut shared.settings, settings.clone().into());
+    let port = shared.settings.read().ok().map(|s| s.port());
+    let was = Was {
+        settings: std::mem::replace(&mut shared.settings, settings.clone().into()),
+        port: shared.port,
+        named: shared.named,
+        by_port: shared.by_port.clone(),
+    };
+    if others.is_empty() && port.is_some_and(|p| p != settings.port()) {
+        (shared.port, shared.named) = (None, None);
+        shared.by_port.clear();
+    }
+    let was = Box::new(was);
     Ok(Verdict::Change { joined, was })
 }
 
@@ -132,7 +153,9 @@ pub(super) fn undo(users: &mut Users, w: &Wanted, did: &Verdict) {
         Verdict::New => true,
         Verdict::Same { joined } => *joined,
         Verdict::Change { joined, was } => {
-            shared.settings = was.clone();
+            shared.settings = was.settings.clone();
+            (shared.port, shared.named) = (was.port, was.named);
+            shared.by_port.clone_from(&was.by_port);
             *joined
         }
         Verdict::Differs(_) => false,

@@ -202,6 +202,31 @@ fn what_a_leaving_daemon_did_not_do_is_asked_again() {
     assert_eq!(ask(doze_control::fault::IN_USE), (1, false));
 }
 
+/// Whoever starts it, it has nothing of their shell but what it needs. This test has cargo's variables.
+#[test]
+fn it_has_no_environment_of_the_project_that_started_it() {
+    let home = Home::new();
+    let exe = home.exe();
+    let seen = home.0.root.join("env.txt");
+    let script = std::fs::read_to_string(&exe).unwrap();
+    let script = script.replace("export ", &format!("env > '{}'\nexport ", seen.display()));
+    std::fs::write(&exe, script).unwrap();
+    assert!(std::env::var_os("CARGO_PKG_NAME").is_some());
+    home.ask(exe).unwrap();
+    let has = std::fs::read_to_string(&seen).unwrap();
+    let names: Vec<&str> = has
+        .lines()
+        .filter_map(|l| Some(l.split_once('=')?.0))
+        .collect();
+    assert!(
+        names.contains(&"DOZE_HOME") && names.contains(&"PATH"),
+        "{names:?}"
+    );
+    assert!(names.contains(&"DOZE_UNDER_TEST"), "{names:?}");
+    let cargo: Vec<_> = names.iter().filter(|n| n.starts_with("CARGO")).collect();
+    assert!(cargo.is_empty(), "{cargo:?}");
+}
+
 #[test]
 fn one_that_cannot_be_started_is_said() {
     let home = Home::new();

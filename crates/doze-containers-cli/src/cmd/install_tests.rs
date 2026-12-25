@@ -170,7 +170,7 @@ fn the_install_script_checks_the_file_again_and_installs_from_it() {
     let prefix = root.join("prefix");
     std::fs::write(
         src.join("install.sh"),
-        "#!/bin/sh\nset -eu\n[ \"$1\" = --prefix ]\nmkdir -p \"$2/lib/doze-containers\"\necho ran > \"$2/lib/doze-containers/doze-containersd\"\n",
+        "#!/bin/sh\nset -eu\n[ \"$1\" = --prefix ]\nmkdir -p \"$2/lib/doze-containers\"\necho ran > \"$2/lib/doze-containers/doze-containerd\"\n",
     )
     .unwrap();
     std::fs::write(src.join("uninstall.sh"), "#!/bin/sh\necho removed\n").unwrap();
@@ -202,7 +202,7 @@ fn the_install_script_checks_the_file_again_and_installs_from_it() {
         std::fs::read_to_string(lib.join("RELEASE")).unwrap(),
         "0.4.0\n"
     );
-    assert!(lib.join("doze-containersd").exists() && lib.join("uninstall.sh").exists());
+    assert!(lib.join("doze-containerd").exists() && lib.join("uninstall.sh").exists());
 
     // The same script with another file's sum: refused, nothing more installed.
     std::fs::remove_dir_all(&prefix).unwrap();

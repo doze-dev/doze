@@ -4,6 +4,7 @@
 
 use crate::names::Zone;
 use crate::share::fake::{SECRET, Shared, daemon, daemon_with, echoes, folder, settings};
+use crate::share::host::AGAIN;
 use crate::share::store::Users;
 use doze_bind::Addressing;
 use doze_control::{Op, ShareAsk, fault};
@@ -300,6 +301,65 @@ async fn a_port_that_projects_were_told_is_never_changed() {
     assert_eq!(s.names(), ["db", "other"]);
     assert_eq!(s.ready("db", "shop").await, at);
     assert!(echoes(&at).await);
+    s.end().await;
+}
+
+/// Who has the port is looked up once, however often it is tried by itself, and again when somebody asks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_holds_a_port_is_looked_up_once_and_for_whoever_asks() {
+    let s = daemon(&folder("holder")).await;
+    let at = s.ready("db", "shop").await;
+    let dir = s.stopped().await;
+    let stranger = std::net::TcpListener::bind(&at).unwrap();
+    let s = daemon(&dir).await;
+    let looked = || {
+        let host = s.d.inner.host.as_ref().unwrap();
+        crate::lock(&host.held).get("db").map(|h| h.looked)
+    };
+    let first = looked().unwrap();
+    let still = || ShareAsk {
+        settings: serde_json::Value::Null,
+        ..s.ask("db", "shop")
+    };
+    // By itself it was tried by now, and a project looked whether it is there again.
+    tokio::time::sleep(AGAIN + Duration::from_millis(500)).await;
+    assert!(!s.call(Op::ShareJoin, still()).await.ok);
+    assert_eq!(looked(), Some(first));
+    assert!(!s.call(Op::ShareReady, still()).await.ok);
+    let second = looked().unwrap();
+    assert!(second > first);
+    // A crowd is told one answer.
+    for _ in 0..5 {
+        assert!(!s.call(Op::ShareReady, still()).await.ok);
+    }
+    assert_eq!(looked(), Some(second));
+    // Free again, it is there for whoever asks, however long the next try by itself would be.
+    drop(stranger);
+    assert_eq!(s.ready("db", "shop").await, at);
+    assert_eq!(looked(), None);
+    s.end().await;
+}
+
+/// The only project that uses it may move it; with another one it stays where that one was told it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn its_only_project_can_move_it() {
+    let mut s = daemon(&folder("moves")).await;
+    let port = |at: &str| at.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
+    let first = s.ready("db", "shop").await;
+    s.port = doze_engine::ports::free_port().unwrap();
+    let second = s.ready("db", "shop").await;
+    assert_eq!(port(&second), s.port);
+    assert!(echoes(&second).await && !echoes(&first).await);
+    s.ready("db", "blog").await;
+    let stays = s.port;
+    s.port = doze_engine::ports::free_port().unwrap();
+    let ask = ShareAsk {
+        change: true,
+        ..s.ask("db", "shop")
+    };
+    let r = s.call(Op::ShareReady, ask).await;
+    assert_eq!(port(&r.share.unwrap().address), stays);
+    assert!(echoes(&second).await);
     s.end().await;
 }
 

@@ -1,5 +1,4 @@
-//! What a stack uses and does not run: a part of a container shared between projects, which another daemon runs. The
-//! engine asks for it before it starts what needs it, and keeps nothing of it. It has no state here, so no view shows
+//! What a stack uses and does not run: a container that several projects share, which another daemon runs. The engine asks for it before it starts what needs it, and keeps nothing of it. It has no state here, so no view shows
 //! one, no pid of it is recorded, nothing holds it awake, and no verb of this stack stops it.
 
 use crate::Endpoint;
@@ -20,8 +19,8 @@ pub struct Ready {
 
 /// Something a stack uses and does not run.
 pub trait Outside: Send + Sync + Debug {
-    /// It is there, awake, with this stack's part of it made: where it is reached, and which data it has. Asked before each start of what needs
-    /// it, and dropped when that start is cancelled. It bounds itself; its failure is the start's.
+    /// It is there and awake: where it is reached, and which data it has. Asked before each start of what needs it, and
+    /// dropped when that start is cancelled. It bounds itself; its failure is the start's.
     fn ready(&self) -> BoxFuture<'_, Result<Ready, String>>;
 
     /// Which data this stack has in it, as far as is known without waking it: empty when it is not known, and another
