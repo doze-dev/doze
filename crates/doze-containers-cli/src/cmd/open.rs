@@ -6,7 +6,7 @@
 use super::Run;
 use crate::out::{Done, Outcome, Render, doc, object};
 use crate::paint::Paint;
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use doze_containers_view::Container;
 use doze_containers_view::problem::codes;
 use doze_containers_view::{Problem, address, names};
@@ -66,7 +66,7 @@ impl Render for Reached {
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let all = super::told(x, conn.containers()?);
     let c = find(&all, asked).ok_or_else(|| {

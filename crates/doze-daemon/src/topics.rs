@@ -114,6 +114,9 @@ async fn emit(w: &Writer, id: u64, mut f: Frame) -> Done {
     send(w, &f).await.map_err(|e| e.to_string())
 }
 
+/// How often it is looked whether the machine still leads names to doze, while somebody watches.
+const NAMES_LOOK: Duration = Duration::from_secs(30);
+
 /// A full snapshot first, then the instances that changed (and the ones gone), at most every 100 ms.
 async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
     let mut changes = d.engine().changes();
@@ -121,6 +124,10 @@ async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
     let mut last: BTreeMap<String, InstanceView> = BTreeMap::new();
     let mut first = true;
     let mut said = Timestamp::zero();
+    let mut look = tokio::time::interval(NAMES_LOOK);
+    look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    look.tick().await;
+    d.look_at_names().await;
     loop {
         let reread = d.reread_at();
         let now = view::snapshot(
@@ -161,6 +168,11 @@ async fn instances(d: &Daemon, w: &Writer, id: u64) -> Done {
         tokio::select! {
             r = changes.changed() => r.map_err(|e| e.to_string())?,
             () = registry_changed(&mut names) => {}
+            // Only while somebody watches: a change wakes the loop as an instance's does.
+            _ = look.tick() => {
+                d.look_at_names().await;
+                continue;
+            }
         }
         tokio::time::sleep(INSTANCES_GAP).await;
     }

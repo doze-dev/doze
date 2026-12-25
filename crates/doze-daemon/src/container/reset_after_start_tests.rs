@@ -14,7 +14,7 @@ use std::path::Path;
 const NEW: &str = "b22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22b";
 
 /// db's container as it is just made: never started.
-fn never_started() -> Value {
+pub(super) fn never_started() -> Value {
     let mut c = made(OURS, "shop-db", &ours());
     c["ok"]["container"]["phase"] = "created".into();
     c

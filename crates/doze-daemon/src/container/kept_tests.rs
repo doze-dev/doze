@@ -40,7 +40,10 @@ pub(super) fn mount(name: &str, target: &str) -> Mount {
 }
 
 /// The container `id` as the engine shows it, made of `request`.
-pub(super) fn container(id: &str, request: Value) -> Value {
+pub(super) fn container(id: &str, mut request: Value) -> Value {
+    for (label, of) in [("stack", "shop"), ("block", "db")] {
+        request["labels"][format!("dev.doze.{label}")] = of.into();
+    }
     json!({"id": id, "name": "shop-db", "image": "db:1", "image_digest": format!("sha256:{}", self::id("bb")),
         "phase": "created", "created_ms": 1, "request": request, "sleep": {"rule": "never"}})
 }

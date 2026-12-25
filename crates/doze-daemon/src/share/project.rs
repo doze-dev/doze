@@ -38,7 +38,7 @@ pub(super) fn of(name: &str, dir: &str) -> ShareProject {
 }
 
 /// Whether the project's folder is gone, and not only away.
-pub(super) fn gone(dir: &str) -> bool {
+pub(crate) fn gone(dir: &str) -> bool {
     let dir = Path::new(dir);
     matches!(dir.try_exists(), Ok(false)) && !away(dir, &|p| p.exists())
 }

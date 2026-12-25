@@ -423,7 +423,7 @@ async fn an_engine_that_does_not_answer_fails_the_reset_and_changes_nothing() {
     assert!(!r.ok, "said the data was gone with no engine to remove it");
     assert!(
         r.error.contains("nothing of db was removed")
-            && r.error.contains("the containers engine does not answer"),
+            && r.error.contains("no containers engine answers"),
         "{}",
         r.error
     );
@@ -605,7 +605,7 @@ async fn a_reset_cut_short_at_any_step_is_finished_by_the_next_daemon() {
 }
 
 /// db was something else for a while after a reset of it was cut short, and is a container again: the volumes the note
-/// owes go, but not the folder it filled meanwhile, which nobody agreed to lose. It asks again.
+/// owes go, but not the folder it filled meanwhile, which is said to be left.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_block_that_is_a_container_again_does_not_lose_what_it_made_meanwhile() {
     let s = Scratch::new("again");
@@ -617,12 +617,22 @@ async fn a_block_that_is_a_container_again_does_not_lose_what_it_made_meanwhile(
         ..owes(&e)
     };
     half_done(&e, &owed);
-    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let _fake = start(
+        &s.0,
+        &[
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            on("volume.list", &volumes(&[data(&[OURS])])),
+            always("volume.list", &volumes(&[])),
+            always("container.stop", &done()),
+            always("container.remove", &done()),
+            always("volume.remove", &done()),
+        ],
+    );
     let mut said = Vec::new();
     let all = std::slice::from_ref(&p);
     owed::finish(&e, all, owed::START, &mut |l| said.push(l)).await;
-    assert!(said[1].contains("it would also delete folder"), "{said:?}");
-    assert!(folder.join("base").is_dir() && e.get("db").unwrap().off);
+    assert!(said[1].contains("left folder"), "{said:?}");
+    assert!(folder.join("base").is_dir() && !e.get("db").unwrap().off);
 }
 
 /// The next daemon with no engine to ask: it says the reset is not finished, keeps the note, and keeps db off.
@@ -885,7 +895,11 @@ fn the_plan_made_with_doze_stopped_says_the_same() {
         .unwrap()
         .socket;
     let refused = || crate::reset_plan::declared(&cfg, "db").unwrap().refused;
-    assert!(refused().contains("does not answer"), "{}", refused());
+    assert!(
+        refused().contains("no containers engine answers"),
+        "{}",
+        refused()
+    );
     let good = std::fs::read(cfg.state_file()).unwrap();
     std::fs::write(cfg.state_file(), "{").unwrap();
     assert!(refused().contains("mend it"), "{}", refused());

@@ -45,7 +45,7 @@ fn container(phase: &str) -> serde_json::Value {
     json!({"id": "5ea7000000000000000000000000000000000000000000000000000000000000", "name": NAME,
         "image": "axllent/mailpit:v1.34.1", "image_digest":
         "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "phase": phase,
-        "created_ms": 1, "request": {}, "sleep": {"rule": "never"}})
+        "created_ms": 1, "request": {"labels": {"dev.doze.stack": "post", "dev.doze.block": "mail"}}, "sleep": {"rule": "never"}})
 }
 
 fn answer(op: &str, frame: &serde_json::Value) -> String {
@@ -418,6 +418,8 @@ async fn until(what: &str, f: impl Fn() -> bool) {
 fn named(name: &str, phase: &str, ready: &str) -> serde_json::Value {
     let mut v = view(phase);
     v["ok"]["container"]["name"] = json!(name);
+    v["ok"]["container"]["request"]["labels"]["dev.doze.block"] =
+        name.trim_start_matches("post-").into();
     v["ok"]["container"]["ready"] =
         json!({"state": ready, "probe": "port 8025", "within_ms": 60000});
     v

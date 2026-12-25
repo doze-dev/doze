@@ -5,7 +5,7 @@ use super::Run;
 use crate::args::{ProxyArgs, Setting, SettingsArgs};
 use crate::out::{Done, Outcome, Render, doc, object};
 use crate::paint::Paint;
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{Answer, Configure, Op, Proxy, ProxyMode, SettingsView};
 use doze_containers_view::problem::{self, Problem, codes};
@@ -128,7 +128,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SettingsArgs) -> Outcome {
     }
     // Read before the connection: a mistyped value never reaches the engine.
     let typed = s.what.as_ref().map(|what| typed(x, what)).transpose()?;
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let now = view(x, &mut conn, Op::EngineSettings)?;
     let (view, changed) = match typed {

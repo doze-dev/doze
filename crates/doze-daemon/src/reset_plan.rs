@@ -5,10 +5,10 @@
 use crate::Daemon;
 use crate::container::ContainerPlanner;
 use crate::container::reset::Found;
-use crate::reset_note::{self, Place};
+use crate::reset_note::{self, Owing, Place};
 use doze_control::{ResetItemView, ResetView, Response, fault};
 use doze_engine::tasks::RanAgainst;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The `resetplan` op.
 pub(crate) async fn answer(d: &Daemon, name: &str) -> Response {
@@ -97,9 +97,7 @@ fn of_container(block: &ContainerPlanner, place: &Place, tasks: &Result<Tasks, S
         Ok(found) => {
             let fresh = found.fresh.clone();
             let mut view = view(found);
-            let folders = place.folders(&owing, &want.block);
-            view.deletes
-                .extend(folders.iter().filter_map(|f| folder_held(f)));
+            Folders::of(place, &owing, &want.block).say(&mut view);
             tasks.put(&mut view);
             Plan { view, fresh }
         }
@@ -219,8 +217,53 @@ pub(crate) fn not_agreed(
     })
 }
 
-/// The block's folder under doze's home, when it holds anything: a container writes to its volumes, so it seldom does.
-/// What doze itself notes there of a volume is no one's data, and goes unsaid with the volume.
+/// The folders under doze's home that a reset of a container's block has to do with. A container writes to its volumes, so
+/// what is in them is not its: a module or an app of that name filled it, and a person who is asked about a container
+/// does not think of that. Only doze's own notes on the volumes go, unsaid, with the volumes.
+pub(crate) struct Folders {
+    all: Vec<PathBuf>,
+    /// The one that a reset of what the block was still has to delete, by its mark.
+    owed: Option<PathBuf>,
+}
+
+impl Folders {
+    pub(crate) fn of(place: &Place, owing: &Owing, block: &str) -> Folders {
+        Folders {
+            all: place.folders(owing, block),
+            owed: owing.mark.is_some().then(|| place.data(block)),
+        }
+    }
+
+    /// Says which goes and which stay.
+    pub(crate) fn say(&self, view: &mut ResetView) {
+        for f in &self.all {
+            let Some(held) = folder_held(f) else {
+                continue;
+            };
+            if self.owed.as_ref() == Some(f) {
+                view.deletes.push(held);
+            } else if view.leaves.iter().all(|l| l.name != held.name) {
+                view.leaves.push(held.because(NOT_THE_CONTAINERS));
+            }
+        }
+    }
+
+    /// Deletes what goes.
+    pub(crate) fn delete(&self) -> Result<(), String> {
+        for f in &self.all {
+            match self.owed.as_ref() == Some(f) {
+                true => crate::wipe::remove_folder("data", f)?,
+                false => crate::wipe::remove_notes(f)?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Why what a folder holds is left.
+pub(crate) const NOT_THE_CONTAINERS: &str = "the container did not write what is in it";
+
+/// The folder `data`, when it holds anything but doze's notes.
 pub(crate) fn folder_held(data: &Path) -> Option<ResetItemView> {
     let mut all = std::fs::read_dir(data).ok()?.filter_map(Result::ok);
     let held = all.any(|f| !crate::container::first_start::is_note(&f.file_name()));

@@ -14,7 +14,7 @@ use super::launchd_plan::{self as plan, File, Link, Machine, Step};
 use super::{Run, install, uninstall as linux};
 use crate::args::{InstallEngine, UninstallEngine};
 use crate::out::Outcome;
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use doze_containers_client::control::Op;
 use doze_containers_client::launchd::{Job, agent_file, domain};
 use doze_containers_client::{ErrorCode, dirs};
@@ -197,7 +197,7 @@ fn launchctl(x: &Run<'_, '_>, args: &[&str]) -> Result<(), String> {
 /// Whether the engine may be changed now: it is asked to stop and exit, which it refuses while containers run.
 /// `Err(n)`: `n` containers run. An engine that does not answer is idle.
 pub(crate) fn quiesce_now(x: &Run<'_, '_>) -> Result<(), usize> {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let Ok(mut conn) = Conn::open(x, &place) else {
         return Ok(());
     };
@@ -220,7 +220,7 @@ pub(crate) fn quiesce_now(x: &Run<'_, '_>) -> Result<(), usize> {
 
 /// Stops every container and the engine, which then exits: before its job is removed.
 pub(crate) fn stop_all(x: &Run<'_, '_>) {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     if let Ok(mut conn) = Conn::open(x, &place) {
         let _ = conn.try_call(Op::EngineStop {
             force: true,
@@ -522,7 +522,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
             None => words::not_installed(),
         });
     }
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let data = place.data.display().to_string();
     let (awake, mut kept) = if now.loaded {
         linux::engine_now(x)

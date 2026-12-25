@@ -64,7 +64,7 @@ fn engine(dir: &Path, container: bool, looks: usize, deaf: bool) -> FakeEngine {
         always("container.remove", &done()),
         always("volume.remove", &done()),
     ]);
-    let at = crate::container::engine::socket(&dir.join("home"));
+    let at = crate::container::engine_socket(&dir.join("home"));
     FakeEngine::start(at.parent().unwrap(), &lines.join("\n")).unwrap()
 }
 
@@ -285,7 +285,7 @@ async fn one_deleted_without_its_data_leaves_word_of_its_unnamed_volume() {
         always("container.stop", &done()),
         always("container.remove", &done()),
     ];
-    let at = crate::container::engine::socket(&s.dir.join("home"));
+    let at = crate::container::engine_socket(&s.dir.join("home"));
     let fake = FakeEngine::start(at.parent().unwrap(), &lines.join("\n")).unwrap();
     s.keeps("shop", &[]).await;
     let r = crate::unary::answer(&s.d, &Request::remove("db", false)).await;

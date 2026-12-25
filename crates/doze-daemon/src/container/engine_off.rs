@@ -4,19 +4,13 @@ use super::first_start::FirstStart;
 use super::request::Want;
 use super::usage::Sampled;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What a ready container is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
     pub id: String,
     pub private_port: Option<u16>,
-}
-
-/// The engine's control socket under doze's home.
-pub fn socket(home: &Path) -> PathBuf {
-    let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
-    doze_containers_client::socket(&dirs.run)
 }
 
 /// No container ever ran here.
@@ -47,6 +41,16 @@ pub fn ensure(
         "container {}: containers run on macOS and Linux; on Windows set enabled = false on it",
         want.block
     ))
+}
+
+/// Refused, as [`ensure`].
+pub fn provide(_socket: &Path, _want: &Want) -> Result<(), String> {
+    Err("containers run on macOS and Linux".into())
+}
+
+/// The same.
+pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
+    provide(socket, want).map(|()| false)
 }
 
 /// Not known: no engine answers here.

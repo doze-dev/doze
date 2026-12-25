@@ -238,7 +238,9 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `dev.doze.block`, `dev.doze.spec` (fingerprint), `dev.doze.ca` (its volumes: `dev.doze.stack`, `dev.doze.block` and
   `dev.doze.volume`, a random id of the data in it), and its port published on `127.0.0.1:<private>`
   (picked once at create, read back from the view after). `doze up` then wakes it as it wakes every block it starts
-  (the CLI's rule, the same for apps), and it sleeps after its idle time.
+  (the CLI's rule, the same for apps), and it sleeps after its idle time. A pull has a thread of its own, eight at most at
+  once in a daemon, and so has the wait for a container to be ready: neither keeps another project waiting
+  (`container/pulling.rs`).
 - Wake: a `Planner` (`ContainerPlanner`) whose plan is one process, `doze __container <socket> <id>`: it
   `container.start`s (which also wakes one asleep), follows `container.logs` into the stack's log for that instance,
   and on the engine's stop signal calls `container.sleep` and exits 0; an engine older than that op gets
@@ -315,8 +317,11 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     removed, and so is a reset. That folder's own start and reset never are. The other's daemon does not stop the
     container, put it to sleep or take it up either.
   - A folder has the container when its doze.hcl gives the same names, or when it last ran under that stack name (it is
-    on another branch, or was renamed and has not been started since). One whose doze.hcl is gone has nothing, so a
-    folder that was moved starts as before, and the note follows it.
+    on another branch, or was renamed and has not been started since). One that is there without a doze.hcl (a git branch
+    that has none) keeps it. One that is not there has nothing, nor has one with only what doze writes in it, so a folder
+    that was moved starts as before, and the note follows it. On a disk that is not plugged in, a folder is not gone.
+  - For a folder without a doze.hcl, `doze up` and `doze reset` in the other ask at a terminal whether to let it go and
+    take the container and its data (`container/let_go.rs`). `-y` does not answer that, and with nobody to ask they refuse.
   - A name nobody has a container or a volume under is free, whatever the note says.
   - From before there were notes: the folder that alone has started the block has it. When both have, nothing says who
     was first: both may start, as they could, and neither may reset.
@@ -327,7 +332,10 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   `x-data` and `db-x` with `data` spell one volume. The names stay, for people have data under them. When the labels of
   the container or of a volume the block names say that another stack or block made it, a start and a reset are refused
   before anything is stopped, made or removed (`container/made_for.rs`, one rule for both), saying whose it is and to give this
-  stack its own `stack = "…"`, or the block (or its volume) another name. One without those labels works as before.
+  stack its own `stack = "…"`, or the block (or its volume) another name.
+- A container with the block's name and none of doze's labels was made by a person: every container that doze ever made for a block
+  has them. A start and a reset refuse, name it, and say to rename or remove it, or to give the block another name
+  (`shared_name` for a shared one). A volume without labels works as before, for one may have been put back by hand.
 - `doze reset <n>` asks, then removes the container and the volumes the block owns, and the next wake makes them new.
   Owned is proven by labels, never by a name (doze labels each volume it makes with the stack and the block;
   `container/reset.rs` holds the table, tested row by row):
@@ -336,7 +344,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     volume of the container (an image's `VOLUME`) no other container mounts;
   - removed too, and said with why ("doze.hcl no longer names it"): a volume with both labels the block has stopped
     naming. It is the block's data, and would come back with its old rows when the name did;
-  - left, and said with why: a `mount` (a folder of this machine), a volume that does not say that doze made it, an
+  - left, and said with why: what is in the block's folder under doze's home (`clusters/<n>`) but doze's own notes on
+    the volumes, for a module or an app of that name filled it; a `mount` (a folder of this machine), a volume that does not say that doze made it, an
     unnamed one another container mounts, and one named like the block's that carries the stack alone and that doze.hcl
     names nowhere (its name is no proof);
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another
@@ -389,8 +398,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   for those that ran. A task that is done and needs the block only through an app may have filled it through that app,
   which nothing records: it stays done, and the question, the dry run and the line after name it with the `doze task`
   that runs it. A module's reset does none of this.
-- A block that has become a module or an app while a reset of it was owed: its folder is finished with and it may
-  start, and its container's volumes are said to be left, by name. The record keeps them, and they go when it is a
+- A block that has become a module or an app while a reset of it was owed: it may start, on its folder as it is
+  but for doze's own notes, and its container's volumes are said to be left, by name. The record keeps them, and they go when it is a
   container again.
 - A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first. The
   daemon remembers which that was, in memory: off is of one run of a daemon.

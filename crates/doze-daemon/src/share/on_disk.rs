@@ -189,6 +189,13 @@ pub fn events_on_disk(home: &Path, n: usize) -> Vec<doze_control::Event> {
     kept.iter().filter_map(crate::topics::wire_event).collect()
 }
 
+/// Whether there is a shared container `name` under the doze home `home`, by the record, whoever runs them. One that a
+/// project was refused is not on it. A record that cannot be read says nothing against it.
+pub(crate) fn on_record(home: &Path, name: &str) -> bool {
+    let users = Store::open(RealFs, doze_projects::shared::key(home).dir()).users();
+    users.map_or(true, |users| users.contains_key(name))
+}
+
 fn listed_in(dir: &Path, named: bool) -> Option<Result<OnDisk, String>> {
     let _lock = match crate::look(dir) {
         Ok(lock) => lock,
@@ -221,6 +228,7 @@ fn listed(name: &str, s: &Shared, named: bool, crashed: bool) -> InstanceView {
     InstanceView {
         state: shown(State::Reaped, seen).into(),
         container: seen.word().into(),
+        unserved: true,
         ..v
     }
 }

@@ -12,7 +12,7 @@ use crate::output::{Done, Mode};
 use crate::plan::{Op, Plan};
 use crate::view::View;
 use doze_config::Config;
-use doze_control::{DiffersView, ShareProject};
+use doze_control::{DiffersView, InstanceView, ShareProject};
 use doze_daemon::shares::{self, Look, Refusal, Yes};
 
 /// How a refusal leaves the stack.
@@ -48,6 +48,15 @@ fn look(ctx: &Ctx<'_>, cfg: &Config) -> Look {
     match ctx.host.daemon_exe() {
         Some(exe) if any(cfg) => shares::look(cfg, &ctx.home, exe, crate::ctx::VERSION),
         _ => Look::default(),
+    }
+}
+
+/// Why the stack that runs has to start again to reach its shared containers, whose instances are `now`: one for each that
+/// it was told another address of.
+pub(crate) fn moved(ctx: &Ctx<'_>, cfg: &Config, now: &[InstanceView]) -> Vec<String> {
+    match ctx.host.daemon_exe() {
+        Some(exe) if any(cfg) => shares::moved(cfg, &ctx.home, exe, crate::ctx::VERSION, now),
+        _ => Vec::new(),
     }
 }
 

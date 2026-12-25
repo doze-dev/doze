@@ -90,7 +90,8 @@ impl ContainerHost for BuiltIn {
 
 #[cfg(unix)]
 mod imp {
-    use super::super::engine::{connect, said, socket};
+    use super::super::engine::{connect, said};
+    use super::super::engine_socket;
     use doze_containers_client::Client;
     use doze_containers_proto::ErrorCode;
     use doze_containers_proto::control::{Answer, ContainerPhase, ContainerView, Op};
@@ -109,7 +110,7 @@ mod imp {
         if let Some(gone) = doze_containers_client::uninstalled::read(home) {
             return Err(gone.said());
         }
-        let control = socket(home);
+        let control = engine_socket(home);
         let mut c = connect(&control)?;
         match c.call(Op::EngineStatus) {
             Ok(Answer::Engine(_)) => {}
@@ -127,7 +128,7 @@ mod imp {
             return Ok(0);
         }
         let mut c = match Client::connect_as(
-            &socket(home),
+            &engine_socket(home),
             super::super::engine::CLIENT,
             env!("CARGO_PKG_VERSION"),
         ) {
