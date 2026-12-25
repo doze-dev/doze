@@ -2,11 +2,11 @@
 //! before anything is stopped, with the ways out; and the question whether to change it for all of them. Settings are
 //! named, never quoted: a value of `env` may be a password. The refusal's words are doze.hcl's own (`doze_config::Differs`).
 
-use doze_control::DiffersView;
+use doze_control::{DiffersView, UnseenVolume};
 
 use super::Turned;
 use super::asks::{bold, fact, says, turned_facts};
-use crate::act::{Button, Dialog, Fact, Span, StackAction};
+use crate::act::{Button, CHANGE_AS, Dialog, Fact, Span, StackAction};
 use crate::overview::and_list;
 use crate::view::StackView;
 
@@ -19,13 +19,17 @@ pub struct Differs {
     pub name: String,
     /// Who else uses it, and the names of the settings that differ.
     pub why: doze_config::Differs,
+    /// The same as the daemon said it, which goes back with a yes.
+    pub shown: DiffersView,
 }
 
 impl From<DiffersView> for Differs {
-    fn from(v: DiffersView) -> Differs {
+    fn from(mut v: DiffersView) -> Differs {
         // Should a daemon ever send a value, it stops here.
         let name = |s: &String| s.split('=').next().unwrap_or_default().trim().to_owned();
+        v.why.settings = v.why.settings.iter().map(name).collect();
         Differs {
+            shown: v.clone(),
             block: v.instance,
             name: v.name,
             why: doze_config::Differs {
@@ -33,7 +37,7 @@ impl From<DiffersView> for Differs {
                     .filter_map(|p| doze_projects::shared::no_file(&p.name, &p.dir))
                     .collect(),
                 projects: v.why.projects.into_iter().map(|p| p.name).collect(),
-                settings: v.why.settings.iter().map(name).collect(),
+                settings: v.why.settings,
                 unseen: (v.why.unseen.into_iter())
                     .map(|u| doze_config::Unseen {
                         volume: u.volume,
@@ -64,13 +68,15 @@ impl Differs {
     }
 }
 
-/// What a script writes for `action`: the runs its button makes, without what only the app reads.
+/// What a script writes for `action`: the runs its button makes, without what only the app reads; a script allows the
+/// change whatever it is.
 fn script(action: &StackAction) -> String {
     let line = |run: &Vec<String>| {
-        let words = run
-            .iter()
+        let changes = run.iter().any(|w| w == CHANGE_AS);
+        let words = (run.iter().take_while(|w| *w != CHANGE_AS))
             .filter(|w| !matches!(w.as_str(), "--json" | "-y"));
-        words.fold("doze".to_owned(), |line, w| format!("{line} {w}"))
+        let line = words.fold("doze".to_owned(), |line, w| format!("{line} {w}"));
+        line + if changes { " --change-shared" } else { "" }
     };
     action
         .runs()
@@ -123,15 +129,50 @@ fn what_changes(me: &str, all: &[Differs], names: &[&str]) -> Vec<Fact> {
     }
     let said = format!("{made}; what was written in {it} outside volumes is deleted");
     let without = all.iter().filter_map(|d| {
-        let said = doze_config::unseen::starts_without(&d.why.unseen);
-        (!said.is_empty()).then(|| says("but", format!("{} {said}", d.name)))
+        let said = doze_config::unseen::without(&d.name, &d.why.unseen);
+        (!said.is_empty()).then(|| says("but", said))
     });
     std::iter::once(says("changes", said))
         .chain(without)
         .collect()
 }
 
-/// Before `action` brings `st` up: other stacks use what it would change. Its yes is `action` with the change allowed.
+/// What has come to it since `before` was shown: the projects, settings and volumes that a yes to that did not cover.
+fn since(before: &[DiffersView], all: &[Differs]) -> Vec<Fact> {
+    let mut out = Vec::new();
+    let mut new = |said: String| out.push(says("new", said));
+    for d in all {
+        let name = &d.name;
+        let was = before.iter().find(|b| b.name == *name).map(|b| &b.why);
+        let now = &d.shown.why;
+        let projects: Vec<&str> = (now.projects.iter())
+            .filter(|p| !was.is_some_and(|w| w.projects.iter().any(|s| s.dir == p.dir)))
+            .map(|p| p.name.as_str())
+            .collect();
+        if !projects.is_empty() {
+            let uses = verb(projects.len(), "uses", "use");
+            new(format!("{} {uses} {name} now too", and_list(&projects)));
+        }
+        // Of one that nobody else used before, all of it is new: the question itself says the rest.
+        let Some(was) = was else { continue };
+        let settings: Vec<&str> = (now.settings.iter())
+            .filter(|s| !was.settings.contains(s))
+            .map(String::as_str)
+            .collect();
+        if !settings.is_empty() {
+            let differs = verb(settings.len(), "differs", "differ");
+            new(format!("{} {differs} now too", and_list(&settings)));
+        }
+        let volume = |v: &&UnseenVolume| !was.unseen.iter().any(|s| s.volume == v.volume);
+        if now.unseen.iter().any(|v| volume(&v)) {
+            new(format!("{name} would lose sight of data now"));
+        }
+    }
+    out
+}
+
+/// Before `action` brings `st` up: other stacks use what it would change. Its yes is `action` with the change allowed, as
+/// far as it is shown here. An `action` that was agreed to before is asked again, for what has come since, said first.
 /// `turned` are the containers whose data does not come along, said here too, so that one question says all.
 #[must_use]
 pub fn differs_dialog(
@@ -140,6 +181,10 @@ pub fn differs_dialog(
     turned: &[Turned],
     action: &StackAction,
 ) -> Dialog {
+    let (action, before) = match action {
+        StackAction::ChangeShared(a, shown) => (&**a, shown.as_slice()),
+        a => (a, &[][..]),
+    };
     let (me, others) = (st.name.as_str(), others(all));
     let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
     let (it, both) = (
@@ -149,7 +194,11 @@ pub fn differs_dialog(
             n => format!("all {}", n + 1),
         },
     );
-    let mut facts = vec![what_differs(all)];
+    let mut facts = Vec::new();
+    if !before.is_empty() {
+        facts.extend(since(before, all));
+    }
+    facts.push(what_differs(all));
     facts.extend(what_changes(me, all, &names));
     facts.push(says(
         "then",
@@ -176,7 +225,8 @@ pub fn differs_dialog(
     if !turned.is_empty() {
         facts.extend(turned_facts(st, turned));
     }
-    let change = StackAction::ChangeShared(Box::new(action.clone()));
+    let shown: Vec<DiffersView> = all.iter().map(|d| d.shown.clone()).collect();
+    let change = StackAction::ChangeShared(Box::new(action.clone()), shown.clone());
     let chosen = action.chosen();
     let chosen: Vec<&str> = chosen.iter().map(String::as_str).collect();
     Dialog {
@@ -189,6 +239,7 @@ pub fn differs_dialog(
             and_list(&names),
         ),
         facts,
+        shown,
         stack: true,
         buttons: vec![
             Button::run(format!("Change {it} for {both}"), change.name(), &chosen),

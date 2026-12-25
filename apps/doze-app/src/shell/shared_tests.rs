@@ -328,7 +328,8 @@ fn a_restart_that_leaves_data_behind_asks_first(cx: &mut TestAppContext) {
 }
 
 /// blog is stopped, so only its start can say that shop uses `analytics` with other settings: the refusal stays on
-/// its page, the question comes over it, and its yes is the same start with the change allowed.
+/// its page, the question comes over it, and its yes is the same start with the change allowed, as far as it was shown:
+/// rac has joined since, so it is asked again. What a container of blog's own starts without is on its page then, once.
 #[gpui::test]
 fn a_start_refused_for_settings_asks_whether_to_change_it_for_all(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
@@ -345,11 +346,32 @@ fn a_start_refused_for_settings_asks_whether_to_change_it_for_all(cx: &mut TestA
     };
     let said = failed(vcx).unwrap();
     assert!(
-        said.contains("POSTGRES_PASSWORD and command differ"),
+        said.contains("POSTGRES_PASSWORD and volume \"data\" differ"),
         "{said}"
     );
     vcx.simulate_keystrokes("left enter");
-    until(vcx, "it started", |vcx| failed(vcx).is_none());
+    until(vcx, "it is asked again", |vcx| {
+        over(&root, vcx) == "dialog"
+            && title(&root, vcx) == "shop and rac use analytics too · change it for all 3?"
+    });
+    let without =
+        |vcx: &mut VisualTestContext| vcx.update(|_, cx| acts.read(cx).without.get(&blog).cloned());
+    assert_eq!(without(vcx), None);
+    vcx.simulate_keystrokes("left enter");
+    until(vcx, "it started", |vcx| {
+        failed(vcx).is_none() && without(vcx).is_some()
+    });
+    assert_eq!(without(vcx).map(|w| w.len()), Some(1));
+    let key = blog.dir().to_string_lossy().into_owned();
+    until(vcx, "it is in Needs you", |vcx| {
+        vcx.update(|_, cx| {
+            let r = root.read(cx);
+            let of = |i: &&doze_desk::attention::Item| i.key == key && i.kind == "without";
+            r.attn.list.items.iter().filter(of).count() == 1
+        })
+    });
+    vcx.update(|_, cx| acts.update(cx, |a, cx| a.dismiss_without(&blog, cx)));
+    assert_eq!(without(vcx), None);
 }
 
 /// Nobody runs the shared containers and no stack is up: the list and each page, tab by tab, come from the record, and

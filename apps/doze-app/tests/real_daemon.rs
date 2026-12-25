@@ -84,7 +84,7 @@ impl Stack {
         if acting && let Some(k) = &key {
             hub.set_acting(k, true);
         }
-        let done = self.cli.stack(action, "shop", &self.dir);
+        let done = self.cli.stack(action, ("shop", &self.dir), &mut Vec::new());
         if acting && let Some(k) = &key {
             hub.set_acting(k, false);
         }
@@ -116,7 +116,9 @@ impl Stack {
 
 impl Drop for Stack {
     fn drop(&mut self) {
-        let _ = self.cli.stack(&StackAction::Down, "shop", &self.dir);
+        let _ = self
+            .cli
+            .stack(&StackAction::Down, ("shop", &self.dir), &mut Vec::new());
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

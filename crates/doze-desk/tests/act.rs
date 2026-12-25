@@ -118,9 +118,16 @@ fn a_stack_action_runs_the_cli_in_the_folder_and_reads_its_failure() {
         program: fake_doze(bin.path()),
         home: home.path().to_path_buf(),
     };
-    assert!(cli.stack(&StackAction::Down, "shop", work.path()).is_ok());
+    assert!(
+        cli.stack(&StackAction::Down, ("shop", work.path()), &mut Vec::new())
+            .is_ok()
+    );
     let f = cli
-        .stack(&StackAction::Restart, "shop", work.path())
+        .stack(
+            &StackAction::Restart,
+            ("shop", work.path()),
+            &mut Vec::new(),
+        )
         .unwrap_err();
     assert_eq!(f.what, "Couldn't restart shop");
     assert_eq!(f.problem, "port 5432 is taken");
@@ -217,7 +224,11 @@ fn a_restart_of_a_stack_that_would_not_start_stops_nothing() {
             home: home.path().to_path_buf(),
         };
         let f = cli
-            .stack(&StackAction::Restart, "shop", work.path())
+            .stack(
+                &StackAction::Restart,
+                ("shop", work.path()),
+                &mut Vec::new(),
+            )
             .unwrap_err();
         assert_eq!(f.said(), said);
         let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();

@@ -351,8 +351,10 @@ case "$*" in
   *down*) echo '{"schema":"doze/v1","command":"doze down","ok":true}'; exit 0;;
 esac
 case "$name $*" in
+  blog*--change-shared*rac*) printf '%s\n' '{"schema":"doze/v1","command":"doze up","ok":true,"warnings":["container \"store\" starts without what is in volume \"data\", which stays and is not used; to have it back, write volume \"data\" { path = \"/var/lib/mysql\" }"]}'; exit 0;;
+  blog*) more=; case "$*" in *--change-shared*) more=',{"name":"rac","dir":"/code/rac"}';; esac
+    printf '%s\n' '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"differs","message":"shop uses the shared container \"analytics\" with other settings: POSTGRES_PASSWORD and volume \"data\" differ","exit":1,"differs":[{"instance":"db","name":"analytics","projects":[{"name":"shop","dir":"/code/shop"}'"$more"'],"settings":["POSTGRES_PASSWORD","volume \"data\""],"unseen":[{"volume":"shared.analytics.data","name":"data","path":"/var/lib/postgresql"}]}]}}'; exit 1;;
   *--change-shared*) echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0;;
-  blog*) printf '%s\n' '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"differs","message":"shop uses the shared container \"analytics\" with other settings: POSTGRES_PASSWORD and command differ","exit":1,"differs":[{"instance":"db","name":"analytics","projects":[{"name":"shop","dir":"/code/shop"}],"settings":["POSTGRES_PASSWORD","command"]}]}}'; exit 1;;
 esac
 if [ "$DOZE_FIXTURE_UP" = ok ]; then echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0; fi
 echo "loading doze.hcl" >&2
