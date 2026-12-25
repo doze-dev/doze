@@ -79,7 +79,7 @@ impl Meters {
             Some(r) => {
                 if age(&r) >= AGAIN && !self.asking.swap(true, Ordering::SeqCst) {
                     let me = self.clone();
-                    tokio::spawn(async move {
+                    doze_os::task::spawn(async move {
                         me.ask(&socket).await;
                         me.asking.store(false, Ordering::SeqCst);
                     });
@@ -109,7 +109,7 @@ impl Meters {
 
     async fn ask(&self, socket: &Path) -> Option<Arc<Reading>> {
         let socket = socket.to_owned();
-        let raw = tokio::task::spawn_blocking(move || super::engine::usage(&socket))
+        let raw = doze_os::task::blocking(move || super::engine::usage(&socket))
             .await
             .ok()??;
         let read = Arc::new(Reading::after(self.last().as_deref(), raw, Instant::now()));

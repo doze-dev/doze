@@ -113,7 +113,7 @@ async fn in_process(roots: &[u32]) -> Option<BTreeMap<u32, Meters>> {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn trees_off_worker(roots: &[u32]) -> Option<Vec<Raw>> {
     let roots = roots.to_vec();
-    tokio::task::spawn_blocking(move || trees(&roots))
+    crate::task::blocking(move || trees(&roots))
         .await
         .ok()
         .flatten()

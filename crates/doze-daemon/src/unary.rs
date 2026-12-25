@@ -164,7 +164,7 @@ async fn status(d: &Daemon) -> Response {
     crate::meters::fill(d, &mut views).await;
     // A `stat` per client: on a blocking thread.
     let owned = d.clone();
-    let filled = tokio::task::spawn_blocking(move || {
+    let filled = doze_os::task::blocking(move || {
         crate::client::fill_paths(&owned, &mut views);
         views
     })
@@ -356,7 +356,7 @@ async fn logs(d: &Daemon, req: &doze_control::Request) -> Response {
         .min(LOG_MOST);
     // Read from disk: on a blocking thread.
     let (store, inst, run) = (e.logs().clone(), name.to_owned(), req.run);
-    let tail = match tokio::task::spawn_blocking(move || store.tail(&inst, run, n)).await {
+    let tail = match doze_os::task::blocking(move || store.tail(&inst, run, n)).await {
         Ok(t) => t,
         Err(err) => return failed(&err.to_string(), ""),
     };

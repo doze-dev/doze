@@ -97,7 +97,7 @@ impl ContainerPlanner {
         look: fn(&Self) -> T,
     ) -> Result<(OwnedMutexGuard<Failed>, T), String> {
         let me = self.clone();
-        tokio::task::spawn_blocking(move || {
+        doze_os::task::blocking(move || {
             let said = look(&me);
             (turn, said)
         })

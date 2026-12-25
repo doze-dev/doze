@@ -78,7 +78,7 @@ impl Engine {
             };
             tracing::info!("\"{name}\" stays awake: {}", used.by);
             e.update(|c| c.m.not_rested(&name, generation, &used.by));
-            tokio::spawn(until_over(e, name, generation, used));
+            doze_os::task::spawn(until_over(e, name, generation, used));
             false
         })
     }

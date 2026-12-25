@@ -123,7 +123,7 @@ pub async fn assemble(
     env: BTreeMap<String, String>,
 ) -> Result<Assembled, String> {
     let (path, version) = (config.to_string_lossy().into_owned(), version.to_owned());
-    let placed = tokio::task::spawn_blocking(move || {
+    let placed = doze_os::task::blocking(move || {
         let joins = crate::share::Joins::new(&env, this_doze()?, &version)?;
         let cfg = load(&path, &version, catalog.as_ref(), env, &joins)?;
         let supervised = supervised_of(&cfg, &catalog);
@@ -348,7 +348,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let info = info_of(&cfg, build);
     // The idle reaper and the health prober (Go's `RunReaper`, `RunHealthProber`), and the module pool's own.
     let background = engine.background();
-    let modules = tokio::spawn(running::reap_modules(catalog.clone()));
+    let modules = doze_os::task::spawn(running::reap_modules(catalog.clone()));
     let live = crate::live::Live::new(
         catalog.clone(),
         config,

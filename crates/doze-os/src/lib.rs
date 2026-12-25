@@ -53,6 +53,7 @@ pub mod process;
 pub mod pty;
 pub mod shell_env;
 pub mod signal;
+pub mod task;
 pub mod tree;
 #[cfg(feature = "ui")]
 pub mod ui;

@@ -101,7 +101,7 @@ pub(crate) fn follow(
 ) {
     for ch in channels {
         let (e, name, ended) = (e.clone(), name.to_owned(), unit.on_end());
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             let from = ch.process.clone();
             let reading = read(ch, |set| {
                 let fx = e.update(|c| c.m.report(&name, generation, &from, set));

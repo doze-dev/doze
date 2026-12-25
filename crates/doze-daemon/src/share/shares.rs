@@ -240,7 +240,7 @@ impl<F: Fs> Shares<F> {
         work: impl FnOnce(&Self) -> Result<R, String> + Send + 'static,
     ) -> Result<R, String> {
         let me = self.clone();
-        match tokio::task::spawn_blocking(move || work(&me)).await {
+        match doze_os::task::blocking(move || work(&me)).await {
             Ok(done) => done,
             Err(e) => Err(format!("it was cut off: {e}")),
         }

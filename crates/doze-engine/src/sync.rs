@@ -120,7 +120,7 @@ impl Engine {
 
     async fn sync_lock(&self, path: &std::path::Path) -> Result<applied::Locked, Error> {
         let p = path.to_path_buf();
-        tokio::task::spawn_blocking(move || applied::lock(&p))
+        doze_os::task::blocking(move || applied::lock(&p))
             .await
             .map_err(|e| Error::Failed(e.to_string()))?
             .map_err(|e| Error::Failed(e.to_string()))

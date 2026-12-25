@@ -29,7 +29,7 @@ pub fn keep_off_stopped(
     let (engine, all) = (engine.clone(), all.clone());
     // From before anything can be taken out of the run.
     let events = (!all.now().is_empty()).then(|| engine.events());
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         let mut events = match events {
             Some(events) => events,
             None => {
@@ -61,7 +61,7 @@ pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
 
 /// Stops the container of `p`, unless it is another's (`namesake.rs`).
 async fn stop(p: Arc<ContainerPlanner>) {
-    let done = tokio::task::spawn_blocking(move || {
+    let done = doze_os::task::blocking(move || {
         if p.is_anothers() {
             return Ok(());
         }

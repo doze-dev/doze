@@ -420,7 +420,7 @@ impl Daemon {
 
     /// Keeps recent meter readings while nobody subscribes to them (Go's `runMeters`), until aborted.
     pub fn keep_meters(&self) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(meters::keep(self.clone()))
+        doze_os::task::spawn(meters::keep(self.clone()))
     }
 
     /// Where it listens.
@@ -480,7 +480,7 @@ impl Daemon {
                             continue;
                         }
                         tracing::warn!("control: {held} connections open; turning one away");
-                        tokio::spawn(async move {
+                        doze_os::task::spawn(async move {
                             session::turn_away(r, w, held).await;
                             drop(telling);
                         });
@@ -491,7 +491,7 @@ impl Daemon {
                     let open = Arc::new(open);
                     let leaves = self.inner.leaves.subscribe();
                     let all = Arc::clone(&all);
-                    tokio::spawn(session::serve(self.clone(), r, w, open, all, leaves));
+                    doze_os::task::spawn(session::serve(self.clone(), r, w, open, all, leaves));
                 }
                 Err(err) => {
                     tracing::warn!("control: accept: {err}");
@@ -568,7 +568,7 @@ impl Daemon {
             .acquire_owned()
             .await
             .map_err(|e| e.to_string())?;
-        tokio::task::spawn_blocking(move || {
+        doze_os::task::blocking(move || {
             let _place = place;
             job()
         })

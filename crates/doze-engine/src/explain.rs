@@ -46,7 +46,7 @@ impl Engine {
         let Some(log) = log else { return text };
         // The pumps carry the last lines a moment after the exit is seen.
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        let line = tokio::task::spawn_blocking(move || f(&log.recent(TAIL).join("\n")))
+        let line = doze_os::task::blocking(move || f(&log.recent(TAIL).join("\n")))
             .await
             .ok()
             .flatten()
@@ -68,7 +68,7 @@ impl Engine {
             _ => return err,
         };
         let asked = msg.clone();
-        let line = tokio::task::spawn_blocking(move || f(&asked))
+        let line = doze_os::task::blocking(move || f(&asked))
             .await
             .ok()
             .flatten()

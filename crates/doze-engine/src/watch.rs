@@ -116,7 +116,7 @@ impl Tracker {
 }
 
 async fn look_at(sets: Vec<Set>) -> Option<(Vec<Set>, Snapshot)> {
-    tokio::task::spawn_blocking(move || {
+    doze_os::task::blocking(move || {
         let s = snapshot(&sets);
         (sets, s)
     })
@@ -178,7 +178,7 @@ pub(crate) fn restarter(e: &crate::Engine, name: &str, sets: &[Set]) -> Option<W
         let (e, name) = (eng.clone(), name.clone());
         let cause = crate::Cause::Watch(path.to_string_lossy().into_owned());
         tracing::info!("\"{name}\": {} changed, restarting", path.display());
-        tokio::spawn(async move {
+        doze_os::task::spawn(async move {
             if let Err(err) = e.stop(&name, cause.clone()).await {
                 tracing::warn!("restarting \"{name}\": {err}");
                 return;

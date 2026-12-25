@@ -35,7 +35,7 @@ const REDIAL_MAX: Duration = Duration::from_secs(30);
 /// with the first of them: a stack without one has none.
 pub fn follow(engine: &doze_engine::Engine, all: &Containers) -> tokio::task::JoinHandle<()> {
     let (engine, all) = (engine.clone(), all.clone());
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         all.any().await;
         let changes = all.changes();
         let Some(socket) = all.now().first().map(|p| p.socket.clone()) else {
@@ -252,7 +252,7 @@ pub(super) fn follow_once(socket: &Path, all: &Containers, tx: &UnboundedSender<
 /// then puts it to sleep, stops it or takes it up.
 async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
     let p = p.clone();
-    tokio::task::spawn_blocking(move || {
+    doze_os::task::blocking(move || {
         if p.is_another_folders() {
             return Ok(Seen::Gone.into());
         }
@@ -359,7 +359,7 @@ pub(super) async fn apply(
 ) -> Result<(), String> {
     let (socket, name) = (p.socket.clone(), p.want.container.clone());
     let there = |f: fn(&Path, &str) -> Result<(), String>| async move {
-        tokio::task::spawn_blocking(move || f(&socket, &name))
+        doze_os::task::blocking(move || f(&socket, &name))
             .await
             .map_err(|e| e.to_string())?
     };
@@ -428,7 +428,7 @@ pub(super) async fn after_look(
         return Ok(());
     }
     let (socket, n) = (p.socket.clone(), name.clone());
-    let done = tokio::task::spawn_blocking(move || match fix {
+    let done = doze_os::task::blocking(move || match fix {
         Fix::StopThere => super::engine::stop_if_up(&socket, &n),
         _ => sleep_there(&socket, &n),
     })

@@ -39,7 +39,7 @@ pub(super) fn left_late(
     });
     e.run(fx);
     let (e, svc) = (e.clone(), svc.clone());
-    tokio::spawn(async move {
+    doze_os::task::spawn(async move {
         let Kind::Planned(p) = &svc.kind else {
             return;
         };

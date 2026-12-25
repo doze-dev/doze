@@ -75,7 +75,7 @@ pub struct Resolver {
 pub fn serve(cfg: ResolverConfig) -> Resolver {
     let (stop, stop_rx) = watch::channel(false);
     let (bound_tx, bound) = watch::channel(false);
-    let task = tokio::spawn(run(cfg, stop_rx, bound_tx));
+    let task = doze_os::task::spawn(run(cfg, stop_rx, bound_tx));
     Resolver { stop, bound, task }
 }
 

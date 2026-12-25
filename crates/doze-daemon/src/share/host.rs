@@ -406,7 +406,7 @@ pub(crate) async fn bring_all(d: &Daemon) {
     let (Some(host), Some(shares)) = (&d.inner.host, &d.inner.shares) else {
         return;
     };
-    tokio::spawn(go_on(Arc::downgrade(&d.inner), shares.0.absent.subscribe()));
+    doze_os::task::spawn(go_on(Arc::downgrade(&d.inner), shares.0.absent.subscribe()));
     let names = match shares.names().await {
         Ok(names) => names,
         Err(why) => {

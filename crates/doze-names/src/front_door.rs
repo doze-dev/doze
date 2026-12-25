@@ -111,7 +111,7 @@ pub fn serve(cfg: FrontConfig) -> FrontDoor {
         }
     })
     .ok();
-    let plain = tokio::spawn(hold(
+    let plain = doze_os::task::spawn(hold(
         cfg.clone(),
         cfg.plain.clone(),
         INGRESS_KEY,
@@ -121,7 +121,7 @@ pub fn serve(cfg: FrontConfig) -> FrontDoor {
     ));
     let mut tasks = vec![plain];
     if let Some(acceptor) = tls {
-        tasks.push(tokio::spawn(hold(
+        tasks.push(doze_os::task::spawn(hold(
             cfg.clone(),
             cfg.tls.clone(),
             INGRESS_TLS_KEY,
@@ -221,7 +221,7 @@ async fn accept_until_stopped(
             r = listener.accept() => match r { Ok(v) => v, Err(_) => continue },
         };
         let (reg, tls) = (cfg.registry.clone(), tls.cloned());
-        tokio::spawn(connection(reg, stream, peer, tls, cfg.log.clone()));
+        doze_os::task::spawn(connection(reg, stream, peer, tls, cfg.log.clone()));
     }
 }
 
@@ -260,7 +260,7 @@ async fn connection(
             let chosen = match name {
                 Some(n) => {
                     let asked = n.clone();
-                    match tokio::task::spawn_blocking(move || certs.choose(&asked)).await {
+                    match doze_os::task::blocking(move || certs.choose(&asked)).await {
                         Ok(Ok(c)) => Some(c),
                         Ok(Err(why)) => {
                             // The client sees only an alert; the log says which name and why.
