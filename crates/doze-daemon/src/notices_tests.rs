@@ -30,11 +30,11 @@ async fn a_record_about_a_starting_instance_is_written_in_its_run() {
     let (say, lines) = said();
     let sink = sink(slot.clone(), say);
     // Before the engine is attached, the daemon's log has it.
-    sink("postgres", record(2, "planning", Some("db")));
+    sink("recorddb", record(2, "planning", Some("db")));
     let _ = slot.set(engine.clone());
     sink(
-        "postgres",
-        record(2, "reading db's data with Postgres 17", Some("db")),
+        "recorddb",
+        record(2, "reading db's data with Recorddb 17", Some("db")),
     );
     run.close();
     let text = engine
@@ -48,12 +48,12 @@ async fn a_record_about_a_starting_instance_is_written_in_its_run() {
         text,
         vec![(
             STREAM.to_owned(),
-            "reading db's data with Postgres 17".to_owned()
+            "reading db's data with Recorddb 17".to_owned()
         )]
     );
     assert_eq!(
         *lines.lock().unwrap(),
-        vec!["doze daemon: postgres (db): planning".to_owned()]
+        vec!["doze daemon: recorddb (db): planning".to_owned()]
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -77,13 +77,13 @@ async fn a_record_with_no_run_open_and_the_events_go_to_the_daemons_log() {
             for_call: 3,
             done,
             total: 10,
-            what: "downloading valkey 8.1".into(),
+            what: "downloading viewdb 8.1".into(),
         })
     };
-    sink("valkey", progress(0));
-    sink("valkey", progress(5));
+    sink("viewdb", progress(0));
+    sink("viewdb", progress(5));
     sink(
-        "temporal",
+        "taskflow",
         Notice::Event(Event::Health {
             instance: "flows".into(),
             healthy: false,
@@ -95,8 +95,8 @@ async fn a_record_with_no_run_open_and_the_events_go_to_the_daemons_log() {
         vec![
             "doze daemon: kafka (events): warning: not carried from the Go data: acls".to_owned(),
             "doze daemon: kafka: error: gone".to_owned(),
-            "doze: valkey: downloading valkey 8.1".to_owned(),
-            "doze daemon: temporal says flows is unwell: no answer".to_owned(),
+            "doze: viewdb: downloading viewdb 8.1".to_owned(),
+            "doze daemon: taskflow says flows is unwell: no answer".to_owned(),
         ]
     );
     let _ = std::fs::remove_dir_all(&dir);

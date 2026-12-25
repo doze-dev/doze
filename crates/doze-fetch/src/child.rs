@@ -258,7 +258,7 @@ fn save_pin(
 /// The reply is returned as well, for what the caller does after answering. The
 /// slow part is said on `log` as it starts: the child's stderr is the daemon's log, which `doze up` relays while a
 /// service wakes (Go's mirror logged "downloading `<url>`…" there). An engine build is a large download: without the
-/// line, `up` showed nothing for the minute and a half a postgres build takes.
+/// line, `up` showed nothing for the minute and a half a large build takes.
 pub fn run(
     input: &mut dyn std::io::BufRead,
     output: &mut dyn std::io::Write,

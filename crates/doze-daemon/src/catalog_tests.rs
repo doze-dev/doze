@@ -68,7 +68,7 @@ fn the_locks_engine_pins_are_carried_as_the_protocol_carries_them() {
     let lock = d.join("doze.lock");
     std::fs::write(
         &lock,
-        "engines:\n  postgres:\n    \"17\":\n      resolved: 17.2.0\n      source: mirror\n      hashes:\n        t1: sha256:aa\n",
+        "engines:\n  recorddb:\n    \"17\":\n      resolved: 17.2.0\n      source: mirror\n      hashes:\n        t1: sha256:aa\n",
     )
     .unwrap();
     let pins = lock_pins(&lock);
@@ -76,7 +76,7 @@ fn the_locks_engine_pins_are_carried_as_the_protocol_carries_them() {
     let p = &pins[0];
     assert_eq!(
         (p.engine.as_str(), p.spec.as_str(), p.resolved.as_str()),
-        ("postgres", "17", "17.2.0")
+        ("recorddb", "17", "17.2.0")
     );
     assert_eq!(p.hashes.get("t1").map(String::as_str), Some("sha256:aa"));
     assert!(lock_pins(&d.join("none")).is_empty(), "no lock, no pins");

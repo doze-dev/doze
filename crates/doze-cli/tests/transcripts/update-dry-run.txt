@@ -7,7 +7,7 @@ exit 0
 stdout:
 | doze 0.2.1 → 9.9.9
 |   → install doze 9.9.9  through Homebrew: brew upgrade doze
-|   + valkey sleeps with a snapshot
+|   + viewdb sleeps with a snapshot
 |   dry run: nothing was changed · doze update applies this
 json exit 0
 json:
@@ -28,7 +28,7 @@ json:
 |           },
 |           {
 |             "op": "+",
-|             "subject": "valkey sleeps with a snapshot"
+|             "subject": "viewdb sleeps with a snapshot"
 |           }
 |         ],
 |         "title": "doze 0.2.1 → 9.9.9"

@@ -85,8 +85,8 @@ pub struct Instance {
     /// Filled in for calls that run the engine's own tools (admin, console, converge).
     #[n(9)]
     pub toolchain: Option<Toolchain>,
-    /// The directory of the file the block is declared in: a relative path in the block (a postgres
-    /// extension's `source`) is relative to it, as Go's `baseDir` was. Empty when the host has none.
+    /// The directory of the file the block is declared in: a relative path in the block is
+    /// relative to it, as Go's `baseDir` was. Empty when the host has none.
     #[n(10)]
     #[cbor(default)]
     pub dir: String,
@@ -189,8 +189,8 @@ pub struct Listener {
     #[n(3)]
     #[cbor(default)]
     pub routes: Vec<String>,
-    /// The engine cannot listen on a Unix socket (temporal's gRPC server, kafka): the host grants
-    /// it a loopback TCP backend even where it grants others sockets (D13).
+    /// The engine cannot listen on a Unix socket (kafka): the host grants it a loopback TCP
+    /// backend even where it grants others sockets (D13).
     #[n(4)]
     #[cbor(default)]
     pub tcp: bool,

@@ -197,12 +197,12 @@ mod tests {
     #[test]
     fn draws_the_proposal_sync_plan() {
         let mut plan = Plan::new("doze sync");
-        plan.step("db (postgres)", Op::Change, "role app", "password changed");
-        plan.step("db (postgres)", Op::Add, "extension pgvector", "");
-        plan.unchanged("cache (valkey)");
+        plan.step("db (recorddb)", Op::Change, "role app", "password changed");
+        plan.step("db (recorddb)", Op::Add, "extension pgvector", "");
+        plan.unchanged("cache (viewdb)");
         assert_eq!(
             plan.render(Paint::new(false)),
-            "db (postgres)\n  ~ role app    password changed\n  + extension pgvector\ncache (valkey)  nothing to change\n  dry run: nothing was changed · doze sync applies this\n"
+            "db (recorddb)\n  ~ role app    password changed\n  + extension pgvector\ncache (viewdb)  nothing to change\n  dry run: nothing was changed · doze sync applies this\n"
         );
     }
 }

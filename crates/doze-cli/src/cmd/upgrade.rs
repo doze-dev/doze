@@ -96,7 +96,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, u: &Upgrade) -> Outcome {
                 selected: "-".into(),
                 status: "failed".into(),
                 error: format!(
-                    "{ty:?} is not a module name the registry could have (lower case, like valkey)"
+                    "{ty:?} is not a module name the registry could have (lower case, like kafka)"
                 ),
             });
             continue;

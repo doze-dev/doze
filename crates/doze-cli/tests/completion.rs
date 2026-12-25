@@ -33,7 +33,7 @@ fn names_complete_from_doze_hcl_in_every_shell() {
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(
         project.join("doze.hcl"),
-        "module valkey \"cache\" { version = 9 }\napp \"api\" {\n  run = \"x\"\n}\ntask \"seed\" {\n  run = \"s\"\n  manual = true\n}\n",
+        "module viewdb \"cache\" { version = 9 }\napp \"api\" {\n  run = \"x\"\n}\ntask \"seed\" {\n  run = \"s\"\n  manual = true\n}\n",
     )
     .unwrap();
     // The value completers read the stack where the shell is.
@@ -58,7 +58,7 @@ fn names_complete_from_doze_hcl_in_every_shell() {
 
     // fish and powershell take the words as they are.
     let fish = complete(&sb, "fish", &["sleep", ""]);
-    assert!(fish.stdout.contains("cache\tvalkey"), "{}", fish.stdout);
+    assert!(fish.stdout.contains("cache\tviewdb"), "{}", fish.stdout);
     assert!(fish.stdout.contains("api\tapp"), "{}", fish.stdout);
     let tasks = complete(&sb, "fish", &["task", ""]);
     assert!(

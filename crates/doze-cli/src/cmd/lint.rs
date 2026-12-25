@@ -383,26 +383,26 @@ mod tests {
     fn each_unchecked_type_is_said_with_its_reason() {
         let p = Paint::new(false);
         let same = verdict(
-            &[("postgres", "no answer"), ("valkey", "no answer")],
+            &[("recorddb", "no answer"), ("viewdb", "no answer")],
             "no answer",
         );
         assert_eq!(
             same.human(p),
-            "✓ doze.hcl passes the first pass: 2 modules\n  ! module blocks not checked (no answer): postgres, valkey\n"
+            "✓ doze.hcl passes the first pass: 2 modules\n  ! module blocks not checked (no answer): recorddb, viewdb\n"
         );
         let differ = verdict(
             &[
-                ("postgres", "no answer within 3s"),
-                ("valkey", "signature check failed"),
+                ("recorddb", "no answer within 3s"),
+                ("viewdb", "signature check failed"),
             ],
             "each type's build could not be had; the reasons follow",
         );
         assert_eq!(
             differ.human(p),
-            "✓ doze.hcl passes the first pass: 2 modules\n  ! module blocks not checked (each type's build could not be had; the reasons follow): postgres, valkey\n    postgres: no answer within 3s\n    valkey: signature check failed\n"
+            "✓ doze.hcl passes the first pass: 2 modules\n  ! module blocks not checked (each type's build could not be had; the reasons follow): recorddb, viewdb\n    recorddb: no answer within 3s\n    viewdb: signature check failed\n"
         );
         let json = serde_json::to_value(&differ).unwrap_or_default();
-        assert_eq!(json["unchecked"], serde_json::json!(["postgres", "valkey"]));
-        assert_eq!(json["reasons"][1]["type"], "valkey");
+        assert_eq!(json["unchecked"], serde_json::json!(["recorddb", "viewdb"]));
+        assert_eq!(json["reasons"][1]["type"], "viewdb");
     }
 }

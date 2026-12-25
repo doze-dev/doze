@@ -76,8 +76,8 @@ pub(super) fn empty(ins: &[(&InstanceView, &words::Instance)], apps: &[String]) 
             why: format!("{WHAT} doze.hcl declares nothing yet."),
             how: "Add an app and what it uses to doze.hcl, and the Grid fills in:".to_owned(),
             example: format!(
-                "module postgres \"db\" {{ version = 17 }}\n\napp \"web\" {{\n  run = \"bun dev\"\n{}\n}}",
-                env_line("module", "db")
+                "container \"db\" {{\n  image = \"postgres:18\"\n  port  = 5432\n  env   = {{ POSTGRES_PASSWORD = \"dev\" }}\n}}\n\napp \"web\" {{\n  run = \"bun dev\"\n{}\n}}",
+                env_line("container", "db")
             ),
             others: false,
         },
@@ -213,7 +213,11 @@ mod tests {
     fn an_empty_stack_offers_nothing_else() {
         let e = said(&[], &[]);
         assert!(!e.others);
-        assert!(e.example.contains("module.db.url") || e.example.contains("module.db.address"));
+        assert!(
+            e.example
+                .contains("container \"db\" {\n  image = \"postgres:18\"")
+        );
+        assert!(e.example.contains("container.db.address"));
     }
 
     #[test]

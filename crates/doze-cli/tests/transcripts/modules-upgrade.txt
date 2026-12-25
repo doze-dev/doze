@@ -3,18 +3,18 @@
 # upgrade whose build cannot be fetched fails by name and leaves doze.lock as it was.
 @ registry
 @ project pinned
-@ file project/doze.hcl module valkey "cache" { version = 9 }\nmodule postgres "db" { version = 16 }\n
+@ file project/doze.hcl module viewdb "cache" { version = 9 }\nmodule recorddb "db" { version = 16 }\n
 
 $ doze modules upgrade --check
 exit 1
 stdout:
 | MODULE    SOURCE         PINNED  SELECTED  STATUS
-| valkey    doze/valkey    0.2.1   0.3.0     upgrade available
-| postgres  doze/postgres  0.2.5   -         failed
+| viewdb    doze/viewdb    0.2.1   0.3.0     upgrade available
+| recorddb  doze/recorddb  0.2.5   -         failed
 stderr:
 | error[DZ0205]: 1 module(s) failed
-|   postgres: no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18
-|   fix: doze modules docs postgres shows what each release supports
+|   recorddb: no release of recorddb supports recorddb 16; latest (0.2.5) supports 17, 18
+|   fix: doze modules docs recorddb shows what each release supports
 json exit 1
 json:
 | {
@@ -26,18 +26,18 @@ json:
 |     "lock": "doze.lock",
 |     "modules": [
 |       {
-|         "module": "valkey",
+|         "module": "viewdb",
 |         "pinned": "0.2.1",
 |         "selected": "0.3.0",
-|         "source": "doze/valkey",
+|         "source": "doze/viewdb",
 |         "status": "upgrade available"
 |       },
 |       {
-|         "error": "no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18",
-|         "module": "postgres",
+|         "error": "no release of recorddb supports recorddb 16; latest (0.2.5) supports 17, 18",
+|         "module": "recorddb",
 |         "pinned": "0.2.5",
 |         "selected": "-",
-|         "source": "doze/postgres",
+|         "source": "doze/recorddb",
 |         "status": "failed"
 |       }
 |     ]
@@ -48,24 +48,24 @@ json:
 |     "exit": 1,
 |     "id": "DZ0205",
 |     "notes": [
-|       "postgres: no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18"
+|       "recorddb: no release of recorddb supports recorddb 16; latest (0.2.5) supports 17, 18"
 |     ],
-|     "fix": "doze modules docs postgres shows what each release supports"
+|     "fix": "doze modules docs recorddb shows what each release supports"
 |   }
 | }
 
 $ doze modules upgrade --dry-run
 exit 1
 stdout:
-| valkey
-|   ~ 0.2.1 → 0.3.0             doze/valkey
-| postgres
-|   → not known: it would fail  no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18
+| viewdb
+|   ~ 0.2.1 → 0.3.0             doze/viewdb
+| recorddb
+|   → not known: it would fail  no release of recorddb supports recorddb 16; latest (0.2.5) supports 17, 18
 |   dry run: nothing was changed · doze modules upgrade applies this
 stderr:
 | error[DZ0205]: 1 module(s) failed
-|   postgres: no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18
-|   fix: doze modules docs postgres shows what each release supports
+|   recorddb: no release of recorddb supports recorddb 16; latest (0.2.5) supports 17, 18
+|   fix: doze modules docs recorddb shows what each release supports
 json exit 1
 json:
 | {
@@ -79,22 +79,22 @@ json:
 |       {
 |         "changes": [
 |           {
-|             "detail": "doze/valkey",
+|             "detail": "doze/viewdb",
 |             "op": "~",
 |             "subject": "0.2.1 → 0.3.0"
 |           }
 |         ],
-|         "title": "valkey"
+|         "title": "viewdb"
 |       },
 |       {
 |         "changes": [
 |           {
-|             "detail": "no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18",
+|             "detail": "no release of recorddb supports recorddb 16; latest (0.2.5) supports 17, 18",
 |             "op": "→",
 |             "subject": "not known: it would fail"
 |           }
 |         ],
-|         "title": "postgres"
+|         "title": "recorddb"
 |       }
 |     ]
 |   },
@@ -104,17 +104,17 @@ json:
 |     "exit": 1,
 |     "id": "DZ0205",
 |     "notes": [
-|       "postgres: no release of postgres supports postgres 16; latest (0.2.5) supports 17, 18"
+|       "recorddb: no release of recorddb supports recorddb 16; latest (0.2.5) supports 17, 18"
 |     ],
-|     "fix": "doze modules docs postgres shows what each release supports"
+|     "fix": "doze modules docs recorddb shows what each release supports"
 |   }
 | }
 
-$ doze modules upgrade valky
+$ doze modules upgrade viedb
 exit 4
 stderr:
-| error[DZ0702]: doze.hcl declares no valky module
-|   fix: did you mean valkey? doze modules upgrade valkey
+| error[DZ0702]: doze.hcl declares no viedb module
+|   fix: did you mean viewdb? doze modules upgrade viewdb
 json exit 4
 json:
 | {
@@ -123,22 +123,22 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "not_found",
-|     "message": "doze.hcl declares no valky module",
+|     "message": "doze.hcl declares no viedb module",
 |     "exit": 4,
 |     "id": "DZ0702",
-|     "fix": "did you mean valkey? doze modules upgrade valkey"
+|     "fix": "did you mean viewdb? doze modules upgrade viewdb"
 |   }
 | }
 
-$ doze modules upgrade valkey
+$ doze modules upgrade viewdb
 exit 1
 stdout:
 | MODULE  SOURCE       PINNED  SELECTED  STATUS
-| valkey  doze/valkey  0.2.1   -         failed
+| viewdb  doze/viewdb  0.2.1   -         failed
 stderr:
 | error[DZ0205]: 1 module(s) failed
-|   valkey: downloading https://example.invalid/valkey-0.3.0-{triple}.tar.gz: no DNS answer
-|   fix: check the network, then: doze modules upgrade valkey
+|   viewdb: downloading https://example.invalid/viewdb-0.3.0-{triple}.tar.gz: no DNS answer
+|   fix: check the network, then: doze modules upgrade viewdb
 json exit 1
 json:
 | {
@@ -150,11 +150,11 @@ json:
 |     "lock": "doze.lock",
 |     "modules": [
 |       {
-|         "error": "downloading https://example.invalid/valkey-0.3.0-{triple}.tar.gz: no DNS answer",
-|         "module": "valkey",
+|         "error": "downloading https://example.invalid/viewdb-0.3.0-{triple}.tar.gz: no DNS answer",
+|         "module": "viewdb",
 |         "pinned": "0.2.1",
 |         "selected": "-",
-|         "source": "doze/valkey",
+|         "source": "doze/viewdb",
 |         "status": "failed"
 |       }
 |     ]
@@ -165,9 +165,9 @@ json:
 |     "exit": 1,
 |     "id": "DZ0205",
 |     "notes": [
-|       "valkey: downloading https://example.invalid/valkey-0.3.0-{triple}.tar.gz: no DNS answer"
+|       "viewdb: downloading https://example.invalid/viewdb-0.3.0-{triple}.tar.gz: no DNS answer"
 |     ],
-|     "fix": "check the network, then: doze modules upgrade valkey"
+|     "fix": "check the network, then: doze modules upgrade viewdb"
 |   }
 | }
 
@@ -175,13 +175,13 @@ $ doze modules
 exit 11
 stdout:
 | module     pinned   newest that fits
-| postgres   0.2.5    not known yet
-| valkey     0.2.1    not known yet
+| recorddb   0.2.5    not known yet
+| viewdb     0.2.1    not known yet
 stderr:
-| ! the newest release of postgres, valkey is not known: this machine has no copy of its index
+| ! the newest release of recorddb, viewdb is not known: this machine has no copy of its index
 |   fix: it is being fetched in the background: run doze modules again in a moment
 spawned:
-| __refresh --module doze/postgres --module doze/valkey
+| __refresh --module doze/recorddb --module doze/viewdb
 json exit 11
 json:
 | {
@@ -192,12 +192,12 @@ json:
 |     "lock": "{sandbox}/project/doze.lock",
 |     "modules": [
 |       {
-|         "module": "postgres",
+|         "module": "recorddb",
 |         "note": "not known yet",
 |         "pinned": "0.2.5"
 |       },
 |       {
-|         "module": "valkey",
+|         "module": "viewdb",
 |         "note": "not known yet",
 |         "pinned": "0.2.1"
 |       }
@@ -205,7 +205,7 @@ json:
 |   },
 |   "error": {
 |     "code": "partial",
-|     "message": "the newest release of postgres, valkey is not known: this machine has no copy of its index",
+|     "message": "the newest release of recorddb, viewdb is not known: this machine has no copy of its index",
 |     "exit": 11,
 |     "id": "DZ0503",
 |     "fix": "it is being fetched in the background: run doze modules again in a moment"

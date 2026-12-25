@@ -1,4 +1,4 @@
-//! A module's registry address, `<namespace>/<name>`: `valkey` is `doze/valkey`. Parsed once, so a name can never
+//! A module's registry address, `<namespace>/<name>`: `kafka` is `doze/kafka`. Parsed once, so a name can never
 //! become a path outside the registry or the cache (`..`, separators, empty parts are refused).
 
 use std::fmt;
@@ -14,7 +14,7 @@ pub struct Source {
 }
 
 impl Source {
-    /// `valkey`, or `ns/valkey`. Lowercase letters, digits, `-` and `_` only.
+    /// `kafka`, or `ns/kafka`. Lowercase letters, digits, `-` and `_` only.
     pub fn parse(s: &str) -> Option<Source> {
         let (ns, name) = s.split_once('/').unwrap_or((DEFAULT_NAMESPACE, s));
         (part(ns) && part(name)).then(|| Source {
@@ -31,12 +31,12 @@ impl Source {
         &self.name
     }
 
-    /// The path of one of its files in the registry (and the cache): `doze/valkey/index.yaml`.
+    /// The path of one of its files in the registry (and the cache): `doze/kafka/index.yaml`.
     pub fn file(&self, file: &str) -> String {
         format!("{}/{}/{file}", self.ns, self.name)
     }
 
-    /// How a person names it: `valkey` for doze's own, `ns/name` otherwise.
+    /// How a person names it: `kafka` for doze's own, `ns/name` otherwise.
     pub fn short(&self) -> String {
         if self.ns == DEFAULT_NAMESPACE {
             self.name.clone()
@@ -67,15 +67,15 @@ mod tests {
     #[test]
     fn only_plain_names_become_sources() {
         assert_eq!(
-            Source::parse("valkey").map(|s| s.to_string()).as_deref(),
-            Some("doze/valkey")
+            Source::parse("kafka").map(|s| s.to_string()).as_deref(),
+            Some("doze/kafka")
         );
         assert_eq!(
             Source::parse("acme/kv-2").map(|s| s.short()).as_deref(),
             Some("acme/kv-2")
         );
         for bad in [
-            "", "..", "../etc", "a/b/c", "Valkey", "a/", "/a", "-x", "a b",
+            "", "..", "../etc", "a/b/c", "Kafka", "a/", "/a", "-x", "a b",
         ] {
             assert_eq!(Source::parse(bad), None, "{bad:?}");
         }

@@ -232,7 +232,7 @@ mod tests {
 
     /// The labels are made from the config (`port = 6379`: 127.0.0.1:6379), and binding then sets the endpoint to the
     /// name's address. The client must dial that one, the address `doze connect` prints: it dialled the config's
-    /// 127.0.0.1, where nothing listens with names on (valkey-cli and kcat in the market example).
+    /// 127.0.0.1, where nothing listens with names on (kcat in the market example).
     #[test]
     fn the_client_dials_the_endpoint_binding_set_not_the_declared_one() {
         let kcat = ClientCommand {

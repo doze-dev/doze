@@ -2,7 +2,7 @@
 # a service, and says so (exit 10); --as container says it is an image, so that works.
 @ project bare
 @ no-json
-@ cached postgres
+@ cached recorddb
 
 $ doze add kafka
 exit 10
@@ -30,18 +30,15 @@ exit 0
 stdout:
 | → container "cache2"
 |   container "cache2" {
-|     image     = "valkey/valkey:9"
-|     port      = 6379
-|     host_port = 6380
-|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
-|     url       = "redis://$HOST:$PORT"
+|     image = "valkey/valkey:9"
+|     port  = 6379
+|     ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url   = "redis://$HOST:$PORT"
 | 
 |     volume "data" {
 |       path = "/data"
 |     }
 |   }
-| 
-|   port 6380, as "cache" has 6379
 | 
 |   use it from an app:  REDIS_URL = container.cache2.url
 | 
@@ -71,11 +68,10 @@ exit 0
 stdout:
 | → container "db2"
 |   container "db2" {
-|     image     = "postgres:18"
-|     port      = 5432
-|     host_port = 5433
-|     ready     = exec("pg_isready -h 127.0.0.1 -U app")
-|     url       = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
+|     image = "postgres:18"
+|     port  = 5432
+|     ready = exec("pg_isready -h 127.0.0.1 -U app")
+|     url   = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
 | 
 |     env = {
 |       POSTGRES_USER     = "app"
@@ -87,8 +83,6 @@ stdout:
 |       path = "/var/lib/postgresql"
 |     }
 |   }
-| 
-|   port 5433, as "db" has 5432
 | 
 |   use it from an app:  DATABASE_URL = container.db2.url
 | 

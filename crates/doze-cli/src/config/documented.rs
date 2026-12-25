@@ -186,17 +186,17 @@ mod tests {
         let docs = Documented {
             modules: BTreeMap::from([
                 (
-                    "valkey".into(),
+                    "viewdb".into(),
                     known(Served::Released(vec!["8".into(), "9".into()])),
                 ),
                 ("aws".into(), known(Served::Any)),
             ]),
         };
         assert_eq!(
-            docs.check_support("valkey", "builtin"),
-            Err("valkey: missing required \"version\"; add e.g. version = 9".into())
+            docs.check_support("viewdb", "builtin"),
+            Err("viewdb: missing required \"version\"; add e.g. version = 9".into())
         );
-        assert_eq!(docs.check_support("valkey", "9.1.1"), Ok(()));
+        assert_eq!(docs.check_support("viewdb", "9.1.1"), Ok(()));
         assert_eq!(docs.check_support("aws", "builtin"), Ok(()));
     }
 }

@@ -4,16 +4,16 @@
 use super::*;
 use crate::archive::tests::targz;
 
-const MANIFEST: &str = "engines:\n  valkey:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        aarch64-apple-darwin:\n          url: valkey-9.1.1.tar.gz\n          sha256: SHA\n";
+const MANIFEST: &str = "engines:\n  viewdb:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        aarch64-apple-darwin:\n          url: viewdb-9.1.1.tar.gz\n          sha256: SHA\n";
 
 #[test]
 fn reads_the_manifest() {
     let m = parse_manifest(MANIFEST).unwrap();
-    let v = &m["valkey"];
+    let v = &m["viewdb"];
     assert_eq!(v.versions["9"], "9.1.1");
     assert_eq!(
         v.artifacts["9.1.1"]["aarch64-apple-darwin"].url,
-        "valkey-9.1.1.tar.gz"
+        "viewdb-9.1.1.tar.gz"
     );
 }
 
@@ -21,12 +21,12 @@ fn reads_the_manifest() {
 fn a_build_is_fetched_verified_cached_and_held_to_its_pin() {
     let d = std::env::temp_dir().join(format!("doze-fetch-mirror-{}", std::process::id()));
     let root = d.join("mirror");
-    std::fs::create_dir_all(root.join("valkey")).unwrap();
-    let a = targz(&[("bin/valkey-server", b"#!", true)]);
+    std::fs::create_dir_all(root.join("viewdb")).unwrap();
+    let a = targz(&[("bin/viewdb-server", b"#!", true)]);
     let sha = signed::sha256_hex(&a);
-    std::fs::write(root.join("valkey/valkey-9.1.1.tar.gz"), &a).unwrap();
+    std::fs::write(root.join("viewdb/viewdb-9.1.1.tar.gz"), &a).unwrap();
     std::fs::write(
-        root.join("valkey/index.yaml"),
+        root.join("viewdb/index.yaml"),
         MANIFEST.replace("SHA", &sha),
     )
     .unwrap();
@@ -35,18 +35,18 @@ fn a_build_is_fetched_verified_cached_and_held_to_its_pin() {
         home: d.join("home"),
         key: None,
     };
-    assert_eq!(m.resolve_major("valkey", "9").unwrap(), "9.1.1");
+    assert_eq!(m.resolve_major("viewdb", "9").unwrap(), "9.1.1");
     let (bin, digest) = m
-        .ensure("valkey", "9.1.1", "aarch64-apple-darwin", None)
+        .ensure("viewdb", "9.1.1", "aarch64-apple-darwin", None)
         .unwrap();
-    assert!(bin.join("valkey-server").exists());
+    assert!(bin.join("viewdb-server").exists());
     assert_eq!(digest, format!("sha256:{sha}"));
     let err = m
-        .ensure("valkey", "9.1.1", "aarch64-apple-darwin", Some("sha256:00"))
+        .ensure("viewdb", "9.1.1", "aarch64-apple-darwin", Some("sha256:00"))
         .unwrap_err();
     assert!(err.contains("but the lock pins sha256:00"), "{err}");
     std::fs::write(
-        root.join("valkey/valkey-9.1.1.tar.gz"),
+        root.join("viewdb/viewdb-9.1.1.tar.gz"),
         targz(&[("bin/evil", b"x", true)]),
     )
     .unwrap();
@@ -55,7 +55,7 @@ fn a_build_is_fetched_verified_cached_and_held_to_its_pin() {
         ..m
     };
     let err = other
-        .ensure("valkey", "9.1.1", "aarch64-apple-darwin", None)
+        .ensure("viewdb", "9.1.1", "aarch64-apple-darwin", None)
         .unwrap_err();
     assert!(err.starts_with("checksum mismatch"), "{err}");
     let _ = std::fs::remove_dir_all(&d);
@@ -65,9 +65,9 @@ fn a_build_is_fetched_verified_cached_and_held_to_its_pin() {
 #[test]
 fn a_remote_manifest_may_not_name_a_local_file() {
     let err =
-        local_only_from_local("file:///etc/passwd", "https://mirror.example/valkey").unwrap_err();
+        local_only_from_local("file:///etc/passwd", "https://mirror.example/viewdb").unwrap_err();
     assert!(err.contains("may not point at a file"), "{err}");
-    for base in ["file:///srv/mirror/valkey", "/srv/mirror/valkey"] {
+    for base in ["file:///srv/mirror/viewdb", "/srv/mirror/viewdb"] {
         assert_eq!(
             local_only_from_local("file:///srv/a.tgz", base).as_deref(),
             Ok("file:///srv/a.tgz")
@@ -80,12 +80,12 @@ fn a_remote_manifest_may_not_name_a_local_file() {
 #[test]
 fn a_tmp_beside_a_cached_build_is_swept() {
     let d = std::env::temp_dir().join(format!("doze-fetch-sweep-{}", std::process::id()));
-    let content = d.join("valkey/9.1.1-x");
+    let content = d.join("viewdb/9.1.1-x");
     std::fs::create_dir_all(content.join("bin")).unwrap();
-    std::fs::write(content.join("bin/valkey-server"), b"#!").unwrap();
-    let tmp = d.join("valkey/9.1.1-x.tmp4242");
+    std::fs::write(content.join("bin/viewdb-server"), b"#!").unwrap();
+    let tmp = d.join("viewdb/9.1.1-x.tmp4242");
     std::fs::create_dir_all(&tmp).unwrap();
-    let (bin, _) = cached(&content, "valkey", None).unwrap();
+    let (bin, _) = cached(&content, "viewdb", None).unwrap();
     assert_eq!(bin, content.join("bin"));
     assert!(!tmp.exists());
     let _ = std::fs::remove_dir_all(&d);

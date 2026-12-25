@@ -119,7 +119,7 @@ pub fn release(a: &Args) -> Result<String, String> {
 }
 
 /// The index's `engines`: the engine majors a release supports, as doze resolves a declared version (`version = "11.4"`
-/// asks for major 11) and as the Go modtool wrote them. A module that names exact versions (mariadb: 11.4, 11.8, 12.2)
+/// asks for major 11) and as the Go modtool wrote them. A module that names exact versions (11.4, 11.8, 12.2)
 /// still checks the exact one when it decodes the block; the index only says which majors it serves. In order, once each.
 fn engine_majors(versions: &[String]) -> Vec<String> {
     let mut majors: Vec<String> = Vec::new();
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn engines_are_the_majors_doze_resolves_by() {
-        // mariadb 0.3.0 was published with 11.4, 11.8, 12.2, which no declared version could match.
+        // A module was once published with 11.4, 11.8, 12.2, which no declared version could match.
         assert_eq!(
             engine_majors(&s(&["11.4", "11.8", "12.2"])),
             s(&["11", "12"])

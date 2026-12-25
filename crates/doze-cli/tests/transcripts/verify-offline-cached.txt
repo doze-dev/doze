@@ -1,17 +1,17 @@
 # The registry unreachable, the indexes on this machine: checked against them, and said to be partial (11).
 @ project pinned
-@ cached valkey
-@ cached postgres
+@ cached viewdb
+@ cached recorddb
 
 $ doze modules verify
 exit 11
 stdout:
 | registry key ed25519 642a…09 (built into this doze)
-| ! postgres 0.2.5  sha256 620e…b4c5 matches this machine's copy of the signed index (not downloaded here)
-| ! valkey   0.2.1  sha256 aec1…f903 matches this machine's copy of the signed index (not downloaded here)
+| ! recorddb 0.2.5  sha256 edfb…e235 matches this machine's copy of the signed index (not downloaded here)
+| ! viewdb   0.2.1  sha256 78aa…371a matches this machine's copy of the signed index (not downloaded here)
 |   2 of 2 verified on {triple}
 stderr:
-| ! the registry can't be reached: postgres, valkey checked only against this machine's copy of the index
+| ! the registry can't be reached: recorddb, viewdb checked only against this machine's copy of the index
 |   fix: run it again when the registry can be reached
 json exit 11
 json:
@@ -23,14 +23,14 @@ json:
 |     "key": "642a…09",
 |     "modules": [
 |       {
-|         "detail": "sha256 620e…b4c5 matches this machine's copy of the signed index (not downloaded here)",
-|         "module": "postgres",
+|         "detail": "sha256 edfb…e235 matches this machine's copy of the signed index (not downloaded here)",
+|         "module": "recorddb",
 |         "state": "verified_offline",
 |         "version": "0.2.5"
 |       },
 |       {
-|         "detail": "sha256 aec1…f903 matches this machine's copy of the signed index (not downloaded here)",
-|         "module": "valkey",
+|         "detail": "sha256 78aa…371a matches this machine's copy of the signed index (not downloaded here)",
+|         "module": "viewdb",
 |         "state": "verified_offline",
 |         "version": "0.2.1"
 |       }
@@ -39,7 +39,7 @@ json:
 |   },
 |   "error": {
 |     "code": "partial",
-|     "message": "the registry can't be reached: postgres, valkey checked only against this machine's copy of the index",
+|     "message": "the registry can't be reached: recorddb, viewdb checked only against this machine's copy of the index",
 |     "exit": 11,
 |     "id": "DZ0503",
 |     "fix": "run it again when the registry can be reached"

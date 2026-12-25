@@ -29,7 +29,7 @@ defaults {
 # One Postgres server, one database, and a role and schema per service: each
 # service connects as itself and can only touch its own tables. The schema
 # shares the role's name, so the default search_path finds it unqualified.
-module postgres "postgres" {
+module recorddb "postgres" {
   version = 18
   port    = 5432
 
@@ -49,7 +49,7 @@ module postgres "postgres" {
 # Valkey, the open-source fork of Redis: same protocol, so every Redis client
 # works. Rate limits (gateway), idempotency keys (payments), cached
 # suggestions (recommendations).
-module valkey "redis" {
+module viewdb "redis" {
   version = 9
   port    = 6379
 }

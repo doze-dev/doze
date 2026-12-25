@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn the_span_is_at_gos_line_and_column() {
-        let src = "stack = \"s\"\nmodule valkey \"c\" {\n  vesion = 8\n}\n";
+        let src = "stack = \"s\"\nmodule viewdb \"c\" {\n  vesion = 8\n}\n";
         let at = src.find("vesion").unwrap();
         let s = span("doze.hcl", Some(src), range(3, 3, at, 6));
         assert_eq!((s.line, s.column, s.len), (3, 3, 6));

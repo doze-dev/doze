@@ -97,13 +97,13 @@ pub(crate) const MODULES: &str = "Examples:
   doze modules                        each pin in doze.lock and the newest release that fits
   doze modules upgrade --check        would any pin move? exit 1 if so (CI)
   doze modules upgrade --dry-run      each pin from and to, changing nothing
-  doze modules upgrade valkey         move valkey's pin, then commit doze.lock
-  doze modules docs valkey            a module's arguments and an example
+  doze modules upgrade kafka          move kafka's pin, then commit doze.lock
+  doze modules docs kafka             a module's arguments and an example
   doze modules verify                 every pin against the signed registry";
 
 pub(crate) const UPGRADE: &str = "Examples:
   doze modules upgrade                every module doze.hcl declares
-  doze modules upgrade valkey         only valkey
+  doze modules upgrade kafka          only kafka
   doze modules upgrade --check        exit 1 if any pin would move (CI)
   doze modules upgrade --dry-run      each pin from and to";
 

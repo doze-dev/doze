@@ -2,7 +2,7 @@
 # still can't share one.
 @ registry
 @ env DOZE_ZONE=on
-@ file project/doze.hcl stack = "shop"\n\ndefaults {\n  names = true\n}\n\nmodule valkey "cache" {\n  version = 9\n  port    = 6379\n}\n
+@ file project/doze.hcl stack = "shop"\n\ndefaults {\n  names = true\n}\n\ncontainer "cache" {\n  image = "valkey/valkey:9"\n  port  = 6379\n}\n
 @ no-json
 
 $ doze add valkey

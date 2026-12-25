@@ -159,14 +159,14 @@ mod hint_tests {
     #[test]
     fn client_and_detect_are_written_for_the_registry() {
         let c = ClientCommand {
-            program: "valkey-cli".into(),
+            program: "viewdb-cli".into(),
             args: vec!["-h".into(), "{host}".into()],
             env: BTreeMap::from([("REDISCLI_AUTH".into(), "{password}".into())]),
             fallbacks: vec!["redis-cli".into()],
         };
         let d = Detect {
             packages: BTreeMap::from([("npm".into(), vec!["ioredis".into()])]),
-            images: vec!["valkey/valkey".into()],
+            images: vec!["viewdb/viewdb".into()],
             env: BTreeMap::new(),
         };
         let mut out = String::new();
@@ -176,7 +176,7 @@ mod hint_tests {
         YamlEmitter::new(&mut out).dump(&Yaml::Hash(h)).unwrap();
         assert_eq!(
             out,
-            "---\nclient:\n  program: valkey-cli\n  args:\n    - \"-h\"\n    - \"{host}\"\n  env:\n    REDISCLI_AUTH: \"{password}\"\n  fallbacks:\n    - redis-cli\ndetect:\n  packages:\n    npm:\n      - ioredis\n  images:\n    - valkey/valkey"
+            "---\nclient:\n  program: viewdb-cli\n  args:\n    - \"-h\"\n    - \"{host}\"\n  env:\n    REDISCLI_AUTH: \"{password}\"\n  fallbacks:\n    - redis-cli\ndetect:\n  packages:\n    npm:\n      - ioredis\n  images:\n    - viewdb/viewdb"
         );
     }
 }

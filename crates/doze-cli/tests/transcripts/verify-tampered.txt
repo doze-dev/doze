@@ -6,12 +6,12 @@ $ doze modules verify
 exit 1
 stdout:
 | registry key ed25519 642a…09 (built into this doze)
-| ✓ postgres 0.2.5  sha256 620e…b4c5 matches the signed index (not downloaded here)
-| ✗ valkey   0.2.1  {triple}: doze.lock pins sha256 0000…0000, the signed index says aec1…f903
+| ✓ recorddb 0.2.5  sha256 edfb…e235 matches the signed index (not downloaded here)
+| ✗ viewdb   0.2.1  {triple}: doze.lock pins sha256 0000…0000, the signed index says 78aa…371a
 |   1 of 2 verified on {triple}
 stderr:
-| error[DZ0502]: valkey: doze.lock does not match the signed registry
-|   fix: doze modules upgrade valkey pins again from the index, or restore doze.lock from git
+| error[DZ0502]: viewdb: doze.lock does not match the signed registry
+|   fix: doze modules upgrade viewdb pins again from the index, or restore doze.lock from git
 json exit 1
 json:
 | {
@@ -22,14 +22,14 @@ json:
 |     "key": "642a…09",
 |     "modules": [
 |       {
-|         "detail": "sha256 620e…b4c5 matches the signed index (not downloaded here)",
-|         "module": "postgres",
+|         "detail": "sha256 edfb…e235 matches the signed index (not downloaded here)",
+|         "module": "recorddb",
 |         "state": "verified",
 |         "version": "0.2.5"
 |       },
 |       {
-|         "detail": "{triple}: doze.lock pins sha256 0000…0000, the signed index says aec1…f903",
-|         "module": "valkey",
+|         "detail": "{triple}: doze.lock pins sha256 0000…0000, the signed index says 78aa…371a",
+|         "module": "viewdb",
 |         "state": "mismatch",
 |         "version": "0.2.1"
 |       }
@@ -38,9 +38,9 @@ json:
 |   },
 |   "error": {
 |     "code": "failed",
-|     "message": "valkey: doze.lock does not match the signed registry",
+|     "message": "viewdb: doze.lock does not match the signed registry",
 |     "exit": 1,
 |     "id": "DZ0502",
-|     "fix": "doze modules upgrade valkey pins again from the index, or restore doze.lock from git"
+|     "fix": "doze modules upgrade viewdb pins again from the index, or restore doze.lock from git"
 |   }
 | }

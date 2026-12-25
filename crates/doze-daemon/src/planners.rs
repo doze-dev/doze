@@ -79,8 +79,8 @@ pub fn module(
 /// Every listener of an instance nothing fronts (a supervised module, `listen = "unix:…"`), each where it was declared
 /// and its engine listening there itself: the main one at the declared address (nothing holds it, so the engine does
 /// not dial itself; a loopback port chosen at each start when there is none), the others at their declared ports
-/// ([`Catalog::declared`]). Granting the main one alone left a module that needs another (temporal's `ui`) unable
-/// to boot: "no backend granted for \"ui\"".
+/// ([`Catalog::declared`]). Granting the main one alone left a module that needs another (kafka's `registry`) unable
+/// to boot: "no backend granted for \"registry\"".
 pub fn unfronted(cat: &Catalog, i: &Instance) -> BTreeMap<String, Granted> {
     let addr = doze_config::instance_addr(i, cat).unwrap_or_default();
     let mut listeners = as_module_sees_it(cat, i)

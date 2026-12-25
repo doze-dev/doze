@@ -27,9 +27,10 @@ tty stdout:
 |   13  memcached    Memcached, a cache in memory
 |   14  nats         NATS, messaging
 |   15  opensearch   OpenSearch, a search engine
+|   16  recorddb     The relational database.
 | 
 | Services — numbers or names, space-separated: App command — e.g. 'go run . serve' (Enter to skip): nothing selected — run doze init again to pick services
 tty stderr:
-| fetching postgres from the registry…⟨cr⟩⟨Kfetching valkey from the registry…⟨cr⟩⟨K
+| fetching recorddb from the registry…⟨cr⟩⟨Kfetching viewdb from the registry…⟨cr⟩⟨K
 tty spawned:
 | __refresh --latest

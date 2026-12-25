@@ -1,7 +1,7 @@
 # shop — the fixture stack.
 #
 # A small but real project that doze's own tests and measurements run against:
-# three Go programs and four modules, wired together by references.
+# three Go programs, two databases and two modules, wired together by references.
 #
 #   doze up            from this directory
 #   doze up --var names=false    on a machine without `doze dns-setup`,
@@ -21,16 +21,6 @@ defaults {
 }
 
 # ── modules ───────────────────────────────────────────────────────────────
-
-module postgres "db" {
-  version = 16
-  port    = 5432
-}
-
-module valkey "cache" {
-  version = 9
-  port    = 6379
-}
 
 module kafka "events" {
   version = 4
@@ -68,7 +58,7 @@ service "mailpit" {
 task "migrate" {
   run    = "ls migrations/*.sql | wc -l"
   inputs = ["migrations/*.sql"]
-  env    = { DATABASE_URL = module.db.url }
+  env    = { DATABASE_URL = container.db.url }
 }
 
 # Only when asked: `doze task seed`.
@@ -79,6 +69,24 @@ task "seed" {
 }
 
 # ── containers ────────────────────────────────────────────────────────────
+
+container "db" {
+  image = "postgres:16"
+  port  = 5432
+  env   = { POSTGRES_USER = "app", POSTGRES_PASSWORD = "app", POSTGRES_DB = "app" }
+  ready = exec("pg_isready -h 127.0.0.1 -U app")
+  url   = "postgres://app:app@$HOST:$PORT/app?sslmode=disable"
+
+  volume "data" { path = "/var/lib/postgresql/data" }
+}
+
+container "cache" {
+  image = "valkey/valkey:9"
+  port  = 6379
+  url   = "redis://$HOST:$PORT"
+
+  volume "data" { path = "/data" }
+}
 
 # Something with no module: any image, run by doze's containers engine. It
 # sleeps like everything else, and is search.shop.doze (127.0.0.1:7700 with
@@ -97,8 +105,8 @@ app "api" {
   port = 8080
 
   env = {
-    DATABASE_URL  = module.db.url
-    CACHE_ADDR    = module.cache.address
+    DATABASE_URL  = container.db.url
+    CACHE_ADDR    = container.cache.address
     KAFKA_BROKERS = module.events.address
     SMTP_ADDR     = service.mailpit.address
   }

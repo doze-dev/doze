@@ -4,7 +4,7 @@
 //!
 //! A name argument completes from the stack: the services doze.hcl declares (read offline, so it answers in a few
 //! milliseconds whether the daemon runs or not). Each name carries its engine as its
-//! description, as Go's completion did (`cache\tvalkey`). Nothing here knows a module by name.
+//! description, as Go's completion did (`events\tkafka`). Nothing here knows a module by name.
 
 use clap_complete::engine::CompletionCandidate;
 use clap_complete::env::{Bash, EnvCompleter, Fish, Powershell, Zsh};

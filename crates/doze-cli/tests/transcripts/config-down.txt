@@ -3,7 +3,7 @@
 # a module block with no port shows that its port is its module's (the CLI reads doze.hcl without modules, so it does
 # not know the number); `-c .` is shown as `.`.
 @ project bare
-@ file project/doze.hcl stack = "s"\n\nmodule valkey "cache" {\n  version = 9\n}\n\napp "api" {\n  run  = "x"\n  port = 8080\n}\n
+@ file project/doze.hcl stack = "s"\n\nmodule viewdb "cache" {\n  version = 9\n}\n\napp "api" {\n  run  = "x"\n  port = 8080\n}\n
 
 $ doze status
 exit 0
@@ -12,7 +12,7 @@ stdout:
 | 
 |       NAME    ENGINE     STATE    ENDPOINT            CONNS   MEM   CPU   NOTE
 | Modules
-|   ·   cache   valkey 9   asleep   its module's port   -       -     -
+|   ·   cache   viewdb 9   asleep   its module's port   -       -     -
 | Apps
 |   ·   api     app        asleep   127.0.0.1:8080      -       -     -
 json exit 0
@@ -30,7 +30,7 @@ json:
 |         "conns": 0,
 |         "cpuPercent": 0,
 |         "enabled": true,
-|         "engine": "valkey",
+|         "engine": "viewdb",
 |         "group": "module",
 |         "memBytes": 0,
 |         "name": "cache",
@@ -179,7 +179,7 @@ $ doze -c . lint
 exit 0
 stdout:
 | ✓ . passes the first pass: 1 module, 1 app
-|   ! module blocks not checked (no documentation on this machine): valkey · doze modules docs valkey keeps it
+|   ! module blocks not checked (no documentation on this machine): viewdb · doze modules docs viewdb keeps it
 json exit 0
 json:
 | {
@@ -195,15 +195,15 @@ json:
 |       "task": 0
 |     },
 |     "disabled": 0,
-|     "fix": "doze modules docs valkey keeps it",
+|     "fix": "doze modules docs viewdb keeps it",
 |     "reasons": [
 |       {
-|         "type": "valkey",
+|         "type": "viewdb",
 |         "why": "no documentation on this machine"
 |       }
 |     ],
 |     "unchecked": [
-|       "valkey"
+|       "viewdb"
 |     ],
 |     "why": "no documentation on this machine"
 |   }

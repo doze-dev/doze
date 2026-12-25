@@ -1,8 +1,8 @@
 //! `doze migrate <name>`: a module instance's data moved to the major version doze.hcl now declares. The move is the
-//! module's own (protocol call `migrate`: postgres dumps with the old major, sets the old folder aside, restores into
-//! the new one); the daemon stops the instance for it and puts it back. Nothing module-specific is here.
+//! module's own (protocol call `migrate`); the daemon stops the instance for it and puts it back. Nothing
+//! module-specific is here.
 //!
-//! Go's `migrate` was postgres's code in the CLI and wanted the stack down. Here the stack may be up: the daemon reads
+//! The stack may be up: the daemon reads
 //! doze.hcl when it starts, so when the block changed since then (the version edit, read from `run/blocks.json`) the
 //! daemon is restarted first, under the stack lock, and what was awake wakes again. With doze stopped it is started
 //! for the move. `--dry-run` says which of those would happen, and the move; nothing is started or asked.
@@ -255,16 +255,16 @@ mod tests {
     #[test]
     fn the_plan_says_what_happens_to_the_daemon_first() {
         let p = crate::paint::Paint::new(false);
-        let restart = plan("db", ("postgres", "17"), Before::Restart).render(p);
+        let restart = plan("db", ("recorddb", "17"), Before::Restart).render(p);
         assert!(restart.contains("restart the daemon"), "{restart}");
         assert!(
-            restart.contains("its module moves the data to postgres 17"),
+            restart.contains("its module moves the data to recorddb 17"),
             "{restart}"
         );
-        let start = plan("db", ("postgres", "17"), Before::Start).render(p);
+        let start = plan("db", ("recorddb", "17"), Before::Start).render(p);
         assert!(start.contains("start the daemon"), "{start}");
-        let nothing = plan("db", ("postgres", ""), Before::Nothing).render(p);
+        let nothing = plan("db", ("recorddb", ""), Before::Nothing).render(p);
         assert!(!nothing.contains("daemon"), "{nothing}");
-        assert!(nothing.contains("moves the data to postgres,"), "{nothing}");
+        assert!(nothing.contains("moves the data to recorddb,"), "{nothing}");
     }
 }

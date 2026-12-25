@@ -4,7 +4,8 @@
 //!
 //! One difference is by design and is checked as such: Go's goldens capture stdout and stderr together, and a
 //! failure here is a diagnostic on stderr (the `✗ events: …` line of `wake-failed` is `error[DZ0703]: events: …`).
-//! `status-daemon-down` is read from the doze.hcl Go's golden test parses (`shopConfig`).
+//! `status-daemon-down` is read from the doze.hcl Go's golden test parses (`shopConfig`), with
+//! made-up names in both for the two database modules it has: doze refuses `module postgres`.
 //!
 //! A second is the owner's: the status table's glyphs are the app's (`doze_display::Look`, one word and glyph per
 //! state on every surface), so Go's own (`○` dozing, `✕` failed, `↻` crashing) are read as those ([`one_look`]).

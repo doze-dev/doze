@@ -2,8 +2,7 @@
 //! [`crate::names`] put it (its own address, or 127.0.0.1). A connection wakes the instance (and so what it needs),
 //! is counted as a holder while it lasts, and is spliced to wherever the engine says the instance is reached: its
 //! main listener to the engine's endpoint, another listener (a console, a schema registry) to the backend its module
-//! was granted for it. A module that takes its clients itself (`wire.accept`: the postgres filter, which answers
-//! PostgreSQL's first packets and terminates TLS) is handed the connection instead, and wakes it and counts it through
+//! was granted for it. A module that takes its clients itself (`wire.accept`) is handed the connection instead, and wakes it and counts it through
 //! the host's callbacks.
 
 use crate::door::{Door, Entered};

@@ -10,14 +10,14 @@
 
 use doze_cli::registry::Cache;
 
-const VALKEY: &str = "title: Valkey
+const VIEWDB: &str = "title: Viewdb
 tagline: t
 category: cache
-engine: valkey
+engine: viewdb
 exampleLabel: cache
 defaultVersion: \"9\"
 client:
-  program: valkey-cli
+  program: viewdb-cli
   args:
     - \"-h\"
     - \"{host}\"
@@ -32,7 +32,7 @@ detect:
     npm:
       - ioredis
   images:
-    - valkey/valkey
+    - viewdb/viewdb
   env:
     REDIS_URL: url
 config:
@@ -44,7 +44,7 @@ const BARE: &str = "title: Bare\ntagline: t\ncategory: c\nengine: bare\nconfig:\
 #[test]
 fn hints_round_trip_and_the_default_is_nothing() {
     let home = std::env::temp_dir().join(format!("dz-hints-{}", std::process::id()));
-    for (m, text) in [("valkey", VALKEY), ("bare", BARE)] {
+    for (m, text) in [("viewdb", VIEWDB), ("bare", BARE)] {
         let d = home.join("registry/doze").join(m);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("meta.yaml"), text).unwrap();
@@ -63,13 +63,13 @@ fn hints_round_trip_and_the_default_is_nothing() {
     let c = v.client.as_ref().unwrap();
     assert_eq!(
         (c.program.as_str(), c.args.as_slice()),
-        ("valkey-cli", &["-h".to_owned(), "{host}".to_owned()][..])
+        ("viewdb-cli", &["-h".to_owned(), "{host}".to_owned()][..])
     );
     assert_eq!(c.env["REDISCLI_AUTH"], "{password}");
     assert_eq!(c.fallbacks, ["redis-cli"]);
     let d = v.detect.as_ref().unwrap();
     assert_eq!(d.packages["go"], ["github.com/redis/go-redis"]);
-    assert_eq!(d.images, ["valkey/valkey"]);
+    assert_eq!(d.images, ["viewdb/viewdb"]);
     assert_eq!(d.env["REDIS_URL"], "url");
 }
 
@@ -90,13 +90,13 @@ fn what_the_release_writes_is_what_doze_reads() {
             ("go".into(), vec!["github.com/jackc/pgx".into()]),
             ("npm".into(), vec!["pg".into(), "@prisma/client".into()]),
         ]),
-        images: vec!["postgres".into(), "postgis/postgis".into()],
+        images: vec!["recorddb".into(), "postgis/postgis".into()],
         env: BTreeMap::from([("DATABASE_URL".into(), "url".into())]),
     };
     let m = Manifest {
-        engine: "postgres".into(),
+        engine: "recorddb".into(),
         category: "database".into(),
-        title: "Postgres".into(),
+        title: "Recorddb".into(),
         tagline: "t".into(),
         versions: vec!["17".into()],
         exact_dots: 0,
@@ -120,7 +120,7 @@ fn what_the_release_writes_is_what_doze_reads() {
     };
     let yaml = doze_module_release::meta_yaml(&m).unwrap();
     let home = std::env::temp_dir().join(format!("dz-hints-rt-{}", std::process::id()));
-    let d = home.join("registry/doze/postgres");
+    let d = home.join("registry/doze/recorddb");
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("meta.yaml"), &yaml).unwrap();
     let got = Cache::new(&home).hints("doze");

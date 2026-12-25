@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 fn ensure() -> Ensure {
     Ensure {
-        engine: "postgres".into(),
+        engine: "recorddb".into(),
         full: "17.6.0".into(),
         target: "t".into(),
         expected_sha: None,

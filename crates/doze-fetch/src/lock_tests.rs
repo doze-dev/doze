@@ -5,12 +5,12 @@ use super::*;
 /// A lock as the Go doze writes it: engines layer, modules layer, downloads.
 #[test]
 fn reads_what_go_writes() {
-    let src = "doze: 0.2.1\nengines: {}\nmodules:\n    doze/valkey:\n        version: 0.2.1\n        protocol: 1\n        engines:\n            - \"8\"\n            - \"9\"\n        hashes:\n            aarch64-apple-darwin: sha256:4d4c\n        doze: 0.2.0\n    doze/old:\n        stable: {}\n";
+    let src = "doze: 0.2.1\nengines: {}\nmodules:\n    doze/viewdb:\n        version: 0.2.1\n        protocol: 1\n        engines:\n            - \"8\"\n            - \"9\"\n        hashes:\n            aarch64-apple-darwin: sha256:4d4c\n        doze: 0.2.0\n    doze/old:\n        stable: {}\n";
     let lock = parse(src).unwrap();
     assert_eq!(lock.doze, "0.2.1");
     assert_eq!(lock.modules.len(), 1, "a versionless pin is dropped");
     assert!(lock.dirty, "and the drop is a change, as in Go");
-    let pin = &lock.modules["doze/valkey"];
+    let pin = &lock.modules["doze/viewdb"];
     assert_eq!((pin.version.as_str(), pin.protocol), ("0.2.1", 1));
     assert_eq!(pin.hashes["aarch64-apple-darwin"], "sha256:4d4c");
 }
@@ -18,7 +18,7 @@ fn reads_what_go_writes() {
 /// A merge left in the lock is the common way it breaks: said as that, at the line.
 #[test]
 fn a_merge_conflict_is_named_where_it_starts() {
-    let src = "modules:\n<<<<<<< HEAD\n    doze/valkey:\n";
+    let src = "modules:\n<<<<<<< HEAD\n    doze/viewdb:\n";
     let e = parse(src).unwrap_err();
     assert_eq!(
         (e.message.as_str(), e.at),
@@ -34,10 +34,10 @@ fn records_change_it_only_when_something_differs() {
         protocol: 2,
         ..Pin::default()
     };
-    l.record_module("doze/valkey", pin.clone());
+    l.record_module("doze/viewdb", pin.clone());
     assert!(l.dirty);
     l.dirty = false;
-    l.record_module("doze/valkey", pin);
+    l.record_module("doze/viewdb", pin);
     l.record_module("doze/x", Pin::default());
     assert!(
         !l.dirty,
@@ -56,21 +56,21 @@ fn records_change_it_only_when_something_differs() {
         source: "mirror".into(),
         hashes: h.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect(),
     };
-    l.record_engine("postgres", "16", e("16.4.0", &[("a", "sha256:1")]));
-    l.record_engine("postgres", "16", e("16.4.0", &[("b", "sha256:2")]));
+    l.record_engine("recorddb", "16", e("16.4.0", &[("a", "sha256:1")]));
+    l.record_engine("recorddb", "16", e("16.4.0", &[("b", "sha256:2")]));
     assert_eq!(
-        l.engines["postgres"]["16"].hashes.len(),
+        l.engines["recorddb"]["16"].hashes.len(),
         2,
         "hashes add up for one version"
     );
-    l.record_engine("postgres", "16", e("16.5.0", &[("b", "sha256:3")]));
+    l.record_engine("recorddb", "16", e("16.5.0", &[("b", "sha256:3")]));
     assert_eq!(
-        l.engines["postgres"]["16"].hashes.len(),
+        l.engines["recorddb"]["16"].hashes.len(),
         1,
         "a new version starts over"
     );
-    l.drop_module("doze/valkey");
-    assert!(!l.modules.contains_key("doze/valkey"));
+    l.drop_module("doze/viewdb");
+    assert!(!l.modules.contains_key("doze/viewdb"));
 }
 
 #[test]
@@ -147,12 +147,12 @@ fn one_file_reached_two_ways_keeps_both_pins() {
         ..Pin::default()
     };
     update(&home, &around, None, |l| {
-        l.record_module("doze/valkey", pin("0.3.0"));
+        l.record_module("doze/viewdb", pin("0.3.0"));
         Ok(())
     })
     .unwrap();
     update(&home, &direct, None, |l| {
-        l.record_module("doze/postgres", pin("0.2.5"));
+        l.record_module("doze/recorddb", pin("0.2.5"));
         Ok(())
     })
     .unwrap();

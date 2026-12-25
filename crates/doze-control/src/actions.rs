@@ -262,7 +262,7 @@ pub const ALL: &[Action] = &[
     ),
     row(
         "migrate",
-        "move a postgres instance's data to the major doze.hcl now declares",
+        "move a module instance's data to the major doze.hcl now declares",
         Required,
         Local,
     ),

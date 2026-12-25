@@ -4,7 +4,7 @@
 //! Field attributes, all inside `#[spec(...)]`: `doc = "…"`, `default = <bool | number | "string">`, `since = N`,
 //! `until = N` (engine majors), `rename = "hcl_name"`, `block` (a `Vec<T>` of nested blocks, `T: Spec`), `label` (this
 //! nested block type's label; a `String`), `key` (an argument that is part of the block's identity with its labels: two
-//! blocks are the same only if their labels and keys are; mariadb's `user "app"` on two hosts are two accounts).
+//! blocks are the same only if their labels and keys are; a `user "app"` on two hosts are two accounts).
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;

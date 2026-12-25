@@ -156,7 +156,7 @@ mod tests {
         let mut err = Vec::new();
         let mut b = Boot::begin(&mut err, Paint::new(false), (log.clone(), false), "db");
         let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
-        f.write_all(b"doze: downloading valkey 8.1\nsupervising db\n\xff verifying")
+        f.write_all(b"doze: downloading viewdb 8.1\nsupervising db\n\xff verifying")
             .unwrap();
         b.read = Instant::now().checked_sub(EVERY).unwrap();
         b.poll(&mut err);
@@ -167,7 +167,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
             String::from_utf8(err).unwrap(),
-            "→ db waking…\n  › downloading valkey 8.1\n  › \u{fffd} verifying sha256\n"
+            "→ db waking…\n  › downloading viewdb 8.1\n  › \u{fffd} verifying sha256\n"
         );
     }
 }

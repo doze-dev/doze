@@ -47,7 +47,7 @@ fn across<A: Encode<()>, B: for<'b> Decode<'b, ()>>(a: &A) -> B {
 fn old(name: &str) -> Process22 {
     Process22 {
         name: name.into(),
-        program: "/bin/valkey-server".into(),
+        program: "/bin/viewdb-server".into(),
         args: vec!["--port".into(), "0".into()],
         env: BTreeMap::new(),
         dir: None,
@@ -73,7 +73,7 @@ fn a_2_3_plan_reads_in_2_2_without_its_grace() {
     let new = Plan {
         processes: vec![Process {
             name: "db".into(),
-            program: "/bin/postgres".into(),
+            program: "/bin/recorddb".into(),
             args: vec![],
             env: BTreeMap::new(),
             dir: Some("/d".into()),

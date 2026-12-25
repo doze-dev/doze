@@ -77,7 +77,7 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap()
                     .as_secs();
-                let state = serde_json::json!({"checked_at": now, "latest": {"version": arg, "news": ["valkey sleeps with a snapshot"], "security": false}});
+                let state = serde_json::json!({"checked_at": now, "latest": {"version": arg, "news": ["viewdb sleeps with a snapshot"], "security": false}});
                 std::fs::write(sb.home().join("update.json"), state.to_string()).unwrap();
             }
             other => panic!("unknown setup line `@ {other}`"),
@@ -86,7 +86,7 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
     (sb, host, daemon)
 }
 
-/// This machine's copy of a module, `valkey 0.2.1`; one that is not `good` has another archive's sum.
+/// This machine's copy of a module, `viewdb 0.2.1`; one that is not `good` has another archive's sum.
 fn module_copy(sb: &Sandbox, arg: &str, good: bool) {
     let (m, v) = arg.split_once(' ').unwrap();
     let t = doze_cli::platform::triple();
@@ -191,29 +191,30 @@ fn project(sb: &Sandbox, kind: &str) {
     let hcl = if kind == "shop" {
         SHOP
     } else {
-        "module valkey \"cache\" { version = 9 }\nmodule postgres \"db\" { version = 17 }\n"
+        "module viewdb \"cache\" { version = 9 }\nmodule recorddb \"db\" { version = 17 }\n"
     };
     std::fs::write(p.join("doze.hcl"), hcl).unwrap();
     let lock = match kind {
         "pinned" => fixture::lock_text(false),
         "tampered" => fixture::lock_text(true),
-        "conflict" => "doze: 0.2.1\nmodules:\n<<<<<<< HEAD\n    doze/valkey:\n        version: 0.2.1\n=======\n    doze/valkey:\n        version: 0.3.0\n>>>>>>> main\n".into(),
+        "conflict" => "doze: 0.2.1\nmodules:\n<<<<<<< HEAD\n    doze/viewdb:\n        version: 0.2.1\n=======\n    doze/viewdb:\n        version: 0.3.0\n>>>>>>> main\n".into(),
         "bare" | "shop" => return,
         other => panic!("unknown project `{other}`"),
     };
     std::fs::write(p.join("doze.lock"), lock).unwrap();
 }
 
-/// The stack of Go's status goldens (cmd/doze/golden_test.go `shopConfig`), as written there.
+/// The stack of Go's status goldens (cmd/doze/golden_test.go `shopConfig`), as written there but for
+/// the two database modules, which have made-up names.
 const SHOP: &str = r#"
 stack = "shop"
 
-module postgres "db" {
+module recorddb "db" {
   version = 16
   port    = 5432
 }
 
-module valkey "cache" {
+module viewdb "cache" {
   version = 9
   port    = 6379
 }

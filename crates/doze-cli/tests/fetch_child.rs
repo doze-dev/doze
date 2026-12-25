@@ -26,13 +26,13 @@ impl Drop for Dir {
 #[tokio::test]
 async fn a_child_resolves_from_the_mirror_and_says_why_it_failed() {
     let d = Dir(std::env::temp_dir().join(format!("doze-cli-fetch-{}", std::process::id())));
-    let mirror = d.0.join("mirror/valkey");
+    let mirror = d.0.join("mirror/viewdb");
     std::fs::create_dir_all(&mirror).unwrap();
     let junk = b"not an archive";
     let sha = doze_fetch::registry::signed::sha256_hex(junk);
-    std::fs::write(mirror.join("valkey-9.1.1.tar.gz"), junk).unwrap();
+    std::fs::write(mirror.join("viewdb-9.1.1.tar.gz"), junk).unwrap();
     let manifest = format!(
-        "engines:\n  valkey:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        {}:\n          url: valkey-9.1.1.tar.gz\n          sha256: {sha}\n",
+        "engines:\n  viewdb:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        {}:\n          url: viewdb-9.1.1.tar.gz\n          sha256: {sha}\n",
         triple()
     );
     std::fs::write(mirror.join("index.yaml"), manifest).unwrap();
@@ -53,7 +53,7 @@ async fn a_child_resolves_from_the_mirror_and_says_why_it_failed() {
     };
     let r = child
         .ask(&Request::ResolveMajor {
-            engine: "valkey".into(),
+            engine: "viewdb".into(),
             major: "9".into(),
         })
         .await
@@ -61,7 +61,7 @@ async fn a_child_resolves_from_the_mirror_and_says_why_it_failed() {
     assert_eq!((r.version.as_str(), r.error), ("9.1.1", None));
     let r = child
         .ask(&Request::Ensure {
-            engine: "valkey".into(),
+            engine: "viewdb".into(),
             full: "9.1.1".into(),
             target: triple(),
             expected_sha: None,
@@ -72,7 +72,7 @@ async fn a_child_resolves_from_the_mirror_and_says_why_it_failed() {
     assert!(err.starts_with("extracting"), "{err}");
     let r = child
         .ask(&Request::Module {
-            source: "doze/valkey".into(),
+            source: "doze/viewdb".into(),
             majors: vec![],
             lock: None,
             persist: false,
@@ -122,14 +122,14 @@ fn a_child_says_a_module_fetch_on_its_log() {
     std::fs::create_dir_all(&d.0).unwrap();
     let (reply, log) = ask(
         &d.0,
-        r#"{"op":"module","source":"valkey","majors":["9"],"lock":null,"persist":false}"#,
+        r#"{"op":"module","source":"viewdb","majors":["9"],"lock":null,"persist":false}"#,
     );
     assert!(reply.contains("error"), "{reply}");
     let (start, end) = log.split_once('\n').unwrap();
     assert_eq!(
         start,
         format!(
-            "doze: fetching module doze/valkey from {}…",
+            "doze: fetching module doze/viewdb from {}…",
             d.0.join("no-registry").display()
         )
     );
@@ -143,19 +143,19 @@ fn a_child_says_a_module_fetch_on_its_log() {
 #[test]
 fn a_child_says_an_engine_download_on_its_log() {
     let d = Dir(std::env::temp_dir().join(format!("doze-cli-fetch-log-{}", std::process::id())));
-    let mirror = d.0.join("mirror/valkey");
+    let mirror = d.0.join("mirror/viewdb");
     std::fs::create_dir_all(&mirror).unwrap();
     let junk = b"not an archive";
     let sha = doze_fetch::registry::signed::sha256_hex(junk);
-    std::fs::write(mirror.join("valkey-9.1.1.tar.gz"), junk).unwrap();
+    std::fs::write(mirror.join("viewdb-9.1.1.tar.gz"), junk).unwrap();
     let manifest = format!(
-        "engines:\n  valkey:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        {}:\n          url: valkey-9.1.1.tar.gz\n          sha256: {sha}\n",
+        "engines:\n  viewdb:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        {}:\n          url: viewdb-9.1.1.tar.gz\n          sha256: {sha}\n",
         triple()
     );
     std::fs::write(mirror.join("index.yaml"), manifest).unwrap();
     let ask = |req: &str| ask(&d.0, req);
     let ensure = format!(
-        r#"{{"op":"ensure","engine":"valkey","full":"9.1.1","target":"{}","expected_sha":null}}"#,
+        r#"{{"op":"ensure","engine":"viewdb","full":"9.1.1","target":"{}","expected_sha":null}}"#,
         triple()
     );
     let (reply, log) = ask(&ensure);
@@ -165,16 +165,16 @@ fn a_child_says_an_engine_download_on_its_log() {
     assert_eq!(
         start,
         format!(
-            "doze: downloading valkey 9.1.1 ({}) from {}…",
+            "doze: downloading viewdb 9.1.1 ({}) from {}…",
             triple(),
-            d.0.join("mirror/valkey").display()
+            d.0.join("mirror/viewdb").display()
         )
     );
     assert!(end.starts_with("doze: download failed after "), "{log}");
     assert_eq!(doze_fetch::child::busy(start), Some(true));
     assert_eq!(doze_fetch::child::busy(end.trim_end()), Some(false));
     // A request that downloads nothing says nothing.
-    let (reply, log) = ask(r#"{"op":"resolve_major","engine":"valkey","major":"9"}"#);
+    let (reply, log) = ask(r#"{"op":"resolve_major","engine":"viewdb","major":"9"}"#);
     assert!(reply.contains("9.1.1"), "{reply}");
     assert_eq!(log, "");
 }

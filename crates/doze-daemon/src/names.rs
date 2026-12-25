@@ -3,7 +3,7 @@
 //!
 //! With `defaults { names = true }` the daemon takes its stack's name in the shared registry, then each instance it
 //! fronts is `<name>.<stack>.doze`: claimed with an address of its own where the machine is set up for it (so two
-//! stacks' postgres both hold 5432), or resolving to 127.0.0.1 where it is not (then ports must differ). Where each
+//! stacks' databases both hold 5432), or resolving to 127.0.0.1 where it is not (then ports must differ). Where each
 //! listener goes, its route names and what the module is told come from `doze-bind`'s plan; claiming, listening,
 //! twinning and routing from its `bind`. An app's own domains are twinned onto its name, with the certificate the
 //! person brought or one minted from the doze authority, which every process the stack runs is then told about. The

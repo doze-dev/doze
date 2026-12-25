@@ -10,8 +10,8 @@ stdout:
 | 
 |       NAME    ENGINE        STATE    ENDPOINT            CONNS   MEM   CPU   NOTE
 | Modules
-|   ·   cache   valkey 9      asleep   its module's port   -       -     -
-|   ·   db      postgres 17   asleep   its module's port   -       -     -
+|   ·   cache   viewdb 9      asleep   its module's port   -       -     -
+|   ·   db      recorddb 17   asleep   its module's port   -       -     -
 stderr:
 | no display here; showing the status table instead
 
@@ -22,5 +22,5 @@ stdout:
 | 
 |       NAME    ENGINE        STATE    ENDPOINT            CONNS   MEM   CPU   NOTE
 | Modules
-|   ·   cache   valkey 9      asleep   its module's port   -       -     -
-|   ·   db      postgres 17   asleep   its module's port   -       -     -
+|   ·   cache   viewdb 9      asleep   its module's port   -       -     -
+|   ·   db      recorddb 17   asleep   its module's port   -       -     -

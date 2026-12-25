@@ -2,7 +2,7 @@
 # not an identifier (audit findings 1 and 8).
 @ registry
 @ no-json
-@ file project/base.hcl stack = "shop"\nmodule postgres "db" { version = 17 }\n
+@ file project/base.hcl stack = "shop"\nmodule kafka "events" { version = 4 }\n
 
 $ doze -c . add postgres
 exit 1

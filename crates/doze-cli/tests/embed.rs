@@ -53,11 +53,11 @@ impl Drop for Dir {
 #[cfg(unix)]
 fn fetch(dir: &std::path::Path) {
     use doze_fetch::child::{ChildDownloads, Request};
-    let mirror = dir.join("mirror/valkey");
+    let mirror = dir.join("mirror/viewdb");
     std::fs::create_dir_all(&mirror).unwrap();
     let junk = b"not an archive";
     let sha = doze_fetch::registry::signed::sha256_hex(junk);
-    std::fs::write(mirror.join("valkey-9.1.1.tar.gz"), junk).unwrap();
+    std::fs::write(mirror.join("viewdb-9.1.1.tar.gz"), junk).unwrap();
     let triple = format!(
         "{}-{}",
         std::env::consts::ARCH,
@@ -70,7 +70,7 @@ fn fetch(dir: &std::path::Path) {
     std::fs::write(
         mirror.join("index.yaml"),
         format!(
-            "engines:\n  valkey:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        {triple}:\n          url: valkey-9.1.1.tar.gz\n          sha256: {sha}\n"
+            "engines:\n  viewdb:\n    versions:\n      \"9\": 9.1.1\n    artifacts:\n      9.1.1:\n        {triple}:\n          url: viewdb-9.1.1.tar.gz\n          sha256: {sha}\n"
         ),
     )
     .unwrap();
@@ -95,7 +95,7 @@ fn fetch(dir: &std::path::Path) {
         .unwrap();
     let r = rt
         .block_on(child.ask(&Request::ResolveMajor {
-            engine: "valkey".into(),
+            engine: "viewdb".into(),
             major: "9".into(),
         }))
         .unwrap();

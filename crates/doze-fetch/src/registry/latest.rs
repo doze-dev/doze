@@ -6,7 +6,7 @@
 //! schema: 1
 //! version: 0.3.0
 //! news:
-//!   - valkey sleeps with a snapshot and wakes from it
+//!   - viewdb sleeps with a snapshot and wakes from it
 //! security: false
 //! signature: <base64 ed25519 over the hex SHA-256 of {"news":[…],"security":false,"version":"0.3.0"}>
 //! ```

@@ -45,7 +45,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, args: &Docs, notices: &mut Not
             ids::USAGE,
             format!("`{}` is not a module name", args.module),
         )
-        .fix("a module is named like valkey, or namespace/module"));
+        .fix("a module is named like kafka, or namespace/module"));
     };
     if args.web {
         let url = web_url(&src);

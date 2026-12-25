@@ -1,7 +1,7 @@
 # connect runs the module's own client on an instance (InstanceView.connect: program, arguments and variables with the
 # address and password filled in, fallbacks), woken first; the client is the engine build's own (path), else the
 # program on PATH, else a fallback. No module is named in the CLI. Its password goes in its variable, never argv.
-@ file project/doze.hcl module valkey "cache" { version = 9 }\nmodule postgres "db" { version = 17 }\nmodule meili "search" { version = 1 }\nmodule minio "files" { version = 1 }\napp "web" {\n  run  = "npm start"\n  port = 3000\n}\nmodule valkey "broken" { version = 9 }\n
+@ file project/doze.hcl module viewdb "cache" { version = 9 }\nmodule recorddb "db" { version = 17 }\nmodule meili "search" { version = 1 }\nmodule minio "files" { version = 1 }\napp "web" {\n  run  = "npm start"\n  port = 3000\n}\nmodule viewdb "broken" { version = 9 }\n
 @ daemon connect
 @ env PATH={sandbox}/bin
 @ exe bin/redis-cli

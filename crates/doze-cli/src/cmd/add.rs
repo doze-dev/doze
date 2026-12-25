@@ -256,8 +256,7 @@ fn refuse_near_miss(ctx: &Ctx<'_>, kind: &str, a: &Add) -> Result<(), Diagnostic
 }
 
 /// The ports the stack's blocks take on 127.0.0.1, each with the block that takes it. A module's block that names no
-/// port listens on its usual one: known for `same`, the module being added, and for one that is a well-known image's
-/// program.
+/// port listens on its usual one: known for `same`, the module being added.
 fn taken(config: &Config, same: Option<&Declared>) -> BTreeMap<u16, String> {
     let mut out = BTreeMap::new();
     for i in &config.instances {
@@ -267,9 +266,8 @@ fn taken(config: &Config, same: Option<&Declared>) -> BTreeMap<u16, String> {
         if i.kind() != doze_config::Kind::Module || i.port != 0 || config.defaults.names {
             continue;
         }
-        let usual = same.filter(|d| i.ty == d.module).map(|d| d.port);
-        if let Some(port) = usual.or_else(|| Some(recipes::recipe(&i.ty)?.port)) {
-            out.entry(port).or_insert_with(|| i.name.clone());
+        if let Some(d) = same.filter(|d| i.ty == d.module) {
+            out.entry(d.port).or_insert_with(|| i.name.clone());
         }
     }
     out
@@ -497,7 +495,7 @@ mod tests {
     /// A name is one across the stack, whatever the kind of the block that has it.
     #[test]
     fn a_name_any_block_has_is_taken() {
-        let src = "module postgres \"m\" {}\napp \"a\" {}\nservice \"s\" {}\ntask \"t\" {}\ncontainer \"valkey\" {}\n";
+        let src = "module kafka \"m\" {}\napp \"a\" {}\nservice \"s\" {}\ntask \"t\" {}\ncontainer \"valkey\" {}\n";
         let ed = Edit::open(src).unwrap_or_else(|_| panic!("the file reads"));
         for name in ["m", "a", "s", "t", "valkey"] {
             assert!(declared(&ed, name), "{name}");

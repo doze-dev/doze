@@ -1,11 +1,11 @@
 # --web opens the module's page on the registry site; no browser is the machine's problem.
 
-$ doze modules docs valkey --web
+$ doze modules docs viewdb --web
 exit 0
 stdout:
-| → opened https://doze-dev.com/registry/doze/valkey/ in your browser
+| → opened https://doze-dev.com/registry/doze/viewdb/ in your browser
 opened:
-| https://doze-dev.com/registry/doze/valkey/
+| https://doze-dev.com/registry/doze/viewdb/
 json exit 0
 json:
 | {
@@ -13,6 +13,6 @@ json:
 |   "command": "doze modules docs",
 |   "ok": true,
 |   "data": {
-|     "opened": "https://doze-dev.com/registry/doze/valkey/"
+|     "opened": "https://doze-dev.com/registry/doze/viewdb/"
 |   }
 | }
