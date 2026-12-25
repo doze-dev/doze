@@ -49,6 +49,16 @@ pub fn ensure(
     ))
 }
 
+/// Refused, as [`ensure`].
+pub fn provide(_socket: &Path, _want: &Want) -> Result<(), String> {
+    Err("containers run on macOS and Linux".into())
+}
+
+/// The same.
+pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
+    provide(socket, want).map(|()| false)
+}
+
 /// Not known: no engine answers here.
 pub(super) fn is_gone(_socket: &Path, _id: &str) -> bool {
     false

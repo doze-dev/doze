@@ -82,11 +82,29 @@ pub fn ensure(
             id: v.id.clone(),
         });
     }
-    if !has_image(&mut c, &want.image)? {
-        pull(&mut c, &want.image)?;
-    }
+    has_or_pulls(&mut c, &want.image)?;
     let (id, private_port) = super::create::create(&mut c, want, old, first, noted)?;
     Ok(Prepared { id, private_port })
+}
+
+fn has_or_pulls(c: &mut Client, image: &str) -> Result<(), String> {
+    if has_image(c, image)? {
+        return Ok(());
+    }
+    pull(c, image)
+}
+
+/// The image of `want` in the engine, pulled when it is missing. It holds nothing, and two at once are no harm.
+pub fn provide(socket: &Path, want: &Want) -> Result<(), String> {
+    has_or_pulls(&mut connect(socket)?, &want.image)
+}
+
+/// Whether [`ensure`] would have to pull the image: it is missing, and so is a container made from this block.
+pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
+    let mut c = connect(socket)?;
+    let there = inspect(&mut c, &want.container)?;
+    let made = there.is_some_and(|v| v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()));
+    Ok(!made && !has_image(&mut c, &want.image)?)
 }
 
 /// The container `id`, made from an older block, stopped and removed; its volumes stay.
