@@ -22,7 +22,6 @@
 // temporary folder. It needs a Mac or Linux with the engine set, about 2 GB of memory, and the network once.
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Engine } from "./shared-engine";
@@ -30,6 +29,7 @@ import { order, parse, random } from "./shared-model";
 import { IMAGES as OTHERS } from "./shared-images";
 import { ANALYTICS, ANY, IMAGE, IN_ORDER, scene, STEPS } from "./shared-steps";
 import { Signals } from "./shared-signals";
+import { freePorts } from "./shared-port";
 import { World } from "./shared-world";
 import { run, say } from "./sys";
 
@@ -44,25 +44,6 @@ const unknown = args.only.filter((s) => !STEPS[s]);
 if (unknown.length) {
   console.error(`shared-proof: no step ${unknown.join(", ")}; there are ${Object.keys(STEPS).join(", ")}`);
   process.exit(2);
-}
-
-/** `count` free ports, each still free with 1000 and with 2000 added (a project's own container and its second app have
- * those). None is one that a doze gives its services (20,000 to 32,000, `doze-engine/src/ports.rs`) or that macOS hands out
- * (from 49,152): somebody else here may be about to use it. */
-async function freePorts(count: number): Promise<number[]> {
-  const free = (port: number) =>
-    new Promise<boolean>((ok) => {
-      const s = createServer();
-      s.once("error", () => ok(false));
-      s.listen(port, "127.0.0.1", () => s.close(() => ok(true)));
-    });
-  const found: number[] = [];
-  while (found.length < count) {
-    const port = 33_000 + Math.floor(Math.random() * 12_000);
-    const near = found.some((p) => [0, 1000, 2000].includes(Math.abs(p - port)));
-    if (!near && (await free(port)) && (await free(port + 1000)) && (await free(port + 2000))) found.push(port);
-  }
-  return found;
 }
 
 // A daemon's socket path must fit, so the names are short and the path is the one with no link in it resolved

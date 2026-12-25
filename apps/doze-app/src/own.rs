@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// The app's own first words; every other doze command is the CLI's.
-const APP_WORDS: &[&str] = &["open", "shot", "bench", "fixture-serve"];
+const APP_WORDS: &[&str] = &["open", "shot", "bench", "fixture-serve", "said"];
 
 /// The CLI's flags for every command (doze-cli's `Global`) that the app's runners put before the command's word
 /// (`doze --json -y up --last`). The app's own flags (`--show`, `--menu-bar`, `--fixture`, `--synth`) are none of them.
@@ -170,6 +170,7 @@ mod tests {
             "shot",
             "bench",
             "fixture-serve",
+            "said",
             ".",
             "/Users/me/shop",
             "doze://shop",

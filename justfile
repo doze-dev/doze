@@ -139,6 +139,11 @@ netd-prefer-check *args:
 shared-proof *args:
     bun tools/machine-test/shared.ts {{ args }}
 
+# The app's screens say of shared containers what `doze containers` and `doze status` say: the app's own hub on real daemons
+# and a throwaway engine, compared after each act, with the times (tools/machine-test/shared-screens.ts). No window.
+shared-screens *args:
+    bun tools/machine-test/shared-screens.ts {{ args }}
+
 # macOS: how long a new /etc/resolver route takes to be used, per trigger (HUP, flush, rename, ...), on test domains of
 # its own: one sudo. --dry-run prints the root commands only (tools/route-diag).
 route-diag *args:
