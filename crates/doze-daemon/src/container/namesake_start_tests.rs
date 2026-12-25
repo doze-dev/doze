@@ -335,8 +335,9 @@ async fn the_daemons_end_does_not_stop_another_blocks_container() {
 #[test]
 fn a_shared_container_is_never_another_folders() {
     let s = Scratch::new("startshared");
-    project(&s, "other", DB, "shop");
+    project(&s, "other", DB, doze_projects::shared::NAME);
     started(&s, "other");
+    write_note(&s, "other");
     let mut p = (*project(&s, "here", DB, "shop")).clone();
     assert!(matches!(p.whose(), super::namesake::Whose::Theirs(_)));
     p.want.stack = doze_projects::shared::NAME.into();
