@@ -22,17 +22,21 @@ macOS sends no `.doze` lookup anywhere until it is told to, so names are set up 
 
 - **With doze**, `doze doctor` or the app sets this up.
 - **With the engine alone** (`brew install doze-dev/tap/doze-containers`), `dzc install` offers it: it says what it
-  changes and asks. Your Mac password is asked once in the terminal, then macOS asks in its own window whether to trust
-  the certificate. Say no and nothing is changed. `dzc doctor` offers it again whenever you like, and mends it.
+  changes, who asks for the password, and asks. Your Mac password is asked once in the terminal, then macOS asks in its
+  own window whether to trust the certificate. Say no and nothing is changed. If only the certificate cannot be trusted
+  (over ssh, macOS has no window to ask in), names are on over `http://` and `dzc doctor` tries the rest again. `dzc doctor` offers it again whenever you like, and mends it.
   The first plain `dzc` never asks; it says in one line how to turn names on. Nothing is asked in a script or a pipe.
 - **Both on one Mac** share one setup. Install doze later and it takes over the same helper; install `dzc` later and
-  nothing changes. A newer helper is never replaced by an older one.
-- **`dzc uninstall`** takes all of it away, unless doze or a running stack uses it: then it stays, and `dzc uninstall`
-  says so.
+  nothing changes. A newer helper is never replaced by an older one, and `dzc` leaves an older doze's helper to that doze:
+  update doze to update it.
+- **`dzc uninstall`** takes all of it away, unless something else uses it: doze, its AWS or Kafka program, a project, or a
+  doze that set the names up and is still installed. Then it stays, and `dzc uninstall` says who uses it.
 - **Without it**, containers work at their published ports. `dzc`, its live view and `dzc open` then show and use
   `localhost:PORT` in place of a name that would not answer. `dzc doctor` says why and what to do.
 
-Containers already running when names are turned on have theirs the next time they are listed. None is restarted.
+Containers already running when names are turned on have theirs the next time they are listed. None is restarted. An
+engine from before 26 December 2026 cannot give a running container a new address: `dzc` then shows it at `localhost`
+until it is started again.
 
 ## What you get
 
@@ -105,7 +109,8 @@ docs.orbstack.dev/docker/domains.
 - **Ports bound to the container's own loopback.** These are not reached. The same is true under Docker.
 - **Without a front door.** Port-less names need a doze program answering `http://` by name: the network helper, the
   Doze app, or a stack that is up. A helper from before version 9 does not, so there `web.containers.doze:<port>` is
-  shown until the app opens, a stack runs, or `doze doctor` or `dzc doctor` brings the helper up to date.
+  shown until the app opens, a stack runs, or the helper is brought up to date (`doze doctor`; `dzc doctor` where there
+  is no doze).
 - **Linux.** Containers have no `.doze` names there, with doze or with the engine alone: the names belong to one person,
   and the Linux engine is a system service. Published ports (`-p 8080:80`, then `localhost:8080`) work as they always
   do, and containers on one network reach each other by name. A doze stack's own names (`web.shop.doze`) work on Linux.

@@ -352,4 +352,13 @@ elevated Windows runners). Tests never touch the real zone: a private home with 
   - netd 9 has a front door of its own, on private ports at the gateway that its tunnel carries 80 and 443 to. It
     never binds the Mac's own port 80, so `-p 80:80` still works. It stands behind any doze program that holds the door.
   - `Here` (`Off`, `Ports`, `Fronted`) is whether names work here, read from files and the helper's record: nothing
-    is asked over the network and nothing is woken.
+    is asked over the network and nothing is woken. Whether one name has an address of its own is `Peek::at_localhost`.
+  - The door holds a bounded number of connections (`room.rs`: a quarter of the files the process may open, which the
+    job sets to 4096), so the resolver and the registry on the same thread always have files. Full, it lets idle
+    connections go and leaves new ones in the system's queue. A registry that cannot be read is never an empty one.
+  - A connection open through netd's door outlives a program taking port 80 (`door_conns.rs`): its packets go to netd
+    both ways until it ends. Keeping only the reverse port would not do, for the client's own packets would go to the
+    program.
+  - The job records who set the names up and with which program (`DOZE_NAMES_BY`, `DOZE_NAMES_PROGRAM`; not compared, so
+    changing hands costs no password), and `<home>/names-users/` each program that claimed a name. `dzc uninstall`
+    reads both. `dzc` leaves an older helper alone while a doze is used here (`NetdState::Left`).
