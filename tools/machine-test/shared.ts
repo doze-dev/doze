@@ -46,7 +46,9 @@ if (unknown.length) {
   process.exit(2);
 }
 
-/** `count` ports in a row of free ones, each still free with 1000 and with 2000 added (a project's own container and its second app have those). */
+/** `count` free ports, each still free with 1000 and with 2000 added (a project's own container and its second app have
+ * those). None is one that a doze gives its services (20,000 to 32,000, `doze-engine/src/ports.rs`) or that macOS hands out
+ * (from 49,152): somebody else here may be about to use it. */
 async function freePorts(count: number): Promise<number[]> {
   const free = (port: number) =>
     new Promise<boolean>((ok) => {
@@ -56,8 +58,9 @@ async function freePorts(count: number): Promise<number[]> {
     });
   const found: number[] = [];
   while (found.length < count) {
-    const port = 21_000 + Math.floor(Math.random() * 20_000);
-    if (!found.includes(port) && (await free(port)) && (await free(port + 1000)) && (await free(port + 2000))) found.push(port);
+    const port = 33_000 + Math.floor(Math.random() * 12_000);
+    const near = found.some((p) => [0, 1000, 2000].includes(Math.abs(p - port)));
+    if (!near && (await free(port)) && (await free(port + 1000)) && (await free(port + 2000))) found.push(port);
   }
   return found;
 }
@@ -123,10 +126,14 @@ async function main(a: Exclude<typeof args, string>): Promise<number> {
     signals = await Signals.build(work, [world.doze, world.old]);
     Object.assign(world.env, signals.env);
   }
-  const [pa, pb, pc] = (await freePorts(3)) as [number, number, number];
+  const [pa, pb, pc, pd, pe, pf] = (await freePorts(6)) as [number, number, number, number, number, number];
   world.add("alpha", pa, { shared: IMAGE.eighteen });
   world.add("beta", pb, { shared: IMAGE.eighteen });
   world.add("gamma", pc, { shared: IMAGE.eighteen, as: ANALYTICS });
+  // Up only for the steps that are about them.
+  world.add("bare", pd, { shared: IMAGE.eighteen, as: "unnamed", bare: true });
+  world.add("lone", pe, { own: pe + 1000, bare: true });
+  world.add("twin", pf, { shared: IMAGE.eighteen, as: "twins", twice: true });
   for (const [i, name] of names.entries()) {
     const step = STEPS[name];
     if (!step) continue;

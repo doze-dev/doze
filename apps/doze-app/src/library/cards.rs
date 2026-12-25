@@ -67,8 +67,10 @@ fn name(t: &Tokens, c: &Card) -> gpui::Div {
     div()
         .flex()
         .flex_col()
-        .flex_none()
-        .w(px(190.))
+        // Wide enough for `2 modules · 4 apps · 2 containers · 2 shared`; it gives way before the cells do.
+        .w(px(250.))
+        .min_w(px(190.))
+        .flex_shrink(1.)
         .gap(px(3.))
         .child(
             nowrap(div())
@@ -132,7 +134,7 @@ fn card(
                 .flex()
                 .flex_col()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(96.))
                 .gap(px(8.))
                 .child(cells(t, &c.cells))
                 .child(state),

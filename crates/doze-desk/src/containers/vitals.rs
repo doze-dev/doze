@@ -11,7 +11,7 @@
 use doze_containers_client::control::VmPhase;
 use doze_containers_view::format::{bytes, clock, seconds, took};
 use doze_containers_view::machine::{self, Seen};
-use doze_containers_view::{Invocation, Os, list, wake, who};
+use doze_containers_view::{Invocation, Os, wake, who};
 
 use super::home::dot;
 use super::state::{EngineState, Reach};
@@ -234,14 +234,15 @@ pub fn of(e: &EngineState, now_ms: u64) -> Vitals {
     }
 }
 
-/// `3 awake · 1 asleep · 1 stopped`: every container the engine holds, in the Containers tab's words, so the
-/// status line, the corner and the tab's head never disagree. Nothing when it holds none.
+/// `3 awake · 1 asleep · 1 stopped`: every container there is, in the Containers tab's words, so the status line,
+/// the corner and the tab's head never disagree. Nothing when there is none.
 #[must_use]
 pub fn counts(e: &EngineState) -> String {
-    if e.containers.is_empty() {
+    let census = super::Census::of(e);
+    if census.all == 0 {
         return String::new();
     }
-    list::counts(&e.containers).join(" · ")
+    census.counts().join(" · ")
 }
 
 #[cfg(test)]

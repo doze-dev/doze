@@ -6,15 +6,13 @@ use std::path::Path;
 pub const ARG: &str = "__container";
 
 /// The arguments after the program for container `name`.
-pub fn args(socket: &Path, name: &str, grace: u32) -> Vec<String> {
+pub fn args(socket: &Path, name: &str) -> Vec<String> {
     vec![
         ARG.into(),
         "--socket".into(),
         socket.to_string_lossy().into_owned(),
         "--container".into(),
         name.into(),
-        "--grace".into(),
-        grace.to_string(),
     ]
 }
 

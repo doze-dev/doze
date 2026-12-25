@@ -11,6 +11,7 @@
 pub mod about;
 pub mod adopt;
 mod ask;
+mod census;
 pub mod clean;
 pub mod doors;
 pub mod files;
@@ -41,6 +42,7 @@ pub mod vitals;
 pub mod why;
 
 pub use ask::{Ask, KEY};
+pub use census::{Census, Counted};
 /// The note that the engine was uninstalled on purpose (`doze containers uninstall`, `dzc uninstall`), read from its
 /// install record under a doze home: one file read. `None` on a fresh machine and once `install` (or Set up) ran.
 pub use doze_containers_client::uninstalled::{Uninstalled, read as uninstalled};

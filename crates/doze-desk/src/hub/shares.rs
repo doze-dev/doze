@@ -1,0 +1,78 @@
+//! The containers several stacks share. A daemon of doze's own runs them, and a person is never shown it as a stack:
+//! this is the one place that takes it out of the list ([`Hub::stacks`]), folds what it says into each stack that
+//! uses one of its containers, and hands it to the pages that show it (Containers, Home's memory and Recent).
+
+use super::{Hub, Inner, running_view};
+use crate::changed::{Batch, Parts};
+use crate::stack::lock;
+use crate::view::StackView;
+use doze_control::GoDuration;
+use doze_control::shared::{Owner, said};
+use doze_projects::StackKey;
+use std::sync::Arc;
+
+impl Inner {
+    /// Whether `key` is doze's own daemon for the shared containers, which no list of stacks has.
+    pub(super) fn is_hidden(&self, key: &StackKey) -> bool {
+        self.owner_key.as_ref() == Some(key)
+    }
+
+    /// That daemon as last seen; while it does not run, what the record has (`hub::keeper`), as one that does not.
+    pub(super) fn owner(&self) -> Option<StackView> {
+        match self.stacks.get(self.owner_key.as_ref()?) {
+            Some(s) => Some(running_view(s, &|k| self.acting.contains(k))),
+            None => self.owner_on_record(),
+        }
+    }
+}
+
+/// `view` with each container it shares said as the owner says it. `owner` is `None` while nobody
+/// knows its state: none is folded in, and it reads "restarting".
+pub(super) fn folded(mut view: StackView, owner: Option<&StackView>) -> StackView {
+    if view.instances.iter().all(|v| v.shared.is_empty()) {
+        return view;
+    }
+    let owner = owner.map(|o| Owner {
+        instances: &o.instances,
+        idle_timeout: GoDuration::from_std(o.idle_timeout),
+    });
+    view.instances = Arc::new(view.instances.iter().map(|v| said(v, owner)).collect());
+    view
+}
+
+impl Hub {
+    /// doze's own daemon for the shared containers, as a view of its containers, journal and meters; while it does
+    /// not run, of what the record has of them (`running` is false then). It is in no list of stacks.
+    #[must_use]
+    pub fn sharing(&self) -> Option<StackView> {
+        lock(&self.shared.inner).owner()
+    }
+
+    /// `batch`, with what changed in the shared containers said as a change of each stack that uses one too: its page
+    /// shows their state.
+    #[must_use]
+    pub fn spread(&self, batch: &Batch) -> Batch {
+        let mut out = batch.clone();
+        let inner = lock(&self.shared.inner);
+        let moved = inner
+            .owner_key
+            .as_ref()
+            .map(|k| batch.parts(k))
+            .unwrap_or_default();
+        // Its daemon coming or going is a change of its containers' state; a meters frame moves only their connections.
+        let state = Parts::INSTANCES | Parts::CONN | Parts::META;
+        let said = if moved.intersects(state) || batch.hub.contains(Parts::LIST) {
+            Parts::INSTANCES
+        } else if moved.contains(Parts::STATS) {
+            Parts::STATS
+        } else {
+            return out;
+        };
+        for (key, s) in &inner.stacks {
+            if s.with_state(|st| st.view.instances.iter().any(|v| !v.shared.is_empty())) {
+                *out.stacks.entry(key.clone()).or_default() |= said;
+            }
+        }
+        out
+    }
+}

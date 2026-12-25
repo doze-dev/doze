@@ -48,15 +48,14 @@ pub(super) fn window_from(
 ) -> (Source, Entity<Root>, &mut VisualTestContext) {
     boot(cx);
     src.hub.set_visible(true);
-    let key = src.first.clone().unwrap();
+    // A home where no stack is up has none to wait for.
+    let up = |key: &doze_desk::StackKey| src.hub.stack(key).is_some_and(|s| s.link.is_live());
     let start = Instant::now();
-    while !src.hub.stack(&key).is_some_and(|s| s.link.is_live())
-        || !src.hub.stacks().iter().any(|s| s.name == "acme")
-    {
+    while !src.first.as_ref().is_none_or(up) || !src.hub.stacks().iter().any(|s| s.name == "acme") {
         assert!(
             start.elapsed() < Duration::from_secs(10),
-            "{}: no stack",
-            key.dir().display()
+            "{:?}: no stack",
+            src.first
         );
         std::thread::sleep(Duration::from_millis(20));
     }

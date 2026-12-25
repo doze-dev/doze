@@ -37,6 +37,8 @@ pub struct Running {
     /// `2.3% CPU`: the stacks' and the app's (the engine's is not measured); empty until both are.
     pub cpu: String,
     pub parts: Vec<Part>,
+    /// `shared containers are counted once`, while a stack shares one.
+    pub note: String,
 }
 
 /// Asleep, ready on use.
@@ -49,6 +51,8 @@ pub struct Asleep {
     pub free: Option<String>,
     /// The tile in one line, while Needs you leads: `about 1.9 GB kept free`, else `sub`.
     pub line: String,
+    /// Where they sleep, while a shared container is among them: `5 in shop · shared valkey-9`.
+    pub at: String,
 }
 
 /// The full tile's sentence around the figure kept free: "About 1.9 GB stays free until something connects."
@@ -77,6 +81,8 @@ pub struct Containers {
     pub line: String,
     /// Where docker points, when it matters (`status::docker_matters`).
     pub docker: Option<DockerSaid>,
+    /// `1 shared by market and shop`.
+    pub shared: String,
 }
 
 /// The four.
@@ -103,7 +109,7 @@ fn stacks_cost(stacks: &[StackView]) -> Option<(u64, f64)> {
     for st in stacks.iter().filter(|s| s.running) {
         let snap = st.words();
         for (wire, i) in st.instances.iter().zip(&snap.instances) {
-            if i.kind == Kind::Task || !words::awake_now(i) {
+            if !i.counts() || !words::awake_now(i) {
                 continue;
             }
             if i.kind == Kind::Container {
@@ -201,6 +207,7 @@ pub fn asleep(stacks: &[StackView], e: &EngineState) -> Asleep {
             .map_or_else(|| sub.clone(), |f| format!("about {f} kept free")),
         sub,
         free,
+        at: String::new(),
     }
 }
 
@@ -255,7 +262,7 @@ pub fn containers(e: &EngineState, docker: Option<&DockerSaid>, now_ms: u64) -> 
             count: count.to_owned(),
             sub: sub.to_owned(),
             line: line.to_owned(),
-            docker: None,
+            ..Containers::default()
         };
     };
     let pill = machine::pill(v, now_ms).text;
@@ -280,7 +287,7 @@ pub fn containers(e: &EngineState, docker: Option<&DockerSaid>, now_ms: u64) -> 
         .filter(|_| v.vm != VmPhase::Awake)
         .map(|ms| format!("Wakes in {}.", took(std::time::Duration::from_millis(ms))));
     Containers {
-        count: e.containers.len().to_string(),
+        count: crate::containers::Census::of(e).all.to_string(),
         sub,
         line: [cost, wakes]
             .into_iter()
@@ -288,5 +295,6 @@ pub fn containers(e: &EngineState, docker: Option<&DockerSaid>, now_ms: u64) -> 
             .collect::<Vec<_>>()
             .join(" "),
         docker: docker.cloned(),
+        shared: String::new(),
     }
 }

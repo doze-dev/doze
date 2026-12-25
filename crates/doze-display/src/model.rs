@@ -247,6 +247,9 @@ pub struct Instance {
     pub shared: Option<String>,
     /// `waits_for`: the stacks a shared container whose data is new waits for: each stops the apps that used the old.
     pub waits_for: Vec<String>,
+    /// A shared container that cannot be here at all (its port is another program's, its settings cannot be read): it was
+    /// never started, so it has no log that says why; `last_error` does.
+    pub absent: bool,
 }
 
 /// Who holds a port a start could not listen on (`HeldByView`): this stack's own instance (`own`), another stack's

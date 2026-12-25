@@ -85,7 +85,7 @@ pub enum Cards {
 }
 
 /// A sentence's first letter as a capital.
-fn capital(s: &str) -> String {
+pub(crate) fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next()
         .map(|f| f.to_uppercase().chain(c).collect())

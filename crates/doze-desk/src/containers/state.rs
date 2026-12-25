@@ -46,6 +46,9 @@ pub struct EngineState {
     /// The containers whose doze stack turned them off (`doze off <block>`): the stack's daemon says so, the engine
     /// keeps them asleep and cannot tell. Filled as the hub reads it (`crate::Hub::engine`).
     pub stack_off: Vec<String>,
+    /// The containers stacks share, for the counts (`super::Census`): doze's daemon for them says how each is, and the
+    /// engine may not hold it. Filled as the hub reads it (`crate::Hub::engine`).
+    pub shared: Vec<super::Counted>,
     /// The engine's settings as last read (`crate::Hub::engine_settings`) or as its last change answered. The engine
     /// tells no event for them: `super::settings` says when they are read.
     pub settings: super::settings::Kept,

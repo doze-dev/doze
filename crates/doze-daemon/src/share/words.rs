@@ -49,7 +49,7 @@ pub(super) fn differs(name: &str, d: &ShareDiffers, me: &ShareProject) -> String
         settings: d.settings.clone(),
         unwritten: unwritten(&d.projects),
     };
-    format!("{}; {}", said.sentence(name), said.fix())
+    format!("{}; {}", said.sentence(name), said.fix(name, &me.name))
 }
 
 pub(super) fn not_a_user(project: &str, name: &str) -> String {
@@ -193,7 +193,7 @@ mod tests {
         };
         assert_eq!(
             differs("postgres-18", &d, &p("shop", "/s")),
-            "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\""
+            "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"shop-postgres-18\""
         );
         // Two of one name are told apart, and so is one that is called as the one that asks.
         let d = ShareDiffers {

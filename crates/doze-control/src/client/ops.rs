@@ -4,8 +4,8 @@
 use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
-    ActionView, Build, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResetView,
-    ResourceView, Response, Snapshot, Verb,
+    ActionView, Build, ChangeView, DiffersView, Error, InstanceView, LogFrame, LogQuery, Op,
+    Request, ResetView, ResourceView, Response, Snapshot, Verb,
 };
 
 /// The daemon of the shared containers and this doze do not know the same requests.
@@ -75,6 +75,13 @@ impl Connection {
     /// shared container.
     pub fn remove(&self, name: &str, wipe: bool) -> Result<String, Error> {
         self.call(Request::remove(name, wipe)).map(|r| r.result)
+    }
+
+    /// What applying the doze.hcl on disk would change, changing nothing (`plan`), and the shared containers it could
+    /// not have as it asks; an empty target is the whole stack.
+    pub fn plan(&self, target: &str) -> Result<(Vec<ChangeView>, Vec<DiffersView>), Error> {
+        self.call(Request::on(Op::Plan, target))
+            .map(|r| (r.changes, r.differs))
     }
 
     /// Deletes a shared container with its data (`remove` with `wipe`): of that data, what a person `agreed` to lose by

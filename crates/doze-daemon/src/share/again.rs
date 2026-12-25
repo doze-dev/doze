@@ -128,9 +128,8 @@ pub(crate) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> JoinSet<()> {
         return tasks;
     }
     let waiting = Arc::new(Waiting::default());
-    for share in d.inner.uses.values() {
-        let (d, share, waiting) = (d.clone(), share.clone(), waiting.clone());
-        tasks.spawn(super::renewed::keep_up(d, share, waiting));
+    for one in super::renewed::by_name(d.inner.uses.values()) {
+        tasks.spawn(super::renewed::keep_up(d.clone(), one, waiting.clone()));
     }
     let back = Arc::new(Notify::new());
     tasks.spawn({

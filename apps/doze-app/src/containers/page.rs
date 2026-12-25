@@ -100,14 +100,20 @@ fn crumbs(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gp
         )
 }
 
-fn tabs(t: &Tokens, on: PageTab, cx: &mut Context<ContainersView>) -> impl IntoElement {
+/// A page's tabs, `on` lit.
+pub(super) fn tab_strip(
+    t: &Tokens,
+    all: &[PageTab],
+    on: PageTab,
+    cx: &mut Context<ContainersView>,
+) -> gpui::Div {
     div()
         .flex()
         .flex_none()
         .gap(px(4.))
         .border_b_1()
         .border_color(t.line)
-        .children(PageTab::ALL.into_iter().map(|tab| {
+        .children(all.iter().map(|&tab| {
             let lit = tab == on;
             div()
                 .id(SharedString::from(format!("ct-tab-{}", tab.title())))
@@ -194,7 +200,7 @@ pub(super) fn page(
         PageTab::Logs => super::logs::tab(t, v, &name, cx),
         PageTab::Files => super::files::tab(t, v, cx),
         PageTab::Shell => super::shell::tab(t, v, p, cx),
-        PageTab::Inspect => inspect(t, v, &name),
+        PageTab::Inspect | PageTab::Activity => inspect(t, v, &name),
     };
     // On Logs, Files and Shell the page fills the height and keeps its head; the tab's card takes what is left.
     div()
@@ -212,6 +218,6 @@ pub(super) fn page(
                 .mt(px(-8.))
                 .flex_none(),
         )
-        .child(tabs(t, v.tab, cx))
+        .child(tab_strip(t, &PageTab::ALL, v.tab, cx))
         .child(body)
 }

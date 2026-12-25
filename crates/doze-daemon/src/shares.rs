@@ -21,6 +21,8 @@ pub enum Refusal {
         name: String,
         /// Which projects, and which settings: never a value.
         differs: ShareDiffers,
+        /// The project that asks.
+        stack: String,
     },
     /// It cannot be had now.
     NotAvailable { block: String, why: String },
@@ -31,7 +33,12 @@ impl Refusal {
     #[must_use]
     pub fn fix(&self) -> String {
         match self {
-            Refusal::Differs { differs, .. } => in_words(differs).fix(),
+            Refusal::Differs {
+                name,
+                differs,
+                stack,
+                ..
+            } => in_words(differs).fix(name, stack),
             Refusal::NotAvailable { .. } => String::new(),
         }
     }
@@ -44,6 +51,7 @@ impl fmt::Display for Refusal {
                 block,
                 name,
                 differs,
+                ..
             } => write!(f, "{block}: {}", in_words(differs).sentence(name)),
             Refusal::NotAvailable { block, why } => write!(f, "{block}: {why}"),
         }
@@ -120,6 +128,7 @@ fn refusal(block: String, ask: &ShareAsk, answer: Result<ShareAnswer, String>) -
             block,
             name: ask.name.clone(),
             differs,
+            stack: ask.project.name.clone(),
         }),
         Err(why) => Some(Refusal::NotAvailable { block, why }),
     }

@@ -83,12 +83,12 @@ export class Engine {
   }
 
   /** A request on its Docker socket. */
-  async ask(method: string, path: string): Promise<{ ok: boolean; text: string }> {
+  async ask(method: string, path: string): Promise<{ ok: boolean; status: number; text: string }> {
     try {
       const r = await fetch(`http://engine${path}`, { method, unix: this.docker });
-      return { ok: r.ok, text: await r.text() };
+      return { ok: r.ok, status: r.status, text: await r.text() };
     } catch (e) {
-      return { ok: false, text: String(e) };
+      return { ok: false, status: 0, text: String(e) };
     }
   }
 

@@ -33,6 +33,10 @@ impl Acts {
             );
             return;
         }
+        if self.hub.shared_key(key, name).is_some() {
+            self.shared_verb(name, verb, cx);
+            return;
+        }
         if name.is_empty() {
             // The whole stack ("Sleep everything in shop"): the daemon takes no target as every one, as Go's `Do`.
             self.run_verbs(key, verb, vec![String::new()], cx);
@@ -176,10 +180,7 @@ impl Acts {
             return;
         }
         self.busy.insert(key.clone(), action.busy());
-        let named = match &action {
-            StackAction::Up(names) => names.clone(),
-            _ => Vec::new(),
-        };
+        let named = action.chosen();
         self.begun
             .insert(key.clone(), (std::time::Instant::now(), named));
         // The daemon starts or exits under this action: its connection dropping is the action's own doing.
@@ -222,7 +223,8 @@ impl Acts {
                         if f.kept {
                             a.dismiss(under_way, cx);
                         }
-                        a.failed.insert(k, f);
+                        a.failed.insert(k.clone(), f.clone());
+                        a.ask_change(&k, &f, cx);
                         cx.notify();
                     }
                 }
@@ -307,7 +309,7 @@ impl Acts {
         }
         let Some(key) = &ask.key else { return };
         if d.stack {
-            if let Some(a) = StackAction::parse(&b.verb, &[]) {
+            if let Some(a) = StackAction::parse(&b.verb, &b.targets) {
                 self.run_stack(key, a, cx);
             }
         } else if d.action {

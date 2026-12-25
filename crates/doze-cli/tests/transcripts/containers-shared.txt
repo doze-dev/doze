@@ -221,25 +221,6 @@ json:
 |   }
 | }
 
-$ doze containers rm -v analytics -y
-exit 0
-stdout:
-|   ✓ analytics is deleted · a project that asks for it again gets a new, empty one
-json exit 2
-json:
-| {
-|   "schema": "doze/v1",
-|   "command": "doze containers rm",
-|   "ok": false,
-|   "error": {
-|     "code": "usage",
-|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
-|     "exit": 2,
-|     "id": "DZ0103",
-|     "fix": "use -o json"
-|   }
-| }
-
 $ doze containers off nginx
 exit 4
 stderr:
@@ -261,11 +242,11 @@ json:
 |   }
 | }
 
-$ doze containers sleep analytics nginx
+$ doze containers sleep postgres-18 nginx
 exit 2
 stderr:
 | error[DZ0101]: some of these containers are shared by projects, and some are not; nothing was done
-|   fix: doze containers sleep analytics, then the others by themselves
+|   fix: doze containers sleep postgres-18, then the others by themselves
 json exit 2
 json:
 | {

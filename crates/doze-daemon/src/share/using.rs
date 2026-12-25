@@ -119,7 +119,7 @@ impl Shares for Joins {
             }
             // The rest of the project starts all the same: it may have been stopped for this start.
             Ok(ShareAnswer::Differs(d, _)) => {
-                let why = differs_said(&shared.name, &d);
+                let why = differs_said(&shared.name, &d, who.stack);
                 (Answer::Nobody, shared.address(who.names), why)
             }
             Err(why) => (Answer::Nobody, shared.address(who.names), why),
@@ -140,10 +140,7 @@ impl Shares for Joins {
 /// Who asks for `shared`, and with which settings.
 fn asked_for(who: Who<'_>, shared: &SharedContainer) -> Result<ShareAsk, String> {
     Ok(ShareAsk {
-        project: ShareProject {
-            name: who.stack.to_owned(),
-            dir: who.dir.to_owned(),
-        },
+        project: super::project::of(who.stack, who.dir),
         name: shared.name.clone(),
         settings: serde_json::to_value(&shared.settings)
             .map_err(|_| format!("the settings of {} cannot be written down", shared.name))?,
@@ -162,9 +159,9 @@ pub(crate) fn in_words(d: &ShareDiffers) -> Differs {
 }
 
 /// The refusal and the ways out.
-fn differs_said(name: &str, d: &ShareDiffers) -> String {
+fn differs_said(name: &str, d: &ShareDiffers, stack: &str) -> String {
     let d = in_words(d);
-    format!("{}: {}", d.sentence(name), d.fix())
+    format!("{}: {}", d.sentence(name), d.fix(name, stack))
 }
 
 /// The shared containers where this stack was told they are, for a file read again while the stack runs.
@@ -350,11 +347,14 @@ impl Share {
     /// Asked for as at the start of the project's daemon.
     async fn joined(&self) -> Result<(), Refused> {
         let (hidden, ask) = (self.hidden.clone(), self.ask.clone());
+        let stack = ask.project.name.clone();
         let answer = apart(move || hidden.join(&ask)).await;
         match answer.map_err(Refused::Answered)? {
             ShareAnswer::Given(v) if v.address == self.address => Ok(()),
             ShareAnswer::Given(_) => Err(Refused::Answered(self.moved())),
-            ShareAnswer::Differs(d, _) => Err(Refused::Answered(differs_said(self.name(), &d))),
+            ShareAnswer::Differs(d, _) => {
+                Err(Refused::Answered(differs_said(self.name(), &d, &stack)))
+            }
         }
     }
 

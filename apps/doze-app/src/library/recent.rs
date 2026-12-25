@@ -25,40 +25,43 @@ pub(super) fn list(t: &Tokens, rows: &[Recent], none: &'static str) -> impl Into
         );
     }
     for r in rows {
-        col = col.child(
-            div()
-                .flex()
-                .items_baseline()
-                .gap(px(10.))
-                .py(px(7.))
-                .border_t_1()
-                .border_color(t.line)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(46.))
-                        .mono_face()
-                        .text_size(px(ty::SM))
-                        .text_color(t.dim)
-                        .child(s(&r.at)),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(ink(t, r.tone))
-                        .child(s(&r.what)),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .text_color(t.dim)
-                        .child(s(&r.why)),
-                ),
-        );
+        col = col.child(line(t, r));
     }
     col
+}
+
+/// One event: when, what, why. A shared container's Activity draws them too.
+pub(crate) fn line(t: &Tokens, r: &Recent) -> gpui::Div {
+    div()
+        .flex()
+        .items_baseline()
+        .gap(px(10.))
+        .py(px(7.))
+        .border_t_1()
+        .border_color(t.line)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .child(
+            div()
+                .flex_none()
+                .w(px(46.))
+                .mono_face()
+                .text_size(px(ty::SM))
+                .text_color(t.dim)
+                .child(s(&r.at)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_color(ink(t, r.tone))
+                .child(s(&r.what)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_color(t.dim)
+                .child(s(&r.why)),
+        )
 }

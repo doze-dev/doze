@@ -15,6 +15,10 @@ use doze_daemon::shares::{self, Refusal};
 /// How a refusal leaves the stack.
 pub(crate) const UNTOUCHED: &str = "nothing was stopped or started";
 
+/// What changing one costs, whatever its settings: it is made again, on the volumes it has.
+const COSTS: &str =
+    "it is made again and keeps its volumes; what was written in it outside them is deleted";
+
 /// What was agreed to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Agreed {
@@ -66,6 +70,7 @@ pub(crate) fn agree(
     for r in &all {
         let _ = writeln!(ctx.err, "{r}.");
     }
+    let _ = writeln!(ctx.err, "To change it, {COSTS}.");
     let _ = write!(ctx.err, "{} [y/N] ", question(&all));
     let _ = ctx.err.flush();
     match ctx.host.ask() {
@@ -145,7 +150,7 @@ pub(crate) fn steps(
     for d in differing(cfg, &all).iter().rev() {
         let what = format!("change the shared container {}", d.name);
         let whom = names(&d.why.projects);
-        let how = format!("{}, for {whom} too", d.why.settings.join(", "));
+        let how = format!("{}, for {whom} too; {COSTS}", d.why.settings.join(", "));
         plan.step_first(&d.instance, Op::Do, what, how);
     }
     Ok(())
@@ -161,6 +166,7 @@ fn refused(cfg: &Config, refusals: &[Refusal], note: &str) -> Option<Diagnostic>
         d = d.note(
             "`doze up --change-shared` changes it for every project that uses it; -y does not",
         );
+        d = d.note(COSTS);
         d.more = Some(Box::new(More {
             differs,
             ..More::default()
@@ -186,6 +192,7 @@ fn differing(cfg: &Config, refusals: &[Refusal]) -> Vec<DiffersView> {
                 block,
                 name,
                 differs,
+                ..
             } => Some(DiffersView {
                 instance: instance(block),
                 name: name.clone(),

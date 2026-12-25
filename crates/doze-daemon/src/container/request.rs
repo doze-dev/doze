@@ -16,6 +16,8 @@ pub use doze_containers_proto::labels::BLOCK as BLOCK_LABEL;
 pub use doze_containers_proto::labels::STACK as STACK_LABEL;
 /// The label holding the fingerprint of what it was made from.
 pub const SPEC_LABEL: &str = "dev.doze.spec";
+/// The label naming the unnamed volumes a container took over from the one before it (`kept.rs`).
+pub(super) const KEPT_LABEL: &str = "dev.doze.kept";
 use doze_containers_proto::control::{READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe};
 /// The engine's label for trusting the doze root (doze-containers `engine/names.rs`).
 pub use doze_containers_proto::labels::CA as TRUST_LABEL;
@@ -162,10 +164,16 @@ impl Want {
         }
     }
 
-    /// The request to create it with, its port published on 127.0.0.1 at `private`.
-    pub fn request(&self, private: Option<u16>) -> ContainerRequest {
+    /// The request to create it with, its port published on 127.0.0.1 at `private`, with the unnamed volumes `kept` of the
+    /// one before it.
+    pub fn request(&self, private: Option<u16>, kept: &[Mount]) -> ContainerRequest {
         let mut r = self.request.clone();
         r.labels.insert(SPEC_LABEL.into(), self.fingerprint());
+        if !kept.is_empty() {
+            let names: Vec<&str> = super::kept::named(kept).collect();
+            r.labels.insert(KEPT_LABEL.into(), names.join(","));
+            r.mounts.extend(kept.iter().cloned());
+        }
         if let (Some(inside), Some(host)) = (self.port, private) {
             let carried = [
                 (self.protocol.tcp(), Protocol::Tcp),

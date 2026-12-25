@@ -213,13 +213,13 @@ export class World {
     }
   }
 
-  async read(m: Member, seconds = 90): Promise<{ rows: string[]; runs: number }> {
+  async read(m: Member, seconds = 90): Promise<{ rows: string[]; runs: number; seeds: number }> {
     const until = performance.now() + seconds * 1000;
     for (;;) {
       let why: string;
       try {
         const r = await fetch(`http://127.0.0.1:${m.port}/rows`, { signal: AbortSignal.timeout(60_000) });
-        if (r.ok) return (await r.json()) as { rows: string[]; runs: number };
+        if (r.ok) return (await r.json()) as { rows: string[]; runs: number; seeds: number };
         why = await r.text();
       } catch (e) {
         why = String(e);
@@ -234,8 +234,8 @@ export class World {
     const wrong: string[] = [];
     for (const m of this.members.values()) {
       if (!m.up) continue;
-      const { rows, runs } = await this.read(m);
-      wrong.push(...m.wrote.judge(rows, runs));
+      const { rows, runs, seeds } = await this.read(m);
+      wrong.push(...m.wrote.judge(rows, runs, seeds));
       await this.writes(m);
     }
     wrong.push(...this.early.splice(0), ...this.loops(), ...this.leaks());

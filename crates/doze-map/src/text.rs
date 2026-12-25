@@ -68,6 +68,22 @@ pub(crate) fn chip_w(s: &str) -> i64 {
     text_w(s, 6.4) + 14
 }
 
+/// The mark before the name on the chip of a container other stacks share, and the space after it.
+const MARK_W: i64 = 17;
+
+/// What a card's chip names; `marked`: a container other stacks share, whose chip carries the mark too.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Chip<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) marked: bool,
+}
+
+impl Chip<'_> {
+    fn width(&self) -> i64 {
+        chip_w(self.name) + if self.marked { MARK_W } else { 0 }
+    }
+}
+
 /// How wide a card must be for its name and badge: 214, or wider in steps of 36.
 pub(crate) fn card_width(name: &str, lang: Option<Lang>) -> i64 {
     // dot, gaps, memory, padding
@@ -83,7 +99,7 @@ pub(crate) fn card_width(name: &str, lang: Option<Lang>) -> i64 {
 }
 
 /// The chips that fit on a card `width` wide, in order, and how many did not.
-pub(crate) fn fit_chips<'a>(width: i64, fold: bool, uses: &[&'a str]) -> (Vec<&'a str>, u32) {
+pub(crate) fn fit_chips<'a>(width: i64, fold: bool, uses: &[Chip<'a>]) -> (Vec<&'a str>, u32) {
     let mut room = width - 26;
     if fold {
         room -= FOLD_W;
@@ -91,7 +107,7 @@ pub(crate) fn fit_chips<'a>(width: i64, fold: bool, uses: &[&'a str]) -> (Vec<&'
     let plus = chip_w("+9") + 5;
     let mut chips = Vec::new();
     for (i, s) in uses.iter().enumerate() {
-        let w = chip_w(s);
+        let w = s.width();
         // The last chip needs only its own room; one before it, room for a "+n" after it too.
         let fits = if i + 1 < uses.len() {
             w + plus <= room
@@ -102,7 +118,7 @@ pub(crate) fn fit_chips<'a>(width: i64, fold: bool, uses: &[&'a str]) -> (Vec<&'
             let more = u32::try_from(uses.len() - i).unwrap_or(u32::MAX);
             return (chips, more);
         }
-        chips.push(*s);
+        chips.push(s.name);
         room -= w + 5;
     }
     (chips, 0)

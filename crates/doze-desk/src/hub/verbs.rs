@@ -45,23 +45,8 @@ impl Hub {
     /// What a reset of the container block `name` would delete and leave. A refusal (its volume mounted elsewhere,
     /// the engine not answering) and a daemon whose reset would leave its volumes are errors: there is nothing to ask.
     pub fn reset_plan(&self, key: &StackKey, name: &str) -> Result<doze_display::Reset, Error> {
-        let plan = match self.live_client(key)?.dial()?.reset_plan(name) {
-            Ok(v) => v.words(),
-            Err(e) if e.to_string().contains("unknown op") => {
-                return Err(Error::NotDone(format!(
-                    "{name} was not reset: the stack's daemon is from an older doze, whose reset leaves a container's volumes; bring the stack down and up first"
-                )));
-            }
-            Err(e) => return Err(e.into()),
-        };
-        if plan.refused.is_empty() {
-            Ok(plan)
-        } else {
-            Err(Error::NotDone(format!(
-                "{name} cannot be reset now: {}",
-                plan.refused
-            )))
-        }
+        let plan = self.live_client(key)?.dial()?.reset_plan(name);
+        resettable(name, plan.map_err(Error::from))
     }
 
     /// Resets `name`, of nothing but what was `agreed` to ([`Hub::reset_plan`]'s names, for a container), and says what
@@ -73,13 +58,17 @@ impl Hub {
         agreed: Option<Vec<String>>,
     ) -> Result<Option<String>, Error> {
         let did = self
-            .live_client(key)?
-            .with_timeout(Some(RESET_TIMEOUT))
+            .reset_client(key)?
             .dial()?
             .reset(name, agreed)
             .map_err(|e| unanswered(name, e))?;
         let home = doze_display::home();
         Ok(did.map(|v| format!("{name} {}", v.words().done(home.as_deref()))))
+    }
+
+    /// [`Hub::live_client`], with the time a reset takes.
+    pub(super) fn reset_client(&self, key: &StackKey) -> Result<Client, Error> {
+        Ok(self.live_client(key)?.with_timeout(Some(RESET_TIMEOUT)))
     }
 
     pub(super) fn live_client(&self, key: &StackKey) -> Result<Client, Error> {
@@ -89,6 +78,30 @@ impl Hub {
             return Err(Error::NotResponding);
         }
         Ok(s.client().clone().with_timeout(Some(VERB_TIMEOUT)))
+    }
+}
+
+/// What a daemon said a reset of `name` would do, when it can be done.
+pub(super) fn resettable(
+    name: &str,
+    plan: Result<doze_control::ResetView, Error>,
+) -> Result<doze_display::Reset, Error> {
+    let plan = match plan {
+        Ok(v) => v.words(),
+        Err(e) if e.to_string().contains("unknown op") => {
+            return Err(Error::NotDone(format!(
+                "{name} was not reset: the stack's daemon is from an older doze, whose reset leaves a container's volumes; bring the stack down and up first"
+            )));
+        }
+        Err(e) => return Err(e),
+    };
+    if plan.refused.is_empty() {
+        Ok(plan)
+    } else {
+        Err(Error::NotDone(format!(
+            "{name} cannot be reset now: {}",
+            plan.refused
+        )))
     }
 }
 

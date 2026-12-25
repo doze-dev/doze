@@ -2,9 +2,9 @@
 //! every layout mode.
 
 use crate::geom::Rect;
-use crate::input::Flow;
+use crate::input::{Flow, Kind};
 use crate::output::{Card, CardId, Role};
-use crate::text::{Lang, fit_chips};
+use crate::text::{Chip, Lang, fit_chips};
 
 /// The card for instance `v` at `rect`; `id` gives a placed instance's card.
 pub(crate) fn card(
@@ -36,7 +36,14 @@ pub(crate) fn card(
         c.uses = ids(f.users(v));
         return c;
     }
-    let uses: Vec<&str> = f.uses(v).iter().map(|&s| f.name(s)).collect();
+    let uses: Vec<Chip<'_>> = f
+        .uses(v)
+        .iter()
+        .map(|&s| Chip {
+            name: f.name(s),
+            marked: f.inst(s).is_some_and(|i| i.kind == Kind::SharedContainer),
+        })
+        .collect();
     c.fold = f.folds(v);
     // Whole pixels: the cast is exact for any card the layout makes.
     #[allow(clippy::cast_possible_truncation)]

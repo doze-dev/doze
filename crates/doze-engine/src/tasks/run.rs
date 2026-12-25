@@ -335,7 +335,7 @@ async fn decide(
     Ok(Some((svc, ts, why, hash)))
 }
 
-/// What the task needs whose data is not what it last ran against (`last`). What is known without waking anything decides
+/// What the task needs, itself or through other tasks, whose data is not what it last ran against (`last`). What is known without waking anything decides
 /// when it is what the task ran against; otherwise it is woken to be sure, so that a run is for data that is there.
 async fn new_data(
     e: &Engine,
@@ -344,19 +344,35 @@ async fn new_data(
 ) -> Result<Option<String>, String> {
     let then = last.map(|r| &r.data).cloned().unwrap_or_default();
     let mut now = BTreeMap::new();
-    for need in svc.needs.iter().filter(|n| n.when != When::Lazy) {
-        let Some(o) = e.outside(&need.name) else {
-            continue;
-        };
+    let stack = e.stack();
+    for (name, o) in stack.outside_of(svc) {
         let known = o.data().await.unwrap_or_default();
-        let data = if !known.is_empty() && then.get(&need.name) == Some(&known) {
+        let data = if !known.is_empty() && then.get(name) == Some(&known) {
             known
         } else {
             o.ready().await?.data
         };
-        now.insert(need.name.clone(), data);
+        now.insert(name.to_owned(), data);
     }
     Ok(super::other_data(&then, &now).map(str::to_owned))
+}
+
+/// Wakes what the task needs, and says which data it then has in front of it, of what it needs itself and of what it needs
+/// through other tasks.
+async fn data_in_front(
+    e: &Engine,
+    svc: &crate::stack::Service,
+    boot: u64,
+) -> Result<BTreeMap<String, String>, Error> {
+    let mut data = crate::boot::wake_needs(e, svc, boot).await?.data;
+    let stack = e.stack();
+    for (name, o) in stack.outside_of(svc) {
+        if !data.contains_key(name) {
+            let ready = o.ready().await.map_err(Error::Failed)?;
+            data.insert(name.to_owned(), ready.data);
+        }
+    }
+    Ok(data)
 }
 
 /// One run that has to happen.
@@ -381,11 +397,11 @@ impl Run<'_> {
     ) -> Result<Endpoint, Error> {
         // What was deleted before this run woke what it needs, it does not run against.
         self.e.inner.renewed.all().remove(self.name);
-        let needs = crate::boot::wake_needs(self.e, svc, self.boot);
+        let needs = data_in_front(self.e, svc, self.boot);
         match unless_cancelled(&mut cancel, needs).await {
             // Its wake is journalled: its end is too (Go's `fail` on a cancelled `bootDeps`).
             None => return Err(self.stopped("while what it needs was starting")),
-            Some(r) => self.data = r.map_err(|err| self.fail(err, 0))?.data,
+            Some(r) => self.data = r.map_err(|err| self.fail(err, 0))?,
         }
         let log = RunLog::begin(self.e.logs(), self.name).map_err(|err| {
             let msg = format!("opening the log for \"{}\": {err}", self.name);

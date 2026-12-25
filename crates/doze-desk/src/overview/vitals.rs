@@ -49,8 +49,16 @@ pub struct States {
     pub failed: usize,
     /// Tainted: its last sync did not finish.
     pub tainted: usize,
+    /// Containers it shares with other stacks: in none of the counts above.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shared: usize,
     /// `sleeps after 5:00 with nothing holding it`.
     pub sleeps: String,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// Connections open across the stack, and the tasks.
@@ -75,6 +83,7 @@ pub(crate) fn vitals(st: &StackView, snap: &words::Snapshot) -> Vitals4 {
             crashing: count(&snap.instances, words::Look::Crashing),
             failed: count(&snap.instances, words::Look::Failed),
             tainted: count(&snap.instances, words::Look::Tainted),
+            shared: t.shared,
             sleeps: String::new(),
         },
         conns: Conns {
@@ -86,7 +95,7 @@ pub(crate) fn vitals(st: &StackView, snap: &words::Snapshot) -> Vitals4 {
     let mut mem = Vec::new();
     let mut cpu = Vec::new();
     for (v, i) in st.instances.iter().zip(&snap.instances) {
-        if i.kind != words::Kind::Task && words::awake_now(i) {
+        if i.counts() && words::awake_now(i) {
             #[allow(clippy::cast_precision_loss)] // WHY: Go's float64(v.RAM)
             mem.push(words::Share {
                 name: &v.name,
@@ -177,7 +186,7 @@ fn cpu_meter(all: Vec<words::Share<'_>>) -> Meter {
 /// How many of the instances, tasks aside, read as `look`.
 pub(crate) fn count(ins: &[words::Instance], look: words::Look) -> usize {
     ins.iter()
-        .filter(|v| v.kind != words::Kind::Task && words::look(v) == look)
+        .filter(|v| v.counts() && words::look(v) == look)
         .count()
 }
 

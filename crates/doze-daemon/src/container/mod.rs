@@ -10,6 +10,8 @@
 //! its own (a connection to the published port wakes a sleeper, another client starts it) the daemon follows and
 //! takes up (`truth.rs`), and every sleep and off is checked in the engine afterwards.
 
+#[cfg(unix)]
+mod create;
 #[cfg(all(test, unix))]
 mod data_tests;
 #[cfg(unix)]
@@ -19,6 +21,10 @@ pub mod engine;
 pub mod engine;
 pub mod first_start;
 pub mod for_modules;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod kept;
+#[cfg(all(test, unix))]
+mod kept_tests;
 mod list;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod namesake;
@@ -116,13 +122,33 @@ pub async fn after_verb(
 /// The word the daemon runs a container's process with: `<this program> __container …`.
 pub const ARG: &str = run::ARG;
 
-/// How long a container is given to stop when its process is asked to (Docker's default).
-pub const STOP_GRACE_SECS: u32 = 10;
+/// How long `doze __container` is waited for once it is asked to stop. How long the container itself gets is its own
+/// (its image's, or ten seconds), kept by the engine, which kills it when that is over: this is only the end of the
+/// wait for an engine that does not answer, and so the most a plan may ask for (`doze_engine::exec::MAX_STOP_GRACE`).
+const STOP_WAIT_MS: u32 = 120_000;
 
 /// How long the engine may say nothing to one request of a reset. It answers each when it is done, so this is more than
 /// a container's stop, or the removal of a large volume in a VM that had to wake, takes; one that never answers must not
 /// hold the name, and every later reset of it, for good.
 const SAYS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// What this daemon knows of the volumes a block names, by name.
+#[derive(Debug, Default)]
+pub struct Volumes {
+    /// Those it made: empty until the container runs (`reset::never_ran`).
+    made: BTreeSet<String>,
+    /// Those that were deleted while the container was made, and are there again without a word on whose they are
+    /// (`create.rs`).
+    nobodys: BTreeSet<String>,
+}
+
+#[cfg(unix)]
+impl Volumes {
+    fn nobodys(&mut self, name: &str) {
+        self.made.remove(name);
+        self.nobodys.insert(name.to_owned());
+    }
+}
 
 /// Plans a `container` block: makes it ready if `up` has not yet, then one `doze __container` process.
 #[derive(Debug, Clone)]
@@ -144,8 +170,7 @@ pub struct ContainerPlanner {
     work: Arc<Mutex<()>>,
     /// What [`engine::ensure`] found or made, once it has. Held for a moment at a time.
     ready: Arc<Mutex<Option<engine::Prepared>>>,
-    /// The volumes this daemon made for it: empty until its container runs (`reset::never_ran`).
-    made: Arc<Mutex<BTreeSet<String>>>,
+    volumes: Arc<Mutex<Volumes>>,
     /// What its volumes were first filled with.
     first: first_start::FirstStart,
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
@@ -171,7 +196,7 @@ impl ContainerPlanner {
             program,
             work: Arc::default(),
             ready: Arc::default(),
-            made: Arc::default(),
+            volumes: Arc::default(),
             first: first_start::FirstStart::of(cfg, &i.name),
             seen: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
@@ -233,7 +258,7 @@ impl ContainerPlanner {
         if let Some(why) = self.blocked() {
             return Err(why);
         }
-        let p = engine::ensure(&self.socket, &self.want, &self.first, &self.made)?;
+        let p = engine::ensure(&self.socket, &self.want, &self.first, &self.volumes)?;
         *crate::lock(&self.ready) = Some(p.clone());
         Ok(p)
     }
@@ -276,15 +301,14 @@ impl ContainerPlanner {
         let process = Process {
             name: self.want.block.clone(),
             program: self.program.to_string_lossy().into_owned(),
-            args: run::args(&self.socket, &self.want.container, STOP_GRACE_SECS),
+            args: run::args(&self.socket, &self.want.container),
             env: Default::default(),
             dir: None,
             after: Vec::new(),
             ready: self.ready_check(p),
             hooks: Vec::new(),
             stop: Some(StopHow::Terminate),
-            // The container's own grace, and a little for the engine to answer.
-            stop_grace_ms: Some((STOP_GRACE_SECS + 5) * 1000),
+            stop_grace_ms: Some(STOP_WAIT_MS),
             notify: false,
         };
         Planned {

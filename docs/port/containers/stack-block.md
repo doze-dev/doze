@@ -288,6 +288,15 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   up). The app's Shell wakes a stack's asleep container through its stack and only then sends the exec; a container
   that goes to sleep under a shell ends it.
 - `doze down`: stops (the daemon's end); the container and its volumes stay.
+- A changed setting makes the container again, on the volumes it has. The old one goes only when the image is there and so
+  are the volumes. Its unnamed volumes (an image's `VOLUME` that the block names none for) are mounted in the new one at the
+  same paths, but for a path where the block mounts something itself now. They are written down first, in
+  `kept-volumes.json` beside the block's data, so a daemon killed between the two finds them (`container/kept.rs`). What was
+  written in the container outside its volumes goes.
+- A volume that somebody deletes in the moment before the container is created is made by the engine, with no word on whose
+  it is. doze looks once more before anything starts: it then removes that container, starts nothing, names the volume, and
+  deletes no volume, for it may be one that somebody put back by hand (`container/create.rs`). A daemon killed between the
+  create and that look leaves such a container to be used as it is.
 - `doze reset <n>` asks, then removes the container and the volumes the block owns, and the next wake makes them new.
   Owned is proven by labels, never by a name (doze labels each volume it makes with the stack and the block;
   `container/reset.rs` holds the table, tested row by row):
@@ -296,7 +305,7 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     volume of the container (an image's `VOLUME`) no other container mounts;
   - removed too, and said with why ("doze.hcl no longer names it"): a volume with both labels the block has stopped
     naming. It is the block's data, and would come back with its old rows when the name did;
-  - left, and said with why: a `mount` (a folder of this machine), a volume not made by doze, another stack's or
+  - left, and said with why: a `mount` (a folder of this machine), a volume that does not say that doze made it, another stack's or
     another block's, an unnamed one another container mounts, and one named like the block's that carries the stack
     alone and that doze.hcl names nowhere (its name is no proof);
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another
@@ -314,6 +323,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 - The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
   the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon
   without `resetplan` is an older doze whose reset leaves the volumes: it is not asked to reset a container.
+- With something left that the container writes to, its old data may be there still. The line after says "not emptied"
+  without a tick, and `--json` has the state `partly-reset`; `left` names what stayed.
 - The names listed go with the reset (`agreed`; `-y` sends those of the plan it has just read). A request with no list
   is an older client's, which showed a person none: refused for a container, with the words to update doze.
 - What was made and never ran is no one's data, and needs no yes: the block's container while the engine says it never

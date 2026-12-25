@@ -5,7 +5,9 @@
 use std::path::Path;
 use std::time::SystemTime;
 
+use super::stack::StackAction;
 use crate::overview::{ConfigError, config_error, on_file};
+use crate::shared::Differs;
 
 /// How many printed lines are kept.
 pub const LINES_KEPT: usize = 40;
@@ -21,6 +23,9 @@ pub struct Failure {
     pub problem: String,
     /// Set when it is a mistake in doze.hcl.
     pub config: Option<Box<ConfigError>>,
+    /// Set when it is refused because other stacks use a shared container with other settings: which, and what was
+    /// asked, which can be asked again with the change allowed.
+    pub differs: Option<Box<(Vec<Differs>, StackAction)>>,
     /// It was refused before anything was done: a stack that ran runs on.
     pub kept: bool,
 }
@@ -61,6 +66,21 @@ impl Failure {
                 "{name} has a mistake. Fix it in your editor, then try again; nothing was started."
             ),
             None => self.problem.clone(),
+        }
+    }
+}
+
+impl Failure {
+    /// `action` on `stack` refused for `differs`: the sentence says who uses each and what differs, and the ways out.
+    pub fn refused(self, differs: Vec<Differs>, stack: &str, action: &StackAction) -> Failure {
+        let said: Vec<String> = differs
+            .iter()
+            .map(|d| format!("{} · {}", d.refusal(), d.ways_out(stack)))
+            .collect();
+        Failure {
+            problem: said.join(" "),
+            differs: Some(Box::new((differs, action.clone()))),
+            ..self
         }
     }
 }

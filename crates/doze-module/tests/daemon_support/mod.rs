@@ -245,3 +245,15 @@ pub async fn serve_at(
     let s = s.expect("serving");
     Some((d, s, sock, front))
 }
+
+/// Copies a program that is then run. By a process of its own on Unix: a copy made here is open for writing in this process,
+/// and another test that starts a program at that moment hands that on to it, so that running the copy fails with "Text
+/// file busy" (Linux).
+pub fn copy_program(from: &str, to: &std::path::Path) {
+    if cfg!(unix) {
+        let done = std::process::Command::new("cp").arg(from).arg(to).status();
+        assert!(done.unwrap().success(), "cp {from} {}", to.display());
+    } else {
+        std::fs::copy(from, to).unwrap();
+    }
+}

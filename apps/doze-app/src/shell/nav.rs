@@ -85,6 +85,13 @@ pub(super) fn foot(hub: &doze_desk::Hub) -> String {
 impl Root {
     /// Shows `screen`: its page reads the hub, the other stops watching, the keys go to it.
     pub(crate) fn go(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        // A container its stack shares has one page, in Containers: every way to it leads there.
+        if let Screen::Instance(k, name) = &screen
+            && let Some(shared) = self.hub.shared_key(k, name)
+        {
+            self.show_containers("container", &shared, window, cx);
+            return;
+        }
         if let Some(k) = screen.key() {
             self.reopened_tab(&k.clone());
         }

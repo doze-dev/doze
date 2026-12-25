@@ -8,8 +8,8 @@
 use doze_containers_client::control::ContainerView;
 use doze_containers_view::container::Memory;
 pub use doze_containers_view::list::Status;
-use doze_containers_view::list::statuses;
 
+use super::census::Census;
 use super::state::EngineState;
 use super::tab::ListPage;
 use crate::overview::Row;
@@ -82,27 +82,28 @@ pub struct Chip {
 /// The status the list is narrowed to: `chosen`, while anything still counts under it; else none (All).
 #[must_use]
 pub fn effective(e: &EngineState, chosen: Option<Status>) -> Option<Status> {
-    chosen.filter(|s| statuses(&e.containers).iter().any(|(x, _)| x == s))
+    chosen.filter(|s| Census::of(e).statuses().iter().any(|(x, _)| x == s))
 }
 
 /// The list head's filters, All first; none while fewer than two statuses have anything (there is nothing to
 /// narrow).
 #[must_use]
 pub fn chips(e: &EngineState, chosen: Option<Status>) -> Vec<Chip> {
-    let counts = statuses(&e.containers);
+    let census = Census::of(e);
+    let counts = census.statuses();
     if counts.len() < 2 {
         return Vec::new();
     }
     let on = effective(e, chosen);
     std::iter::once(Chip {
         status: None,
-        label: format!("All {}", e.containers.len()),
+        label: format!("All {}", census.all),
         on: on.is_none(),
     })
-    .chain(counts.into_iter().map(|(s, n)| Chip {
-        status: Some(s),
+    .chain(counts.iter().map(|(s, n)| Chip {
+        status: Some(*s),
         label: format!("{} {n}", s.word()),
-        on: on == Some(s),
+        on: on == Some(*s),
     }))
     .collect()
 }

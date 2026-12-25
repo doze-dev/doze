@@ -1,0 +1,5 @@
+{"schema":"doze/v1","command":"doze status","ok":true,"data":{"daemon":{"running":false},"services":[
+{"name":"web","engine":"process","group":"app","state":"asleep","enabled":true,"address":"web.blog.doze:4321","run":"bun run dev","port":4321,"needs":["db"],"dependsOn":["db"]},
+{"name":"db","engine":"docker","group":"container","state":"asleep","enabled":true,"address":"analytics.shared.doze:5433"},
+{"name":"jobs","engine":"docker","group":"container","state":"asleep","enabled":true,"address":"rabbitmq-4.shared.doze:5672"}
+]}}

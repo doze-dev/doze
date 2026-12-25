@@ -124,16 +124,34 @@ pub struct Row {
     pub needs: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub run: String,
+    /// The image of a container other stacks use too: the row has the mark, and no switch, memory or count.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub shared: String,
     /// A container asked to start, stop or restart, until the engine says it has (`stopping…`): said in place of
     /// the state word (`containers::pending`).
     #[serde(skip_serializing_if = "str::is_empty")]
     pub doing: &'static str,
 }
 
+impl Row {
+    /// What its page in Containers is opened by, and its acts are asked of: a shared container's image, else its name.
+    #[must_use]
+    pub fn opens(&self) -> &str {
+        if self.shared.is_empty() {
+            &self.name
+        } else {
+            &self.shared
+        }
+    }
+}
+
 #[allow(clippy::trivially_copy_pass_by_ref)] // WHY: serde's skip_serializing_if passes a reference
 fn is_false(b: &bool) -> bool {
     !*b
 }
+
+/// What the group with the containers it shares says of itself, beside its title.
+const SOME_SHARED: &str = "shared ones serve other stacks too, so Sleep all leaves them; each sleeps when no stack is connected";
 
 /// The stack's overview at `now`.
 pub fn home(st: &StackView, now: SystemTime) -> Home {
@@ -163,11 +181,14 @@ pub fn home(st: &StackView, now: SystemTime) -> Home {
             if let Some(it) = crate::attention::stuck_waking(st, r.v, now) {
                 row.because = it.detail;
             }
-            if r.v.kind != words::Kind::Task {
+            if r.v.counts() {
                 h.total += 1;
                 h.awake += usize::from(row.awake);
             }
             grp.rows.push(row);
+        }
+        if grp.rows.iter().any(|r| !r.shared.is_empty()) {
+            grp.what = SOME_SHARED;
         }
         grp.count = grp.rows.len();
         if grp.count > 0 {
@@ -258,7 +279,7 @@ fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: Syste
         awake: words::awake_now(i),
         trouble: words::troubled(i),
         address,
-        copies: if url.is_empty() && !v.url_shown.is_empty() {
+        copies: if url.is_empty() && !v.url_shown.is_empty() && v.shared.is_empty() {
             v.url.clone()
         } else {
             String::new()
@@ -268,9 +289,14 @@ fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: Syste
         off: i.disabled && !i.paused,
         paused: i.paused,
         pinned: i.keep_awake,
+        shared: if v.shared.is_empty() {
+            String::new()
+        } else {
+            crate::shared::key(&v.shared)
+        },
         ..Row::default()
     };
-    if row.awake {
+    if i.shared.is_none() && row.awake {
         row.mem = words::mb(v.ram);
         row.cpu = format!("{:.1}", v.cpu);
         row.conns = words::connections(i).to_string();
@@ -314,6 +340,10 @@ fn because_tone(i: &words::Instance) -> &'static str {
 pub(crate) fn address_of(v: &InstanceView, i: &words::Instance) -> (String, String) {
     if v.kind == "task" {
         return (String::new(), String::new());
+    }
+    // Every stack's address of it, not this stack's connection string: that one is on its page.
+    if !v.shared.is_empty() {
+        return (v.address.clone(), String::new());
     }
     if !v.open_url.is_empty() {
         return (v.shown(&v.open_url).into_owned(), v.open_url.clone());

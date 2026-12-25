@@ -4,14 +4,19 @@
 mod acting;
 mod blocks;
 mod engine;
+mod keeper;
 mod machine;
 mod refresh;
+mod shared_acts;
+mod shares;
 mod verbs;
 mod watch;
 
 pub use blocks::{BlockAsk, FormOutcome};
 pub use engine::EngineSource;
+pub use keeper::{Asked, Keeper, Recorded};
 pub use machine::Spots;
+pub use shared_acts::Ahead;
 pub use verbs::VERB_TIMEOUT;
 pub use watch::{ConsoleWatch, GLANCE_EVERY, Watch};
 
@@ -52,6 +57,8 @@ pub struct Options {
     pub engine: EngineSource,
     /// The machine's files to watch ([`Spots`]): none for a test's or a fixture's hub.
     pub spots: Option<Spots>,
+    /// The shared containers while no daemon runs them ([`Keeper`]): none for a test's or a fixture's hub.
+    pub keeper: Option<Arc<dyn Keeper>>,
 }
 
 impl fmt::Debug for Options {
@@ -78,6 +85,7 @@ impl Options {
             policy: Policy::default(),
             engine: EngineSource::Off,
             spots: None,
+            keeper: None,
         }
     }
 }
@@ -133,6 +141,10 @@ struct Inner {
     hidden: bool,
     /// The stacks this app has an action in flight on ([`Hub::set_acting`]).
     acting: BTreeSet<StackKey>,
+    /// The key of doze's own daemon for the shared containers (`hub::shares`).
+    owner_key: Option<StackKey>,
+    /// What the record says of the shared containers while no daemon runs them (`hub::keeper`).
+    recorded: Option<Result<Recorded, String>>,
 }
 
 impl Hub {
@@ -232,19 +244,23 @@ impl Hub {
         }
     }
 
-    /// Every stack known, running ones first, each group by name (Go `Stacks`).
+    /// Every stack known, running ones first, each group by name (Go `Stacks`). Doze's own daemon for the shared
+    /// containers is not one ([`Hub::sharing`]).
     pub fn stacks(&self) -> Vec<StackView> {
         let inner = lock(&self.shared.inner);
         let acting = |k: &StackKey| inner.acting.contains(k);
+        let owner = inner.owner_for_stacks();
         let mut out: Vec<StackView> = inner
             .stacks
-            .values()
-            .map(|s| running_view(s, &acting))
+            .iter()
+            .filter(|(key, _)| !inner.is_hidden(key))
+            .map(|(_, s)| shares::folded(running_view(s, &acting), owner.as_ref()))
             .collect();
         out.extend(
             inner
                 .stopped
                 .iter()
+                .filter(|(key, _)| !inner.is_hidden(key))
                 .map(|(key, p)| stopped_view(key, p, acting(key))),
         );
         drop(inner);
@@ -262,7 +278,10 @@ impl Hub {
         let inner = lock(&self.shared.inner);
         let acting = |k: &StackKey| inner.acting.contains(k);
         if let Some(s) = inner.stacks.get(key) {
-            return Some(running_view(s, &acting));
+            return Some(shares::folded(
+                running_view(s, &acting),
+                inner.owner_for_stacks().as_ref(),
+            ));
         }
         inner
             .stopped

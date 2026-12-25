@@ -105,7 +105,11 @@ fn head(t: &Tokens, r: &Row, p: &Pane) -> impl IntoElement {
                 .items_center()
                 .gap(px(10.))
                 .child(row_dot(t, r))
-                .child(name),
+                .child(name)
+                .when(!r.shared.is_empty(), |d| {
+                    d.child(div().flex_1())
+                        .child(crate::shared_mark::pill(t, "pane"))
+                }),
         )
         .child(
             div()
@@ -132,9 +136,16 @@ fn run(t: &Tokens, r: &Row, p: &Pane, cx: &mut Context<OverviewView>) -> impl In
     let mut run = sec(t, "Run");
     if !p.run.is_empty() {
         run = run.child(
-            Kv::new("command", &p.run)
-                .copy(&p.run, copied::THE_COMMAND.into())
-                .el(t, cx),
+            Kv::new(
+                if r.shared.is_empty() {
+                    "command"
+                } else {
+                    "image"
+                },
+                &p.run,
+            )
+            .copy(&p.run, copied::THE_COMMAND.into())
+            .el(t, cx),
         );
     }
     if !p.up.is_empty() {
@@ -143,7 +154,16 @@ fn run(t: &Tokens, r: &Row, p: &Pane, cx: &mut Context<OverviewView>) -> impl In
     if p.pid > 0 {
         run = run.child(Kv::new("pid", &p.pid.to_string()).el(t, cx));
     }
-    if r.kind != "task" {
+    // No pin on a shared one: it is no one stack's to keep awake.
+    if !r.shared.is_empty() {
+        run = run.child(
+            Kv {
+                wrap: true,
+                ..Kv::new("sleeps", &p.sleeps)
+            }
+            .el(t, cx),
+        );
+    } else if r.kind != "task" {
         let sleeps = if r.pinned {
             "never: pinned awake".to_owned()
         } else {
@@ -220,7 +240,7 @@ fn acts(t: &Tokens, r: &Row, cx: &mut Context<OverviewView>) -> impl IntoElement
             Btn::Plain,
             Some(open(cx, &r.name, Some(doze_display::TAB_LOGS))),
         ))
-        .when(r.kind != "task", |d| {
+        .when(r.kind != "task" && r.shared.is_empty(), |d| {
             d.child(btn(
                 t,
                 "pane-restart",

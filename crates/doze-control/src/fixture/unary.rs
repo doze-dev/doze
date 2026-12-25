@@ -32,6 +32,7 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
                         .filter(|c| req.db.is_empty() || c.instance == req.db)
                         .cloned()
                         .collect(),
+                    differs: s.differs.clone(),
                     ..Response::default()
                 },
             )
@@ -147,12 +148,16 @@ fn outcome(fail: Option<&Fail>, ok: Response) -> Response {
 fn change(state: &State, op: Op, target: &str) {
     let instances = {
         let mut s = lock(&state.script);
+        if op == Op::Remove {
+            s.status.instances.retain(|i| i.name != target);
+        }
         let mine = s.status.instances.iter_mut().filter(|i| i.name == target);
         let apply: fn(&mut InstanceView) = match op {
             Op::Pin | Op::KeepAwake => |i| i.keep_awake = !i.keep_awake,
             Op::Sleep | Op::Down => |i| {
                 if !i.disabled {
                     (i.state, i.ram, i.cpu, i.conns) = ("reaped".into(), 0, 0.0, 0);
+                    i.holders.retain(|h| h.kind != "connection");
                 }
             },
             Op::Wake | Op::Boot => |i| {
@@ -168,11 +173,17 @@ fn change(state: &State, op: Op, target: &str) {
                 i.disabled = false;
                 i.state = "reaped".into();
             },
+            Op::Remove => |_| {},
             _ => return,
         };
         mine.for_each(apply);
         s.status.instances.clone()
     };
+    tell(state, instances);
+}
+
+/// Tells held subscribers what the instances are now, whole.
+fn tell(state: &State, instances: Vec<InstanceView>) {
     state.push(&Frame {
         topic: Topic::Instances.as_str().into(),
         snapshot: true,

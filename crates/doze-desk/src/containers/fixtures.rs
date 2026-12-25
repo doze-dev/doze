@@ -15,7 +15,9 @@ pub mod long_log;
 pub mod why;
 pub use log::log;
 pub mod settings;
+mod shared;
 pub mod stack;
+pub use shared::shared;
 
 /// The fixtures' "now": 11 October 2026, 14:04:40 UTC, the moment the app's fixture clock starts from, so a shot
 /// reads `up 41m` as a test does.
@@ -354,6 +356,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "day" => Some(day()),
         "evening" => Some(evening()),
         "broken" => Some(broken()),
+        "shared" => Some(shared()),
         "day-one" => Some(day_one()),
         "exited" => Some(stopped()),
         "why" => Some(why::why()),

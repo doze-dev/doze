@@ -8,9 +8,9 @@
 //! For the same reason the names a person agreed to lose are kept until a reset is done: an unnamed volume is one of the
 //! block's only while its container is there, and doze makes that again by itself when the block changes.
 
+use super::ContainerPlanner;
 use super::engine::{all_volumes, connect_within, inspect, said};
 use super::reset::{Found, Has, NotReset, Refusal, never_ran, sort, sort_owed};
-use super::{ContainerPlanner, STOP_GRACE_SECS};
 use crate::reset_note::Owed;
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
@@ -41,6 +41,9 @@ impl ContainerPlanner {
         let mut owed = owed.clone();
         owed.volumes
             .extend(crate::lock(&self.agreed).iter().cloned());
+        // Those of a container that went, whose next one is not made yet.
+        owed.volumes
+            .extend(super::kept::names(self.first.folder())?);
         let mut c = connect_within(&self.socket, self.says_within)?;
         let making = self.prepared().is_none();
         let its = &self.want.container;
@@ -48,7 +51,7 @@ impl ContainerPlanner {
         let has = has(&mut c, [its].into_iter().chain(named))?;
         match sort(&self.want, &has, &owed) {
             Ok(mut found) => {
-                found.fresh = never_ran(&self.want, &has, &crate::lock(&self.made), making);
+                found.fresh = never_ran(&self.want, &has, &crate::lock(&self.volumes).made, making);
                 Ok((c, found))
             }
             Err(refusal) => Err(refused(&mut c, &refusal)),
@@ -89,7 +92,7 @@ impl ContainerPlanner {
         let (mut c, found) = self.look(owed, shared).map_err(NotReset::before)?;
         begin(&found).map_err(NotReset::before)?;
         *crate::lock(&self.ready) = None;
-        crate::lock(&self.made).clear();
+        crate::lock(&self.volumes).made.clear();
         delete(&mut c, &found).map_err(NotReset::midway)?;
         self.heard(super::truth::Seen::Gone);
         crate::lock(&self.agreed).clear();
@@ -115,7 +118,7 @@ fn delete(c: &mut Client, found: &Found) -> Result<(), String> {
         // Stopped first, so a database closes its files and nothing writes while it goes.
         let stop = Op::ContainerStop {
             container: id.clone(),
-            grace_secs: Some(STOP_GRACE_SECS),
+            grace_secs: None,
         };
         unless_gone(c, stop, &format!("stopping {name}"), "")?;
         // Its unnamed volumes are not left to the engine: it would take one that another container mounts by name.

@@ -147,10 +147,7 @@ fn file(run: &RunDir) -> PathBuf {
 }
 
 fn project(cfg: &Config) -> ShareProject {
-    ShareProject {
-        name: cfg.stack(),
-        dir: cfg.dir.clone(),
-    }
+    super::project::of(&cfg.stack(), &cfg.dir)
 }
 
 /// The names of the shared containers that `cfg` uses.

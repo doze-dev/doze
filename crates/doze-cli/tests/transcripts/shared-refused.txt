@@ -12,7 +12,7 @@ stdout:
 | Apps
 |   ●   api    app           awake     127.0.0.1:8080   -       40M   -
 | Containers
-|   ✗   db     postgres:18   refused   -                -       -     -     market uses the shared container "postgres-18" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = "analytics"
+|   ✗   db     postgres:18   refused   -                -       -     -     market uses the shared container "postgres-18" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = "shop-postgres-18"
 | 
 | 1 awake · 40M resident · connect to any endpoint to wake it
 json exit 0
@@ -72,7 +72,7 @@ json:
 |           "engine": "containers",
 |           "idle_since": "0001-01-01T00:00:00Z",
 |           "kind": "container",
-|           "last_error": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+|           "last_error": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"shop-postgres-18\"",
 |           "name": "db",
 |           "next_restart": "0001-01-01T00:00:00Z",
 |           "pid": 0,
@@ -96,7 +96,7 @@ $ doze why db
 exit 0
 stdout:
 | db is refused
-|   market uses the shared container "postgres-18" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = "analytics"
+|   market uses the shared container "postgres-18" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = "shop-postgres-18"
 |   no restarts
 |   the journal has nothing about it yet
 json exit 0
@@ -106,7 +106,7 @@ json:
 |   "command": "doze why",
 |   "ok": true,
 |   "data": {
-|     "because": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+|     "because": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"shop-postgres-18\"",
 |     "events": [],
 |     "live": {
 |       "conns": 0,
@@ -114,7 +114,7 @@ json:
 |       "engine": "containers",
 |       "idle_since": "0001-01-01T00:00:00Z",
 |       "kind": "container",
-|       "last_error": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"analytics\"",
+|       "last_error": "market uses the shared container \"postgres-18\" with other settings: POSTGRES_PASSWORD differs; write the settings as market has them, or give this one a name of its own, as in shared_name = \"shop-postgres-18\"",
 |       "name": "db",
 |       "next_restart": "0001-01-01T00:00:00Z",
 |       "pid": 0,

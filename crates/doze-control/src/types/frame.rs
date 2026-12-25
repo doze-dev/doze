@@ -125,6 +125,10 @@ pub struct Response {
     /// The `plan` op's answer, in the order `apply` would make them (Rust daemon, additive).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<ChangeView>,
+    /// The `plan` op: the shared containers it asks for with other settings than they run with, while another stack
+    /// uses them (Rust daemon, additive).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub differs: Vec<super::differs::DiffersView>,
     /// The `lint` op: module types whose blocks could not be checked, and why (Rust daemon, additive).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unchecked: Vec<UncheckedView>,

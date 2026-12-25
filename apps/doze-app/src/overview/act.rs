@@ -159,6 +159,14 @@ impl OverviewView {
         else {
             return;
         };
+        if !r.shared.is_empty() {
+            // Refused in words, by the one place every verb goes through; nothing to say of a stack that is down.
+            if !r.down {
+                let v = if r.on { Verb::Sleep } else { Verb::Wake };
+                self.verb(name, v, cx);
+            }
+            return;
+        }
         if r.down {
             if r.kind != "task" && !r.off {
                 self.stack_act(StackAction::Up(vec![r.name.clone()]), cx);
@@ -221,6 +229,14 @@ impl OverviewView {
         let (_, f) = self.busy(cx);
         if f.is_some() && !self.home.running {
             self.stack_act(StackAction::UpLast, cx);
+        }
+    }
+
+    /// Asks again whether a shared container is changed for the others too, which the start was refused for.
+    fn change_shared(&mut self, cx: &mut Context<Self>) {
+        let (_, f) = self.busy(cx);
+        if let (Some(f), Some((a, k))) = (f, self.acts(cx)) {
+            a.update(cx, |a, cx| a.ask_change(&k, &f, cx));
         }
     }
 
@@ -368,6 +384,11 @@ fn failure_acts(
             Btn::Primary,
             Some(open),
         ));
+    }
+    if f.differs.is_some() {
+        let change = Box::new(cx.listener(|this, _, _, cx| this.change_shared(cx)));
+        let label = "Change it for all…";
+        acts = acts.child(btn(t, "fail-change", label, "", Btn::Plain, Some(change)));
     }
     if !v.home.running {
         let kind = if f.config.is_some() {

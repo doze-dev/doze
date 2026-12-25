@@ -338,3 +338,44 @@ async fn its_users_are_found_through_the_tasks() {
     assert_eq!(e.stack().users_of("db"), ["late", "api", "seed", "migrate"]);
     assert!(e.stack().users_of("site").is_empty());
 }
+
+/// `seed` reaches the database only through `migrate`, and `site` needs only `seed`: both tasks ran against that data, so
+/// both run again when it is new, in their order, and neither when it is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_behind_a_task_runs_again_when_the_data_is_new() {
+    for direct in [true, false] {
+        let d = Dir::new(if direct { "behindd" } else { "behindi" });
+        let db = Arc::new(Elsewhere::default());
+        db.has("one", "one");
+        let task = |n: &str| {
+            let f = d.file(n).to_string_lossy().into_owned();
+            Service::task(n, TaskSpec::new(run(&["append", &f]), d.path()))
+        };
+        let site = svc("site", listener(&d, 0)).needs("seed");
+        let site = if direct { site.needs("db") } else { site };
+        let e = Engine::builder("t", d.path())
+            .service(Service::outside("db", db.clone()))
+            .service(task("migrate").needs("db"))
+            .service(task("seed").needs("migrate"))
+            .service(site)
+            .build()
+            .unwrap();
+        let ran = || (lines(&d.file("migrate")), lines(&d.file("seed")));
+        for (data, want) in [
+            ("one", (1, 1)),
+            ("one", (1, 1)),
+            ("two", (2, 2)),
+            ("two", (2, 2)),
+        ] {
+            db.has(data, data);
+            e.wake("site", Cause::Command).await.unwrap();
+            assert_eq!(
+                ran(),
+                want,
+                "{data}, the app needs the database itself: {direct}"
+            );
+            e.stop("site", Cause::Command).await.unwrap();
+        }
+        e.shutdown().await;
+    }
+}

@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use doze_display::{self as words, Kind};
+use doze_display as words;
 
 use super::wakes::{Wake, because, took};
 use crate::attention::Attention;
@@ -24,12 +24,13 @@ fn plural(n: usize) -> &'static str {
 }
 
 /// `All quiet. 3 stacks up, 11 of 26 services awake.`
-fn calm(stacks: &[StackView]) -> String {
+/// The shared containers, `once` awake of all, are a service each however many stacks use them.
+fn calm(stacks: &[StackView], once: (usize, usize)) -> String {
     let n = stacks.len();
     let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
-    let (mut awake, mut all) = (0usize, 0usize);
+    let (mut awake, mut all) = once;
     for st in &up {
-        for i in st.words().instances.iter().filter(|i| i.kind != Kind::Task) {
+        for i in st.words().instances.iter().filter(|i| i.counts()) {
             all += 1;
             awake += usize::from(words::awake_now(i));
         }
@@ -79,7 +80,7 @@ fn sentences(parts: &[String]) -> String {
 #[must_use]
 pub(super) fn head(
     a: &Attention,
-    stacks: &[StackView],
+    (stacks, once): (&[StackView], (usize, usize)),
     last: Option<&Wake>,
     now: SystemTime,
 ) -> Head {
@@ -112,7 +113,7 @@ pub(super) fn head(
         line = format!("{line} {}", last_wake(w, now));
     }
     Head {
-        title: calm(stacks),
+        title: calm(stacks, once),
         line,
         needs: false,
     }

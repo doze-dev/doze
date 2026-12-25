@@ -2,7 +2,7 @@
 //! this project reaches it. Only the daemon that runs it knows, so the loader asks through [`Shares`], as it asks
 //! [`crate::Modules`] about a module. The shape pass asks nobody.
 
-use crate::shared_settings::SharedContainer;
+use crate::shared_settings::{SharedContainer, valid_name};
 
 /// The project that asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,19 +71,45 @@ impl Differs {
             .join("; ")
     }
 
-    /// Both ways out of it.
+    /// Both ways out of it, for the project `stack` that asks for `name`: the name it is given to write is its own,
+    /// never the one that clashes.
     #[must_use]
-    pub fn fix(&self) -> String {
-        if self.unwritten.len() == self.projects.len() {
-            return "`doze up --change-shared` gives it these settings, or give this one a name of its own, as in shared_name = \"analytics\"".to_owned();
+    pub fn fix(&self, name: &str, stack: &str) -> String {
+        let without = self.without_change(name, stack);
+        if self.nowhere_written() {
+            return format!("`doze up --change-shared` gives it these settings, or {without}");
         }
-        let theirs = match self.projects.as_slice() {
-            [one] => format!("as {one} has them"),
-            _ => "as they have them".to_owned(),
-        };
-        format!(
-            "write the settings {theirs}, or give this one a name of its own, as in shared_name = \"analytics\""
-        )
+        without
+    }
+
+    /// The ways out of it that leave the shared container as it is.
+    #[must_use]
+    pub fn without_change(&self, name: &str, stack: &str) -> String {
+        let own = format!(
+            "give this one a name of its own, as in shared_name = {:?}",
+            own_name(name, stack)
+        );
+        match self.projects.as_slice() {
+            _ if self.nowhere_written() => own,
+            [one] => format!("write the settings as {one} has them, or {own}"),
+            _ => format!("write the settings as they have them, or {own}"),
+        }
+    }
+
+    /// Whether none of those projects has a doze.hcl to look the settings up in.
+    fn nowhere_written(&self) -> bool {
+        self.unwritten.len() == self.projects.len()
+    }
+}
+
+/// A name for `stack`'s own container in place of the shared `name`: `shop-postgres-18`, or `<name>` when the two make
+/// none.
+fn own_name(name: &str, stack: &str) -> String {
+    let own = format!("{stack}-{name}").to_lowercase();
+    if valid_name(&own) {
+        own
+    } else {
+        "<name>".to_owned()
     }
 }
 

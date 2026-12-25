@@ -153,8 +153,8 @@ fn day_one_has_no_stack_only_steps_and_they_come_back_with_a_stack() {
 #[test]
 fn made_of_counts_kinds_and_leaves_tasks_out() {
     use words::Kind;
-    assert_eq!(made_of([Kind::Module, Kind::Task].iter()), "1 module");
-    assert_eq!(made_of([].iter()), "");
+    assert_eq!(made_of([Kind::Module, Kind::Task].iter(), 0), "1 module");
+    assert_eq!(made_of([].iter(), 0), "");
     // The storyboard's market: a stack's own containers are counted as such.
     let market = [
         Kind::Module,
@@ -164,7 +164,7 @@ fn made_of_counts_kinds_and_leaves_tasks_out() {
         Kind::Container,
     ];
     assert_eq!(
-        made_of(market.iter()),
+        made_of(market.iter(), 0),
         "1 module · 2 apps · 1 service · 1 container"
     );
 }
