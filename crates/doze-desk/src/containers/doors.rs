@@ -74,12 +74,14 @@ fn held(bytes: u64) -> String {
 
 /// `7 containers · 5 awake · 2 asleep`, or `none yet`.
 fn containers_line(e: &EngineState) -> String {
-    let n = e.containers.len();
+    let census = super::Census::of(e);
+    let n = census.all;
     if n == 0 {
         return "none yet".to_owned();
     }
     // The Containers tab's words, with no "0 awake": a door says what there is.
-    let parts: Vec<String> = doze_containers_view::list::counts(&e.containers)
+    let parts: Vec<String> = census
+        .counts()
         .into_iter()
         .filter(|p| !p.starts_with("0 "))
         .collect();

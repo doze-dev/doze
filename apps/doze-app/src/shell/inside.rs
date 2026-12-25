@@ -71,6 +71,13 @@ impl Root {
     ) {
         if let (Some(tab), Some(Inside::Instance(v))) = (tab, &self.inside) {
             v.update(cx, |v, cx| v.set_tab(tab, window, cx));
+        } else if tab == Some(doze_display::TAB_LOGS) && self.screen == Screen::Containers {
+            // A shared container's page is in Containers (`shell::nav`), and has a Logs tab of its own.
+            self.containers.update(cx, |c, cx| {
+                if c.open.as_deref().is_some_and(doze_desk::shared::is_key) {
+                    c.set_tab(crate::containers::PageTab::Logs, cx);
+                }
+            });
         }
     }
 

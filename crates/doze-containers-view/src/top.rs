@@ -5,12 +5,13 @@
 //! `stats` stream, how often a container was woken and by what. A narrow window drops columns in one fixed order
 //! ([`shape`]) and never wraps.
 
+use crate::Container;
 use crate::format::{bytes, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::{Line, middle};
 use crate::{disk, engine, list, wake};
 use doze_containers_proto::control::{
-    ContainerPhase, ContainerStatsView, ContainerView, DiskView, EngineView, VmPhase, WakeView,
+    ContainerPhase, ContainerStatsView, DiskView, EngineView, VmPhase, WakeView,
 };
 use doze_display::Tone;
 
@@ -72,8 +73,8 @@ pub fn clock(ms: u64) -> String {
 #[must_use]
 pub fn header(
     v: &EngineView,
-    woke: Option<(&WakeView, Option<&ContainerView>)>,
-    containers: &[ContainerView],
+    woke: Option<(&WakeView, Option<&Container>)>,
+    containers: &[Container],
     inv: &Invocation,
     (now_ms, turning_ms): (u64, u64),
 ) -> Line {
@@ -130,13 +131,14 @@ pub fn header(
 pub fn woke_line(
     v: &EngineView,
     w: &WakeView,
-    woken: Option<&ContainerView>,
-    containers: &[ContainerView],
+    woken: Option<&Container>,
+    containers: &[Container],
     inv: &Invocation,
 ) -> Line {
-    let own = woken.map(|c| ContainerView {
-        last_wake: Some(w.clone()),
-        ..c.clone()
+    let own = woken.map(|c| {
+        let mut c = c.clone();
+        c.last_wake = Some(w.clone());
+        c
     });
     let shown = match &own {
         Some(c) => wake::latest(
@@ -174,7 +176,7 @@ pub fn not_answering(why: &str, inv: &Invocation) -> (Line, Line) {
 /// asleep, how long a wake takes; awake with nothing running, when it sleeps; otherwise memory and disk.
 #[must_use]
 pub fn summary(
-    containers: &[ContainerView],
+    containers: &[Container],
     stats: &[ContainerStatsView],
     engine: Option<&EngineView>,
     disk: Option<&DiskView>,
@@ -257,7 +259,7 @@ fn key(key: &'static str, does: impl Into<String>) -> Key {
 #[must_use]
 pub fn legend(
     engine: Option<&EngineView>,
-    selected: Option<&ContainerView>,
+    selected: Option<&Container>,
     answering: bool,
     exited: usize,
     fronted: bool,
@@ -328,7 +330,7 @@ pub fn legend(
 /// What `s` does for `c` under an engine in state `vm`: [`crate::shell::key`], but a sleeper has no shell while the
 /// engine could not wake.
 #[must_use]
-pub fn shell_key(c: &ContainerView, vm: Option<VmPhase>) -> Option<String> {
+pub fn shell_key(c: &Container, vm: Option<VmPhase>) -> Option<String> {
     let cannot = c.phase == ContainerPhase::Asleep && vm == Some(VmPhase::Failed);
     crate::shell::key(c).filter(|_| !cannot)
 }
@@ -341,7 +343,7 @@ const NAMED: usize = 28;
 pub const LEGEND_GIVES_UP: [&str; 6] = ["c", "R", "/", ":", "z", "d"];
 
 /// Whether `c` holds memory now: what a sleep would give back.
-fn awake(c: &ContainerView) -> bool {
+fn awake(c: &Container) -> bool {
     matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing)
 }
 

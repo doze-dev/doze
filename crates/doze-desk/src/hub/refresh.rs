@@ -19,15 +19,22 @@ impl Hub {
         let records = doze_projects::list(&home);
         let seen: BTreeSet<StackKey> = running.iter().map(|r| r.key.clone()).collect();
         let mut changes = Vec::new();
-        let mut list = false;
+        let mut list = self.read_record(seen.contains(&doze_projects::shared::key(&home)));
         let mut inner = lock(&self.shared.inner);
+        inner.owner_key = Some(doze_projects::shared::key(&home));
+        inner.forget_gone();
         for r in running {
             // Another pid on the socket is a new daemon (a restart quicker than a look): it is followed afresh, so
-            // its connection starts at Connecting, not at the last one's Down.
-            let replaced = inner
-                .stacks
-                .get(&r.key)
-                .is_some_and(|s| matches!((s.pid, r.pid), (Some(a), Some(b)) if a != b));
+            // its connection starts at Connecting, not at the last one's Down. Not when its follower has found the new one
+            // by itself: that would throw away what it says, and every row would read "restarting" once more.
+            let replaced = inner.stacks.get_mut(&r.key).is_some_and(|s| {
+                let found = s.with_state(|st| std::mem::take(&mut st.back)) && s.is_live();
+                let other = matches!((s.pid, r.pid), (Some(a), Some(b)) if a != b);
+                if other && found {
+                    s.pid = r.pid;
+                }
+                other && !found
+            });
             if replaced || !inner.stacks.contains_key(&r.key) {
                 let mut stack = self.spawn(&inner, &r.key, &r.socket);
                 stack.pid = r.pid;

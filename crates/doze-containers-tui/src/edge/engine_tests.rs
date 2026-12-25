@@ -1,11 +1,19 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 
+/// The way to a stack's daemon that does `ask`.
+fn asks(ask: Arc<super::super::Ask>) -> Stacks {
+    Stacks {
+        ask,
+        tell: Arc::new(|_| {}),
+    }
+}
+
 /// What a stack's daemon is asked for one request of a key.
 fn asked(verb: StackVerb) -> Vec<StackVerb> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let to = Arc::clone(&seen);
-    let stacks = Stacks(Arc::new(move |ask: &Routed| {
+    let stacks = asks(Arc::new(move |ask: &Routed| {
         to.lock().unwrap().push(ask.verb);
         Ok(())
     }));
@@ -24,7 +32,7 @@ fn a_stacks_restart_is_its_off_then_on_and_a_refused_off_is_not_turned_on() {
     for refuse in [false, true] {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let to = Arc::clone(&seen);
-        let stacks = Stacks(Arc::new(move |ask: &Routed| {
+        let stacks = asks(Arc::new(move |ask: &Routed| {
             to.lock().unwrap().push(ask.verb);
             if refuse { Err("no".into()) } else { Ok(()) }
         }));

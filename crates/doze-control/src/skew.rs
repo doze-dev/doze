@@ -96,6 +96,12 @@ pub fn is_older(other: Option<&Build>, own: &Build) -> bool {
     }
 }
 
+/// Whether `own` is to take the place of a running `other`: it is newer, in one order for both, so that of two dozes at
+/// most one ever replaces the other.
+pub fn replaces(own: &Build, other: &Build) -> bool {
+    is_older(Some(other), own) && !is_older(Some(own), other)
+}
+
 /// The verdict on a stack's daemon, from what it said in its hello (`None` or an empty version: a daemon that
 /// predates saying it). `mine` names this side in the words ("the app's", "this doze's").
 pub fn daemon_skew(said: Option<&Build>, own: &Build, mine: &str) -> Option<Skew> {

@@ -20,6 +20,34 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
     let Some(op) = req.known_op() else {
         return failed(&format!("unknown op: {}", req.op), "");
     };
+    // A read changes nothing, and is answered also while the daemon ends.
+    if reads(op) || op == Op::ShareStop {
+        return act(d, op, req).await;
+    }
+    let Some(_inside) = d.inner.door.enter() else {
+        return failed(crate::share::LEAVING, fault::LEAVING);
+    };
+    let done = asked(d, op, req).await;
+    // It was told to stop meanwhile, and that is why, or may be: the next daemon says how it is.
+    if !done.ok && twice(op) && d.inner.door.is_shut() {
+        return failed(crate::share::LEAVING, fault::LEAVING);
+    }
+    done
+}
+
+async fn asked(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
+    if d.inner.host.is_some() && !req.db.is_empty() {
+        let mut done = match crate::share::of_its_own(d, op, req).await {
+            Some(done) => done,
+            None => act(d, op, req).await,
+        };
+        done.error = crate::share::in_its_words(&req.db, &done.error);
+        return done;
+    }
+    act(d, op, req).await
+}
+
+async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
     let done = match op {
         Op::Status => return status(d).await,
         Op::Logs => return logs(d, req).await,
@@ -50,6 +78,10 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
         Op::Children => return crate::blocks::children(d, req).await,
         Op::Add => return crate::live::add(d, &req.block).await,
         Op::Reread => return crate::reread::reread(d).await,
+        Op::ShareJoin | Op::ShareReady | Op::ShareKeep | Op::ShareQuiet => {
+            return crate::share::answer(d, op, req.share.as_ref()).await;
+        }
+        Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
         Op::Remove => return crate::live::remove(d, &req.db, req.wipe).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel => {
@@ -65,12 +97,50 @@ pub(crate) async fn answer(d: &Daemon, req: &doze_control::Request) -> Response 
     }
 }
 
+/// The ops that may be asked of the next daemon although this one began them: done twice they are as done once. What
+/// deletes or runs something is not one, and its failure is told as it is.
+fn twice(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Up
+            | Op::Boot
+            | Op::Wake
+            | Op::Down
+            | Op::Sleep
+            | Op::Restart
+            | Op::Off
+            | Op::On
+            | Op::ShareJoin
+            | Op::ShareReady
+            | Op::ShareKeep
+            | Op::ShareQuiet
+    )
+}
+
+/// The ops that change nothing.
+fn reads(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Status
+            | Op::Logs
+            | Op::Resources
+            | Op::Plan
+            | Op::Lint
+            | Op::Outputs
+            | Op::Value
+            | Op::Children
+            | Op::Subscribe
+            | Op::Events
+            | Op::Cancel
+    )
+}
+
 fn target(db: &str) -> Option<&str> {
     (!db.is_empty()).then_some(db)
 }
 
 /// Go's `fault` kind for an engine error; `failed` is left out on the wire.
-fn code(err: &Error) -> &'static str {
+pub(crate) fn code(err: &Error) -> &'static str {
     match err {
         Error::NotDeclared { .. } => fault::NOT_FOUND,
         Error::Timeout(_) => fault::TIMEOUT,
@@ -78,7 +148,7 @@ fn code(err: &Error) -> &'static str {
     }
 }
 
-fn failed(error: &str, code: &str) -> Response {
+pub(crate) fn failed(error: &str, code: &str) -> Response {
     Response {
         ok: false,
         error: error.into(),
@@ -88,8 +158,9 @@ fn failed(error: &str, code: &str) -> Response {
 }
 
 async fn status(d: &Daemon) -> Response {
+    d.look_at_names().await;
     let e = d.engine();
-    let mut views = view::snapshot(e, &d.labels(), &d.inner.containers, &d.around());
+    let mut views = view::snapshot(e, &d.labels(), &d.inner.containers.now(), &d.around());
     crate::meters::fill(d, &mut views).await;
     // A `stat` per client: on a blocking thread.
     let owned = d.clone();
@@ -101,6 +172,10 @@ async fn status(d: &Daemon) -> Response {
     // Not an empty list said to be the stack: an error the caller shows.
     let views = match filled {
         Ok(v) => v,
+        // It never began: this daemon was told to stop. Whoever asks for shared containers asks the next one.
+        Err(e) if e.is_cancelled() && d.inner.host.is_some() => {
+            return failed(crate::share::LEAVING, fault::LEAVING);
+        }
         Err(e) => return failed(&format!("reading the instances failed: {e}"), ""),
     };
     Response {
@@ -147,7 +222,7 @@ async fn plan(d: &Daemon, db: &str) -> Response {
     }
 }
 
-fn paused(d: &Daemon, name: &str) -> bool {
+pub(crate) fn paused(d: &Daemon, name: &str) -> bool {
     d.label(name).is_some_and(|l| l.paused)
 }
 
@@ -169,8 +244,8 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
 
 /// A container block's instance brought to the engine's phase, looked at now, before a verb decides anything on it:
 /// the stack keeps no awake or asleep of its own for it (`crate::container::truth`). Nothing for any other block.
-async fn aligned(d: &Daemon, name: &str) {
-    crate::container::align(d.engine(), &d.inner.containers, name, true).await;
+pub(crate) async fn aligned(d: &Daemon, name: &str) {
+    crate::container::align(d.engine(), &d.inner.containers.now(), name, true).await;
 }
 
 /// Go's `Up`: one instance, or every one the config has not paused, in the config's order.
@@ -200,7 +275,7 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
 async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
     if name.is_empty() {
         d.engine().stop_all(Cause::Command).await;
-        for p in &d.inner.containers {
+        for p in d.inner.containers.now().iter() {
             checked(d, &p.want().block, Asked::Sleep).await?;
         }
         return Ok(());
@@ -214,7 +289,7 @@ async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
 /// A container block's sleep or off, checked in the engine: the verb is done when the engine says so, not when the
 /// stack's own picture does (`crate::container::truth`).
 async fn checked(d: &Daemon, name: &str, asked: Asked) -> Result<(), Error> {
-    crate::container::after_verb(d.engine(), &d.inner.containers, name, asked)
+    crate::container::after_verb(d.engine(), &d.inner.containers.now(), name, asked)
         .await
         .map_err(Error::Failed)
 }
@@ -254,6 +329,9 @@ pub(crate) async fn off(d: &Daemon, name: &str, off: bool) -> Result<(), Error> 
         return Err(Error::Failed(format!("{name} is not turned on: {why}")));
     }
     d.engine().set_off(name, off).await?;
+    if let Some(shares) = &d.inner.shares {
+        shares.keep_off(name, off).await.map_err(Error::Failed)?;
+    }
     if off {
         return checked(d, name, Asked::Off).await;
     }

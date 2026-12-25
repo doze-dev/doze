@@ -3,7 +3,7 @@ use super::*;
 use crate::containers::fixtures::{NOW, day};
 use crate::containers::{containers, project};
 
-fn web(phase: ContainerPhase) -> ContainerView {
+fn web(phase: ContainerPhase) -> Container {
     let mut c = day()
         .containers
         .iter()
@@ -14,7 +14,7 @@ fn web(phase: ContainerPhase) -> ContainerView {
     c
 }
 
-fn moved(c: &ContainerView, phase: ContainerPhase, started: Option<u64>) -> ContainerView {
+fn moved(c: &Container, phase: ContainerPhase, started: Option<u64>) -> Container {
     let mut c = c.clone();
     c.phase = phase;
     if started.is_some() {

@@ -1,41 +1,485 @@
-//! `--shared`: the machine's shared stack (`doze_projects::shared`) from any folder. It is `-c` with that stack's
-//! folder, so a command needs no code of its own for it; here is what differs: the two flags together, and the words
-//! when there is no shared stack yet.
+//! The containers that projects share, as doze's own daemon for them has them. A project's daemon says only that it uses
+//! one, so what is shown of it is read there and folded in ([`doze_control::shared::said`]), and what is done to it is
+//! asked there, for every project at once (`doze containers …`). That daemon ends by itself when nothing uses them for a
+//! while: it is started again for what is done, and never for a question, which its record on the disk then answers.
 
-use crate::cli::Global;
-use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
-use crate::output::Mode;
+use crate::stack::{READ_TIMEOUT as READ, daemon_error};
+use doze_containers_cli::{
+    Agreed, Container, SharedAct, SharedContainer, StackVerb, Told, Unwritten, here, put_down,
+    stack_of,
+};
+use doze_control::{
+    Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
+    Snapshot, Subscription, Topic, Verb, shared,
+};
+use doze_daemon::share::{OnDisk, ask_daemon, list_on_disk};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-/// There is no shared stack on this machine: for the commands that go on without a project.
-pub(crate) const NONE: &str = "this machine has no shared stack yet";
+/// Said of each container after a crash of it, as nobody looked after them since.
+const CRASHED: &str =
+    "doze's daemon for shared containers ended unexpectedly, so the state is not known";
 
-/// The path the command line names a config with: `-c`'s, or the shared stack's folder under the doze home `home`.
-/// Both flags at once are refused, whether or not they agree.
-pub(crate) fn config_of(g: &Global, home: &Path) -> Result<Option<PathBuf>, Diagnostic> {
-    match (g.shared, &g.config) {
-        (true, Some(_)) => Err(Diagnostic::new(
-            ids::FLAGS_DISAGREE,
-            "--shared and -c both say which stack",
-        )
-        .fix("use one")),
-        (true, None) => Ok(Some(doze_projects::shared::dir(home))),
-        (false, config) => Ok(config.clone()),
+/// A connection to it; `None` while it is not running.
+pub(crate) fn open(home: &Path, timeout: Duration) -> Result<Option<Connection>, Diagnostic> {
+    let client = Client::socket(doze_projects::shared::key(home).socket())
+        .named("cli")
+        .with_timeout(Some(timeout));
+    match client.dial() {
+        Ok(conn) => Ok(Some(conn)),
+        Err(Error::Connect(_)) => Ok(None),
+        Err(e) => Err(daemon_error(&e, None)),
     }
 }
 
-/// An error (exit 6) when `--shared` was given and there is no such stack: what is missing, and what makes it.
-pub(crate) fn require(ctx: &Ctx<'_>, mode: &Mode) -> Result<(), Diagnostic> {
-    if !mode.shared || crate::project::find(&ctx.cwd, mode.config.as_deref()).is_some() {
-        return Ok(());
+/// Fills in what that daemon says of its containers among `all`: the port it serves each on, while it answers, and which
+/// it put down.
+pub(crate) fn tell(home: &Path, all: &mut [Container]) {
+    let live = open(home, READ).ok().flatten();
+    let live = live.and_then(|conn| conn.snapshot().ok());
+    let answers = live.is_some();
+    let Some(said) = live.or_else(|| read(home)) else {
+        return;
+    };
+    for c in all {
+        let Some((_, name)) = stack_of(c).filter(|(s, _)| s == doze_projects::shared::NAME) else {
+            continue;
+        };
+        let Some(v) = shared::container(&said.instances, &name) else {
+            continue;
+        };
+        c.told = told(c, v, answers);
     }
-    let file = doze_projects::shared::dir(&ctx.home).join(crate::project::CONFIG);
-    let file = file.display();
-    Err(
-        Diagnostic::new(ids::NO_CONFIG, format!("{NONE}: there is no {file}")).fix(format!(
-            "write {file} by hand, then doze up --{}",
-            doze_projects::shared::NAME
-        )),
+}
+
+/// What `v`, of that daemon or of the record it left, says of the engine's `c`. A record serves no port.
+fn told(c: &Container, v: &InstanceView, answers: bool) -> Told {
+    let asleep = doze_control::words::look(v) == doze_display::Look::Asleep;
+    Told {
+        port: answers.then(|| here(&v.address)).flatten(),
+        rests: asleep && put_down(c) == Some(true),
+    }
+}
+
+/// Everything it says, or its record while it is not running; `None` when neither can be read: what is asked about is
+/// then said without it.
+fn read(home: &Path) -> Option<Snapshot> {
+    asked(home).ok()
+}
+
+/// [`read`], and why not.
+fn asked(home: &Path) -> Result<Snapshot, Diagnostic> {
+    let said = |conn: &Connection| conn.snapshot().map_err(|e| daemon_error(&e, None));
+    if let Some(conn) = open(home, READ)? {
+        return said(&conn);
+    }
+    match list_on_disk(home) {
+        Some(on_disk) => on_disk
+            .map(recorded)
+            .map_err(|why| Diagnostic::new(ids::DAEMON_REFUSED, why)),
+        // It came up between the two looks, or is coming up and cannot say yet.
+        None => match open(home, READ)? {
+            Some(conn) => said(&conn),
+            None => Err(Diagnostic::new(
+                ids::DAEMON_REFUSED,
+                "doze's daemon for shared containers is starting or stopping",
+            )
+            .fix("try again in a moment")),
+        },
+    }
+}
+
+/// What the record says, as the daemon would.
+fn recorded(on_disk: OnDisk) -> Snapshot {
+    let mut instances = on_disk.instances;
+    if on_disk.crashed {
+        for v in instances.iter_mut().filter(|v| v.last_error.is_empty()) {
+            CRASHED.clone_into(&mut v.last_error);
+        }
+    }
+    Snapshot {
+        instances,
+        ..Snapshot::default()
+    }
+}
+
+/// `views` of one stack, with the state of each shared container among them. `running` says whether doze runs the stack:
+/// one that it does not run reads as its doze.hcl has it where nothing is known of a container.
+pub(crate) fn fold(home: &Path, views: &mut [InstanceView], running: bool) {
+    if views.iter().all(|v| v.shared.is_empty()) {
+        return;
+    }
+    fold_of(read(home).as_ref(), views, running);
+}
+
+/// [`fold`], with what that daemon was last heard to say.
+fn fold_of(owner: Option<&Snapshot>, views: &mut [InstanceView], running: bool) {
+    for v in views.iter_mut().filter(|v| !v.shared.is_empty()) {
+        let known = owner.is_some_and(|o| shared::container(&o.instances, &v.shared).is_some());
+        if running || known {
+            *v = shared::said(v, owner.map(shared::Owner::from));
+        }
+    }
+}
+
+/// That daemon followed, for a view that is drawn again as things change (`status -w`).
+pub(crate) struct Followed {
+    home: PathBuf,
+    follow: Follow,
+    owner: Option<Snapshot>,
+}
+
+impl Followed {
+    /// Follows it when one of `views` is a shared container.
+    pub(crate) fn of(home: &Path, views: &[InstanceView]) -> Option<Followed> {
+        if views.iter().all(|v| v.shared.is_empty()) {
+            return None;
+        }
+        let client = Client::socket(doze_projects::shared::key(home).socket()).named("cli");
+        Some(Followed {
+            home: home.to_owned(),
+            follow: client.follow(Subscription::to(&[Topic::Instances]), Backoff::default()),
+            owner: read(home),
+        })
+    }
+
+    /// Takes in what it said since the last look; whether there is something new to draw.
+    pub(crate) fn heard(&mut self) -> bool {
+        let mut new = false;
+        while let Ok(e) = self.follow.events().try_recv() {
+            new |= match e {
+                FollowEvent::Frame(f) => self.take(*f),
+                FollowEvent::Down { .. } => {
+                    let before = std::mem::replace(&mut self.owner, read(&self.home));
+                    before.map(|o| o.instances) != self.owner.as_ref().map(|o| o.instances.clone())
+                }
+                FollowEvent::Live | FollowEvent::Connecting { .. } => false,
+            };
+        }
+        new
+    }
+
+    fn take(&mut self, f: Frame) -> bool {
+        if f.known_topic() != Some(Topic::Instances) {
+            return false;
+        }
+        let Some(owner) = &mut self.owner else {
+            // It was not there, and is now: a frame does not say how long its containers sit idle.
+            self.owner = read(&self.home);
+            return self.owner.is_some();
+        };
+        let before = owner.instances.clone();
+        if f.snapshot {
+            owner.instances = f.instances;
+        } else {
+            for v in f.instances {
+                match owner.instances.iter_mut().find(|o| o.name == v.name) {
+                    Some(old) => *old = v,
+                    None => owner.instances.push(v),
+                }
+            }
+            owner.instances.retain(|v| !f.removed.contains(&v.name));
+        }
+        owner.instances != before
+    }
+
+    /// [`fold`], of a stack that runs.
+    pub(crate) fn fold(&self, views: &mut [InstanceView]) {
+        fold_of(self.owner.as_ref(), views, true);
+    }
+}
+
+/// That what stops one project leaves the shared containers `names` to the others; `None` when there are none.
+pub(crate) fn left(names: &[String]) -> Option<String> {
+    let last = names.last()?;
+    Some(match names.len() {
+        1 => format!("the shared container {last} was left as it is: other projects may use it"),
+        _ => format!(
+            "the shared containers {} were left as they are: other projects may use them",
+            names.join(", ")
+        ),
+    })
+}
+
+/// Refuses `act` on a block of `names` that is a shared container: it is every project's that uses it, and one of them
+/// does not stop it for the others. Nothing was done, nor started, for the other names either.
+pub(crate) fn not_for_one(
+    views: &[InstanceView],
+    names: &[String],
+    act: SharedAct,
+) -> Result<(), Diagnostic> {
+    let hit = |v: &&InstanceView| !v.shared.is_empty() && names.contains(&v.name);
+    let Some(v) = views.iter().find(hit) else {
+        return Ok(());
+    };
+    Err(Diagnostic::new(
+        ids::DAEMON_REFUSED,
+        format!(
+            "{} is the shared container {}, which other projects may use too: nothing was done",
+            v.name, v.shared
+        ),
     )
+    .note("the command below is for all of them")
+    .fix(act.cmd(&v.shared, &doze_containers_cli::Invocation::doze())))
+}
+
+/// Refuses to pin a block of `names` that is a shared container.
+pub(crate) fn no_pin(views: &[InstanceView], names: &[String]) -> Result<(), Diagnostic> {
+    let hit = |v: &&InstanceView| !v.shared.is_empty() && names.contains(&v.name);
+    let Some(v) = views.iter().find(hit) else {
+        return Ok(());
+    };
+    Err(Diagnostic::new(
+        ids::DAEMON_REFUSED,
+        format!(
+            "{} is the shared container {}, and one project cannot keep it awake: nothing was done",
+            v.name, v.shared
+        ),
+    )
+    .fix("sleep = \"never\" in its block, in every project that uses it"))
+}
+
+/// Every one of them, with the projects that use it.
+pub(crate) fn all(home: &Path) -> Result<Vec<SharedContainer>, Diagnostic> {
+    Ok(asked(home)?.instances.iter().map(container).collect())
+}
+
+fn container(v: &InstanceView) -> SharedContainer {
+    SharedContainer {
+        name: v.name.clone(),
+        projects: projects(&v.used_by),
+        unwritten: v.used_by.iter().filter_map(unwritten).collect(),
+        connections: u64::try_from(v.conns).unwrap_or(0),
+        asleep: doze_control::words::look(v) == doze_display::Look::Asleep,
+        trouble: if crate::cmd::status::awake(&v.state) {
+            String::new()
+        } else {
+            doze_display::first_line(&v.last_error).to_owned()
+        },
+    }
+}
+
+fn unwritten(p: &ShareProject) -> Option<Unwritten> {
+    Some(Unwritten {
+        said: doze_projects::shared::no_file(&p.name, &p.dir)?,
+        dir: p.dir.clone(),
+    })
+}
+
+/// The projects by name, with the folder of each whose name another has too.
+fn projects(all: &[ShareProject]) -> Vec<String> {
+    let twice = |p: &ShareProject| all.iter().filter(|o| o.name == p.name).count() > 1;
+    let said = |p: &ShareProject| match twice(p) {
+        true => format!("{} ({})", p.name, p.dir),
+        false => p.name.clone(),
+    };
+    all.iter().map(said).collect()
+}
+
+/// Has it do `act` to its container `name`, started as `exe` first when it is not running. It takes as long as it takes:
+/// a restart until the container is ready. What that daemon says of it, if anything.
+pub(crate) fn act(
+    home: &Path,
+    exe: Option<PathBuf>,
+    name: &str,
+    (act, agreed): (SharedAct, &Agreed),
+) -> Result<String, Diagnostic> {
+    // It put them all to sleep as it stopped. After a crash one may still be awake, and it is the one to look.
+    if act == SharedAct::Sleep
+        && matches!(list_on_disk(home), Some(Ok(OnDisk { crashed: false, .. })))
+    {
+        return Ok(String::new());
+    }
+    // One that was emptied or deleted may be somebody's new one by the time a second asking gets there.
+    let twice = !matches!(
+        act,
+        SharedAct::Reset | SharedAct::Remove | SharedAct::Delete
+    );
+    to_daemon(home, exe, (name, act.word()), twice, |conn| {
+        ask(conn, name, act, agreed)
+    })
+}
+
+/// A verb of the engine's side on one of them (`doze containers top`), as [`act`].
+pub(crate) fn verb(
+    home: &Path,
+    exe: Option<PathBuf>,
+    name: &str,
+    verb: StackVerb,
+) -> Result<(), Diagnostic> {
+    let does = match verb {
+        StackVerb::Sleep => SharedAct::Sleep,
+        StackVerb::Off => SharedAct::Off,
+        StackVerb::On => SharedAct::On,
+        StackVerb::Wake => {
+            return to_daemon(home, exe, (name, "wake"), true, |conn| {
+                conn.run_verb(Verb::Wake, name)
+            });
+        }
+    };
+    act(home, exe, name, (does, &Agreed::default())).map(drop)
+}
+
+fn to_daemon<T>(
+    home: &Path,
+    exe: Option<PathBuf>,
+    (name, word): (&str, &str),
+    twice: bool,
+    ask: impl FnMut(&Connection) -> Result<T, Error>,
+) -> Result<T, Diagnostic> {
+    let exe = exe.ok_or_else(no_program)?;
+    ask_daemon(home, exe, crate::ctx::VERSION, twice, ask).map_err(|e| match e {
+        Error::Daemon { .. } | Error::Refused(_) | Error::Protocol => daemon_error(&e, None),
+        cut => not_known(name, word, &cut),
+    })
+}
+
+fn no_program() -> Diagnostic {
+    Diagnostic::new(
+        ids::DAEMON_REFUSED,
+        "could not find this doze program to start the daemon with",
+    )
+}
+
+/// The connection was cut before the answer came.
+fn not_known(name: &str, word: &str, cut: &Error) -> Diagnostic {
+    Diagnostic::new(
+        ids::DAEMON_REFUSED,
+        format!("it is not known whether {word} of {name} was done: {cut}"),
+    )
+    .note(match word {
+        "reset" => {
+            "look into it before you try again: reset deletes what is in it by then".to_owned()
+        }
+        _ => format!("shared.{name} in the list says how it is now"),
+    })
+    .fix("doze containers -a")
+}
+
+/// What a reset of one would delete and leave. It starts the daemon when none runs: only that one can look.
+pub(crate) fn reset_plan(
+    home: &Path,
+    exe: Option<PathBuf>,
+    name: &str,
+) -> Result<doze_display::Reset, Diagnostic> {
+    let exe = exe.ok_or_else(no_program)?;
+    ask_daemon(home, exe, crate::ctx::VERSION, true, |conn| {
+        conn.reset_plan(name)
+    })
+    .map(|plan| plan.words())
+    .map_err(|e| daemon_error(&e, None))
+}
+
+/// `agreed`: what a person said yes to. Nothing else is deleted with its data, and no other project is let go of.
+fn ask(conn: &Connection, name: &str, act: SharedAct, agreed: &Agreed) -> Result<String, Error> {
+    let done = match act {
+        SharedAct::Sleep => conn.run_verb(Verb::Sleep, name),
+        SharedAct::Restart => conn.run_verb(Verb::Restart, name),
+        SharedAct::Off => conn.run_verb(Verb::Off, name),
+        SharedAct::On => conn.run_verb(Verb::On, name),
+        SharedAct::Reset => conn.reset(name, Some(agreed.loses.clone())).map(drop),
+        // It alone knows whether it had volumes, which stay.
+        SharedAct::Remove => {
+            return conn.remove_and_let_go(name, None, agreed.lets_go.clone());
+        }
+        SharedAct::Delete => {
+            let (loses, lets_go) = (agreed.loses.clone(), agreed.lets_go.clone());
+            conn.remove_and_let_go(name, Some(loses), lets_go).map(drop)
+        }
+    };
+    done.map(|()| String::new())
+}
+
+/// Where its containers' lines are kept, for when it is not running.
+pub(crate) fn logs(home: &Path) -> PathBuf {
+    doze_logstore::dir_of(doze_projects::shared::key(home).dir())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn view(name: &str, shared: &str) -> InstanceView {
+        InstanceView {
+            name: name.into(),
+            shared: shared.into(),
+            ..InstanceView::default()
+        }
+    }
+
+    #[test]
+    fn one_project_does_not_stop_it_for_the_others() {
+        let views = [view("api", ""), view("db", "postgres-18")];
+        let names = |all: &[&str]| all.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert!(not_for_one(&views, &names(&["api"]), SharedAct::Reset).is_ok());
+        for (act, fix) in [
+            (SharedAct::Sleep, "doze containers sleep postgres-18"),
+            (SharedAct::Restart, "doze containers restart postgres-18"),
+            (SharedAct::Off, "doze containers off postgres-18"),
+            (SharedAct::On, "doze containers on postgres-18"),
+            (SharedAct::Reset, "doze containers reset postgres-18"),
+        ] {
+            let d = not_for_one(&views, &names(&["api", "db"]), act).unwrap_err();
+            assert_eq!(d.fix.as_deref(), Some(fix));
+            assert!(
+                d.message
+                    .starts_with("db is the shared container postgres-18")
+            );
+        }
+        assert!(no_pin(&views, &names(&["db"])).is_err());
+        assert!(no_pin(&views, &names(&["api"])).is_ok());
+    }
+
+    #[test]
+    fn one_that_was_put_down_reads_asleep_and_one_that_ended_by_itself_does_not() {
+        use doze_containers_view::{container as said, ending};
+        let v = InstanceView {
+            address: "127.0.0.1:28918".into(),
+            state: "reaped".into(),
+            ..view("postgres-18", "")
+        };
+        let made: doze_containers_client::control::ContainerView = serde_json::from_value(serde_json::json!({
+            "id": "", "name": "shared.postgres-18", "image": "postgres:18", "created_ms": 0, "phase": "exited",
+            "image_digest": format!("sha256:{}", "0".repeat(64)), "exit_code": 0, "stopped_by": "doze",
+            "request": {}, "sleep": {"rule": "never"}
+        }))
+        .unwrap();
+        let mut c = Container::from(made);
+        c.told = told(&c, &v, false);
+        assert_eq!(
+            (said::state(&c), said::docker_state(c.phase)),
+            ("asleep", "exited")
+        );
+        assert_eq!(c.told.port, None, "nobody serves it now");
+        assert_eq!(told(&c, &v, true).port, Some(28918));
+        c.stopped_by = None;
+        c.exit_code = Some(1);
+        c.told = told(&c, &v, false);
+        assert_eq!(ending::state(&c), "exited (1)");
+    }
+
+    #[test]
+    fn projects_of_one_name_are_told_apart_by_their_folder() {
+        let p = |name: &str, dir: &str| ShareProject {
+            name: name.into(),
+            dir: dir.into(),
+        };
+        assert_eq!(
+            projects(&[p("api", "/a"), p("shop", "/s"), p("api", "/b")]),
+            ["api (/a)", "shop", "api (/b)"]
+        );
+    }
+
+    #[test]
+    fn with_its_daemon_down_a_stopped_stack_reads_as_its_file_has_it() {
+        let home = std::env::temp_dir().join(format!("dz-no-shared-{}", std::process::id()));
+        let mut views = [view("db", "postgres-18")];
+        fold(&home, &mut views, false);
+        assert_eq!(views[0].state, "");
+        fold(&home, &mut views, true);
+        assert_eq!(views[0].state, doze_display::SHARED_MARK);
+        assert_eq!(all(&home).unwrap(), []);
+    }
 }

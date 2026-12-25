@@ -71,9 +71,9 @@ impl Readiness for ContainerPlanner {
                 }
                 said
             };
-            tokio::task::spawn_blocking(run)
+            super::pulling::on_its_own("wait", run)
                 .await
-                .unwrap_or_else(|e| Err(NotReady::Broken(e.to_string())))
+                .unwrap_or_else(|e| Err(NotReady::Broken(e)))
         })
     }
 
@@ -190,7 +190,7 @@ fn unknown_op(f: &Fault) -> bool {
     f.code == ErrorCode::Invalid && f.message.contains("container.ready")
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()

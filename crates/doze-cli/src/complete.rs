@@ -8,18 +8,11 @@
 
 use clap_complete::engine::CompletionCandidate;
 use clap_complete::env::{Bash, EnvCompleter, Fish, Powershell, Zsh};
-use std::cell::RefCell;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The variable the registration script sets when it calls back into doze.
 pub(crate) const VAR: &str = "COMPLETE";
-
-thread_local! {
-    /// The config the line being completed names, as `-c` would: the shared stack's folder after `--shared`. The
-    /// engine calls the name completers with no arguments, so what they need of the line is left here for them.
-    static NAMED: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-}
 
 /// The script that registers doze's completions with `shell`.
 pub(crate) fn registration(shell: crate::cli::values::Shell) -> String {
@@ -66,14 +59,12 @@ pub(crate) fn tasks() -> Vec<CompletionCandidate> {
     declared(|i| (i.kind() == doze_config::Kind::Task).then(|| "task".to_owned()))
 }
 
-/// The instances doze.hcl declares (here, in the nearest parent, or in the shared stack after `--shared`), kept by
-/// `pick`, which also gives the help.
+/// The instances doze.hcl declares (here, or in the nearest parent), kept by `pick`, which also gives the help.
 fn declared(pick: impl Fn(&doze_config::Instance) -> Option<String>) -> Vec<CompletionCandidate> {
     let Ok(cwd) = std::env::current_dir() else {
         return Vec::new();
     };
-    let Some(project) = crate::project::find(&cwd, NAMED.with_borrow(Clone::clone).as_deref())
-    else {
+    let Some(project) = crate::project::find(&cwd, None) else {
         return Vec::new();
     };
     let Ok(cfg) = crate::config::Loader::process(&cwd).shape(&project) else {
@@ -104,12 +95,6 @@ pub(crate) fn run(shell: &str, argv: Vec<OsString>, ctx: &mut crate::Ctx<'_>) ->
     let text = if words.is_empty() {
         shell_of(&name).map(registration)
     } else {
-        // The words after a `--` are another command's.
-        let shared = words
-            .iter()
-            .take_while(|w| *w != "--")
-            .any(|w| w == "--shared");
-        NAMED.set(shared.then(|| doze_projects::shared::dir(&ctx.home)));
         // A request the shell framed wrongly gets no candidates, never an error in the middle of typing.
         Some(answer(&name, words, &ctx.cwd.clone()).unwrap_or_default())
     };

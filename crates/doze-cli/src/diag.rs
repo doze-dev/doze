@@ -20,7 +20,16 @@ pub struct Diagnostic {
     pub notes: Vec<String>,
     pub fix: Option<String>,
     /// Further problems found in the same pass (a config with three mistakes says all three), drawn after this one.
-    pub more: Option<Box<[Diagnostic]>>,
+    pub more: Option<Box<More>>,
+}
+
+/// What a diagnostic has beside its own words.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct More {
+    /// Further problems of the same pass.
+    pub problems: Vec<Diagnostic>,
+    /// The shared containers that other projects use with other settings (`--json`: what a program asks about).
+    pub differs: Vec<doze_control::DiffersView>,
 }
 
 impl Diagnostic {
@@ -77,7 +86,7 @@ impl Diagnostic {
             }
         }
         // The further problems of the same pass, then the one next step for the group (rule 4).
-        for d in self.more.iter().flat_map(|m| m.iter()) {
+        for d in self.more.iter().flat_map(|m| &m.problems) {
             out.push_str(&d.render(p));
         }
         if let Some(fix) = &self.fix {
@@ -99,9 +108,10 @@ impl Diagnostic {
             more: self
                 .more
                 .iter()
-                .flat_map(|m| m.iter())
+                .flat_map(|m| &m.problems)
                 .map(Diagnostic::json)
                 .collect(),
+            differs: self.more.as_ref().map_or(&[], |m| &m.differs),
         }
     }
 }
@@ -122,4 +132,6 @@ pub(crate) struct ErrorBody<'a> {
     /// The other problems of the same pass (added in C2; absent when there is one).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     more: Vec<ErrorBody<'a>>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    differs: &'a [doze_control::DiffersView],
 }

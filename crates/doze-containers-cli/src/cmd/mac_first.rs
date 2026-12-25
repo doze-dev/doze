@@ -13,7 +13,7 @@ use super::Run;
 use super::engine_set::State;
 use super::mac::{self, Mac};
 use crate::args::InstallEngine;
-use crate::place::Place;
+use crate::place;
 use doze_containers_client::launchd::agent_file;
 use std::path::Path;
 
@@ -30,7 +30,7 @@ pub(crate) fn first_run(x: &Run<'_, '_>) -> Option<Result<(), String>> {
     }
     let m = Mac::of(x).ok()?;
     let job = m.job(Path::new("/"));
-    if agent_file(&m.user_home, &job.label).exists() || answers(&Place::of(x.io).socket()) {
+    if agent_file(&m.user_home, &job.label).exists() || answers(&place::of(x.io).socket()) {
         return None;
     }
     let ask = InstallEngine {

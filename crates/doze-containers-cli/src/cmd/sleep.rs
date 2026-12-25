@@ -10,12 +10,14 @@ use super::verbs::{container_of, find, refused};
 use crate::Host;
 use crate::args::SleepArgs;
 use crate::out::{Done, Outcome, error};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use crate::render::verbs::{Acted, Verbed};
 use doze_containers_client::ErrorCode;
-use doze_containers_client::control::{ContainerPhase, ContainerView, Op};
+use doze_containers_client::control::{ContainerPhase, Op};
+use doze_containers_view::Container;
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::problem::{Problem, codes};
+use doze_containers_view::shared::SharedAct;
 use doze_containers_view::stack::{self, Routed, StackVerb};
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
@@ -23,7 +25,7 @@ use serde_json::Value;
 
 /// The container `asked` names, as `stop` and the rest find it (its name, or the start of its id), else by its
 /// `.doze` name, as `open` finds it.
-fn resolve(conn: &mut Conn, asked: &str, inv: &Invocation) -> Result<ContainerView, Problem> {
+fn resolve(conn: &mut Conn, asked: &str, inv: &Invocation) -> Result<Container, Problem> {
     match find(conn, asked, inv) {
         Err(p) if p.code == codes::ENGINE_NO_SUCH => {
             let all = conn.containers()?;
@@ -61,6 +63,7 @@ fn sleep_one(
     }
     let op = Op::ContainerSleep {
         container: before.id.clone(),
+        if_unused: false,
     };
     match conn.try_call(op) {
         Ok(a) => Ok((acted(container_of(a, "container.sleep")?, Did::Slept), None)),
@@ -78,7 +81,10 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
     if s.force {
         return Err(verbs::sleep_force_named(x.inv));
     }
-    let place = Place::of(x.io);
+    if let Some(done) = super::shared::named(x, SharedAct::Sleep, &s.names) {
+        return done;
+    }
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let fronted = super::open::front_door_held(x);
     let (mut acted, mut refused, mut first) = (Vec::new(), Vec::new(), None);
@@ -86,7 +92,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
     let many = s.names.len() > 1;
     for asked in &s.names {
         match sleep_one(&mut conn, x.io.host, asked, (fronted, x.inv)) {
-            Ok((a, r)) => {
+            Ok((mut a, r)) => {
+                super::tell(x, &mut a.view);
                 acted.push(a);
                 routed.extend(r);
             }

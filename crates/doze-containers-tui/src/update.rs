@@ -36,9 +36,16 @@ pub fn update(mut m: Model, msg: Msg, now_ms: u64) -> (Model, Vec<Cmd>) {
         }
         Msg::Pasted(_) | Msg::Resize => {}
         Msg::Tick => on_tick(&mut m, &mut cmds),
-        Msg::Snapshot(_) | Msg::Resumed | Msg::Lost(_) => on_link(&mut m, msg),
+        Msg::Snapshot(_) | Msg::Resumed | Msg::Lost(_) => on_link(&mut m, msg, &mut cmds),
         Msg::Status(engine) => set_engine(&mut m, engine),
         Msg::Event(event) => on_event(&mut m, event, &mut cmds),
+        Msg::Told(told) => {
+            for (id, told) in told {
+                if let Some(c) = m.containers.iter_mut().find(|c| c.id == id) {
+                    c.told = told;
+                }
+            }
+        }
         Msg::Stats(sample) => sampled(&mut m, sample, now_ms),
         Msg::Sampled { at_ms, sample } => sampled(&mut m, sample, at_ms),
         Msg::LogLines { id, lines } => log_lines(&mut m, &id, lines),
@@ -139,7 +146,7 @@ fn drop_the_headers_own(m: &mut Model) {
 }
 
 /// The engine answers again, or no longer does.
-fn on_link(m: &mut Model, msg: Msg) {
+fn on_link(m: &mut Model, msg: Msg, cmds: &mut Vec<Cmd>) {
     match msg {
         Msg::Snapshot(s) => {
             m.link = Link::Up;
@@ -147,6 +154,12 @@ fn on_link(m: &mut Model, msg: Msg) {
             m.stats.clear();
             let now = m.now_ms;
             m.known.load(*s, now);
+            if m.containers
+                .iter()
+                .any(doze_containers_view::address::is_stacks)
+            {
+                cmds.push(Cmd::Tell);
+            }
             settled(m, false);
             keep_shelf_row(m);
             crate::stack::reconnected(m);
@@ -260,6 +273,12 @@ fn follow_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
 /// An event: folded by the one fold every surface shares (`doze_containers_view::fold`), then what this screen
 /// keeps of it beside the model (a wake's line, the rows that say they stop, a log followed again).
 fn on_event(m: &mut Model, event: Event, cmds: &mut Vec<Cmd>) {
+    if let EventKind::Container(c) = &event.kind {
+        let had = m.containers.iter().find(|x| x.id == c.id);
+        if c.owner.stack().is_some() && had.is_none_or(|had| had.phase != c.phase) {
+            cmds.push(Cmd::Tell);
+        }
+    }
     m.known.apply(&event);
     match &event.kind {
         EventKind::Engine(_) => settled(m, true),

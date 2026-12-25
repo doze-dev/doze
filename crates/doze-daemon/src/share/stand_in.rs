@@ -1,0 +1,247 @@
+//! Stands in for doze's daemon for shared containers in the tests of a project's side: it speaks the `share.` ops over a
+//! real socket, does as the test says, and notes what it was asked.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use doze_control::{
+    Frame, Hello, InstanceView, Op, Request, Response, ShareAsk, ShareDiffers, ShareProject,
+    ShareView, codec, fault,
+};
+use doze_os::local_async::{Listener, ReadHalf, WriteHalf};
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::task::JoinSet;
+
+pub(super) const NAME: &str = "postgres-18";
+
+/// What it has, and what it was asked.
+#[derive(Debug, Default)]
+pub(super) struct State {
+    pub address: String,
+    pub data: String,
+    /// No connection goes through, and `share.ready` waits, until the project was quiet for the data.
+    pub shut: bool,
+    /// Who asked last.
+    pub project: ShareProject,
+    /// The settings are another project's.
+    pub differs: bool,
+    /// The project is not on the record.
+    pub forgot: bool,
+    /// Why the container cannot be had.
+    pub refuses: String,
+    /// The questions, `settings` said when they came with it.
+    pub asked: Vec<String>,
+    pub quiet: Vec<String>,
+    pub kept: Vec<Vec<String>>,
+    /// Alive when the project said that it is quiet.
+    pub watched: Option<u32>,
+    pub alive_at_quiet: bool,
+}
+
+/// One that serves until it is dropped.
+pub(super) struct StandIn {
+    pub state: Arc<Mutex<State>>,
+    serving: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        self.serving.abort();
+    }
+}
+
+impl StandIn {
+    pub(super) fn at(socket: &Path) -> StandIn {
+        StandIn::with(
+            socket,
+            Arc::new(Mutex::new(State {
+                address: "127.0.0.1:5432".into(),
+                data: "one".into(),
+                ..State::default()
+            })),
+        )
+    }
+
+    /// The next one, with what the one before had.
+    pub(super) fn with(socket: &Path, state: Arc<Mutex<State>>) -> StandIn {
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let listener = Listener::bind(socket).unwrap();
+        let shared = state.clone();
+        let serving = tokio::spawn(async move {
+            let mut conns = JoinSet::new();
+            while let Ok((from, to)) = listener.accept().await {
+                conns.spawn(serve(shared.clone(), from, to));
+            }
+        });
+        StandIn { state, serving }
+    }
+
+    pub(super) fn now(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+
+    /// The container starts empty: the door is shut until the project is quiet.
+    pub(super) fn renew(&self, data: &str) {
+        let mut s = self.now();
+        (s.data, s.shut) = (data.into(), true);
+    }
+
+    /// Waits until it was told `n` times that the project is quiet.
+    pub(super) async fn quiet(&self, n: usize) {
+        for _ in 0..400 {
+            if self.now().quiet.len() >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("it was not told: {:?}", self.now());
+    }
+}
+
+async fn serve(state: Arc<Mutex<State>>, mut from: ReadHalf, mut to: WriteHalf) {
+    let hello = Frame {
+        hello: Some(Hello {
+            proto: 2,
+            ..Hello::default()
+        }),
+        ..Frame::default()
+    };
+    if send(&mut to, &hello).await.is_none() {
+        return;
+    }
+    let mut lines = codec::Decoder::new();
+    let mut buf = vec![0u8; 4096];
+    while let Ok(n @ 1..) = from.read(&mut buf).await {
+        lines.push(&buf[..n]);
+        while let Some(line) = lines.next_line().unwrap() {
+            // The first line is the client's hello.
+            let Ok(req) = serde_json::from_slice::<Request>(line) else {
+                continue;
+            };
+            let Some(op) = Op::parse(&req.op) else {
+                continue;
+            };
+            if op == Op::Subscribe {
+                return stream(&state, &mut to, req.id).await;
+            }
+            let response = answer(&state, op, req.share.unwrap_or_default()).await;
+            let frame = Frame {
+                id: req.id,
+                response: Some(response),
+                ..Frame::default()
+            };
+            if send(&mut to, &frame).await.is_none() {
+                return;
+            }
+        }
+    }
+}
+
+async fn send(to: &mut WriteHalf, frame: &Frame) -> Option<()> {
+    to.write_all(&codec::encode(frame).unwrap()).await.ok()
+}
+
+/// The instances, and again each time they are others.
+async fn stream(state: &Mutex<State>, to: &mut WriteHalf, id: u64) {
+    let mut last = None;
+    loop {
+        let now = view(&state.lock().unwrap());
+        if last.as_ref() != Some(&now) {
+            let frame = Frame {
+                id,
+                topic: "instances".into(),
+                instances: vec![now.clone()],
+                ..Frame::default()
+            };
+            if send(to, &frame).await.is_none() {
+                return;
+            }
+            last = Some(now);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn view(s: &State) -> InstanceView {
+    InstanceView {
+        name: NAME.into(),
+        data: s.data.clone(),
+        waits_for: match s.shut {
+            true => vec![s.project.clone()],
+            false => Vec::new(),
+        },
+        ..InstanceView::default()
+    }
+}
+
+async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
+    let settings = if ask.settings.is_null() {
+        ""
+    } else {
+        " settings"
+    };
+    {
+        let check = if ask.check { " check" } else { "" };
+        let mut s = state.lock().unwrap();
+        s.asked.push(format!("{}{settings}{check}", op.as_str()));
+        // Written as the real one writes it: a link to a folder is that folder.
+        s.project = crate::share::project::who(&ask.project).unwrap();
+    }
+    while op == Op::ShareReady && state.lock().unwrap().shut {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut s = state.lock().unwrap();
+    let refused = |code: &str, error: String| Response {
+        error,
+        code: code.into(),
+        ..Response::default()
+    };
+    match op {
+        Op::ShareKeep => s.kept.push(ask.names),
+        Op::ShareQuiet => {
+            s.alive_at_quiet |= s.watched.is_some_and(doze_os::process::alive);
+            if ask.data == s.data {
+                s.shut = false;
+            }
+            s.quiet.push(ask.data);
+        }
+        _ if !s.refuses.is_empty() => return refused("", s.refuses.clone()),
+        _ if s.forgot && settings.is_empty() => {
+            return refused(fault::NOT_A_USER, "shop does not use postgres-18".into());
+        }
+        _ if s.differs && !settings.is_empty() => {
+            let differs = ShareDiffers {
+                projects: vec![ShareProject {
+                    name: "blog".into(),
+                    dir: "/code/blog".into(),
+                }],
+                settings: vec!["TZ".into()],
+                unseen: Vec::new(),
+            };
+            return Response {
+                share: Some(ShareView {
+                    differs: Some(differs),
+                    ..ShareView::default()
+                }),
+                ..refused(fault::DIFFERS, "blog uses it with other settings".into())
+            };
+        }
+        _ => {
+            s.forgot = false;
+            return Response {
+                ok: true,
+                share: Some(ShareView {
+                    address: s.address.clone(),
+                    data: s.data.clone(),
+                    ..ShareView::default()
+                }),
+                ..Response::default()
+            };
+        }
+    }
+    Response {
+        ok: true,
+        ..Response::default()
+    }
+}

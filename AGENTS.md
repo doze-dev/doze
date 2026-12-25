@@ -81,6 +81,12 @@ modules the change reaches, says which it runs and which it leaves out, and writ
 you push, as `nice -n 10 cargo xtask mac-check` on a Mac in use; a second run on one tree runs only what is not stamped. On a machine that is not a Mac, `DOZE_SKIP_MAC=1 git push` bypasses it; then
 nothing has checked the change on macOS, so say so in the pull request. `docs/port/ci-health.md`, "macOS", has the rest.
 
+The containers projects share are run by a daemon of their own, with its state in `$DOZE_HOME/projects/shared-*`. A newer
+release takes its place by itself; two development builds have no order, so after a rebuild stop it by hand, with nobody
+connected: `kill "$(cat "$DOZE_HOME"/projects/shared-*/run/doze.pid)"`. The next project that needs it starts yours.
+It has `.doze` names on, whatever `DOZE_ZONE` says. A test or a proof that starts one makes the empty file
+`$DOZE_HOME/shared/names-off` in its own home first, or it reaches this machine's names service.
+
 ## Rules that will fail a review or CI
 
 - Push only after `cargo xtask gates` exits 0. Afterwards `git status --short` must show only what you meant to change:

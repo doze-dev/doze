@@ -3,7 +3,7 @@
 //! container's switch stays on, because asleep is not off.
 
 use doze_containers_view::container::SLEPT;
-use doze_desk::containers::{Ask, ListGroup, ListPage};
+use doze_desk::containers::{ListGroup, ListPage};
 use doze_desk::overview::Row;
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
@@ -16,8 +16,8 @@ use crate::widgets::{Mono as _, switch};
 /// The state word in its tone, and why (or, while an ask is under way, what it is doing, in the cool tone and
 /// alone): wide enough for the longest the view says with its figure whole
 /// (`awake · woken by a connection · 702 ms`, moves-01) when the row has room. Beside a long image it gives way, its
-/// why cut, so the image is whole (`image_width`).
-fn state(t: &Tokens, r: &Row) -> gpui::Div {
+/// why cut, so the image is whole (`image_width`). In a window narrower than [`WIDE`] the why takes a second line.
+fn state(t: &Tokens, r: &Row, wide: bool) -> gpui::Div {
     let (word, tone) = if r.doing.is_empty() {
         (r.look.word, word_tone(t, r))
     } else {
@@ -28,12 +28,20 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
     } else {
         format!(" · {}", r.because)
     };
-    div()
+    let cell = div()
         .w(px(STATE_W))
         // It gives way in a narrow window (Home's Containers tab at 900 px), so the address stays whole.
         .min_w(px(90.))
-        .flex_shrink(1.)
-        .flex()
+        .flex_shrink(1.);
+    if !wide {
+        let because = if why.is_empty() { "" } else { &r.because };
+        return cell
+            .line_clamp(2)
+            .text_ellipsis()
+            .text_color(if r.trouble { t.bad } else { t.dim })
+            .child(crate::kit::word_line(word, tone, &[because]));
+    }
+    cell.flex()
         .whitespace_nowrap()
         .overflow_hidden()
         .child(
@@ -56,6 +64,11 @@ fn state(t: &Tokens, r: &Row) -> gpui::Div {
 /// The Containers screen's fixed columns: the name, the image's least, Created, the switch and the ⋯. In a window
 /// narrower than [`WIDE`] the image's column gives way first and Created goes (as `top`'s columns leave).
 pub(super) const WIDE: f32 = 1180.;
+/// In a window narrower than this the address goes too, and what is left of the image, so that a name is whole: it is what tells two of one image
+/// apart. The row's menu and its page still have the address.
+pub(super) const ADDRESSED: f32 = 900.;
+/// The least a name takes without the address: about 13 characters.
+const NAME_MIN: f32 = 110.;
 pub(super) const NAME_W: f32 = 170.;
 pub(super) const IMAGE_MIN: f32 = 90.;
 /// The most the image's least grows to for a long name ([`image_width`]): about 26 characters.
@@ -69,6 +82,11 @@ pub(super) const STATE_W: f32 = 300.;
 /// a long address does not fit beside the rest, so it is cut too (a click still copies it whole).
 pub(super) const ADDR_MIN: f32 = 90.;
 
+/// The least the name's column takes: beside the address it gives way with the state, without it a name is whole.
+pub(super) fn name_min(addressed: bool) -> f32 {
+    if addressed { 60. } else { NAME_MIN }
+}
+
 /// The space between a row's cells (and their headers): closer in a window narrower than [`WIDE`], so the row fits
 /// its card at the app's least width.
 pub(super) fn cell_gap(wide: bool) -> f32 {
@@ -79,6 +97,7 @@ pub(super) fn cell_gap(wide: bool) -> f32 {
 /// part of in their place, no switch, dimmed while the engine sleeps).
 pub(crate) struct Shape<'a> {
     pub(crate) name_w: f32,
+    pub(crate) name_min: f32,
     pub(crate) addr_w: f32,
     pub(crate) selected: bool,
     /// Home: `blog · compose` and its column's width, in place of the state and the image.
@@ -88,10 +107,16 @@ pub(crate) struct Shape<'a> {
     pub(crate) image_min: f32,
     /// The space between its cells ([`cell_gap`]).
     pub(crate) gap: f32,
+    /// Every column has its room ([`WIDE`]); without it the state takes two lines.
+    pub(crate) wide: bool,
 }
 
 /// The row's middle: the state word and why, and the image; or, on Home, what the container is part of.
-fn middle(t: &Tokens, r: &Row, (part, image_min): (Option<(&str, f32)>, f32)) -> Vec<AnyElement> {
+fn middle(
+    t: &Tokens,
+    r: &Row,
+    (part, image_min, wide): (Option<(&str, f32)>, f32, bool),
+) -> Vec<AnyElement> {
     match part {
         Some((part, w)) => vec![
             div()
@@ -107,7 +132,7 @@ fn middle(t: &Tokens, r: &Row, (part, image_min): (Option<(&str, f32)>, f32)) ->
                 .into_any_element(),
         ],
         None => vec![
-            state(t, r).into_any_element(),
+            state(t, r, wide).into_any_element(),
             cell(&r.engine, None, t.dim)
                 .min_w(px(image_min))
                 .into_any_element(),
@@ -141,7 +166,8 @@ pub(crate) fn row_el(
         .flex()
         .items_center()
         .gap(px(shape.gap))
-        .h(px(40.))
+        .min_h(px(40.))
+        .py(px(5.))
         .px(px(16.))
         .border_t_1()
         .border_color(t.line)
@@ -154,7 +180,7 @@ pub(crate) fn row_el(
         .child(
             div()
                 .w(px(shape.name_w))
-                .min_w(px(60.))
+                .min_w(px(shape.name_min))
                 .flex_shrink(1.)
                 .text_size(px(ty::MD))
                 .font_weight(ty::SEMIBOLD)
@@ -164,8 +190,13 @@ pub(crate) fn row_el(
                 .text_ellipsis()
                 .child(s(&r.name)),
         )
-        .children(middle(t, r, (shape.part, shape.image_min)))
-        .child(addr)
+        .children(
+            // Where the address went the image has no room either: the state takes its place.
+            middle(t, r, (shape.part, shape.image_min, shape.wide))
+                .into_iter()
+                .take(if shape.addr_w > 0. { 2 } else { 1 }),
+        )
+        .when(shape.addr_w > 0., |d| d.child(addr))
         // On Home the columns are as wide as what they hold, so the slack goes before the memory, at the right.
         .when(shape.part.is_some(), |d| d.child(div().flex_1()))
         .child(memory(t, &r.mem))
@@ -215,14 +246,13 @@ fn row(
     }: Cols,
     cx: &mut Context<ContainersView>,
 ) -> AnyElement {
-    let (e, name) = (cx.entity(), r.name.clone());
-    let ask = if r.on { Ask::Stop } else { Ask::Start };
+    let (e, name, flipped) = (cx.entity(), r.name.clone(), r.clone());
     let open: crate::kit::Click = {
-        let (e, name) = (e.clone(), name.clone());
+        let (e, name) = (e.clone(), r.opens().to_owned());
         Box::new(move |_, _, cx| e.update(cx, |v, cx| v.open(&name, PageTab::Overview, cx)))
     };
     // Under way: a spinner where the switch is, the switch's size, so nothing beside it moves; a press asks nothing.
-    let turning = v.acts.busy(&name).is_some();
+    let turning = v.acts.busy(&name).is_some() || v.shared_doing(&r.shared).is_some();
     let flip = div()
         .id(SharedString::from(format!("ct-sw-{name}")))
         .w(px(SWITCH_W))
@@ -233,7 +263,7 @@ fn row(
         .justify_center()
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
-            e.update(cx, |v, cx| v.ask(ask, &name, false, cx));
+            e.update(cx, |v, cx| v.flip(&flipped, cx));
         })
         .when(turning, |d| {
             d.child(crate::widgets::spinner(
@@ -262,12 +292,14 @@ fn row(
         .child(s(&r.up));
     let shape = Shape {
         name_w: NAME_W,
+        name_min: name_min(v.addressed),
         addr_w,
-        selected: v.selected.as_deref() == Some(r.name.as_str()),
+        selected: v.selected.as_deref() == Some(r.opens()),
         part: None,
         dimmed: false,
         image_min,
         gap: cell_gap(v.wide),
+        wide: v.wide,
     };
     let cells = Cells {
         addr: Some(super::row_menu::address_cell(t, v, r, addr_w, cx)),
@@ -333,6 +365,7 @@ fn group(
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     let open = !v.folded.contains(&g.key);
+    let theirs = g.key == doze_desk::shared::GROUP;
     let rows: Vec<AnyElement> = if open {
         g.rows.iter().map(|r| row(t, v, r, cols, cx)).collect()
     } else {
@@ -344,7 +377,11 @@ fn group(
         .flex_none()
         .rounded(px(10.))
         .border_1()
-        .border_color(t.line)
+        .border_color(if theirs {
+            crate::shared_mark::border(t)
+        } else {
+            t.line
+        })
         .bg(t.panel)
         .child(super::project::head(t, v, g, cx))
         .children(rows)
@@ -360,7 +397,7 @@ pub(super) fn page(
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
     let right: Vec<AnyElement> = super::keys::filter_box(t, v, filter_on)
-        .filter(|_| !v.state.containers.is_empty())
+        .filter(|_| !p.groups.is_empty() || !v.query.trim().is_empty())
         .map(IntoElement::into_any_element)
         .into_iter()
         .collect();
@@ -381,7 +418,11 @@ pub(super) fn page(
     }
     let all = || p.groups.iter().flat_map(|g| g.rows.iter());
     let cols = Cols {
-        addr: address_width(all()),
+        addr: if v.addressed {
+            address_width(all())
+        } else {
+            0.
+        },
         image_min: if v.wide { image_width(all()) } else { 0. },
     };
     out = out.children(super::list_head::toolbar(t, v, cx));

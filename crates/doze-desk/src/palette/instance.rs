@@ -39,10 +39,16 @@ pub fn instance_commands(st: &StackView, s: Svc<'_>, _now: SystemTime) -> Vec<Ro
         let run = verb_row(&key, n, ("▸", format!("Run {n}")), ("task", format!("doze task {n}")), "start", false);
         return vec![run, logs, open_page];
     }
+    if v.shared.is_some() {
+        // Every other stack would feel a sleep or a restart: they are on its page in Containers.
+        let mut out = vec![Row { note: "shared · in Containers".into(), ..open_page }, logs];
+        out.extend(copies(&key, &st.dir, s));
+        return out;
+    }
     let mut out = state_verbs(&key, s);
     out.extend(opens(&key, s));
     out.push(logs);
-    out.extend(copies(&key, s));
+    out.extend(copies(&key, &st.dir, s));
     out.extend(keeps(&key, s));
     out.push(open_page);
     if matches!(v.kind, Kind::Module | Kind::Container) {
@@ -91,9 +97,9 @@ fn opens(key: &str, s: Svc<'_>) -> Vec<Row> {
     out
 }
 
-/// The copy rows: its address, its connection string, as an env line, as a shell client's line.
+/// The copy rows: its address, its connection string, as an env line, as a shell client's line. `dir` is its stack's folder.
 #[rustfmt::skip]
-fn copies(key: &str, s: Svc<'_>) -> Vec<Row> {
+fn copies(key: &str, dir: &str, s: Svc<'_>) -> Vec<Row> {
     let (v, n) = (s.v, s.v.name.as_str());
     // Drawn as doze.hcl writes a secret in it, copied as it is.
     let copy = |label: String, what: &str, also| Row { note: v.shown(what).into_owned(), ..cmd("⧉", label, also, with_address(DoKind::Copy, key, what, v)) };
@@ -110,9 +116,32 @@ fn copies(key: &str, s: Svc<'_>) -> Vec<Row> {
     }
     if let Some(cli) = client_line(&v.url) {
         let prog = cli.split_whitespace().next().unwrap_or("");
-        out.push(copy(format!("Copy the {prog} line"), &cli, "shell client"));
+        if v.kind == Kind::Container && !dir.is_empty() && doze_os::which::which(prog).is_none() {
+            out.push(connect_row(key, dir, n, prog));
+        } else {
+            out.push(copy(format!("Copy the {prog} line"), &cli, "shell client"));
+        }
     }
     out
+}
+
+/// The client's line of container `n` on a machine where `prog` is not found: `doze connect`, which runs the container's
+/// own. It works from any folder.
+pub(super) fn connect_row(key: &str, dir: &str, n: &str, prog: &str) -> Row {
+    let line = |dir: &str| format!("cd {dir} && doze connect {n}");
+    let home = words::home();
+    let shown = line(&words::tilde(dir, home.as_deref()));
+    let copied = line(&super::stack::shell_dir(dir));
+    let doing = with_text(DoKind::Copy, key, &copied, "");
+    Row {
+        note: shown,
+        ..cmd(
+            "⧉",
+            format!("Copy the {prog} line"),
+            "shell client connect",
+            doing,
+        )
+    }
 }
 
 /// Pin or unpin, and take it out of this run.

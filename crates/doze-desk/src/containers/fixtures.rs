@@ -3,6 +3,7 @@
 
 use super::state::{EngineState, Reach};
 use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_view::Container;
 use doze_containers_view::fold::EngineModel;
 use serde_json::{Value, json};
 
@@ -15,7 +16,9 @@ pub mod long_log;
 pub mod why;
 pub use log::log;
 pub mod settings;
+mod shared;
 pub mod stack;
+pub use shared::shared;
 
 /// The fixtures' "now": 11 October 2026, 14:04:40 UTC, the moment the app's fixture clock starts from, so a shot
 /// reads `up 41m` as a test does.
@@ -55,7 +58,7 @@ struct C {
     stack: Option<&'static str>,
 }
 
-fn container(c: &C) -> Option<ContainerView> {
+fn container(c: &C) -> Option<Container> {
     let asleep = c.phase == ContainerPhase::Asleep;
     let mut labels = serde_json::Map::new();
     if let Some(p) = c.project {
@@ -81,7 +84,7 @@ fn container(c: &C) -> Option<ContainerView> {
         "request": {"labels": labels, "ports": [{"host_ip": null, "host_port": {"Fixed": c.port}, "container_port": c.port, "protocol": "Tcp"}]},
         "sleep": if c.project.is_some() || c.stack.is_some() { json!({"rule": "after", "idle_secs": 300}) } else { json!({"rule": "default"}) },
     });
-    let mut view: ContainerView = read(v)?;
+    let mut view = Container::from(read::<ContainerView>(v)?);
     view.owner = doze_containers_client::control::Owner::of(&view.request.labels);
     if asleep {
         view.slept_at_ms = Some(NOW - 125 * MIN);
@@ -354,6 +357,7 @@ pub fn named(name: &str) -> Option<EngineState> {
         "day" => Some(day()),
         "evening" => Some(evening()),
         "broken" => Some(broken()),
+        "shared" => Some(shared()),
         "day-one" => Some(day_one()),
         "exited" => Some(stopped()),
         "why" => Some(why::why()),

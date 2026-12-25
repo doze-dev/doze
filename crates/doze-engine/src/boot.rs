@@ -100,6 +100,20 @@ fn cancelled(name: &str, why: Cancel) -> Error {
     })
 }
 
+/// What the planner of `name` is told.
+fn plan_ctx(
+    e: &Engine,
+    name: &str,
+    needs: std::collections::BTreeMap<String, Endpoint>,
+) -> PlanCtx {
+    PlanCtx {
+        name: name.into(),
+        data_dir: e.stack().cluster_dir(name),
+        run_dir: e.stack().run_dir().join(name),
+        needs,
+    }
+}
+
 async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint, Error> {
     let svc = e.service(name)?.clone();
     tracing::info!("waking \"{name}\"…");
@@ -123,13 +137,8 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         e.run(fx);
         err
     };
-    let needs = wake_needs(e, &svc, boot).await.map_err(fail)?;
-    let ctx = PlanCtx {
-        name: name.into(),
-        data_dir: e.stack().cluster_dir(name),
-        run_dir: e.stack().run_dir().join(name),
-        needs,
-    };
+    let woken = wake_needs(e, &svc, boot).await.map_err(fail)?;
+    let ctx = plan_ctx(e, name, woken.at);
     let (planned, log, pids, started_unit) = match launch::launch(e, &svc, &ctx).await {
         Ok(l) => l,
         Err(err) => return Err(fail(e.explained(err).await)),
@@ -160,6 +169,9 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
             (started, ended),
         ));
     }
+    if let SvcKind::Planned(p) = &svc.kind {
+        p.before_serving().await;
+    }
     if when == When::Started {
         return finish(e, name, boot, started, planned.endpoint);
     }
@@ -186,33 +198,47 @@ fn finish(
     }
 }
 
-/// Wakes and holds every need, in order; a `Lazy` need is wired (its declared address), not woken.
-pub(crate) async fn wake_needs(
-    e: &Engine,
-    svc: &Service,
-    boot: u64,
-) -> Result<BTreeMap<String, Endpoint>, Error> {
-    let mut eps = BTreeMap::new();
-    for need in svc.needs.iter().filter(|n| n.name != svc.name) {
-        if need.when == When::Lazy {
-            eps.insert(need.name.clone(), declared_endpoint(e, &need.name));
-            continue;
-        }
-        let cause = Cause::Dependency(svc.name.clone());
-        match Box::pin(e.wake_when(&need.name, cause, need.when)).await {
-            Ok(ep) => {
-                e.update(|c| c.m.need_held(&svc.name, boot, &need.name));
-                eps.insert(need.name.clone(), ep);
-            }
-            Err(err) => {
-                return Err(Error::Failed(format!(
-                    "booting dependency \"{}\": {err}",
-                    need.name
-                )));
-            }
-        }
+/// What a start was given by what it needs.
+#[derive(Debug, Default)]
+pub(crate) struct Woken {
+    /// Where each is reached.
+    pub(crate) at: BTreeMap<String, Endpoint>,
+    /// Which data each one that another daemon runs has.
+    pub(crate) data: BTreeMap<String, String>,
+}
+
+/// Wakes and holds every need, in order, what another daemon runs first; a `Lazy` need is wired (its declared address),
+/// not woken.
+pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<Woken, Error> {
+    let mut woken = Woken::default();
+    let failed = |need: &str, err: &dyn std::fmt::Display| {
+        Error::Failed(format!("booting dependency \"{need}\": {err}"))
+    };
+    let needs = svc.needs.iter().filter(|n| n.name != svc.name);
+    let (lazy, waited): (Vec<_>, Vec<_>) = needs.partition(|n| n.when == When::Lazy);
+    for need in lazy {
+        let at = declared_endpoint(e, &need.name);
+        woken.at.insert(need.name.clone(), at);
     }
-    Ok(eps)
+    // First, and before any task decides whether it runs: which data is there is only sure once it is ready.
+    let outside = |n: &str| e.outside(n);
+    for (name, o) in waited
+        .iter()
+        .filter_map(|n| Some((&n.name, outside(&n.name)?)))
+    {
+        let ready = o.ready().await.map_err(|err| failed(name, &err))?;
+        woken.at.insert(name.clone(), ready.endpoint);
+        woken.data.insert(name.clone(), ready.data);
+    }
+    for need in waited.iter().filter(|n| outside(&n.name).is_none()) {
+        let cause = Cause::Dependency(svc.name.clone());
+        let at = Box::pin(e.wake_when(&need.name, cause, need.when))
+            .await
+            .map_err(|err| failed(&need.name, &err))?;
+        e.update(|c| c.m.need_held(&svc.name, boot, &need.name));
+        woken.at.insert(need.name.clone(), at);
+    }
+    Ok(woken)
 }
 
 /// Where a need is reached before it ever ran: its last endpoint, else what its declaration says (a command's own port).
@@ -237,6 +263,7 @@ fn declared_endpoint(e: &Engine, name: &str) -> Endpoint {
             };
             p.endpoint(&ctx).unwrap_or_default()
         }
+        Ok(SvcKind::Outside(o)) => o.endpoint(),
         Ok(SvcKind::Task(_)) | Err(_) => Endpoint::default(),
     }
 }
@@ -343,6 +370,7 @@ async fn plan_for(
         SvcKind::Task(_) => {
             return Err(Error::Failed(format!("{} is a task", svc.name)));
         }
+        SvcKind::Outside(o) => return Err(Error::Failed(o.not_ours())),
     };
     let mut planned = planned;
     for p in &mut planned.plan.processes {

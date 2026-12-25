@@ -27,6 +27,17 @@ pub struct Up {
     /// Start everything, without asking
     #[arg(long)]
     pub all: bool,
+    /// Change a shared container's settings to those of doze.hcl for the other projects that use it too
+    #[arg(long)]
+    pub change_shared: bool,
+    /// The same, for what this list says and no more: the "differs" of a refusal, as a person was shown it
+    #[arg(
+        long,
+        value_name = "JSON",
+        hide = true,
+        conflicts_with = "change_shared"
+    )]
+    pub change_shared_as: Option<String>,
     #[command(flatten)]
     pub dry: DryRun,
 }

@@ -94,11 +94,14 @@ pub struct InstanceView {
     /// A name this instance wanted that another program holds, and which.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name_held: String,
+    /// Rust daemon, additive: the `.doze` names in the environment it is started with ([`crate::given`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given_names: Vec<String>,
     /// The full connection string.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
-    /// Rust daemon, additive: `url` as it is shown, when it holds a secret (a `sensitive` variable, or a password the
-    /// shared stack made): the secret as doze.hcl writes it, `postgres://shop:${var.password}@db.shop.doze:5432/shop`.
+    /// Rust daemon, additive: `url` as it is shown, when it holds a secret (a `sensitive` variable, or a password doze
+    /// made): the secret as doze.hcl writes it, `postgres://shop:${var.password}@db.shop.doze:5432/shop`.
     /// Empty when `url` is shown as it is. [`InstanceView::shown`] says a text with it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url_shown: String,
@@ -166,6 +169,27 @@ pub struct InstanceView {
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container: String,
+    /// Rust daemon, additive: for a shared container, the projects that use it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used_by: Vec<super::share::ShareProject>,
+    /// Rust daemon, additive: for a shared container, which data is in it: another word whenever it starts empty, sent
+    /// before anything can connect to it. Empty until it was first made.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data: String,
+    /// Rust daemon, additive: for a shared container whose data is new, the connected projects that did not yet say
+    /// that their apps are stopped (`share.quiet`). While there are any, no connection goes through to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits_for: Vec<super::share::ShareProject>,
+    /// Rust daemon, additive: for a shared container, no daemon runs it now, so nobody listens where it is reached: a
+    /// connection is refused, and wakes nothing. Said from the record that the last daemon left.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unserved: bool,
+    /// Rust daemon, additive: for a container a block shares with other stacks (`shared = true`), the shared
+    /// container's name (`shared_name`, or the one made from the image): which one it is. Its state is that
+    /// container's, which this daemon does not know and does not say: `state` is the word `shared` until
+    /// [`crate::shared::said`] folds the owner's view in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shared: String,
     /// Rust daemon, additive: who holds the port its last start could not listen on, as the daemon that saw the
     /// failure found it (`held.rs`). The failure's first line says the same in words ("127.0.0.1:8025 is held by
     /// post's mail"); this is for a page to act on, so nothing reads those words back. `None` once another failure,
@@ -252,8 +276,8 @@ pub struct TaskView {
     pub why: String,
 }
 
-/// One reason an instance is awake (Go `HolderView`): a `dependant` (with `name`), a `pin`, or open client
-/// `connection`s (with `count`).
+/// One reason an instance is awake (Go `HolderView`): a `dependant` (with `name`), a `pin`, open client
+/// `connection`s (with `count`), or a `session` in its container (Rust daemon, additive: `name` says what uses it).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HolderView {
@@ -279,6 +303,23 @@ pub struct ClientView {
     pub env: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fallbacks: Vec<String>,
+    /// For a container: the same client in it, for a machine that has none of the programs. Its image may have none
+    /// either: only looking says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inside: Option<InsideView>,
+}
+
+/// A client command as it is run inside its container: `program` or a fallback of the [`ClientView`], with these.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InsideView {
+    /// The container, as the containers engine names it.
+    pub container: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// The password is here, never among the arguments.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 /// One descendant process of a supervised instance (Go `ProcView`).

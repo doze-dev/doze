@@ -159,6 +159,14 @@ impl OverviewView {
         else {
             return;
         };
+        if !r.shared.is_empty() {
+            // Refused in words, by the one place every verb goes through; nothing to say of a stack that is down.
+            if !r.down {
+                let v = if r.on { Verb::Sleep } else { Verb::Wake };
+                self.verb(name, v, cx);
+            }
+            return;
+        }
         if r.down {
             if r.kind != "task" && !r.off {
                 self.stack_act(StackAction::Up(vec![r.name.clone()]), cx);
@@ -224,12 +232,74 @@ impl OverviewView {
         }
     }
 
+    /// Asks again whether a shared container is changed for the others too, which the start was refused for.
+    fn change_shared(&mut self, cx: &mut Context<Self>) {
+        let (_, f) = self.busy(cx);
+        if let (Some(f), Some((a, k))) = (f, self.acts(cx)) {
+            a.update(cx, |a, cx| a.ask_change(&k, &f, cx));
+        }
+    }
+
     /// Puts the failure away.
     pub(crate) fn dismiss_failure(&mut self, cx: &mut Context<Self>) {
         if let Some((a, k)) = self.acts(cx) {
             a.update(cx, |a, cx| a.dismiss_failure(&k, cx));
         }
     }
+}
+
+/// What the containers of the stack shown start without since its last up, with how to have it back: until it is put away.
+fn without_banner(
+    t: &Tokens,
+    (stack, all): (&str, &[String]),
+    cx: &mut Context<OverviewView>,
+) -> AnyElement {
+    let title = doze_desk::act::unused_data(stack);
+    let dismiss = Box::new(cx.listener(|this, _, _, cx| {
+        if let Some((a, k)) = this.acts(cx) {
+            a.update(cx, |a, cx| a.dismiss_without(&k, cx));
+        }
+    }));
+    let words = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .font_weight(ty::SEMIBOLD)
+                .text_color(t.bright)
+                .child(title),
+        )
+        .children(all.iter().map(|line| {
+            div()
+                .text_size(px(ty::SM))
+                .text_color(t.bright)
+                .child(s(line))
+        }));
+    let dot = div()
+        .mt(px(6.))
+        .size(px(8.))
+        .flex_none()
+        .rounded_full()
+        .bg(t.warn);
+    let away = btn(
+        t,
+        "without-dismiss",
+        "Dismiss",
+        "",
+        Btn::Quiet,
+        Some(dismiss),
+    );
+    crate::motion::settle(
+        "banner-without",
+        banner(t, t.warn)
+            .child(dot)
+            .child(words)
+            .child(div().flex_none().child(away)),
+        240,
+    )
 }
 
 fn banner(t: &Tokens, tone: gpui::Hsla) -> gpui::Div {
@@ -247,7 +317,7 @@ fn banner(t: &Tokens, tone: gpui::Hsla) -> gpui::Div {
         .bg(mix(tone, t.panel, 10.))
 }
 
-/// The failure of the stack's last action, kept until dismissed or tried again. An action under way is no banner: an
+/// What the stack's last action left to say: its failure, and the data its containers start without, each kept until dismissed or tried again. An action under way is no banner: an
 /// insert over the strip pushed the page down and back on every quick up or down, so it is said in place, in the
 /// head's status line (`head::status`) and on the row it was asked from.
 pub(super) fn banners(
@@ -256,10 +326,17 @@ pub(super) fn banners(
     cx: &mut Context<OverviewView>,
 ) -> Vec<AnyElement> {
     let (busy, failed) = v.busy(cx);
-    match (busy, failed) {
-        (None, Some(f)) => vec![failed_banner(t, v, &f, cx)],
-        _ => Vec::new(),
+    if busy.is_some() {
+        return Vec::new();
     }
+    let without = v
+        .acts(cx)
+        .and_then(|(a, k)| a.read(cx).without.get(&k).cloned());
+    let name = v.stack.as_ref().map_or("", |st| st.name.as_str());
+    let mut out = Vec::new();
+    out.extend(failed.map(|f| failed_banner(t, v, &f, cx)));
+    out.extend(without.map(|all| without_banner(t, (name, &all), cx)));
+    out
 }
 
 /// The doze.hcl a failure is about, and its file name.
@@ -324,6 +401,16 @@ fn failure_words(
                 .child(s(&f.what)),
         )
         .child(div().text_size(px(ty::SM)).text_color(tone).child(line))
+        .children(
+            f.advice
+                .notes
+                .iter()
+                .map(|n| div().text_size(px(ty::SM)).text_color(t.dim).child(s(n))),
+        )
+        .when(!f.advice.fix.is_empty(), |d| {
+            let fix = format!("What to do: {}", f.advice.fix);
+            d.child(div().text_size(px(ty::SM)).text_color(t.bright).child(fix))
+        })
         // Go folds what doze printed away only when there is something: no lines, no fold.
         .when(!f.lines.is_empty(), |d| {
             d.child(
@@ -368,6 +455,11 @@ fn failure_acts(
             Btn::Primary,
             Some(open),
         ));
+    }
+    if f.differs.is_some() {
+        let change = Box::new(cx.listener(|this, _, _, cx| this.change_shared(cx)));
+        let label = "Change it for all…";
+        acts = acts.child(btn(t, "fail-change", label, "", Btn::Plain, Some(change)));
     }
     if !v.home.running {
         let kind = if f.config.is_some() {

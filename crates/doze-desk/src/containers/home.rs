@@ -1,7 +1,8 @@
 //! Home's containers (storyboard app-01 to app-04): the Containers section as rows of the shape a stack's row
 //! has, each stack's "Made of", the engine on the machine line, the head's two counts and its one figure.
 
-use doze_containers_client::control::{ContainerView, VmPhase};
+use doze_containers_client::control::VmPhase;
+use doze_containers_view::Container;
 use doze_containers_view::machine::{self, Seen};
 use doze_containers_view::{Line, Os, Tone, home};
 use doze_display as words;
@@ -71,8 +72,9 @@ pub(crate) fn bits(line: &Line) -> Vec<Bit> {
         .collect()
 }
 
-/// What a stack is made of, from its instances' kinds: `4 modules · 9 apps · 1 service · 1 container` (tasks aside).
-pub fn made_of<'a>(kinds: impl Iterator<Item = &'a words::Kind>) -> String {
+/// What a stack is made of, from its own instances' kinds: `4 modules · 9 apps · 1 service · 1 container` (tasks
+/// aside), and how many containers it shares with others: `2 shared`.
+pub fn made_of<'a>(kinds: impl Iterator<Item = &'a words::Kind>, shared: usize) -> String {
     let (mut modules, mut apps, mut services, mut containers) = (0usize, 0usize, 0usize, 0usize);
     for k in kinds {
         match k {
@@ -80,8 +82,7 @@ pub fn made_of<'a>(kinds: impl Iterator<Item = &'a words::Kind>) -> String {
             words::Kind::App => apps += 1,
             words::Kind::Service | words::Kind::Other => services += 1,
             words::Kind::Container => containers += 1,
-            // A `use` is the shared stack's container, and counted there.
-            words::Kind::Task | words::Kind::Use => {}
+            words::Kind::Task => {}
         }
     }
     let part = |n: usize, one: &str, many: &str| {
@@ -92,6 +93,7 @@ pub fn made_of<'a>(kinds: impl Iterator<Item = &'a words::Kind>) -> String {
         part(apps, "app", "apps"),
         part(services, "service", "services"),
         part(containers, "container", "containers"),
+        part(shared, "shared", "shared"),
     ]
     .into_iter()
     .flatten()
@@ -128,7 +130,7 @@ fn row(r: &home::HomeRow, any_awake: bool) -> LibStack {
     }
 }
 
-fn awake_bytes(containers: &[ContainerView]) -> u64 {
+fn awake_bytes(containers: &[Container]) -> u64 {
     containers.iter().filter_map(|c| c.memory_bytes).sum()
 }
 

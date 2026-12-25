@@ -28,8 +28,11 @@ pub(crate) struct Row {
     pub(crate) unwell: Option<words::Unwell>,
     /// Its switch is on (`doze_display::switch_on`, as the List's is).
     pub(crate) on: bool,
-    /// It has a switch to flip: not a task, not paused, not off in doze.hcl (the Map's card and detail).
+    /// It has a switch to flip: not a task, not paused, not off in doze.hcl, not a container other stacks share (the
+    /// Map's card and detail).
     pub(crate) flips: bool,
+    /// The name of the container it shares with other stacks; `None` for anything else.
+    pub(crate) shared: Option<String>,
 }
 
 /// The vitals strip over the page.
@@ -107,7 +110,8 @@ pub(crate) fn page(v: &StackView, now: SystemTime) -> Page {
             pinned: i.keep_awake,
             unwell: words::unwell(i),
             on: words::switch_on(i),
-            flips: !(i.disabled || i.paused || i.kind == Kind::Task),
+            flips: !(i.disabled || i.paused || i.kind == Kind::Task || i.shared.is_some()),
+            shared: i.shared.clone(),
         })
         .collect();
     let up = v

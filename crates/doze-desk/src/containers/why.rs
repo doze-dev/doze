@@ -4,7 +4,7 @@
 
 use super::state::EngineState;
 use super::tab::ListPage;
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::why::{self as words, Facts, Why};
 use doze_containers_view::{Invocation, Os};
 use std::collections::BTreeMap;
@@ -18,7 +18,7 @@ pub type Tails = BTreeMap<String, (String, Vec<String>)>;
 
 /// Which stop of `c` its lines are of: a container that restarts and fails again has another.
 #[must_use]
-pub fn key(c: &ContainerView) -> String {
+pub fn key(c: &Container) -> String {
     format!(
         "{}:{}:{:?}:{:?}",
         c.id,
@@ -41,7 +41,7 @@ pub fn wanted(e: &EngineState, tails: &Tails) -> Vec<(String, String)> {
 
 /// Why `c` stopped, from `lines` (its last log lines; empty when none were read).
 #[must_use]
-pub fn of(e: &EngineState, c: &ContainerView, lines: &[String]) -> Option<Why> {
+pub fn of(e: &EngineState, c: &Container, lines: &[String]) -> Option<Why> {
     words::why(
         c,
         &Facts {

@@ -89,13 +89,20 @@ pub(super) fn col_head(t: &Tokens, v: &OverviewView, ci: usize, c: &GridCol) -> 
             )
             .child(
                 div()
+                    .h(px(ty::LH_14))
+                    .flex()
+                    .items_center()
                     .text_size(px(ty::XS))
                     .line_height(px(ty::LH_14))
                     .text_color(t.dim)
                     .font_features(ty::tabular())
-                    .child(s(
-                        r.map_or(" ", |r| if r.mem.is_empty() { " " } else { &r.mem })
-                    )),
+                    .child(match r {
+                        Some(r) if !r.shared.is_empty() => {
+                            crate::shared_mark::rings(t, 13.).into_any_element()
+                        }
+                        Some(r) if !r.mem.is_empty() => s(&r.mem).into_any_element(),
+                        _ => " ".into_any_element(),
+                    }),
             )
     };
     cell_box(t, v, ci, c)

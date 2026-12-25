@@ -7,17 +7,22 @@ use super::{Options, Stacks};
 use crate::msg::{Address, Cmd, Msg};
 use doze_containers_client::Client;
 use doze_containers_client::control::{Answer, Op};
+use doze_containers_view::Container;
 use doze_containers_view::fold::Snapshot;
 use doze_containers_view::stack::{Routed, StackVerb};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::time::Duration;
 
 /// Who this client is in the engine's log.
 const WHO: &str = "top";
 /// Milliseconds between samples of the running containers.
 const STATS_MS: u32 = 2000;
+/// Milliseconds the containers stand still before the stacks' daemons are asked about them, and until they are once more.
+const TELL_MS: u64 = 100;
+const TELL_AGAIN_MS: u64 = 2000;
 
 /// What every thread needs to reach the engine and the loop.
 #[derive(Debug, Clone)]
@@ -31,6 +36,8 @@ pub(super) struct Reach {
     pub(super) tx: Sender<Msg>,
     /// Which connection the streams belong to: a reconnect moves it on, and the old streams' threads end.
     round: Arc<AtomicU64>,
+    /// How many times [`Cmd::Tell`] was asked: only the last one asks the stacks' daemons.
+    tells: Arc<AtomicU64>,
 }
 
 impl Reach {
@@ -75,6 +82,33 @@ impl Reach {
             let _ = c.stats(Some(STATS_MS), |at_ms, sample| {
                 self.current(round) && self.tx.send(Msg::Sampled { at_ms, sample }).is_ok()
             });
+        }
+    }
+
+    /// Asks the stacks' daemons what they say of their containers, once the containers stand still: many move at once when
+    /// a stack comes up. And once more a little later, for a daemon that was starting or ending.
+    fn tell(&self) {
+        let mine = self.tells.fetch_add(1, Ordering::Relaxed) + 1;
+        for wait in [TELL_MS, TELL_AGAIN_MS] {
+            std::thread::sleep(Duration::from_millis(wait));
+            if self.tells.load(Ordering::Relaxed) != mine {
+                return;
+            }
+            let Ok(mut all) = self.containers() else {
+                return;
+            };
+            (self.stacks.tell)(&mut all);
+            let told = all.iter().map(|c| (c.id.clone(), c.told)).collect();
+            let _ = self.tx.send(Msg::Told(told));
+        }
+    }
+
+    /// Every container, as the engine lists them.
+    fn containers(&self) -> Result<Vec<Container>, String> {
+        let list = self.connect()?.call(Op::ContainerList);
+        match list.map_err(|f| f.message)? {
+            Answer::Containers(all) => Ok(Container::all(all)),
+            _ => Ok(Vec::new()),
         }
     }
 
@@ -169,6 +203,10 @@ fn hand_off(reach: &Reach, reading: &Reading, cmd: &Cmd) {
             let (reach, cmd) = (reach.clone(), cmd.clone());
             std::thread::spawn(move || reach.change(&cmd));
         }
+        Cmd::Tell => {
+            let reach = reach.clone();
+            std::thread::spawn(move || reach.tell());
+        }
         // A new connection reads what the engine keeps once more, and follows it from there.
         Cmd::Reconnect(next) => reach.streams(*next),
         // The loop copies and hands the terminal over itself (it owns the terminal); the step of a wake is the
@@ -216,7 +254,7 @@ fn work(reach: &Reach, asked: &mpsc::Receiver<Cmd>) {
 /// Asks a stack's daemon what a key asked of one of its containers. Turning one on wakes it too; a sleep is left
 /// as a sleep.
 fn turn(stacks: &Stacks, ask: &Routed) -> Result<(), String> {
-    (stacks.0)(ask)?;
+    (stacks.ask)(ask)?;
     if ask.verb != StackVerb::On {
         return Ok(());
     }
@@ -224,7 +262,7 @@ fn turn(stacks: &Stacks, ask: &Routed) -> Result<(), String> {
         verb: StackVerb::Wake,
         ..ask.clone()
     };
-    (stacks.0)(&wake)
+    (stacks.ask)(&wake)
 }
 
 /// A stack's container's restart: its stack turns it off, then on and awake. One it would not turn off is left.
@@ -233,7 +271,7 @@ fn turn_over(
     (off, on): (&Routed, &Routed),
     stopped: impl FnOnce(),
 ) -> Result<(), String> {
-    let done = (stacks.0)(off);
+    let done = (stacks.ask)(off);
     stopped();
     done.and_then(|()| turn(stacks, on))
 }
@@ -247,7 +285,7 @@ impl Reach {
     fn ask_stack(&self, cmd: &Cmd) -> bool {
         let done = match cmd {
             Cmd::TurnOff { id, ask } => {
-                let done = (self.stacks.0)(ask);
+                let done = (self.stacks.ask)(ask);
                 let _ = self.tx.send(Msg::StopAnswered { id: id.clone() });
                 done
             }
@@ -314,6 +352,7 @@ impl Reach {
             Cmd::KeepWarm(secs) => Op::EngineWarm { secs: *secs },
             Cmd::Sleep(id) => Op::ContainerSleep {
                 container: id.clone(),
+                if_unused: false,
             },
             Cmd::Remove { id, volumes } => Op::ContainerRemove {
                 container: id.clone(),
@@ -384,6 +423,7 @@ impl Engine {
             stacks: o.stacks.clone(),
             tx,
             round: Arc::new(AtomicU64::new(0)),
+            tells: Arc::new(AtomicU64::new(0)),
         };
         let (asks, asked) = mpsc::channel();
         reach.streams(None);

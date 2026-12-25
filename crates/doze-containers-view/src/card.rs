@@ -1,10 +1,11 @@
 //! The card `run -d` ends with on a terminal: how to reach what was just started, when it sleeps and what to type
 //! next, in a frame.
 
+use crate::Container;
 use crate::format::span;
 use crate::invocation::Invocation;
 use crate::text::Line;
-use doze_containers_proto::control::{ContainerView, Sleep};
+use doze_containers_proto::control::Sleep;
 
 /// The column the rows' words start in: `connect` and two blanks.
 const KEY: usize = 9;
@@ -12,12 +13,7 @@ const KEY: usize = 9;
 /// The card of `c`, in at most `width` columns; `None` where a line of it would not fit, and the one-line hint says
 /// what to do instead.
 #[must_use]
-pub fn ran_card(
-    c: &ContainerView,
-    fronted: bool,
-    inv: &Invocation,
-    width: usize,
-) -> Option<Vec<Line>> {
+pub fn ran_card(c: &Container, fronted: bool, inv: &Invocation, width: usize) -> Option<Vec<Line>> {
     let mut rows: Vec<(&str, Line)> = Vec::new();
     // A web container is opened; anything else is connected to with its own client.
     if let Some(at) = crate::address::of(c, fronted) {
@@ -82,11 +78,10 @@ mod tests {
     use doze_containers_proto::control::ContainerPhase;
     use doze_runspec::{HostPort, PortMapping, Protocol};
 
-    fn web() -> ContainerView {
-        ContainerView {
-            sleep: Sleep::After(120),
-            ..crate::container::tests::container("web", ContainerPhase::Running)
-        }
+    fn web() -> Container {
+        let mut c = crate::container::tests::container("web", ContainerPhase::Running);
+        c.sleep = Sleep::After(120);
+        c
     }
 
     #[test]

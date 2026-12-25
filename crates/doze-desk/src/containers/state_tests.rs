@@ -2,7 +2,8 @@
 use super::*;
 use crate::containers::fixtures::{NOW, day, evening};
 use doze_containers_client::control::ContainerPhase;
-use doze_containers_client::control::{ContainerView, EngineView};
+use doze_containers_client::control::EngineView;
+use doze_containers_view::Container;
 use serde_json::{Value, json};
 
 fn event(seq: u64, at_ms: u64, mut kind: Value) -> Event {
@@ -62,8 +63,8 @@ fn a_container_is_put_in_its_place_measured_and_removed() {
         .clone();
     let n = s.containers.len();
     db.phase = ContainerPhase::Running;
-    let as_event = |c: &ContainerView, seq| {
-        let mut v = serde_json::to_value(c).unwrap();
+    let as_event = |c: &Container, seq| {
+        let mut v = serde_json::to_value(&c.view).unwrap();
         v["event"] = json!("container");
         event(seq, NOW, v)
     };

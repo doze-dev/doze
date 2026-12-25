@@ -25,11 +25,7 @@ pub(crate) const INGRESS_KEY: &str = "_ingress";
 pub(crate) const INGRESS_TLS_KEY: &str = "_ingress_tls";
 
 fn env_or(var: &str, default: &str) -> String {
-    std::env::var(var)
-        .ok()
-        .map(|a| a.trim().to_string())
-        .filter(|a| !a.is_empty())
-        .unwrap_or_else(|| default.into())
+    crate::moved_to(var).unwrap_or_else(|| default.into())
 }
 
 /// Where the front door listens: [`INGRESS_BIND`], unless [`ENV_INGRESS`] moves it.
@@ -101,6 +97,20 @@ impl Registry {
     /// The doze process holding the https front door, if one is.
     pub fn ingress_tls_holder(&self) -> Option<Entry> {
         self.holder(INGRESS_TLS_KEY)
+    }
+
+    /// Whether `port` is the front door's at every address of this machine: a doze program listens there, or nobody
+    /// does yet and one can. A listener of its own there would be refused, or would keep the front door out.
+    pub fn front_door_takes(&self, port: u16) -> bool {
+        let on = |at: &str| at.rsplit_once(':').and_then(|(_, p)| p.parse().ok()) == Some(port);
+        let doors = [
+            (self.ingress_holder(), ingress_bind()),
+            (self.ingress_tls_holder(), ingress_tls_bind()),
+        ];
+        doors.into_iter().any(|(held, free)| match held {
+            Some(h) => on(&h.target),
+            None => on(&free) && std::net::TcpListener::bind(&free).is_ok(),
+        })
     }
 
     /// Publishes a route for a name this process holds, without the lease in hand.

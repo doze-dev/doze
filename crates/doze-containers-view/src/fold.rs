@@ -6,6 +6,7 @@
 //! model (a selection, a toast, a chart's history) and never writes into it, so a new event or rule is folded here
 //! once and every surface says the same engine.
 
+use crate::{Container, Told};
 use doze_containers_proto::control::{
     Answer, ContainerView, DiskReclaimView, DiskView, EngineView, Event, EventKind, ImageView,
     NeedsYouView, Op, PullProgress, StatsView, VmPhase, VolumeView,
@@ -97,7 +98,7 @@ pub struct EngineModel {
     /// from the view alone, such as the step a wake failed at): never read or set apart from them.
     pub engine: Option<EngineView>,
     /// Every container, in the engine's order.
-    pub containers: Vec<ContainerView>,
+    pub containers: Vec<Container>,
     /// Every image.
     pub images: Vec<ImageView>,
     /// Every volume.
@@ -153,7 +154,7 @@ impl EngineModel {
         self.next = s.engine.seq;
         self.engine = None;
         self.set_engine(s.engine, at_ms);
-        self.containers = s.containers;
+        self.containers = Container::all(s.containers);
         self.images = s.images;
         self.volumes = s.volumes;
         self.disk = s.disk;
@@ -187,7 +188,7 @@ impl EngineModel {
         let at = event.at_ms;
         match &event.kind {
             EventKind::Engine(v) => self.set_engine(v.clone(), at),
-            EventKind::Container(c) => put(&mut self.containers, c, |x| x.id == c.id),
+            EventKind::Container(c) => self.container(c),
             EventKind::ContainerRemoved { id } => drop_where(&mut self.containers, |c| c.id == *id),
             EventKind::Image(i) => put(&mut self.images, i, |x| x.digest == i.digest),
             EventKind::ImageRemoved { digest } => {
@@ -205,6 +206,20 @@ impl EngineModel {
             EventKind::Stats(sample) => self.measured(sample),
             EventKind::ExecExited { .. } | EventKind::Unknown => false,
         }
+    }
+
+    /// A container's view as it now is. What was told of it stays, but not that it rests once it has moved.
+    fn container(&mut self, view: &ContainerView) -> bool {
+        let had = self.containers.iter().find(|c| c.id == view.id);
+        let told = had.map_or_else(Told::default, |had| Told {
+            rests: had.told.rests && had.phase == view.phase,
+            ..had.told
+        });
+        let now = Container {
+            view: view.clone(),
+            told,
+        };
+        put(&mut self.containers, &now, |x| x.id == view.id)
     }
 
     /// A notice raised or taken back. A pull that failed is no longer on its way: its notice says so.

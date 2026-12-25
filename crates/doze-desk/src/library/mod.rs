@@ -235,6 +235,14 @@ fn connect_example(st: &StackView) -> Option<String> {
     (!parts.is_empty()).then(|| format!("{} · or copy an address from any row", parts.join(" · ")))
 }
 
+/// The memory of its instances; a container's is the engine's to say.
+fn own_ram(st: &StackView, snap: &words::Snapshot) -> u64 {
+    let both = st.instances.iter().zip(&snap.instances);
+    both.filter(|(_, i)| i.kind != words::Kind::Container)
+        .map(|(v, _)| u64::try_from(v.ram).unwrap_or(0))
+        .sum()
+}
+
 /// One stack's row (Go `libStackOf`).
 fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
     let name = if st.name.is_empty() && !st.dir.is_empty() {
@@ -254,23 +262,19 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
         running: st.running,
         live: st.link.conn == Conn::Live,
         missing: missing_files(&st.dir),
-        declared: snap
-            .instances
-            .iter()
-            .filter(|i| i.kind != words::Kind::Task)
-            .count(),
+        declared: snap.instances.iter().filter(|i| i.counts()).count(),
         last_set: st.last_set.clone(),
         ..LibStack::default()
     };
     row.need = need(st, &snap, now);
-    row.made = crate::containers::made_of(snap.instances.iter().map(|i| &i.kind));
-    row.ram = st
-        .instances
-        .iter()
-        .zip(&snap.instances)
-        .filter(|(_, i)| i.kind != words::Kind::Container)
-        .map(|(v, _)| u64::try_from(v.ram).unwrap_or(0))
-        .sum();
+    row.made = crate::containers::made_of(
+        snap.instances
+            .iter()
+            .filter(|i| i.shared.is_none())
+            .map(|i| &i.kind),
+        t.shared,
+    );
+    row.ram = own_ram(st, &snap);
     if st.running {
         row.fig = if st.all_asleep() {
             vec![Bit {
@@ -321,7 +325,7 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
             .iter()
             .map(|d| words::Kind::parse(&d.kind))
             .collect();
-        row.made = crate::containers::made_of(kinds.iter());
+        row.made = crate::containers::made_of(kinds.iter(), 0);
         if let Some(err) = &s.error {
             let ce =
                 crate::overview::config_error(&Path::new(&st.dir).join("doze.hcl"), err, None, now);

@@ -18,6 +18,8 @@ pub use crate::act::Failure as StackFailure;
 #[derive(Debug, Default)]
 pub struct StackFacts<'a> {
     pub failed: Option<&'a StackFailure>,
+    /// The data its containers start without since its last up ([`crate::act::Left`]).
+    pub without: &'a [String],
     pub config: Option<&'a ConfigError>,
     pub changed: Option<&'a ConfigChanged>,
     /// The saved file's time: what "changed" says for Not now (the words, "4m ago", move on their own).
@@ -87,6 +89,11 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
     if let Some(fail) = f.failed {
         out.push(failed_item(base_item("failed", "failed"), fail, st.running));
     }
+    out.extend(without_item(
+        base_item("without", "without"),
+        f.without,
+        &name,
+    ));
     out.extend(ended_item(base_item("ended", "ended"), st, &name, now));
     out.extend(daemon_item(base_item("daemon", "daemon"), st, &name, now));
     if st.running && st.link.conn == Conn::Live {
@@ -110,6 +117,18 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         f,
     ));
     out
+}
+
+/// The data its containers start without: put away on the stack's page, where all of it is read.
+fn without_item(base: Item, without: &[String], name: &str) -> Option<Item> {
+    let detail = without.join(" ");
+    (!detail.is_empty()).then(|| Item {
+        print: detail.clone(),
+        title: crate::act::unused_data(name),
+        detail,
+        fixes: vec![Fix::new("Show", FixKind::Show)],
+        ..base
+    })
 }
 
 /// Up was the last thing asked of a stack, and nothing runs: its daemon ended without doze down. The 30 s are a

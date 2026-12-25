@@ -8,7 +8,7 @@
 //! Not done: changing only what differs in the running daemon (an instance added, taken out or replaced while the
 //! rest keep running). A restart stops every service of the stack for a moment; their data stays.
 
-use crate::cmd::{down, up};
+use crate::cmd::{down, shares, up};
 use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -23,6 +23,9 @@ pub(crate) fn urls(stack: &Stack, cfg: &doze_config::Config, conn: &Connection) 
     conn.call(Request::op(Op::Reread)).is_ok()
         && crate::cmd::sync::Drift::of(stack, cfg).urls().is_none()
 }
+
+/// How a refusal leaves the stack.
+const UNTOUCHED: &str = "the running stack goes on as it is: nothing was stopped";
 
 /// The daemon after a restart, and what the old one held.
 pub(crate) struct Restarted {
@@ -39,7 +42,7 @@ pub(crate) struct Restarted {
 pub(crate) fn judge(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
     whole::starts(ctx, &stack.loader, &stack.project)
         .map(|_| ())
-        .map_err(|d| d.note("the running stack goes on as it is: nothing was stopped"))
+        .map_err(|d| d.note(UNTOUCHED))
 }
 
 /// Stops the stack's daemon and starts it again from doze.hcl as it is now, unless the new one would refuse it
@@ -54,6 +57,8 @@ pub(crate) fn restart(
     (why, then): (&str, &str),
 ) -> Result<Restarted, Diagnostic> {
     judge(ctx, stack)?;
+    let cfg = stack.loader.shape(&stack.project)?;
+    shares::judge(ctx, &cfg, None, UNTOUCHED)?;
     let snap = stack::snapshot(&conn)?;
     let awake: Vec<String> = snap
         .instances

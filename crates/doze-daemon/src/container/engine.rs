@@ -1,18 +1,19 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
-use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
-use super::request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, Want};
+use super::first_start::{FirstStart, VOLUME_LABEL};
+use super::request::{SPEC_LABEL, Want};
 use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
-    Answer, ContainerPhase, ContainerView, Create, Event, EventKind, Op, PullProgress, Sleep,
-    VolumeView,
+    Answer, ContainerPhase, ContainerView, Event, EventKind, Op, PullProgress, VolumeView,
 };
 use doze_containers_proto::{ErrorCode, Fault};
+use doze_containers_view::problem::{Down, engine_down};
+use doze_containers_view::{Invocation, Os};
 use doze_runspec::HostPort;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Mutex;
 
 /// The name this daemon gives itself in the engine's hello (the engine's log and `who` say it).
@@ -29,12 +30,6 @@ pub struct Prepared {
     pub id: String,
     /// The port on 127.0.0.1 its port is published on, where doze's front door sends connections.
     pub private_port: Option<u16>,
-}
-
-/// The engine's control socket under doze's home (the engine's own rule: `doze-containers-client::dirs`).
-pub fn socket(home: &Path) -> PathBuf {
-    let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
-    doze_containers_client::socket(&dirs.run)
 }
 
 /// Connects, saying who asks.
@@ -54,68 +49,117 @@ pub fn connect_within(socket: &Path, limit: std::time::Duration) -> Result<Clien
 
 fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
     made.map_err(|e| match e {
-        ConnectError::NoEngine { socket, why } => format!(
-            "the containers engine does not answer at {} ({why}): start it with `doze containers engine start`",
-            socket.display()
-        ),
+        ConnectError::NoEngine { socket, why } => {
+            let found = Down::found(&socket, &why, doze_os::privilege::joined_since);
+            let (at, inv) = (socket.display().to_string(), Invocation::doze());
+            engine_down(&at, &found, Os::here(), &inv.cmd("install"), true).line()
+        }
         e => format!("the containers engine: {e}"),
     })
 }
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
-/// again (its volumes are kept). The image is pulled only when it is missing. `first` notes what a volume made here is
-/// first filled with, and `made` holds the volumes made here.
+/// again (its volumes are kept, the unnamed ones too). The image is pulled only when it is missing. `first` notes what a
+/// volume made here is first filled with, and `noted` what became of its volumes.
 pub fn ensure(
     socket: &Path,
     want: &Want,
     first: &FirstStart,
-    made: &Mutex<BTreeSet<String>>,
+    noted: &Mutex<super::Volumes>,
 ) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
-    if let Some(v) = inspect(&mut c, &want.container)? {
-        if v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()) {
-            return Ok(Prepared {
-                private_port: published(&v),
-                id: v.id,
-            });
-        }
-        let _ = c.call(Op::ContainerStop {
-            container: v.id.clone(),
-            grace_secs: None,
+    super::create::refused(&mut c, noted)?;
+    let old = inspect(&mut c, &want.container)?;
+    if let Some(v) = &old
+        && let Some(who) = want.container_elses(&v.request.labels)
+    {
+        return Err(who.refusal("container", &v.name));
+    }
+    if let Some(v) = &old
+        && v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
+    {
+        super::kept::settle(first.folder(), v)?;
+        return Ok(Prepared {
+            private_port: published(v),
+            id: v.id.clone(),
         });
-        c.call(Op::ContainerRemove {
-            container: v.id,
-            force: true,
-            volumes: false,
-        })
-        .map_err(|f| said("removing the container made from an older block", &f))?;
     }
-    if !has_image(&mut c, &want.image)? {
-        pull(&mut c, &want.image)?;
+    has_or_pulls(&mut c, &want.image)?;
+    let (id, private_port) = super::create::create(&mut c, want, old, first, noted)?;
+    Ok(Prepared { id, private_port })
+}
+
+fn has_or_pulls(c: &mut Client, image: &str) -> Result<(), String> {
+    if has_image(c, image)? {
+        return Ok(());
     }
-    first.begin(want, &volumes(&mut c, want, made)?)?;
-    let private = match want.port {
-        Some(_) => Some(free_port()?),
-        None => None,
-    };
-    let made = c
-        .call(Op::ContainerCreate(Box::new(Create {
-            name: Some(want.container.clone()),
-            image: want.image.clone(),
-            request: want.request(private),
-            // doze's daemon decides when it sleeps (`container.sleep`); the engine never does on its own.
-            sleep: Sleep::Never,
-            stack: Some(want.stack.clone()),
-            auto_remove: false,
-        })))
-        .map_err(|f| said("creating it", &f))?;
-    let Answer::Container(v) = made else {
-        return Err("the engine answered container.create with something else".into());
-    };
-    Ok(Prepared {
-        id: v.id,
-        private_port: private,
+    pull(c, image)
+}
+
+/// The image of `want` in the engine, pulled when it is missing. It holds nothing, and two at once are no harm.
+pub fn provide(socket: &Path, want: &Want) -> Result<(), String> {
+    has_or_pulls(&mut connect(socket)?, &want.image)
+}
+
+/// Whether [`ensure`] would have to pull the image: it is missing, and so is a container made from this block.
+pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
+    let mut c = connect(socket)?;
+    let there = inspect(&mut c, &want.container)?;
+    let made = there.is_some_and(|v| v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()));
+    Ok(!made && !has_image(&mut c, &want.image)?)
+}
+
+/// The volumes of `want` in the engine, made when missing, as [`ensure`] would.
+pub(super) fn provide_volumes(
+    socket: &Path,
+    want: &Want,
+    first: &FirstStart,
+    noted: &Mutex<super::Volumes>,
+) -> Result<(), String> {
+    if want.volumes.is_empty() {
+        return Ok(());
+    }
+    super::create::volumes(&mut connect(socket)?, want, first, noted).map(drop)
+}
+
+/// The container `id`, made from an older block, stopped and removed; its volumes stay.
+pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
+    let _ = c.call(Op::ContainerStop {
+        container: id.clone(),
+        grace_secs: None,
+    });
+    c.call(Op::ContainerRemove {
+        container: id,
+        force: true,
+        volumes: false,
     })
+    .map(drop)
+    .map_err(|f| said("removing the container made from an older block", &f))
+}
+
+/// What the engine has by the names of `want`: its container and its volumes, whoever made them. One that says nothing
+/// for `limit` fails.
+pub(super) fn find(
+    socket: &Path,
+    want: &Want,
+    limit: std::time::Duration,
+) -> Result<super::reset::Has, String> {
+    let mut c = connect_within(socket, limit)?;
+    let containers = inspect(&mut c, &want.container)?.into_iter().collect();
+    let mut volumes = Vec::new();
+    if !want.volumes.is_empty() {
+        volumes = all_volumes(&mut c)?;
+        volumes.retain(|v| want.volumes.contains(&v.name));
+    }
+    Ok(super::reset::Has {
+        containers,
+        volumes,
+    })
+}
+
+/// The container of the name of `want`, whoever made it.
+pub(super) fn found(socket: &Path, want: &Want) -> Result<Option<ContainerView>, String> {
+    inspect(&mut connect(socket)?, &want.container)
 }
 
 /// The container named `name`, if there is one.
@@ -128,6 +172,12 @@ pub fn inspect(c: &mut Client, name: &str) -> Result<Option<ContainerView>, Stri
         Err(f) if f.code == ErrorCode::NotFound => Ok(None),
         Err(f) => Err(said("looking for it", &f)),
     }
+}
+
+/// Whether the engine says that it has no container with this `id`. One that does not answer says nothing of it.
+pub(super) fn is_gone(socket: &Path, id: &str) -> bool {
+    let there = connect(socket).and_then(|mut c| inspect(&mut c, id));
+    matches!(there, Ok(None))
 }
 
 /// What the engine says of container `name` now.
@@ -154,6 +204,36 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),
         Err(f) => Err(said(&format!("stopping {name}"), &f)),
+    }
+}
+
+/// The container of `want` gone from the engine; one that is not there is as good. Its volumes stay, and are answered by
+/// name. The unnamed ones are written down in `notes` first, for the next container of the name.
+pub(super) fn remove(socket: &Path, want: &Want, notes: &Path) -> Result<Vec<String>, String> {
+    let mut c = connect(socket)?;
+    let old = inspect(&mut c, &want.container)?;
+    let all = all_volumes(&mut c)?;
+    let known = super::kept::known(notes, old.as_ref(), &all)?;
+    super::kept::write(notes, &known)?;
+    gone(&mut c, &want.container)?;
+    let mounts = old.map(|v| v.request.mounts).unwrap_or_default();
+    let names: std::collections::BTreeSet<&str> = super::kept::named(&mounts)
+        .chain(want.volumes.iter().map(String::as_str))
+        .filter(|n| all.iter().any(|v| v.name == *n && !v.anonymous))
+        .chain(super::kept::named(&known))
+        .collect();
+    Ok(names.into_iter().map(str::to_owned).collect())
+}
+
+fn gone(c: &mut Client, name: &str) -> Result<(), String> {
+    match c.call(Op::ContainerRemove {
+        container: name.to_owned(),
+        force: true,
+        volumes: false,
+    }) {
+        Ok(_) => Ok(()),
+        Err(f) if f.code == ErrorCode::NotFound => Ok(()),
+        Err(f) => Err(said(&format!("removing {name}"), &f)),
     }
 }
 
@@ -202,6 +282,8 @@ fn pull(c: &mut Client, image: &str) -> Result<(), String> {
     }
 }
 
+pub(super) use super::unseen::unseen;
+
 /// Every volume the engine has.
 pub(super) fn all_volumes(c: &mut Client) -> Result<Vec<VolumeView>, String> {
     match c.call(Op::VolumeList) {
@@ -239,49 +321,45 @@ pub fn volume_id(socket: &Path, name: &str) -> Option<String> {
     volume.labels.get(VOLUME_LABEL).cloned()
 }
 
-/// Its volumes, made when missing, labelled with the stack and the block, which say that they are this block's to delete
-/// (`reset.rs`), and with an id. Those made now, with their ids. Each is in `made` from before the engine has it, so that
-/// one who looks meanwhile knows it to be new.
-fn volumes(
-    c: &mut Client,
-    want: &Want,
-    made: &Mutex<BTreeSet<String>>,
-) -> Result<BTreeMap<String, String>, String> {
-    let mut ids = BTreeMap::new();
-    if want.volumes.is_empty() {
-        return Ok(ids);
+/// Container `name`'s id, and which data it holds: the word on each volume it mounts, and the name of each that nobody
+/// named (it has another each time); its own id when it keeps its data in itself. Both change when they are made again,
+/// so `known`, what this answered before, stands while the id does. It wakes nothing.
+pub fn data_of(
+    socket: &Path,
+    name: &str,
+    known: Option<(String, String)>,
+) -> Result<(String, String), String> {
+    let mut c = connect(socket)?;
+    let Some(v) = inspect(&mut c, name)? else {
+        return Err("it is not made yet".into());
+    };
+    if let Some(known) = known.filter(|(id, _)| *id == v.id) {
+        return Ok(known);
     }
-    let have = all_volumes(c)?;
-    for name in &want.volumes {
-        if have.iter().any(|v| &v.name == name) {
-            continue;
-        }
-        let id = new_id()?;
-        let labels = BTreeMap::from([
-            (STACK_LABEL.to_owned(), want.stack.clone()),
-            (BLOCK_LABEL.to_owned(), want.block.clone()),
-            (VOLUME_LABEL.to_owned(), id.clone()),
-        ]);
-        crate::lock(made).insert(name.clone());
-        let Err(f) = c.call(Op::VolumeCreate {
-            name: name.clone(),
-            labels,
-        }) else {
-            ids.insert(name.clone(), id);
-            continue;
-        };
-        crate::lock(made).remove(name);
-        if f.code != ErrorCode::Conflict {
-            return Err(said(&format!("creating volume {name}"), &f));
-        }
-    }
-    Ok(ids)
+    let Answer::Volumes(all) = c
+        .call(Op::VolumeList)
+        .map_err(|f| said("listing volumes", &f))?
+    else {
+        return Err("the engine answered volume.list with something else".into());
+    };
+    let mut data: Vec<String> = all
+        .into_iter()
+        .filter(|vol| vol.used_by.contains(&v.id))
+        .map(|mut vol| vol.labels.remove(VOLUME_LABEL).unwrap_or(vol.name))
+        .collect();
+    data.sort();
+    let data = if data.is_empty() {
+        v.id.clone()
+    } else {
+        data.join("+")
+    };
+    Ok((v.id, data))
 }
 
 /// A port on 127.0.0.1 nothing holds now, from the engine's own ports (`doze_engine::ports::free_port`): below the
 /// ephemeral range, and never one this daemon handed out already. A port from `bind(0)` is one the system hands out
 /// again by itself, to the next outgoing connection, in the gap before the container engine binds it.
-fn free_port() -> Result<u16, String> {
+pub(super) fn free_port() -> Result<u16, String> {
     doze_engine::ports::free_port().map_err(|e| format!("a free port: {e}"))
 }
 

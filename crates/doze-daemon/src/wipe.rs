@@ -4,7 +4,7 @@
 use crate::container::ContainerPlanner;
 use crate::container::reset::{Found, NotReset, was_container};
 use crate::reset_note::{self, Owed, Owing, Place, Record};
-use crate::reset_plan::{Tasks, folder_held, not_agreed, view};
+use crate::reset_plan::{Folders, NOT_THE_CONTAINERS, Tasks, folder_held, not_agreed, view};
 use doze_control::ResetView;
 use doze_engine::Engine;
 use std::path::Path;
@@ -49,7 +49,7 @@ impl Wipe<'_> {
         })
     }
 
-    /// Its container and volumes, then the folders.
+    /// Its container and volumes, then doze's notes on them.
     fn of_container(
         &self,
         p: &ContainerPlanner,
@@ -59,12 +59,14 @@ impl Wipe<'_> {
         let earlier = owing.record.as_ref();
         let path = earlier.map_or_else(|| place.record(&p.want().container), |r| r.path.clone());
         let folders = place.folders(owing, self.name);
-        let held: Vec<_> = folders.iter().filter_map(|f| folder_held(f)).collect();
+        let its = Folders::of(place, owing, self.name);
+        let mut held = ResetView::default();
+        its.say(&mut held);
         let mut tasks = None;
         // The last look before anything goes: what it found is what is deleted.
         let mut begin = |found: &Found| {
-            let its = tasks.insert(Tasks::of(self.engine, self.name)?);
-            let deletes: Vec<_> = found.deletes.iter().chain(&held).cloned().collect();
+            let told = tasks.insert(Tasks::of(self.engine, self.name)?);
+            let deletes: Vec<_> = found.deletes.iter().chain(&held.deletes).cloned().collect();
             if let Some(why) = not_agreed(&deletes, self.agreed, &found.fresh) {
                 return Err(why);
             }
@@ -74,18 +76,19 @@ impl Wipe<'_> {
             };
             place.write(&path, self.name, &owed)?;
             match found.empty {
-                true => its.tell(self.engine, self.name, &path, earlier.is_none()),
+                true => told.tell(self.engine, self.name, &path, earlier.is_none()),
                 false => Ok(()),
             }
         };
         let shared = self.asked_now && !owing.asked_here();
         let found = p.reset(&owing.owed(), shared, &mut begin)?;
         let mut did = view(found);
-        did.deletes.extend(held);
-        for folder in &folders {
-            remove_folder("data", folder).map_err(NotReset::midway)?;
+        its.say(&mut did);
+        its.delete().map_err(NotReset::midway)?;
+        if owing.mark.is_some() {
+            remove_migrating_note(&place.data(self.name))?;
         }
-        self.remove_the_rest()?;
+        self.remove_sockets()?;
         if let Some(tasks) = tasks {
             tasks.put(&mut did);
         }
@@ -94,22 +97,34 @@ impl Wipe<'_> {
         Ok(did)
     }
 
-    /// Its data folder. Of a block that was a container when an earlier reset was cut short, the container and its volumes
-    /// are left, and stay written down for when it is one again: the engine is asked only about a container's block.
+    /// Its data folder, when a person asks for it or its mark says that it is owed. Of a block that was a container when an
+    /// earlier reset was cut short, the container and its volumes are left, and stay written down for when it is one
+    /// again: the engine is asked only about a container's block. That reset leaves the folder.
     fn of_folder(&self, place: &Place, owing: &Owing) -> Result<Option<ResetView>, NotReset> {
         let (own, mark) = (place.data(self.name), place.mark(self.name));
         let was = owing.record.as_ref();
         let tasks = was.map(|_| Tasks::of(self.engine, self.name)).transpose();
         let tasks = tasks.map_err(NotReset::before)?;
         let held = was.and_then(|_| folder_held(&own));
-        place.write_mark(self.name).map_err(NotReset::before)?;
-        if let Some(tasks) = &tasks {
-            let new = owing.mark.is_none();
-            let told = tasks.tell(self.engine, self.name, &mark, new);
+        let goes = self.asked_now || owing.mark.is_some();
+        if goes {
+            place.write_mark(self.name).map_err(NotReset::before)?;
+        }
+        if let (Some(tasks), Some(r)) = (&tasks, was) {
+            let (says, new) = match goes {
+                true => (&mark, owing.mark.is_none()),
+                false => (&r.path, false),
+            };
+            let told = tasks.tell(self.engine, self.name, says, new);
             told.map_err(NotReset::before)?;
         }
-        remove_folder("data", &own).map_err(NotReset::midway)?;
-        self.remove_the_rest()?;
+        if goes {
+            remove_folder("data", &own).map_err(NotReset::midway)?;
+            remove_migrating_note(&own)?;
+        } else {
+            remove_notes(&own).map_err(NotReset::midway)?;
+        }
+        self.remove_sockets()?;
         if self.engine.is_task(self.name) {
             self.engine.set_task_record(self.name, None);
         }
@@ -118,7 +133,13 @@ impl Wipe<'_> {
         }
         self.strike(&mark)?;
         Ok(was.map(|r| {
-            let mut did = was_container(&r.owed, held);
+            let (gone, left) = match goes {
+                true => (held, None),
+                false => (None, held),
+            };
+            let mut did = was_container(&r.owed, gone);
+            let why = |f: doze_control::ResetItemView| f.because(NOT_THE_CONTAINERS);
+            did.leaves.extend(left.map(why));
             if let Some(tasks) = &tasks {
                 tasks.put(&mut did);
             }
@@ -137,11 +158,10 @@ impl Wipe<'_> {
         written.map_err(NotReset::midway)
     }
 
-    /// Its run folder, then the note of an unfinished migrate.
-    fn remove_the_rest(&self) -> Result<(), NotReset> {
-        let stack = self.engine.stack();
-        remove_folder("sockets", &stack.run_dir().join(self.name)).map_err(NotReset::midway)?;
-        remove_migrating_note(&stack.cluster_dir(self.name))
+    /// Its run folder.
+    fn remove_sockets(&self) -> Result<(), NotReset> {
+        let run = self.engine.stack().run_dir().join(self.name);
+        remove_folder("sockets", &run).map_err(NotReset::midway)
     }
 
     fn strike(&self, path: &Path) -> Result<(), NotReset> {
@@ -154,26 +174,25 @@ impl Wipe<'_> {
     }
 }
 
-/// Removes all in the data folder `dir` of a container's block, but for what doze notes there of its volumes: that speaks of
-/// those the block has now too, each by its id.
-fn empty_folder(dir: &Path) -> Result<(), String> {
+/// Removes what doze notes in the folder `dir` of a container's volumes, and the folder when nothing else is in it.
+pub(crate) fn remove_notes(dir: &Path) -> Result<(), String> {
+    let mut rest = false;
     let all = match std::fs::read_dir(dir) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         all => all.map_err(|err| format!("reading {}: {err}", dir.display()))?,
     };
     for f in all {
         let f = f.map_err(|err| format!("reading {}: {err}", dir.display()))?;
-        if f.file_name() == crate::container::first_start::FILE {
-            continue;
-        }
-        let path = f.path();
-        if f.file_type().is_ok_and(|t| t.is_dir()) {
-            remove_folder("data", &path)?;
+        if crate::container::first_start::is_note(&f.file_name()) {
+            reset_note::remove(&f.path())?;
         } else {
-            reset_note::remove(&path)?;
+            rest = true;
         }
     }
-    Ok(())
+    match rest {
+        true => Ok(()),
+        false => remove_folder("data", dir),
+    }
 }
 
 /// A reset asked for in this project while its stack had another name, finished: the container and the volumes it names,
@@ -199,7 +218,7 @@ impl UnderOldName<'_> {
         let Some(mut r) = all.find(|r| r.path == self.path) else {
             return Ok(None);
         };
-        let again = self.folders(place, &mut r)?;
+        let again = self.tell(place, &mut r)?;
         let found = self.container.reset_old_name(&r.owed)?;
         reset_note::remove(self.path).map_err(NotReset::midway)?;
         Ok(Some(ResetView {
@@ -208,9 +227,9 @@ impl UnderOldName<'_> {
         }))
     }
 
-    /// The tasks told, then the folders, which are the block's under every name: done once, however often the rest fails.
-    /// Answers the tasks that run again.
-    fn folders(&self, place: &Place, r: &mut Record) -> Result<Vec<String>, NotReset> {
+    /// The tasks told, once, however often the rest fails: the record names no folder after. What is in the folder stays: the
+    /// notes speak of the volumes under both names. Answers the tasks that run again.
+    fn tell(&self, place: &Place, r: &mut Record) -> Result<Vec<String>, NotReset> {
         if r.owed.folders.is_empty() {
             return Ok(Vec::new());
         }
@@ -222,10 +241,7 @@ impl UnderOldName<'_> {
             told.empty = true;
             tasks.put(&mut told);
         }
-        for folder in std::mem::take(&mut r.owed.folders) {
-            empty_folder(&folder).map_err(NotReset::midway)?;
-            remove_migrating_note(&folder)?;
-        }
+        r.owed.folders.clear();
         let written = place.write(self.path, self.name, &r.owed);
         written.map_err(NotReset::midway)?;
         Ok(told.again)
@@ -233,7 +249,7 @@ impl UnderOldName<'_> {
 }
 
 /// Removes the folder `dir` with all in it, and answers once a power cut cannot bring it back.
-fn remove_folder(what: &str, dir: &Path) -> Result<(), String> {
+pub(crate) fn remove_folder(what: &str, dir: &Path) -> Result<(), String> {
     let gone = std::fs::remove_dir_all(dir).and_then(|()| match dir.parent() {
         Some(up) => reset_note::kept_in(up),
         None => Ok(()),

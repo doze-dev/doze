@@ -73,40 +73,30 @@ impl Shown {
 }
 
 impl Service {
-    /// A process the engine runs itself (`app`, `service`).
-    pub fn process(name: &str, spec: ProcessSpec) -> Service {
+    pub(crate) fn of(name: &str, kind: Kind) -> Service {
         Service {
             name: name.into(),
-            kind: Kind::Process(Box::new(spec)),
+            kind,
             needs: Vec::new(),
             sleep: Sleep::Default,
             watch: Vec::new(),
             shown: Shown::default(),
         }
+    }
+
+    /// A process the engine runs itself (`app`, `service`).
+    pub fn process(name: &str, spec: ProcessSpec) -> Service {
+        Service::of(name, Kind::Process(Box::new(spec)))
     }
 
     /// An instance whose processes something else plans (a module, through the module pool).
     pub fn planned(name: &str, planner: Arc<dyn Planner>) -> Service {
-        Service {
-            name: name.into(),
-            kind: Kind::Planned(planner),
-            needs: Vec::new(),
-            sleep: Sleep::Default,
-            watch: Vec::new(),
-            shown: Shown::default(),
-        }
+        Service::of(name, Kind::Planned(planner))
     }
 
     /// A task: a command that runs to its end and records how it went (`task`).
     pub fn task(name: &str, spec: crate::tasks::TaskSpec) -> Service {
-        Service {
-            name: name.into(),
-            kind: Kind::Task(Box::new(spec)),
-            needs: Vec::new(),
-            sleep: Sleep::Default,
-            watch: Vec::new(),
-            shown: Shown::default(),
-        }
+        Service::of(name, Kind::Task(Box::new(spec)))
     }
 
     /// Adds a need, woken to health first.
@@ -149,6 +139,8 @@ pub enum Kind {
     Process(Box<ProcessSpec>),
     Planned(Arc<dyn Planner>),
     Task(Box<crate::tasks::TaskSpec>),
+    /// Used and not run: the engine has no state for it ([`crate::outside`]).
+    Outside(Arc<dyn crate::outside::Outside>),
 }
 
 /// A need of a service.
@@ -228,16 +220,30 @@ pub trait Planner: Send + Sync + Debug {
     }
 
     /// Why it cannot start now, when something outside doze it needs is missing (the containers engine uninstalled on
-    /// purpose): the reason and its fix. Asked before each start, so it is cheap (a file read at most). A blocked start
+    /// purpose): the reason and its fix. Asked before each start, so it is cheap: a few files
+    /// read, and what is asked of another program only when the files already speak against the start. A blocked start
     /// is failed with these words but is not one more failure in a row: nothing ran, so there is nothing to brake.
     /// `None`: it may start.
     fn blocked(&self) -> Option<String> {
         None
     }
 
+    /// What there is to do in it each time it became ready, before anybody who waits for it hears so (which data a
+    /// shared container has looked at). It bounds itself: the start waits for it. It has no failure to give: the instance runs
+    /// whatever comes of it.
+    fn before_serving(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
     /// Who says when its processes are ready, when something outside this engine owns that (the containers engine).
     /// `None`: each process's own check.
     fn readiness(&self) -> Option<&dyn crate::ready::Readiness> {
+        None
+    }
+
+    /// Who puts it to sleep when it has been idle for its time, when something outside this engine sees uses of it that this one does
+    /// not (the containers engine: a command run in a container). `None`: this engine stops it.
+    fn rest(&self) -> Option<&dyn crate::rest::Rest> {
         None
     }
 

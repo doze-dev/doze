@@ -6,7 +6,7 @@ use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::Mount;
 use std::collections::BTreeMap;
 
-fn notice(kind: &str, c: &ContainerView, message: &str, hint: Option<&str>) -> NeedsYouView {
+fn notice(kind: &str, c: &Container, message: &str, hint: Option<&str>) -> NeedsYouView {
     let mut fault = Fault::new(ErrorCode::Host, message);
     fault.hint = hint.map(str::to_owned);
     NeedsYouView {
@@ -19,7 +19,7 @@ fn notice(kind: &str, c: &ContainerView, message: &str, hint: Option<&str>) -> N
     }
 }
 
-fn exited(name: &str, code: i32) -> ContainerView {
+fn exited(name: &str, code: i32) -> Container {
     let mut c = container(name, ContainerPhase::Exited);
     c.exit_code = Some(code);
     c

@@ -55,6 +55,7 @@ impl Source {
             Some(state) => doze_desk::EngineSource::Fixed(Box::new(state)),
             None => doze_desk::EngineSource::under(&o.home),
         };
+        o.keeper = Some(std::sync::Arc::new(crate::keeper::Daemon::default()));
         // The machine's files, watched: doctor, the status line's docker and About read again when theirs change.
         o.spots = Some(doze_desk::Spots {
             newest: vec![o.home.join(doze_cli::update::FILE)],
@@ -165,6 +166,32 @@ impl Source {
             .as_ref()
             .map(crate::fixture::Fixture::requests)
             .unwrap_or_default()
+    }
+
+    /// What doze's own daemon for the shared containers was asked, as `op block` (`sleep postgres-18`).
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn asked_of_shared(&self) -> Vec<String> {
+        let asked = self._fixture.as_ref().map(|f| f.asked_of_shared());
+        asked
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| {
+                doze_control::Verb::parse(&r.op).is_some()
+                    || r.op == doze_control::Op::Remove.as_str()
+            })
+            .map(|r| {
+                let agreed = r
+                    .agreed
+                    .map_or_else(String::new, |a| format!(": {}", a.join(", ")));
+                let gone: String = r
+                    .release
+                    .iter()
+                    .filter_map(|dir| std::path::Path::new(dir).file_name())
+                    .map(|n| format!(", without {}", n.display()))
+                    .collect();
+                format!("{} {}{agreed}{gone}", r.op, r.db)
+            })
+            .collect()
     }
 
     /// Moves the hub's clock on by `ms`, as the app's own (faked) time moves in a test.

@@ -2,7 +2,7 @@
 //! button that opens where that part is fixed, then Doze's own cost. A part's dot turns amber or red with the Needs
 //! you item about it, so the bar and Needs you never disagree.
 
-use doze_display::{Kind, Tone, awake_now};
+use doze_display::{Tone, awake_now};
 
 use crate::attention::{Attention, Item, MachinePart, to_fix};
 use crate::containers::DOCKER_ITEM;
@@ -59,18 +59,19 @@ fn is_machine(i: &Item) -> bool {
     i.key.is_empty()
 }
 
-fn stacks_seg(stacks: &[StackView], a: &Attention) -> Seg {
+fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention) -> Seg {
     let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
-    let awake: usize = up
+    let own: usize = up
         .iter()
         .map(|s| {
             s.words()
                 .instances
                 .iter()
-                .filter(|i| i.kind != Kind::Task && awake_now(i))
+                .filter(|i| i.counts() && awake_now(i))
                 .count()
         })
         .sum();
+    let awake = own + shared_awake;
     let value = match (stacks.len(), up.len()) {
         (0, _) => "none yet".to_owned(),
         (_, 0) => "none up".to_owned(),
@@ -139,16 +140,16 @@ fn names_seg(checks: &[Check], parts: &[MachinePart], a: &Attention) -> Seg {
     }
 }
 
-/// The bar, from the stacks, the status line's words, the machine's checks and parts (Needs you's), and Needs you.
+/// The bar, from the stacks (and how many shared containers are awake, each once), the status line's words, the machine's checks and parts (Needs you's), and Needs you.
 #[must_use]
 pub fn bar(
-    stacks: &[StackView],
+    (stacks, shared_awake): (&[StackView], usize),
     line: &StatusLine,
     (checks, parts): (&[Check], &[MachinePart]),
     a: &Attention,
 ) -> Bar {
     let mut segs = vec![
-        stacks_seg(stacks, a),
+        stacks_seg(stacks, shared_awake, a),
         containers_seg(line, a),
         names_seg(checks, parts, a),
     ];

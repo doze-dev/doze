@@ -101,6 +101,7 @@ async fn a_status_has_the_containers_memory_and_not_its_helpers() {
         planner: &planner,
         extra_env: BTreeMap::new(),
         fetch: None,
+        outside: &|_| None,
     };
     let engine = doze_engine::Engine::new(doze_config::stack::to_stack(&config(&d.0), &wiring));
     let info = crate::StackInfo::default();
@@ -112,7 +113,7 @@ async fn a_status_has_the_containers_memory_and_not_its_helpers() {
         },
     )]);
     let daemon = crate::Daemon::at(engine.unwrap(), labels, info, d.0.join("d.sock"))
-        .with_containers(all.clone());
+        .with_containers(crate::container::Containers::new(all.clone()));
     let view = || doze_control::InstanceView {
         name: "db".into(),
         pid: std::process::id().into(),

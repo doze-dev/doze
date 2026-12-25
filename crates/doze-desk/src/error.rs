@@ -10,6 +10,9 @@ pub enum Error {
     /// `ErrNotResponding`).
     #[error("the daemon is not answering: nothing was sent")]
     NotResponding,
+    /// doze's own process for the shared containers is away: it is on its way back, and nothing was sent.
+    #[error("doze is bringing the shared containers back: nothing was sent, try again in a moment")]
+    Restarting,
     /// The daemon answered with an error, or the connection failed.
     #[error(transparent)]
     Control(#[from] doze_control::Error),

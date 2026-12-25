@@ -10,7 +10,7 @@
 
 use super::{Run, docker};
 use crate::out::{Done, Outcome, View};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn, Place};
 use crate::render::checks::Checks;
 use doze_containers_client::dirs::MAX_SOCKET_PATH;
 use doze_containers_client::launchd::daemon_in;
@@ -55,7 +55,7 @@ pub(crate) fn set_dirs(x: &Run<'_, '_>) -> Vec<PathBuf> {
 
 /// The rows that start nothing.
 pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let socket = place.socket();
     let answer = Conn::open(x, &place).and_then(|mut c| c.status());
     let mut out = vec![doctor::engine_row(
@@ -142,7 +142,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, quick: bool) -> Outcome {
                 "  the real tests: the engine wakes, an image is pulled, two containers run…";
             let _ = writeln!(x.io.err, "{}", x.mode.err().dim(note));
         }
-        let place = Place::of(x.io);
+        let place = place::of(x.io);
         checks.extend(super::live::live(x, &place));
     }
     let (_, problem) = doctor::verdict(&checks);

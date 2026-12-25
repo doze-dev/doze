@@ -40,6 +40,8 @@ app "catalog" {
 | `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
 | `ready_timeout` | duration | how long it may take to be ready, from its process's start (unset: the containers engine's default, 120 s); connections are held that long, then closed. A container that is late is not stopped: its state and log say what was missing, and it is ready once a later look passes |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
+| `shared` | bool, default false | one container for every project that uses the same name ("`shared`" below) |
+| `shared_name` | string | that name; unset: made from the image, `postgres-18` for `postgres:18`. Needs `shared = true` |
 | `init` | bool, default **true** | the engine's small init as its first process, so a stop (every sleep) ends it cleanly; a program run as PID 1 otherwise ignores SIGTERM and is killed after the grace (busybox httpd: "killed (137)" after 10 s) |
 | `trust_doze_ca` | bool, default **true** | the doze root in the container's store and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` (engine label `dev.doze.ca=true`, `RunPlan::trusting`) |
 
@@ -103,8 +105,12 @@ app "api" {
 - **`doze env`** gives it as the block's name in capitals and `_URL`: `DB_URL`, `APP_CACHE_URL` for `app-cache`.
 - **`doze connect db`** runs the client known for the scheme (`doze_runspec::known`), signed in with the URL's user,
   password and path: psql for `postgres` and `postgresql`, mysql for `mysql` and `mariadb`, redis-cli for `redis`,
-  valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). It must be
-  installed here. Of the query it is given what says how to sign in: `authSource` for mongosh
+  valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). A client
+  installed here is used. With none here, a container's is run in the container itself: its image most often has the
+  client in the version that fits. It then dials 127.0.0.1 and the container's own `port`, and one line says that it is
+  the container's own. A shared container is no different. `doze connect db < file.sql` works both ways. When the image
+  has no client either, the message says what to install, and how to get a shell in the container. A sleeping container
+  is woken for it, and stays awake until the client has ended. Of the query it is given what says how to sign in: `authSource` for mongosh
   (`mongodb://root:pw@$HOST:$PORT/shop?authSource=admin` is the official image's root user), `sslmode` and `options` for
   psql. Any other option of the query, and mysql's, redis-cli's and valkey-cli's, is not passed on: the client runs
   without it, while every other reader has the `url` whole. For any other scheme it says the address, and that it knows no client.
@@ -127,12 +133,12 @@ app "api" {
 
 ### What is shown of a secret
 
-A secret is the value of a `sensitive` variable, a local that reads one, the `url` of a block that reads one, and
-`use.<n>.url`. Wherever doze shows a text of a block that holds one, it shows it as doze.hcl writes it:
+A secret is the value of a `sensitive` variable, a local that reads one, and the `url` of a block that reads one.
+Wherever doze shows a text of a block that holds one, it shows it as doze.hcl writes it:
 
 ```hcl
 app "api" {
-  run   = "bin/api --db ${use.db.url}"          # status shows: bin/api --db ${use.db.url}
+  run   = "bin/api --db ${container.db.url}"    # status shows: bin/api --db ${container.db.url}
   setup = ["redis-cli -a ${var.password} ping"] # a failure names: redis-cli -a ${var.password} ping
 }
 ```
@@ -146,77 +152,84 @@ app "api" {
   written out in doze.hcl, and the address of a `download` in doze.lock, which is the file's key: do not put a secret in
   one.
 
-### `use`: a container of the shared stack
-
-The shared stack is the one in `<doze home>/shared` (`doze … --shared`). There is one for each machine: the doze home is
-`$DOZE_HOME`, else `~/.doze`, whatever `home` a project's own doze.hcl sets. Its containers are there for every project on
-the machine, and a project says which it uses:
+### `shared`: one container for several projects
 
 ```hcl
-use "valkey" {}                        # the shared container of the same name
+container "db" {
+  image  = "postgres:18"
+  port   = 5432
+  shared = true                 # the shared container postgres-18
+  env    = { POSTGRES_PASSWORD = "dev" }
+  url    = "postgres://postgres:dev@$HOST:$PORT/shop"
+  volume "data" { path = "/var/lib/postgresql" }
+}
 
-use "db" { container = "postgres" }    # another name in this stack
-
-app "api" {
-  run = "bin/api"
-  env = { DATABASE_URL = use.db.url, CACHE = use.valkey.address }
+container "reports" {
+  image       = "postgres:18"
+  port        = 5432
+  shared      = true
+  shared_name = "analytics"     # another one, with a name of its own
+  env         = { POSTGRES_PASSWORD = "dev" }
 }
 ```
 
-**Not started yet.** `doze lint` and `doze status` read the block; `doze up` refuses a stack with one, before it stops
-or starts anything: a running stack that gains one goes on as it was. `doze up --dry-run` and `doze sync` say so too.
+Projects whose blocks have the same name use one running container. doze shares the container and knows no image: what is
+in it is yours. **Projects are not kept apart in it**: two that use one database share its tables, and `FLUSHALL` empties a
+Valkey for all of them. A project makes its own database with a task. One that wants to be apart leaves `shared` out, or
+gives the container another name.
 
-- **`container`** names the container in the shared stack; without it, the block's own name does. It is the only
-  argument: image, port, sleep and the rest are the shared stack's to say, and `count`, `for_each` and `enabled` are
-  refused too. The name is unique in the stack, whatever the kind.
-- **References.** `use.db.address` is where the container is reached, and `use.db.url` signs in to this stack's own part
-  of it. There is no `.host`, `.port`, `.user` or `.password`. Reading either makes the block that reads it need the
-  `use`, as `after = [use.db]` does. In a container's block they read as that container reaches them (section 4).
-- **The URL always has a password in it**, so an `output` that reads it is sensitive without saying so.
-- **Who is asked.** The full load asks the shared stack through `doze_config::Shares`, once for each block. The shape
-  pass asks nobody, and neither does `doze lint`: the address is then `127.0.0.1:0` and the URL is not
-  known. An expression that takes the URL apart (`split("/", use.db.url)[3]`) is no mistake then: the argument it is in
-  reads as the expression's own text, and a number, a bool or a list as `0`, `false` or a list of one such text. So lint
-  does not check what depends on the URL's value: a module's argument that reads it is not checked against the module's
-  schema. Both warn when the shared stack declares no such container on this machine; they read every `*.hcl` in its
-  folder, as `--shared` does, and start nothing.
-- **Refused**: in the shared stack itself (write `container.postgres.address`), and `use.db.url` when the container
-  gives no URL, where it is read.
-- **An edit** to `container` is one `doze up` sees, as an edit to any block is.
+- **The name says which container it is**, and nothing else does. It is `shared_name`, or is made from the image: the last
+  part of its name, and its tag (`valkey/valkey:9` is `valkey-9`, `postgres` is `postgres`). A name is a–z, 0–9 and `-`,
+  at most 63, not starting or ending with `-`. An image that makes none, such as a digest alone, asks for one.
+- **`shared` is true or false, and `shared_name` a text.** `shared = false` is as if it were left out, and `shared_name`
+  without `shared = true` is refused.
+- **The rest of the block is an ordinary container's**, and is its settings: `image`, `port`, `env`, `command`, `ready`,
+  `sleep`, volumes and so on, with what the stack's `defaults` add to a container. Every project that uses the name must have
+  the same ones. One that does not is refused, and told which projects use it and which settings differ, by name:
+  "POSTGRES_PASSWORD differs". No value is said. Two blocks of one file with one name must agree as well.
+- **To change a setting that others have too**, answer yes to `doze up`'s question, or give it `--change-shared` from a
+  script: the container is made again with this project's settings, for all of them, and each of the others is to write
+  them too. The question says which data the container then starts without, if any. A yes to it covers the projects, settings
+  and volumes that it showed; more than that is asked again. `-y` does not say it. Nothing is stopped, started or changed before. `doze lint --to-start` refuses in the same
+  words, and with `--change-shared` judges the file as if it was said. `--json` has who and what in `error.differs`,
+  and the hidden `--change-shared-as <that list>` is the yes of a program that showed it to a person.
+- **In a project**, `doze status`, `why` and `logs` show it as any other block: its state and its lines are read from the
+  daemon that runs it. `sleep`, `restart`, `off`, `on`, `reset` and `pin` of it are refused before anything is done, with
+  the command that does it for every project. `doze sleep` and `doze down` leave it as it is, and say so.
+- **For every project**: `doze containers sleep|restart|off|on|reset|rm <name>`, by the shared name (`shared.<name>` when
+  another container has that one too). Each says which projects it touches. `off` (while projects use it), `reset` and
+  `rm` ask first, and want `-y` with no terminal. `rm` leaves its volumes for the next one of the name, `rm -v` deletes
+  them, and neither goes while a project uses it. `reset` and `rm -v` name what they delete, and what they leave because
+  it is not the container's (a folder of this machine): the names go with the act (`agreed`; `-y` sends those of the plan
+  just read), and nothing else is deleted. Their daemon is started for that list, as only it can look.
+- **While their daemon does not run** (it ends when nobody used them for a while), a question is answered from its record
+  and starts nothing; an act starts it. `sleep` has nothing to do then, unless it crashed: a container may be awake after
+  that, so its state is said to be unknown, and `sleep` starts the daemon, which looks. When that daemon is killed during
+  an act, `restart`, `off`, `on` and `sleep` are asked once more; of `reset` and `rm` it is said that nobody knows
+  whether they were done.
+- **`url` is no setting**: it is how this project's clients reach the container, and in which database, so each project
+  writes its own. The variables of an `env_file` are settings and where the file is, is not. Two spellings of one image
+  (`docker.io/library/postgres:18`) are one, and the order of volumes says nothing.
+- **Refused in the block**, as another project would mean something else by it: `count`, `for_each`, `enabled`, `after`,
+  `build`, a value read from another block, and a `mount` of a folder given relative to the project (write the whole path, or
+  use a volume). `env("X")`, variables and locals are allowed: where they differ, the settings do.
+- **References** are an ordinary container's. `.address` is `postgres-18.shared.doze:5432`, or 127.0.0.1 and a port with
+  names off, which is another than the block's when a second shared container has the same one. There is no `.data`: it is in no
+  folder of this stack. Reading one makes the block that reads it need the container, as `after = [container.db]` does.
+- **Who is asked.** The full load asks for each one through `doze_config::Shares`, by name and settings, after every block
+  of the file was found right. The shape pass and `doze lint` ask nobody, and take the address the block says.
+- **An edit** to its name or a setting is one `doze up` sees, as an edit to any block is.
+- No stack may be called `shared`: the addresses of shared containers are `<name>.shared.doze`.
 
-### `per_stack`: one stack's part of a shared container
+In the code: `doze-config/src/shared.rs` reads the block, `shared_settings.rs` has the name, the settings and the one
+comparison of two (`SharedSettings::differs`), which the daemon, the CLI and the app use. Who runs the shared containers,
+and their record: `shared.md`.
 
-Only a container of the shared stack has one. It says how a stack's own part is made, deleted and reached:
+What a project's daemon does with one, and what is lost when things break: `shared.md`, "The project's side".
 
-```hcl
-container "valkey" {
-  image = "valkey/valkey:9"
-  port  = 6379
-  ready = log("Ready to accept connections")
-  volume "data" { path = "/data" }
-
-  per_stack {
-    setup  = "valkey-cli -e -n $NUMBER ping"      # optional: makes a stack's part
-    remove = "valkey-cli -e -n $NUMBER flushdb"   # optional: deletes it
-    url    = "redis://$HOST:$PORT/$NUMBER"        # required
-  }
-}
-```
-
-- `setup` and `remove` are shell commands for inside the container. `$STACK`, `$PASSWORD` and `$NUMBER` are given to them
-  as environment variables and never written into the text, so a stack's name cannot become a command. An empty one is
-  refused: leave it out.
-- `url` is a template like a block's own, with five variables: `$HOST`, `$PORT`, `$STACK` (the stack's name as a DNS
-  label), `$PASSWORD` (made for the stack, safe in a URL) and `$NUMBER` (from 1, no other stack's). It needs a `port`. A name is
-  ended with braces as above: `$${STACK}_app`. A host written out is a warning, as on a block's own `url`.
-- In a container of any other stack it is refused, at the block.
-- **An edit** to it is one `doze up --shared` sees, and the container is not made again for it: the text is no part of
-  what a container is made from.
-- The stack in `<doze home>/shared` must be called `shared`, which its folder's name gives it without a `stack` line.
-  Another name is refused: its containers would not be `<name>.shared.doze`.
-
-`crates/doze-config/testdata/shared/doze.hcl` is a whole shared stack: Postgres with a role and a database for each
-stack, and Valkey with a numbered database for each.
+- **Where a block's data is** is written down (`run/places.json`): its own container, or the shared one of a name. When
+  doze.hcl says another place, `doze up` says what is kept and asks, before it stops anything; without a terminal it
+  wants `-y` (exit 9). Every other start of the daemon refuses. Nothing is deleted.
 
 ## 2. How it maps to the engine
 
@@ -226,9 +239,12 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
 - `doze up`: the daemon connects (`connect_run`, client name `doze <stack>`), pulls the image if `image.list` lacks
   it, removes a stale container whose spec fingerprint label differs, and `container.create`s
   `<stack>-<name>` (what `docker ps` shows) with `stack = <stack>`, `Sleep::Never`, labels `dev.doze.stack`,
-  `dev.doze.block`, `dev.doze.spec` (fingerprint), `dev.doze.ca`, and its port published on `127.0.0.1:<private>`
+  `dev.doze.block`, `dev.doze.spec` (fingerprint), `dev.doze.ca` (its volumes: `dev.doze.stack`, `dev.doze.block` and
+  `dev.doze.volume`, a random id of the data in it), and its port published on `127.0.0.1:<private>`
   (picked once at create, read back from the view after). `doze up` then wakes it as it wakes every block it starts
-  (the CLI's rule, the same for apps), and it sleeps after its idle time.
+  (the CLI's rule, the same for apps), and it sleeps after its idle time. A pull has a thread of its own, eight at most at
+  once in a daemon, and so has the wait for a container to be ready: neither keeps another project waiting
+  (`container/pulling.rs`).
 - Wake: a `Planner` (`ContainerPlanner`) whose plan is one process, `doze __container <socket> <id>`: it
   `container.start`s (which also wakes one asleep), follows `container.logs` into the stack's log for that instance,
   and on the engine's stop signal calls `container.sleep` and exits 0; an engine older than that op gets
@@ -266,6 +282,17 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   containers sleep|stop` and the app read the engine again after the routed verb too (DZ0715), so an older daemon's
   wrong "done" is never shown as done. `doze __container` waits up to 120 s for an engine that went away to come back
   before it gives up on its container.
+- Idle is the stack's to say, unused is the engine's: when a container's idle time is up, the daemon asks the engine to
+  sleep it only if it is unused (`container.sleep` with `if_unused`). The engine refuses with `in-use` while a terminal,
+  a command or a connection of somebody's is open in it, by the rule of its own idle policy; a health check is no use. The
+  container then stays awake, `doze why` says what holds it, and the idle time starts again when that use has ended.
+  `doze sleep`, `down`, `stop` and `reset` do not ask. An engine before 0.1.11 does not know the field and puts it to
+  sleep.
+- Its output is passed on from a place in the engine's log, never from "now" (`container/output.rs`, `follow.rs`): a
+  start's first lines, its ready line among them, are printed before anything can follow them. Each line of a start is
+  passed on once, over an engine that restarts too, and none of an earlier start. The engine is asked for the newest
+  256 lines with their times, and further back only when the start printed more; the times and `started_ms` are one
+  clock, this machine's. Of a container that ran already when its process came to it, the newest 1024 of that start.
 - One state (2026-12-13, the owner's "multiple commands, multiple states"): a container block's awake or asleep is the
   engine's phase, and the daemon keeps none of its own. It keeps only intent (off, the sleep rule, a wake under way).
   What it says of the block (`state`, and the additive `container` field: `awake`, `asleep`, `stopped`, `gone`,
@@ -280,6 +307,45 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   up). The app's Shell wakes a stack's asleep container through its stack and only then sends the exec; a container
   that goes to sleep under a shell ends it.
 - `doze down`: stops (the daemon's end); the container and its volumes stay.
+- A changed setting makes the container again, on the volumes it has. The old one goes only when the image is there and so
+  are the volumes. Its unnamed volumes (an image's `VOLUME` that the block names none for) are mounted in the new one at the
+  same paths, but for a path where the block mounts something itself now. They are written down first, in
+  `kept-volumes.json` beside the block's data, so a daemon killed between the two finds them (`container/kept.rs`). One whose
+  path the block has taken stays on that note, and is mounted again once the block mounts nothing there. When the new
+  container starts without what is in a volume that the old one has (that one, or a volume the block does not name any
+  more), `doze up` says so, that the volume stays, and what to write to have it back (`container/unseen.rs`). What was
+  written in the container outside its volumes goes.
+- A volume that somebody deletes in the moment before the container is created is made by the engine, with no word on whose
+  it is. doze looks once more before anything starts: it then removes that container, starts nothing, names the volume, and
+  deletes no volume, for it may be one that somebody put back by hand (`container/create.rs`). A daemon killed between the
+  create and that look leaves such a container to be used as it is.
+- Two folders, one stack name (a second git worktree, most often): the engine's names and labels say no folder, so the
+  two would have one container and one set of volumes. The container is one folder's (`container/namesake.rs` holds the
+  rule and its table, for a start and a reset alike):
+  - doze notes the folder in `<home>/held/<container>.json` when it first makes or starts the container. While that
+    folder is there and has the container still, a start in another is refused before anything is stopped, made or
+    removed, and so is a reset. That folder's own start and reset never are. The other's daemon does not stop the
+    container, put it to sleep or take it up either.
+  - A folder has the container when its doze.hcl gives the same names, or when it last ran under that stack name (it is
+    on another branch, or was renamed and has not been started since). One that is there without a doze.hcl (a git branch
+    that has none) keeps it. One that is not there has nothing, nor has one with only what doze writes in it, so a folder
+    that was moved starts as before, and the note follows it. On a disk that is not plugged in, a folder is not gone.
+  - For a folder without a doze.hcl, `doze up` and `doze reset` in the other ask at a terminal whether to let it go and
+    take the container and its data (`container/let_go.rs`). `-y` does not answer that, and with nobody to ask they refuse.
+  - A name nobody has a container or a volume under is free, whatever the note says.
+  - From before there were notes: the folder that alone has started the block has it. When both have, nothing says who
+    was first: both may start, as they could, and neither may reset.
+  - The answer names the other folder, and says to give this one its own `stack = "…"`; it then starts beside the other,
+    empty. It is a start that was blocked: said once in the journal, never counted as a failure in a row.
+- Two blocks, one name: a container is `<stack>-<block>` and a volume `<stack>-<block>-<volume>`, so the stack `a` with
+  the block `b-c` and the stack `a-b` with the block `c` both spell `a-b-c`, and in one file `db` with the volume
+  `x-data` and `db-x` with `data` spell one volume. The names stay, for people have data under them. When the labels of
+  the container or of a volume the block names say that another stack or block made it, a start and a reset are refused
+  before anything is stopped, made or removed (`container/made_for.rs`, one rule for both), saying whose it is and to give this
+  stack its own `stack = "…"`, or the block (or its volume) another name.
+- A container with the block's name and none of doze's labels was made by a person: every container that doze ever made for a block
+  has them. A start and a reset refuse, name it, and say to rename or remove it, or to give the block another name
+  (`shared_name` for a shared one). A volume without labels works as before, for one may have been put back by hand.
 - `doze reset <n>` asks, then removes the container and the volumes the block owns, and the next wake makes them new.
   Owned is proven by labels, never by a name (doze labels each volume it makes with the stack and the block;
   `container/reset.rs` holds the table, tested row by row):
@@ -288,24 +354,20 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
     volume of the container (an image's `VOLUME`) no other container mounts;
   - removed too, and said with why ("doze.hcl no longer names it"): a volume with both labels the block has stopped
     naming. It is the block's data, and would come back with its old rows when the name did;
-  - left, and said with why: a `mount` (a folder of this machine), a volume not made by doze, another stack's or
-    another block's, an unnamed one another container mounts, and one named like the block's that carries the stack
-    alone and that doze.hcl names nowhere (its name is no proof);
+  - left, and said with why: what is in the block's folder under doze's home (`clusters/<n>`) but doze's own notes on
+    the volumes, for a module or an app of that name filled it; a `mount` (a folder of this machine), a volume that does not say that doze made it, an
+    unnamed one another container mounts, and one named like the block's that carries the stack alone and that doze.hcl
+    names nowhere (its name is no proof);
   - refused before anything stops: a container of its name this block did not make, its volume mounted by another
-    container, no engine to ask, or a `.doze/state.json` that does not read (it says which tasks have to run again).
-    The answer names what is in the way.
-  - refused too while another project folder gives the same `stack` name and has a container of this name: the engine's
-    names and labels say no folder, so the two share the container and its volumes, and one's reset would delete the
-    other's data. So does one whose doze.hcl no longer says so (another branch, a new name) while the last stack name it
-    ran under is this one: what that made is its data still. The answer names the other folder, and the way to keep the
-    two apart: another `stack` name for one of them, and a start under it, which starts empty; `-y` does not pass it.
-    The other folder is found in the records doze keeps of the projects it started
-    (`<home>/projects/*/project.json`), so one never started through the CLI or the app, or started under another
-    doze home, may not be known, and is not named. A record whose doze.hcl is gone counts for nothing: a folder that
-    was moved or renamed keeps what it made.
+    container, a volume it names that another stack or block made, no engine to ask, or a
+    `.doze/state.json` that does not read (it says which tasks have to run again). The answer names what is in the way.
+  - refused too when another project folder has the container, or may have it ("Two folders, one stack name", above);
+    `-y` does not pass it.
 - The dry run, the question (the CLI's and the app's) and the line after name each volume and folder, from one rule:
   the `resetplan` op, which wakes and changes nothing, or doze.hcl and the engine while no daemon runs. A daemon
   without `resetplan` is an older doze whose reset leaves the volumes: it is not asked to reset a container.
+- With something left that the container writes to, its old data may be there still. The line after says "not emptied"
+  without a tick, and `--json` has the state `partly-reset`; `left` names what stayed.
 - The names listed go with the reset (`agreed`; `-y` sends those of the plan it has just read). A request with no list
   is an older client's, which showed a person none: refused for a container, with the words to update doze.
 - What was made and never ran is no one's data, and needs no yes: the block's container while the engine says it never
@@ -346,8 +408,8 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   for those that ran. A task that is done and needs the block only through an app may have filled it through that app,
   which nothing records: it stays done, and the question, the dry run and the line after name it with the `doze task`
   that runs it. A module's reset does none of this.
-- A block that has become a module or an app while a reset of it was owed: its folder is finished with and it may
-  start, and its container's volumes are said to be left, by name. The record keeps them, and they go when it is a
+- A block that has become a module or an app while a reset of it was owed: it may start, on its folder as it is
+  but for doze's own notes, and its container's volumes are said to be left, by name. The record keeps them, and they go when it is a
   container again.
 - A reset that failed leaves the block off, and the one that then succeeds puts it back as it was before the first. The
   daemon remembers which that was, in memory: off is of one run of a daemon.
@@ -436,8 +498,7 @@ main one, so the addition is a list beside it, not a change to it.
 
 Go's loader had no container block: it refused `container "x" {}` with "a module block starts with `module`". No
 oracle source holds one, so the oracle run is unchanged; the block is difference 15 in `tests/differences.rs`, with
-its own tests (decode, refusals with positions, references, overrides, shape pass). `use` and `per_stack` are
-difference 17: Go's `use` was the old name of `module`, and took two labels. A doze.hcl with a container block
+its own tests (decode, refusals with positions, references, overrides, shape pass). A doze.hcl with a container block
 needs a doze that reads it: older doze refuses it with that message.
 
 ## 7. Left out on purpose

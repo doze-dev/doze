@@ -7,7 +7,8 @@ use crate::draw_panel::frame;
 use crate::draw_vitals::{self, spells, sweep};
 use crate::model::Model;
 use crate::paint::Ink;
-use doze_containers_client::control::{ContainerPhase, ContainerView};
+use doze_containers_client::control::ContainerPhase;
+use doze_containers_view::Container;
 use doze_containers_view::text::{Mark, middle};
 use doze_containers_view::top::{self, Group, Saving, TopRow};
 use doze_containers_view::{Line, Tone};
@@ -254,7 +255,7 @@ fn card(m: &Model, row: &TopRow, r: Rect, y: u16, pen: &mut Pen<'_>) {
 }
 
 /// What the details screen says of `c`, in a panel.
-fn about_panel(m: &Model, c: &ContainerView, r: Rect, pen: &mut Pen<'_>) {
+fn about_panel(m: &Model, c: &Container, r: Rect, pen: &mut Pen<'_>) {
     if r.width < 30 {
         return;
     }
@@ -350,7 +351,7 @@ fn few_of_each(rows: Vec<(String, Line)>) -> Vec<(String, Line)> {
 }
 
 /// The end of `c`'s kept log, once it is read.
-fn last_lines(m: &Model, c: &ContainerView) -> Vec<Line> {
+fn last_lines(m: &Model, c: &Container) -> Vec<Line> {
     const SHOWN: usize = 4;
     let Some((_, lines)) = m
         .why

@@ -79,7 +79,10 @@ impl Real {
             dir,
             cli,
         };
-        if let Err(f) = real.cli.stack(&StackAction::UpAll, "shop", &real.dir) {
+        if let Err(f) = real
+            .cli
+            .stack(&StackAction::UpAll, ("shop", &real.dir), &mut Vec::new())
+        {
             real.down();
             anyhow::bail!("up failed: {} {:?}", f.problem, f.lines);
         }
@@ -89,7 +92,9 @@ impl Real {
 
     /// Takes the stack down and removes its folder.
     pub(crate) fn down(&self) {
-        let _ = self.cli.stack(&StackAction::Down, "shop", &self.dir);
+        let _ = self
+            .cli
+            .stack(&StackAction::Down, ("shop", &self.dir), &mut Vec::new());
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

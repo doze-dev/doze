@@ -29,6 +29,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Sync) -> Outcome {
     // The names first, as every command checks them (and doze.hcl, exit 5), before anything is asked or started.
     let stack = Stack::find(ctx, mode)?;
     stack::check_offline(&stack, &names)?;
+    crate::cmd::shares::settled(ctx, &stack.loader.shape(&stack.project)?)?;
     let mut spawned = false;
     let done = synced(ctx, mode, a, &names, &mut spawned);
     if spawned {
@@ -109,15 +110,13 @@ pub(crate) struct Drift {
     settings: Vec<String>,
     /// Each module whose doze.lock pin moved since the daemon started: its source, the version it runs, the one pinned.
     pins: Vec<(String, String, String)>,
+    /// The containers of doze.hcl that projects share.
+    shared: Vec<String>,
+    /// Why its shared containers are reached elsewhere than it was told ([`Self::with_moved`]).
+    moved: Vec<String>,
+    /// It is the project's `.env` that was edited since, and doze.hcl was not.
+    dotenv: bool,
 }
-
-/// What becomes of a `use` block: doze cannot ask the shared stack yet.
-const NO_USE_YET: &str =
-    "doze up refuses it: this doze cannot give a stack a part of a shared container yet";
-
-/// Under the changes, when one of them is such a block.
-const REFUSED: &str =
-    "nothing here is applied while the use block is there; the running stack stays as it is";
 
 impl Drift {
     /// The file now against the running daemon's record; nothing when there is no record to compare with.
@@ -128,13 +127,21 @@ impl Drift {
             Some(then) => Drift::between(&then, &cfg.block_fingerprints()),
             None => Drift::default(),
         };
+        let shared = cfg.instances.iter().filter(|i| i.shared().is_some());
+        d.shared = shared.map(|i| i.name.clone()).collect();
         if let Some(then) = doze_daemon::ctl::settings(&run) {
             d.settings = doze_config::differing(&then, &cfg.setting_prints());
         }
+        d.dotenv = dotenv_alone(stack, &run);
         if let Some(then) = started_pins::started(&run) {
             d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
         }
         d
+    }
+
+    /// With each shared container that is reached elsewhere now, in words: its apps start again to be told.
+    pub(crate) fn with_moved(self, moved: Vec<String>) -> Drift {
+        Drift { moved, ..self }
     }
 
     fn between(
@@ -166,20 +173,30 @@ impl Drift {
             .pins
             .iter()
             .map(|(source, then, now)| format!("doze.lock moved {source} from {then} to {now}"));
-        let settings = self
-            .settings
-            .iter()
-            .map(|name| format!("{name} changed in doze.hcl"));
-        let all: Vec<String> = self
-            .blocks_reason()
-            .into_iter()
-            .chain(settings)
-            .chain(pins)
-            .collect();
+        let blocks = self.changes.iter().map(|(name, _, _)| name.as_str());
+        let settings = self.settings.iter().map(String::as_str);
+        let mut all: Vec<String> = if self.dotenv {
+            let read: Vec<&str> = settings.chain(blocks).collect();
+            let said = (!read.is_empty()).then(|| format!(".env changed ({})", read.join(", ")));
+            said.into_iter().collect()
+        } else {
+            let settings = settings.map(|name| format!("{name} changed in doze.hcl"));
+            self.blocks_reason().into_iter().chain(settings).collect()
+        };
+        all.extend(pins);
+        all.extend(self.moved.iter().cloned());
         (!all.is_empty()).then(|| all.join("; "))
     }
 
-    /// The blocks' part of [`Self::reason`].
+    /// The file that was edited.
+    pub(crate) fn file(&self) -> &'static str {
+        match self.dotenv {
+            true => doze_config::dotenv::NAME,
+            false => "doze.hcl",
+        }
+    }
+
+    /// The blocks' part of [`Self::reason`], when doze.hcl was edited.
     fn blocks_reason(&self) -> Option<String> {
         let word = |what: &str| match what {
             "new" => "is new in doze.hcl",
@@ -217,22 +234,16 @@ impl Drift {
         self.changes.iter().any(|(n, _, _)| n == name)
     }
 
-    /// Whether a `use` is new or changed: `doze up` then refuses the file ([`crate::config::whole::uses`]).
-    fn refused(&self) -> bool {
-        let refused = |(_, kind, what): &(String, doze_config::Kind, &str)| {
-            *kind == doze_config::Kind::Use && *what != "removed"
-        };
-        self.changes.iter().any(refused)
-    }
-
     /// Go's section: nothing when nothing differs.
     fn human(&self, p: crate::paint::Paint) -> String {
         use doze_config::Kind;
         if self.changes.is_empty() && self.urls.is_empty() && self.settings.is_empty() {
             return self.pins_human(p);
         }
-        let mut out =
-            String::from("doze.hcl differs from what the running daemon started with:\n\n");
+        let mut out = format!(
+            "{} differs from what the running daemon started with:\n\n",
+            self.file()
+        );
         for name in &self.settings {
             out.push_str(&format!(
                 "  {} {name:<14} {:<9} {:<8} {}\n",
@@ -244,13 +255,14 @@ impl Drift {
         }
         for (name, kind, what) in &self.changes {
             let (sym, effect) = match (*what, kind) {
-                // Nothing of a `use` runs here, and doze does not start a stack that has one yet.
-                ("new", Kind::Use) => (p.fail("+"), NO_USE_YET),
-                ("removed", Kind::Use) => (
-                    p.fail("-"),
-                    "no longer used here; its data is kept in the shared stack",
+                ("new", _) if self.shared.contains(name) => (
+                    p.ok("+"),
+                    "shared with other projects; starts when something uses it",
                 ),
-                (_, Kind::Use) => (p.fail("~"), NO_USE_YET),
+                (_, Kind::Container) if self.shared.contains(name) => (
+                    p.warn("~"),
+                    "shared with other projects; doze up says what happens to its data",
+                ),
                 ("new", _) => (p.ok("+"), "starts when something uses it"),
                 ("removed", _) => (p.fail("-"), "stops; its data is kept"),
                 (_, Kind::Module) => (p.warn("~"), "restarts, and its structure is re-applied"),
@@ -276,18 +288,10 @@ impl Drift {
             let s = if self.unchanged == 1 { "" } else { "s" };
             out.push_str(&format!("\n  {} block{s} unchanged\n", self.unchanged));
         }
-        if self.refused() {
-            out.push_str(&format!("\n  {}\n\n", p.dim(REFUSED)));
-            out.push_str(&self.pins_human(p));
-            return out;
-        }
-        let (when, does) = if self.changes.is_empty() && self.settings.is_empty() {
-            ("  ", " has the daemon read it again (nothing restarts)")
-        } else {
-            (
-                "  the daemon reads doze.hcl when it starts: ",
-                " restarts it to apply this (data is kept)",
-            )
+        let starts = format!("  the daemon reads {} when it starts: ", self.file());
+        let (when, does) = match self.changes.is_empty() && self.settings.is_empty() {
+            true => ("  ", " has the daemon read it again (nothing restarts)"),
+            false => (starts.as_str(), " restarts it to apply this (data is kept)"),
         };
         out.push_str(&format!(
             "\n{}{}{}\n\n",
@@ -322,6 +326,22 @@ impl Drift {
         ));
         out
     }
+}
+
+/// Whether the project's `.env` was saved after the daemon whose folder is `run` read it, and none of the config's own
+/// files was: by their times, as the app tells it.
+fn dotenv_alone(stack: &Stack, run: &doze_daemon::ctl::RunDir) -> bool {
+    let saved = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let Some(read) = saved(&run.blocks_file()) else {
+        return false;
+    };
+    let after = |p: &std::path::Path| saved(p).is_some_and(|t| t > read);
+    let dotenv = stack
+        .project
+        .config
+        .with_file_name(doze_config::dotenv::NAME);
+    let own = stack.loader.files(&stack.project).unwrap_or_default();
+    after(&dotenv) && !own.iter().any(|f| after(f))
 }
 
 /// The daemon's change list for `target` (empty: the stack), or `None` from a daemon without the `plan` op (Go's).
@@ -491,6 +511,19 @@ mod tests {
             ..Drift::default()
         };
         assert_eq!(d.reason().as_deref(), Some("defaults changed in doze.hcl"));
+        let env = Drift {
+            dotenv: true,
+            changes: vec![("db".into(), Kind::Container, "changed")],
+            settings: vec!["defaults".into()],
+            ..Drift::default()
+        };
+        assert_eq!(env.reason().as_deref(), Some(".env changed (defaults, db)"));
+        let said = env.human(crate::paint::Paint::new(false));
+        assert!(
+            said.starts_with(".env differs from what")
+                && said.contains("the daemon reads .env when it starts"),
+            "{said}"
+        );
         let text = d.human(crate::paint::Paint::new(false));
         assert!(
             text.contains("~ defaults       stack     changed  the whole stack restarts with it\n")
@@ -533,37 +566,27 @@ mod tests {
         );
     }
 
-    /// Nothing of a `use` starts, stops or restarts here.
+    /// Nothing of a shared container runs here, and what becomes of its data is `doze up`'s to say.
     #[test]
-    fn a_shared_container_is_said_for_what_it_is() {
+    fn a_shared_container_is_said_to_be_one() {
         let d = Drift {
             changes: vec![
-                ("cache".into(), Kind::Use, "new"),
-                ("db".into(), Kind::Use, "changed"),
-                ("old".into(), Kind::Use, "removed"),
+                ("cache".into(), Kind::Container, "new"),
+                ("db".into(), Kind::Container, "changed"),
+                ("old".into(), Kind::Container, "removed"),
             ],
+            shared: vec!["cache".into(), "db".into()],
             ..Drift::default()
         };
         let said = d.human(crate::paint::Paint::new(false));
         for line in [
-            "+ cache          use       new      doze up refuses it: this doze cannot give a stack a part of a shared container yet",
-            "~ db             use       changed  doze up refuses it: this doze cannot give a stack a part of a shared container yet",
-            "- old            use       removed  no longer used here; its data is kept in the shared stack",
+            "+ cache          container new      shared with other projects; starts when something uses it",
+            "~ db             container changed  shared with other projects; doze up says what happens to its data",
+            "- old            container removed  stops; its data is kept",
         ] {
             assert!(said.contains(line), "{said}");
         }
-        assert!(
-            said.contains("the running stack stays as it is") && !said.contains("restarts it"),
-            "{said}"
-        );
-        let gone = Drift {
-            changes: vec![("old".into(), Kind::Use, "removed")],
-            ..Drift::default()
-        };
-        assert!(
-            gone.human(crate::paint::Paint::new(false))
-                .contains("doze up restarts it to apply this")
-        );
+        assert!(said.contains("doze up restarts it to apply this"), "{said}");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! What to say of a server that listens on its container's loopback alone (`ContainerView::loopback_only`): only a
+//! What to say of a server that listens on its container's loopback alone (`Container::loopback_only`): only a
 //! program inside the container reaches it, and it is started on 0.0.0.0 to be reached from outside. Dev servers
 //! bind 127.0.0.1 by default (Vite, Flask, Next.js, Jupyter), so for the well-known ones the switch that does it is
 //! named, from a rule table tried in order, the way [`crate::why_read`] reads logs.
@@ -7,7 +7,7 @@
 //! or else on the server's default port when that port is its own (5173 is Vite's; 3000, 5000, 8000 and 8080 are
 //! everyone's and match nothing). The words say "for Vite", never "this is Vite": a port alone does not prove it.
 
-use doze_containers_proto::control::ContainerView;
+use crate::Container;
 
 /// One well-known server and how it is started on every address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +77,7 @@ const fn server(
 /// The well-known server `port` of `c` is likely to be, and its switch for that port: by a word of its command
 /// first, then by the port.
 #[must_use]
-pub fn server_of(c: &ContainerView, port: u16) -> Option<(&'static str, String)> {
+pub fn server_of(c: &Container, port: u16) -> Option<(&'static str, String)> {
     let words = command_words(c);
     let by_word = SERVERS
         .iter()
@@ -89,7 +89,7 @@ pub fn server_of(c: &ContainerView, port: u16) -> Option<(&'static str, String)>
 
 /// The words of its own command line, lower case, each path cut to its last part (`/usr/bin/flask` is `flask`,
 /// `node_modules/.bin/vite` is `vite`). Empty when it runs its image's own command, which the view does not have.
-fn command_words(c: &ContainerView) -> Vec<String> {
+fn command_words(c: &Container) -> Vec<String> {
     let r = &c.request;
     r.entrypoint
         .iter()
@@ -102,7 +102,7 @@ fn command_words(c: &ContainerView) -> Vec<String> {
 
 /// What a page says after "Listening on 5173": where it listens, that nothing outside reaches it, and what would.
 #[must_use]
-pub fn said(c: &ContainerView, port: u16) -> String {
+pub fn said(c: &Container, port: u16) -> String {
     let how = match server_of(c, port) {
         Some((name, switch)) => format!(" (for {name}, {switch})"),
         None => String::new(),
@@ -117,7 +117,7 @@ pub const REASON: &str = "listens on loopback only";
 
 /// Whether everything it listens on is on its loopback alone: it listens, and nothing outside reaches any of it.
 #[must_use]
-pub fn alone(c: &ContainerView) -> bool {
+pub fn alone(c: &Container) -> bool {
     c.listening.as_ref().is_some_and(Vec::is_empty)
         && c.loopback_only.as_ref().is_some_and(|l| !l.is_empty())
 }

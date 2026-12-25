@@ -72,7 +72,10 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         let Some(shared) = weak.upgrade() else {
             return false;
         };
-        if let EventKind::ExecExited { stream, exit_code } = &event.kind {
+        if let EventKind::ExecExited {
+            stream, exit_code, ..
+        } = &event.kind
+        {
             let ended = lock(&shared.shells).0.remove(&stream.0);
             if let Some(ended) = ended {
                 ended(*exit_code);
@@ -218,10 +221,7 @@ pub(super) fn ask(socket: &Path, op: Op) -> Result<Answer, String> {
 
 /// The container `name` as the engine has it now, on a connection of its own; `None` when no daemon runs (one is
 /// never started for it), nothing answers, or it has none by that name.
-pub(super) fn inspect(
-    socket: &Path,
-    name: &str,
-) -> Option<doze_containers_client::control::ContainerView> {
+pub(super) fn inspect(socket: &Path, name: &str) -> Option<doze_containers_view::Container> {
     if !daemon_runs(socket) {
         return None;
     }
@@ -230,7 +230,7 @@ pub(super) fn inspect(
     match c.call(Op::ContainerInspect {
         container: name.to_owned(),
     }) {
-        Ok(Answer::Container(v)) => Some(*v),
+        Ok(Answer::Container(v)) => Some((*v).into()),
         _ => None,
     }
 }

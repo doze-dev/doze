@@ -1,0 +1,473 @@
+//! A project that uses shared containers: how its daemon asks for them. They are another daemon's ([`super::hidden`]), and
+//! so is everything there is to know about one. What this side keeps, in memory, is the address it was told when it read
+//! doze.hcl, because its apps were wired with that.
+//!
+//! - [`Joins`] answers the loader ([`doze_config::Shares`]): `share.join` by name and settings, which wakes nothing. One it
+//!   cannot have does not keep the project down: it starts without it, and what needs it says why at its own start.
+//! - [`Share`] is what the engine asks before each start of what needs it: `share.ready`, which wakes the container.
+//!
+//! Settings are said once, as doze.hcl is read. A running project asks for the container as it is: it goes on after somebody
+//! agreed to other settings for all, until its own next start.
+
+use super::hidden::{Again, Hidden, apart, leaving, said};
+use super::renewed::{Known, News};
+use doze_config::{
+    Answer, Config, Differs, Instance, Joined, SharedContainer, SharedSettings, Shares, Who,
+};
+use doze_control::{
+    Error, InstanceView, Op, Request, ShareAnswer, ShareAsk, ShareDiffers, ShareProject, ShareView,
+    fault,
+};
+use doze_engine::Endpoint;
+use doze_engine::outside::{Outside, Ready};
+use doze_engine::stack::BoxFuture;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::watch;
+
+/// How long a start waits for a shared container: its first one also fetches the image.
+const READY_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// The state this daemon says of a shared container: that it is another's to say (`InstanceView::shared`).
+const SHARED: &str = "shared";
+
+/// What a project was told of each shared container it asked for, by name.
+#[derive(Debug)]
+pub(crate) struct Joins {
+    hidden: Hidden,
+    said: Mutex<BTreeMap<String, Said>>,
+    shares: Mutex<Uses>,
+}
+
+/// One answer, and the question.
+#[derive(Debug, Clone)]
+struct Said {
+    ask: ShareAsk,
+    /// Where it is reached; or would be, when it was refused.
+    address: String,
+    /// Why it was not to be had.
+    refused: String,
+}
+
+/// The shared containers a stack uses, by the block that names each.
+pub(crate) type Uses = BTreeMap<String, Arc<Share>>;
+
+impl Joins {
+    /// `exe` is the doze that starts the daemon for shared containers when there is none, and `version` this one's; `env` is
+    /// read before this process's environment (a test's `DOZE_HOME`).
+    pub(crate) fn new(
+        env: &BTreeMap<String, String>,
+        exe: PathBuf,
+        version: &str,
+    ) -> Result<Joins, String> {
+        let home = match env.get("DOZE_HOME").filter(|h| !h.is_empty()) {
+            Some(home) => PathBuf::from(home),
+            None => doze_os::home::doze_home().map_err(|e| format!("the doze home: {e}"))?,
+        };
+        Ok(Joins {
+            hidden: Hidden::of(&home, exe, version),
+            said: Mutex::default(),
+            shares: Mutex::default(),
+        })
+    }
+
+    /// The daemon that is asked.
+    pub(crate) fn hidden(&self) -> &Hidden {
+        &self.hidden
+    }
+
+    /// What the engine asks for `i`, one the loader asked about; `None` for a block that shares nothing.
+    pub(crate) fn share(&self, i: &Instance) -> Option<Arc<dyn Outside>> {
+        let name = &i.shared()?.name;
+        let said = crate::lock(&self.said).get(name).cloned()?;
+        let share = Arc::new(Share {
+            hidden: self.hidden.clone(),
+            block: i.name.clone(),
+            ask: said.ask,
+            address: said.address,
+            refused: Mutex::new(said.refused),
+            known: Known::new(),
+            news: watch::Sender::new(News::default()),
+        });
+        crate::lock(&self.shares).insert(i.name.clone(), share.clone());
+        Some(share)
+    }
+
+    /// Every one the engine was given.
+    pub(crate) fn uses(self) -> Uses {
+        self.shares
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Shares for Joins {
+    fn join(&self, who: Who<'_>, shared: &SharedContainer) -> Answer {
+        let ask = match asked_for(who, shared) {
+            Ok(ask) => ask,
+            Err(why) => return Answer::NotAvailable(why),
+        };
+        let (answer, address, refused) = match self.hidden.join(&ask) {
+            Ok(ShareAnswer::Given(v)) => {
+                let joined = Joined {
+                    address: v.address.clone(),
+                    data: v.data,
+                };
+                (Answer::Ready(joined), v.address, String::new())
+            }
+            // The rest of the project starts all the same: it may have been stopped for this start.
+            Ok(ShareAnswer::Differs(d, _)) => {
+                let why = differs_said(&shared.name, &d, who.stack);
+                (Answer::Nobody, shared.address(who.names), why)
+            }
+            Err(why) => (Answer::Nobody, shared.address(who.names), why),
+        };
+        if !refused.is_empty() {
+            super::hidden::say(&refused);
+        }
+        let said = Said {
+            ask,
+            address,
+            refused,
+        };
+        crate::lock(&self.said).insert(shared.name.clone(), said);
+        answer
+    }
+}
+
+/// Who asks for `shared`, and with which settings.
+fn asked_for(who: Who<'_>, shared: &SharedContainer) -> Result<ShareAsk, String> {
+    Ok(ShareAsk {
+        project: super::project::of(who.stack, who.dir),
+        name: shared.name.clone(),
+        settings: serde_json::to_value(&shared.settings)
+            .map_err(|_| format!("the settings of {} cannot be written down", shared.name))?,
+        no_names: !who.names,
+        ..ShareAsk::default()
+    })
+}
+
+/// The answer as doze.hcl's own words are made from it.
+pub(crate) fn in_words(d: &ShareDiffers) -> Differs {
+    Differs {
+        projects: d.projects.iter().map(|p| p.name.clone()).collect(),
+        settings: d.settings.clone(),
+        unwritten: super::words::unwritten(&d.projects),
+        unseen: super::unseen::in_words(&d.unseen),
+    }
+}
+
+/// The refusal and the ways out.
+fn differs_said(name: &str, d: &ShareDiffers, stack: &str) -> String {
+    let d = in_words(d);
+    format!("{}: {}", d.sentence(name), d.fix(name, stack))
+}
+
+/// The shared containers where this stack was told they are, for a file read again while the stack runs.
+#[derive(Debug)]
+pub(crate) struct AsTold(BTreeMap<String, String>);
+
+impl AsTold {
+    pub(crate) fn of(uses: &Uses) -> AsTold {
+        let told = uses.values();
+        AsTold(
+            told.map(|s| (s.ask.name.clone(), s.address.clone()))
+                .collect(),
+        )
+    }
+}
+
+impl Shares for AsTold {
+    fn join(&self, _: Who<'_>, shared: &SharedContainer) -> Answer {
+        match self.0.get(&shared.name) {
+            Some(address) => Answer::Ready(Joined {
+                address: address.clone(),
+                data: String::new(),
+            }),
+            None => Answer::NotAvailable("this stack does not use it yet".into()),
+        }
+    }
+}
+
+/// A shared container that a doze.hcl asks for.
+#[derive(Debug)]
+pub(crate) struct Wants<'a> {
+    /// The block, as a person names it.
+    pub(crate) block: String,
+    pub(crate) ask: ShareAsk,
+    pub(crate) settings: &'a SharedSettings,
+}
+
+/// Everything `cfg` shares.
+pub(crate) fn asks(cfg: &Config) -> Result<Vec<Wants<'_>>, String> {
+    let stack = cfg.stack();
+    let who = Who {
+        stack: &stack,
+        dir: &cfg.dir,
+        names: cfg.defaults.names,
+    };
+    let blocks = cfg.instances.iter().filter(|i| i.enabled);
+    blocks
+        .filter_map(|i| Some((i.title(), i.shared()?)))
+        .map(|(block, shared)| {
+            Ok(Wants {
+                block,
+                ask: asked_for(who, shared)?,
+                settings: &shared.settings,
+            })
+        })
+        .collect()
+}
+
+/// A shared container this project uses.
+#[derive(Debug)]
+pub(crate) struct Share {
+    pub(super) hidden: Hidden,
+    /// The block of doze.hcl that names it.
+    block: String,
+    ask: ShareAsk,
+    /// What this project's apps were wired with.
+    address: String,
+    /// Why it was not to be had when doze.hcl was read, until it is.
+    refused: Mutex<String>,
+    pub(super) known: Known,
+    pub(super) news: watch::Sender<News>,
+}
+
+impl Outside for Share {
+    fn ready(&self) -> BoxFuture<'_, Result<Ready, String>> {
+        Box::pin(async {
+            let named = |why: String| format!("the shared {}: {why}", self.ask.name);
+            tokio::time::timeout(READY_LIMIT, self.readied())
+                .await
+                .map_err(|_| named(format!("not ready within {READY_LIMIT:?}")))?
+                .map_err(|e| named(e.into()))
+        })
+    }
+
+    fn data(&self) -> BoxFuture<'_, Result<String, String>> {
+        Box::pin(async { Ok(self.asked(Op::ShareJoin).await?.data) })
+    }
+
+    fn endpoint(&self) -> Endpoint {
+        Endpoint {
+            backend: self.address.clone(),
+        }
+    }
+
+    fn not_ours(&self) -> String {
+        let name = &self.ask.name;
+        format!(
+            "{} is the shared container {name}, which other projects may be using. For all of them: doze containers sleep, restart, off or reset {name}",
+            self.block
+        )
+    }
+}
+
+impl Share {
+    /// The block of doze.hcl that names it.
+    pub(crate) fn block(&self) -> &str {
+        &self.block
+    }
+
+    /// Its name, which is the same in every project that uses it.
+    pub(super) fn name(&self) -> &str {
+        &self.ask.name
+    }
+
+    pub(super) fn project(&self) -> &ShareProject {
+        &self.ask.project
+    }
+
+    /// Where this project was told it is.
+    pub(crate) fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// What this daemon says of it: which container it is and, unless it was refused, where it is and how a client
+    /// connects, as of any container (`crate::view`). The state is the other daemon's to say.
+    pub(crate) fn view(
+        &self,
+        l: Option<&crate::Labels>,
+        names: Option<&doze_names::Peek>,
+    ) -> InstanceView {
+        let refused = crate::lock(&self.refused).clone();
+        let bare = l.filter(|_| !refused.is_empty()).map(|l| crate::Labels {
+            kind: l.kind.clone(),
+            engine: l.engine.clone(),
+            run: l.run.clone(),
+            needs: l.needs.clone(),
+            group: l.group.clone(),
+            ..crate::Labels::default()
+        });
+        InstanceView {
+            state: SHARED.into(),
+            shared: self.ask.name.clone(),
+            last_error: refused,
+            ..crate::view::declared(&self.block, bare.as_ref().or(l), names)
+        }
+    }
+
+    /// Awake, let through, and with the data that everything of this project that runs was started with.
+    async fn readied(&self) -> Result<Ready, Refused> {
+        self.had().await?;
+        let mut changes = self.known.changes();
+        loop {
+            changes.borrow_and_update();
+            let told = self.asked(Op::ShareReady).await?;
+            if told.address != self.address {
+                // An app wired with the old one would sign in where somebody else listens by now.
+                return Err(Refused::Answered(self.moved()));
+            }
+            if self.known.admits(&told.data) {
+                return Ok(Ready {
+                    endpoint: self.endpoint(),
+                    data: told.data,
+                });
+            }
+            // What ran on the other data is being stopped (`super::renewed`); or this answer is from before.
+            let _ = tokio::time::timeout(Duration::from_secs(1), changes.changed()).await;
+        }
+    }
+
+    /// One that was refused when doze.hcl was read is asked for again, with its settings.
+    async fn had(&self) -> Result<(), Refused> {
+        if crate::lock(&self.refused).is_empty() {
+            return Ok(());
+        }
+        let asked = self.joined().await;
+        *crate::lock(&self.refused) = match &asked {
+            Ok(()) => String::new(),
+            Err(why) => why.said().to_owned(),
+        };
+        asked
+    }
+
+    /// Asked for as at the start of the project's daemon.
+    async fn joined(&self) -> Result<(), Refused> {
+        let (hidden, ask) = (self.hidden.clone(), self.ask.clone());
+        let stack = ask.project.name.clone();
+        let answer = apart(move || hidden.join(&ask)).await;
+        match answer.map_err(Refused::Answered)? {
+            ShareAnswer::Given(v) if v.address == self.address => Ok(()),
+            ShareAnswer::Given(_) => Err(Refused::Answered(self.moved())),
+            ShareAnswer::Differs(d, _) => {
+                Err(Refused::Answered(differs_said(self.name(), &d, &stack)))
+            }
+        }
+    }
+
+    /// Whether it is still reached as it was when this project started, as the daemon that is there says. Wakes nothing,
+    /// and starts no daemon: one that was stopped on purpose stays stopped. A daemon that does not know this project any
+    /// more is asked as at a start.
+    pub(super) async fn still(&self) -> Result<bool, Refused> {
+        let hidden = self.hidden.clone();
+        let c = apart(move || hidden.there()).await;
+        let c = c.map_err(Refused::Unreached)?;
+        match answer_of(&c, Op::ShareJoin, self.as_it_is()).await {
+            Ok(told) => Ok(told.address == self.address),
+            Err(e) => match Refused::of(&e) {
+                Refused::NotAUser(_) => self.joined().await.map(|()| true),
+                other => Err(other),
+            },
+        }
+    }
+
+    /// Said when it is not.
+    pub(super) fn moved(&self) -> String {
+        let ShareAsk { name, project, .. } = &self.ask;
+        format!(
+            "the shared {name} is not reached as it was when {} started. Run doze down, then doze up",
+            project.name
+        )
+    }
+
+    /// The question without settings: for the container as it is.
+    fn as_it_is(&self) -> ShareAsk {
+        ShareAsk {
+            project: self.ask.project.clone(),
+            name: self.ask.name.clone(),
+            no_names: self.ask.no_names,
+            opens_engine: self.hidden.opens_engine(),
+            ..ShareAsk::default()
+        }
+    }
+
+    /// `op`, asked of the next daemon when the one that was asked is ending or gone; and once more when it did not know
+    /// this project.
+    async fn asked(&self, op: Op) -> Result<ShareView, Refused> {
+        let mut again = Again::new(true);
+        let mut joined = false;
+        loop {
+            let hidden = self.hidden.clone();
+            let c = apart(move || hidden.connect()).await;
+            let c = c.map_err(Refused::Unreached)?;
+            let e = match answer_of(&c, op, self.as_it_is()).await {
+                Ok(told) => return Ok(told),
+                Err(e) => e,
+            };
+            if let Some(wait) = again.after(&e) {
+                tokio::time::sleep(wait).await;
+                continue;
+            }
+            match Refused::of(&e) {
+                Refused::NotAUser(_) if !joined => {
+                    joined = true;
+                    self.joined().await?;
+                }
+                refused => return Err(refused),
+            }
+        }
+    }
+}
+
+/// What the daemon at `c` answers, waited for without a limit of its own; given up when this is dropped.
+async fn answer_of(
+    c: &doze_control::Connection,
+    op: Op,
+    ask: ShareAsk,
+) -> Result<ShareView, Error> {
+    let r = c.send(Request::share(op, ask))?.response().await?;
+    r.share
+        .ok_or_else(|| Error::NoResponse(op.as_str().to_owned()))
+}
+
+/// Why a shared container was not had.
+#[derive(Debug)]
+pub(super) enum Refused {
+    /// The daemon that runs it said so.
+    Answered(String),
+    /// It does not know that this project uses it.
+    NotAUser(String),
+    /// Nobody could be asked.
+    Unreached(String),
+}
+
+impl Refused {
+    /// One that makes room for a newer doze answers nothing about a container.
+    fn of(e: &Error) -> Refused {
+        match e {
+            Error::Daemon { code, .. } if code == fault::NOT_A_USER => Refused::NotAUser(said(e)),
+            Error::Daemon { .. } if !leaving(e) => Refused::Answered(said(e)),
+            _ => Refused::Unreached(said(e)),
+        }
+    }
+
+    fn said(&self) -> &str {
+        match self {
+            Refused::Answered(why) | Refused::NotAUser(why) | Refused::Unreached(why) => why,
+        }
+    }
+}
+
+impl From<Refused> for String {
+    fn from(r: Refused) -> String {
+        r.said().to_owned()
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "using_tests.rs"]
+mod tests;

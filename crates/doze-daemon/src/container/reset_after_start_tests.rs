@@ -14,7 +14,7 @@ use std::path::Path;
 const NEW: &str = "b22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22b";
 
 /// db's container as it is just made: never started.
-fn never_started() -> Value {
+pub(super) fn never_started() -> Value {
     let mut c = made(OURS, "shop-db", &ours());
     c["ok"]["container"]["phase"] = "created".into();
     c
@@ -183,9 +183,8 @@ async fn the_start_after_a_reset_makes_the_container_again() {
     let (d, _e, p) = daemon(&s.0, DB);
     let engine = to_prepare(&s.0, None, &[]);
     p.prepare().unwrap();
-    p.prepare().unwrap();
-    assert_eq!(asked(&engine, "container.create").len(), 1, "made once");
     drop(engine);
+    p.prepare().expect("made once");
     let engine = to_reset(&s.0, &never_started(), &[data(&[OURS])]);
     let r = admin::reset(&d, "db", listed()).await;
     assert!(r.ok, "{}", r.error);

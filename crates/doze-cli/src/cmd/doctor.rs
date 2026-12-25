@@ -64,7 +64,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         home(ctx),
     ];
     let found = project::find(&ctx.cwd, mode.config.as_deref());
-    checks.extend(config(found.as_ref(), mode));
+    checks.extend(config(found.as_ref()));
     checks.push(registry(ctx));
     checks.extend(shell_path(
         ctx.var(doze_os::shell_env::NOTE_ENV).as_deref(),
@@ -80,6 +80,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
         ctx.var("PATH").as_deref().map(std::ffi::OsStr::new),
     ));
     if let Some(p) = &found {
+        checks.extend(engine(ctx, mode, p));
         checks.extend(daemon(ctx, mode, p));
     }
     // Every stack's domains, not this folder's alone: one verdict per stack, which the app reads as it is.
@@ -103,31 +104,39 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
     if verbose {
         checks.extend(history(m.home()));
     }
-    let count = |s: State| checks.iter().filter(|c| c.state == s).count();
-    let problem =
-        if count(State::Fail) > 0 {
-            Some(Diagnostic::new(
-            ids::CHECKS_FAILED,
-            "some checks need attention (marked ✗ above)",
-        )
-        .fix("each ✗ says what it needs · doze doctor --fix sets up what it can (one password)"))
-        } else {
-            let n = count(State::NotChecked);
-            (n > 0).then(|| {
-                Diagnostic::new(
-                    ids::NOT_ALL_CHECKED,
-                    format!(
-                        "{} of {} checked; {n} could not be (marked ·)",
-                        checks.len() - n,
-                        checks.len()
-                    ),
-                )
-            })
-        };
+    let problem = problem(&checks);
     Ok(Done {
         view: View::Doctor(Report::new(checks)),
         problem,
     })
+}
+
+/// What is wrong as a whole, when a check failed or could not be made.
+fn problem(checks: &[Check]) -> Option<Diagnostic> {
+    let count = |s: State| checks.iter().filter(|c| c.state == s).count();
+    if count(State::Fail) > 0 {
+        Some(
+            Diagnostic::new(
+                ids::CHECKS_FAILED,
+                "some checks need attention (marked ✗ above)",
+            )
+            .fix(
+                "each ✗ says what it needs · doze doctor --fix sets up what it can (one password)",
+            ),
+        )
+    } else {
+        let n = count(State::NotChecked);
+        (n > 0).then(|| {
+            Diagnostic::new(
+                ids::NOT_ALL_CHECKED,
+                format!(
+                    "{} of {} checked; {n} could not be (marked ·)",
+                    checks.len() - n,
+                    checks.len()
+                ),
+            )
+        })
+    }
 }
 
 /// Whether the apps and tasks the Doze app starts get the person's `PATH`: what the app found, when it ran this doctor
@@ -202,6 +211,25 @@ fn set_aside(home: &std::path::Path) -> Vec<Check> {
             ])
         })
         .collect()
+}
+
+/// Whether the containers engine answers, for a project whose doze.hcl has a container: without it that container cannot
+/// start, and nothing else here would say so. Its fix is in the sentence: `doctor --fix` does not install an engine.
+#[cfg(unix)]
+fn engine(ctx: &Ctx<'_>, mode: &Mode, p: &project::Project) -> Option<Check> {
+    let shape = crate::config::shape_of(ctx, mode, p).ok()?;
+    let mut runs = shape.instances.iter().filter(|i| i.enabled);
+    runs.find(|i| i.container().is_some() || i.shared().is_some())?;
+    Some(match crate::cmd::containers::engine_answers(ctx) {
+        Ok(()) => Check::new("containers engine", State::Ok, "answers"),
+        Err(why) => Check::new("containers engine", State::Fail, why.line()),
+    })
+}
+
+/// No containers run here.
+#[cfg(not(unix))]
+fn engine(_ctx: &Ctx<'_>, _mode: &Mode, _p: &project::Project) -> Option<Check> {
+    None
 }
 
 /// Whether this stack's daemon answers on its socket (stopped is fine: it starts on first use), and while it runs what
@@ -286,17 +314,12 @@ fn home(ctx: &Ctx<'_>) -> Check {
     }
 }
 
-fn config(found: Option<&project::Project>, mode: &Mode) -> Vec<Check> {
+fn config(found: Option<&project::Project>) -> Vec<Check> {
     let Some(p) = found else {
-        let none = if mode.shared {
-            crate::shared::NONE
-        } else {
-            "no doze.hcl here or in any parent"
-        };
         return vec![Check::new(
             "config",
             State::Ok,
-            format!("{none}: checking the machine only"),
+            "no doze.hcl here or in any parent: checking the machine only",
         )];
     };
     let mut out = vec![Check::new(

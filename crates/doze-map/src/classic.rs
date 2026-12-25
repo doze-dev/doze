@@ -8,7 +8,7 @@ mod out;
 mod route;
 
 use crate::geom::{Pt, Rect};
-use crate::input::{Flow, Instance};
+use crate::input::{Flow, Instance, Kind};
 use crate::output::{Caption, CaptionKind, Layout, Role};
 use crate::text::{CARD_W, Lang, card_width};
 
@@ -205,6 +205,15 @@ impl Board<'_, '_> {
             .sort_by(|(pa, a), (pb, b)| pa.total_cmp(pb).then_with(|| f.name(*a).cmp(f.name(*b))));
         let band = self.y + 16;
         self.band = Some(band);
+        let per_row = self.grid.cols.len().max(PER_ROW);
+        let (ours, theirs): (Vec<usize>, Vec<usize>) = shared
+            .iter()
+            .map(|&(_, s)| s)
+            .partition(|&s| f.inst(s).is_none_or(|i| i.kind != Kind::SharedContainer));
+        if !theirs.is_empty() {
+            self.split_band(&ours, &theirs, band, per_row);
+            return;
+        }
         let mut sub = String::from("the chips on each card say who uses what");
         let n = f.uses_all();
         if n > 1 {
@@ -217,9 +226,43 @@ impl Board<'_, '_> {
             LEFT,
             band + 10,
         ));
-        let per_row = self.grid.cols.len().max(PER_ROW);
-        let top = band + 36;
-        for (i, &(_, s)) in shared.iter().enumerate() {
+        self.y = self.in_rows(&ours, 0, band + 36, per_row);
+    }
+
+    /// The band of a stack that uses containers other stacks share (`theirs`): its own on the left, those beside
+    /// them, or under them where a row does not hold both; each with its caption.
+    fn split_band(&mut self, ours: &[usize], theirs: &[usize], band: i64, per_row: usize) {
+        let mut at = band;
+        let beside = !ours.is_empty() && ours.len() + theirs.len() <= per_row;
+        if !ours.is_empty() {
+            self.caps.push(caption(
+                CaptionKind::Band,
+                "This stack’s own",
+                "",
+                LEFT,
+                band + 10,
+            ));
+            let bottom = self.in_rows(ours, 0, band + 36, per_row);
+            if !beside {
+                at = bottom + 10;
+            }
+        }
+        let first = if beside { ours.len() } else { 0 };
+        let (x, _) = self.grid.at(first, CARD_W);
+        self.caps.push(caption(
+            CaptionKind::Band,
+            "Shared",
+            "other stacks use these too",
+            x,
+            at + 10,
+        ));
+        self.y = self.in_rows(theirs, first, at + 36, per_row);
+    }
+
+    /// The cards of `of` in rows from `top`, the first at column `first`; gives where they end.
+    fn in_rows(&mut self, of: &[usize], first: usize, top: i64, per_row: usize) -> i64 {
+        for (i, &s) in of.iter().enumerate() {
+            let i = i + first;
             let (r, c) = (i64::try_from(i / per_row).unwrap_or(0), i % per_row);
             let (x, w) = self.grid.at(c, CARD_W);
             self.put(
@@ -233,8 +276,8 @@ impl Board<'_, '_> {
                 Role::Shared,
             );
         }
-        let rows = i64::try_from((shared.len() - 1) / per_row + 1).unwrap_or(1);
-        self.y = top + rows * (SHARE_H + SHARE_DY) - SHARE_DY;
+        let rows = i64::try_from((first + of.len()).saturating_sub(1) / per_row + 1).unwrap_or(1);
+        top + rows * (SHARE_H + SHARE_DY) - SHARE_DY
     }
 
     fn finish(self) -> Layout {

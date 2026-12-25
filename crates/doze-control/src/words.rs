@@ -51,6 +51,14 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         next_restart: time(&v.next_restart),
         held_by: v.held_by.as_ref().map(wire::HeldByView::words),
         checks: v.checks.iter().map(check).collect(),
+        waits_for: v.waits_for.iter().map(|p| p.name.clone()).collect(),
+        unserved: v.unserved,
+        // The engine has nothing to say of one that is not there, and a word for any other.
+        absent: !v.shared.is_empty()
+            && v.state == "failed"
+            && v.container.is_empty()
+            && !v.last_error.is_empty(),
+        shared: Some(v.shared.clone()).filter(|n| !n.is_empty()),
     }
 }
 
@@ -97,6 +105,7 @@ pub fn holder(h: &wire::HolderView) -> words::Holder {
         "dependant" => words::Holder::Dependant(h.name.clone()),
         "connection" => words::Holder::Connections(count(h.count)),
         "pin" => words::Holder::Pin,
+        "session" if !h.name.is_empty() => words::Holder::Session(h.name.clone()),
         _ => words::Holder::Other,
     }
 }

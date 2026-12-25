@@ -6,7 +6,7 @@
 use super::Run;
 use super::wait::{NOTICEABLE, millis};
 use crate::out::{Done, Outcome};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use crate::render::engine::Engine;
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{Answer, EngineView, Op, VmPhase};
@@ -25,7 +25,7 @@ pub(super) fn engine_of(answer: Answer, op: &str) -> Result<EngineView, Problem>
 /// `start` / `wake`: the VM up now. A wait a person would notice is said on stderr (with this machine's usual wake
 /// time) and cleared when it is over; piped, only past five seconds.
 pub(crate) fn wake(x: &mut Run<'_, '_>) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let before = conn.status()?;
     if before.vm == VmPhase::Awake {
@@ -45,13 +45,13 @@ pub(crate) fn wake(x: &mut Run<'_, '_>) -> Outcome {
 /// `stop` (the daemon exits too) and `sleep`: refused while containers are awake unless `--force`, `-y`, or a yes
 /// on a terminal; the containers it stops are named.
 pub(crate) fn stop(x: &mut Run<'_, '_>, force: bool, verb: StopVerb) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let awake: Vec<String> = conn
         .containers()?
         .into_iter()
         .filter(container::is_awake)
-        .map(|c| c.name)
+        .map(|c| c.name.clone())
         .collect();
     let mut force = force || x.mode.yes;
     if !awake.is_empty() && !force {

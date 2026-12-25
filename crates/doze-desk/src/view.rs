@@ -108,13 +108,13 @@ impl StackView {
     /// Every service of a running, answering stack is asleep: it is up, and the next connection wakes what it needs.
     /// Tasks, and services turned off or paused, do not count either way.
     pub fn all_asleep(&self) -> bool {
-        use doze_display::{Kind, Look, look};
+        use doze_display::{Look, look};
         if !self.running || !self.link.is_live() {
             return false;
         }
         let snap = self.words();
         let mut asleep = 0;
-        for i in snap.instances.iter().filter(|i| i.kind != Kind::Task) {
+        for i in snap.instances.iter().filter(|i| i.counts()) {
             match look(i) {
                 Look::Asleep => asleep += 1,
                 Look::Off | Look::Paused => {}

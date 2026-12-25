@@ -6,9 +6,10 @@
 //! holds) and else from the container's last log lines ([`crate::why_read`]), which the engine keeps and reads
 //! without waking anything. A log no rule reads is said as it is: its last lines and how it ended, never a guess.
 
+use crate::Container;
 use crate::invocation::{Invocation, Os};
 use crate::why_read::{self, Found, Read};
-use doze_containers_proto::control::{ContainerPhase, ContainerView, ImageView, NeedsYouView};
+use doze_containers_proto::control::{ContainerPhase, ImageView, NeedsYouView};
 
 /// How many of its last lines are read: enough for an image's whole start-up error.
 pub const TAIL: u64 = 60;
@@ -92,7 +93,7 @@ pub struct Why {
     pub then: Option<String>,
 }
 
-fn notice<'a>(c: &ContainerView, f: &Facts<'a>, kind: &str) -> Option<&'a NeedsYouView> {
+fn notice<'a>(c: &Container, f: &Facts<'a>, kind: &str) -> Option<&'a NeedsYouView> {
     f.notices
         .iter()
         .find(|n| !n.cleared && n.kind == kind && (n.subject == c.id || n.subject == c.name))
@@ -102,7 +103,7 @@ fn notice<'a>(c: &ContainerView, f: &Facts<'a>, kind: &str) -> Option<&'a NeedsY
 /// by no one who said so, ran out of memory, keeps exiting, or could not have its port. An exit someone asked for
 /// (`docker stop`, ctrl-c) is not.
 #[must_use]
-pub fn failed(c: &ContainerView, notices: &[NeedsYouView]) -> bool {
+pub fn failed(c: &Container, notices: &[NeedsYouView]) -> bool {
     let noticed = notices.iter().any(|n| {
         !n.cleared
             && (n.subject == c.id || n.subject == c.name)
@@ -133,7 +134,7 @@ fn texts(f: &Facts<'_>) -> Vec<String> {
 
 /// Why `c` stopped; `None` while it has not failed ([`failed`]).
 #[must_use]
-pub fn why(c: &ContainerView, f: &Facts<'_>) -> Option<Why> {
+pub fn why(c: &Container, f: &Facts<'_>) -> Option<Why> {
     if !failed(c, f.notices) {
         return None;
     }
@@ -162,7 +163,7 @@ pub fn why(c: &ContainerView, f: &Facts<'_>) -> Option<Why> {
     Some(w)
 }
 
-fn ended(c: &ContainerView, keeps: Option<&NeedsYouView>, f: &Facts<'_>) -> String {
+fn ended(c: &Container, keeps: Option<&NeedsYouView>, f: &Facts<'_>) -> String {
     if let Some(n) = keeps {
         let detail = n
             .fault
@@ -193,7 +194,7 @@ pub(crate) fn plain(cause: Cause, title: String, quote: Vec<String>, from: &'sta
     }
 }
 
-fn out_of_memory(c: &ContainerView, lines: &[&str]) -> Why {
+fn out_of_memory(c: &Container, lines: &[&str]) -> Why {
     let (quote, _) = why_read::last_lines(lines);
     let mut w = plain(
         Cause::OutOfMemory,
@@ -232,7 +233,7 @@ pub fn before_the_log(mut w: Why) -> Why {
     w
 }
 
-fn unknown(c: &ContainerView, lines: &[&str], keeps: bool) -> Why {
+fn unknown(c: &Container, lines: &[&str], keeps: bool) -> Why {
     let (quote, errors) = why_read::last_lines(lines);
     let from = match (quote.is_empty(), errors) {
         (true, _) => "it wrote nothing to its log",
@@ -248,7 +249,7 @@ fn unknown(c: &ContainerView, lines: &[&str], keeps: bool) -> Why {
 }
 
 /// What a found rule means for `c`, before its fixes.
-pub(crate) fn titled(c: &ContainerView, found: &Found) -> (Cause, String, Option<String>) {
+pub(crate) fn titled(c: &Container, found: &Found) -> (Cause, String, Option<String>) {
     let name = &c.name;
     match &found.read {
         Read::Password(vars) => {

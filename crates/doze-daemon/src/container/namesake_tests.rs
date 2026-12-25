@@ -38,10 +38,14 @@ impl Scratch {
 
     /// Why a reset of db in `dir` is refused.
     fn refused(&self, dir: &Path) -> Option<String> {
-        let cfg = read(&dir.join("doze.hcl")).unwrap();
+        let cfg = read(&dir.join("doze.hcl"), &self.0.join("home")).unwrap();
         let i = cfg.instance("db").unwrap();
         let p = ContainerPlanner::new(&cfg, i, "doze".into()).unwrap();
-        refusal(&self.0.join("home"), dir, p.want())
+        ContainerPlanner {
+            dir: dir.to_path_buf(),
+            ..p
+        }
+        .not_to_reset()
     }
 }
 

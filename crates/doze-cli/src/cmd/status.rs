@@ -17,6 +17,7 @@ use crate::ctx::Ctx;
 use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
+use crate::shared;
 use crate::stack::{self, Stack};
 use crate::table::Table;
 use crate::view::View;
@@ -35,6 +36,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
     let mut report = match stack.read()? {
         Some(c) => {
             let mut r = Report::of(&stack::snapshot(&c)?, ctx.now);
+            shared::fold(&ctx.home, &mut r.views, true);
             r.daemon = Some(c.daemon().cloned().unwrap_or_default());
             if mode.json {
                 // What the file writes, for the app: a file that does not load now leaves it out.
@@ -46,6 +48,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
         None => {
             let cfg = crate::config::shape_of(ctx, mode, &stack.project)?;
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
+            shared::fold(&ctx.home, &mut r.views, false);
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
             r
@@ -162,9 +165,13 @@ impl Report {
         doze_control::skew::daemon_skew(Some(said), &crate::ctx::build(), "this doze's")
     }
 
-    /// "4 awake · 81M resident", and what follows it.
+    /// "4 awake · 81M resident", and what follows it. A container that projects share is not this stack's to count.
     pub(crate) fn summary(&self, tail: &str) -> String {
-        let awake: Vec<&InstanceView> = self.views.iter().filter(|v| awake(&v.state)).collect();
+        let awake: Vec<&InstanceView> = self
+            .views
+            .iter()
+            .filter(|v| awake(&v.state) && v.shared.is_empty())
+            .collect();
         let ram: i64 = awake.iter().map(|v| v.ram).sum();
         match human_bytes(ram) {
             // Go prints "0 awake ·  resident" here; with nothing resident there is nothing to say about memory.
@@ -176,7 +183,11 @@ impl Report {
     fn cells(&self, v: &InstanceView, p: Paint) -> Vec<String> {
         let up = awake(&v.state);
         let dash = || p.dim("-").into_owned();
-        let note = doze_display::note(&doze_control::words::instance(v), self.idle, self.now);
+        let mut note = doze_display::note(&doze_control::words::instance(v), self.idle, self.now);
+        if !self.running && v.state.is_empty() {
+            // As declared: nothing says yet when it would wake.
+            note.text.clear();
+        }
         vec![
             glyph(v, p),
             p.bold(&v.name).into_owned(),
@@ -230,12 +241,11 @@ impl Report {
 }
 
 /// The groups, in the order the table shows them.
-const CATEGORIES: [(Category, &str); 6] = [
+const CATEGORIES: [(Category, &str); 5] = [
     (Category::Module, "Modules"),
     (Category::Service, "Services"),
     (Category::App, "Apps"),
     (Category::Container, "Containers"),
-    (Category::Use, "Shared containers"),
     (Category::Task, "Tasks"),
 ];
 
@@ -246,17 +256,15 @@ enum Category {
     App,
     Task,
     Container,
-    Use,
 }
 
-/// A `service` is a service, a `task` a task, a `container` a container and a `use` one of the shared stack's, an `app`
-/// (the process engine) an app, everything else a module.
+/// A `service` is a service, a `task` a task, a `container` a container, an `app` (the process engine) an app, everything
+/// else a module.
 fn category(v: &InstanceView) -> Category {
     match v.kind.as_str() {
         "service" => Category::Service,
         "task" => Category::Task,
         "container" => Category::Container,
-        "use" => Category::Use,
         _ if v.kind == "app" || v.engine == "process" => Category::App,
         _ => Category::Module,
     }
@@ -305,8 +313,6 @@ pub(crate) fn engine_cell(v: &InstanceView) -> String {
         Category::App => "app".into(),
         // Its image: what it is, as a module's engine and version are.
         Category::Container => v.run.clone(),
-        // Which shared container it is: `shared postgres`.
-        Category::Use => v.run.clone(),
         Category::Module if matches!(v.version.as_str(), "" | "builtin" | "0") => v.engine.clone(),
         Category::Module => format!("{} {}", v.engine, v.version),
     }
@@ -354,6 +360,9 @@ struct Service<'a> {
     #[serde(skip_serializing_if = "str::is_empty")]
     version: &'a str,
     group: &'static str,
+    /// The shared container it is (`doze containers` acts on it by this name); absent for the stack's own.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    shared: &'a str,
     /// The engine's phase, for scripts: `reaped`, `booting`, `active`, `idle`, `crashing`, `failed`, `done`.
     state: &'a str,
     /// The state as every surface says it (`doze_display::look`): `awake`, `dozing`, `off`, `paused`, `tainted`, …
@@ -411,8 +420,8 @@ fn service<'a>(
             Category::App => "app",
             Category::Task => "task",
             Category::Container => "container",
-            Category::Use => "use",
         },
+        shared: &v.shared,
         state: phase(v),
         word: words::look(v).word(),
         enabled: !v.paused,

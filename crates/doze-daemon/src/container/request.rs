@@ -3,6 +3,7 @@
 
 use doze_config::model::{Container, Probe, Transport};
 use doze_config::{Config, Instance};
+use doze_containers_proto::shared;
 use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -15,6 +16,8 @@ pub use doze_containers_proto::labels::BLOCK as BLOCK_LABEL;
 pub use doze_containers_proto::labels::STACK as STACK_LABEL;
 /// The label holding the fingerprint of what it was made from.
 pub const SPEC_LABEL: &str = "dev.doze.spec";
+/// The label naming the unnamed volumes a container took over from the one before it (`kept.rs`).
+pub(super) const KEPT_LABEL: &str = "dev.doze.kept";
 use doze_containers_proto::control::{READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe};
 /// The engine's label for trusting the doze root (doze-containers `engine/names.rs`).
 pub use doze_containers_proto::labels::CA as TRUST_LABEL;
@@ -29,14 +32,14 @@ pub struct Want {
     pub stack: String,
     /// The block's name.
     pub block: String,
-    /// `<stack>-<block>`: what `docker ps` shows.
+    /// `<stack>-<block>`, or `shared.<name>` of one that projects share: what `docker ps` shows.
     pub container: String,
     pub image: String,
     /// The port in the container doze fronts; `None`: none.
     pub port: Option<u16>,
     /// Everything but the published port, which is picked when it is made.
     pub request: ContainerRequest,
-    /// The engine's volumes it mounts, by their full name (`<stack>-<block>-<name>`).
+    /// The engine's volumes it mounts, by their full name (`volume_of`).
     pub volumes: Vec<String>,
     pub ready: Option<Probe>,
     /// `None`: the engine's own default.
@@ -50,7 +53,23 @@ pub struct Want {
 
 /// The name of the container of `block` in the stack `stack`.
 pub fn name_of(stack: &str, block: &str) -> String {
-    format!("{stack}-{}", label(block))
+    match is_shared(stack) {
+        true => shared::container(&label(block)),
+        false => format!("{stack}-{}", label(block)),
+    }
+}
+
+/// The name of the volume `volume` of `block` in the stack `stack`; with none, what all of the block's begin with.
+pub(crate) fn volume_of(stack: &str, block: &str, volume: &str) -> String {
+    match is_shared(stack) {
+        true => shared::volume(&label(block), volume),
+        false => format!("{stack}-{}-{volume}", label(block)),
+    }
+}
+
+/// No project's stack may have that name.
+pub(super) fn is_shared(stack: &str) -> bool {
+    stack == doze_projects::shared::NAME
 }
 
 impl Want {
@@ -145,10 +164,16 @@ impl Want {
         }
     }
 
-    /// The request to create it with, its port published on 127.0.0.1 at `private`.
-    pub fn request(&self, private: Option<u16>) -> ContainerRequest {
+    /// The request to create it with, its port published on 127.0.0.1 at `private`, with the unnamed volumes `kept` of the
+    /// one before it.
+    pub fn request(&self, private: Option<u16>, kept: &[Mount]) -> ContainerRequest {
         let mut r = self.request.clone();
         r.labels.insert(SPEC_LABEL.into(), self.fingerprint());
+        if !kept.is_empty() {
+            let names: Vec<&str> = super::kept::named(kept).collect();
+            r.labels.insert(KEPT_LABEL.into(), names.join(","));
+            r.mounts.extend(kept.iter().cloned());
+        }
         if let (Some(inside), Some(host)) = (self.port, private) {
             let carried = [
                 (self.protocol.tcp(), Protocol::Tcp),
@@ -169,11 +194,11 @@ impl Want {
     }
 }
 
-/// The engine's names of a block's volumes: `<stack>-<block>-<name>`.
+/// The engine's names of a block's volumes.
 fn volume_names(stack: &str, i: &Instance, c: &Container) -> Vec<String> {
     c.volumes
         .iter()
-        .map(|v| format!("{stack}-{}-{}", label(&i.name), v.name))
+        .map(|v| volume_of(stack, &i.name, &v.name))
         .collect()
 }
 
@@ -228,3 +253,7 @@ fn label(name: &str) -> String {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "request_tests.rs"]
+mod tests;

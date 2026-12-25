@@ -70,7 +70,11 @@ pub(super) fn side(
         .child(super::corner::corner(t, &v.vitals, cx))
 }
 
-/// A page's head: its title, a dim line beside it, and what goes at the right.
+/// The height of the line beside a page's title.
+const SUB_H: f32 = 20.;
+
+/// A page's head: its title, a dim line beside it, and what goes at the right. Of the line, a part that has no room goes
+/// whole: it wraps under the one line that is drawn.
 pub(super) fn head(t: &Tokens, title: &str, sub: &str, right: Vec<AnyElement>) -> gpui::Div {
     div()
         .flex()
@@ -82,18 +86,34 @@ pub(super) fn head(t: &Tokens, title: &str, sub: &str, right: Vec<AnyElement>) -
                 .text_size(px(ty::XL))
                 .font_weight(ty::HEADING)
                 .text_color(t.bright)
+                .flex_none()
                 .child(s(title)),
         )
         .child(
             div()
+                .flex()
+                .flex_1()
+                .flex_wrap()
                 .min_w_0()
-                .whitespace_nowrap()
+                .h(px(SUB_H))
+                .line_height(px(SUB_H))
                 .overflow_hidden()
-                .text_ellipsis()
                 .text_color(t.dim)
-                .child(s(sub)),
+                .children(sub.split(" · ").enumerate().map(|(i, part)| {
+                    let said = if i == 0 {
+                        part.to_owned()
+                    } else {
+                        format!("\u{a0}· {part}")
+                    };
+                    div()
+                        .max_w_full()
+                        .h(px(SUB_H))
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(s(&said))
+                })),
         )
-        .child(div().flex_1())
         .children(right)
 }
 
@@ -115,7 +135,7 @@ pub(super) fn facts_after(
     rows: &[Kv],
     cx: &mut Context<ContainersView>,
 ) -> gpui::Div {
-    let mut c = card(t)
+    let c = card(t)
         .child(heading(t, title, None))
         .children(lead.map(|l| {
             div()
@@ -123,6 +143,17 @@ pub(super) fn facts_after(
                 .line_height(px(ty::LH_18))
                 .child(s(l))
         }));
+    listed(t, c, title, rows, cx)
+}
+
+/// `rows` in the card `c` titled `title`, each with its Copy.
+fn listed(
+    t: &Tokens,
+    mut c: gpui::Div,
+    title: &str,
+    rows: &[Kv],
+    cx: &mut Context<ContainersView>,
+) -> gpui::Div {
     for r in rows {
         let id = format!("ct-copy-{title}-{}", r.k);
         let copied = says_copied(&id, cx);

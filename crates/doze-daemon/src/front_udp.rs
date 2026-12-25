@@ -10,6 +10,7 @@
 //! cannot pass on (held past its bounds, a backend that refuses) is dropped, as UDP allows.
 
 use crate::front::Shared;
+use crate::gate::Pass;
 use doze_module_host::BoxFuture;
 use doze_module_proto::network::MAIN;
 use std::collections::HashMap;
@@ -54,9 +55,13 @@ impl Default for Limits {
 /// What a session asks of the daemon.
 pub(crate) trait Backend: Send + Sync {
     /// Wakes the instance; where its listener is reached (`127.0.0.1:<port>`), or `None` when it cannot be.
-    fn wake(&self) -> BoxFuture<'_, Option<String>>;
+    fn wake<'a>(&'a self, pass: &'a mut Pass) -> BoxFuture<'a, Option<String>>;
     /// Counts one more holder until the returned value is dropped.
     fn hold(&self) -> Box<dyn Send>;
+    /// A session begins; `None`: nothing goes through now. It ends when what this answers says so.
+    fn arrive(&self) -> Option<Pass> {
+        Some(Pass::default())
+    }
 }
 
 struct Session {
@@ -150,9 +155,16 @@ struct Run {
 
 impl Run {
     async fn session(self, mut rx: mpsc::Receiver<Vec<u8>>) {
-        if let Some(up) = self.dial().await {
+        if let Some(mut pass) = self.backend.arrive()
+            && let Some(up) = self.dial(&mut pass).await
+            && pass.good()
+        {
             let _held = self.backend.hold();
-            self.pass(&up, &mut rx).await;
+            tokio::select! {
+                biased;
+                () = pass.ended() => {}
+                () = self.pass(&up, &mut rx) => {}
+            }
         }
         let mut all = crate::lock(&self.sessions);
         if all.get(&self.peer).is_some_and(|s| s.id == self.id) {
@@ -161,8 +173,8 @@ impl Run {
     }
 
     /// Wakes the instance (within the bound) and connects a socket of the session's own to it.
-    async fn dial(&self) -> Option<UdpSocket> {
-        let to = tokio::time::timeout(self.limits.wake_within, self.backend.wake())
+    async fn dial(&self, pass: &mut Pass) -> Option<UdpSocket> {
+        let to = tokio::time::timeout(self.limits.wake_within, self.backend.wake(pass))
             .await
             .ok()
             .flatten()?;
@@ -215,9 +227,9 @@ struct Woken {
 }
 
 impl Backend for Woken {
-    fn wake(&self) -> BoxFuture<'_, Option<String>> {
+    fn wake<'a>(&'a self, pass: &'a mut Pass) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let ep = match self.shared.wake(&self.name).await {
+            let ep = match self.shared.wake(&self.name, pass).await {
                 Ok(ep) => ep,
                 Err(err) => {
                     crate::say::say(format_args!(
@@ -240,6 +252,10 @@ impl Backend for Woken {
 
     fn hold(&self) -> Box<dyn Send> {
         Box::new(self.shared.engine.hold(&self.name))
+    }
+
+    fn arrive(&self) -> Option<Pass> {
+        self.shared.gates.arrive(&self.name)
     }
 }
 

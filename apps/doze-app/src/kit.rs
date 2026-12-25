@@ -145,14 +145,47 @@ pub(crate) fn density(
         }))
 }
 
+/// The height of the keys' bar, without its line; and the least width its note is worth drawing in.
+const KEYS_H: f32 = 33.;
+const NOTE_MIN: f32 = 160.;
+
 /// `.keys`: the bar at the foot of a page, each chip from the action table, and a note on the right.
 pub(crate) fn keys_bar(t: &Tokens, keys: &[(String, &str)], note: &str) -> gpui::Div {
+    // What does not fit goes whole: it wraps under the bar's one line, where nothing is drawn. So a narrow window has
+    // no half a key, and no lone dot of a note.
+    let line = || {
+        div()
+            .flex()
+            .flex_wrap()
+            .h(px(KEYS_H))
+            .min_w_0()
+            .overflow_hidden()
+    };
+    let keys = keys.iter().filter(|(k, _)| !k.is_empty()).map(|(k, what)| {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(KEYS_H))
+            .gap(px(5.))
+            .child(kbd_chip(t, k, ty::XS))
+            .child(SharedString::from((*what).to_owned()))
+    });
+    let note = div()
+        .flex_1()
+        .min_w(px(NOTE_MIN))
+        .h(px(KEYS_H))
+        .line_height(px(KEYS_H))
+        .text_right()
+        .overflow_hidden()
+        .text_ellipsis()
+        .child(SharedString::from(note.to_owned()));
     div()
         .flex()
         .flex_none()
-        .items_center()
+        .min_w_0()
         .gap(px(16.))
-        .h(px(34.))
+        .h(px(KEYS_H + 1.))
         .px(px(28.))
         .border_t_1()
         .border_color(t.line)
@@ -160,22 +193,13 @@ pub(crate) fn keys_bar(t: &Tokens, keys: &[(String, &str)], note: &str) -> gpui:
         .text_color(t.dim)
         .whitespace_nowrap()
         .overflow_hidden()
-        .children(keys.iter().filter(|(k, _)| !k.is_empty()).map(|(k, what)| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(5.))
-                .child(kbd_chip(t, k, ty::XS))
-                .child(SharedString::from((*what).to_owned()))
-        }))
-        .child(div().flex_1())
+        .child(line().gap_x(px(16.)).children(keys))
+        // The nothing before the note is what stays on the line when the note does not fit beside it.
         .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .child(SharedString::from(note.to_owned())),
+            line()
+                .flex_1()
+                .child(div().w(px(1.)).h(px(KEYS_H)))
+                .child(note),
         )
 }
 

@@ -48,7 +48,7 @@ pub fn nothing(query: &str) -> String {
 pub fn names(p: &ListPage) -> Vec<String> {
     p.groups
         .iter()
-        .flat_map(|g| g.rows.iter().map(|r| r.name.clone()))
+        .flat_map(|g| g.rows.iter().map(|r| r.opens().to_owned()))
         .collect()
 }
 
@@ -65,13 +65,13 @@ pub fn step(names: &[String], current: Option<&str>, by: isize) -> Option<String
     names.get(j).cloned()
 }
 
-/// The row named `name` on the page, as shown.
+/// The row of the container `name` on the page, as shown: what its page is opened by.
 #[must_use]
 pub fn row<'a>(p: &'a ListPage, name: &str) -> Option<&'a Row> {
     p.groups
         .iter()
         .flat_map(|g| g.rows.iter())
-        .find(|r| r.name == name)
+        .find(|r| r.opens() == name)
 }
 
 #[cfg(test)]

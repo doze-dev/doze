@@ -20,14 +20,14 @@ fn wake(cause: &str, took_ms: u64, at_ms: u64) -> WakeView {
     }
 }
 
-fn pg() -> ContainerView {
+fn pg() -> Container {
     let mut pg = container("pg", ContainerPhase::Running);
     pg.id = "1a2b3c4d5e6f00000000".into();
     pg.sleep = Sleep::After(300);
     pg
 }
 
-fn said(vm: Option<&WakeView>, all: &[ContainerView], stages: bool) -> String {
+fn said(vm: Option<&WakeView>, all: &[Container], stages: bool) -> String {
     line(&latest(vm, all).unwrap(), all, &DZC, stages).plain()
 }
 
@@ -266,7 +266,7 @@ fn a_wake_is_said_by_the_client_that_asked() {
     );
 }
 
-fn said_by(w: &WakeView, inv: &Invocation, c: &ContainerView) -> String {
+fn said_by(w: &WakeView, inv: &Invocation, c: &Container) -> String {
     super::said(w, Some(c), &[], inv)
 }
 

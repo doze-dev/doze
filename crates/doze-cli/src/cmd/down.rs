@@ -23,6 +23,7 @@ use crate::paint::Paint;
 use crate::plan::{Op, Plan};
 use crate::stack::Stack;
 use crate::view::View;
+use doze_config::Config;
 use doze_projects::StackKey;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -48,6 +49,9 @@ pub struct Stopped {
     /// Leftovers removed (a socket, a pid file). Not in Go's result; left out when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cleared: Vec<String>,
+    /// The containers this project shares with others, which were left as they are; left out when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shared: Vec<String>,
 }
 
 impl Stopped {
@@ -58,6 +62,9 @@ impl Stopped {
         }
         if self.stopped {
             out.push_str(&format!("{} doze stopped\n", p.ok("✓")));
+            if let Some(left) = crate::shared::left(&self.shared) {
+                out.push_str(&format!("  {}\n", p.dim(&left)));
+            }
         } else {
             out.push_str(&format!("{}\n", p.dim("doze is not running")));
         }
@@ -96,9 +103,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
     if a.dry_run {
         return Ok(Done::ok(View::Plan(plan(&stack, &found)?)));
     }
-    if !matches!(found, Found::Unknown | Found::Held(_)) {
-        remember(ctx, notices, &stack);
-    }
+    let cfg = match found {
+        Found::Unknown | Found::Held(_) => None,
+        Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack),
+    };
     let stopped = match found {
         Found::Unknown => return Err(unknown()),
         Found::Held(who) => return Err(held(&who)),
@@ -127,7 +135,36 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
         }
     };
     let cleared = clear(&leftovers(&stack.key));
-    Ok(Done::ok(View::Stopped(Stopped { stopped, cleared })))
+    if let Some(cfg) = &cfg {
+        let_go(ctx, notices, &stack, cfg);
+    }
+    Ok(Done::ok(View::Stopped(Stopped {
+        stopped,
+        cleared,
+        shared: cfg.as_ref().map(shared).unwrap_or_default(),
+    })))
+}
+
+/// Tells doze's daemon for shared containers which of them this project uses no more. One that cannot be told now is told
+/// by the next `up` or `down`.
+fn let_go(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack, cfg: &Config) {
+    let owed = doze_daemon::share::owed_goodbye(stack.key.dir(), cfg);
+    let Some(exe) = ctx.host.daemon_exe().filter(|_| !owed.is_empty()) else {
+        return;
+    };
+    let there = (ctx.home.as_path(), exe, crate::ctx::VERSION);
+    if let Err(why) = doze_daemon::share::say_goodbye(stack.key.dir(), cfg, there) {
+        notices.add(format!(
+            "{} counts as used by this project until its next up or down: {why}",
+            owed.join(", ")
+        ));
+    }
+}
+
+/// The shared containers of `cfg`, by their names.
+fn shared(cfg: &Config) -> Vec<String> {
+    let shared = cfg.instances.iter().filter_map(|i| i.shared());
+    crate::stack::unique(&shared.map(|s| s.name.clone()).collect::<Vec<_>>())
 }
 
 fn decide(stack: &Stack) -> Result<Found, Diagnostic> {
@@ -228,8 +265,8 @@ fn unknown() -> Diagnostic {
 
 /// What was awake, remembered first so the next `up` can offer it (Go `rememberDown`). A config that does not load
 /// does not keep the stack from stopping (Go exited 5 and left running the stack the user asked to stop): a warning
-/// names the config's error, and nothing is remembered.
-fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) {
+/// names the config's error, and nothing is remembered. What doze.hcl says, when it loads.
+fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) -> Option<Config> {
     let cfg = match stack.loader.shape(&stack.project) {
         Ok(cfg) => cfg,
         Err(d) => {
@@ -237,12 +274,13 @@ fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) {
                 "doze.hcl does not load ({}); down goes on, and what was awake is not remembered for the next up",
                 d.message
             ));
-            return;
+            return None;
         }
     };
     let snap = stack.read().ok().flatten().and_then(|c| c.snapshot().ok());
     let dir = crate::cmd::remember::record_dir(&cfg, stack.key.dir());
     crate::cmd::remember::remember_down(ctx, notices, (&cfg, &dir), snap.as_ref());
+    Some(cfg)
 }
 
 /// SIGTERM to exactly `pid`, then wait for it to go. False: the pid was not ours to signal after all (another user's,
@@ -329,6 +367,16 @@ fn plan(stack: &Stack, found: &Found) -> Result<Plan, Diagnostic> {
                 Op::Remove,
                 format!("stop the daemon (pid {pid})"),
                 "nothing is left listening",
+            );
+        }
+    }
+    if let Ok(cfg) = stack.loader.shape(&stack.project) {
+        for name in doze_daemon::share::owed_goodbye(stack.key.dir(), &cfg) {
+            plan.step(
+                "doze.hcl",
+                Op::Do,
+                format!("let go of the shared container {name}"),
+                "it is not in doze.hcl any more",
             );
         }
     }

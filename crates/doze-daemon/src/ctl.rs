@@ -203,8 +203,60 @@ pub fn start_relaying(
     s: &Start<'_>,
     say: &mut dyn FnMut(&str),
 ) -> Result<u32, String> {
+    spawn(run, s, say, |_| {}).map_err(NotUp::said)
+}
+
+/// Why a daemon that was started does not serve.
+#[derive(Debug)]
+pub(crate) enum NotUp {
+    /// It was told to stop, and did, before it was seen to serve: another start may well do.
+    Stopped(String),
+    Failed(String),
+}
+
+impl NotUp {
+    pub(crate) fn said(self) -> String {
+        match self {
+            NotUp::Stopped(why) | NotUp::Failed(why) => why,
+        }
+    }
+}
+
+impl From<String> for NotUp {
+    fn from(why: String) -> NotUp {
+        NotUp::Failed(why)
+    }
+}
+
+/// [`start_relaying`] for a daemon that outlives the stack whose daemon this process is, and has nothing to do with it:
+/// it gets none of that stack's environment but what any program needs ([`crate::share::passed`]), and is not in its folder.
+/// `home` is the doze home it is of.
+pub(crate) fn start_apart(
+    run: &RunDir,
+    s: &Start<'_>,
+    home: &Path,
+    say: &mut dyn FnMut(&str),
+) -> Result<u32, NotUp> {
+    spawn(run, s, say, |cmd| {
+        cmd.env_clear();
+        cmd.envs(crate::share::passed(std::env::vars_os()));
+        // Told by variables of cargo's, which are not passed on.
+        if doze_os::guard::under_test() {
+            cmd.env(doze_os::guard::UNDER_TEST, "1");
+        }
+        cmd.env(doze_os::home::HOME_ENV, home);
+        cmd.current_dir(run.path());
+    })
+}
+
+fn spawn(
+    run: &RunDir,
+    s: &Start<'_>,
+    say: &mut dyn FnMut(&str),
+    apart: impl FnOnce(&mut std::process::Command),
+) -> Result<u32, NotUp> {
     if let Some(why) = run.too_long() {
-        return Err(why);
+        return Err(why.into());
     }
     doze_os::fs::private_dir(run.path())
         .map_err(|e| format!("creating {}: {e}", run.path().display()))?;
@@ -223,6 +275,7 @@ pub fn start_relaying(
         .stdin(std::process::Stdio::null())
         .stdout(log)
         .stderr(err);
+    apart(&mut cmd);
     for (k, v) in s.vars {
         cmd.env(format!("DOZE_VAR_{k}"), v);
     }
@@ -257,7 +310,7 @@ fn wait_up(
     child: &mut std::process::Child,
     lines: &mut LogLines,
     say: &mut dyn FnMut(&str),
-) -> Result<u32, String> {
+) -> Result<u32, NotUp> {
     let pid = child.id();
     let t = Instant::now();
     let mut said = Instant::now();
@@ -282,10 +335,15 @@ fn wait_up(
             for line in lines.read() {
                 say(&line);
             }
-            return Err(format!(
+            let why = format!(
                 "daemon (pid {pid}) exited during startup ({how}): {}",
                 this_start(lines)
-            ));
+            );
+            // A daemon ends well only when it was told to.
+            return Err(match child.try_wait() {
+                Ok(Some(status)) if status.success() => NotUp::Stopped(why),
+                _ => NotUp::Failed(why),
+            });
         }
         let quiet = if downloads > 0 {
             DOWNLOAD_WAIT
@@ -316,7 +374,8 @@ fn wait_up(
         "daemon (pid {pid}, still running) {why}; {}\n(full log: {})",
         this_start(lines),
         run.log_file().display()
-    ))
+    )
+    .into())
 }
 
 /// A wait in words: `10s`, `11m`.

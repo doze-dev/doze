@@ -18,6 +18,25 @@ impl crate::Daemon {
         crate::view::Around {
             names: self.names(),
             held: self.inner.held.clone(),
+            uses: self.inner.uses.clone(),
+            shares: self.inner.shares.clone(),
+            names_lost: self.zone().is_some_and(|z| z.lost()),
+        }
+    }
+
+    pub(crate) fn zone(&self) -> Option<std::sync::Arc<crate::names::Zone>> {
+        let live = self.inner.live.as_ref()?;
+        Some(live.front().zone().clone())
+    }
+
+    /// Looks whether this machine still leads names somewhere, before a snapshot is made for a person. A change is told to
+    /// everybody who follows the stack.
+    pub(crate) async fn look_at_names(&self) {
+        let Some(zone) = self.zone().filter(|z| z.addressing().named()) else {
+            return;
+        };
+        if let Ok(true) = tokio::task::spawn_blocking(move || zone.look()).await {
+            self.engine().nudge();
         }
     }
 

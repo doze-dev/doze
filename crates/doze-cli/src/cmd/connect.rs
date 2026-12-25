@@ -6,8 +6,10 @@
 //!
 //! The stack's daemon is started when it is not running (as `env` starts it), the instance is woken first (its
 //! progress on stderr, as `up` shows it), then the client is looked for: in the engine's own build (`path`, once a
-//! start has resolved it), else `program` on `PATH`, else each fallback on `PATH`. The client runs with Ctrl-C its own,
-//! and doze exits with its code (DZ0710), as `doze run` does. Its secrets stay in its variables, never its arguments.
+//! start has resolved it), else `program` on `PATH`, else each fallback on `PATH`. A container's is then looked for in the
+//! container (`InstanceView.connect.inside`): its image most often has it, in the version that fits. The client runs with
+//! Ctrl-C its own, and doze exits with its code (DZ0710), as `doze run` does. Its secrets stay in its variables, never its
+//! arguments.
 
 use crate::cli::args::Service;
 use crate::cmd::ask::Asker;
@@ -18,7 +20,8 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::stack;
 use crate::view::View;
-use doze_control::{ClientView, InstanceView, Verb};
+use doze_containers_cli::{ClientInside, ClientRan, Io};
+use doze_control::{ClientView, InsideView, InstanceView, Verb};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -57,21 +60,22 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     };
     let path = ctx.host.var("PATH").unwrap_or_default();
     let pathext = ctx.host.var("PATHEXT");
-    let program = find(
+    let here = find(
         client,
         OsStr::new(&path),
         pathext.as_deref().map(OsStr::new),
-    )
-    .ok_or_else(|| missing(client, &name))?;
+    );
+    let Some(program) = here else {
+        return match &client.inside {
+            Some(inside) => in_the_container(ctx, mode, client, inside, view),
+            None => Err(missing(client, view)),
+        };
+    };
     say(ctx, mode, client, &program, view);
     let env: Vec<(String, String)> = client.env.clone().into_iter().collect();
     let _ = ctx.out.flush();
     match ctx.host.run_env(&program, &client.args, &env) {
-        Ok(0) => Ok(Done::ok(View::Silent)),
-        Ok(code) => Err(Diagnostic::new(
-            ids::command_exit(code),
-            format!("{} exited with status {code}", file_name(&program)),
-        )),
+        Ok(code) => ended(&file_name(&program), &name, code),
         Err(e) => Err(Diagnostic::new(
             ids::COMMAND_UNRUNNABLE,
             format!("could not run {}: {e}", program.display()),
@@ -82,6 +86,59 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     }
 }
 
+/// How doze exits once the client has: with its code.
+fn ended(program: &str, name: &str, code: u8) -> Outcome {
+    match code {
+        0 => Ok(Done::ok(View::Silent)),
+        code => Err(Diagnostic::new(
+            ids::command_exit(code),
+            format!("{program} exited with status {code}"),
+        )
+        .fix(format!("doze logs {name} shows what the server said of it"))),
+    }
+}
+
+/// None of the client's programs is here: the one in the container's image, run there.
+fn in_the_container(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    c: &ClientView,
+    inside: &InsideView,
+    v: &InstanceView,
+) -> Outcome {
+    let programs: Vec<&str> = programs(c).collect();
+    let what = ClientInside {
+        container: &inside.container,
+        programs: &programs,
+        args: &inside.args,
+        env: &inside.env,
+    };
+    let _ = ctx.out.flush();
+    let mut ran = String::new();
+    let mut found = |io: &mut Io<'_>, program: &str| {
+        program.clone_into(&mut ran);
+        let _ = writeln!(
+            io.err,
+            "{} the container's own {program} on {} · {} is not installed here",
+            mode.err().dim("→"),
+            v.name,
+            c.program
+        );
+    };
+    match crate::cmd::containers::client_inside(ctx, mode, &what, &mut found)? {
+        ClientRan::Exited(code) => ended(&ran, &v.name, code),
+        ClientRan::NoClient => Err(missing(c, v)),
+    }
+}
+
+/// The names the client may have, the best first. One that is a path is none.
+fn programs(c: &ClientView) -> impl Iterator<Item = &str> {
+    std::iter::once(&c.program)
+        .chain(&c.fallbacks)
+        .map(String::as_str)
+        .filter(|n| !n.is_empty() && !n.contains(['/', '\\']))
+}
+
 /// The client to run: the engine's own build's, else `program`, else a fallback, on `path`. A name the module gives
 /// is a program's name, never a path of its own.
 pub(crate) fn find(c: &ClientView, path: &OsStr, pathext: Option<&OsStr>) -> Option<PathBuf> {
@@ -89,12 +146,7 @@ pub(crate) fn find(c: &ClientView, path: &OsStr, pathext: Option<&OsStr>) -> Opt
     let own = Some(Path::new(&c.path))
         .filter(|p| p.is_absolute())
         .and_then(|p| doze_os::which::which_in(&c.path, OsStr::new(""), None).filter(|f| f == p));
-    own.or_else(|| {
-        std::iter::once(&c.program)
-            .chain(&c.fallbacks)
-            .filter(|n| !n.is_empty() && !n.contains(['/', '\\']))
-            .find_map(|n| doze_os::which::which_in(n, path, pathext))
-    })
+    own.or_else(|| programs(c).find_map(|n| doze_os::which::which_in(n, path, pathext)))
 }
 
 /// "→ valkey-cli on cache (127.0.0.1:6390)", on stderr: stdout is the client's.
@@ -134,9 +186,6 @@ fn no_client(v: &InstanceView) -> Diagnostic {
     if matches!(v.kind.as_str(), "container" | "service") {
         return no_client_for_url(v);
     }
-    if v.kind == "use" {
-        return no_client_for_use(v);
-    }
     let what = if v.kind == "module" {
         format!("the module that runs {} declares no client", v.name)
     } else {
@@ -152,20 +201,6 @@ fn no_client(v: &InstanceView) -> Diagnostic {
         format!("nothing to connect with: {what}"),
     )
     .fix(format!("doze url {} gives its address", v.name))
-}
-
-/// A `use` runs nothing in this stack: the container it names is the shared stack's, whose own command connects.
-fn no_client_for_use(v: &InstanceView) -> Diagnostic {
-    // As the view says a `use`: "shared postgres".
-    let container = v.run.strip_prefix("shared ").unwrap_or(&v.name);
-    Diagnostic::new(
-        ids::NOTHING_TO_DO,
-        format!(
-            "nothing to connect with: {} is a part of the shared stack's container {container}",
-            v.name
-        ),
-    )
-    .fix(format!("doze connect {container} --shared"))
 }
 
 /// A container or a service with no client: its `url` speaks something doze knows no client for, so its address is
@@ -201,11 +236,22 @@ pub(crate) fn article(kind: &str) -> &'static str {
     }
 }
 
-/// None of the client's programs is here.
-fn missing(c: &ClientView, name: &str) -> Diagnostic {
+/// None of the client's programs is here, nor in its container when it is one.
+fn missing(c: &ClientView, v: &InstanceView) -> Diagnostic {
+    let name = &v.name;
     let mut tried = vec![c.program.clone()];
     tried.extend(c.fallbacks.iter().cloned());
     let tried = tried.join(" or ");
+    if let Some(inside) = &c.inside {
+        return Diagnostic::new(
+            ids::COMMAND_UNRUNNABLE,
+            format!("there is no client for {name}: no {tried} on PATH, and none in its container"),
+        )
+        .fix(format!(
+            "install {} here, or look around in the container with doze containers exec -it {} sh",
+            c.program, inside.container
+        ));
+    }
     Diagnostic::new(
         ids::COMMAND_UNRUNNABLE,
         format!("the client for {name} is not installed here: no {tried} on PATH"),
@@ -220,23 +266,6 @@ fn missing(c: &ClientView, name: &str) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The client runs where the container does: in the shared stack.
-    #[test]
-    fn a_shared_containers_client_is_the_shared_stacks() {
-        let v = InstanceView {
-            kind: "use".into(),
-            name: "db".into(),
-            run: "shared postgres".into(),
-            ..InstanceView::default()
-        };
-        let d = no_client(&v);
-        assert_eq!(
-            d.message,
-            "nothing to connect with: db is a part of the shared stack's container postgres"
-        );
-        assert_eq!(d.fix.as_deref(), Some("doze connect postgres --shared"));
-    }
 
     /// A disabled block has no address, so the daemon says no url for it: that is what is said, not that the block writes
     /// none.

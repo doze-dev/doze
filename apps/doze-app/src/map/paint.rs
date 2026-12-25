@@ -281,6 +281,40 @@ impl Scene {
         if let Ok(path) = rule.build() {
             window.paint_path(path, self.t.line2);
         }
+        self.beside(o, window);
+    }
+
+    /// Between the stack's own and what other stacks share, where they stand side by side in the band: a line.
+    fn beside(&self, o: Point<Pixels>, window: &mut Window) {
+        let mut caps = self
+            .l
+            .captions
+            .iter()
+            .filter(|c| c.kind == doze_map::CaptionKind::Band);
+        let (Some(_), Some(theirs)) = (caps.next(), caps.next()) else {
+            return;
+        };
+        let cards = || {
+            let shared = self.l.cards.iter();
+            shared.filter(|c| c.role == doze_map::Role::Shared)
+        };
+        let Some(last) = cards()
+            .filter(|c| c.rect.right() < theirs.at.x)
+            .map(|c| c.rect.right())
+            .reduce(f64::max)
+        else {
+            return;
+        };
+        let bottom = cards().map(|c| c.rect.bottom()).fold(theirs.at.y, f64::max);
+        let (from, to) = (
+            self.at(o, (last + theirs.at.x) / 2.0, theirs.at.y),
+            self.at(o, 0.0, bottom),
+        );
+        let line = Bounds {
+            origin: from,
+            size: size(px(1.), (to.y - from.y).max(px(0.))),
+        };
+        window.paint_quad(gpui::fill(line, self.t.line2));
     }
 
     /// Single calls: batched polylines up to [`DETAIL_ZOOM`], curves with heads above it. Past

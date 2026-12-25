@@ -42,6 +42,7 @@ mod select;
 mod series;
 pub mod settings;
 pub mod setup;
+pub mod shared;
 pub use doze_control::skew;
 mod stack;
 pub mod titles;
@@ -56,9 +57,10 @@ pub use console::{ConsoleView, STREAM_KEPT};
 pub use error::Error;
 pub use events::{EVENTS_KEPT, Journal};
 pub use hub::{
-    BlockAsk, ConsoleWatch, EngineSource, FormOutcome, GLANCE_EVERY, Hub, Options, Spots,
+    Ahead, BlockAsk, ConsoleWatch, EngineSource, FormOutcome, GLANCE_EVERY, Hub, Options, Spots,
     VERB_TIMEOUT, Watch,
 };
+pub use hub::{Asked, Keeper, Recorded};
 pub use name::name_from_key;
 pub use ring::{BACKLOG, LINES_KEPT, LineRef, LogRing, TEXT_KEPT};
 pub use series::{SAMPLES_KEPT, Series};

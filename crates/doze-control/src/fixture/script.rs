@@ -86,6 +86,8 @@ pub struct Script {
     pub admin_result: String,
     /// What `plan` answers (the Rust daemon's op); each instance's changes, the target's alone when one is named.
     pub plan: Vec<ChangeView>,
+    /// The shared containers `plan` says differ.
+    pub differs: Vec<crate::DiffersView>,
     pub fail: Vec<Fail>,
     /// How long each verb (and data action) takes before it answers, as a real one takes a moment: so a page shows it
     /// busy.

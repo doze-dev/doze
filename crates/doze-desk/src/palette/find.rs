@@ -431,7 +431,7 @@ pub(crate) fn awake_count(st: &StackView) -> usize {
     st.words()
         .instances
         .iter()
-        .filter(|v| v.kind != Kind::Task && words::awake_now(v))
+        .filter(|v| v.counts() && words::awake_now(v))
         .count()
 }
 

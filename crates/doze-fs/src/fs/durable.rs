@@ -36,8 +36,30 @@ pub fn read_file<F: Fs>(fs: &F, path: &Path) -> io::Result<Option<Vec<u8>>> {
 /// # Errors
 /// Any failure; the temporary file is removed.
 pub fn write_durably<F: Fs>(fs: &F, path: &Path, data: &[u8]) -> io::Result<()> {
+    replace(fs, path, data, F::open_or_create)
+}
+
+/// [`write_durably`] for a file that holds a secret: nobody but its owner may read it (mode 0600 on Unix), from before
+/// anything is written to it.
+///
+/// # Errors
+/// Any failure; the temporary file is removed.
+pub fn write_durably_private<F: Fs>(fs: &F, path: &Path, data: &[u8]) -> io::Result<()> {
+    // One left by a write that was cut off may have been made some other way.
+    fs.remove_file(&temporary_name(path))?;
+    replace(fs, path, data, F::open_or_create_private)
+}
+
+fn replace<F: Fs>(
+    fs: &F,
+    path: &Path,
+    data: &[u8],
+    open: impl FnOnce(&F, &Path) -> io::Result<(F::File, bool)>,
+) -> io::Result<()> {
     let tmp = temporary_name(path);
-    let written = write_and_sync(fs, &tmp, data).and_then(|()| fs.rename(&tmp, path));
+    let written = open(fs, &tmp)
+        .and_then(|(file, _)| write_and_sync(&file, data))
+        .and_then(|()| fs.rename(&tmp, path));
     if let Err(e) = written {
         let _ = fs.remove_file(&tmp);
         return Err(e);
@@ -56,8 +78,7 @@ pub(super) fn temporary_name(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn write_and_sync<F: Fs>(fs: &F, tmp: &Path, data: &[u8]) -> io::Result<()> {
-    let (file, _) = fs.open_or_create(tmp)?;
+fn write_and_sync(file: &impl FsFile, data: &[u8]) -> io::Result<()> {
     file.set_len(0)?;
     file.write_all_at(data, 0)?;
     file.sync_data()

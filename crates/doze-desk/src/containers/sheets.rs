@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn clear_never_offers_a_stack_container_and_says_it_keeps_them() {
         let mut e = day();
-        let stack = |c: &mut doze_containers_client::control::ContainerView, s: &str| {
+        let stack = |c: &mut doze_containers_view::Container, s: &str| {
             c.phase = ContainerPhase::Exited;
             c.stack = Some(s.into());
             c.request

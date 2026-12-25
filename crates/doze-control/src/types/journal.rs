@@ -23,9 +23,13 @@ pub mod kind {
     pub const STEP: &str = "step";
     /// Pinned awake or unpinned; `detail` is `on` or `off`.
     pub const PIN: &str = "pin";
+    /// The data in a shared container is new.
+    pub const SHARE_NEW: &str = "share.new";
+    /// Projects are let in to it that did not say in time that their apps are stopped; `detail` names them.
+    pub const SHARE_LATE: &str = "share.late";
     /// Every kind.
-    pub const ALL: [&str; 9] = [
-        WAKE, READY, SLEEP, CRASH, RESTART, GIVE_UP, FAILED, STEP, PIN,
+    pub const ALL: [&str; 11] = [
+        WAKE, READY, SLEEP, CRASH, RESTART, GIVE_UP, FAILED, STEP, PIN, SHARE_NEW, SHARE_LATE,
     ];
 }
 

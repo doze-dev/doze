@@ -7,7 +7,8 @@ use crate::model::Model;
 use crate::msg::{Cmd, Key};
 use crate::screens::{self};
 use crate::update::PAGE;
-use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_client::control::{ContainerPhase, VmPhase};
+use doze_containers_view::Container;
 use doze_containers_view::machine;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::details::Pane;
@@ -99,7 +100,7 @@ fn keyed(detail: &str, key: &str) -> String {
 }
 
 /// What a person most likely wants of `c` now, which never ends anything: the box opens on the first of these.
-fn first_of(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
+fn first_of(m: &Model, c: &Container, out: &mut Vec<Item>) {
     let (name, id) = (&c.name, c.id.clone());
     let on = |key| Does::On(id.clone(), key);
     let answering = m.vm().is_some();
@@ -155,7 +156,7 @@ fn first_of(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
     ));
 }
 
-fn of_container(m: &Model, c: &ContainerView, out: &mut Vec<Item>) {
+fn of_container(m: &Model, c: &Container, out: &mut Vec<Item>) {
     first_of(m, c, out);
     let (name, id) = (&c.name, c.id.clone());
     let on = |key| Does::On(id.clone(), key);
@@ -223,8 +224,8 @@ fn screens_of(out: &mut Vec<Item>) {
 /// Every container, image and volume the engine keeps, each by its name with how it stands or what it holds.
 /// The containers with the live ones first: awake, then asleep, then the rest, each in the engine's order. Among
 /// equal matches the one a person can use now is the likelier meaning.
-fn live_first(m: &Model) -> Vec<&ContainerView> {
-    let mut all: Vec<&ContainerView> = m.containers.iter().collect();
+fn live_first(m: &Model) -> Vec<&Container> {
+    let mut all: Vec<&Container> = m.containers.iter().collect();
     all.sort_by_key(|c| match c.phase {
         ContainerPhase::Running | ContainerPhase::Waking | ContainerPhase::Dozing => 0,
         ContainerPhase::Asleep => 1,

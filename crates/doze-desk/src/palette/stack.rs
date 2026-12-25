@@ -66,7 +66,7 @@ fn folder_rows(st: &StackView, key: &str) -> Vec<Row> {
 }
 
 /// A folder as a shell takes it (Go `shellDir`).
-fn shell_dir(dir: &str) -> String {
+pub(super) fn shell_dir(dir: &str) -> String {
     if dir.contains([' ', '\'', '"', '$', '`', '\\']) {
         format!("'{}'", dir.replace('\'', r"'\''"))
     } else {

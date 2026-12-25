@@ -75,7 +75,7 @@ impl Group {
             Kind::Module | Kind::Unspecified => Some(Self::Modules),
             Kind::Service => Some(Self::Outside),
             Kind::Task => Some(Self::Tasks),
-            Kind::Container | Kind::Use => Some(Self::Containers),
+            Kind::Container => Some(Self::Containers),
             Kind::Other => None,
         }
     }
@@ -193,6 +193,8 @@ pub struct Tally {
     pub ram: u64,
     /// Client connections to the ones serving.
     pub conns: u64,
+    /// Shared with other stacks: in none of the counts above, because they are not this stack's.
+    pub shared: usize,
 }
 
 /// Counts instances. (Go: `TallyOf`.)
@@ -204,14 +206,20 @@ pub fn tally<'a>(vs: impl IntoIterator<Item = &'a Instance>) -> Tally {
             t.failed += usize::from(v.last_run_failed());
             continue;
         }
+        if v.shared.is_some() {
+            t.shared += 1;
+            continue;
+        }
         let count = match look(v) {
             Look::Awake => &mut t.awake,
             Look::Dozing => &mut t.dozing,
-            Look::Waking => &mut t.waking,
+            Look::Waking | Look::Restarting | Look::Waiting => &mut t.waking,
             Look::Off => &mut t.off,
             Look::Paused => &mut t.paused,
-            Look::Crashing | Look::Failed | Look::Tainted => &mut t.trouble,
-            Look::Asleep | Look::Running | Look::Done | Look::NotRun => &mut t.asleep,
+            Look::Crashing | Look::Failed | Look::Tainted | Look::Refused => &mut t.trouble,
+            Look::Asleep | Look::Running | Look::Done | Look::NotRun | Look::Unknown => {
+                &mut t.asleep
+            }
         };
         *count += 1;
         if awake_now(v) {

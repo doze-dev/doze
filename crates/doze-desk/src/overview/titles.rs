@@ -6,6 +6,10 @@ use super::Row;
 /// The paused lock (`.lock`).
 pub const LOCK: &str = "enabled = false in doze.hcl: only the file brings it back";
 
+/// The "shared" mark, and why the row has no switch.
+pub const SHARED: &str =
+    "Other stacks use this container too: sleep, restart, off and reset are in Containers";
+
 /// The head's All logs button.
 pub const ALL_LOGS: &str = "Every service's logs, merged (L)";
 
@@ -31,7 +35,9 @@ pub fn switch(r: &Row) -> String {
             format!("Start the stack with {} and what it needs", r.name)
         };
     }
-    if r.frozen {
+    if !r.shared.is_empty() {
+        SHARED.into()
+    } else if r.frozen {
         "The stack's daemon is not answering; nothing can change until it does".into()
     } else {
         flip(r.on, r.off).into()

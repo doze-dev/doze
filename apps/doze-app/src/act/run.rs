@@ -33,6 +33,10 @@ impl Acts {
             );
             return;
         }
+        if self.hub.shared_key(key, name).is_some() {
+            self.shared_verb(name, verb, cx);
+            return;
+        }
         if name.is_empty() {
             // The whole stack ("Sleep everything in shop"): the daemon takes no target as every one, as Go's `Do`.
             self.run_verbs(key, verb, vec![String::new()], cx);
@@ -176,10 +180,7 @@ impl Acts {
             return;
         }
         self.busy.insert(key.clone(), action.busy());
-        let named = match &action {
-            StackAction::Up(names) => names.clone(),
-            _ => Vec::new(),
-        };
+        let (named, up) = (action.chosen(), action.busy().heading_up());
         self.begun
             .insert(key.clone(), (std::time::Instant::now(), named));
         // The daemon starts or exits under this action: its connection dropping is the action's own doing.
@@ -199,15 +200,20 @@ impl Acts {
             let job = cx.background_executor().spawn({
                 let k = k.clone();
                 async move {
-                    match (&action, cli) {
+                    let mut without = Vec::new();
+                    let ended = match (&action, cli) {
                         (StackAction::Remove, _) => doze_desk::act::remove(&k, &name),
-                        (_, Some(cli)) => cli.stack(&action, &name, &dir).map(|()| String::new()),
+                        (_, Some(cli)) => cli
+                            .stack(&action, (&name, &dir), &mut without)
+                            .map(|()| String::new()),
                         (_, None) => Ok(String::new()),
-                    }
+                    };
+                    (ended, without)
                 }
             });
-            let done = job.await;
+            let (done, without) = job.await;
             let _ = this.update(cx, |a, cx| {
+                a.told_without(&k, up && done.is_ok(), without);
                 a.busy.remove(&k);
                 a.begun.remove(&k);
                 a.hub.set_acting(&k, false);
@@ -222,13 +228,30 @@ impl Acts {
                         if f.kept {
                             a.dismiss(under_way, cx);
                         }
-                        a.failed.insert(k, f);
+                        a.failed.insert(k.clone(), f.clone());
+                        a.ask_change(&k, &f, cx);
                         cx.notify();
                     }
                 }
             });
         })
         .detach();
+    }
+
+    /// Keeps what an action said that `key`'s containers start without. An `up` that worked and said nothing of it takes
+    /// the last one's away: the data may be back.
+    fn told_without(&mut self, key: &StackKey, up: bool, without: Vec<String>) {
+        if without.is_empty() {
+            if up {
+                self.without.remove(key);
+            }
+            return;
+        }
+        let now = std::time::SystemTime::now();
+        for line in &without {
+            self.notices.remember(line.clone(), now);
+        }
+        self.without.insert(key.clone(), without);
     }
 
     /// A module's action on `inst`: input or a question first when it asks for one, then the daemon.
@@ -307,8 +330,8 @@ impl Acts {
         }
         let Some(key) = &ask.key else { return };
         if d.stack {
-            if let Some(a) = StackAction::parse(&b.verb, &[]) {
-                self.run_stack(key, a, cx);
+            if let Some(a) = StackAction::parse(&b.verb, &b.targets) {
+                self.run_stack(key, a.having_shown(&d.shown), cx);
             }
         } else if d.action {
             let resource = b.targets.first().cloned().unwrap_or_default();

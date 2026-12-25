@@ -41,6 +41,10 @@ pub mod words {
     pub const TRUST_DOZE_CA: &str = "trust_doze_ca";
     /// A small init as the container's first process, so a stop (each sleep) ends it cleanly.
     pub const INIT: &str = "init";
+    /// One container for every project that says the same name (`crate::shared`).
+    pub const SHARED: &str = "shared";
+    /// That name; left out, it is made from the image.
+    pub const SHARED_NAME: &str = "shared_name";
     /// `volume "<name>" { path = … }`.
     pub const VOLUME: &str = "volume";
     /// `mount { source = …, path = … }`.
@@ -119,8 +123,7 @@ impl<'a> Loader<'a, '_> {
         self.refuse_container_args(&what, rest)?;
         let nested = Schema::default()
             .block(w::VOLUME, &["name"])
-            .block(w::MOUNT, &[])
-            .block(crate::per_stack::words::BLOCK, &[]);
+            .block(w::MOUNT, &[]);
         let (inner, body, ds) = rest.partial_content(&nested);
         if ds.has_errors() {
             return Err(diag_error(self.files, ds));
@@ -149,11 +152,7 @@ impl<'a> Loader<'a, '_> {
         c.port = inside;
         apply_defaults(&mut c, &cfg.defaults.commands, rest);
         for b in &inner.blocks {
-            if b.ty == crate::per_stack::words::BLOCK {
-                self.per_stack(cfg, r, b, &mut c, &what)?;
-            } else {
-                self.nested(r, b, &base, &mut c, &what)?;
-            }
+            self.nested(r, b, &base, &mut c, &what)?;
         }
         Ok(Instance {
             kind: Some(Kind::Container),
@@ -181,6 +180,22 @@ impl<'a> Loader<'a, '_> {
             }
         }
         Ok(())
+    }
+
+    /// Every project that uses a shared container mounts one folder: `source` says which wherever it is written.
+    fn whole_path(&self, b: &Block<'a>, source: &str, what: &str) -> Result<()> {
+        if Path::new(source).is_absolute() {
+            return Ok(());
+        }
+        Err(pos_err(
+            self.files,
+            &b.def,
+            format!(
+                "{what}: mount: {} is a folder of this project",
+                go_quote(source)
+            ),
+            "another project that uses the shared container has another folder: write the whole path, or use a volume",
+        ))
     }
 
     /// One `volume` or `mount` block, added to `c`.
@@ -240,6 +255,9 @@ impl<'a> Loader<'a, '_> {
             if source.trim().is_empty() {
                 return Err(fail("mount: source must not be empty".into()));
             }
+            if r.shared.is_some() {
+                self.whole_path(b, &source, what)?;
+            }
             let there = self.opts.host.abs(Path::new(&resolve_dir(base, &source)));
             // A folder that is there is meant, whatever its name.
             match crate::unset::stood_in(&source).filter(|_| !there.exists()) {
@@ -261,13 +279,7 @@ impl<'a> Loader<'a, '_> {
 /// The block's own arguments.
 fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Container, String> {
     let image = raw.str(w::IMAGE);
-    let unlike = image.trim().is_empty() || image.chars().any(char::is_whitespace);
-    if unlike && !raw.stands_in(w::IMAGE) {
-        return Err(format!(
-            "image = {}: want an image such as \"postgres:17\" or \"ghcr.io/org/app@sha256:…\"",
-            go_quote(&image)
-        ));
-    }
+    check_image(&image)?;
     let ready = runspec::parse_ready(&raw.any(w::READY))?;
     if let Some(p) = ready.as_ref().filter(|p| p.needs_port() && port == 0) {
         return Err(format!("ready = {}(…) needs a `port` to probe", p.kind));
@@ -285,14 +297,14 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         command: argv(raw, w::COMMAND)?,
         entrypoint: argv(raw, w::ENTRYPOINT)?,
         ready,
-        ready_timeout: Some(raw.formed(w::READY_TIMEOUT))
+        ready_timeout: Some(raw.str(w::READY_TIMEOUT))
             .filter(|said| !said.is_empty())
             .map(|said| runspec::parse_ready_timeout(&said))
             .transpose()?,
-        sleep: runspec::parse_sleep(&raw.formed(w::SLEEP))?,
-        platform: platform(&raw.formed(w::PLATFORM))?,
+        sleep: runspec::parse_sleep(&raw.str(w::SLEEP))?,
+        platform: checked(raw.str(w::PLATFORM), check_platform)?,
         user: raw.str(w::USER),
-        workdir: workdir(&raw.formed(w::WORKDIR))?,
+        workdir: checked(raw.str(w::WORKDIR), check_workdir)?,
         // On unless the block says otherwise (the brief: stack containers trust doze's root by default).
         trust_doze_ca: !raw.fields.contains_key(w::TRUST_DOZE_CA) || raw.bool(w::TRUST_DOZE_CA),
         // On unless the block says otherwise: a program run as the first process ignores SIGTERM, so every sleep
@@ -302,7 +314,6 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
         volumes: Vec::new(),
         mounts: Vec::new(),
         unset_mounts: Vec::new(),
-        per_stack: None,
     })
 }
 
@@ -333,9 +344,26 @@ fn argv(raw: &Decoded<'_>, name: &str) -> std::result::Result<Option<Vec<String>
     Ok(Some(l))
 }
 
-fn platform(s: &str) -> std::result::Result<String, String> {
+fn checked(
+    s: String,
+    check: fn(&str) -> std::result::Result<(), String>,
+) -> std::result::Result<String, String> {
+    check(&s).map(|()| s)
+}
+
+pub(crate) fn check_image(s: &str) -> std::result::Result<(), String> {
+    if !s.is_empty() && !s.chars().any(char::is_whitespace) {
+        return Ok(());
+    }
+    Err(format!(
+        "image = {}: want an image such as \"postgres:17\" or \"ghcr.io/org/app@sha256:…\"",
+        go_quote(s)
+    ))
+}
+
+pub(crate) fn check_platform(s: &str) -> std::result::Result<(), String> {
     match s {
-        "" | "linux/amd64" | "linux/arm64" => Ok(s.to_owned()),
+        "" | "linux/amd64" | "linux/arm64" => Ok(()),
         _ => Err(format!(
             "platform = {}: want \"linux/amd64\" or \"linux/arm64\"",
             go_quote(s)
@@ -343,9 +371,9 @@ fn platform(s: &str) -> std::result::Result<String, String> {
     }
 }
 
-fn workdir(s: &str) -> std::result::Result<String, String> {
+pub(crate) fn check_workdir(s: &str) -> std::result::Result<(), String> {
     if s.is_empty() || s.starts_with('/') {
-        return Ok(s.to_owned());
+        return Ok(());
     }
     Err(format!(
         "workdir = {}: want a folder inside the container, from the root (\"/app\")",
@@ -369,49 +397,57 @@ fn taken(c: &Container, path: &str) -> Option<String> {
 }
 
 /// The engine's rule for a volume's name: `[a-zA-Z0-9][a-zA-Z0-9_.-]*`.
-fn volume_name(s: &str) -> bool {
+pub(crate) fn volume_name(s: &str) -> bool {
     let mut cs = s.chars();
     cs.next().is_some_and(|c| c.is_ascii_alphanumeric())
         && cs.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
 /// `container.<name>.*` for every other block: as a service's, and its `url` when it has a port (the one its block
-/// writes, else `http://` and its address).
+/// writes, else `http://` and its address). A shared one is where it was told to be, and has no `data`: that is in no
+/// folder of this stack.
 pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
     let s = Value::string;
-    cfg.containers
-        .iter()
-        .map(|c| {
-            let host = if cfg.defaults.names {
-                cfg.domain_for(&c.name)
-            } else {
-                "127.0.0.1".into()
-            };
-            let address = if c.port == 0 {
-                String::new()
-            } else {
-                join_host_port(&host, &c.port.to_string())
-            };
-            // The block's own `url` first. Without one, a UDP port speaks no http: its `url` is empty, as for any
-            // port that is not http.
-            let url = if !c.url.is_empty() {
-                crate::url::at(&c.url, &address)
-            } else if c.port == 0 || c.protocol.udp() {
-                String::new()
-            } else {
-                format!("http://{address}")
-            };
-            let attrs = BTreeMap::from([
-                ("name".to_owned(), s(&c.name)),
-                ("address".to_owned(), s(&address)),
-                ("host".to_owned(), s(&host)),
-                ("port".to_owned(), Value::int(i64::from(c.port))),
-                ("url".to_owned(), s(&url)),
-                ("data".to_owned(), s(&cfg.cluster_dir(&c.name))),
-            ]);
-            (c.name.clone(), Value::Object(attrs))
-        })
-        .collect()
+    let each = cfg.containers.iter();
+    each.map(|c| {
+        let own = if cfg.defaults.names {
+            cfg.domain_for(&c.name)
+        } else {
+            "127.0.0.1".into()
+        };
+        let address = if c.shared.is_some() {
+            c.address.clone()
+        } else if c.port == 0 {
+            String::new()
+        } else {
+            join_host_port(&own, &c.port.to_string())
+        };
+        let (host, port) = match crate::url::reached_at(&address) {
+            Some((host, port)) if c.shared.is_some() => (host, port.parse().unwrap_or(c.port)),
+            _ => (own, c.port),
+        };
+        // The block's own `url` first. Without one, a UDP port speaks no http: its `url` is empty, as for any
+        // port that is not http.
+        let url = if !c.url.is_empty() {
+            crate::url::at(&c.url, &address)
+        } else if c.port == 0 || c.protocol.udp() {
+            String::new()
+        } else {
+            format!("http://{address}")
+        };
+        let mut attrs = BTreeMap::from([
+            ("name".to_owned(), s(&c.name)),
+            ("address".to_owned(), s(&address)),
+            ("host".to_owned(), s(&host)),
+            ("port".to_owned(), Value::int(i64::from(port))),
+            ("url".to_owned(), s(&url)),
+        ]);
+        if c.shared.is_none() {
+            attrs.insert("data".to_owned(), s(&cfg.cluster_dir(&c.name)));
+        }
+        (c.name.clone(), Value::Object(attrs))
+    })
+    .collect()
 }
 
 #[cfg(test)]

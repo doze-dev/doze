@@ -133,9 +133,9 @@ struct Flow<'a> {
     shared: Vec<&'a str>,
 }
 
-/// What an app uses rather than calls: a module, a service, a container, one of the shared stack's too.
+/// What an app uses rather than calls: a module, a service, a container.
 pub(super) fn is_shared(kind: &str) -> bool {
-    matches!(kind, "module" | "service" | "container" | "use" | "")
+    matches!(kind, "module" | "service" | "container" | "")
 }
 
 fn get<'m, 'a>(m: &'m Links<'a>, k: &str) -> &'m [&'a str] {
@@ -210,11 +210,11 @@ fn map_order(ins: &[Pair<'_>]) -> Vec<String> {
 /// language from its command line, and a task that is running or failed drawn as a card of its own.
 pub fn map_instance(v: &InstanceView) -> doze_map::Instance {
     let kind = match v.kind.as_str() {
+        _ if !v.shared.is_empty() => doze_map::Kind::SharedContainer,
         "app" => doze_map::Kind::App,
         "task" => doze_map::Kind::Task,
         "service" => doze_map::Kind::Service,
         "container" => doze_map::Kind::Container,
-        "use" => doze_map::Kind::Use,
         _ => doze_map::Kind::Module,
     };
     let mut i = doze_map::Instance::new(&v.name, kind, &[]);
@@ -298,8 +298,13 @@ fn columns(g: &mut GridView, f: &Flow<'_>, apps: &[&str], shared: &[&str], order
         }));
     }
     if !shared.is_empty() {
+        // "Shared" is what several stacks use, once this one has such containers.
+        let marked = shared.iter().any(|s| {
+            let v = f.by_name.get(s);
+            v.is_some_and(|(v, _)| !v.shared.is_empty())
+        });
         g.heads.push(GridHead {
-            text: "Shared",
+            text: if marked { "What they use" } else { "Shared" },
             span: shared.len(),
         });
         g.cols

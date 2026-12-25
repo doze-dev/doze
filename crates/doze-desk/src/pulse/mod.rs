@@ -8,6 +8,7 @@ pub mod cards;
 pub mod empty;
 mod head;
 pub mod kept;
+mod shared;
 pub mod tiles;
 pub mod wakes;
 
@@ -20,7 +21,8 @@ pub use bar::{Bar, Goes, Seg, bar};
 pub use cards::{Card, Cell};
 pub use empty::{Empty, Mac, MacOffer, MacStep, Mark, Way, WayCard};
 pub use head::Head;
-pub use tiles::Tiles;
+pub use shared::Once;
+pub use tiles::{Tiles, Woken};
 pub use wakes::Recent;
 
 use crate::attention::{Attention, Item};
@@ -105,6 +107,9 @@ pub struct Pulse {
 #[derive(Debug, Clone, Copy)]
 pub struct Facts<'a> {
     pub stacks: &'a [StackView],
+    /// doze's own daemon for the shared containers (`crate::Hub::sharing`): read for what they are and did, never
+    /// said as a stack.
+    pub sharing: Option<&'a StackView>,
     /// The Library, as the rest of the app says each stack.
     pub lib: &'a Library,
     pub engine: &'a EngineState,
@@ -148,7 +153,17 @@ fn chips(f: &Facts<'_>) -> Vec<Chip> {
 /// Home, as of the facts.
 #[must_use]
 pub fn pulse(f: &Facts<'_>) -> Pulse {
-    let day = wakes::day(f.stacks, f.now, f.zone);
+    let once = Once::new(f.sharing, f.stacks, &f.engine.containers);
+    let day = wakes::day(f.stacks, once.wakes(), f.now, f.zone);
+    let mut four = Tiles {
+        running: tiles::running(f.stacks, f.own, f.engine),
+        asleep: tiles::asleep(f.stacks, f.engine),
+        woken: Woken::default(),
+        containers: tiles::containers(f.engine, f.line.docker.as_ref(), f.now_ms),
+    };
+    once.count_running(&mut four.running);
+    once.count_asleep(&mut four.asleep, f.stacks);
+    once.say_containers(&mut four.containers);
     let cards = f
         .lib
         .stacks
@@ -162,11 +177,17 @@ pub fn pulse(f: &Facts<'_>) -> Pulse {
         })
         .collect();
     let up = f.stacks.iter().filter(|s| s.running).count();
+    four.woken = tiles::woken(&day, f.zone, up > 0);
     let empty = empty::empty(f.stacks.len(), up, f.engine.containers.len());
     let first_run = empty == Some(Empty::FirstRun);
     let invite = crate::containers::glance::invite(f.engine.fronted);
     Pulse {
-        head: head::head(f.attention, f.stacks, day.last.as_ref(), f.now),
+        head: head::head(
+            f.attention,
+            (f.stacks, once.awake()),
+            day.last.as_ref(),
+            f.now,
+        ),
         needs: f
             .attention
             .items
@@ -177,15 +198,15 @@ pub fn pulse(f: &Facts<'_>) -> Pulse {
                 quote: quote(i, f.stacks),
             })
             .collect(),
-        tiles: Tiles {
-            running: tiles::running(f.stacks, f.own, f.engine),
-            asleep: tiles::asleep(f.stacks, f.engine),
-            woken: tiles::woken(&day, f.zone, up > 0),
-            containers: tiles::containers(f.engine, f.line.docker.as_ref(), f.now_ms),
-        },
+        tiles: four,
         cards,
         checks: chips(f),
-        recent: wakes::recent(f.stacks, f.now, f.zone, RECENT),
+        recent: wakes::recent(
+            f.stacks,
+            once.recent(f.now, f.zone),
+            (f.now, f.zone),
+            RECENT,
+        ),
         recent_none: if up > 0 {
             "Nothing yet. Wakes, sleeps and crashes are listed here as they happen."
         } else {

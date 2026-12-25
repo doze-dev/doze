@@ -27,6 +27,13 @@ pub(crate) fn instance_item(
     if !words::troubled(v) {
         return None;
     }
+    if let Some(name) = v
+        .shared
+        .as_ref()
+        .filter(|_| words::look(v) != words::Look::Refused)
+    {
+        return Some(shared_item(key, v, name));
+    }
     let mut it = Item {
         id: format!("instance:{key}/{}", v.name),
         red: true,
@@ -42,6 +49,13 @@ pub(crate) fn instance_item(
         }),
         ..Item::default()
     };
+    if let Some(name) = &v.shared {
+        it.title = format!("{} is without the shared {name}", v.name);
+        words::first_line(&v.last_error).clone_into(&mut it.detail);
+        it.print = format!("refused|{}", it.detail);
+        it.fixes = vec![Fix::new("Show", FixKind::Show).primary()];
+        return Some(it);
+    }
     if let Some(t) = v.task.as_ref().filter(|t| t.outcome == Outcome::Failed) {
         it.kind = "task";
         it.title = format!("{} failed", v.name);
@@ -79,6 +93,38 @@ pub(crate) fn instance_item(
     ];
     held_port(&mut it, v);
     Some(it)
+}
+
+/// A container shared with other stacks that failed: one item however many stacks use it. What is done about it is done
+/// in Containers.
+fn shared_item(key: &str, v: &Instance, name: &str) -> Item {
+    let why = words::shared_error(v).to_owned();
+    Item {
+        id: crate::shared::key(name),
+        print: format!("{}|{}", words::look(v).word(), words::cause(&why)),
+        red: true,
+        kind: "instance",
+        key: key.to_owned(),
+        instance: v.name.clone(),
+        title: if v.absent {
+            format!("the shared {name} is not available")
+        } else {
+            format!("the shared {name} failed to start")
+        },
+        detail: if why.is_empty() {
+            "it did not say why".to_owned()
+        } else {
+            why
+        },
+        fixes: vec![Fix::new("Show in Containers", FixKind::Show).primary()],
+        show: Some(Place {
+            key: key.to_owned(),
+            page: "instance",
+            instance: v.name.clone(),
+            section: "",
+        }),
+        ..Item::default()
+    }
 }
 
 /// The item's title and detail: not ready, gave up, crashing, a failed start in its streak, or stopped.

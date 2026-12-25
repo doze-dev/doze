@@ -3,7 +3,8 @@
 
 use crate::paint::Paint;
 use crate::table::{self, Give};
-use doze_containers_client::control::{ContainerPhase, ContainerView};
+use doze_containers_client::control::ContainerPhase;
+use doze_containers_view::Container;
 use doze_containers_view::container::{self, GroupKind, HEADER, Memory, Row};
 use doze_containers_view::text::Mark;
 use doze_containers_view::{Line, Look, Tone};
@@ -24,8 +25,8 @@ const GIVES: [Give; 9] = [
 ];
 
 /// The counts by state, and the memory the sleepers gave back.
-fn headline(items: &[ContainerView], p: Paint) -> String {
-    let phase = |wanted: fn(&ContainerView) -> bool| items.iter().filter(|c| wanted(c)).count();
+fn headline(items: &[Container], p: Paint) -> String {
+    let phase = |wanted: fn(&Container) -> bool| items.iter().filter(|c| wanted(c)).count();
     let states = [
         (
             Look::Awake.glyph(),
@@ -36,7 +37,7 @@ fn headline(items: &[ContainerView], p: Paint) -> String {
         (
             Look::Asleep.glyph(),
             Look::Asleep.tone(),
-            phase(|c| c.phase == ContainerPhase::Asleep),
+            phase(|c| container::phase(c) == ContainerPhase::Asleep),
             "asleep",
         ),
         (
@@ -90,7 +91,7 @@ pub(crate) fn notes(lines: &[Line], width: usize) -> Vec<Line> {
 }
 
 /// What `c` holds now against the most any one holds: a full track for the largest, an empty one for a sleeper.
-fn bar(c: &ContainerView, most: u64) -> Line {
+fn bar(c: &Container, most: u64) -> Line {
     let held = match Memory::of(c) {
         Memory::Unknown => return Line::new(),
         Memory::Slept(_) => 0,
@@ -105,7 +106,7 @@ fn bar(c: &ContainerView, most: u64) -> Line {
 }
 
 /// The headline, then the table with a heading where the stack or project changes.
-pub(crate) fn draw(items: &[ContainerView], now_ms: u64, fronted: bool, p: Paint) -> String {
+pub(crate) fn draw(items: &[Container], now_ms: u64, fronted: bool, p: Paint) -> String {
     let most = items
         .iter()
         .filter_map(|c| match Memory::of(c) {

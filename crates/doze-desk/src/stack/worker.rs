@@ -129,6 +129,11 @@ impl Worker {
             parts |= self.main_event(&e);
         }
         self.emit(parts);
+        let shares = |s: &StackState| s.view.instances.iter().any(|v| !v.shared.is_empty());
+        if parts.contains(Parts::INSTANCES) && shares(&lock(&self.state)) {
+            // One ask that waits is enough.
+            let _ = self.ctx.look.try_send(());
+        }
     }
 
     fn main_event(&mut self, e: &FollowEvent) -> Parts {

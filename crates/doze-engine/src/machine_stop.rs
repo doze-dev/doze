@@ -176,24 +176,28 @@ impl Machine {
     /// already counted is never cut off. An instance with a start in flight is never due: its processes run while its
     /// `on_ready` steps do, and stopping it there would end every start of an app whose steps outlast its idle time.
     pub fn reap(&mut self, now: Now) -> Vec<Effect> {
-        let due: Vec<String> = self
-            .table
+        self.reap_or_ask(&|_| false, now).0
+    }
+
+    /// What has been idle for its time.
+    pub(super) fn due(&self, now: Now) -> Vec<String> {
+        self.table
             .sleep_times(self.idle)
-            .filter(|(name, at)| now.mono >= *at && !self.starting(name))
+            .filter(|(name, at)| now.mono >= *at && self.may_be_due(name))
             .map(|(name, _)| name.to_owned())
-            .collect();
-        let mut fx = Vec::new();
-        for name in due {
-            fx.extend(self.stop(&name, Cause::Idle).unwrap_or_default());
-        }
-        fx
+            .collect()
+    }
+
+    /// Not one with a start in flight, nor one that somebody is being asked about already.
+    fn may_be_due(&self, name: &str) -> bool {
+        !self.starting(name) && !self.resting(name)
     }
 
     /// When [`Machine::reap`] next has something to stop, if nothing else changes first.
     pub fn next_reap(&self) -> Option<std::time::Instant> {
         self.table
             .sleep_times(self.idle)
-            .filter(|(name, _)| !self.starting(name))
+            .filter(|(name, _)| self.may_be_due(name))
             .map(|(_, at)| at)
             .min()
     }
@@ -286,6 +290,11 @@ impl Machine {
         self.shutting = true;
         self.hurry = true;
         self.stop_all(Cause::Shutdown)
+    }
+
+    /// Whether a unit of `name` is being stopped and is not gone.
+    pub fn ending(&self, name: &str) -> bool {
+        self.ctl.get(name).is_some_and(|c| !c.stopping.is_empty())
     }
 
     /// The generations of the units being stopped.
@@ -400,6 +409,9 @@ impl Machine {
         }
         if clients > 0 {
             out.push(Holder::Connections(clients));
+        }
+        if let Some(by) = self.table.used(name) {
+            out.push(Holder::Session(by.to_owned()));
         }
         out
     }

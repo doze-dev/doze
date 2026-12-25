@@ -11,12 +11,13 @@ use super::wait::{self, NOTICEABLE, millis};
 use crate::args::RunArgs;
 use crate::out::{Done, Outcome, Render};
 use crate::paint::Paint;
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Verbed};
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{
-    Answer, ContainerPhase, ContainerView, Create, EngineView, EventKind, Op, Sleep, VmPhase,
+    Answer, ContainerPhase, Create, EngineView, EventKind, Op, Sleep, VmPhase,
 };
+use doze_containers_view::Container;
 use doze_containers_view::card;
 use doze_containers_view::container;
 use doze_containers_view::format::took;
@@ -32,7 +33,7 @@ use std::time::{Duration, Instant};
 const DETACHED: Duration = Duration::from_secs(1);
 
 /// What `run -d` did, a line a step, for a terminal.
-fn steps(c: &ContainerView, pulled: bool, took_ms: u64) -> Vec<Line> {
+fn steps(c: &Container, pulled: bool, took_ms: u64) -> Vec<Line> {
     let step =
         |name: &str, said: String| Line::new().good("✓").dim(format!(" {name:<8}")).text(said);
     let mut out = Vec::new();
@@ -72,11 +73,7 @@ impl Render for Ran {
 }
 
 /// The container made, and whether its image had to be pulled first.
-fn create(
-    x: &mut Run<'_, '_>,
-    conn: &mut Conn,
-    a: &RunArgs,
-) -> Result<(ContainerView, bool), Problem> {
+fn create(x: &mut Run<'_, '_>, conn: &mut Conn, a: &RunArgs) -> Result<(Container, bool), Problem> {
     let var = |n: &str| x.io.var(n);
     let request = super::request::request(a, &var)?;
     let make = || {
@@ -103,7 +100,7 @@ fn create(
         other => other,
     };
     match made.map_err(|f| problem::fault(&f))? {
-        Answer::Container(c) => Ok((*c, pulled)),
+        Answer::Container(c) => Ok(((*c).into(), pulled)),
         _ => Err(problem::unexpected("container.create")),
     }
 }
@@ -115,7 +112,7 @@ fn start(
     id: &str,
     vm: VmPhase,
     usually: Option<u64>,
-) -> Result<(ContainerView, Option<u64>), Problem> {
+) -> Result<(Container, Option<u64>), Problem> {
     let mut conn = Conn::open(x, place)?;
     let op = Op::ContainerStart {
         container: id.to_owned(),
@@ -127,21 +124,24 @@ fn start(
         Ok(_) => return Err(problem::unexpected("container.start")),
         Err(f) => return Err(not_started(&f.message, f.exit_code.unwrap_or(125))),
     };
-    Ok((view, (wakes && took >= NOTICEABLE).then_some(millis(took))))
+    Ok((
+        view.into(),
+        (wakes && took >= NOTICEABLE).then_some(millis(took)),
+    ))
 }
 
 /// A start refused for a port already taken, in words that say which and what to do: the engine's own are
 /// Docker's, which name an endpoint and no way out. The container `run` made is still there unless `--rm`.
 /// The host ports `c` publishes.
-fn published(c: &ContainerView) -> impl Iterator<Item = u16> {
+fn published(c: &Container) -> impl Iterator<Item = u16> {
     container::ports(c).into_iter().filter_map(|p| p.host)
 }
 
 /// A start refused for a taken port, told with who has it among `others` and a `-p` to use instead.
 fn said(
     p: Problem,
-    made: &ContainerView,
-    others: &[ContainerView],
+    made: &Container,
+    others: &[Container],
     removed: bool,
     inv: &Invocation,
 ) -> Problem {
@@ -149,10 +149,9 @@ fn said(
         return p;
     };
     let port = at.rsplit_once(':').and_then(|(_, n)| n.parse::<u16>().ok());
-    let holds = |c: &ContainerView, n: u16| c.id != made.id && published(c).any(|h| h == n);
+    let holds = |c: &Container, n: u16| c.id != made.id && published(c).any(|h| h == n);
     // A sleeper still holds its ports: a connection to one wakes it.
-    let up =
-        |c: &ContainerView| !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited);
+    let up = |c: &Container| !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited);
     let holder = port.and_then(|n| others.iter().find(|c| up(c) && holds(c, n)));
     let by = holder
         .map(|c| format!(", by {}", c.name))
@@ -192,7 +191,7 @@ fn detached(
     x: &mut Run<'_, '_>,
     place: &Place,
     conn: &mut Conn,
-    made: &ContainerView,
+    made: &Container,
     pulled: bool,
     engine: &EngineView,
 ) -> Outcome {
@@ -230,7 +229,7 @@ fn detached(
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let engine = conn.status()?;
     let (made, pulled) = create(x, &mut conn, a)?;
@@ -284,7 +283,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
 }
 
 /// How the run ends once the container's output has: its exit code; or, with a terminal, left running.
-fn ended(x: &mut Run<'_, '_>, place: &Place, made: &ContainerView, tty: bool) -> Outcome {
+fn ended(x: &mut Run<'_, '_>, place: &Place, made: &Container, tty: bool) -> Outcome {
     let mut conn = Conn::open(x, place)?;
     let since = Instant::now();
     loop {

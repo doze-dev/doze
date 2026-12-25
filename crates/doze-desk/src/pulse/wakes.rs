@@ -62,7 +62,7 @@ fn tasks(st: &StackView) -> Vec<&str> {
 }
 
 /// A stack's wakes, oldest first: each `ready` of a service (tasks' runs are not wakes), with its `wake`'s cause.
-fn of_stack(st: &StackView) -> Vec<Wake> {
+pub(super) fn of_stack(st: &StackView) -> Vec<Wake> {
     let skip = tasks(st);
     let name = name_of(st);
     let key = st.key.dir().to_string_lossy().into_owned();
@@ -95,9 +95,14 @@ fn cut(st: &StackView) -> Option<SystemTime> {
     st.events.first().and_then(|e| e.time.to_system_time())
 }
 
-/// The day's wakes across `stacks`, as of `now` in `zone`.
+/// When an event was, on a line of Recent: `23:28` today, `Dec 12` before.
+pub(super) fn stamp(t: SystemTime, today: SystemTime, zone: Zone) -> String {
+    if t >= today { zone.hm(t) } else { zone.date(t) }
+}
+
+/// The day's wakes across `stacks`, and the shared containers' (`once`), as of `now` in `zone`.
 #[must_use]
-pub fn day(stacks: &[StackView], now: SystemTime, zone: Zone) -> Day {
+pub fn day(stacks: &[StackView], once: Vec<Wake>, now: SystemTime, zone: Zone) -> Day {
     let midnight = zone.midnight(now);
     let from = stacks
         .iter()
@@ -106,7 +111,7 @@ pub fn day(stacks: &[StackView], now: SystemTime, zone: Zone) -> Day {
         .max()
         .unwrap_or(midnight)
         .min(now);
-    let all: Vec<Wake> = stacks.iter().flat_map(of_stack).collect();
+    let all: Vec<Wake> = stacks.iter().flat_map(of_stack).chain(once).collect();
     let (first, last_hour) = (zone.hour(from), zone.hour(now));
     let mut bars = vec![0u32; last_hour.saturating_sub(first) + 1];
     let mut took: Vec<Duration> = Vec::new();
@@ -177,11 +182,17 @@ fn health(detail: &str) -> (&'static str, Vec<String>, Tone) {
 }
 
 /// The last `n` events across `stacks`, newest first: wakes (with what asked), sleeps, crashes, restarts, give-ups,
-/// failed starts and a module's conditions. A `wake` is said by its `ready`; steps and pins are not news here.
+/// failed starts and a module's conditions; and the shared containers' own lines (`once`). A `wake` is said by its
+/// `ready`; steps and pins are not news here.
 #[must_use]
-pub fn recent(stacks: &[StackView], now: SystemTime, zone: Zone, n: usize) -> Vec<Recent> {
+pub fn recent(
+    stacks: &[StackView],
+    once: Vec<(SystemTime, Recent)>,
+    (now, zone): (SystemTime, Zone),
+    n: usize,
+) -> Vec<Recent> {
     let today = zone.midnight(now);
-    let mut out: Vec<(SystemTime, Recent)> = Vec::new();
+    let mut out = once;
     for st in stacks {
         let skip = tasks(st);
         let name = name_of(st);
@@ -234,11 +245,7 @@ pub fn recent(stacks: &[StackView], now: SystemTime, zone: Zone, n: usize) -> Ve
             out.push((
                 e.time,
                 Recent {
-                    at: if e.time >= today {
-                        zone.hm(e.time)
-                    } else {
-                        zone.date(e.time)
-                    },
+                    at: stamp(e.time, today, zone),
                     what: format!("{inst} {what}"),
                     why: why.join(" · "),
                     tone,

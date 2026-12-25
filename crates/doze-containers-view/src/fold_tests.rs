@@ -67,7 +67,7 @@ fn notice(kind: &str, subject: &str, cleared: bool) -> Value {
            "cleared": cleared, "since_ms": T0})
 }
 
-fn web() -> ContainerView {
+fn web() -> Container {
     container("web", ContainerPhase::Running)
 }
 
@@ -79,7 +79,7 @@ fn snapshot() -> Snapshot {
                              "since_ms": T0}]);
     Snapshot {
         engine: serde_json::from_value(v).unwrap(),
-        containers: vec![web()],
+        containers: vec![web().view],
         images: vec![image(1, &["web"])],
         volumes: vec![volume("data")],
         disk: Some(DiskView::default()),
@@ -194,8 +194,8 @@ fn events() -> Vec<(&'static str, Event)> {
         "containers": [{"id": web().id, "memory_bytes": 61u64 << 20, "cpu_usec": 1, "pids": 3}]});
     let ready = json!({"event": "pull", "step": "ready", "digest": digest(2), "references": ["img2"],
         "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 10, "shared_bytes": 0, "pulled_ms": 1});
-    let as_event = |c: &ContainerView| {
-        let mut v = serde_json::to_value(c).unwrap();
+    let as_event = |c: &Container| {
+        let mut v = serde_json::to_value(&c.view).unwrap();
         v["event"] = json!("container");
         kind(v)
     };
@@ -444,4 +444,32 @@ fn a_clean_up_without_volumes_is_the_dry_runs_images_alone() {
         (images.images.len(), images.volumes.len(), images.bytes),
         (2, 0, 20)
     );
+}
+
+/// What doze told of a container stays when the engine says it again, but not that it rests once it has moved: it may end by
+/// itself next.
+#[test]
+fn what_was_told_of_a_container_outlives_its_next_view() {
+    let mut m = prior("known");
+    let mut stopped = web().view;
+    stopped.phase = ContainerPhase::Exited;
+    stopped.stopped_by = Some("doze".into());
+    let say = |m: &mut EngineModel, v: &ContainerView| {
+        let mut e = serde_json::to_value(v).unwrap();
+        e["event"] = json!("container");
+        m.apply(&kind(e));
+        m.containers.iter().find(|c| c.id == v.id).unwrap().clone()
+    };
+    say(&mut m, &stopped);
+    m.containers[0].told = Told {
+        port: Some(28_918),
+        rests: true,
+    };
+    stopped.wakes = 9;
+    let same = say(&mut m, &stopped);
+    assert_eq!(crate::container::state(&same), "asleep");
+    let up = say(&mut m, &web().view);
+    assert_eq!((up.told.port, up.told.rests), (Some(28_918), false));
+    let ended = say(&mut m, &stopped);
+    assert_eq!(crate::container::state(&ended), "exited");
 }

@@ -5,7 +5,9 @@
 use std::path::Path;
 use std::time::SystemTime;
 
+use super::stack::StackAction;
 use crate::overview::{ConfigError, config_error, on_file};
+use crate::shared::Differs;
 
 /// How many printed lines are kept.
 pub const LINES_KEPT: usize = 40;
@@ -21,8 +23,22 @@ pub struct Failure {
     pub problem: String,
     /// Set when it is a mistake in doze.hcl.
     pub config: Option<Box<ConfigError>>,
+    /// Set when it is refused because other stacks use a shared container with other settings: which, and what was
+    /// asked, which can be asked again with the change allowed.
+    pub differs: Option<Box<(Vec<Differs>, StackAction)>>,
+    /// What doze said beside it.
+    pub advice: Box<Advice>,
     /// It was refused before anything was done: a stack that ran runs on.
     pub kept: bool,
+}
+
+/// What an error of doze's says beside its message.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Advice {
+    /// How things are, and how they were left.
+    pub notes: Vec<String>,
+    /// What to do about it; empty when it says nothing.
+    pub fix: String,
 }
 
 impl Failure {
@@ -61,6 +77,37 @@ impl Failure {
                 "{name} has a mistake. Fix it in your editor, then try again; nothing was started."
             ),
             None => self.problem.clone(),
+        }
+    }
+}
+
+impl Failure {
+    /// With what doze said beside the error; a mistake in doze.hcl says its own.
+    #[must_use]
+    pub fn beside(mut self, advice: Advice) -> Failure {
+        if self.config.is_none() {
+            self.lines
+                .extend(advice.notes.iter().map(|n| format!("  {n}")));
+            if !advice.fix.is_empty() {
+                self.lines.push(format!("  fix: {}", advice.fix));
+            }
+            self.advice = Box::new(advice);
+        }
+        self
+    }
+
+    /// `action` on `stack` refused for `differs`: the sentence says who uses each and what differs, and the ways out.
+    pub fn refused(self, differs: Vec<Differs>, stack: &str, action: &StackAction) -> Failure {
+        let said: Vec<String> = differs
+            .iter()
+            .map(|d| format!("{} · {}", d.refusal(), d.ways_out(stack)))
+            .collect();
+        Failure {
+            problem: said.join(" "),
+            // The sentence has both ways out.
+            advice: Box::default(),
+            differs: Some(Box::new((differs, action.clone()))),
+            ..self
         }
     }
 }
@@ -165,6 +212,28 @@ mod tests {
             refused("Error: Unsupported block type\n  on doze.hcl line 3").explained("doze.hcl"),
             "doze.hcl line 3: Unsupported block type. Nothing was stopped: the stack runs on as it was. Fix it in your editor, then restart again."
         );
+    }
+
+    /// A refusal that only a terminal can answer: whose it is, that nothing was done, and what to do are all told.
+    #[test]
+    fn a_refusal_keeps_what_doze_said_beside_it() {
+        let env = serde_json::json!({"ok": false, "error": {
+            "code": "needs_confirmation",
+            "message": "shop-db is not taken: it is used by a project with the same stack name",
+            "notes": ["shop's folder /code/market has no doze.hcl now", "nothing was stopped or started"],
+            "fix": "a `stack` name of its own in this doze.hcl; or doze up, at a terminal, which asks",
+        }});
+        let ran = crate::act::read_ran(false, &env.to_string(), "");
+        let f = failure_of("Couldn't start shop", Path::new("/nowhere"), &ran.printed)
+            .beside(ran.advice);
+        assert_eq!(
+            f.problem,
+            "shop-db is not taken: it is used by a project with the same stack name"
+        );
+        assert_eq!(f.advice.notes.len(), 2);
+        assert!(f.advice.fix.ends_with("doze up, at a terminal, which asks"));
+        // What Copy takes has it too.
+        assert_eq!(f.lines.len(), 4, "{:?}", f.lines);
     }
 
     #[test]

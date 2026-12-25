@@ -88,9 +88,9 @@ pub(super) fn watch(
 /// of the run stopped, and its picture of each held to the engine's (`crate::container::truth`).
 pub(super) fn start_containers(
     engine: &doze_engine::Engine,
-    containers: &[Arc<crate::container::ContainerPlanner>],
-) -> [Option<tokio::task::JoinHandle<()>>; 2] {
-    crate::container::prepare_all(containers);
+    containers: &crate::container::Containers,
+) -> [tokio::task::JoinHandle<()>; 2] {
+    crate::container::prepare_all(&containers.now());
     [
         crate::container::keep_off_stopped(engine, containers),
         crate::container::follow_engine(engine, containers),
@@ -101,15 +101,15 @@ pub(super) fn start_containers(
 /// up is stopped, since no front door is left to wake it (`crate::container`'s settle table); so is every container a
 /// module instance started on the built-in engine.
 pub(super) async fn settle_containers(
-    watching: [Option<tokio::task::JoinHandle<()>>; 2],
-    containers: &[Arc<crate::container::ContainerPlanner>],
+    watching: [tokio::task::JoinHandle<()>; 2],
+    containers: &crate::container::Containers,
     d: &crate::Daemon,
     owned: tokio::task::JoinHandle<()>,
 ) {
-    for w in watching.into_iter().flatten() {
+    for w in watching {
         w.abort();
     }
-    crate::container::stop_all_left(containers).await;
+    crate::container::stop_all_left(&containers.now()).await;
     crate::container::for_modules::stop_all(d, owned).await;
 }
 

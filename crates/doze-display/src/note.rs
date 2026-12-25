@@ -24,6 +24,16 @@ pub fn first_line(s: &str) -> &str {
 /// (Go: `Note`.)
 #[must_use]
 pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
+    if v.shared.is_some() {
+        let snap = crate::Snapshot {
+            idle_timeout: idle,
+            ..crate::Snapshot::default()
+        };
+        return Said {
+            text: crate::shared::because(v, &snap, now),
+            bad: crate::troubled(v),
+        };
+    }
     if matches!(v.state, State::Crashing | State::Failed) {
         return Said {
             text: first_line(&v.last_error).to_owned(),
@@ -50,6 +60,14 @@ pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
             bad: false,
         };
     }
+    Said {
+        text: held(v, idle, now),
+        bad: false,
+    }
+}
+
+/// What keeps a well one awake, or when it sleeps.
+fn held(v: &Instance, idle: Duration, now: SystemTime) -> String {
     let mut parts: Vec<String> = Vec::new();
     if !v.name_held.is_empty() {
         parts.push(v.name_held.clone());
@@ -66,6 +84,7 @@ pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
     if !by.is_empty() {
         parts.push(format!("held by {}", by.join(", ")));
     }
+    parts.extend(v.holders.iter().filter_map(session).map(str::to_owned));
     if v.keep_awake {
         parts.push("pinned".to_owned());
     }
@@ -89,9 +108,14 @@ pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
             parts.push(format!("sleeps in {left}"));
         }
     }
-    Said {
-        text: parts.join(" · "),
-        bad: false,
+    parts.join(" · ")
+}
+
+/// What uses it inside its container.
+pub(crate) fn session(h: &Holder) -> Option<&str> {
+    match h {
+        Holder::Session(by) => Some(by),
+        _ => None,
     }
 }
 

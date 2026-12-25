@@ -68,7 +68,7 @@ fn stack(dir: &Path) -> (Daemon, Engine, Arc<ContainerPlanner>) {
         .unwrap();
     let sock = dir.join("a.sock");
     let d = Daemon::at(e.clone(), Default::default(), StackInfo::default(), sock)
-        .with_containers(vec![p.clone()]);
+        .with_containers(crate::container::Containers::new(vec![p.clone()]));
     (d, e, p)
 }
 
@@ -83,6 +83,8 @@ fn engine(dir: &Path, state: &str) -> FakeEngine {
         &[
             always("container.ready", &ready),
             always("container.inspect", &made(OURS, "shop-db", &ours())),
+            // Before the start, for the plan, and for the reset.
+            on("volume.list", &had),
             on("volume.list", &had),
             on("volume.list", &had),
             always("volume.list", &volumes(&[])),

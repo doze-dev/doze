@@ -29,6 +29,11 @@ use std::path::{Path, PathBuf};
 /// The record's file, in the block's state folder.
 pub(crate) const FILE: &str = "first-start.json";
 
+/// Whether the file `name` in a block's state folder is what doze notes there of its volumes: no one's data.
+pub(crate) fn is_note(name: &std::ffi::OsStr) -> bool {
+    name == FILE || name == super::kept::FILE
+}
+
 /// The label with a volume's id.
 pub const VOLUME_LABEL: &str = "dev.doze.volume";
 
@@ -47,7 +52,13 @@ type Record = BTreeMap<String, Filled>;
 #[derive(Debug, Clone)]
 pub struct FirstStart(PathBuf);
 
+#[cfg_attr(not(unix), allow(dead_code))]
 impl FirstStart {
+    /// The block's state folder.
+    pub(super) fn folder(&self) -> &Path {
+        self.0.parent().unwrap_or(Path::new("."))
+    }
+
     /// The record in the block's state folder.
     pub fn of(cfg: &doze_config::Config, block: &str) -> FirstStart {
         FirstStart(Path::new(&cfg.cluster_dir(block)).join(FILE))
@@ -193,7 +204,7 @@ pub fn changed(cfg: &doze_config::Config, block: &str, path: &str, names: &[&str
     let Some((id, changed)) = FirstStart::of(cfg, block).changed(&want, volume, names) else {
         return Vec::new();
     };
-    let socket = super::engine::socket(Path::new(&cfg.home));
+    let socket = super::engine_socket(Path::new(&cfg.home));
     if super::engine::volume_id(&socket, volume).as_ref() == Some(&id) {
         changed
     } else {

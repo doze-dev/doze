@@ -44,6 +44,8 @@ pub struct Labels {
     pub localhost: String,
     /// Which of its names another program holds, said for status and doctor.
     pub name_held: String,
+    /// The `.doze` names in the environment it is started with.
+    pub given_names: Vec<String>,
     /// Where its module serves a web console, its address filled in; the tab the console asks to open on.
     pub web_url: String,
     pub console_front: String,
@@ -77,6 +79,16 @@ pub struct ClientTemplate {
     pub cmd: doze_module_proto::msg::hints::ClientCommand,
     pub url: String,
     pub extras: std::collections::BTreeMap<String, String>,
+    /// For a container: where the client reaches it from inside.
+    pub inside: Option<Inside>,
+}
+
+/// A container as a program in it reaches what it serves: on 127.0.0.1, at the container's own port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inside {
+    /// Its name in the containers engine.
+    pub container: String,
+    pub port: u16,
 }
 
 /// The client `doze connect` runs on `l`'s instance, at the address the view says (`endpoint`), never the one the
@@ -88,31 +100,47 @@ pub(crate) fn connect(l: &Labels) -> Option<doze_control::ClientView> {
 }
 
 /// What a view reads besides the engine and the config: the names registry as read now (its URL through the front
-/// door), and who holds the port each failed start could not have (`held_by`).
+/// door), who holds the port each failed start could not have (`held_by`), and what is known of a shared container
+/// (`used_by`, `data`, `waits_for`).
 #[derive(Debug, Default)]
 pub(crate) struct Around {
     pub(crate) names: Option<doze_names::Peek>,
     pub(crate) held: std::sync::Arc<crate::held::Said>,
+    /// What this stack uses of containers another daemon runs.
+    pub(crate) uses: crate::share::Uses,
+    pub(crate) shares: Option<crate::share::Shares>,
+    /// Names lead nowhere on this machine, as far as it was looked at ([`crate::names::Zone::lost`]).
+    pub(crate) names_lost: bool,
 }
 
-/// Every declared instance, in the engine's (name) order. A container block's state is its phase in the containers
-/// engine (`containers`, as the daemon follows it), never the stack's own copy.
+/// Every declared instance, in the engine's (name) order, and among them the shared containers that cannot be here. A
+/// container block's state is its phase in the containers engine (`containers`, as the daemon follows it), never the
+/// stack's own copy. That of a shared container this stack uses is another daemon's to say.
 pub(crate) fn snapshot(
     e: &Engine,
     labels: &std::collections::BTreeMap<String, Labels>,
     containers: &[std::sync::Arc<crate::container::ContainerPlanner>],
     around: &Around,
 ) -> Vec<InstanceView> {
-    e.snapshot()
-        .iter()
-        .map(|i| {
-            let mut v = view(e, i, labels.get(&i.name), around);
-            if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
-                followed(&mut v, i, &p.said());
-            }
-            v
-        })
-        .collect()
+    let all = e.snapshot();
+    let here = all.iter().map(|i| {
+        let mut v = view(e, i, labels.get(&i.name), around);
+        if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
+            followed(&mut v, i, &p.said());
+        }
+        v
+    });
+    let mut views: Vec<InstanceView> = here.collect();
+    let used = around.uses.values();
+    views.extend(used.map(|s| s.view(labels.get(s.block()), around.names.as_ref())));
+    if let Some(shares) = &around.shares {
+        let absent = shares.absent_views(around.names.is_some());
+        // One that came back meanwhile is above.
+        let come = |v: &InstanceView| all.iter().any(|i| i.name == v.name);
+        views.extend(absent.into_iter().filter(|v| !come(v)));
+    }
+    views.sort_by(|a, b| a.name.cmp(&b.name));
+    views
 }
 
 /// A container block's view said from the engine's phase `seen` (`truth::shown`); its intents (`disabled`, `paused`)
@@ -132,35 +160,26 @@ pub(crate) fn followed(v: &mut InstanceView, i: &Instance, said: &crate::contain
     }
 }
 
-/// One instance, with what is `around` it read for this view.
-pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around) -> InstanceView {
+/// What the config says of an instance, where it is reached and how a client connects: the part of a view that the
+/// engine has no word in, and the same for a container that another daemon runs.
+pub(crate) fn declared(
+    name: &str,
+    l: Option<&Labels>,
+    names: Option<&doze_names::Peek>,
+) -> InstanceView {
     let mut l = l.cloned().unwrap_or_default();
     let address = doze_control::address::address(&l.domain, &l.endpoint);
-    let names = around.names.as_ref();
     let open_url = crate::address::open_url(&l.open, &l.domain, &address, names);
     let own = l.kind == "module" || l.own_url;
     let url = crate::address::url(own, &l.open, std::mem::take(&mut l.url), &open_url);
     let connect = connect(&l);
-    let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
-    let disabled = i.off || l.paused;
     InstanceView {
-        name: i.name.clone(),
+        name: name.to_owned(),
         kind: l.kind,
-        task: task.map(|r| task_view(&r)),
         run: l.run,
         needs: l.needs,
         engine: l.engine,
-        // The engine's phase alone: the intents (`disabled`, `paused`, `tainted`) travel beside it, and
-        // `doze_display::look` is the one place they are combined into a word.
-        state: i.state.as_str().into(),
         version: l.version,
-        pid: i64::from(i.pid),
-        conns: i64::from(i.conns),
-        holders: e.holders(&i.name).iter().map(holder_view).collect(),
-        started_at: stamp(i.started_at),
-        idle_since: stamp(i.idle_since),
-        idle_after: i.idle_after.map_or(GoDuration(0), go_duration),
-        always_on: i.always_on,
         endpoint: l.endpoint,
         address,
         open_url,
@@ -174,31 +193,72 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         name_only: l.name_only,
         localhost: l.localhost,
         name_held: l.name_held,
+        given_names: l.given_names,
         url,
         url_shown: l.url_shown,
         env_var: l.env_var,
         env: l.env,
         client: l.client,
         connect,
+        declared: true,
+        paused: l.paused,
+        group: l.group,
+        ..InstanceView::default()
+    }
+}
+
+/// One instance, with what is `around` it read for this view.
+pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around) -> InstanceView {
+    let shares = around.shares.as_ref();
+    let lost = l.filter(|_| around.names_lost);
+    let lost = lost.and_then(|l| doze_control::given::said(&l.given_names));
+    let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
+    InstanceView {
+        task: task.map(|r| task_view(&r)),
+        // The engine's phase alone: the intents (`disabled`, `paused`, `tainted`) travel beside it, and
+        // `doze_display::look` is the one place they are combined into a word.
+        state: i.state.as_str().into(),
+        pid: i64::from(i.pid),
+        conns: i64::from(i.conns),
+        holders: e.holders(&i.name).iter().map(holder_view).collect(),
+        started_at: stamp(i.started_at),
+        idle_since: stamp(i.idle_since),
+        idle_after: i.idle_after.map_or(GoDuration(0), go_duration),
+        always_on: i.always_on,
         data_dir: e
             .stack()
             .cluster_dir(&i.name)
             .to_string_lossy()
             .into_owned(),
         last_error: i.last_error.clone(),
+        used_by: shares.map(|s| s.used_by(&i.name)).unwrap_or_default(),
+        data: shares.map(|s| s.data(&i.name)).unwrap_or_default(),
+        waits_for: shares.map(|s| s.waits_for(&i.name)).unwrap_or_default(),
         held_by: around.held.of(&i.last_error),
         tainted: i.tainted,
-        declared: true,
-        disabled,
-        paused: l.paused,
+        disabled: i.off || l.is_some_and(|l| l.paused),
         keep_awake: i.keep_awake,
-        group: l.group,
         restart_count: i64::from(i.restart_count),
         restart_max: i64::from(i.restart_max),
         next_restart: stamp(i.next_restart),
         healthy: i.healthy,
-        checks: i.conditions.iter().map(check_view).collect(),
-        ..InstanceView::default()
+        checks: i
+            .conditions
+            .iter()
+            .map(check_view)
+            .chain(lost.map(names_off))
+            .collect(),
+        ..declared(&i.name, l, around.names.as_ref())
+    }
+}
+
+/// The condition of a program whose names lead nowhere: `why`.
+fn names_off(why: String) -> doze_control::CheckView {
+    doze_control::CheckView {
+        id: doze_control::given::NAMES_OFF.into(),
+        name: why,
+        status: "warn".into(),
+        ..Default::default()
     }
 }
 
@@ -232,6 +292,7 @@ fn holder_view(h: &Holder) -> HolderView {
         Holder::Dependant(n) => (n.clone(), 0),
         Holder::Pin => (String::new(), 0),
         Holder::Connections(c) => (String::new(), i64::from(*c)),
+        Holder::Session(by) => (by.clone(), 0),
     };
     HolderView {
         kind: h.kind().into(),
@@ -249,3 +310,7 @@ fn task_view(r: &TaskRecord) -> TaskView {
         why: r.why.clone(),
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "view_names_off_tests.rs"]
+mod names_off_tests;

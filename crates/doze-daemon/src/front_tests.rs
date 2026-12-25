@@ -55,10 +55,10 @@ async fn every_end(e: &Engine, backend: &str) {
             let mut splices = Vec::new();
             for _ in 0..4 {
                 let mut c = TcpStream::connect(at).await.unwrap();
-                let (conn, _) = front.accept().await.unwrap();
+                let (mut conn, _) = front.accept().await.unwrap();
                 let (e, backend) = (e.clone(), backend.to_string());
                 splices.push(tokio::spawn(async move {
-                    splice(&e, "db", conn, &backend).await;
+                    splice(&e, "db", &mut conn, &backend).await;
                 }));
                 c.write_all(b"hi").await.unwrap();
                 let mut back = [0u8; 2];

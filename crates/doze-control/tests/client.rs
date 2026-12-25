@@ -103,6 +103,110 @@ fn errors_come_back_with_their_words_and_kind() {
     assert!(conn.run_verb(Verb::Wake, "api").is_ok());
 }
 
+/// A daemon from before the `share.` ops says so of itself in words that tell what to do; any other refusal is its own.
+#[test]
+fn a_daemon_that_does_not_know_a_share_op_is_said_to_be_another_doze() {
+    let mut s = script("shop");
+    for (key, error) in [
+        ("share.join", "unknown op: share.join"),
+        ("share.ready", "the shared db is off"),
+    ] {
+        s.fail.push(fixture::Fail {
+            key: key.into(),
+            error: error.into(),
+            code: String::new(),
+        });
+    }
+    let Some(d) = start_with("old-shared", s) else {
+        return;
+    };
+    let conn = d.client().dial().unwrap();
+    let asked = |op| {
+        conn.share_ask(op, ShareAsk::default())
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        asked(Op::ShareJoin),
+        "the shared containers are run by another version of doze, which does not know this request. Update doze to the newest version you have on this machine"
+    );
+    assert_eq!(asked(Op::ShareReady), "the shared db is off");
+}
+
+/// Other settings are an answer to act on, not a failure: who uses it and what differs come with it.
+#[test]
+fn other_settings_are_handed_on_as_an_answer() {
+    let why = "blog uses the shared container db with another command";
+    let differs = ShareDiffers {
+        projects: vec![ShareProject {
+            name: "blog".into(),
+            dir: "/code/blog".into(),
+        }],
+        settings: vec!["command".into()],
+        unseen: Vec::new(),
+    };
+    let mut s = script("shop");
+    s.answers.push(fixture::Answer {
+        op: "share.join".into(),
+        response: Response {
+            error: why.into(),
+            code: fault::DIFFERS.into(),
+            share: Some(ShareView {
+                differs: Some(differs.clone()),
+                ..ShareView::default()
+            }),
+            ..Response::default()
+        },
+        ..fixture::Answer::default()
+    });
+    let Some(d) = start_with("differs", s) else {
+        return;
+    };
+    let conn = d.client().dial().unwrap();
+    let got = conn.share_ask(Op::ShareJoin, ShareAsk::default()).unwrap();
+    assert_eq!(got, ShareAnswer::Differs(differs, why.into()));
+}
+
+/// What a stack asks and is told, as it is written on the wire; and that a setting is never said.
+#[test]
+fn the_share_ops_are_written_so() {
+    let project = ShareProject {
+        name: "shop".into(),
+        dir: "/code/shop".into(),
+    };
+    let ask = ShareAsk {
+        project: project.clone(),
+        name: "db".into(),
+        settings: serde_json::json!({"environment": {"PASSWORD": "pa55word"}}),
+        ..ShareAsk::default()
+    };
+    assert!(!format!("{ask:?}").contains("pa55word"));
+    let line = |v: Vec<u8>| String::from_utf8(v).unwrap();
+    assert_eq!(
+        line(codec::encode(&Request::share(Op::ShareJoin, ask)).unwrap()),
+        "{\"op\":\"share.join\",\"share\":{\"project\":{\"name\":\"shop\",\"dir\":\"/code/shop\"},\"name\":\"db\",\"settings\":{\"environment\":{\"PASSWORD\":\"pa55word\"}}}}\n"
+    );
+    let sub = Subscription {
+        project: Some(project),
+        ..Subscription::to(&[Topic::Instances])
+    };
+    assert_eq!(
+        line(codec::encode(&Request::subscribe(&sub)).unwrap()),
+        "{\"op\":\"subscribe\",\"topics\":[\"instances\"],\"share\":{\"project\":{\"name\":\"shop\",\"dir\":\"/code/shop\"}}}\n"
+    );
+    let told = Response {
+        ok: true,
+        share: Some(ShareView {
+            address: "db.shared.doze:5432".into(),
+            data: "1f".into(),
+            ..ShareView::default()
+        }),
+        ..Response::default()
+    };
+    let wire = line(codec::encode(&told).unwrap());
+    assert_eq!(serde_json::from_str::<Response>(&wire).unwrap(), told);
+}
+
 #[test]
 fn an_old_or_newer_client_is_told_in_words() {
     let Some(d) = start("empty") else { return };

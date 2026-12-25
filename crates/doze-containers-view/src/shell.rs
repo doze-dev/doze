@@ -1,9 +1,10 @@
 //! A shell in a container, opened from the live view (`container.exec` with a terminal). A sleeping container is
 //! woken by it, and that wait is named while it lasts and said afterwards as every wake is said.
 
+use crate::Container;
 use crate::format::span;
 use crate::text::Line;
-use doze_containers_proto::control::{ContainerPhase, ContainerView, Sleep};
+use doze_containers_proto::control::{ContainerPhase, Sleep};
 use doze_display::{Look, Tone};
 
 /// The program a shell is: the one every image with a shell has.
@@ -11,7 +12,7 @@ pub const PROGRAM: &str = "sh";
 
 /// What the legend says `s` does for `c`, when it can do anything: a sleeper is woken, and the key says so.
 #[must_use]
-pub fn key(c: &ContainerView) -> Option<String> {
+pub fn key(c: &Container) -> Option<String> {
     match c.phase {
         ContainerPhase::Running | ContainerPhase::Dozing | ContainerPhase::Waking => {
             Some("shell".to_owned())
@@ -23,7 +24,7 @@ pub fn key(c: &ContainerView) -> Option<String> {
 
 /// `◌ waking shop-db-1`: said while the exec waits for a sleeper.
 #[must_use]
-pub fn waking(c: &ContainerView) -> Line {
+pub fn waking(c: &Container) -> Line {
     Line::new().span(
         Tone::Cool,
         format!(
@@ -50,7 +51,7 @@ pub fn awake(woke: Option<Line>) -> Line {
 
 /// The line before the shell's own output: how to leave, and when the container sleeps again if it has a rule.
 #[must_use]
-pub fn leaving(c: &ContainerView) -> Line {
+pub fn leaving(c: &Container) -> Line {
     let again = match c.sleep {
         Sleep::After(secs) => format!(
             " · the container sleeps again after {} idle",
@@ -63,7 +64,7 @@ pub fn leaving(c: &ContainerView) -> Line {
 
 /// The image has no shell: said plainly, with the engine's own words after.
 #[must_use]
-pub fn none(c: &ContainerView, engine_said: &str) -> String {
+pub fn none(c: &Container, engine_said: &str) -> String {
     format!(
         "{} has no {PROGRAM} to open (its image carries no shell): {}",
         c.name,

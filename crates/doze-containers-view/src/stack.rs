@@ -5,11 +5,12 @@
 //! Every front door says it in these words: the app's page, its keys and ⌘K, `doze containers sleep`, `stop` and
 //! `start`, and `dzc`, which reaches no stack and says so.
 
+use crate::Container;
 use crate::invocation::Invocation;
 use crate::page::{Page, Verb};
 use crate::problem::{Problem, codes};
 use crate::verbs::stack_of;
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::control::ContainerPhase;
 use doze_display::Look;
 
 /// What is asked of a stack's daemon for one of its containers.
@@ -65,7 +66,7 @@ pub struct Routed {
 /// `None` when the engine is the one to ask: a container no stack owns (one run by hand, or by Compose), or a wake of
 /// one that is not asleep. Off and on are the stack's whatever the container's state.
 #[must_use]
-pub fn route(c: &ContainerView, verb: StackVerb) -> Option<Routed> {
+pub fn route(c: &Container, verb: StackVerb) -> Option<Routed> {
     if verb == StackVerb::Wake && c.phase != ContainerPhase::Asleep {
         return None;
     }
@@ -82,7 +83,7 @@ pub fn route(c: &ContainerView, verb: StackVerb) -> Option<Routed> {
 /// Stop would be, Turn on where Start would be, and only Turn on (and Remove…) once its stack has turned it off (`off`:
 /// the stack's daemon says so; the engine keeps it asleep and cannot tell). Another's are `own`, as they were.
 #[must_use]
-pub fn page_verbs(c: &ContainerView, off: bool, own: Vec<Verb>) -> Vec<Verb> {
+pub fn page_verbs(c: &Container, off: bool, own: Vec<Verb>) -> Vec<Verb> {
     if stack_of(c).is_none() {
         return own;
     }
@@ -99,7 +100,7 @@ pub fn page_verbs(c: &ContainerView, off: bool, own: Vec<Verb>) -> Vec<Verb> {
 }
 
 /// A page said as off: its stack turned it off, and only turning it on brings it back.
-pub fn turned_off(p: &mut Page, c: &ContainerView) {
+pub fn turned_off(p: &mut Page, c: &Container) {
     let Some((stack, block)) = stack_of(c) else {
         return;
     };
@@ -135,6 +136,9 @@ impl Routed {
     /// The command it is in a terminal: `doze sleep mail   (in post)`.
     #[must_use]
     pub fn cmd(&self) -> String {
+        if self.stack == crate::shared::STACK {
+            return format!("doze containers {} {}", self.verb.word(), self.block);
+        }
         format!(
             "doze {} {}   (in {})",
             self.verb.word(),
@@ -204,7 +208,7 @@ impl Routed {
     /// this doze sees it, so the fix is to bring the stack down and up. A daemon that follows the engine checks its
     /// own sleep there and says so itself; if the engine still runs it after that, it refused, and that is said.
     #[must_use]
-    pub fn not_done(&self, now: &ContainerView, older: bool) -> Option<Problem> {
+    pub fn not_done(&self, now: &Container, older: bool) -> Option<Problem> {
         let awake = matches!(
             now.phase,
             ContainerPhase::Running | ContainerPhase::Waking | ContainerPhase::Dozing
@@ -239,7 +243,7 @@ impl Routed {
 
     /// [`Routed::not_done`] as the app says it, whole, in one sentence a toast shows: what is wrong and what to do.
     #[must_use]
-    pub fn not_done_said(&self, now: &ContainerView, older: bool) -> Option<String> {
+    pub fn not_done_said(&self, now: &Container, older: bool) -> Option<String> {
         let p = self.not_done(now, older)?;
         let why = p.notes.first().cloned().unwrap_or_default();
         Some(if older {

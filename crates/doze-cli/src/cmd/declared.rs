@@ -48,11 +48,10 @@ fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
         needs: i.deps.iter().map(|d| d.name.clone()).collect(),
         declared: true,
         paused: !i.enabled,
-        // A container's image, where the daemon puts it too (what the engine column shows), or which shared container
-        // a `use` stands for.
+        shared: i.shared().map(|s| s.name.clone()).unwrap_or_default(),
+        // A container's image, where the daemon puts it too (what the engine column shows).
         run: match &i.spec {
-            Spec::Container(_) => i.run_shown(),
-            Spec::Use(u) => format!("shared {}", u.container),
+            Spec::Container(_) | Spec::Shared(_) => i.run_shown(),
             Spec::Command(_) | Spec::Module(_) | Spec::None => String::new(),
         },
         ..InstanceView::default()

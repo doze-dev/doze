@@ -25,6 +25,10 @@ pub enum Kind {
     /// A running process said a condition of its instance was raised or cleared; `detail` is `bad: <title>`,
     /// `warn: <title>` or `cleared: <title>`.
     Health,
+    /// The data in a shared container is new.
+    ShareNew,
+    /// Projects are let in to it that did not say in time that their apps are stopped; `detail` names them.
+    ShareLate,
 }
 
 impl Kind {
@@ -40,6 +44,8 @@ impl Kind {
             Kind::Step => "step",
             Kind::Pin => "pin",
             Kind::Health => "health",
+            Kind::ShareNew => "share.new",
+            Kind::ShareLate => "share.late",
         }
     }
 }

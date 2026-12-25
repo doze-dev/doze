@@ -8,12 +8,16 @@ use crate::ctx::{Ctx, Host};
 use crate::diag::{Diagnostic, ids};
 use crate::machine;
 use crate::output::{Done, Mode, Outcome};
+use crate::shared;
+use crate::stack::READ_TIMEOUT;
 use crate::view::View;
 use doze_containers_cli::args::Containers;
 use doze_containers_cli::{
-    Code, Globals, Invocation, Io, Problem, StackAsker, StackRefused, StackVerb, Terminals,
+    Agreed, ClientInside, ClientRan, Code, Container, Globals, Invocation, Io, Problem, SharedAct,
+    SharedContainer, StackAsker, StackRefused, StackVerb, Teller, Terminals, here, stack_of,
 };
 use doze_names::setup::{Plan, Shell};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -94,16 +98,46 @@ impl doze_containers_cli::Host for Machine<'_> {
             .privileged(&plan, self.prompt)
             .map_err(|r| problem_of(machine::refused(&r, &plan)))
     }
+    fn shared(&self) -> Result<Vec<SharedContainer>, Problem> {
+        match &self.home {
+            Some(home) => shared::all(home).map_err(problem_of),
+            None => Ok(Vec::new()),
+        }
+    }
+    fn shared_reset(&self, name: &str) -> Result<doze_display::Reset, Problem> {
+        match &self.home {
+            Some(home) => {
+                shared::reset_plan(home, self.host.daemon_exe(), name).map_err(problem_of)
+            }
+            None => Err(doze_containers_cli::unreached(name, SharedAct::Reset)),
+        }
+    }
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &Agreed) -> Result<String, Problem> {
+        match &self.home {
+            Some(home) => {
+                shared::act(home, self.host.daemon_exe(), name, (act, agreed)).map_err(problem_of)
+            }
+            None => Err(doze_containers_cli::unreached(name, act)),
+        }
+    }
+    fn teller(&self) -> Teller {
+        let home = self.home.clone();
+        std::sync::Arc::new(move |all| {
+            if let Some(home) = &home {
+                tell(home, all);
+            }
+        })
+    }
     fn stack_verb(&self, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
         match &self.home {
-            Some(home) => stack_verb(home, stack, block, verb),
+            Some(home) => stack_verb(home, self.host.daemon_exe(), stack, block, verb),
             None => Err(StackRefused::Unreached),
         }
     }
     fn stack_asker(&self) -> StackAsker {
-        let home = self.home.clone();
+        let (home, exe) = (self.home.clone(), self.host.daemon_exe());
         std::sync::Arc::new(move |stack, block, verb| match &home {
-            Some(home) => stack_verb(home, stack, block, verb),
+            Some(home) => stack_verb(home, exe.clone(), stack, block, verb),
             None => Err(StackRefused::Unreached),
         })
     }
@@ -156,7 +190,18 @@ fn problem_of(d: Diagnostic) -> Problem {
 /// Asks the running stack named `stack` (the name its daemon gives) to sleep, wake, turn off or turn on its block
 /// `block`, as `doze sleep <block>` (`wake`, `off`, `on`) in its folder does; a daemon that does not answer is passed over. `Down`: doze runs no stack
 /// by that name.
-fn stack_verb(home: &Path, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
+fn stack_verb(
+    home: &Path,
+    exe: Option<PathBuf>,
+    stack: &str,
+    block: &str,
+    verb: StackVerb,
+) -> Result<(), StackRefused> {
+    if stack == doze_projects::shared::NAME {
+        // No project's stack has the name.
+        let done = shared::verb(home, exe, block, verb);
+        return done.map_err(|d| StackRefused::Said(problem_of(d)));
+    }
     let verb = match verb {
         StackVerb::Sleep => doze_control::Verb::Sleep,
         StackVerb::Wake => doze_control::Verb::Wake,
@@ -177,6 +222,36 @@ fn stack_verb(home: &Path, stack: &str, block: &str, verb: StackVerb) -> Result<
         }
     }
     Err(StackRefused::Down)
+}
+
+/// Fills in, for each container of a stack among `all`, what the daemon that runs the stack says of it. A daemon that
+/// does not answer says nothing.
+fn tell(home: &Path, all: &mut [Container]) {
+    let of = |c: &Container| stack_of(c).map(|(stack, _)| stack);
+    let stacks: BTreeSet<String> = all.iter().filter_map(of).collect();
+    if stacks.contains(doze_projects::shared::NAME) {
+        shared::tell(home, all);
+    }
+    if stacks.iter().all(|s| s == doze_projects::shared::NAME) {
+        return;
+    }
+    for r in doze_projects::running(home) {
+        let client = doze_control::Client::socket(r.socket)
+            .named("cli")
+            .with_timeout(Some(READ_TIMEOUT));
+        let Ok(said) = client.dial().and_then(|c| c.snapshot()) else {
+            continue;
+        };
+        for c in all.iter_mut() {
+            let Some((_, block)) = stack_of(c).filter(|(s, _)| *s == said.stack) else {
+                continue;
+            };
+            let v = said.instances.iter().find(|v| v.name == block);
+            if let Some(v) = v.filter(|v| v.shared.is_empty()) {
+                c.told.port = here(&v.address);
+            }
+        }
+    }
 }
 
 /// Whether the running stack named `stack` says its container block `block`'s phase in the engine: a daemon from
@@ -227,6 +302,17 @@ pub(crate) fn dzc(argv: Vec<std::ffi::OsString>, ctx: &mut Ctx<'_>, stacks: bool
     doze_containers_cli::main(argv, &Invocation::dzc(), &mut io(ctx, &machine))
 }
 
+/// Whether the containers engine answers, for `doze doctor` of a project that has a container.
+#[cfg(unix)]
+pub(crate) fn engine_answers(ctx: &Ctx<'_>) -> Result<(), Problem> {
+    let machine = Machine {
+        host: ctx.host,
+        home: None,
+        prompt: false,
+    };
+    doze_containers_cli::engine_answers(&machine, &ctx.home, crate::ctx::VERSION)
+}
+
 /// Runs the command in the library. It has printed everything by the time it returns; what is left is its exit code.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
     let machine = Machine {
@@ -243,6 +329,41 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
     Done::ok(View::Exited(code))
 }
 
+/// Runs a database's own client in its container, on this terminal. `found` is told which program, before it has the
+/// terminal.
+pub(crate) fn client_inside(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    what: &ClientInside<'_>,
+    found: &mut dyn FnMut(&mut Io<'_>, &str),
+) -> Result<ClientRan, Diagnostic> {
+    let machine = Machine {
+        host: ctx.host,
+        home: Some(ctx.home.clone()),
+        prompt: machine::prompt(ctx),
+    };
+    let globals = Globals {
+        yes: mode.yes,
+        quiet: mode.quiet,
+        no_color: mode.no_color,
+    };
+    let mut io = io(ctx, &machine);
+    doze_containers_cli::client_inside(what, &globals, &Invocation::doze(), &mut io, found)
+        .map_err(diagnostic_of)
+}
+
+/// The library's problem as a doze diagnostic, with its exit code.
+fn diagnostic_of(p: Problem) -> Diagnostic {
+    let id = ids::Id {
+        code: p.code.id,
+        exit: crate::exit::Exit::Child(p.code.exit),
+    };
+    let mut d = Diagnostic::new(id, p.message);
+    d.notes = p.notes;
+    d.fix = p.fix;
+    d
+}
+
 #[cfg(test)]
 mod tests {
     /// A stack's container's sleep goes to the daemon whose stack has that name, as `doze sleep <block>` sends it
@@ -255,7 +376,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("dz-stv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         assert_eq!(
-            super::stack_verb(&home, "post", "mail", StackVerb::Sleep),
+            super::stack_verb(&home, None, "post", "mail", StackVerb::Sleep),
             Err(StackRefused::Down),
             "no stack runs"
         );
@@ -274,15 +395,15 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            super::stack_verb(&home, "post", "mail", StackVerb::Sleep),
+            super::stack_verb(&home, None, "post", "mail", StackVerb::Sleep),
             Ok(())
         );
         assert_eq!(
-            super::stack_verb(&home, "post", "mail", StackVerb::Wake),
+            super::stack_verb(&home, None, "post", "mail", StackVerb::Wake),
             Ok(())
         );
         for verb in [StackVerb::Off, StackVerb::On] {
-            assert_eq!(super::stack_verb(&home, "post", "mail", verb), Ok(()));
+            assert_eq!(super::stack_verb(&home, None, "post", "mail", verb), Ok(()));
         }
         assert_eq!(
             verbs(&post),
@@ -295,7 +416,7 @@ mod tests {
         );
         assert!(verbs(&shop).is_empty(), "another stack was asked");
         assert_eq!(
-            super::stack_verb(&home, "market", "search", StackVerb::Sleep),
+            super::stack_verb(&home, None, "market", "search", StackVerb::Sleep),
             Err(StackRefused::Down)
         );
         shop.stop();

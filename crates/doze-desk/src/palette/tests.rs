@@ -190,6 +190,16 @@ fn edit_distance_is_levenshtein() {
     assert_eq!(edit_distance("ünï", "uni"), 2);
 }
 
+/// Without the client on this machine the line is doze's own, which uses the one in the container's image.
+#[test]
+fn a_container_whose_client_is_not_here_is_connected_to_through_doze() {
+    let r = crate::palette::instance::connect_row("shop", "/work/my shop", "db", "psql");
+    assert_eq!(r.label, "Copy the psql line");
+    assert_eq!(r.doing.kind, DoKind::Copy);
+    assert_eq!(r.doing.text, "cd '/work/my shop' && doze connect db");
+    assert_eq!(r.note, "cd /work/my shop && doze connect db");
+}
+
 #[test]
 fn clients_quote_as_go_does() {
     assert_eq!(

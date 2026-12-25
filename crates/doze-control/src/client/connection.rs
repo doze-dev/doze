@@ -59,7 +59,29 @@ pub(crate) struct Shared {
 struct State {
     waiting: HashMap<u64, Waiter>,
     /// Why the connection ended, once it has.
-    closed: Option<String>,
+    closed: Option<Ended>,
+}
+
+/// How a connection ended.
+#[derive(Debug, Clone)]
+struct Ended {
+    why: String,
+    /// The daemon said that it leaves ([`Frame::leaving`]): what it did not answer it never began.
+    left: bool,
+}
+
+impl Ended {
+    /// What a request is told that got no answer. `sent`: it went out whole.
+    fn error(self, sent: bool) -> Error {
+        match (self.left, sent) {
+            (true, _) => Error::Daemon {
+                message: self.why,
+                code: crate::fault::LEAVING.to_owned(),
+            },
+            (false, true) => Error::Closed(self.why),
+            (false, false) => Error::NotSent(self.why),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -105,6 +127,9 @@ impl Connection {
         let mut dec = Decoder::new();
         let hello =
             read_frame(conn.as_mut(), &mut dec).map_err(|e| Error::NoHello(e.to_string()))?;
+        if let Some(r) = hello.leaves() {
+            return Err(Error::from_response(r));
+        }
         if !hello.error.is_empty() {
             return Err(Error::Refused(hello.error));
         }
@@ -175,7 +200,7 @@ impl Connection {
         let first = block_on(rx.recv(), deadline);
         let ack = match first {
             None => Err(Error::Timeout(self.timeout.unwrap_or_default())),
-            Some(Err(_)) => Err(Error::Closed(self.shared().why())),
+            Some(Err(_)) => Err(self.shared().lost()),
             Some(Ok(f)) => match f.response {
                 None => Err(Error::NoAck(op)),
                 Some(r) if !r.error.is_empty() => Err(Error::from_response(&r)),
@@ -196,7 +221,7 @@ impl Connection {
 
     /// Tells the daemon to end the stream `id`. Its end frame still arrives.
     pub fn cancel(&self, id: u64) -> Result<(), Error> {
-        self.shared().write(&codec::encode(&Request::cancel(id))?)
+        Ok(self.shared().write(&codec::encode(&Request::cancel(id))?)?)
     }
 
     /// Hangs up. Every call and stream in flight ends.
@@ -206,20 +231,34 @@ impl Connection {
 
     /// Why the connection ended, if it has.
     pub fn closed(&self) -> Option<String> {
-        lock(&self.shared().state).closed.clone()
+        let st = lock(&self.shared().state);
+        st.closed.as_ref().map(|e| e.why.clone())
     }
 }
 
 impl Shared {
     fn read_loop(&self, mut r: Box<dyn Conn>, mut dec: Decoder) {
-        let why = loop {
+        let ended = loop {
             match read_frame(r.as_mut(), &mut dec) {
-                Ok(f) => self.deliver(f),
-                Err(e) => break e.to_string(),
+                Ok(f) => match f.leaves() {
+                    Some(r) => {
+                        break Ended {
+                            why: r.error.clone(),
+                            left: true,
+                        };
+                    }
+                    None => self.deliver(f),
+                },
+                Err(e) => {
+                    break Ended {
+                        why: e.to_string(),
+                        left: false,
+                    };
+                }
             }
         };
         let mut st = lock(&self.state);
-        st.closed = Some(why);
+        st.closed = Some(ended);
         // Dropping the senders closes every receiver: each waiting request learns the connection is gone.
         st.waiting.clear();
     }
@@ -246,15 +285,16 @@ impl Shared {
         let (tx, rx) = async_channel::bounded(QUEUE);
         {
             let mut st = lock(&self.state);
-            if let Some(why) = &st.closed {
-                return Err(Error::Closed(why.clone()));
+            if let Some(ended) = st.closed.clone() {
+                return Err(ended.error(false));
             }
             st.waiting.insert(id, Waiter { tx, unary });
         }
         req.id = id;
+        // A request ends with its last byte: one that could not be written whole is none to the daemon.
         let sent = codec::encode(&req)
             .map_err(Error::from)
-            .and_then(|line| self.write(&line));
+            .and_then(|line| self.write(&line).map_err(|e| self.not_sent(&e)));
         if let Err(e) = sent {
             self.forget(id);
             return Err(e);
@@ -262,11 +302,17 @@ impl Shared {
         Ok((id, rx))
     }
 
-    fn write(&self, line: &[u8]) -> Result<(), Error> {
-        let mut w = lock(&self.writer);
-        w.write_all(line)?;
-        w.flush()?;
-        Ok(())
+    fn write(&self, line: &[u8]) -> io::Result<()> {
+        lock(&self.writer).write_all(line)
+    }
+
+    /// The daemon may have said why it is gone.
+    fn not_sent(&self, e: &io::Error) -> Error {
+        let ended = lock(&self.state).closed.clone().unwrap_or_else(|| Ended {
+            why: e.to_string(),
+            left: false,
+        });
+        ended.error(false)
     }
 
     pub(crate) fn forget(&self, id: u64) {
@@ -274,9 +320,18 @@ impl Shared {
     }
 
     pub(crate) fn why(&self) -> String {
-        lock(&self.state)
-            .closed
-            .clone()
-            .unwrap_or_else(|| "it was closed".to_owned())
+        self.ended().why
+    }
+
+    /// What a request that was sent is told when its answer does not come any more.
+    pub(crate) fn lost(&self) -> Error {
+        self.ended().error(true)
+    }
+
+    fn ended(&self) -> Ended {
+        lock(&self.state).closed.clone().unwrap_or_else(|| Ended {
+            why: "it was closed".to_owned(),
+            left: false,
+        })
     }
 }

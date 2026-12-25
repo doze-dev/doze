@@ -257,7 +257,15 @@ fn every_surface_says_the_same_address_through_up_crash_off_a_taken_front_door_a
 
     // A crash: the address does not move.
     let at = s.view("bad")["endpoint"].as_str().unwrap().parse().unwrap();
-    let _ = std::net::TcpStream::connect_timeout(&at, Duration::from_secs(2));
+    // One that does not get there wakes nothing: this machine may have no local port left for a moment.
+    let since = Instant::now();
+    while let Err(e) = std::net::TcpStream::connect_timeout(&at, Duration::from_secs(2)) {
+        assert!(
+            since.elapsed() < Duration::from_secs(40),
+            "no connection to bad: {e}"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
     wait("bad fails", Duration::from_secs(20), || {
         matches!(s.view("bad")["state"].as_str(), Some("crashing" | "failed"))
     });

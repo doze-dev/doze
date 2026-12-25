@@ -27,6 +27,7 @@ mod facts;
 mod fixture;
 mod handsoff;
 mod instance;
+mod keeper;
 mod keycap;
 mod kit;
 mod library;
@@ -43,7 +44,10 @@ mod overlays;
 mod overview;
 mod own;
 mod prefs;
+#[cfg(feature = "capture")]
+mod said;
 mod settings;
+mod shared_mark;
 mod shell;
 #[cfg(feature = "capture")]
 mod shot;
@@ -53,6 +57,8 @@ mod shot_act;
 mod shot_blocks;
 #[cfg(feature = "capture")]
 mod shot_m3;
+#[cfg(feature = "capture")]
+mod shot_shared;
 #[cfg(feature = "capture")]
 mod shotover;
 mod single;
@@ -148,10 +154,12 @@ fn main() -> ExitCode {
         }
         #[cfg(feature = "capture")]
         Ok(cli::Cmd::Shot(s)) => shot::run(*s),
+        #[cfg(feature = "capture")]
+        Ok(cli::Cmd::Said(home, doze)) => said::run(home, doze),
         #[cfg(not(feature = "capture"))]
-        Ok(cli::Cmd::Shot(_)) => {
+        Ok(cli::Cmd::Shot(_) | cli::Cmd::Said(..)) => {
             eprintln!(
-                "doze-app shot: this build has no offscreen capture (build with --features capture)"
+                "doze-app: this build has no offscreen capture (build with --features capture)"
             );
             ExitCode::from(2)
         }

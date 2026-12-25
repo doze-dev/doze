@@ -1,0 +1,21 @@
+# Where a shared container is, for an app and for a person: its own address, never this stack's.
+@ project bare
+@ daemon shared-user
+@ shared shared-owner
+@ now 2026-12-04T09:00:00Z
+
+$ doze url db
+exit 0
+stdout:
+| postgres://postgres@postgres-18.shared.doze:5432/postgres
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze url",
+|   "ok": true,
+|   "data": {
+|     "name": "db",
+|     "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres"
+|   }
+| }

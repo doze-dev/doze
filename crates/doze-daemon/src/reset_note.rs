@@ -12,7 +12,8 @@
 //! | a container and its volumes         | the record `resets/<container>.json` under doze's home, whose engine has them | the container's name |
 //!
 //! A mark says nothing more: the folder beside it is owed. A record says who asked (`project`, `block`), and by name what
-//! they agreed to lose: `folders`, `containers`, `volumes`; `stacks`, the stack names those were made under, whose labels
+//! they agreed to lose: `containers` and `volumes`; `folders`, where doze's own notes on those lie. Of such a folder
+//! nothing else goes, for no container wrote it; `stacks`, the stack names those were made under, whose labels
 //! prove them the block's; and `empty`, that the block then starts empty. Two projects whose stacks have one name have one
 //! container, and so one record: it stops both.
 //!
@@ -31,10 +32,10 @@
 //! | after the record is written      | yes     | no   | everything              | tells the tasks, deletes all   |
 //! | after the tasks were told        | yes     | yes  | everything              | deletes all of it              |
 //! | after the container stopped      | yes     | yes  | everything              | deletes all of it              |
-//! | after the container went         | yes     | yes  | the volumes, the folder | deletes the rest               |
-//! | between two volumes              | yes     | yes  | a volume, the folder    | deletes the rest               |
-//! | after the volumes went           | yes     | yes  | the folder              | deletes the folder             |
-//! | after the folder went            | yes     | yes  | nothing                 | removes the record             |
+//! | after the container went         | yes     | yes  | the volumes, the notes  | deletes the rest               |
+//! | between two volumes              | yes     | yes  | a volume, the notes     | deletes the rest               |
+//! | after the volumes went           | yes     | yes  | the notes               | deletes the notes              |
+//! | after the notes went             | yes     | yes  | nothing                 | removes the record             |
 //! | after the record went            | no      | yes  | nothing                 | nothing: the reset was done    |
 //!
 //! What can happen to a project meanwhile. What is deleted is in every row what the record names, which is what was agreed
@@ -44,13 +45,13 @@
 //! |-----------------------------------------------------|------------------------------------------------------------|
 //! | the project's folder was moved                      | deletes the rest: the folder that asked is gone, and this one has its container |
 //! | it was copied, and the copy starts first            | deletes nothing: the container waits for the project that asked, and the copy's tasks are told |
-//! | it was copied, and it starts itself                 | deletes the rest; the copy then starts on the new data     |
-//! | both run                                            | the reset was refused (`container/namesake.rs`)            |
+//! | it was copied, and it starts itself                 | deletes the rest; the copy is then refused, for the container is this one's (`container/namesake.rs`) |
+//! | both run                                            | only one of them has the container (`container/namesake.rs`) |
 //! | the project's `.doze` came back from a backup, before the reset is finished | deletes the rest                   |
 //! | the same, after it                                  | nothing: there is no record; its tasks run again if it was taken once they were told |
 //! | it was committed and cloned to another machine      | nothing: there is no record                                |
 //! | doze.hcl has no such block (another branch)         | nothing, until the block is back; then the rest            |
-//! | the block is a module or an app now                 | deletes the folder; the record keeps the container until the block is one again |
+//! | the block is a module or an app now                 | deletes nothing: the folder is the module's or the app's, and the record keeps the container until the block is one again |
 //! | the stack has another name (another branch)         | deletes what the record names, and nothing the block has under its name now, which it starts on meanwhile |
 //! | the project is gone, and nothing has its container  | nothing: no daemon asks for it                             |
 //! | the record does not read                            | deletes nothing: the container waits until a person asks for the reset again |
@@ -171,6 +172,11 @@ impl Place {
             project: whole(Path::new(&cfg.dir)),
             clusters: Path::new(&cfg.data_dir).join("clusters"),
         }
+    }
+
+    /// The folder doze keeps for the project.
+    pub(crate) fn data_dir(&self) -> &Path {
+        self.clusters.parent().unwrap_or(&self.clusters)
     }
 
     pub(crate) fn mark(&self, block: &str) -> PathBuf {
@@ -410,10 +416,15 @@ fn whole(dir: &Path) -> PathBuf {
 }
 
 /// `path` with its links resolved, as far as it is there.
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     for up in path.ancestors() {
         if let (Ok(real), Ok(rest)) = (std::fs::canonicalize(up), path.strip_prefix(up)) {
-            return real.join(rest);
+            // Joined with nothing it would end in a slash.
+            return if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            };
         }
     }
     path.to_path_buf()
@@ -421,7 +432,7 @@ fn real(path: &Path) -> PathBuf {
 
 /// Writes `path` whole or not at all, and only answers once a power cut cannot take it back: what is there already says
 /// what was deleted before, and nothing may be deleted that no file says.
-fn put(path: &Path, text: &[u8]) -> Result<(), String> {
+pub(crate) fn put(path: &Path, text: &[u8]) -> Result<(), String> {
     let write = || {
         let dir = path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)?;

@@ -2,9 +2,10 @@
 //! in `compose.yaml`, its block in `doze.hcl`), then the step that makes it again with the change. Nothing here
 //! changes a container: its environment, ports and platform are fixed when it is made.
 
+use crate::Container;
 use crate::why::{Cause, Facts, Fix, Why, is_alternative, plain, titled};
 use crate::why_read::{Found, Read};
-use doze_containers_proto::control::{ContainerView, NeedsYouView};
+use doze_containers_proto::control::NeedsYouView;
 use doze_runspec::{HostPort, Mount};
 
 /// Where a container was made, so a fix is written in that place's words.
@@ -21,7 +22,7 @@ enum Made {
     Stack { block: String },
 }
 
-fn made(c: &ContainerView) -> Made {
+fn made(c: &Container) -> Made {
     let labels = &c.request.labels;
     if let Some(service) = labels.get(crate::page::COMPOSE_SERVICE) {
         return Made::Compose {
@@ -44,7 +45,7 @@ enum Setting<'a> {
 }
 
 /// The line that sets `s` where `c` is made, and where it goes; `None` where that place has no word for it.
-fn line(c: &ContainerView, s: &Setting<'_>) -> Option<(String, String)> {
+fn line(c: &Container, s: &Setting<'_>) -> Option<(String, String)> {
     let m = made(c);
     let (place, text) = match (&m, s) {
         (Made::Run, Setting::Env(k, v)) => ("docker run".to_owned(), format!("-e {k}={v}")),
@@ -78,7 +79,7 @@ fn line(c: &ContainerView, s: &Setting<'_>) -> Option<(String, String)> {
     Some((place, text))
 }
 
-fn fix(c: &ContainerView, says: impl Fn(&str) -> String, s: &Setting<'_>) -> Option<Fix> {
+fn fix(c: &Container, says: impl Fn(&str) -> String, s: &Setting<'_>) -> Option<Fix> {
     line(c, s).map(|(place, line)| Fix {
         says: says(&place),
         line,
@@ -86,7 +87,7 @@ fn fix(c: &ContainerView, says: impl Fn(&str) -> String, s: &Setting<'_>) -> Opt
 }
 
 /// The step after a fix: how the container is made again with it.
-fn remade(c: &ContainerView) -> String {
+fn remade(c: &Container) -> String {
     match made(c) {
         Made::Run => "A container keeps what it was made with: remove this one and run it again with the change."
             .to_owned(),
@@ -99,7 +100,7 @@ fn remade(c: &ContainerView) -> String {
 }
 
 /// A cause read from its log, with its fixes.
-pub(crate) fn said(c: &ContainerView, found: Found, f: &Facts<'_>) -> Why {
+pub(crate) fn said(c: &Container, found: Found, f: &Facts<'_>) -> Why {
     let (cause, title, short) = titled(c, &found);
     let mut w = plain(cause.clone(), title, found.quote.clone(), "from its log");
     w.short = short;
@@ -142,7 +143,7 @@ fn example(app: &str) -> &'static str {
     }
 }
 
-fn password(c: &ContainerView, w: &mut Why, var: &str, app: &str, vars: &[String]) {
+fn password(c: &Container, w: &mut Why, var: &str, app: &str, vars: &[String]) {
     w.fixes.extend(fix(
         c,
         |p| format!("Set a password in {p}: this is the image's own example, so pick your own"),
@@ -174,7 +175,7 @@ fn password(c: &ContainerView, w: &mut Why, var: &str, app: &str, vars: &[String
     w.then = Some(remade(c));
 }
 
-fn wrong_cpu(c: &ContainerView, w: &mut Why, f: &Facts<'_>) {
+fn wrong_cpu(c: &Container, w: &mut Why, f: &Facts<'_>) {
     let arch = f.arch;
     let built = f
         .images
@@ -203,7 +204,7 @@ fn wrong_cpu(c: &ContainerView, w: &mut Why, f: &Facts<'_>) {
 }
 
 /// The mount `path` is on, and the path under its source.
-fn mount_of<'a>(c: &'a ContainerView, path: &str) -> Option<(&'a Mount, String)> {
+fn mount_of<'a>(c: &'a Container, path: &str) -> Option<(&'a Mount, String)> {
     c.request
         .mounts
         .iter()
@@ -215,7 +216,7 @@ fn mount_of<'a>(c: &'a ContainerView, path: &str) -> Option<(&'a Mount, String)>
         .max_by_key(|(m, _)| m.target().len())
 }
 
-fn denied(c: &ContainerView, w: &mut Why, path: Option<&str>, exec: bool, here: &str) {
+fn denied(c: &Container, w: &mut Why, path: Option<&str>, exec: bool, here: &str) {
     let user = c
         .request
         .user
@@ -270,7 +271,7 @@ fn denied(c: &ContainerView, w: &mut Why, path: Option<&str>, exec: bool, here: 
     }
 }
 
-fn not_found(c: &ContainerView, w: &mut Why, what: Option<&str>, exec: bool) {
+fn not_found(c: &Container, w: &mut Why, what: Option<&str>, exec: bool) {
     let r = &c.request;
     let given: Vec<&str> = r
         .entrypoint
@@ -292,7 +293,7 @@ fn not_found(c: &ContainerView, w: &mut Why, what: Option<&str>, exec: bool) {
 }
 
 /// The engine's `port-taken` notice: a program on this machine holds the published port.
-pub(crate) fn host_port(c: &ContainerView, n: &NeedsYouView, f: &Facts<'_>) -> Why {
+pub(crate) fn host_port(c: &Container, n: &NeedsYouView, f: &Facts<'_>) -> Why {
     let port: Option<u16> = n.details.get("port").and_then(|p| p.parse().ok());
     let holder = ["holder_container", "holder_name"]
         .iter()
@@ -346,7 +347,7 @@ pub(crate) fn memory_words(bytes: i64) -> String {
 }
 
 /// Raise its memory limit to `more`, where it is made.
-pub(crate) fn memory(c: &ContainerView, more: &str) -> Vec<Fix> {
+pub(crate) fn memory(c: &Container, more: &str) -> Vec<Fix> {
     fix(
         c,
         |p| format!("Give it more, in {p}"),

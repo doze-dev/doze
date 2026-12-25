@@ -12,6 +12,9 @@ use doze_desk::{Options, StackKey};
 
 mod live;
 mod seed;
+mod shared;
+#[cfg(all(test, feature = "capture"))]
+pub(crate) use shared::LONG;
 mod time;
 
 use time::epoch;
@@ -39,6 +42,10 @@ pub(crate) struct Fixture {
     root: PathBuf,
     home: PathBuf,
     daemon: Option<FixtureDaemon>,
+    /// The other stacks' daemons, and doze's own for the containers they share (`shared`).
+    beside: Vec<(StackKey, FixtureDaemon)>,
+    /// The record of the shared containers, for a home where nobody runs them.
+    keeper: Option<Arc<dyn doze_desk::Keeper>>,
     /// The hub's time (a test moves it on with [`Fixture::skew`], and holds it with [`Fixture::hold`]).
     time: time::Time,
     /// The meters frame the daemon goes on sending (none from a `-stale` daemon), for a test to send one now.
@@ -77,12 +84,20 @@ impl Fixture {
     ) -> anyhow::Result<Fixture> {
         let (home, work) = (root.join("home"), root.join("work"));
         std::fs::create_dir_all(&home).context("fixture home")?;
-        if name == "none" && synth.is_none() {
+        let away = shared::away(name);
+        if away {
+            seed::seed_stopped(&home, &work)?;
+            seed_doze(&home)?;
+            shared::seed_blog(&home, &work)?;
+        }
+        if (name == "none" || away) && synth.is_none() {
             return Ok(Fixture {
                 key: None,
                 root,
+                keeper: shared::keeper(name, &work)?,
                 home,
                 daemon: None,
+                beside: Vec::new(),
                 time: time::Time::default(),
                 beat: None,
                 pulse: None,
@@ -120,11 +135,14 @@ impl Fixture {
             live::tick(daemon.pusher(), meters.clone());
             meters
         };
+        let beside = shared::start(name, (&home, &work))?;
         Ok(Fixture {
             key: Some(key),
             root,
             home,
+            keeper: None,
             daemon: Some(daemon),
+            beside,
             time: time::Time::default(),
             beat,
             pulse,
@@ -146,6 +164,11 @@ fn script_for(name: &str, synth: Option<usize>, work: &Path) -> anyhow::Result<S
     Ok(match (synth, medium) {
         (Some(n), _) => synthetic(n),
         (None, Some((n, calls))) => medium_stack(n, calls),
+        (None, None) if shared::is(name) => {
+            let mut s = shared::script("market", work)?;
+            seed::seed_config("market", work, &mut s)?;
+            s
+        }
         (None, None) => {
             let file = script_name(name);
             // The Go hubs' captures, then the app's own (`fixtures/scripts`: `consoles`, built by consoles.ts).
@@ -178,7 +201,16 @@ impl Fixture {
             .unwrap_or_default();
         let mut o = Options::new(self.home.clone());
         o.clock = self.time.clock();
-        o.dial = Arc::new(move |_, _| Client::socket(sock.clone()).named("app"));
+        o.keeper.clone_from(&self.keeper);
+        let beside: std::collections::HashMap<StackKey, PathBuf> = self
+            .beside
+            .iter()
+            .map(|(k, d)| (k.clone(), d.path().to_path_buf()))
+            .collect();
+        o.dial = Arc::new(move |key, _| {
+            let at = beside.get(key).unwrap_or(&sock);
+            Client::socket(at.clone()).named("app")
+        });
         o
     }
 }
@@ -248,9 +280,25 @@ impl Fixture {
     }
 }
 
+impl Fixture {
+    /// What doze's own daemon for the shared containers was asked, in order.
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn asked_of_shared(&self) -> Vec<doze_control::Request> {
+        let at = doze_projects::shared::key(&self.home);
+        self.beside
+            .iter()
+            .find(|(k, _)| *k == at)
+            .map(|(_, d)| d.requests())
+            .unwrap_or_default()
+    }
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         if let Some(d) = self.daemon.take() {
+            d.stop();
+        }
+        for (_, d) in self.beside.drain(..) {
             d.stop();
         }
         let _ = std::fs::remove_dir_all(&self.root);
@@ -302,6 +350,13 @@ sleep 2
 case "$*" in
   *down*) echo '{"schema":"doze/v1","command":"doze down","ok":true}'; exit 0;;
 esac
+case "$name $*" in
+  blog*--change-shared*rac*) printf '%s\n' '{"schema":"doze/v1","command":"doze up","ok":true,"warnings":["container \"store\" starts without what is in volume \"data\", which stays and is not used; to have it back, write volume \"data\" { path = \"/var/lib/mysql\" }"]}'; exit 0;;
+  blog*) [ "$DOZE_FIXTURE_UP" = taken ] || { more=; case "$*" in *--change-shared*) more=',{"name":"rac","dir":"/code/rac"}';; esac
+    printf '%s\n' '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"differs","message":"shop uses the shared container \"analytics\" with other settings: POSTGRES_PASSWORD and volume \"data\" differ","exit":1,"differs":[{"instance":"db","name":"analytics","projects":[{"name":"shop","dir":"/code/shop"}'"$more"'],"settings":["POSTGRES_PASSWORD","volume \"data\""],"unseen":[{"volume":"shared.analytics.data","name":"data","path":"/var/lib/postgresql"}]}]}}'; exit 1; };;
+  *--change-shared*) echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0;;
+esac
+if [ "$DOZE_FIXTURE_UP" = taken ]; then printf '%s\n' '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"needs_confirmation","message":"blog-store is not taken: it is used by a project with the same stack name","exit":9,"notes":["blog'"'"'s folder /code/blog-old has no doze.hcl now","perhaps it is on another git branch","the container blog-store and its data are its own, and would be this project'"'"'s from now on","nothing was stopped or started","-y does not let go of a project"],"fix":"a `stack` name of its own in this doze.hcl, which starts beside the other, empty; or doze up, at a terminal, which asks"}}'; exit 9; fi
 if [ "$DOZE_FIXTURE_UP" = ok ]; then echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0; fi
 echo "loading doze.hcl" >&2
 echo "starting ${name}…" >&2
@@ -342,7 +397,6 @@ fn script(
                 doze_map::Kind::App => "app",
                 doze_map::Kind::Task => "task",
                 doze_map::Kind::Service => "service",
-                doze_map::Kind::Use => "use",
                 _ => "module",
             };
             let state = if crashing(i, v) {

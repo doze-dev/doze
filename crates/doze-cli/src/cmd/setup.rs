@@ -341,8 +341,10 @@ fn uninstall(ctx: &mut Ctx<'_>, m: &Machine, dry_run: bool) -> Outcome {
         "dns-setup --uninstall",
     );
     doze_names::routes::Routes::open(m.home()).remove_all();
+    let mut said = vec!["✓ removed".to_owned()];
+    said.extend(crate::cmd::names_off::lines(m.home()));
     Ok(Done::ok(View::Ran(Ran {
-        said: vec!["✓ removed".into()],
+        said,
         checks: Vec::new(),
     })))
 }
