@@ -160,6 +160,10 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
     };
     let ended = running.handle.on_end();
     let generation = register(e, &svc, boot, &planned, running)?;
+    // Before the start is over, however it went: from then on a connection goes through to one that is late, too.
+    if let SvcKind::Planned(p) = &svc.kind {
+        p.before_serving().await;
+    }
     if let Some(why) = late {
         return Err(launch::left_late(
             e,
@@ -168,9 +172,6 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
             why,
             (started, ended),
         ));
-    }
-    if let SvcKind::Planned(p) = &svc.kind {
-        p.before_serving().await;
     }
     if when == When::Started {
         return finish(e, name, boot, started, planned.endpoint);

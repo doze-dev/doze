@@ -190,7 +190,8 @@ What doze cannot prevent:
 ## New data
 
 An app that is awake must not write into an empty container before its project's tasks have run. So the daemon looks at
-the data each time a container became ready, before any connection goes through (`share/fresh.rs`). The id is a random word
+the data each time a start of a container is over, before any connection goes through (`share/fresh.rs`). It is over when the
+container is ready, and also when it is not ready in its time: it runs on then, and connections are tried there. The id is a random word
 on each volume that doze makes (the label `dev.doze.volume`), so a volume deleted by any means and made again is seen. A
 volume without that word counts by its name: an unnamed one of the image, which goes with the container when that is made
 again for a changed setting (`container/kept.rs`). A container without any volume keeps its data for as long as it is not
@@ -276,7 +277,8 @@ were made again. Each project does this for itself:
 1. It hears the id of the new data, on the stream it holds open. No connection goes through to the container yet.
 2. It stops everything of its own that uses the container, through any block of its doze.hcl that names it, and kills what does not end in its grace.
 3. It says `share.quiet` for that data. What it cannot stop is said in its log and tried again, and it does not say so.
-4. It wakes what was awake. That asks `share.ready`, which answers when all projects are quiet. The tasks see an id they
+4. It wakes what was awake, once the container is ready: one that is late with its new data is asked for after 2 seconds,
+   then less often, down to once in 30. That start asks `share.ready`, which answers when all projects are quiet. The tasks see an id they
    did not run against, so they run, and then the apps. A task that needs the container only through other tasks is one
    of them: it is the rule of a reset (`doze_engine::tasks::needing`).
 

@@ -1,4 +1,4 @@
-//! A shared container: planned as any other, and looked at each time it became ready, before the connection that woke it
+//! A shared container: planned as any other, and looked at each time a start of it is over, before any connection
 //! goes through: which data it has (`fresh.rs`).
 
 use super::Shares;
@@ -41,7 +41,7 @@ impl Planner for SharedPlanner {
     }
 
     fn before_serving(&self) -> BoxFuture<'_, ()> {
-        Box::pin(self.shares.became_ready(&self.container.want().block))
+        Box::pin(self.shares.started(&self.container.want().block))
     }
 
     fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {

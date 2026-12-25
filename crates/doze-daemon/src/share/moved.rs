@@ -114,14 +114,19 @@ impl Waiting {
     }
 
     /// Wakes what was stopped for `block`, and does not wait for it: a start may have to wait for what the caller does
-    /// next.
+    /// next. While the container is still getting ready nothing here could start, and nothing would try again: so it is
+    /// waited for.
     pub(super) fn wake(&self, d: &Daemon, block: &str) {
         let stopped = crate::lock(&self.stopped).remove(block).unwrap_or_default();
         if stopped.is_empty() {
             return;
         }
+        let share = d.inner.uses.get(block).cloned();
         let (d, block) = (d.clone(), block.to_owned());
         doze_os::task::spawn(async move {
+            if let Some(share) = share {
+                got_ready(&share, &stopped).await;
+            }
             for name in stopped {
                 super::hidden::say(&match d.engine().wake(&name, Cause::Command).await {
                     Ok(_) => format!("{block} is there again, and {name} runs again"),
@@ -132,12 +137,35 @@ impl Waiting {
     }
 }
 
+/// Until the container of `share` is not on its way any more: it is ready, or cannot be had, which each start says itself.
+/// `stopped` waits for it.
+async fn got_ready(share: &Share, stopped: &BTreeSet<String>) {
+    let mut wait = AGAIN;
+    let mut said = false;
+    loop {
+        let why = match share.had_ready().await {
+            Err(Refused::NotYet(why)) => why,
+            // Its daemon went meanwhile. The next one has it.
+            Err(Refused::Unreached(why)) if said => why,
+            _ => return,
+        };
+        if !std::mem::replace(&mut said, true) {
+            let names: Vec<&str> = stopped.iter().map(String::as_str).collect();
+            super::hidden::say(&format!("{why}. {} waits for it", names.join(", ")));
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(AT_MOST);
+    }
+}
+
 async fn now(share: &Share) -> Now {
     match share.still().await {
         Ok(true) => Now::There,
         Ok(false) => Now::Moved(share.moved()),
         Err(Refused::Unreached(_)) => Now::Unknown,
-        Err(Refused::Answered(why) | Refused::NotAUser(why)) => Now::Refused(why),
+        Err(Refused::Answered(why) | Refused::NotAUser(why) | Refused::NotYet(why)) => {
+            Now::Refused(why)
+        }
     }
 }
 

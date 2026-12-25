@@ -250,6 +250,23 @@ async fn new_data_stops_the_apps_first_and_runs_the_task_before_them() {
     w.end().await;
 }
 
+/// The container with the new data is not ready for a while. What was stopped for that data is not given up: it starts when
+/// the container is ready, with its task first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn apps_stopped_for_new_data_start_when_a_late_container_is_ready() {
+    let w = world(41, |_| {});
+    w.wake("api").await.unwrap();
+    w.hidden().now().late = true;
+    w.hidden().renew("two");
+    w.hidden().quiet(1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!w.running("api") && w.migrated() == 1);
+    w.hidden().now().late = false;
+    w.until("api runs again", || w.running("api")).await;
+    assert_eq!(w.migrated(), 2);
+    w.end().await;
+}
+
 /// What was asleep stays asleep, and its task runs at the next start.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn new_data_wakes_nothing_that_was_asleep() {

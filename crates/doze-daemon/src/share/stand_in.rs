@@ -28,6 +28,8 @@ pub(super) struct State {
     pub differs: bool,
     /// The project is not on the record.
     pub forgot: bool,
+    /// The container runs, and is not ready in its time.
+    pub late: bool,
     /// Why the container cannot be had.
     pub refuses: String,
     /// The questions, `settings` said when they came with it.
@@ -205,6 +207,9 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
                 s.shut = false;
             }
             s.quiet.push(ask.data);
+        }
+        Op::ShareReady if s.late => {
+            return refused(fault::STARTING, "postgres-18 is not ready yet".into());
         }
         _ if !s.refuses.is_empty() => return refused("", s.refuses.clone()),
         _ if s.forgot && settings.is_empty() => {

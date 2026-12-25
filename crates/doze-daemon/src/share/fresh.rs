@@ -1,7 +1,8 @@
 //! New data in a shared container: nobody connects to it before the projects that knew the old data have stopped what
 //! uses it, so that no app writes into an empty database before its project's tasks have run (docs/port/containers/shared.md).
 //!
-//! Each time the container became ready, and before anybody who waits for that hears so, its data is looked at:
+//! Each time a start of the container is over, and before anybody who waits for that hears so, its data is looked at. That is
+//! also so when it is not ready in its time: it runs on, and takes connections from then on.
 //!
 //! | the record's data | the container's | then |
 //! |---|---|---|
@@ -55,8 +56,9 @@ impl<F: Fs> Shares<F> {
         }
     }
 
-    /// `name` became ready. When this comes back its gate is shut, or its data is the one everybody knows.
-    pub(crate) async fn became_ready(&self, name: &str) {
+    /// `name` runs, ready or late, and connections may go through to it as soon as this comes back: its gate is shut then, or
+    /// its data is the one everybody knows.
+    pub(crate) async fn started(&self, name: &str) {
         let Some(here) = crate::read(&self.0.here).get(name).cloned() else {
             return;
         };
