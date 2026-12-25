@@ -22,7 +22,7 @@ async fn a_supervised_module_is_granted_every_listener_it_declares() {
         "doze-module-echo-supervised{}",
         std::env::consts::EXE_SUFFIX
     ));
-    std::fs::copy(env!("CARGO_BIN_EXE_doze-module-echo"), &supervised).unwrap();
+    copy_program(env!("CARGO_BIN_EXE_doze-module-echo"), &supervised);
     let (main, side) = (free_port(), free_port());
     let hcl = format!(
         "module echo \"s\" {{\n  version = \"2\"\n  port = {main}\n  settings = {{\n    side = \"{side}\"\n  }}\n}}\n"

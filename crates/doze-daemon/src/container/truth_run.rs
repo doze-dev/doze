@@ -357,7 +357,7 @@ pub(super) async fn apply(
 }
 
 fn sleep_there(socket: &Path, name: &str) -> Result<(), String> {
-    super::run::sleep_it(socket, name, super::STOP_GRACE_SECS)
+    super::run::sleep_it(socket, name)
 }
 
 /// Once the stack has done `asked` to `block`: the engine is looked at, told what it must still be (the container

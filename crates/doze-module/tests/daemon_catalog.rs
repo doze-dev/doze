@@ -254,7 +254,7 @@ async fn two_majors_no_build_serves_both_run_on_two_builds() {
         "doze-module-echo-v1{}",
         std::env::consts::EXE_SUFFIX
     ));
-    std::fs::copy(env!("CARGO_BIN_EXE_doze-module-echo"), &v1).unwrap();
+    copy_program(env!("CARGO_BIN_EXE_doze-module-echo"), &v1);
     let (p1, p2) = (free_port(), free_port());
     let hcl = format!(
         "module echo \"old\" {{\n  version = \"1\"\n  port = {p1}\n}}\n\nmodule echo \"new\" {{\n  version = \"2\"\n  port = {p2}\n}}\n"

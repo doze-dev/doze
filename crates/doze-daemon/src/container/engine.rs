@@ -93,7 +93,7 @@ pub fn ensure(
 pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
     let _ = c.call(Op::ContainerStop {
         container: id.clone(),
-        grace_secs: Some(super::STOP_GRACE_SECS),
+        grace_secs: None,
     });
     c.call(Op::ContainerRemove {
         container: id,
@@ -141,7 +141,7 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
     }
     match c.call(Op::ContainerStop {
         container: name.to_owned(),
-        grace_secs: Some(super::STOP_GRACE_SECS),
+        grace_secs: None,
     }) {
         Ok(_) => Ok(()),
         Err(f) if matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => Ok(()),

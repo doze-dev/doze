@@ -122,8 +122,10 @@ pub async fn after_verb(
 /// The word the daemon runs a container's process with: `<this program> __container …`.
 pub const ARG: &str = run::ARG;
 
-/// How long a container is given to stop when its process is asked to (Docker's default).
-pub const STOP_GRACE_SECS: u32 = 10;
+/// How long `doze __container` is waited for once it is asked to stop. How long the container itself gets is its own
+/// (its image's, or ten seconds), kept by the engine, which kills it when that is over: this is only the end of the
+/// wait for an engine that does not answer, and so the most a plan may ask for (`doze_engine::exec::MAX_STOP_GRACE`).
+const STOP_WAIT_MS: u32 = 120_000;
 
 /// How long the engine may say nothing to one request of a reset. It answers each when it is done, so this is more than
 /// a container's stop, or the removal of a large volume in a VM that had to wake, takes; one that never answers must not
@@ -299,15 +301,14 @@ impl ContainerPlanner {
         let process = Process {
             name: self.want.block.clone(),
             program: self.program.to_string_lossy().into_owned(),
-            args: run::args(&self.socket, &self.want.container, STOP_GRACE_SECS),
+            args: run::args(&self.socket, &self.want.container),
             env: Default::default(),
             dir: None,
             after: Vec::new(),
             ready: self.ready_check(p),
             hooks: Vec::new(),
             stop: Some(StopHow::Terminate),
-            // The container's own grace, and a little for the engine to answer.
-            stop_grace_ms: Some((STOP_GRACE_SECS + 5) * 1000),
+            stop_grace_ms: Some(STOP_WAIT_MS),
             notify: false,
         };
         Planned {
