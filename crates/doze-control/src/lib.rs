@@ -54,7 +54,7 @@ pub use types::frame::{
     Response, UncheckedView,
 };
 pub use types::instance::{
-    ClientView, HeldByView, HolderView, InstanceView, ProcView, StatView, TaskView,
+    ClientView, HeldByView, HolderView, InsideView, InstanceView, ProcView, StatView, TaskView,
 };
 pub use types::journal::{Cause, Event};
 pub use types::ops::{

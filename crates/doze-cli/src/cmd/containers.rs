@@ -13,8 +13,8 @@ use crate::stack::READ_TIMEOUT;
 use crate::view::View;
 use doze_containers_cli::args::Containers;
 use doze_containers_cli::{
-    Agreed, Code, Container, Globals, Invocation, Io, Problem, SharedAct, SharedContainer,
-    StackAsker, StackRefused, StackVerb, Teller, Terminals, here, stack_of,
+    Agreed, ClientInside, ClientRan, Code, Container, Globals, Invocation, Io, Problem, SharedAct,
+    SharedContainer, StackAsker, StackRefused, StackVerb, Teller, Terminals, here, stack_of,
 };
 use doze_names::setup::{Plan, Shell};
 use std::collections::BTreeSet;
@@ -316,6 +316,41 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, c: &Containers) -> Done {
     };
     let code = doze_containers_cli::run(c, &globals, &Invocation::doze(), &mut io(ctx, &machine));
     Done::ok(View::Exited(code))
+}
+
+/// Runs a database's own client in its container, on this terminal. `found` is told which program, before it has the
+/// terminal.
+pub(crate) fn client_inside(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    what: &ClientInside<'_>,
+    found: &mut dyn FnMut(&mut Io<'_>, &str),
+) -> Result<ClientRan, Diagnostic> {
+    let machine = Machine {
+        host: ctx.host,
+        home: Some(ctx.home.clone()),
+        prompt: machine::prompt(ctx),
+    };
+    let globals = Globals {
+        yes: mode.yes,
+        quiet: mode.quiet,
+        no_color: mode.no_color,
+    };
+    let mut io = io(ctx, &machine);
+    doze_containers_cli::client_inside(what, &globals, &Invocation::doze(), &mut io, found)
+        .map_err(diagnostic_of)
+}
+
+/// The library's problem as a doze diagnostic, with its exit code.
+fn diagnostic_of(p: Problem) -> Diagnostic {
+    let id = ids::Id {
+        code: p.code.id,
+        exit: crate::exit::Exit::Child(p.code.exit),
+    };
+    let mut d = Diagnostic::new(id, p.message);
+    d.notes = p.notes;
+    d.fix = p.fix;
+    d
 }
 
 #[cfg(test)]

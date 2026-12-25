@@ -105,8 +105,12 @@ app "api" {
 - **`doze env`** gives it as the block's name in capitals and `_URL`: `DB_URL`, `APP_CACHE_URL` for `app-cache`.
 - **`doze connect db`** runs the client known for the scheme (`doze_runspec::known`), signed in with the URL's user,
   password and path: psql for `postgres` and `postgresql`, mysql for `mysql` and `mariadb`, redis-cli for `redis`,
-  valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). It must be
-  installed here. Of the query it is given what says how to sign in: `authSource` for mongosh
+  valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). A client
+  installed here is used. With none here, a container's is run in the container itself: its image most often has the
+  client in the version that fits. It then dials 127.0.0.1 and the container's own `port`, and one line says that it is
+  the container's own. A shared container is no different. `doze connect db < file.sql` works both ways. When the image
+  has no client either, the message says what to install, and how to get a shell in the container. A sleeping container
+  is woken for it, and stays awake until the client has ended. Of the query it is given what says how to sign in: `authSource` for mongosh
   (`mongodb://root:pw@$HOST:$PORT/shop?authSource=admin` is the official image's root user), `sslmode` and `options` for
   psql. Any other option of the query, and mysql's, redis-cli's and valkey-cli's, is not passed on: the client runs
   without it, while every other reader has the `url` whole. For any other scheme it says the address, and that it knows no client.

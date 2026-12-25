@@ -3,6 +3,7 @@
 
 mod carry;
 mod clean;
+mod client;
 mod default;
 mod docker;
 mod doctor;
@@ -60,6 +61,8 @@ pub(crate) struct Run<'a, 'b> {
     pub inv: &'a Invocation,
 }
 
+/// A client program run in its container (`crate::client_inside`).
+pub(crate) use client::client_inside;
 /// Docker's side of this machine and what `default` would do (`crate::docker_side`).
 pub(crate) use docker::side as docker_side;
 pub(crate) use docker::spots as docker_spots;

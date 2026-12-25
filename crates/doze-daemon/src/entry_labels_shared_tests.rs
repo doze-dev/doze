@@ -26,11 +26,12 @@ fn both(names: bool, body: &str, address: &str) -> [InstanceView; 2] {
         })
         .unwrap();
         let i = cfg.instance("db").unwrap();
-        let l = if shared {
+        let mut l = if shared {
             shared_label(i, &cat, address)
         } else {
             own_label(i, &cat, address)
         };
+        crate::own_url::from_inside(&mut l, i, &cfg.stack());
         let registry = doze_names::Peek::default();
         declared("db", Some(&l), names.then_some(&registry))
     })
@@ -66,10 +67,34 @@ async fn it_is_shown_as_a_container_of_the_stacks_own() {
         assert_eq!(shared.address, address);
         assert!(names || shared.localhost == address);
         shared.localhost.clone_from(&own.localhost);
+        // Which container its client is found in is its own.
+        let theirs = shared.connect.as_mut().and_then(|c| c.inside.as_mut());
+        let ours = own.connect.as_ref().and_then(|c| c.inside.as_ref());
+        if let (Some(theirs), Some(ours)) = (theirs, ours) {
+            assert_eq!(theirs.container, "shared.postgres-18");
+            assert!(ours.container.ends_with("-db"), "{}", ours.container);
+            theirs.container.clone_from(&ours.container);
+        }
         assert_eq!(shared, own, "{names} {body}");
     }
     let [_, db] = both(true, postgres, "db.shared.doze:5432");
     assert_eq!(db.url, "postgres://postgres:pw@db.shared.doze:5432/shop");
     assert_eq!(db.env["DB_URL"], db.url);
     assert_eq!(db.connect.unwrap().program, "psql");
+}
+
+/// The client in the container dials the port the container listens on, not the one people reach it at, with the same
+/// sign-in; its password is in a variable there too.
+#[tokio::test]
+async fn a_client_in_the_container_dials_the_containers_own_port() {
+    let moved = "  image = \"postgres:18\"\n  port = 5432\n  host_port = 6000\n  url = \"postgres://shop:s3cret@$HOST:$PORT/shop\"";
+    for v in both(true, moved, "db.shop.doze:6000") {
+        let c = v.connect.unwrap();
+        assert_eq!(c.args[..4], ["-h", "db.shop.doze", "-p", "6000"]);
+        let inside = c.inside.unwrap();
+        let args = ["-h", "127.0.0.1", "-p", "5432", "-U", "shop", "-d", "shop"];
+        assert_eq!(inside.args, args);
+        assert_eq!(inside.env["PGPASSWORD"], "s3cret");
+        assert_eq!(inside.env, c.env);
+    }
 }

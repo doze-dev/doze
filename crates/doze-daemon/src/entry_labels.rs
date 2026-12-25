@@ -17,13 +17,15 @@ pub(super) fn labels(
     grants: &BTreeMap<String, Grant>,
     uses: &crate::share::Uses,
 ) -> BTreeMap<String, Labels> {
+    let stack = cfg.stack();
     cfg.instances
         .iter()
         .map(|i| {
-            let l = match uses.get(&i.name) {
+            let mut l = match uses.get(&i.name) {
                 Some(share) => shared_label(i, cat, share.address()),
                 None => label(i, cat, grants.get(&i.name)),
             };
+            crate::own_url::from_inside(&mut l, i, &stack);
             (i.name.clone(), l)
         })
         .collect()

@@ -17,6 +17,7 @@
 //! so.
 
 pub mod args;
+mod client;
 #[cfg(unix)]
 mod cmd;
 mod out;
@@ -32,6 +33,7 @@ mod table;
 #[cfg(unix)]
 pub mod terminal;
 
+pub use client::{ClientInside, ClientRan, client_inside};
 pub use doze_containers_view::{Invocation, Problem, problem::Code};
 pub use standalone::{command, main};
 use std::io::{self, Write};
