@@ -1,0 +1,24 @@
+# `doze containers rm -v` deletes a shared container that no project uses with its data: afterwards it is gone from the list,
+# so it has a daemon of its own here.
+@ unix
+@ shared shared-owner
+@ now 2026-12-04T09:00:00Z
+
+$ doze containers rm -v analytics -y
+exit 0
+stdout:
+|   ✓ analytics is deleted · a project that asks for it again gets a new, empty one
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers rm",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "doze containers prints the doze/v2 contract, not the --json (doze/v1) envelope",
+|     "exit": 2,
+|     "id": "DZ0103",
+|     "fix": "use -o json"
+|   }
+| }

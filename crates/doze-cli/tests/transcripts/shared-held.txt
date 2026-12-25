@@ -13,7 +13,7 @@ stdout:
 | Apps
 |   ●   api    app           awake    127.0.0.1:8080                 -       40M   -
 | Containers
-|   ✗   db     postgres:18   failed   postgres-18.shared.doze:5432   -       -     -     its log says why
+|   ✗   db     postgres:18   failed   postgres-18.shared.doze:5432   -       -     -     not available
 | 
 | 1 awake · 40M resident · connect to any endpoint to wake it
 json exit 0
