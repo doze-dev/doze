@@ -223,6 +223,6 @@ pub(crate) fn not_agreed(
 /// What doze itself notes there of a volume is no one's data, and goes unsaid with the volume.
 pub(crate) fn folder_held(data: &Path) -> Option<ResetItemView> {
     let mut all = std::fs::read_dir(data).ok()?.filter_map(Result::ok);
-    let held = all.any(|f| f.file_name() != crate::container::first_start::FILE);
+    let held = all.any(|f| !crate::container::first_start::is_note(&f.file_name()));
     held.then(|| ResetItemView::new("folder", &data.to_string_lossy()))
 }

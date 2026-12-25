@@ -10,7 +10,7 @@ use doze_containers_proto::control::{
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_runspec::HostPort;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -62,45 +62,46 @@ fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
 }
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
-/// again (its volumes are kept). The image is pulled only when it is missing. `first` notes what a volume made here is
-/// first filled with, and `made` holds the volumes made here.
+/// again (its volumes are kept, the unnamed ones too). The image is pulled only when it is missing. `first` notes what a
+/// volume made here is first filled with, and `noted` what became of its volumes.
 pub fn ensure(
     socket: &Path,
     want: &Want,
     first: &FirstStart,
-    made: &Mutex<BTreeSet<String>>,
+    noted: &Mutex<super::Volumes>,
 ) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
-    if let Some(v) = inspect(&mut c, &want.container)? {
-        if v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()) {
-            return Ok(Prepared {
-                private_port: published(&v),
-                id: v.id,
-            });
-        }
-        let _ = c.call(Op::ContainerStop {
-            container: v.id.clone(),
-            grace_secs: Some(super::STOP_GRACE_SECS),
+    super::create::refused(&mut c, noted)?;
+    let old = inspect(&mut c, &want.container)?;
+    if let Some(v) = &old
+        && v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
+    {
+        super::kept::forget(first.folder())?;
+        return Ok(Prepared {
+            private_port: published(v),
+            id: v.id.clone(),
         });
-        c.call(Op::ContainerRemove {
-            container: v.id,
-            force: true,
-            volumes: false,
-        })
-        .map_err(|f| said("removing the container made from an older block", &f))?;
     }
     if !has_image(&mut c, &want.image)? {
         pull(&mut c, &want.image)?;
     }
-    let private = match want.port {
-        Some(_) => Some(free_port()?),
-        None => None,
-    };
-    let v = super::create::create(&mut c, want, private, first, made)?;
-    Ok(Prepared {
-        id: v.id,
-        private_port: private,
+    let (id, private_port) = super::create::create(&mut c, want, old, first, noted)?;
+    Ok(Prepared { id, private_port })
+}
+
+/// The container `id`, made from an older block, stopped and removed; its volumes stay.
+pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
+    let _ = c.call(Op::ContainerStop {
+        container: id.clone(),
+        grace_secs: Some(super::STOP_GRACE_SECS),
+    });
+    c.call(Op::ContainerRemove {
+        container: id,
+        force: true,
+        volumes: false,
     })
+    .map(drop)
+    .map_err(|f| said("removing the container made from an older block", &f))
 }
 
 /// The container named `name`, if there is one.
@@ -282,7 +283,7 @@ pub fn data_of(
 /// A port on 127.0.0.1 nothing holds now, from the engine's own ports (`doze_engine::ports::free_port`): below the
 /// ephemeral range, and never one this daemon handed out already. A port from `bind(0)` is one the system hands out
 /// again by itself, to the next outgoing connection, in the gap before the container engine binds it.
-fn free_port() -> Result<u16, String> {
+pub(super) fn free_port() -> Result<u16, String> {
     doze_engine::ports::free_port().map_err(|e| format!("a free port: {e}"))
 }
 
