@@ -118,9 +118,15 @@ impl FakeEngine {
         let (hello, script) = parse(script)?;
         std::fs::create_dir_all(run)?;
         let lock_file = File::create(run.join(crate::dirs::DAEMON_LOCK))?;
-        lock_file
-            .try_lock()
-            .map_err(|_| bad("another engine holds this run directory".to_owned()))?;
+        // One that has just gone may hold it a moment longer: a program another test starts has a copy of every open file
+        // until it runs.
+        let since = std::time::Instant::now();
+        while lock_file.try_lock().is_err() {
+            if since.elapsed() > std::time::Duration::from_secs(2) {
+                return Err(bad("another engine holds this run directory".to_owned()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let socket = run.join(crate::dirs::CONTROL_SOCKET);
         let _ = std::fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket)?;

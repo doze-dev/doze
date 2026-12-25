@@ -16,6 +16,7 @@ use doze_containers_client::control::{
 use doze_containers_client::{ErrorCode, Fault};
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
+use doze_containers_view::shared::SharedAct;
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
 
@@ -137,6 +138,9 @@ pub(crate) fn start(x: &mut Run<'_, '_>, n: &Names) -> Outcome {
     if n.names.is_empty() {
         return Err(verbs::engine_verb("start", "", x.inv));
     }
+    if let Some(done) = super::shared::named(x, SharedAct::On, &n.names) {
+        return done;
+    }
     let place = Place::of(x.io);
     let mut each = Each::new();
     for name in &n.names {
@@ -189,6 +193,9 @@ fn named<'a>(verb: &str, s: &'a StopArgs, inv: &Invocation) -> Result<&'a [Strin
 /// `stop NAME…`: a container a doze stack owns is turned off by its stack's daemon, and said so.
 pub(crate) fn stop(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let names = named("stop", s, x.inv)?;
+    if let Some(done) = super::shared::named(x, SharedAct::Off, names) {
+        return done;
+    }
     let place = Place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();
@@ -202,6 +209,9 @@ pub(crate) fn stop(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
 /// `restart NAME…`: stopped, then started.
 pub(crate) fn restart(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
     let names = named("restart", s, x.inv)?;
+    if let Some(done) = super::shared::named(x, SharedAct::Restart, names) {
+        return done;
+    }
     let place = Place::of(x.io);
     let mut each = Each::new();
     for name in names {
@@ -221,6 +231,14 @@ pub(crate) fn restart(x: &mut Run<'_, '_>, s: &StopArgs) -> Outcome {
 
 /// `rm NAME…`.
 pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
+    let act = if r.volumes {
+        SharedAct::Delete
+    } else {
+        SharedAct::Remove
+    };
+    if let Some(done) = super::shared::named(x, act, &r.names) {
+        return done;
+    }
     let place = Place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let mut each = Each::new();

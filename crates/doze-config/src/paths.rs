@@ -120,17 +120,13 @@ fn sanitize_slug(s: &str) -> String {
     }
 }
 
-/// Go's `resolveHome`: `home`, else the machine's doze home ([`Host::doze_home`]); and the data folder under it. The
-/// machine's is kept beside it, for the shared stack.
+/// Go's `resolveHome`: `home`, else the machine's doze home ([`Host::doze_home`]); and the data folder under it.
 pub fn resolve_home(cfg: &mut Config, host: &dyn Host) -> Result<(), String> {
-    let machine = host.doze_home();
     if cfg.home.is_empty() {
-        cfg.home = path_string(machine.as_deref().ok_or_else(|| {
+        cfg.home = path_string(&host.doze_home().ok_or_else(|| {
             "resolving home dir for default doze home: $HOME is not defined".to_owned()
         })?);
     }
-    // With no home of the machine's to be had, the stack's own is the only one there is.
-    cfg.machine_home = machine.map_or_else(|| cfg.home.clone(), |m| path_string(&m));
     if cfg.data_dir.is_empty() {
         cfg.data_dir = path_string(&clean(
             &Path::new(&cfg.home)
@@ -142,14 +138,6 @@ pub fn resolve_home(cfg: &mut Config, host: &dyn Host) -> Result<(), String> {
 }
 
 impl Config {
-    /// The shared stack's folder: in the machine's doze home, never in a stack's own `home`, as there is one shared
-    /// stack for each machine. The messages, `doze … --shared`, the name only it may have and whoever asks it for a
-    /// container all mean this folder.
-    #[must_use]
-    pub fn shared_dir(&self) -> std::path::PathBuf {
-        doze_projects::shared::dir(Path::new(&self.machine_home))
-    }
-
     /// Where a block keeps its data: `<data_dir>/clusters/<name>`.
     pub fn cluster_dir(&self, name: &str) -> String {
         path_string(&clean(

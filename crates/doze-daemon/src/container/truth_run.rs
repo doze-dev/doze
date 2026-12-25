@@ -14,8 +14,8 @@
 //! by a process this one cannot hear from without a kernel watch (`unsafe` here), so the look stays, and the phase is
 //! never the last one heard while it runs.
 
-use super::ContainerPlanner;
 use super::truth::{self, Asked, Fix, Heard, Seen};
+use super::{ContainerPlanner, Containers};
 use doze_containers_proto::control::EventKind;
 use doze_engine::State;
 use doze_engine::events::Cause;
@@ -31,34 +31,79 @@ const REDIAL: Duration = Duration::from_secs(1);
 /// The longest wait between looks while the engine does not run.
 const REDIAL_MAX: Duration = Duration::from_secs(30);
 
-/// Follows the engine for every container of `all` while the daemon runs. `None` when the stack has none.
-pub fn follow(
-    engine: &doze_engine::Engine,
-    all: &[Arc<ContainerPlanner>],
-) -> Option<tokio::task::JoinHandle<()>> {
-    let socket = all.first()?.socket.clone();
-    let planners: BTreeMap<String, Arc<ContainerPlanner>> = all
-        .iter()
-        .map(|p| (p.want.container.clone(), p.clone()))
-        .collect();
-    let names: BTreeSet<String> = planners.keys().cloned().collect();
-    let (tx, rx) = unbounded_channel::<String>();
-    let (told, heard) = (engine.clone(), all.to_vec());
-    std::thread::Builder::new()
-        .name("engine-truth".into())
-        .stack_size(256 * 1024)
-        .spawn(move || watch(&socket, &names, &tx, |seen| hear_all(&told, &heard, seen)))
-        .ok()?;
-    let engine = engine.clone();
-    Some(tokio::spawn(settle_all(engine, planners, rx)))
+/// Follows the engine for every container of `all` while the daemon runs, one added meanwhile too. The thread starts
+/// with the first of them: a stack without one has none.
+pub fn follow(engine: &doze_engine::Engine, all: &Containers) -> tokio::task::JoinHandle<()> {
+    let (engine, all) = (engine.clone(), all.clone());
+    tokio::spawn(async move {
+        all.any().await;
+        let changes = all.changes();
+        let Some(socket) = all.now().first().map(|p| p.socket.clone()) else {
+            return;
+        };
+        // Before the thread looks at them all: what is added from here on is looked at here.
+        let looked = socket.clone();
+        let added = Added {
+            looked_at: names(&all),
+            changes,
+            engine_runs: Box::new(move || doze_containers_client::daemon_runs(&looked)),
+        };
+        let (tx, rx) = unbounded_channel::<String>();
+        let (told, heard) = (engine.clone(), all.clone());
+        let watching = std::thread::Builder::new()
+            .name("engine-truth".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                watch(&socket, &heard, &tx, |seen| {
+                    hear_all(&told, &heard.now(), seen);
+                });
+            });
+        if let Err(e) = watching {
+            crate::say::say(format_args!("following the containers engine: {e}"));
+            return;
+        }
+        settle_all(engine, all, rx, added).await;
+    })
+}
+
+fn names(all: &Containers) -> BTreeSet<String> {
+    let all = all.now();
+    all.iter().map(|p| p.want.container.clone()).collect()
+}
+
+/// The containers added while the thread follows its connection, which has looked at the others already.
+pub(super) struct Added {
+    pub(super) looked_at: BTreeSet<String>,
+    pub(super) changes: tokio::sync::watch::Receiver<Arc<Vec<Arc<ContainerPlanner>>>>,
+    /// Whether there is an engine to ask: a look starts one where launchd holds its socket.
+    pub(super) engine_runs: Box<dyn Fn() -> bool + Send>,
+}
+
+impl Added {
+    /// Comes back once some are added: their names in the engine. Never when the list is gone.
+    async fn next(&mut self) -> Vec<String> {
+        loop {
+            if self.changes.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            let all = self.changes.borrow_and_update().clone();
+            let now: BTreeSet<String> = all.iter().map(|p| p.want.container.clone()).collect();
+            let new: Vec<String> = now.difference(&self.looked_at).cloned().collect();
+            self.looked_at = now;
+            if !new.is_empty() {
+                return new;
+            }
+        }
+    }
 }
 
 /// Settles each container `rx` names, until nobody names one any more. They are looked at here, in turn, and brought
 /// together each on a task of its own: an adoption lasts until its container is ready, and the others do not wait for it.
 pub(super) async fn settle_all(
     engine: doze_engine::Engine,
-    planners: BTreeMap<String, Arc<ContainerPlanner>>,
+    all: Containers,
     mut rx: UnboundedReceiver<String>,
+    mut added: Added,
 ) {
     let mut bringing = Bringing::default();
     loop {
@@ -72,9 +117,20 @@ pub(super) async fn settle_all(
                 while let Ok(n) = rx.try_recv() {
                     due.insert(n);
                 }
-                for p in due.iter().filter_map(|n| planners.get(n)) {
-                    hear(&engine, p).await;
-                    bringing.begin(&engine, p);
+                for p in due.iter().filter_map(|n| all.named(n)) {
+                    hear(&engine, &p).await;
+                    bringing.begin(&engine, &p);
+                }
+            }
+            new = added.next() => {
+                let runs = (added.engine_runs)();
+                for p in new.iter().filter_map(|n| all.named(n)) {
+                    if runs {
+                        hear(&engine, &p).await;
+                        bringing.begin(&engine, &p);
+                    } else if p.heard(lost_seen(false)) {
+                        engine.nudge();
+                    }
                 }
             }
             Some(over) = bringing.tasks.join_next_with_id() => {
@@ -117,19 +173,14 @@ impl Bringing {
 /// Dials, follows, and dials again after a wait that grows while the engine does not run, until the task is gone.
 /// `lost` is told what every container is while no connection follows them: asleep with no engine running, unknown
 /// with one running.
-fn watch(
-    socket: &Path,
-    names: &BTreeSet<String>,
-    tx: &UnboundedSender<String>,
-    lost: impl Fn(Seen),
-) {
+fn watch(socket: &Path, all: &Containers, tx: &UnboundedSender<String>, lost: impl Fn(Seen)) {
     let mut wait = REDIAL;
     loop {
         if tx.is_closed() {
             return;
         }
         let runs = doze_containers_client::daemon_runs(socket);
-        if runs && follow_once(socket, names, tx) {
+        if runs && follow_once(socket, all, tx) {
             wait = REDIAL;
         }
         lost(lost_seen(
@@ -162,21 +213,17 @@ fn hear_all(engine: &doze_engine::Engine, all: &[Arc<ContainerPlanner>], seen: S
 }
 
 /// One connection's life: every container looked at once, then each one an event names. `false`: it did not connect.
-pub(super) fn follow_once(
-    socket: &Path,
-    names: &BTreeSet<String>,
-    tx: &UnboundedSender<String>,
-) -> bool {
+pub(super) fn follow_once(socket: &Path, all: &Containers, tx: &UnboundedSender<String>) -> bool {
     let Ok(mut c) = super::engine::connect(socket) else {
         return false;
     };
-    for n in names {
-        if tx.send(n.clone()).is_err() {
+    for n in names(all) {
+        if tx.send(n).is_err() {
             return true;
         }
     }
     let _ = c.events(None, |e| match e.kind {
-        EventKind::Container(v) if names.contains(&v.name) => tx.send(v.name.clone()).is_ok(),
+        EventKind::Container(v) if all.named(&v.name).is_some() => tx.send(v.name.clone()).is_ok(),
         _ => !tx.is_closed(),
     });
     true

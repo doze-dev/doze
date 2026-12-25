@@ -14,8 +14,10 @@ use crate::cmd::verbs::Looked;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
+use crate::shared;
 use crate::stack;
 use crate::view::View;
+use doze_containers_cli::SharedAct;
 use doze_control::{Error, Request};
 use doze_display::Reset;
 use std::fmt::Write as _;
@@ -27,6 +29,7 @@ pub(crate) type Target = (String, Option<Reset>);
 pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
     let names = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &names)?;
+    shared::not_for_one(&looked.snap.instances, &names, SharedAct::Reset)?;
     let targets = targets(&looked, &names)?;
     if a.dry.dry_run {
         let plan = dry::reset(&looked.snap, &targets);
@@ -173,13 +176,12 @@ fn each(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, mut r: Report, targets: &[T
                 });
             }
         };
-        let line = did.as_ref().map_or_else(
-            || "reset — its data is gone; the next wake provisions it fresh".to_owned(),
-            |d| d.done(home.as_deref()),
-        );
-        r.ok(ctx.out, name, "reset", &line, Duration::ZERO);
-        if did.is_some() {
-            r.detail(&line);
+        match did {
+            Some(did) => r.reset(ctx.out, name, &did, &did.done(home.as_deref())),
+            None => {
+                let line = "reset — its data is gone; the next wake provisions it fresh";
+                r.ok(ctx.out, name, "reset", line, Duration::ZERO);
+            }
         }
     }
     Ok(Done::ok(View::Verbs(r)))

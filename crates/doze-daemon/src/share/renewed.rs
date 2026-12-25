@@ -1,0 +1,206 @@
+//! What a project does when the data in a shared container is new: it was reset, or its volumes were made again. An app that
+//! is awake would go on against an empty database, and nothing would run its tasks. The daemon that runs the container
+//! lets no connection through until every project has done this:
+//!
+//! 1. stop everything of its own that uses it (killed when it does not end in its grace);
+//! 2. say so (`share.quiet`), naming the data it stopped for;
+//! 3. wake what was awake. That start asks for the container first, so it waits until the others have said so too, and it
+//!    runs the tasks before the apps, as their data is new.
+//!
+//! What cannot be stopped is said, tried again, and never called quiet.
+
+use super::hidden::{Hidden, apart};
+use super::moved::Waiting;
+use super::users::stop_users;
+use super::using::Share;
+use crate::Daemon;
+use doze_control::InstanceView;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::watch;
+
+/// How often what could not be stopped is tried again.
+const AGAIN: Duration = Duration::from_secs(2);
+
+/// Which data everything of this stack that runs was started with; `None` until its first start.
+#[derive(Debug)]
+pub(super) struct Known(watch::Sender<Option<String>>);
+
+/// The data that is in the container, as the daemon that runs it last said, and whether that waits for this project.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct News {
+    data: String,
+    waits: bool,
+}
+
+impl Known {
+    pub(super) fn new() -> Known {
+        Known(watch::Sender::new(None))
+    }
+
+    /// Whether a start may go on with `data`. Not while something runs that was started with other data, which has to be
+    /// stopped first.
+    pub(super) fn admits(&self, data: &str) -> bool {
+        let mut admits = true;
+        self.0.send_if_modified(|known| match known {
+            None => {
+                *known = Some(data.to_owned());
+                true
+            }
+            Some(known) => {
+                admits = known == data;
+                false
+            }
+        });
+        admits
+    }
+
+    /// Told each time it is other data.
+    pub(super) fn changes(&self) -> watch::Receiver<Option<String>> {
+        self.0.subscribe()
+    }
+
+    fn is(&self, data: &str) -> bool {
+        self.0.borrow().as_deref() == Some(data)
+    }
+
+    fn unknown(&self) -> bool {
+        self.0.borrow().is_none()
+    }
+
+    fn set(&self, data: &str) {
+        self.0.send_replace(Some(data.to_owned()));
+    }
+}
+
+/// Hands on what the daemon that runs the containers says of the ones this project uses.
+pub(super) fn hear<'a>(shares: impl Iterator<Item = &'a Arc<Share>>, said: &[InstanceView]) {
+    for share in shares {
+        let Some(v) = said.iter().find(|v| v.name == share.name()) else {
+            continue;
+        };
+        let news = News {
+            data: v.data.clone(),
+            waits: v.waits_for.contains(share.project()),
+        };
+        if !news.data.is_empty() {
+            share
+                .news
+                // Said again for as long as it is waited for: what this project answered may not have arrived.
+                .send_if_modified(|n| (news.waits || *n != news).then(|| *n = news).is_some());
+        }
+    }
+}
+
+/// One shared container: every block of doze.hcl that names it.
+type One = Vec<Arc<Share>>;
+
+/// The blocks by the container they name.
+pub(super) fn by_name<'a>(shares: impl Iterator<Item = &'a Arc<Share>>) -> Vec<One> {
+    let mut all: BTreeMap<&str, One> = BTreeMap::new();
+    for share in shares {
+        all.entry(share.name()).or_default().push(share.clone());
+    }
+    all.into_values().collect()
+}
+
+/// Does what is new for the container `one`, for as long as this stack's daemon runs.
+pub(super) async fn keep_up(d: Daemon, one: One, waiting: Arc<Waiting>) {
+    let Some(first) = one.first() else { return };
+    let mut news = first.news.subscribe();
+    let mut said = String::new();
+    while news.changed().await.is_ok() {
+        loop {
+            let now = news.borrow_and_update().clone();
+            match renew(&d, &one, first, &waiting, &now).await {
+                Ok(()) => break,
+                Err(why) if why == said => {}
+                Err(why) => {
+                    super::hidden::say(&why);
+                    said = why;
+                }
+            }
+            tokio::time::sleep(AGAIN).await;
+        }
+    }
+}
+
+/// The project is waited for as a whole, so it is quiet once the users of every block of `one` are; `first` is any of them.
+async fn renew(
+    d: &Daemon,
+    one: &One,
+    first: &Share,
+    waiting: &Waiting,
+    now: &News,
+) -> Result<(), String> {
+    let other = |s: &&Arc<Share>| !s.known.is(&now.data) && !s.known.unknown();
+    let renewed: Vec<_> = one.iter().filter(other).collect();
+    let mut again = Vec::new();
+    for share in &renewed {
+        let (stopped, failed) = match stop_users(d, share.block()).await {
+            Ok(stopped) => (stopped, None),
+            Err((stopped, why)) => (stopped, Some(why)),
+        };
+        again.extend(stopped.iter().cloned());
+        waiting.keep(share.block(), stopped);
+        if let Some(why) = failed {
+            return Err(format!(
+                "the data in the shared {} is new, but {why}, so it still waits for this project",
+                first.name()
+            ));
+        }
+    }
+    if !renewed.is_empty() {
+        let who = match again.as_slice() {
+            [] => String::new(),
+            all => format!(": {} is started again, tasks first", all.join(", ")),
+        };
+        super::hidden::say(&format!(
+            "the data in the shared {} is new{who}",
+            first.name()
+        ));
+    }
+    for share in one {
+        share.known.set(&now.data);
+    }
+    if now.waits || !renewed.is_empty() {
+        quiet(&first.hidden, first, &now.data).await?;
+    }
+    for share in renewed {
+        waiting.wake(d, share.block());
+    }
+    Ok(())
+}
+
+/// Says that nothing of this project from before `data` runs. When the daemon it is said to is gone, the next one asks.
+async fn quiet(hidden: &Hidden, share: &Share, data: &str) -> Result<(), String> {
+    let (hidden, project) = (hidden.clone(), share.project().clone());
+    let (name, data) = (share.name().to_owned(), data.to_owned());
+    apart(move || match hidden.there() {
+        Err(_) => Ok(()),
+        Ok(c) => match c.share_quiet(project, &name, &data) {
+            Err(e) if !super::hidden::gone(&e) && !super::hidden::leaving(&e) => Err(format!(
+                "the shared {name} was not told that this project is stopped: {e}"
+            )),
+            _ => Ok(()),
+        },
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_goes_on_with_the_data_that_what_runs_has() {
+        let known = Known::new();
+        assert!(known.admits("one"), "nothing ran before");
+        assert!(known.admits("one"));
+        assert!(!known.admits("two"), "what runs has the old one");
+        known.set("two");
+        assert!(known.admits("two"));
+        assert!(!known.admits("one"), "an answer from before");
+    }
+}

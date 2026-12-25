@@ -164,8 +164,8 @@ fn a_record_of_a_shared_container_is_not_taken_for_a_copy() {
         clusters: d.join("projects/shared-1/clusters"),
     };
     p.write_mark("db").unwrap();
-    p.write(&p.record("shared-db"), "db", &owed(&p)).unwrap();
-    assert!(p.owing("db", Some("shared-db")).may_finish());
+    p.write(&p.record("shared.db"), "db", &owed(&p)).unwrap();
+    assert!(p.owing("db", Some("shared.db")).may_finish());
     let _ = std::fs::remove_dir_all(&d);
 }
 

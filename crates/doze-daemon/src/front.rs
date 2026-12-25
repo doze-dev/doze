@@ -6,12 +6,14 @@
 //! PostgreSQL's first packets and terminates TLS) is handed the connection instead, and wakes it and counts it through
 //! the host's callbacks.
 
+use crate::door::{Door, Entered};
+use crate::gate::Gates;
 use crate::names::{BindError, Zone};
 use doze_bind::{Bound, Decl, Plan};
 use doze_engine::{Cause, Engine};
 use doze_module_host::{BoxFuture, Running};
 use doze_module_proto::msg::console::WireAccept;
-use doze_module_proto::msg::instance::Address;
+use doze_module_proto::msg::instance::{Address, Transport};
 use doze_module_proto::network::MAIN;
 use doze_names::Lease;
 use std::collections::BTreeMap;
@@ -32,8 +34,9 @@ pub struct Fronted {
     /// doze.hcl fixes a 127.0.0.1 port for it: an app's or a service's `port` (`localhost:3000`, from habit), a
     /// container's `host_port`. With an address of its own it is then also on 127.0.0.1 at that port, when nothing
     /// else has it. A container without `host_port` is reached by its name only: a stack never takes a 127.0.0.1 port
-    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md).
-    pub localhost: bool,
+    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md). A
+    /// shared container's is the port that projects were told while there were no names.
+    pub localhost: Option<u16>,
     /// Its own domains (`dev.acme.com`), and the certificate the person brought for them.
     pub domains: Vec<String>,
     pub cert: String,
@@ -84,6 +87,10 @@ impl std::fmt::Debug for Front {
 }
 
 pub(crate) struct Shared {
+    /// Every connection comes in through it.
+    pub(crate) door: Door,
+    /// And then through its instance's, if it has one.
+    pub(crate) gates: Gates,
     pub(crate) engine: Engine,
     pub(crate) targets: OnceLock<Arc<dyn Targets>>,
 }
@@ -135,6 +142,8 @@ impl Front {
     pub fn new(engine: &Engine, zone: Arc<Zone>) -> Front {
         Front {
             shared: Arc::new(Shared {
+                door: Door::default(),
+                gates: Gates::default(),
                 engine: engine.clone(),
                 targets: OnceLock::new(),
             }),
@@ -168,6 +177,16 @@ impl Front {
     /// Where the daemon answers what a connection needs (module listeners, hand-offs). Once.
     pub fn set_targets(&self, t: Arc<dyn Targets>) {
         let _ = self.shared.targets.set(t);
+    }
+
+    /// What every connection comes in through.
+    pub fn door(&self) -> &Door {
+        &self.shared.door
+    }
+
+    /// Whether connections go through, by instance.
+    pub fn gates(&self) -> &Gates {
+        &self.shared.gates
     }
 
     /// The zone the listeners are in.
@@ -209,17 +228,13 @@ impl Front {
             .filter(|a| a.ip() == std::net::IpAddr::from(doze_bind::LOOPBACK))
             .map_or_else(String::new, |a| a.to_string());
         if f.app
-            && f.localhost
-            && self.zone.addressing() == doze_bind::Addressing::Own
-            && let Some(main) = inst.listeners.get(MAIN)
+            && let Some(port) = f.localhost
+            && let local = SocketAddr::from((doze_bind::LOOPBACK, port))
+            && localhost != local.to_string()
         {
-            let local = SocketAddr::from((doze_bind::LOOPBACK, main.public.port()));
-            match std::net::TcpListener::bind(local).and_then(|l| {
-                l.set_nonblocking(true)?;
-                TcpListener::from_std(l)
-            }) {
-                Ok(t) => {
-                    tasks.push(self.accept(&f.name, MAIN, t));
+            match self.on_loopback(&f.name, transport_of(&f.decl), local) {
+                Ok(also) => {
+                    tasks.extend(also);
                     localhost = local.to_string();
                 }
                 Err(_) => {
@@ -243,6 +258,51 @@ impl Front {
             ports,
         };
         crate::lock(&self.open).insert(f.name.clone(), opened);
+    }
+
+    /// Clients of `name`'s main listener taken at `local` too.
+    fn on_loopback(
+        &self,
+        name: &str,
+        carries: Transport,
+        local: SocketAddr,
+    ) -> std::io::Result<Vec<JoinHandle<()>>> {
+        let tcp = match carries.tcp() {
+            true => Some(std::net::TcpListener::bind(local)?),
+            false => None,
+        };
+        let udp = match carries.udp() {
+            true => Some(std::net::UdpSocket::bind(local)?),
+            false => None,
+        };
+        let mut tasks = Vec::new();
+        if let Some(l) = &tcp {
+            tasks.push(self.accept(name, MAIN, tokio_listener(l)?));
+        }
+        if let Some(s) = &udp {
+            match crate::front_udp::serve(&self.shared, name, MAIN, s) {
+                Ok(t) => tasks.push(t),
+                Err(e) => {
+                    tasks.iter().for_each(JoinHandle::abort);
+                    return Err(e);
+                }
+            }
+        }
+        Ok(tasks)
+    }
+
+    /// From now on `name`, which has an address of its own, is on 127.0.0.1 at `port` too.
+    pub(crate) fn beside(&self, name: &str, carries: Transport, port: u16) -> std::io::Result<()> {
+        let local = SocketAddr::from((doze_bind::LOOPBACK, port));
+        let also = self.on_loopback(name, carries, local)?;
+        let mut open = crate::lock(&self.open);
+        let Some(o) = open.get_mut(name) else {
+            also.iter().for_each(JoinHandle::abort);
+            return Err(std::io::ErrorKind::NotFound.into());
+        };
+        o.tasks.extend(also);
+        o.localhost = local.to_string();
+        Ok(())
     }
 
     fn accept(&self, name: &str, listener: &str, l: TcpListener) -> JoinHandle<()> {
@@ -345,6 +405,12 @@ impl Front {
     }
 }
 
+/// What the main listener carries.
+fn transport_of(d: &Decl) -> Transport {
+    let main = d.listeners.iter().find(|l| l.name == MAIN);
+    main.map(|l| l.transport).unwrap_or_default()
+}
+
 /// A tokio listener on a duplicate of `s` (the original stays with its lease and forwarding).
 fn tokio_listener(s: &std::net::TcpListener) -> std::io::Result<TcpListener> {
     let l = s.try_clone()?;
@@ -356,12 +422,17 @@ async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListe
     loop {
         match l.accept().await {
             Ok((conn, peer)) => {
+                // Counted before anything else is done, so no connection is ever between the two.
+                let Some(inside) = shared.door.enter() else {
+                    tokio::spawn(hang_up(conn));
+                    continue;
+                };
                 tokio::spawn(connection(
                     shared.clone(),
                     name.clone(),
                     listener.clone(),
-                    conn,
-                    peer,
+                    (conn, peer),
+                    inside,
                 ));
             }
             Err(err) => {
@@ -376,9 +447,12 @@ async fn connection(
     shared: Arc<Shared>,
     name: String,
     listener: String,
-    conn: TcpStream,
-    peer: SocketAddr,
+    (conn, peer): (TcpStream, SocketAddr),
+    _inside: Entered,
 ) {
+    let Some(mut pass) = shared.gates.arrive(&name) else {
+        return hang_up(conn).await;
+    };
     let targets = shared.targets.get().cloned();
     if listener == MAIN
         && let Some(t) = &targets
@@ -423,7 +497,14 @@ async fn connection(
             }
         }
     };
-    splice(&shared.engine, &name, conn, &backend).await;
+    if !pass.good() {
+        return hang_up(conn).await;
+    }
+    tokio::select! {
+        biased;
+        () = pass.ended() => {}
+        () = splice(&shared.engine, &name, conn, &backend) => {}
+    }
 }
 
 /// How long, and for how much, a client is listened to after it is told there is nothing here.

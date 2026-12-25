@@ -30,10 +30,7 @@ pub struct Mode {
     pub no_color: bool,
     pub yes: bool,
     pub timeout: Duration,
-    /// Which config: `-c`'s path, or with `--shared` the shared stack's folder.
     pub config: Option<PathBuf>,
-    /// `--shared` named it, not `-c`.
-    pub shared: bool,
     /// `--var name=value`, the last of a name winning (as Go's map).
     pub vars: std::collections::BTreeMap<String, String>,
 }
@@ -50,7 +47,6 @@ impl Mode {
             yes: false,
             timeout: Duration::from_secs(300),
             config: None,
-            shared: false,
             vars: std::collections::BTreeMap::new(),
         }
     }
@@ -66,8 +62,7 @@ impl Mode {
             no_color: g.no_color,
             yes: g.yes || ctx.var("DOZE_YES").as_deref() == Some("1"),
             timeout: g.timeout,
-            config: crate::shared::config_of(g, &ctx.home)?,
-            shared: g.shared,
+            config: g.config.clone(),
             vars: g.vars.iter().cloned().collect(),
         };
         if g.json && g.quiet {
@@ -91,11 +86,6 @@ impl Mode {
             );
         }
         Ok(mode)
-    }
-
-    /// The flag that named [`Mode::config`], as a refusal of it says.
-    pub(crate) fn config_flag(&self) -> &'static str {
-        if self.shared { "--shared" } else { "-c" }
     }
 
     pub(crate) fn out(&self) -> Paint {

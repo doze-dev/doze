@@ -1,0 +1,90 @@
+//! What a client knows of its request when the daemon goes away: never begun, or perhaps done.
+#![cfg(unix)]
+#![allow(clippy::unwrap_used)]
+
+use doze_control::{Client, Error, Frame, Hello, Op, PROTO_VERSION, Request, codec, fault};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+
+/// The first of what `daemon` does with a client whose hello it has read, and what the client's requests came to.
+fn asked(
+    tag: &str,
+    daemon: impl FnOnce(&mut UnixStream, &mut BufReader<UnixStream>) + Send + 'static,
+    client: impl FnOnce(Client),
+) {
+    let at = std::env::temp_dir().join(format!("dzc-{tag}-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&at);
+    let listener = UnixListener::bind(&at).unwrap();
+    let served = std::thread::spawn(move || {
+        let (mut w, _) = listener.accept().unwrap();
+        let mut r = BufReader::new(w.try_clone().unwrap());
+        r.read_line(&mut String::new()).unwrap();
+        daemon(&mut w, &mut r);
+    });
+    client(Client::socket(&at));
+    served.join().unwrap();
+    let _ = std::fs::remove_file(&at);
+}
+
+fn say(w: &mut UnixStream, f: &Frame) {
+    w.write_all(&codec::encode(f).unwrap()).unwrap();
+}
+
+fn hello() -> Frame {
+    Frame {
+        hello: Some(Hello {
+            proto: PROTO_VERSION,
+            ..Hello::default()
+        }),
+        ..Frame::default()
+    }
+}
+
+fn reset() -> Request {
+    Request::on(Op::Reset, "db")
+}
+
+#[test]
+fn a_daemon_that_says_it_leaves_never_began_what_it_did_not_answer() {
+    let daemon = |w: &mut UnixStream, r: &mut BufReader<UnixStream>| {
+        say(w, &hello());
+        r.read_line(&mut String::new()).unwrap();
+        say(w, &Frame::leaving("it ends"));
+    };
+    asked("left", daemon, |c| {
+        let c = c.dial().unwrap();
+        // One that waits for its answer, and one that is asked after.
+        for _ in 0..2 {
+            let e = c.call(reset()).unwrap_err();
+            assert_eq!(e.code(), Some(fault::LEAVING));
+            assert!(e.not_begun() && e.to_string() == "it ends");
+        }
+    });
+}
+
+#[test]
+fn a_daemon_that_leaves_before_its_hello_says_so() {
+    let daemon = |w: &mut UnixStream, _: &mut BufReader<UnixStream>| {
+        say(w, &Frame::leaving("it ends"));
+    };
+    asked("early", daemon, |c| {
+        assert!(c.dial().unwrap_err().not_begun());
+    });
+}
+
+/// Killed, it says nothing: a request it may have taken may be done, and one asked after that is not.
+#[test]
+fn a_connection_that_is_cut_tells_what_was_sent_from_what_was_not() {
+    let daemon = |w: &mut UnixStream, r: &mut BufReader<UnixStream>| {
+        say(w, &hello());
+        r.read_line(&mut String::new()).unwrap();
+    };
+    asked("cut", daemon, |c| {
+        let c = c.dial().unwrap();
+        let e = c.call(reset()).unwrap_err();
+        assert!(matches!(e, Error::Closed(_)) && !e.not_begun(), "{e:?}");
+        let e = c.call(reset()).unwrap_err();
+        assert!(matches!(e, Error::NotSent(_)) && e.not_begun(), "{e:?}");
+        assert!(e.is_unreachable());
+    });
+}

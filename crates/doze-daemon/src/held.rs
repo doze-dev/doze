@@ -173,6 +173,26 @@ pub(crate) fn holder(
     })
 }
 
+/// Who listens on 127.0.0.1 at `port` now, in words: an instance of `d`, another stack's, or a process (blocking).
+pub(crate) fn who(d: &crate::Daemon, port: u16) -> Option<String> {
+    let own = d
+        .inner
+        .live
+        .as_ref()
+        .and_then(|l| l.front().on_localhost(port));
+    who_else(port, own.as_deref(), &d.engine().stack().name)
+}
+
+/// [`who`] with no daemon at hand: `own` is what `stack` itself has there.
+pub(crate) fn who_else(port: u16, own: Option<&str>, stack: &str) -> Option<String> {
+    let pid = own.is_none().then(|| listener(port)).flatten();
+    let others = match (&pid, doze_os::home::doze_home()) {
+        (Some(_), Ok(home)) => stacks(&home),
+        _ => Vec::new(),
+    };
+    holder(port, own, stack, pid.as_ref(), &others).map(|h| words(&h))
+}
+
 /// Who holds a port, in words (doze-display's one way to say it).
 pub(crate) fn words(h: &HeldByView) -> String {
     h.words().who()

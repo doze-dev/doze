@@ -82,8 +82,11 @@ fn a_named_volume_goes_only_when_its_labels_say_this_block_made_it() {
         (labels("shop", "db"), None),
         // Made before volumes said their block: the stack's, and no other block names it.
         (json!({STACK_LABEL: "shop"}), None),
-        (json!({}), Some("not made by doze")),
-        (json!({BLOCK_LABEL: "db"}), Some("not made by doze")),
+        (json!({}), Some("it does not say that doze made it")),
+        (
+            json!({BLOCK_LABEL: "db"}),
+            Some("it does not say that doze made it"),
+        ),
         (labels("market", "db"), Some("the stack market made it")),
         (labels("shop", "search"), Some("made for search")),
     ];
@@ -272,7 +275,7 @@ fn a_record_made_under_another_stack_name_is_judged_by_that_name() {
 
     // Not made by db under any name the record knows: a name in the record is no proof.
     for (labels, why) in [
-        (json!({}), "not made by doze"),
+        (json!({}), "it does not say that doze made it"),
         (labels("market", "db"), "the stack market made it"),
         (labels("shop", "search"), "made for search"),
     ] {

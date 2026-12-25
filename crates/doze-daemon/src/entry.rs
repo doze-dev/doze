@@ -16,7 +16,7 @@ use crate::{Daemon, Labels, StackInfo};
 use doze_config::Kind;
 use doze_engine::modules::Pinned;
 use doze_fetch::child::ChildDownloads;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -52,6 +52,9 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     if args.iter().any(|a| a == LINT_ARG) {
         return crate::lint::main(&rt, &config, version);
     }
+    if load::is_host(&config) {
+        doze_names::use_the_machines();
+    }
     doze_engine::warnings::install();
     running::raise_open_files();
     let ran = rt.block_on(run(&config, build));
@@ -76,7 +79,7 @@ pub struct Assembled {
     pub engine: doze_engine::Engine,
     pub labels: BTreeMap<String, Labels>,
     /// Module instances whose module says doze does not sit in front of them.
-    pub supervised: std::collections::BTreeSet<String>,
+    pub supervised: BTreeSet<String>,
     /// Each module instance, for its data, console and client.
     pub modules: Modules,
     /// The instances doze sits in front of.
@@ -86,7 +89,9 @@ pub struct Assembled {
     /// Client TLS for modules that take their own connections (the `tls` block).
     pub tls: Option<crate::tls::WireTls>,
     /// The stack's containers, made ready at `up` ([`crate::container::prepare_all`]).
-    pub containers: Vec<Arc<crate::container::ContainerPlanner>>,
+    pub containers: crate::container::Containers,
+    /// The shared containers this stack uses, and the daemon that runs them.
+    pub(crate) uses: (crate::share::Hidden, crate::share::Uses),
     bound: BTreeMap<String, doze_bind::Bound>,
 }
 
@@ -117,18 +122,9 @@ pub async fn assemble(
 ) -> Result<Assembled, String> {
     let (path, version) = (config.to_string_lossy().into_owned(), version.to_owned());
     let placed = tokio::task::spawn_blocking(move || {
-        let cfg = load(&path, &version, catalog.as_ref(), env)?;
-        let supervised: std::collections::BTreeSet<String> = cfg
-            .instances
-            .iter()
-            .filter(|i| i.kind() == Kind::Module)
-            .filter(|i| {
-                catalog
-                    .manifest_for(&i.ty, &i.version)
-                    .is_some_and(|m| m.supervised)
-            })
-            .map(|i| i.name.clone())
-            .collect();
+        let joins = crate::share::Joins::new(&env, this_doze()?, &version)?;
+        let cfg = load(&path, &version, catalog.as_ref(), env, &joins)?;
+        let supervised = supervised_of(&cfg, &catalog);
         let zone = Arc::new(Zone::for_config(&cfg)?);
         let tls = crate::tls::for_config(&cfg)?;
         let run_dir = Path::new(&cfg.data_dir).join("run");
@@ -141,15 +137,19 @@ pub async fn assemble(
             .collect();
         let (grants, bound, unreachable) = bind_all(&zone, &fronted, &run_dir)?;
         zone.record_domains(&app_domains(&cfg));
-        let mut labels = labels(&cfg, catalog.as_ref(), &as_bound(&grants, &bound));
+        let stack = stack(&cfg, &catalog, &grants, &joins);
+        let uses = (joins.hidden().clone(), joins.uses());
+        let placed = as_bound(&grants, &bound);
+        let mut labels = labels(&cfg, catalog.as_ref(), &placed, &uses.1);
         for (name, b) in &bound {
             if let Some(l) = labels.get_mut(name) {
                 bound_labels(l, b.instances.get(name), &zone, name);
             }
         }
-        let stack = stack(&cfg, &catalog, &grants);
         let unbound = (bound, unreachable);
-        Ok::<_, String>((cfg, labels, stack, supervised, fronted, zone, tls, unbound))
+        Ok::<_, String>((
+            cfg, labels, stack, supervised, fronted, zone, tls, unbound, uses,
+        ))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -162,6 +162,7 @@ pub async fn assemble(
         zone,
         tls,
         (bound, unreachable),
+        uses,
     ) = placed;
     let engine = doze_engine::Engine::new(stack).map_err(|e| e.to_string())?;
     for (name, why) in &unreachable {
@@ -179,8 +180,20 @@ pub async fn assemble(
         zone,
         tls,
         containers,
+        uses,
         bound,
     })
+}
+
+/// The module instances that restart what they run themselves.
+fn supervised_of(cfg: &doze_config::Config, catalog: &Catalog) -> BTreeSet<String> {
+    let modules = cfg.instances.iter().filter(|i| i.kind() == Kind::Module);
+    let supervised = modules.filter(|i| {
+        catalog
+            .manifest_for(&i.ty, &i.version)
+            .is_some_and(|m| m.supervised)
+    });
+    supervised.map(|i| i.name.clone()).collect()
 }
 
 /// What each fronted instance is granted, the listeners bound, and the instances none of whose listeners could be
@@ -289,19 +302,28 @@ fn say_line(line: String) {
     crate::say::say(format_args!("{line}"));
 }
 
+/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why), and says so.
+async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) {
+    let why = tokio::select! {
+        asked = stop.next() => asked.map_or_else(|e| format!(" ({e})"), |()| " (asked to)".into()),
+        () = daemon.left() => String::new(),
+    };
+    crate::say::say(format_args!("stopping{why}"));
+}
+
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     // The stop handlers first: once the socket or the pid file exists, a stop must be a graceful one, not the
     // default SIGTERM that ends the process mid-way (embed.rs on macOS: stopped by the signal, not after it).
     let mut stop = doze_os::signal::install().map_err(|e| format!("catching stop signals: {e}"))?;
     // Before the catalog starts a single module: a second daemon for this stack says so and nothing else runs.
-    let (run, _alone) = no_daemon_yet(config, &build.version)?;
+    let (run, _alone, told) = no_daemon_yet(config, &build.version)?;
     #[cfg(debug_assertions)]
     slow_start::slow_start_for_tests().await;
     let catalog = Arc::new(catalog(config)?);
     let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
     // Before the front opens and anything can start: what a daemon of this stack that was killed left running.
     running::stop_leftovers(&assembled.engine).await;
-    let resets = running::finish_resets(&assembled.engine, &assembled.containers).await;
+    let resets = running::finish_resets(&assembled.engine, &assembled.containers.now()).await;
     let front = Arc::new(assembled.open_front());
     let Assembled {
         cfg,
@@ -311,6 +333,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         zone,
         tls,
         containers,
+        uses: (hidden, uses),
         ..
     } = assembled;
     let settling = running::start_containers(&engine, &containers);
@@ -334,43 +357,47 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let daemon = Daemon::new(engine.clone(), labels, info)
         .with_modules(instances)
         .with_containers(containers.clone())
-        .with_live(live);
+        .with_uses(uses)
+        .with_live(live)
+        .sharing_if(&cfg, crate::entry::this_program());
     crate::resets_owed::hold(&daemon, resets);
     daemon.answer_front_of(&front, tls, cfg.stack());
+    crate::share::bring_all(&daemon).await;
     let (meters, owned) = running::watch(&daemon);
+    let shared = crate::share::watch(&daemon, hidden, told);
+    let (stack, socket) = (cfg.stack(), run.socket());
     let serving = daemon
         .serve()
-        .map_err(|e| format!("serving {}: {e}", run.socket().display()))?;
+        .map_err(|e| format!("serving {}: {e}", socket.display()))?;
     ctl::write_pid(&run).map_err(|e| format!("writing the pid file: {e}"))?;
-    crate::say::say(format_args!(
-        "serving {} on {}",
-        cfg.stack(),
-        run.socket().display()
-    ));
-    let asked = stop.next().await;
-    crate::say::say(format_args!(
-        "stopping ({})",
-        asked.map_or_else(|e| e.to_string(), |()| "asked to".into())
-    ));
+    crate::say::say(format_args!("serving {stack} on {}", socket.display()));
+    until_asked(&mut stop, &daemon).await;
+    daemon.closes();
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.
     zone.park();
     modules.abort();
     meters.abort();
-    drop(background);
+    drop((background, shared));
     running::shut_down(&engine, stop).await;
     running::settle_containers(settling, &containers, &daemon, owned).await;
+    daemon.last_words().await;
     front.close();
     zone.close().await;
     let _ = std::fs::remove_file(run.pid_file());
     Ok(())
 }
 
+/// This very program, which runs itself for what is done beside it.
+pub(crate) fn this_doze() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| format!("this program's path: {e}"))
+}
+
 /// The catalog for the stack at `config`: module builds through a `__fetch` child of this very program, the lock
 /// beside doze.hcl, and the lock's engine pins in front of the downloads modules ask for.
 pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
-    let program = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;
+    let program = this_doze()?;
     let fetch = ChildDownloads {
         program,
         args: Vec::new(),
@@ -452,10 +479,13 @@ fn name_holder(held: &std::fs::File) -> std::io::Result<()> {
 
 /// The stack's run folder, made, when no daemon serves it yet: the data folder comes from doze.hcl read without its
 /// modules (the shape pass), so nothing starts before this answers.
-pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::File), String> {
+pub(crate) fn no_daemon_yet(
+    config: &Path,
+    version: &str,
+) -> Result<(RunDir, std::fs::File, crate::share::Told), String> {
     let path = config.to_string_lossy();
     let shape = with_options(version, &doze_config::NoModules, BTreeMap::new(), |o| {
-        doze_config::load_shape(&path, o)
+        load::read(&path, o, true)
     })?;
     load::adopt_legacy(&shape);
     let run = RunDir::of(Path::new(&shape.data_dir));
@@ -466,6 +496,15 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
     // The holder says who it is, in the lock itself: whoever finds the lock held reads there which process is the
     // daemon, from its first moment (before any pid file), and needs no clock to tell it from another process.
     name_holder(&held).map_err(|e| format!("writing the daemon lock: {e}"))?;
+    // Whoever starts it: data is not left behind in another place unless a person said yes to it.
+    let moves = crate::places::moves(&run, &shape);
+    if let Some(why) = crate::places::refusal(&moves) {
+        return Err(format!("{why}. Run doze up, which asks"));
+    }
+    crate::places::accept(&run, &shape)
+        .map_err(|e| format!("writing down where the stack's data is: {e}"))?;
+    let told = crate::share::Told::of(&run, &shape)
+        .map_err(|e| format!("writing down which shared containers the stack uses: {e}"))?;
     // This daemon's alone now: what it starts with is recorded for `doze sync` (a failure only loses that).
     if let Err(e) = ctl::write_record(&run, &shape) {
         crate::say::say(format_args!(
@@ -478,7 +517,7 @@ pub fn no_daemon_yet(config: &Path, version: &str) -> Result<(RunDir, std::fs::F
             "could not record the module pins it starts with: {e}"
         ));
     }
-    Ok((run, held))
+    Ok((run, held, told))
 }
 
 fn refuse_if_running(run: &RunDir) -> Result<(), String> {
@@ -493,7 +532,7 @@ fn refuse_if_running(run: &RunDir) -> Result<(), String> {
 
 #[path = "entry_load.rs"]
 mod load;
-pub(crate) use load::{load, parse_block, with_options};
+pub(crate) use load::{host_has_names, load, parse_block, with_options};
 
 #[cfg(debug_assertions)]
 #[path = "entry_slow_start.rs"]
@@ -507,7 +546,7 @@ pub(crate) use running::leftovers_said;
 
 #[path = "entry_stack.rs"]
 mod stacked;
-use stacked::stack;
+use stacked::{stack, this_program};
 
 #[path = "entry_labels.rs"]
 mod labels;
@@ -515,7 +554,9 @@ use labels::labels;
 // Only the container tests use it, and they run on Unix alone (container/mod.rs).
 #[cfg(all(test, unix))]
 pub(crate) use labels::speaks_http;
-pub(crate) use labels::{at_ports, bound_ports, console_of, fronted_one, label, serves_http};
+pub(crate) use labels::{
+    at_ports, bound_ports, console_of, fronted_one, label, serves_http, shared_label,
+};
 
 #[cfg(test)]
 mod tests {

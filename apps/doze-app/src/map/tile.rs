@@ -71,10 +71,9 @@ impl MapView {
             Filter::All => true,
             Filter::Lane => c.role == Role::Lane,
             Filter::Modules => c.role == Role::Shared && c.kind == Kind::Module,
-            // Brought in by you: a service, a container block, or a shared container.
+            // Brought in by you: a service, or a container block.
             Filter::Services => {
-                c.role == Role::Shared
-                    && matches!(c.kind, Kind::Service | Kind::Container | Kind::Use)
+                c.role == Role::Shared && matches!(c.kind, Kind::Service | Kind::Container)
             }
             Filter::Trouble => self.rows.get(&c.name).is_some_and(|r| r.trouble),
         }

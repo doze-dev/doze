@@ -16,6 +16,7 @@ use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{ContainerPhase, ContainerView, Op};
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::problem::{Problem, codes};
+use doze_containers_view::shared::SharedAct;
 use doze_containers_view::stack::{self, Routed, StackVerb};
 use doze_containers_view::verbs::{self, Did};
 use doze_containers_view::{Invocation, Line};
@@ -77,6 +78,9 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
     }
     if s.force {
         return Err(verbs::sleep_force_named(x.inv));
+    }
+    if let Some(done) = super::shared::named(x, SharedAct::Sleep, &s.names) {
+        return done;
     }
     let place = Place::of(x.io);
     let mut conn = Conn::open(x, &place)?;

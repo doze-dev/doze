@@ -18,6 +18,9 @@ use std::time::Duration;
 pub struct Wiring<'a> {
     /// The planner of a module instance (the module pool).
     pub planner: &'a dyn Fn(&Instance) -> Arc<dyn Planner>,
+    /// What asks for a block that stands for something another daemon runs; `None`: there is nothing to ask, and
+    /// nothing waits for it.
+    pub outside: &'a dyn Fn(&Instance) -> Option<Arc<dyn doze_engine::outside::Outside>>,
     /// doze's own variables for everything it runs (see [`ca_env`]).
     pub extra_env: BTreeMap<String, String>,
     /// What fetches a service's `download`; without it a block with one cannot start, and says why.
@@ -52,14 +55,24 @@ pub fn ca_env(root: &Path, bundle: Option<&Path>) -> BTreeMap<String, String> {
 
 /// The engine's stack for `cfg`.
 pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
-    // A `use` is another stack's container: there is nothing here for this engine to run, or to wait for.
-    let kept: Vec<&Instance> = cfg
+    // What another daemon runs is asked for before each start of what needs it, and there is nothing here to run.
+    let (used, kept): (Vec<&Instance>, Vec<&Instance>) = cfg
         .instances
         .iter()
-        .filter(|i| i.enabled && i.kind() != Kind::Use)
+        .filter(|i| i.enabled)
+        .partition(|i| i.shared().is_some());
+    let mut services: Vec<Service> = used
+        .iter()
+        .filter_map(|i| Some(Service::outside(&i.name, (w.outside)(i)?)))
         .collect();
-    let names: BTreeSet<&str> = kept.iter().map(|i| i.name.as_str()).collect();
-    let services = kept.iter().map(|i| service(i, w, &names)).collect();
+    let mut names: BTreeSet<&str> = kept.iter().map(|i| i.name.as_str()).collect();
+    names.extend(
+        services
+            .iter()
+            .filter_map(|s| cfg.instance(&s.name))
+            .map(|i| i.name.as_str()),
+    );
+    services.extend(kept.iter().map(|i| service(i, w, &names)));
     let config_name = Path::new(&cfg.path).file_name().map_or_else(
         || "doze.hcl".to_owned(),
         |n| n.to_string_lossy().into_owned(),

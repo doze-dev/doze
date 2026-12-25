@@ -17,7 +17,7 @@ use doze_projects::StackKey;
 use std::time::Duration;
 
 /// How long a read (status, logs) waits for the daemon's answer.
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// This project's stack.
 #[derive(Debug, Clone)]

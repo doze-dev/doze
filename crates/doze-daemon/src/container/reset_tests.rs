@@ -20,8 +20,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const HELLO: &str = r#"{"hello": {"proto": 1, "version": "0.1.3"}}"#;
-pub(super) const OURS: &str = "5ea7000000000000000000000000000000000000000000000000000000000000";
+pub(crate) const HELLO: &str = r#"{"hello": {"proto": 1, "version": "0.1.3"}}"#;
+pub(crate) const OURS: &str = "5ea7000000000000000000000000000000000000000000000000000000000000";
 pub(super) const OTHER: &str = "07be000000000000000000000000000000000000000000000000000000000000";
 pub(super) const DRAWN: &str = "a11a000000000000000000000000000000000000000000000000000000000000";
 pub(super) const DB: &str = r#"
@@ -115,11 +115,11 @@ pub(super) fn daemon_in(
         StackInfo::default(),
         dir.join("admin.sock"),
     )
-    .with_containers(vec![p.clone()]);
+    .with_containers(crate::container::Containers::new(vec![p.clone()]));
     (d, e, p)
 }
 
-pub(super) fn volume(name: &str, labels: Value, used_by: &[&str]) -> Value {
+pub(crate) fn volume(name: &str, labels: Value, used_by: &[&str]) -> Value {
     json!({"name": name, "bytes": 0, "used_by": used_by, "anonymous": name == DRAWN, "labels": labels})
 }
 
@@ -138,23 +138,23 @@ pub(super) fn made(id: &str, name: &str, labels: &Value) -> Value {
         "created_ms": 1, "request": {"labels": labels}, "sleep": {"rule": "never"}}}})
 }
 
-pub(super) fn on(op: &str, frame: &Value) -> String {
+pub(crate) fn on(op: &str, frame: &Value) -> String {
     json!({"on": op, "frames": [frame]}).to_string()
 }
 
-pub(super) fn always(op: &str, frame: &Value) -> String {
+pub(crate) fn always(op: &str, frame: &Value) -> String {
     json!({"on": op, "repeat": true, "frames": [frame]}).to_string()
 }
 
-pub(super) fn volumes(all: &[Value]) -> Value {
+pub(crate) fn volumes(all: &[Value]) -> Value {
     json!({"ok": {"volumes": all}})
 }
 
-pub(super) fn done() -> Value {
+pub(crate) fn done() -> Value {
     json!({"ok": {"done": {}}})
 }
 
-pub(super) fn fault(code: &str, message: &str) -> Value {
+pub(crate) fn fault(code: &str, message: &str) -> Value {
     json!({"err": {"code": code, "message": message}})
 }
 
@@ -190,7 +190,7 @@ pub(super) fn willing(
 }
 
 /// The requests for `op` the engine was sent, in order.
-pub(super) fn asked(fake: &FakeEngine, op: &str) -> Vec<Value> {
+pub(crate) fn asked(fake: &FakeEngine, op: &str) -> Vec<Value> {
     fake.seen()
         .iter()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
@@ -199,7 +199,7 @@ pub(super) fn asked(fake: &FakeEngine, op: &str) -> Vec<Value> {
 }
 
 /// The volumes the engine was asked to remove, in order.
-pub(super) fn removed(fake: &FakeEngine) -> Vec<String> {
+pub(crate) fn removed(fake: &FakeEngine) -> Vec<String> {
     asked(fake, "volume.remove")
         .iter()
         .map(|v| v["name"].as_str().unwrap().to_owned())
@@ -388,8 +388,8 @@ async fn a_task_at_work_during_a_reset_is_stopped_before_the_database_and_runs_a
         .build()
         .unwrap();
     let sock = s.0.join("admin.sock");
-    let d =
-        Daemon::at(e.clone(), BTreeMap::new(), StackInfo::default(), sock).with_containers(vec![p]);
+    let d = Daemon::at(e.clone(), BTreeMap::new(), StackInfo::default(), sock)
+        .with_containers(crate::container::Containers::new(vec![p]));
     let running = {
         let e = e.clone();
         tokio::spawn(async move { e.wake("migrate", doze_engine::Cause::Connection).await })
@@ -946,6 +946,7 @@ async fn a_daemon_and_a_plan_without_one_run_the_same_tasks_again() {
             planner: &|_| p.clone(),
             extra_env: BTreeMap::new(),
             fetch: None,
+            outside: &|_| None,
         };
         Engine::new(doze_config::stack::to_stack(cfg, &wiring)).unwrap()
     };
@@ -955,7 +956,7 @@ async fn a_daemon_and_a_plan_without_one_run_the_same_tasks_again() {
     }
     let sock = s.0.join("admin.sock");
     let d = Daemon::at(e.clone(), BTreeMap::new(), StackInfo::default(), sock)
-        .with_containers(vec![p.clone()]);
+        .with_containers(crate::container::Containers::new(vec![p.clone()]));
     let socket = ContainerPlanner::new(&cfg, cfg.instance("db").unwrap(), "doze".into())
         .unwrap()
         .socket;

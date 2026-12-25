@@ -240,7 +240,7 @@ fn copy(mut from: impl Read, framed: bool) {
 }
 
 /// The first whole frame of `b`: its stream, its body, and how many bytes it took.
-fn frame(b: &[u8]) -> Option<(u8, &[u8], usize)> {
+pub(super) fn frame(b: &[u8]) -> Option<(u8, &[u8], usize)> {
     let head = b.get(..8)?;
     let len = u32::from_be_bytes([*head.get(4)?, *head.get(5)?, *head.get(6)?, *head.get(7)?]);
     let end = 8usize.checked_add(usize::try_from(len).ok()?)?;

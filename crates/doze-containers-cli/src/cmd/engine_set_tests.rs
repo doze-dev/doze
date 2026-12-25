@@ -7,11 +7,12 @@ pub(crate) struct Dir(pub PathBuf);
 
 impl Dir {
     pub(crate) fn new(name: &str) -> Dir {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos());
-        let dir =
-            std::env::temp_dir().join(format!("dzc-set-{name}-{}-{nanos}", std::process::id()));
+        // Counted, not told apart by the time: two tests can start within one tick of the clock.
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("dzc-set-{name}-{}-{n}", std::process::id()));
+        // What a killed run with this process id left.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Dir(dir)
     }

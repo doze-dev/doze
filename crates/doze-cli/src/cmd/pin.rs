@@ -45,6 +45,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Pin) -> Outcome {
     let want = Want::of(a);
     let names = stack::unique(&a.names);
     let looked = Looked::new(ctx, mode, &names)?;
+    crate::shared::no_pin(&looked.snap.instances, &names)?;
     if looked.starts() && want == Want::Off {
         // Nothing runs, so nothing is pinned (Go's answer; nothing is started for it).
         let mut r = Report::new(mode);

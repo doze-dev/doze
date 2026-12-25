@@ -84,6 +84,9 @@ fn wire_instance() -> wire::InstanceView {
         client: String::new(),
         connect: None,
         data_dir: "/data/api".into(),
+        used_by: Vec::new(),
+        data: String::new(),
+        waits_for: Vec::new(),
         last_error: "panic: boom".into(),
         tainted: true,
         declared: true,
@@ -106,6 +109,7 @@ fn wire_instance() -> wire::InstanceView {
             doc: "https://doze-dev.com/docs".into(),
         }],
         container: String::new(),
+        shared: "postgres-18".into(),
         held_by: Some(wire::HeldByView {
             address: "127.0.0.1:8080".into(),
             port: 8080,
@@ -115,6 +119,18 @@ fn wire_instance() -> wire::InstanceView {
             pid: 0,
             command: String::new(),
         }),
+    }
+}
+
+fn held_by() -> words::HeldBy {
+    words::HeldBy {
+        address: "127.0.0.1:8080".into(),
+        port: 8080,
+        own: false,
+        stack: "post".into(),
+        service: "mail".into(),
+        pid: 0,
+        command: String::new(),
     }
 }
 
@@ -169,15 +185,9 @@ fn an_instance_carries_every_field_the_words_read() {
         restart_count: 3,
         restart_max: 5,
         next_restart: Some(t(4)),
-        held_by: Some(words::HeldBy {
-            address: "127.0.0.1:8080".into(),
-            port: 8080,
-            own: false,
-            stack: "post".into(),
-            service: "mail".into(),
-            pid: 0,
-            command: String::new(),
-        }),
+        shared: Some("postgres-18".into()),
+        waits_for: Vec::new(),
+        held_by: Some(held_by()),
         checks: vec![words::Check {
             id: "partition_offline".into(),
             title: "2 partitions are offline".into(),

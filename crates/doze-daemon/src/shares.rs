@@ -1,25 +1,102 @@
-//! A stack's `use` blocks (its parts of the shared stack's containers) against what this doze can do for them. It
-//! cannot ask the shared stack yet, so a stack that has one is not started: its apps would be sent nowhere.
+//! Whether a stack can have the shared containers its doze.hcl asks for, as doze's daemon for them says. `doze up` asks before
+//! it stops the daemon that runs the stack now: the new one asks the same as it reads doze.hcl.
 //!
-//! The daemon refuses such a stack when it loads it; `doze up` asks [`refused`] first, before it stops the daemon that
-//! runs the stack now. Both say it in the words here.
+//! [`refusals`] changes nothing. [`change`] is for the settings of a container that other projects use too, once a person
+//! agreed to change it for all of them.
 
-use doze_config::{Config, Spec};
+use crate::share::{Hidden, asks, in_words};
+use doze_config::Config;
+use doze_control::{ShareAnswer, ShareAsk, ShareDiffers};
+use std::fmt;
+use std::path::{Path, PathBuf};
 
-/// What to do about a stack this doze does not start for a `use`.
-pub const FIX: &str = "take the block out, and declare a container of this stack's own";
-
-/// Why a stack that uses the shared container `container` is not started.
-#[must_use]
-pub fn why(container: &str) -> String {
-    format!("this doze cannot give a stack a part of the shared container {container:?} yet")
+/// Why a stack cannot have a shared container as its doze.hcl asks for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// Other projects use it with other settings.
+    Differs {
+        /// The block, as a person names it: `container "db"`.
+        block: String,
+        /// The shared container's name.
+        name: String,
+        /// Which projects, and which settings: never a value.
+        differs: ShareDiffers,
+    },
+    /// It cannot be had now.
+    NotAvailable { block: String, why: String },
 }
 
-/// Why `cfg` would not start for one of its `use` blocks, the first one, named; `None` when it has none.
+impl Refusal {
+    /// What to do about it; empty when the sentence says all there is.
+    #[must_use]
+    pub fn fix(&self) -> String {
+        match self {
+            Refusal::Differs { differs, .. } => in_words(differs).fix(),
+            Refusal::NotAvailable { .. } => String::new(),
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refusal::Differs {
+                block,
+                name,
+                differs,
+            } => write!(f, "{block}: {}", in_words(differs).sentence(name)),
+            Refusal::NotAvailable { block, why } => write!(f, "{block}: {why}"),
+        }
+    }
+}
+
+/// Why `cfg` (read without asking anybody) would not get its shared containers: one for each that it cannot have, none when
+/// it can have them all. It changes nothing, wakes no container and starts no daemon. `home` is the doze home; a project's
+/// own `home` has no part in it: there is one daemon for the shared containers of all of them.
 #[must_use]
-pub fn refused(cfg: &Config) -> Option<String> {
-    cfg.instances.iter().find_map(|i| match &i.spec {
-        Spec::Use(u) => Some(format!("{}: {}", i.title(), why(&u.container))),
-        _ => None,
-    })
+pub fn refusals(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Vec<Refusal> {
+    let hidden = Hidden::of(home, exe, version);
+    let asks = match asks(cfg) {
+        Ok(asks) => asks,
+        Err(why) => return vec![unasked(why)],
+    };
+    asks.into_iter()
+        .filter_map(|w| refusal(w.block, &w.ask, hidden.check(&w.ask, w.settings)))
+        .collect()
+}
+
+/// Asks for every shared container of `cfg` with its settings as they are now, for every project that uses it. Those before
+/// the one that is refused stay changed, so [`refusals`] is asked first.
+///
+/// # Errors
+/// One cannot be had.
+pub fn change(cfg: &Config, home: &Path, exe: PathBuf, version: &str) -> Result<(), Refusal> {
+    let hidden = Hidden::of(home, exe, version);
+    for mut w in asks(cfg).map_err(unasked)? {
+        w.ask.change = true;
+        if let Some(refused) = refusal(w.block, &w.ask, hidden.join(&w.ask)) {
+            return Err(refused);
+        }
+    }
+    Ok(())
+}
+
+/// Nothing could be asked.
+fn unasked(why: String) -> Refusal {
+    Refusal::NotAvailable {
+        block: "doze.hcl".into(),
+        why,
+    }
+}
+
+fn refusal(block: String, ask: &ShareAsk, answer: Result<ShareAnswer, String>) -> Option<Refusal> {
+    match answer {
+        Ok(ShareAnswer::Given(_)) => None,
+        Ok(ShareAnswer::Differs(differs, _)) => Some(Refusal::Differs {
+            block,
+            name: ask.name.clone(),
+            differs,
+        }),
+        Err(why) => Some(Refusal::NotAvailable { block, why }),
+    }
 }

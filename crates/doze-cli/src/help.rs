@@ -124,7 +124,7 @@ pub(crate) fn without_stack_flags(help: &str, typed: &str) -> String {
     if !typed.starts_with("doze containers") {
         return help.to_owned();
     }
-    let flags = ["--config <", "--shared", "--var <", "--json", "--timeout <"];
+    let flags = ["--config <", "--var <", "--json", "--timeout <"];
     let mut out = String::new();
     // A flag's entry is its own line and the deeper indented (or empty) lines that describe it.
     let mut dropping = None;
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn containers_help_lists_no_flag_of_a_stacks() {
-        let long = "Flags for every command:\n  -c, --config <path>\n          Path to doze.hcl\n\n      --shared\n          The shared stack\n\n      --json\n          One envelope\n\n  -q, --quiet\n          Nothing\n";
+        let long = "Flags for every command:\n  -c, --config <path>\n          Path to doze.hcl\n\n      --json\n          One envelope\n\n  -q, --quiet\n          Nothing\n";
         assert_eq!(
             without_stack_flags(long, "doze containers run"),
             "Flags for every command:\n  -q, --quiet\n          Nothing\n"

@@ -48,7 +48,7 @@ const KNOWN: &[(&str, &str, &str)] = &[
     (
         "multi",
         "ov-kind",
-        "the kinds an override changes, containers among them (differences.rs 18)",
+        "the kinds an override changes, containers among them (differences.rs 17)",
     ),
     ("multi-shape", "ov-kind", "the same, in the shape pass"),
 ];

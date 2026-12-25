@@ -86,6 +86,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &OneName) -> Outcome {
     };
     if before == Before::Restart {
         reread::judge(ctx, &stack)?;
+        crate::cmd::moving::refuse(&stack, &cfg)?;
     }
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(plan(&name, (&ty, &version), before))));

@@ -11,12 +11,24 @@
 //! takes up (`truth.rs`), and every sleep and off is checked in the engine afterwards.
 
 #[cfg(unix)]
+mod create;
+#[cfg(all(test, unix))]
+mod data_tests;
+#[cfg(unix)]
 pub mod engine;
 #[cfg(not(unix))]
 #[path = "engine_off.rs"]
 pub mod engine;
 pub mod first_start;
 pub mod for_modules;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod kept;
+#[cfg(all(test, unix))]
+mod kept_tests;
+mod list;
+#[cfg_attr(not(unix), allow(dead_code))]
+mod made_for;
+#[cfg_attr(not(unix), allow(dead_code))]
 mod namesake;
 #[cfg(all(test, unix))]
 mod namesake_start_tests;
@@ -44,7 +56,7 @@ mod reset_run;
 #[cfg(all(test, unix))]
 mod reset_steps_tests;
 #[cfg(all(test, unix))]
-mod reset_tests;
+pub(crate) mod reset_tests;
 #[cfg(all(test, unix))]
 mod reset_travel_tests;
 #[cfg(unix)]
@@ -74,6 +86,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
+pub use list::Containers;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
 pub use settle::{keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
@@ -84,9 +97,9 @@ pub use truth_run::{after_verb, align, follow as follow_engine};
 #[cfg(not(unix))]
 pub fn follow_engine(
     _engine: &doze_engine::Engine,
-    _all: &[Arc<ContainerPlanner>],
-) -> Option<tokio::task::JoinHandle<()>> {
-    None
+    _all: &Containers,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async {})
 }
 
 /// Where the containers engine's client does not build: nothing to align.
@@ -123,6 +136,24 @@ const STOP_WAIT_MS: u32 = 120_000;
 /// hold the name, and every later reset of it, for good.
 const SAYS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// What this daemon knows of the volumes a block names, by name.
+#[derive(Debug, Default)]
+pub struct Volumes {
+    /// Those it made: empty until the container runs (`reset::never_ran`).
+    made: BTreeSet<String>,
+    /// Those that were deleted while the container was made, and are there again without a word on whose they are
+    /// (`create.rs`).
+    nobodys: BTreeSet<String>,
+}
+
+#[cfg(unix)]
+impl Volumes {
+    fn nobodys(&mut self, name: &str) {
+        self.made.remove(name);
+        self.nobodys.insert(name.to_owned());
+    }
+}
+
 /// Plans a `container` block: makes it ready if `up` has not yet, then one `doze __container` process.
 #[derive(Debug, Clone)]
 pub struct ContainerPlanner {
@@ -143,8 +174,7 @@ pub struct ContainerPlanner {
     work: Arc<Mutex<()>>,
     /// What [`engine::ensure`] found or made, once it has. Held for a moment at a time.
     ready: Arc<Mutex<Option<engine::Prepared>>>,
-    /// The volumes this daemon made for it: empty until its container runs (`reset::never_ran`).
-    made: Arc<Mutex<BTreeSet<String>>>,
+    volumes: Arc<Mutex<Volumes>>,
     /// What its volumes were first filled with.
     first: first_start::FirstStart,
     /// What the engine has the container doing, as the daemon last heard it while following the engine (unknown when
@@ -170,7 +200,7 @@ impl ContainerPlanner {
             program,
             work: Arc::default(),
             ready: Arc::default(),
-            made: Arc::default(),
+            volumes: Arc::default(),
             first: first_start::FirstStart::of(cfg, &i.name),
             seen: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
@@ -186,6 +216,11 @@ impl ContainerPlanner {
     /// What it asks the engine for.
     pub fn want(&self) -> &Want {
         &self.want
+    }
+
+    /// Where the engine that has its container answers.
+    pub(crate) fn socket(&self) -> &std::path::Path {
+        &self.socket
     }
 
     /// What the engine has its container doing, as the daemon follows it.
@@ -210,14 +245,17 @@ impl ContainerPlanner {
         })
     }
 
-    /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls answer at once.
+    /// Makes the container ready (blocking: on a thread of its own). Once it is, later calls only ask whether it is still
+    /// there: one that a person deleted is made again.
     pub fn prepare(&self) -> Result<engine::Prepared, String> {
         // First, so that no thread waits for a reset under way: there are few, and one can take long.
         if let Some(why) = self.half_reset() {
             return Err(why);
         }
         let _held = crate::lock(&self.work);
-        if let Some(p) = self.prepared() {
+        if let Some(p) = self.prepared()
+            && !engine::is_gone(&self.socket, &p.id)
+        {
             return Ok(p);
         }
         // Again: a reset may have had the work until now, and not finished.
@@ -225,9 +263,18 @@ impl ContainerPlanner {
             return Err(why);
         }
         let _first = self.take()?;
-        let p = engine::ensure(&self.socket, &self.want, &self.first, &self.made)?;
+        let p = engine::ensure(&self.socket, &self.want, &self.first, &self.volumes)?;
         *crate::lock(&self.ready) = Some(p.clone());
         Ok(p)
+    }
+
+    /// The container gone from the engine, its volumes left (blocking). It waits for one that is being made ready, which
+    /// would come after it otherwise.
+    pub fn remove_there(&self) -> Result<(), String> {
+        let _held = crate::lock(&self.work);
+        engine::remove(&self.socket, &self.want.container)?;
+        *crate::lock(&self.ready) = None;
+        Ok(())
     }
 
     /// The container as it was made ready; `None`: not yet. It never waits.
@@ -356,14 +403,13 @@ pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
 impl crate::Daemon {
     /// The planner of the container block `name`; `None` for anything else.
     pub(crate) fn container(&self, name: &str) -> Option<Arc<ContainerPlanner>> {
-        let all = &self.inner.containers;
-        all.iter().find(|p| p.want.block == name).cloned()
+        self.inner.containers.of_block(name)
     }
 
     /// The stack's container blocks, whose sleep and off it checks in the engine. Before [`crate::Daemon::serve`] and
     /// before it is cloned.
     #[must_use]
-    pub fn with_containers(mut self, containers: Vec<Arc<ContainerPlanner>>) -> crate::Daemon {
+    pub fn with_containers(mut self, containers: Containers) -> crate::Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.containers = containers;
         }

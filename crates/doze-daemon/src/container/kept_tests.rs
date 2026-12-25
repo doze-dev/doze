@@ -1,0 +1,290 @@
+//! A container made again keeps the unnamed volumes of the one before it, against the scripted engine: an image's
+//! `VOLUME` that the block names no volume for holds all the data there is.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use super::engine::{Prepared, data_of, ensure};
+use super::first_start::FirstStart;
+use super::kept::{FILE, named, names};
+use super::request::{KEPT_LABEL, Want};
+use super::reset::{Has, never_ran};
+use doze_containers_client::fake::FakeEngine;
+use doze_containers_proto::control::ContainerView;
+use doze_runspec::Mount;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+const DATA: &str = "/var/lib/postgresql";
+
+fn id(first: &str) -> String {
+    format!("{first:0<64}")
+}
+
+/// The unnamed volume of the old container, and of the image's.
+fn data() -> String {
+    id("da7a")
+}
+
+fn unnamed(name: &str, by: &str) -> Value {
+    json!({"name": name, "bytes": 9, "used_by": [by], "anonymous": true})
+}
+
+fn mount(name: &str, target: &str) -> Mount {
+    Mount::Volume {
+        name: Some(name.to_owned()),
+        target: target.to_owned(),
+        read_only: false,
+        nocopy: false,
+        subpath: None,
+    }
+}
+
+/// The container `id` as the engine shows it, made of `request`.
+fn container(id: &str, request: Value) -> Value {
+    json!({"id": id, "name": "shop-db", "image": "db:1", "image_digest": format!("sha256:{}", self::id("bb")),
+        "phase": "created", "created_ms": 1, "request": request, "sleep": {"rule": "never"}})
+}
+
+fn on(op: &str, ok: Value) -> Value {
+    json!({"on": op, "frames": [{"ok": ok}]})
+}
+
+fn volumes(all: &[Value]) -> Value {
+    let mut line = on("volume.list", json!({"volumes": all}));
+    line["repeat"] = true.into();
+    line
+}
+
+struct Stack(PathBuf);
+
+impl Drop for Stack {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Stack {
+    fn new(tag: &str) -> Stack {
+        let dir = std::env::temp_dir().join(format!("dzkp-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Stack(dir)
+    }
+
+    fn want(&self, body: &str) -> (Want, FirstStart) {
+        let src = format!("stack = \"shop\"\ncontainer \"db\" {{\n  image = \"db:1\"\n{body}}}\n");
+        let path = self.0.join("doze.hcl").to_string_lossy().into_owned();
+        let home = self.0.join("h").to_string_lossy().into_owned();
+        let env = BTreeMap::from([("DOZE_HOME".to_owned(), home)]);
+        let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+            doze_config::parse(&src, &path, o, true)
+        })
+        .unwrap();
+        let i = cfg.instance("db").unwrap();
+        let want = Want::new(&cfg, i, i.container().unwrap());
+        (want, FirstStart::of(&cfg, "db"))
+    }
+
+    fn engine(&self, script: &[Value]) -> FakeEngine {
+        let hello = json!({"hello": {"proto": 1, "version": "0.1.0"}});
+        let image = on(
+            "image.list",
+            json!({"images": [{"digest": format!("sha256:{}", id("bb")),
+            "references": ["docker.io/library/db:1"], "platform": {"os": "linux", "architecture": "arm64"},
+            "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}),
+        );
+        let lines: Vec<String> = [&hello, &image]
+            .into_iter()
+            .chain(script)
+            .map(Value::to_string)
+            .collect();
+        FakeEngine::start(&self.0.join("r"), &lines.join("\n")).unwrap()
+    }
+}
+
+fn made(fake: &FakeEngine, want: &(Want, FirstStart)) -> Result<Prepared, String> {
+    ensure(fake.socket(), &want.0, &want.1, &Default::default())
+}
+
+/// What the new container is asked for.
+fn asked(fake: &FakeEngine) -> Value {
+    let seen = fake.seen();
+    let line = seen
+        .iter()
+        .find(|l| l.contains("container.create"))
+        .unwrap();
+    let v: Value = serde_json::from_str(line).unwrap();
+    v["request"].clone()
+}
+
+fn targets(request: &Value) -> Vec<(String, String)> {
+    let mounts: Vec<Mount> = serde_json::from_value(request["mounts"].clone()).unwrap();
+    let name = |m: &Mount| {
+        named(std::slice::from_ref(m))
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    mounts
+        .iter()
+        .map(|m| (name(m), m.target().to_owned()))
+        .collect()
+}
+
+fn gone() -> [Value; 2] {
+    ["container.stop", "container.remove"].map(|op| on(op, json!({"done": {}})))
+}
+
+#[test]
+fn a_changed_setting_keeps_the_unnamed_volume_and_the_same_data() {
+    let s = Stack::new("set");
+    let (old, new) = (id("01d0"), id("5ea7"));
+    let request = json!({"mounts": [mount(&data(), DATA)]});
+    let [stop, remove] = gone();
+    let script = [
+        on(
+            "container.inspect",
+            json!({"container": container(&old, request)}),
+        ),
+        volumes(&[unnamed(&data(), &old), unnamed(&data(), &new)]),
+        stop,
+        remove,
+        on(
+            "container.create",
+            json!({"container": container(&new, json!({}))}),
+        ),
+        on(
+            "container.inspect",
+            json!({"container": container(&old, json!({}))}),
+        ),
+        on(
+            "container.inspect",
+            json!({"container": container(&new, json!({}))}),
+        ),
+    ];
+    let fake = s.engine(&script);
+    let want = s.want("  env = { TZ = \"UTC\" }\n");
+    assert_eq!(made(&fake, &want).unwrap().id, new);
+    let request = asked(&fake);
+    assert_eq!(targets(&request), [(data(), DATA.to_owned())]);
+    assert_eq!(request["labels"][KEPT_LABEL], data());
+    assert!(
+        names(want.1.folder()).unwrap().is_empty(),
+        "the container says it itself now"
+    );
+    let data = |n: &str| data_of(fake.socket(), n, None).unwrap().1;
+    assert_eq!(
+        data("before"),
+        data("after"),
+        "projects have nothing to do again"
+    );
+}
+
+/// Somebody deletes it in the moment between the two containers: the engine makes one of that name, which is not it.
+#[test]
+fn one_that_was_deleted_meanwhile_is_not_started_on_unsaid() {
+    let s = Stack::new("lost");
+    let (old, new) = (id("01d0"), id("5ea7"));
+    let request = json!({"mounts": [mount(&data(), DATA)]});
+    let [stop, remove] = gone();
+    let there = on("volume.list", json!({"volumes": [unnamed(&data(), &old)]}));
+    let mut other = unnamed(&data(), &new);
+    other["anonymous"] = false.into();
+    let fake = s.engine(&[
+        on(
+            "container.inspect",
+            json!({"container": container(&old, request)}),
+        ),
+        there,
+        stop,
+        remove,
+        on(
+            "container.create",
+            json!({"container": container(&new, json!({}))}),
+        ),
+        on("volume.list", json!({"volumes": [other]})),
+        on("container.remove", json!({"done": {}})),
+    ]);
+    let why = made(&fake, &s.want("")).unwrap_err();
+    assert!(
+        why.contains(&data()) && why.contains("Nothing was started"),
+        "{why}"
+    );
+    let ops = fake.ops();
+    assert_eq!(ops.last().unwrap(), "container.remove");
+    assert!(!ops.iter().any(|o| o == "volume.remove"));
+}
+
+/// The daemon dies, or the engine refuses, once the old one is gone: the next try still has its data.
+#[test]
+fn what_was_written_down_is_taken_over_by_the_next_try() {
+    let s = Stack::new("next");
+    let (old, new) = (id("01d0"), id("5ea7"));
+    let want = s.want("");
+    let request = json!({"mounts": [mount(&data(), DATA)]});
+    let [stop, remove] = gone();
+    let no = json!({"on": "container.create", "frames": [{"err": {"code": "internal", "message": "no"}}]});
+    let there = on(
+        "container.inspect",
+        json!({"container": container(&old, request)}),
+    );
+    let fake = s.engine(&[there, volumes(&[unnamed(&data(), &old)]), stop, remove, no]);
+    made(&fake, &want).unwrap_err();
+    drop(fake);
+    assert_eq!(names(want.1.folder()).unwrap(), [data()]);
+    let not = json!({"on": "container.inspect", "frames": [{"err": {"code": "not-found", "message": "no"}}]});
+    let fake = s.engine(&[
+        not,
+        volumes(&[unnamed(&data(), &new)]),
+        on(
+            "container.create",
+            json!({"container": container(&new, json!({}))}),
+        ),
+    ]);
+    made(&fake, &want).unwrap();
+    assert_eq!(targets(&asked(&fake)), [(data(), DATA.to_owned())]);
+    assert!(!want.1.folder().join(FILE).exists());
+}
+
+/// A volume the block names now takes the place; one with a name was never the image's.
+#[test]
+fn only_an_unnamed_volume_with_its_place_free_is_taken_over() {
+    let s = Stack::new("which");
+    let old = id("01d0");
+    let (want, _) = s.want("  volume \"data\" { path = \"/data/\" }\n");
+    let mounts = json!({"mounts": [mount(&id("a"), "/data"), mount(&id("b"), "/logs"), mount("cache", "/cache"), mount(&id("c"), "/gone")]});
+    let view: ContainerView = serde_json::from_value(container(&old, mounts)).unwrap();
+    let named = json!({"name": "cache", "bytes": 1, "used_by": [old], "anonymous": false});
+    let all = [unnamed(&id("a"), &old), unnamed(&id("b"), &old), named];
+    let all = serde_json::from_value::<Vec<_>>(json!(all)).unwrap();
+    let kept = super::kept::of(&view, &all, &want);
+    assert_eq!(kept, [mount(&id("b"), "/logs")]);
+}
+
+/// Made and never started, it has data all the same: a reset has to name it.
+#[test]
+fn what_was_taken_over_is_not_called_new() {
+    let s = Stack::new("fresh");
+    let (want, _) = s.want("");
+    let me = id("5ea7");
+    let request = json!({"mounts": [mount(&data(), DATA), mount(&id("e"), "/new")], "labels": {KEPT_LABEL: data()}});
+    let has = Has {
+        volumes: serde_json::from_value(json!([unnamed(&data(), &me), unnamed(&id("e"), &me)]))
+            .unwrap(),
+        containers: vec![serde_json::from_value(container(&me, request)).unwrap()],
+    };
+    let fresh = never_ran(&want, &has, &BTreeSet::new(), false);
+    assert_eq!(fresh, ["shop-db".to_owned(), id("e")]);
+}
+
+/// What does not read is not passed over: whose data would be lost is not known.
+#[test]
+fn a_note_that_does_not_read_stops_it() {
+    let s = Stack::new("bad");
+    let want = s.want("");
+    std::fs::create_dir_all(want.1.folder()).unwrap();
+    std::fs::write(Path::new(want.1.folder()).join(FILE), "{").unwrap();
+    let not = json!({"on": "container.inspect", "frames": [{"err": {"code": "not-found", "message": "no"}}]});
+    let fake = s.engine(&[not, volumes(&[])]);
+    let why = made(&fake, &want).unwrap_err();
+    assert!(why.contains(FILE), "{why}");
+}

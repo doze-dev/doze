@@ -86,6 +86,8 @@ const SHOP: (&str, &str) = (DB, "shop");
 /// The other's, on a branch without db, and with a new name.
 const BARE: &str = "stack = \"shop\"\n";
 const TWO: &str = "stack = \"shop-two\"\ncontainer \"db\" {\n  image = \"postgres:17\"\n}\n";
+const SHARES: &str =
+    "stack = \"shop\"\ncontainer \"db\" {\n  image = \"postgres:17\"\n  shared = true\n}\n";
 const YES: bool = true;
 const NO: bool = false;
 
@@ -101,7 +103,7 @@ type Row = (
 );
 
 #[rustfmt::skip]
-const NOTED: [Row; 9] = [
+const NOTED: [Row; 10] = [
     ("the other's", SHOP, "other", (NO, YES), Has::Container, "other"),
     ("a volume alone", SHOP, "other", (NO, YES), Has::Volume, "other"),
     ("nothing there", SHOP, "other", (NO, YES), Has::Nothing, "here"),
@@ -110,6 +112,7 @@ const NOTED: [Row; 9] = [
     ("ours, no trace", SHOP, "here", (NO, YES), Has::Container, "here"),
     ("a branch without db", (BARE, "shop"), "other", (NO, YES), Has::Container, "other"),
     ("renamed, not run since", (TWO, "shop"), "other", (NO, YES), Has::Container, "other"),
+    ("one it shares", (SHARES, "old"), "other", (NO, YES), Has::Container, "here"),
     ("ran under its new name", (TWO, "shop-two"), "other", (NO, YES), Has::Container, "here"),
 ];
 
@@ -289,7 +292,7 @@ fn what_another_block_made_is_not_taken_for_its_name() {
                 continue;
             };
             assert!(
-                why.contains(whose) && why.contains("another name in"),
+                why.contains(whose) && why.contains("another name in its doze.hcl"),
                 "{why}"
             );
             assert_eq!(
@@ -326,4 +329,17 @@ async fn the_daemons_end_does_not_stop_another_blocks_container() {
     e.shutdown().await;
     super::stop_all_left(std::slice::from_ref(&p)).await;
     only_looked(&fake, "the end");
+}
+
+/// A shared container is meant for every folder: whatever is noted of its name, and whoever declares it.
+#[test]
+fn a_shared_container_is_never_another_folders() {
+    let s = Scratch::new("startshared");
+    project(&s, "other", DB, "shop");
+    started(&s, "other");
+    let mut p = (*project(&s, "here", DB, "shop")).clone();
+    assert!(matches!(p.whose(), super::namesake::Whose::Theirs(_)));
+    p.want.stack = doze_projects::shared::NAME.into();
+    assert_eq!(p.whose(), super::namesake::Whose::Ours);
+    assert_eq!((p.is_another_folders(), p.not_to_reset()), (false, None));
 }

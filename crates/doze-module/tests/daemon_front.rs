@@ -42,7 +42,7 @@ async fn served() -> Served {
         "doze-module-echo-nowire{}",
         std::env::consts::EXE_SUFFIX
     ));
-    std::fs::copy(env!("CARGO_BIN_EXE_doze-module-echo"), &nowire).unwrap();
+    copy_program(env!("CARGO_BIN_EXE_doze-module-echo"), &nowire);
     let lock = dir.join("doze.lock");
     let downloads = Arc::new(Pinned {
         inner: Shared(Arc::new(Fetch::default())),

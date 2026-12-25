@@ -12,6 +12,13 @@ use std::path::Path;
 
 /// The `resetplan` op.
 pub(crate) async fn answer(d: &Daemon, name: &str) -> Response {
+    // Another daemon's: nothing here knows what is in it.
+    if let Some(share) = d.inner.uses.get(name) {
+        return Response {
+            error: doze_engine::outside::Outside::not_ours(share.as_ref()),
+            ..Response::default()
+        };
+    }
     if d.engine().get(name).is_none() {
         return Response {
             error: format!("instance {name:?} is not declared"),
@@ -216,6 +223,6 @@ pub(crate) fn not_agreed(
 /// What doze itself notes there of a volume is no one's data, and goes unsaid with the volume.
 pub(crate) fn folder_held(data: &Path) -> Option<ResetItemView> {
     let mut all = std::fs::read_dir(data).ok()?.filter_map(Result::ok);
-    let held = all.any(|f| f.file_name() != crate::container::first_start::FILE);
+    let held = all.any(|f| !crate::container::first_start::is_note(&f.file_name()));
     held.then(|| ResetItemView::new("folder", &data.to_string_lossy()))
 }

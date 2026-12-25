@@ -36,7 +36,8 @@ impl crate::front::Targets for Targets {
     fn align<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             if let Some(d) = self.daemon() {
-                crate::container::align(d.engine(), &d.inner.containers, instance, false).await;
+                crate::container::align(d.engine(), &d.inner.containers.now(), instance, false)
+                    .await;
             }
         })
     }

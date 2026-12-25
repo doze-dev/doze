@@ -133,6 +133,24 @@ pub trait Host {
         std::sync::Arc::new(|_, _, _| Err(StackRefused::Unreached))
     }
 
+    /// The containers that projects share, as doze's daemon for them says; none where there are none, or where this
+    /// program reaches no such daemon (`dzc` on its own).
+    fn shared(&self) -> Result<Vec<SharedContainer>, Problem> {
+        Ok(Vec::new())
+    }
+
+    /// What a reset of its container `name` would delete and leave, from that daemon.
+    fn shared_reset(&self, name: &str) -> Result<doze_display::Reset, Problem> {
+        Err(unreached(name, SharedAct::Reset))
+    }
+
+    /// Has that daemon do `act` to its container `name`; what of it a person `agreed` to lose, by the names of
+    /// [`Host::shared_reset`], is all that is deleted with its data. What the daemon says of it, which may be nothing.
+    fn shared_act(&self, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Problem> {
+        let _ = agreed;
+        Err(unreached(name, act))
+    }
+
     /// Whether the daemon of the doze stack `stack` follows the containers engine for its block `block` (it says the
     /// engine's phase of it): `false` for a daemon from an older doze, which keeps its own awake or asleep and so
     /// misses a container woken behind it. `true` when it cannot be told.
@@ -140,6 +158,14 @@ pub trait Host {
         let _ = (stack, block);
         true
     }
+}
+
+pub use doze_containers_view::shared::{SharedAct, SharedContainer};
+
+/// The daemon of the shared containers is not reached from here (`dzc` on its own).
+#[must_use]
+pub fn unreached(name: &str, act: SharedAct) -> Problem {
+    doze_containers_view::shared::unreached(name, act, &Invocation::dzc())
 }
 
 pub use doze_containers_view::stack::StackVerb;

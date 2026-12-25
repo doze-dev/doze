@@ -4,9 +4,12 @@
 use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
-    ActionView, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResetView, ResourceView,
-    Response, Snapshot, Verb,
+    ActionView, Build, Error, InstanceView, LogFrame, LogQuery, Op, Request, ResetView,
+    ResourceView, Response, Snapshot, Verb,
 };
+
+/// The daemon of the shared containers and this doze do not know the same requests.
+pub(super) const OTHER_DOZE: &str = "the shared containers are run by another version of doze, which does not know this request. Update doze to the newest version you have on this machine";
 
 impl Connection {
     /// The stack right now, with each running instance's meters (`status`).
@@ -68,9 +71,26 @@ impl Connection {
             .ok_or_else(|| Error::NoResponse("add".to_owned()))
     }
 
-    /// Tears an instance down, optionally wiping its data (`remove`).
-    pub fn remove(&self, name: &str, wipe: bool) -> Result<(), Error> {
-        self.call(Request::remove(name, wipe)).map(drop)
+    /// Tears an instance down, optionally wiping its data (`remove`); what the daemon says of it, which is nothing but for a
+    /// shared container.
+    pub fn remove(&self, name: &str, wipe: bool) -> Result<String, Error> {
+        self.call(Request::remove(name, wipe)).map(|r| r.result)
+    }
+
+    /// Deletes a shared container with its data (`remove` with `wipe`): of that data, what a person `agreed` to lose by
+    /// the names of [`Connection::reset_plan`].
+    pub fn remove_all(&self, name: &str, agreed: Vec<String>) -> Result<(), Error> {
+        self.call(Request {
+            agreed: Some(agreed),
+            ..Request::remove(name, true)
+        })
+        .map(drop)
+    }
+
+    /// Asks the daemon of the shared containers to end if nobody uses it, because `build` is newer (`share.stop`). `Ok`:
+    /// it ends, and nobody is let in any more. An error with the code `in_use` or `not_newer` changed nothing.
+    pub fn share_stop(&self, build: &Build) -> Result<(), Error> {
+        self.call(Request::share_stop(build)).map(drop)
     }
 
     /// Follows instance-state transitions (`events`): each arrives as an instances frame.

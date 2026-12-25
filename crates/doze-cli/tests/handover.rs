@@ -428,12 +428,12 @@ fn keeps_the_stack_it_cannot_start(case: &Refused) {
 }
 
 #[test]
-fn a_stack_that_gained_a_use_stays_on_the_old_doze() {
+fn a_stack_with_a_shared_name_and_nothing_shared_stays_on_the_old_doze() {
     keeps_the_stack_it_cannot_start(&Refused {
-        hcl: "\nuse \"db\" {\n  container = \"postgres\"\n}\n",
+        hcl: "\ncontainer \"db\" {\n  image = \"postgres:18\"\n  port = 5432\n  shared_name = \"db\"\n}\n",
         said: &[
             "the new doze does not start this stack's doze.hcl",
-            "this doze cannot give a stack a part of the shared container \"postgres\" yet",
+            "shared_name names a shared container, and this one is not shared",
             "nothing was stopped",
         ],
     });

@@ -45,6 +45,10 @@ impl Drop for Scratch {
     }
 }
 
+fn want(dir: &std::path::Path, src: &str) -> Want {
+    planner(dir, src).want().clone()
+}
+
 fn config(dir: &std::path::Path, src: &str) -> doze_config::Config {
     let path = dir.join("doze.hcl").to_string_lossy().into_owned();
     let env = BTreeMap::from([(
@@ -61,13 +65,10 @@ fn record(dir: &std::path::Path) -> FirstStart {
     FirstStart::of(&config(dir, BLOCK), "search")
 }
 
-fn want(dir: &std::path::Path, src: &str) -> Want {
+fn planner(dir: &std::path::Path, src: &str) -> ContainerPlanner {
     let cfg = config(dir, src);
     let i = cfg.instance("search").unwrap().clone();
-    ContainerPlanner::new(&cfg, &i, "doze".into())
-        .unwrap()
-        .want()
-        .clone()
+    ContainerPlanner::new(&cfg, &i, "doze".into()).unwrap()
 }
 
 fn script(lines: &[&str]) -> String {
@@ -91,6 +92,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             NO_VOLUMES,
             VOLUME_MADE,
             CREATED,
+            NO_VOLUMES,
         ]),
     )
     .unwrap();
@@ -103,7 +105,8 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             "image.pull",
             "volume.list",
             "volume.create",
-            "container.create"
+            "container.create",
+            "volume.list"
         ]
     );
     assert!(p.private_port.is_some_and(|p| p > 0));
@@ -130,24 +133,60 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         !fake.ops().contains(&"container.start".to_owned()),
         "up starts nothing"
     );
-    // The volume has an id, and what it is about to be filled with is noted under it.
-    let sent = fake.seen();
+    volume_noted(&s.0, &fake.seen());
+}
+
+/// The volume has an id, and what it is about to be filled with is noted under it.
+fn volume_noted(dir: &std::path::Path, sent: &[String]) {
     let volume = sent.iter().find(|l| l.contains("volume.create")).unwrap();
     let volume: serde_json::Value = serde_json::from_str(volume).unwrap();
     let id = volume["labels"][VOLUME_LABEL].as_str().unwrap();
     assert_eq!(id.len(), 32);
-    let noted = config(&s.0, BLOCK).cluster_dir("search");
+    let noted = config(dir, BLOCK).cluster_dir("search");
     let noted = std::path::Path::new(&noted).join("first-start.json");
     let noted: serde_json::Value = serde_json::from_slice(&std::fs::read(noted).unwrap()).unwrap();
     assert_eq!(noted["shop-search-data"]["id"], id);
     assert!(noted["shop-search-data"]["values"]["MEILI_ENV"].is_string());
 }
 
+/// `docker rm` while the daemon runs: its next start makes it again, and one that is there is not looked for twice.
+#[test]
+fn one_that_a_person_deleted_is_made_again() {
+    let s = Scratch::new("deleted");
+    let p = planner(&s.0, BLOCK);
+    let there = CREATED.replace("container.create", "container.inspect");
+    let made = [
+        // Whose the names are.
+        NOT_THERE,
+        NO_VOLUMES,
+        NOT_THERE,
+        NO_IMAGES,
+        PULLED,
+        NO_VOLUMES,
+        VOLUME_MADE,
+        CREATED,
+        NO_VOLUMES,
+    ];
+    let mut lines = made.to_vec();
+    lines.extend([there.as_str(), NOT_THERE]);
+    lines.extend(made);
+    let fake = FakeEngine::start(p.socket().parent().unwrap(), &script(&lines)).unwrap();
+    let first = p.prepare().unwrap();
+    assert_eq!(p.prepare().unwrap(), first);
+    assert_eq!(fake.ops().len(), made.len() + 1);
+    p.prepare().unwrap();
+    let created = |o: &&String| *o == "container.create";
+    assert_eq!(fake.ops().iter().filter(created).count(), 2);
+    // An engine that is away says nothing of it.
+    drop(fake);
+    p.prepare().unwrap();
+}
+
 #[test]
 fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
     let s = Scratch::new("same");
     let w = want(&s.0, BLOCK);
-    let request = serde_json::to_value(w.request(Some(41234))).unwrap();
+    let request = serde_json::to_value(w.request(Some(41234), &[])).unwrap();
     let view = serde_json::json!({"on": "container.inspect", "frames": [{"ok": {"container": {
         "id": "5ea7000000000000000000000000000000000000000000000000000000000000", "name": "shop-search",
         "image": "getmeili/meilisearch:v1.11",
@@ -163,20 +202,34 @@ fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
     );
 }
 
+/// The container as it was made from other settings, with `mounts` in it.
+fn older(w: &Want, mounts: &[doze_runspec::Mount]) -> String {
+    let mut request = serde_json::to_value(w.request(Some(41234), &[])).unwrap();
+    request["labels"]["dev.doze.spec"] = "other".into();
+    let mut all: Vec<doze_runspec::Mount> = w.request.mounts.clone();
+    all.extend(mounts.iter().cloned());
+    request["mounts"] = serde_json::to_value(all).unwrap();
+    serde_json::json!({"on": "container.inspect", "frames": [{"ok": {"container": {
+        "id": "01d0".to_owned() + &"0".repeat(60), "name": w.container, "image": w.image,
+        "image_digest": format!("sha256:{}", "b".repeat(64)),
+        "phase": "running", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]})
+    .to_string()
+}
+
 #[test]
 fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
     let s = Scratch::new("older");
     let w = want(&s.0, BLOCK);
     let older = want(&s.0, &BLOCK.replace("development", "production"));
     assert_ne!(w.fingerprint(), older.fingerprint());
-    let request = serde_json::to_value(older.request(Some(41234))).unwrap();
+    let request = serde_json::to_value(older.request(Some(41234), &[])).unwrap();
     let view = serde_json::json!({"on": "container.inspect", "frames": [{"ok": {"container": {
         "id": "01d0000000000000000000000000000000000000000000000000000000000000", "name": "shop-search",
         "image": "getmeili/meilisearch:v1.11",
         "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "phase": "exited", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]});
     let have_image = r#"{"on": "image.list", "frames": [{"ok": {"images": [{"digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "references": ["docker.io/getmeili/meilisearch:v1.11"], "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}}]}"#;
-    let have_volume = r#"{"on": "volume.list", "frames": [{"ok": {"volumes": [{"name": "shop-search-data", "bytes": 9, "used_by": [], "anonymous": false}]}}]}"#;
+    let have_volume = r#"{"on": "volume.list", "repeat": true, "frames": [{"ok": {"volumes": [{"name": "shop-search-data", "bytes": 9, "used_by": [], "anonymous": false}]}}]}"#;
     let stopped = r#"{"on": "container.stop", "frames": [{"err": {"code": "unchanged", "message": "not running"}}]}"#;
     let removed = r#"{"on": "container.remove", "frames": [{"ok": {"done": {}}}]}"#;
     let fake = FakeEngine::start(
@@ -196,11 +249,14 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
         fake.ops(),
         [
             "container.inspect",
-            "container.stop",
-            "container.remove",
             "image.list",
             "volume.list",
-            "container.create"
+            "volume.list",
+            "container.stop",
+            "container.remove",
+            "volume.list",
+            "container.create",
+            "volume.list"
         ]
     );
     super::settle_tests::names_no_limit(&fake);
@@ -236,7 +292,7 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         place: Default::default(),
         agreed: Default::default(),
         work: Default::default(),
-        made: Default::default(),
+        volumes: Default::default(),
         says_within: std::time::Duration::from_secs(1),
         program: "/bin/doze".into(),
         first: record(&s.0),
@@ -283,7 +339,7 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
             place: Default::default(),
             agreed: Default::default(),
             work: Default::default(),
-            made: Default::default(),
+            volumes: Default::default(),
             says_within: std::time::Duration::from_secs(1),
             program: "/bin/doze".into(),
             first: record(&s.0),
@@ -336,7 +392,7 @@ fn how_it_is_judged_ready_is_no_part_of_what_it_is_made_from() {
         (None, None)
     );
     let same = |w: &Want, line: &str| {
-        let labels = &w.request(Some(40002)).labels;
+        let labels = &w.request(Some(40002), &[]).labels;
         assert!(!labels.contains_key(READY) && !labels.contains_key(READY_WITHIN));
         assert_eq!(w.fingerprint(), plain.fingerprint(), "{line}");
     };
@@ -394,7 +450,7 @@ fn host_port_moves_doze_and_leaves_the_containers_own_port() {
         Some(80),
         "the engine publishes the image's own port"
     );
-    let r = serde_json::to_string(&w.request(Some(40002))).unwrap();
+    let r = serde_json::to_string(&w.request(Some(40002), &[])).unwrap();
     assert!(r.contains(r#""container_port":80"#), "{r}");
 }
 
@@ -443,7 +499,7 @@ fn a_udp_port_is_published_as_udp_and_a_tcp_fingerprint_is_unchanged() {
         &BLOCK.replace("port  = 7700", "port  = 7700\n  protocol = \"udp\""),
     );
     let carried = |w: &Want| -> Vec<Protocol> {
-        w.request(Some(45000))
+        w.request(Some(45000), &[])
             .ports
             .iter()
             .map(|p| p.protocol)
@@ -454,4 +510,20 @@ fn a_udp_port_is_published_as_udp_and_a_tcp_fingerprint_is_unchanged() {
     assert_eq!(carried(&udp), [Protocol::Udp]);
     assert_ne!(tcp.fingerprint(), udp.fingerprint());
     assert_ne!(both.fingerprint(), udp.fingerprint());
+}
+
+/// Other settings whose image cannot be had (a mistyped tag, no network): what is there stays, and runs on.
+#[test]
+fn a_container_is_not_removed_before_its_new_image_is_there() {
+    let s = Scratch::new("nopull");
+    let w = want(&s.0, BLOCK);
+    let there = older(&w, &[]);
+    let bad = r#"{"on": "image.pull", "frames": [{"err": {"code": "not-found", "message": "no such image"}}]}"#;
+    let fake = FakeEngine::start(&s.0.join("run"), &script(&[&there, NO_IMAGES, bad])).unwrap();
+    let e = ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap_err();
+    assert!(e.contains("no such image"), "{e}");
+    assert_eq!(
+        fake.ops(),
+        ["container.inspect", "image.list", "image.pull"]
+    );
 }

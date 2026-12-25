@@ -19,7 +19,7 @@
 //! link, is not another.
 //!
 //! Names of two stacks, or of two blocks of one, can come out the same too: `a` with `b-c`, and `a-b` with `c`. There the
-//! labels tell, and come first ([`Want::elses`]): what they say another block made is never this one's, and a start and a
+//! labels tell, and come first (`made_for.rs`): what they say another block made is never this one's, and a start and a
 //! reset are both refused. What has no such labels is judged as if there were no clash.
 //!
 //! A container from before there were notes: a start of a block leaves its log and its data folder with doze, and a
@@ -27,7 +27,7 @@
 //! one's, and that is noted. When both have them, both used it, and nothing says who was first: neither is stopped from
 //! starting, as before. When neither has, it is noted as the one's that starts first: a folder that was moved, most often.
 
-use super::request::Elses;
+use super::request::is_shared;
 use super::reset::Has;
 use super::{ContainerPlanner, Want, engine};
 use crate::reset_note;
@@ -41,7 +41,7 @@ const ASKED_WITHIN: Duration = Duration::from_millis(250);
 
 /// Whose the container is (the module doc).
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Whose {
+pub(super) enum Whose {
     Ours,
     Theirs(Other),
     Unknown(Other),
@@ -49,7 +49,7 @@ enum Whose {
 
 /// Another project that has the container.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Other {
+pub(super) struct Other {
     folder: PathBuf,
     /// Its doze.hcl has the container as it is; else it had it when it last ran, as far as is known.
     now: bool,
@@ -154,33 +154,15 @@ impl ContainerPlanner {
         let its = |name: &String| *name == self.want.container || self.want.volumes.contains(name);
         containers.chain(volumes).find_map(|(what, name, labels)| {
             let who = self.want.elses(labels).filter(|_| its(name))?;
-            Some(self.clashes(what, name, &who))
+            Some(who.refusal(what, name))
         })
     }
 
-    /// `what` (a container, a volume) called `name` is `who`'s, and has a name of this block's.
-    pub(super) fn clashes(&self, what: &str, name: &str, who: &Elses) -> String {
-        let whose = match who {
-            Elses::Stack(s, Some(b)) => format!("the block {b} of the stack {s}"),
-            Elses::Stack(s, None) => format!("the stack {s}"),
-            Elses::Block(b) => format!("the block {b} of this stack"),
-        };
-        let stack = match who {
-            Elses::Stack(..) => "this stack its own `stack = \"…\"`, or ",
-            Elses::Block(_) => "",
-        };
-        let volume = if what == "volume" {
-            " or its volume"
-        } else {
-            ""
-        };
-        format!(
-            "the {what} {name} was made for {whose}, whose names come out the same as this block's, and it stays as it is. Give {stack}this block{volume} another name in {}: it then starts beside the other, empty",
-            self.dir.join("doze.hcl").display()
-        )
-    }
-
-    fn whose(&self) -> Whose {
+    pub(super) fn whose(&self) -> Whose {
+        // Shared containers have one daemon, whatever the folder of the project that asks.
+        if is_shared(&self.want.stack) {
+            return Whose::Ours;
+        }
         let here = reset_note::real(&self.dir);
         let noted = noted(&self.noted_at());
         if noted.as_ref() == Some(&here) {
@@ -302,9 +284,10 @@ fn has_started(data_dir: &Path, block: &str) -> bool {
         || data_dir.join("clusters").join(block).exists()
 }
 
-/// `cfg` has the container of `want`.
+/// `cfg` has the container of `want`. One that it shares is another, with a name and data of its own.
 fn declares(cfg: &Config, want: &Want) -> bool {
-    let its = |i: &doze_config::Instance| i.name == want.block && i.kind() == Kind::Container;
+    let own = |i: &doze_config::Instance| i.kind() == Kind::Container && i.shared().is_none();
+    let its = |i: &doze_config::Instance| i.name == want.block && own(i);
     cfg.stack() == want.stack && cfg.instances.iter().any(its)
 }
 

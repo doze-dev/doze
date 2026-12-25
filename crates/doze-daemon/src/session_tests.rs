@@ -27,6 +27,7 @@ impl Places {
             _conn: Arc::clone(&self.conn).try_acquire_owned().unwrap(),
             _all: Arc::clone(&self.all).try_acquire_owned().unwrap(),
             _open: Arc::new(Open::count(&self.open)),
+            _asked: None,
         }
     }
 

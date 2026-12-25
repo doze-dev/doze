@@ -106,7 +106,7 @@ container "es" {
 }
 
 # compose.yaml has a opensearchproject/opensearch service
-# set where doze runs, as doze.hcl does not read .env: ADMIN
+# set in .env, or where doze runs: ADMIN
 container "es-secure" {
   image         = "opensearchproject/opensearch:2"
   port          = 9200

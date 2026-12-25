@@ -41,6 +41,9 @@ impl ContainerPlanner {
         let mut owed = owed.clone();
         owed.volumes
             .extend(crate::lock(&self.agreed).iter().cloned());
+        // Those of a container that went, whose next one is not made yet.
+        owed.volumes
+            .extend(super::kept::names(self.first.folder())?);
         let mut c = connect_within(&self.socket, self.says_within)?;
         let making = self.prepared().is_none();
         let its = &self.want.container;
@@ -51,17 +54,10 @@ impl ContainerPlanner {
         }
         match sort(&self.want, &has, &owed) {
             Ok(mut found) => {
-                found.fresh = never_ran(&self.want, &has, &crate::lock(&self.made), making);
+                found.fresh = never_ran(&self.want, &has, &crate::lock(&self.volumes).made, making);
                 Ok((c, found))
             }
-            Err(refusal) => Err(self.refused(&mut c, &refusal)),
-        }
-    }
-
-    fn refused(&self, c: &mut Client, refusal: &Refusal) -> String {
-        match refusal {
-            Refusal::Elses(who) => self.clashes("container", &self.want.container, who),
-            other => refused(c, other),
+            Err(refusal) => Err(refused(&mut c, &self.want.container, &refusal)),
         }
     }
 
@@ -76,7 +72,7 @@ impl ContainerPlanner {
             let has = has(&mut c, owed.containers.iter())?;
             match sort_owed(&self.want, &has, owed) {
                 Ok(found) => Ok((c, found)),
-                Err(refusal) => Err(self.refused(&mut c, &refusal)),
+                Err(refusal) => Err(refused(&mut c, &self.want.container, &refusal)),
             }
         };
         let (mut c, found) = look().map_err(NotReset::midway)?;
@@ -99,7 +95,7 @@ impl ContainerPlanner {
         let (mut c, found) = self.look(owed, shared).map_err(NotReset::before)?;
         begin(&found).map_err(NotReset::before)?;
         *crate::lock(&self.ready) = None;
-        crate::lock(&self.made).clear();
+        crate::lock(&self.volumes).made.clear();
         delete(&mut c, &found).map_err(NotReset::midway)?;
         self.heard(super::truth::Seen::Gone);
         crate::lock(&self.agreed).clear();
@@ -170,11 +166,10 @@ fn unless_gone(c: &mut Client, op: Op, failed: &str, unknown: &str) -> Result<()
     }
 }
 
-/// The sentence for a refusal, with the way on.
-fn refused(c: &mut Client, refusal: &Refusal) -> String {
+/// The sentence for a refusal to reset the block of `container`, with the way on.
+fn refused(c: &mut Client, container: &str, refusal: &Refusal) -> String {
     match refusal {
-        // Said by the planner, which knows the doze.hcl to change.
-        Refusal::Elses(_) => String::new(),
+        Refusal::Elses(who) => who.refusal("container", container),
         Refusal::NotOurs(name) => format!(
             "the container {name} was not made by this block: rename one of the two, or remove it with `doze containers rm {name}`"
         ),

@@ -96,6 +96,8 @@ pub(crate) struct Listing {
     pub now_ms: u64,
     pub engine: Option<EngineView>,
     pub docker: Option<Docker>,
+    /// The containers that projects share and nobody can use now, each with why.
+    pub shared: Vec<doze_containers_view::Line>,
     pub inv: Invocation,
     /// A doze program holds the front door here: a web container's name needs no port.
     pub fronted: bool,
@@ -133,10 +135,11 @@ impl Render for Listing {
         // The headline has said the counts already.
         let said = usize::from(self.styled && !self.items.is_empty());
         let lines = lines.get(said..).unwrap_or_default();
-        match p.width.filter(|_| self.styled) {
+        let lines = match p.width.filter(|_| self.styled) {
             Some(width) => p.block(&terminal_list::notes(lines, width)),
             None => p.block(lines),
-        }
+        };
+        lines + &p.block(&self.shared)
     }
 
     fn doc(&self) -> Value {

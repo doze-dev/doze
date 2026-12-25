@@ -162,7 +162,7 @@ impl Engine {
     /// The engine for a whole stack.
     pub fn new(stack: Stack) -> Result<Engine, BuildError> {
         crate::graph::check(&stack)?;
-        let names = stack.services.iter().map(|s| s.name.clone());
+        let names = stack.run_here().map(|s| s.name.clone());
         let mut m = Machine::new(names, &stack.config_name, stack.idle_timeout);
         for s in &stack.services {
             if matches!(s.kind, crate::stack::Kind::Task(_)) {
@@ -303,8 +303,9 @@ impl Engine {
         })
     }
 
-    /// Records what the engine did: into the journal, then to subscribers of [`Engine::events`].
-    pub(crate) fn event(&self, mut e: Event) {
+    /// Records what was done to an instance, by the engine or by whoever runs something in it: into the journal, then to
+    /// subscribers of [`Engine::events`].
+    pub fn event(&self, mut e: Event) {
         if !e.detail.is_empty() {
             e.detail = self.shown(&e.instance).text(e.detail);
         }
@@ -411,6 +412,7 @@ impl Engine {
 
     /// Flips the pin; returns the new value.
     pub fn toggle_pin(&self, name: &str) -> Result<bool, Error> {
+        self.ours(name)?;
         let (on, fx) = self.update(|c| c.m.toggle_pin(name))?;
         self.run(vec![fx]);
         Ok(on)
@@ -432,6 +434,7 @@ impl Engine {
 
     /// Takes `name` out of this run (stops it; every start is refused) or puts it back (nothing starts at once).
     pub async fn set_off(&self, name: &str, off: bool) -> Result<(), Error> {
+        self.ours(name)?;
         let fx = self.update(|c| c.m.set_off(name, off))?;
         for w in self.run(fx) {
             let _ = w.await;
