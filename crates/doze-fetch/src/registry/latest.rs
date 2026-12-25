@@ -11,8 +11,8 @@
 //! signature: <base64 ed25519 over the hex SHA-256 of {"news":[…],"security":false,"version":"0.3.0"}>
 //! ```
 //!
-//! The registry does not publish it yet (doze-registry needs a step in `publish.mjs`); until it does, the check finds
-//! nothing and no one is told anything.
+//! doze-registry writes it: its workflow `announce`, run by hand after a release with the version and the news
+//! (docs/port/core/RELEASE.md). Until a release is announced the check finds nothing newer, and no one is told anything.
 
 use super::signed;
 use super::yaml::{self, YamlError, text, texts};
@@ -71,4 +71,45 @@ pub fn parse(src: &str, key: &ed25519_dalek::VerifyingKey) -> Result<Latest, Yam
     signed::verify(key, &payload(&published), &text(&h, "signature"))
         .map_err(|e| YamlError::new(format!("the release file is refused: {e}")))?;
     Ok(latest)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// A throwaway key, and a file that doze-registry's `announce` wrote and signed with it.
+    const KEY: &str = "ZCqZ4rLRcedni6DmQ0/yGkZ+aUY9CFA8oXBtcw5+VAk=";
+    const WRITTEN: &str = r#"schema: 1
+version: 0.3.0
+news:
+  - "Names are on: http://web.shop.doze"
+  - Containers — shared “as is”
+security: true
+signature: QNBTiIhyn/cD+YfL6o7EbkNeHKA+rTpT4d9TdOUerWfdVNxI6lbBbjpz7AyEXqwljVAlavLJm3luPyP/nbTBBQ==
+"#;
+
+    #[test]
+    fn what_the_registry_writes_is_believed() {
+        let key = signed::parse_key(KEY).unwrap();
+        assert_eq!(
+            parse(WRITTEN, &key).unwrap(),
+            Latest {
+                version: "0.3.0".into(),
+                news: vec![
+                    "Names are on: http://web.shop.doze".into(),
+                    "Containers — shared “as is”".into(),
+                ],
+                security: true,
+            }
+        );
+        for (from, to) in [
+            ("0.3.0", "0.3.1"),
+            ("security: true", "security: false"),
+            ("“as is”", ""),
+        ] {
+            let e = parse(&WRITTEN.replace(from, to), &key).unwrap_err();
+            assert!(format!("{e:?}").contains("refused"), "{to}: {e:?}");
+        }
+    }
 }

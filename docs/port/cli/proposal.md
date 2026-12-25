@@ -496,7 +496,7 @@ Changed from the text above while building, and why:
 2. The registry is tried at `registry.doze-dev.com`, then `doze-registry.pages.dev` (F1: still no DNS on 2026-11-13).
    Hosts are mirrors; only the key built in is trusted.
 3. The update check reads `<registry>/latest.yaml` (version, two lines of news, a security flag), signed like an
-   index. The registry does not publish it yet, so no one is told anything until doze-registry's `publish.mjs` writes
+   index. doze-registry writes it when a release is announced (its workflow `announce`); before the first, nobody is told
    it. Opt-out: `DOZE_NO_UPDATE_NOTIFIER=1`; never when `CI` is set.
 4. `doze modules` has no "used by" column, and "newest that fits" keeps the pin's own engine majors in place of the
    ones `doze.hcl` declares: both need the config evaluated.
