@@ -57,6 +57,9 @@ pub struct Declared {
     pub detect: Detect,
     /// What it is, in a line (`init --wizard` offers it with this).
     pub about: String,
+    /// The variables its own command line client is given: of several an app might read, one the maker's own tools
+    /// read is the one to suggest.
+    pub client_env: Vec<String>,
 }
 
 /// What this machine's copy of a module's declaration says of recognising it. Its port and version are not in it.
@@ -66,6 +69,10 @@ impl From<ModuleHints> for Declared {
             module: h.module,
             label: h.label,
             detect: h.detect.unwrap_or_default(),
+            client_env: h
+                .client
+                .map(|c| c.env.into_keys().collect())
+                .unwrap_or_default(),
             ..Declared::default()
         }
     }

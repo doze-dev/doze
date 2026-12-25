@@ -60,6 +60,7 @@ pub fn kinds() -> Vec<Declared> {
                     .collect(),
             },
             about: String::new(),
+            client_env: Vec::new(),
         })
         .collect()
 }
@@ -457,4 +458,22 @@ fn a_module_doze_hcl_refuses_is_never_offered() {
         .map(|d| d.module.as_str())
         .collect();
     assert_eq!(left, ["kafka"]);
+}
+
+/// Of the variables a module knows, the one suggested is the one its own client reads, not the first by name: an SDK
+/// ignores `AWS_ENDPOINT`, and an app given only that would call the real AWS.
+#[test]
+fn the_variable_suggested_is_one_the_modules_own_client_reads() {
+    let env = ["AWS_ENDPOINT", "AWS_ENDPOINT_URL"].map(|k| (k.to_owned(), "url".to_owned()));
+    let mut d = Declared {
+        detect: Detect {
+            env: env.into_iter().collect(),
+            ..Default::default()
+        },
+        ..Declared::default()
+    };
+    let suggested = |d: &Declared| doze_detect::wiring(d).map(|(k, _)| k);
+    assert_eq!(suggested(&d).as_deref(), Some("AWS_ENDPOINT"));
+    d.client_env = vec!["AWS_ACCESS_KEY_ID".into(), "AWS_ENDPOINT_URL".into()];
+    assert_eq!(suggested(&d).as_deref(), Some("AWS_ENDPOINT_URL"));
 }
