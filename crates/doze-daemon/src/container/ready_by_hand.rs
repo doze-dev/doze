@@ -310,7 +310,10 @@ async fn a_slow_container_freezes_no_other() {
         c.call(op(p.want.container.clone())).unwrap();
     };
     let start = |container| Op::ContainerStart { container };
-    let sleep = |container| Op::ContainerSleep { container };
+    let sleep = |container| Op::ContainerSleep {
+        container,
+        if_unused: false,
+    };
     let state = |name: &str| e.get(name).unwrap().state;
     let [slow, quick] = &all;
     let begun = Instant::now();

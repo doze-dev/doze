@@ -155,6 +155,7 @@ fn held_by(v: &Instance, snap: &Snapshot, now: SystemTime) -> Option<String> {
             Holder::Dependant(name) => Some(format!("{name} needs it")),
             Holder::Connections(n) => Some(format!("{n} connection{}", plural(u64::from(*n)))),
             Holder::Pin => Some("pinned awake".to_owned()),
+            Holder::Session(by) => Some(by.clone()),
             Holder::Other => None,
         })
         .collect();

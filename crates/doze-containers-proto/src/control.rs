@@ -150,6 +150,12 @@ pub enum Op {
     ContainerSleep {
         /// A name or an id.
         container: String,
+        /// Only if nothing uses it, by the rule the engine's own sleep goes by: refused with `in-use` while a
+        /// connection to it is carried, a command somebody ran in it runs, somebody who can type is attached to it, or
+        /// it still sets itself up. For a client that asks because it has been idle; without it the container is put
+        /// to sleep whatever uses it, as a person who asks wants. Added to protocol 1: an older engine passes over it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        if_unused: bool,
     },
     /// Waits until a running container's readiness is settled: its probe passed, or did not within its bound.
     /// Answers [`ContainerView`], whose `ready` says which and why; at once when it is settled already. Nothing is

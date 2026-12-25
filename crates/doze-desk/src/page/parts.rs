@@ -293,6 +293,10 @@ fn pills(v: &words::Instance) -> Vec<Pill> {
                 "pinned awake".to_owned(),
                 "stays up past the idle time until unpinned",
             )),
+            Holder::Session(by) => Some(pill(
+                by.clone(),
+                "somebody uses it inside its container, not through doze's proxy",
+            )),
             Holder::Other => None,
         })
         .collect()

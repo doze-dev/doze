@@ -63,6 +63,7 @@ fn sleep_one(
     }
     let op = Op::ContainerSleep {
         container: before.id.clone(),
+        if_unused: false,
     };
     match conn.try_call(op) {
         Ok(a) => Ok((acted(container_of(a, "container.sleep")?, Did::Slept), None)),

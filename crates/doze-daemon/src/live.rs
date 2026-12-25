@@ -270,6 +270,7 @@ pub(crate) async fn replace_planned(
             let live = owned.inner.live.as_ref();
             let live = live.ok_or_else(|| "this daemon cannot add instances".to_owned())?;
             let mut p = prepare(live, inst, Some(run_as.planner), &declared, &run_dir)?;
+            crate::own_url::from_inside(&mut p.labels, &p.inst, &owned.engine().stack().name);
             opened_labels(&mut p.labels, &p.inst, p.grant.as_ref(), live);
             Ok::<_, String>(p)
         })
@@ -305,6 +306,7 @@ async fn put(d: &Daemon, live: &Live, inst: Instance, run_as: Option<RunAs>) -> 
         .heavy(move || {
             let live = owned.inner.live.as_ref().ok_or_else(String::new)?;
             let mut p = prepare(live, inst, run_as.map(|r| r.planner), &declared, &run_dir)?;
+            crate::own_url::from_inside(&mut p.labels, &p.inst, &owned.engine().stack().name);
             if let Some(f) = p.fronted.as_mut().filter(|_| localhost.is_some()) {
                 f.localhost = localhost;
             }

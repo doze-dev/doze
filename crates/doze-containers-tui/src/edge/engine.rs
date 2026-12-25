@@ -352,6 +352,7 @@ impl Reach {
             Cmd::KeepWarm(secs) => Op::EngineWarm { secs: *secs },
             Cmd::Sleep(id) => Op::ContainerSleep {
                 container: id.clone(),
+                if_unused: false,
             },
             Cmd::Remove { id, volumes } => Op::ContainerRemove {
                 container: id.clone(),

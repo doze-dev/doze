@@ -49,7 +49,26 @@ never decides who has a port.
 "With names on" is a Mac (or Linux) where each name has an address of its own. Where it cannot (the network daemon is
 not set up), names share `127.0.0.1`, and every block is at `127.0.0.1` at its port, as with names off.
 
-Before this rule a stack container also took `127.0.0.1` at its `port` whenever that was free. After a restart
+### A web server on port 80 or 443
+
+An nginx with `port = 80` simply works, with names on: it is at `http://web.shop.doze`. doze's front door listens on 80 and
+443 for every name, so where a name's address can be bound (Linux, or a Mac that was not set up) doze listens for the
+container on a port that nobody sees, and the front door brings there what comes for its name.
+
+- `web.shop.doze:80` is its address, in `doze status` and for an app that uses `container.web.address`. The front door answers
+  there, so it carries http, not another protocol.
+- `port = 443` is a server that speaks TLS. At `https://web.shop.doze` the front door answers with doze's certificate, and
+  speaks TLS to the server, whose own certificate it does not check. On a Mac that is set up the address is the
+  container's own, and so is the certificate.
+- `127.0.0.1:80` is the front door too. It knows names only: `http://localhost` is no container's, whatever its block says.
+  With `port = 80` in an app, or `host_port = 80` in a container, `doze status` says "by name only".
+- What is not a web server (a database image, a `url` that is not http) cannot have these ports: it is refused, with
+  the reason.
+- On a Linux machine that was never set up, a user may not have port 80 at all. The refusal says so, and that
+  `doze doctor --fix` changes it.
+- When a program that is not doze has port 80, there is no front door, and the container is refused with that address.
+
+Before the rule above a stack container also took `127.0.0.1` at its `port` whenever that was free. After a restart
 the `post` stack came up before `market`, its `mail` container took `127.0.0.1:8025`, and market's `mailpit`
 service (`--listen 127.0.0.1:8025`) then failed at every start. Now a container takes no `127.0.0.1` port unless
 its block gives `host_port`.

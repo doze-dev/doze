@@ -176,10 +176,14 @@ fn say_again(d: &Daemon, i: &Instance) -> Result<(), String> {
     let Some(live) = d.inner.live.as_ref() else {
         return Ok(());
     };
-    let run = d.engine().stack().run_dir();
+    let (run, stack) = (
+        d.engine().stack().run_dir(),
+        d.engine().stack().name.clone(),
+    );
     let (front, cat) = (live.front(), live.catalog());
     if let Some(share) = d.inner.uses.get(&i.name) {
-        let l = entry::shared_label(i, cat, share.address());
+        let mut l = entry::shared_label(i, cat, share.address());
+        crate::own_url::from_inside(&mut l, i, &stack);
         crate::write(&d.inner.labels).insert(i.name.clone(), l);
         return Ok(());
     }
@@ -193,6 +197,7 @@ fn say_again(d: &Daemon, i: &Instance) -> Result<(), String> {
     };
     let mut l = entry::label(i, cat, grant.as_ref());
     crate::live::opened_labels(&mut l, i, grant.as_ref(), live);
+    crate::own_url::from_inside(&mut l, i, &stack);
     crate::write(&d.inner.labels).insert(i.name.clone(), l);
     Ok(())
 }

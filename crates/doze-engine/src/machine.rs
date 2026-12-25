@@ -98,6 +98,8 @@ struct Ctl {
     /// A restart timer went off and its wake has not run yet: a stop in between cancels it (audit 3, minor 1).
     restart_now: bool,
     ready_pending: bool,
+    /// The unit somebody else is asked about: whether it may sleep ([`crate::rest`]).
+    resting: Option<u64>,
     restart: Option<Restart>,
     supervised: bool,
     /// Its budget of failed starts in a row (`None`: the default).
@@ -235,7 +237,9 @@ impl Machine {
                 Vec::new(),
             );
         }
-        if !c.stopping.is_empty() || (c.boot.is_some() && c.cancel_boot) {
+        // One that is being put to sleep elsewhere either sleeps in a moment, and is then started again, or stays.
+        let resting = c.resting.is_some() && c.resting == c.unit.as_ref().map(|u| u.0);
+        if resting || !c.stopping.is_empty() || (c.boot.is_some() && c.cancel_boot) {
             return (Decision::Busy, Vec::new());
         }
         if let Some(b) = c.boot {
@@ -303,6 +307,8 @@ impl Machine {
 mod boot;
 #[path = "machine_health.rs"]
 mod health;
+#[path = "machine_idle.rs"]
+mod idle;
 #[path = "machine_late.rs"]
 mod late;
 #[path = "machine_live.rs"]

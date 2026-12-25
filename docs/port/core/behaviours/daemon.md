@@ -103,6 +103,8 @@ Go's clients ignore fields they do not know, so these leave every field Go defin
 
 - `InstanceView.env` (object, omitted when empty): the variables a client sets to reach the instance (`DATABASE_URL` and the rest), as the instance's module answers them (its attributes through doze-module-host). Never computed by module-specific code in the daemon.
 - `InstanceView.client` (string, omitted when empty): the client program the module declares, for `doze connect`.
+- `InstanceView.connect.inside` (object, omitted for what is no container): the same client run in the container, for a machine that has none: the container's name in the engine, the arguments with 127.0.0.1 and the container's own port, the variables.
+- `InstanceView.holders` of kind `session`: a container that was due to sleep while a terminal, a command or a connection of somebody's is open in it; `name` says which, in the containers engine's words. The daemon asks the engine to sleep a container only if it is unused (`container.sleep` with `if_unused`); refused with `in-use`, it stays awake, and its idle time starts again when the use has ended (the engine's event says so).
 
 Both are filled from the module's own answer (`Catalog::published`). A container's or a service's come from the `url` its block writes (`own_url.rs`: `DB_URL` for `db`, and the client known for the scheme); one that writes none, an app and a task carry none.
 

@@ -105,8 +105,12 @@ app "api" {
 - **`doze env`** gives it as the block's name in capitals and `_URL`: `DB_URL`, `APP_CACHE_URL` for `app-cache`.
 - **`doze connect db`** runs the client known for the scheme (`doze_runspec::known`), signed in with the URL's user,
   password and path: psql for `postgres` and `postgresql`, mysql for `mysql` and `mariadb`, redis-cli for `redis`,
-  valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). It must be
-  installed here. Of the query it is given what says how to sign in: `authSource` for mongosh
+  valkey-cli for `valkey`, mongosh for `mongodb` (which asks for the password: it has no variable for one). A client
+  installed here is used. With none here, a container's is run in the container itself: its image most often has the
+  client in the version that fits. It then dials 127.0.0.1 and the container's own `port`, and one line says that it is
+  the container's own. A shared container is no different. `doze connect db < file.sql` works both ways. When the image
+  has no client either, the message says what to install, and how to get a shell in the container. A sleeping container
+  is woken for it, and stays awake until the client has ended. Of the query it is given what says how to sign in: `authSource` for mongosh
   (`mongodb://root:pw@$HOST:$PORT/shop?authSource=admin` is the official image's root user), `sslmode` and `options` for
   psql. Any other option of the query, and mysql's, redis-cli's and valkey-cli's, is not passed on: the client runs
   without it, while every other reader has the `url` whole. For any other scheme it says the address, and that it knows no client.
@@ -278,6 +282,12 @@ One engine per machine, owned by the engine (the VM, its sleep, its activation).
   containers sleep|stop` and the app read the engine again after the routed verb too (DZ0715), so an older daemon's
   wrong "done" is never shown as done. `doze __container` waits up to 120 s for an engine that went away to come back
   before it gives up on its container.
+- Idle is the stack's to say, unused is the engine's: when a container's idle time is up, the daemon asks the engine to
+  sleep it only if it is unused (`container.sleep` with `if_unused`). The engine refuses with `in-use` while a terminal,
+  a command or a connection of somebody's is open in it, by the rule of its own idle policy; a health check is no use. The
+  container then stays awake, `doze why` says what holds it, and the idle time starts again when that use has ended.
+  `doze sleep`, `down`, `stop` and `reset` do not ask. An engine before 0.1.11 does not know the field and puts it to
+  sleep.
 - Its output is passed on from a place in the engine's log, never from "now" (`container/output.rs`, `follow.rs`): a
   start's first lines, its ready line among them, are printed before anything can follow them. Each line of a start is
   passed on once, over an engine that restarts too, and none of an earlier start. The engine is asked for the newest

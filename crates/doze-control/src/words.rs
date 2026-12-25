@@ -105,6 +105,7 @@ pub fn holder(h: &wire::HolderView) -> words::Holder {
         "dependant" => words::Holder::Dependant(h.name.clone()),
         "connection" => words::Holder::Connections(count(h.count)),
         "pin" => words::Holder::Pin,
+        "session" if !h.name.is_empty() => words::Holder::Session(h.name.clone()),
         _ => words::Holder::Other,
     }
 }

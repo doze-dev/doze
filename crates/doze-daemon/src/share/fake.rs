@@ -91,6 +91,7 @@ struct Sleeper {
     there: Option<Arc<ContainerPlanner>>,
     name: String,
     shares: Shares,
+    holds: Arc<In>,
 }
 
 impl Planner for Sleeper {
@@ -119,6 +120,10 @@ impl Planner for Sleeper {
             supervised: false,
             ready_within: Duration::from_secs(5),
         };
+        // Other volumes are another container.
+        if let Ok(id) = self.holds.data() {
+            self.shares.starts(&self.name, id);
+        }
         Box::pin(async { Ok(planned) })
     }
 
@@ -161,6 +166,10 @@ impl Maker for Fake {
         let volume = |v: &doze_config::model::Volume| format!("{}/{}", i.name, v.name);
         let contained = self.seen.contained.load(Ordering::SeqCst);
         let there = contained.then(|| in_engine(&self.home, i));
+        let holds = Arc::new(In {
+            volumes: c.volumes.iter().map(volume).collect(),
+            seen: self.seen.clone(),
+        });
         Ok(Made {
             planner: Arc::new(Sleeper {
                 there: there.clone(),
@@ -168,12 +177,10 @@ impl Maker for Fake {
                 late: c.image.starts_with("late"),
                 name: i.name.clone(),
                 shares: shares.clone(),
+                holds: holds.clone(),
             }),
             container: there,
-            data: Arc::new(In {
-                volumes: c.volumes.iter().map(volume).collect(),
-                seen: self.seen.clone(),
-            }),
+            data: holds,
         })
     }
 }

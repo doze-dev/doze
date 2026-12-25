@@ -217,13 +217,32 @@ pub(super) fn follow_once(socket: &Path, all: &Containers, tx: &UnboundedSender<
     let Ok(mut c) = super::engine::connect(socket) else {
         return false;
     };
+    for p in all.now().iter() {
+        // One that ended while nothing was followed was not heard.
+        p.use_ended();
+    }
     for n in names(all) {
         if tx.send(n).is_err() {
             return true;
         }
     }
     let _ = c.events(None, |e| match e.kind {
-        EventKind::Container(v) if all.named(&v.name).is_some() => tx.send(v.name.clone()).is_ok(),
+        EventKind::Container(v) => match all.named(&v.name) {
+            Some(p) => {
+                p.use_ended();
+                tx.send(v.name.clone()).is_ok()
+            }
+            None => !tx.is_closed(),
+        },
+        EventKind::ExecExited {
+            container: Some(id),
+            ..
+        } => {
+            let all = all.now();
+            let its = all.iter().find(|p| p.id().as_ref() == Some(&id));
+            its.inspect(|p| p.use_ended());
+            !tx.is_closed()
+        }
         _ => !tx.is_closed(),
     });
     true
@@ -309,6 +328,8 @@ async fn sleep_here(
     let Some(run) = run else {
         return;
     };
+    // The stack is putting it to sleep itself, and stops it by the answer (`rest.rs`).
+    engine.rested(block).await;
     let Ok(heard) = look(p).await else {
         return;
     };

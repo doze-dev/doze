@@ -140,8 +140,10 @@ decided when the project starts and is on the record (`by_port`), so a running p
 **Names can be set up, or taken away, while a project runs.** Its apps keep the address that they were started with, and nothing
 is started again unasked. An app that was given a `.doze` name says so while this machine leads names nowhere: in `doze status`,
 `doze why`, `--json` and the app, by one sentence (`doze_control::given`), and `doze dns-setup --uninstall` names each one too.
-The next `doze up` asks again where each shared container is reached. When that is not what the running stack was told, the stack
-is started again, as for a changed doze.hcl, and what was awake wakes again. It goes both ways: also after `doze doctor --fix`.
+The next `doze up` asks again where each shared container is reached. When that is not what the running stack was told, **the
+whole stack is started again**, as for a changed doze.hcl: every app and container of it is away for a moment, not only those that
+use the shared one, and then what was awake wakes again. Other projects, and the shared container, are left alone. It goes both
+ways: also after `doze doctor --fix`.
 A stack's own names are what its doze.hcl says (`names = true`), so for those only `doze doctor --fix` helps.
 
 **A name outlives the daemon.** One with an address of its own goes on resolving for 24 hours after the daemon stopped by itself,
@@ -149,8 +151,9 @@ and nobody answers there: a client is refused, and tries again, where "no such n
 has the same address. After a daemon was killed, which had no time to say that it would be back, it is 10 seconds
 (`KEPT_AFTER_A_KILL`), counted from the first question after it.
 
-**Ports 80 and 443** are the front door's, at every address. A container that asks for one with names on is refused with that
-sentence: with another `host_port` a web server is reached at `http://<name>` all the same.
+**Ports 80 and 443** are the front door's, at every address, and a container with `port = 80` is reached there like any
+other web server ([addresses.md](../../containers/addresses.md), "A web server on port 80 or 443"). A project without names is told
+another port on 127.0.0.1, for that one is taken there.
 
 With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one.
 
@@ -195,6 +198,9 @@ made again, and its own id counts.
 
 When the id is another than the record's:
 
+0. Before another container starts, every connection to the one before is ended (`gate.rs`). One let through a moment before
+   that was deleted by hand is still on its way to the port that the new one has too, and would reach it before its data was
+   looked at. A client sees that the server closed the connection. The same container that starts again ends none.
 1. The container's gate is shut (`gate.rs`): connections from before are ended, and new ones closed. The new id is
    written to the disk with nobody's answer, and then sent on the `instances` streams, with whom it waits for.
 2. Each project stops what uses the container, and says `share.quiet` with that id. One with another id says nothing.

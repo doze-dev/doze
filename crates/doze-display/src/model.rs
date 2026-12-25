@@ -112,6 +112,9 @@ pub enum Holder {
     Connections(u32),
     /// Pinned awake (`pin`).
     Pin,
+    /// A use inside its container that doze was told of when it wanted to put it to sleep (`session`), in words that
+    /// follow its name: `a command run in it has not ended`.
+    Session(String),
     /// A holder this crate does not know.
     Other,
 }

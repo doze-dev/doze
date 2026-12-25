@@ -21,7 +21,14 @@ impl SharedPlanner {
 
 impl Planner for SharedPlanner {
     fn plan<'a>(&'a self, ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {
-        self.container.plan(ctx)
+        Box::pin(async move {
+            let planned = self.container.plan(ctx).await?;
+            // It is made and not started: that is for who runs the plan.
+            if let Some(id) = self.container.id() {
+                self.shares.starts(&self.container.want().block, id);
+            }
+            Ok(planned)
+        })
     }
 
     fn endpoint(&self, ctx: &PlanCtx) -> Option<Endpoint> {
@@ -39,6 +46,10 @@ impl Planner for SharedPlanner {
 
     fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {
         self.container.readiness()
+    }
+
+    fn rest(&self) -> Option<&dyn doze_engine::rest::Rest> {
+        self.container.rest()
     }
 
     fn structure(&self) -> Option<&dyn Structure> {

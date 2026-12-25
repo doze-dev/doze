@@ -21,9 +21,13 @@ const EXIT_WAIT: Duration = Duration::from_secs(10);
 /// What an ended stream leaves: the process's own code.
 pub(crate) fn exited(code: i32) -> Done {
     Done {
-        view: View::Exited(u8::try_from(code.clamp(0, 255)).unwrap_or(255)),
+        view: View::Exited(code_of(code)),
         problem: None,
     }
+}
+
+fn code_of(code: i32) -> u8 {
+    u8::try_from(code.clamp(0, 255)).unwrap_or(255)
 }
 
 /// A process that could not start, with the code Docker gives it (125, 126 or 127).
@@ -82,7 +86,9 @@ fn exec_code(place: &Place, x: &Run<'_, '_>, ticket: StreamTicket) -> Option<i32
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = conn.events(Some(0), |e| match e.kind {
-            EventKind::ExecExited { stream, exit_code } if stream == ticket => {
+            EventKind::ExecExited {
+                stream, exit_code, ..
+            } if stream == ticket => {
                 let _ = tx.send(exit_code);
                 false
             }
@@ -95,43 +101,68 @@ fn exec_code(place: &Place, x: &Run<'_, '_>, ticket: StreamTicket) -> Option<i32
 /// `exec [-it] NAME CMD…`: exits with the command's code.
 pub(crate) fn exec(x: &mut Run<'_, '_>, e: &ExecArgs) -> Outcome {
     let place = place::of(x.io);
-    let mut conn = Conn::open(x, &place)?;
-    let c = find(&mut conn, &e.container, x.inv)?;
-    let engine = conn.status()?;
     let var = |n: &str| x.io.var(n);
     let mut env = super::request::env(&e.env, &var);
-    if e.tty
-        && !env.iter().any(|v| v.starts_with("TERM="))
-        && let Some(term) = x.io.var("TERM")
-    {
-        env.push(format!("TERM={term}"));
-    }
-    let op = Op::ContainerExec(Box::new(Exec {
-        container: c.id.clone(),
+    env.extend(terminal_of(x, e.tty, &env));
+    let opened = begin(x, &place, &e.container, |container| Exec {
+        container,
         argv: e.command.clone(),
         env,
         user: e.user.clone(),
         working_dir: e.workdir.clone(),
         tty: e.tty,
-    }));
+    })?;
+    let how = How {
+        tty: e.tty,
+        stdin: e.interactive,
+    };
+    let code = carry_to_end(x, &place, opened, how)?;
+    Ok(exited(i32::from(code)))
+}
+
+/// What a command with a terminal is told of this one, unless `env` says it.
+pub(super) fn terminal_of(x: &Run<'_, '_>, tty: bool, env: &[String]) -> Option<String> {
+    let told = env.iter().any(|v| v.starts_with("TERM="));
+    let term = x.io.var("TERM").filter(|_| tty && !told)?;
+    Some(format!("TERM={term}"))
+}
+
+/// The command `make` says, given the id of the container that is `asked` for: made, and the container woken for it,
+/// which is said as every wake is. What its stream is opened with.
+pub(super) fn begin(
+    x: &mut Run<'_, '_>,
+    place: &Place,
+    asked: &str,
+    make: impl FnOnce(String) -> Exec,
+) -> Result<(Conn, StreamTicket), Problem> {
+    let mut conn = Conn::open(x, place)?;
+    let c = find(&mut conn, asked, x.inv)?;
+    let engine = conn.status()?;
+    let op = Op::ContainerExec(Box::new(make(c.id.clone())));
     let wakes = c.phase == ContainerPhase::Asleep || engine.vm != VmPhase::Awake;
     let (answer, _) = super::wait::said(x, wakes, engine.wakes_in_ms, move || {
         let a = conn.try_call(op);
         (conn, a)
     })?;
-    let (mut conn, answer) = answer;
-    let t = match answer {
-        Ok(a) => ticket(a, "container.exec")?,
-        Err(f) => return Err(super::verbs::refused(&f, &e.container, x.inv)),
-    };
+    let (conn, answer) = answer;
+    match answer {
+        Ok(a) => Ok((conn, ticket(a, "container.exec")?)),
+        Err(f) => Err(super::verbs::refused(&f, asked, x.inv)),
+    }
+}
+
+/// Runs a command that was made ([`begin`]) to its end, its bytes carried and this terminal's size followed: the code it
+/// ended with.
+pub(super) fn carry_to_end(
+    x: &mut Run<'_, '_>,
+    place: &Place,
+    (mut conn, t): (Conn, StreamTicket),
+    how: How,
+) -> Result<u8, Problem> {
     let stream = conn
         .0
         .open(&t)
         .map_err(|err| verbs::stream_failed(&err.to_string()))?;
-    let how = How {
-        tty: e.tty,
-        stdin: e.interactive,
-    };
     let resize = t.clone();
     let first = carry::carry(x, stream, how, false, &mut |tick| {
         if let Tick::Resized(cols, rows) = tick {
@@ -144,9 +175,10 @@ pub(crate) fn exec(x: &mut Run<'_, '_>, e: &ExecArgs) -> Outcome {
         }
         true
     });
-    match exec_code(&place, x, t) {
-        Some(code) => Ok(exited(code)),
-        None if shell::is_missing(&String::from_utf8_lossy(&first)) => Ok(exited(127)),
-        None => Ok(exited(126)),
-    }
+    let not_run = String::from_utf8_lossy(&first);
+    Ok(match exec_code(place, x, t) {
+        Some(code) => code_of(code),
+        None if shell::is_missing(&not_run) => 127,
+        None => 126,
+    })
 }

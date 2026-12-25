@@ -101,20 +101,29 @@ fn with_call<T>(d: &Instance, host: &str, f: impl FnOnce(&Call<'_>) -> T) -> T {
     f(&call)
 }
 
-/// The stack is not called what only doze may call one: its services would sit among the containers that projects share,
-/// names on or off.
+/// The stack whose names the containers engine gives (`web.containers.doze`), and their index (`containers.doze`).
+const ENGINES: &str = "containers";
+
+/// The stack is not called what gives doze's own names: its services would sit among the containers that projects share,
+/// names on or off, or, with names on, among the containers engine's.
 pub fn stack_name(cfg: &Config) -> Result<()> {
     use doze_projects::shared::{NAME, is_config};
-    if cfg.stack() != NAME || is_config(Path::new(&cfg.home), Path::new(&cfg.path)) {
-        return Ok(());
-    }
+    let stack = cfg.stack();
+    let (name, has) = match stack.as_str() {
+        NAME if !is_config(Path::new(&cfg.home), Path::new(&cfg.path)) => (
+            NAME,
+            "the containers that projects share have their addresses",
+        ),
+        ENGINES if cfg.defaults.names => (ENGINES, "the containers that you run have their names"),
+        _ => return Ok(()),
+    };
     let whose = match cfg.stack_name.is_empty() {
         true => ", as this one is after its folder",
         false => "",
     };
     Err(Error::msg(format!(
-        "a stack cannot be called {NAME:?}{whose}: the containers that projects share have their addresses under that \
-         name (<name>.{NAME}.doze). Set another stack = \"…\" in this project's doze.hcl"
+        "a stack cannot be called {name:?}{whose}: {has} under that \
+         name (<name>.{name}.doze). Set another stack = \"…\" in this project's doze.hcl"
     )))
 }
 

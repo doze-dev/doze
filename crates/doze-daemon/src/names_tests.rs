@@ -121,9 +121,9 @@ fn a_port_that_the_front_door_has_is_said_with_what_works_instead() {
     let said = |a: &str| super::front_door_has(&at(a), doors.into_iter());
     assert_eq!(
         said("web.shop.doze:80").unwrap(),
-        "web cannot listen on web.shop.doze:80: doze's own front door has port 80, and answers every .doze name there. \
-         A web server needs no port of its own for that: give it another (host_port = 8080 in a container), and it is \
-         reached at http://web.shop.doze, and at web.shop.doze:8080"
+        "web cannot listen on web.shop.doze:80: doze's own front door has port 80, and only a web server with a \
+         .doze name is reached through it. Give it another port (host_port = 8080 in a container), and it is reached at \
+         web.shop.doze:8080"
     );
     assert!(
         said("web.shop.doze:443")
@@ -135,4 +135,27 @@ fn a_port_that_the_front_door_has_is_said_with_what_works_instead() {
         super::front_door_has(&at("web.shop.doze:80"), [].into_iter()),
         None
     );
+}
+
+/// Linux without the setup: a user may not have port 80, and the setup is what lets it.
+#[test]
+fn a_port_that_the_machine_keeps_from_its_users_is_said_with_what_helps() {
+    let said = |at: &str| {
+        super::not_allowed(&doze_bind::Error {
+            instance: "web".into(),
+            source: doze_names::Error::Io(std::io::ErrorKind::PermissionDenied.into()),
+            at: Some(at.into()),
+        })
+    };
+    assert_eq!(
+        said("web.shop.doze:80").unwrap(),
+        "web cannot listen on web.shop.doze:80: this machine keeps the ports below 1024 from its users. Set this machine \
+         up for doze's names (doze doctor --fix), or give it another port (host_port = 8080 in a container)"
+    );
+    let off = said("127.0.0.1:443").unwrap();
+    assert!(
+        off.contains("users. Give it another port (host_port = 8443"),
+        "{off}"
+    );
+    assert_eq!(said("web.shop.doze:8080"), None);
 }

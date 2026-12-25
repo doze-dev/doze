@@ -149,6 +149,7 @@ pub(super) fn sleep_it(socket: &Path, name: &str) -> Result<(), String> {
     let mut c = engine::connect(socket)?;
     match c.call(Op::ContainerSleep {
         container: name.to_owned(),
+        if_unused: false,
     }) {
         Ok(_) => Ok(()),
         Err(f) if unknown_op(&f) => stop_it(socket, name),

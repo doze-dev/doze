@@ -99,6 +99,20 @@ impl Registry {
         self.holder(INGRESS_TLS_KEY)
     }
 
+    /// Whether `port` is the front door's at every address of this machine: a doze program listens there, or nobody
+    /// does yet and one can. A listener of its own there would be refused, or would keep the front door out.
+    pub fn front_door_takes(&self, port: u16) -> bool {
+        let on = |at: &str| at.rsplit_once(':').and_then(|(_, p)| p.parse().ok()) == Some(port);
+        let doors = [
+            (self.ingress_holder(), ingress_bind()),
+            (self.ingress_tls_holder(), ingress_tls_bind()),
+        ];
+        doors.into_iter().any(|(held, free)| match held {
+            Some(h) => on(&h.target),
+            None => on(&free) && std::net::TcpListener::bind(&free).is_ok(),
+        })
+    }
+
     /// Publishes a route for a name this process holds, without the lease in hand.
     pub fn route_for(&self, host: &str, target: &str) -> Result<(), Error> {
         let (host, pid) = (normalize(host), i64::from(self.pid));

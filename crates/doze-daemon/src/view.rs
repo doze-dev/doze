@@ -79,6 +79,16 @@ pub struct ClientTemplate {
     pub cmd: doze_module_proto::msg::hints::ClientCommand,
     pub url: String,
     pub extras: std::collections::BTreeMap<String, String>,
+    /// For a container: where the client reaches it from inside.
+    pub inside: Option<Inside>,
+}
+
+/// A container as a program in it reaches what it serves: on 127.0.0.1, at the container's own port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inside {
+    /// Its name in the containers engine.
+    pub container: String,
+    pub port: u16,
 }
 
 /// The client `doze connect` runs on `l`'s instance, at the address the view says (`endpoint`), never the one the
@@ -282,6 +292,7 @@ fn holder_view(h: &Holder) -> HolderView {
         Holder::Dependant(n) => (n.clone(), 0),
         Holder::Pin => (String::new(), 0),
         Holder::Connections(c) => (String::new(), i64::from(*c)),
+        Holder::Session(by) => (by.clone(), 0),
     };
     HolderView {
         kind: h.kind().into(),

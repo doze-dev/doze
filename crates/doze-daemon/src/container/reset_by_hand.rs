@@ -239,7 +239,11 @@ fn mount_by_name(p: &ContainerPlanner, volume: &str, state: Other) {
         .unwrap();
     }
     if state == Other::Asleep {
-        c.call(Op::ContainerSleep { container }).unwrap();
+        c.call(Op::ContainerSleep {
+            container,
+            if_unused: false,
+        })
+        .unwrap();
     }
 }
 

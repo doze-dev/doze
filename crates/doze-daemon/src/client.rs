@@ -4,7 +4,7 @@
 
 use crate::Daemon;
 use crate::view::ClientTemplate;
-use doze_control::{ClientView, InstanceView};
+use doze_control::{ClientView, InsideView, InstanceView};
 use doze_module_proto::msg::hints::ClientCommand;
 use doze_module_proto::msg::value::Value;
 use std::collections::BTreeMap;
@@ -27,13 +27,36 @@ pub(crate) fn template(
                 _ => None,
             })
             .collect(),
+        inside: None,
     }
 }
 
 /// `t` for an instance reached at `endpoint` (`host:port`), the address the views say: `{host}` and `{port}` are that
 /// one's, so the client dials where `doze connect` says it does. doze's own four win a name over the module's extras.
+/// For a container the same is said for a client in it, which dials the container's own port there.
 pub(crate) fn render(t: &ClientTemplate, endpoint: &str) -> ClientView {
     let (host, port) = endpoint.rsplit_once(':').unwrap_or((endpoint, ""));
+    let (args, env) = filled(t, host, port);
+    let inside = t.inside.as_ref().map(|at| {
+        let (args, env) = filled(t, "127.0.0.1", &at.port.to_string());
+        InsideView {
+            container: at.container.clone(),
+            args,
+            env,
+        }
+    });
+    ClientView {
+        program: t.cmd.program.clone(),
+        path: String::new(),
+        args,
+        env,
+        fallbacks: t.cmd.fallbacks.clone(),
+        inside,
+    }
+}
+
+/// The arguments and variables of `t` for a client that dials `host` and `port`.
+fn filled(t: &ClientTemplate, host: &str, port: &str) -> (Vec<String>, BTreeMap<String, String>) {
     let mut vars: BTreeMap<&str, String> = t
         .extras
         .iter()
@@ -50,14 +73,7 @@ pub(crate) fn render(t: &ClientTemplate, endpoint: &str) -> ClientView {
         ("url", t.url.clone()),
         ("password", password(&t.url)),
     ]);
-    let (args, env) = t.cmd.render(&vars);
-    ClientView {
-        program: t.cmd.program.clone(),
-        path: String::new(),
-        args,
-        env,
-        fallbacks: t.cmd.fallbacks.clone(),
-    }
+    t.cmd.render(&vars)
 }
 
 /// The password in a URL's user part (`scheme://user:pw@host`), decoded: a client's variable takes the password
