@@ -47,7 +47,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
-    stack.fits()?;
+    stack.fits(&cfg)?;
     let conn = stack.open(mode.timeout)?;
     // What a running daemon would have to read again: doze.hcl changed since it started.
     let drift = conn
@@ -287,7 +287,7 @@ pub(crate) fn start_for_spawned(
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
-    stack.fits()?;
+    stack.fits(&stack.loader.shape(&stack.project)?)?;
     let _lock = stack::lock(ctx, stack)?;
     let (c, spawned) = spawn(ctx, mode, stack)?;
     if spawned && !mode.quiet {

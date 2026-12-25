@@ -13,7 +13,8 @@ This page is about the side that has the containers. What a block may say is in 
 
 One daemon, doze's own, the same program as a stack's. It is started with the path `<doze home>/shared/doze.hcl`
 (`doze_projects::shared`), which is a name for it and not a file: nothing is read there and no message shows it. Its state
-is where any stack's is, `<doze home>/projects/shared-*`. No project may be called `shared`.
+is where any stack's is, `<doze home>/projects/shared-*`. No project may be called `shared`: `doze lint` and `doze up` refuse
+one, whether doze.hcl or the folder gives the name (`doze_config::validate::stack_name`).
 
 In the engine a shared container is `shared.<name>`, and a volume of it `shared.<name>.<volume>`
 (`doze_containers_proto::shared`). A shared name and a stack's name hold no dot, so no two shared containers have one volume,

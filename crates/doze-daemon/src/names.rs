@@ -99,7 +99,7 @@ impl Zone {
         let stack = cfg.stack();
         let reg = Registry::open(&home, OWNER);
         let project = project_dir(cfg);
-        refuse_shared_name(cfg)?;
+        doze_config::validate::stack_name(cfg).map_err(|e| e.to_string())?;
         if !cfg.defaults.names {
             return Ok(Zone::new(reg, Addressing::Off, stack, home, project, None));
         }
@@ -477,18 +477,6 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
     } else {
         any
     }
-}
-
-/// An error when the stack is called what only doze may call one: its services would sit among the shared containers.
-fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
-    use doze_projects::shared::NAME;
-    if crate::share::is_host(cfg) || cfg.stack() != NAME {
-        return Ok(());
-    }
-    Err(format!(
-        "a stack cannot be called {NAME:?}: the containers that projects share have their addresses under that name \
-         (<name>.{NAME}.doze). Set another stack = \"…\" in this project's doze.hcl"
-    ))
 }
 
 /// The folder doze.hcl is in, absolute and with symlinks resolved (Go's `projectDir`).

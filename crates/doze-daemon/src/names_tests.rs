@@ -14,8 +14,18 @@ impl Drop for World {
     }
 }
 
-const REFUSED: &str = "a stack cannot be called \"shared\": the containers that projects share have their addresses under \
-                       that name (<name>.shared.doze). Set another stack = \"…\" in this project's doze.hcl";
+/// The sentence; `folder`: the name is the project folder's.
+fn refused(folder: bool) -> String {
+    let whose = if folder {
+        ", as this one is after its folder"
+    } else {
+        ""
+    };
+    format!(
+        "a stack cannot be called \"shared\"{whose}: the containers that projects share have their addresses under that \
+         name (<name>.shared.doze). Set another stack = \"…\" in this project's doze.hcl"
+    )
+}
 
 impl World {
     fn new(tag: &str) -> World {
@@ -51,7 +61,7 @@ impl World {
 #[test]
 fn no_project_is_called_shared() {
     let w = World::new("table");
-    for (dir, stack, refused) in [
+    for (dir, stack, not) in [
         ("work/shop", Some("shared"), true),
         // The stack's name is a DNS label, so this is the same name.
         ("work/shop", Some("Shared"), true),
@@ -64,11 +74,11 @@ fn no_project_is_called_shared() {
     ] {
         // The name is as wrong on 127.0.0.1 as it is in the zone.
         for names in [true, false] {
-            let stack = stack.map_or_else(String::new, |s| format!("stack = \"{s}\"\n"));
-            let hcl = format!("{stack}defaults {{\n  names = {names}\n}}\n");
+            let line = stack.map_or_else(String::new, |s| format!("stack = \"{s}\"\n"));
+            let hcl = format!("{line}defaults {{\n  names = {names}\n}}\n");
             let got = w.zone(dir, Some(&hcl)).map(drop);
-            let want = if refused {
-                Err(REFUSED.to_owned())
+            let want = if not {
+                Err(refused(stack.is_none()))
             } else {
                 Ok(())
             };
