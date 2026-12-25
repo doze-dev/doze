@@ -262,8 +262,8 @@ json:
 $ doze logs
 exit 0
 stdout:
-| 13:49:00 db  │ err database system is ready to accept connections
-| 13:49:01 api │ listening
+| 08:19:00 db  │ err database system is ready to accept connections
+| 08:19:01 api │ listening
 json exit 0
 json:
 | {
@@ -293,7 +293,7 @@ json:
 $ doze logs db
 exit 0
 stdout:
-| 13:49:00 err database system is ready to accept connections
+| 08:19:00 err database system is ready to accept connections
 json exit 0
 json:
 | {

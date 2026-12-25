@@ -142,6 +142,6 @@ async fn act(
     Ok(true)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "absent_tests.rs"]
 mod tests;

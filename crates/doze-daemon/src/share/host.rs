@@ -504,6 +504,6 @@ impl Daemon {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "host_tests.rs"]
 mod tests;

@@ -36,7 +36,9 @@ mod again;
 mod answer;
 #[cfg(all(test, unix))]
 mod change_tests;
+// Its containers are `/bin/sh`, and no daemon runs on Windows yet: there only what it says of settings is used.
 #[cfg(test)]
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod fake;
 mod fresh;
 mod gone;

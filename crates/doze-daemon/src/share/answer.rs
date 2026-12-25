@@ -280,6 +280,6 @@ async fn awake(
         .map_err(|_| Refused::new(shares.why_shut(name), fault::STARTING))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "answer_tests.rs"]
 mod tests;
