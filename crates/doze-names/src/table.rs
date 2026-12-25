@@ -8,7 +8,7 @@ use crate::front::{
 use crate::in_zone;
 use crate::nat::PortTable;
 use crate::pool::Net;
-use crate::ports::{ports_path, read_ports};
+use crate::ports::{ports_path, try_read_ports};
 use crate::registry::Entry;
 use doze_os::fs::Watch;
 use std::collections::BTreeMap;
@@ -48,16 +48,20 @@ fn alive(e: &Entry) -> bool {
 
 /// The table, built from the registry at `path` as it stands: read without the lock and never rewritten (the file is
 /// replaced by a rename, so a read is always of one whole version). A name whose process is gone is left out: its
-/// private port may already be something else's.
-pub fn read_port_table(path: &Path, net: Net) -> PortTable {
+/// private port may already be something else's. No file is no names; one that cannot be read is an error, never an
+/// empty table: every open connection would be reset by it.
+///
+/// # Errors
+/// Either file is there and cannot be read (this process has no file left to open, say), or the registry is not one.
+pub fn read_port_table(path: &Path, net: Net) -> std::io::Result<PortTable> {
     let mut t = PortTable::default();
-    let Some(m) = std::fs::read(path)
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<BTreeMap<String, Entry>>(&raw).ok())
-    else {
-        return t;
+    let raw = match std::fs::read(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(t),
+        Err(e) => return Err(e),
     };
-    let side = read_ports(path);
+    let m: BTreeMap<String, Entry> = serde_json::from_slice(&raw)?;
+    let side = try_read_ports(path)?;
     let doors = doors(&m, net);
     for (host, e) in &m {
         let Some(ip) = e.addr().filter(|ip| net.in_pool(*ip)) else {
@@ -101,7 +105,7 @@ pub fn read_port_table(path: &Path, net: Net) -> PortTable {
             }
         }
     }
-    t
+    Ok(t)
 }
 
 /// The daemon's copy of the table.
@@ -194,7 +198,8 @@ impl TableCache {
         }
     }
 
-    /// Rebuilds the table if either file was written since it was read, or regardless when `force` is set.
+    /// Rebuilds the table if either file was written since it was read, or regardless when `force` is set. While the
+    /// files cannot be read the last table stands, and the next look tries again.
     pub fn refresh(&self, force: bool) {
         let mut stamp = self
             .stamp
@@ -208,7 +213,9 @@ impl TableCache {
         if !force && now == *stamp {
             return;
         }
-        let table = Arc::new(read_port_table(&self.path, self.net));
+        let Ok(table) = read_port_table(&self.path, self.net).map(Arc::new) else {
+            return;
+        };
         match self.table.write() {
             Ok(mut t) => *t = table,
             Err(e) => *e.into_inner() = table,

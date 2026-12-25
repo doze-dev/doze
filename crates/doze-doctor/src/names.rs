@@ -25,6 +25,16 @@ pub fn checks(m: &Machine) -> Vec<Check> {
         .into_iter()
         .map(|s| step_check(s, m.setup.by))
         .collect();
+    if m.setup.fixd_missing() {
+        out.push(
+            Check::new(
+                "names: repair helper",
+                State::Warn,
+                "not installed, so what doze repairs on its own without a password waits for you",
+            )
+            .fix(m.setup.by.fix_https()),
+        );
+    }
     out.extend(crate::https::check(m));
     out.extend(crate::https::orphan_checks(m));
     out.extend(holders(m));

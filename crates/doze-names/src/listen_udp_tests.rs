@@ -64,7 +64,7 @@ fn where_it_is_translated_tcp_and_udp_on_one_port_are_registered_apart() {
         "the ports file says the same"
     );
     // The daemon's table finds each under its own protocol, and the address has UDP (its later fragments pass).
-    let table = read_port_table(r.path(), TRANSLATED);
+    let table = read_port_table(r.path(), TRANSLATED).unwrap();
     let v = lease.ip.octets();
     assert_eq!(table.private(v, 53), Some(tcp_private));
     assert_eq!(table.private_udp(v, 53), Some(udp_private));

@@ -35,7 +35,9 @@ fn reg(net: Net) -> Registry {
 }
 
 fn private(r: &Registry, ip: Ipv4Addr, public: u16) -> Option<u16> {
-    read_port_table(r.path(), TRANSLATED).private(ip.octets(), public)
+    read_port_table(r.path(), TRANSLATED)
+        .unwrap()
+        .private(ip.octets(), public)
 }
 
 /// TestListenBindsTheAddressWhereItCan
@@ -70,7 +72,9 @@ fn where_it_is_not_each_service_gets_a_private_port_the_table_has() {
     }
     for (lease, ln) in &held {
         let p = private(&r, lease.ip, 5432).expect("in the table");
-        let back = read_port_table(r.path(), TRANSLATED).public(lease.ip.octets(), p);
+        let back = read_port_table(r.path(), TRANSLATED)
+            .unwrap()
+            .public(lease.ip.octets(), p);
         assert_eq!(back, Some(5432));
         // The private port is the listener: what is sent there arrives.
         let mut c = TcpStream::connect((TRANSLATED.gateway(), p)).unwrap();

@@ -41,6 +41,8 @@ mod ca_under;
 pub mod certs;
 pub mod claims;
 pub mod domains;
+#[cfg(feature = "serve")]
+pub mod door_conns;
 pub mod error;
 #[cfg(feature = "serve")]
 pub mod fixd;
@@ -77,6 +79,8 @@ pub mod resolvconf;
 #[cfg(feature = "serve")]
 pub mod resolver;
 #[cfg(feature = "serve")]
+mod room;
+#[cfg(feature = "serve")]
 pub mod routes;
 #[cfg(feature = "serve")]
 pub mod settle;
@@ -91,6 +95,7 @@ mod tls_unchecked;
 pub mod trust_store;
 #[cfg(feature = "serve")]
 pub mod upstream;
+pub mod users;
 pub(crate) mod wire;
 
 pub use claims::{Lease, StackLease};

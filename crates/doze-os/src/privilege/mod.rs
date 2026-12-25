@@ -25,6 +25,19 @@ mod windows;
 /// Set in the environment of a re-launched copy, so it can never re-launch again.
 pub const RELAUNCHED_ENV: &str = "DOZE_UNPRIVILEGED";
 
+/// `script` as it is given to root's shell: it names its programs (`launchctl`, `cp`, `security`) and finds them in the
+/// system's own folders first, whatever `PATH` the person has; on macOS nowhere else (sudo and the administrator
+/// prompt may pass the person's on). Elsewhere the folders vary with the system, so the rest of the `PATH` stays.
+#[must_use]
+pub fn as_root(script: &str) -> String {
+    let rest = if cfg!(target_os = "macos") {
+        ""
+    } else {
+        ":$PATH"
+    };
+    format!("PATH=/usr/bin:/bin:/usr/sbin:/sbin{rest}; export PATH\n{script}")
+}
+
 /// Whether this process holds the rights engines refuse to run with: an enabled Administrators (or Power Users)
 /// group on Windows, euid 0 on Unix.
 pub fn is_privileged() -> io::Result<bool> {

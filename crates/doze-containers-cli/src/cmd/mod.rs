@@ -38,6 +38,7 @@ mod wait;
 mod warm;
 
 use crate::Io;
+use crate::Teller;
 use crate::args::{Containers, ContainersCmd, EngineCmd};
 use crate::out::{self, Mode, Outcome};
 use doze_containers_view::Container;
@@ -45,15 +46,29 @@ use doze_containers_view::engine::StopVerb;
 use doze_containers_view::shared::SharedAct;
 use doze_containers_view::{Invocation, Line, problem};
 
-/// `all`, with what the doze that runs each one's stack says of it.
+/// What is said of containers beside the engine's view: by the doze that runs each one's stack, and by the registry of
+/// names (whether each one's name has an address of its own).
+fn teller(x: &Run<'_, '_>) -> Teller {
+    let (doze, home) = (x.io.host.teller(), x.io.home.clone());
+    std::sync::Arc::new(move |all| {
+        doze(all);
+        doze_containers_view::addresses(
+            all,
+            &doze_names::peek::peek(&home),
+            doze_names::Net::native(),
+        );
+    })
+}
+
+/// `all`, with that said of each.
 fn told(x: &Run<'_, '_>, mut all: Vec<Container>) -> Vec<Container> {
-    (x.io.host.teller())(&mut all);
+    teller(x)(&mut all);
     all
 }
 
 /// The same of one container.
 fn tell(x: &Run<'_, '_>, c: &mut Container) {
-    (x.io.host.teller())(std::slice::from_mut(c));
+    teller(x)(std::slice::from_mut(c));
 }
 
 /// One run: its surroundings, how it prints, and the front door it came through.

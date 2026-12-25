@@ -350,3 +350,25 @@ fn with_names_off_each_is_at_the_port_it_is_served_on() {
     assert_eq!(here("127.0.0.1:28918"), Some(28_918));
     assert_eq!(here("db.shop.doze:5432"), None, "a name says its own");
 }
+
+/// A name given before names worked here is at 127.0.0.1, where nothing answers it without a port: its container is said
+/// at localhost, whatever the others' names can do, and what gives it an address of its own.
+#[test]
+fn a_name_from_before_names_worked_here_is_not_said_without_a_port() {
+    let mut web = one("nginx:alpine", "web");
+    named(&mut web, "web.containers.doze", &[]);
+    publish(&mut web, HostPort::Fixed(18480), 80, Protocol::Tcp);
+    web.told.at_localhost = true;
+    for here in [Here::Ports, Here::Fronted] {
+        let a = of(&web, here).unwrap();
+        assert_eq!(a.copy, "http://localhost:18480");
+        assert_eq!(a.note, Some(names::STARTED_BEFORE));
+    }
+    assert_eq!(of(&web, Here::Off).unwrap().note, Some(names::NOT_HERE));
+    web.request.ports.clear();
+    let said = names::nothing_to_open(&web, Here::Fronted, &crate::Invocation::dzc());
+    assert!(
+        of(&web, Here::Fronted).is_none() && said.contains("started again"),
+        "{said}"
+    );
+}

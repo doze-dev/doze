@@ -147,12 +147,20 @@ impl Hub {
             return None;
         }
         let here = self.shared.o.names_here;
-        lock(&self.shared.engine)
-            .names_here(here(&self.shared.o.home))
-            .then_some(crate::changed::Changed {
-                key: None,
-                parts: crate::changed::Parts::ENGINE,
-            })
+        let (here, names) = (
+            here(&self.shared.o.home),
+            doze_names::peek(&self.shared.o.home),
+        );
+        let mut engine = lock(&self.shared.engine);
+        // Both looked at, whichever moved.
+        let moved = [
+            engine.names_here(here),
+            engine.name_addresses(&names, doze_names::Net::native()),
+        ];
+        moved.contains(&true).then_some(crate::changed::Changed {
+            key: None,
+            parts: crate::changed::Parts::ENGINE,
+        })
     }
 
     /// The port of this machine that the stack of `c` serves it on, as its running daemon says; `None` with names on.

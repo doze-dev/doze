@@ -29,6 +29,10 @@ pub const NO_FRONT_DOOR: &str = "no doze program holds the front door here (its 
 /// Said beside a `localhost` address of a container whose name reaches nothing on this machine.
 pub const NOT_HERE: &str = ".doze names do not work on this machine";
 
+/// The same of one whose name was given before names worked here ([`crate::Told::at_localhost`]).
+pub const STARTED_BEFORE: &str =
+    "started before names worked on this machine: its name works once it is started again";
+
 /// The command that says why names do not work here and puts it right, as this program's person types it.
 #[must_use]
 pub fn turn_on(inv: &Invocation) -> &'static str {
@@ -51,7 +55,7 @@ pub fn not_here(inv: &Invocation) -> String {
 /// The name `c` is reached by from this machine: the one it holds, when names work here.
 #[must_use]
 pub fn usable(c: &Container, here: Here) -> Option<&str> {
-    name_of(c).filter(|_| here.named())
+    name_of(c).filter(|_| here.named() && !c.told.at_localhost)
 }
 
 /// Said when nothing on this machine reaches a container: it has no .doze name that works here, and publishes no port
@@ -60,6 +64,10 @@ pub fn usable(c: &Container, here: Here) -> Option<&str> {
 pub fn nothing_to_open(c: &Container, here: Here, inv: &Invocation) -> String {
     let name = &c.name;
     match name_of(c) {
+        Some(host) if here.named() && c.told.at_localhost => format!(
+            "{name} publishes no port, and was started before names worked on this machine: {host} works once it is \
+             started again"
+        ),
         Some(host) if !here.named() => format!(
             "{name} publishes no port, and its name {host} does not work on this machine ({} turns names on; or \
              publish a port with -p)",

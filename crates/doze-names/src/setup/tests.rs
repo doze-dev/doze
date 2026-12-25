@@ -11,6 +11,7 @@ fn mac(root: &Path) -> Setup {
         },
         user: Some((501, 20)),
         by: By::Doze,
+        leaves_older: false,
     }
 }
 
@@ -45,14 +46,21 @@ fn the_macos_script_boots_out_before_bootstrap() {
         at(&format!(
             "launchctl bootout system {}",
             shell_quote(&p(&s.paths.old_launchd_job))
-        )) < at("cp -f ")
+        )) < at("cp ")
     );
+    // Never written over while it runs: made beside it, then renamed.
+    let copy = shell_quote(&format!("{}.new", p(&s.paths.helper)));
+    let made = at(&format!(
+        "cp '/Applications/Doze.app/Contents/MacOS/doze' {copy}"
+    ));
     assert!(
-        at(&format!(
-            "cp -f '/Applications/Doze.app/Contents/MacOS/doze' {}",
+        made < at(&format!(
+            "mv -f {copy} {}",
             shell_quote(&p(&s.paths.helper))
-        )) > 0
+        ))
     );
+    // Each job is seen to be gone before it is loaded again.
+    assert!(at("gone dev.doze.netd\n") < made && at("gone dev.doze.fixd\n") < made);
     let port = crate::trust_store::mac_resolver_port();
     // The route is written whole beside /etc/resolver and renamed into it (configd never reads it empty), then
     // configd poked to read it, then mDNSResponder told to, then the caches flushed, in the same script (one prompt).

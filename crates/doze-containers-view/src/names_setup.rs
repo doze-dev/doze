@@ -36,11 +36,45 @@ pub enum There {
     Older,
 }
 
+/// Who asks for the Mac's password, and when: one of sudo's here for what runs as root, and macOS's own, in its window,
+/// for each change of what it trusts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Asks {
+    /// Something runs as root.
+    pub password: bool,
+    /// macOS asks before that, about a certificate that is no longer trusted.
+    pub before: bool,
+    /// macOS asks after it, about the certificate to trust.
+    pub after: bool,
+}
+
+impl Asks {
+    /// The sentence that says so.
+    fn said(self) -> &'static str {
+        match (self.before, self.password, self.after) {
+            (false, true, true) => {
+                "Your Mac password is asked once here; then macOS asks, in its own window, whether to trust the certificate."
+            }
+            (true, true, false) => {
+                "macOS asks first, in its own window, about the old certificate; then your Mac password is asked once here."
+            }
+            (true, true, true) => {
+                "macOS asks in its own window about the old certificate, your Mac password is asked once here, and macOS \
+                 asks again, about the new one."
+            }
+            (_, false, _) => {
+                "macOS asks for your Mac password in its own window; nothing is asked for here."
+            }
+            (false, true, false) => "Your Mac password is asked once here.",
+        }
+    }
+}
+
 /// Before the password: what a person gets, what is put on the Mac, who asks for the password, and how it goes away
 /// again; then the question.
 #[must_use]
-pub fn offer(missing: Missing, inv: &Invocation) -> (Vec<Line>, String) {
-    let (mut lines, question, https) = match missing {
+pub fn offer(missing: Missing, asks: Asks, inv: &Invocation) -> (Vec<Line>, String) {
+    let (mut lines, question) = match missing {
         Missing::Names { there, https } => {
             let (first, adds, question) = match there {
                 There::Nothing => (
@@ -61,28 +95,22 @@ pub fn offer(missing: Missing, inv: &Invocation) -> (Vec<Line>, String) {
             };
             let mut lines = vec![Line::of(first), Line::of(adds)];
             lines.extend(pieces(https));
-            (lines, question, https)
+            (lines, question)
         }
         Missing::Https => (
             vec![Line::of(
                 "https:// to your containers' names needs this Mac to trust a certificate made here.",
             )],
             "Trust it?",
-            true,
         ),
         Missing::OldCertificate => (
             vec![Line::of(
                 "An earlier doze certificate is still trusted here and nothing uses it.",
             )],
             "Remove it?",
-            false,
         ),
     };
-    lines.push(Line::of(if https {
-        "Your Mac password is asked once here; then macOS asks, in its own window, whether to trust the certificate."
-    } else {
-        "Your Mac password is asked once."
-    }));
+    lines.push(Line::of(asks.said()));
     if matches!(missing, Missing::Names { .. }) {
         lines.push(Line::new().dim(format!(
             "{} takes all of it away again.",
@@ -125,13 +153,32 @@ pub fn on() -> String {
     "names are on: http://<container>.containers.doze, and <container>.containers.doze:PORT for the rest".to_owned()
 }
 
-/// Names are on, and macOS's own window about the certificate was closed.
+/// Under it, while containers that run have their names from before.
 #[must_use]
-pub fn on_untrusted(inv: &Invocation) -> String {
-    format!(
-        "names are on over http://; https:// is not trusted here, since macOS's window was closed: {} asks again",
-        inv.cmd("doctor")
-    )
+pub fn running_ones() -> String {
+    "containers that run already are at localhost until their names have moved: in a moment, or once they are started \
+     again if their engine is an older one"
+        .to_owned()
+}
+
+/// Names are on, and the certificate is not trusted: macOS's own window about it was closed, or `why` else.
+#[must_use]
+pub fn on_untrusted(why: Option<&str>, inv: &Invocation) -> String {
+    let again = inv.cmd("doctor");
+    match why {
+        None => format!(
+            "names are on over http://; https:// is not trusted here, since macOS's window was closed: {again} asks again"
+        ),
+        Some(why) => format!(
+            "names are on over http://; https:// is not trusted here yet ({why}): {again} tries again"
+        ),
+    }
+}
+
+/// Names work, and https:// to them cannot: why, and the command that puts it right.
+#[must_use]
+pub fn no_https(why: &str) -> String {
+    format!("names work over http://; https:// does not: {why}")
 }
 
 /// Names were set up already, by this program or by Doze: nothing was changed.
@@ -256,6 +303,16 @@ pub fn row_on(fronted: bool) -> Check {
     }
 }
 
+/// `doctor`'s row beside a network helper that an older doze put there and still uses.
+#[must_use]
+pub fn row_older() -> Check {
+    Check::new(
+        ROW,
+        State::Warn,
+        "the network helper is the older doze's that is on this Mac, and is left to it: updating doze updates it",
+    )
+}
+
 /// `doctor`'s row when they are switched off.
 #[must_use]
 pub fn row_switched_off() -> Check {
@@ -279,10 +336,47 @@ fn and(who: &[String]) -> String {
 mod tests {
     use super::*;
 
+    const BOTH: Asks = Asks {
+        password: true,
+        before: false,
+        after: true,
+    };
+
+    /// The sentence about the password follows what runs, whatever is missing: a part only macOS asks about is not
+    /// said to ask here, and one that asks nothing more of macOS does not mention its window.
+    #[test]
+    fn who_asks_for_the_password_is_what_will() {
+        for missing in [Missing::Https, Missing::OldCertificate] {
+            for bits in 1..8u8 {
+                let asks = Asks {
+                    password: bits & 1 != 0,
+                    before: bits & 2 != 0,
+                    after: bits & 4 != 0,
+                };
+                let (lines, _) = offer(missing, asks, &Invocation::dzc());
+                let said = lines.last().map(Line::plain).unwrap_or_default();
+                assert_eq!(
+                    said.contains("asked once here"),
+                    asks.password,
+                    "{asks:?}: {said}"
+                );
+                assert_eq!(
+                    said.contains("window"),
+                    asks.before || asks.after,
+                    "{asks:?}: {said}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_offer_says_what_changes_who_asks_and_how_it_goes_away() {
         for there in [There::Nothing, There::Partly, There::Older] {
-            let (lines, _) = offer(Missing::Names { there, https: true }, &Invocation::dzc());
+            let (lines, _) = offer(
+                Missing::Names { there, https: true },
+                BOTH,
+                &Invocation::dzc(),
+            );
             let all = lines.iter().map(Line::plain).collect::<Vec<_>>().join("\n");
             for said in [
                 "network helper",
@@ -297,6 +391,10 @@ mod tests {
                 Missing::Names {
                     there,
                     https: false,
+                },
+                Asks {
+                    after: false,
+                    ..BOTH
                 },
                 &Invocation::dzc(),
             );

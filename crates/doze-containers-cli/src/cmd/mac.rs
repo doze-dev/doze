@@ -285,7 +285,7 @@ fn kept_word(why: Why) -> Kept {
 
 pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     let m = Mac::of(x)?;
-    let _held = lock(&m.engines)?;
+    let held = lock(&m.engines)?;
     let mut state = State::read(&m.engines);
     let in_use = m.in_use();
     if a.previous {
@@ -318,6 +318,8 @@ pub(crate) fn install(x: &mut Run<'_, '_>, a: &InstallEngine) -> Outcome {
     let mut fields = json!({"engine": own.manifest.engine, "name": own.name(), "decided": decided.word(),
         "inUse": state.in_use, "previous": state.previous, "pending": state.pending});
     let mut lines = vec![Line::new().good("✓").text(format!("  {said}"))];
+    // The engine is in: nobody waits for it while a person reads a question.
+    drop(held);
     let problem = names(x, &mut lines, &mut fields);
     Ok(Done {
         problem,

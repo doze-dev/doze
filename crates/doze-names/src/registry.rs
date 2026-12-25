@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The registry's file name inside the doze home.
 pub const FILE_NAME: &str = "names.json";
@@ -142,6 +143,8 @@ pub struct Registry {
     pub(crate) owner: String,
     pub(crate) pid: u32,
     pub(crate) net: Net,
+    /// The file as it was last read whole, for when it cannot be read ([`Registry::entries`]).
+    last: Arc<Mutex<Vec<u8>>>,
 }
 
 impl Registry {
@@ -152,6 +155,7 @@ impl Registry {
             owner: owner.to_string(),
             pid: std::process::id(),
             net: Net::native(),
+            last: Arc::default(),
         }
     }
 
@@ -245,9 +249,27 @@ impl Registry {
     /// whole version. Only when it holds something to prune (or cannot be read) does it go through [`Registry::update`],
     /// which writes. Every read used to: each DNS question, each request at the front door and each TLS handshake took
     /// the lock and rewrote the file, and each rewrite told the network daemon the table might have changed.
+    ///
+    /// A file that is there and cannot be read (this process has no file left to open) is not an empty registry: every
+    /// name would be answered with "no such name", which a client may keep. The names last read stand meanwhile.
     fn entries(&self) -> BTreeMap<String, Entry> {
         self.read_clean()
-            .unwrap_or_else(|| self.update(|m| Ok(m.clone())).unwrap_or_default())
+            .unwrap_or_else(|| match self.update(|m| Ok(m.clone())) {
+                Ok(m) => m,
+                Err(Error::Io(_)) => self.last_read(),
+                Err(_) => BTreeMap::new(),
+            })
+    }
+
+    /// The names as the file last read had them, without those whose process has gone since.
+    fn last_read(&self) -> BTreeMap<String, Entry> {
+        let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut m: BTreeMap<String, Entry> = serde_json::from_slice(&last).unwrap_or_default();
+        m.remove(FORMAT_KEY);
+        let now = now_secs();
+        m.retain(|_, e| e.kept_at(now));
+        crate::also::follow(&mut m);
+        m
     }
 
     /// The file's entries when it has nothing to prune; `None` when it has, or cannot be read, or is newer than this
@@ -270,6 +292,7 @@ impl Registry {
         }
         // An older program may have written it, which leaves a second name where it was.
         crate::also::follow(&mut m);
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = raw;
         Some(m)
     }
 
@@ -360,3 +383,7 @@ pub(crate) fn zone_owner(m: &BTreeMap<String, Entry>, host: &str) -> Option<(Ent
 #[cfg(test)]
 #[path = "registry_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "unreadable_tests.rs"]
+mod unreadable_tests;

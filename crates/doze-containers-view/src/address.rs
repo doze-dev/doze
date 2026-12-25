@@ -244,7 +244,7 @@ fn reach(c: &Container, here: Here) -> Option<Address> {
     let web = is_web(c);
     let ports = own_ports(c);
     let Some(host) = names::usable(c, here) else {
-        return at_localhost(c, web);
+        return at_localhost(c, here, web);
     };
     let at = |p: u16| format!("{host}:{p}");
     if web {
@@ -289,7 +289,7 @@ fn reach(c: &Container, here: Here) -> Option<Address> {
 }
 
 /// The address of a container with no name to use here: its published port on localhost, and nothing without one.
-fn at_localhost(c: &Container, web: bool) -> Option<Address> {
+fn at_localhost(c: &Container, here: Here, web: bool) -> Option<Address> {
     let hp = host_port(c, &FRONT_DOOR)?;
     let shown = format!("localhost:{hp}");
     Some(Address {
@@ -308,6 +308,7 @@ fn at_localhost(c: &Container, web: bool) -> Option<Address> {
             .map(|p| format!("localhost:{p}"))
             .collect(),
         note: Some(match names::name_of(c) {
+            Some(_) if here.named() => names::STARTED_BEFORE,
             Some(_) => names::NOT_HERE,
             None => NO_NAME,
         }),

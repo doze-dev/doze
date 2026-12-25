@@ -80,7 +80,7 @@ pub fn check(m: &Machine) -> Option<Check> {
             State::Fail,
             format!("the certificate authority cannot be used ({why}), so https:// names are refused"),
         )
-        .fix(by.fix_rotate()),
+        .fix(&by.fix_rotate(m.home())),
     })
 }
 

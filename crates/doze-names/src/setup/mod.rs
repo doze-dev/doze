@@ -40,7 +40,7 @@ pub use run::{
 };
 #[doc(hidden)]
 pub use trust_scripts::{mac_remove_trust, routes_written};
-pub use who::{setup_home, setup_user};
+pub use who::{given_to, setup_home, setup_home_or, setup_user};
 
 use crate::Error;
 use std::fmt;
@@ -68,6 +68,16 @@ pub enum NetdState {
     Newer,
     /// This build's, or one as good ([`By::replaces_other_builds`]).
     Current,
+    /// Installed by an older doze that is still used here, and left to it ([`Setup::leaves_older`]).
+    Left,
+}
+
+/// Who set the names up, as the network daemon's job records it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetUpBy {
+    pub by: By,
+    /// The program it was done with, a copy of which is the daemon; `None` in a job from before this was recorded.
+    pub program: Option<PathBuf>,
 }
 
 /// One part of the setup, reported on its own.
@@ -273,6 +283,9 @@ pub struct Setup {
     pub user: Option<(u32, u32)>,
     /// The program this is run from.
     pub by: By,
+    /// Whether an older daemon that is installed is left as it is: for `dzc` on a machine whose doze is older. Put in
+    /// place of it, this one would be replaced by that doze's at its next setup, and so on in turn.
+    pub leaves_older: bool,
 }
 
 impl Setup {
@@ -285,6 +298,7 @@ impl Setup {
             daemon,
             user: setup_user().ok(),
             by: By::Doze,
+            leaves_older: false,
         }
     }
 
@@ -309,14 +323,29 @@ impl Setup {
             return NetdState::Absent;
         }
         mac::installed(self).map_or(NetdState::Absent, |i| {
-            standing::standing(i, mac::versions(), self.by)
+            standing::standing(i, mac::versions(), (self.by, self.leaves_older))
         })
     }
 
     /// macOS: whether the network daemon's job is installed and as good as this build's (a repair may start it; an
     /// older one needs setup again, which installs the repair helper too).
     pub fn netd_job_current(&self) -> bool {
-        matches!(self.netd_state(), NetdState::Current | NetdState::Newer)
+        matches!(
+            self.netd_state(),
+            NetdState::Current | NetdState::Newer | NetdState::Left
+        )
+    }
+
+    /// macOS: who set the names up; `None` when nobody has.
+    pub fn set_up_by(&self) -> Option<SetUpBy> {
+        let job = std::fs::read_to_string(&self.paths.launchd_job).ok()?;
+        Some(standing::set_up_by(&job))
+    }
+
+    /// macOS: whether the network daemon is installed without the repair helper that goes beside it, so a repair that
+    /// needs no password asks for one. Not for a daemon from before there was a helper (version 6), which has none in it.
+    pub fn fixd_missing(&self) -> bool {
+        self.os == Os::Mac && mac::installed(self).is_some_and(|i| i.netd >= 6 && i.fixd.is_none())
     }
 
     /// macOS: the doze home the installed network daemon serves, when it is not this one.

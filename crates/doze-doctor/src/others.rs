@@ -2,37 +2,72 @@
 //! which removes it only when the answer is nobody. The setup is one for all of doze's programs, so whichever goes
 //! first must leave it to the rest.
 //!
-//! Every way another user can be told is looked at, and one is enough: a doze on this machine, stacks and their
-//! domains under this home, a program that holds a name now, another home served, a newer daemon (some newer program
-//! put it there). A doubt keeps the setup: what is left behind is a small idle service, and what is wrongly removed is
+//! Every way another user can be told is looked at, and one is enough: a program that used the names here and is still
+//! installed (it is recorded: `doze_names::users`), a doze where one is put, stacks and their domains under this home, a
+//! program that holds a name now, another home served, and a doze that set the names up itself, as the network daemon's
+//! job says, and is still there. The daemon's version says nothing of who uses it: a newer `dzc` put it there as well as
+//! a newer doze. A doubt keeps the setup: what is left behind is a small idle service, and what is wrongly removed is
 //! somebody's names.
 
 use crate::Machine;
 use doze_names::Registry;
 use doze_names::routes::Routes;
-use doze_names::setup::NetdState;
+use doze_names::setup::By;
+use doze_names::users;
 use std::path::{Path, PathBuf};
 
-/// The programs whose names in the registry are not another user's: the containers engine's own (it is going), the
-/// network daemon's and dzc's.
-const OURS: [&str; 3] = ["doze-containers", doze_names::prefer::NETD_OWNER, "dzc"];
+/// The programs that use the names, by the name of their file.
+const PROGRAMS: [&str; 3] = ["doze", "doze-aws", "doze-kafka"];
 
-/// Who else uses the names, in a few words each; empty: nobody. `apps`: the folders a Doze.app is looked for in.
+/// Where another user's program is looked for, beside where it said it was.
+#[derive(Debug, Clone, Default)]
+pub struct Places {
+    /// Folders a Doze.app may be in.
+    pub apps: Vec<PathBuf>,
+    /// Folders a program may be in: the person's `PATH`, and where doze's own installer puts it.
+    pub bins: Vec<PathBuf>,
+}
+
+/// Who else uses the names, in a few words each; empty: nobody.
 #[must_use]
-pub fn using(m: &Machine, apps: &[PathBuf]) -> Vec<String> {
+pub fn using(m: &Machine, places: &Places) -> Vec<String> {
+    let mut out = here(m, places);
+    if let Some(home) = m.setup.serves_another() {
+        out.push(format!("the doze home {}", crate::shown(&home)));
+        return out;
+    }
+    let doze = |s: &String| s.starts_with("doze (") || s.starts_with("the Doze app");
+    if let Some(set_up) = m.setup.set_up_by().filter(|s| s.by == By::Doze)
+        && !out.iter().any(doze)
+    {
+        match set_up.program {
+            Some(p) if p.is_file() => {
+                out.push(format!("doze ({}), which set them up,", crate::shown(&p)));
+            }
+            Some(_) => {}
+            None => out.push("the older doze that set them up".to_owned()),
+        }
+    }
+    out
+}
+
+/// The other users that are seen on this machine and under this home, whoever set the names up.
+#[must_use]
+pub fn here(m: &Machine, places: &Places) -> Vec<String> {
     let mut out = Vec::new();
-    for app in apps
+    for app in places
+        .apps
         .iter()
         .map(|d| d.join("Doze.app"))
         .filter(|a| a.exists())
     {
         out.push(format!("the Doze app ({})", crate::shown(&app)));
     }
-    for doze in [&m.paths().path_link, &m.paths().homebrew_doze] {
-        if doze.is_file() {
-            out.push(format!("doze ({})", crate::shown(doze)));
-        }
-    }
+    out.extend(
+        programs(m, &places.bins)
+            .iter()
+            .map(|(name, at)| format!("{name} ({})", crate::shown(at))),
+    );
     if let Some(n) = stacks(m.home()) {
         out.push(format!("{n} doze project{}", if n == 1 { "" } else { "s" }));
     }
@@ -44,11 +79,27 @@ pub fn using(m: &Machine, apps: &[PathBuf]) -> Vec<String> {
         ));
     }
     out.extend(holders(m.home()));
-    if let Some(home) = m.setup.serves_another() {
-        out.push(format!("the doze home {}", crate::shown(&home)));
-    }
-    if m.setup.netd_state() == NetdState::Newer {
-        out.push("a newer doze, which set them up".to_owned());
+    out
+}
+
+/// The installed programs that use the names, each where it was found first: where a terminal finds doze, in `bins`,
+/// and where one that used them said it was.
+fn programs(m: &Machine, bins: &[PathBuf]) -> Vec<(String, PathBuf)> {
+    let p = m.paths();
+    let doze = [&p.path_link, &p.homebrew_doze].map(|at| ("doze".to_owned(), at.clone()));
+    let in_bins = bins
+        .iter()
+        .flat_map(|dir| PROGRAMS.map(|name| (name.to_owned(), dir.join(name))));
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    for (name, at) in doze
+        .into_iter()
+        .chain(in_bins)
+        .filter(|(_, at)| at.is_file())
+        .chain(users::installed(m.home()))
+    {
+        if !out.iter().any(|(n, _)| *n == name) {
+            out.push((name, at));
+        }
     }
     out
 }
@@ -75,7 +126,7 @@ fn holders(home: &Path) -> Vec<String> {
     let live = Registry::open(home, "dzc").peek();
     let mut out: Vec<String> = live
         .entries()
-        .filter(|(host, e)| !host.starts_with('_') && !OURS.contains(&e.owner.as_str()))
+        .filter(|(host, e)| !host.starts_with('_') && !users::NOT_USERS.contains(&e.owner.as_str()))
         .map(|(_, e)| format!("{} (pid {})", e.owner, e.pid))
         .collect();
     out.sort();

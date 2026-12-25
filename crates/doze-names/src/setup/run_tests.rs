@@ -83,7 +83,10 @@ fn a_runner_replaces_sudo() {
     run(&mut o, &sh("x", "y")).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "# x\nsudo sh <<'DOZE_SETUP'\ny\nDOZE_SETUP\n"
+        format!(
+            "# x\nsudo sh <<'DOZE_SETUP'\n{}\nDOZE_SETUP\n",
+            as_root("y")
+        )
     );
 }
 
@@ -125,8 +128,9 @@ fn the_persons_parts_are_pasted_around_roots_without_sudo() {
             "{AS_YOU_FIRST_NOTE}\n{AS_YOU_NOTE}\n\
              sh <<'DOZE_AS_YOU' && sudo sh <<'DOZE_SETUP' && sh <<'DOZE_AS_YOU'\n\
              set -e\nfirst-line\nDOZE_AS_YOU\n\
-             root-line\nDOZE_SETUP\n\
-             set -e\nuser-line\nDOZE_AS_YOU\n"
+             {}\nDOZE_SETUP\n\
+             set -e\nuser-line\nDOZE_AS_YOU\n",
+            as_root("root-line")
         )
     );
     #[cfg(unix)]

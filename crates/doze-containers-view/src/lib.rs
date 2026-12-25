@@ -78,7 +78,7 @@ pub mod text;
 /// nothing, so `localhost:PORT` is said instead.
 pub use doze_names::Here;
 mod told;
-pub use told::{Container, Told};
+pub use told::{Container, Told, addresses};
 pub mod top;
 pub mod verbs;
 pub mod wake;

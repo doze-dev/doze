@@ -16,6 +16,8 @@ use std::time::Duration;
 
 /// How the repair names the authority in what it cannot do.
 pub(crate) const AUTHORITY: &str = "the certificate authority";
+/// The same for the names.
+const NAMES: &str = "the .doze names";
 
 /// Which part of the machine a part of the repair sets up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,14 +82,14 @@ pub fn plan(m: &Machine, stack: Option<&StackDomains>) -> Repair {
 /// is in place. A part that cannot be planned does not stop the others.
 pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
     let (mut parts, mut cannot) = (Vec::new(), Vec::new());
-    if !m.zone_off && !names::set_up(m) {
+    if !m.zone_off && (!names::set_up(m) || m.setup.fixd_missing()) {
         match m.setup.install_plan() {
             Ok(Some(plan)) => parts.push(Part {
                 kind: Kind::Names,
                 plan,
             }),
             Ok(None) => {}
-            Err(e) => cannot.push(format!("the .doze names: {e}")),
+            Err(e) => cannot.push(format!("{NAMES}: {e}")),
         }
     }
     let crate::repair_parts::Domains { foreign, requests } =
@@ -100,7 +102,10 @@ pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
         && !cannot.iter().any(|c| c.starts_with(AUTHORITY))
         && let crate::https::Https::Broken(why) = crate::https::Https::probe(m)
     {
-        cannot.push(format!("{AUTHORITY}: {why} ({})", m.setup.by.fix_rotate()));
+        cannot.push(format!(
+            "{AUTHORITY}: {why} ({})",
+            m.setup.by.fix_rotate(m.home())
+        ));
     }
     if !domains_trust && let Some((plan, make)) = crate::https::plan(m) {
         if make {
@@ -135,6 +140,25 @@ pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
 }
 
 impl Repair {
+    /// Why https cannot be set up here (the authority is there and cannot be used), when that is so. Everything else
+    /// of the repair can still run.
+    #[must_use]
+    pub fn https_cannot(&self) -> Option<&str> {
+        self.cannot
+            .iter()
+            .map(String::as_str)
+            .find(|c| c.starts_with(AUTHORITY))
+    }
+
+    /// Why the `.doze` names cannot be set up here, when that is so.
+    #[must_use]
+    pub fn names_cannot(&self) -> Option<&str> {
+        self.cannot
+            .iter()
+            .map(String::as_str)
+            .find(|c| c.starts_with(NAMES))
+    }
+
     /// Whether there is nothing to do.
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
@@ -150,6 +174,7 @@ impl Repair {
         }
         if let Some(dir) = self.make_ca.take() {
             doze_names::ca::Ca::load_or_create(&dir)?;
+            doze_names::setup::given_to(m.setup.user, &dir);
             let again = crate::https::plan(m).map(|(plan, _)| plan);
             self.parts
                 .retain(|p| p.kind != Kind::Https || again.is_some());
@@ -222,6 +247,11 @@ impl Repair {
         let names = self.parts.iter().any(|p| p.kind == Kind::Names);
         while names && !names::set_up(m) && start.elapsed() < wait {
             std::thread::sleep(Duration::from_millis(150));
+        }
+        if names && m.setup.fixd_missing() {
+            missing.push(
+                "doze's repair helper is not in place: its launchd job is not there".to_owned(),
+            );
         }
         if names && !names::set_up(m) {
             missing.push(format!(

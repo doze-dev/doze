@@ -28,6 +28,7 @@ pub(crate) fn machine(ctx: &Ctx<'_>) -> Machine {
             },
             user: setup_user().ok(),
             by: By::Doze,
+            leaves_older: false,
         },
         zone_off: doze_doctor::zone_off(ctx.var(doze_names::ENV_ZONE).as_deref()),
         homes: doze_doctor::other_homes(ctx.host.person_home(), &ctx.home),
@@ -50,6 +51,8 @@ pub(crate) fn refused(r: &Refused, plan: &Plan) -> Diagnostic {
         }
         // macOS's own trust dialog was closed: said in its own words, last, so the app shows them as they are.
         Refused::Dialog { why, .. } => Diagnostic::new(ids::PROMPT_CANCELLED, why.clone()),
+        Refused::NotTrusted(why) => Diagnostic::new(ids::PRIVILEGED_FAILED, why.clone())
+            .note("the rest of it was done: https:// works once the certificate is trusted"),
         Refused::Failed(why) => Diagnostic::new(
             ids::PRIVILEGED_FAILED,
             format!("the privileged step failed ({}): {why}", plan.what),
@@ -103,14 +106,16 @@ fn root_part(plan: &Plan, prompt: bool) -> Result<(), Refused> {
             });
         }
         let mut c = if root {
-            std::process::Command::new("sh")
+            std::process::Command::new("/bin/sh")
         } else {
             eprintln!("doze needs sudo once: {}", plan.what);
             let mut s = std::process::Command::new("sudo");
-            s.arg("sh");
+            s.arg("/bin/sh");
             s
         };
-        c.arg("-c").arg(&plan.script).stdout(io::stderr());
+        c.arg("-c")
+            .arg(doze_os::privilege::as_root(&plan.script))
+            .stdout(io::stderr());
         return match c.status() {
             Ok(s) if s.success() => Ok(()),
             Ok(s) => Err(Refused::Failed(format!("the script exited with {s}"))),

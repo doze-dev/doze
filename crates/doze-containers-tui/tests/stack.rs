@@ -510,6 +510,7 @@ fn a_stacks_doze_is_asked_where_its_containers_are_served() {
     let told = doze_containers_view::Told {
         port: Some(28_918),
         rests: false,
+        at_localhost: false,
     };
     run.send(Msg::Told(vec![(id("shop-db"), told)]));
     assert!(run.text(140, 20).contains("localhost:28918"));

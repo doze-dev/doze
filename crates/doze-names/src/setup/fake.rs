@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 /// A line this stand-in does not know, so a script that grows one is noticed.
 pub fn apply(s: &Setup, root: &Path, script: &str) -> Result<(), String> {
     let mut lines = script.lines();
+    // The jobs taken down and not yet seen to be gone: launchd refuses to load one again meanwhile.
+    let mut leaving: Vec<String> = Vec::new();
     while let Some(line) = lines.next() {
         let line = line.trim();
         let line = line.split(" 2>/dev/null").next().unwrap_or(line);
@@ -29,11 +31,17 @@ pub fn apply(s: &Setup, root: &Path, script: &str) -> Result<(), String> {
         let io = |e: std::io::Error| format!("{line}: {e}");
         match (verb.as_str(), paths.as_slice()) {
             ("launchctl", [job]) if args.first().is_some_and(|a| a == "bootout") => {
+                leaving.push(label(job));
                 if *job == s.paths.launchd_job {
                     crate::listen::pretend_served(Some(false));
                 }
             }
+            ("gone", _) => leaving.retain(|l| !args.contains(l)),
+            ("gone()", _) => {}
             ("launchctl", [job]) => {
+                if leaving.contains(&label(job)) {
+                    return Err(format!("loaded while it is still being taken down: {line}"));
+                }
                 if *job == s.paths.launchd_job {
                     let runs = job.exists() && s.paths.helper.exists();
                     crate::listen::pretend_served(Some(runs));
@@ -47,8 +55,13 @@ pub fn apply(s: &Setup, root: &Path, script: &str) -> Result<(), String> {
             ("mkdir", [dir]) => std::fs::create_dir_all(dir).map_err(io)?,
             // The program is a test's own file, wherever that is.
             ("cp", _) => {
-                let from = args.get(1).map(PathBuf::from).unwrap_or_default();
-                std::fs::copy(from, &s.paths.helper).map_err(io)?;
+                let [from, to] = args else {
+                    return Err(format!("setup's stand-in does not know: {line}"));
+                };
+                if Path::new(to) == s.paths.helper {
+                    return Err(format!("written over a program that runs: {line}"));
+                }
+                std::fs::copy(from, to).map_err(io)?;
             }
             ("cat", [to]) => {
                 let body: Vec<&str> = lines.by_ref().take_while(|l| *l != "PLIST").collect();
@@ -69,6 +82,13 @@ pub fn apply(s: &Setup, root: &Path, script: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The label of the job at `job`, which is its file's name.
+fn label(job: &Path) -> String {
+    job.file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// The words of a line, single quotes taken off.

@@ -5,6 +5,7 @@
 
 use super::{Plan, Shell};
 use crate::Error;
+use doze_os::privilege::as_root;
 use std::io::{self, Write};
 use std::process::{Command, Stdio};
 
@@ -245,7 +246,7 @@ fn run_root(o: &mut Options<'_>, plan: &Plan) -> Result<(), Error> {
         How::Terminal if plan.shell == Shell::Sh => {
             writeln!(o.out, "doze needs sudo once: {}", plan.what)?;
             let status = Command::new("sudo")
-                .args(["sh", "-c", &plan.script])
+                .args(["/bin/sh", "-c", &as_root(&plan.script)])
                 .stdin(Stdio::inherit())
                 .status();
             finish(plan, status)
@@ -259,8 +260,8 @@ fn run_root(o: &mut Options<'_>, plan: &Plan) -> Result<(), Error> {
 fn direct(plan: &Plan) -> Command {
     match plan.shell {
         Shell::Sh => {
-            let mut c = Command::new("sh");
-            c.args(["-c", &plan.script]);
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", &as_root(&plan.script)]);
             c
         }
         Shell::PowerShell => {
@@ -295,7 +296,7 @@ fn prompt(plan: &Plan) -> Result<(), Error> {
     let (program, args) = match plan.shell {
         Shell::Sh => (
             "/bin/sh".to_string(),
-            vec!["-c".to_string(), plan.script.clone()],
+            vec!["-c".to_string(), as_root(&plan.script)],
         ),
         Shell::PowerShell => ("powershell.exe".to_string(), powershell_args(&plan.script)),
     };
@@ -364,7 +365,7 @@ pub fn pasteable(plan: &Plan) -> String {
                 ));
             }
             if !plan.script.trim().is_empty() {
-                let body = plan.script.trim_end_matches('\n').to_owned();
+                let body = as_root(plan.script.trim_end_matches('\n'));
                 parts.push(("", "sudo sh", DELIM, body));
             }
             if !plan.as_user.trim().is_empty() {

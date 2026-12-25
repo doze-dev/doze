@@ -6,6 +6,7 @@
 use crate::Registry;
 use crate::domains::{lookup_domain, valid_domain};
 use crate::front::{INGRESS_NETD_TLS_KEY, INGRESS_TLS_KEY};
+use crate::front_door::Place;
 use bytes::Bytes;
 use http::header::{CONNECTION, HOST, LOCATION, UPGRADE};
 use http::{HeaderValue, Request, Response, StatusCode};
@@ -14,6 +15,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper_util::rt::TokioIo;
 use std::net::IpAddr;
+use std::sync::Arc;
 use tokio::net::TcpStream;
 
 pub(crate) type Body = BoxBody<Bytes, hyper::Error>;
@@ -77,6 +79,7 @@ pub(crate) async fn handle(
     req: Request<Incoming>,
     peer: IpAddr,
     tls: bool,
+    place: Arc<Place>,
 ) -> Response<Body> {
     // Before the route lookup, so a refused peer learns nothing about what is registered.
     if !crate::on_this_machine(peer) {
@@ -112,7 +115,7 @@ pub(crate) async fn handle(
     let Some(target) = reg.front_target(&host) else {
         return no_route(&reg, &req, &name);
     };
-    match forward(req, &target, &host, peer, tls).await {
+    match forward(req, &target, &host, peer, tls, place).await {
         Ok(r) => r,
         Err(e) => text(
             StatusCode::BAD_GATEWAY,
@@ -127,6 +130,7 @@ async fn forward(
     host: &str,
     peer: IpAddr,
     tls: bool,
+    place: Arc<Place>,
 ) -> Result<Response<Body>, String> {
     let upgrade = req.headers().get(UPGRADE).cloned();
     let client_side = upgrade.is_some().then(|| hyper::upgrade::on(&mut req));
@@ -183,6 +187,8 @@ async fn forward(
     {
         let backend_side = hyper::upgrade::on(&mut resp);
         doze_os::task::spawn(async move {
+            // The connection's place goes on with what it became.
+            let _place = place;
             if let (Ok(c), Ok(b)) = (client_side.await, backend_side.await) {
                 let _ =
                     tokio::io::copy_bidirectional(&mut TokioIo::new(c), &mut TokioIo::new(b)).await;

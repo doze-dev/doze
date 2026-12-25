@@ -17,6 +17,7 @@ fn machine(root: &Path) -> Setup {
         },
         user: Some((1000, 1000)),
         by: crate::setup::By::Doze,
+        leaves_older: false,
     }
 }
 

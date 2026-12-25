@@ -9,12 +9,12 @@ use super::Run;
 use crate::out::Outcome;
 use crate::render::socket::Changed;
 use doze_containers_view::doctor::{Check, State};
-use doze_containers_view::names_setup::{self as words, Missing, There};
+use doze_containers_view::names_setup::{self as words, Asks, Missing, There};
 use doze_containers_view::{Here, Line, Problem, problem::codes};
 use doze_display::Tone;
 use doze_doctor::repair::{self, Kind, Repair};
-use doze_doctor::{Machine, https, names, others, unasked};
-use doze_names::setup::{NetdState, Refused, pasteable};
+use doze_doctor::{Machine, names, others, unasked};
+use doze_names::setup::{NetdState, Plan, Refused, pasteable};
 use std::path::PathBuf;
 
 /// How it went when names were looked at, for `install` and `doctor` to say.
@@ -26,8 +26,11 @@ pub(crate) enum Went {
     Already,
     /// A person said yes and it is in place; each part, as it came out.
     On(Vec<String>),
-    /// The same, but macOS's own window about the certificate was closed: https is not trusted.
-    OnUntrusted,
+    /// The same, but the certificate was not trusted, so https is not: macOS's own window was closed, or why else.
+    OnUntrusted(Option<String>),
+    /// The names are in place, put there now or before (`ran`), and https cannot be: the certificate authority is
+    /// there and cannot be used.
+    NoHttps { why: String, ran: bool },
     /// A person said no, or there was no one to ask: names are as they were.
     Off,
     /// It cannot be set up here (another Doze home's names are), and nothing was asked: said, and no failure.
@@ -43,7 +46,8 @@ impl Went {
             Went::NotOurs => "notChecked",
             Went::Already => "already",
             Went::On(_) => "on",
-            Went::OnUntrusted => "onUntrusted",
+            Went::OnUntrusted(_) => "onUntrusted",
+            Went::NoHttps { .. } => "noHttps",
             Went::Off => "off",
             Went::Cannot(_) => "cannot",
             Went::Failed(..) => "failed",
@@ -52,15 +56,32 @@ impl Went {
 
     /// The lines under `install`'s own.
     pub(crate) fn lines(&self, x: &Run<'_, '_>) -> Vec<Line> {
+        let mut out = self.said(x);
+        let turned_on = matches!(
+            self,
+            Went::On(_) | Went::OnUntrusted(_) | Went::NoHttps { ran: true, .. }
+        );
+        if turned_on && named_before(x) {
+            out.push(Line::new().dim(format!("·  {}", words::running_ones())));
+        }
+        out
+    }
+
+    fn said(&self, x: &Run<'_, '_>) -> Vec<Line> {
         let tick = |s: String| Line::new().good("✓").text(format!("  {s}"));
         match self {
             Went::NotOurs => Vec::new(),
             Went::Already => vec![tick(words::on_already())],
             Went::On(_) => vec![tick(words::on())],
-            Went::OnUntrusted => vec![
+            Went::OnUntrusted(why) => vec![
                 Line::new()
                     .span(Tone::Warn, "!")
-                    .text(format!("  {}", words::on_untrusted(x.inv))),
+                    .text(format!("  {}", words::on_untrusted(why.as_deref(), x.inv))),
+            ],
+            Went::NoHttps { why, .. } => vec![
+                Line::new()
+                    .span(Tone::Warn, "!")
+                    .text(format!("  {}", words::no_https(why))),
             ],
             Went::Off => {
                 let said = if x.io.host.names_here(&x.io.home).named() {
@@ -98,7 +119,38 @@ impl Went {
 
 /// The machine, when names are this program's to look after and not switched off.
 fn machine(x: &Run<'_, '_>) -> Option<Machine> {
-    x.io.host.names_machine(&x.io.home).filter(|m| !m.zone_off)
+    look(x).filter(|m| !m.zone_off)
+}
+
+/// The machine, switched off or not. An older daemon of a doze that is used here is that doze's to update: this
+/// program would put its own in its place, that doze its own again, and so on, a password each time.
+fn look(x: &Run<'_, '_>) -> Option<Machine> {
+    let mut m = x.io.host.names_machine(&x.io.home)?;
+    m.setup.leaves_older = !others::here(&m, &places(x)).is_empty();
+    Some(m)
+}
+
+/// Where another program that uses the names may be: the person's `PATH`, the folder doze's installer was told, the
+/// one it uses else, and the two folders of apps.
+fn places(x: &Run<'_, '_>) -> others::Places {
+    let home = x.person_home().map(PathBuf::from);
+    let mut bins: Vec<PathBuf> =
+        x.io.var("PATH")
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default();
+    bins.extend(x.io.var("DOZE_INSTALL_DIR").map(PathBuf::from));
+    bins.extend(home.as_ref().map(|h| h.join(".local/bin")));
+    let mut apps = vec![x.io.host.system_file("/Applications")];
+    apps.extend(home.map(|h| h.join("Applications")));
+    others::Places { apps, bins }
+}
+
+/// Whether a container that runs has its name from before names worked here.
+fn named_before(x: &Run<'_, '_>) -> bool {
+    let names = doze_names::peek(&x.io.home);
+    names
+        .entries()
+        .any(|(host, _)| names.at_localhost(doze_names::Net::native(), host))
 }
 
 /// Whether anything of the setup is on this machine.
@@ -136,23 +188,40 @@ pub(crate) fn turn_on(x: &mut Run<'_, '_>) -> Went {
         return Went::NotOurs;
     };
     let r = repair::plan(&m, None);
-    if let Some(why) = r.cannot.first() {
-        return Went::Cannot(why.clone());
+    if let Some(why) = r.names_cannot() {
+        return Went::Cannot(why.to_owned());
     }
-    let Some(missing) = missing(&m, &r) else {
-        return Went::Already;
+    let no_https = r.https_cannot().map(str::to_owned);
+    let (Some(missing), Some(plan)) = (missing(&m, &r), r.one()) else {
+        return match no_https {
+            Some(why) => Went::NoHttps { why, ran: false },
+            None => Went::Already,
+        };
     };
     if !x.can_ask() {
         return Went::Off;
     }
-    let (lines, question) = words::offer(missing, x.inv);
+    let (lines, question) = words::offer(missing, asks(&plan), x.inv);
     if x.mode.yes {
         let text = x.mode.err().block(&lines);
         let _ = write!(x.io.err, "{text}");
     } else if x.confirm(&lines, &question) != Some(true) {
         return Went::Off;
     }
-    run(x, &m, r)
+    match (run(x, &m, r), no_https) {
+        (Went::On(_) | Went::Already, Some(why)) => Went::NoHttps { why, ran: true },
+        (went, _) => went,
+    }
+}
+
+/// Who asks for the password when `plan` runs.
+fn asks(plan: &Plan) -> Asks {
+    let some = |s: &str| !s.trim().is_empty();
+    Asks {
+        password: some(&plan.script),
+        before: some(&plan.as_user_before),
+        after: some(&plan.as_user),
+    }
 }
 
 fn run(x: &Run<'_, '_>, m: &Machine, mut r: Repair) -> Went {
@@ -172,12 +241,12 @@ fn run(x: &Run<'_, '_>, m: &Machine, mut r: Repair) -> Went {
     };
     match x.io.host.names_plan(&plan, words::FOR_ON) {
         Ok(()) => {}
-        // Root's part ran and macOS's own dialog was closed: names are on, and what is missing is said.
-        Err(Refused::Dialog {
-            after_root: true, ..
-        }) => {
+        // Root's part ran and the certificate was not trusted after it (macOS's own window closed, no screen to show
+        // it at): names are on, and what is missing is said.
+        Err(e) if e.after_root() => {
+            let why = matches!(e, Refused::NotTrusted(_)).then(|| e.to_string());
             return match r.after_cancelled(m, settle) {
-                Ok(_) if names::set_up(m) => Went::OnUntrusted,
+                Ok(_) if names::set_up(m) => Went::OnUntrusted(why),
                 Ok(still) => Went::Failed(still.join("; "), parts(&r)),
                 Err(e) => Went::Failed(e.to_string(), parts(&r)),
             };
@@ -199,13 +268,18 @@ pub(crate) fn would(x: &Run<'_, '_>) -> Vec<String> {
         return Vec::new();
     };
     let r = repair::plan(&m, None);
-    if let Some(why) = r.cannot.first() {
+    if let Some(why) = r.names_cannot() {
         return vec![String::new(), words::cannot(why)];
     }
+    let no_https = r.https_cannot().map(words::no_https);
+    let mut out = vec![String::new()];
     match (missing(&m, &r), r.one()) {
-        (Some(missing), Some(plan)) => vec![String::new(), words::would(missing), pasteable(&plan)],
-        _ => vec![String::new(), words::on_already()],
+        (Some(missing), Some(plan)) => out.extend([words::would(missing), pasteable(&plan)]),
+        _ if no_https.is_none() => out.push(words::on_already()),
+        _ => {}
     }
+    out.extend(no_https);
+    out
 }
 
 /// Under the first `dzc`'s "set up for you": how names are turned on, when they are off. Nothing is asked.
@@ -216,7 +290,7 @@ pub(crate) fn hint(x: &Run<'_, '_>) -> Option<Line> {
 
 /// `doctor`'s rows: one when all is well or nothing is set up, else what is wrong, piece by piece.
 pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
-    let Some(m) = x.io.host.names_machine(&x.io.home) else {
+    let Some(m) = look(x) else {
         return Vec::new();
     };
     if m.zone_off {
@@ -235,14 +309,14 @@ pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
             ),
         )];
     }
-    let mut all = names::checks(&m);
-    all.extend(https::check(&m));
-    all.extend(https::orphan_checks(&m));
-    let wrong: Vec<Check> = all
+    let mut wrong: Vec<Check> = names::checks(&m)
         .into_iter()
         .filter(|c| c.state != doze_doctor::State::Ok)
         .map(row)
         .collect();
+    if m.setup.netd_state() == NetdState::Left {
+        wrong.push(words::row_older());
+    }
     if wrong.is_empty() {
         return vec![words::row_on(
             x.io.host.names_here(&x.io.home) == Here::Fronted,
@@ -294,18 +368,13 @@ pub(crate) enum Going {
 /// Looked at before the engine goes.
 pub(crate) fn going(x: &Run<'_, '_>) -> Going {
     // Switched off or not, what is on the machine is looked at.
-    let Some(m) = x.io.host.names_machine(&x.io.home) else {
+    let Some(m) = look(x) else {
         return Going::Nothing;
     };
     if !present(&m) {
         return Going::Nothing;
     }
-    let mut apps: Vec<PathBuf> = vec![x.io.host.system_file("/Applications")];
-    apps.extend(
-        x.person_home()
-            .map(|h| PathBuf::from(h).join("Applications")),
-    );
-    let who = others::using(&m, &apps);
+    let who = others::using(&m, &places(x));
     if who.is_empty() {
         Going::Goes(Box::new(m))
     } else {

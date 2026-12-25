@@ -87,7 +87,7 @@ fn the_network_daemon_has_the_ports_of_the_address_once() {
     };
     ports("5432", 40_001);
     ports("8125/udp", 40_002);
-    let table = || crate::table::read_port_table(shop.path(), crate::pool::LOOPBACK);
+    let table = || crate::table::read_port_table(shop.path(), crate::pool::LOOPBACK).unwrap();
     let before = table();
     shop.also(&host(SECOND), FIRST).unwrap();
     // One that comes after the first in the file, too.

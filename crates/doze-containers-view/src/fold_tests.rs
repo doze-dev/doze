@@ -464,6 +464,7 @@ fn what_was_told_of_a_container_outlives_its_next_view() {
     m.containers[0].told = Told {
         port: Some(28_918),
         rests: true,
+        at_localhost: false,
     };
     stopped.wakes = 9;
     let same = say(&mut m, &stopped);

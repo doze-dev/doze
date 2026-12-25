@@ -173,10 +173,11 @@ fn names(x: &mut Run<'_, '_>) -> Vec<Check> {
     use super::mac_names::{self, Went};
     let repaired = mac_names::unasked(x);
     let went = mac_names::turn_on(x);
-    if matches!(went, Went::On(_) | Went::OnUntrusted | Went::Failed(..))
-        && !x.mode.quiet
-        && !x.mode.v2
-    {
+    let ran = matches!(
+        went,
+        Went::On(_) | Went::OnUntrusted(_) | Went::NoHttps { ran: true, .. } | Went::Failed(..)
+    );
+    if ran && !x.mode.quiet && !x.mode.v2 {
         let text = x.mode.err().block(&went.lines(x));
         let _ = writeln!(x.io.err, "{text}");
     }

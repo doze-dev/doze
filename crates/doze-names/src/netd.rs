@@ -13,6 +13,7 @@
 //! again (its file, written as it starts, is the signal). On Linux that is all it does: a name's address is local
 //! there, and the daemon runs as the user from the start.
 
+use crate::door_conns::{DoorConns, Through};
 use crate::front_door::FrontConfig;
 use crate::nat::{packet_len, translate_in};
 use crate::pool::Net;
@@ -39,7 +40,7 @@ pub const OWNER: &str = crate::prefer::NETD_OWNER;
 /// is answered with an ICMP port unreachable, ICMP errors about translated packets are turned round, and UDP fragments
 /// pass (`crate::nat_udp`; docs/port/names/reachability.md). 9 (macOS), 2026-12-26: the daemon fronts the names itself
 /// while no program does ([`FrontConfig::for_netd`]), so `http://web.containers.doze` and `https://` work on a machine
-/// with the containers engine alone.
+/// with the containers engine alone, and its job lets it open 4096 files.
 ///
 /// It is also what orders two helpers: setup never puts a lower one over a higher one (`setup::NetdState::Newer`), so
 /// whatever the daemon or the repair helper does differently has to raise it.
@@ -103,7 +104,8 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
         registry.display()
     ));
     write_serving(registry);
-    serve_zone(registry, Some(gw))?;
+    let conns = Arc::new(DoorConns::default());
+    serve_zone(registry, Some((gw, Arc::clone(&conns))))?;
     let cache = Arc::new(TableCache::new(registry, net));
     let watcher = Arc::clone(&cache);
     let dir = registry.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -125,12 +127,19 @@ pub fn run_translating(registry: &Path, uid: u32, gid: u32) -> Result<(), Error>
             && let Some(v) = p.get(16..20).and_then(|d| <[u8; 4]>::try_from(d).ok())
         {
             cache.check_connection(v);
+            if let Some(client) = client_port(p) {
+                conns.reopened(v, client);
+            }
         }
         if cache.generation() != seen {
             seen = cache.generation();
             table = cache.current();
         }
-        if !translate_in(&mut buf, n, gw.octets(), table.as_ref()) {
+        let through = Through {
+            table: &table,
+            conns: &conns,
+        };
+        if !translate_in(&mut buf, n, gw.octets(), &through) {
             continue;
         }
         let len = packet_len(&buf);
@@ -179,13 +188,20 @@ pub fn run_zone(registry: &Path) -> Result<(), Error> {
 ///
 /// With `gateway` (macOS, where the daemon translates every name) it also fronts the names there
 /// ([`FrontConfig::for_netd`]), on the same thread: idle, two sockets nobody connects to.
-fn serve_zone(registry: &Path, gateway: Option<std::net::Ipv4Addr>) -> Result<(), Error> {
+fn serve_zone(
+    registry: &Path,
+    gateway: Option<(std::net::Ipv4Addr, Arc<DoorConns>)>,
+) -> Result<(), Error> {
     let file = registry
         .parent()
         .unwrap_or(Path::new("."))
         .join(NETD_RESOLVER_FILE);
     let cfg = zone_config(registry);
-    let front = gateway.map(|gw| front_config(registry, gw));
+    let front = gateway.map(|(gw, conns)| {
+        let mut cfg = front_config(registry, gw);
+        cfg.conns = Some(conns);
+        cfg
+    });
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -268,6 +284,12 @@ pub fn first_packet(p: &[u8]) -> bool {
     let Some(first) = p.first() else { return false };
     let ihl = usize::from(first & 0x0f) * 4;
     p.get(9) == Some(&6) && p.get(ihl + 13).is_some_and(|f| f & 0x12 == 0x02)
+}
+
+/// The port a TCP packet comes from.
+fn client_port(p: &[u8]) -> Option<u16> {
+    let ihl = usize::from(p.first()? & 0x0f) * 4;
+    crate::nat::u16_at(p, ihl)
 }
 
 fn run_route(args: &[&str]) -> String {

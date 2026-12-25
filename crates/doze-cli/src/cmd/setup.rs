@@ -312,13 +312,7 @@ pub(crate) fn run_then(
     ctx.host
         .privileged(plan, machine::prompt(ctx))
         .map_err(|r| {
-            if matches!(
-                r,
-                crate::ctx::Refused::Dialog {
-                    after_root: true,
-                    ..
-                }
-            ) {
+            if r.after_root() {
                 after_root();
             }
             machine::refused(&r, plan)

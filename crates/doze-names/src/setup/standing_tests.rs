@@ -15,16 +15,23 @@ fn a_newer_daemon_is_never_old_and_an_older_one_never_current() {
     for netd in [0, 8, 9, 10] {
         for fixd in [None, Some(1), Some(2), Some(3)] {
             for build in [Build::Same, Build::Missing, Build::Other, Build::Unknown] {
-                for by in [By::Doze, By::Containers] {
+                for (by, leaves) in [
+                    (By::Doze, false),
+                    (By::Containers, false),
+                    (By::Containers, true),
+                ] {
                     let i = Installed { netd, fixd, build };
-                    let got = standing(i, OURS, by);
+                    let got = standing(i, OURS, (by, leaves));
                     let newer =
                         netd > OURS.0 || (netd == OURS.0 && fixd.is_some_and(|f| f > OURS.1));
-                    let what = format!("{i:?} {by:?}: {got:?}");
+                    let what = format!("{i:?} {by:?} {leaves}: {got:?}");
                     match (netd.cmp(&OURS.0), build) {
                         // No program: nothing newer to keep.
                         (_, Build::Missing) => assert_ne!(got, NetdState::Newer, "{what}"),
                         _ if newer => assert_eq!(got, NetdState::Newer, "{what}"),
+                        (Ordering::Less, _) if leaves => {
+                            assert_eq!(got, NetdState::Left, "{what}");
+                        }
                         (Ordering::Less, _) => {
                             assert_eq!(got, NetdState::Old(by.older_netd()), "{what}");
                         }
@@ -39,7 +46,7 @@ fn a_newer_daemon_is_never_old_and_an_older_one_never_current() {
             }
         }
     }
-    assert_eq!(rows, 128);
+    assert_eq!(rows, 192);
 }
 
 #[test]
@@ -85,6 +92,7 @@ impl Scratch {
             },
             user: Some((501, 20)),
             by,
+            leaves_older: false,
         }
     }
 
@@ -253,4 +261,110 @@ fn another_homes_names_are_not_taken() {
         assert_eq!(s.serves_another(), Some(theirs.home));
         assert_eq!(s.install_plan().is_ok(), taken, "{by:?}, newer: {newer}");
     }
+}
+
+/// An older doze that is still used keeps its daemon: `dzc` puts back what is missing around it and never its own in
+/// its place, so the two do not take turns. Without that doze it is updated like any older one.
+#[test]
+fn an_older_dozes_daemon_is_left_to_it_and_put_right() {
+    for fault in [Fault::None, Fault::StaleRoute, Fault::NoRoute, Fault::Down] {
+        for leaves_older in [true, false] {
+            let dir = Scratch::new(&format!("left-{fault:?}-{leaves_older}"));
+            let s = Setup {
+                leaves_older,
+                ..dir.setup(By::Containers)
+            };
+            arrange(&dir, &s, Before::Older, fault);
+            let what = format!("{fault:?}, left: {leaves_older}");
+            assert_eq!(
+                dir.install(&s),
+                !(leaves_older && fault == Fault::None),
+                "{what}"
+            );
+            assert!(s.check().ok(), "{what}: {}", s.check());
+            assert_eq!(dir.helper(&s) == other_program(), leaves_older, "{what}");
+            assert!(!dir.install(&s), "{what}: a second run has work to do");
+            assert_eq!(
+                s.check().to_string().contains("updating doze updates it"),
+                leaves_older,
+                "{what}"
+            );
+        }
+    }
+}
+
+/// A repair helper whose job is gone comes back, whoever's daemon is kept beside it; never for a daemon from before
+/// there was one.
+#[test]
+fn a_missing_repair_helper_is_put_back() {
+    for (was, by, version) in [
+        (Before::Nothing, By::Doze, None),
+        (Before::OtherBuild, By::Containers, None),
+        (Before::Newer, By::Doze, None),
+        (Before::Newer, By::Containers, None),
+        (Before::Older, By::Containers, Some("8")),
+        (Before::Older, By::Containers, Some("5")),
+    ] {
+        let dir = Scratch::new(&format!("fixd-{was:?}-{by:?}-{version:?}"));
+        let s = Setup {
+            leaves_older: was == Before::Older,
+            ..dir.setup(by)
+        };
+        arrange(&dir, &s, was, Fault::None);
+        if was == Before::Nothing {
+            assert!(dir.install(&s));
+        }
+        if let Some(v) = version {
+            let job = std::fs::read_to_string(&s.paths.launchd_job).unwrap();
+            let older = job.replace(
+                "<string>3</string></dict>",
+                &format!("<string>{v}</string></dict>"),
+            );
+            std::fs::write(&s.paths.launchd_job, older).unwrap();
+        }
+        let helper = dir.helper(&s);
+        std::fs::remove_file(&s.paths.fixd_job).unwrap();
+        let has_one = version != Some("5");
+        let what = format!("{was:?} {by:?} {version:?}");
+        assert_eq!(s.fixd_missing(), has_one, "{what}");
+        assert_eq!(dir.install(&s), has_one, "{what}");
+        assert_eq!(s.paths.fixd_job.exists(), has_one, "{what}");
+        assert_eq!(dir.helper(&s), helper, "{what}: the daemon is the same");
+        assert!(!dir.install(&s), "{what}: twice");
+    }
+}
+
+/// The job says who set the names up and with what; a job that does not is from before, when only doze did. Changing
+/// hands is not work: the one that comes second asks for no password to put its own name there.
+#[test]
+fn the_job_says_who_set_the_names_up() {
+    let dir = Scratch::new("who");
+    let s = Setup {
+        daemon: Daemon {
+            program: std::env::current_exe().unwrap(),
+            args: vec![crate::HELPER_ARG.into()],
+        },
+        ..dir.setup(By::Containers)
+    };
+    assert_eq!(s.set_up_by(), None);
+    assert!(dir.install(&s));
+    let by = |by, program: &str| SetUpBy {
+        by,
+        program: Some(program.into()),
+    };
+    let me = s.daemon.program.display().to_string();
+    assert_eq!(s.set_up_by(), Some(by(By::Containers, &me)));
+    let mut doze = dir.setup(By::Doze);
+    doze.daemon.program = "/a & b/doze".into();
+    assert!(!dir.install(&doze));
+    assert_eq!(s.set_up_by(), Some(by(By::Containers, &me)));
+    let job = crate::setup::mac::launchd_plist(&doze, 501, 20);
+    assert_eq!(set_up_by(&job), by(By::Doze, "/a & b/doze"));
+    assert_eq!(by_anyone(&job).contains("DOZE_NAMES"), false);
+    let before = SetUpBy {
+        by: By::Doze,
+        program: None,
+    };
+    assert_eq!(set_up_by(&by_anyone(&job)), before);
+    assert!(job.contains("<key>NumberOfFiles</key><integer>4096</integer>"));
 }

@@ -3,6 +3,9 @@
 //!
 //! The setup itself is one (one daemon, one repair helper, one resolver route), whichever program made it.
 
+use super::shell_quote;
+use std::path::Path;
+
 /// The program running setup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum By {
@@ -32,12 +35,24 @@ impl By {
         }
     }
 
-    /// The command that replaces an authority that cannot be used.
+    /// The command that replaces an authority that cannot be used, `home`'s.
     #[must_use]
-    pub fn fix_rotate(self) -> &'static str {
+    pub fn fix_rotate(self, home: &Path) -> String {
         match self {
-            By::Doze => "doze trust --rotate",
-            By::Containers => "mv ~/.doze/ca ~/.doze/ca.broken && dzc doctor",
+            By::Doze => "doze trust --rotate".to_owned(),
+            By::Containers => {
+                let ca = crate::ca::ca_dir(home).display().to_string();
+                let broken = shell_quote(&format!("{ca}.broken"));
+                format!("mv {} {broken} && dzc doctor", shell_quote(&ca))
+            }
+        }
+    }
+
+    /// Its word in the network daemon's job, which says who set the names up.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            By::Doze => "doze",
+            By::Containers => "dzc",
         }
     }
 

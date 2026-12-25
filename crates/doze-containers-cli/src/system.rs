@@ -89,9 +89,10 @@ impl Host for System {
 
     #[cfg(target_os = "macos")]
     fn names_machine(&self, home: &Path) -> Option<doze_doctor::Machine> {
-        use doze_names::setup::{By, Daemon, Setup};
+        use doze_names::setup::{By, Daemon, Setup, setup_home_or};
+        let home = setup_home_or(home.to_path_buf());
         let setup = Setup {
-            home: home.to_path_buf(),
+            home: home.clone(),
             by: By::Containers,
             ..Setup::native(Daemon {
                 program: self.exe()?,
@@ -101,7 +102,7 @@ impl Host for System {
         Some(doze_doctor::Machine {
             setup,
             zone_off: doze_doctor::zone_off(self.var(doze_names::ENV_ZONE).as_deref()),
-            homes: doze_doctor::other_homes(doze_names::ca_history::person_home(), home),
+            homes: doze_doctor::other_homes(doze_names::ca_history::person_home(), &home),
         })
     }
 
@@ -141,7 +142,7 @@ impl Host for System {
         let status = Command::new("sudo")
             .arg("-p")
             .arg(root::sudo_prompt(what))
-            .args(["/bin/sh", "-c", script])
+            .args(["/bin/sh", "-c", &doze_os::privilege::as_root(script)])
             .status()
             .map_err(|e| root::no_sudo(what, &e.to_string()))?;
         if status.success() {

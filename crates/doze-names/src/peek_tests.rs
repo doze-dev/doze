@@ -189,3 +189,44 @@ fn peeking_writes_nothing() {
         "the dead entry is left for a writer to prune"
     );
 }
+
+/// A name given 127.0.0.1 before this machine had addresses to give has a port of its own there and no more, whatever
+/// the network daemon answers for the others; a program's front door is at every address, so it answers that name too.
+#[test]
+fn a_name_at_localhost_is_told_from_one_with_its_own_address() {
+    let mac = crate::Net {
+        virtual_: true,
+        ..crate::Net::native()
+    };
+    let own = mac.at(crate::pool::DYNAMIC_BASE).to_string();
+    let held = |front: Option<(&'static str, serde_json::Value)>| {
+        let mut all = vec![
+            ("old.containers.doze", json!({"ip": "127.0.0.1"})),
+            ("new.containers.doze", json!({"ip": own})),
+        ];
+        all.extend(front);
+        file(&all)
+    };
+    let netd = ("_ingress_netd", json!({"target": "198.19.0.1:61000"}));
+    for (what, names, want) in [
+        ("nobody", held(None), true),
+        ("the network daemon", held(Some(netd)), true),
+        ("a program", held(Some(front_80())), false),
+    ] {
+        assert_eq!(
+            names.at_localhost(mac, "old.containers.doze"),
+            want,
+            "{what}"
+        );
+        assert!(!names.at_localhost(mac, "new.containers.doze"), "{what}");
+        assert!(!names.at_localhost(mac, "none.containers.doze"), "{what}");
+        let elsewhere = crate::Net {
+            virtual_: false,
+            ..mac
+        };
+        assert!(
+            !names.at_localhost(elsewhere, "old.containers.doze"),
+            "{what}"
+        );
+    }
+}

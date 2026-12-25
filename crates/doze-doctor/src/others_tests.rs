@@ -14,6 +14,7 @@ fn alone(root: &Path) -> Machine {
             },
             user: Some((501, 20)),
             by: By::Containers,
+            leaves_older: false,
         },
         zone_off: false,
         homes: Vec::new(),
@@ -46,6 +47,38 @@ fn installed() -> Vec<Row> {
         (
             "Homebrew's doze",
             Box::new(|r| write(&r.join("opt/homebrew/bin/doze"), "")),
+            Some("doze ("),
+        ),
+        (
+            "doze where its installer puts it",
+            Box::new(|r| write(&r.join("me/.local/bin/doze"), "")),
+            Some("doze ("),
+        ),
+        (
+            "doze's AWS program on its own",
+            Box::new(|r| write(&r.join("me/.local/bin/doze-aws"), "")),
+            Some("doze-aws ("),
+        ),
+        (
+            "a program that used the names, wherever it is",
+            Box::new(|r| {
+                write(&r.join("odd/place/doze-kafka"), "");
+                let at = r.join("odd/place/doze-kafka").display().to_string();
+                write(&r.join("home/names-users/doze-kafka"), &at);
+            }),
+            Some("doze-kafka ("),
+        ),
+        (
+            "one that was removed since",
+            Box::new(|r| write(&r.join("home/names-users/doze"), "/nowhere/doze")),
+            None,
+        ),
+        (
+            "doze in two places, once said",
+            Box::new(|r| {
+                write(&r.join("usr/local/bin/doze"), "");
+                write(&r.join("me/.local/bin/doze"), "");
+            }),
             Some("doze ("),
         ),
         (
@@ -99,32 +132,72 @@ fn serving() -> Vec<Row> {
             }),
             Some("the doze home /Users/x/.doze"),
         ),
-        (
-            "a newer daemon for this home",
-            Box::new(move |r| {
-                let home = r.join("home").display().to_string();
-                write(
-                    &r.join("Library/LaunchDaemons/dev.doze.netd.plist"),
-                    &job(&home, 4000),
-                );
-                write(
-                    &r.join("Library/PrivilegedHelperTools/dev.doze.netd"),
-                    "a program",
-                );
-            }),
-            Some("a newer doze"),
-        ),
     ]
+}
+
+/// The daemon installed by one program or the other, in any version.
+fn set_up() -> Vec<Row> {
+    fn job(r: &Path, version: u32, by: &str) {
+        let home = r.join("home").display().to_string();
+        write(
+            &r.join("Library/LaunchDaemons/dev.doze.netd.plist"),
+            &format!(
+                "{by}<key>DOZE_NETD_VERSION</key><string>{version}</string>\
+                 <string>{home}/names.json</string>"
+            ),
+        );
+        write(
+            &r.join("Library/PrivilegedHelperTools/dev.doze.netd"),
+            "a program",
+        );
+    }
+    fn by(who: &str, program: &Path) -> String {
+        format!(
+            "<key>DOZE_NAMES_BY</key><string>{who}</string><key>DOZE_NAMES_PROGRAM</key>\
+             <string>{}</string>",
+            program.display()
+        )
+    }
+    let mut rows: Vec<Row> = vec![(
+        "a daemon from before it was recorded",
+        Box::new(|r| job(r, 8, "")),
+        Some("the older doze that set them up"),
+    )];
+    for version in [3, 9, 4000] {
+        rows.push((
+            "dzc's own, of any version",
+            Box::new(move |r| job(r, version, &by("dzc", Path::new("/x/dzc")))),
+            None,
+        ));
+        rows.push((
+            "doze's, which is there",
+            Box::new(move |r| {
+                write(&r.join("odd/doze"), "");
+                job(r, version, &by("doze", &r.join("odd/doze")));
+            }),
+            Some("doze ("),
+        ));
+        rows.push((
+            "doze's, which is gone",
+            Box::new(move |r| job(r, version, &by("doze", &r.join("odd/doze")))),
+            None,
+        ));
+    }
+    rows
 }
 
 /// Every single way another user shows keeps the setup, each on its own, and what is not one does not.
 #[test]
 fn one_other_user_is_enough_and_the_engines_own_names_are_none() {
-    for (what, stage, want) in installed().into_iter().chain(serving()) {
+    for (what, stage, want) in installed().into_iter().chain(serving()).chain(set_up()) {
         let dir = tempfile::tempdir().unwrap();
         stage(dir.path());
         let m = alone(dir.path());
-        let got = using(&m, &[dir.path().join("Applications")]);
+        let places = Places {
+            apps: vec![dir.path().join("Applications")],
+            bins: vec![dir.path().join("me/.local/bin")],
+        };
+        let got = using(&m, &places);
         match want {
             Some(w) => assert!(
                 got.len() == 1 && got.iter().all(|g| g.starts_with(w)),

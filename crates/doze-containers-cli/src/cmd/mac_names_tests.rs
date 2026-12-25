@@ -23,6 +23,8 @@ enum Answer {
     NoPassword,
     /// Yes and the password, and macOS's own window closed.
     ClosesTheWindow,
+    /// Yes and the password, over ssh: macOS has no screen to show its window at.
+    NoScreen,
     /// No terminal: a script, a CI job.
     Nobody,
 }
@@ -34,6 +36,8 @@ pub(super) struct Stand {
     /// What each password was asked for.
     plans: RefCell<Vec<String>>,
     repairs: RefCell<Vec<Verb>>,
+    /// The engine's lock, which nobody holds while a person is asked.
+    lock: PathBuf,
 }
 
 impl Stand {
@@ -54,6 +58,7 @@ impl Stand {
                 },
                 user: Some((501, 20)),
                 by,
+                leaves_older: false,
             },
             zone_off: false,
             homes: Vec::new(),
@@ -66,6 +71,10 @@ impl Stand {
 
     pub(super) fn answer(&self) -> Option<bool> {
         self.asked.set(self.asked.get() + 1);
+        if self.lock.exists() {
+            let free = doze_os::fs::try_lock(&self.lock);
+            assert!(matches!(free, Ok(Some(_))), "held while a person is asked");
+        }
         match self.answer.get() {
             Answer::Nobody => panic!("nobody is there, and was asked"),
             a => Some(a != Answer::No),
@@ -86,6 +95,9 @@ impl Stand {
                 why: "the window was closed".into(),
                 after_root: true,
             });
+        }
+        if self.answer.get() == Answer::NoScreen && !plan.as_user.trim().is_empty() {
+            return Err(Refused::NotTrusted("no login session at the screen".into()));
         }
         applied(&plan.as_user);
         Ok(())
@@ -132,6 +144,7 @@ impl Names {
             asked: Cell::new(0),
             plans: RefCell::default(),
             repairs: RefCell::default(),
+            lock: mac.home.join("containers/engine/.install.lock"),
         });
         doze_names::listen::pretend_served(Some(false));
         store::install(store::Store::default());
@@ -215,6 +228,13 @@ impl Names {
         std::fs::write(&p.helper, ["DOZE-NETD", "-BUILD=", &id].concat()).unwrap();
     }
 
+    /// doze on the person's `PATH`, where its own installer puts it.
+    fn doze_is_here(&self) {
+        let bin = PathBuf::from(self.0.home.parent().unwrap()).join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("doze"), "").unwrap();
+    }
+
     fn arrange(&self, was: Was) {
         let home = self.0.home.clone();
         let route = self.paths().resolver_dir.join("doze");
@@ -228,6 +248,19 @@ impl Names {
             Was::DozeOlder => {
                 self.doze_sets_up(&home);
                 self.as_version("3");
+            }
+            Was::DozeOlderInUse => {
+                self.doze_sets_up(&home);
+                self.as_version("8");
+                self.doze_is_here();
+            }
+            Was::NoRepairHelper => {
+                self.doze_sets_up(&home);
+                std::fs::remove_file(self.paths().fixd_job).unwrap();
+            }
+            Was::BrokenAuthority => {
+                self.doze_sets_up(&home);
+                std::fs::write(home.join("ca/root.key"), "not a key").unwrap();
             }
             Was::DozeNewer => {
                 self.doze_sets_up(&home);
@@ -263,20 +296,28 @@ enum Was {
     Nothing,
     Doze,
     DozeOtherBuild,
+    /// An older helper of a doze nobody finds any more.
     DozeOlder,
+    /// The same, and that doze is installed.
+    DozeOlderInUse,
     DozeNewer,
+    NoRepairHelper,
+    BrokenAuthority,
     RouteOnly,
     StaleRoute,
     NotTrusted,
     AnotherHome,
 }
 
-const EVERY: [Was; 9] = [
+const EVERY: [Was; 12] = [
     Was::Nothing,
     Was::Doze,
     Was::DozeOtherBuild,
     Was::DozeOlder,
+    Was::DozeOlderInUse,
     Was::DozeNewer,
+    Was::NoRepairHelper,
+    Was::BrokenAuthority,
     Was::RouteOnly,
     Was::StaleRoute,
     Was::NotTrusted,
@@ -287,18 +328,23 @@ const EVERY: [Was; 9] = [
 fn answered(was: Was, answer: Answer) -> (bool, &'static str) {
     let untrusted = matches!(was, Was::Nothing | Was::NotTrusted);
     match (was, answer) {
-        (Was::Doze | Was::DozeOtherBuild | Was::DozeNewer, _) => {
+        (Was::Doze | Was::DozeOtherBuild | Was::DozeNewer | Was::DozeOlderInUse, _) => {
             (true, "already set up on this Mac")
         }
+        (Was::BrokenAuthority, _) => (true, "https:// does not: the certificate authority"),
         (Was::AnotherHome, _) => (true, "names were not set up"),
         (_, Answer::Yes) => (true, "names are on"),
-        (Was::DozeOlder | Was::NotTrusted, Answer::No | Answer::Nobody) => {
+        (Was::DozeOlder | Was::NotTrusted | Was::NoRepairHelper, Answer::No | Answer::Nobody) => {
             (true, "names work, and their setup is as it was")
         }
         (_, Answer::No | Answer::Nobody) => (true, "dzc doctor turns names on"),
         (_, Answer::ClosesTheWindow) if untrusted => (true, "https:// is not trusted here"),
+        (_, Answer::NoScreen) if untrusted => (
+            true,
+            "is not trusted here yet (no login session at the screen)",
+        ),
         // Nothing of the certificate was missing: macOS had no window to show.
-        (_, Answer::ClosesTheWindow) => (true, "names are on"),
+        (_, Answer::ClosesTheWindow | Answer::NoScreen) => (true, "names are on"),
         (_, Answer::NoPassword) => (false, "names were not set up"),
     }
 }
@@ -310,7 +356,12 @@ fn install_from(n: &Names, was: Was, answer: Answer) {
     let at = format!("{was:?}, {answer:?}");
     let offered = !matches!(
         was,
-        Was::Doze | Was::DozeOtherBuild | Was::DozeNewer | Was::AnotherHome
+        Was::Doze
+            | Was::DozeOtherBuild
+            | Was::DozeNewer
+            | Was::DozeOlderInUse
+            | Was::BrokenAuthority
+            | Was::AnotherHome
     );
     let ran = offered && !matches!(answer, Answer::No | Answer::Nobody);
 
@@ -330,7 +381,11 @@ fn install_from(n: &Names, was: Was, answer: Answer) {
     assert_eq!(code == 0, well, "{at}: {said}");
     assert!(said.contains(words), "{at}: {said}");
     assert_eq!(said.contains("[y/N]"), asked == 1, "{at}: {said}");
-    if matches!(answer, Answer::Yes | Answer::ClosesTheWindow) && was != Was::AnotherHome {
+    if matches!(
+        answer,
+        Answer::Yes | Answer::ClosesTheWindow | Answer::NoScreen
+    ) && was != Was::AnotherHome
+    {
         assert!(
             n.stand().here(&n.0.home).named(),
             "{at}: names work: {said}"
@@ -347,13 +402,14 @@ fn install_from_every_state_with_every_answer() {
         Answer::No,
         Answer::NoPassword,
         Answer::ClosesTheWindow,
+        Answer::NoScreen,
         Answer::Nobody,
     ];
     for (i, was) in EVERY.into_iter().enumerate() {
         for (k, answer) in answers.into_iter().enumerate() {
             let n = Names::new(&format!("nt{i}{k}"));
             install_from(&n, was, answer);
-            if answer == Answer::Yes && was != Was::AnotherHome {
+            if answer == Answer::Yes && !matches!(was, Was::AnotherHome | Was::BrokenAuthority) {
                 let (code, said) = n.install(Answer::Yes);
                 assert!(
                     code == 0 && said.contains("already set up on this Mac"),
@@ -442,6 +498,8 @@ fn uninstall_takes_names_away_only_when_nobody_else_uses_them() {
     ];
     for (i, (who, stage, kept)) in rows.into_iter().enumerate() {
         for (k, doze_first) in [false, true].into_iter().enumerate() {
+            // doze set them up and is still there (the program is this test): it uses them.
+            let kept = kept.or(doze_first.then_some("which set them up"));
             let n = Names::new(&format!("nu{i}{k}"));
             if doze_first {
                 n.doze_sets_up(&n.0.home.clone());
@@ -509,4 +567,106 @@ fn an_uninstall_without_the_password_can_be_finished_later() {
         );
         assert!(!n.paths().launchd_job.exists());
     }
+}
+
+/// `dzc` sets names up, another program uses them, and whoever is left at the end can take them away: `dzc` its own,
+/// also when the helper is of a later version than this `dzc`, which was put back a version.
+#[test]
+fn a_dzc_put_back_a_version_takes_its_own_names_away() {
+    let n = Names::new("nback");
+    n.install(Answer::Yes);
+    n.as_version("4000");
+    n.plans();
+    let (code, said) = n.typed(Answer::Yes, &["uninstall"]);
+    assert!(
+        code == 0 && said.contains("are gone from this Mac too"),
+        "{said}"
+    );
+    // With doze where its installer puts it, they stay.
+    let n = Names::new("nlocal");
+    n.install(Answer::Yes);
+    n.doze_is_here();
+    let (_, said) = n.typed(Answer::Yes, &["uninstall"]);
+    assert!(
+        said.contains("stay set up: doze (") && said.contains(".local/bin/doze"),
+        "{said}"
+    );
+}
+
+/// A certificate authority that cannot be used takes https away and nothing else: names are turned on, and the command
+/// that replaces it names the folder it is in, wherever this home is.
+#[test]
+fn a_broken_authority_does_not_keep_names_off() {
+    let n = Names::new("nbroken");
+    let ca = n.0.home.join("ca");
+    std::fs::create_dir_all(&ca).unwrap();
+    for f in ["root.key", "root.crt", "root.pem"] {
+        std::fs::write(ca.join(f), "not a key").unwrap();
+    }
+    let (code, said) = n.typed(
+        Answer::Yes,
+        &["install", "--dry-run", "--from", &n.1.display().to_string()],
+    );
+    assert_eq!(code, 0, "{said}");
+    for shown in ["dev.doze.netd", "https:// does not"] {
+        assert!(said.contains(shown), "{shown}: {said}");
+    }
+    let (code, said) = n.install(Answer::Yes);
+    let moved = format!("mv '{0}' '{0}.broken' && dzc doctor", ca.display());
+    assert!(
+        code == 0
+            && said.contains("names work over http://; https:// does not")
+            && said.contains(&moved),
+        "{said}"
+    );
+    assert!(n.stand().here(&n.0.home).named());
+    let (_, said) = n.install(Answer::Yes);
+    assert!(said.contains("https:// does not"), "{said}");
+    assert_eq!(n.stand().asked.get(), 0, "there is nothing to ask");
+}
+
+/// Each thing that is wrong is one row; an older doze's helper is said, and what updates it.
+#[test]
+fn doctor_says_each_thing_once() {
+    let rows = |said: &str, what: &str| said.lines().filter(|l| l.contains(what)).count();
+    let n = Names::new("nonce");
+    n.arrange(Was::NotTrusted);
+    let (_, said) = n.typed(Answer::Nobody, &["doctor", "--quick"]);
+    assert_eq!(rows(&said, "not trusted here"), 1, "{said}");
+    let n = Names::new("nolder");
+    n.arrange(Was::DozeOlderInUse);
+    let (_, said) = n.typed(Answer::Yes, &["doctor", "--quick"]);
+    assert_eq!(rows(&said, "updating doze updates it"), 1, "{said}");
+    let n = Names::new("nfixd");
+    n.arrange(Was::NoRepairHelper);
+    let (_, said) = n.typed(Answer::Nobody, &["doctor", "--quick"]);
+    assert_eq!(rows(&said, "repair helper"), 1, "{said}");
+}
+
+/// Containers an older engine started before names were turned on: it is said that theirs come later.
+#[test]
+fn containers_that_run_already_are_told_of() {
+    let n = Names::new("nbefore");
+    let held = |ip: &str| {
+        let me = std::process::id();
+        let file = n.0.home.join("names.json");
+        let entry = format!(
+            r#"{{"web.containers.doze":{{"pid":{me},"owner":"doze-containers","ip":"{ip}"}}}}"#
+        );
+        std::fs::create_dir_all(&n.0.home).unwrap();
+        std::fs::write(file, entry).unwrap();
+    };
+    held("127.0.0.1");
+    let (_, said) = n.install(Answer::Yes);
+    assert!(
+        said.contains("names are on") && said.contains("at localhost until"),
+        "{said}"
+    );
+    std::fs::remove_file(n.paths().resolver_dir.join("doze")).unwrap();
+    held("198.19.7.7");
+    let (_, said) = n.install(Answer::Yes);
+    assert!(
+        said.contains("names are on") && !said.contains("at localhost until"),
+        "{said}"
+    );
 }

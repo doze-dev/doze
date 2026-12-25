@@ -130,6 +130,18 @@ impl EngineState {
         moved
     }
 
+    /// Which containers' names have no address of their own, as the registry `names` has them. Says whether that moved.
+    pub fn name_addresses(&mut self, names: &doze_names::peek::Peek, net: doze_names::Net) -> bool {
+        let before: Vec<bool> = self.told_at_localhost();
+        doze_containers_view::addresses(&mut self.known.containers, names, net);
+        before != self.told_at_localhost()
+    }
+
+    fn told_at_localhost(&self) -> Vec<bool> {
+        let all = self.known.containers.iter();
+        all.map(|c| c.told.at_localhost).collect()
+    }
+
     /// The connection went away: what was known stays on the page, marked lost.
     pub fn lost(&mut self) {
         if self.reach == Reach::Connected {

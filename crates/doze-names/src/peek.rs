@@ -103,6 +103,19 @@ impl Peek {
                 .is_some_and(|ip| crate::Net::native().in_pool(ip) && self.netd_fronts())
     }
 
+    /// Whether `host` is held at an address that is not its own (127.0.0.1, given before this machine had addresses to
+    /// give) while no program's front door is there to answer it: it is reached at a port of this machine and nowhere
+    /// else. Only where names have addresses of their own (`net`, the caller's).
+    #[must_use]
+    pub fn at_localhost(&self, net: crate::Net, host: &str) -> bool {
+        net.virtual_
+            && self.ingress_holder().is_none()
+            && self
+                .lookup(host)
+                .and_then(Entry::addr)
+                .is_some_and(|ip| !net.in_pool(ip))
+    }
+
     /// The URL to open `host` at: port-less while a doze process holds the front door on 80 (asked of the registry,
     /// not the network: a dial only proves something answers, and that may be nginx), with the front door's port
     /// when it was moved, else the backend's port; `None` for a name with no route.

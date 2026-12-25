@@ -16,6 +16,23 @@ pub enum Refused {
     Dialog { why: String, after_root: bool },
     /// It ran and failed; what it said.
     Failed(String),
+    /// Root's part ran, and the certificate authority's trust after it could not be set (no screen to show macOS's dialog
+    /// at, over ssh, or `security` failed): why. The names work; only https is refused.
+    NotTrusted(String),
+}
+
+impl Refused {
+    /// Whether root's part had run: all that is missing is the trust.
+    #[must_use]
+    pub fn after_root(&self) -> bool {
+        matches!(
+            self,
+            Refused::Dialog {
+                after_root: true,
+                ..
+            } | Refused::NotTrusted(_)
+        )
+    }
 }
 
 impl std::fmt::Display for Refused {
@@ -27,7 +44,9 @@ impl std::fmt::Display for Refused {
             Refused::Unsupported => f.write_str(
                 "no way to ask for an administrator's password here: run the command in a terminal",
             ),
-            Refused::Dialog { why, .. } | Refused::Failed(why) => f.write_str(why),
+            Refused::Dialog { why, .. } | Refused::Failed(why) | Refused::NotTrusted(why) => {
+                f.write_str(why)
+            }
         }
     }
 }
@@ -53,6 +72,7 @@ pub fn run_parts(
                 why: e.to_string(),
                 after_root,
             },
+            _ if after_root => Refused::NotTrusted(e.to_string()),
             _ => Refused::Failed(e.to_string()),
         })
     };
@@ -104,6 +124,32 @@ mod tests {
                 "security add-trusted-cert -d x\n".to_owned()
             )]
         );
+    }
+
+    /// A trust that could not be set after root's part is not a setup that failed; one that could not be removed before
+    /// it stopped everything.
+    #[test]
+    fn a_trust_that_fails_after_root_is_told_from_a_setup_that_failed() {
+        for part in [UserPart::Untrust, UserPart::Trust] {
+            for e in [
+                UserRefused::NoDialog(part),
+                UserRefused::Failed(part, "no".into()),
+            ] {
+                let mut root = false;
+                let out = run_parts(
+                    &plan("b", "r", "a"),
+                    |p, _| if p == part { Err(e.clone()) } else { Ok(()) },
+                    |_| {
+                        root = true;
+                        Ok(())
+                    },
+                );
+                let refused = out.unwrap_err();
+                assert_eq!(root, part == UserPart::Trust, "{part:?}");
+                assert_eq!(refused.after_root(), root, "{refused:?}");
+                assert_eq!(matches!(refused, Refused::NotTrusted(_)), root);
+            }
+        }
     }
 
     /// Every part in order; a cancelled trust dialog after root ran says so.
