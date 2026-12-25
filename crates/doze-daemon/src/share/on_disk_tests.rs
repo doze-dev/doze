@@ -198,6 +198,8 @@ async fn they_are_listed_as_the_daemon_lists_them() {
             assert_eq!(v.state, state, "{}", v.name);
             assert_eq!(v.last_error.is_empty(), v.name != "bad");
             assert_eq!(v.run, "echo:1");
+            // Nobody listens for it. What cannot be used says that instead.
+            assert_eq!((v.unserved, live.unserved), (v.name != "bad", false));
         }
         assert_eq!(list.instances[1].address, at);
         assert!(!format!("{list:?}").contains(SECRET));

@@ -51,7 +51,7 @@ fn the_published_numbers_never_move() {
 fn a_socket_that_is_not_yours_names_the_group_and_the_fix() {
     let p = engine_down(
         "/run/doze-containers/docker.sock",
-        &Down::Denied,
+        &Down::Denied { joined: false },
         Os::Linux,
         "dzc install",
         true,
@@ -68,6 +68,18 @@ fn a_socket_that_is_not_yours_names_the_group_and_the_fix() {
     assert_eq!(
         p.fix.as_deref(),
         Some("sudo usermod -aG doze-containers $USER   then log in again")
+    );
+}
+
+/// A program that is older than the login that has the group: joining again would change nothing.
+#[test]
+fn a_program_from_before_the_group_is_told_to_log_in_again_and_not_to_join() {
+    let socket = "/run/doze-containers/docker.sock";
+    let p = engine_down(socket, &Down::Denied { joined: true }, Os::Linux, "x", true);
+    assert!(!p.line().contains("usermod"), "{}", p.line());
+    assert_eq!(
+        p.line(),
+        "the engine's socket is not open to this login: /run/doze-containers/docker.sock: you are in the group doze-containers, and this program was started before you were. To mend it: log in again (or `newgrp doze-containers`); a stack that was up before: doze down, then doze up"
     );
 }
 

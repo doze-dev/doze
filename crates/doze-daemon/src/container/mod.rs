@@ -153,6 +153,12 @@ const STOP_WAIT_MS: u32 = 120_000;
 /// hold the name, and every later reset of it, for good.
 const SAYS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// Where the engine that has the containers of the doze home `home` answers: the rule every program of doze's goes by.
+pub(crate) fn engine_socket(home: &std::path::Path) -> PathBuf {
+    let test = doze_os::guard::kept_from_the_machine();
+    doze_containers_client::place::Place::here(home, test).socket()
+}
+
 /// How long the engine may take to say which volumes a container has, before a person is asked about them.
 const SAYS_UNSEEN_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -214,7 +220,7 @@ impl ContainerPlanner {
         let c: &Container = i.container()?;
         Some(Self {
             want: Want::new(cfg, i, c),
-            socket: engine::socket(std::path::Path::new(&cfg.home)),
+            socket: engine_socket(std::path::Path::new(&cfg.home)),
             home: PathBuf::from(&cfg.home),
             dir: PathBuf::from(&cfg.dir),
             place: Place::declared(cfg),

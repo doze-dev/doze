@@ -5,7 +5,7 @@
 use super::Run;
 use crate::args::Clean;
 use crate::out::{Done, Outcome};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use crate::render::disk::{Disk, Reclaim};
 use doze_containers_client::control::{Answer, DiskReclaimView, Op};
 use doze_containers_view::disk::{Counts, VOLUMES_WORD, YES_QUESTION};
@@ -21,7 +21,7 @@ fn reclaim(conn: &mut Conn, dry_run: bool, volumes: bool) -> Result<DiskReclaimV
 /// `disk`: from the engine's kept totals and lists; never wakes anything. A list the engine does not answer is
 /// left unsaid.
 pub(crate) fn disk(x: &mut Run<'_, '_>) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let view = conn.disk()?;
     let unused = reclaim(&mut conn, true, true).ok();
@@ -44,7 +44,7 @@ pub(crate) fn disk(x: &mut Run<'_, '_>) -> Outcome {
 
 /// `clean [--dry-run] [--volumes]`.
 pub(crate) fn clean(x: &mut Run<'_, '_>, a: &Clean) -> Outcome {
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let view = reclaim(&mut conn, true, a.volumes)?;
     // Without --volumes a person is told how many they could add; a document says only what was asked.

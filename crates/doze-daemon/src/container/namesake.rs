@@ -27,7 +27,8 @@
 //!
 //! Names of two stacks, or of two blocks of one, can come out the same too: `a` with `b-c`, and `a-b` with `c`. There the
 //! labels tell, and come first (`made_for.rs`): what they say another block made is never this one's, and a start and a
-//! reset are both refused. What has no such labels is judged as if there were no clash.
+//! reset are both refused; and so is a container without a word of doze's. A volume without one is judged as if there were
+//! no clash.
 //!
 //! A container from before there were notes: a start of a block leaves its log and its data folder with doze, and a
 //! refused one leaves neither. When only this folder has them it is this one's, when only the other has them it is that
@@ -228,7 +229,7 @@ impl ContainerPlanner {
     /// The same of what the engine has by the container's name: another block's, or another folder's.
     pub(super) fn is_anothers(&self) -> bool {
         let made = |v: &doze_containers_proto::control::ContainerView| {
-            self.want.elses(&v.request.labels).is_some()
+            self.want.container_elses(&v.request.labels).is_some()
         };
         self.is_another_folders()
             || engine::found(&self.socket, &self.want).is_ok_and(|v| v.as_ref().is_some_and(made))
@@ -243,7 +244,11 @@ impl ContainerPlanner {
         let volumes = has.volumes.iter().map(|v| ("volume", &v.name, &v.labels));
         let its = |name: &String| *name == self.want.container || self.want.volumes.contains(name);
         containers.chain(volumes).find_map(|(what, name, labels)| {
-            let who = self.want.elses(labels).filter(|_| its(name))?;
+            let who = match what {
+                "container" => self.want.container_elses(labels),
+                _ => self.want.elses(labels),
+            };
+            let who = who.filter(|_| its(name))?;
             Some(who.refusal(what, name))
         })
     }

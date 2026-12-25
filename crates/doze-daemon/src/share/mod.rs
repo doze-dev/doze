@@ -16,6 +16,7 @@
 //! - `unseen.rs`: which of its data one would lose sight of with other settings.
 //! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
+//! - `login.rs`: it makes room for one that may open the containers engine's socket, when it may not.
 //! - `leave.rs`: a newer doze's daemon takes this one's place, when nobody uses it.
 //! - `unused.rs`: it ends by itself, when nobody used them for a while.
 //! - `words.rs`: every sentence about them.
@@ -36,7 +37,7 @@ mod answer;
 #[cfg(all(test, unix))]
 mod change_tests;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 mod fresh;
 mod gone;
 mod hidden;
@@ -45,6 +46,7 @@ mod judge;
 mod kept;
 mod leave;
 mod listed;
+mod login;
 mod maker;
 mod moved;
 mod on_disk;
@@ -66,10 +68,14 @@ mod words;
 
 pub(crate) use again::watch;
 pub(crate) use answer::{answer, connected};
+#[cfg(test)]
+pub(crate) use fake::record;
 pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
 pub(crate) use host::Host;
 pub(crate) use leave::{LEAVING, stop};
+pub(crate) use on_disk::on_record;
+
 pub use on_disk::{OnDisk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};

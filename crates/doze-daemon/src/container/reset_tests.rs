@@ -423,7 +423,7 @@ async fn an_engine_that_does_not_answer_fails_the_reset_and_changes_nothing() {
     assert!(!r.ok, "said the data was gone with no engine to remove it");
     assert!(
         r.error.contains("nothing of db was removed")
-            && r.error.contains("the containers engine does not answer"),
+            && r.error.contains("no containers engine answers"),
         "{}",
         r.error
     );
@@ -895,7 +895,11 @@ fn the_plan_made_with_doze_stopped_says_the_same() {
         .unwrap()
         .socket;
     let refused = || crate::reset_plan::declared(&cfg, "db").unwrap().refused;
-    assert!(refused().contains("does not answer"), "{}", refused());
+    assert!(
+        refused().contains("no containers engine answers"),
+        "{}",
+        refused()
+    );
     let good = std::fs::read(cfg.state_file()).unwrap();
     std::fs::write(cfg.state_file(), "{").unwrap();
     assert!(refused().contains("mend it"), "{}", refused());

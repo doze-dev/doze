@@ -8,6 +8,7 @@ use crate::ctl::{self, RunDir};
 use doze_config::{Config, Kind};
 use std::collections::BTreeMap;
 use std::io;
+use std::path::Path;
 
 /// Where a block keeps its data.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,10 +64,16 @@ impl Move {
     }
 }
 
-/// The blocks of `cfg` whose data is not where it was when the stack last ran.
+/// The blocks of `cfg` whose data is not where it was when the stack last ran. A shared container that is not there holds
+/// nothing: the stack was refused it, or a person deleted it since.
 #[must_use]
 pub fn moves(run: &RunDir, cfg: &Config) -> Vec<Move> {
-    between(&then(run), now(cfg))
+    let mut all = between(&then(run), now(cfg));
+    all.retain(|m| match &m.from {
+        Place::Own => true,
+        Place::Shared(name) => crate::share::on_record(Path::new(&cfg.home), name),
+    });
+    all
 }
 
 /// Why a daemon does not start with `moves`; `None` when there are none.

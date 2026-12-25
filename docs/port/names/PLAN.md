@@ -310,6 +310,8 @@ elevated Windows runners). Tests never touch the real zone: a private home with 
     127.0.0.1 (another stack may take the port while this one is down), domains outside the zone (the real one's while
     no stack serves it), the stack's own record. A build from before parking prunes them as dead (pid 0), which is the
     old behaviour. `snapshot()` (front door, doctor, CLI) never shows them; doctor does not call them leftovers.
+    A daemon that was killed parked nothing: the first read after it parks its names for 10 s (`KEPT_AFTER_A_KILL`), so
+    a client is refused while whoever starts it again does, and the name goes when nobody does.
   - Reads stopped writing (registry.rs): every `snapshot`/`resolve` took the lock and rewrote names.json, so each DNS
     question, front-door request and TLS handshake replaced the file (and told netd the table might have changed). A
     read is now a plain read of the renamed-into-place file; only one that finds something to prune (or no stamp, or

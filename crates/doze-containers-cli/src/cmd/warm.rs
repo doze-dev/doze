@@ -3,7 +3,7 @@
 
 use super::Run;
 use crate::out::{Done, Outcome};
-use crate::place::{Conn, Place};
+use crate::place::{self, Conn};
 use crate::render::socket::Changed;
 use doze_containers_client::control::Op;
 use doze_containers_view::Line;
@@ -16,7 +16,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, typed: Option<&str>) -> Outcome {
         Some(text) => Some(machine::warm_typed(text).ok_or_else(|| wrong(x, text))?),
         None => None,
     };
-    let place = Place::of(x.io);
+    let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let secs = match set {
         Some(secs) => {

@@ -53,7 +53,7 @@ async fn used(tag: &str, pull: &str) -> (Shared, FakeEngine, TcpStream) {
         ..Limits::default()
     };
     let dir = folder(tag);
-    let at = crate::container::engine::socket(&dir.join("home"));
+    let at = crate::container::engine_socket(&dir.join("home"));
     let fake = FakeEngine::start(at.parent().unwrap(), &lines(pull).join("\n")).unwrap();
     let s = daemon_of(&dir, Addressing::Off, limits, seen).await;
     let at = s.told(Op::ShareReady, "db", "shop").await.address;

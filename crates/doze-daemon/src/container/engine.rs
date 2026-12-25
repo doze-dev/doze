@@ -9,9 +9,11 @@ use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Event, EventKind, Op, PullProgress, VolumeView,
 };
 use doze_containers_proto::{ErrorCode, Fault};
+use doze_containers_view::problem::{Down, engine_down};
+use doze_containers_view::{Invocation, Os};
 use doze_runspec::HostPort;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 /// The name this daemon gives itself in the engine's hello (the engine's log and `who` say it).
@@ -28,12 +30,6 @@ pub struct Prepared {
     pub id: String,
     /// The port on 127.0.0.1 its port is published on, where doze's front door sends connections.
     pub private_port: Option<u16>,
-}
-
-/// The engine's control socket under doze's home (the engine's own rule: `doze-containers-client::dirs`).
-pub fn socket(home: &Path) -> PathBuf {
-    let dirs = doze_containers_client::dirs::Dirs::under(home, &std::env::temp_dir());
-    doze_containers_client::socket(&dirs.run)
 }
 
 /// Connects, saying who asks.
@@ -53,10 +49,11 @@ pub fn connect_within(socket: &Path, limit: std::time::Duration) -> Result<Clien
 
 fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
     made.map_err(|e| match e {
-        ConnectError::NoEngine { socket, why } => format!(
-            "the containers engine does not answer at {} ({why}): start it with `doze containers engine start`",
-            socket.display()
-        ),
+        ConnectError::NoEngine { socket, why } => {
+            let found = Down::found(&socket, &why, doze_os::privilege::joined_since);
+            let (at, inv) = (socket.display().to_string(), Invocation::doze());
+            engine_down(&at, &found, Os::here(), &inv.cmd("install"), true).line()
+        }
         e => format!("the containers engine: {e}"),
     })
 }
@@ -73,6 +70,11 @@ pub fn ensure(
     let mut c = connect(socket)?;
     super::create::refused(&mut c, noted)?;
     let old = inspect(&mut c, &want.container)?;
+    if let Some(v) = &old
+        && let Some(who) = want.container_elses(&v.request.labels)
+    {
+        return Err(who.refusal("container", &v.name));
+    }
     if let Some(v) = &old
         && v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
     {

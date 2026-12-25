@@ -79,7 +79,7 @@ impl Two {
         c.args(args)
             .current_dir(self.config(project).parent().unwrap())
             .env("DOZE_HOME", self.0.home())
-            .env("DOZE_CONTAINERS_RUN", self.0.root.join("run"))
+            .env("DOZE_CONTAINERS_RUN", self.0.home().join("containers/run"))
             .env("DOZE_ZONE", "off")
             .env("DOZE_NO_UPDATE_NOTIFIER", "1")
             .env_remove("CI");

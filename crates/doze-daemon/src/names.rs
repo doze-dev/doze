@@ -19,6 +19,8 @@ use doze_names::{Lease, Name, Registry, StackLease};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// The owner this daemon signs the registry as (Go's: the same word, so either language's peers read it).
 pub const OWNER: &str = "doze";
@@ -37,6 +39,10 @@ pub struct Zone {
     serving: Mutex<Option<Serving>>,
     /// Whether an app that looks a name up gets its address here ([`Zone::leads`]).
     leads: Leads,
+    /// Whether this machine leads any name to doze, and what the last look said ([`Zone::look`]).
+    routed: Routed,
+    lost: AtomicBool,
+    looked: Mutex<Option<Instant>>,
     /// `<stack>.doze`, exact, while this daemon serves: the front door's page of the stack's names.
     index: Mutex<Option<Lease>>,
 }
@@ -52,6 +58,12 @@ impl std::fmt::Debug for Zone {
 
 /// Whether the machine leads a name to the address a registry has for it.
 type Leads = Box<dyn Fn(&Registry, &str) -> bool + Send + Sync>;
+
+/// How long what a look said counts.
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
+
+/// Whether the machine asks doze for its names at all.
+type Routed = Box<dyn Fn() -> bool + Send + Sync>;
 
 /// How long a name may take to lead here before it is said that it does not.
 const LEADS_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
@@ -73,13 +85,34 @@ pub enum BindError {
     Other(String),
 }
 
-fn other(e: &doze_bind::Error) -> BindError {
+fn other(e: &doze_bind::Error, reg: &Registry) -> BindError {
     match &e.source {
         doze_names::Error::Io(io) if io.kind() == std::io::ErrorKind::AddrInUse => {
-            BindError::Busy(e.to_string())
+            let doors = [reg.ingress_holder(), reg.ingress_tls_holder()];
+            let at = doors.iter().flatten().map(|h| h.target.as_str());
+            BindError::Busy(front_door_has(e, at).unwrap_or_else(|| e.to_string()))
         }
         _ => BindError::Other(e.to_string()),
     }
+}
+
+/// Why `e` could not listen, when a front door (each of `doors`: where one listens) has the port at every address, its
+/// name's too.
+fn front_door_has<'a>(
+    e: &doze_bind::Error,
+    mut doors: impl Iterator<Item = &'a str>,
+) -> Option<String> {
+    let (host, port) = e.at.as_deref()?.rsplit_once(':')?;
+    if !doors.any(|at| at.rsplit_once(':').is_some_and(|(_, p)| p == port)) {
+        return None;
+    }
+    let other = if port == "443" { "8443" } else { "8080" };
+    Some(format!(
+        "{} cannot listen on {host}:{port}: doze's own front door has port {port}, and answers every .doze name there. \
+         A web server needs no port of its own for that: give it another (host_port = {other} in a container), and it is \
+         reached at http://{host}, and at {host}:{other}",
+        e.instance
+    ))
 }
 
 impl std::fmt::Display for BindError {
@@ -99,7 +132,7 @@ impl Zone {
         let stack = cfg.stack();
         let reg = Registry::open(&home, OWNER);
         let project = project_dir(cfg);
-        refuse_shared_name(cfg)?;
+        doze_config::validate::stack_name(cfg).map_err(|e| e.to_string())?;
         if !cfg.defaults.names {
             return Ok(Zone::new(reg, Addressing::Off, stack, home, project, None));
         }
@@ -154,6 +187,13 @@ impl Zone {
             leads: Box::new(|reg, host| {
                 doze_names::settle::system_leads_here(reg, host, LEADS_WITHIN)
             }),
+            routed: Box::new(|| {
+                // A test's home is not the machine's, which says nothing for it.
+                doze_os::guard::kept_from_the_machine()
+                    || doze_names::trust_store::domain_routed(doze_names::SUFFIX).0
+            }),
+            lost: AtomicBool::new(false),
+            looked: Mutex::default(),
             index: Mutex::default(),
         }
     }
@@ -211,6 +251,41 @@ impl Zone {
         self.addressing
     }
 
+    /// Looks whether this machine asks doze for names at all: they may have been taken away since this daemon started, or
+    /// were never set up. Whether that changed. Blocks, for a moment.
+    pub(crate) fn look(&self) -> bool {
+        {
+            // Asked of another program on Linux: not by everybody who reads the state at once.
+            let mut looked = crate::lock(&self.looked);
+            if looked.is_some_and(|at: Instant| at.elapsed() < LOOK_AGAIN) {
+                return false;
+            }
+            *looked = Some(Instant::now());
+        }
+        let lost = self.addressing.named() && !(self.routed)();
+        self.lost.swap(lost, Ordering::Relaxed) != lost
+    }
+
+    /// What the last look said: names lead nowhere here.
+    pub(crate) fn lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+
+    /// The next [`Self::look`] looks, however short ago the last was.
+    #[cfg(test)]
+    pub(crate) fn look_again(&self) {
+        *crate::lock(&self.looked) = None;
+    }
+
+    /// The machine asks doze for names when `routed` says so.
+    #[cfg(test)]
+    pub(crate) fn routed_by(self, routed: impl Fn() -> bool + Send + Sync + 'static) -> Zone {
+        Zone {
+            routed: Box::new(routed),
+            ..self
+        }
+    }
+
     /// The shared registry.
     pub fn registry(&self) -> &Registry {
         &self.reg
@@ -263,9 +338,9 @@ impl Zone {
                         addressing: Addressing::Off,
                         ..one.clone()
                     };
-                    doze_bind::bind(&off, &self.reg, &backend).map_err(|e| other(&e))?
+                    doze_bind::bind(&off, &self.reg, &backend).map_err(|e| other(&e, &self.reg))?
                 }
-                _ => return Err(other(&e)),
+                _ => return Err(other(&e, &self.reg)),
             },
         };
         if let Some(i) = bound.instances.get(&f.name) {
@@ -477,18 +552,6 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
     } else {
         any
     }
-}
-
-/// An error when the stack is called what only doze may call one: its services would sit among the shared containers.
-fn refuse_shared_name(cfg: &doze_config::Config) -> Result<(), String> {
-    use doze_projects::shared::NAME;
-    if crate::share::is_host(cfg) || cfg.stack() != NAME {
-        return Ok(());
-    }
-    Err(format!(
-        "a stack cannot be called {NAME:?}: the containers that projects share have their addresses under that name \
-         (<name>.{NAME}.doze). Set another stack = \"…\" in this project's doze.hcl"
-    ))
 }
 
 /// The folder doze.hcl is in, absolute and with symlinks resolved (Go's `projectDir`).

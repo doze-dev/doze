@@ -52,6 +52,7 @@ pub fn instance(v: &wire::InstanceView) -> words::Instance {
         held_by: v.held_by.as_ref().map(wire::HeldByView::words),
         checks: v.checks.iter().map(check).collect(),
         waits_for: v.waits_for.iter().map(|p| p.name.clone()).collect(),
+        unserved: v.unserved,
         // The engine has nothing to say of one that is not there, and a word for any other.
         absent: !v.shared.is_empty()
             && v.state == "failed"

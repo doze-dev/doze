@@ -327,6 +327,31 @@ pub fn docker_side(
     })
 }
 
+/// Whether the engine of the doze home `home` answers, asked as a command of this library asks it: a connection starts its
+/// daemon where the system holds its socket, and never a VM.
+///
+/// # Errors
+/// Why not, and what mends it.
+#[cfg(unix)]
+pub fn engine_answers(host: &dyn Host, home: &Path, version: &str) -> Result<(), Problem> {
+    let (mut out, mut err) = (io::sink(), io::sink());
+    let mut io = Io {
+        host,
+        out: &mut out,
+        err: &mut err,
+        term: Terminals::default(),
+        home: home.to_path_buf(),
+        version,
+    };
+    let mode = out::Mode::new(None, &Globals::default(), &io);
+    let x = cmd::Run {
+        io: &mut io,
+        mode: &mode,
+        inv: &Invocation::DOZE,
+    };
+    place::Conn::open_as(&x, &place::of(x.io), "doctor").map(drop)
+}
+
 /// Where a change to where docker points is made (`DOCKER_CONFIG` or `~/.docker`'s config file and contexts, the
 /// default socket), from the environment `var` reads: files and folders, for a watcher instead of a timer.
 #[cfg(unix)]

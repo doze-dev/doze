@@ -2,7 +2,8 @@
 //! resolver. The same file Go's doze-names writes, the same way, so Go and Rust programs share one zone.
 //!
 //! Liveness is by pid, not by clean shutdown: a crashed process runs no shutdown hook. Every read prunes entries
-//! whose process is gone, so the file heals itself and a `kill -9` costs nothing.
+//! whose process is gone, so the file heals itself. A name with an address of its own goes [`KEPT_AFTER_A_KILL`] later:
+//! until then a client is refused there, and not told that the name does not exist.
 
 use crate::pool::Net;
 use crate::{Error, in_zone, normalize};
@@ -87,6 +88,10 @@ fn is_false(b: &bool) -> bool {
 /// night between them, but not for good (a project moved or deleted leaves nothing that answers for long).
 pub const PARKED_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
+/// How long the names of a program that was killed keep resolving. It had no time to park them; whoever starts it again
+/// (doze does so at once for the containers projects share) has the same addresses. Short, for nobody said it would be back.
+pub const KEPT_AFTER_A_KILL: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -103,6 +108,19 @@ impl Entry {
     /// someone claims it.
     pub fn is_parked(&self) -> bool {
         self.pid == 0 && self.parked != 0
+    }
+
+    /// This name parked at `now`, to resolve for `time`: its address and whose it was, and nothing that fronts or
+    /// translates.
+    fn park(&mut self, now: u64, time: std::time::Duration) {
+        *self = Entry {
+            ip: std::mem::take(&mut self.ip),
+            owner: std::mem::take(&mut self.owner),
+            tier: std::mem::take(&mut self.tier),
+            // Every program counts [`PARKED_FOR`] from here, so a shorter time is one that began earlier.
+            parked: now.saturating_sub(PARKED_FOR.saturating_sub(time).as_secs()),
+            ..Entry::default()
+        };
     }
 
     /// Whether the entry is kept: its process runs, or it is parked and not yet expired. Pid 0 is never a live
@@ -180,7 +198,13 @@ impl Registry {
         }
         m.remove(FORMAT_KEY);
         let now = now_secs();
-        m.retain(|_, e| e.kept_at(now));
+        m.retain(|host, e| {
+            let killed = e.pid != 0 && !e.kept_at(now);
+            if killed && !e.exact && parkable(self.net, host, e) {
+                e.park(now, KEPT_AFTER_A_KILL);
+            }
+            e.kept_at(now)
+        });
         let out = f(&mut m)?;
         // The stamp carries this pid so an older build, which prunes every entry whose process is gone, keeps it
         // while a writer that understands it runs.
@@ -272,15 +296,8 @@ impl Registry {
         self.update(|m| {
             let mut n = 0;
             for (host, e) in m.iter_mut() {
-                let own = e.addr().is_some_and(|ip| net.in_pool(ip));
-                if e.pid == pid && own && in_zone(host) && !host.starts_with('_') {
-                    *e = Entry {
-                        ip: std::mem::take(&mut e.ip),
-                        owner: std::mem::take(&mut e.owner),
-                        tier: std::mem::take(&mut e.tier),
-                        parked: now,
-                        ..Entry::default()
-                    };
+                if e.pid == pid && parkable(net, host, e) {
+                    e.park(now, PARKED_FOR);
                     n += 1;
                 }
             }
@@ -303,6 +320,11 @@ impl Registry {
         }
         zone_owner(&m, host).map(|(e, _)| e)
     }
+}
+
+/// Whether `e` is a name of the zone with an address of its own ([`Registry::park`] says why no other is kept).
+fn parkable(net: Net, host: &str, e: &Entry) -> bool {
+    e.addr().is_some_and(|ip| net.in_pool(ip)) && in_zone(host) && !host.starts_with('_')
 }
 
 /// The entry owning a name in the zone and the registered name it was found under: [`Registry::lookup`]'s walk.

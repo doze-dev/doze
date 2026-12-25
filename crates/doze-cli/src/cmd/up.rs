@@ -49,13 +49,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
-    stack.fits()?;
+    stack.fits(&cfg)?;
     let conn = stack.open(mode.timeout)?;
     // What a running daemon would have to read again: doze.hcl changed since it started.
-    let drift = conn
-        .as_ref()
-        .map(|_| Drift::of(&stack, &cfg))
-        .unwrap_or_default();
+    // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is done.
+    let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
+    let drift = match &conn {
+        Some(_) => drift(ctx, (&stack, &cfg), snap.as_ref()),
+        None => Drift::default(),
+    };
     if drift.reason().is_some() {
         // The restart asks it again, right before it stops anything; asked here too, a refused file is not planned,
         // asked about or remembered.
@@ -63,8 +65,6 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     }
     warn(notices, &cfg, &asked);
     let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
-    // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is remembered.
-    let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
     let targets = if asked.is_empty() {
@@ -111,6 +111,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     };
     let closure = with(&cfg, targets, again).unwrap_or(closure);
     boot(ctx, mode, run, conn, (&closure, a.follow), Some(lock))
+}
+
+/// How the running stack, as `snap` has it, differs from doze.hcl and from where its shared containers are reached now.
+fn drift(ctx: &Ctx<'_>, (stack, cfg): (&Stack, &Config), snap: Option<&Snapshot>) -> Drift {
+    let now = snap.map_or(&[][..], |s| &s.instances);
+    Drift::of(stack, cfg).with_moved(shares::moved(ctx, cfg, now))
 }
 
 /// Asks about the data that a start would take from another project, or leave behind; `Some`: the answer was no.
@@ -323,7 +329,7 @@ pub(crate) fn start_for_spawned(
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
-    stack.fits()?;
+    stack.fits(&stack.loader.shape(&stack.project)?)?;
     let _lock = stack::lock(ctx, stack)?;
     let (c, spawned) = spawn(ctx, mode, stack)?;
     if spawned && !mode.quiet {

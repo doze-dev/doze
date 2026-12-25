@@ -44,6 +44,9 @@ pub struct ShareAsk {
     /// The asking project has names off: it is told an address without one, if there is one.
     #[serde(skip_serializing_if = "is_false")]
     pub no_names: bool,
+    /// `share.join`, `share.ready`: the asker may open the containers engine's socket. A daemon that may not ends for it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub opens_engine: bool,
     /// `share.join`: answered as it would be, and nothing is changed: nothing on the record, no container made, changed or
     /// woken, and the project uses nothing that it did not use before.
     #[serde(skip_serializing_if = "is_false")]
@@ -72,6 +75,9 @@ pub struct ShareView {
     /// Where the container is reached, as `InstanceView::address`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub address: String,
+    /// The answer to a `check` alone: it would be a port on 127.0.0.1 that is not chosen yet, so `address` is empty.
+    #[serde(skip_serializing_if = "is_false")]
+    pub new_port: bool,
     /// Which data is in it (`InstanceView::data`): another word whenever it starts empty. From `share.join` it is
     /// empty until the container was first made.
     #[serde(skip_serializing_if = "String::is_empty")]

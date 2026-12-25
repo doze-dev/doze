@@ -345,9 +345,14 @@ fn what_another_block_made_is_not_taken_for_its_name() {
         (serde_json::json!({ STACK_LABEL: "sh" }), "the stack sh"),
         (by("shop", "db"), ""),
         (older, ""),
-        (none, ""),
+        (none.clone(), ""),
     ] {
         for what in ["container", "volume"] {
+            // A person may give a volume to a block, and no container.
+            let whose = match (what, labels == none) {
+                ("container", true) => "doze did not make it",
+                _ => whose,
+            };
             let s = Scratch::new("startclash");
             let p = project(&s, "here", DB, "shop");
             let inspect = match what {
@@ -372,12 +377,12 @@ fn what_another_block_made_is_not_taken_for_its_name() {
                 continue;
             };
             assert!(
-                why.contains(whose) && why.contains("another name in its doze.hcl"),
+                why.contains(whose) && why.contains("another name in "),
                 "{why}"
             );
             assert_eq!(
                 why.contains("`stack = \"…\"`"),
-                !whose.contains("this stack"),
+                whose.contains("the stack"),
                 "{why}"
             );
             assert_eq!(noted(&s), "", "not taken");
