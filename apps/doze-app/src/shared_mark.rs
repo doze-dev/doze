@@ -27,9 +27,13 @@ pub(crate) fn rings(t: &Tokens, size: f32) -> impl IntoElement + use<> {
     icon("icons/shared.svg", size, ink(t))
 }
 
-/// The pill of the instance `name`: "shared as postgres-18", the shared container it is, and why there is no switch.
+/// The pill of the instance `name`: "shared as postgres-18" for the shared container `which`, or "shared" alone (`which`
+/// empty) where that stands beside it; and why there is no switch.
 pub(crate) fn pill(t: &Tokens, name: &str, which: &str) -> gpui::Stateful<gpui::Div> {
-    let which = doze_desk::shared::name_of(which).unwrap_or(which);
+    let says = match doze_desk::shared::name_of(which).unwrap_or(which) {
+        "" => SHARED_MARK.to_owned(),
+        which => format!("{SHARED_MARK} as {which}"),
+    };
     div()
         .id(SharedString::from(format!("shared-{name}")))
         .flex()
@@ -50,7 +54,7 @@ pub(crate) fn pill(t: &Tokens, name: &str, which: &str) -> gpui::Stateful<gpui::
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
-                .child(format!("{SHARED_MARK} as {which}")),
+                .child(says),
         )
         .tooltip(tip(doze_desk::overview::titles::SHARED))
 }
