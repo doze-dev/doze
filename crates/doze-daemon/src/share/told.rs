@@ -47,10 +47,7 @@ impl Told {
         }
         Ok(Told {
             file,
-            project: ShareProject {
-                name: cfg.stack(),
-                dir: cfg.dir.clone(),
-            },
+            project: super::project::of(&cfg.stack(), &cfg.dir),
             uses,
             owed: Mutex::new((!maybe.is_empty()).then_some(maybe)),
         })

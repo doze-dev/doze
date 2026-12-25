@@ -15,6 +15,7 @@ use super::users::stop_users;
 use super::using::Share;
 use crate::Daemon;
 use doze_control::InstanceView;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -92,14 +93,27 @@ pub(super) fn hear<'a>(shares: impl Iterator<Item = &'a Arc<Share>>, said: &[Ins
     }
 }
 
-/// Does what is new for `share`, for as long as this stack's daemon runs.
-pub(super) async fn keep_up(d: Daemon, share: Arc<Share>, waiting: Arc<Waiting>) {
-    let mut news = share.news.subscribe();
+/// One shared container: every block of doze.hcl that names it.
+type One = Vec<Arc<Share>>;
+
+/// The blocks by the container they name.
+pub(super) fn by_name<'a>(shares: impl Iterator<Item = &'a Arc<Share>>) -> Vec<One> {
+    let mut all: BTreeMap<&str, One> = BTreeMap::new();
+    for share in shares {
+        all.entry(share.name()).or_default().push(share.clone());
+    }
+    all.into_values().collect()
+}
+
+/// Does what is new for the container `one`, for as long as this stack's daemon runs.
+pub(super) async fn keep_up(d: Daemon, one: One, waiting: Arc<Waiting>) {
+    let Some(first) = one.first() else { return };
+    let mut news = first.news.subscribe();
     let mut said = String::new();
     while news.changed().await.is_ok() {
         loop {
             let now = news.borrow_and_update().clone();
-            match renew(&d, &share, &waiting, &now).await {
+            match renew(&d, &one, first, &waiting, &now).await {
                 Ok(()) => break,
                 Err(why) if why == said => {}
                 Err(why) => {
@@ -112,34 +126,48 @@ pub(super) async fn keep_up(d: Daemon, share: Arc<Share>, waiting: Arc<Waiting>)
     }
 }
 
-async fn renew(d: &Daemon, share: &Share, waiting: &Waiting, now: &News) -> Result<(), String> {
-    let renewed = !share.known.is(&now.data) && !share.known.unknown();
-    if renewed {
-        let stopped = match stop_users(d, share.block()).await {
-            Ok(stopped) => stopped,
-            Err((stopped, why)) => {
-                waiting.keep(share.block(), stopped);
-                return Err(format!(
-                    "the data in the shared {} is new, but {why}, so it still waits for this project",
-                    share.name()
-                ));
-            }
+/// The project is waited for as a whole, so it is quiet once the users of every block of `one` are; `first` is any of them.
+async fn renew(
+    d: &Daemon,
+    one: &One,
+    first: &Share,
+    waiting: &Waiting,
+    now: &News,
+) -> Result<(), String> {
+    let other = |s: &&Arc<Share>| !s.known.is(&now.data) && !s.known.unknown();
+    let renewed: Vec<_> = one.iter().filter(other).collect();
+    let mut again = Vec::new();
+    for share in &renewed {
+        let (stopped, failed) = match stop_users(d, share.block()).await {
+            Ok(stopped) => (stopped, None),
+            Err((stopped, why)) => (stopped, Some(why)),
         };
-        let who = match stopped.as_slice() {
+        again.extend(stopped.iter().cloned());
+        waiting.keep(share.block(), stopped);
+        if let Some(why) = failed {
+            return Err(format!(
+                "the data in the shared {} is new, but {why}, so it still waits for this project",
+                first.name()
+            ));
+        }
+    }
+    if !renewed.is_empty() {
+        let who = match again.as_slice() {
             [] => String::new(),
             all => format!(": {} is started again, tasks first", all.join(", ")),
         };
         super::hidden::say(&format!(
             "the data in the shared {} is new{who}",
-            share.name()
+            first.name()
         ));
-        waiting.keep(share.block(), stopped);
     }
-    share.known.set(&now.data);
-    if now.waits || renewed {
-        quiet(&share.hidden, share, &now.data).await?;
+    for share in one {
+        share.known.set(&now.data);
     }
-    if renewed {
+    if now.waits || !renewed.is_empty() {
+        quiet(&first.hidden, first, &now.data).await?;
+    }
+    for share in renewed {
         waiting.wake(d, share.block());
     }
     Ok(())

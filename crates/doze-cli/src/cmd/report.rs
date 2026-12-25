@@ -7,6 +7,7 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use crate::paint::Paint;
 use crate::stack::daemon_error;
+use doze_display::Reset;
 use serde::Serialize;
 use std::io::Write;
 use std::time::Duration;
@@ -15,7 +16,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct Outcome {
     pub(crate) name: String,
-    /// What it is now: awake, asleep, restarted, reset, pinned, unpinned, on, off, done.
+    /// What it is now: awake, asleep, restarted, reset, `partly-reset` (its old data may be in what is `left`), pinned, unpinned, on, off, done.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(crate) state: String,
     /// How long it took to become ready, by the daemon's journal.
@@ -27,6 +28,9 @@ pub(crate) struct Outcome {
     /// What the verb did, in a sentence, where the state does not say it (what a container's reset deleted and left).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(crate) detail: String,
+    /// What a container's reset left, by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) left: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(crate) error: String,
 }
@@ -107,11 +111,20 @@ impl Report {
         self.say(out, &format!("{} {name} {line}", self.p().ok("✓")));
     }
 
-    /// Says what the last one did, for `--json`.
-    pub(crate) fn detail(&mut self, said: &str) {
-        if let Some(last) = self.results.last_mut() {
-            said.clone_into(&mut last.detail);
-        }
+    /// Records the reset of the container `name` and prints `line`: with a tick only when it starts empty now.
+    pub(crate) fn reset(&mut self, out: &mut dyn Write, name: &str, did: &Reset, line: &str) {
+        let (state, mark) = match did.empty {
+            true => ("reset", self.p().ok("✓")),
+            false => ("partly-reset", self.p().warn("!")),
+        };
+        self.say(out, &format!("{mark} {name} {line}"));
+        self.results.push(Outcome {
+            name: name.to_owned(),
+            state: state.to_owned(),
+            detail: line.to_owned(),
+            left: did.leaves.iter().map(|i| i.name.clone()).collect(),
+            ..Outcome::default()
+        });
     }
 
     /// Records a result without a line (what `sleep` with no name put to sleep).

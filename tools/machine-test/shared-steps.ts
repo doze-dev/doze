@@ -75,16 +75,18 @@ async function resetShared(w: World, name: string, seconds = 120): Promise<void>
     const plan = await w.asked("resetplan", name).catch(() => null);
     const agreed = plan?.reset?.deletes?.map((d) => d.name) ?? [];
     const said = await w.asked("reset", name, { agreed }).catch((e) => ({ ok: false, error: String(e) }));
+    const left = said.reset?.leaves ?? [];
+    need(left.length === 0, `the reset of ${name} left ${JSON.stringify(left)}`);
     if (said.ok) return;
     need(performance.now() < end, `${name} was not reset: ${said.error}`);
     await sleep(500);
   }
 }
 
-/** The shared container reset while `during` goes on: every project that uses it starts from nothing, by itself. */
-async function emptied(w: World, during: (reset: Promise<void>) => Promise<void>): Promise<void> {
-  const users = both(w).map((m) => ({ m, last: m.wrote.last }));
-  await during(resetShared(w, EIGHTEEN));
+/** The shared container that `members` use reset while `during` goes on: each of them starts from nothing, by itself. */
+async function emptied(w: World, during: (reset: Promise<void>) => Promise<void>, members: Member[] = both(w)): Promise<void> {
+  const users = members.map((m) => ({ m, last: m.wrote.last }));
+  await during(resetShared(w, shareName(members[0]?.db as Database) as string));
   for (const { m, last } of users) m.wrote.emptied(last);
 }
 
@@ -116,9 +118,39 @@ async function deleted(w: World, name: string): Promise<void> {
   need((await w.engine.ask("DELETE", `/volumes/${its[0]?.Name}`)).ok, "the volume is removed");
 }
 
+/** The volumes that the one container with `part` in its name mounts. */
+async function volumesOf(w: World, part: string): Promise<string[]> {
+  const all = JSON.parse((await w.engine.ask("GET", "/containers/json?all=1")).text) as { Id: string; Names: string[] }[];
+  const its = all.filter((c) => c.Names.some((n) => n.includes(part)));
+  need(its.length === 1, `one container is ${part}: ${JSON.stringify(all.map((c) => c.Names))}`);
+  const c = JSON.parse((await w.engine.ask("GET", `/containers/${its[0]?.Id}/json`)).text) as { Mounts: { Type: string; Name?: string }[] };
+  return c.Mounts.flatMap((m) => (m.Type === "volume" && m.Name ? [m.Name] : [])).sort();
+}
+
+/** `m`'s container, which has no volume block, made again for a changed setting and then reset: the rows are kept by the
+ * first, and gone with their volume after the second. */
+async function bare(w: World, m: Member, part: string, reset: () => Promise<void>, ...up: string[]): Promise<void> {
+  const kept = async () => {
+    const wrong = await w.check();
+    need(wrong.length === 0, wrong.join("\n"));
+  };
+  await w.up(m);
+  await kept();
+  const volumes = await volumesOf(w, part);
+  need(volumes.length === 1 && /^[0-9a-f]{64}$/.test(volumes[0] as string), `its data is in one unnamed volume: ${volumes}`);
+  w.rewrite(m, withZone(m, m.db.timezone ? undefined : "Asia/Tokyo"));
+  await w.up(m, ...up);
+  await kept();
+  need((await volumesOf(w, part)).join() === volumes.join(), `it has other volumes than ${volumes}`);
+  await reset();
+  await kept();
+  const left = await w.engine.ask("GET", `/volumes/${volumes[0]}`);
+  need(left.status === 404, `the reset left ${volumes[0]}: ${left.status}`);
+  await w.down(m);
+}
+
 /** `m`'s database, its container with this time zone in its environment. */
 function withZone(m: Member, timezone?: string): Database {
-  if (!("shared" in m.db)) throw new Error(`${m.name} shares nothing`);
   return { ...m.db, timezone };
 }
 
@@ -395,6 +427,30 @@ export const STEPS: Record<string, Step> = {
       await w.up(c);
     },
   },
+  "no-volume-block": {
+    title: "a changed setting of a container with no volume block, shared and not: the rows stay, and a reset deletes them",
+    run: async (w) => {
+      const [shared, own] = [w.get("bare"), w.get("lone")];
+      await bare(w, shared, "unnamed", () => emptied(w, (reset) => reset, [shared]));
+      await bare(w, own, "lone", async () => {
+        await w.must(own, "reset", "-y", "db");
+        own.wrote.emptied();
+        // It is awake, and a reset of a project's own container leaves it so.
+        await w.must(own, "restart", "api");
+      });
+    },
+  },
+  "two-blocks": {
+    title: "two blocks of one project for one container, reset: the app of neither sees it before its task",
+    run: async (w) => {
+      const m = w.get("twin");
+      await w.up(m);
+      await looping(w, [m], () => emptied(w, (reset) => writing(w, m, reset.then(() => sleep(3_000))), [m]));
+      const wrong = await w.check();
+      need(wrong.length === 0, wrong.join("\n"));
+      await w.down(m);
+    },
+  },
   "any-image": { title: "containers that are no database, shared by two more projects", once: true, run: others },
   "upgrade-used": {
     title: "a newer doze comes while alpha is connected through the older one: nothing is cut",
@@ -445,7 +501,7 @@ export const STEPS: Record<string, Step> = {
 export const IN_ORDER = [
   "first", "sleep", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing", "port-taken",
   "stop-shared", "kill-engine", "reset-writing", "reset-down", "reset-killed", "volume-gone", "volume-gone-awake", "differs", "change-agreed", "two-names",
-  "off-and-on", "version-and-back", "any-image", "upgrade-used", "upgrade-idle",
+  "no-volume-block", "two-blocks", "off-and-on", "version-and-back", "any-image", "upgrade-used", "upgrade-idle",
 ];
 
 /** What a run in random order picks from, after `first`. */

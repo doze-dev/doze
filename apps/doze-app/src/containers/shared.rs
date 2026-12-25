@@ -224,10 +224,14 @@ impl ContainersView {
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.shared_acts.retain(|d| d.key != key);
-                if let Err(e) = asked {
-                    let name = v.row_name(&key);
-                    let why = doze_display::humanise(&e.to_string()).to_owned();
-                    v.fail(format!("{} {name} failed: {why}", act.word()), cx);
+                match asked {
+                    Ok(Some(did)) => v.say(did, cx),
+                    Ok(None) => {}
+                    Err(e) => {
+                        let name = v.row_name(&key);
+                        let why = doze_display::humanise(&e.to_string()).to_owned();
+                        v.fail(format!("{} {name} failed: {why}", act.word()), cx);
+                    }
                 }
                 v.hub.refresh();
                 v.refresh(cx);

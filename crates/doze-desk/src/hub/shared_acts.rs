@@ -49,8 +49,14 @@ impl Hub {
 
     /// Sleeps, wakes, restarts, turns off or on, resets or deletes the shared container `open` (its key), for every
     /// stack: the op of that name (`sleep`, `wake`, `restart`, `off`, `on`, `reset`; `remove` with `wipe`) on its name.
-    /// `agreed`: what a person agreed to lose, by [`Hub::shared_reset_plan`]'s names; nothing else is deleted.
-    pub fn shared_act(&self, open: &str, act: SharedAct, agreed: &[String]) -> Result<(), Error> {
+    /// `agreed`: what a person agreed to lose, by [`Hub::shared_reset_plan`]'s names; nothing else is deleted. What a reset
+    /// deleted and left is said.
+    pub fn shared_act(
+        &self,
+        open: &str,
+        act: SharedAct,
+        agreed: &[String],
+    ) -> Result<Option<String>, Error> {
         let (owner, name) = self.shared_owner(open)?;
         let verb = match act {
             SharedAct::Sleep => Some(Verb::Sleep),
@@ -61,19 +67,20 @@ impl Hub {
             SharedAct::Reset => Some(Verb::Reset),
             SharedAct::Delete => None,
         };
+        let mut did = None;
         let mut ask = |c: &Connection| match verb {
-            Some(Verb::Reset) => c.reset(name, Some(agreed.to_vec())).map(drop),
+            Some(Verb::Reset) => c.reset(name, Some(agreed.to_vec())).map(|r| did = r),
             Some(verb) => c.run_verb(verb, name).map(drop),
             None => c.remove_all(name, agreed.to_vec()),
         };
         let deletes = matches!(act, SharedAct::Reset | SharedAct::Delete);
         self.ask_owner(&owner, !deletes, &mut ask)?;
-        match verb {
-            Some(verb) if owner.running => self
-                .stack_followed(&owner.key, verb, name)
-                .map_err(Error::NotDone),
-            _ => Ok(()),
+        if let Some(verb) = verb.filter(|_| owner.running) {
+            self.stack_followed(&owner.key, verb, name)
+                .map_err(Error::NotDone)?;
         }
+        let home = doze_display::home();
+        Ok(did.map(|r| format!("{name} {}", r.words().done(home.as_deref()))))
     }
 
     /// What a reset or a delete of the shared container `open` would delete and leave, as its daemon says; a daemon is

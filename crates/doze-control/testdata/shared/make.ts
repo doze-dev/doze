@@ -112,13 +112,13 @@ const owner = [
   // wiki's folder is gone: it uses nothing, and no other stack uses this one.
   holds("mysql-8", "mysql:8", 3306, "reaped", { container: "asleep", used_by: uses("wiki") }),
 ];
-/** What a reset or a delete of one would delete: its container and the volume its image asks for; a RabbitMQ's folder of settings stays. */
+/** What a reset or a delete of one would delete: its container and the volume its image asks for; the RabbitMQ writes to a folder of this machine too, which stays, so it is not emptied. */
 const loses = (name: string, leaves: Any[] = []): Any => ({ answer: { op: "resetplan", instance: name, response: { ok: true, reset: {
   deletes: [{ what: "container", name: `shared.${name}` }, { what: "volume", name: `shared.${name}.data`, bytes: mb(39) }],
-  ...(leaves.length ? { leaves } : {}), empty: true } } } });
+  ...(leaves.length ? { leaves } : {}), empty: !leaves.length } } } });
 const ownerPlays = [
   { hold: true },
-  ...owner.map((o: Any) => loses(o.name)),
+  ...owner.map((o: Any) => loses(o.name, o.name === "rabbitmq-4" ? [{ what: "folder", name: "/work/rabbit", why: "a folder of this machine" }] : [])),
   event(3600, "share.new", "analytics", { detail: "" }),
   event(480, "sleep", "postgres-18", { cause: { kind: "idle" } }),
   event(210, "wake", "analytics", { cause: { kind: "connection" } }), event(209, "ready", "analytics", { took: ms(230) }),

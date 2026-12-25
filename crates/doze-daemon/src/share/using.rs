@@ -140,10 +140,7 @@ impl Shares for Joins {
 /// Who asks for `shared`, and with which settings.
 fn asked_for(who: Who<'_>, shared: &SharedContainer) -> Result<ShareAsk, String> {
     Ok(ShareAsk {
-        project: ShareProject {
-            name: who.stack.to_owned(),
-            dir: who.dir.to_owned(),
-        },
+        project: super::project::of(who.stack, who.dir),
         name: shared.name.clone(),
         settings: serde_json::to_value(&shared.settings)
             .map_err(|_| format!("the settings of {} cannot be written down", shared.name))?,

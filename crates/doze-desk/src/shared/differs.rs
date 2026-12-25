@@ -119,10 +119,10 @@ pub fn differs_dialog(
     facts.push(says(
         "changes",
         format!(
-            "{} {} made again with {me}’s settings; {} volumes stay",
+            "{} {} made again with {me}’s settings and {} volumes; what was written in {it} outside them is deleted",
             and_list(&names),
             verb(all.len(), "is", "are"),
-            verb(all.len(), "its", "their"),
+            verb(all.len(), "keeps its", "keep their"),
         ),
     ));
     facts.push(says(

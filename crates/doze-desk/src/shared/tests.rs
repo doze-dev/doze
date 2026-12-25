@@ -280,7 +280,9 @@ fn a_reset_deletes_everything_in_it_for_every_stack() {
     plan.leaves = vec![item("folder", "/work/seed", "a folder of this machine")];
     plan.empty = false;
     let said = read(&reset_dialog(&w.postgres(), &plan));
+    assert!(!said.iter().any(|l| l.starts_with("with it")), "{said:?}");
     for want in [
+        "reset postgres-18 · it is not emptied",
         "leaves: folder /work/seed (a folder of this machine)",
         "then: it starts on what is left; its old data may be there",
     ] {
@@ -406,7 +408,7 @@ fn changing_one_that_others_use_asks_and_names_the_settings() {
         [
             "market uses postgres-18 too · change it for both?",
             "differ: *POSTGRES_PASSWORD* and *command*",
-            "changes: postgres-18 is made again with shop’s settings; its volumes stay",
+            "changes: postgres-18 is made again with shop’s settings and keeps its volumes; what was written in it outside them is deleted",
             "then: market runs on; its next start is refused until its doze.hcl says the same",
             "or: cancel, and write the settings as market has them, or give this one a name of its own, as in shared_name = \"shop-postgres-18\"",
             "From a script: doze down && doze up --last --change-shared",

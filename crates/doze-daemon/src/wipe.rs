@@ -163,7 +163,7 @@ fn empty_folder(dir: &Path) -> Result<(), String> {
     };
     for f in all {
         let f = f.map_err(|err| format!("reading {}: {err}", dir.display()))?;
-        if f.file_name() == crate::container::first_start::FILE {
+        if crate::container::first_start::is_note(&f.file_name()) {
             continue;
         }
         let path = f.path();

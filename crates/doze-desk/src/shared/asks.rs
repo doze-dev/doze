@@ -163,7 +163,7 @@ fn deletes(
 pub fn reset_dialog(s: &Shared, plan: &words::Reset) -> Dialog {
     let n = s.users.len();
     let mut facts = Vec::new();
-    if n > 0 {
+    if n > 0 && plan.empty {
         let mut data = vec![Span::plain("the data of ")];
         data.extend(bold(names(&s.users)));
         facts.push(fact("with it", data));
@@ -188,6 +188,7 @@ pub fn reset_dialog(s: &Shared, plan: &words::Reset) -> Dialog {
         ));
     }
     let title = match n {
+        _ if !plan.empty => format!("reset {} · it is not emptied", s.name),
         0 => format!("reset {} · this deletes everything in it", s.name),
         1 => format!("reset {} · this deletes the data of 1 stack", s.name),
         n => format!("reset {} · this deletes the data of {n} stacks", s.name),

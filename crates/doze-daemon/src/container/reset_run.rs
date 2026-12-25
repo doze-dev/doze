@@ -41,6 +41,9 @@ impl ContainerPlanner {
         let mut owed = owed.clone();
         owed.volumes
             .extend(crate::lock(&self.agreed).iter().cloned());
+        // Those of a container that went, whose next one is not made yet.
+        owed.volumes
+            .extend(super::kept::names(self.first.folder())?);
         let mut c = connect_within(&self.socket, self.says_within)?;
         let making = self.prepared().is_none();
         let its = &self.want.container;
@@ -48,7 +51,7 @@ impl ContainerPlanner {
         let has = has(&mut c, [its].into_iter().chain(named))?;
         match sort(&self.want, &has, &owed) {
             Ok(mut found) => {
-                found.fresh = never_ran(&self.want, &has, &crate::lock(&self.made), making);
+                found.fresh = never_ran(&self.want, &has, &crate::lock(&self.volumes).made, making);
                 Ok((c, found))
             }
             Err(refusal) => Err(refused(&mut c, &refusal)),
@@ -89,7 +92,7 @@ impl ContainerPlanner {
         let (mut c, found) = self.look(owed, shared).map_err(NotReset::before)?;
         begin(&found).map_err(NotReset::before)?;
         *crate::lock(&self.ready) = None;
-        crate::lock(&self.made).clear();
+        crate::lock(&self.volumes).made.clear();
         delete(&mut c, &found).map_err(NotReset::midway)?;
         self.heard(super::truth::Seen::Gone);
         crate::lock(&self.agreed).clear();

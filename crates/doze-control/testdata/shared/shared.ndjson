@@ -3,7 +3,7 @@
 {"answer":{"op":"resetplan","instance":"postgres-18","response":{"ok":true,"reset":{"deletes":[{"what":"container","name":"shared.postgres-18"},{"what":"volume","name":"shared.postgres-18.data","bytes":40894464}],"empty":true}}}}
 {"answer":{"op":"resetplan","instance":"analytics","response":{"ok":true,"reset":{"deletes":[{"what":"container","name":"shared.analytics"},{"what":"volume","name":"shared.analytics.data","bytes":40894464}],"empty":true}}}}
 {"answer":{"op":"resetplan","instance":"valkey-9","response":{"ok":true,"reset":{"deletes":[{"what":"container","name":"shared.valkey-9"},{"what":"volume","name":"shared.valkey-9.data","bytes":40894464}],"empty":true}}}}
-{"answer":{"op":"resetplan","instance":"rabbitmq-4","response":{"ok":true,"reset":{"deletes":[{"what":"container","name":"shared.rabbitmq-4"},{"what":"volume","name":"shared.rabbitmq-4.data","bytes":40894464}],"empty":true}}}}
+{"answer":{"op":"resetplan","instance":"rabbitmq-4","response":{"ok":true,"reset":{"deletes":[{"what":"container","name":"shared.rabbitmq-4"},{"what":"volume","name":"shared.rabbitmq-4.data","bytes":40894464}],"leaves":[{"what":"folder","name":"/work/rabbit","why":"a folder of this machine"}],"empty":false}}}}
 {"answer":{"op":"resetplan","instance":"mysql-8","response":{"ok":true,"reset":{"deletes":[{"what":"container","name":"shared.mysql-8"},{"what":"volume","name":"shared.mysql-8.data","bytes":40894464}],"empty":true}}}}
 {"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T13:04:40Z","kind":"share.new","instance":"analytics","detail":""}}}
 {"frame":{"topic":"journal","at":"0001-01-01T00:00:00Z","event":{"seq":0,"time":"2026-10-11T13:56:40Z","kind":"sleep","instance":"postgres-18","cause":{"kind":"idle"}}}}

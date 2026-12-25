@@ -220,6 +220,36 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
     assert!(e.to_string().contains("nothing was sent"), "{e}");
 }
 
+/// What a reset did is said as a stack's own container's is; one that left data did not empty it.
+#[test]
+fn a_reset_says_what_it_did() {
+    use doze_desk::shared::SharedAct;
+    let answer = r#"{"answer":{"op":"reset","instance":"analytics","response":{"ok":true,"reset":{"deletes":[{"what":"container","name":"shared.analytics"}],"leaves":[{"what":"folder","name":"/work/seed","why":"a folder of this machine"}],"empty":false}}}}"#;
+    let mut s = shared_script("shared");
+    s.answers = doze_control::fixture::Script::parse("reset", answer)
+        .unwrap()
+        .answers;
+    let home = Home::new();
+    let Some(d) = daemon("sh-did", s) else {
+        return;
+    };
+    let _owner = home.sharing(&d);
+    let hub = Hub::start(home.options());
+    wait("the owner is live", || {
+        hub.sharing()
+            .is_some_and(|s| s.link.is_live() && !s.instances.is_empty())
+    });
+    let did = hub
+        .shared_act("shared:analytics", SharedAct::Reset, &[])
+        .unwrap();
+    assert_eq!(
+        did.as_deref(),
+        Some(
+            "analytics not emptied — deleted container shared.analytics; left folder /work/seed (a folder of this machine); the next wake starts it on what is left; its old data may be there"
+        )
+    );
+}
+
 #[test]
 fn what_a_restart_touches_of_the_shared_ones_is_read_from_the_plan() {
     let home = Home::new();

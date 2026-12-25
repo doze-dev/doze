@@ -150,13 +150,15 @@ impl Reset {
         out
     }
 
-    /// The line after a reset, following the instance's name: what went, what is left and why, what comes next.
+    /// The line after a reset, following the instance's name: what went, what is left and why, what comes next. It begins
+    /// with "not emptied" when its old data may still be there.
     #[must_use]
     pub fn done(&self, home: Option<&str>) -> String {
+        let did = if self.empty { "reset" } else { "not emptied" };
         let mut out = if self.deletes.is_empty() {
-            "reset — there was nothing to delete".to_owned()
+            format!("{did} — there was nothing to delete")
         } else {
-            format!("reset — deleted {}", self.deletes_said(home))
+            format!("{did} — deleted {}", self.deletes_said(home))
         };
         if !self.leaves.is_empty() {
             out.push_str(&format!("; left {}", self.leaves_said(home)));
@@ -262,7 +264,7 @@ mod tests {
         };
         assert_eq!(
             r.done(None),
-            "reset — there was nothing to delete; left folder /Users/a/shop/seed (a folder of this machine); the next wake starts it on what is left; its old data may be there"
+            "not emptied — there was nothing to delete; left folder /Users/a/shop/seed (a folder of this machine); the next wake starts it on what is left; its old data may be there"
         );
     }
 

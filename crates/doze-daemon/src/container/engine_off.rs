@@ -24,7 +24,7 @@ pub fn ensure(
     _socket: &Path,
     want: &Want,
     _first: &FirstStart,
-    _made: &std::sync::Mutex<std::collections::BTreeSet<String>>,
+    _noted: &std::sync::Mutex<super::Volumes>,
 ) -> Result<Prepared, String> {
     Err(format!(
         "container {}: containers run on macOS and Linux; on Windows set enabled = false on it",
