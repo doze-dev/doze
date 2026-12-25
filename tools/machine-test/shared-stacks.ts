@@ -90,7 +90,7 @@ export type Database =
   /** A container of its own, on this port. */
   | ({ own: number } & Settings);
 
-type Settings = { /** One more setting. */ timezone?: string; /** No volume block: its data is in the image's unnamed one. */ bare?: boolean };
+type Settings = { /** One more setting. */ timezone?: string; /** No volume block: its data is in the image's unnamed one. */ bare?: boolean; /** The volume block's name, when it is not `data`. */ volume?: string; /** The project's database in it, when it is not called as the project. */ database?: string };
 
 export type Project = { name: string; dir: string; port: number };
 
@@ -116,7 +116,7 @@ function container(block: string, db: Database): string {
   if ("shared" in db && db.as) lines.push(`  shared_name = "${db.as}"`);
   const env = [`POSTGRES_PASSWORD = "${SECRET}"`, `PGPORT = "${port}"`];
   if (db.timezone) env.push(`TZ = "${db.timezone}"`);
-  if (!db.bare) lines.push('  volume "data" { path = "/var/lib/postgresql" }');
+  if (!db.bare) lines.push(`  volume "${db.volume ?? "data"}" { path = "/var/lib/postgresql" }`);
   return `container "${block}" {
 ${lines.join("\n")}
   env   = { ${env.join(", ")} }
@@ -126,7 +126,7 @@ ${lines.join("\n")}
 
 function projectHcl(p: Project, db: Database): string {
   const at = (block: string, name: string) => `"postgres://postgres:${SECRET}@\${container.${block}.address}/${name}?sslmode=disable"`;
-  const url = at("db", p.name);
+  const url = at("db", db.database ?? p.name);
   // The second block has a database, a task and an app of its own.
   const twice = "shared" in db && db.twice;
   const again = `

@@ -8,7 +8,8 @@ use super::verbs::find;
 use crate::place::Conn;
 use crate::render::verbs::Acted;
 use crate::{Host, StackRefused};
-use doze_containers_client::control::{ContainerPhase, ContainerView};
+use doze_containers_client::control::ContainerPhase;
+use doze_containers_view::Container;
 use doze_containers_view::problem::Problem;
 use doze_containers_view::stack::{Routed, StackVerb, route};
 use doze_containers_view::verbs::Did;
@@ -33,9 +34,9 @@ pub(crate) fn checked(
     conn: &mut Conn,
     host: &dyn Host,
     r: &Routed,
-    before: ContainerView,
+    before: Container,
     inv: &Invocation,
-) -> Result<ContainerView, Problem> {
+) -> Result<Container, Problem> {
     let Ok(now) = find(conn, &before.name, inv) else {
         return Ok(before);
     };
@@ -54,7 +55,7 @@ pub(crate) fn said(r: &Routed) -> Line {
 pub(crate) fn off(
     conn: &mut Conn,
     host: &dyn Host,
-    before: ContainerView,
+    before: Container,
     inv: &Invocation,
 ) -> Option<Result<Turned, Problem>> {
     let r = route(&before, StackVerb::Off)?;
@@ -74,7 +75,7 @@ pub(crate) fn off(
 pub(crate) fn on(
     conn: &mut Conn,
     host: &dyn Host,
-    before: ContainerView,
+    before: Container,
     inv: &Invocation,
 ) -> Option<Result<Turned, Problem>> {
     let asleep = before.phase == ContainerPhase::Asleep;

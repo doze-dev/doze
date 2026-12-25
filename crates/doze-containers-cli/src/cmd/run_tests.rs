@@ -3,14 +3,15 @@ use super::*;
 use doze_containers_view::problem::codes;
 use serde_json::json;
 
-fn publishing(name: &str, phase: &str, host: u16) -> ContainerView {
-    serde_json::from_value(json!({
+fn publishing(name: &str, phase: &str, host: u16) -> Container {
+    serde_json::from_value::<doze_containers_client::control::ContainerView>(json!({
         "id": format!("{name:0<64}"), "name": name, "image": "postgres", "phase": phase,
         "image_digest": format!("sha256:{}", "ab".repeat(32)),
         "created_ms": 1, "sleep": {"rule": "default"},
         "request": {"ports": [{"host_port": {"Fixed": host}, "container_port": 5432, "protocol": "Tcp"}]},
     }))
     .unwrap()
+    .into()
 }
 
 fn refused() -> Problem {

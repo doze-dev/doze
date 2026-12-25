@@ -21,6 +21,12 @@ export class Engine {
     return join(this.home, "containers", "run", "engine.sock");
   }
 
+  /** Its daemon, by the name this set has it under: `daemon_in` of doze-containers-client. */
+  private daemon(): string {
+    const names = ["doze-containerd", "doze-containersd"].map((n) => join(this.set, n));
+    return names.find((path) => existsSync(path)) ?? names[0];
+  }
+
   get docker(): string {
     return join(this.home, "containers", "run", "docker.sock");
   }
@@ -30,7 +36,7 @@ export class Engine {
     mkdirSync(join(this.home, "containers"), { recursive: true });
     const log = openSync(join(this.home, "containers", "daemon.out"), "a");
     this.child = Bun.spawn(
-      [join(this.set, "doze-containersd"), "--home", this.home, "--assets", this.set, "--no-names", "--idle-exit-secs", "never"],
+      [this.daemon(), "--home", this.home, "--assets", this.set, "--no-names", "--idle-exit-secs", "never"],
       { env: this.env, stdin: "ignore", stdout: log, stderr: log },
     );
     const until = performance.now() + 60_000;

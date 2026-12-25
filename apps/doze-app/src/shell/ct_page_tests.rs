@@ -29,8 +29,8 @@ fn line(on: &str, frames: Value) -> String {
 }
 
 /// A container the market fixture's stack made from its block `block`, awake or asleep.
-fn markets(block: &str, phase: &str) -> doze_containers_client::control::ContainerView {
-    serde_json::from_value(json!({
+fn markets(block: &str, phase: &str) -> doze_containers_view::Container {
+    serde_json::from_value::<doze_containers_client::control::ContainerView>(json!({
         "id": format!("{:0<64}", hex(block)), "name": format!("market-{block}"), "image": "node:22",
         "image_digest": format!("sha256:{}", "a".repeat(64)), "phase": phase, "created_ms": 0,
         "request": {"labels": {"dev.doze.stack": "market", "dev.doze.block": block, "dev.doze.port": "5173"}},
@@ -38,6 +38,7 @@ fn markets(block: &str, phase: &str) -> doze_containers_client::control::Contain
         "owner": {"kind": "doze-stack", "stack": "market", "block": block},
     }))
     .unwrap()
+    .into()
 }
 
 fn hex(s: &str) -> String {
@@ -57,12 +58,13 @@ fn with_stacks() -> EngineState {
 fn script(state: &EngineState) -> String {
     let done = json!([{"ok": {"done": {}}}]);
     let kare = state.containers.iter().find(|c| c.name == "happy_kare");
+    let kare = kare.map(|c| &c.view);
     [
         json!({"hello": {"proto": 1, "version": "0.1.2"}}).to_string(),
         line("engine.status", json!([{"ok": {"engine": state.engine}}])),
         line(
             "container.list",
-            json!([{"ok": {"containers": state.containers}}]),
+            json!([{"ok": {"containers": state.containers.iter().map(|c| &c.view).collect::<Vec<_>>()}}]),
         ),
         line("image.list", json!([{"ok": {"images": state.images}}])),
         line("volume.list", json!([{"ok": {"volumes": state.volumes}}])),

@@ -196,9 +196,75 @@ pub fn reset_dialog(s: &Shared, plan: &words::Reset) -> Dialog {
     deletes(s, SharedAct::Reset, (title, facts), plan, "Reset")
 }
 
-/// Deleting one that no stack uses. `needed` is false when one does: it is not deleted from under it.
+/// The word of the button that lets go of the projects its other targets name, before a delete is asked about.
+pub const LET_GO: &str = "let-go";
+
+/// Before a delete is asked about: a yes of its own to letting go of the projects that count as using it though their
+/// folders have no doze.hcl. `None` when there is none, or a project that has one uses it.
 #[must_use]
-pub fn delete_dialog(s: &Shared, plan: &words::Reset) -> Dialog {
+pub fn let_go_dialog(s: &Shared, home: Option<&str>) -> Option<Dialog> {
+    let dirs = s.unwritten();
+    if dirs.is_empty() || !s.deletable() {
+        return None;
+    }
+    let whose: Vec<&str> = names(&s.users).collect();
+    let whose = and_list(&whose);
+    let one = dirs.len() == 1;
+    let mut facts: Vec<Fact> = dirs
+        .iter()
+        .map(|dir| {
+            let folder = Span {
+                text: words::tilde(dir, home).into_owned(),
+                strong: true,
+                mono: true,
+            };
+            fact("lets go of", vec![folder])
+        })
+        .collect();
+    let why = if one {
+        "it has no doze.hcl now; that may be on another git branch"
+    } else {
+        "they have no doze.hcl now; those may be on another git branch"
+    };
+    facts.push(says("why", why));
+    facts.push(says(
+        "then",
+        format!(
+            "if {} back, {whose} {} a new, empty {}",
+            if one { "it comes" } else { "they come" },
+            if one { "gets" } else { "get" },
+            s.name
+        ),
+    ));
+    facts.push(says("next", "you are asked about what is deleted"));
+    let mut targets = vec![s.key()];
+    targets.extend(dirs);
+    Some(Dialog {
+        kind: LET_GO.into(),
+        needed: true,
+        title: format!(
+            "delete {} · {whose} {} counts as using it",
+            s.name,
+            if one { "still" } else { "each still" }
+        ),
+        facts,
+        buttons: vec![
+            Button {
+                verb: LET_GO.into(),
+                targets,
+                ..Button::run(format!("Let {whose} go"), LET_GO, &[])
+            },
+            Button::cancel(),
+        ],
+        default: 1,
+        ..Dialog::default()
+    })
+}
+
+/// Deleting one that no stack uses but those in the folders `lets_go`, to which a person said yes ([`let_go_dialog`]).
+/// `needed` is false when another one does: it is not deleted from under it.
+#[must_use]
+pub fn delete_dialog(s: &Shared, plan: &words::Reset, lets_go: &[String]) -> Dialog {
     let again = if plan.empty {
         "a new, empty one"
     } else {
@@ -208,11 +274,25 @@ pub fn delete_dialog(s: &Shared, plan: &words::Reset) -> Dialog {
         "then",
         format!("a stack that asks for {} again gets {again}", s.name),
     )];
-    let title = format!("delete {} · no stack uses it", s.name);
-    Dialog {
-        needed: s.users.is_empty(),
+    let gone: Vec<&str> = names(&s.users).collect();
+    let title = if gone.is_empty() {
+        format!("delete {} · no stack uses it", s.name)
+    } else {
+        format!("delete {} · it lets go of {}", s.name, and_list(&gone))
+    };
+    let mut d = Dialog {
+        needed: s.users.iter().all(|u| lets_go.contains(&u.dir)),
         ..deletes(s, SharedAct::Delete, (title, facts), plan, "Delete")
+    };
+    if !lets_go.is_empty() {
+        for b in d.buttons.iter_mut().filter(|b| !b.cancel) {
+            b.targets.extend(lets_go.iter().cloned());
+        }
+        // `--yes` does not let go of a project: only a person at a terminal does.
+        d.command = format!("doze containers rm -v {}", s.name);
+        d.foot = vec![format!("At a terminal: {}, which asks the same", d.command)];
     }
+    d
 }
 
 /// Before `act` (a sleep, a restart or an off) while somebody is connected; `needed` is false when nobody is.

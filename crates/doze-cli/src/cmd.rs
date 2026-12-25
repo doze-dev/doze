@@ -24,6 +24,7 @@ mod graph;
 mod handover;
 mod heal;
 pub(crate) mod init;
+mod let_go;
 pub(crate) mod lint;
 pub(crate) mod logs;
 pub(crate) mod migrate;

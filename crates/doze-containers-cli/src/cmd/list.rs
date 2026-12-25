@@ -6,15 +6,17 @@ use super::{Run, docker};
 use crate::out::{Done, Outcome};
 use crate::place::{self, Conn};
 use crate::render::container::Listing;
+use doze_containers_view::Container;
+use doze_containers_view::address;
 use doze_containers_view::container;
 use doze_containers_view::shared;
-use doze_containers_view::text::Mark;
+use doze_containers_view::text::{Line, Mark};
 use std::collections::BTreeSet;
 
 pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
-    let every = conn.containers()?;
+    let every = super::told(x, conn.containers()?);
     let names: BTreeSet<String> = every.iter().map(|c| c.name.clone()).collect();
     let crashed = |c: &&_| container::mark(c) == Mark::CROSS;
     let failed = if all {
@@ -28,6 +30,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
     let all_shared = x.io.host.shared().unwrap_or_default();
     let mut shared = shared::troubles(&all_shared);
     shared.extend(shared::not_made(&all_shared, |n| names.contains(n)));
+    let fronted = super::open::front_door_held(x);
+    shared.extend(unsaid(&items, fronted));
     // Docker's side is said only under an empty list: it is not looked at otherwise.
     let docker = (items.is_empty() && hidden == 0).then(|| docker::facts(x, &place, false));
     Ok(Done::ok(Listing {
@@ -39,7 +43,20 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
         docker,
         shared,
         inv: *x.inv,
-        fronted: super::open::front_door_held(x),
+        fronted,
         styled: x.mode.color_out && x.mode.columns.is_some(),
     }))
+}
+
+/// Under the list: whose address is not known here. One that is down has none for another reason: its stack is.
+fn unsaid(items: &[Container], fronted: bool) -> Option<Line> {
+    let mut all = items
+        .iter()
+        .filter(|c| container::is_awake(c) && address::unsaid(c, fronted));
+    let first = &all.next()?.name;
+    let who = match all.count() {
+        0 => first.clone(),
+        n => format!("{first} and {n} more"),
+    };
+    Some(Line::of(format!("{who}: {}", address::NAMES_OFF)))
 }

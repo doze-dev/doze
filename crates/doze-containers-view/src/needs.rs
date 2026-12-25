@@ -2,8 +2,9 @@
 //! failed) as items every surface lists the same way. The engine writes each sentence and says its kind; here it
 //! becomes a title and a detail, the container's name where the notice names its id, and what a person can do.
 
+use crate::Container;
 use crate::invocation::Invocation;
-use doze_containers_proto::control::{ContainerView, NeedsYouView};
+use doze_containers_proto::control::NeedsYouView;
 
 /// The conditions the engine reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,7 +116,7 @@ fn split(kind: Kind, message: &str) -> (String, String) {
 
 /// The item of a notice that stands. `containers` names the container a notice is about.
 #[must_use]
-pub fn item(n: &NeedsYouView, containers: &[ContainerView]) -> Item {
+pub fn item(n: &NeedsYouView, containers: &[Container]) -> Item {
     let kind = Kind::of(&n.kind);
     let (title, detail) = split(kind, &n.fault.message);
     let name = || {
@@ -153,7 +154,7 @@ pub fn apply(standing: &mut Vec<NeedsYouView>, notice: NeedsYouView) {
 
 /// The items of what stands, oldest first.
 #[must_use]
-pub fn items(standing: &[NeedsYouView], containers: &[ContainerView]) -> Vec<Item> {
+pub fn items(standing: &[NeedsYouView], containers: &[Container]) -> Vec<Item> {
     let mut out: Vec<Item> = standing
         .iter()
         .filter(|n| !n.cleared)

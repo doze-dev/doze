@@ -4,7 +4,8 @@ use crate::out::{Render, doc, list, object, rfc3339};
 use crate::paint::Paint;
 use crate::render::terminal_list;
 use crate::table::{self, Give};
-use doze_containers_client::control::{ContainerPhase, ContainerView, EngineView, Sleep};
+use doze_containers_client::control::{ContainerPhase, EngineView, Sleep};
+use doze_containers_view::Container;
 use doze_containers_view::container::{self, HEADER, Row, Under};
 use doze_containers_view::docker::Docker;
 use doze_containers_view::{Invocation, Os, address};
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 /// One container as a `Container` document; `fronted`: a doze program holds the front door here. `address` is what
 /// the list shows (docs/containers/addresses.md), `url` the web address with its scheme, `addresses` every port at
 /// its name, `published` each published port with a fixed host side (a port the engine picked is left out).
-pub(crate) fn container_doc(c: &ContainerView, fronted: bool) -> Value {
+pub(crate) fn container_doc(c: &Container, fronted: bool) -> Value {
     let published: Vec<Value> = container::ports(c)
         .iter()
         .filter(|p| p.host.is_some())
@@ -66,7 +67,7 @@ pub(crate) fn container_doc(c: &ContainerView, fronted: bool) -> Value {
 }
 
 /// `{"kind": "compose", "name": "shop"}`, `{"kind": "stack", …}`; nothing for a container on its own.
-fn part_of(c: &ContainerView) -> Option<Value> {
+fn part_of(c: &Container) -> Option<Value> {
     match container::GroupKind::of(c) {
         container::GroupKind::OnTheirOwn => None,
         container::GroupKind::Compose(name) => Some(json!({"kind": "compose", "name": name})),
@@ -89,7 +90,7 @@ const GIVES: [Give; 9] = [
 
 /// The list.
 pub(crate) struct Listing {
-    pub items: Vec<ContainerView>,
+    pub items: Vec<Container>,
     /// Exited and created containers left out (no `-a`).
     pub hidden: usize,
     pub failed: usize,

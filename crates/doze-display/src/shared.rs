@@ -38,14 +38,21 @@ fn waits(v: &Instance) -> String {
     }
 }
 
+/// What its daemon says went wrong, without the start of the sentence that says it is not available: what stands beside
+/// it says that much.
+#[must_use]
+pub fn shared_error(v: &Instance) -> &str {
+    let why = crate::first_line(&v.last_error);
+    let name = v.shared.as_ref().unwrap_or(&v.name);
+    why.strip_prefix("the shared container ")
+        .and_then(|rest| rest.strip_prefix(name.as_str()))
+        .and_then(|rest| rest.strip_prefix(" is not available: "))
+        .unwrap_or(why)
+}
+
 /// Why it failed. One that never ran has no log, so nobody is sent to one.
 fn failed(v: &Instance) -> String {
-    let why = crate::first_line(&v.last_error);
-    let whole = v.shared.as_ref().and_then(|name| {
-        // "failed" beside it says that much.
-        why.strip_prefix(&format!("the shared container {name} is not available: "))
-    });
-    match whole.unwrap_or(why) {
+    match shared_error(v) {
         "" if v.absent => "not available".to_owned(),
         "" => "it did not say why".to_owned(),
         why => why.to_owned(),

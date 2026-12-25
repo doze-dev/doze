@@ -20,6 +20,7 @@ mod stock_world;
 use doze_cli::Terminals;
 use doze_containers_client::control::Event;
 use doze_containers_client::fake::FakeEngine;
+use doze_containers_view::Container;
 use doze_containers_view::container::GroupKind;
 use doze_containers_view::fold::images_only;
 use doze_containers_view::shelf;
@@ -162,7 +163,7 @@ fn cli(sb: &fixture::Sandbox, host: &fixture::FakeHost, w: &World, step: &str) {
         .containers
         .iter()
         .map(|c| {
-            let part = match GroupKind::of(c) {
+            let part = match GroupKind::of(&c.clone().into()) {
                 GroupKind::OnTheirOwn => Value::Null,
                 GroupKind::Compose(n) => json!({"kind": "compose", "name": n}),
                 GroupKind::Stack(n) => json!({"kind": "stack", "name": n}),
@@ -307,7 +308,12 @@ fn every_surface_says_the_same_stock_after_every_writer() {
             tui = doze_containers_tui::update(tui, doze_containers_tui::Msg::Event(event), NOW).0;
         }
         w = next;
-        let truth = seen(&w.containers, &w.images, &w.volumes, Some(&w.reclaim()));
+        let truth = seen(
+            &Container::all(w.containers.clone()),
+            &w.images,
+            &w.volumes,
+            Some(&w.reclaim()),
+        );
         assert!(truth.one_fact, "{step}");
         until(step, || {
             let e = hub.engine();

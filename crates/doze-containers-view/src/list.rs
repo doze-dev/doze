@@ -1,13 +1,14 @@
 //! The Containers tab's list (storyboard app-06): each container's row with the reason beside its state word, the
 //! groups with what each is, the summary over the list, and whether a container's switch is on.
 
+use crate::Container;
 use crate::container::{self, GroupKind, Row};
 use crate::format::{clock, count, held, span, tilde, took};
 use crate::home::COMPOSE_DIR;
 use crate::invocation::Invocation;
 use crate::text::Line;
 use crate::{wake, who};
-use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, Sleep, VmPhase};
+use doze_containers_proto::control::{ContainerPhase, EngineView, Sleep, VmPhase};
 use doze_display::Tone;
 
 /// Why a container is in its state, or what changes it (`ended after 10 s` for a stop that needed SIGKILL): `sleeps in 4:12`, `2 connections`, `wakes on a
@@ -16,8 +17,11 @@ use doze_display::Tone;
 /// when there is nothing true to say. A countdown is said only from the engine's own `idle_since_ms`; without it
 /// the rule is said (`sleeps after 5m idle`), and a connection count only when the engine counts them.
 #[must_use]
-pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Option<String> {
-    match c.phase {
+pub fn reason(c: &Container, engine: Option<&EngineView>, now_ms: u64) -> Option<String> {
+    match crate::container::phase(c) {
+        ContainerPhase::Asleep if c.told.rests => {
+            Some("starts with the next project that uses it".to_owned())
+        }
         ContainerPhase::Asleep => Some(
             if engine.is_some_and(|e| e.vm == VmPhase::Failed) {
                 "cannot wake: the engine is down"
@@ -51,7 +55,7 @@ pub fn reason(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64) -> Op
 }
 
 /// `woken by a connection · 702 ms`: the whole wait of its last wake, for a few seconds after it.
-fn just_woke(c: &ContainerView, now_ms: u64) -> Option<String> {
+fn just_woke(c: &Container, now_ms: u64) -> Option<String> {
     let w = c.last_wake.as_ref()?;
     if now_ms.saturating_sub(w.at_ms) >= wake::JUST_WOKE_MS {
         return None;
@@ -63,7 +67,7 @@ fn just_woke(c: &ContainerView, now_ms: u64) -> Option<String> {
     ))
 }
 
-fn awake_reason(c: &ContainerView, now_ms: u64) -> Option<String> {
+fn awake_reason(c: &Container, now_ms: u64) -> Option<String> {
     if let Some(n) = c.connections.filter(|n| *n > 0) {
         return Some(count(n as usize, "connection", "connections"));
     }
@@ -85,7 +89,7 @@ fn awake_reason(c: &ContainerView, now_ms: u64) -> Option<String> {
 
 /// Whether its switch is on: a sleeping container's stays on, because asleep is not off.
 #[must_use]
-pub fn switch_on(c: &ContainerView) -> bool {
+pub fn switch_on(c: &Container) -> bool {
     !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited)
 }
 
@@ -113,7 +117,7 @@ pub struct Group {
     pub rows: Vec<ListRow>,
 }
 
-fn list_row(c: &ContainerView, engine: Option<&EngineView>, now_ms: u64, fronted: bool) -> ListRow {
+fn list_row(c: &Container, engine: Option<&EngineView>, now_ms: u64, fronted: bool) -> ListRow {
     ListRow {
         row: Row::of(c, now_ms, fronted),
         reason: reason(c, engine, now_ms),
@@ -135,7 +139,7 @@ pub fn group_title(kind: &GroupKind) -> String {
 /// containers are left out unless `all`. `at` is the person's home folder and whether the front door is held.
 #[must_use]
 pub fn groups(
-    items: &[ContainerView],
+    items: &[Container],
     engine: Option<&EngineView>,
     all: bool,
     now_ms: u64,
@@ -176,7 +180,7 @@ pub fn groups(
 }
 
 /// How many of them count as awake in every count (Home's, the list's, `top`'s): those under [`Status::Awake`].
-pub fn awake<'a>(items: impl IntoIterator<Item = &'a ContainerView>) -> usize {
+pub fn awake<'a>(items: impl IntoIterator<Item = &'a Container>) -> usize {
     items
         .into_iter()
         .filter(|c| Status::of(c) == Status::Awake)
@@ -187,7 +191,7 @@ pub fn awake<'a>(items: impl IntoIterator<Item = &'a ContainerView>) -> usize {
 /// filters ([`statuses`]), those with none left out (awake is always said). Every count of them is made of these,
 /// so no two places disagree: the list's summary, the status line, the live view's line and `dzc`'s footer.
 #[must_use]
-pub fn counts(items: &[ContainerView]) -> Vec<String> {
+pub fn counts(items: &[Container]) -> Vec<String> {
     counts_said(&statuses(items))
 }
 
@@ -236,9 +240,9 @@ impl Status {
 
     /// The status `c` counts under.
     #[must_use]
-    pub fn of(c: &ContainerView) -> Status {
+    pub fn of(c: &Container) -> Status {
         use crate::ending::Ending;
-        match (c.phase, c.exit_code) {
+        match (container::phase(c), c.exit_code) {
             (ContainerPhase::Running | ContainerPhase::Waking, _) => Status::Awake,
             (ContainerPhase::Asleep | ContainerPhase::Dozing, _) => Status::Asleep,
             (ContainerPhase::Exited, Some(code)) => match Ending::of_container(c, code) {
@@ -259,7 +263,7 @@ impl Status {
 
 /// How many containers count under each status, in [`Status::ALL`]'s order, those with none left out.
 #[must_use]
-pub fn statuses(items: &[ContainerView]) -> Vec<(Status, usize)> {
+pub fn statuses(items: &[Container]) -> Vec<(Status, usize)> {
     Status::ALL
         .into_iter()
         .map(|s| (s, items.iter().filter(|c| Status::of(c) == s).count()))
@@ -270,7 +274,7 @@ pub fn statuses(items: &[ContainerView]) -> Vec<(Status, usize)> {
 /// `4 awake · 1 asleep · 1 stopped · 1 failed · 196 MB`: every container by the list head's filters (awake always
 /// said), so each figure is what its filter shows (owner, 2026-12-14), with what the awake ones hold.
 #[must_use]
-pub fn summary(items: &[ContainerView]) -> Line {
+pub fn summary(items: &[Container]) -> Line {
     let mut parts = counts(items);
     let held = held_now(items);
     if held > 0 {
@@ -281,7 +285,7 @@ pub fn summary(items: &[ContainerView]) -> Line {
 
 /// What the awake ones of `items` hold.
 #[must_use]
-pub fn held_now(items: &[ContainerView]) -> u64 {
+pub fn held_now(items: &[Container]) -> u64 {
     items
         .iter()
         .filter(|c| container::is_awake(c))

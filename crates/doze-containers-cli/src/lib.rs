@@ -109,6 +109,13 @@ pub trait Host {
         let _ = (url, limit);
         Err("this program does not download".to_owned())
     }
+    /// Fills in, for the containers of doze's stacks, what the doze that runs each says of it ([`Told`]). Nothing is asked
+    /// when there is none among them. Another thread can own it: the live view asks while it keeps drawing. This program
+    /// knows no doze.
+    fn teller(&self) -> Teller {
+        std::sync::Arc::new(|_| {})
+    }
+
     /// The engine release this program is pinned to: the text of doze's `packaging/containers-engine.pin` (`engine
     /// X.Y.Z`, then that release's `SHA256SUMS` lines). `install` on Linux then fetches that version, checked against
     /// these sums. `None` (dzc, a test): the program's own version, checked against the release's `SHA256SUMS`.
@@ -160,7 +167,12 @@ pub trait Host {
     }
 }
 
-pub use doze_containers_view::shared::{Agreed, SharedAct, SharedContainer, Unwritten};
+pub use doze_containers_view::address::here;
+pub use doze_containers_view::shared::{
+    Agreed, BRANCH, SharedAct, SharedContainer, Unwritten, put_down,
+};
+pub use doze_containers_view::verbs::stack_of;
+pub use doze_containers_view::{Container, Told};
 
 /// The daemon of the shared containers is not reached from here (`dzc` on its own).
 #[must_use]
@@ -169,6 +181,9 @@ pub fn unreached(name: &str, act: SharedAct) -> Problem {
 }
 
 pub use doze_containers_view::stack::StackVerb;
+
+/// [`Host::teller`]'s answer.
+pub type Teller = std::sync::Arc<dyn Fn(&mut [Container]) + Send + Sync>;
 
 /// [`Host::stack_asker`]'s answer: a stack's name, its block and what is asked.
 pub type StackAsker =

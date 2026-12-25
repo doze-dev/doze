@@ -34,6 +34,13 @@ impl From<DiffersView> for Differs {
                     .collect(),
                 projects: v.why.projects.into_iter().map(|p| p.name).collect(),
                 settings: v.why.settings.iter().map(name).collect(),
+                unseen: (v.why.unseen.into_iter())
+                    .map(|u| doze_config::Unseen {
+                        volume: u.volume,
+                        name: u.name,
+                        path: u.path,
+                    })
+                    .collect(),
             },
         }
     }
@@ -100,6 +107,30 @@ fn what_differs(all: &[Differs]) -> Fact {
     fact(verb(n, "differs", "differ"), said)
 }
 
+/// What the change does to them, and which data one starts without.
+fn what_changes(me: &str, all: &[Differs], names: &[&str]) -> Vec<Fact> {
+    let it = verb(all.len(), "it", "them");
+    let made = format!(
+        "{} {} made again with {me}’s settings",
+        and_list(names),
+        verb(all.len(), "is", "are"),
+    );
+    if all.iter().all(|d| d.why.unseen.is_empty()) {
+        let keeps = verb(all.len(), "keeps its", "keep their");
+        let said =
+            format!("{made} and {keeps} volumes; what was written in {it} outside them is deleted");
+        return vec![says("changes", said)];
+    }
+    let said = format!("{made}; what was written in {it} outside volumes is deleted");
+    let without = all.iter().filter_map(|d| {
+        let said = doze_config::unseen::starts_without(&d.why.unseen);
+        (!said.is_empty()).then(|| says("but", format!("{} {said}", d.name)))
+    });
+    std::iter::once(says("changes", said))
+        .chain(without)
+        .collect()
+}
+
 /// Before `action` brings `st` up: other stacks use what it would change. Its yes is `action` with the change allowed.
 /// `turned` are the containers whose data does not come along, said here too, so that one question says all.
 #[must_use]
@@ -119,15 +150,7 @@ pub fn differs_dialog(
         },
     );
     let mut facts = vec![what_differs(all)];
-    facts.push(says(
-        "changes",
-        format!(
-            "{} {} made again with {me}’s settings and {} volumes; what was written in {it} outside them is deleted",
-            and_list(&names),
-            verb(all.len(), "is", "are"),
-            verb(all.len(), "keeps its", "keep their"),
-        ),
-    ));
+    facts.extend(what_changes(me, all, &names));
     facts.push(says(
         "then",
         format!(

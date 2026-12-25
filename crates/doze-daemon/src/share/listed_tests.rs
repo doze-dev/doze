@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::share::fake::settings;
+use crate::share::judge::Agreed;
 use crate::share::shares::Limits;
 use doze_fs::sim::SimFs;
 use std::path::Path;
@@ -22,7 +23,8 @@ fn wants(name: &str, project: &str) -> Wanted {
         name: name.into(),
         settings: Some(serde_json::from_value(settings("db:1", 5000)).unwrap()),
         project: who(project),
-        change: false,
+        change: Agreed::No,
+        unseen: Vec::new(),
     }
 }
 
@@ -87,7 +89,7 @@ async fn a_check_writes_nothing() {
         ..wants("a", "blog")
     };
     let agreed = Wanted {
-        change: true,
+        change: Agreed::Any,
         ..other.clone()
     };
     for w in [wants("a", "blog"), other, agreed, wants("b", "shop")] {

@@ -14,9 +14,16 @@
 //!
 //! Another folder has it when its doze.hcl gives the same names now, or when it last ran under that stack name, as the
 //! record doze keeps of each project says: on another branch, or with a new name it has not been started under, its data
-//! is still what it made. Once it has run under another name, that is where its data is. A folder whose doze.hcl is gone
-//! has nothing, so one that was moved keeps what it made; the folder itself under another spelling, or through a symbolic
-//! link, is not another.
+//! is still what it made. Once it has run under another name, that is where its data is. The folder itself under another
+//! spelling, or through a symbolic link, is not another. When its doze.hcl is not there, the disk says whether it was
+//! moved ([`Kept::of`]):
+//!
+//! | Its folder                                                          | Is                             | Has it still |
+//! |---------------------------------------------------------------------|--------------------------------|--------------|
+//! | is not there, and the disk it was on is                             | moved, or deleted              | no           |
+//! | is there, with nothing in it but what doze writes (`.doze`)         | moved while its daemon ran     | no           |
+//! | is there, with other files                                          | on a git branch without doze.hcl | yes, until a person lets go of it (`let_go.rs`) |
+//! | is not there, nor the disk it was on; or it cannot be looked into   | away                           | yes          |
 //!
 //! Names of two stacks, or of two blocks of one, can come out the same too: `a` with `b-c`, and `a-b` with `c`. There the
 //! labels tell, and come first (`made_for.rs`): what they say another block made is never this one's, and a start and a
@@ -32,6 +39,7 @@ use super::request::is_shared;
 use super::reset::Has;
 use super::{ContainerPlanner, Want, engine};
 use crate::reset_note;
+use crate::share::project;
 use doze_config::{Config, Kind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -58,14 +66,91 @@ pub(super) struct Other {
     ran_as: bool,
     /// It has started the block.
     started: bool,
-    /// Its doze.hcl does not read, so where it keeps its data is not known.
-    unread: bool,
+    file: File,
+}
+
+/// The doze.hcl of another project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum File {
+    Reads,
+    Unread,
+    /// The folder is there without it.
+    Missing,
+    /// The folder is not there, and may be again.
+    Away,
 }
 
 impl Other {
-    /// It started the block, or that is not known.
+    /// It started the block, or that is not known: where it keeps its data is in its doze.hcl.
     fn may_have_started(&self) -> bool {
-        self.started || self.unread
+        self.started || self.file != File::Reads
+    }
+
+    pub(super) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// It has no doze.hcl now, so a person may let go of it.
+    pub(super) fn has_no_file(&self) -> bool {
+        self.file == File::Missing
+    }
+
+    /// How it has the container, as a sentence begins.
+    fn has(&self, stack: &str) -> String {
+        let folder = self.folder.display();
+        match self.file {
+            File::Missing => format!(
+                "{} (it may be on another git branch): that project last ran with the same stack name, {stack},",
+                self.no_file(stack)
+            ),
+            File::Away => format!(
+                "the project in {folder}, which cannot be looked at now, last ran with the same stack name, {stack},"
+            ),
+            _ if self.now => format!("the project in {folder} has the same stack name, {stack},"),
+            _ => format!("the project in {folder} last ran with the same stack name, {stack},"),
+        }
+    }
+
+    /// That its doze.hcl is not there, as it is said of a project that shares a container.
+    pub(super) fn no_file(&self, stack: &str) -> String {
+        let folder = self.folder.to_string_lossy();
+        doze_projects::shared::no_file(stack, &folder)
+            .unwrap_or_else(|| format!("{stack}'s folder {folder} has no doze.hcl now"))
+    }
+}
+
+/// What the disk says of a project folder whose doze.hcl is not there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    /// It was moved or deleted: nothing is kept for it.
+    Gone,
+    Missing,
+    Away,
+}
+
+impl Kept {
+    fn of(folder: &Path) -> Kept {
+        if project::gone(&folder.to_string_lossy()) {
+            return Kept::Gone;
+        }
+        let Ok(mut inside) = std::fs::read_dir(folder) else {
+            return Kept::Away;
+        };
+        let dozes = |e: std::io::Result<std::fs::DirEntry>| {
+            e.is_ok_and(|e| [".doze", ".DS_Store"].iter().any(|n| e.file_name() == *n))
+        };
+        match inside.all(dozes) {
+            true => Kept::Gone,
+            false => Kept::Missing,
+        }
+    }
+
+    fn file(self) -> Option<File> {
+        match self {
+            Kept::Gone => None,
+            Kept::Missing => Some(File::Missing),
+            Kept::Away => Some(File::Away),
+        }
     }
 }
 
@@ -103,10 +188,7 @@ impl ContainerPlanner {
     /// Takes the container for this folder, or refuses with why. What it answers is held until the container is made:
     /// of two daemons that start at once with a name nobody has yet, one is first.
     pub(super) fn take(&self) -> Result<Option<doze_os::fs::Lock>, String> {
-        let path = self.noted_at().with_extension("lock");
-        let dir = path.parent().unwrap_or(Path::new("."));
-        // A lock that cannot be had stops nobody's own container.
-        let held = std::fs::create_dir_all(dir).and_then(|()| doze_os::fs::lock(&path));
+        let held = self.turn();
         let has = engine::find(&self.socket, &self.want, self.says_within)?;
         if let Some(why) = self.anothers(&has) {
             return Err(why);
@@ -124,11 +206,19 @@ impl ContainerPlanner {
                 return Err(self.not_to_start(&o));
             }
             if o.may_have_started() {
-                return Ok(held.ok());
+                return Ok(held);
             }
         }
         self.note(&self.dir);
-        Ok(held.ok())
+        Ok(held)
+    }
+
+    /// The turn to say whose the container is; `None`: a lock that cannot be had stops nobody's own container.
+    pub(super) fn turn(&self) -> Option<doze_os::fs::Lock> {
+        let path = self.noted_at().with_extension("lock");
+        let dir = path.parent().unwrap_or(Path::new("."));
+        let held = std::fs::create_dir_all(dir).and_then(|()| doze_os::fs::lock(&path));
+        held.ok()
     }
 
     /// Another project folder has the container: nothing this one does is to stop it, put it to sleep or take it up.
@@ -199,14 +289,22 @@ impl ContainerPlanner {
             let config = PathBuf::from(&p.config);
             let ran_as = p.name == self.want.stack;
             let mut started = has_started(p.dir(), &self.want.block);
-            let Some(folder) = config.parent().filter(|_| config.is_file()) else {
-                moved |= ran_as && started;
+            let Some(folder) = config.parent().filter(|f| reset_note::real(f) != here) else {
                 continue;
             };
-            if reset_note::real(folder) == here {
-                continue;
-            }
-            let read = read(&config, &self.home).ok();
+            let there = config.is_file();
+            let read = there.then(|| read(&config, &self.home).ok()).flatten();
+            let file = match (there, &read) {
+                (true, Some(_)) => File::Reads,
+                (true, None) => File::Unread,
+                (false, _) => match Kept::of(folder).file() {
+                    Some(file) => file,
+                    None => {
+                        moved |= ran_as && started;
+                        continue;
+                    }
+                },
+            };
             let now = read.as_ref().is_some_and(|c| declares(c, &self.want));
             started |= read
                 .as_ref()
@@ -217,7 +315,7 @@ impl ContainerPlanner {
                     now,
                     ran_as,
                     started,
-                    unread: read.is_none(),
+                    file,
                 });
             }
         }
@@ -234,15 +332,30 @@ impl ContainerPlanner {
         has_started(self.place.data_dir(), block) || doze_projects::list(&self.home).iter().any(its)
     }
 
-    /// The project in `folder`, which doze keeps no record of, when its doze.hcl has the container.
+    /// The project in `folder`, which the note names and doze keeps no record of, when its doze.hcl has the container, or
+    /// is not there to say.
     fn unrecorded(&self, folder: PathBuf) -> Option<Other> {
-        let cfg = read(&folder.join("doze.hcl"), &self.home).ok()?;
-        declares(&cfg, &self.want).then_some(Other {
+        let config = folder.join("doze.hcl");
+        let file = if config.is_file() {
+            let cfg = read(&config, &self.home).ok()?;
+            declares(&cfg, &self.want).then_some(File::Reads)?
+        } else {
+            let of = |p: &doze_projects::Project| {
+                let its = Path::new(&p.config).parent().map(reset_note::real);
+                its.as_ref() == Some(&folder)
+            };
+            // It has run as another stack since.
+            if doze_projects::list(&self.home).iter().any(of) {
+                return None;
+            }
+            Kept::of(&folder).file()?
+        };
+        Some(Other {
             folder,
-            now: true,
+            now: file == File::Reads,
             ran_as: false,
             started: false,
-            unread: false,
+            file,
         })
     }
 
@@ -254,22 +367,35 @@ impl ContainerPlanner {
     /// Notes that the container is the project's in `folder`. One that cannot be written stops nobody: what doze
     /// remembers of the projects is left to tell.
     fn note(&self, folder: &Path) {
-        let (path, folder) = (self.noted_at(), reset_note::real(folder));
-        if noted(&path).as_ref() == Some(&folder) {
-            return;
-        }
-        let text = serde_json::json!({ "project": folder.to_string_lossy() }).to_string();
-        if let Err(e) = reset_note::put(&path, text.as_bytes()) {
+        if let Err(e) = self.write_note(folder) {
             crate::say::say(format_args!("container {}: {e}", self.want.block));
         }
     }
 
+    /// Notes that it is this project's, as a person said.
+    pub(super) fn note_here(&self) -> Result<(), String> {
+        self.write_note(&self.dir)
+    }
+
+    fn write_note(&self, folder: &Path) -> Result<(), String> {
+        let (path, folder) = (self.noted_at(), reset_note::real(folder));
+        if noted(&path).as_ref() == Some(&folder) {
+            return Ok(());
+        }
+        let text = serde_json::json!({ "project": folder.to_string_lossy() }).to_string();
+        reset_note::put(&path, text.as_bytes())
+    }
+
     fn not_to_start(&self, o: &Other) -> String {
-        let has = if o.now { "has" } else { "last ran with" };
+        let or = match o.has_no_file() {
+            true => {
+                ". Or `doze up`, at a terminal, asks whether to let the other go and go on with its container and data here"
+            }
+            false => "",
+        };
         format!(
-            "the project in {} {has} the same stack name, {}, and the container {} and its data are its own. Give this project its own `stack = \"…\"` in {}: it then starts beside the other, empty",
-            o.folder.display(),
-            self.want.stack,
+            "{} and the container {} and its data are its own. Give this project its own `stack = \"…\"` in {}: it then starts beside the other, empty{or}",
+            o.has(&self.want.stack),
             self.want.container,
             self.dir.join("doze.hcl").display()
         )
@@ -297,18 +423,26 @@ fn declares(cfg: &Config, want: &Want) -> bool {
 }
 
 fn not_to_reset(o: &Other, want: &Want) -> String {
-    let (folder, stack, container) = (o.folder.display(), &want.stack, &want.container);
+    let container = &want.container;
     let shares = if o.now {
         format!(
-            "has the same stack name, {stack}, so the two share the container {container} and its volumes, and its data would go too"
+            "so the two share the container {container} and its volumes, and its data would go too"
         )
     } else {
         format!(
-            "last ran with the same stack name, {stack}, so the container {container} and its volumes may be its own too, whatever its doze.hcl says now, and its data would go with them"
+            "so the container {container} and its volumes may be its own too, whatever its doze.hcl says now, and its data would go with them"
         )
     };
+    let or = match o.has_no_file() {
+        true => format!(
+            ". Or `doze reset {}`, at a terminal, asks whether to let the other go first",
+            want.block
+        ),
+        false => String::new(),
+    };
+    let has = o.has(&want.stack);
     format!(
-        "the project in {folder} {shares}: to keep them apart, give one of the two another `stack = \"…\"` in its doze.hcl and start it. A renamed stack starts empty, and no longer sees the data it has now"
+        "{has} {shares}: to keep them apart, give one of the two another `stack = \"…\"` in its doze.hcl and start it. A renamed stack starts empty, and no longer sees the data it has now{or}"
     )
 }
 

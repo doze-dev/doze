@@ -5,7 +5,8 @@
 use crate::draw::Pen;
 use crate::files::{Body, Files, Folder, Preview, Refusal};
 use crate::model::Model;
-use doze_containers_client::control::{ContainerView, DirListing};
+use doze_containers_client::control::DirListing;
+use doze_containers_view::Container;
 use doze_containers_view::files::{self as said, NoText};
 use doze_containers_view::format::bytes;
 use doze_containers_view::text::middle;
@@ -54,7 +55,7 @@ pub(crate) fn keys(m: &Model) -> Vec<Key> {
 
 /// A refusal, as sentences: the wake offered for a sleeping engine, the update for an old one, else what was asked
 /// and the engine's own words.
-fn refused(m: &Model, c: &ContainerView, path: &str, why: &Refusal, pen: &mut Pen<'_>) {
+fn refused(m: &Model, c: &Container, path: &str, why: &Refusal, pen: &mut Pen<'_>) {
     let (first, second) = match why {
         Refusal::Asleep => said::asleep(&c.name),
         Refusal::TooOld => words::too_old(m.inv),
@@ -180,7 +181,7 @@ fn text(lines: &[String], down: usize, pen: &mut Pen<'_>) {
     }
 }
 
-fn preview(m: &Model, c: &ContainerView, p: &Preview, pen: &mut Pen<'_>) {
+fn preview(m: &Model, c: &Container, p: &Preview, pen: &mut Pen<'_>) {
     let size = bytes(p.size);
     match &p.body {
         Body::Reading => {
@@ -209,7 +210,7 @@ fn preview(m: &Model, c: &ContainerView, p: &Preview, pen: &mut Pen<'_>) {
 }
 
 /// Draws the files pane of `c` into the details' body.
-pub(crate) fn draw(m: &Model, c: &ContainerView, pen: &mut Pen<'_>) {
+pub(crate) fn draw(m: &Model, c: &Container, pen: &mut Pen<'_>) {
     let Some(f) = &m.files else { return };
     if let Some(p) = &f.preview {
         preview(m, c, p, pen);

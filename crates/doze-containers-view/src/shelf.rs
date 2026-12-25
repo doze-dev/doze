@@ -2,12 +2,11 @@
 //! it holds, what it shares, when it was pulled and which containers use it; each volume with its size and who
 //! mounts it; and the line over each table.
 
+use crate::Container;
 use crate::container::GroupKind;
 use crate::format::{ago, bytes, count};
 use crate::stock::{ImageRow, VolumeRow};
-use doze_containers_proto::control::{
-    ContainerView, DiskReclaimView, DiskView, ImageView, VolumeView,
-};
+use doze_containers_proto::control::{DiskReclaimView, DiskView, ImageView, VolumeView};
 
 /// The titles over the images, in [`ImageLine`]'s order.
 pub const IMAGE_HEADER: [&str; 6] = ["Image", "Built for", "Own", "Shared", "Pulled", "Used by"];
@@ -40,7 +39,7 @@ pub struct ImageLine {
 /// The containers that use image `i`, by name, as the engine said them (`used_by`, its ids): the rule a clean-up
 /// keeps by, so the table and the clean-up card never disagree. A stack's with its stack (`search · market`); one
 /// not in `containers` (the engine's own builder) by its id cut short. Nothing from an engine that does not say.
-fn users(i: &ImageView, containers: &[ContainerView]) -> Vec<String> {
+fn users(i: &ImageView, containers: &[Container]) -> Vec<String> {
     let mut out: Vec<String> = i
         .used_by
         .iter()
@@ -66,7 +65,7 @@ pub fn translated(arch: &str, host_arch: &str) -> bool {
 impl ImageLine {
     /// The line of `i`, as of `now_ms`, on a machine of `host_arch`.
     #[must_use]
-    pub fn of(i: &ImageView, containers: &[ContainerView], host_arch: &str, now_ms: u64) -> Self {
+    pub fn of(i: &ImageView, containers: &[Container], host_arch: &str, now_ms: u64) -> Self {
         let row = ImageRow::of(i, now_ms);
         let translated = translated(&i.platform.arch, host_arch);
         ImageLine {
@@ -94,7 +93,7 @@ impl ImageLine {
 #[must_use]
 pub fn images(
     items: &[ImageView],
-    containers: &[ContainerView],
+    containers: &[Container],
     host_arch: &str,
     now_ms: u64,
 ) -> Vec<ImageLine> {
@@ -191,7 +190,7 @@ pub struct VolumeLine {
 /// The containers a volume's `used_by` names, by their names: the engine says them by id. One not in
 /// `containers` is said by its id cut short, as a container with no name is.
 #[must_use]
-pub fn mounted_by(used_by: &[String], containers: &[ContainerView]) -> Vec<String> {
+pub fn mounted_by(used_by: &[String], containers: &[Container]) -> Vec<String> {
     used_by
         .iter()
         .map(|id| {
@@ -206,7 +205,7 @@ pub fn mounted_by(used_by: &[String], containers: &[ContainerView]) -> Vec<Strin
 /// The Volumes table, by name, each with the containers that mount it by name. Removing one asks for its name,
 /// typed: a volume is data.
 #[must_use]
-pub fn volumes(items: &[VolumeView], containers: &[ContainerView]) -> Vec<VolumeLine> {
+pub fn volumes(items: &[VolumeView], containers: &[Container]) -> Vec<VolumeLine> {
     let mut out: Vec<VolumeLine> = items
         .iter()
         .map(|v| {
@@ -254,7 +253,7 @@ mod tests {
         .unwrap()
     }
 
-    fn stock() -> (Vec<ImageView>, Vec<ContainerView>) {
+    fn stock() -> (Vec<ImageView>, Vec<Container>) {
         let mut node = image(1, "node:22-alpine", "arm64", 61 << 20, 96 << 20, 2);
         let mut meili = image(2, "getmeili/meilisearch:v1.11", "arm64", 148 << 20, 0, 5);
         let mut billing = image(3, "legacy/billing:4", "amd64", 1200 << 20, 0, 9);

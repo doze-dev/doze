@@ -1,6 +1,6 @@
 //! Two projects ask for one shared container with other settings: `doze up` of the second changes nothing that the first
-//! has before somebody said so, and `--change-shared` says it. Real daemons in a doze home of their own; no containers
-//! engine is there, and no container is woken.
+//! has before somebody said so, and `--change-shared` says it. Real daemons in a doze home of their own, and a scripted
+//! containers engine; no container is woken.
 #![cfg(unix)]
 #![allow(
     clippy::unwrap_used,
@@ -91,7 +91,7 @@ fn up_is_told_of_it_by_a_project_that_came_up_meanwhile() {
     let script = format!(
         "#!/bin/sh\nexport DOZE_HOME={home} DOZE_CONTAINERS_RUN={run} DOZE_ZONE=off\ncase \"$*\" in\n*/shop/doze.hcl*) (cd {folder} && {doze} up web) >/dev/null 2>&1 </dev/null || exit 9 ;;\nesac\nexec {doze} \"$@\"\n",
         home = q(two.0.home()),
-        run = q(two.0.root.join("run")),
+        run = q(two.0.home().join("containers/run")),
         folder = q(market.parent().unwrap().to_owned()),
         doze = q(PathBuf::from(env!("CARGO_BIN_EXE_doze"))),
     );
@@ -162,4 +162,106 @@ fn a_person_at_a_terminal_is_asked() {
     assert_eq!(code, Some(0), "{drawn}");
     assert!(drawn.contains(question), "{drawn}");
     two.refused("market", "shop", &["lint", "--to-start"]);
+}
+
+/// What a program reads of the refusal, for its own question.
+fn differs(said: &str) -> serde_json::Value {
+    let v: serde_json::Value = serde_json::from_str(said.trim()).unwrap();
+    v["error"]["differs"].clone()
+}
+
+/// The yes of a program that asked a person itself covers what it showed them: who came since is not among it.
+#[test]
+fn a_yes_does_not_cover_who_came_after_the_question() {
+    if !setup::sockets() {
+        return;
+    }
+    let two = Two::new();
+    two.ok("market", &["up", "web"]);
+    let up = ["--json", "-y", "up", "web"];
+    let shown = differs(&two.refused("shop", "market", &up));
+    two.write("wiki", "one-secret");
+    two.ok("wiki", &["up", "web"]);
+    let with = |shown: &serde_json::Value| {
+        let mut all = up.map(str::to_owned).to_vec();
+        all.extend(["--change-shared-as".into(), shown.to_string()]);
+        all
+    };
+    let args = with(&shown);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let Said(code, said) = two.doze("shop", &args);
+    assert_ne!(code, Some(0), "{said}");
+    let now = differs(&said);
+    let users = now[0]["projects"].as_array().unwrap();
+    let users: Vec<&str> = users.iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(users, ["market", "wiki"]);
+    assert!(!two.runs("shop"));
+    two.ok("market", &["lint", "--to-start"]);
+    let args = with(&now);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    two.ok("shop", &args);
+    let Said(code, said) = two.doze("wiki", &["lint", "--to-start"]);
+    assert_ne!(code, Some(0));
+    assert!(said.contains("market and shop use the shared"), "{said}");
+}
+
+/// A volume that is not named any more: the only project is told, and with another one the question says it.
+#[test]
+fn the_data_it_loses_sight_of_is_said() {
+    if !setup::sockets() {
+        return;
+    }
+    let two = Two::new();
+    let volume = |name: &str| format!("  volume \"{name}\" {{ path = \"/data\" }}\n");
+    two.write_with("market", "one-secret", &volume("data"));
+    let first = two.ok("market", &["up", "web"]);
+    assert!(!first.contains("starts without"), "{first}");
+    two.write_with("market", "one-secret", &volume("store"));
+    let without = "starts without what is in volume \"data\", which stays and is not used";
+    for args in [&["up", "web", "--dry-run"][..], &["up", "web"]] {
+        let said = two.ok("market", args);
+        assert!(said.contains(without), "{args:?}: {said}");
+        assert!(
+            said.contains("to have it back, write volume \"data\" { path = \"/data\" }"),
+            "{said}"
+        );
+    }
+    two.write_with("shop", "one-secret", &volume("data"));
+    let Said(code, said) = two.doze("shop", &["up", "web"]);
+    assert_ne!(code, Some(0));
+    assert!(
+        said.contains("starts without what is in volume \"store\""),
+        "{said}"
+    );
+    assert!(!said.contains("keeps its volumes"), "{said}");
+    let Said(_, said) = two.doze("shop", &["--json", "up", "web"]);
+    assert_eq!(
+        differs(&said)[0]["unseen"][0]["volume"],
+        "shared.postgres-18.store"
+    );
+    let Said(_, drawn) = two.typed("shop", &["up", "web"], "n");
+    assert!(drawn.contains("volume \"store\""), "{drawn}");
+}
+
+/// An image that cannot be had changes nothing for the others.
+#[test]
+fn an_image_that_is_not_there_is_no_change() {
+    if !setup::sockets() {
+        return;
+    }
+    let two = Two::new();
+    two.ok("market", &["up", "web"]);
+    let hcl = std::fs::read_to_string(two.config("shop")).unwrap();
+    let typo = hcl.replace(
+        "postgres:18\"",
+        "postgres:81\"\n  shared_name = \"postgres-18\"",
+    );
+    std::fs::write(two.config("shop"), typo).unwrap();
+    let Said(code, said) = two.doze("shop", &["up", "web", "--change-shared"]);
+    assert_ne!(code, Some(0));
+    for words in ["is not changed", "there is no such image"] {
+        assert!(said.contains(words), "{words:?} in {said}");
+    }
+    assert!(!two.runs("shop"));
+    two.ok("market", &["lint", "--to-start"]);
 }

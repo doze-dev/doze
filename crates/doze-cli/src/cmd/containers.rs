@@ -9,13 +9,15 @@ use crate::diag::{Diagnostic, ids};
 use crate::machine;
 use crate::output::{Done, Mode, Outcome};
 use crate::shared;
+use crate::stack::READ_TIMEOUT;
 use crate::view::View;
 use doze_containers_cli::args::Containers;
 use doze_containers_cli::{
-    Agreed, Code, Globals, Invocation, Io, Problem, SharedAct, SharedContainer, StackAsker,
-    StackRefused, StackVerb, Terminals,
+    Agreed, Code, Container, Globals, Invocation, Io, Problem, SharedAct, SharedContainer,
+    StackAsker, StackRefused, StackVerb, Teller, Terminals, here, stack_of,
 };
 use doze_names::setup::{Plan, Shell};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -118,6 +120,14 @@ impl doze_containers_cli::Host for Machine<'_> {
             None => Err(doze_containers_cli::unreached(name, act)),
         }
     }
+    fn teller(&self) -> Teller {
+        let home = self.home.clone();
+        std::sync::Arc::new(move |all| {
+            if let Some(home) = &home {
+                tell(home, all);
+            }
+        })
+    }
     fn stack_verb(&self, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
         match &self.home {
             Some(home) => stack_verb(home, self.host.daemon_exe(), stack, block, verb),
@@ -212,6 +222,36 @@ fn stack_verb(
         }
     }
     Err(StackRefused::Down)
+}
+
+/// Fills in, for each container of a stack among `all`, what the daemon that runs the stack says of it. A daemon that
+/// does not answer says nothing.
+fn tell(home: &Path, all: &mut [Container]) {
+    let of = |c: &Container| stack_of(c).map(|(stack, _)| stack);
+    let stacks: BTreeSet<String> = all.iter().filter_map(of).collect();
+    if stacks.contains(doze_projects::shared::NAME) {
+        shared::tell(home, all);
+    }
+    if stacks.iter().all(|s| s == doze_projects::shared::NAME) {
+        return;
+    }
+    for r in doze_projects::running(home) {
+        let client = doze_control::Client::socket(r.socket)
+            .named("cli")
+            .with_timeout(Some(READ_TIMEOUT));
+        let Ok(said) = client.dial().and_then(|c| c.snapshot()) else {
+            continue;
+        };
+        for c in all.iter_mut() {
+            let Some((_, block)) = stack_of(c).filter(|(s, _)| *s == said.stack) else {
+                continue;
+            };
+            let v = said.instances.iter().find(|v| v.name == block);
+            if let Some(v) = v.filter(|v| v.shared.is_empty()) {
+                c.told.port = here(&v.address);
+            }
+        }
+    }
 }
 
 /// Whether the running stack named `stack` says its container block `block`'s phase in the engine: a daemon from

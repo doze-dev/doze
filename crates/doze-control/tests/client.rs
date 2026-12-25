@@ -143,6 +143,7 @@ fn other_settings_are_handed_on_as_an_answer() {
             dir: "/code/blog".into(),
         }],
         settings: vec!["command".into()],
+        unseen: Vec::new(),
     };
     let mut s = script("shop");
     s.answers.push(fixture::Answer {

@@ -51,7 +51,7 @@ pub(crate) fn stop(x: &mut Run<'_, '_>, force: bool, verb: StopVerb) -> Outcome 
         .containers()?
         .into_iter()
         .filter(container::is_awake)
-        .map(|c| c.name)
+        .map(|c| c.name.clone())
         .collect();
     let mut force = force || x.mode.yes;
     if !awake.is_empty() && !force {

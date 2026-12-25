@@ -8,6 +8,7 @@
 //! of its stack's daemon ([`crate::stack`]).
 
 use super::Key;
+use crate::Container;
 use crate::compose;
 use crate::container::GroupKind;
 use crate::format::{bytes, count, tilde};
@@ -15,7 +16,7 @@ use crate::labels::{COMPOSE_DIR, COMPOSE_FILES, PORT};
 use crate::list::switch_on;
 use crate::text::{Line, middle};
 use crate::verbs::stack_of;
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::control::ContainerPhase;
 
 /// What the screen's parts are called, in their frames and headings.
 pub const SERVICES: &str = "Services";
@@ -32,7 +33,7 @@ pub const NAMED: usize = 16;
 
 /// What a member is called on this screen: its Compose service, or its block in the stack's `doze.hcl`.
 #[must_use]
-pub fn service(c: &ContainerView) -> String {
+pub fn service(c: &Container) -> String {
     match stack_of(c) {
         Some((_, block)) => block,
         None => compose::service(c).to_owned(),
@@ -41,13 +42,13 @@ pub fn service(c: &ContainerView) -> String {
 
 /// The group's members among `all`.
 #[must_use]
-pub fn members<'a>(kind: &GroupKind, all: &'a [ContainerView]) -> Vec<&'a ContainerView> {
+pub fn members<'a>(kind: &GroupKind, all: &'a [Container]) -> Vec<&'a Container> {
     all.iter().filter(|c| GroupKind::of(c) == *kind).collect()
 }
 
 /// At the right of the first line: `2 of 3 awake`.
 #[must_use]
-pub fn summary(members: &[&ContainerView]) -> String {
+pub fn summary(members: &[&Container]) -> String {
     compose::awake_of(members)
 }
 
@@ -82,7 +83,7 @@ pub enum Source {
 /// container; a doze stack's `doze.hcl` is known to its stack's daemon and not to the engine, so what the engine
 /// does know (each container's block and port) is said instead.
 #[must_use]
-pub fn source(kind: &GroupKind, members: &[&ContainerView]) -> Source {
+pub fn source(kind: &GroupKind, members: &[&Container]) -> Source {
     let label = |key: &str| {
         let found = members.iter().find_map(|c| c.request.labels.get(key));
         found.map(String::as_str).filter(|v| !v.trim().is_empty())
@@ -117,7 +118,7 @@ pub fn source(kind: &GroupKind, members: &[&ContainerView]) -> Source {
 }
 
 /// What the engine knows of a doze stack's file: nothing of the file itself, and each container's block and port.
-fn stack_known(stack: &str, members: &[&ContainerView]) -> Vec<Line> {
+fn stack_known(stack: &str, members: &[&Container]) -> Vec<Line> {
     let mut lines = vec![
         Line::of(format!(
             "{stack} is a doze stack: its file is the doze.hcl its stack was started from."
@@ -231,12 +232,12 @@ pub const READING_WAKES_NOTHING: &str = "reading wakes nothing";
 /// What `a` does to the group: the stopped members are started in the order they wait for each other; when none
 /// is stopped, the sleeping ones are woken. `None` when every member is awake.
 #[must_use]
-pub fn up<'a>(members: &[&'a ContainerView]) -> Option<(&'static str, Vec<&'a ContainerView>)> {
+pub fn up<'a>(members: &[&'a Container]) -> Option<(&'static str, Vec<&'a Container>)> {
     let stopped = compose::to_start(members);
     if !stopped.is_empty() {
         return Some(("start all", stopped));
     }
-    let asleep: Vec<&ContainerView> = compose::start_order(members)
+    let asleep: Vec<&Container> = compose::start_order(members)
         .into_iter()
         .filter(|c| c.phase == ContainerPhase::Asleep)
         .collect();
@@ -247,12 +248,9 @@ pub fn up<'a>(members: &[&'a ContainerView]) -> Option<(&'static str, Vec<&'a Co
 /// with why ([`crate::page::sleep_refused`]).
 #[must_use]
 pub fn to_sleep<'a>(
-    members: &[&'a ContainerView],
+    members: &[&'a Container],
     fronted: bool,
-) -> (
-    Vec<&'a ContainerView>,
-    Vec<(&'a ContainerView, &'static str)>,
-) {
+) -> (Vec<&'a Container>, Vec<(&'a Container, &'static str)>) {
     let awake = members
         .iter()
         .copied()
@@ -269,7 +267,7 @@ pub fn to_sleep<'a>(
 
 /// What `x` stops: every member that is not stopped already, dependants first.
 #[must_use]
-pub fn to_stop<'a>(members: &[&'a ContainerView]) -> Vec<&'a ContainerView> {
+pub fn to_stop<'a>(members: &[&'a Container]) -> Vec<&'a Container> {
     compose::to_stop(members)
 }
 
@@ -295,7 +293,7 @@ pub fn going_up(word: &str, n: usize, group: &str) -> String {
 /// What `z` did, with the first member it left awake and why: `sleeping 2 of shop: a connection wakes each · worker
 /// has no address, …`.
 #[must_use]
-pub fn going_to_sleep(n: usize, group: &str, stays: &[(&ContainerView, &'static str)]) -> String {
+pub fn going_to_sleep(n: usize, group: &str, stays: &[(&Container, &'static str)]) -> String {
     let mut said = format!("sleeping {n} of {group}: a connection wakes each");
     if let Some((c, why)) = stays.first() {
         said.push_str(&format!(" · {} {why}", middle(&c.name, 24)));
@@ -435,7 +433,7 @@ pub const GONE: &str = "That group has no containers any more.";
 
 /// Whether any member of the group is not stopped: what `x` needs.
 #[must_use]
-pub fn any_on(members: &[&ContainerView]) -> bool {
+pub fn any_on(members: &[&Container]) -> bool {
     members.iter().any(|c| switch_on(c))
 }
 

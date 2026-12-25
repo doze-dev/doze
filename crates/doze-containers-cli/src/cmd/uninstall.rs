@@ -117,7 +117,7 @@ pub(super) fn engine_now(x: &Run<'_, '_>) -> (Vec<String>, Kept) {
         .map(|cs| {
             cs.into_iter()
                 .filter(container::is_awake)
-                .map(|c| c.name)
+                .map(|c| c.name.clone())
                 .collect()
         })
         .unwrap_or_default();

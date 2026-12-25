@@ -5,6 +5,7 @@
 mod common;
 
 use common::{Home, daemon, shared_script, until, wait};
+use doze_containers_view::shared::Agreed;
 use doze_control::Frame;
 use doze_control::fixture::FixtureDaemon;
 use doze_desk::{Batch, Hub, Parts, StackKey, StackView};
@@ -193,13 +194,18 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
         SharedAct::Off,
         SharedAct::On,
     ] {
-        w.hub.shared_act("shared:valkey-9", act, &[]).unwrap();
+        w.hub
+            .shared_act("shared:valkey-9", act, &Agreed::default())
+            .unwrap();
     }
     for (key, act) in [
         ("shared:valkey-9", SharedAct::Reset),
         ("shared:mysql-8", SharedAct::Delete),
     ] {
-        let agreed = w.hub.shared_reset_plan(key).unwrap().agreed();
+        let agreed = Agreed {
+            loses: w.hub.shared_reset_plan(key).unwrap().agreed(),
+            lets_go: Vec::new(),
+        };
         w.hub.shared_act(key, act, &agreed).unwrap();
     }
     assert_eq!(
@@ -221,7 +227,7 @@ fn each_act_asks_dozes_own_daemon_one_thing_by_its_block() {
     });
     let e = w
         .hub
-        .shared_act("mysql-9", SharedAct::Sleep, &[])
+        .shared_act("mysql-9", SharedAct::Sleep, &Agreed::default())
         .unwrap_err();
     assert!(e.to_string().contains("nothing was sent"), "{e}");
 }
@@ -246,7 +252,7 @@ fn a_reset_says_what_it_did() {
             .is_some_and(|s| s.link.is_live() && !s.instances.is_empty())
     });
     let did = hub
-        .shared_act("shared:analytics", SharedAct::Reset, &[])
+        .shared_act("shared:analytics", SharedAct::Reset, &Agreed::default())
         .unwrap();
     assert_eq!(
         did.as_deref(),
@@ -276,6 +282,7 @@ fn what_a_restart_touches_of_the_shared_ones_is_read_from_the_plan() {
                 dir: "/code/market".into(),
             }],
             settings: vec!["memory".into()],
+            unseen: Vec::new(),
         },
     }];
     let Some(d) = daemon("sh-turn", s) else {

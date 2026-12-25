@@ -4,7 +4,7 @@ use crate::container::tests::container;
 use doze_containers_proto::control::{ContainerPhase, NameView};
 use doze_runspec::{HostPort, PortMapping, Protocol};
 
-fn named(c: &mut ContainerView, host: &str, ports: &[u16]) {
+fn named(c: &mut Container, host: &str, ports: &[u16]) {
     c.names = vec![NameView {
         host: host.into(),
         ports: ports.to_vec(),
@@ -13,7 +13,7 @@ fn named(c: &mut ContainerView, host: &str, ports: &[u16]) {
     c.hostname = Some(host.into());
 }
 
-fn publish(c: &mut ContainerView, host: HostPort, inside: u16, protocol: Protocol) {
+fn publish(c: &mut Container, host: HostPort, inside: u16, protocol: Protocol) {
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: host,
@@ -22,7 +22,7 @@ fn publish(c: &mut ContainerView, host: HostPort, inside: u16, protocol: Protoco
     });
 }
 
-fn one(image: &str, name: &str) -> ContainerView {
+fn one(image: &str, name: &str) -> Container {
     let mut c = container(name, ContainerPhase::Running);
     c.image = image.into();
     c
@@ -171,6 +171,10 @@ fn a_stacks_container_is_its_stacks_name_never_its_private_port() {
         None,
         "names off: the stack's own port, which the engine does not know"
     );
+    assert!(
+        unsaid(&mail, false) && !unsaid(&mail, true),
+        "it is said so"
+    );
     mail.request.ports.clear();
     assert_eq!(of(&mail, true), None, "a block with no port is not fronted");
 }
@@ -254,4 +258,28 @@ fn addresses_are_compared_without_scheme_root_dot_or_case() {
         same("web.containers.doze"),
         same("web.containers.doze:8080")
     );
+}
+
+/// Two that listen on one port of their own, a stack's and a shared one, are served on two of this Mac's. Their label has
+/// the first: it is never said as if it were this Mac's.
+#[test]
+fn with_names_off_each_is_at_the_port_it_is_served_on() {
+    let of_stack = |stack: &str, block: &str, served: Option<u16>| {
+        let mut c = one("postgres:18", &format!("{stack}-{block}"));
+        crate::container::tests::stack(&mut c, stack);
+        crate::container::tests::block(&mut c, block);
+        c.request.labels.insert(PORT_LABEL.into(), "5432".into());
+        c.told.port = served;
+        c
+    };
+    let said = |c: &Container| of(c, false).map(|a| a.shown);
+    let own = of_stack("shop", "db", Some(21_000));
+    let shared = of_stack("shared", "postgres-18", Some(28_918));
+    assert_eq!(said(&own).as_deref(), Some("localhost:21000"));
+    assert_eq!(said(&shared).as_deref(), Some("localhost:28918"));
+    let unknown = of_stack("shop", "db", None);
+    assert_eq!(said(&unknown), None);
+    assert!(unsaid(&unknown, false));
+    assert_eq!(here("127.0.0.1:28918"), Some(28_918));
+    assert_eq!(here("db.shop.doze:5432"), None, "a name says its own");
 }

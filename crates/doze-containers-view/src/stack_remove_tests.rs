@@ -3,7 +3,7 @@ use super::*;
 use crate::container::tests::container;
 use doze_containers_proto::control::ContainerPhase;
 
-fn post_mail(phase: ContainerPhase) -> ContainerView {
+fn post_mail(phase: ContainerPhase) -> Container {
     let mut c = container("post-mail", phase);
     crate::container::tests::stack(&mut c, "post");
     crate::container::tests::block(&mut c, "mail");

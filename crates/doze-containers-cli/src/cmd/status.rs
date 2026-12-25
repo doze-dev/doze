@@ -23,7 +23,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, watch: bool) -> Outcome {
     let mut conn = Conn::open(x, &place)?;
     let mut e = Engine::status(conn.status()?, x.now_ms(), *x.inv);
     e.disk = conn.disk().ok();
-    e.containers = conn.containers().unwrap_or_default();
+    e.containers = super::told(x, conn.containers().unwrap_or_default());
     e.docker = Some(docker::facts(x, &place, false));
     if !watch {
         return Ok(Done::ok(e));

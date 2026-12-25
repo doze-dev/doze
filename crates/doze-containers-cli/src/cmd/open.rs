@@ -7,7 +7,7 @@ use super::Run;
 use crate::out::{Done, Outcome, Render, doc, object};
 use crate::paint::Paint;
 use crate::place::{self, Conn};
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::problem::codes;
 use doze_containers_view::{Problem, address, names};
 use serde_json::{Value, json};
@@ -68,7 +68,7 @@ impl Render for Reached {
 pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
-    let all = conn.containers()?;
+    let all = super::told(x, conn.containers()?);
     let c = find(&all, asked).ok_or_else(|| {
         Problem::new(codes::ENGINE_NO_SUCH, format!("no container {asked}"))
             .fix(format!("{} lists them", x.inv.cmd("")))
@@ -110,9 +110,9 @@ pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
 
 /// The container `asked` names: its name, its `.doze` name (with or without `.containers.doze`), or the start of its
 /// id.
-pub(crate) fn find<'a>(all: &'a [ContainerView], asked: &str) -> Option<&'a ContainerView> {
+pub(crate) fn find<'a>(all: &'a [Container], asked: &str) -> Option<&'a Container> {
     let asked = asked.trim().trim_end_matches('.').to_ascii_lowercase();
-    let host = |c: &ContainerView| names::name_of(c).map(str::to_owned);
+    let host = |c: &Container| names::name_of(c).map(str::to_owned);
     all.iter()
         .find(|c| c.name.to_ascii_lowercase() == asked)
         .or_else(|| {

@@ -123,7 +123,7 @@ fn a_stacks_container_is_turned_off_and_on_the_stacks_way() {
         crate::container::tests::block(&mut c, "mail");
         c
     };
-    let first = |c: &ContainerView, off: bool| {
+    let first = |c: &Container, off: bool| {
         let got = of_container(c, None, &Invocation::DOZE, (true, off));
         let c = got[0].clone();
         (c.what, c.label, c.cli)

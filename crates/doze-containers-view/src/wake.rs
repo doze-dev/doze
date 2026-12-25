@@ -2,10 +2,11 @@
 //! engine's `wake` event while connected, and otherwise from what the engine keeps: the VM's `last_wake` on the
 //! engine view and each container's own on its view.
 
+use crate::Container;
 use crate::format::{span, took};
 use crate::invocation::Invocation;
 use crate::text::Line;
-use doze_containers_proto::control::{ContainerView, EventKind, Sleep, WakeView};
+use doze_containers_proto::control::{EventKind, Sleep, WakeView};
 
 /// A wake is said under the list while it is this fresh, in milliseconds.
 pub const FRESH_MS: u64 = 60_000;
@@ -44,7 +45,7 @@ fn parts(cause: &str) -> (&str, &str) {
     cause.split_once(" of ").unwrap_or((cause, ""))
 }
 
-fn named<'a>(containers: &'a [ContainerView], id: &str) -> Option<&'a ContainerView> {
+fn named<'a>(containers: &'a [Container], id: &str) -> Option<&'a Container> {
     if id.is_empty() {
         return None;
     }
@@ -59,8 +60,8 @@ fn named<'a>(containers: &'a [ContainerView], id: &str) -> Option<&'a ContainerV
 #[must_use]
 pub fn cause(
     cause: &str,
-    woken: Option<&ContainerView>,
-    containers: &[ContainerView],
+    woken: Option<&Container>,
+    containers: &[Container],
     inv: &Invocation,
 ) -> String {
     let (what, id) = parts(cause);
@@ -122,8 +123,8 @@ pub fn cause(
 #[must_use]
 pub fn said(
     w: &WakeView,
-    woken: Option<&ContainerView>,
-    containers: &[ContainerView],
+    woken: Option<&Container>,
+    containers: &[Container],
     inv: &Invocation,
 ) -> String {
     let (what, _) = parts(&w.cause);
@@ -147,7 +148,7 @@ pub fn said(
 
 /// What woke a container, cut short for a column or a tile: `a connection`, `docker start pg`, `the app`.
 #[must_use]
-pub fn short(w: &WakeView, c: &ContainerView, all: &[ContainerView], inv: &Invocation) -> String {
+pub fn short(w: &WakeView, c: &Container, all: &[Container], inv: &Invocation) -> String {
     let said = said(w, Some(c), all, inv);
     match said.split_once(" to :") {
         Some((what, _)) => what.to_owned(),
@@ -188,7 +189,7 @@ pub struct Shown<'a> {
     /// The wake whose figure is said: `took_ms` is the whole wait.
     pub wake: &'a WakeView,
     /// The container it is the wake of, when it is one's own (its cause does not name it).
-    pub woken: Option<&'a ContainerView>,
+    pub woken: Option<&'a Container>,
 }
 
 impl Shown<'_> {
@@ -231,7 +232,7 @@ pub fn pending(w: &WakeView) -> bool {
 /// container's wake that has not ended yet ([`pending`]) is not shown: the wake before it is, until the whole
 /// one arrives.
 #[must_use]
-pub fn latest<'a>(vm: Option<&'a WakeView>, containers: &'a [ContainerView]) -> Option<Shown<'a>> {
+pub fn latest<'a>(vm: Option<&'a WakeView>, containers: &'a [Container]) -> Option<Shown<'a>> {
     let vm = vm.filter(|v| !pending(v));
     let own = containers
         .iter()
@@ -246,7 +247,7 @@ pub fn latest<'a>(vm: Option<&'a WakeView>, containers: &'a [ContainerView]) -> 
 
 /// A container's own wake.
 #[must_use]
-pub fn of_container<'a>(own: &'a WakeView, c: &'a ContainerView) -> Shown<'a> {
+pub fn of_container<'a>(own: &'a WakeView, c: &'a Container) -> Shown<'a> {
     Shown {
         wake: own,
         woken: Some(c),
@@ -268,12 +269,7 @@ pub fn of_vm(vm: &WakeView) -> Shown<'_> {
 /// connection to :5432`). A wake of the VM alone says its own stages by their short words when `stages` is asked
 /// for (`woke in 431 ms for docker run · boot 210 · agent 120 · mounts 101`).
 #[must_use]
-pub fn line(
-    shown: &Shown<'_>,
-    containers: &[ContainerView],
-    inv: &Invocation,
-    stages: bool,
-) -> Line {
+pub fn line(shown: &Shown<'_>, containers: &[Container], inv: &Invocation, stages: bool) -> Line {
     let w = shown.wake;
     let l = Line::of(format!("woke in {} for ", took(w.took_ms))).bright(said(
         w,
@@ -309,7 +305,7 @@ pub fn line(
 /// For a wake by a connection (a surface with room for it, a container's page): when the container it woke sleeps again (`sleeps again after 5m idle`), if its
 /// own rule says.
 #[must_use]
-pub fn sleeps_again(shown: &Shown<'_>, containers: &[ContainerView]) -> Option<String> {
+pub fn sleeps_again(shown: &Shown<'_>, containers: &[Container]) -> Option<String> {
     let (what, id) = parts(&shown.wake.cause);
     if !what.starts_with("published port ") {
         return None;

@@ -605,7 +605,7 @@ async fn a_reset_cut_short_at_any_step_is_finished_by_the_next_daemon() {
 }
 
 /// db was something else for a while after a reset of it was cut short, and is a container again: the volumes the note
-/// owes go, but not the folder it filled meanwhile, which nobody agreed to lose. It asks again.
+/// owes go, but not the folder it filled meanwhile, which is said to be left.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_block_that_is_a_container_again_does_not_lose_what_it_made_meanwhile() {
     let s = Scratch::new("again");
@@ -617,12 +617,22 @@ async fn a_block_that_is_a_container_again_does_not_lose_what_it_made_meanwhile(
         ..owes(&e)
     };
     half_done(&e, &owed);
-    let _fake = willing(&s.0, true, &[data(&[OURS])], &[]);
+    let _fake = start(
+        &s.0,
+        &[
+            always("container.inspect", &made(OURS, "shop-db", &ours())),
+            on("volume.list", &volumes(&[data(&[OURS])])),
+            always("volume.list", &volumes(&[])),
+            always("container.stop", &done()),
+            always("container.remove", &done()),
+            always("volume.remove", &done()),
+        ],
+    );
     let mut said = Vec::new();
     let all = std::slice::from_ref(&p);
     owed::finish(&e, all, owed::START, &mut |l| said.push(l)).await;
-    assert!(said[1].contains("it would also delete folder"), "{said:?}");
-    assert!(folder.join("base").is_dir() && e.get("db").unwrap().off);
+    assert!(said[1].contains("left folder"), "{said:?}");
+    assert!(folder.join("base").is_dir() && !e.get("db").unwrap().off);
 }
 
 /// The next daemon with no engine to ask: it says the reset is not finished, keeps the note, and keeps db off.

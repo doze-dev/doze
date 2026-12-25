@@ -3,7 +3,7 @@ use super::*;
 use crate::container::tests::container;
 use doze_containers_proto::control::ContainerPhase;
 
-fn running(command: &[&str]) -> ContainerView {
+fn running(command: &[&str]) -> Container {
     let mut c = container("web", ContainerPhase::Running);
     if !command.is_empty() {
         c.request.command = Some(command.iter().map(|w| (*w).to_owned()).collect());

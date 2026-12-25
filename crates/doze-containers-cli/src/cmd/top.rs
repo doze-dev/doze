@@ -11,14 +11,16 @@ use doze_containers_view::problem;
 
 /// The view's way to a doze stack's daemon, and the words for when there is none to be had.
 fn stacks(x: &Run<'_, '_>) -> Stacks {
+    let tell = x.io.host.teller();
     let (ask, inv) = (x.io.host.stack_asker(), *x.inv);
-    Stacks(std::sync::Arc::new(move |r| {
+    let ask = std::sync::Arc::new(move |r: &doze_containers_view::stack::Routed| {
         ask(&r.stack, &r.block, r.verb).map_err(|refused| match refused {
             StackRefused::Down => r.down_said(),
             StackRefused::Unreached => format!("{}: {}", r.unreached(&inv).message, r.cmd()),
             StackRefused::Said(p) => p.message,
         })
-    }))
+    });
+    Stacks { ask, tell }
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>) -> Outcome {

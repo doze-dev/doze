@@ -3,8 +3,9 @@
 //! it lasts (`waking_for`) and why the VM slept early (`slept_because`). A word the engine sends that this does not
 //! know is said as the engine wrote it, never dropped and never guessed into another.
 
+use crate::Container;
 use crate::invocation::{Invocation, Os};
-use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
+use doze_containers_proto::control::{ContainerPhase, EngineView, VmPhase};
 
 /// A control client by the name in its hello: `the app`, `the live view`, the command as it was typed (`dzc`,
 /// `doze containers`) for the command line, and `dzc doctor` for the doctor's real tests (their wake is not a
@@ -23,7 +24,7 @@ pub fn client(name: &str, inv: &Invocation) -> String {
 /// Who stopped `c`, while it is stopped: `by docker stop`, `by docker kill`, `by docker compose`, `by the app`,
 /// `by the live view`, `by dzc`. Nothing when it exited by itself, or the engine does not say.
 #[must_use]
-pub fn stopped_by(c: &ContainerView, inv: &Invocation) -> Option<String> {
+pub fn stopped_by(c: &Container, inv: &Invocation) -> Option<String> {
     if !matches!(c.phase, ContainerPhase::Exited) {
         return None;
     }
@@ -39,7 +40,7 @@ pub fn stopped_by(c: &ContainerView, inv: &Invocation) -> Option<String> {
 /// What a waking container's wake is for, while it lasts: `a connection is waiting`, `a shell is waiting`. Nothing
 /// in any other phase, or when the engine does not say.
 #[must_use]
-pub fn waking_for(c: &ContainerView) -> Option<String> {
+pub fn waking_for(c: &Container) -> Option<String> {
     if c.phase != ContainerPhase::Waking {
         return None;
     }
@@ -101,7 +102,7 @@ mod tests {
     #[test]
     fn who_stopped_it_is_said_only_while_it_is_stopped() {
         let mut c = container("happy_kare", ContainerPhase::Exited);
-        let by = |c: &ContainerView| stopped_by(c, &Invocation::DZC);
+        let by = |c: &Container| stopped_by(c, &Invocation::DZC);
         assert_eq!(by(&c), None, "it exited by itself");
         for (sent, said) in [
             ("docker stop", "by docker stop"),

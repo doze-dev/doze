@@ -3,7 +3,9 @@
 //! its data. So the new one mounts them where the old one did, as Compose does.
 //!
 //! Only the old container says which they are, and it has to go before the new one can have its name. So they are written
-//! down beside the block's data before it goes, until the new one is made. A reset reads that too, and deletes them.
+//! down beside the block's data before it goes, until a container mounts them. One in whose place the block mounts
+//! something itself now stays on the note: with the old settings back it is mounted again. A container that is deleted
+//! leaves its own there for the next one. A reset reads the note too, and deletes them.
 
 use super::request::Want;
 use doze_containers_proto::control::{ContainerView, VolumeView};
@@ -13,34 +15,66 @@ use std::path::Path;
 /// The file, in the block's state folder.
 pub(crate) const FILE: &str = "kept-volumes.json";
 
-/// The mounts of `old` that the new container of `want` takes over: the unnamed volumes that `all` still has, but for
-/// those where the block mounts something itself now.
-pub(super) fn of(old: &ContainerView, all: &[VolumeView], want: &Want) -> Vec<Mount> {
-    let mounts = old.request.mounts.iter();
-    let free = |m: &&Mount| {
-        let at = |m: &Mount| m.target().trim_end_matches('/').to_owned();
-        !want.request.mounts.iter().any(|w| at(w) == at(m))
-    };
-    mounts
-        .filter(|m| unnamed(m, all))
-        .filter(free)
-        .cloned()
-        .collect()
+/// Where it is in the container.
+fn at(m: &Mount) -> &str {
+    m.target().trim_end_matches('/')
 }
 
-/// Those written down in `dir` that `all` still has; none when nothing is written.
+/// Whether the block mounts nothing itself where `m` is.
+pub(super) fn is_free(m: &Mount, want: &Want) -> bool {
+    !want.request.mounts.iter().any(|w| at(w) == at(m))
+}
+
+/// Every unnamed volume of the block that `all` still has: those of its container `old`, then those written down in `dir`.
 ///
 /// # Errors
 /// What is written cannot be read: whose data would be left behind is not known.
-pub(super) fn read(dir: &Path, all: &[VolumeView]) -> Result<Vec<Mount>, String> {
-    let kept = written(dir)?;
-    Ok(kept.into_iter().filter(|m| unnamed(m, all)).collect())
+pub(super) fn known(
+    dir: &Path,
+    old: Option<&ContainerView>,
+    all: &[VolumeView],
+) -> Result<Vec<Mount>, String> {
+    let its = old.into_iter().flat_map(|v| v.request.mounts.clone());
+    let mut out: Vec<Mount> = Vec::new();
+    for m in its.chain(written(dir)?) {
+        if unnamed(&m, all) && !mounted(&m, &out) {
+            out.push(m);
+        }
+    }
+    Ok(out)
+}
+
+/// Of the `known`, what the new container of `want` takes over: the first for each place where the block mounts nothing
+/// itself; and those that stay on the note.
+pub(super) fn taken(known: Vec<Mount>, want: &Want) -> (Vec<Mount>, Vec<Mount>) {
+    let mut places = std::collections::BTreeSet::new();
+    known
+        .into_iter()
+        .partition(|m| is_free(m, want) && places.insert(at(m).to_owned()))
+}
+
+/// The container `v` is there, and says itself which it mounts. A note that does not read has nothing more to say.
+pub(super) fn settle(dir: &Path, v: &ContainerView) -> Result<(), String> {
+    let Ok(mut noted) = written(dir) else {
+        return forget(dir);
+    };
+    let had = noted.len();
+    noted.retain(|m| !mounted(m, &v.request.mounts));
+    if noted.len() == had {
+        return Ok(());
+    }
+    write(dir, &noted)
+}
+
+/// Whether the volume of `m` is one of `all`.
+fn mounted(m: &Mount, all: &[Mount]) -> bool {
+    named(std::slice::from_ref(m)).any(|n| named(all).any(|o| o == n))
 }
 
 /// The names of those written down in `dir`.
 ///
 /// # Errors
-/// As [`read`]'s.
+/// As [`known`]'s.
 pub(super) fn names(dir: &Path) -> Result<Vec<String>, String> {
     Ok(named(&written(dir)?).map(str::to_owned).collect())
 }
@@ -59,8 +93,7 @@ pub(super) fn write(dir: &Path, kept: &[Mount]) -> Result<(), String> {
     write().map_err(|e| format!("{} could not be written first ({e})", file.display()))
 }
 
-/// The container that has them is made: it says itself which they are.
-pub(super) fn forget(dir: &Path) -> Result<(), String> {
+fn forget(dir: &Path) -> Result<(), String> {
     let file = dir.join(FILE);
     match std::fs::remove_file(&file) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -78,7 +111,7 @@ pub(super) fn named(mounts: &[Mount]) -> impl Iterator<Item = &str> {
     })
 }
 
-fn unnamed(m: &Mount, all: &[VolumeView]) -> bool {
+pub(super) fn unnamed(m: &Mount, all: &[VolumeView]) -> bool {
     let Mount::Volume { name: Some(n), .. } = m else {
         return false;
     };

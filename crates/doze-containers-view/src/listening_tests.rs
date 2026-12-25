@@ -4,7 +4,7 @@ use crate::container::tests::container;
 use doze_containers_proto::control::NameView;
 use doze_runspec::{HostPort, PortMapping, Protocol};
 
-fn named(c: &mut ContainerView, host: &str, ports: &[u16], web: Option<u16>) {
+fn named(c: &mut Container, host: &str, ports: &[u16], web: Option<u16>) {
     c.names = vec![NameView {
         host: host.into(),
         ports: ports.to_vec(),
@@ -14,7 +14,7 @@ fn named(c: &mut ContainerView, host: &str, ports: &[u16], web: Option<u16>) {
     c.hostname = Some(host.into());
 }
 
-fn publish(c: &mut ContainerView, host: HostPort, inside: u16) {
+fn publish(c: &mut Container, host: HostPort, inside: u16) {
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: host,
@@ -25,7 +25,7 @@ fn publish(c: &mut ContainerView, host: HostPort, inside: u16) {
 
 /// An API on its own image: named, its exposed 8081 answered at the name, listening on 8081 and 9229 (an inspector
 /// it never exposed).
-fn api(phase: ContainerPhase, listening: Option<Vec<u16>>) -> ContainerView {
+fn api(phase: ContainerPhase, listening: Option<Vec<u16>>) -> Container {
     let mut c = container("blog-api-1", phase);
     c.image = "blog-api".into();
     named(&mut c, "api.blog.containers.doze", &[8081], None);
@@ -33,7 +33,7 @@ fn api(phase: ContainerPhase, listening: Option<Vec<u16>>) -> ContainerView {
     c
 }
 
-fn said(c: &ContainerView, fronted: bool) -> Vec<String> {
+fn said(c: &Container, fronted: bool) -> Vec<String> {
     of(c, fronted)
         .unwrap_or_default()
         .iter()

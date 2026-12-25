@@ -11,7 +11,8 @@ use crate::model::{Link, Model};
 use crate::msg::{Cmd, Key};
 use crate::screens::{Ask, Screen};
 use crate::update::PAGE;
-use doze_containers_client::control::{ContainerPhase, ContainerView, VmPhase};
+use doze_containers_client::control::{ContainerPhase, VmPhase};
+use doze_containers_view::Container;
 use doze_containers_view::Line;
 use doze_containers_view::container::GroupKind;
 use doze_containers_view::logs as log_words;
@@ -84,14 +85,14 @@ pub(crate) fn rows(m: &Model, kind: &GroupKind) -> Vec<TopRow> {
 
 /// The group's members, in the order of its rows.
 #[must_use]
-pub(crate) fn members<'a>(m: &'a Model, kind: &GroupKind) -> Vec<&'a ContainerView> {
+pub(crate) fn members<'a>(m: &'a Model, kind: &GroupKind) -> Vec<&'a Container> {
     let by_id = |id: &String| m.containers.iter().find(|c| c.id == *id);
     let ids: Vec<String> = rows(m, kind).into_iter().map(|r| r.id).collect();
     ids.iter().filter_map(by_id).collect()
 }
 
 /// How wide the service's column is in front of the merged log's lines.
-fn named(members: &[&ContainerView]) -> usize {
+fn named(members: &[&Container]) -> usize {
     let longest = members.iter().map(|c| words::service(c).chars().count());
     longest.max().unwrap_or(0).clamp(3, words::NAMED)
 }
@@ -175,7 +176,11 @@ pub(crate) fn log_ended(m: &mut Model, id: &str) {
 /// A member whose stream had ended runs again: its log is read again from its kept end (what is there already is
 /// not kept twice), whether or not the person is at the log's end. Reading wakes nothing; this only follows a wake
 /// that happened.
-pub(crate) fn runs_again(m: &mut Model, c: &ContainerView, cmds: &mut Vec<Cmd>) {
+pub(crate) fn runs_again(
+    m: &mut Model,
+    c: &doze_containers_client::control::ContainerView,
+    cmds: &mut Vec<Cmd>,
+) {
     let Some(s) = &mut m.stack else { return };
     let ended = s.ended.iter().position(|id| *id == c.id);
     if let (Some(at), ContainerPhase::Running) = (ended, c.phase) {

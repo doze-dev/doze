@@ -3,15 +3,14 @@
 //! engine; the engine's own log; and the sheet of keys.
 
 use super::Key;
+use crate::Container;
 use crate::container;
 use crate::engine::them;
 use crate::format::{bytes, count};
 use crate::invocation::Invocation;
 use crate::text::{Line, middle};
 use crate::verbs::stack_of;
-use doze_containers_proto::control::{
-    ContainerPhase, ContainerView, EngineView, VmPhase, VolumeView,
-};
+use doze_containers_proto::control::{ContainerPhase, EngineView, VmPhase, VolumeView};
 use doze_display::Tone;
 
 /// What the state column says of a container that was asked to stop, until the engine says it has.
@@ -19,13 +18,13 @@ pub const STOPPING: &str = "stopping…";
 
 /// Whether `x` can stop `c`: it runs, or sleeps (a sleeper is stopped without being woken).
 #[must_use]
-pub fn can_stop(c: &ContainerView) -> bool {
+pub fn can_stop(c: &Container) -> bool {
     !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited)
 }
 
 /// What `x` does to `c`: a doze stack's container is turned off (its stack does it), another is stopped.
 #[must_use]
-pub fn stop_word(c: &ContainerView) -> &'static str {
+pub fn stop_word(c: &Container) -> &'static str {
     if stack_of(c).is_some() {
         "turn off"
     } else {
@@ -36,7 +35,7 @@ pub fn stop_word(c: &ContainerView) -> &'static str {
 /// A container that is not stopped is not removed from here: said at once, with the key that stops it. A stack's
 /// container stays asleep when turned off, so it is told how it is removed.
 #[must_use]
-pub fn stop_first(c: &ContainerView) -> String {
+pub fn stop_first(c: &Container) -> String {
     if let Some((stack, _)) = stack_of(c) {
         return format!(
             "{} is the stack {stack}'s: x turns it off, which keeps it gone",
@@ -49,7 +48,7 @@ pub fn stop_first(c: &ContainerView) -> String {
 /// The unnamed volumes that only `c` mounts, with what they hold: what `v` would remove with it. The engine says
 /// who mounts a volume by id (a fixture by name): either is `c`.
 #[must_use]
-pub fn own_volumes(c: &ContainerView, volumes: &[VolumeView]) -> (usize, u64) {
+pub fn own_volumes(c: &Container, volumes: &[VolumeView]) -> (usize, u64) {
     let own: Vec<&VolumeView> = volumes
         .iter()
         .filter(|v| {
@@ -62,7 +61,7 @@ pub fn own_volumes(c: &ContainerView, volumes: &[VolumeView]) -> (usize, u64) {
 /// The question before a container is removed, `Remove happy_kare? It has an unnamed volume (12 MB).`, and under
 /// it its keys. A Compose service says that compose brings it back.
 #[must_use]
-pub fn remove_question(c: &ContainerView, volumes: &[VolumeView]) -> (Line, Line) {
+pub fn remove_question(c: &Container, volumes: &[VolumeView]) -> (Line, Line) {
     let (n, held) = own_volumes(c, volumes);
     let mut said = format!(" Remove {}?", c.name);
     match n {
@@ -99,7 +98,7 @@ pub fn remove_question(c: &ContainerView, volumes: &[VolumeView]) -> (Line, Line
 
 /// The containers that exited, by name in the order given: what `x clear` removes, all of them after one question.
 #[must_use]
-pub fn exited(containers: &[ContainerView]) -> Vec<String> {
+pub fn exited(containers: &[Container]) -> Vec<String> {
     containers
         .iter()
         .filter(|c| c.phase == ContainerPhase::Exited)

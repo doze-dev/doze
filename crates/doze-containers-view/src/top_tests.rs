@@ -7,7 +7,7 @@ use doze_runspec::{HostPort, PortMapping, Protocol};
 const NOW: u64 = 1_796_374_800_000;
 const DZC: Invocation = Invocation::DZC;
 
-fn publish(mut c: ContainerView, host: u16, inside: u16) -> ContainerView {
+fn publish(mut c: Container, host: u16, inside: u16) -> Container {
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: HostPort::Fixed(host),
@@ -17,12 +17,12 @@ fn publish(mut c: ContainerView, host: u16, inside: u16) -> ContainerView {
     c
 }
 
-fn compose(mut c: ContainerView, project: &str) -> ContainerView {
+fn compose(mut c: Container, project: &str) -> Container {
     crate::container::tests::compose(&mut c, project);
     c
 }
 
-fn db() -> ContainerView {
+fn db() -> Container {
     let mut db = compose(container("shop-db-1", ContainerPhase::Asleep), "shop");
     db.slept_at_ms = Some(NOW - 125 * 60_000);
     db.last_memory_bytes = Some(64 << 20);
@@ -34,7 +34,7 @@ fn db() -> ContainerView {
     publish(db, 5432, 5432)
 }
 
-fn world() -> Vec<ContainerView> {
+fn world() -> Vec<Container> {
     let mut web = publish(
         compose(container("shop-web-1", ContainerPhase::Running), "shop"),
         3000,
@@ -55,7 +55,7 @@ fn world() -> Vec<ContainerView> {
     vec![kare, tmp, db(), web]
 }
 
-fn sample(c: &ContainerView, cpu: f64, mb: u64) -> ContainerStatsView {
+fn sample(c: &Container, cpu: f64, mb: u64) -> ContainerStatsView {
     ContainerStatsView {
         id: c.id.clone(),
         memory_bytes: mb << 20,
@@ -91,7 +91,7 @@ fn engine(vm: VmPhase) -> EngineView {
 }
 
 fn table<'a>(
-    all: &'a [ContainerView],
+    all: &'a [Container],
     stats: &'a [ContainerStatsView],
     filter: &'a str,
     sort: Sort,
@@ -334,7 +334,7 @@ fn the_header_and_the_counts_follow_the_engine() {
 #[test]
 fn the_legend_shows_only_what_is_possible() {
     let all = world();
-    let said = |e: Option<&EngineView>, c: Option<&ContainerView>| -> Vec<String> {
+    let said = |e: Option<&EngineView>, c: Option<&Container>| -> Vec<String> {
         legend(e, c, e.is_some(), 0, true)
             .iter()
             .map(|k| format!("{} {}", k.key, k.does))

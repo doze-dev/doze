@@ -11,9 +11,10 @@ use crate::out::{Done, Outcome};
 use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Images, Inspected, Pulled, Verbed};
 use doze_containers_client::control::{
-    Answer, ContainerPhase, ContainerView, EventKind, ImageView, Op, PullProgress, VmPhase,
+    Answer, ContainerPhase, EventKind, ImageView, Op, PullProgress, VmPhase,
 };
 use doze_containers_client::{ErrorCode, Fault};
+use doze_containers_view::Container;
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
 use doze_containers_view::shared::SharedAct;
@@ -31,19 +32,15 @@ pub(crate) fn refused(f: &Fault, name: &str, inv: &Invocation) -> Problem {
     }
 }
 
-pub(crate) fn container_of(a: Answer, op: &str) -> Result<ContainerView, Problem> {
+pub(crate) fn container_of(a: Answer, op: &str) -> Result<Container, Problem> {
     match a {
-        Answer::Container(c) => Ok(*c),
+        Answer::Container(c) => Ok((*c).into()),
         _ => Err(problem::unexpected(op)),
     }
 }
 
 /// One container, as the engine keeps it (never wakes anything).
-pub(crate) fn find(
-    conn: &mut Conn,
-    name: &str,
-    inv: &Invocation,
-) -> Result<ContainerView, Problem> {
+pub(crate) fn find(conn: &mut Conn, name: &str, inv: &Invocation) -> Result<Container, Problem> {
     let op = Op::ContainerInspect {
         container: name.to_owned(),
     };
@@ -77,7 +74,8 @@ impl Each {
             self.fronted = super::open::front_door_held(x);
         }
         match r {
-            Ok((a, notes)) => {
+            Ok((mut a, notes)) => {
+                super::tell(x, &mut a.view);
                 self.acted.push(a);
                 self.notes.extend(notes);
             }

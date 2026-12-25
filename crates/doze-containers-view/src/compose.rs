@@ -7,16 +7,17 @@
 
 use std::collections::BTreeSet;
 
+use crate::Container;
 use crate::labels::COMPOSE_SERVICE;
 use crate::list::{awake, switch_on};
-use doze_containers_proto::control::{ContainerView, Owner};
+use doze_containers_proto::control::Owner;
 
 /// Compose's label for the services a member waits for: `service:condition:restart`, comma-separated.
 pub const DEPENDS_ON: &str = "com.docker.compose.depends_on";
 
 /// The Compose service `c` runs: its owner's, else its label's, else its own name.
 #[must_use]
-pub fn service(c: &ContainerView) -> &str {
+pub fn service(c: &Container) -> &str {
     match &c.owner {
         Owner::Compose {
             service: Some(s), ..
@@ -32,7 +33,7 @@ pub fn service(c: &ContainerView) -> &str {
 /// The services `c` waits for, as its label names them: each entry's service, before its condition. Nothing when
 /// the label is absent (a project made by hand, or by a Compose that does not write it).
 #[must_use]
-pub fn waits_for(c: &ContainerView) -> Vec<&str> {
+pub fn waits_for(c: &Container) -> Vec<&str> {
     c.request
         .labels
         .get(DEPENDS_ON)
@@ -49,8 +50,8 @@ pub fn waits_for(c: &ContainerView) -> Vec<&str> {
 /// `members` in the order Compose starts them: each after the services it waits for, the rest by name. A service
 /// the project does not have is passed over, and a loop starts its members in name order rather than not at all.
 #[must_use]
-pub fn start_order<'a>(members: &[&'a ContainerView]) -> Vec<&'a ContainerView> {
-    let mut by_name: Vec<&'a ContainerView> = members.to_vec();
+pub fn start_order<'a>(members: &[&'a Container]) -> Vec<&'a Container> {
+    let mut by_name: Vec<&'a Container> = members.to_vec();
     by_name.sort_by(|a, b| a.name.cmp(&b.name));
     let mut out = Vec::with_capacity(by_name.len());
     let (mut done, mut seen) = (BTreeSet::new(), BTreeSet::new());
@@ -61,11 +62,11 @@ pub fn start_order<'a>(members: &[&'a ContainerView]) -> Vec<&'a ContainerView> 
 }
 
 fn visit<'a>(
-    c: &'a ContainerView,
-    all: &[&'a ContainerView],
+    c: &'a Container,
+    all: &[&'a Container],
     seen: &mut BTreeSet<&'a str>,
     done: &mut BTreeSet<&'a str>,
-    out: &mut Vec<&'a ContainerView>,
+    out: &mut Vec<&'a Container>,
 ) {
     if done.contains(c.name.as_str()) || !seen.insert(c.name.as_str()) {
         return;
@@ -83,7 +84,7 @@ fn visit<'a>(
 /// `2 of 3 awake`: how many of a project's members are awake, every member counted (the stopped ones too, shown or
 /// not).
 #[must_use]
-pub fn awake_of(members: &[&ContainerView]) -> String {
+pub fn awake_of(members: &[&Container]) -> String {
     format!(
         "{} of {} awake",
         awake(members.iter().copied()),
@@ -94,7 +95,7 @@ pub fn awake_of(members: &[&ContainerView]) -> String {
 /// What Start all starts: the members that are stopped, in start order. A sleeping member is not stopped; a
 /// connection wakes it.
 #[must_use]
-pub fn to_start<'a>(members: &[&'a ContainerView]) -> Vec<&'a ContainerView> {
+pub fn to_start<'a>(members: &[&'a Container]) -> Vec<&'a Container> {
     start_order(members)
         .into_iter()
         .filter(|c| !switch_on(c))
@@ -103,8 +104,8 @@ pub fn to_start<'a>(members: &[&'a ContainerView]) -> Vec<&'a ContainerView> {
 
 /// What Stop all stops: the members that are not stopped already (awake, waking or asleep), dependants first.
 #[must_use]
-pub fn to_stop<'a>(members: &[&'a ContainerView]) -> Vec<&'a ContainerView> {
-    let mut out: Vec<&ContainerView> = start_order(members)
+pub fn to_stop<'a>(members: &[&'a Container]) -> Vec<&'a Container> {
+    let mut out: Vec<&Container> = start_order(members)
         .into_iter()
         .filter(|c| switch_on(c))
         .collect();

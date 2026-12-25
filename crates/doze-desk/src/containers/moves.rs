@@ -45,7 +45,8 @@ fn frame(label: &'static str, t_ms: u64, events: Vec<Value>) -> Frame {
 }
 
 fn named(e: &EngineState, name: &str) -> Option<ContainerView> {
-    e.containers.iter().find(|c| c.name == name).cloned()
+    let c = e.containers.iter().find(|c| c.name == name);
+    c.map(|c| c.view.clone())
 }
 
 /// Move 1: blog-db-1, asleep, is woken by a connection: while it wakes the engine says what for (`waking_for`); the
@@ -96,7 +97,7 @@ fn fall_asleep() -> Option<(EngineState, Vec<Frame>)> {
         ..db.clone()
     };
     if let Some(slot) = before.containers.iter_mut().find(|c| c.name == "blog-db-1") {
-        *slot = awake.clone();
+        slot.view = awake.clone();
     }
     let dozing = ContainerView {
         phase: ContainerPhase::Dozing,
@@ -222,7 +223,7 @@ fn sleep_by_hand() -> Option<(EngineState, Vec<Frame>)> {
                 stopped_by: Some("app".into()),
                 connections: None,
                 idle_since_ms: None,
-                ..c.clone()
+                ..c.view.clone()
             })
         })
         .collect();

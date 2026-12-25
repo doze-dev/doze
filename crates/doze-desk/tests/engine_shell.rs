@@ -38,7 +38,7 @@ fn script(exec: &[String], raw: &str) -> String {
         line(
             "container.list",
             json!({}),
-            json!([{"ok": {"containers": s.containers}}]),
+            json!([{"ok": {"containers": s.containers.iter().map(|c| &c.view).collect::<Vec<_>>()}}]),
         ),
         line("image.list", json!({}), json!([{"ok": {"images": []}}])),
         line("volume.list", json!({}), json!([{"ok": {"volumes": []}}])),

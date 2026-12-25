@@ -63,4 +63,4 @@ pub use types::ops::{
 };
 pub use types::request::Request;
 pub use types::reset::{ResetItemView, ResetView};
-pub use types::share::{ShareAsk, ShareDiffers, ShareProject, ShareView};
+pub use types::share::{ShareAsk, ShareDiffers, ShareProject, ShareView, UnseenVolume};
