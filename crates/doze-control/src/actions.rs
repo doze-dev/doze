@@ -215,7 +215,7 @@ pub const ALL: &[Action] = &[
     ),
     row(
         "connect",
-        "open the engine's own client on a service, signed in",
+        "open a service's own client, signed in",
         Required,
         Local,
     ),

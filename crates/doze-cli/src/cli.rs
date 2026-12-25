@@ -113,7 +113,7 @@ pub enum Cmd {
     /// A service's connect line (pipe it to your clipboard)
     #[command(visible_alias = "copy")]
     Url(Service),
-    /// Open the engine's own client on a service (valkey-cli, psql), signed in
+    /// Open a service's own client (psql, valkey-cli), signed in
     Connect(Service),
     /// Why a service is awake or asleep: what woke it, what keeps it, when it sleeps
     #[command(after_help = examples::WHY)]

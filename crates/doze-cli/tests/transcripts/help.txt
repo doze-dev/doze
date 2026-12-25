@@ -36,7 +36,7 @@ stdout:
 |   on                        Put services back into this run; each wakes on its next connection
 |   logs                      What services printed, also while asleep, after a crash, or with doze down
 |   url (copy)                A service's connect line (pipe it to your clipboard)
-|   connect                   Open the engine's own client on a service (valkey-cli, psql), signed in
+|   connect                   Open a service's own client (psql, valkey-cli), signed in
 |   why                       Why a service is awake or asleep: what woke it, what keeps it, when it sleeps
 | 
 | Set up and edit:
