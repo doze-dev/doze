@@ -108,3 +108,31 @@ fn a_projects_own_home_does_not_make_it_that_daemon() {
     let why = got.map(drop).unwrap_err();
     assert!(why.contains("cannot have the folder above"), "{why}");
 }
+
+/// The front door listens at every address, so nothing else can have its port at its own.
+#[test]
+fn a_port_that_the_front_door_has_is_said_with_what_works_instead() {
+    let at = |at: &str| doze_bind::Error {
+        instance: "web".into(),
+        source: doze_names::Error::Io(std::io::ErrorKind::AddrInUse.into()),
+        at: Some(at.into()),
+    };
+    let doors = ["0.0.0.0:80", "0.0.0.0:443"];
+    let said = |a: &str| super::front_door_has(&at(a), doors.into_iter());
+    assert_eq!(
+        said("web.shop.doze:80").unwrap(),
+        "web cannot listen on web.shop.doze:80: doze's own front door has port 80, and answers every .doze name there. \
+         A web server needs no port of its own for that: give it another (host_port = 8080 in a container), and it is \
+         reached at http://web.shop.doze, and at web.shop.doze:8080"
+    );
+    assert!(
+        said("web.shop.doze:443")
+            .unwrap()
+            .contains("host_port = 8443")
+    );
+    assert_eq!(said("web.shop.doze:8080"), None);
+    assert_eq!(
+        super::front_door_has(&at("web.shop.doze:80"), [].into_iter()),
+        None
+    );
+}

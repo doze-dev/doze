@@ -73,13 +73,34 @@ pub enum BindError {
     Other(String),
 }
 
-fn other(e: &doze_bind::Error) -> BindError {
+fn other(e: &doze_bind::Error, reg: &Registry) -> BindError {
     match &e.source {
         doze_names::Error::Io(io) if io.kind() == std::io::ErrorKind::AddrInUse => {
-            BindError::Busy(e.to_string())
+            let doors = [reg.ingress_holder(), reg.ingress_tls_holder()];
+            let at = doors.iter().flatten().map(|h| h.target.as_str());
+            BindError::Busy(front_door_has(e, at).unwrap_or_else(|| e.to_string()))
         }
         _ => BindError::Other(e.to_string()),
     }
+}
+
+/// Why `e` could not listen, when a front door (each of `doors`: where one listens) has the port at every address, its
+/// name's too.
+fn front_door_has<'a>(
+    e: &doze_bind::Error,
+    mut doors: impl Iterator<Item = &'a str>,
+) -> Option<String> {
+    let (host, port) = e.at.as_deref()?.rsplit_once(':')?;
+    if !doors.any(|at| at.rsplit_once(':').is_some_and(|(_, p)| p == port)) {
+        return None;
+    }
+    let other = if port == "443" { "8443" } else { "8080" };
+    Some(format!(
+        "{} cannot listen on {host}:{port}: doze's own front door has port {port}, and answers every .doze name there. \
+         A web server needs no port of its own for that: give it another (host_port = {other} in a container), and it is \
+         reached at http://{host}, and at {host}:{other}",
+        e.instance
+    ))
 }
 
 impl std::fmt::Display for BindError {
@@ -263,9 +284,9 @@ impl Zone {
                         addressing: Addressing::Off,
                         ..one.clone()
                     };
-                    doze_bind::bind(&off, &self.reg, &backend).map_err(|e| other(&e))?
+                    doze_bind::bind(&off, &self.reg, &backend).map_err(|e| other(&e, &self.reg))?
                 }
-                _ => return Err(other(&e)),
+                _ => return Err(other(&e, &self.reg)),
             },
         };
         if let Some(i) = bound.instances.get(&f.name) {
