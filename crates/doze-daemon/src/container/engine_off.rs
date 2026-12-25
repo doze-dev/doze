@@ -72,11 +72,6 @@ pub(super) fn remove(_socket: &Path, _want: &Want, _notes: &Path) -> Result<Vec<
     Ok(Vec::new())
 }
 
-/// Refused, as [`ensure`].
-pub fn provide(_socket: &Path, _want: &Want) -> Result<(), String> {
-    Err("containers run on macOS and Linux".into())
-}
-
 /// The same.
 pub(super) fn provide_volumes(
     socket: &Path,

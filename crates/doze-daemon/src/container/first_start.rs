@@ -52,6 +52,7 @@ type Record = BTreeMap<String, Filled>;
 #[derive(Debug, Clone)]
 pub struct FirstStart(PathBuf);
 
+#[cfg_attr(not(unix), allow(dead_code))]
 impl FirstStart {
     /// The block's state folder.
     pub(super) fn folder(&self) -> &Path {

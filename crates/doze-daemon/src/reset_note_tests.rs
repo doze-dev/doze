@@ -6,6 +6,7 @@ thread_local! {
     pub(super) static KEPT: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+#[cfg(unix)]
 fn flushed() -> Vec<PathBuf> {
     KEPT.with_borrow_mut(std::mem::take)
 }

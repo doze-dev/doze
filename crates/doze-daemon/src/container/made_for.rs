@@ -97,6 +97,6 @@ impl Elses {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "made_for_tests.rs"]
 mod tests;
