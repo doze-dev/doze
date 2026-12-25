@@ -1,17 +1,18 @@
 // The `consoles` fixture: one instance of every module that declares a console, each with the spec it publishes and
-// rows of the size it sends, so the app's console blocks are seen against every real module at once (and against a
-// module newer than the app). bun run apps/doze-app/fixtures/consoles.ts > apps/doze-app/fixtures/scripts/consoles.ndjson
+// rows of the size it sends, beside made-up modules that use the blocks no real one does, so the app's console blocks
+// are all seen at once (and against a module newer than the app).
+// bun run apps/doze-app/fixtures/consoles.ts > apps/doze-app/fixtures/scripts/consoles.ndjson
 //
-// Where each spec is from. The six real modules' specs and actions are read from the snapshot each module's own test
-// pins (`console.snapshot.json`, rewritten with DOZE_UPDATE_SNAPSHOT=1 when the module's console changes; the test
-// fails until it is), so this fixture is never a hand copy of what a module publishes. Only the rows are made up here,
-// with the cells each module's `resources` sends.
-//   store    kvrocks   crates/doze-module-kvrocks/src/console.snapshot.json
-//   cache    valkey    crates/doze-module-valkey/src/console.snapshot.json
-//   flows    temporal  crates/doze-module-temporal/src/console.snapshot.json
-//   db       postgres  crates/doze-module-postgres/src/console.snapshot.json
-//   events   kafka     apps/doze-app/fixtures/snapshots/kafka.console.json (doze-broker's, copied by snapshots/sync.ts)
-//   files    aws       apps/doze-app/fixtures/snapshots/aws.console.json (doze-cloud's, copied by snapshots/sync.ts; a web console only)
+// Where each spec is from. The specs and actions of doze's own modules are read from the snapshot each module's own
+// test pins (`console.snapshot.json`, rewritten with DOZE_UPDATE_SNAPSHOT=1 when the module's console changes; the test
+// fails until it is), so this fixture is never a hand copy of what a module publishes. The made-up modules' are files
+// kept by hand. The rows are made up here, with the cells each module's `resources` sends.
+//   events   kafka     snapshots/kafka.console.json (doze-broker's, copied by snapshots/sync.ts)
+//   files    aws       snapshots/aws.console.json (doze-cloud's, copied by snapshots/sync.ts; a web console only)
+//   db       tables    snapshots/tables.console.json: made up. Row actions, a detail beside its table, a limit, a tree
+//   cache    keys      snapshots/keys.console.json: made up. Actions on the server, a key tree with a value viewer
+//   store    spaces    snapshots/spaces.console.json: made up. A stream beside a table with an action on its rows
+//   flows    flows     made up below: a web console that also has a table on the Overview
 //   echo     echo      crates/doze-module/src/bin/echo.rs       console() (the Rust test module)
 //   echo-go  echo      doze-sdk/plugin/echo/main.go             DescribeConsole() (the Go test module)
 //   gauge    (none)    a module newer than this doze: a 1,000-row table, a busy stream, a chart, a note, a block
@@ -22,10 +23,9 @@
 
 const root = new URL("../../../", import.meta.url).pathname;
 const snapshot = async (path: string): Promise<{ spec: Spec; actions: Action[] }> => Bun.file(root + path).json();
-const kvrocks = await snapshot("crates/doze-module-kvrocks/src/console.snapshot.json");
-const valkey = await snapshot("crates/doze-module-valkey/src/console.snapshot.json");
-const temporal = await snapshot("crates/doze-module-temporal/src/console.snapshot.json");
-const postgres = await snapshot("crates/doze-module-postgres/src/console.snapshot.json");
+const spaces = await snapshot("apps/doze-app/fixtures/snapshots/spaces.console.json");
+const keys = await snapshot("apps/doze-app/fixtures/snapshots/keys.console.json");
+const tables = await snapshot("apps/doze-app/fixtures/snapshots/tables.console.json");
 const kafka = await snapshot("apps/doze-app/fixtures/snapshots/kafka.console.json");
 const aws = await snapshot("apps/doze-app/fixtures/snapshots/aws.console.json");
 
@@ -69,34 +69,38 @@ function console(inst: string, spec: Spec, actions: Action[], tables: Record<str
 
 const clock = (agoSec: number) => new Date(epoch - agoSec * 1000).toISOString().slice(11, 19);
 
-// kvrocks
-module("store", "kvrocks", "2.11", 760, 40, 2);
-console("store", kvrocks.spec, kvrocks.actions, {
+// spaces (made up)
+module("store", "spaces", "2.11", 760, 40, 2);
+console("store", spaces.spec, spaces.actions, {
   server: [{ memory: "38.2 MB", disk: "412 MB", keys: "18204", clients: "2", hits: "90311" }],
   namespaces: [{ name: "(default)", keys: "12011" }, { name: "sessions", keys: "5880" }, { name: "rate-limits", keys: "313" }],
 }, {
   commands: Array.from({ length: 360 }, (_, i) => ({ time: clock(360 - i), client: i % 3 ? "sessions · 127.0.0.1:52144" : "(default) · 127.0.0.1:52101", command: i % 4 ? `GET session:${4000 + i}` : `SETEX session:${4000 + i} 3600 {"user":${i}}` })),
 });
 
-// valkey
-module("cache", "valkey", "9", 701, 11, 1);
-console("cache", valkey.spec, valkey.actions, {
+// keys (made up)
+module("cache", "keys", "9", 701, 11, 1);
+console("cache", keys.spec, keys.actions, {
   server: [{ memory: "11.0 MB", ceiling: "256 MB", keys: "2041", clients: "1", hits: "5521", evicted: "0", persistence: "snapshot when it sleeps" }],
   databases: [{ name: "db0", keys: "2011", expiring: "1980" }, { name: "db1", keys: "30", expiring: "0" }],
 }, {
   commands: Array.from({ length: 40 }, (_, i) => ({ time: clock(40 - i), client: "127.0.0.1:50311", command: i % 2 ? `GET cart:${i}` : `EXPIRE cart:${i} 1800` })),
 });
 
-// temporal
-module("flows", "temporal", "1.1", 733, 148, 1, "web");
-console("flows", temporal.spec, temporal.actions, {
+// flows (made up): its console is its own web page, and its Overview has a table
+module("flows", "flows", "1.1", 733, 148, 1, "web");
+console("flows", {
+  front: "web", web_url: "http://{address:ui}",
+  panels: [{ id: "namespaces", title: "Namespaces", kind: "table", source: "namespace", columns: [c("name", "Namespace"), c("status", "State", "state"), c("retention", "Retention"), c("running", "Running", "count")] }],
+  extend: [{ after: "vitals", node: { kind: "table", title: "Namespaces", panel: "namespaces", weight: 1 } }],
+}, [], {
   namespaces: [{ name: "default", status: "registered", retention: "7 days", running: "3" }, { name: "billing", status: "registered", retention: "36 hours", running: "0" }, { name: "old-imports", status: "deprecated", retention: "90 minutes", running: "0" }],
 });
 instances[instances.length - 1].web_url = "http://127.0.0.1:8233";
 
-// postgres
-module("db", "postgres", "17", 612, 96, 4, "overview");
-console("db", postgres.spec, postgres.actions, {
+// tables (made up)
+module("db", "tables", "17", 612, 96, 4, "overview");
+console("db", tables.spec, tables.actions, {
   activity: [{ active: "3", idle: "12", waiting: "1", connections: "16", of: "100", longest: "4.2 s" }],
   // The sessions the figures above count: 1 waiting (the longest, 4.2 s), 3 active, 12 idle.
   sessions: Array.from({ length: 16 }, (_, i) => ({
@@ -104,7 +108,7 @@ console("db", postgres.spec, postgres.actions, {
     for: i === 0 ? "4.2 s" : `${(((i * 7) % 40) / 10).toFixed(1)} s`, state: i === 0 ? "waiting" : i < 4 ? "active" : "idle",
     query: i % 3 ? "SELECT o.id, o.total, c.email FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.status = $1 AND o.created_at > now() - interval '7 days' ORDER BY o.created_at DESC LIMIT 50" : "UPDATE orders SET status = $1 WHERE id = $2",
   })),
-  databases: [{ database: "app", size: "40121344", connections: "4", owner: "postgres" }, { database: "app_test", size: "9437184", connections: "0", owner: "postgres" }, { database: "postgres", size: "7602176", connections: "0", owner: "postgres" }],
+  databases: [{ database: "app", size: "40121344", connections: "4", owner: "admin" }, { database: "app_test", size: "9437184", connections: "0", owner: "admin" }, { database: "admin", size: "7602176", connections: "0", owner: "admin" }],
 });
 
 // echo (Rust)
@@ -144,8 +148,8 @@ instances[instances.length - 1].web_url = "http://127.0.0.1:7752";
 
 // The console's other states: asleep (what it last read is kept; the console never wakes it), still reading (no
 // spec yet), and failed (the module did not answer).
-module("archive", "valkey", "9", 704, 9, 0, "", "reaped");
-console("archive", valkey.spec, valkey.actions, {
+module("archive", "keys", "9", 704, 9, 0, "", "reaped");
+console("archive", keys.spec, keys.actions, {
   server: [{ memory: "9.2 MB", ceiling: "no limit", keys: "812", clients: "0", hits: "120", evicted: "0", persistence: "snapshot when it sleeps" }],
   databases: [{ name: "db0", keys: "812", expiring: "0" }],
 }, {}, "reaped");
@@ -199,7 +203,7 @@ const answer = (op: string, instance: string, panel: string, key: string, respon
   answers.push({ answer: { op, instance, panel, key, filter, response } });
 const node = (id: string, label: string, leaf = false, info: Cells = {}) => ({ id, label, ...(leaf ? { leaf } : {}), ...(Object.keys(info).length ? { info } : {}) });
 const order = (id: number) => JSON.stringify({ id, status: "open", total: 42.1, lines: [{ sku: "A-1", qty: 2 }, { sku: "B-7", qty: 1 }], customer: { id: 2040, name: "Ada", email: "ada@example.com", tier: "gold" } });
-// postgres: databases, schemas, tables, columns; a table's rows as JSON
+// tables: databases, schemas, tables, columns; a table's rows as JSON
 answer("children", "db", "browse", "", { children: { nodes: [node("app", "app"), node("app_test", "app_test")] } });
 answer("children", "db", "browse", "app", { children: { nodes: [node("app/public", "public"), node("app/audit", "audit")] } });
 answer("children", "db", "browse", "app/public", { children: { nodes: [node("app/public/customers", "customers", false, { rows: "2040" }), node("app/public/orders", "orders", false, { rows: "12431" })] } });
@@ -210,7 +214,7 @@ answer("admin", "db", "", "new-database", { error: "a database named app already
 // kafka: a message with its headers
 answer("children", "events", "browse", "", { children: { nodes: [node("topics", "Topics"), node("groups", "Consumer groups")] } });
 answer("value", "events", "browse", "t/orders/0/1042", { value: { media: "json", body: order(10433), size: order(10433).length, pairs: [{ key: "traceparent", value: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" }, { key: "source", value: "api" }] } });
-// valkey: keys split on ":", a hash's fields; the asleep one says so where its keys would be
+// keys: keys split on ":", a hash's fields; the asleep one says so where its keys would be
 answer("children", "cache", "keys", "", { children: { nodes: [node("f:cart:", "cart", false, { keys: "1980" }), node("f:user:", "user", false, { keys: "31" })] } });
 answer("children", "cache", "keys", "f:user:", { children: { nodes: [node("k:user:1001", "1001", true, { type: "hash" }), node("k:user:1002", "1002", true, { type: "hash" })], next: "500" } });
 answer("value", "cache", "keys", "k:user:1001", { value: { media: "pairs", size: 64, pairs: [{ key: "name", value: "Ada" }, { key: "plan", value: "pro" }, { key: "tz", value: "Europe/London" }] } });

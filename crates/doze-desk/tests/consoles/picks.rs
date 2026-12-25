@@ -33,7 +33,7 @@ fn a_picked_session_stays_picked_when_the_module_reorders_its_rows() {
     let mut db = all["db"].clone();
     let picked = pick(&db, "4410");
     assert_eq!(target(&db, &picked), ("4410".to_owned(), "4410".to_owned()));
-    // The next read comes in another order (postgres orders by state): the pick and the action follow the session.
+    // The next read comes in another order (the module orders by state): the pick and the action follow the session.
     db.tables.get_mut("sessions").unwrap().reverse();
     assert_eq!(target(&db, &picked), ("4410".to_owned(), "4410".to_owned()));
     assert!(gone(&db, TAB, &picked).is_empty());
