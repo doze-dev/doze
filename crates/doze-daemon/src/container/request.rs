@@ -39,7 +39,7 @@ pub struct Want {
     pub port: Option<u16>,
     /// Everything but the published port, which is picked when it is made.
     pub request: ContainerRequest,
-    /// The engine's volumes it mounts, by their full name ([`volume_of`]).
+    /// The engine's volumes it mounts, by their full name (`volume_of`).
     pub volumes: Vec<String>,
     pub ready: Option<Probe>,
     /// `None`: the engine's own default.
