@@ -183,30 +183,6 @@ pub fn waits(inv: &Invocation) -> String {
     )
 }
 
-/// The sentences for ranges of the machine's own that the engine's range overlaps.
-fn overlaps(v: &SettingsView, inv: &Invocation) -> Vec<Note> {
-    let Some(first) = v.overlaps.first() else {
-        return Vec::new();
-    };
-    let more = match v.overlaps.len() - 1 {
-        0 => String::new(),
-        n => format!(" and {n} more"),
-    };
-    vec![
-        Note {
-            warns: true,
-            text: format!(
-                "Overlaps {} ({}){more}: traffic to one of the two goes astray.",
-                first.interface, first.subnet
-            ),
-        },
-        Note {
-            warns: false,
-            text: format!("Move it: {}", inv.cmd("settings addresses 10.210.0.0/16")),
-        },
-    ]
-}
-
 /// A setting. Its label is the word every surface shows on its row, written here once; what a row does is
 /// decided by which setting it is, so rewording a label changes the word and nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,7 +296,7 @@ pub fn rows(v: &SettingsView, warm_secs: Option<u64>, inv: &Invocation) -> Vec<R
         Row {
             label: Setting::Addresses.label(),
             value: pool,
-            notes: overlaps(v, inv),
+            notes: crate::overlap::notes(v, inv),
             change: "addresses 10.210.0.0/16",
         },
     ]
