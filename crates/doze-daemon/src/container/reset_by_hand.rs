@@ -635,6 +635,8 @@ async fn a_copied_and_a_moved_project_with_a_reset_half_done() {
     assert!(why.to_string().contains("the same stack name"), "{why}");
     c.e.shutdown().await;
     s.has_its_row().await;
+    // Empty again for the second half, which writes the row itself.
+    assert!(yes(&s.d).await.ok);
     s.e.shutdown().await;
     std::fs::remove_dir_all(&copy).unwrap();
 
