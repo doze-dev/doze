@@ -156,6 +156,32 @@ fn images_that_never_come_keep_nobody_else_waiting() {
     }
 }
 
+/// One who waited while the image was asked for has its answer, and does not ask the registry the same once more.
+#[test]
+fn a_pull_that_failed_answers_those_who_waited_for_it() {
+    let s = scene("pullfails", 1);
+    on_the_daemons(async {
+        prepare_all(&s.slow);
+        s.pulling(1).await;
+        let (p, ctx) = (s.slow[0].clone(), s.engine.ctx_for("slow0"));
+        let woken = tokio::spawn(async move { p.plan(&ctx).await.map(drop) });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        s.fake.hang_up();
+        let said = tokio::time::timeout(SOON, woken).await;
+        assert!(said.expect("it asked again").unwrap().is_err());
+        assert_eq!(s.pulls(), 1);
+        // Who comes later asks anew.
+        let ctx = s.engine.ctx_for("slow0");
+        let again = s.slow[0].plan(&ctx);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), again)
+                .await
+                .is_err()
+        );
+        assert_eq!(s.pulls(), 2);
+    });
+}
+
 /// A start that is given up and made again does not ask for the image again beside the pull that goes on.
 #[test]
 fn a_start_given_up_leaves_one_pull() {

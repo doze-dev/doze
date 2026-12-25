@@ -5,6 +5,7 @@
 //! waits for nothing has none. Nobody waits for them when the daemon ends.
 
 use super::{ContainerPlanner, engine};
+use std::time::Instant;
 use tokio::sync::{OwnedMutexGuard, Semaphore};
 
 /// How many images are pulled at once; the next waits its turn without a thread.
@@ -45,6 +46,9 @@ pub(super) async fn on_its_own<T: Send + 'static>(
     told.await.map_err(|_| format!("the {name} broke off"))
 }
 
+/// The last pull that failed: when, and why.
+pub(super) type Failed = Option<(Instant, String)>;
+
 /// What there is of a container before it is made ready.
 enum There {
     Made(engine::Prepared),
@@ -55,20 +59,29 @@ enum There {
 
 impl ContainerPlanner {
     /// Makes the container ready, and waits for its turn and its image without one of the daemon's threads. One pull runs
-    /// for it at a time, that of a start which was given up too: the turn goes with the pull.
+    /// for it at a time, that of a start which was given up too: the turn goes with the pull. Who waited while one failed is
+    /// told that, and does not wait as long once more.
     pub(crate) async fn make_ready(&self) -> Result<engine::Prepared, String> {
         // First, so that nobody waits for a reset under way.
         if let Some(why) = self.half_reset() {
             return Err(why);
         }
+        let from = Instant::now();
         let turn = self.making.clone().lock_owned().await;
+        if let Some((_, why)) = turn.as_ref().filter(|(at, _)| *at > from) {
+            return Err(why.clone());
+        }
         let (turn, there) = self.briefly(turn, Self::there).await?;
         let turn = match there? {
             There::Made(p) => return Ok(p),
             There::Image => turn,
             There::Nothing => {
-                let me = self.clone();
-                let pulled = pulling(move || (engine::provide(&me.socket, &me.want), turn));
+                let (me, mut turn) = (self.clone(), turn);
+                let pulled = pulling(move || {
+                    let done = engine::provide(&me.socket, &me.want);
+                    *turn = done.clone().err().map(|why| (Instant::now(), why));
+                    (done, turn)
+                });
                 let (done, turn) = pulled.await?;
                 done?;
                 turn
@@ -80,9 +93,9 @@ impl ContainerPlanner {
     /// `look` on one of the daemon's blocking threads, which it holds for a moment; the turn stays taken until it is done.
     async fn briefly<T: Send + 'static>(
         &self,
-        turn: OwnedMutexGuard<()>,
+        turn: OwnedMutexGuard<Failed>,
         look: fn(&Self) -> T,
-    ) -> Result<(OwnedMutexGuard<()>, T), String> {
+    ) -> Result<(OwnedMutexGuard<Failed>, T), String> {
         let me = self.clone();
         tokio::task::spawn_blocking(move || {
             let said = look(&me);

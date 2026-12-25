@@ -182,7 +182,7 @@ pub struct ContainerPlanner {
     /// This program, which runs the container's process.
     program: PathBuf,
     /// Held while its image is pulled and its container made; a wait for it takes no thread (`pulling.rs`).
-    making: Arc<tokio::sync::Mutex<()>>,
+    making: Arc<tokio::sync::Mutex<pulling::Failed>>,
     /// Held while its container is made, or its data deleted: only a thread that may block waits for it.
     work: Arc<Mutex<()>>,
     /// What [`engine::ensure`] found or made, once it has. Held for a moment at a time.
