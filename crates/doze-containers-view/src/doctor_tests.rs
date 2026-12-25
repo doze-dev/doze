@@ -160,11 +160,14 @@ fn what_is_missing_says_its_fix() {
         Some("doze containers install")
     );
     let mac = program_missing(crate::Os::Mac, &inv);
-    assert_eq!(mac.fix, None, "a Mac has no install command");
+    assert_eq!(mac.fix, None, "a Mac's install has nothing to install");
     assert!(mac.whole().contains("Homebrew, the tarball"));
-    let refused = crate::problem::other_protocol("another protocol", crate::Os::Mac, &inv);
+    let refused = crate::problem::other_protocol("another protocol", &inv);
     let row = engine_row(Err(&refused), "/x/engine.sock", None, crate::Os::Mac, &inv);
-    assert_eq!((row.state, row.fix), (State::Fail, None));
+    assert_eq!(
+        (row.state, row.fix.as_deref()),
+        (State::Fail, Some("doze containers install"))
+    );
     assert_eq!(socket_path(120, 103).state, State::Fail);
     assert_eq!(host_row("kvm", Some("no"), false, "x").state, State::Warn);
     assert_eq!(host_row("kvm", Some("no"), true, "x").state, State::Fail);

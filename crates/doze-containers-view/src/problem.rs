@@ -333,18 +333,11 @@ pub fn engine_down(socket: &str, found: &Down, os: Os, start: &str, daemon_found
     }
 }
 
-/// What answers on the socket is not this protocol: `message` is the client's sentence. On Linux the fix is the
-/// install of this program's engine; a Mac has no install command yet, so it is said in words.
+/// What answers on the socket is not this protocol: `message` is the client's sentence. The fix is the
+/// install of this program's engine.
 #[must_use]
-pub fn other_protocol(message: impl Into<String>, os: Os, inv: &Invocation) -> Problem {
-    let p = Problem::new(codes::ENGINE_PROTOCOL, message);
-    match os {
-        Os::Linux => p.fix(inv.cmd("install")),
-        Os::Mac => p.note(format!(
-            "start the engine that came with {} (on a Mac nothing installs it yet)",
-            inv.program()
-        )),
-    }
+pub fn other_protocol(message: impl Into<String>, inv: &Invocation) -> Problem {
+    Problem::new(codes::ENGINE_PROTOCOL, message).fix(inv.cmd("install"))
 }
 
 /// The engine answered `op` with a payload of another kind.

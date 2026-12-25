@@ -4,7 +4,7 @@
 
 use crate::args::RunArgs;
 use doze_containers_view::problem::{Problem, codes};
-use doze_runspec::{ContainerRequest, Mount, parse_port_spec};
+use doze_runspec::{ContainerRequest, Mount, Propagation, parse_port_spec};
 use std::collections::BTreeMap;
 
 fn wrong(what: String) -> Problem {
@@ -25,36 +25,105 @@ pub(crate) fn env(given: &[String], var: &dyn Fn(&str) -> Option<String>) -> Vec
         .collect()
 }
 
-/// One `-v`: `/host:/path[:ro]`, `./here:/path`, `name:/path[:ro]`, or `/path`.
+/// What follows the path of a `-v`, as Docker's CLI reads it: words with commas between, at most one of each kind.
+#[derive(Default)]
+struct VolumeOptions {
+    read_only: bool,
+    nocopy: bool,
+    propagation: Option<Propagation>,
+}
+
+impl VolumeOptions {
+    /// `text` read, or the sentence that says what is wrong with it. SELinux's `z` and `Z` and the Mac's old
+    /// consistency words ask for nothing here, as they ask nothing of Docker on a machine without them.
+    fn read(text: &str) -> Result<VolumeOptions, String> {
+        let mut out = VolumeOptions::default();
+        let mut said: Vec<&str> = Vec::new();
+        for word in text.split(',') {
+            let kind = match word {
+                "ro" | "rw" => {
+                    out.read_only = word == "ro";
+                    "ro or rw"
+                }
+                "z" | "Z" => "z or Z",
+                "consistent" | "cached" | "delegated" => "consistency word",
+                "nocopy" => {
+                    out.nocopy = true;
+                    "nocopy"
+                }
+                "" => return Err("there is an empty option after the last colon".to_owned()),
+                _ => {
+                    let mode = Propagation::parse(word).map_err(|_| {
+                        format!(
+                            "{word:?} is not an option of a mount: ro, rw, z, Z, nocopy, cached, delegated, consistent, \
+                             or a propagation such as rslave"
+                        )
+                    })?;
+                    out.propagation = Some(mode);
+                    "propagation"
+                }
+            };
+            if said.contains(&kind) {
+                return Err(format!("{text}: give one {kind}"));
+            }
+            said.push(kind);
+        }
+        Ok(out)
+    }
+
+    /// `raw` without its options, and them. They come after a path, so what follows one is options even when no word of
+    /// it is known.
+    fn split(raw: &str) -> Result<(Vec<&str>, VolumeOptions), String> {
+        let mut parts: Vec<&str> = raw.split(':').collect();
+        let text = match parts.as_slice() {
+            [_, target, options] if target.starts_with('/') => *options,
+            [target, options] if target.starts_with('/') && !options.starts_with('/') => *options,
+            _ => return Ok((parts, VolumeOptions::default())),
+        };
+        parts.pop();
+        Ok((parts, VolumeOptions::read(text)?))
+    }
+
+    fn volume(self, name: Option<&str>, target: &str) -> Result<Mount, String> {
+        if self.propagation.is_some() {
+            return Err("propagation is for a folder of this machine, not a volume".to_owned());
+        }
+        Ok(Mount::Volume {
+            name: name.map(str::to_owned),
+            target: target.to_owned(),
+            read_only: self.read_only,
+            nocopy: self.nocopy,
+            subpath: None,
+        })
+    }
+
+    fn folder(self, source: &str, target: &str) -> Result<Mount, String> {
+        if self.nocopy {
+            return Err("nocopy is for a volume; nothing is copied into a folder".to_owned());
+        }
+        Ok(Mount::Bind {
+            source: source.to_owned(),
+            target: target.to_owned(),
+            read_only: self.read_only,
+            propagation: self.propagation,
+        })
+    }
+}
+
+/// One `-v`: `/host:/path[:options]`, `./here:/path`, `name:/path[:options]`, or `/path`.
 pub(crate) fn mount(raw: &str, cwd: Option<&str>) -> Result<Mount, Problem> {
-    let mut parts: Vec<&str> = raw.split(':').collect();
-    let read_only = match parts.last() {
-        Some(&"ro") if parts.len() > 1 => {
-            parts.pop();
-            true
-        }
-        Some(&"rw") if parts.len() > 1 => {
-            parts.pop();
-            false
-        }
-        _ => false,
-    };
+    let say = |e: String| wrong(format!("-v {raw}: {e}"));
+    let (parts, options) = VolumeOptions::split(raw).map_err(say)?;
     let bad = || {
         wrong(format!(
             "-v {raw}: give it as name:/path, /folder:/path or /path"
         ))
     };
     match parts.as_slice() {
-        [target] if target.starts_with('/') => Ok(Mount::Volume {
-            name: None,
-            target: (*target).to_owned(),
-            read_only,
-            nocopy: false,
-            subpath: None,
-        }),
+        [target] if target.starts_with('/') => options.volume(None, target).map_err(say),
         [source, target] if target.starts_with('/') && !source.is_empty() => {
             if source.starts_with('/') {
-                return Ok(bind(source, target, read_only));
+                return options.folder(source, target).map_err(say);
             }
             if source.starts_with('.') {
                 let Some(cwd) = cwd else {
@@ -66,26 +135,11 @@ pub(crate) fn mount(raw: &str, cwd: Option<&str>) -> Result<Mount, Problem> {
                 } else {
                     format!("{cwd}/{rel}")
                 };
-                return Ok(bind(&full, target, read_only));
+                return options.folder(&full, target).map_err(say);
             }
-            Ok(Mount::Volume {
-                name: Some((*source).to_owned()),
-                target: (*target).to_owned(),
-                read_only,
-                nocopy: false,
-                subpath: None,
-            })
+            options.volume(Some(source), target).map_err(say)
         }
         _ => Err(bad()),
-    }
-}
-
-fn bind(source: &str, target: &str, read_only: bool) -> Mount {
-    Mount::Bind {
-        source: source.to_owned(),
-        target: target.to_owned(),
-        read_only,
-        propagation: None,
     }
 }
 
@@ -157,6 +211,58 @@ mod tests {
             mount("./x:/y", None).is_err(),
             "a relative folder needs to know where"
         );
+    }
+
+    /// Every option Docker's CLI takes after a mount's path, alone and together.
+    #[test]
+    fn a_mounts_options_are_words_with_commas_between() {
+        let of = |raw: &str| mount(raw, None).unwrap_or_else(|p| panic!("{raw}: {}", p.message));
+        for (options, ro) in [
+            ("ro", true),
+            ("rw", false),
+            ("z", false),
+            ("ro,Z", true),
+            ("cached", false),
+            ("delegated,ro", true),
+        ] {
+            for source in ["/srv", "pgdata"] {
+                let read_only = match of(&format!("{source}:/data:{options}")) {
+                    Mount::Bind { read_only, .. } | Mount::Volume { read_only, .. } => read_only,
+                    other => panic!("{other:?}"),
+                };
+                assert_eq!(read_only, ro, "{source} {options}");
+            }
+        }
+        assert!(matches!(
+            of("/srv:/data:ro,rslave"),
+            Mount::Bind {
+                read_only: true,
+                propagation: Some(Propagation::RSlave),
+                ..
+            }
+        ));
+        assert!(matches!(
+            of("pgdata:/data:nocopy"),
+            Mount::Volume { nocopy: true, .. }
+        ));
+        assert!(matches!(
+            of("/data:ro"),
+            Mount::Volume {
+                name: None,
+                read_only: true,
+                ..
+            }
+        ));
+        for (raw, why) in [
+            ("/srv:/data:readonly", "\"readonly\" is not an option"),
+            ("/srv:/data:", "empty option"),
+            ("/srv:/data:ro,rw", "give one ro or rw"),
+            ("/srv:/data:nocopy", "nocopy is for a volume"),
+            ("pgdata:/data:shared", "propagation is for a folder"),
+        ] {
+            let said = mount(raw, None).unwrap_err().message;
+            assert!(said.contains(why), "{raw}: {said}");
+        }
     }
 
     #[test]

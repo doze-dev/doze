@@ -161,7 +161,7 @@ pub fn engine_row(
 }
 
 /// The engine's program is not where packaging puts it: the host's checks were not made. On Linux the fix is the
-/// install; a Mac has no install command yet, so the row says where the program comes from.
+/// install, which can fetch it; a Mac's installs what is beside this program, so the row says where that comes from.
 #[must_use]
 pub fn program_missing(os: Os, inv: &Invocation) -> Check {
     let c = Check::new(

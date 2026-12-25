@@ -121,19 +121,27 @@ pub(crate) fn volumes_said(r: &DiskReclaimView) -> String {
     )
 }
 
-/// The first images by name and size, the rest counted.
+/// The first images by name and size, largest first, the rest counted. One that gives nothing back says why: its layers
+/// are another image's too, and stay with it.
 fn image_rows(r: &DiskReclaimView) -> Vec<Line> {
-    let names: Vec<String> = r.images.iter().map(image_name).collect();
+    let mut images: Vec<&ImageGone> = r.images.iter().collect();
+    images.sort_by_key(|i| std::cmp::Reverse(i.bytes));
+    let names: Vec<String> = images.iter().map(|i| image_name(i)).collect();
     let width = names.iter().map(|n| n.chars().count()).max().unwrap_or(0) + 3;
-    let more = r.images.len().saturating_sub(SHOWN);
-    let last = SHOWN.min(r.images.len()).saturating_sub(1);
-    r.images
+    let more = images.len().saturating_sub(SHOWN);
+    let last = SHOWN.min(images.len()).saturating_sub(1);
+    images
         .iter()
         .zip(&names)
         .take(SHOWN)
         .enumerate()
         .map(|(n, (i, name))| {
             let l = Line::of(format!("  {name:<width$}{}", bytes(i.bytes)));
+            let l = if i.bytes == 0 {
+                l.dim("   its layers are other images' too")
+            } else {
+                l
+            };
             if n == last && more > 0 {
                 l.dim(format!("   … {more} more: -o json lists all"))
             } else {
