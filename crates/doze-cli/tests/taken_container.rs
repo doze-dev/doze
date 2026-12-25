@@ -1,6 +1,6 @@
 //! A container that a project with the same stack name made, whose folder is on a git branch without a doze.hcl: no other
 //! project gets it, nor resets it, but by a person who says so at a terminal. Real daemons in a doze home of their own, and
-//! no containers engine.
+//! a scripted engine that has the container's volume.
 #![cfg(unix)]
 #![allow(
     clippy::unwrap_used,
@@ -21,11 +21,14 @@ mod two;
 use std::path::PathBuf;
 use two::{Said, Two};
 
-const SHOP: &str = "stack = \"shop\"\n\ncontainer \"db\" {\n  image = \"postgres:18\"\n}\n";
+const SHOP: &str = "stack = \"shop\"\n\ncontainer \"db\" {\n  image = \"postgres:18\"\n  volume \"data\" { path = \"/data\" }\n}\n";
+const NONE: &str = r#"{"volumes": []}"#;
+const ITS: &str = r#"{"volumes": [{"name": "shop-db-data", "bytes": 1, "anonymous": false, "labels": {"dev.doze.stack": "shop", "dev.doze.block": "db"}, "used_by": []}]}"#;
 
 /// market made shop's db and has no doze.hcl now; shop has the same stack name.
 fn scene() -> Two {
-    let two = Two::new();
+    assert!(two::ENGINE.contains(NONE));
+    let two = Two::on(&two::ENGINE.replace(NONE, ITS));
     std::fs::write(two.config("shop"), SHOP).unwrap();
     let theirs = two.config("market");
     let key = doze_projects::StackKey::for_config(&two.0.home(), &theirs);

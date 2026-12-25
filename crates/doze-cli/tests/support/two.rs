@@ -17,7 +17,7 @@ pub(crate) struct Two(
 );
 
 /// It has `postgres:18`, and refuses to make a container.
-const ENGINE: &str = r#"{"hello": {"proto": 1, "version": "0.1.10"}}
+pub(crate) const ENGINE: &str = r#"{"hello": {"proto": 1, "version": "0.1.10"}}
 {"on": "container.inspect", "repeat": true, "frames": [{"err": {"code": "not-found", "message": "no such container"}}]}
 {"on": "volume.list", "repeat": true, "frames": [{"ok": {"volumes": []}}]}
 {"on": "volume.create", "repeat": true, "frames": [{"ok": {"done": {}}}]}
@@ -41,10 +41,15 @@ pub(crate) struct Said(pub(crate) Option<i32>, pub(crate) String);
 
 impl Two {
     pub(crate) fn new() -> Two {
+        Two::on(ENGINE)
+    }
+
+    /// With an engine that answers by `script`.
+    pub(crate) fn on(script: &str) -> Two {
         let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = free.local_addr().unwrap().port();
         let sandbox = setup::prepare(&[]).0;
-        let engine = FakeEngine::start(&sandbox.home().join("containers/run"), ENGINE).unwrap();
+        let engine = FakeEngine::start(&sandbox.home().join("containers/run"), script).unwrap();
         let two = Two(sandbox, port, engine);
         two.write("market", "one-secret");
         two.write("shop", "other-secret");
