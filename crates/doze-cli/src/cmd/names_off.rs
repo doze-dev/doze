@@ -26,8 +26,9 @@ pub(crate) fn lines(home: &Path) -> Vec<String> {
 
 /// A line for each app of one stack.
 fn of(snap: &Snapshot) -> Vec<String> {
+    let shared = doze_control::given::of_shared(&snap.instances);
     let given = |v: &doze_control::InstanceView| {
-        let said = doze_control::given::said(&v.given_names)?;
+        let said = doze_control::given::said(&v.given_names, &shared)?;
         Some(format!("{}'s {}: {said}", snap.stack, v.name))
     };
     // A task has ended, and asks for its environment again when it runs.

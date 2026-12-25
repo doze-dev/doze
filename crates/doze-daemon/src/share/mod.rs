@@ -52,6 +52,7 @@ mod login;
 mod maker;
 mod moved;
 mod on_disk;
+mod own_name;
 mod planner;
 pub(crate) mod project;
 mod reached;
@@ -84,7 +85,7 @@ pub(crate) use surroundings::passed;
 pub(crate) use told::Told;
 pub use told::{owed_goodbye, say_goodbye};
 pub(crate) use unseen::in_words as unseen_in_words;
-pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};
+pub(crate) use using::{AsTold, Joins, Share, Uses, asks, in_words};
 pub(crate) use words::in_its_words;
 
 use crate::front::Front;

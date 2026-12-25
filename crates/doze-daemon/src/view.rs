@@ -71,6 +71,9 @@ pub enum Open {
     Address,
     /// The front door serves its name: the URL the names registry gives the name, else its address.
     Name,
+    /// The front door serves its web page (doze.hcl `console`) by its name: that URL with the page's path, else the
+    /// page's own URL.
+    Page(doze_config::console::Console),
 }
 
 /// A module's client for one instance, all but its address: its command, the connection URL (`{url}`, `{password}`)
@@ -214,7 +217,10 @@ pub(crate) fn declared(
 pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around) -> InstanceView {
     let shares = around.shares.as_ref();
     let lost = l.filter(|_| around.names_lost);
-    let lost = lost.and_then(|l| doze_control::given::said(&l.given_names));
+    let lost = lost.and_then(|l| {
+        let shared: Vec<String> = around.uses.values().map(|s| s.host()).collect();
+        doze_control::given::said(&l.given_names, &shared)
+    });
     let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
     InstanceView {
         task: task.map(|r| task_view(&r)),

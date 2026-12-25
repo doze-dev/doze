@@ -190,6 +190,10 @@ pub struct InstanceView {
     /// [`crate::shared::said`] folds the owner's view in.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub shared: String,
+    /// Rust daemon, additive: with `shared`, the address that every project can reach the container at, when `address` is at
+    /// this stack's own name for it: `postgres-18.shared.doze:5432`, beside `db.shop.doze:5432`. One container, one address.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shared_address: String,
     /// Rust daemon, additive: who holds the port its last start could not listen on, as the daemon that saw the
     /// failure found it (`held.rs`). The failure's first line says the same in words ("127.0.0.1:8025 is held by
     /// post's mail"); this is for a page to act on, so nothing reads those words back. `None` once another failure,

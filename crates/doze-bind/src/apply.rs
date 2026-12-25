@@ -167,7 +167,8 @@ fn bind_loopback(
 ) -> Result<BoundInstance, Failed> {
     let mut listeners = BTreeMap::new();
     let mut moved = Vec::new();
-    for l in &i.listeners {
+    // Without a name nothing leads to a page, and its port is the program's.
+    for l in i.listeners.iter().filter(|l| l.page.is_none()) {
         let at = SocketAddrV4::new(crate::LOOPBACK, l.port);
         let socket = match l.transport.tcp() {
             true => Some(open_loopback(l, at, &mut moved)?),
@@ -294,6 +295,13 @@ fn open(
     shared: bool,
     moved: &mut Vec<String>,
 ) -> Result<(doze_names::listen::Listener, std::net::SocketAddr), Failed> {
+    // A page's port is the program's own, which may listen there at every address: doze listens anywhere else. Where
+    // addresses are translated nothing of the name's can be in its way.
+    if l.page.is_some() && !lease.translated() {
+        let opened = listening(lease.listen_any(), i.addr(l))?;
+        let public = opened.addr();
+        return Ok((opened, public));
+    }
     // On the front door's port the name is answered by the front door, at every address that can be bound: it listens
     // behind it, and a client that connects to the name's own port is brought here by the route.
     if !l.routes.is_empty() && !lease.translated() && reg.front_door_takes(l.port) {
@@ -321,11 +329,13 @@ fn open(
 /// Where the front door dials `l`, which listens at `at`: the name's address and public port, as every client does (Go's
 /// route was the public address too). Where addresses are translated the socket is on the network daemon's own address,
 /// which this machine routes into the daemon's tunnel, and the daemon only turns a name's address into a private port: a
-/// dial to the socket itself is dropped, and a request through the front door hangs. What serves 443 speaks TLS.
+/// dial to the socket itself is dropped, and a request through the front door hangs. What serves 443 speaks TLS, and a
+/// page that says so.
 fn target(l: &ListenerPlan, at: std::net::SocketAddr) -> String {
-    match l.port {
-        443 => format!("{}{at}", doze_names::front::TLS_UNCHECKED),
-        _ => at.to_string(),
+    let tls = l.page.as_ref().map_or(l.port == 443, |p| p.tls);
+    match tls {
+        true => format!("{}{at}", doze_names::front::TLS_UNCHECKED),
+        false => at.to_string(),
     }
 }
 

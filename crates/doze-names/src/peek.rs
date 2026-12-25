@@ -49,7 +49,9 @@ impl Peek {
             return Peek::default();
         }
         let now = now_secs();
-        m.retain(|_, e| e.kept_at(now) && !e.is_parked());
+        m.retain(|_, e| e.kept_at(now));
+        crate::also::follow(&mut m);
+        m.retain(|_, e| !e.is_parked());
         Peek { entries: m }
     }
 

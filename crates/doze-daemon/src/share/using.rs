@@ -10,9 +10,10 @@
 //! agreed to other settings for all, until its own next start.
 
 use super::hidden::{Again, Hidden, apart, leaving, said};
+use super::own_name::Own;
 use super::renewed::{Known, News};
 use doze_config::{
-    Answer, Config, Differs, Instance, Joined, SharedContainer, SharedSettings, Shares, Who,
+    Answer, Config, Differs, Instance, Joined, Named, SharedContainer, SharedSettings, Shares, Who,
 };
 use doze_control::{
     Error, InstanceView, Op, Request, ShareAnswer, ShareAsk, ShareDiffers, ShareProject, ShareView,
@@ -21,6 +22,7 @@ use doze_control::{
 use doze_engine::Endpoint;
 use doze_engine::outside::{Outside, Ready};
 use doze_engine::stack::BoxFuture;
+use doze_names::Registry;
 use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -34,10 +36,12 @@ const READY_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// The state this daemon says of a shared container: that it is another's to say (`InstanceView::shared`).
 const SHARED: &str = "shared";
 
-/// What a project was told of each shared container it asked for, by name.
+/// What a project was told of each shared container it asked for, by the block that names it.
 #[derive(Debug)]
 pub(crate) struct Joins {
     hidden: Hidden,
+    /// Where that daemon has its names.
+    names: Registry,
     said: Mutex<BTreeMap<String, Said>>,
     shares: Mutex<Uses>,
 }
@@ -47,7 +51,8 @@ pub(crate) struct Joins {
 struct Said {
     ask: ShareAsk,
     /// Where it is reached; or would be, when it was refused.
-    address: String,
+    told: String,
+    own: Own,
     /// Why it was not to be had.
     refused: String,
 }
@@ -68,6 +73,7 @@ impl Joins {
             None => doze_os::home::doze_home().map_err(|e| format!("the doze home: {e}"))?,
         };
         Ok(Joins {
+            names: Registry::open(&home, crate::names::OWNER),
             hidden: Hidden::of(&home, exe, version),
             said: Mutex::default(),
             shares: Mutex::default(),
@@ -81,13 +87,14 @@ impl Joins {
 
     /// What the engine asks for `i`, one the loader asked about; `None` for a block that shares nothing.
     pub(crate) fn share(&self, i: &Instance) -> Option<Arc<dyn Outside>> {
-        let name = &i.shared()?.name;
-        let said = crate::lock(&self.said).get(name).cloned()?;
+        i.shared()?;
+        let said = crate::lock(&self.said).get(&i.name).cloned()?;
         let share = Arc::new(Share {
             hidden: self.hidden.clone(),
             block: i.name.clone(),
             ask: said.ask,
-            address: said.address,
+            told: said.told,
+            own: said.own,
             refused: Mutex::new(said.refused),
             known: Known::new(),
             news: watch::Sender::new(News::default()),
@@ -105,36 +112,37 @@ impl Joins {
 }
 
 impl Shares for Joins {
-    fn join(&self, who: Who<'_>, shared: &SharedContainer) -> Answer {
+    fn join(&self, who: Who<'_>, named: Named<'_>, shared: &SharedContainer) -> Answer {
         let ask = match asked_for(who, shared) {
             Ok(ask) => ask,
             Err(why) => return Answer::NotAvailable(why),
         };
-        let (answer, address, refused) = match self.hidden.join(&ask) {
-            Ok(ShareAnswer::Given(v)) => {
-                let joined = Joined {
-                    address: v.address.clone(),
-                    data: v.data,
-                };
-                (Answer::Ready(joined), v.address, String::new())
-            }
-            // The rest of the project starts all the same: it may have been stopped for this start.
-            Ok(ShareAnswer::Differs(d, _)) => {
-                let why = differs_said(&shared.name, &d, who.stack);
-                (Answer::Nobody, shared.address(who.names), why)
-            }
-            Err(why) => (Answer::Nobody, shared.address(who.names), why),
+        // The rest of the project starts all the same when it is refused: it may have been stopped for this start.
+        let not = |why| (shared.address(who.names), true, String::new(), why);
+        let (told, second, data, refused) = match self.hidden.join(&ask) {
+            Ok(ShareAnswer::Given(v)) => (v.address, v.second, v.data, String::new()),
+            Ok(ShareAnswer::Differs(d, _)) => not(differs_said(&shared.name, &d, who.stack)),
+            Err(why) => not(why),
+        };
+        let own = match second {
+            true => Own::claimed(&self.names, named.host, &told),
+            false => Own::none(&told),
         };
         if !refused.is_empty() {
             super::hidden::say(&refused);
         }
+        let joined = Joined {
+            address: own.address.clone(),
+            data,
+        };
         let said = Said {
             ask,
-            address,
+            told,
+            own,
             refused,
         };
-        crate::lock(&self.said).insert(shared.name.clone(), said);
-        answer
+        crate::lock(&self.said).insert(named.block.to_owned(), said);
+        Answer::Ready(joined)
     }
 }
 
@@ -166,7 +174,7 @@ fn differs_said(name: &str, d: &ShareDiffers, stack: &str) -> String {
     format!("{}: {}", d.sentence(name), d.fix(name, stack))
 }
 
-/// The shared containers where this stack was told they are, for a file read again while the stack runs.
+/// The shared containers where this stack's apps have them, by block, for a file read again while the stack runs.
 #[derive(Debug)]
 pub(crate) struct AsTold(BTreeMap<String, String>);
 
@@ -174,15 +182,15 @@ impl AsTold {
     pub(crate) fn of(uses: &Uses) -> AsTold {
         let told = uses.values();
         AsTold(
-            told.map(|s| (s.ask.name.clone(), s.address.clone()))
+            told.map(|s| (s.block.clone(), s.own.address.clone()))
                 .keyed(),
         )
     }
 }
 
 impl Shares for AsTold {
-    fn join(&self, _: Who<'_>, shared: &SharedContainer) -> Answer {
-        match self.0.get(&shared.name) {
+    fn join(&self, _: Who<'_>, named: Named<'_>, _: &SharedContainer) -> Answer {
+        match self.0.get(named.block) {
             Some(address) => Answer::Ready(Joined {
                 address: address.clone(),
                 data: String::new(),
@@ -229,8 +237,10 @@ pub(crate) struct Share {
     /// The block of doze.hcl that names it.
     block: String,
     ask: ShareAsk,
-    /// What this project's apps were wired with.
-    address: String,
+    /// Where this project was told it is.
+    told: String,
+    /// What its apps were wired with: the same place.
+    own: Own,
     /// Why it was not to be had when doze.hcl was read, until it is.
     refused: Mutex<String>,
     pub(super) known: Known,
@@ -254,7 +264,7 @@ impl Outside for Share {
 
     fn endpoint(&self) -> Endpoint {
         Endpoint {
-            backend: self.address.clone(),
+            backend: self.own.address.clone(),
         }
     }
 
@@ -282,9 +292,19 @@ impl Share {
         &self.ask.project
     }
 
-    /// Where this project was told it is.
+    /// Where this project's apps reach it: at the stack's own name when it has one.
     pub(crate) fn address(&self) -> &str {
-        &self.address
+        &self.own.address
+    }
+
+    /// The host of that.
+    pub(crate) fn host(&self) -> String {
+        doze_config::split_host_port(self.address()).map_or_else(String::new, |(host, _)| host)
+    }
+
+    /// Who has the stack's own name for it, when another program does.
+    pub(crate) fn name_held(&self) -> &str {
+        &self.own.held
     }
 
     /// What this daemon says of it: which container it is and, unless it was refused, where it is and how a client
@@ -303,7 +323,13 @@ impl Share {
             group: l.group.clone(),
             ..crate::Labels::default()
         });
+        let shared_address = if refused.is_empty() && self.told != self.own.address {
+            self.told.clone()
+        } else {
+            String::new()
+        };
         InstanceView {
+            shared_address,
             state: SHARED.into(),
             shared: self.ask.name.clone(),
             last_error: refused,
@@ -318,7 +344,7 @@ impl Share {
         loop {
             changes.borrow_and_update();
             let told = self.asked(Op::ShareReady).await?;
-            if told.address != self.address {
+            if told.address != self.told {
                 // An app wired with the old one would sign in where somebody else listens by now.
                 return Err(Refused::Answered(self.moved()));
             }
@@ -352,7 +378,7 @@ impl Share {
         let stack = ask.project.name.clone();
         let answer = apart(move || hidden.join(&ask)).await;
         match answer.map_err(Refused::Answered)? {
-            ShareAnswer::Given(v) if v.address == self.address => Ok(()),
+            ShareAnswer::Given(v) if v.address == self.told => Ok(()),
             ShareAnswer::Given(_) => Err(Refused::Answered(self.moved())),
             ShareAnswer::Differs(d, _) => {
                 Err(Refused::Answered(differs_said(self.name(), &d, &stack)))
@@ -368,7 +394,7 @@ impl Share {
         let c = apart(move || hidden.there()).await;
         let c = c.map_err(Refused::Unreached)?;
         match answer_of(&c, Op::ShareJoin, self.as_it_is()).await {
-            Ok(told) => Ok(told.address == self.address),
+            Ok(told) => Ok(told.address == self.told),
             Err(e) => match Refused::of(&e) {
                 Refused::NotAUser(_) => self.joined().await.map(|()| true),
                 other => Err(other),

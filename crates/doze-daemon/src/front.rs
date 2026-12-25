@@ -2,8 +2,9 @@
 //! [`crate::names`] put it (its own address, or 127.0.0.1). A connection wakes the instance (and so what it needs),
 //! is counted as a holder while it lasts, and is spliced to wherever the engine says the instance is reached: its
 //! main listener to the engine's endpoint, another listener (a console, a schema registry) to the backend its module
-//! was granted for it. A module that takes its clients itself (`wire.accept`) is handed the connection instead, and wakes it and counts it through
-//! the host's callbacks.
+//! was granted for it, a service's web page (doze.hcl `console`) to where its program serves it. A module that takes
+//! its clients itself (`wire.accept`) is handed the connection instead, and wakes it and counts it through the host's
+//! callbacks.
 
 use crate::door::{Door, Entered};
 use crate::gate::{Gates, Pass};
@@ -228,7 +229,7 @@ impl Front {
                 endpoint = b.public.to_string();
             }
             match b.socket.as_ref().map(tokio_listener) {
-                Some(Ok(t)) => tasks.push(self.accept(&f.name, l, t)),
+                Some(Ok(t)) => tasks.push(self.accept(&f.name, To::of(f, l, b), t)),
                 Some(Err(e)) => crate::say::say(format_args!("front {}: {l}: {e}", f.name)),
                 None => {}
             }
@@ -304,7 +305,7 @@ impl Front {
         };
         let mut tasks = Vec::new();
         if let Some(l) = &tcp {
-            tasks.push(self.accept(name, MAIN, tokio_listener(l)?));
+            tasks.push(self.accept(name, To::Listener(MAIN.into()), tokio_listener(l)?));
         }
         if let Some(s) = &udp {
             match crate::front_udp::serve(&self.shared, name, MAIN, s) {
@@ -332,13 +333,8 @@ impl Front {
         Ok(())
     }
 
-    fn accept(&self, name: &str, listener: &str, l: TcpListener) -> JoinHandle<()> {
-        doze_os::task::spawn(accept(
-            self.shared.clone(),
-            name.to_owned(),
-            listener.to_owned(),
-            l,
-        ))
+    fn accept(&self, name: &str, to: To, l: TcpListener) -> JoinHandle<()> {
+        doze_os::task::spawn(accept(self.shared.clone(), name.to_owned(), to, l))
     }
 
     /// Binds and serves one more instance (added at run time). A listener just closed by a remove is let go once its
@@ -445,7 +441,58 @@ fn tokio_listener(s: &std::net::TcpListener) -> std::io::Result<TcpListener> {
     TcpListener::from_std(l)
 }
 
-async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListener) {
+/// What a listener's connections are for.
+#[derive(Debug, Clone)]
+enum To {
+    /// One of the instance's listeners, by its name.
+    Listener(String),
+    /// The web page that its program serves by itself, there.
+    Page(String),
+}
+
+impl To {
+    /// What `f`'s listener `name`, bound as `b`, is for.
+    fn of(f: &Fronted, name: &str, b: &doze_bind::BoundListener) -> To {
+        if name == doze_bind::PAGE && f.decl.page.is_some() {
+            To::Page(dial(&b.granted.backend))
+        } else {
+            To::Listener(name.to_owned())
+        }
+    }
+
+    /// Where that is for the instance `name`, awake at `main`; one nobody knows is said.
+    fn backend(
+        &self,
+        name: &str,
+        main: doze_engine::Endpoint,
+        targets: Option<&dyn Targets>,
+    ) -> Option<String> {
+        match self {
+            To::Page(at) => Some(at.clone()),
+            To::Listener(l) if l == MAIN => Some(main.backend),
+            To::Listener(l) => {
+                let at = targets.and_then(|t| t.listener(name, l));
+                if at.is_none() {
+                    crate::say::say(format_args!(
+                        "front {name}: its {l} listener has no backend"
+                    ));
+                }
+                at
+            }
+        }
+    }
+
+    /// How long what is connected to may take to open once its instance is ready. That is when the instance's port is,
+    /// which says nothing of a page beside it: whoever wakes the instance by its page would be told nobody is there.
+    fn opens_within(&self) -> std::time::Duration {
+        match self {
+            To::Listener(_) => std::time::Duration::ZERO,
+            To::Page(_) => std::time::Duration::from_secs(10),
+        }
+    }
+}
+
+async fn accept(shared: Arc<Shared>, name: String, to: To, l: TcpListener) {
     shared.taking().await;
     loop {
         match l.accept().await {
@@ -458,7 +505,7 @@ async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListe
                 doze_os::task::spawn(connection(
                     shared.clone(),
                     name.clone(),
-                    listener.clone(),
+                    to.clone(),
                     (conn, peer),
                     inside,
                 ));
@@ -474,7 +521,7 @@ async fn accept(shared: Arc<Shared>, name: String, listener: String, l: TcpListe
 async fn connection(
     shared: Arc<Shared>,
     name: String,
-    listener: String,
+    to: To,
     (conn, peer): (TcpStream, SocketAddr),
     _inside: Entered,
 ) {
@@ -482,7 +529,7 @@ async fn connection(
         return hang_up(conn).await;
     };
     let targets = shared.targets.get().cloned();
-    if listener == MAIN
+    if matches!(&to, To::Listener(l) if l == MAIN)
         && let Some(t) = &targets
         && let Some(w) = t.wire(&name).await
     {
@@ -512,18 +559,8 @@ async fn connection(
             return;
         }
     };
-    let backend = if listener == MAIN {
-        ep.backend
-    } else {
-        match targets.and_then(|t| t.listener(&name, &listener)) {
-            Some(b) => b,
-            None => {
-                crate::say::say(format_args!(
-                    "front {name}: its {listener} listener has no backend"
-                ));
-                return;
-            }
-        }
+    let Some(backend) = to.backend(&name, ep, targets.as_deref()) else {
+        return;
     };
     if !pass.good() {
         return hang_up(conn).await;
@@ -532,7 +569,7 @@ async fn connection(
     let over = tokio::select! {
         biased;
         () = pass.ended() => true,
-        carried = splice(&shared.engine, &name, &mut conn, &backend) => !carried,
+        carried = splice(&shared.engine, &name, &mut conn, &backend, to.opens_within()) => !carried,
     };
     if over {
         hang_up(conn).await;
@@ -552,12 +589,33 @@ async fn hang_up(mut conn: TcpStream) {
     let _ = tokio::time::timeout(HANG_UP, tokio::io::copy(&mut rest, &mut tokio::io::sink())).await;
 }
 
-/// Carries `conn` to `backend` until either ends; `false`: there was nobody.
-async fn splice(engine: &Engine, name: &str, conn: &mut TcpStream, backend: &str) -> bool {
-    let dialed = match backend.strip_prefix("unix:") {
-        Some(p) => doze_os::net::connect_unix(p).await,
-        None => doze_os::net::connect_tcp(backend).await,
-    };
+/// Connects to `backend`, again and again for as long as `within` while nothing listens there.
+async fn reach(
+    backend: &str,
+    within: std::time::Duration,
+) -> std::io::Result<doze_os::net::Stream> {
+    let since = std::time::Instant::now();
+    loop {
+        let dialed = match backend.strip_prefix("unix:") {
+            Some(p) => doze_os::net::connect_unix(p).await,
+            None => doze_os::net::connect_tcp(backend).await,
+        };
+        if dialed.is_ok() || since.elapsed() >= within {
+            return dialed;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+/// Carries `conn` to `backend`, which may take `within` to open, until either ends; `false`: there was nobody.
+async fn splice(
+    engine: &Engine,
+    name: &str,
+    conn: &mut TcpStream,
+    backend: &str,
+    within: std::time::Duration,
+) -> bool {
+    let dialed = reach(backend, within).await;
     let mut upstream = match dialed {
         Ok(b) => b,
         Err(err) => {

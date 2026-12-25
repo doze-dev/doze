@@ -46,7 +46,8 @@ pub fn read_port_table(path: &Path, net: Net) -> PortTable {
         let Some(ip) = e.addr().filter(|ip| net.in_pool(*ip)) else {
             continue;
         };
-        if !in_zone(host) || !alive(e) {
+        // What a second name leads to is there under the first.
+        if !in_zone(host) || !alive(e) || e.is_second() {
             continue;
         }
         let mut ports = e.ports.clone();

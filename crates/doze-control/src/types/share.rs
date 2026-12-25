@@ -78,6 +78,10 @@ pub struct ShareView {
     /// The answer to a `check` alone: it would be a port on 127.0.0.1 that is not chosen yet, so `address` is empty.
     #[serde(skip_serializing_if = "is_false")]
     pub new_port: bool,
+    /// `address` is at the container's name, and the daemon that answers knows of second names (`doze_names::also`): the
+    /// project may have a name of its own lead there. Not said by one from before them.
+    #[serde(skip_serializing_if = "is_false")]
+    pub second: bool,
     /// Which data is in it (`InstanceView::data`): another word whenever it starts empty. From `share.join` it is
     /// empty until the container was first made.
     #[serde(skip_serializing_if = "String::is_empty")]

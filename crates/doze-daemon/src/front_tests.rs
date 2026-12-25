@@ -58,7 +58,7 @@ async fn every_end(e: &Engine, backend: &str) {
                 let (mut conn, _) = front.accept().await.unwrap();
                 let (e, backend) = (e.clone(), backend.to_string());
                 splices.push(tokio::spawn(async move {
-                    splice(&e, "db", &mut conn, &backend).await;
+                    splice(&e, "db", &mut conn, &backend, Duration::ZERO).await;
                 }));
                 c.write_all(b"hi").await.unwrap();
                 let mut back = [0u8; 2];

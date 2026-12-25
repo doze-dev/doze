@@ -79,21 +79,24 @@ pub fn moved(
     now: &[doze_control::InstanceView],
 ) -> Vec<String> {
     let hidden = Hidden::of(home, exe, version);
-    let told = |name: &str| {
-        let view = now.iter().find(|v| v.shared == name)?;
-        Some(view.address.as_str()).filter(|a| !a.is_empty())
-    };
     asks(cfg)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|w| {
-            let was = told(&w.ask.name)?;
+            let was = told(now, &w.ask.name)?;
             match hidden.check(&w.ask, w.settings) {
-                Ok(ShareAnswer::Given(share)) => another(&w.ask.name, was, &share),
+                Ok(ShareAnswer::Given(share)) => another(&w.ask.name, &was, &share),
                 _ => None,
             }
         })
         .collect()
+}
+
+/// The address that a running stack was told of the shared container `name`, whatever it calls it itself.
+fn told(now: &[doze_control::InstanceView], name: &str) -> Option<String> {
+    let view = now.iter().find(|v| v.shared == name)?;
+    let at = [&view.shared_address, &view.address];
+    at.into_iter().find(|a| !a.is_empty()).cloned()
 }
 
 /// That `name` is not reached at `was` any more; `None` when it is, or when it is not known (no daemon runs it).
@@ -261,8 +264,28 @@ fn refusal(block: String, ask: &ShareAsk, answer: Result<ShareAnswer, String>) -
 
 #[cfg(test)]
 mod tests {
-    use super::another;
-    use doze_control::ShareView;
+    use super::{another, told};
+    use doze_control::{InstanceView, ShareView};
+
+    /// A stack that has a name of its own for it, one of an older doze or without a name, and one that was told nothing.
+    #[test]
+    fn a_stack_was_told_the_common_address_whatever_it_calls_the_container() {
+        let common = "db.shared.doze:5432";
+        for (address, shared_address, want) in [
+            ("db.shop.doze:5432", common, Some(common)),
+            (common, "", Some(common)),
+            ("", "", None),
+        ] {
+            let view = InstanceView {
+                shared: "db".into(),
+                address: address.into(),
+                shared_address: shared_address.into(),
+                ..InstanceView::default()
+            };
+            assert_eq!(told(&[view], "db").as_deref(), want);
+        }
+        assert_eq!(told(&[], "db"), None);
+    }
 
     #[test]
     fn an_address_that_changed_is_said_in_both_directions_and_an_unknown_one_is_not() {

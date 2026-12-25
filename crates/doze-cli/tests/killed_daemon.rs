@@ -30,9 +30,10 @@ impl Drop for Reap {
 }
 
 /// A stack with one app, `cache`, which appends its pid to `pids` at each start and, asked to stop (SIGTERM, or
-/// Linux's parent-death SIGINT), takes half a second and then appends a line to `saved`. Its `sleep` ignores the
-/// signals: a child the shell saw killed would make it write "Terminated" to its stderr, which is a pipe to the dead
-/// daemon, and that write would end the shell before its trap ran.
+/// Linux's parent-death SIGINT), takes half a second and then appends a line to `saved`. Its stderr goes nowhere: a
+/// `sleep` that is killed with the group makes the shell write "Terminated", and to the pipe a dead daemon leaves
+/// behind that write ends the shell before it has saved. Its first `sleep` ignores the signals too, so the trap runs
+/// at once.
 fn stack(sb: &fixture::Sandbox) {
     let (pids, saved) = (sb.root.join("cache.pids"), sb.root.join("cache.saved"));
     let hcl = format!(
@@ -40,7 +41,7 @@ fn stack(sb: &fixture::Sandbox) {
 home = "{home}"
 
 app "cache" {{
-  run = "trap 'sleep 0.5; echo saved >> {saved}; exit 0' TERM INT; echo $$ >> {pids}; while :; do (trap '' TERM INT; exec sleep 0.1); done"
+  run = "exec 2>/dev/null; trap 'sleep 0.5; echo saved >> {saved}; exit 0' TERM INT; echo $$ >> {pids}; while :; do (trap '' TERM INT; exec sleep 0.1); done"
 }}
 "#,
         home = sb.home().display(),
@@ -196,7 +197,8 @@ fn down_touches_nothing_while_a_daemon_holds_the_lock() {
     assert!(key.pid_file().exists(), "the pid file was cleared");
     assert!(doze_os::process::tree_alive(old), "the app was stopped");
 
-    drop(held);
+    // Said, not only closed: a program that another test starts at this moment has the file open too.
+    held.unlock().unwrap();
     let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
     assert_eq!(down.code, 0, "{}", down.stderr);
     assert!(gone_within(old, Duration::from_secs(1)));

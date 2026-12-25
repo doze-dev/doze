@@ -93,13 +93,16 @@ pub fn download_block(name: &str, kind: &str, port: u16) -> String {
     b
 }
 
-/// How an app conventionally reads a module, from the variables the module declares: the first that wants a URL,
-/// else the first that wants an address (by name). Go kept a table per engine; a module that declares no variable
-/// has no wiring line.
+/// How an app conventionally reads a module, from the variables the module declares: one that wants a URL and that
+/// its own client reads too (the AWS tools read `AWS_ENDPOINT_URL`; `AWS_ENDPOINT` is only some projects' habit), else
+/// the first that wants a URL, else the first that wants an address (by name). A module that declares no variable has
+/// no wiring line.
 pub fn wiring(d: &Declared) -> Option<(String, String)> {
     let env = &d.detect.env;
+    let url = |(_, a): &(&String, &String)| *a == "url";
     env.iter()
-        .find(|(_, a)| *a == "url")
+        .find(|e| url(e) && d.client_env.contains(e.0))
+        .or_else(|| env.iter().find(url))
         .or_else(|| env.iter().next())
         .map(|(e, a)| (e.clone(), a.clone()))
 }

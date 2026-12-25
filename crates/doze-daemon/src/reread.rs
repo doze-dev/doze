@@ -182,7 +182,7 @@ fn say_again(d: &Daemon, i: &Instance) -> Result<(), String> {
     );
     let (front, cat) = (live.front(), live.catalog());
     if let Some(share) = d.inner.uses.get(&i.name) {
-        let mut l = entry::shared_label(i, cat, share.address());
+        let mut l = entry::label_of(share, i, cat);
         crate::own_url::from_inside(&mut l, i, &stack);
         crate::write(&d.inner.labels).insert(i.name.clone(), l);
         return Ok(());

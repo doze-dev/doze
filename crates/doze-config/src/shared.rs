@@ -10,11 +10,14 @@ use crate::body::{Block, attrs_schema};
 use crate::container::words as w;
 use crate::error::{At, Error, Result, diag_error, pos_err};
 use crate::eval::{decode_bool, decode_string, eval};
-use crate::load::{Loader, Probes, Runnable};
+use crate::load::{Declared, Loader, Probes, Runnable};
 use crate::model::{Config, Instance, Kind, Spec, title};
+use crate::paths::domain_label;
 use crate::refs::referenced;
-use crate::shared_settings::{NOT_A_NAME, SharedContainer, SharedSettings, name_of, valid_name};
-use crate::shares::{Answer, Differs, Who};
+use crate::shared_settings::{
+    LONGEST, NOT_A_NAME, SharedContainer, SharedSettings, name_of, valid_name,
+};
+use crate::shares::{Answer, Differs, Named, Who};
 use doze_hcl::Value;
 use doze_hcl::decode::Attr;
 use doze_hcl::diag::Range;
@@ -176,7 +179,7 @@ impl<'a> Loader<'a, '_> {
 
     /// Reads each shared container's block, and then asks for each, unless this is the shape pass. Every other block may
     /// then read its address.
-    pub(crate) fn join_shared(&mut self, cfg: &mut Config) -> Result<()> {
+    pub(crate) fn join_shared(&mut self, cfg: &mut Config, known: &Declared) -> Result<()> {
         let mut all: Vec<(&Runnable<'a>, SharedContainer)> = Vec::new();
         for r in &self.runnables {
             let Some(name) = &r.shared else { continue };
@@ -203,14 +206,20 @@ impl<'a> Loader<'a, '_> {
                 dir: &cfg.dir,
                 names: cfg.defaults.names,
             };
+            let host = own_host(cfg, known, &r.name);
+            let named = Named {
+                block: &r.name,
+                host: &host,
+            };
             let answer = if self.shape {
                 Answer::Nobody
             } else {
-                self.opts.shares.join(who, &shared)
+                self.opts.shares.join(who, named, &shared)
             };
             let address = match answer {
                 Answer::Ready(j) => j.address,
-                Answer::Nobody => shared.address(cfg.defaults.names),
+                Answer::Nobody if host.is_empty() => shared.address(cfg.defaults.names),
+                Answer::Nobody => shared.address_at(&host),
                 Answer::Differs(d) => {
                     let fix = d.fix(&shared.name, who.stack);
                     return Err(self.not_had(r, &d.sentence(&shared.name), fix));
@@ -250,22 +259,41 @@ impl<'a> Loader<'a, '_> {
     }
 }
 
+/// The name of `block` in its stack; empty when it can have none: names are off, a part of it is no host part, the stack has
+/// the name of the shared ones' own place, or another block has the same one.
+fn own_host(cfg: &Config, known: &Declared, block: &str) -> String {
+    let (label, stack) = (domain_label(block), cfg.stack());
+    let fits = |l: &str| (1..=LONGEST).contains(&l.len());
+    let same = known.kind.keys().filter(|o| domain_label(o) == label);
+    if !cfg.defaults.names
+        || !fits(&label)
+        || !fits(&stack)
+        || stack == doze_projects::shared::NAME
+        || same.count() > 1
+    {
+        return String::new();
+    }
+    cfg.domain_for(block)
+}
+
 impl SharedContainer {
     /// Where a project reaches it, as far as doze.hcl says; empty without a port. With names off, the daemon that runs it
     /// may have had to give it another port.
     #[must_use]
     pub fn address(&self, names: bool) -> String {
-        let port = self.settings.port();
-        if port == 0 {
-            return String::new();
+        if !names {
+            return self.address_at("127.0.0.1");
         }
-        let host = if names {
-            let (shared, zone) = (doze_projects::shared::NAME, crate::paths::DOMAIN_SUFFIX);
-            format!("{}.{shared}.{zone}", self.name)
-        } else {
-            "127.0.0.1".to_owned()
-        };
-        join_host_port(&host, &port.to_string())
+        let (shared, zone) = (doze_projects::shared::NAME, crate::paths::DOMAIN_SUFFIX);
+        self.address_at(&format!("{}.{shared}.{zone}", self.name))
+    }
+
+    /// Its port at `host`; empty without one.
+    fn address_at(&self, host: &str) -> String {
+        match self.settings.port() {
+            0 => String::new(),
+            port => join_host_port(host, &port.to_string()),
+        }
     }
 }
 

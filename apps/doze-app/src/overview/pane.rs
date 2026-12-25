@@ -108,7 +108,7 @@ fn head(t: &Tokens, r: &Row, p: &Pane) -> impl IntoElement {
                 .child(name)
                 .when(!r.shared.is_empty(), |d| {
                     d.child(div().flex_1())
-                        .child(crate::shared_mark::pill(t, "pane"))
+                        .child(crate::shared_mark::pill(t, "pane", &r.shared))
                 }),
         )
         .child(

@@ -187,6 +187,55 @@ What doze cannot prevent:
 - Without the machine's resolver setup, a question for `.doze` goes to the network's own DNS server. What that answers is
   not doze's; there is no such public domain.
 
+## Its name in each stack
+
+`container "db" { shared = true }` in the stack shop is reached at `db.shop.doze:5432`, and in market
+`container "postgres"` at `postgres.market.doze:5432`. Both, and `postgres-18.shared.doze`, are names of the one address of
+the one container: nothing more listens, and nothing is passed on.
+
+| The fact | Its one owner |
+|---|---|
+| where the container is reached | the daemon that runs it, at the common name (`postgres-18.shared.doze`) |
+| that `db.shop.doze` is a name of it | the daemon of the project shop, for as long as it lives |
+
+**The project's daemon claims its own name**, and says only which name it stands for (`same_as`, `doze_names::also`). The daemon
+that runs the container could not: the name would be there after the project let go, or when the stack's own `db` comes back
+without `shared`, and a stack whose name is held does not start. **The address is never copied by the project**: every reader
+of the registry goes from the second name to the first, so a changed address, a route (ports 80 and 443), the 24 hours and
+the 10 seconds are the first name's, with nothing to keep in step. A certificate is made for the name that was asked for.
+The entry has the address and route written in it as well, for a network daemon or a front door of an older doze. Each write of the file
+takes those from the first name again, under the file's lock; no doze that knows second names believes them.
+
+| What happens | `postgres-18.shared.doze` | `db.shop.doze` |
+|---|---|---|
+| the project starts, with names on, and was told the common name | as it is | leads there; the project's apps are given it |
+| the project was told a port, or has names off | as it is | is not claimed; the apps have the port |
+| another program has `db.shop.doze` | as it is | stays that program's; the log and the status say whose, and the apps are given the common name |
+| `db` or the stack's name makes no host part (nothing left of it, or more than 63 letters), or another block of the stack has the same one (`my_db`, `my-db`) | as it is | is not claimed; the common name |
+| a stack called `shared` | as it is | there is no such stack: refused |
+| two blocks of one stack with one shared name | as it is | each has its own name, and both lead there |
+| two projects in two folders, both called shop | as it is | the first one's; the second does not start, as ever |
+| the container sleeps, is reset, or is made again | stays, at the same address | the same |
+| the container gets another address | the new one | the new one, with it |
+| its daemon ends unused | leads there for 24 hours, and nobody answers | the same, while the project runs |
+| its daemon is killed | 10 seconds, then no such name | the same |
+| its daemon is back | at the same address | the same |
+| the project goes down, is killed or deleted | as it is | gone with the project's daemon |
+| `shared` is taken out of the block | as it is | the stack's own container's at the next `doze up` |
+| the block goes, or it, the stack or the shared one is renamed | as it is | gone with that `doze up`; the new names are claimed by it |
+| names are set up or taken away while the project runs | "Its port" above | follows it; the next `doze up` starts the stack with a name or a port |
+| the project's doze is older | as it is | is not claimed; the common name |
+| the daemon that runs the container is older | as it is | is not claimed (`second` is not in its answer): it would think the address taken by a stranger, and move |
+
+A project that could not have the container when it started claims its name all the same: it leads there as soon as there
+is one. Only the project's start decides: a name that another program held then is asked for again at the next one.
+
+Looking at a name asks the registry, and wakes nothing. An app that looks one up does what it does for the common name.
+
+What this does not do: `db.shop.doze` does not go on resolving while the project is down, as a name of the stack's own
+does. A network daemon from before second names may, for up to a minute after the container's daemon was killed, go on passing
+connections to the port on 127.0.0.1 that it had.
+
 ## New data
 
 An app that is awake must not write into an empty container before its project's tasks have run. So the daemon looks at

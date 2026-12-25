@@ -162,6 +162,17 @@ fn while_dozes_own_daemon_is_away_each_reads_restarting_and_its_users_are_known(
     );
 }
 
+/// Its page has the address that every stack has, not that of the stack which was asked.
+#[test]
+fn one_known_only_from_a_stack_has_the_common_address() {
+    let mut w = World::new();
+    w.owner = None;
+    let p = w.postgres();
+    assert!(!p.known);
+    assert_eq!(p.view.address, "postgres-18.shared.doze:5432");
+    assert_eq!(p.view.shared_address, "");
+}
+
 /// Its daemon gone: a stack that uses it brings it back. With none up it has ended because nobody needs it, and the last
 /// word stands until the record is read.
 #[test]
@@ -226,13 +237,14 @@ fn the_page_says_who_uses_it_why_it_is_awake_and_how_to_connect() {
     let used: Vec<_> = p
         .used
         .iter()
-        .map(|u| (&*u.stack, &*u.folder, u.running, u.open.is_some()))
+        .map(|u| (&*u.stack, &*u.folder, &*u.at, u.open.is_some()))
         .collect();
     assert_eq!(
         used,
         [
-            ("market", "~/Code/market", true, true),
-            ("shop", "~/Code/shop", true, true),
+            // Each by the name it has for it.
+            ("market", "~/Code/market", "postgres.market.doze:5432", true),
+            ("shop", "~/Code/shop", "db.shop.doze:5432", true),
         ]
     );
     assert_eq!(p.why.title, "Why it’s awake");

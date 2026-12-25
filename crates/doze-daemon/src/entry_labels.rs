@@ -23,7 +23,7 @@ pub(super) fn labels(
         .iter()
         .map(|i| {
             let mut l = match uses.get(&i.name) {
-                Some(share) => shared_label(i, cat, share.address()),
+                Some(share) => label_of(share, i, cat),
                 None => label(i, cat, grants.get(&i.name)),
             };
             crate::own_url::from_inside(&mut l, i, &stack);
@@ -86,7 +86,11 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
         .manifest_for(&i.ty, &i.version)
         .is_some_and(|m| m.console.is_some());
     (l.kind, l.has_console) = kind_and_console(i.kind(), described);
-    l.open = crate::address::open_of(i.kind(), &l, main);
+    let page = doze_config::console::of(i).filter(|_| i.enabled);
+    l.open = match page {
+        Some(page) => crate::address::open_page(page, grant),
+        None => crate::address::open_of(i.kind(), &l, main),
+    };
     l
 }
 
@@ -96,9 +100,17 @@ fn names_of(c: &doze_config::model::Command) -> Vec<String> {
     doze_control::given::names_in(env.chain([c.run.as_str()]))
 }
 
+/// What is said of `share`, which the block `i` names.
+pub(crate) fn label_of(share: &crate::share::Share, i: &Instance, cat: &Catalog) -> Labels {
+    Labels {
+        name_held: share.name_held().to_owned(),
+        ..shared_label(i, cat, share.address())
+    }
+}
+
 /// What the config says about `i`, a container another daemon runs, for this stack that was told `address` for it: as it
 /// would be of one that this stack runs and doze listens for there.
-pub(crate) fn shared_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
+fn shared_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
     let host = doze_config::split_host_port(address).map_or_else(String::new, |(host, _)| host);
     let named = !host.is_empty() && host.parse::<std::net::IpAddr>().is_err();
     let own = i.shared().and_then(|s| s.settings.instance(&i.name).ok());
@@ -280,6 +292,11 @@ pub(crate) fn fronted_one(
             routes: !i.no_routes,
             listeners,
             default_port,
+            page: page_beside(i).map(|c| doze_bind::Page {
+                at: c.at,
+                port: c.port,
+                tls: c.tls,
+            }),
         },
         app,
         localhost: doze_config::ports::holds_own_port(i).then_some(i.port),
@@ -294,6 +311,11 @@ pub(crate) fn fronted_one(
 pub(crate) fn fronts_app(i: &Instance) -> bool {
     matches!(&i.spec, Spec::Command(c) if i.port > 0 && !c.direct)
         || matches!(&i.spec, Spec::Container(_) if i.port > 0)
+}
+
+/// The page of a service doze fronts that is not at the service's own port: what its plain name leads to.
+pub(crate) fn page_beside(i: &Instance) -> Option<doze_config::console::Console> {
+    doze_config::console::of(i).filter(|c| fronts_app(i) && c.port != i.port)
 }
 
 /// An app doze fronts whose port speaks http, so the front door routes its name: not a known database image, and

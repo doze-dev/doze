@@ -68,6 +68,11 @@ pub(super) async fn would_be(
     })
 }
 
+/// Whether `address` is at a `.doze` name.
+pub(super) fn is_name(address: &str) -> bool {
+    doze_config::split_host_port(address).is_some_and(|(host, _)| doze_names::in_zone(&host))
+}
+
 fn at_name(l: &Labels) -> String {
     doze_control::address::address(&l.domain, &l.endpoint)
 }

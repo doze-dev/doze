@@ -50,7 +50,7 @@ async fn an_app_with_a_name_says_that_it_leads_nowhere() {
         if let Some(c) = said {
             assert_eq!(
                 Some(&c.name),
-                doze_control::given::said(&label.given_names).as_ref()
+                doze_control::given::said(&label.given_names, &[]).as_ref()
             );
         }
         assert_eq!(v.given_names, label.given_names);

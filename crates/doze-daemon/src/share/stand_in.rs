@@ -19,6 +19,8 @@ pub(super) const NAME: &str = "postgres-18";
 #[derive(Debug, Default)]
 pub(super) struct State {
     pub address: String,
+    /// It knows of second names.
+    pub second: bool,
     pub data: String,
     /// No connection goes through, and `share.ready` waits, until the project was quiet for the data.
     pub shut: bool,
@@ -196,6 +198,17 @@ async fn takes_its_time(state: &Mutex<State>, op: Op) {
     }
 }
 
+fn blog_differs() -> ShareDiffers {
+    ShareDiffers {
+        projects: vec![ShareProject {
+            name: "blog".into(),
+            dir: "/code/blog".into(),
+        }],
+        settings: vec!["TZ".into()],
+        unseen: Vec::new(),
+    }
+}
+
 async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
     let settings = if ask.settings.is_null() {
         ""
@@ -233,17 +246,9 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
             return refused(fault::NOT_A_USER, "shop does not use postgres-18".into());
         }
         _ if s.differs && !settings.is_empty() => {
-            let differs = ShareDiffers {
-                projects: vec![ShareProject {
-                    name: "blog".into(),
-                    dir: "/code/blog".into(),
-                }],
-                settings: vec!["TZ".into()],
-                unseen: Vec::new(),
-            };
             return Response {
                 share: Some(ShareView {
-                    differs: Some(differs),
+                    differs: Some(blog_differs()),
                     ..ShareView::default()
                 }),
                 ..refused(fault::DIFFERS, "blog uses it with other settings".into())
@@ -255,6 +260,7 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
                 ok: true,
                 share: Some(ShareView {
                     address: s.address.clone(),
+                    second: s.second,
                     data: s.data.clone(),
                     ..ShareView::default()
                 }),

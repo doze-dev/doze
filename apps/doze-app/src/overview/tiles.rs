@@ -68,9 +68,10 @@ pub(super) fn row_switch(
     cx: &mut Context<OverviewView>,
 ) -> AnyElement {
     let n = r.name.clone();
-    // Nothing here turns it on or off for the other stacks: the mark stands where the switch would.
+    // Nothing here turns it on or off for the other stacks: the mark stands where the switch would. A list and the grid
+    // have a column that says which one it is.
     if !r.shared.is_empty() {
-        return crate::shared_mark::pill(t, &r.name).into_any_element();
+        return crate::shared_mark::pill(t, &r.name, "").into_any_element();
     }
     if turning {
         return turning_switch(t, r);
@@ -199,7 +200,11 @@ fn tile_top(
         .when(r.pinned, |d| d.child(icon("icons/pin.svg", 13., t.accent)))
         // The lock stands where the switch would (the mark by the name already says ⊘).
         .child(div().flex_1())
-        .child(row_switch(t, r, (stack, turning), cx))
+        .child(if r.shared.is_empty() {
+            row_switch(t, r, (stack, turning), cx)
+        } else {
+            crate::shared_mark::pill(t, &r.name, &r.shared).into_any_element()
+        })
 }
 
 /// The word, in its tone, and why: on two lines for a shared one in trouble, whose error stands nowhere else on the tile.

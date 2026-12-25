@@ -8,11 +8,11 @@
 $ doze status
 exit 0
 stdout:
-|       NAME   ENGINE        STATE   ENDPOINT                       CONNS   MEM   CPU   NOTE
+|       NAME   ENGINE        STATE   ENDPOINT              CONNS   MEM   CPU   NOTE
 | Apps
-|   ●   api    app           awake   127.0.0.1:8080                 -       40M   -
+|   ●   api    app           awake   127.0.0.1:8080        -       40M   -
 | Containers
-|   ●   db     postgres:18   awake   postgres-18.shared.doze:5432   3c      -     -     3 connections, all stacks
+|   ●   db     postgres:18   awake   db.market.doze:5432   3c      -     -     shared as postgres-18 · 3 connections, all stacks
 | 
 | 1 awake · 40M resident · connect to any endpoint to wake it
 json exit 0
@@ -61,20 +61,20 @@ json:
 |         "word": "awake"
 |       },
 |       {
-|         "address": "postgres-18.shared.doze:5432",
+|         "address": "db.market.doze:5432",
 |         "conns": 3,
 |         "cpuPercent": 0,
-|         "domain": "postgres-18.shared.doze",
+|         "domain": "db.market.doze",
 |         "enabled": true,
-|         "endpoint": "postgres-18.shared.doze:5432",
+|         "endpoint": "db.market.doze:5432",
 |         "engine": "containers",
 |         "group": "container",
 |         "live": {
-|           "address": "postgres-18.shared.doze:5432",
+|           "address": "db.market.doze:5432",
 |           "conns": 3,
 |           "declared": true,
-|           "domain": "postgres-18.shared.doze",
-|           "endpoint": "postgres-18.shared.doze:5432",
+|           "domain": "db.market.doze",
+|           "endpoint": "db.market.doze:5432",
 |           "engine": "containers",
 |           "holders": [
 |             {
@@ -90,16 +90,18 @@ json:
 |           "pid": 0,
 |           "run": "postgres:18",
 |           "shared": "postgres-18",
+|           "shared_address": "postgres-18.shared.doze:5432",
 |           "started_at": "2026-12-04T08:19:00Z",
 |           "state": "active",
-|           "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|           "url": "postgres://postgres@db.market.doze:5432/postgres",
 |           "version": ""
 |         },
 |         "memBytes": 0,
 |         "name": "db",
 |         "shared": "postgres-18",
+|         "sharedAddress": "postgres-18.shared.doze:5432",
 |         "state": "active",
-|         "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|         "url": "postgres://postgres@db.market.doze:5432/postgres",
 |         "word": "awake"
 |       }
 |     ]
@@ -110,7 +112,7 @@ $ doze status --graph
 exit 0
 stdout:
 | ● api app  awake  127.0.0.1:8080  40M
-| └─ ● db postgres:18  awake  postgres-18.shared.doze:5432  3c
+| └─ ● db postgres:18  awake  db.market.doze:5432  3c
 | 
 | 1 awake · 40M resident
 json exit 0
@@ -159,20 +161,20 @@ json:
 |         "word": "awake"
 |       },
 |       {
-|         "address": "postgres-18.shared.doze:5432",
+|         "address": "db.market.doze:5432",
 |         "conns": 3,
 |         "cpuPercent": 0,
-|         "domain": "postgres-18.shared.doze",
+|         "domain": "db.market.doze",
 |         "enabled": true,
-|         "endpoint": "postgres-18.shared.doze:5432",
+|         "endpoint": "db.market.doze:5432",
 |         "engine": "containers",
 |         "group": "container",
 |         "live": {
-|           "address": "postgres-18.shared.doze:5432",
+|           "address": "db.market.doze:5432",
 |           "conns": 3,
 |           "declared": true,
-|           "domain": "postgres-18.shared.doze",
-|           "endpoint": "postgres-18.shared.doze:5432",
+|           "domain": "db.market.doze",
+|           "endpoint": "db.market.doze:5432",
 |           "engine": "containers",
 |           "holders": [
 |             {
@@ -188,16 +190,18 @@ json:
 |           "pid": 0,
 |           "run": "postgres:18",
 |           "shared": "postgres-18",
+|           "shared_address": "postgres-18.shared.doze:5432",
 |           "started_at": "2026-12-04T08:19:00Z",
 |           "state": "active",
-|           "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|           "url": "postgres://postgres@db.market.doze:5432/postgres",
 |           "version": ""
 |         },
 |         "memBytes": 0,
 |         "name": "db",
 |         "shared": "postgres-18",
+|         "sharedAddress": "postgres-18.shared.doze:5432",
 |         "state": "active",
-|         "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|         "url": "postgres://postgres@db.market.doze:5432/postgres",
 |         "word": "awake"
 |       }
 |     ]
@@ -209,6 +213,7 @@ exit 0
 stdout:
 | db is awake
 |   3 connections, all stacks
+|   shared as postgres-18, one container for every project that uses it: postgres-18.shared.doze:5432
 |   no restarts
 |   the journal has nothing about it yet
 json exit 0
@@ -221,11 +226,11 @@ json:
 |     "because": "3 connections, all stacks",
 |     "events": [],
 |     "live": {
-|       "address": "postgres-18.shared.doze:5432",
+|       "address": "db.market.doze:5432",
 |       "conns": 3,
 |       "declared": true,
-|       "domain": "postgres-18.shared.doze",
-|       "endpoint": "postgres-18.shared.doze:5432",
+|       "domain": "db.market.doze",
+|       "endpoint": "db.market.doze:5432",
 |       "engine": "containers",
 |       "holders": [
 |         {
@@ -241,9 +246,10 @@ json:
 |       "pid": 0,
 |       "run": "postgres:18",
 |       "shared": "postgres-18",
+|       "shared_address": "postgres-18.shared.doze:5432",
 |       "started_at": "2026-12-04T08:19:00Z",
 |       "state": "active",
-|       "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|       "url": "postgres://postgres@db.market.doze:5432/postgres",
 |       "version": ""
 |     },
 |     "name": "db",

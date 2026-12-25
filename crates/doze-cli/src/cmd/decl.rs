@@ -62,6 +62,10 @@ fn declared(src: &Source, m: &fetch::Module) -> Declared {
         category: meta.category.clone(),
         detect: meta.detect.clone().unwrap_or_default(),
         about: meta.tagline.clone(),
+        client_env: meta
+            .client
+            .map(|c| c.env.into_keys().collect())
+            .unwrap_or_default(),
     }
 }
 

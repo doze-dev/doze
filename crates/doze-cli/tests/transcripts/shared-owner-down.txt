@@ -6,11 +6,11 @@
 $ doze status
 exit 0
 stdout:
-|       NAME   ENGINE        STATE        ENDPOINT                       CONNS   MEM   CPU   NOTE
+|       NAME   ENGINE        STATE        ENDPOINT              CONNS   MEM   CPU   NOTE
 | Apps
-|   ●   api    app           awake        127.0.0.1:8080                 -       40M   -
+|   ●   api    app           awake        127.0.0.1:8080        -       40M   -
 | Containers
-|   ◌   db     postgres:18   restarting   postgres-18.shared.doze:5432   -       -     -     doze is bringing it back
+|   ◌   db     postgres:18   restarting   db.market.doze:5432   -       -     -     shared as postgres-18 · doze is bringing it back
 | 
 | 1 awake · 40M resident · connect to any endpoint to wake it
 json exit 0
@@ -59,20 +59,20 @@ json:
 |         "word": "awake"
 |       },
 |       {
-|         "address": "postgres-18.shared.doze:5432",
+|         "address": "db.market.doze:5432",
 |         "conns": 0,
 |         "cpuPercent": 0,
-|         "domain": "postgres-18.shared.doze",
+|         "domain": "db.market.doze",
 |         "enabled": true,
-|         "endpoint": "postgres-18.shared.doze:5432",
+|         "endpoint": "db.market.doze:5432",
 |         "engine": "containers",
 |         "group": "container",
 |         "live": {
-|           "address": "postgres-18.shared.doze:5432",
+|           "address": "db.market.doze:5432",
 |           "conns": 0,
 |           "declared": true,
-|           "domain": "postgres-18.shared.doze",
-|           "endpoint": "postgres-18.shared.doze:5432",
+|           "domain": "db.market.doze",
+|           "endpoint": "db.market.doze:5432",
 |           "engine": "containers",
 |           "idle_since": "0001-01-01T00:00:00Z",
 |           "kind": "container",
@@ -81,16 +81,18 @@ json:
 |           "pid": 0,
 |           "run": "postgres:18",
 |           "shared": "postgres-18",
+|           "shared_address": "postgres-18.shared.doze:5432",
 |           "started_at": "0001-01-01T00:00:00Z",
 |           "state": "shared",
-|           "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|           "url": "postgres://postgres@db.market.doze:5432/postgres",
 |           "version": ""
 |         },
 |         "memBytes": 0,
 |         "name": "db",
 |         "shared": "postgres-18",
+|         "sharedAddress": "postgres-18.shared.doze:5432",
 |         "state": "shared",
-|         "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|         "url": "postgres://postgres@db.market.doze:5432/postgres",
 |         "word": "restarting"
 |       }
 |     ]
@@ -102,6 +104,7 @@ exit 0
 stdout:
 | db is restarting
 |   doze is bringing it back
+|   shared as postgres-18, one container for every project that uses it: postgres-18.shared.doze:5432
 |   no restarts
 |   the journal has nothing about it yet
 json exit 0
@@ -114,11 +117,11 @@ json:
 |     "because": "doze is bringing it back",
 |     "events": [],
 |     "live": {
-|       "address": "postgres-18.shared.doze:5432",
+|       "address": "db.market.doze:5432",
 |       "conns": 0,
 |       "declared": true,
-|       "domain": "postgres-18.shared.doze",
-|       "endpoint": "postgres-18.shared.doze:5432",
+|       "domain": "db.market.doze",
+|       "endpoint": "db.market.doze:5432",
 |       "engine": "containers",
 |       "idle_since": "0001-01-01T00:00:00Z",
 |       "kind": "container",
@@ -127,9 +130,10 @@ json:
 |       "pid": 0,
 |       "run": "postgres:18",
 |       "shared": "postgres-18",
+|       "shared_address": "postgres-18.shared.doze:5432",
 |       "started_at": "0001-01-01T00:00:00Z",
 |       "state": "shared",
-|       "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres",
+|       "url": "postgres://postgres@db.market.doze:5432/postgres",
 |       "version": ""
 |     },
 |     "name": "db",

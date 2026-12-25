@@ -1,4 +1,4 @@
-# Where a shared container is, for an app and for a person: its own address, never this stack's.
+# Where a shared container is, for an app and for a person: at the name this stack has for it.
 @ project bare
 @ daemon shared-user
 @ shared shared-owner
@@ -7,7 +7,7 @@
 $ doze url db
 exit 0
 stdout:
-| postgres://postgres@postgres-18.shared.doze:5432/postgres
+| postgres://postgres@db.market.doze:5432/postgres
 json exit 0
 json:
 | {
@@ -16,6 +16,6 @@ json:
 |   "ok": true,
 |   "data": {
 |     "name": "db",
-|     "url": "postgres://postgres@postgres-18.shared.doze:5432/postgres"
+|     "url": "postgres://postgres@db.market.doze:5432/postgres"
 |   }
 | }

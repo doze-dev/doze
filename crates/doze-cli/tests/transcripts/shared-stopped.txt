@@ -10,7 +10,7 @@ stdout:
 | 
 |       NAME   ENGINE        STATE    ENDPOINT   CONNS   MEM   CPU   NOTE
 | Containers
-|   ·   db     postgres:18   asleep   -          -       -     -
+|   ·   db     postgres:18   asleep   -          -       -     -     shared as postgres-18
 json exit 0
 json:
 | {

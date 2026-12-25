@@ -26,6 +26,7 @@ compile_error!(
     "doze-names: feature `fake-store` is for tests only and must never be in a release build"
 );
 
+pub mod also;
 #[cfg(feature = "serve")]
 pub mod ca;
 #[cfg(feature = "serve")]

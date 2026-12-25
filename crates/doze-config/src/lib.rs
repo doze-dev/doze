@@ -15,6 +15,7 @@
 mod attrs;
 mod body;
 pub mod command;
+pub mod console;
 pub mod container;
 pub mod container_vm;
 mod cycles;
@@ -75,7 +76,7 @@ pub use load::{Options, load, load_shape, parse};
 pub use model::{Config, Instance, Kind, Ref, Spec};
 pub use modules::{ModuleInfo, Modules, NoModules};
 pub use shared_settings::{SharedContainer, SharedSettings};
-pub use shares::{Answer, Differs, Joined, NoShares, Shares, Who};
+pub use shares::{Answer, Differs, Joined, Named, NoShares, Shares, Who};
 pub use shown::Shown;
 pub use stack::{Wiring, ca_env, to_stack};
 pub use unseen::Unseen;

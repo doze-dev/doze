@@ -82,6 +82,8 @@ pub struct User {
     pub running: bool,
     /// It does not run, and its folder has no doze.hcl now: a person can let go of it.
     pub unwritten: bool,
+    /// Where that stack reaches it by names of its own, one for each block, while it runs.
+    pub at: Vec<String>,
 }
 
 /// One shared container.
@@ -129,12 +131,19 @@ impl Shared {
                 let folder = (seen.folder)(&u.dir);
                 let st = seen.stacks.iter().find(|s| s.dir == u.dir);
                 let running = st.is_some_and(|s| s.running);
+                let own = |v: &&InstanceView| v.shared == *name && !v.shared_address.is_empty();
+                let blocks = st
+                    .filter(|_| running)
+                    .into_iter()
+                    .flat_map(|s| s.instances.iter());
+                let at = blocks.filter(own).map(|v| v.address.clone()).collect();
                 (folder != Folder::Gone).then(|| User {
                     stack: u.name.clone(),
                     dir: u.dir.clone(),
                     key: st.map(|s| s.key.clone()),
                     running,
                     unwritten: folder == Folder::NoFile && !running,
+                    at,
                 })
             })
             .collect();
@@ -219,6 +228,12 @@ pub fn all(seen: Seen<'_>) -> Vec<Shared> {
                 state: SHARED_MARK.to_owned(),
                 // The stack's own URL is its own.
                 url: String::new(),
+                // So is its own name for it.
+                address: match v.shared_address.as_str() {
+                    "" => v.address.clone(),
+                    common => common.to_owned(),
+                },
+                shared_address: String::new(),
                 ..v.clone()
             };
             match out.iter_mut().find(|s| s.name == v.shared) {

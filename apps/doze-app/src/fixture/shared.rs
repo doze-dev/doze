@@ -179,11 +179,11 @@ pub(super) fn start(
 
 /// What the daemon says of an app that began with names that lead nowhere now.
 fn names_gone(s: &mut Script) {
-    let given = ["postgres-18.shared.doze".to_owned()];
+    let given = ["db.shop.doze".to_owned()];
     for v in s.status.instances.iter_mut().filter(|v| v.name == "api") {
         v.checks = vec![doze_control::CheckView {
             id: doze_control::given::NAMES_OFF.to_owned(),
-            name: doze_control::given::said(&given).unwrap_or_default(),
+            name: doze_control::given::said(&given, &given).unwrap_or_default(),
             status: "warn".to_owned(),
             ..doze_control::CheckView::default()
         }];

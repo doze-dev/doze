@@ -28,7 +28,8 @@ pub(crate) fn listed(
     rows.into_iter()
         .map(|(h, e)| {
             let route = e.target.rsplit_once(':').map(|(_, p)| p);
-            let ports = e
+            let first = snapshot.get(&e.same_as).unwrap_or(e);
+            let ports = first
                 .ports
                 .keys()
                 .filter(|p| Some(p.as_str()) != route && !matches!(p.as_str(), "80" | "443"))
@@ -152,6 +153,20 @@ mod tests {
         );
         assert_eq!(names(listed(&s, "market.doze")), ["postgres.market.doze"]);
         assert_eq!(names(listed(&s, "nothing.doze")).len(), 3);
+    }
+
+    /// A stack's own name for a shared container: the ports are those of the name it stands for.
+    #[test]
+    fn a_second_name_is_listed_with_the_ports_of_the_first() {
+        let mut s = snapshot();
+        let second = Entry {
+            same_as: "db.containers.doze".into(),
+            ..entry("doze", "1.2.3.4:6", &["80", "443"])
+        };
+        s.insert("db.shop.doze".into(), second);
+        let rows = listed(&s, "shop.doze");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.first().unwrap().2, ["5432"]);
     }
 
     #[test]

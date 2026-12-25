@@ -36,7 +36,8 @@ fn it_checks_and_is_listed_with_its_image() {
     for word in ["Containers", "db", "postgres:18"] {
         assert!(status.stdout.contains(word), "{word}: {}", status.stdout);
     }
-    // It has no address in this stack.
+    assert!(status.stdout.contains("shared as postgres-18"));
+    // With names off it is not known which port it is given.
     assert!(!status.stdout.contains(":5432"), "{}", status.stdout);
 }
 

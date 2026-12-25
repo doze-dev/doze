@@ -64,6 +64,9 @@ pub struct Entry {
     /// field walks up to it as to any name.
     #[serde(default, skip_serializing_if = "is_false")]
     pub exact: bool,
+    /// This is a second name of that one ([`crate::also`]): its address and route are the other's, and go where they go.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub same_as: String,
     /// Fields this build does not know, written by a newer program of the same format, kept and written back. Go
     /// dropped them on every rewrite; that is how an older doze-aws once erased `ports` and every connection to the
     /// name was refused (`heal` in Go exists to repair it).
@@ -205,7 +208,10 @@ impl Registry {
             }
             e.kept_at(now)
         });
+        // Before too: `f` may only read.
+        crate::also::follow(&mut m);
         let out = f(&mut m)?;
+        crate::also::follow(&mut m);
         // The stamp carries this pid so an older build, which prunes every entry whose process is gone, keeps it
         // while a writer that understands it runs.
         let stamp = Entry {
@@ -259,7 +265,12 @@ impl Registry {
             return None;
         }
         let now = now_secs();
-        m.values().all(|e| e.kept_at(now)).then_some(m)
+        if !m.values().all(|e| e.kept_at(now)) {
+            return None;
+        }
+        // An older program may have written it, which leaves a second name where it was.
+        crate::also::follow(&mut m);
+        Some(m)
     }
 
     /// The address a host resolves to on this machine, or `None`. Answers for every peer's names, not only this
@@ -324,7 +335,11 @@ impl Registry {
 
 /// Whether `e` is a name of the zone with an address of its own ([`Registry::park`] says why no other is kept).
 fn parkable(net: Net, host: &str, e: &Entry) -> bool {
-    e.addr().is_some_and(|ip| net.in_pool(ip)) && in_zone(host) && !host.starts_with('_')
+    // A second name is its holder's word alone: the address is not its own.
+    e.addr().is_some_and(|ip| net.in_pool(ip))
+        && in_zone(host)
+        && !host.starts_with('_')
+        && !e.is_second()
 }
 
 /// The entry owning a name in the zone and the registered name it was found under: [`Registry::lookup`]'s walk.
