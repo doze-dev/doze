@@ -372,3 +372,14 @@ fn on_a_shared_address_a_routed_listener_whose_port_is_taken_is_reached_by_name(
     let p = plan("shop", &[k], Addressing::Shared).unwrap();
     assert!(bind(&p, &reg, &sock).is_err());
 }
+
+/// What serves 443 speaks TLS, and the front door is told so.
+#[test]
+fn the_front_door_speaks_tls_to_what_serves_443() {
+    let p = plan("shop", &[aws("aws")], Addressing::Own).unwrap();
+    let mut l = p.instances[0].listeners[0].clone();
+    let at = "127.0.0.9:40123".parse().unwrap();
+    assert_eq!(target(&l, at), "127.0.0.9:40123");
+    l.port = 443;
+    assert_eq!(target(&l, at), "https+insecure://127.0.0.9:40123");
+}

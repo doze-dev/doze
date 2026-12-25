@@ -92,8 +92,32 @@ fn other(e: &doze_bind::Error, reg: &Registry) -> BindError {
             let at = doors.iter().flatten().map(|h| h.target.as_str());
             BindError::Busy(front_door_has(e, at).unwrap_or_else(|| e.to_string()))
         }
+        doze_names::Error::Io(io) if io.kind() == std::io::ErrorKind::PermissionDenied => {
+            BindError::Other(not_allowed(e).unwrap_or_else(|| e.to_string()))
+        }
         _ => BindError::Other(e.to_string()),
     }
+}
+
+/// Why `e` could not listen, when its port is one of those that a system keeps from its users, and what does it.
+fn not_allowed(e: &doze_bind::Error) -> Option<String> {
+    let (host, port) = e.at.as_deref()?.rsplit_once(':')?;
+    port.parse::<u16>().ok().filter(|p| *p < 1024)?;
+    let set_up = match host.ends_with(".doze") {
+        true => "Set this machine up for doze's names (doze doctor --fix), or give it",
+        false => "Give it",
+    };
+    Some(format!(
+        "{} cannot listen on {host}:{port}: this machine keeps the ports below 1024 from its users. {set_up} another port \
+         (host_port = {} in a container)",
+        e.instance,
+        other_port(port)
+    ))
+}
+
+/// The port that a web server gets instead of `port`.
+fn other_port(port: &str) -> &'static str {
+    if port == "443" { "8443" } else { "8080" }
 }
 
 /// Why `e` could not listen, when a front door (each of `doors`: where one listens) has the port at every address, its
@@ -106,11 +130,11 @@ fn front_door_has<'a>(
     if !doors.any(|at| at.rsplit_once(':').is_some_and(|(_, p)| p == port)) {
         return None;
     }
-    let other = if port == "443" { "8443" } else { "8080" };
+    let other = other_port(port);
     Some(format!(
-        "{} cannot listen on {host}:{port}: doze's own front door has port {port}, and answers every .doze name there. \
-         A web server needs no port of its own for that: give it another (host_port = {other} in a container), and it is \
-         reached at http://{host}, and at {host}:{other}",
+        "{} cannot listen on {host}:{port}: doze's own front door has port {port}, and only a web server with a .doze \
+         name is reached through it. Give it another port (host_port = {other} in a container), and it is reached at \
+         {host}:{other}",
         e.instance
     ))
 }
@@ -135,12 +159,6 @@ impl Zone {
         doze_config::validate::stack_name(cfg).map_err(|e| e.to_string())?;
         if !cfg.defaults.names {
             return Ok(Zone::new(reg, Addressing::Off, stack, home, project, None));
-        }
-        if doze_names::pool::reserved_stack(&stack) {
-            return Err(format!(
-                "a stack cannot be called {stack:?}: {stack}.doze is the machine-wide name of a standalone tool or \
-                 the containers engine's, and this stack's services would sit under it — set another `stack = \"…\"`"
-            ));
         }
         let lease = reg.claim_stack(&stack, &project).map_err(|e| match e {
             doze_names::Error::StackTaken { dir, pid, .. } => format!(
@@ -356,12 +374,17 @@ impl Zone {
                     crate::say::say(format_args!(
                         "front door: http://{} → {} ({l})",
                         b.granted.hosts.join(", http://"),
-                        b.public
+                        b.target
                     ));
                 }
             }
         }
         Ok(bound)
+    }
+
+    /// Whether `port` of 127.0.0.1 is the front door's, as at every other address.
+    pub(crate) fn front_door_takes(&self, port: u16) -> bool {
+        self.addressing.named() && self.reg.front_door_takes(port)
     }
 
     /// Twins an app's own domains onto its name (`dev.acme.com` resolves where the app's name does and the front
@@ -377,8 +400,6 @@ impl Zone {
         else {
             return out;
         };
-        // Where its name's route goes (`doze_bind::bind`): the public address, which the network daemon translates.
-        let target = main.public.to_string();
         for d in &f.domains {
             let twin = match lease.twin(&Name::domain(d)) {
                 Ok(t) => t,
@@ -393,7 +414,7 @@ impl Zone {
                     continue;
                 }
             };
-            if let Err(e) = twin.route(&target) {
+            if let Err(e) = twin.route(&main.target) {
                 crate::say::say(format_args!("domains: {d}: {e}"));
             }
             if !f.cert.is_empty()

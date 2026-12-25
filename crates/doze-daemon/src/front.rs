@@ -226,6 +226,8 @@ impl Front {
             .get(MAIN)
             .map(|m| m.public)
             .filter(|a| a.ip() == std::net::IpAddr::from(doze_bind::LOOPBACK))
+            // There the front door answers, by name.
+            .filter(|a| !self.zone.front_door_takes(a.port()))
             .map_or_else(String::new, |a| a.to_string());
         if f.app
             && let Some(port) = f.localhost
@@ -268,6 +270,9 @@ impl Front {
         local: SocketAddr,
     ) -> std::io::Result<Vec<JoinHandle<()>>> {
         let tcp = match carries.tcp() {
+            true if self.zone.front_door_takes(local.port()) => {
+                return Err(std::io::ErrorKind::AddrInUse.into());
+            }
             true => Some(std::net::TcpListener::bind(local)?),
             false => None,
         };
