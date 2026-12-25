@@ -94,8 +94,6 @@ pub enum Cmd {
     Restart(SomeNames),
     /// Delete services' data; each starts fresh on its next wake
     Reset(SomeNames),
-    /// Move a module's data to the major version doze.hcl now declares
-    Migrate(OneName),
     /// Run a task now, or list the tasks and how they last ran
     #[command(after_help = examples::TASK)]
     Task(Task),

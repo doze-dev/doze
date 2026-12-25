@@ -2,7 +2,7 @@
 # checked with the command that keeps its documentation, and lint still exits 0 (it never fetches anything). `--modules`
 # runs the modules instead, where modules run (the stack's daemon, or `doze __daemon --lint`); the fixture host has no
 # doze program to run it with, so every module block is not checked and lint exits 11 (rule 3: never a tick for work not
-# done, F4). That pass itself: doze-module tests/cli_migrate_lint.rs. With documentation: lint-modules.txt.
+# done, F4). That pass itself: doze-module tests/cli_lint.rs. With documentation: lint-modules.txt.
 @ project shop
 
 $ doze lint

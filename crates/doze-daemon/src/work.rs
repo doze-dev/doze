@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 /// What is done to an instance by whoever holds its name.
 #[derive(Debug, Clone, Copy)]
 struct Work {
-    /// As the refusal of the next one says it: "migrated".
+    /// As the refusal of the next one says it: "reset".
     doing: &'static str,
     /// The instance is on, and out of the run while the work lasts ([`Claim::keeps_off`]).
     keeps_off: bool,
@@ -50,15 +50,15 @@ impl KeptOff {
     }
 }
 
-/// An add, remove or migrate holding one instance name; dropping it lets the next one in.
+/// An add, change, reset or remove holding one instance name; dropping it lets the next one in.
 pub(crate) struct Claim {
     d: Daemon,
     name: String,
 }
 
 impl Daemon {
-    /// Holds `name` for an add, remove, reset or migrate; `doing` is what holds it, as the refusal of the next one
-    /// says it ("migrated"). `Err` says what is changing it now.
+    /// Holds `name` for an add, change, reset or remove; `doing` is what holds it, as the refusal of the next one
+    /// says it ("reset"). `Err` says what is changing it now.
     pub(crate) fn claim(&self, name: &str, doing: &'static str) -> Result<Claim, String> {
         let mut all = lock(&self.inner.works.0);
         if let Some(now) = all.get(name) {

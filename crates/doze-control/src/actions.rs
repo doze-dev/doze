@@ -265,12 +265,6 @@ pub const ALL: &[Action] = &[
         NoArg,
         Local,
     ),
-    row(
-        "migrate",
-        "move a module instance's data to the major doze.hcl now declares",
-        Required,
-        Local,
-    ),
     row("init", "scaffold a doze.hcl", NoArg, Local),
     row(
         "doctor",

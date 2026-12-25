@@ -125,6 +125,10 @@ async fn a_connection_to_a_module_that_leaves_its_clients_to_the_front_starts_no
         "reading the manifest started the module process"
     );
 
+    // The protocol's `migrate` still reaches a module, though doze itself asks for none.
+    let no = e.migrate(&d.engine().ctx_for("e")).await.unwrap_err();
+    assert!(no.contains("already on echo 2"), "{no}");
+
     front.close();
     d.engine().shutdown().await;
     cat.pool().stop_all().await;

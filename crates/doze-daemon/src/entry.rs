@@ -295,7 +295,7 @@ fn bound_labels(l: &mut Labels, b: Option<&doze_bind::BoundInstance>, zone: &Zon
     }
 }
 
-/// How long a daemon asked to stop waits for a reset, a migrate, an add or a remove that is under way. `doze down`
+/// How long a daemon asked to stop waits for a reset, an add or a remove that is under way. `doze down`
 /// waits this much longer for the daemon (its `STOP_WAIT`).
 const WORK_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 

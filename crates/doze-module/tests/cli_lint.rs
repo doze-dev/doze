@@ -1,6 +1,5 @@
-//! `doze migrate` and `doze lint` end to end with the echo module: the CLI (in this process) against the stack's
-//! daemon (in this process too, the echo module's builds found by the test finder). migrate is the module's own move,
-//! asked through the daemon's `migrate` call and said as the module said it; lint's module pass is the daemon's `lint`
+//! `doze lint` end to end with the echo module: the CLI (in this process) against the stack's
+//! daemon (in this process too, the echo module's builds found by the test finder). Lint's module pass is the daemon's `lint`
 //! op on doze.hcl as it is on disk, so a block the module refuses is exit 5 in the module's words. Nothing in the CLI
 //! names the module.
 #![cfg(unix)]
@@ -60,8 +59,8 @@ fn doze(dir: &Path, home: &Path, args: &[&str]) -> (u8, String, String) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn migrate_and_lint_go_through_the_stacks_daemon_to_the_module() {
-    let (dir, _port) = project("climig");
+async fn lint_goes_through_the_stacks_daemon_to_the_module() {
+    let (dir, _port) = project("clilint");
     // A short home: the control socket's path must fit a Unix socket's.
     let home = PathBuf::from(format!("/tmp/dzm-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
@@ -74,37 +73,6 @@ async fn migrate_and_lint_go_through_the_stacks_daemon_to_the_module() {
         let (dir, home) = (dir.clone(), home.clone());
         tokio::task::spawn_blocking(move || doze(&dir, &home, args))
     };
-
-    // The module's own refusal, in its words.
-    let (code, _, err) = run(&["migrate", "e"]).await.unwrap();
-    assert_eq!(code, 1, "{err}");
-    assert!(
-        err.contains("e has no data yet: there is nothing to move"),
-        "{err}"
-    );
-    // A task is not a module: said from doze.hcl, nothing asked.
-    let (code, _, err) = run(&["migrate", "show"]).await.unwrap();
-    assert_eq!(code, 1, "{err}");
-    assert!(
-        err.contains("show is a task; doze migrate moves a module's data"),
-        "{err}"
-    );
-
-    // Data on the old major: the module moves it, and what it said is printed.
-    d.engine()
-        .wake("e", doze_engine::Cause::Command)
-        .await
-        .unwrap();
-    let marker = d.engine().stack().cluster_dir("e").join("ECHO_VERSION");
-    std::fs::write(&marker, "1").unwrap();
-    let (code, out, err) = run(&["migrate", "e"]).await.unwrap();
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(err.contains("→ e migrating…"), "{err}");
-    assert_eq!(
-        out,
-        "✓ e migrated\n  e is on echo 2 now (its echo 2.4.1 data was read)\n"
-    );
-    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "2");
 
     // lint --modules: the module pass through the daemon passes the file as it is.
     let (code, out, err) = run(&["lint", "--modules"]).await.unwrap();

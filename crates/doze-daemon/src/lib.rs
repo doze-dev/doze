@@ -267,7 +267,7 @@ pub(crate) struct Inner {
     pub(crate) modules: RwLock<entry::Modules>,
     /// What adds an instance at run time (`None`: this daemon cannot).
     pub(crate) live: Option<live::Live>,
-    /// Instances an add, remove or migrate is changing now: one at a time per name.
+    /// Instances an add, change, reset or remove is changing now: one at a time per name.
     pub(crate) works: work::Works,
     /// The instances a reset of this run left half done, each with whether it was turned off before.
     pub(crate) before_reset: Mutex<BTreeMap<String, bool>>,

@@ -166,54 +166,6 @@ async fn a_block_that_cannot_be_added_says_why_and_leaves_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn migrate_is_the_module_s_own_with_the_instance_stopped() {
-    let (dir, _port) = project("migrate");
-    let Some((d, s, sock, front)) = serve(&dir).await else {
-        return;
-    };
-    let r = ask(&sock, r#"{"id":1,"op":"migrate","db":"show"}"#.into()).await;
-    assert_eq!(
-        r["error"],
-        "show is process; its module has no migration (it keeps its data across versions, or has no such step)",
-        "{r}"
-    );
-    let r = ask(&sock, r#"{"id":2,"op":"migrate","db":"e"}"#.into()).await;
-    assert_eq!(
-        r["error"], "e has no data yet: there is nothing to move",
-        "{r}"
-    );
-    d.engine()
-        .wake("e", doze_engine::Cause::Command)
-        .await
-        .unwrap();
-    let r = ask(&sock, r#"{"id":3,"op":"migrate","db":"e"}"#.into()).await;
-    assert_eq!(r["error"], "e is already on echo 2; nothing to move", "{r}");
-    let marker = d.engine().stack().cluster_dir("e").join("ECHO_VERSION");
-    std::fs::write(&marker, "1").unwrap();
-    d.engine()
-        .wake("e", doze_engine::Cause::Command)
-        .await
-        .unwrap();
-    let r = ask(&sock, r#"{"id":4,"op":"migrate","db":"e"}"#.into()).await;
-    assert_eq!(
-        r["result"], "e is on echo 2 now (its echo 2.4.1 data was read)",
-        "the module fetched during its migrate: {r}"
-    );
-    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "2");
-    let e = d.engine().get("e").unwrap();
-    assert!(
-        !e.state.running() && !e.off,
-        "stopped for it, and wakes again: {e:?}"
-    );
-    let calls = std::fs::read_to_string(dir.join("calls")).unwrap_or_default();
-    assert!(calls.lines().any(|l| l == "migrate"), "{calls}");
-    s.stop();
-    front.close();
-    d.engine().shutdown().await;
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn lint_loads_the_file_on_disk_through_the_modules() {
     let (dir, _port) = project("lint");
     let Some((d, s, sock, front)) = serve(&dir).await else {

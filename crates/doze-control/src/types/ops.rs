@@ -63,9 +63,6 @@ names! {
         /// Rust daemon, additive: what `apply` would change, changing nothing (`Response::changes`). A Go daemon
         /// answers "unknown op", so a client never applies by mistake when it asked for a plan.
         Plan = "plan",
-        /// Rust daemon, additive: a module instance's data moved to the version its block now declares, by its module
-        /// (`Response::result` says what it did). The instance is stopped first and woken by nothing meanwhile.
-        Migrate = "migrate",
         /// Rust daemon, additive: what `reset` of an instance would delete and leave, deleting nothing
         /// (`Response::reset`). An older daemon answers "unknown op", and its `reset` leaves a container's volumes.
         ResetPlan = "resetplan",

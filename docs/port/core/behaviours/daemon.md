@@ -186,10 +186,10 @@ Differences: an instance's engine word in "has no data actions" is the config's 
 |---|---|---|---|
 | `add` | the block parsed alone (`config.Parse`), its engine looked up, a listener and a name, a supervised process booted; references to other instances refused with "pass the literal value instead" | the same through doze-config's `parse` and the catalog (`live.rs`): the engine's service (`Engine::add`: name new, needs declared, no cycle, checked as at build), labels, a front for what doze fronts; an app without a port or a supervised module starts at once, and a refused start or a port someone holds takes the add back. Answers the new instance's view | `doze-engine tests/live.rs`, `doze-module tests/daemon_live.rs`, the real `__daemon` in `doze-cli tests/daemon.rs` |
 | `remove` | stops it, closes its listener and name, drops it from the config; `wipe` deletes its data, logs and sockets; a need on it was left dangling | the same; refused while another instance needs it ("is needed by \"api\"; remove it first"); it is taken out of the run before it is stopped, so nothing wakes it meanwhile, then the machine forgets it. Its data stays: `wipe` is refused with the way to do it, a `reset` first, which alone deletes data (a shared container's `remove` with `wipe` is a reset and then the deletion) | the same |
-| `migrate` (additive op) | the CLI's own postgres dump and restore, stack down | protocol call `migrate` (method 25, capability `MIGRATE`), the instance's module does its own move; `fetch.*` callbacks are allowed during it (a callback's scope is now a list: `resolve` or `migrate`) so a module fetches the old major. The daemon takes the instance out of the run, asks, puts it back; `Response.result` is what the module said. A module without the capability: "db is valkey; its module has no migration (…)" | `daemon_live.rs migrate_is_the_module_s_own_with_the_instance_stopped` (echo) |
+| `migrate` | the CLI's own postgres dump and restore, stack down | none since 2026-12-25: no module of doze's moves data between versions, so the op and the command went with the engine modules. The protocol keeps the call (docs/port/modules/protocol.md) | – |
 | `lint` (additive op) | the CLI loaded doze.hcl with its modules | the stack's doze.hcl, as on disk now, loaded through the daemon's catalog; `ok` with warnings in `lines`, `unchecked` for types the registry could not be reached for; the load's error otherwise; another stack's file is refused | `daemon_live.rs lint_loads_the_file_on_disk_through_the_modules` |
 
-Open for other tracks: the postgres module (core-m1) answers `migrate` with Go's dump, set-aside and restore (`cmd/doze/migrate.go`, through `cx.fetch()` for both majors); the CLI (core-c2c) sends `migrate` and `lint` and prints their answers.
+The CLI (core-c2c) sends `lint` and prints its answer.
 
 Tests added for the audit's untested paths: the endpoint taken from the grant (the echo with `settings.ready = "log"` has no check naming its address), `run()`'s wiring (add/remove and a second daemon on the real binary), the module idle fix (`doze-module tests/host.rs a_module_is_not_idle_while_a_call_is_in_flight`), the pin writer's lock (`catalog::tests::pins_recorded_at_once_are_all_kept`).
 
@@ -237,8 +237,7 @@ Not shown: a module console tab (neither registry build, postgres or valkey 0.9.
 ### From C2c (session 11): what the CLI's track added to the daemon
 
 - `run/blocks.json` (Go's `recordBlocks`): written by `entry::no_daemon_yet` once the daemon's lock is held, from doze.hcl's
-  shape, through `ctl::write_blocks`; read by `ctl::blocks`. `doze sync` names the blocks that differ, and `doze migrate`
-  restarts the daemon first when the instance's block differs (audit item 6 above).
+  shape, through `ctl::write_blocks`; read by `ctl::blocks`. `doze sync` names the blocks that differ.
 - `doze __daemon --lint --config <path>` (`entry::LINT_ARG`): the `lint` op's module pass once, with no daemon serving, its
   answer as one JSON line; the catalog's module processes are stopped before it answers (`Pool::stop_all`, doze-module-host).
 - The `__fetch` child's stderr is inherited (the daemon's log), and the child says an engine download as it starts.
