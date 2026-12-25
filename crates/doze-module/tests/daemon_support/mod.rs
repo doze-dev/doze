@@ -221,6 +221,7 @@ pub async fn serve_at(
         .await
         .unwrap();
     let front = Arc::new(a.open_front());
+    front.take();
     cat.attach(&a.engine);
     let tls = a.tls.clone();
     let live = doze_daemon::live::Live::new(cat, &config, "0.0.0", env, front.clone());

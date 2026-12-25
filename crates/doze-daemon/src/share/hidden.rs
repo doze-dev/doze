@@ -13,6 +13,7 @@ use doze_control::{
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::Notify;
@@ -20,15 +21,20 @@ use tokio::sync::Notify;
 /// How long one waits for another that is starting it, or for one that is stopping to be gone: past what either takes
 /// when all is well (a whole stop is 130 s at most).
 const TURN: Duration = Duration::from_secs(180);
-/// How often the wait is said: whoever starts this stack's daemon takes one that writes nothing for 10 s for hung.
+/// How often a wait is said: whoever starts this stack's daemon takes one that writes nothing for 10 s for hung.
 const SAY_EVERY: Duration = Duration::from_secs(3);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 /// How long a check waits for one that starts or ends: it may be stopping what a killed one left (15 s).
 const CHECK_WAIT: Duration = Duration::from_secs(20);
 /// How often a daemon that went away between being found and being asked is looked for again.
 const TRIES: u32 = 3;
-/// How long after an orderly stop another daemon in its place is looked for: a newer doze starts its own at once.
+/// How long after an orderly stop another daemon in its place is looked for each second: a newer doze starts its own at
+/// once.
 const NEXT_ONE: Duration = Duration::from_secs(60);
+/// And how often from then on, for as long as it takes: another project may start it hours later, and what was stopped here
+/// is woken then. A look is one connect that fails, so this is two wakeups a minute, of a daemon whose shared containers
+/// are all off. Nobody waits for it with a request: whoever needs one starts that daemon and is not made to wait.
+const LATER: Duration = Duration::from_secs(30);
 
 /// Where it is, and which doze starts it.
 #[derive(Debug, Clone)]
@@ -109,12 +115,28 @@ impl Hidden {
 
     /// `share.join` with what `ask` says, asked of the next daemon when the one that was asked is ending or gone. Blocks.
     pub(crate) fn join(&self, ask: &ShareAsk) -> Result<ShareAnswer, String> {
+        self.join_saying(ask, say)
+    }
+
+    /// The same, each line of the wait given to `says`. It answers when a container that changes was stopped, which takes as
+    /// long as that one has to end, and its image fetched.
+    fn join_saying(
+        &self,
+        ask: &ShareAsk,
+        says: impl Fn(&str) + Send + Sync,
+    ) -> Result<ShareAnswer, String> {
+        let waits = format!(
+            "waiting for the shared {}: the daemon that runs it is making it ready for this project",
+            ask.name
+        );
         let ask = ShareAsk {
             opens_engine: self.opens_engine(),
             ..ask.clone()
         };
-        self.ask(true, |c| c.share_ask(Op::ShareJoin, ask.clone()))
-            .map_err(|e| said(&e))
+        self.ask(true, |c| {
+            aloud(&waits, &says, || c.share_ask(Op::ShareJoin, ask.clone()))
+        })
+        .map_err(|e| said(&e))
     }
 
     /// Whether this process may open the socket of the containers engine that daemon uses.
@@ -124,8 +146,13 @@ impl Hidden {
 
     /// `share.keep`: `project` uses `names` and no other, asked as [`Hidden::join`]. Blocks.
     pub(super) fn keep(&self, project: &ShareProject, names: &[String]) -> Result<(), String> {
-        self.ask(true, |c| c.share_keep(project.clone(), names.to_vec()))
-            .map_err(|e| said(&e))
+        let waits = "waiting for the daemon that runs them to hear which ones this project uses";
+        self.ask(true, |c| {
+            aloud(waits, &say, || {
+                c.share_keep(project.clone(), names.to_vec())
+            })
+        })
+        .map_err(|e| said(&e))
     }
 
     /// See [`ask_daemon`].
@@ -206,14 +233,11 @@ impl Hidden {
     /// that was stopped.
     pub(super) async fn needed(&self) {
         let successor = async {
-            let until = tokio::time::Instant::now() + NEXT_ONE;
-            while tokio::time::Instant::now() < until {
-                if ctl::running(&self.run) {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_secs(1)).await;
+            let from = tokio::time::Instant::now();
+            while !ctl::running(&self.run) {
+                let soon = from.elapsed() < NEXT_ONE;
+                tokio::time::sleep(if soon { Duration::from_secs(1) } else { LATER }).await;
             }
-            std::future::pending().await
         };
         tokio::select! {
             () = self.reached.notified() => {}
@@ -252,7 +276,11 @@ impl Hidden {
             frames.push(read.get(..n).unwrap_or_default());
             loop {
                 match frames.next_frame::<Frame>() {
-                    Ok(Some(frame)) => hear(&frame.instances),
+                    Ok(Some(frame)) if frame.topic == Topic::Instances.as_str() => {
+                        hear(&frame.instances);
+                    }
+                    // Its hello.
+                    Ok(Some(_)) => {}
                     Ok(None) => break,
                     // A frame of a newer doze that this one cannot read; the next may be one it can.
                     Err(codec::CodecError::Json(_)) => {}
@@ -416,6 +444,21 @@ impl Turn {
     }
 }
 
+/// What `ask` answers, with `waits` given to `says` every [`SAY_EVERY`] until it does.
+fn aloud<T>(waits: &str, says: &(impl Fn(&str) + Sync), ask: impl FnOnce() -> T) -> T {
+    let (answered, over) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|s| {
+        s.spawn(move || {
+            while over.recv_timeout(SAY_EVERY) == Err(RecvTimeoutError::Timeout) {
+                says(waits);
+            }
+        });
+        let answer = ask();
+        drop(answered);
+        answer
+    })
+}
+
 /// `f` on a thread of its own: it may wait minutes for another process, and the daemon has four threads for blocking
 /// work in all. It runs on when nobody waits any more.
 pub(super) async fn apart<T: Send + 'static>(
@@ -429,3 +472,7 @@ pub(super) async fn apart<T: Send + 'static>(
     rx.await
         .unwrap_or_else(|_| Err("the thread that asked ended".into()))
 }
+
+#[cfg(all(test, unix))]
+#[path = "hidden_tests.rs"]
+mod tests;

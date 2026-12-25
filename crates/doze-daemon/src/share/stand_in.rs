@@ -28,6 +28,13 @@ pub(super) struct State {
     pub differs: bool,
     /// The project is not on the record.
     pub forgot: bool,
+    /// How long until a stream that is asked for begins, and how many have.
+    pub streams_in: Duration,
+    pub streams: usize,
+    /// How long a `share.join` takes.
+    pub joins_in: Duration,
+    /// The container runs, and is not ready in its time.
+    pub late: bool,
     /// Why the container cannot be had.
     pub refuses: String,
     /// The questions, `settings` said when they came with it.
@@ -144,6 +151,9 @@ async fn send(to: &mut WriteHalf, frame: &Frame) -> Option<()> {
 
 /// The instances, and again each time they are others.
 async fn stream(state: &Mutex<State>, to: &mut WriteHalf, id: u64) {
+    let wait = state.lock().unwrap().streams_in;
+    tokio::time::sleep(wait).await;
+    state.lock().unwrap().streams += 1;
     let mut last = None;
     loop {
         let now = view(&state.lock().unwrap());
@@ -175,6 +185,17 @@ pub(super) fn view(s: &State) -> InstanceView {
     }
 }
 
+/// As long as it is told to, and as the door is shut.
+async fn takes_its_time(state: &Mutex<State>, op: Op) {
+    if op == Op::ShareJoin {
+        let takes = state.lock().unwrap().joins_in;
+        tokio::time::sleep(takes).await;
+    }
+    while op == Op::ShareReady && state.lock().unwrap().shut {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
     let settings = if ask.settings.is_null() {
         ""
@@ -188,9 +209,7 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
         // Written as the real one writes it: a link to a folder is that folder.
         s.project = crate::share::project::who(&ask.project).unwrap();
     }
-    while op == Op::ShareReady && state.lock().unwrap().shut {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    takes_its_time(state, op).await;
     let mut s = state.lock().unwrap();
     let refused = |code: &str, error: String| Response {
         error,
@@ -205,6 +224,9 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
                 s.shut = false;
             }
             s.quiet.push(ask.data);
+        }
+        Op::ShareReady if s.late => {
+            return refused(fault::STARTING, "postgres-18 is not ready yet".into());
         }
         _ if !s.refuses.is_empty() => return refused("", s.refuses.clone()),
         _ if s.forgot && settings.is_empty() => {

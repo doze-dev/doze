@@ -432,10 +432,10 @@ async fn a_late_process_runs_on_and_is_ready_when_its_owner_says_so() {
         });
         assert!(heard.await, "{why}");
     }
-    assert_eq!(pg.begun(), 0, "nothing is done in one that is not ready");
+    assert_eq!(pg.begun(), 1, "before the first connection is let through");
     pg.gate.send_replace(false);
     pg.said.send_replace(None);
-    assert!(eventually(Duration::from_secs(5), || pg.begun() == 1).await);
+    assert!(eventually(Duration::from_secs(5), || pg.begun() == 2).await);
     tokio::time::sleep(Duration::from_millis(200)).await;
     let v = e.get("pg").unwrap();
     assert!(!v.last_error.is_empty(), "ready before that was done");
@@ -444,11 +444,41 @@ async fn a_late_process_runs_on_and_is_ready_when_its_owner_says_so() {
         e.get("pg").unwrap().last_error.is_empty()
     });
     assert!(settled.await, "ready after all");
-    assert_eq!(pg.begun(), 1);
+    assert_eq!(pg.begun(), 2);
     assert!(e.wake("pg", Cause::Command).await.is_ok());
     assert_eq!(pid_of(&e, "pg"), pid);
     e.shutdown().await;
     assert!(all_gone(&[pid]).await);
+}
+
+/// One that is late takes connections from then on, so what is to be done before that is done first there too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_connection_goes_to_a_late_one_before_what_is_done_before_serving() {
+    let d = Dir::new("late-serving");
+    let pg = Owned::new(Some(Late {
+        why: WHY.into(),
+        setting_up: true,
+    }));
+    let e = Engine::builder("t", d.path())
+        .service(Service::planned("pg", pg.clone()))
+        .build()
+        .unwrap();
+    pg.gate.send_replace(false);
+    let wake = || {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("pg", Cause::Connection).await })
+    };
+    let first = wake();
+    assert!(eventually(Duration::from_secs(5), || pg.begun() == 1).await);
+    let second = wake();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!first.is_finished() && !second.is_finished());
+    pg.gate.send_replace(true);
+    for w in [first, second] {
+        assert!(matches!(w.await.unwrap(), Err(Error::Timeout(_))));
+    }
+    assert!(e.wake("pg", Cause::Connection).await.is_ok());
+    e.shutdown().await;
 }
 
 /// What is to be done in it once it is ready is done before anybody who waits for the start hears that it is over, and

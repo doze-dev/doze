@@ -9,12 +9,15 @@
 
 use super::*;
 use crate::Daemon;
+use crate::front::{Front, Fronted};
+use crate::share::Told;
 use crate::share::moved::Waiting;
 use crate::share::stand_in::{NAME, StandIn};
-use crate::share::{Told, watch as watched};
 use doze_engine::stack::When;
 use doze_engine::tasks::TaskSpec;
 use doze_engine::{Cause, Engine, ProcessSpec, Service};
+use doze_module_proto::msg::instance::{Address, Listener, Transport};
+use doze_module_proto::network::MAIN;
 use std::path::Path;
 
 const SECRET: &str = "s3cret-of-the-shop";
@@ -117,6 +120,10 @@ fn shop(dir: &Path) -> (Daemon, Hidden, Told) {
     (d, hidden, told)
 }
 
+fn watched(d: &Daemon, hidden: Hidden, told: Told) -> tokio::task::JoinSet<()> {
+    crate::share::again::watch(d, hidden, told).0
+}
+
 /// The test's own `n` is all its folder is called: a socket's path has to fit in 103 bytes, and a Mac's temporary folder
 /// takes half of them.
 fn folder(n: u8) -> PathBuf {
@@ -139,9 +146,28 @@ fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
     }
 }
 
+struct Mute {
+    state: Arc<Mutex<crate::share::stand_in::State>>,
+    _lock: std::fs::File,
+}
+
 impl World {
     fn hidden(&self) -> &StandIn {
         self.hidden.as_ref().unwrap()
+    }
+
+    /// The daemon for shared containers is there, for it has its lock, and answers nobody until [`World::answers`].
+    fn goes_mute(&mut self) -> Mute {
+        let hidden = self.hidden.take().unwrap();
+        let run = crate::ctl::RunDir::of(doze_projects::shared::key(&self.dir).dir());
+        Mute {
+            state: hidden.state.clone(),
+            _lock: crate::entry::daemon_lock(&run).unwrap(),
+        }
+    }
+
+    fn answers(&mut self, mute: &Mute) {
+        self.hidden = Some(StandIn::with(&socket(&self.dir), mute.state.clone()));
     }
 
     fn running(&self, name: &str) -> bool {
@@ -247,6 +273,23 @@ async fn new_data_stops_the_apps_first_and_runs_the_task_before_them() {
     assert_eq!(w.migrated(), 2);
     assert_eq!(w.pid("web"), web, "it does not use the database");
     assert!(w.hidden().now().quiet.iter().all(|d| d == "two"));
+    w.end().await;
+}
+
+/// The container with the new data is not ready for a while. What was stopped for that data is not given up: it starts when
+/// the container is ready, with its task first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn apps_stopped_for_new_data_start_when_a_late_container_is_ready() {
+    let w = world(41, |_| {});
+    w.wake("api").await.unwrap();
+    w.hidden().now().late = true;
+    w.hidden().renew("two");
+    w.hidden().quiet(1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!w.running("api") && w.migrated() == 1);
+    w.hidden().now().late = false;
+    w.until("api runs again", || w.running("api")).await;
+    assert_eq!(w.migrated(), 2);
     w.end().await;
 }
 
@@ -440,6 +483,128 @@ async fn what_is_said_before_the_answering_task_runs_is_answered() {
     w.hidden().quiet(1).await;
     assert_eq!(w.hidden().now().quiet, ["three"]);
     w.end().await;
+}
+
+/// It could not be told that the project is quiet, and it still waits for that: it is told as soon as it answers, though it
+/// does not ask again. What was stopped runs again then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_is_there_and_does_not_answer_is_told_later() {
+    let mut w = world(42, |_| {});
+    w.wake("api").await.unwrap();
+    // Nobody else answers or hears.
+    w.watch.shutdown().await;
+    w.hidden().renew("two");
+    w.hidden().now().quiet.clear();
+    let said = super::super::stand_in::view(&w.hidden().now());
+    let mute = w.goes_mute();
+    let one = crate::share::renewed::by_name(w.d.inner.uses.values()).remove(0);
+    let answers = crate::share::renewed::keep_up(w.d.clone(), one, Arc::default());
+    crate::share::renewed::hear(w.d.inner.uses.values(), &[said]);
+    w.watch.spawn(answers);
+    w.until("api was stopped", || !w.running("api")).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!w.running("api") && mute.state.lock().unwrap().quiet.is_empty());
+    w.answers(&mute);
+    w.hidden().quiet(1).await;
+    assert_eq!(w.hidden().now().quiet, ["two"]);
+    w.until("api runs again", || w.running("api")).await;
+    assert_eq!(w.migrated(), 2);
+    w.end().await;
+}
+
+/// It is there and does not say where the container is: it is asked until it does, or is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_is_there_and_does_not_answer_is_asked_again() {
+    let mut w = world(43, |_| {});
+    w.wake("api").await.unwrap();
+    w.watch.shutdown().await;
+    for comes_back in [true, false] {
+        let waiting = Arc::new(Waiting::default());
+        waiting.absent(&w.d, "it is not back").await;
+        assert!(!w.running("api"));
+        let mute = w.goes_mute();
+        let settles = tokio::spawn({
+            let (waiting, d) = (waiting.clone(), w.d.clone());
+            async move { waiting.settle(&d).await }
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!settles.is_finished(), "it gave up on one that is there");
+        if comes_back {
+            w.answers(&mute);
+            w.until("api runs again", || w.running("api")).await;
+        } else {
+            drop(mute);
+        }
+        let done = tokio::time::timeout(Duration::from_secs(10), settles).await;
+        done.expect("it does not end").unwrap();
+    }
+    w.end().await;
+}
+
+/// Whoever connects to the project as its daemon starts wakes nothing before the daemon that runs the containers has it
+/// connected, and so waits for it when the data becomes new. They are not refused: they are taken a moment later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_connection_wakes_nothing_before_the_project_is_connected_itself() {
+    let dir = folder(44);
+    let hidden = StandIn::at(&socket(&dir));
+    hidden.now().streams_in = Duration::from_millis(900);
+    let (d, at, told) = tokio::task::block_in_place(|| shop(&dir));
+    let zone = crate::names::Zone::given(&dir, "shop", doze_bind::Addressing::Off);
+    let front = Arc::new(Front::open(
+        d.engine(),
+        Arc::new(zone),
+        &[],
+        BTreeMap::new(),
+    ));
+    let web = add(&front, &dir, "web", Transport::Tcp).await;
+    let api = add(&front, &dir, "api", Transport::Udp).await;
+    let mut begins = Box::pin(crate::share::begin(&d, at, told, &front));
+    let _tcp = tokio::net::TcpStream::connect(&web).await.unwrap();
+    let udp = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    udp.send_to(b"hi", &api).await.unwrap();
+    let up = |n: &str| d.engine().get(n).unwrap().state.running();
+    let asleep = |n: &str| d.engine().get(n).unwrap().state == doze_engine::State::Reaped;
+    let soon = tokio::time::timeout(Duration::from_millis(500), &mut begins).await;
+    assert!(soon.is_err(), "it did not wait for the stream");
+    assert!(hidden.now().streams == 0 && asleep("web") && asleep("api"));
+    let _watch = begins.await;
+    assert_eq!(hidden.now().streams, 1);
+    for _ in 0..400 {
+        if up("web") && up("api") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(up("web") && up("api"), "who waited was not taken");
+    d.engine().shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `name` fronted at a free port, which is what this answers.
+async fn add(front: &Front, dir: &Path, name: &str, transport: Transport) -> String {
+    let main = Listener {
+        name: MAIN.into(),
+        transport,
+        ..Listener::default()
+    };
+    let f = Fronted {
+        name: name.into(),
+        decl: doze_bind::Decl {
+            name: name.into(),
+            port: Some(doze_engine::ports::free_port().unwrap()),
+            routes: false,
+            listeners: vec![main],
+            default_port: 0,
+        },
+        app: true,
+        localhost: None,
+        domains: Vec::new(),
+        cert: String::new(),
+        key: String::new(),
+        main_backend: Address::Tcp(String::new()),
+    };
+    front.add(&f, &dir.join("run")).await.unwrap();
+    front.endpoint(name).unwrap()
 }
 
 /// The project's daemon was not there when the data became new: its next start runs the tasks again, and one with the

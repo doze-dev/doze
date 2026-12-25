@@ -66,7 +66,6 @@ mod users;
 mod using;
 mod words;
 
-pub(crate) use again::watch;
 pub(crate) use answer::{answer, connected};
 #[cfg(test)]
 pub(crate) use fake::record;
@@ -86,15 +85,33 @@ pub(crate) use unseen::in_words as unseen_in_words;
 pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};
 pub(crate) use words::in_its_words;
 
+use crate::front::Front;
 use doze_config::Config;
 use doze_control::{Op, Request, Response};
 use std::path::{Path, PathBuf};
+use tokio::task::JoinSet;
 
 /// Before the daemon `d` answers anybody: every container it has for others is here, and those its project uses no more are
-/// let go of.
-pub(crate) async fn begin(d: &crate::Daemon, hidden: &Hidden, told: &Told) {
+/// let go of. What it does with those it uses goes on until what this answers is dropped.
+///
+/// The front of a project that uses one takes connections last. A connection wakes an app, and an app that is awake on a
+/// container's data is one that the daemon which runs the container has to wait for when the data becomes new: it does so
+/// for a project that is connected.
+pub(crate) async fn begin(
+    d: &crate::Daemon,
+    hidden: Hidden,
+    told: Told,
+    front: &Front,
+) -> JoinSet<()> {
+    if d.inner.uses.is_empty() {
+        front.take();
+    }
     host::bring_all(d).await;
-    told.settle(hidden).await;
+    told.settle(&hidden).await;
+    let (tasks, connected) = again::watch(d, hidden, told);
+    connected.first().await;
+    front.take();
+    tasks
 }
 
 /// `op` on the shared container `req` names, when it is done otherwise than on any stack's; `None`: it is not.

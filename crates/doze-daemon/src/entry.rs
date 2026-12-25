@@ -106,8 +106,8 @@ impl Assembled {
         self.fronted.clone()
     }
 
-    /// Starts serving every listener bound at assembly (once; a second call opens nothing), and joins the zone's
-    /// resolver and front door.
+    /// Opens every listener bound at assembly (once; a second call opens nothing), and joins the zone's resolver and
+    /// front door. Connections wait until [`Front::take`].
     pub fn open_front(&mut self) -> Front {
         let bound = std::mem::take(&mut self.bound);
         Front::open(&self.engine, self.zone.clone(), &self.fronted, bound)
@@ -364,9 +364,8 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         .sharing_if(&cfg, crate::entry::this_program());
     crate::resets_owed::hold(&daemon, resets);
     daemon.answer_front_of(&front, tls, cfg.stack());
-    crate::share::begin(&daemon, &hidden, &told).await;
     let (meters, owned) = running::watch(&daemon);
-    let shared = crate::share::watch(&daemon, hidden, told);
+    let shared = crate::share::begin(&daemon, hidden, told, &front).await;
     let (stack, socket) = (cfg.stack(), run.socket());
     let serving = serve(&daemon, &run)?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
@@ -519,13 +518,14 @@ pub(crate) fn no_daemon_yet(
     Ok((run, held, told))
 }
 
-/// Its pid is on file before its socket answers: whoever reaches this daemon finds its pid too.
+/// Its pid is on file before its socket answers: whoever reaches this daemon finds its pid too. The file stays when it cannot
+/// serve. Only the end of an orderly stop takes it away: that is how the daemons of the projects tell one from a crash,
+/// after which they go on starting it (`crate::share::Hidden`).
 fn serve(daemon: &Daemon, run: &RunDir) -> Result<crate::Serving, String> {
     ctl::write_pid(run).map_err(|e| format!("writing the pid file: {e}"))?;
-    daemon.serve().map_err(|e| {
-        let _ = std::fs::remove_file(run.pid_file());
-        format!("serving {}: {e}", run.socket().display())
-    })
+    daemon
+        .serve()
+        .map_err(|e| format!("serving {}: {e}", run.socket().display()))
 }
 
 fn refuse_if_running(run: &RunDir) -> Result<(), String> {
@@ -638,6 +638,24 @@ mod tests {
             assert!(from.elapsed() < std::time::Duration::from_secs(5));
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One that crashed is started again, and that one cannot serve: it is no orderly stop, after which nobody would start
+    /// the next one.
+    #[tokio::test]
+    async fn a_start_that_cannot_serve_does_not_pass_for_an_orderly_stop() {
+        let (dir, run) = run_dir("mute");
+        assert!(std::fs::write(run.pid_file(), "4242\n").is_ok());
+        let engine = doze_engine::Engine::builder("s", &dir).build();
+        let info = crate::StackInfo::default();
+        // Nothing can listen where a folder is.
+        let socket = dir.join("taken");
+        assert!(std::fs::create_dir_all(socket.join("by-this")).is_ok());
+        let daemon = engine.map(|e| crate::Daemon::at(e, Default::default(), info, socket));
+        let served = daemon.is_ok_and(|d| super::serve(&d, &run).is_ok());
+        assert!(!served);
+        assert!(run.pid_file().exists(), "it reads as stopped in order");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
