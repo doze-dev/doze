@@ -44,6 +44,8 @@ pub struct Differs {
     pub projects: Vec<String>,
     /// The settings that are not the same, by name ([`crate::SharedSettings::differs`]).
     pub settings: Vec<String>,
+    /// Of those projects, the ones that have no doze.hcl to look into, a sentence each.
+    pub unwritten: Vec<String>,
 }
 
 impl Differs {
@@ -59,24 +61,44 @@ impl Differs {
         } else {
             "use"
         };
-        format!(
+        let said = format!(
             "{} {uses} the shared container \"{name}\" with other settings: {differ}",
             listed(&self.projects)
-        )
+        );
+        std::iter::once(said)
+            .chain(self.unwritten.iter().cloned())
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 
     /// Both ways out of it, for the project `stack` that asks for `name`: the name it is given to write is its own,
     /// never the one that clashes.
     #[must_use]
     pub fn fix(&self, name: &str, stack: &str) -> String {
-        let theirs = match self.projects.as_slice() {
-            [one] => format!("as {one} has them"),
-            _ => "as they have them".to_owned(),
-        };
-        format!(
-            "write the settings {theirs}, or give this one a name of its own, as in shared_name = {:?}",
+        let without = self.without_change(name, stack);
+        if self.nowhere_written() {
+            return format!("`doze up --change-shared` gives it these settings, or {without}");
+        }
+        without
+    }
+
+    /// The ways out of it that leave the shared container as it is.
+    #[must_use]
+    pub fn without_change(&self, name: &str, stack: &str) -> String {
+        let own = format!(
+            "give this one a name of its own, as in shared_name = {:?}",
             own_name(name, stack)
-        )
+        );
+        match self.projects.as_slice() {
+            _ if self.nowhere_written() => own,
+            [one] => format!("write the settings as {one} has them, or {own}"),
+            _ => format!("write the settings as they have them, or {own}"),
+        }
+    }
+
+    /// Whether none of those projects has a doze.hcl to look the settings up in.
+    fn nowhere_written(&self) -> bool {
+        self.unwritten.len() == self.projects.len()
     }
 }
 

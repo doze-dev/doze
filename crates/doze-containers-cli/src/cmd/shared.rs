@@ -9,7 +9,7 @@ use crate::out::{Done, Outcome, Render, View, doc, list};
 use crate::paint::Paint;
 use crate::place::{Conn, Place};
 use doze_containers_view::problem::Problem;
-use doze_containers_view::shared::{self, STACK, SharedAct, SharedContainer};
+use doze_containers_view::shared::{self, Agreed, STACK, SharedAct, SharedContainer};
 use doze_containers_view::verbs::stack_of;
 use doze_containers_view::{Invocation, Line};
 use doze_display::Reset;
@@ -116,7 +116,8 @@ fn agreed(x: &mut Run<'_, '_>, act: SharedAct, ours: &[Named]) -> Result<(), Pro
     let home = doze_display::home();
     for one in ours {
         let c = &one.container;
-        let Some((mut said, question)) = act.asks(c).filter(|_| !x.mode.yes) else {
+        let Some((mut said, question)) = act.asks(c).filter(|_| !x.mode.yes || act.lets_go(c))
+        else {
             continue;
         };
         let loses = one.loses.as_ref();
@@ -148,7 +149,18 @@ fn acted(x: &mut Run<'_, '_>, act: SharedAct, ours: Vec<Named>) -> Outcome {
         containers: Vec::new(),
     };
     for mut c in ours {
-        let agreed = c.loses.as_ref().map(Reset::agreed).unwrap_or_default();
+        let agreed = Agreed {
+            loses: c.loses.as_ref().map(Reset::agreed).unwrap_or_default(),
+            lets_go: match act.lets_go(&c.container) {
+                true => c
+                    .container
+                    .unwritten
+                    .iter()
+                    .map(|u| u.dir.clone())
+                    .collect(),
+                false => Vec::new(),
+            },
+        };
         match x.io.host.shared_act(&c.container.name, act, &agreed) {
             Ok(said) => {
                 c.said = said;

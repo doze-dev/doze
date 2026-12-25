@@ -113,6 +113,12 @@ impl Hidden {
             .map_err(|e| said(&e))
     }
 
+    /// `share.keep`: `project` uses `names` and no other, asked as [`Hidden::join`]. Blocks.
+    pub(super) fn keep(&self, project: &ShareProject, names: &[String]) -> Result<(), String> {
+        self.ask(true, |c| c.share_keep(project.clone(), names.to_vec()))
+            .map_err(|e| said(&e))
+    }
+
     /// See [`ask_daemon`].
     fn ask<T>(
         &self,

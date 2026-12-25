@@ -171,7 +171,7 @@ fn read<F: Fs>(fs: &F, path: &Path) -> Result<Arc<Users>, String> {
     };
     users.map(Arc::new).map_err(|why| {
         format!(
-            "{} says which containers are shared, and cannot be read: {why}. Nothing is given out or changed until it can. Put it right; or move it away: their data stays, but they may get other ports",
+            "{} says which containers are shared, and cannot be read: {why}. Nothing is given out or changed until it can. Put it right; or move it away: what is in a volume with a name stays, and what is not goes when the container is made again. They may get other ports",
             path.display()
         )
     })

@@ -98,17 +98,22 @@ fn question(all: &[Refusal]) -> String {
 }
 
 /// Changes them for every project, as was agreed to.
-pub(crate) fn change(ctx: &Ctx<'_>, cfg: &Config) -> Result<(), Diagnostic> {
+pub(crate) fn change(ctx: &mut Ctx<'_>, cfg: &Config) -> Result<(), Diagnostic> {
     let Some(exe) = ctx.host.daemon_exe() else {
         return Ok(());
     };
-    shares::change(cfg, &ctx.home, exe, crate::ctx::VERSION).map_err(|r| {
+    let changed = shares::change(cfg, &ctx.home, exe, crate::ctx::VERSION);
+    let stays = changed.map_err(|r| {
         let d = Diagnostic::new(ids::DAEMON_REFUSED, r.to_string());
         match r.fix() {
             fix if fix.is_empty() => d,
             fix => d.fix(fix),
         }
-    })
+    })?;
+    for line in stays {
+        let _ = writeln!(ctx.err, "{line}");
+    }
+    Ok(())
 }
 
 /// Refuses a stack that cannot have the shared containers its doze.hcl asks for; with `change`, not for settings, which

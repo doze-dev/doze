@@ -5,7 +5,7 @@
 
 use crate::diag::{Diagnostic, ids};
 use crate::stack::{READ_TIMEOUT as READ, daemon_error};
-use doze_containers_cli::{SharedAct, SharedContainer, StackVerb};
+use doze_containers_cli::{Agreed, SharedAct, SharedContainer, StackVerb, Unwritten};
 use doze_control::{
     Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
     Snapshot, Subscription, Topic, Verb, shared,
@@ -217,6 +217,7 @@ fn container(v: &InstanceView) -> SharedContainer {
     SharedContainer {
         name: v.name.clone(),
         projects: projects(&v.used_by),
+        unwritten: v.used_by.iter().filter_map(unwritten).collect(),
         connections: u64::try_from(v.conns).unwrap_or(0),
         asleep: doze_control::words::look(v) == doze_display::Look::Asleep,
         trouble: if crate::cmd::status::awake(&v.state) {
@@ -225,6 +226,13 @@ fn container(v: &InstanceView) -> SharedContainer {
             doze_display::first_line(&v.last_error).to_owned()
         },
     }
+}
+
+fn unwritten(p: &ShareProject) -> Option<Unwritten> {
+    Some(Unwritten {
+        said: doze_projects::shared::no_file(&p.name, &p.dir)?,
+        dir: p.dir.clone(),
+    })
 }
 
 /// The projects by name, with the folder of each whose name another has too.
@@ -243,7 +251,7 @@ pub(crate) fn act(
     home: &Path,
     exe: Option<PathBuf>,
     name: &str,
-    (act, agreed): (SharedAct, &[String]),
+    (act, agreed): (SharedAct, &Agreed),
 ) -> Result<String, Diagnostic> {
     // It put them all to sleep as it stopped. After a crash one may still be awake, and it is the one to look.
     if act == SharedAct::Sleep
@@ -278,7 +286,7 @@ pub(crate) fn verb(
             });
         }
     };
-    act(home, exe, name, (does, &[])).map(drop)
+    act(home, exe, name, (does, &Agreed::default())).map(drop)
 }
 
 fn to_daemon<T>(
@@ -331,17 +339,22 @@ pub(crate) fn reset_plan(
     .map_err(|e| daemon_error(&e, None))
 }
 
-/// `agreed`: the names a person agreed to lose. Nothing else is deleted with its data.
-fn ask(conn: &Connection, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Error> {
+/// `agreed`: what a person said yes to. Nothing else is deleted with its data, and no other project is let go of.
+fn ask(conn: &Connection, name: &str, act: SharedAct, agreed: &Agreed) -> Result<String, Error> {
     let done = match act {
         SharedAct::Sleep => conn.run_verb(Verb::Sleep, name),
         SharedAct::Restart => conn.run_verb(Verb::Restart, name),
         SharedAct::Off => conn.run_verb(Verb::Off, name),
         SharedAct::On => conn.run_verb(Verb::On, name),
-        SharedAct::Reset => conn.reset(name, Some(agreed.to_vec())).map(drop),
+        SharedAct::Reset => conn.reset(name, Some(agreed.loses.clone())).map(drop),
         // It alone knows whether it had volumes, which stay.
-        SharedAct::Remove => return conn.remove(name, false),
-        SharedAct::Delete => conn.remove_all(name, agreed.to_vec()),
+        SharedAct::Remove => {
+            return conn.remove_and_let_go(name, None, agreed.lets_go.clone());
+        }
+        SharedAct::Delete => {
+            let (loses, lets_go) = (agreed.loses.clone(), agreed.lets_go.clone());
+            conn.remove_and_let_go(name, Some(loses), lets_go).map(drop)
+        }
     };
     done.map(|()| String::new())
 }

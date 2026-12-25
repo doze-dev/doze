@@ -82,8 +82,8 @@ fn a_stack_says_what_the_owner_knows() {
         (busy, "awake · 12 connections, all stacks"),
         (idle, "dozing · sleeps in 1:20"),
         (off, "off · turned off in Containers"),
-        (container("crashing"), "crashing · its log says why"),
-        (container("failed"), "failed · its log says why"),
+        (container("crashing"), "crashing · it did not say why"),
+        (container("failed"), "failed · it did not say why"),
     ];
     for (c, want) in table {
         assert_eq!(reads(std::slice::from_ref(&c)), want, "{}", c.state);

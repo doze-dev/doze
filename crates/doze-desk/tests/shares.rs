@@ -97,11 +97,17 @@ fn every_state_one_can_be_in_is_said() {
         ("asleep", "asleep · wakes on a connection"),
         ("waking", "waking · 5432 does not listen yet"),
         ("waiting", "waiting · for market to stop its apps"),
-        ("crashing", "crashing · its log says why"),
+        ("crashing", "crashing · exit status 1"),
         ("off", "off · turned off in Containers"),
         ("restarting", "restarting · doze is bringing it back"),
-        ("failed", "failed · its log says why"),
-        ("unavailable", "failed · not available"),
+        (
+            "failed",
+            "failed · data directory was initialized by another version",
+        ),
+        (
+            "unavailable",
+            "failed · its port 5432 on 127.0.0.1 is held by postgres (pid 812)",
+        ),
         ("unknown", "unknown · the containers engine does not say"),
         (
             "refused",

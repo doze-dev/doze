@@ -29,6 +29,9 @@ impl From<DiffersView> for Differs {
             block: v.instance,
             name: v.name,
             why: doze_config::Differs {
+                unwritten: (v.why.projects.iter())
+                    .filter_map(|p| doze_projects::shared::no_file(&p.name, &p.dir))
+                    .collect(),
                 projects: v.why.projects.into_iter().map(|p| p.name).collect(),
                 settings: v.why.settings.iter().map(name).collect(),
             },
@@ -135,9 +138,17 @@ pub fn differs_dialog(
             verb(others.len(), "its", "that"),
         ),
     ));
+    facts.extend(
+        all.iter()
+            .flat_map(|d| &d.why.unwritten)
+            .map(|w| says("but", w.as_str())),
+    );
     // One way out for all of them: the first one's, which names who has the settings.
     if let Some(d) = all.first() {
-        facts.push(says("or", format!("cancel, and {}", d.ways_out(me))));
+        facts.push(says(
+            "or",
+            format!("cancel, and {}", d.why.without_change(&d.name, me)),
+        ));
     }
     if !turned.is_empty() {
         facts.extend(turned_facts(st, turned));

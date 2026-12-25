@@ -297,6 +297,7 @@ impl Shared {
     pub(super) fn project(&self, name: &str) -> ShareProject {
         let dir = self.dir.join("code").join(name);
         std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("doze.hcl"), "").unwrap();
         ShareProject {
             name: name.into(),
             dir: dir.canonicalize().unwrap().to_string_lossy().into_owned(),
