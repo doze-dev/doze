@@ -182,6 +182,7 @@ impl Watched for Theirs {
             let project = uses.values().next()?.project();
             let stream = self.hidden.follow(project, |said| {
                 super::renewed::hear(uses.values(), said);
+                self.waiting.there(said);
             });
             let (stream, _) = tokio::join!(stream, self.told.tell(&self.hidden));
             stream.ok()?;

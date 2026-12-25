@@ -56,6 +56,8 @@ pub(super) struct Here {
     pub(super) look: tokio::sync::Mutex<()>,
     /// Why it is not known which data it has, when that could not be told or not be written down.
     pub(super) unknown: Mutex<Option<String>>,
+    /// Why its gate is still shut with nobody left to wait for: that it opens could not be written down.
+    pub(super) unwritten: Mutex<Option<String>>,
 }
 
 pub(super) struct Inner<F: Fs> {
@@ -151,6 +153,7 @@ impl<F: Fs> Shares<F> {
                 data,
                 look: tokio::sync::Mutex::default(),
                 unknown: Mutex::default(),
+                unwritten: Mutex::default(),
             }),
         );
         if had.is_none() {

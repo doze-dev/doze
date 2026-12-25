@@ -124,6 +124,7 @@ async fn act(
     name: &str,
 ) -> Result<bool, (String, &'static str)> {
     let _turn = host.turn(name).await;
+    host.asked_for(name);
     let plain = |why: String| (why, "");
     if shares.listed(name).await.map_err(plain)?.is_none() {
         return Err((words::unknown(name), fault::NOT_FOUND));

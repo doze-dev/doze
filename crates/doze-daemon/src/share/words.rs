@@ -142,6 +142,11 @@ pub(crate) fn in_its_words(name: &str, said: &str) -> String {
 
 /// Why nobody is let in to it yet.
 pub(super) fn waits(name: &str, on: &[ShareProject]) -> String {
+    if on.is_empty() {
+        return format!(
+            "the data in the shared container {name} is new, and nobody is waited for any more: it takes connections in a moment"
+        );
+    }
     format!(
         "the data in the shared container {name} is new, and nothing connects to it before {} stopped what uses it",
         projects(on)
@@ -151,6 +156,13 @@ pub(super) fn waits(name: &str, on: &[ShareProject]) -> String {
 /// Why nobody is let in: it cannot be told whether its data is new.
 pub(super) fn no_data(name: &str, why: &str) -> String {
     format!("it cannot be told which data the shared container {name} has: {why}")
+}
+
+/// Why nobody is let in, though nobody is waited for.
+pub(super) fn not_opened(name: &str, why: &str) -> String {
+    format!(
+        "the shared container {name} is ready, and takes no connection before that is written down, which is tried again: {why}"
+    )
 }
 
 /// Its port is another program's; `holder` is who, when that is known.

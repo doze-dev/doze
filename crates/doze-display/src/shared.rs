@@ -50,7 +50,11 @@ pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String 
             why => why.to_owned(),
         },
         Look::Off => "turned off in Containers".to_owned(),
-        Look::Failed | Look::Crashing => "its log says why".to_owned(),
+        // One that never ran has no log, so nobody is sent to one.
+        Look::Failed | Look::Crashing => match crate::first_line(&v.last_error) {
+            "" => "it did not say why".to_owned(),
+            why => why.to_owned(),
+        },
         Look::Waking => crate::addr::port_of(&v.address).map_or_else(
             || "starting".to_owned(),
             |port| format!("{port} does not listen yet"),
@@ -105,6 +109,8 @@ mod tests {
         two.waits_for = vec!["market".into(), "shop".into()];
         let mut crashed = db("unknown");
         crashed.last_error = "its daemon ended".into();
+        let mut held = db("failed");
+        held.last_error = "its port 5432 is held by nginx (pid 7)\nbind: in use".into();
         let table = [
             (awake, "awake · 12 connections, all stacks"),
             (dozing, "dozing · sleeps in 1:20"),
@@ -114,13 +120,14 @@ mod tests {
             (two, "waiting · for market and shop to stop their apps"),
             (off, "off · turned off in Containers"),
             (db("shared"), "restarting · doze is bringing it back"),
-            (db("failed"), "failed · its log says why"),
+            (db("failed"), "failed · it did not say why"),
+            (held, "failed · its port 5432 is held by nginx (pid 7)"),
             (
                 db("unknown"),
                 "unknown · the containers engine does not say",
             ),
             (crashed, "unknown · its daemon ended"),
-            (db("crashing"), "crashing · its log says why"),
+            (db("crashing"), "crashing · it did not say why"),
         ];
         for (v, want) in table {
             assert_eq!(says(&v), want);

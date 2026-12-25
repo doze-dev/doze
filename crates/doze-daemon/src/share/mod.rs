@@ -53,6 +53,7 @@ mod shares;
 #[cfg(all(test, unix))]
 mod stand_in;
 mod store;
+mod surroundings;
 mod told;
 mod unused;
 mod users;
@@ -68,6 +69,7 @@ pub(crate) use leave::{LEAVING, stop};
 pub use on_disk::{OnDisk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};
+pub(crate) use surroundings::passed;
 pub(crate) use told::Told;
 pub use told::{owed_goodbye, say_goodbye};
 pub(crate) use using::{AsTold, Joins, Uses, asks, in_words};

@@ -8,24 +8,23 @@
 //! 2. its data and its gate, the list that is followed, the engine and the labels;
 //! 3. its front, which takes connections.
 //!
-//! One whose settings change keeps its front, so nobody else can take its port meanwhile; the containers engine makes it
+//! One whose settings change keeps its front, unless its only project moves it to another port, so nobody else can take its port meanwhile; the containers engine makes it
 //! again when it sees that it was made from something else, with the volumes it had.
 //!
 //! A daemon that stopped anywhere after 1 goes on from the record when it starts: it brings every container on it in by
 //! the same way, before it answers anybody.
 
 use super::absent::Absent;
-use super::judge::{Not, Verdict, Wanted};
-use super::kept::Kept;
+use super::judge::{Not, Verdict, Wanted, Was};
 use super::maker::{Made, Maker};
 use super::{Shares, words};
 use crate::Daemon;
 use crate::live::RunAs;
 use doze_config::Instance;
 use doze_control::ShareDiffers;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::OwnedMutexGuard;
 
 /// What the daemon of the shared containers has besides what it knows of them.
@@ -34,13 +33,28 @@ pub(crate) struct Host {
     maker: Box<dyn Maker>,
     /// One turn for each name.
     turns: Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The ports that something else has, by the name of the container that is not here for it.
+    held: Mutex<BTreeMap<String, Held>>,
 }
+
+/// A port of a container that something else has, and who. To look that up runs programs, so it is done once for each
+/// holder, and once more when somebody asks.
+#[derive(Debug)]
+struct Held {
+    port: u16,
+    holder: Option<String>,
+    looked: Instant,
+}
+
+/// An answer this young is told to whoever asks next, too.
+const YOUNG: Duration = Duration::from_secs(2);
 
 impl Host {
     pub(crate) fn new(maker: Box<dyn Maker>) -> Host {
         Host {
             maker,
             turns: Mutex::default(),
+            held: Mutex::default(),
         }
     }
 
@@ -55,6 +69,42 @@ impl Host {
             .or_default()
             .clone();
         turn.lock_owned().await
+    }
+
+    /// Somebody asks for `name`: they are told who holds its port now, not who did when it was tried last.
+    pub(super) fn asked_for(&self, name: &str) {
+        crate::lock(&self.held).retain(|n, h| n != name || h.looked.elapsed() < YOUNG);
+    }
+
+    /// Whether `name` waits for a port that something still has. It only tries to listen there.
+    fn still_held(&self, name: &str) -> bool {
+        let port = crate::lock(&self.held).get(name).map(|h| h.port);
+        port.is_some_and(|p| !super::listed::nobody_has(p))
+    }
+
+    /// Why `name`, whose `port` something else has, is not here.
+    async fn taken(&self, d: &Daemon, name: &str, port: u16) -> String {
+        let known = |h: &&Held| h.port == port;
+        let known = crate::lock(&self.held)
+            .get(name)
+            .filter(known)
+            .map(|h| h.holder.clone());
+        let holder = match known {
+            Some(holder) => holder,
+            None => {
+                let of = d.clone();
+                let who = d.heavy(move || crate::held::who(&of, port)).await;
+                let holder = who.ok().flatten();
+                let held = Held {
+                    port,
+                    holder: holder.clone(),
+                    looked: Instant::now(),
+                };
+                crate::lock(&self.held).insert(name.to_owned(), held);
+                holder
+            }
+        };
+        words::port_taken(port, holder.as_deref())
     }
 }
 
@@ -137,7 +187,7 @@ pub(super) async fn would_join(
         && let names = live.front().zone().addressing()
         && let Some(port) = shares.would_be_taken(&w.name, names).await?
     {
-        let why = taken(d, port).await;
+        let why = host.taken(d, &w.name, port).await;
         return Err(No::Why(words::not_here(&w.name, &why)));
     }
     Ok(())
@@ -166,9 +216,12 @@ async fn ready(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<R
     if d.engine().get(name).is_none() {
         let names = live.front().zone().addressing();
         match shares.place(name, inst.port, names).await? {
-            Ok(place) => (inst.port, beside) = (place.port, place.beside),
+            Ok(place) => {
+                (inst.port, beside) = (place.port, place.beside);
+                crate::lock(&host.held).remove(name);
+            }
             // Nor is its name claimed, so it leads nowhere meanwhile.
-            Err(port) => return Err(taken(d, port).await),
+            Err(port) => return Err(host.taken(d, name, port).await),
         }
     }
     Ok(Ready {
@@ -225,7 +278,7 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
     let added = match lost {
         Some(port) => {
             crate::live::remove(d, name, false).await;
-            Err(taken(d, port).await)
+            Err(host.taken(d, name, port).await)
         }
         None => added,
     };
@@ -251,14 +304,15 @@ async fn change(
     host: &Host,
     shares: &Shares,
     name: &str,
-    was: &Kept,
+    was: &Was,
 ) -> Result<(), String> {
     if d.engine().get(name).is_none() {
         return bring(d, host, shares, name).await;
     }
     let Ready { inst, made, .. } = ready(d, host, shares, name).await?;
-    if was.read()?.instance(name)?.protocol != inst.protocol {
-        // It listens in another way, so its front is made again too.
+    let moves = shares.of(name, |s| (s.port, s.named)) == Some((None, None));
+    if moves || was.settings.read()?.instance(name)?.protocol != inst.protocol {
+        // It listens somewhere else or in another way, so its front is made again too.
         let gone = crate::live::remove(d, name, false).await;
         if !gone.ok {
             return Err(gone.error);
@@ -284,15 +338,10 @@ async fn change(
     Ok(())
 }
 
-/// Why a container whose `port` something else has is not here.
-async fn taken(d: &Daemon, port: u16) -> String {
-    let of = d.clone();
-    let holder = d.heavy(move || crate::held::who(&of, port)).await;
-    words::port_taken(port, holder.ok().flatten().as_deref())
-}
-
-/// How long until the containers that could not be brought are tried again.
+/// How long until the containers that could not be brought are tried again, the first time and at most: it doubles. Who asks
+/// for one is not made to wait for it, for each ask tries at once.
 const AGAIN: Duration = Duration::from_secs(2);
+const AT_MOST: Duration = Duration::from_secs(30);
 
 /// Every container of the record brought here, before the daemon answers anybody. One that cannot be is said, and tried
 /// again when a project asks for it, and by itself.
@@ -328,14 +377,33 @@ async fn bring_one(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Resu
     }
 }
 
+/// The names of those that are tried again.
+fn waiting(all: &BTreeMap<String, Absent>) -> BTreeSet<String> {
+    let again = all.iter().filter(|(_, a)| a.again);
+    again.map(|(name, _)| name.clone()).collect()
+}
+
 /// Tries those that are not here again and again, with each reason said once. It ends with the daemon.
 async fn go_on(
     d: Weak<crate::Inner>,
     mut absent: tokio::sync::watch::Receiver<BTreeMap<String, Absent>>,
 ) {
-    let waits = |all: &BTreeMap<String, Absent>| all.values().any(|a| a.again);
-    while absent.wait_for(waits).await.is_ok() {
-        tokio::time::sleep(AGAIN).await;
+    let mut wait = AGAIN;
+    let mut known = BTreeSet::new();
+    loop {
+        let now = match absent.wait_for(|all| !waiting(all).is_empty()).await {
+            Ok(all) => waiting(&all),
+            Err(_) => return,
+        };
+        if !now.is_subset(&known) {
+            wait = AGAIN;
+        }
+        known = now;
+        let another = absent.wait_for(|all| !waiting(all).is_subset(&known));
+        if tokio::time::timeout(wait, another).await.is_ok() {
+            continue;
+        }
+        wait = (wait * 2).min(AT_MOST);
         let Some(d) = d.upgrade().map(|inner| Daemon {
             inner,
             limits: crate::Limits::default(),
@@ -349,7 +417,8 @@ async fn go_on(
             return;
         };
         let missing = absent.borrow().clone();
-        for (name, said) in missing.into_iter().filter(|(_, a)| a.again) {
+        let missing = missing.into_iter().filter(|(_, a)| a.again);
+        for (name, said) in missing.filter(|(name, _)| !host.still_held(name)) {
             match bring_one(&d, host, shares, &name).await {
                 Ok(()) if d.engine().get(&name).is_some() => {
                     crate::say::say(format_args!("the shared container {name} is here again"));

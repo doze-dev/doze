@@ -122,6 +122,10 @@ async fn asked(
         said => Some(settings(said).map_err(usage)?),
     };
     let wanted = wanted(&project, &ask.name, settings, ask.change)?;
+    // A project that only looks whether it is there again, by itself, is no reason to look up who is in the way.
+    if op == Op::ShareReady || wanted.settings.is_some() {
+        host.asked_for(&ask.name);
+    }
     if ask.check {
         would_join(d, host, shares, &wanted)
             .await

@@ -31,6 +31,45 @@ fn used_by(users: &Users) -> Vec<&str> {
     all.iter().map(|p| p.name.as_str()).collect()
 }
 
+/// The port was told to the project that changes it and to nobody else: it moves. With another project it stays, whoever
+/// agreed to the rest.
+#[test]
+fn a_port_moves_when_nobody_else_was_told_it() {
+    let at = |project: &str, port: u16, change: bool| Wanted {
+        settings: Some(serde_json::from_value(settings("db:1", port)).unwrap()),
+        change,
+        ..wants(project, "db:1")
+    };
+    for (others, moves) in [(false, true), (true, false)] {
+        let mut users = Users::new();
+        asks(&mut users, &at("shop", 5000, false)).unwrap();
+        if others {
+            asks(&mut users, &at("blog", 5000, false)).unwrap();
+        }
+        let s = users.get_mut(NAME).unwrap();
+        (s.port, s.named) = (Some(5000), Some(5000));
+        s.by_port = [p("shop").dir].into();
+        let before = users.clone();
+        let w = at("shop", 6000, true);
+        let did = asks(&mut users, &w).unwrap();
+        let told = (users[NAME].port, users[NAME].named);
+        assert_eq!(told == (None, None), moves, "{told:?}");
+        assert_eq!(users[NAME].by_port.is_empty(), moves);
+        undo(&mut users, &w, &did);
+        assert_eq!(users, before);
+        // Another image is no reason to move.
+        asks(
+            &mut users,
+            &Wanted {
+                change: true,
+                ..wants("shop", "db:2")
+            },
+        )
+        .unwrap();
+        assert_eq!(users[NAME].port, Some(5000));
+    }
+}
+
 #[test]
 fn each_row_of_the_table_and_back() {
     let mut users = Users::new();
@@ -42,7 +81,12 @@ fn each_row_of_the_table_and_back() {
             "db:2",
             Verdict::Change {
                 joined: false,
-                was: wants("shop", "db:1").settings.unwrap().into(),
+                was: Box::new(Was {
+                    settings: wants("shop", "db:1").settings.unwrap().into(),
+                    port: None,
+                    named: None,
+                    by_port: BTreeSet::new(),
+                }),
             },
         ),
         ("blog", "db:2", Verdict::Same { joined: true }),
