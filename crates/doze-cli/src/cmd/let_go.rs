@@ -61,7 +61,9 @@ pub(crate) fn steps(plan: &mut Plan, cfg: &Config, names: &[String]) {
 fn said(held: &[Held]) -> Vec<String> {
     let mut out: Vec<String> = held.iter().map(|h| h.said.clone()).collect();
     out.dedup();
-    out.push(BRANCH.to_owned());
+    if let Some(last) = out.last_mut() {
+        *last = format!("{last}; {BRANCH}");
+    }
     out.push(format!(
         "{} {} and its data are its own, and would be this project's from now on",
         one_or_more(held, "the container", "the containers"),
@@ -84,10 +86,8 @@ fn needs_yes(held: &[Held], asked: Asked) -> Diagnostic {
         Asked::Start => "doze up",
         Asked::Reset => "doze reset",
     };
-    d.note(shares::UNTOUCHED)
-        .note("-y does not let go of a project")
-        .fix(format!(
-            "a `stack` name of its own in this doze.hcl, which starts beside the other, empty; or {verb}, at a terminal, which asks"
+    d.note(shares::UNTOUCHED).fix(format!(
+            "a `stack` name of its own in this doze.hcl, which starts beside the other, empty; or {verb} at a terminal without -y, which asks"
         ))
 }
 

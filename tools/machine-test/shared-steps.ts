@@ -73,6 +73,52 @@ async function looping(w: World, members: Member[], act: () => Promise<void>): P
   await Promise.all(members.map((m) => w.must(m, "off", "loop")));
 }
 
+/** One that somebody works in stays awake until they have gone, and then sleeps by itself. An engine that cannot tell ends
+ * them with the sleep. */
+async function silentSession(w: World): Promise<void> {
+  const [a] = both(w);
+  await w.writes(a);
+  const psql = Bun.spawn(
+    [w.doze, "containers", "exec", "-i", `shared.${EIGHTEEN}`, "psql", "-U", "postgres", "-d", a.name, "-At"],
+    { cwd: a.dir, env: w.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+  );
+  try {
+    let said = "";
+    void (async () => {
+      const text = new TextDecoder();
+      for await (const some of psql.stdout) said += text.decode(some);
+    })();
+    const answers = async (n: number) => {
+      psql.stdin.write(`select 'answer ' || ${n};\n`);
+      await psql.stdin.flush();
+      await until(`psql answers for the time ${n}`, 20, () => said.includes(`answer ${n}`));
+    };
+    await answers(1);
+    await until("the app's own connections end", 90, async () => !(await w.shared(EIGHTEEN))?.conns);
+    if (!w.engine.asksWhetherUsed) {
+      await w.slept(EIGHTEEN, 200);
+      const code = await Promise.race([psql.exited, sleep(20_000).then(() => null)]);
+      need(code !== null, "psql goes on in a container that sleeps");
+      say(`    this engine cannot tell: psql was ended by the sleep, with ${code}`);
+      return;
+    }
+    // Its idle time is two minutes.
+    const end = performance.now() + 170_000;
+    while (performance.now() < end) {
+      const is = (await w.shared(EIGHTEEN))?.state;
+      need(is === "active" || is === "idle", `it is ${is} with psql open in it`);
+      need(psql.exitCode === null, `psql was ended, with ${psql.exitCode}`);
+      await sleep(500);
+    }
+    await answers(2);
+    psql.stdin.end();
+    need((await psql.exited) === 0, `psql ended with ${psql.exitCode}`);
+    await w.slept(EIGHTEEN, 200);
+  } finally {
+    psql.kill();
+  }
+}
+
 /** The container and the volume of the shared `name` deleted by hand, past doze. */
 async function deleted(w: World, name: string): Promise<void> {
   const all = JSON.parse((await w.engine.ask("GET", "/containers/json?all=1")).text) as { Id: string; Names: string[] }[];
@@ -165,6 +211,11 @@ export const STEPS: Record<string, Step> = {
     },
   },
   sleep: { title: "asleep by itself, two minutes after the last connection", once: true, run: async (w) => w.slept(EIGHTEEN, 200) },
+  "silent-session": {
+    title: "a psql left open in the container, with nothing said for longer than its idle time: it is not put to sleep under it",
+    once: true,
+    run: silentSession,
+  },
   "wake-alpha": {
     title: "sleep, and woken by alpha",
     run: async (w) => {
@@ -426,7 +477,7 @@ export const STEPS: Record<string, Step> = {
 
 /** Every step, in a fixed order. */
 export const IN_ORDER = [
-  "first", "sleep", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing", "port-taken",
+  "first", "sleep", "silent-session", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing", "port-taken",
   "stop-shared", "kill-engine", "reset-writing", "reset-down", "reset-killed", "volume-gone", "volume-gone-awake", "differs", "change-agreed", "two-names",
   "no-volume-block", "two-blocks", "off-and-on", "version-and-back",
   "removed-and-back", "out-of-sight", "joined-since", "no-such-image", "any-image", "upgrade-used", "upgrade-idle",

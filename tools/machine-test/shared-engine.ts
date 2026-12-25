@@ -1,7 +1,7 @@
 // A containers engine of the shared-containers proof's own: its data, its socket and its VM are under the proof's doze
 // home, it is started by hand (no launchd job), and only the pids this file started are ever stopped.
 
-import { existsSync, mkdirSync, openSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { alive, run, say, sleep } from "./sys";
 
@@ -19,6 +19,12 @@ export class Engine {
   /** Its own socket: `<home>/containers/run`, where this home's doze looks for it. The proof's home is short enough. */
   get socket(): string {
     return join(this.home, "containers", "run", "engine.sock");
+  }
+
+  /** Whether it refuses to sleep a container that somebody works in, when it is asked to: 0.1.11 and later. */
+  get asksWhetherUsed(): boolean {
+    const { engine } = JSON.parse(readFileSync(join(this.set, "manifest.json"), "utf8")) as { engine: string };
+    return Bun.semver.order(engine.split("-")[0] as string, "0.1.11") >= 0;
   }
 
   /** Its daemon, by the name this set has it under: `daemon_in` of doze-containers-client. */
