@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::format::bytes;
 use doze_display::{self as words, Cause, EventKind, Look, SHARED_MARK, Tone, first_line};
 
@@ -30,7 +30,7 @@ impl<'a> Once<'a> {
     pub fn new(
         owner: Option<&'a StackView>,
         stacks: &'a [StackView],
-        engine: &'a [ContainerView],
+        engine: &'a [Container],
     ) -> Once<'a> {
         Once::of(Seen {
             owner,

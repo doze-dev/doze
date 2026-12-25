@@ -1,11 +1,12 @@
 //! The live table's columns and one row of it: the list's row with what only a live view has.
 
+use crate::Container;
 use crate::container::{GroupKind, Memory, Row};
 use crate::format::took;
 use crate::invocation::Invocation;
 use crate::text::{Line, Mark};
 use crate::wake;
-use doze_containers_proto::control::{ContainerPhase, ContainerStatsView, ContainerView};
+use doze_containers_proto::control::{ContainerPhase, ContainerStatsView};
 use doze_display::Tone;
 
 /// A column of the table, in the order they stand; the number keys `1` to `8` sort by them.
@@ -102,9 +103,9 @@ impl TopRow {
     /// The row of `c` with its last sample, as of `now_ms`.
     #[must_use]
     pub fn of(
-        c: &ContainerView,
+        c: &Container,
         live: Option<&ContainerStatsView>,
-        all: &[ContainerView],
+        all: &[Container],
         inv: &Invocation,
         now_ms: u64,
         fronted: bool,

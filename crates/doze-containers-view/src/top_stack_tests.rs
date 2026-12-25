@@ -4,7 +4,7 @@ use crate::container::tests::{compose, container};
 use crate::labels::{BLOCK, COMPOSE_SERVICE, STACK};
 use doze_containers_proto::control::{ContainerPhase, Owner};
 
-fn member(name: &str, service: &str, phase: ContainerPhase) -> ContainerView {
+fn member(name: &str, service: &str, phase: ContainerPhase) -> Container {
     let mut c = container(name, phase);
     c.request
         .labels
@@ -13,7 +13,7 @@ fn member(name: &str, service: &str, phase: ContainerPhase) -> ContainerView {
     c
 }
 
-fn of_stack(name: &str, block: &str) -> ContainerView {
+fn of_stack(name: &str, block: &str) -> Container {
     let mut c = container(name, ContainerPhase::Asleep);
     c.request.labels.insert(STACK.into(), "post".into());
     c.request.labels.insert(BLOCK.into(), block.into());
@@ -25,7 +25,7 @@ fn of_stack(name: &str, block: &str) -> ContainerView {
     c
 }
 
-fn names(cs: &[&ContainerView]) -> Vec<String> {
+fn names(cs: &[&Container]) -> Vec<String> {
     cs.iter().map(|c| c.name.clone()).collect()
 }
 

@@ -2,10 +2,11 @@
 //! label, a note, and the terminal's way of doing the same, typed through the front door in use (`doze containers
 //! logs blog-db-1` in the app; `dzc …` alone).
 
+use crate::Container;
 use crate::container::GroupKind;
 use crate::format::{count, seconds};
 use crate::invocation::Invocation;
-use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
+use doze_containers_proto::control::{ContainerPhase, EngineView, VmPhase};
 
 /// What a command does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,7 +57,7 @@ pub struct Command {
 
 /// `container · blog · asleep`: what it is, where it belongs, how it is.
 #[must_use]
-pub fn about(c: &ContainerView) -> String {
+pub fn about(c: &Container) -> String {
     let state = crate::ending::state(c);
     match GroupKind::of(c) {
         GroupKind::OnTheirOwn => format!("container · {state}"),
@@ -86,7 +87,7 @@ fn cmd(name: &str, what: What, glyph: &'static str, parts: [String; 3]) -> Comma
 
 /// A doze stack's container's verb, said and typed the stack's way: Turn on one it turned off (`off`) or that is
 /// stopped, Turn off one that is up. `None`: no stack's, or asleep (its Wake is [`power`]'s).
-fn stacks(c: &ContainerView, off: bool) -> Option<Command> {
+fn stacks(c: &Container, off: bool) -> Option<Command> {
     use crate::stack::{StackVerb, route};
     let name = &c.name;
     let stopped = matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited);
@@ -117,7 +118,7 @@ fn stacks(c: &ContainerView, off: bool) -> Option<Command> {
 }
 
 /// Its state's verb: wake a sleeping one, start a stopped one, stop one that is up; a doze stack's turned off and on.
-fn power(c: &ContainerView, engine: Option<&EngineView>, inv: &Invocation, off: bool) -> Command {
+fn power(c: &Container, engine: Option<&EngineView>, inv: &Invocation, off: bool) -> Command {
     if let Some(s) = stacks(c, off) {
         return s;
     }
@@ -158,7 +159,7 @@ fn power(c: &ContainerView, engine: Option<&EngineView>, inv: &Invocation, off: 
 /// program holds the front door here; `off`: its doze stack turned it off (its daemon says so).
 #[must_use]
 pub fn of_container(
-    c: &ContainerView,
+    c: &Container,
     engine: Option<&EngineView>,
     inv: &Invocation,
     (fronted, off): (bool, bool),

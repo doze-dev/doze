@@ -6,7 +6,7 @@
 use crate::diag::{Diagnostic, ids};
 use crate::stack::{READ_TIMEOUT as READ, daemon_error};
 use doze_containers_cli::{
-    ContainerView, SharedAct, SharedContainer, StackVerb, Told, here, put_down, stack_of,
+    Container, SharedAct, SharedContainer, StackVerb, Told, here, put_down, stack_of,
 };
 use doze_control::{
     Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
@@ -34,7 +34,7 @@ pub(crate) fn open(home: &Path, timeout: Duration) -> Result<Option<Connection>,
 
 /// Fills in what that daemon says of its containers among `all`: the port it serves each on, while it answers, and which
 /// it put down.
-pub(crate) fn tell(home: &Path, all: &mut [ContainerView]) {
+pub(crate) fn tell(home: &Path, all: &mut [Container]) {
     let live = open(home, READ).ok().flatten();
     let live = live.and_then(|conn| conn.snapshot().ok());
     let answers = live.is_some();
@@ -53,7 +53,7 @@ pub(crate) fn tell(home: &Path, all: &mut [ContainerView]) {
 }
 
 /// What `v`, of that daemon or of the record it left, says of the engine's `c`. A record serves no port.
-fn told(c: &ContainerView, v: &InstanceView, answers: bool) -> Told {
+fn told(c: &Container, v: &InstanceView, answers: bool) -> Told {
     let asleep = doze_control::words::look(v) == doze_display::Look::Asleep;
     Told {
         port: answers.then(|| here(&v.address)).flatten(),
@@ -426,12 +426,13 @@ mod tests {
             state: "reaped".into(),
             ..view("postgres-18", "")
         };
-        let mut c: ContainerView = serde_json::from_value(serde_json::json!({
+        let made: doze_containers_client::control::ContainerView = serde_json::from_value(serde_json::json!({
             "id": "", "name": "shared.postgres-18", "image": "postgres:18", "created_ms": 0, "phase": "exited",
             "image_digest": format!("sha256:{}", "0".repeat(64)), "exit_code": 0, "stopped_by": "doze",
             "request": {}, "sleep": {"rule": "never"}
         }))
         .unwrap();
+        let mut c = Container::from(made);
         c.told = told(&c, &v, false);
         assert_eq!(
             (said::state(&c), said::docker_state(c.phase)),

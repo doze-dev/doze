@@ -39,7 +39,7 @@ impl Hub {
     /// Each of them as the counts take it.
     pub(super) fn shared_counted(
         &self,
-        engine: &[doze_containers_client::control::ContainerView],
+        engine: &[doze_containers_view::Container],
     ) -> Vec<crate::containers::Counted> {
         shared::all(shared::Seen {
             owner: self.sharing().as_ref(),

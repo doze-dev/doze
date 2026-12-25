@@ -13,8 +13,8 @@ use crate::stack::READ_TIMEOUT;
 use crate::view::View;
 use doze_containers_cli::args::Containers;
 use doze_containers_cli::{
-    Code, ContainerView, Globals, Invocation, Io, Problem, SharedAct, SharedContainer, StackAsker,
-    StackRefused, StackVerb, Terminals, here, stack_of,
+    Code, Container, Globals, Invocation, Io, Problem, SharedAct, SharedContainer, StackAsker,
+    StackRefused, StackVerb, Teller, Terminals, here, stack_of,
 };
 use doze_names::setup::{Plan, Shell};
 use std::collections::BTreeSet;
@@ -120,10 +120,13 @@ impl doze_containers_cli::Host for Machine<'_> {
             None => Err(doze_containers_cli::unreached(name, act)),
         }
     }
-    fn tell(&self, all: &mut [ContainerView]) {
-        if let Some(home) = &self.home {
-            tell(home, all);
-        }
+    fn teller(&self) -> Teller {
+        let home = self.home.clone();
+        std::sync::Arc::new(move |all| {
+            if let Some(home) = &home {
+                tell(home, all);
+            }
+        })
     }
     fn stack_verb(&self, stack: &str, block: &str, verb: StackVerb) -> Result<(), StackRefused> {
         match &self.home {
@@ -223,8 +226,8 @@ fn stack_verb(
 
 /// Fills in, for each container of a stack among `all`, what the daemon that runs the stack says of it. A daemon that
 /// does not answer says nothing.
-fn tell(home: &Path, all: &mut [ContainerView]) {
-    let of = |c: &ContainerView| stack_of(c).map(|(stack, _)| stack);
+fn tell(home: &Path, all: &mut [Container]) {
+    let of = |c: &Container| stack_of(c).map(|(stack, _)| stack);
     let stacks: BTreeSet<String> = all.iter().filter_map(of).collect();
     if stacks.contains(doze_projects::shared::NAME) {
         shared::tell(home, all);

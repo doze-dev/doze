@@ -8,9 +8,10 @@
 
 use crate::Io;
 use crate::cmd::Run;
-use doze_containers_client::control::{Answer, ContainerView, DiskView, EngineView, Event, Op};
+use doze_containers_client::control::{Answer, DiskView, EngineView, Event, Op};
 use doze_containers_client::dirs::{self, Dirs};
 use doze_containers_client::{Client, ConnectError, Fault};
+use doze_containers_view::Container;
 use doze_containers_view::problem::{self, Down};
 use doze_containers_view::{Os, Problem};
 use std::path::PathBuf;
@@ -157,9 +158,9 @@ impl Conn {
     }
 
     /// `container.list`: from stored state, never wakes anything.
-    pub(crate) fn containers(&mut self) -> Result<Vec<ContainerView>, Problem> {
+    pub(crate) fn containers(&mut self) -> Result<Vec<Container>, Problem> {
         match self.call(Op::ContainerList)? {
-            Answer::Containers(c) => Ok(c),
+            Answer::Containers(c) => Ok(Container::all(c)),
             _ => Err(problem::unexpected("container.list")),
         }
     }

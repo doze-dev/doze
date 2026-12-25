@@ -4,9 +4,9 @@
 //! publishes). Without a name, the published host port (`localhost:15432`). A published port is not the address: it
 //! is said on its own (`localhost:18480 → 80`), and a port the engine picked is never said.
 
+use crate::Container;
 use crate::container;
 use crate::names::{self, NO_FRONT_DOOR};
-use doze_containers_proto::control::ContainerView;
 
 /// The ports that are the front door's at every name: http and https by name.
 pub(crate) const FRONT_DOOR: [u16; 2] = [80, 443];
@@ -40,7 +40,7 @@ pub use doze_runspec::known::{Client, Kind, kind};
 /// The container's own TCP ports its name answers on, ascending: what the engine says (`names[].ports`) and the
 /// request's (`--expose`, each published port's container side), never the front door's 80 and 443.
 #[must_use]
-pub fn own_ports(c: &ContainerView) -> Vec<u16> {
+pub fn own_ports(c: &Container) -> Vec<u16> {
     let host = names::name_of(c);
     let said = c
         .names
@@ -68,7 +68,7 @@ pub fn own_ports(c: &ContainerView) -> Vec<u16> {
 /// Whether it is a web server: the engine found or was told its web port, it serves 80 or 443, or its image is a
 /// known web server. A known database never is.
 #[must_use]
-pub fn is_web(c: &ContainerView) -> bool {
+pub fn is_web(c: &Container) -> bool {
     match kind(&c.image) {
         Kind::Client(_) => false,
         Kind::Web => true,
@@ -88,7 +88,7 @@ pub fn is_web(c: &ContainerView) -> bool {
 }
 
 /// Its primary port: a published one first (the person asked for it), else the lowest it exposes.
-fn primary(c: &ContainerView, ports: &[u16]) -> Option<u16> {
+fn primary(c: &Container, ports: &[u16]) -> Option<u16> {
     container::ports(c)
         .iter()
         .filter(|p| p.proto == "tcp")
@@ -98,7 +98,7 @@ fn primary(c: &ContainerView, ports: &[u16]) -> Option<u16> {
 }
 
 /// The first published TCP port with a fixed host side, preferring the one to `want`.
-fn host_port(c: &ContainerView, want: &[u16]) -> Option<u16> {
+fn host_port(c: &Container, want: &[u16]) -> Option<u16> {
     let fixed: Vec<container::Port> = container::ports(c)
         .into_iter()
         .filter(|p| p.proto == "tcp" && p.host.is_some())
@@ -116,7 +116,7 @@ use doze_containers_proto::labels::PORT as PORT_LABEL;
 /// A stack's container and the name its stack fronts it by (`mail.post.doze`): the stack fronts its port as http
 /// through the front door, and the port it publishes is the stack's own plumbing on 127.0.0.1 (picked at random),
 /// never an address. `None` for a container no stack made.
-fn of_stack(c: &ContainerView) -> Option<String> {
+fn of_stack(c: &Container) -> Option<String> {
     let doze_containers_proto::control::Owner::DozeStack {
         stack,
         block: Some(block),
@@ -129,7 +129,7 @@ fn of_stack(c: &ContainerView) -> Option<String> {
 
 /// Whether a stack made it: its published ports are the stack's plumbing, not the person's.
 #[must_use]
-pub fn is_stacks(c: &ContainerView) -> bool {
+pub fn is_stacks(c: &Container) -> bool {
     c.owner.stack().is_some()
 }
 
@@ -137,7 +137,7 @@ pub fn is_stacks(c: &ContainerView) -> bool {
 /// stack's port for a known database or cache (served as TCP: `pg.shop.doze:5432`). With the front door not held
 /// (the stack's names off), the port of this machine that the stack said it serves it on (`localhost:28918`), else
 /// nothing: the port its label has is the container's own, and the one the engine publishes is the stack's plumbing.
-fn stacks(c: &ContainerView, fronted: bool) -> Option<Address> {
+fn stacks(c: &Container, fronted: bool) -> Option<Address> {
     let port = stack_port(c);
     let web = !matches!(kind(&c.image), Kind::Client(_));
     if let Some(p) = c.told.port {
@@ -163,7 +163,7 @@ fn stacks(c: &ContainerView, fronted: bool) -> Option<Address> {
 
 /// Whether `c` is a stack's, with a port the stack serves, and nothing here knows where on this machine that is.
 #[must_use]
-pub fn unsaid(c: &ContainerView, fronted: bool) -> bool {
+pub fn unsaid(c: &Container, fronted: bool) -> bool {
     is_stacks(c) && stack_port(c).is_some() && of(c, fronted).is_none()
 }
 
@@ -177,7 +177,7 @@ pub fn here(address: &str) -> Option<u16> {
 }
 
 /// The container port a stack serves its container on: its label's, else the first it publishes.
-pub(crate) fn stack_port(c: &ContainerView) -> Option<u16> {
+pub(crate) fn stack_port(c: &Container) -> Option<u16> {
     c.request
         .labels
         .get(PORT_LABEL)
@@ -207,7 +207,7 @@ fn at_port(host: &str, port: u16, web: bool, note: Option<&'static str>) -> Addr
 /// (`more`) never repeat the one shown, nor each other: a published host port that is also its own port (nginx at
 /// `-p 8080:8080`, nothing holding the front door) is said once.
 #[must_use]
-pub fn of(c: &ContainerView, fronted: bool) -> Option<Address> {
+pub fn of(c: &Container, fronted: bool) -> Option<Address> {
     reach(c, fronted).map(|mut a| {
         let mut seen = vec![same(&a.shown)];
         a.more.retain(|m| {
@@ -235,7 +235,7 @@ fn same(address: &str) -> String {
 }
 
 /// [`of`] before its other addresses are made distinct.
-fn reach(c: &ContainerView, fronted: bool) -> Option<Address> {
+fn reach(c: &Container, fronted: bool) -> Option<Address> {
     if is_stacks(c) {
         return stacks(c, fronted);
     }
@@ -333,7 +333,7 @@ pub fn narrow(cell: &str) -> String {
 /// Each published port with a fixed host side, this machine's port then the container's: `localhost:18480 → 80`,
 /// `localhost:5353 → 53/udp`. A port the engine picked is left out: it changes at every start.
 #[must_use]
-pub fn published(c: &ContainerView) -> Vec<String> {
+pub fn published(c: &Container) -> Vec<String> {
     if is_stacks(c) {
         return Vec::new();
     }
@@ -355,7 +355,7 @@ pub fn published(c: &ContainerView) -> Vec<String> {
 /// (`psql -h db.containers.doze -p 5432 -U postgres`), else `nc -vz db.containers.doze 5432`; `None` for a web
 /// server and when no port is known.
 #[must_use]
-pub fn connect(c: &ContainerView, a: &Address) -> Option<String> {
+pub fn connect(c: &Container, a: &Address) -> Option<String> {
     let (host, port) = a.at.as_ref()?;
     Some(match kind(&c.image) {
         Kind::Client(client) => client.line(host, *port),

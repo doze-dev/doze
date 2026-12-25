@@ -10,7 +10,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use doze_containers_client::control::{ContainerView, Op};
+use doze_containers_client::control::Op;
+use doze_containers_view::Container;
 
 use super::{Hub, Shared};
 use crate::containers::{Ask, EngineState};
@@ -48,10 +49,10 @@ impl EngineSource {
 /// `read` has it afresh; `None` when it is, or when there is no such container or nothing to read. `older`: the
 /// stack's daemon does not follow the engine (`Routed::not_done`).
 fn not_followed(
-    known: &[ContainerView],
+    known: &[Container],
     (stack, block, older): (&str, &str, bool),
     verb: doze_containers_view::stack::StackVerb,
-    read: impl FnOnce(&str) -> Option<ContainerView>,
+    read: impl FnOnce(&str) -> Option<Container>,
 ) -> Option<String> {
     let c = known.iter().find(|c| {
         doze_containers_view::verbs::stack_of(c).is_some_and(|(s, b)| s == stack && b == block)
@@ -152,7 +153,7 @@ impl Hub {
     }
 
     /// The port of this machine that the stack of `c` serves it on, as its running daemon says; `None` with names on.
-    fn served_port(&self, c: &ContainerView) -> Option<u16> {
+    fn served_port(&self, c: &Container) -> Option<u16> {
         let (stack, block) = doze_containers_view::verbs::stack_of(c)?;
         let view = if stack == doze_projects::shared::NAME {
             self.sharing()
@@ -166,7 +167,7 @@ impl Hub {
 
     /// Whether the doze stack that owns `c` turned it off (`doze off <block>`), as its running daemon says.
     #[must_use]
-    pub fn stack_off(&self, c: &ContainerView) -> bool {
+    pub fn stack_off(&self, c: &Container) -> bool {
         let Some((stack, block)) = doze_containers_view::verbs::stack_of(c) else {
             return false;
         };
@@ -311,7 +312,7 @@ impl Hub {
         #[cfg(unix)]
         let read = |name: &str| socket::inspect(socket, name);
         #[cfg(not(unix))]
-        let read = |_: &str| -> Option<ContainerView> {
+        let read = |_: &str| -> Option<Container> {
             let _ = socket;
             None
         };

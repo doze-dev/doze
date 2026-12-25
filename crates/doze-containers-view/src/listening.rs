@@ -1,5 +1,5 @@
 //! The ports a container listens on, as the engine last learned them from the guest agent
-//! (`ContainerView::listening`), each with how it is reached from this machine: "Listening on 3000 — reach it at
+//! (`Container::listening`), each with how it is reached from this machine: "Listening on 3000 — reach it at
 //! api.blog.containers.doze:3000".
 //!
 //! Where a port is reached is not guessed from its number. It is reached at the container's `.doze` name when the
@@ -10,17 +10,18 @@
 //! would. Nothing here offers to publish a port: the engine has no operation that publishes one on a running
 //! container. An engine that does not send the list (an older one) shows nothing.
 //!
-//! A port it listens on its loopback alone (`ContainerView::loopback_only`) is listed too, saying that only the
+//! A port it listens on its loopback alone (`Container::loopback_only`) is listed too, saying that only the
 //! container reaches it and how the server is started on every address ([`crate::loopback`]): "Listening on 5173
 //! inside the container only (127.0.0.1): nothing outside it reaches this. Start the server on 0.0.0.0 (for Vite,
 //! --host)."
 
+use crate::Container;
 use crate::address::{self, FRONT_DOOR};
 use crate::container;
 use crate::loopback;
 use crate::names;
 use crate::page::Fact;
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::control::ContainerPhase;
 
 /// Who holds doze's front door, as [`names::NO_FRONT_DOOR`] says it.
 const FRONT_DOOR_HOLDERS: &str = "the Doze app, or a stack that is up";
@@ -67,7 +68,7 @@ impl Listen {
 /// Its listening ports, lowest first, each with where it is reached; `None` when the engine did not say (an older
 /// engine, before its first look, or a container that is not up or asleep), so a surface shows nothing.
 #[must_use]
-pub fn of(c: &ContainerView, fronted: bool) -> Option<Vec<Listen>> {
+pub fn of(c: &Container, fronted: bool) -> Option<Vec<Listen>> {
     let up = matches!(
         c.phase,
         ContainerPhase::Running
@@ -105,7 +106,7 @@ pub fn of(c: &ContainerView, fronted: bool) -> Option<Vec<Listen>> {
 }
 
 /// Where `port` is reached from this machine, if anywhere.
-fn reached_at(c: &ContainerView, port: u16, fronted: bool) -> Option<String> {
+fn reached_at(c: &Container, port: u16, fronted: bool) -> Option<String> {
     if address::is_stacks(c) {
         // A stack's published ports are its own plumbing: only the port it serves is reached, at its address.
         return (address::stack_port(c) == Some(port))
@@ -133,7 +134,7 @@ fn reached_at(c: &ContainerView, port: u16, fronted: bool) -> Option<String> {
 }
 
 /// Why nothing reaches `port`, and what would.
-fn why_not(c: &ContainerView, port: u16, fronted: bool) -> String {
+fn why_not(c: &Container, port: u16, fronted: bool) -> String {
     if address::is_stacks(c) {
         return "not reached from this machine: its stack serves another port".to_owned();
     }
@@ -163,7 +164,7 @@ fn why_not(c: &ContainerView, port: u16, fronted: bool) -> String {
 /// The page's rows: one per port, at most [`SHOWN_MOST`] and a count of the rest; for a container that listens on
 /// nothing, one row that says so. Asleep, the list is the one from before it slept, and each row says so.
 #[must_use]
-pub fn facts(c: &ContainerView, fronted: bool) -> Vec<Fact> {
+pub fn facts(c: &Container, fronted: bool) -> Vec<Fact> {
     let Some(all) = of(c, fronted) else {
         return Vec::new();
     };

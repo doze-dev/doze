@@ -19,7 +19,7 @@ pub use group::{GROUP, counted, engine_name, group, lead, unread};
 pub use page::{Connect, SharedPage, UserRow, Why, page, sleeps};
 
 use crate::view::StackView;
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::Invocation;
 use doze_containers_view::verbs::stack_of;
 use doze_control::{InstanceView, ShareProject, words as wire};
@@ -34,7 +34,7 @@ pub struct Seen<'a> {
     /// Every stack the app knows, running or not.
     pub stacks: &'a [StackView],
     /// The containers as the engine has them: how one that is stopped came to be so.
-    pub engine: &'a [ContainerView],
+    pub engine: &'a [Container],
     /// Whether a project's folder is still there.
     pub folder: &'a dyn Fn(&str) -> bool,
 }
@@ -203,8 +203,8 @@ pub fn all(seen: Seen<'_>) -> Vec<Shared> {
 }
 
 /// `v` of the record, which calls each asleep: one that ended by itself, by the engine, says so instead.
-fn ended_by_itself(v: &mut InstanceView, engine: &[ContainerView]) {
-    let its = |c: &&ContainerView| {
+fn ended_by_itself(v: &mut InstanceView, engine: &[Container]) {
+    let its = |c: &&Container| {
         stack_of(c).is_some_and(|(s, b)| s == doze_projects::shared::NAME && b == v.name)
     };
     let c = engine.iter().find(its);

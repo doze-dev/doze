@@ -157,6 +157,14 @@ export class Screens {
     for (const f of found) this.fail(f);
   }
 
+  /** What the live view draws on a terminal in its first seconds; `null` where no terminal can be made for it. */
+  private async top(): Promise<string | null> {
+    if (process.platform !== "darwin") return null;
+    const view = `stty cols 200 rows 50; exec "${this.world.doze}" containers top`;
+    const r = await run(["/bin/sh", "-c", `(sleep 4; printf q) | /usr/bin/script -q /dev/null /bin/sh -c '${view}'`], { env: { ...this.world.env, TERM: "xterm-256color" }, cwd: this.world.work, timeoutMs: 30_000 });
+    return r.out.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "");
+  }
+
   private async differences(): Promise<string[]> {
     const env = this.world.env;
     const found: string[] = [];
@@ -178,6 +186,11 @@ export class Screens {
       // While its daemon is away nobody serves it: the page has the record's address, the command none.
       const at = s.recorded ? undefined : s.address.replace("127.0.0.1", "localhost");
       differ(`${s.name}'s address in doze containers`, at, i.address);
+    }
+    const drawn = await this.top();
+    if (drawn !== null) {
+      const seen = [...new Set(drawn.match(/localhost:\d+/g) ?? [])].sort();
+      differ("the addresses in doze containers top", seen, items.flatMap((i) => i.address ?? []).sort());
     }
     differ("the rows of the group Shared", said.list.find((g) => g.title === "Shared")?.rows.sort() ?? [], [...held.keys()].sort());
     differ("rows of a shared one elsewhere", said.list.filter((g) => g.title !== "Shared").flatMap((g) => g.rows).filter((n) => held.has(n) || n.startsWith("shared.")), []);

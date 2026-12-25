@@ -3,6 +3,7 @@
 //! volumes and its images; nothing is offered that the engine has no operation for (no Pin awake). Sleep now is
 //! `container.sleep`, offered only where something wakes it again.
 
+use crate::Container;
 use crate::address;
 use crate::container::{self, Memory};
 use crate::format::{ago, bytes, count, held, seconds, span};
@@ -11,7 +12,7 @@ use crate::list;
 use crate::text::Mark;
 use crate::wake;
 use doze_containers_proto::control::{
-    ContainerPhase, ContainerView, EngineView, ImageView, Owner, Sleep, VolumeView,
+    ContainerPhase, EngineView, ImageView, Owner, Sleep, VolumeView,
 };
 use doze_runspec::{Mount, NetworkMode};
 
@@ -121,7 +122,7 @@ pub struct Page {
 #[derive(Debug, Clone, Copy)]
 pub struct About<'a> {
     /// Every container (to name the one a wake was for).
-    pub containers: &'a [ContainerView],
+    pub containers: &'a [Container],
     /// The engine, when it answered.
     pub engine: Option<&'a EngineView>,
     /// The volumes, for their sizes.
@@ -145,7 +146,7 @@ pub struct About<'a> {
 /// container can: its sleep is asked of the stack's daemon, as `doze sleep <block>` asks it (`verbs::stack_of`),
 /// never of the engine behind the stack's back.
 #[must_use]
-pub fn sleep_refused(c: &ContainerView, fronted: bool) -> Option<&'static str> {
+pub fn sleep_refused(c: &Container, fronted: bool) -> Option<&'static str> {
     match c.phase {
         ContainerPhase::Asleep => Some("is asleep already"),
         ContainerPhase::Exited | ContainerPhase::Created => {
@@ -161,11 +162,11 @@ pub fn sleep_refused(c: &ContainerView, fronted: bool) -> Option<&'static str> {
 
 /// Whether `c` can be put to sleep now ([`sleep_refused`] says why not).
 #[must_use]
-pub fn can_sleep(c: &ContainerView, fronted: bool) -> bool {
+pub fn can_sleep(c: &Container, fronted: bool) -> bool {
     sleep_refused(c, fronted).is_none()
 }
 
-fn verbs(c: &ContainerView, fronted: bool) -> Vec<Verb> {
+fn verbs(c: &Container, fronted: bool) -> Vec<Verb> {
     match c.phase {
         ContainerPhase::Asleep => vec![Verb::Wake, Verb::Stop, Verb::Remove],
         _ if can_sleep(c, fronted) => vec![Verb::Sleep, Verb::Stop, Verb::Remove],
@@ -176,7 +177,7 @@ fn verbs(c: &ContainerView, fronted: bool) -> Vec<Verb> {
     }
 }
 
-fn sub(c: &ContainerView, now_ms: u64) -> String {
+fn sub(c: &Container, now_ms: u64) -> String {
     let mut parts = vec![c.image.clone()];
     match &c.owner {
         Owner::Compose { project, service } => parts.push(match service {
@@ -195,7 +196,7 @@ fn sub(c: &ContainerView, now_ms: u64) -> String {
 
 /// How it is reached (`docs/containers/addresses.md`): its address first, then its other ports at the name, its
 /// published ports as mappings, and how to connect to what is not a web server.
-fn addresses(c: &ContainerView, fronted: bool) -> Vec<Fact> {
+fn addresses(c: &Container, fronted: bool) -> Vec<Fact> {
     let Some(a) = address::of(c, fronted) else {
         return vec![fact(
             "Address",
@@ -228,7 +229,7 @@ fn addresses(c: &ContainerView, fronted: bool) -> Vec<Fact> {
     out
 }
 
-fn reach(c: &ContainerView, volumes: &[VolumeView], fronted: bool) -> Vec<Fact> {
+fn reach(c: &Container, volumes: &[VolumeView], fronted: bool) -> Vec<Fact> {
     let mut out = [addresses(c, fronted), crate::listening::facts(c, fronted)].concat();
     if let NetworkMode::Named(network) = &c.request.network_mode {
         let host = c
@@ -276,7 +277,7 @@ fn usually(a: &About<'_>) -> String {
         .unwrap_or_default()
 }
 
-fn sentence(c: &ContainerView, a: &About<'_>) -> String {
+fn sentence(c: &Container, a: &About<'_>) -> String {
     match c.phase {
         ContainerPhase::Asleep => {
             let mut s = match c.slept_at_ms {
@@ -333,7 +334,7 @@ fn capital(word: &str) -> String {
         .unwrap_or_default()
 }
 
-fn sleep_facts(c: &ContainerView, a: &About<'_>) -> Vec<Fact> {
+fn sleep_facts(c: &Container, a: &About<'_>) -> Vec<Fact> {
     // The engine's default rule is no rule: a container run by hand is never taken from under its user
     // (doze-containers' `engine/sleep.rs`). Its label gives it one.
     let (rule, note) = match c.sleep {
@@ -368,7 +369,7 @@ fn sleep_facts(c: &ContainerView, a: &About<'_>) -> Vec<Fact> {
     out
 }
 
-fn vitals(c: &ContainerView, images: &[ImageView]) -> Vec<Fact> {
+fn vitals(c: &Container, images: &[ImageView]) -> Vec<Fact> {
     let memory = match Memory::of(c) {
         Memory::Now(b) => held(b),
         m @ Memory::Slept(_) => format!("0 now · {}", m.words()),
@@ -400,7 +401,7 @@ fn vitals(c: &ContainerView, images: &[ImageView]) -> Vec<Fact> {
     out
 }
 
-fn shell(c: &ContainerView, a: &About<'_>) -> Vec<Command> {
+fn shell(c: &Container, a: &About<'_>) -> Vec<Command> {
     let exec = a.inv.cmd(&format!("exec -it {} sh", c.name));
     match c.phase {
         ContainerPhase::Created | ContainerPhase::Exited => vec![Command {
@@ -424,7 +425,7 @@ fn shell(c: &ContainerView, a: &About<'_>) -> Vec<Command> {
 
 /// The page of `c`.
 #[must_use]
-pub fn page(c: &ContainerView, a: &About<'_>) -> Page {
+pub fn page(c: &Container, a: &About<'_>) -> Page {
     let row = container::Row::of(c, a.now_ms, a.fronted);
     let open = address::of(c, a.fronted).filter(|x| x.web).map(|x| x.copy);
     let card = match c.phase {

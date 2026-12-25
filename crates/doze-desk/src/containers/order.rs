@@ -5,7 +5,7 @@
 //! (owner, 2026-12-14): All is every container, the stopped ones too, so each filter's count is the rows it shows;
 //! there is no second switch for the stopped ones.
 
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::container::Memory;
 pub use doze_containers_view::list::Status;
 
@@ -108,7 +108,7 @@ pub fn chips(e: &EngineState, chosen: Option<Status>) -> Vec<Chip> {
     .collect()
 }
 
-fn held(c: &ContainerView) -> u64 {
+fn held(c: &Container) -> u64 {
     match Memory::of(c) {
         Memory::Now(b) => b,
         Memory::Slept(_) | Memory::Unknown => 0,

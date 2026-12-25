@@ -3,12 +3,13 @@
 //! memory, what it is made of, where it is reached, since when), so that stacks and containers read as peers.
 //! A container of a stack is the stack's: it is not listed here.
 
+use crate::Container;
 use crate::address;
 use crate::container::{self, GroupKind};
 use crate::format::{bytes, count, held, span, tilde};
 use crate::invocation::Invocation;
 use crate::text::{Line, Mark};
-use doze_containers_proto::control::{ContainerPhase, ContainerView, EngineView, VmPhase};
+use doze_containers_proto::control::{ContainerPhase, EngineView, VmPhase};
 use doze_display::{Look, Tone};
 
 pub use doze_containers_proto::labels::COMPOSE_DIR;
@@ -39,15 +40,15 @@ pub struct HomeRow {
     pub last: String,
 }
 
-fn n(members: &[&ContainerView], phase: ContainerPhase) -> usize {
+fn n(members: &[&Container], phase: ContainerPhase) -> usize {
     members.iter().filter(|c| c.phase == phase).count()
 }
 
-fn failed(c: &ContainerView) -> bool {
+fn failed(c: &Container) -> bool {
     c.phase == ContainerPhase::Exited && c.exit_code.unwrap_or(0) != 0
 }
 
-fn mark(members: &[&ContainerView]) -> Mark {
+fn mark(members: &[&Container]) -> Mark {
     let look = |l: Look| Mark {
         glyph: l.glyph(),
         tone: l.tone(),
@@ -70,7 +71,7 @@ fn mark(members: &[&ContainerView]) -> Mark {
 
 /// What runs, in a stack row's words: each state with its count, the awake ones first; one container says its
 /// state alone.
-fn running(members: &[&ContainerView]) -> Line {
+fn running(members: &[&Container]) -> Line {
     let stopped = n(members, ContainerPhase::Exited) + n(members, ContainerPhase::Created);
     if n(members, ContainerPhase::Asleep) + stopped == members.len()
         && n(members, ContainerPhase::Asleep) > 0
@@ -114,7 +115,7 @@ fn running(members: &[&ContainerView]) -> Line {
 }
 
 /// What it holds now; while all of it sleeps, nothing now and what it held.
-fn memory(members: &[&ContainerView]) -> String {
+fn memory(members: &[&Container]) -> String {
     let now: Vec<u64> = members
         .iter()
         .filter(|c| container::is_awake(c))
@@ -135,7 +136,7 @@ fn memory(members: &[&ContainerView]) -> String {
     }
 }
 
-fn last(members: &[&ContainerView], now_ms: u64) -> String {
+fn last(members: &[&Container], now_ms: u64) -> String {
     members
         .iter()
         .filter(|c| !matches!(c.phase, ContainerPhase::Exited | ContainerPhase::Created))
@@ -147,7 +148,7 @@ fn last(members: &[&ContainerView], now_ms: u64) -> String {
         )
 }
 
-fn row(kind: GroupKind, members: &[&ContainerView], now_ms: u64, at: At<'_>) -> HomeRow {
+fn row(kind: GroupKind, members: &[&Container], now_ms: u64, at: At<'_>) -> HomeRow {
     let At { home, fronted } = at;
     let (name, sub, made_of) = match (&kind, members) {
         (GroupKind::Compose(project), _) => {
@@ -188,7 +189,7 @@ fn row(kind: GroupKind, members: &[&ContainerView], now_ms: u64, at: At<'_>) -> 
 
 /// Whether a container is outside every stack: what Home's Containers section lists.
 #[must_use]
-pub fn outside(c: &ContainerView) -> bool {
+pub fn outside(c: &Container) -> bool {
     !matches!(GroupKind::of(c), GroupKind::Stack(_))
 }
 
@@ -203,9 +204,9 @@ pub struct At<'a> {
 
 /// The section's rows: each Compose project by name, then each container on its own by name.
 #[must_use]
-pub fn rows(items: &[ContainerView], now_ms: u64, at: At<'_>) -> Vec<HomeRow> {
+pub fn rows(items: &[Container], now_ms: u64, at: At<'_>) -> Vec<HomeRow> {
     let mut out = Vec::new();
-    let mut alone: Vec<&ContainerView> = Vec::new();
+    let mut alone: Vec<&Container> = Vec::new();
     for (kind, members) in container::groups(items) {
         match kind {
             GroupKind::Stack(_) => {}
@@ -225,8 +226,8 @@ pub fn rows(items: &[ContainerView], now_ms: u64, at: At<'_>) -> Vec<HomeRow> {
 /// Home's count of them, beside the stacks' (`4 containers outside stacks · 3 awake`, `… · none awake`); nothing
 /// when there are none.
 #[must_use]
-pub fn counts(items: &[ContainerView]) -> Option<String> {
-    let ours: Vec<&ContainerView> = items.iter().filter(|c| outside(c)).collect();
+pub fn counts(items: &[Container]) -> Option<String> {
+    let ours: Vec<&Container> = items.iter().filter(|c| outside(c)).collect();
     if ours.is_empty() {
         return None;
     }
@@ -244,7 +245,7 @@ pub fn counts(items: &[ContainerView]) -> Option<String> {
 
 /// What a stack's "Made of" says of its containers, after its modules and apps: `1 container`; nothing for none.
 #[must_use]
-pub fn made_of(items: &[ContainerView], stack: &str) -> Option<String> {
+pub fn made_of(items: &[Container], stack: &str) -> Option<String> {
     let k = items
         .iter()
         .filter(|c| GroupKind::of(c) == GroupKind::Stack(stack.to_owned()))
@@ -343,7 +344,7 @@ pub fn invite_command(inv: &Invocation) -> String {
 /// [`address::of`] over the container it makes. `fronted`: a doze program holds the front door here.
 #[must_use]
 pub fn invite_address(fronted: bool) -> Option<String> {
-    let c = ContainerView {
+    let c = Container::from(doze_containers_proto::control::ContainerView {
         owner: Default::default(),
         id: String::new(),
         name: INVITE_IMAGE.to_owned(),
@@ -374,8 +375,7 @@ pub fn invite_address(fronted: bool) -> Option<String> {
         listening: None,
         loopback_only: None,
         ready: None,
-        told: Default::default(),
-    };
+    });
     address::of(&c, fronted).map(|a| a.shown)
 }
 

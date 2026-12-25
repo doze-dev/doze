@@ -1,8 +1,9 @@
 //! What sleeping is saving: the memory the sleepers held when they fell asleep, beside what the awake ones hold.
 
+use crate::Container;
 use crate::container::Memory;
 use crate::format::{bytes, count};
-use doze_containers_proto::control::{ContainerStatsView, ContainerView};
+use doze_containers_proto::control::ContainerStatsView;
 
 /// The two figures and the words over them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +21,7 @@ pub struct Saving {
 /// What sleeping saves among `containers`, with their last samples; `None` when no sleeper is known to have held
 /// anything.
 #[must_use]
-pub fn saving(containers: &[ContainerView], stats: &[ContainerStatsView]) -> Option<Saving> {
+pub fn saving(containers: &[Container], stats: &[ContainerStatsView]) -> Option<Saving> {
     let (mut awake, mut asleep, mut sleepers) = (0_u64, 0_u64, 0_usize);
     for c in containers {
         let live = stats.iter().find(|s| s.id == c.id);

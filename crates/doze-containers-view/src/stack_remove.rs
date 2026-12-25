@@ -3,10 +3,10 @@
 //! door says it in these words: the app's Remove… dialog (and ⌘K's "Remove post-mail…", which opens it), and the
 //! note after `doze containers rm` and `dzc rm`, which still remove (they were asked to by name).
 
+use crate::Container;
 use crate::stack::{Routed, StackVerb, route};
 use crate::text::Line;
 use crate::verbs::stack_of;
-use doze_containers_proto::control::ContainerView;
 
 /// What the Remove… dialog says and offers on a doze stack's container.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +29,7 @@ fn made_again(name: &str, stack: &str) -> String {
 /// The Remove… dialog's words for `c` when a doze stack owns it (`off`: its stack has turned it off, as its daemon
 /// says). `None` for one of the person's own or Compose's: their dialog is as it was.
 #[must_use]
-pub fn ask(c: &ContainerView, off: bool) -> Option<RemoveAsk> {
+pub fn ask(c: &Container, off: bool) -> Option<RemoveAsk> {
     let r = route(c, StackVerb::Off)?;
     let again = made_again(&c.name, &r.stack);
     let (sentence, foot) = if off {
@@ -55,7 +55,7 @@ pub fn ask(c: &ContainerView, off: bool) -> Option<RemoveAsk> {
 
 /// ⌘K's row for it: `Remove post-mail…` and its note. `None` for one no doze stack owns.
 #[must_use]
-pub fn palette(c: &ContainerView) -> Option<(String, String)> {
+pub fn palette(c: &Container) -> Option<(String, String)> {
     let (stack, _) = stack_of(c)?;
     Some((
         format!("Remove {}…", c.name),
@@ -66,7 +66,7 @@ pub fn palette(c: &ContainerView) -> Option<(String, String)> {
 /// What is said after `rm` of a container a doze stack owns: its stack makes it again, and `doze off` keeps it gone.
 /// `None` for one run by hand or by Compose.
 #[must_use]
-pub fn rm_note(c: &ContainerView) -> Option<Vec<Line>> {
+pub fn rm_note(c: &Container) -> Option<Vec<Line>> {
     let (stack, block) = stack_of(c)?;
     Some(vec![
         Line::of(made_again(&c.name, &stack)),

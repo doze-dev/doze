@@ -4,7 +4,8 @@
 use super::{MB, NOW, home, read};
 use crate::containers::state::EngineState;
 use crate::containers::vitals::{KEPT, VmSeries};
-use doze_containers_client::control::{ContainerStatsView, ContainerView};
+use doze_containers_client::control::ContainerStatsView;
+use doze_containers_view::Container;
 use serde_json::json;
 
 /// The corner's last two minutes on the board's day: memory near 1.1 GB, the containers' CPU in short bursts.
@@ -28,7 +29,7 @@ fn wave(i: usize) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn asked(c: &mut ContainerView) {
+fn asked(c: &mut Container) {
     if let Some(p) = c.request.labels.get("com.docker.compose.project").cloned() {
         c.request.labels.insert(
             "com.docker.compose.project.config_files".into(),

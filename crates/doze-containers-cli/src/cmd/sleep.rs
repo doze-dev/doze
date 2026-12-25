@@ -13,7 +13,8 @@ use crate::out::{Done, Outcome, error};
 use crate::place::{Conn, Place};
 use crate::render::verbs::{Acted, Verbed};
 use doze_containers_client::ErrorCode;
-use doze_containers_client::control::{ContainerPhase, ContainerView, Op};
+use doze_containers_client::control::{ContainerPhase, Op};
+use doze_containers_view::Container;
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::problem::{Problem, codes};
 use doze_containers_view::shared::SharedAct;
@@ -24,7 +25,7 @@ use serde_json::Value;
 
 /// The container `asked` names, as `stop` and the rest find it (its name, or the start of its id), else by its
 /// `.doze` name, as `open` finds it.
-fn resolve(conn: &mut Conn, asked: &str, inv: &Invocation) -> Result<ContainerView, Problem> {
+fn resolve(conn: &mut Conn, asked: &str, inv: &Invocation) -> Result<Container, Problem> {
     match find(conn, asked, inv) {
         Err(p) if p.code == codes::ENGINE_NO_SUCH => {
             let all = conn.containers()?;

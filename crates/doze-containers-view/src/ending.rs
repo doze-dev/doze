@@ -3,8 +3,9 @@
 //! `out of memory (137)` only when the engine says the kernel killed it for memory. An exit code above 128 is
 //! the shell's way of saying a signal ended the process; the code is always kept beside the word.
 
+use crate::Container;
 use crate::invocation::Invocation;
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::control::ContainerPhase;
 
 /// How a process's end is named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +14,7 @@ pub enum Ending {
     Exited,
     /// SIGKILL (137): something killed it, and nothing it could do about it.
     Killed,
-    /// The engine says the kernel killed it for want of memory (`ContainerView::oom`).
+    /// The engine says the kernel killed it for want of memory (`Container::oom`).
     OutOfMemory,
     /// A signal of its own fault: SIGSEGV (139), SIGABRT (134), SIGBUS (135), SIGILL (132), SIGFPE (136).
     Crashed,
@@ -53,10 +54,10 @@ impl Ending {
     }
 
     /// The ending of `c`, once exited with a code: as [`Ending::of`], and an exit someone asked for
-    /// (`ContainerView::stopped_by`) that the code alone would call `exited` is `stopped`, as is a stop someone
+    /// (`Container::stopped_by`) that the code alone would call `exited` is `stopped`, as is a stop someone
     /// asked for that the engine had to end with SIGKILL after the grace ([`forced`]).
     #[must_use]
-    pub fn of_container(c: &ContainerView, code: i32) -> Ending {
+    pub fn of_container(c: &Container, code: i32) -> Ending {
         match Ending::of(code, c.oom) {
             Ending::Exited if c.stopped_by.as_deref().is_some_and(|b| !b.is_empty()) => {
                 Ending::Stopped
@@ -74,10 +75,10 @@ impl Ending {
 }
 
 /// The grace, in seconds, after which a stop someone asked for ended `c` with SIGKILL, as the engine says
-/// (`ContainerView::killed_after_secs`): while it is exited with 137, and not for want of memory. `None` for a
+/// (`Container::killed_after_secs`): while it is exited with 137, and not for want of memory. `None` for a
 /// crash, a kill nobody asked for, out of memory, and from an engine that does not say.
 #[must_use]
-pub fn forced(c: &ContainerView) -> Option<u32> {
+pub fn forced(c: &Container) -> Option<u32> {
     match (c.phase, c.exit_code) {
         (ContainerPhase::Exited, Some(137)) if c.oom != Some(true) => c.killed_after_secs,
         _ => None,
@@ -87,7 +88,7 @@ pub fn forced(c: &ContainerView) -> Option<u32> {
 /// `ended after 10 s`: the quiet note beside the state word of a stop that needed SIGKILL ([`forced`]), short
 /// enough for the list's State column at 1280 px; the container's page says the whole of it ([`sentence`]).
 #[must_use]
-pub fn forced_note(c: &ContainerView) -> Option<String> {
+pub fn forced_note(c: &Container) -> Option<String> {
     forced(c).map(|secs| match secs {
         0 => "ended at once".to_owned(),
         n => format!("ended after {n} s"),
@@ -96,7 +97,7 @@ pub fn forced_note(c: &ContainerView) -> Option<String> {
 
 /// How `c` ended, `killed (137)`, while it is exited with a code; `None` otherwise.
 #[must_use]
-pub fn ending(c: &ContainerView) -> Option<String> {
+pub fn ending(c: &Container) -> Option<String> {
     match (crate::container::phase(c), c.exit_code) {
         (ContainerPhase::Exited, Some(code)) => {
             Some(format!("{} ({code})", Ending::of_container(c, code).word()))
@@ -109,7 +110,7 @@ pub fn ending(c: &ContainerView) -> Option<String> {
 /// `It crashed (139)`, `It ran out of memory and was killed (137)`, and who stopped it when the engine says (`It
 /// was stopped by docker stop (0)`); `None` unless it is exited with a code.
 #[must_use]
-pub fn sentence(c: &ContainerView, inv: &Invocation) -> Option<String> {
+pub fn sentence(c: &Container, inv: &Invocation) -> Option<String> {
     let (ContainerPhase::Exited, Some(code)) = (c.phase, c.exit_code) else {
         return None;
     };
@@ -137,7 +138,7 @@ pub fn sentence(c: &ContainerView, inv: &Invocation) -> Option<String> {
 /// The state word of `c` alone, for a tile or a row with no room for the code: `stopped`, `killed`, `crashed`,
 /// `out of memory` once it is exited with a code, else [`crate::container::state_word`].
 #[must_use]
-pub fn word(c: &ContainerView) -> &'static str {
+pub fn word(c: &Container) -> &'static str {
     match (crate::container::phase(c), c.exit_code) {
         (ContainerPhase::Exited, Some(code)) => Ending::of_container(c, code).word(),
         (phase, _) => crate::container::state_word(phase),
@@ -146,7 +147,7 @@ pub fn word(c: &ContainerView) -> &'static str {
 
 /// The state word of `c` where an exit is said by how it ended: [`ending`], else [`crate::container::state_word`].
 #[must_use]
-pub fn state(c: &ContainerView) -> String {
+pub fn state(c: &Container) -> String {
     ending(c).unwrap_or_else(|| crate::container::state(c).to_owned())
 }
 
@@ -205,7 +206,7 @@ mod tests {
         assert_eq!(state(&gone), "exited");
         gone.exit_code = Some(139);
         assert_eq!(state(&gone), "crashed (139)");
-        let said = |c: &ContainerView| sentence(c, &Invocation::DZC);
+        let said = |c: &Container| sentence(c, &Invocation::DZC);
         assert_eq!(said(&gone).as_deref(), Some("It crashed (139)"));
         gone.exit_code = Some(137);
         assert_eq!(said(&gone).as_deref(), Some("It was killed (137)"));

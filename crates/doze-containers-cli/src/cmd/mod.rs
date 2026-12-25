@@ -37,14 +37,14 @@ mod warm;
 use crate::Io;
 use crate::args::{Containers, ContainersCmd, EngineCmd};
 use crate::out::{self, Mode, Outcome};
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::shared::SharedAct;
 use doze_containers_view::{Invocation, Line, problem};
 
 /// `all`, with what the doze that runs each one's stack says of it.
-fn told(x: &Run<'_, '_>, mut all: Vec<ContainerView>) -> Vec<ContainerView> {
-    x.io.host.tell(&mut all);
+fn told(x: &Run<'_, '_>, mut all: Vec<Container>) -> Vec<Container> {
+    (x.io.host.teller())(&mut all);
     all
 }
 

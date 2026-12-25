@@ -19,7 +19,7 @@ pub use crate::control_ready::{
 pub use crate::control_settings::{Configure, Overlap, Proxy, ProxyMode, SettingsView};
 pub use crate::control_views::{
     ContainerPhase, ContainerView, DiskView, EngineView, ImageView, NameView, NeedsYouView,
-    ReclaimView, Told, VmPhase, VolumeView, WakeView,
+    ReclaimView, VmPhase, VolumeView, WakeView,
 };
 pub use crate::files::{DirEntry, DirListing, EntryKind, FileChunk, sort_entries};
 

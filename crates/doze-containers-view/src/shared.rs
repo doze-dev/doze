@@ -2,10 +2,11 @@
 //! `reset` and `rm`. Every project that uses it feels the act, so each says which they are, and the ones that cut them
 //! off or delete ask first. doze's own daemon for the shared containers does them, never the engine behind its back.
 
+use crate::Container;
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::Line;
-use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::control::ContainerPhase;
 use doze_containers_proto::shared as engine;
 use doze_display::Reset;
 
@@ -56,7 +57,7 @@ pub fn block_of(asked: &str) -> Option<&str> {
 /// any more, or somebody asked for it), `Some(false)` when it ended by itself, `None` while it is not stopped. This alone
 /// decides whether a shared one that no daemon runs reads as asleep, in the app and in `doze containers`.
 #[must_use]
-pub fn put_down(c: &ContainerView) -> Option<bool> {
+pub fn put_down(c: &Container) -> Option<bool> {
     (c.phase == ContainerPhase::Exited)
         .then(|| c.stopped_by.as_deref().is_some_and(|by| !by.is_empty()))
 }

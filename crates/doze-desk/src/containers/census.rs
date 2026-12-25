@@ -3,7 +3,7 @@
 //! is not available) is counted too. The list's head and its filters, the side list, the status line and Home all say
 //! this, so no two of them disagree, and each says as many as the list has rows.
 
-use doze_containers_client::control::ContainerView;
+use doze_containers_view::Container;
 use doze_containers_view::list::{self, Status};
 use doze_containers_view::verbs::stack_of;
 
@@ -28,7 +28,7 @@ pub struct Census {
 }
 
 /// Whether `c` runs one that stacks share, which its group's row says.
-fn is_shared(c: &ContainerView) -> bool {
+fn is_shared(c: &Container) -> bool {
     stack_of(c).is_some_and(|(stack, _)| stack == doze_projects::shared::NAME)
 }
 
@@ -36,7 +36,7 @@ impl Census {
     #[must_use]
     pub fn of(e: &EngineState) -> Census {
         // With none known, what the engine still holds of them has rows of its own.
-        let engines: Vec<ContainerView> = e
+        let engines: Vec<Container> = e
             .containers
             .iter()
             .filter(|c| e.shared.is_empty() || !is_shared(c))

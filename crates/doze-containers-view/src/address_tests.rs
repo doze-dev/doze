@@ -4,7 +4,7 @@ use crate::container::tests::container;
 use doze_containers_proto::control::{ContainerPhase, NameView};
 use doze_runspec::{HostPort, PortMapping, Protocol};
 
-fn named(c: &mut ContainerView, host: &str, ports: &[u16]) {
+fn named(c: &mut Container, host: &str, ports: &[u16]) {
     c.names = vec![NameView {
         host: host.into(),
         ports: ports.to_vec(),
@@ -13,7 +13,7 @@ fn named(c: &mut ContainerView, host: &str, ports: &[u16]) {
     c.hostname = Some(host.into());
 }
 
-fn publish(c: &mut ContainerView, host: HostPort, inside: u16, protocol: Protocol) {
+fn publish(c: &mut Container, host: HostPort, inside: u16, protocol: Protocol) {
     c.request.ports.push(PortMapping {
         host_ip: None,
         host_port: host,
@@ -22,7 +22,7 @@ fn publish(c: &mut ContainerView, host: HostPort, inside: u16, protocol: Protoco
     });
 }
 
-fn one(image: &str, name: &str) -> ContainerView {
+fn one(image: &str, name: &str) -> Container {
     let mut c = container(name, ContainerPhase::Running);
     c.image = image.into();
     c
@@ -272,7 +272,7 @@ fn with_names_off_each_is_at_the_port_it_is_served_on() {
         c.told.port = served;
         c
     };
-    let said = |c: &ContainerView| of(c, false).map(|a| a.shown);
+    let said = |c: &Container| of(c, false).map(|a| a.shown);
     let own = of_stack("shop", "db", Some(21_000));
     let shared = of_stack("shared", "postgres-18", Some(28_918));
     assert_eq!(said(&own).as_deref(), Some("localhost:21000"));

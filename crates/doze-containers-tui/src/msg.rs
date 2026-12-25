@@ -2,6 +2,7 @@
 //! streams into [`Msg`]s and carries [`Cmd`]s out, so the core never touches a terminal or a socket.
 
 use doze_containers_client::control::{DiskReclaimView, EngineView, Event, StatsView};
+use doze_containers_view::Told;
 use doze_containers_view::fold::Snapshot;
 use doze_containers_view::stack::Routed;
 
@@ -54,6 +55,8 @@ pub enum Msg {
     Status(EngineView),
     /// An event of the `events` stream.
     Event(Event),
+    /// What the doze that runs each container's stack says of it, by the container's id.
+    Told(Vec<(String, Told)>),
     /// A sample of the `stats` stream.
     Stats(StatsView),
     /// A sample of the meters, with when the engine took it (milliseconds since the Unix epoch). Rates are measured
@@ -144,6 +147,8 @@ pub struct Address {
 /// an answered question) asks for them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cmd {
+    /// Ask the doze that runs each stack what it says of its containers ([`Msg::Told`]). Wakes nothing.
+    Tell,
     /// Ask `engine.status` (never wakes anything).
     Status,
     /// `engine.wake`: the person pressed `w`, or `r` after a failed wake.
