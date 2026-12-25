@@ -5,9 +5,10 @@
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::Line;
+use doze_containers_proto::shared as engine;
 use doze_display::Reset;
 
-/// The stack its container belongs to in the engine, where it is called `shared-<name>`: no project's stack may have
+/// The stack its container belongs to in the engine, where it is called `shared.<name>`: no project's stack may have
 /// this name.
 pub const STACK: &str = "shared";
 
@@ -44,11 +45,10 @@ impl SharedContainer {
 }
 
 /// The shared container that `asked` can only mean, by its address or its name in the engine: `postgres-18` for
-/// `shared-postgres-18` and `postgres-18.shared.doze`.
+/// `shared.postgres-18` and `postgres-18.shared.doze`.
 #[must_use]
 pub fn block_of(asked: &str) -> Option<&str> {
-    let named = asked.strip_prefix("shared-");
-    named.or_else(|| asked.strip_suffix(".shared.doze"))
+    engine::name_of(asked).or_else(|| asked.strip_suffix(".shared.doze"))
 }
 
 /// `a`, `a and b`, `a, b and c`.
@@ -70,7 +70,7 @@ pub enum SharedAct {
     On,
     /// All that is in it deleted.
     Reset,
-    /// It goes; its volumes stay.
+    /// It goes; its volumes, if it has any, stay.
     Remove,
     /// It goes, and its volumes with it.
     Delete,
@@ -123,7 +123,10 @@ impl SharedAct {
                 format!("Reset {name}?"),
             ),
             SharedAct::Remove => (
-                format!("{name} goes, and its volumes stay; {}", c.used()),
+                format!(
+                    "{name} goes, with all that is in none of its volumes; {}",
+                    c.used()
+                ),
                 format!("Remove {name}?"),
             ),
             SharedAct::Delete => (
@@ -196,7 +199,7 @@ impl SharedAct {
             SharedAct::Reset => (format!("{name} is empty"), c.used()),
             SharedAct::Remove => (
                 format!("{name} is removed"),
-                "its volumes stay, and the next one of this name uses them".to_owned(),
+                "what is in a volume of its own stays for the next one of this name".to_owned(),
             ),
             SharedAct::Delete => (
                 format!("{name} is deleted"),
@@ -263,7 +266,7 @@ pub fn two(asked: &str, act: SharedAct, inv: &Invocation) -> Problem {
     )
     .fix(format!(
         "{}, for the shared one; the start of its id, for the other",
-        act.cmd(&format!("shared-{asked}"), inv)
+        act.cmd(&engine::container(asked), inv)
     ))
 }
 
@@ -289,7 +292,7 @@ pub fn troubles(all: &[SharedContainer]) -> Vec<Line> {
 #[must_use]
 pub fn not_made(all: &[SharedContainer], has: impl Fn(&str) -> bool) -> Vec<Line> {
     all.iter()
-        .filter(|c| c.trouble.is_empty() && !has(&format!("{STACK}-{}", c.name)))
+        .filter(|c| c.trouble.is_empty() && !has(&engine::container(&c.name)))
         .map(|c| {
             Line::new().bright(c.name.clone()).text(format!(
                 ": {}; the engine has no container of it now, and the next connection makes one",

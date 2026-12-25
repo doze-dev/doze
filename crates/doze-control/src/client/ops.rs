@@ -71,9 +71,10 @@ impl Connection {
             .ok_or_else(|| Error::NoResponse("add".to_owned()))
     }
 
-    /// Tears an instance down, optionally wiping its data (`remove`).
-    pub fn remove(&self, name: &str, wipe: bool) -> Result<(), Error> {
-        self.call(Request::remove(name, wipe)).map(drop)
+    /// Tears an instance down, optionally wiping its data (`remove`); what the daemon says of it, which is nothing but for a
+    /// shared container.
+    pub fn remove(&self, name: &str, wipe: bool) -> Result<String, Error> {
+        self.call(Request::remove(name, wipe)).map(|r| r.result)
     }
 
     /// Deletes a shared container with its data (`remove` with `wipe`): of that data, what a person `agreed` to lose by

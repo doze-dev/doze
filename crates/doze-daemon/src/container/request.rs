@@ -3,6 +3,7 @@
 
 use doze_config::model::{Container, Probe, Transport};
 use doze_config::{Config, Instance};
+use doze_containers_proto::shared;
 use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -31,14 +32,14 @@ pub struct Want {
     pub stack: String,
     /// The block's name.
     pub block: String,
-    /// `<stack>-<block>`: what `docker ps` shows.
+    /// `<stack>-<block>`, or `shared.<name>` of one that projects share: what `docker ps` shows.
     pub container: String,
     pub image: String,
     /// The port in the container doze fronts; `None`: none.
     pub port: Option<u16>,
     /// Everything but the published port, which is picked when it is made.
     pub request: ContainerRequest,
-    /// The engine's volumes it mounts, by their full name (`<stack>-<block>-<name>`).
+    /// The engine's volumes it mounts, by their full name ([`volume_of`]).
     pub volumes: Vec<String>,
     pub ready: Option<Probe>,
     /// `None`: the engine's own default.
@@ -52,7 +53,23 @@ pub struct Want {
 
 /// The name of the container of `block` in the stack `stack`.
 pub fn name_of(stack: &str, block: &str) -> String {
-    format!("{stack}-{}", label(block))
+    match is_shared(stack) {
+        true => shared::container(&label(block)),
+        false => format!("{stack}-{}", label(block)),
+    }
+}
+
+/// The name of the volume `volume` of `block` in the stack `stack`; with none, what all of the block's begin with.
+pub(super) fn volume_of(stack: &str, block: &str, volume: &str) -> String {
+    match is_shared(stack) {
+        true => shared::volume(&label(block), volume),
+        false => format!("{stack}-{}-{volume}", label(block)),
+    }
+}
+
+/// No project's stack may have that name.
+fn is_shared(stack: &str) -> bool {
+    stack == doze_projects::shared::NAME
 }
 
 impl Want {
@@ -177,11 +194,11 @@ impl Want {
     }
 }
 
-/// The engine's names of a block's volumes: `<stack>-<block>-<name>`.
+/// The engine's names of a block's volumes.
 fn volume_names(stack: &str, i: &Instance, c: &Container) -> Vec<String> {
     c.volumes
         .iter()
-        .map(|v| format!("{stack}-{}-{}", label(&i.name), v.name))
+        .map(|v| volume_of(stack, &i.name, &v.name))
         .collect()
 }
 
@@ -236,3 +253,7 @@ fn label(name: &str) -> String {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "request_tests.rs"]
+mod tests;

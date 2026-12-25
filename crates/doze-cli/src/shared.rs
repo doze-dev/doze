@@ -238,18 +238,18 @@ fn projects(all: &[ShareProject]) -> Vec<String> {
 }
 
 /// Has it do `act` to its container `name`, started as `exe` first when it is not running. It takes as long as it takes:
-/// a restart until the container is ready.
+/// a restart until the container is ready. What that daemon says of it, if anything.
 pub(crate) fn act(
     home: &Path,
     exe: Option<PathBuf>,
     name: &str,
     (act, agreed): (SharedAct, &[String]),
-) -> Result<(), Diagnostic> {
+) -> Result<String, Diagnostic> {
     // It put them all to sleep as it stopped. After a crash one may still be awake, and it is the one to look.
     if act == SharedAct::Sleep
         && matches!(list_on_disk(home), Some(Ok(OnDisk { crashed: false, .. })))
     {
-        return Ok(());
+        return Ok(String::new());
     }
     // One that was emptied or deleted may be somebody's new one by the time a second asking gets there.
     let twice = !matches!(
@@ -268,23 +268,26 @@ pub(crate) fn verb(
     name: &str,
     verb: StackVerb,
 ) -> Result<(), Diagnostic> {
-    match verb {
-        StackVerb::Sleep => act(home, exe, name, (SharedAct::Sleep, &[])),
-        StackVerb::Off => act(home, exe, name, (SharedAct::Off, &[])),
-        StackVerb::On => act(home, exe, name, (SharedAct::On, &[])),
-        StackVerb::Wake => to_daemon(home, exe, (name, "wake"), true, |conn| {
-            conn.run_verb(Verb::Wake, name)
-        }),
-    }
+    let does = match verb {
+        StackVerb::Sleep => SharedAct::Sleep,
+        StackVerb::Off => SharedAct::Off,
+        StackVerb::On => SharedAct::On,
+        StackVerb::Wake => {
+            return to_daemon(home, exe, (name, "wake"), true, |conn| {
+                conn.run_verb(Verb::Wake, name)
+            });
+        }
+    };
+    act(home, exe, name, (does, &[])).map(drop)
 }
 
-fn to_daemon(
+fn to_daemon<T>(
     home: &Path,
     exe: Option<PathBuf>,
     (name, word): (&str, &str),
     twice: bool,
-    ask: impl FnMut(&Connection) -> Result<(), Error>,
-) -> Result<(), Diagnostic> {
+    ask: impl FnMut(&Connection) -> Result<T, Error>,
+) -> Result<T, Diagnostic> {
     let exe = exe.ok_or_else(no_program)?;
     ask_daemon(home, exe, crate::ctx::VERSION, twice, ask).map_err(|e| match e {
         Error::Daemon { .. } | Error::Refused(_) | Error::Protocol => daemon_error(&e, None),
@@ -309,7 +312,7 @@ fn not_known(name: &str, word: &str, cut: &Error) -> Diagnostic {
         "reset" => {
             "look into it before you try again: reset deletes what is in it by then".to_owned()
         }
-        _ => format!("shared-{name} in the list says how it is now"),
+        _ => format!("shared.{name} in the list says how it is now"),
     })
     .fix("doze containers -a")
 }
@@ -329,16 +332,18 @@ pub(crate) fn reset_plan(
 }
 
 /// `agreed`: the names a person agreed to lose. Nothing else is deleted with its data.
-fn ask(conn: &Connection, name: &str, act: SharedAct, agreed: &[String]) -> Result<(), Error> {
-    match act {
+fn ask(conn: &Connection, name: &str, act: SharedAct, agreed: &[String]) -> Result<String, Error> {
+    let done = match act {
         SharedAct::Sleep => conn.run_verb(Verb::Sleep, name),
         SharedAct::Restart => conn.run_verb(Verb::Restart, name),
         SharedAct::Off => conn.run_verb(Verb::Off, name),
         SharedAct::On => conn.run_verb(Verb::On, name),
         SharedAct::Reset => conn.reset(name, Some(agreed.to_vec())).map(drop),
-        SharedAct::Remove => conn.remove(name, false),
+        // It alone knows whether it had volumes, which stay.
+        SharedAct::Remove => return conn.remove(name, false),
         SharedAct::Delete => conn.remove_all(name, agreed.to_vec()),
-    }
+    };
+    done.map(|()| String::new())
 }
 
 /// Where its containers' lines are kept, for when it is not running.
