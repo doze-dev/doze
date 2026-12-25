@@ -20,6 +20,10 @@ pub mod engine;
 #[path = "engine_off.rs"]
 pub mod engine;
 pub mod first_start;
+#[cfg(unix)]
+mod follow;
+#[cfg(all(test, unix))]
+mod follow_tests;
 pub mod for_modules;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod kept;
@@ -32,6 +36,10 @@ mod made_for;
 mod namesake;
 #[cfg(all(test, unix))]
 mod namesake_start_tests;
+#[cfg(unix)]
+mod output;
+#[cfg(all(test, unix))]
+mod output_tests;
 #[cfg(unix)]
 mod ready;
 #[cfg(all(test, unix))]
