@@ -91,7 +91,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
     let many = s.names.len() > 1;
     for asked in &s.names {
         match sleep_one(&mut conn, x.io.host, asked, (fronted, x.inv)) {
-            Ok((a, r)) => {
+            Ok((mut a, r)) => {
+                super::tell(x, &mut a.view);
                 acted.push(a);
                 routed.extend(r);
             }

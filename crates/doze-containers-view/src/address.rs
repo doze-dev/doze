@@ -14,8 +14,9 @@ pub(crate) const FRONT_DOOR: [u16; 2] = [80, 443];
 /// Said beside an address with no `.doze` name.
 pub const NO_NAME: &str = "no .doze name: reached by its published port";
 
-/// Said for a stack's container whose port on this Mac is not known: the engine knows only the container's own.
-pub const NAMES_OFF: &str = "names are off: `doze status` in its project says its port";
+/// Said for a stack's container whose address is not known here: the engine knows only the container's own
+/// port, so it is the stack's doze that says it.
+pub const NAMES_OFF: &str = "with names off, `doze status` in the project says the port";
 
 /// How a container is reached.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -285,6 +285,7 @@ stdout:
 stderr:
 |   3 containers · 2 awake · 1 asleep
 |   1 stopped container not shown: doze containers -a
+|   shop-api: with names off, `doze status` in the project says the port
 tty exit 0
 tty stdout:
 |       ⟨1mNAME⟨0m       ⟨1mSTATE⟨0m    ⟨1mIMAGE⟨0m            ⟨1mADDRESS⟨0m          ⟨1mMEM⟨0m   ⟨1mIN STATE⟨0m   ⟨1mPART OF⟨0m
@@ -294,3 +295,4 @@ tty stdout:
 tty stderr:
 |   3 containers · 2 awake · 1 asleep
 |   1 stopped container not shown: ⟨38;5;37mdoze containers -a⟨0m
+|   shop-api: with names off, `doze status` in the project says the port

@@ -48,6 +48,11 @@ fn told(x: &Run<'_, '_>, mut all: Vec<Container>) -> Vec<Container> {
     all
 }
 
+/// The same of one container.
+fn tell(x: &Run<'_, '_>, c: &mut Container) {
+    (x.io.host.teller())(std::slice::from_mut(c));
+}
+
 /// One run: its surroundings, how it prints, and the front door it came through.
 pub(crate) struct Run<'a, 'b> {
     pub io: &'a mut Io<'b>,

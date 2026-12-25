@@ -74,7 +74,8 @@ impl Each {
             self.fronted = super::open::front_door_held(x);
         }
         match r {
-            Ok((a, notes)) => {
+            Ok((mut a, notes)) => {
+                super::tell(x, &mut a.view);
                 self.acted.push(a);
                 self.notes.extend(notes);
             }
