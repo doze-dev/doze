@@ -235,7 +235,6 @@ fn a_moved_folder_keeps_its_container() {
 /// Whether another folder has it still, by what is on the disk where its doze.hcl was.
 #[test]
 fn the_disk_tells_a_moved_folder_from_a_branch_without_the_file() {
-    let away = Path::new("/Volumes/dz-no-such-disk/first");
     type Leave = fn(&Path);
     let gone: Leave = |f| std::fs::remove_dir_all(f).unwrap();
     let rows: [(&str, Leave, bool); 5] = [
@@ -286,7 +285,17 @@ fn the_disk_tells_a_moved_folder_from_a_branch_without_the_file() {
             assert_eq!(p.not_to_reset().is_some(), has, "{what}, known: {known}");
         }
     }
-    // The disk it is on is not plugged in.
+}
+
+/// The disk it is on is not plugged in.
+#[test]
+fn a_folder_on_a_disk_that_is_away_has_its_container_still() {
+    let disks = if cfg!(target_os = "macos") {
+        "/Volumes"
+    } else {
+        "/mnt"
+    };
+    let away = Path::new(disks).join("dz-no-such-disk/first");
     let s = Scratch::new("startaway");
     doze_projects::update(&s.0.join("home/projects/first"), |r| {
         r.config = away.join("doze.hcl").to_string_lossy().into_owned();
