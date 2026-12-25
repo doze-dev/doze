@@ -196,7 +196,8 @@ fn down_touches_nothing_while_a_daemon_holds_the_lock() {
     assert!(key.pid_file().exists(), "the pid file was cleared");
     assert!(doze_os::process::tree_alive(old), "the app was stopped");
 
-    drop(held);
+    // Said, not only closed: a program that another test starts at this moment has the file open too.
+    held.unlock().unwrap();
     let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
     assert_eq!(down.code, 0, "{}", down.stderr);
     assert!(gone_within(old, Duration::from_secs(1)));
