@@ -94,6 +94,7 @@ fn exited(code: i32) -> Value {
         kind: EventKind::ExecExited {
             stream: StreamTicket("T1".into()),
             exit_code: code,
+            container: None,
         },
     };
     json!({ "event": e })

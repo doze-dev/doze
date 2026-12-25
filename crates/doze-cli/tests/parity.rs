@@ -152,7 +152,10 @@ mod engine_ops {
                 container: c(),
                 grace_secs: None,
             },
-            Op::ContainerSleep { container: c() },
+            Op::ContainerSleep {
+                container: c(),
+                if_unused: false,
+            },
             Op::ContainerReady {
                 container: c(),
                 by: None,

@@ -82,7 +82,9 @@ fn exec_code(place: &Place, x: &Run<'_, '_>, ticket: StreamTicket) -> Option<i32
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = conn.events(Some(0), |e| match e.kind {
-            EventKind::ExecExited { stream, exit_code } if stream == ticket => {
+            EventKind::ExecExited {
+                stream, exit_code, ..
+            } if stream == ticket => {
                 let _ = tx.send(exit_code);
                 false
             }

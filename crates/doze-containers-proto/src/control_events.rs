@@ -78,6 +78,10 @@ pub enum EventKind {
         stream: StreamTicket,
         /// Its exit code.
         exit_code: i32,
+        /// The id of the container it ran in, when it was a use of it: absent for a check the engine runs itself,
+        /// and from an engine that does not say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        container: Option<String>,
     },
     /// A pull moved on.
     Pull(PullProgress),

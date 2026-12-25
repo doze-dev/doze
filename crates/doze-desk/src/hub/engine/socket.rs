@@ -72,7 +72,10 @@ fn follow(weak: &Weak<Shared>, socket: &Path) -> bool {
         let Some(shared) = weak.upgrade() else {
             return false;
         };
-        if let EventKind::ExecExited { stream, exit_code } = &event.kind {
+        if let EventKind::ExecExited {
+            stream, exit_code, ..
+        } = &event.kind
+        {
             let ended = lock(&shared.shells).0.remove(&stream.0);
             if let Some(ended) = ended {
                 ended(*exit_code);

@@ -86,7 +86,10 @@ fn op(ask: Ask, target: &str, force: bool) -> Op {
     let container = target.to_owned();
     match ask {
         Ask::Start => Op::ContainerStart { container },
-        Ask::Sleep => Op::ContainerSleep { container },
+        Ask::Sleep => Op::ContainerSleep {
+            container,
+            if_unused: false,
+        },
         Ask::Stop => Op::ContainerStop {
             container,
             grace_secs: None,
