@@ -90,7 +90,7 @@ export type Database =
   /** A container of its own, on this port. */
   | ({ own: number } & Settings);
 
-type Settings = { /** One more setting. */ timezone?: string; /** No volume block: its data is in the image's unnamed one. */ bare?: boolean; /** The volume block's name, when it is not `data`. */ volume?: string; /** The project's database in it, when it is not called as the project. */ database?: string };
+type Settings = { /** One more setting. */ timezone?: string; /** No volume block: its data is in the image's unnamed one. */ bare?: boolean; /** It takes connections for seconds before it counts as ready, which is past its time. */ late?: boolean; /** The volume block's name, when it is not `data`. */ volume?: string; /** The project's database in it, when it is not called as the project. */ database?: string };
 
 export type Project = { name: string; dir: string; port: number };
 
@@ -120,8 +120,15 @@ function container(block: string, db: Database): string {
   return `container "${block}" {
 ${lines.join("\n")}
   env   = { ${env.join(", ")} }
-  ready = exec("pg_isready -h 127.0.0.1 -U postgres")
+${ready(db)}
 }`;
+}
+
+function ready(db: Database): string {
+  const asks = "pg_isready -h 127.0.0.1 -U postgres";
+  // It fails for as long as the server is younger than that: a check that only takes long is waited for.
+  const old = "test $(( $(date +%s) - $(sed -n 3p $PGDATA/postmaster.pid) )) -ge 6";
+  return db.late ? `  ready = exec("sh -c '${asks} && ${old}'")\n  ready_timeout = "1s"` : `  ready = exec("${asks}")`;
 }
 
 function projectHcl(p: Project, db: Database): string {
