@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::plan::plan;
-use crate::plan::tests::{aws, decl, kafka};
+use crate::plan::tests::{aws, decl, kafka, mail};
 use doze_names::pool::TRANSLATED_LOOPBACK;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -411,4 +411,34 @@ fn without_names_a_console_whose_port_is_taken_listens_elsewhere() {
     // The main listener's port is the person's: that one taken is an error.
     let err = bind(&planned(busy, free_port()).0, &reg, &sock).unwrap_err();
     assert!(err.to_string().contains(&busy.to_string()), "{err}");
+}
+
+/// The plain name leads to a listener of doze's for the page: at the page's own number where addresses are translated,
+/// and on a port nobody else has where they are bound, so the program can have its own at every address. A page that
+/// speaks TLS is dialed so.
+#[test]
+fn a_page_is_led_to_by_name_and_its_own_port_left_to_the_program() {
+    let own = Registry::open(&home(), "doze").with_net(TRANSLATED_LOOPBACK);
+    let p = plan("shop", &[mail(2525, 8025, true)], Addressing::Own).unwrap();
+    let bound = bind(&p, &own, &sock).unwrap();
+    let ip = own.resolve("mail.shop.doze").unwrap();
+    assert_eq!(
+        own.front_target("mail.shop.doze"),
+        Some(format!("https+insecure://{ip}:8025"))
+    );
+    drop(bound);
+
+    let shared = Registry::open(&home(), "doze");
+    let page = free_port();
+    let (bound, ()) = bind_on_free_ports(&shared, || {
+        let decls = [mail(free_port(), page, false)];
+        (plan("shop", &decls, Addressing::Shared).unwrap(), ())
+    });
+    let l = &bound.instances["mail"].listeners[crate::PAGE];
+    assert_ne!(l.public.port(), page);
+    assert_eq!(
+        shared.front_target("mail.shop.doze"),
+        Some(l.public.to_string())
+    );
+    TcpListener::bind(("0.0.0.0", page)).expect("the page's port is the program's");
 }

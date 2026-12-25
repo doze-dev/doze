@@ -140,6 +140,7 @@ async fn served_after(tag: &str, planned: Duration) -> Served {
             routes: false,
             listeners: Vec::new(),
             default_port: 0,
+            page: None,
         },
         app: true,
         localhost: None,

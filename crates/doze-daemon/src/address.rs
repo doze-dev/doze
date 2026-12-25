@@ -72,6 +72,20 @@ pub(crate) fn open_of(
     }
 }
 
+/// What Open opens for a service with a web page of its own (doze.hcl `console`), whatever its port speaks: the page, by
+/// the service's name when its grant leads the name to a listener, else (names off) where the program serves it.
+pub(crate) fn open_page(
+    page: doze_config::console::Console,
+    grant: Option<&crate::planners::Grant>,
+) -> Open {
+    let led = |g: &crate::planners::Grant| g.listeners.values().any(|l| l.hosts.contains(&g.host));
+    if grant.is_some_and(led) {
+        Open::Page(page)
+    } else {
+        Open::At(page.url)
+    }
+}
+
 /// What Open opens for an instance with these labels at `address`, with the names registry as `names` read it
 /// (`None`: names off, or not asked).
 pub(crate) fn open_url(
@@ -94,7 +108,19 @@ pub(crate) fn open_url(
         Open::Name => names
             .and_then(|n| n.url_for(domain))
             .unwrap_or_else(at_address),
+        Open::Page(page) => names
+            .and_then(|n| Some(page_at(page, &n.url_for(domain)?, n)))
+            .unwrap_or_else(|| page.url.clone()),
     }
+}
+
+/// `page` at `url`, which the registry gives the name that leads to it. With no front door to speak http for a page that
+/// speaks TLS, it is reached as it is.
+fn page_at(page: &doze_config::console::Console, url: &str, names: &doze_names::Peek) -> String {
+    let bare = page.tls && names.front_door_port().is_none();
+    let rest = url.strip_prefix("http://").filter(|_| bare);
+    let url = rest.map_or_else(|| url.to_owned(), |r| format!("https://{r}"));
+    url + &page.path
 }
 
 /// A stopped stack's instance as `doze status` says it with no daemon: where it will be reached, made by the rules a
@@ -136,8 +162,16 @@ pub fn declared(
     } else {
         String::new()
     };
+    let page = doze_config::console::of(i).filter(|_| i.enabled);
     let open = if i.kind() == doze_config::Kind::Task {
         Open::Nothing
+    } else if let Some(page) = page {
+        let led = by_name || (on && !i.no_routes && crate::entry::page_beside(i).is_some());
+        if led {
+            Open::Page(page)
+        } else {
+            Open::At(page.url)
+        }
     } else if let Some(first) = i.domains.first().filter(|_| on) {
         Open::At(format!(
             "https://{}",
@@ -156,6 +190,7 @@ pub fn declared(
     };
     let open_url = match (&open, doze_control::address::port_of(&address)) {
         (Open::Name, Some(port)) => names.url_at(&domain, port),
+        (Open::Page(p), _) => page_at(p, &names.url_at(&domain, &p.port.to_string()), names),
         _ => open_url(&open, &domain, &address, None),
     };
     let url_shown = match i.url_shown(&address) {
@@ -179,7 +214,7 @@ pub fn declared(
 pub(crate) fn url(own: bool, open: &Open, url: String, open_url: &str) -> String {
     match open {
         _ if own => url,
-        Open::Name | Open::Address => open_url.to_owned(),
+        Open::Name | Open::Address | Open::Page(_) => open_url.to_owned(),
         Open::Nothing => String::new(),
         Open::At(_) => url,
     }
@@ -357,6 +392,10 @@ container "gone" {
 
     /// [`STOPPED`], loaded in a folder named for the test that asks.
     fn stopped(test: &str) -> doze_config::Config {
+        loaded(test, STOPPED)
+    }
+
+    fn loaded(test: &str, hcl: &str) -> doze_config::Config {
         let dir = std::env::temp_dir().join(format!("doze-daemon-{test}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
@@ -365,7 +404,7 @@ container "gone" {
             dir.join("home").to_string_lossy().into_owned(),
         )]);
         let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
-            doze_config::parse(STOPPED, &path, o, false)
+            doze_config::parse(hcl, &path, o, false)
         })
         .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
@@ -454,5 +493,96 @@ container "gone" {
         assert!(!crate::entry::serves_http(cfg.instance("cache").unwrap()));
         assert!(crate::entry::serves_http(cfg.instance("admin").unwrap()));
         assert!(crate::entry::serves_http(cfg.instance("site").unwrap()));
+    }
+
+    const PAGES: &str = r#"
+stack = "shop"
+defaults {
+  names = true
+}
+service "mail" {
+  run     = "./mail --smtp $PORT"
+  port    = 2525
+  console = "http://127.0.0.1:8025/inbox"
+}
+service "queue" {
+  run     = "./queue --port $PORT"
+  port    = 5672
+  url     = "amqp://$HOST:$PORT"
+  console = "https://127.0.0.1:15672"
+}
+service "same" {
+  run     = "./same --port $PORT"
+  port    = 9001
+  console = "http://localhost:9001/ui"
+}
+service "away" {
+  run     = "./away --port $PORT"
+  port    = 2526
+  console = "http://mail.example.com:8025"
+}
+service "worker" {
+  run     = "./worker"
+  console = "http://127.0.0.1:7000"
+}
+app "site" {
+  run     = "./site"
+  port    = 3000
+  console = "http://127.0.0.1:9229"
+}
+"#;
+
+    /// A service's `console` on this machine is what its name opens, whatever its port speaks, with the front door
+    /// doze's and not.
+    #[test]
+    fn a_stopped_services_console_is_what_its_name_will_open() {
+        let cfg = loaded("pages", PAGES);
+        let (held, free) = (peek(FRONTED), peek("{}"));
+        let own = "http://127.0.0.1:7000";
+        let rows = [
+            (
+                "mail",
+                "http://mail.shop.doze/inbox",
+                "http://mail.shop.doze:8025/inbox",
+            ),
+            // It speaks TLS, which the front door does for who asks for it by http.
+            (
+                "queue",
+                "http://queue.shop.doze",
+                "https://queue.shop.doze:15672",
+            ),
+            // At the service's own port, which the name leads to as it is.
+            (
+                "same",
+                "http://same.shop.doze/ui",
+                "http://same.shop.doze:9001/ui",
+            ),
+            // On another host it is not doze's to lead to, and an app's name is the app: as without a console.
+            (
+                "away",
+                "http://away.shop.doze",
+                "http://away.shop.doze:2526",
+            ),
+            (
+                "site",
+                "http://site.shop.doze",
+                "http://site.shop.doze:3000",
+            ),
+            // Without a port there is no name: the page is where the program serves it.
+            ("worker", own, own),
+        ];
+        for (name, open_held, open_free) in rows {
+            let i = cfg.instance(name).unwrap();
+            assert_eq!(
+                super::declared(&cfg, i, &held).open_url,
+                open_held,
+                "{name}"
+            );
+            assert_eq!(
+                super::declared(&cfg, i, &free).open_url,
+                open_free,
+                "{name}"
+            );
+        }
     }
 }

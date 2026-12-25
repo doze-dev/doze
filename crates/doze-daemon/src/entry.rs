@@ -558,7 +558,7 @@ use labels::labels;
 #[cfg(all(test, unix))]
 pub(crate) use labels::speaks_http;
 pub(crate) use labels::{
-    at_ports, bound_ports, console_of, fronted_one, label, serves_http, shared_label,
+    at_ports, bound_ports, console_of, fronted_one, label, page_beside, serves_http, shared_label,
 };
 
 #[cfg(test)]

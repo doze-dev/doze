@@ -5,6 +5,21 @@ use doze_module_proto::network::{self, MAIN};
 use doze_names::Name;
 use std::collections::BTreeMap;
 
+/// The listener for a [`Page`].
+pub const PAGE: &str = "console";
+
+/// A web page an instance's program serves by itself beside its main listener, on a loopback port it was told to take
+/// (doze.hcl `console`): the instance's plain name leads there. doze listens for it where nobody has to know, so that
+/// a connection by name wakes the instance, and never takes the program's own port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    /// Where the program serves it (`127.0.0.1:8025`).
+    pub at: String,
+    pub port: u16,
+    /// It speaks TLS there.
+    pub tls: bool,
+}
+
 /// One instance as the configuration has it.
 #[derive(Debug, Clone)]
 pub struct Decl {
@@ -18,6 +33,9 @@ pub struct Decl {
     pub listeners: Vec<Listener>,
     /// The main listener's conventional port, from the module, when its `main` says 0.
     pub default_port: u16,
+    /// Its web page beside its listeners, which then has its plain name (`@`); without names, or routes, there is nothing
+    /// to lead to it.
+    pub page: Option<Page>,
 }
 
 /// A host a route gives, and whether it is the instance's own name or a twin claimed beside it.
@@ -41,6 +59,8 @@ pub struct ListenerPlan {
     pub transport: Transport,
     /// Hosts the front door sends to this listener; none when names are off or no route was asked for.
     pub routes: Vec<RouteHost>,
+    /// It is for this page of the program's: what is listened on is a port of doze's choosing.
+    pub page: Option<Page>,
 }
 
 /// One instance, placed.
@@ -196,6 +216,7 @@ fn place(stack: &str, d: &Decl, names: bool) -> Result<InstancePlan, Vec<String>
         return Err(errs);
     }
     let host = names.then(|| Name::qualified(&d.name, stack).host);
+    let page = page_plan(d, host.as_deref());
     let mut out = Vec::new();
     for l in &listeners {
         let port = match (l.name == MAIN, d.port) {
@@ -208,10 +229,13 @@ fn place(stack: &str, d: &Decl, names: bool) -> Result<InstancePlan, Vec<String>
                 "the main listener has no port: set `port = …`".to_string(),
             ]);
         }
-        let routes = match (&host, d.routes) {
+        let mut routes = match (&host, d.routes) {
             (Some(h), true) => route_hosts(l, h)?,
             _ => Vec::new(),
         };
+        if page.is_some() {
+            routes.retain(|r| r.twin);
+        }
         let name = l.name.clone();
         out.push(ListenerPlan {
             name,
@@ -220,6 +244,7 @@ fn place(stack: &str, d: &Decl, names: bool) -> Result<InstancePlan, Vec<String>
             tcp_backend: l.tcp,
             transport: l.transport,
             routes,
+            page: None,
         });
     }
     // The person's port can land on another listener's conventional one (of the same protocol: one port number may
@@ -233,11 +258,29 @@ fn place(stack: &str, d: &Decl, names: bool) -> Result<InstancePlan, Vec<String>
         }
         on.push((l.name.as_str(), l.transport));
     }
+    out.extend(page);
     let name = d.name.clone();
     Ok(InstancePlan {
         name,
         host,
         listeners: out,
+    })
+}
+
+/// The listener for `d`'s page, when the instance has a name (`host`) to lead there.
+fn page_plan(d: &Decl, host: Option<&str>) -> Option<ListenerPlan> {
+    let page = d.page.clone().filter(|_| d.routes)?;
+    Some(ListenerPlan {
+        name: PAGE.to_owned(),
+        port: page.port,
+        http: true,
+        tcp_backend: true,
+        transport: Transport::Tcp,
+        routes: vec![RouteHost {
+            host: host?.to_owned(),
+            twin: false,
+        }],
+        page: Some(page),
     })
 }
 
@@ -275,7 +318,8 @@ fn collisions(instances: &[InstancePlan], addressing: Addressing) -> Vec<String>
                     ));
                 }
             }
-            if addressing != Addressing::Own {
+            // A page's port is the program's own: doze does not take it.
+            if addressing != Addressing::Own && l.page.is_none() {
                 let what = describe(i, l);
                 let may_move = |l: &ListenerPlan| l.moves(addressing.named());
                 let on = ports.entry(l.port).or_default();

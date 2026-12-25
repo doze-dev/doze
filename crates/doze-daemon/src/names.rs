@@ -558,10 +558,14 @@ impl Zone {
 
 /// Where the engine listens for one listener: the main listener's as decided for the instance (a module's socket file
 /// or a loopback port), another's a socket file in its run folder named for the listener (Go's `<listener>.sock`),
-/// or a loopback port chosen at each start where the engine cannot listen on a socket or the path is too long.
+/// or a loopback port chosen at each start where the engine cannot listen on a socket or the path is too long. A page is
+/// where its program serves it.
 fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Address {
     if l.name == doze_module_proto::network::MAIN {
         return f.main_backend.clone();
+    }
+    if let Some(page) = &l.page {
+        return Address::Tcp(page.at.clone());
     }
     let any = Address::Tcp(doze_engine::modules::ANY_LOOPBACK.into());
     if l.tcp_backend || !cfg!(unix) {

@@ -71,6 +71,9 @@ pub enum Open {
     Address,
     /// The front door serves its name: the URL the names registry gives the name, else its address.
     Name,
+    /// The front door serves its web page (doze.hcl `console`) by its name: that URL with the page's path, else the
+    /// page's own URL.
+    Page(doze_config::console::Console),
 }
 
 /// A module's client for one instance, all but its address: its command, the connection URL (`{url}`, `{password}`)
