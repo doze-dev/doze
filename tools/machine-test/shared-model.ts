@@ -8,7 +8,7 @@ export class Written {
   readonly sure = new Set<string>();
   /** Sent, and the answer was lost or was an error: each may be there. */
   readonly maybe = new Set<string>();
-  /** How often its migration has run in the data that is there now. */
+  /** How often its migration, and the task behind it, have run in the data that is there now. */
   runs = 1;
   private n = 0;
 
@@ -41,7 +41,7 @@ export class Written {
   }
 
   /** What is wrong with `rows`, one line each; none: it is exactly what was written. */
-  judge(rows: string[], runs: number): string[] {
+  judge(rows: string[], runs: number, seeds: number): string[] {
     const wrong: string[] = [];
     const seen = new Set<string>();
     for (const id of rows) {
@@ -52,6 +52,7 @@ export class Written {
     }
     for (const id of this.sure) if (!seen.has(id)) wrong.push(`${id} was written and is LOST`);
     if (runs !== this.runs) wrong.push(`its migration ran ${runs} times in this data, not ${this.runs}`);
+    if (seeds !== this.runs) wrong.push(`the task behind its migration ran ${seeds} times in this data, not ${this.runs}`);
     if (wrong.length === 0) {
       // Now it is known what became of them.
       for (const id of this.maybe) if (seen.has(id)) this.sure.add(id);

@@ -24,7 +24,8 @@ Bun.serve({
       }
       const rows = await sql\`SELECT id FROM rows ORDER BY id\`;
       const [{ n }] = await sql\`SELECT count(*)::int AS n FROM runs\`;
-      return Response.json({ rows: rows.map((r) => r.id), runs: n });
+      const [seeds] = await sql\`SELECT count(*)::int AS n FROM seeds\`;
+      return Response.json({ rows: rows.map((r) => r.id), runs: n, seeds: seeds.n });
     } catch (e) {
       return new Response(String(e), { status: 500 });
     }
@@ -68,16 +69,28 @@ const sql = new Bun.SQL(process.env.DATABASE_URL, { max: 1, connectionTimeout: 2
 await sql.begin(async (tx) => {
   await tx\`CREATE TABLE IF NOT EXISTS rows (id text PRIMARY KEY, wrote_by text NOT NULL)\`;
   await tx\`CREATE TABLE IF NOT EXISTS runs (at timestamptz NOT NULL DEFAULT clock_timestamp())\`;
+  await tx\`CREATE TABLE IF NOT EXISTS seeds (at timestamptz NOT NULL DEFAULT clock_timestamp())\`;
   await tx\`INSERT INTO runs DEFAULT VALUES\`;
 });
+await sql.end();
+if (process.env.TELLS) await Bun.write(process.env.TELLS, process.env.DATABASE_URL);
+`;
+
+/** The task behind the first: doze.hcl does not say that it needs the database, only that it comes after the one that does.
+ * It counts its runs as that one does. */
+const SEED = `
+const sql = new Bun.SQL(await Bun.file("database.url").text(), { max: 1, connectionTimeout: 20 });
+await sql\`INSERT INTO seeds DEFAULT VALUES\`;
 await sql.end();
 `;
 
 /** How a project gets its database. */
 export type Database =
-  | { shared: string; /** `shared_name`, when it is not the image's own. */ as?: string; /** One more setting. */ timezone?: string }
+  | ({ shared: string; /** `shared_name`, when it is not the image's own. */ as?: string; /** A second block for the same one. */ twice?: boolean } & Settings)
   /** A container of its own, on this port. */
-  | { own: number };
+  | ({ own: number } & Settings);
+
+type Settings = { /** One more setting. */ timezone?: string; /** No volume block: its data is in the image's unnamed one. */ bare?: boolean };
 
 export type Project = { name: string; dir: string; port: number };
 
@@ -92,26 +105,39 @@ export function writeProject(p: Project, db: Database): void {
   writeFileSync(join(p.dir, "app.ts"), APP);
   writeFileSync(join(p.dir, "loop.ts"), LOOP);
   writeFileSync(join(p.dir, "migrate.ts"), MIGRATE);
+  writeFileSync(join(p.dir, "seed.ts"), SEED);
   writeFileSync(join(p.dir, "doze.hcl"), projectHcl(p, db));
 }
 
-function container(db: Database): string {
+function container(block: string, db: Database): string {
   const [image, port] = "shared" in db ? [db.shared, 5432] : ["postgres:18", db.own];
   const lines = [`  image = "${image}"`, `  port  = ${port}`];
   if ("shared" in db) lines.push("  shared = true");
   if ("shared" in db && db.as) lines.push(`  shared_name = "${db.as}"`);
   const env = [`POSTGRES_PASSWORD = "${SECRET}"`, `PGPORT = "${port}"`];
-  if ("shared" in db && db.timezone) env.push(`TZ = "${db.timezone}"`);
-  return `container "db" {
+  if (db.timezone) env.push(`TZ = "${db.timezone}"`);
+  if (!db.bare) lines.push('  volume "data" { path = "/var/lib/postgresql" }');
+  return `container "${block}" {
 ${lines.join("\n")}
   env   = { ${env.join(", ")} }
   ready = exec("pg_isready -h 127.0.0.1 -U postgres")
-  volume "data" { path = "/var/lib/postgresql" }
 }`;
 }
 
 function projectHcl(p: Project, db: Database): string {
-  const url = `"postgres://postgres:${SECRET}@\${container.db.address}/${p.name}?sslmode=disable"`;
+  const at = (block: string, name: string) => `"postgres://postgres:${SECRET}@\${container.${block}.address}/${name}?sslmode=disable"`;
+  const url = at("db", p.name);
+  // The second block has a database, a task and an app of its own.
+  const twice = "shared" in db && db.twice;
+  const again = `
+${container("again", db)}
+
+task "migrate_again" {
+  run = "'${process.execPath}' migrate.ts"
+  env = { DATABASE_URL = ${at("again", `${p.name}_again`)} }
+}
+`;
+  const [task, its] = twice ? ["migrate_again", at("again", `${p.name}_again`)] : ["migrate", url];
   return `stack = "${p.name}"
 
 defaults {
@@ -119,17 +145,22 @@ defaults {
   sleep = "3s"
 }
 
-${container(db)}
-
+${container("db", db)}
+${twice ? again : ""}
 task "migrate" {
   run = "'${process.execPath}' migrate.ts"
-  env = { DATABASE_URL = ${url} }
+  env = { DATABASE_URL = ${url}, TELLS = "database.url" }
+}
+
+task "seed" {
+  run   = "'${process.execPath}' seed.ts"
+  after = [task.migrate]
 }
 
 app "api" {
   run   = "'${process.execPath}' app.ts"
   port  = ${p.port}
-  after = [task.migrate]
+  after = [task.seed]
   env   = { DATABASE_URL = ${url}, ME = "${p.name}" }
 }
 
@@ -137,8 +168,8 @@ app "loop" {
   run   = "'${process.execPath}' loop.ts"
   port  = ${p.port + 2000}
   sleep = "never"
-  after = [task.migrate]
-  env   = { DATABASE_URL = ${url} }
+  after = [task.${task}]
+  env   = { DATABASE_URL = ${its} }
 }
 `;
 }
