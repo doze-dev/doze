@@ -32,7 +32,8 @@ macOS sends no `.doze` lookup anywhere until it is told to, so names are set up 
 - **Under `sudo`** `dzc` goes on as you, so nothing of yours ends up root's; it needs no `sudo`, and asks for your password
   itself.
 - **`dzc uninstall`** takes all of it away, unless something else uses it: doze, its AWS or Kafka program, a project, or a
-  doze that set the names up and is still installed. Then it stays, and `dzc uninstall` says who uses it.
+  doze that set the names up and is still installed. Then it stays, and `dzc uninstall` says who uses it. `doze uninstall` ([its page](../uninstall.md)) keeps the names for
+  `dzc` in the same way.
 - **Without it**, containers work at their published ports. `dzc`, its live view and `dzc open` then show and use
   `localhost:PORT` in place of a name that would not answer. `dzc doctor` says why and what to do.
 

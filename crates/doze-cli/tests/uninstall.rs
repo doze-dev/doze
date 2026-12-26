@@ -440,7 +440,9 @@ fn a_run_stopped_after_any_step_is_finished_by_the_next() {
             assert_eq!(w.left().contains(&Part::Data), data, "{steps}");
             assert_eq!(w.left().len(), usize::from(data), "{steps}: {:?}", w.left());
             if done {
-                assert!(steps >= 7, "every step was stopped before: {steps}");
+                // On Linux the engine is a part of root's script, not a step of its own.
+                let least = if MAC { 7 } else { 6 };
+                assert!(steps >= least, "every step was stopped before: {steps}");
                 break;
             }
         }
@@ -605,6 +607,28 @@ fn another_doze_home_goes_alone() {
     );
 }
 
+/// `DOZE_HOME=$HOME`: folders with everyday names in it may be the person's, so none is deleted, asked for or not.
+#[test]
+fn a_home_with_the_persons_own_files_is_left_alone() {
+    let mut w = World::new("mixed", &[]);
+    for mine in ["bin/tool", "projects/novel/draft"] {
+        write(&w.sb.home().join(mine), "mine");
+    }
+    let me = w.sb.home().display().to_string();
+    w.host.env.insert("HOME".into(), me);
+    w.host.person_home = Some(w.sb.home().join(".doze"));
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    for mine in ["bin/tool", "projects/novel/draft"] {
+        assert!(w.sb.home().join(mine).is_file(), "{mine}");
+    }
+    assert!(
+        ran.stdout.contains("holds your own files too"),
+        "{}",
+        ran.stdout
+    );
+}
+
 /// The app holds its lock: it is asked to quit, and never killed. While it stays open its folder and itself stay.
 #[test]
 fn an_open_app_is_asked_to_quit() {
@@ -743,7 +767,8 @@ fn a_running_project_is_taken_down_first() {
             while doze_os::process::alive(daemon) {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            assert!(doze_os::process::alive(api));
+            // Linux ends a daemon's processes with it.
+            assert!(!MAC || doze_os::process::alive(api));
         }
         let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
         assert!(
@@ -751,7 +776,10 @@ fn a_running_project_is_taken_down_first() {
             "{}",
             ran.stdout
         );
-        assert!(doze_os::process::alive(api), "a dry run stops nothing");
+        assert!(
+            (killed && !MAC) || doze_os::process::alive(api),
+            "a dry run stops nothing"
+        );
         let ran = w.doze(NONE, &["--yes", "uninstall"]);
         assert_eq!(ran.code, 0, "{}", ran.stderr);
         assert!(!doze_os::process::alive(daemon) && !doze_os::process::alive(api));

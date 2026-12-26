@@ -31,7 +31,12 @@ pub(crate) fn plan(f: &Found, link: bool) -> Result<Option<Plan>, Error> {
     if let Some(e) = &f.engine.engine
         && let Some(script) = e.script.as_ref().filter(|_| e.stuck.is_none())
     {
-        parts.push(Plan::root("remove the container engine", Shell::Sh, script));
+        let what = if e.installed {
+            "remove the container engine"
+        } else {
+            "delete the container engine's data"
+        };
+        parts.push(Plan::root(what, Shell::Sh, script));
     }
     match f.names {
         Names::All => parts.push(f.machine.setup.uninstall_plan()?),

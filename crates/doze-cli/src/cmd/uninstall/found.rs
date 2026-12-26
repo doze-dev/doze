@@ -59,6 +59,8 @@ pub(crate) struct Found {
     pub(crate) login: Option<PathBuf>,
     pub(crate) programs: Vec<Program>,
     pub(crate) files: Files,
+    /// The home is a folder with the person's own in it (`DOZE_HOME=$HOME`): nothing is deleted from it.
+    pub(crate) mixed: bool,
     /// The container engine's data, where it is not in the home (Linux).
     pub(crate) engine_data: Option<PathBuf>,
     /// Other doze homes on this computer.
@@ -84,7 +86,12 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
         names: matches!(names, Names::Kept(_)),
         engine: engine.engine.as_ref().is_some_and(|e| !e.others.is_empty()),
     };
-    let files = Files::look(&ctx.home, keep);
+    let mixed = holds_the_person(ctx);
+    let files = if mixed {
+        Files::default()
+    } else {
+        Files::look(&ctx.home, keep)
+    };
     let link = own.then(|| link(ctx, &m, &programs)).flatten();
     let in_home = |d: &PathBuf| d.starts_with(&ctx.home);
     Found {
@@ -107,12 +114,16 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
         users,
         programs,
         files,
+        mixed,
     }
 }
 
 impl Found {
     /// The files that may go now: what a part that is still here needs is left out, so another run can finish it.
     pub(crate) fn files_now(&self, home: &Path) -> Files {
+        if self.mixed {
+            return Files::default();
+        }
         let engine = self.engine.engine.is_some() || self.engine.socket.is_some();
         let keep = Keep {
             names: self.names != Names::Nothing,
@@ -137,6 +148,15 @@ fn own_home(ctx: &Ctx<'_>) -> bool {
     ctx.host
         .person_home()
         .is_some_and(|own| real(&own) == real(&ctx.home))
+}
+
+/// Whether the person's own folder is the home, or in it.
+fn holds_the_person(ctx: &Ctx<'_>) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    ctx.home.parent().is_none()
+        || ctx
+            .person()
+            .is_some_and(|p| real(&p).starts_with(real(&ctx.home)))
 }
 
 fn names(m: &Machine, users: &[String]) -> Names {

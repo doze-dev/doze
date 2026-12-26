@@ -393,7 +393,7 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Plan {
         "launchctl bootout system {job} 2>/dev/null || true
 launchctl bootout system {fixd_job} 2>/dev/null || true
 launchctl bootout system {old} 2>/dev/null || true
-rm -f {job} {fixd_job} {old} {helper} {netd_log} {netd_log}.1 {socket} {state} {log} {log}.1
+rm -f {netd_log} {netd_log}.1 {job} {fixd_job} {old} {helper} {socket} {state} {log} {log}.1
 rm -f {}
 rm -f {etc}/.doze-resolver-*.tmp
 {}

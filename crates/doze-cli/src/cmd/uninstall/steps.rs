@@ -95,6 +95,12 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
     }
     files(f, home, delete_data, &mut s);
     programs(f, &mut s);
+    if f.mixed {
+        s.by_hand.push(format!(
+            "delete doze's files from {}: it holds your own files too, so doze leaves it alone",
+            shown(home)
+        ));
+    }
     if let Some(l) = &f.other_link {
         s.by_hand.push(format!(
             "sudo rm {}   (it leads to another doze, {})",
@@ -247,7 +253,7 @@ fn files(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
             s.stay(what, detail, !unknown);
         }
     }
-    if delete_data && f.files.made.is_empty() && f.files.no_data() && home.is_dir() {
+    if delete_data && !f.mixed && f.files.made.is_empty() && f.files.no_data() && home.is_dir() {
         s.add(Step::Files, "doze's folder", shown(home));
     }
 }

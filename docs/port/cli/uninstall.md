@@ -3,10 +3,8 @@
 One command that takes doze off a computer, and stops before anything that is somebody's data. What it takes away is what
 it finds: there is no record of an install to be wrong, so a run after an interrupted one finds the rest and finishes it.
 
-**Prior art.** `rustup self uninstall` says in one paragraph what goes, asks once, and removes its own program last.
-`colima delete` asks once for the machine and a second time for the data. Docker Desktop's uninstall deletes images and
-volumes with the app, which people write about afterwards. So: one list, one yes, the data asked for on its own, the
-program last.
+**Prior art.** `rustup self uninstall` says what goes and asks once, with No as the default. `colima delete` asks once for
+the machine and again for the data. So: one list, one yes, the data asked for on its own, and the program last.
 
 **Look, show, ask, do, say.** The look (`found.rs`) only reads. What goes, what stays and what is another tool's to remove
 is one pure function of it (`steps.rs`), which `--dry-run`, the question and the run all use. `--yes` answers the first
@@ -16,11 +14,11 @@ question and never the second: data goes for `--delete-data`, or for the word `d
 |---|---|---|---|
 | 1 | The app is asked to quit | `app.rs` | It starts projects and the engine again |
 | 2 | Projects down, the shared containers' daemon last | `cmd/down.rs` | They use the engine and the names; the shared daemon serves the others |
-| 3 | One password: Docker's place given back, the engine's package (Linux), the names, helpers and trust, the link | doze-containers-cli `removal`, doze-doctor `leaving` | The undo needs records in `~/.doze`, so before it goes. A closed prompt is a no, and little has gone by then |
-| 4 | The Docker context, the engine's job and copies (Mac), the login item | doze-containers-cli `removal`, doze-os `autostart` | The person's own files; no password |
-| 5 | `~/.doze`, but the data | `home.rs` | Nothing uses it any more |
-| 6 | The data, when asked for | `home.rs` | As late as it can be |
-| 7 | The app, then doze itself | `program.rs` | Until here a second run needs them |
+| 3 | One password: Docker's place given back, the engine's package (Linux), the names, helpers and trust, the link | doze-containers-cli `leaving.rs`, doze-doctor `leaving.rs`, doze-names `remains.rs` | The undo needs records in `~/.doze`, so before it goes. A closed prompt is a no, and little has gone by then |
+| 4 | The Docker context, the engine's job and copies (Mac), the login item | doze-containers-cli `leaving.rs`, doze-os `autostart` | The person's own files; no password |
+| 5 | `~/.doze`, but the data | `files.rs` | Nothing uses it any more |
+| 6 | The data, when asked for | `files.rs` | As late as it can be |
+| 7 | The app, then doze itself | `programs.rs` | Until here a second run needs them |
 
 **Root's script** runs each part in a subshell of its own, so one that fails does not stop the next. What came of each is
 not read from the script: the machine is looked at again. The link is its last part, and only when all before it is well.
@@ -40,3 +38,6 @@ delete itself: the names and the home go, and the rest is said.
 
 **Release note:** `doze uninstall` takes doze off your computer in one go, and asks before it touches your data. `doze
 dns-setup --uninstall` now takes the `/usr/local/bin/doze` link away too.
+
+**Proof.** `tests/uninstall.rs` holds what is found times what is asked, a second run, a stop after every step and each
+failure, in a sandbox. `tests/uninstall_as_root.rs` does it for real as root in a throwaway Linux container with systemd.
