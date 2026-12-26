@@ -49,6 +49,15 @@ impl Asker {
         }
     }
 
+    /// Ctrl-C or SIGTERM came.
+    pub(crate) fn raised(&self) -> bool {
+        self.interrupt.raised()
+    }
+
+    pub(crate) fn interrupt(&self) -> &Interrupt {
+        &self.interrupt
+    }
+
     /// Runs `verb` on `target` (empty: the daemon's "all") and waits for it, at most `--timeout`.
     pub(crate) fn verb(&self, verb: Verb, target: &str) -> Result<(), Stop> {
         self.verb_while(verb, target, &mut || {})

@@ -84,8 +84,11 @@ impl NotReset {
 }
 
 impl super::ContainerPlanner {
-    /// While a reset of the block is not finished: why nothing starts, and the way on.
+    /// While a reset of the block is not finished, or somebody copies its data: why nothing starts, and the way on.
     pub(super) fn half_reset(&self) -> Option<String> {
+        if self.held.load(std::sync::atomic::Ordering::SeqCst) {
+            return Some("its data is being copied or replaced right now".into());
+        }
         self.place
             .barred(&self.want.block, Some(&self.want.container))
     }

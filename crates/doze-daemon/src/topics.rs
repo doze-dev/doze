@@ -62,6 +62,7 @@ pub(crate) async fn run(
         match op {
             Some(Op::Subscribe) => subscribe(d, w, req, gap).await,
             Some(Op::Events) => events(d, w, req.id).await,
+            Some(Op::Hold) => crate::hold::hold(d, w, req).await,
             _ => logs_for(d, w, req.id, &req.names, -1).await,
         }
     };

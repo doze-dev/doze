@@ -151,6 +151,31 @@ impl Request {
         }
     }
 
+    /// The `data` op on `names`.
+    pub fn data(names: &[String]) -> Request {
+        Request {
+            names: names.to_vec(),
+            ..Request::op(Op::Data)
+        }
+    }
+
+    /// The `hold` op on `names`; `replaces`: their data is to be replaced.
+    pub fn hold(names: &[String], replaces: bool) -> Request {
+        Request {
+            names: names.to_vec(),
+            wipe: replaces,
+            ..Request::op(Op::Hold)
+        }
+    }
+
+    /// The end of the `hold` that said `word`.
+    pub fn release(word: &str) -> Request {
+        Request {
+            input: word.to_owned(),
+            ..Request::op(Op::Release)
+        }
+    }
+
     /// Stop the request `id` (a stream).
     pub fn cancel(id: u64) -> Request {
         Request {
@@ -298,7 +323,7 @@ impl Request {
     /// Whether the daemon answers this request with a stream rather than one response.
     pub fn is_stream(&self) -> bool {
         match self.known_op() {
-            Some(Op::Subscribe | Op::Events) => true,
+            Some(Op::Subscribe | Op::Events | Op::Hold) => true,
             Some(Op::Logs) => self.follow,
             _ => false,
         }

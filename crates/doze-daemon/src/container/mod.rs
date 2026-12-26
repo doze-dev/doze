@@ -50,6 +50,11 @@ mod ready;
 mod ready_by_hand;
 mod request;
 // The rule and its tests are for every platform; where the engine's client does not build, only the tests call it.
+#[cfg(unix)]
+mod copied;
+#[cfg(not(unix))]
+#[path = "copied_off.rs"]
+mod copied;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod reset;
 #[cfg(all(test, unix))]
@@ -108,6 +113,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
+pub use first_start::{FirstStart, VOLUME_LABEL, new_id};
 pub use list::Containers;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
@@ -219,6 +225,8 @@ pub struct ContainerPlanner {
     uses_ended: Arc<watch::Sender<u64>>,
     /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
     agreed: Arc<Mutex<Vec<String>>>,
+    /// Somebody copies its data, or replaces it (`crate::hold`): nothing makes it, or its volumes, meanwhile.
+    held: Arc<std::sync::atomic::AtomicBool>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
     #[cfg_attr(not(unix), allow(dead_code))]
     says_within: std::time::Duration,
@@ -243,6 +251,7 @@ impl ContainerPlanner {
             seen: Arc::new(watch::Sender::default()),
             uses_ended: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
+            held: Arc::default(),
             says_within: SAYS_WITHIN,
         })
     }
@@ -335,6 +344,9 @@ impl ContainerPlanner {
 
     /// Its volumes in the engine, made when missing (blocking).
     pub(crate) fn provide_volumes(&self) -> Result<(), String> {
+        if let Some(why) = self.half_reset() {
+            return Err(why);
+        }
         let _held = crate::lock(&self.work);
         engine::provide_volumes(&self.socket, &self.want, &self.first, &self.volumes)
     }

@@ -1,0 +1,217 @@
+//! A container's volumes, open to be copied while the container itself is stopped. The engine (0.1.11) hands out no
+//! volume and shows one only in a container that runs, so one of doze's own mounts them: no network, no name of the
+//! project's on it, and gone by itself when the one who asked is (`program.rs`).
+
+use crate::Engine;
+use crate::program;
+use doze_containers_client::control::{Answer, Create, Op, Sleep};
+use doze_containers_client::docker::Docker;
+use doze_containers_client::{Client, ErrorCode, Fault};
+
+use doze_runspec::{ContainerRequest, Mount, NetworkMode};
+use std::collections::BTreeMap;
+use std::io::{self, Read};
+use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
+
+/// The folder the volumes are under.
+const UNDER: &str = "/v";
+/// How long the helper has to write its last to the disk.
+const LETS_GO_WITHIN: Duration = Duration::from_secs(30);
+
+/// The helper, with its volumes mounted.
+#[derive(Debug)]
+pub(crate) struct Mounted {
+    client: Client,
+    docker: Docker,
+    name: String,
+    /// Its input: it ends with this.
+    input: Option<UnixStream>,
+}
+
+fn said(doing: &str) -> impl Fn(Fault) -> io::Error {
+    move |f| io::Error::other(format!("{doing}: {}", f.message))
+}
+
+/// The engine, for this.
+pub(crate) fn connect(engine: &Engine) -> io::Result<Client> {
+    Client::connect_as(&engine.socket, "doze backup", env!("CARGO_PKG_VERSION"))
+        .map_err(|e| io::Error::other(format!("the containers engine: {e}")))
+}
+
+/// Answers whether it was there.
+fn unless_gone(c: &mut Client, op: Op, doing: &str) -> io::Result<bool> {
+    match c.call(op) {
+        Ok(_) => Ok(true),
+        Err(f) if f.code == ErrorCode::NotFound => Ok(false),
+        Err(f) => Err(said(doing)(f)),
+    }
+}
+
+/// One name for each container: whatever a killed doze left is found, and goes.
+fn helper(container: &str) -> String {
+    format!("doze-copies-{container}")
+}
+
+fn removed(name: &str) -> Op {
+    Op::ContainerRemove {
+        container: name.to_owned(),
+        force: true,
+        volumes: false,
+    }
+}
+
+impl Mounted {
+    /// The volumes `volumes` of `container`: each by its name in the block, and the engine's.
+    pub(crate) fn of(
+        engine: &Engine,
+        container: &str,
+        volumes: &[(&str, &str)],
+    ) -> io::Result<Mounted> {
+        let docker = Docker::at(engine.docker.clone());
+        let mut client = connect(engine)?;
+        let image = program::image()?;
+        docker.send(
+            ("POST", "/images/load?quiet=true"),
+            "application/x-tar",
+            &mut image.as_slice(),
+        )?;
+        let name = helper(container);
+        unless_gone(&mut client, removed(&name), "removing an old helper")?;
+        let mount = |(its, named): &(&str, &str)| Mount::Volume {
+            name: Some((*named).to_owned()),
+            target: format!("{UNDER}/{its}"),
+            read_only: false,
+            nocopy: true,
+            subpath: None,
+        };
+        let request = ContainerRequest {
+            mounts: volumes.iter().map(mount).collect(),
+            network_mode: NetworkMode::None,
+            open_stdin: true,
+            ..ContainerRequest::default()
+        };
+        let create = Op::ContainerCreate(Box::new(Create {
+            name: Some(name.clone()),
+            image: program::IMAGE.into(),
+            request,
+            sleep: Sleep::Never,
+            stack: None,
+            auto_remove: true,
+        }));
+        client.call(create).map_err(said("mounting its volumes"))?;
+        let mut held = Mounted {
+            client,
+            docker,
+            name,
+            input: None,
+        };
+        held.begin()?;
+        Ok(held)
+    }
+
+    /// Attached before it starts, so that there is no moment in which it would outlive its asker.
+    fn begin(&mut self) -> io::Result<()> {
+        let attach = Op::ContainerAttach {
+            container: self.name.clone(),
+        };
+        let answer = self
+            .client
+            .call(attach)
+            .map_err(said("holding the helper"))?;
+        let Answer::Stream(ticket) = answer else {
+            return Err(io::Error::other(
+                "the engine answered container.attach with something else",
+            ));
+        };
+        self.input = Some(self.client.open(&ticket)?);
+        let start = Op::ContainerStart {
+            container: self.name.clone(),
+        };
+        self.client
+            .call(start)
+            .map(drop)
+            .map_err(said("starting the helper that opens its volumes"))
+    }
+
+    /// All of the volume `its` as a tar, whose entries are under `its/`.
+    pub(crate) fn read(&self, its: &str) -> io::Result<impl Read + use<>> {
+        let path = format!("/containers/{}/archive?path={UNDER}/{its}", self.name);
+        self.docker.get(&path)
+    }
+
+    /// Such a tar put into the volumes. What is in them stays, but for what it names.
+    pub(crate) fn write(&self, tar: &mut dyn Read) -> io::Result<()> {
+        let path = format!("/containers/{}/archive?path={UNDER}", self.name);
+        self.docker.send(("PUT", &path), "application/x-tar", tar)
+    }
+
+    /// Lets the volumes go, once what was written is on the disk.
+    pub(crate) fn close(mut self) -> io::Result<()> {
+        self.input = None;
+        let from = Instant::now();
+        loop {
+            let look = Op::ContainerInspect {
+                container: self.name.clone(),
+            };
+            if !unless_gone(&mut self.client, look, "waiting for the helper")? {
+                return Ok(());
+            }
+            if from.elapsed() > LETS_GO_WITHIN {
+                return Err(io::Error::other(
+                    "the containers engine did not write the last of it to the disk",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Mounted {
+    fn drop(&mut self) {
+        self.input = None;
+        let _ = self.client.call(removed(&self.name));
+        let image = program::IMAGE.to_owned();
+        let _ = self.client.call(Op::ImageRemove { image });
+    }
+}
+
+/// The volume `name` of `container` there and empty, saying `labels`, whatever was in it; no container but a helper that a
+/// killed doze left may mount it. `labels`: `None`: it is not made again.
+pub(crate) fn emptied(
+    engine: &Engine,
+    (container, name): (&str, &str),
+    labels: Option<&BTreeMap<String, String>>,
+) -> io::Result<()> {
+    let mut c = connect(engine)?;
+    let from = Instant::now();
+    loop {
+        let remove = Op::VolumeRemove {
+            name: name.to_owned(),
+        };
+        let gone = unless_gone(
+            &mut c,
+            removed(&helper(container)),
+            "removing an old helper",
+        )
+        .and_then(|_| unless_gone(&mut c, remove, &format!("removing the volume {name}")));
+        match gone {
+            Ok(_) => break,
+            // The helper ends by itself too, and has the volume until it has.
+            Err(_) if from.elapsed() < LETS_GO_WITHIN => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let Some(labels) = labels else {
+        return Ok(());
+    };
+    let create = Op::VolumeCreate {
+        name: name.to_owned(),
+        labels: labels.clone(),
+    };
+    c.call(create)
+        .map(drop)
+        .map_err(said(&format!("making the volume {name}")))
+}

@@ -69,6 +69,7 @@ mod users;
 mod using;
 mod words;
 
+pub(crate) use absent::bring_named;
 pub(crate) use answer::{answer, connected};
 #[cfg(test)]
 pub(crate) use fake::record;

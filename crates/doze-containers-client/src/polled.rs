@@ -19,7 +19,7 @@ const BOUND: Timespec = Timespec {
 
 /// See the module documentation.
 #[derive(Debug)]
-pub(crate) struct Polled {
+pub struct Polled {
     stream: UnixStream,
     /// How long one read waits for a byte before it fails; `None`: for as long as the peer is there.
     limit: Option<Duration>,

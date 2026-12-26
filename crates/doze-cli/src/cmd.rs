@@ -4,6 +4,7 @@
 mod accepts;
 pub(crate) mod add;
 mod ask;
+pub(crate) mod backup;
 pub(crate) mod bug;
 pub(crate) mod clashes;
 pub(crate) mod connect;
@@ -40,6 +41,7 @@ pub(crate) mod repair;
 pub(crate) mod report;
 mod reread;
 mod reset;
+pub(crate) mod restore;
 mod run;
 pub(crate) mod setup;
 mod shares;
@@ -97,6 +99,8 @@ pub(crate) fn dispatch(
         Cmd::Sleep(n) => verbs::sleep(ctx, mode, &n),
         Cmd::Restart(n) => verbs::restart(ctx, mode, &n),
         Cmd::Reset(n) => reset::reset(ctx, mode, &n),
+        Cmd::Backup(b) => backup::run(ctx, mode, &b),
+        Cmd::Restore(r) => restore::run(ctx, mode, &r),
         Cmd::Off(n) => verbs::on_off(ctx, mode, &n, true),
         Cmd::On(n) => verbs::on_off(ctx, mode, &n, false),
         Cmd::Pin(p) => pin::run(ctx, mode, &p),

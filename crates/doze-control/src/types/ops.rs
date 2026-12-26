@@ -66,6 +66,19 @@ names! {
         /// Rust daemon, additive: what `reset` of an instance would delete and leave, deleting nothing
         /// (`Response::reset`). An older daemon answers "unknown op", and its `reset` leaves a container's volumes.
         ResetPlan = "resetplan",
+        /// Rust daemon, additive: where the data of each of `Request::names` is, and what sleeps while it is copied
+        /// (`Response::data`). It changes nothing.
+        Data = "data",
+        /// Rust daemon, additive: `Request::names` and what uses them, stopped and kept so for as long as this stream is
+        /// open, for who copies their data; with `wipe`, for who replaces it. A frame with a `Response` says that it is
+        /// so: `lines` has what was awake, `result` a word for `release`. When the stream ends, whatever the reason,
+        /// what was awake is woken.
+        Hold = "hold",
+        /// Rust daemon, additive: the `hold` with the word `Request::input` ends; answered once what was awake is again
+        /// (`Response::lines`), or cannot be (`Response::error`).
+        Release = "release",
+        /// Rust daemon, additive: the project's record of its tasks is what a restore that is in place left for it.
+        Restored = "restored",
         /// Rust daemon, additive: the stack's doze.hcl loaded through its module catalog, each module checking its own
         /// block (lint's second pass): its warnings as `lines`, unchecked module types as `unchecked`.
         Lint = "lint",

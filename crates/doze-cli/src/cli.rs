@@ -2,6 +2,7 @@
 //! help that says what each does in plain words. Groups for `--help` are in [`crate::help`].
 
 pub mod args;
+pub mod data;
 mod examples;
 pub mod setup;
 pub mod values;
@@ -101,6 +102,12 @@ pub enum Cmd {
     Restart(SomeNames),
     /// Delete services' data; each starts fresh on its next wake
     Reset(SomeNames),
+    /// Copy the services' data into one file (no name: everything's); they sleep while it is copied
+    #[command(after_help = examples::BACKUP)]
+    Backup(data::Backup),
+    /// Put a backup's data back, keeping what is there now for the way back
+    #[command(after_help = examples::RESTORE)]
+    Restore(data::Restore),
     /// Run a task now, or list the tasks and how they last ran
     #[command(after_help = examples::TASK)]
     Task(Task),

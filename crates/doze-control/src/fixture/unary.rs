@@ -58,7 +58,7 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             ..Response::default()
         },
         // Unscripted: as a daemon from before the op.
-        Op::ResetPlan => unknown(req),
+        Op::ResetPlan | Op::Data | Op::Hold | Op::Release | Op::Restored => unknown(req),
         _ => {
             pause(state);
             let fail = lock(&state.script).failure(&req.op, &req.db).cloned();

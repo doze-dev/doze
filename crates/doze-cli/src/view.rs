@@ -3,8 +3,8 @@
 //! contracts the transcript tests pin. `data` is each result serialised in its own field order, as Go's structs are.
 
 use crate::cmd::{
-    add, bug, docs, doctor, down, format, init, lint, logs, modules, report, setup, status, task,
-    update, upgrade, verify, version, why,
+    add, backup, bug, docs, doctor, down, format, init, lint, logs, modules, report, restore,
+    setup, status, task, update, upgrade, verify, version, why,
 };
 use crate::paint::Paint;
 use crate::plan::Plan;
@@ -39,6 +39,9 @@ pub enum View {
     /// What a verb did; each line was printed as it happened, so nothing is drawn after.
     Verbs(report::Report),
     Tasks(task::Listing),
+    Backup(backup::Copied),
+    Backups(backup::Listing),
+    Restored(restore::Restored),
     Logs(logs::Report),
     Why(Box<why::Why>),
     Lint(lint::Verdict),
@@ -78,6 +81,9 @@ impl View {
             View::Status(r) => r.human(p),
             View::Graph(r) => r.graph(p),
             View::Tasks(t) => t.human(p),
+            View::Backup(b) => b.human(p),
+            View::Backups(l) => l.human(p),
+            View::Restored(r) => r.human(p),
             View::Logs(l) => l.human(p),
             View::Why(w) => w.human(p),
             View::Lint(v) => v.human(p),
@@ -140,6 +146,9 @@ impl Serialize for View {
             View::Status(r) | View::Graph(r) => r.json().serialize(s),
             View::Verbs(r) => r.serialize(s),
             View::Tasks(t) => t.serialize(s),
+            View::Backup(b) => b.serialize(s),
+            View::Backups(l) => l.serialize(s),
+            View::Restored(r) => r.serialize(s),
             View::Logs(l) => l.serialize(s),
             View::Why(w) => w.serialize(s),
             View::Lint(v) => v.serialize(s),

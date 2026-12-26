@@ -1,0 +1,339 @@
+//! The blocks a backup or a restore is about, each with what the daemon that runs it says of its data: the project's, or
+//! the one of the shared containers.
+
+use crate::cmd::ask::{Asker, Stop};
+use crate::cmd::verbs::Looked;
+use crate::ctx::Ctx;
+use crate::diag::{Diagnostic, ids};
+use crate::output::Mode;
+use crate::shared;
+use crate::stack::{self, daemon_error};
+use doze_backup::manifest::LeftOut;
+use doze_backup::{Place, Spot};
+use doze_control::{Connection, DataView, Error, Request};
+use std::path::{Path, PathBuf};
+
+/// The part a folder is.
+pub(crate) const FOLDER: &str = "data";
+
+pub(crate) struct Blocks {
+    pub(crate) ask: Asker,
+    /// The daemon of the shared containers, when one of the blocks is one.
+    pub(crate) shared: Option<Connection>,
+    /// The project's stack, and its folder as the daemon has it.
+    pub(crate) stack: String,
+    pub(crate) project: PathBuf,
+    pub(crate) all: Vec<Block>,
+}
+
+pub(crate) struct Block {
+    pub(crate) name: String,
+    /// Its name among the shared containers; empty when it is the project's own.
+    pub(crate) shared: String,
+    pub(crate) data: DataView,
+    /// A folder's bytes; `None`: there is nothing in it.
+    folder: Option<u64>,
+}
+
+/// One part of a block's data that is there.
+pub(crate) struct PartOf<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) path: &'a str,
+    pub(crate) volume: bool,
+}
+
+impl PartOf<'_> {
+    pub(crate) fn kind_said(&self) -> String {
+        match self.volume {
+            true => format!("volume {}", self.name),
+            false => "its data folder".into(),
+        }
+    }
+}
+
+impl Block {
+    pub(crate) fn is_folder(&self) -> bool {
+        matches!(self.data.kind.as_str(), "module" | "app")
+    }
+
+    /// What of it there is to copy, and its bytes.
+    pub(crate) fn parts(&self) -> impl Iterator<Item = (PartOf<'_>, u64)> {
+        let folder = self.folder.map(|bytes| {
+            let part = PartOf {
+                name: FOLDER,
+                path: "",
+                volume: false,
+            };
+            (part, bytes)
+        });
+        let volumes = self.data.volumes.iter().filter(|v| v.there).map(|v| {
+            let part = PartOf {
+                name: &v.name,
+                path: &v.path,
+                volume: true,
+            };
+            (part, v.bytes)
+        });
+        folder.into_iter().chain(volumes)
+    }
+
+    pub(crate) fn bytes(&self) -> u64 {
+        self.parts().map(|(_, b)| b).sum()
+    }
+
+    /// Where the part `name` is, there or not.
+    pub(crate) fn spot(&self, name: &str) -> Option<Spot> {
+        let place = if self.is_folder() {
+            (name == FOLDER).then(|| Place::Folder(self.data.folder.clone().into()))
+        } else {
+            let its = self.data.volumes.iter().find(|v| v.name == name);
+            its.map(|v| Place::Volume {
+                name: v.volume.clone(),
+                container: self.data.container.clone(),
+                labels: v.labels.clone(),
+            })
+        };
+        Some(Spot {
+            block: self.name.clone(),
+            part: name.to_owned(),
+            place: place?,
+        })
+    }
+
+    /// Which data it has, to see whether it is still the same later.
+    pub(crate) fn which(&self) -> Vec<(&str, Option<&String>)> {
+        let mut all = Vec::new();
+        for v in &self.data.volumes {
+            let id = v.labels.get(doze_daemon::container::VOLUME_LABEL);
+            all.push((v.volume.as_str(), id));
+        }
+        all
+    }
+
+    /// What of the project, and it, is stopped for the copy.
+    pub(crate) fn sleeps_all(&self) -> Vec<String> {
+        self.data.sleeps.clone()
+    }
+
+    /// The other projects whose data it is too.
+    pub(crate) fn others(&self, project: &Path) -> Vec<String> {
+        let all = self.data.used_by.iter();
+        let others = all.filter(|p| Path::new(&p.dir) != project);
+        others.map(|p| p.name.clone()).collect()
+    }
+}
+
+impl Blocks {
+    pub(crate) fn bytes(&self) -> u64 {
+        self.all.iter().map(Block::bytes).sum()
+    }
+
+    /// What the project has of these and a copy has not.
+    pub(crate) fn left_out(&self) -> Vec<LeftOut> {
+        let mut out = Vec::new();
+        for b in &self.all {
+            let none = b.parts().next().is_none() && b.data.left_out.is_empty();
+            let left = |what: &str, why: &str| LeftOut {
+                block: b.name.clone(),
+                what: what.to_owned(),
+                why: why.to_owned(),
+            };
+            if none && b.data.kind != "app" {
+                out.push(left("its data", "it has written none yet"));
+            }
+            out.extend(b.data.left_out.iter().map(|l| left(&l.what, &l.why)));
+        }
+        out
+    }
+
+    /// What is stopped, once each.
+    pub(crate) fn sleeps(&self) -> Vec<String> {
+        stack::unique(
+            &self
+                .all
+                .iter()
+                .flat_map(Block::sleeps_all)
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    /// `db, api and web sleep while they are copied`, and whose connections end; nothing when all is asleep.
+    pub(crate) fn sleeps_said(&self, done: &str) -> String {
+        let sleeps = self.sleeps();
+        let mut out = match sleeps.as_slice() {
+            [] => String::new(),
+            [one] => format!("{one} sleeps while its data is {done}, and wakes after."),
+            all => format!(
+                "{} sleep while the data is {done}, and wake after.",
+                super::listed(all)
+            ),
+        };
+        for b in &self.all {
+            let others = b.others(&self.project);
+            if !others.is_empty() {
+                let also = format!(
+                    "{} is the shared container {}, which {} may use too: their connections to it end for that time.",
+                    b.name,
+                    b.shared,
+                    super::listed(&others)
+                );
+                out = if out.is_empty() {
+                    also
+                } else {
+                    format!("{out}\n{also}")
+                };
+            }
+        }
+        out
+    }
+
+    /// What the daemons say of the same blocks now.
+    pub(crate) fn again(&self, mode: &Mode) -> Result<Vec<Block>, Diagnostic> {
+        let names: Vec<String> = self.all.iter().map(|b| b.name.clone()).collect();
+        let own = own(&self.ask, mode, &names)?;
+        let shared = self.shared.as_ref();
+        merged(own, |names| match shared {
+            Some(c) => of(c, names).map_err(|e| daemon_error(&e, None)),
+            None => Ok(Vec::new()),
+        })
+    }
+}
+
+/// What is known of the blocks `names`; none: every one of the project's that has data. The daemons are started when
+/// they are down, and wake nothing; `what`: the command that does it, as it is said then.
+pub(crate) fn gather(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    names: &[String],
+    what: &str,
+) -> Result<Blocks, Diagnostic> {
+    let names = stack::unique(names);
+    let looked = Looked::new(ctx, mode, &names)?;
+    let cfg = looked.stack.loader.shape(&looked.stack.project)?;
+    let of_task = |n: &String| cfg.tasks.iter().any(|t| t.name == *n);
+    if let Some(task) = names.iter().find(|n| of_task(n)) {
+        return Err(Diagnostic::new(
+            ids::NOTHING_TO_DO,
+            format!("{task} is a task, and has no data of its own"),
+        )
+        .note("a backup notes which tasks have run against the data in it"));
+    }
+    let every = || {
+        let all = stack::declared(&looked.snap).map(|v| v.name.clone());
+        all.filter(|n| !of_task(n)).collect()
+    };
+    let wanted: Vec<String> = if names.is_empty() {
+        every()
+    } else {
+        names.clone()
+    };
+    let state = cfg.state_file();
+    let project = state
+        .parent()
+        .and_then(Path::parent)
+        .unwrap_or(Path::new(""));
+    let project = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
+    let stack = cfg.stack();
+    let (_, ask) = looked.connect(ctx, mode, what)?;
+    let own = own(&ask, mode, &wanted)?;
+    let mut conn = None;
+    let (home, exe) = (ctx.home.clone(), ctx.host.daemon_exe());
+    let mut all = merged(own, |names| {
+        let said = shared::data(&home, exe.clone(), names)?;
+        conn = shared::open(&home, mode.timeout)?;
+        Ok(said)
+    })?;
+    if names.is_empty() {
+        // An app that writes to no `$DATA` is most apps: not a word of it.
+        all.retain(|b| b.data.kind != "app" || b.folder.is_some());
+    }
+    Ok(Blocks {
+        ask,
+        shared: conn,
+        stack,
+        project,
+        all,
+    })
+}
+
+fn own(ask: &Asker, mode: &Mode, names: &[String]) -> Result<Vec<DataView>, Diagnostic> {
+    match ask.call_while(Request::data(names), mode.timeout, &mut || {}) {
+        Ok(r) => Ok(r.data),
+        Err(Stop::Interrupted) => Err(interrupted()),
+        Err(Stop::Failed(e)) => Err(refused(&e)),
+    }
+}
+
+pub(crate) fn of(conn: &Connection, names: &[String]) -> Result<Vec<DataView>, Error> {
+    conn.call(Request::data(names)).map(|r| r.data)
+}
+
+pub(crate) fn refused(e: &Error) -> Diagnostic {
+    match e {
+        Error::Daemon { message, .. } if message.starts_with("unknown op") => Diagnostic::new(
+            ids::DAEMON_REFUSED,
+            "the stack's daemon is from an older doze, which cannot do this",
+        )
+        .fix("doze down, then doze up"),
+        e => daemon_error(e, None),
+    }
+}
+
+pub(crate) fn interrupted() -> Diagnostic {
+    Diagnostic::new(ids::INTERRUPTED, "interrupted")
+}
+
+/// Each block with what is known of its data: of a shared container that is what its own daemon says, and how the
+/// project uses it is what the project's does.
+fn merged(
+    own: Vec<DataView>,
+    shared: impl FnOnce(&[String]) -> Result<Vec<DataView>, Diagnostic>,
+) -> Result<Vec<Block>, Diagnostic> {
+    let theirs: Vec<String> = own
+        .iter()
+        .filter(|v| v.kind == "shared")
+        .map(|v| v.container.clone())
+        .collect();
+    let theirs = if theirs.is_empty() {
+        Vec::new()
+    } else {
+        shared(&theirs)?
+    };
+    own.into_iter()
+        .map(|v| {
+            let of = theirs
+                .iter()
+                .find(|t| v.kind == "shared" && t.name == v.container);
+            let block = match of {
+                Some(t) => Block {
+                    name: v.name.clone(),
+                    shared: v.container.clone(),
+                    folder: None,
+                    data: DataView {
+                        name: v.name,
+                        sleeps: v.sleeps.into_iter().chain(t.sleeps.clone()).collect(),
+                        tasks: v.tasks,
+                        ..t.clone()
+                    },
+                },
+                None => Block {
+                    name: v.name.clone(),
+                    shared: String::new(),
+                    folder: None,
+                    data: v,
+                },
+            };
+            measured(block)
+        })
+        .collect()
+}
+
+fn measured(mut b: Block) -> Result<Block, Diagnostic> {
+    if b.is_folder() {
+        let at = Path::new(&b.data.folder);
+        let (there, bytes) = doze_backup::copy::measure(at)
+            .map_err(|e| Diagnostic::new(ids::HOME_UNUSABLE, format!("{}: {e}", at.display())))?;
+        b.folder = there.then_some(bytes);
+    }
+    Ok(b)
+}

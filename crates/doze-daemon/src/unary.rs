@@ -62,6 +62,9 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Destroy => d.engine().destroy(target(&req.db)).await,
         Op::Reset => return crate::admin::reset(d, &req.db, req.agreed.clone()).await,
         Op::ResetPlan => return crate::reset_plan::answer(d, &req.db).await,
+        Op::Data => return crate::data::answer(d, &req.names).await,
+        Op::Release => return crate::hold::release(d, &req.input).await,
+        Op::Restored => return crate::restores::restored(d).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
         Op::Plan => return plan(d, &req.db).await,
@@ -83,7 +86,7 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
         Op::Remove => return crate::live::remove_asked(d, req).await,
         // Streams and cancel are the session's.
-        Op::Subscribe | Op::Events | Op::Cancel => {
+        Op::Subscribe | Op::Events | Op::Cancel | Op::Hold => {
             return failed(&format!("unknown op: {}", req.op), "");
         }
     };
@@ -123,6 +126,8 @@ fn reads(op: Op) -> bool {
         Op::Status
             | Op::Logs
             | Op::Resources
+            | Op::Data
+            | Op::Release
             | Op::Plan
             | Op::Lint
             | Op::Outputs

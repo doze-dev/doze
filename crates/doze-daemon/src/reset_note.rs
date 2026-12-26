@@ -296,10 +296,12 @@ impl Place {
 
     /// Why nothing of `block` may start; `None`: nothing is owed that is in the way. A container would start on anything
     /// that is left of it, anything else only on its folder. It reads files, never the engine.
+    /// A restore that is not done is in the way in the same manner (`crate::restores`).
     pub(crate) fn barred(&self, block: &str, container: Option<&str>) -> Option<String> {
         let owing = self.owing(block, container);
         self.in_the_way(&owing, block, container.is_some())
             .then(|| why(&owing, block))
+            .or_else(|| crate::restores::barred(&self.home, &self.data(block), container))
     }
 
     /// `owing` is in the way of a start of `block`.

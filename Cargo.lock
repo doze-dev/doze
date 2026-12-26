@@ -1726,6 +1726,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-backup"
+version = "0.0.0"
+dependencies = [
+ "doze-containers-client",
+ "doze-order",
+ "doze-os",
+ "doze-runspec",
+ "flate2",
+ "hex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tar",
+]
+
+[[package]]
 name = "doze-bind"
 version = "0.0.0"
 dependencies = [
@@ -1746,6 +1763,7 @@ dependencies = [
  "base64ct",
  "clap",
  "clap_complete",
+ "doze-backup",
  "doze-config",
  "doze-containers-cli",
  "doze-containers-client",
@@ -1758,6 +1776,7 @@ dependencies = [
  "doze-display",
  "doze-doctor",
  "doze-fetch",
+ "doze-fs",
  "doze-hcl",
  "doze-journal",
  "doze-logstore",
@@ -1885,6 +1904,7 @@ dependencies = [
 name = "doze-daemon"
 version = "0.0.0"
 dependencies = [
+ "doze-backup",
  "doze-bind",
  "doze-config",
  "doze-containers-client",

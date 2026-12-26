@@ -21,6 +21,7 @@ mod client;
 mod console;
 pub mod container;
 pub mod ctl;
+mod data;
 pub mod door;
 pub mod downloads;
 pub mod entry;
@@ -28,6 +29,7 @@ pub mod front;
 mod front_udp;
 pub mod gate;
 mod held;
+mod hold;
 pub mod lint;
 pub mod live;
 mod meters;
@@ -42,6 +44,7 @@ mod reread;
 mod reset_note;
 pub mod reset_plan;
 mod resets_owed;
+mod restores;
 mod say;
 mod session;
 mod settle;
@@ -269,6 +272,8 @@ pub(crate) struct Inner {
     pub(crate) live: Option<live::Live>,
     /// Instances an add, change, reset or remove is changing now: one at a time per name.
     pub(crate) works: work::Works,
+    /// What is held still for who copies its data.
+    pub(crate) holds: hold::Holds,
     /// The instances a reset of this run left half done, each with whether it was turned off before.
     pub(crate) before_reset: Mutex<BTreeMap<String, bool>>,
     /// The stack's container blocks, whose sleep and off are checked in the engine afterwards.
@@ -327,6 +332,7 @@ impl Daemon {
             modules: RwLock::default(),
             live: None,
             works: work::Works::default(),
+            holds: hold::Holds::default(),
             before_reset: Mutex::default(),
             containers: container::Containers::default(),
             uses: share::Uses::default(),

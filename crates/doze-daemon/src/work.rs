@@ -88,6 +88,10 @@ impl Daemon {
 }
 
 impl Claim {
+    pub(crate) fn is_of(&self, name: &str) -> bool {
+        self.name == name
+    }
+
     /// The work turns the instance off for as long as it lasts, though it is on: whoever looks meanwhile is not told
     /// that somebody turned it off. Said before it is turned off.
     pub(crate) fn keeps_off(&self) {

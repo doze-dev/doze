@@ -32,6 +32,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-names`, `doze-bind`, `doze-doctor` | `.doze` names; where each instance is reached; the doctor |
 | `crates/doze-desk`, `apps/doze-app` | the app's logic (no UI); the desktop app (GPUI; checked on a Mac, not in CI) |
 | `crates/doze-module*`, `doze-os`, `doze-runtime`, `doze-store`, `doze-fs`, … | the SDK (`SDK` in `guard.ts`) |
+| `crates/doze-backup` | `doze backup` and `doze restore`: the file, the copying of volumes and folders, the note that undoes a restore cut short |
 | `crates/doze-containers-{proto,client}`, `doze-oci`, `doze-runspec` | the containers protocol and client |
 | `crates/doze-oci-registry` | the server side of the OCI Distribution API over doze-oci's store, as request handling. SDK: the engine's registry and doze-cloud's ECR |
 | `crates/doze-containers-view` | what Doze Containers says, once: for `doze containers`, `dzc`, the terminal UI and the app |

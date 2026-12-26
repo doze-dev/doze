@@ -1,0 +1,177 @@
+//! The data of some blocks into a file, with them held still: what `doze backup` does, and `doze restore` with what it
+//! is about to replace.
+
+use super::blocks::{Block, Blocks, interrupted};
+use super::{Copied, Held, Line, hold, say, size};
+use crate::ctx::Ctx;
+use crate::diag::{Diagnostic, ids};
+use crate::output::Mode;
+use doze_backup::manifest::{self, FORMAT, Manifest, Part};
+use doze_backup::written::Written;
+use doze_backup::{Engine, STOPPED, Spot};
+use doze_daemon::container::FirstStart;
+use std::path::{Path, PathBuf};
+
+/// Which file it goes into.
+pub(crate) struct Copy {
+    pub(crate) to: PathBuf,
+    /// It is what a restore replaces: a part that is not there is written down too, as nothing.
+    pub(crate) before: bool,
+}
+
+/// Stops the blocks, copies them and has them woken again, whatever comes of it.
+pub(crate) fn copy(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    mut blocks: Blocks,
+    copy: Copy,
+) -> Result<Copied, Diagnostic> {
+    let held = hold(&blocks, false)?;
+    let written = same(&mut blocks, mode).and_then(|()| into(ctx, mode, &blocks, &held, &copy));
+    let back = held.release();
+    let manifest = written.map_err(|d| match back.trouble.is_empty() {
+        true => d,
+        false => d.note(back.trouble.clone()),
+    })?;
+    Ok(Copied {
+        stored: std::fs::metadata(&copy.to).map_or(0, |m| m.len()),
+        bytes: manifest.bytes(),
+        blocks: manifest
+            .blocks
+            .iter()
+            .map(|b| Line {
+                name: b.name.clone(),
+                kind: b.kind.clone(),
+                bytes: b.bytes(),
+            })
+            .collect(),
+        left_out: manifest.left_out,
+        file: copy.to,
+        elsewhere: false,
+        awake_again: back.awake,
+        away_ms: u64::try_from(back.away.as_millis()).unwrap_or(u64::MAX),
+        trouble: back.trouble,
+    })
+}
+
+/// What is held is what was looked at before anybody was asked, with the tasks as they are now.
+pub(crate) fn same(blocks: &mut Blocks, mode: &Mode) -> Result<(), Diagnostic> {
+    let now = blocks.again(mode)?;
+    for (was, is) in blocks.all.iter_mut().zip(now) {
+        if was.which() != is.which() || !is.data.refused.is_empty() {
+            let what = format!("the data of {} changed hands a moment ago", was.name);
+            let d = Diagnostic::new(ids::DAEMON_REFUSED, what).note(is.data.refused);
+            return Err(d.fix("run it again"));
+        }
+        if was.is_folder() {
+            *was = is;
+        } else {
+            was.data.tasks = is.data.tasks;
+        }
+    }
+    Ok(())
+}
+
+/// Writes the file.
+pub(crate) fn into(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    blocks: &Blocks,
+    held: &Held,
+    copy: &Copy,
+) -> Result<Manifest, Diagnostic> {
+    let engine = Engine::of(&ctx.home);
+    let failed = |what: &str, e: &std::io::Error| match e.to_string() {
+        why if why != STOPPED => {
+            Diagnostic::new(ids::DAEMON_REFUSED, format!("{what} was not copied: {why}"))
+                .note("no file was kept")
+        }
+        _ if held.lost() => {
+            let why =
+                "doze's daemon was stopped, so what it kept still is no longer: no file was kept";
+            Diagnostic::new(ids::DAEMON_REFUSED, why).fix("run it again")
+        }
+        _ => interrupted().note("no file was kept"),
+    };
+    let stop = || blocks.ask.raised() || held.lost();
+    let mut to = Written::begin(&copy.to).map_err(|e| failed("the data", &e))?;
+    let mut done = Vec::new();
+    for b in &blocks.all {
+        let mut entry = entry(b, copy.before);
+        if entry.parts.is_empty() {
+            continue;
+        }
+        if b.parts().next().is_some() {
+            say(
+                ctx,
+                mode,
+                &format!("copying {} ({})…", b.name, size(b.bytes())),
+            );
+        }
+        let there = b.parts().filter_map(|(p, _)| b.spot(p.name));
+        let spots: Vec<Spot> = there.collect();
+        doze_backup::copy::block(&engine, &mut to, &mut entry, &spots, &stop)
+            .map_err(|e| failed(&b.name, &e))?;
+        // The files' own size, as it is said everywhere, and not that of a tar of them.
+        for (p, bytes) in b.parts() {
+            let its = entry.parts.iter_mut().filter(|e| e.name == p.name);
+            its.for_each(|e| e.bytes = bytes);
+        }
+        done.push(entry);
+    }
+    let taken = doze_control::Timestamp::from_system_time(ctx.host.now());
+    let manifest = Manifest {
+        format: FORMAT,
+        doze: ctx.host.version().to_owned(),
+        project: blocks.stack.clone(),
+        folder: Manifest::word_of(&blocks.project),
+        taken: taken.as_str().to_owned(),
+        platform: crate::platform::os_arch(),
+        before_restore: copy.before,
+        blocks: done,
+        left_out: blocks.left_out(),
+    };
+    // The last look: up to here somebody may have begun to write.
+    if stop() {
+        return Err(failed("the data", &std::io::Error::other(STOPPED)));
+    }
+    to.finish(&manifest).map_err(|e| failed("the data", &e))?;
+    Ok(manifest)
+}
+
+/// What the manifest says of `b`; `before`: of what is not there too.
+fn entry(b: &Block, before: bool) -> manifest::Block {
+    let part = |name: &str, path: &str, volume: bool| Part {
+        name: name.to_owned(),
+        kind: if volume { "volume" } else { "folder" }.to_owned(),
+        path: path.to_owned(),
+        ..Part::default()
+    };
+    let parts = if !before {
+        let there = b.parts().map(|(p, _)| part(p.name, p.path, p.volume));
+        there.collect()
+    } else if b.is_folder() {
+        vec![part(super::blocks::FOLDER, "", false)]
+    } else {
+        let all = b.data.volumes.iter();
+        all.map(|v| part(&v.name, &v.path, true)).collect()
+    };
+    let volumes = b.data.volumes.iter().filter(|v| v.there);
+    let volumes: Vec<(&str, &str)> = volumes
+        .map(|v| (v.name.as_str(), v.volume.as_str()))
+        .collect();
+    let first = FirstStart::in_folder(Path::new(&b.data.folder)).of_copies(&volumes);
+    manifest::Block {
+        name: b.name.clone(),
+        kind: b.data.kind.clone(),
+        image: b.data.image.clone(),
+        digest: b.data.digest.clone(),
+        module: b.data.module.clone(),
+        version: b.data.version.clone(),
+        shared: b.shared.clone(),
+        used_by: b.data.used_by.iter().map(|p| p.name.clone()).collect(),
+        parts,
+        tasks: b.data.tasks.clone(),
+        first_start: first,
+    }
+}
