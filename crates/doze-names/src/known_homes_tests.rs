@@ -23,10 +23,10 @@ fn a_home_is_recorded_once_and_never_the_persons_own() {
     let d = folder("once");
     let (person, other) = (home(&d, "person"), home(&d, "other"));
     remember_in(&person, &person);
-    assert!(known(&person).is_empty() && !person.join("homes").exists());
+    assert!(known(&person).unwrap().is_empty() && !person.join("homes").exists());
     remember_in(&person, &other);
     remember_in(&person, &other);
-    assert_eq!(known(&person), [other]);
+    assert_eq!(known(&person).unwrap(), [other]);
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -41,7 +41,7 @@ fn homes_that_were_deleted_are_taken_out_and_the_others_keep_their_order() {
     }
     std::fs::remove_dir_all(&b).unwrap();
     remember_in(&person, &person);
-    assert_eq!(known(&person), [a.clone(), c.clone()]);
+    assert_eq!(known(&person).unwrap(), [a.clone(), c.clone()]);
     // With nothing to change it is not written again.
     let before = std::fs::metadata(person.join("homes"))
         .unwrap()
@@ -55,7 +55,7 @@ fn homes_that_were_deleted_are_taken_out_and_the_others_keep_their_order() {
     assert_eq!(before, after);
     // Back, it is recorded by its next load.
     remember_in(&person, &home(&d, "b"));
-    assert_eq!(known(&person), [a, c, b]);
+    assert_eq!(known(&person).unwrap(), [a, c, b]);
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -123,12 +123,24 @@ fn a_file_that_cannot_be_read_loses_no_home() {
     mode(0o200);
     remember_in(&person, &c);
     mode(0o600);
-    assert_eq!(known(&person), [a.clone(), b.clone(), c.clone()]);
+    assert_eq!(known(&person).unwrap(), [a.clone(), b.clone(), c.clone()]);
     // Nor to be written to: it is as it was.
     mode(0o000);
     remember_in(&person, &home(&d, "d"));
     mode(0o600);
-    assert_eq!(known(&person), [a, b, c]);
+    assert_eq!(known(&person).unwrap(), [a, b, c]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// None is only what no file says.
+#[test]
+fn a_list_that_cannot_be_read_is_not_an_empty_one() {
+    let d = folder("list");
+    let list = d.join("homes");
+    assert!(known(&d).unwrap().is_empty());
+    std::fs::create_dir(&list).unwrap();
+    let said = known(&d).unwrap_err().to_string();
+    assert!(said.contains(&doze_os::fs::shown(&list)), "{said}");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -144,6 +156,6 @@ fn a_line_that_is_no_utf8_stays_as_it_is() {
     remember_in(&person, &c);
     let now = std::fs::read(person.join("homes")).unwrap();
     assert_eq!(now, [&was, c.as_os_str().as_bytes(), b"\n"].concat());
-    assert_eq!(known(&person).len(), 3);
+    assert_eq!(known(&person).unwrap().len(), 3);
     let _ = std::fs::remove_dir_all(&d);
 }

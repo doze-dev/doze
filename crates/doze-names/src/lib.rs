@@ -96,6 +96,8 @@ mod tls_unchecked;
 #[cfg(feature = "serve")]
 pub mod trust_store;
 #[cfg(feature = "serve")]
+pub mod unread;
+#[cfg(feature = "serve")]
 pub mod upstream;
 pub mod users;
 pub(crate) mod wire;

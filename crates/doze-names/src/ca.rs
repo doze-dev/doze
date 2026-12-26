@@ -348,11 +348,15 @@ fn write_previous(dir: &Path, fps: &[String]) -> Result<(), Error> {
     write_atomic(&dir.join(PREVIOUS_FILE), text.as_bytes(), false)
 }
 
-/// The fingerprints of roots rotated out, from `previous.json`; anything that is not a fingerprint is dropped (the
-/// file is the person's to edit, and what it holds reaches a privileged script).
+/// The fingerprints of roots rotated out, from `previous.json`.
 fn read_previous(dir: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(dir.join(PREVIOUS_FILE)).unwrap_or_default();
-    let fps: Vec<String> = serde_json::from_slice(text.as_bytes()).unwrap_or_default();
+    fingerprints(&std::fs::read(dir.join(PREVIOUS_FILE)).unwrap_or_default())
+}
+
+/// What `previous.json` says; anything that is not a fingerprint is dropped (the file is the person's to edit, and what
+/// it holds reaches a privileged script).
+fn fingerprints(previous: &[u8]) -> Vec<String> {
+    let fps: Vec<String> = serde_json::from_slice(previous).unwrap_or_default();
     fps.into_iter()
         .filter(|fp| crate::trust_store::valid_fingerprint(fp))
         .map(|fp| fp.to_ascii_lowercase())
@@ -361,19 +365,26 @@ fn read_previous(dir: &Path) -> Vec<String> {
 
 /// Every root a home's authority stands for: its current root (when its file parses, key or not) and the ones it
 /// rotated out and still remembers. A root with one of these fingerprints is never another home's leftover.
-pub fn home_fingerprints(home: &Path) -> Vec<String> {
+///
+/// # Errors
+/// A file of the authority is there and cannot be read: which roots are this home's is not known.
+pub fn home_fingerprints(home: &Path) -> Result<Vec<String>, crate::unread::Unread> {
     let dir = ca_dir(home);
-    let mut out: Vec<String> = std::fs::read_to_string(dir.join(ROOT_CRT))
-        .ok()
-        .and_then(|pem| crate::trust_store::pem_fingerprint(&pem))
+    let read = |what, file| crate::unread::read(what, &dir.join(file));
+    let mut out: Vec<String> = read("the certificate of a doze home", ROOT_CRT)?
+        .and_then(|pem| crate::trust_store::pem_fingerprint(&String::from_utf8_lossy(&pem)))
         .into_iter()
         .collect();
-    for fp in read_previous(&dir) {
+    let previous = read(
+        "the list of a doze home's earlier certificates",
+        PREVIOUS_FILE,
+    )?;
+    for fp in fingerprints(&previous.unwrap_or_default()) {
         if !out.contains(&fp) {
             out.push(fp);
         }
     }
-    out
+    Ok(out)
 }
 
 /// When a certificate became valid, to the minute: `2026-11-28 13:02 UTC`.

@@ -124,25 +124,28 @@ pub struct Machine {
     /// `DOZE_ZONE=off`: nothing about names is checked or set up.
     pub zone_off: bool,
     /// The other doze homes on this machine (the person's own `~/.doze` when this is a `DOZE_HOME`, and every home
-    /// recorded there): the roots they stand for are never taken for leftovers.
-    pub homes: Vec<std::path::PathBuf>,
+    /// recorded there): the roots they stand for are never taken for leftovers. When the list of them could not be read,
+    /// no root is.
+    pub homes: Result<Vec<std::path::PathBuf>, Unread>,
 }
 
 /// The other doze homes whose roots are never leftovers: the person's own (`person`: `~/.doze` from the user database,
 /// so a run under sudo with root's `HOME` still finds it) when `home` is another, and every home recorded there.
-#[must_use]
+///
+/// # Errors
+/// The list of them is there and cannot be read.
 pub fn other_homes(
     person: Option<std::path::PathBuf>,
     home: &std::path::Path,
-) -> Vec<std::path::PathBuf> {
+) -> Result<Vec<std::path::PathBuf>, Unread> {
     let Some(person) = person else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let mut out = vec![person.clone()];
-    out.extend(doze_names::known_homes::known(&person));
+    let mut out = doze_names::known_homes::known(&person)?;
+    out.insert(0, person);
     out.retain(|h| h != home);
     out.dedup();
-    out
+    Ok(out)
 }
 
 impl Machine {
@@ -152,12 +155,16 @@ impl Machine {
     }
 
     /// Every root a live home here stands for: this one's and [`Machine::homes`]'.
-    pub fn live_roots(&self) -> Vec<String> {
-        let mut out = doze_names::ca::home_fingerprints(self.home());
-        for h in &self.homes {
-            out.extend(doze_names::ca::home_fingerprints(h));
+    ///
+    /// # Errors
+    /// A file that says which they are could not be read, so any root may be one.
+    pub fn live_roots(&self) -> Result<Vec<String>, Unread> {
+        let others = self.homes.as_ref().map_err(Clone::clone)?;
+        let mut out = doze_names::ca::home_fingerprints(self.home())?;
+        for h in others {
+            out.extend(doze_names::ca::home_fingerprints(h)?);
         }
-        out
+        Ok(out)
     }
 
     /// The system files: the real ones, or a test's.
@@ -165,6 +172,8 @@ impl Machine {
         &self.setup.paths
     }
 }
+
+pub use doze_names::unread::Unread;
 
 /// Paths as a person reads them, never with Windows' verbatim `\\?\` (`doze_os::fs`'s, the one home).
 pub use doze_os::fs::{shown, shown_text as shown_str};

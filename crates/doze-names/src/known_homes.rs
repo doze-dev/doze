@@ -9,27 +9,25 @@
 //! when it was deleted, as far as can be told (`gone`), and kept when it may be on a disk that is not connected. A
 //! home in the system's temporary folder is a test's or a trial's, and is not written into the person's file at all.
 
+use crate::unread::Unread;
 use std::ffi::OsString;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 const HOMES: &str = "homes";
 
-/// The other homes recorded under the person's own home, each once.
-pub fn known(person: &Path) -> Vec<PathBuf> {
-    let lines = read(person).unwrap_or_default();
-    lines.iter().map(|l| home_of(l)).collect()
+/// The other homes recorded under the person's own home, each once; none when no file is there.
+///
+/// # Errors
+/// It is there, and cannot be read: which homes there are is not known, and no root is a leftover for that.
+pub fn known(person: &Path) -> Result<Vec<PathBuf>, Unread> {
+    Ok(read(person)?.iter().map(|l| home_of(l)).collect())
 }
 
 /// The file's lines, each once, as they are: a folder's name need not be UTF-8.
-///
-/// # Errors
-/// It is there, and cannot be read: which homes it has is not known.
-fn read(person: &Path) -> std::io::Result<Vec<Vec<u8>>> {
-    let all = match std::fs::read(person.join(HOMES)) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        read => read?,
-    };
+fn read(person: &Path) -> Result<Vec<Vec<u8>>, Unread> {
+    let file = crate::unread::read("the list of doze homes", &person.join(HOMES))?;
+    let all = file.unwrap_or_default();
     let mut out: Vec<Vec<u8>> = Vec::new();
     for l in all.split(|b| *b == b'\n').map(<[u8]>::trim_ascii) {
         if !l.is_empty() && !out.iter().any(|o| o == l) {
@@ -73,9 +71,8 @@ pub fn remember_in(person: &Path, home: &Path) {
     let records = records(person, home);
     let new = |known: &[PathBuf]| records && !known.iter().any(|h| h == home);
     // One that cannot be read is only added to: written anew, it would lose the homes it has.
-    let before = known(person);
-    let readable = read(person).is_ok();
-    if !new(&before) && !(readable && before.iter().any(|h| gone(h))) {
+    let before = known(person).unwrap_or_default();
+    if !new(&before) && !before.iter().any(|h| gone(h)) {
         return;
     }
     doze_os::guard::real_home_write(person, "record a doze home");
