@@ -441,13 +441,15 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
 }
 
 /// The lock a daemon holds for its whole life. Whoever holds it is the one process that may start, or stop, what
-/// the stack's records name. It is not waited for, but for a moment: a command looking at who holds the lock has it
-/// shared for an instant ([`crate::lock_holder`]), and that must not read as another daemon.
+/// the stack's records name. It is waited for no longer than half a second: a command looking at who holds the lock has
+/// it shared for an instant ([`crate::lock_holder`]), which a loaded machine can stretch, and that must not read as
+/// another daemon. It blocks that long when a daemon does hold it, so it is asked for once, by a daemon as it starts and
+/// by a `down` that found no daemon, and never in a loop.
 ///
 /// # Errors
 /// Another process holds it (a daemon running or starting), or it could not be opened.
 pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
-    const LOOKS: u32 = 10;
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(500);
     const BETWEEN: std::time::Duration = std::time::Duration::from_millis(5);
     let held = std::fs::OpenOptions::new()
         .create(true)
@@ -455,14 +457,15 @@ pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
         .write(true)
         .open(run.path().join("doze.daemon.lock"))
         .map_err(|e| e.to_string())?;
-    for look in 0..LOOKS {
+    let until = std::time::Instant::now() + WAIT;
+    loop {
         match held.try_lock() {
             Ok(()) => {
                 // Whatever an earlier holder wrote of itself is no longer so.
                 let _ = held.set_len(0);
                 return Ok(held);
             }
-            Err(std::fs::TryLockError::WouldBlock) if look + 1 < LOOKS => {
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
                 std::thread::sleep(BETWEEN);
             }
             Err(std::fs::TryLockError::WouldBlock) => break,
