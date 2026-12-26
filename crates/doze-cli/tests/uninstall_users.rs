@@ -124,6 +124,25 @@ fn a_package_manager_that_fails_is_not_no_engine() {
     assert!(has_layer(&w), "{}", ran.stdout);
 }
 
+/// dpkg still names a package that was removed and not purged, with its version: that is no engine, only its data.
+#[test]
+fn a_package_that_was_removed_and_not_purged_is_no_engine() {
+    if MAC {
+        return;
+    }
+    let mut w = World::new("removed", &[Part::Files]);
+    let before = w.host.programs.take().unwrap();
+    w.host.programs = Some(Box::new(move |program, args| match program {
+        "dpkg-query" => Some((0, "config-files 0.1.11".into())),
+        _ => before(program, args),
+    }));
+    let ran = w.doze(NONE, &["--yes", "uninstall"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!ran.stdout.contains("container engine"), "{}", ran.stdout);
+    let ran = w.doze(NONE, &["containers", "uninstall", "--force"]);
+    assert_eq!(ran.code, 1, "{}", ran.stderr);
+}
+
 /// A Mac's record of who installed the engine that does not read: the engine stays.
 #[test]
 fn a_macs_record_that_does_not_read_is_not_nobody() {
@@ -208,18 +227,18 @@ fn the_engines_own_uninstall_names_the_others_and_keeps_their_data() {
             assert_eq!(w.has(Part::Engine), !goes, "{what}: {}", ran.stderr);
             assert!(has_layer(&w), "{what}");
         }
-        // With both words it goes, and the data and the group stay.
-        let w = linux(says, &[]);
-        let ran = w.doze(NONE, &["containers", "uninstall", "-y", "--force"]);
-        assert_eq!(ran.code, 0, "{what}: {}", ran.stderr);
-        assert!(!w.has(Part::Engine) && has_layer(&w), "{what}");
-        assert!(
-            w.host
-                .privileged
-                .borrow()
-                .iter()
-                .all(|p| !p.1.contains("groupdel"))
-        );
+        // With --force it goes unasked, who else uses it is said all the same, and the data and the group stay.
+        for args in [&["--force"][..], &["-y", "--force"]] {
+            let w = linux(says, &[]);
+            let ran = w.doze(NONE, &[&["containers", "uninstall"], args].concat());
+            assert_eq!(ran.code, 0, "{what}: {}", ran.stderr);
+            assert!(!w.has(Part::Engine) && has_layer(&w), "{what}");
+            for name in names {
+                assert!(ran.stderr.contains(name), "{what} {args:?}: {}", ran.stderr);
+            }
+            let ran = w.host.privileged.borrow();
+            assert!(ran.iter().all(|p| !p.1.contains("groupdel")));
+        }
     }
     // One's own engine is as before.
     let none: Says = |list| {

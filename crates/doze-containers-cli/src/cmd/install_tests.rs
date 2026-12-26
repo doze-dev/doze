@@ -5,6 +5,7 @@ use super::{sha256, version_in};
 const INV: Invocation = Invocation::DOZE;
 use doze_containers_view::Invocation;
 use doze_containers_view::problem::codes;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -143,6 +144,11 @@ fn the_uninstall_script_removes_each_install_and_the_data_only_when_asked() {
     assert!(gone.contains("dnf remove -y doze-containers"));
     assert!(gone.contains("/proc/mounts") && gone.contains("rm -rf -- '/var/lib/doze-containers'"));
     assert!(gone.contains("groupdel doze-containers"));
+    // Debian's purge deletes the data without a look of its own to rely on: it comes once that is gone.
+    let deb = uninstall_script(&both, true, &real());
+    let (first, last) = deb.split_once("rm -rf --").unwrap();
+    assert!(first.contains("apt-get remove -y") && !first.contains("purge"));
+    assert!(last.contains("apt-get purge -y doze-containers"));
 }
 
 fn real() -> At {
@@ -159,28 +165,46 @@ fn data_with_something_mounted_under_it_stays() {
     ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("data/layers")).unwrap();
+    // The engine's own uninstaller, which deletes the data by itself when it is asked to.
+    let own = root.join("prefix/lib/doze-containers/uninstall.sh");
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::write(
+        &own,
+        "#!/bin/sh\nlib=$(dirname \"$0\"); : > \"$lib/../../ran\"\n[ \"${1:-}\" != --purge ] || rm -rf \"$lib/../../../data\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let ran = root.join("prefix/ran");
     let at = At {
         prefix: root.join("prefix").display().to_string(),
         data: root.join("data").display().to_string(),
         mounts: root.join("mounts").display().to_string(),
     };
-    let script = uninstall_script(&Present::default(), true, &at).replace("groupdel", "true");
-    std::fs::write(
-        &at.mounts,
-        format!("overlay {}/layers/1 overlay rw 0 0\n", at.data),
-    )
-    .unwrap();
-    let (ok, said) = sh(&script);
-    assert!(!ok && said.contains("still mounted under"), "{said}");
-    assert!(root.join("data/layers").is_dir(), "{said}");
+    let present = Present {
+        script: Some("0.4.0".into()),
+        ..Present::default()
+    };
+    let script = uninstall_script(&present, true, &at).replace("groupdel", "true");
+    let real = std::fs::canonicalize(root.join("data")).unwrap();
+    // Under the data, and the data itself on a disk of its own.
+    for mounted in [
+        format!("{}/layers/1", real.display()),
+        real.display().to_string(),
+    ] {
+        std::fs::write(&at.mounts, format!("overlay {mounted} overlay rw 0 0\n")).unwrap();
+        let (ok, said) = sh(&script);
+        assert!(!ok && said.contains("something is mounted at"), "{said}");
+        assert!(root.join("data/layers").is_dir(), "{said}");
+        assert!(!ran.exists(), "looked before anything was removed");
+    }
     // The list of mounts cannot be read: that is not "nothing is mounted".
     std::fs::remove_file(&at.mounts).unwrap();
     let (ok, said) = sh(&script);
     assert!(!ok && said.contains("cannot be told"), "{said}");
-    assert!(root.join("data/layers").is_dir(), "{said}");
+    assert!(root.join("data/layers").is_dir() && !ran.exists(), "{said}");
     std::fs::write(&at.mounts, "proc /proc proc rw 0 0\n").unwrap();
     let (ok, said) = sh(&script);
-    assert!(ok, "{said}");
+    assert!(ok && ran.exists(), "{said}");
     assert!(!root.join("data").exists() && !Path::new("ran").exists());
     std::fs::remove_dir_all(&root).unwrap();
 }

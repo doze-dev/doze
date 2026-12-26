@@ -189,10 +189,17 @@ pub(super) fn doze_roots() -> Vec<String> {
 /// Every doze root the System keychain holds, as PEM, trusted or not (all share one common name, from every doze home
 /// on the machine).
 pub(super) fn doze_root_pems() -> Vec<String> {
+    told_root_pems().unwrap_or_default()
+}
+
+/// The same; `None` when the keychain cannot be asked.
+pub(super) fn told_root_pems() -> Option<Vec<String>> {
     #[cfg(any(test, feature = "fake-store"))]
-    if let Some(certs) = super::fake::with(|s| s.certs.clone()) {
+    if let Some(certs) = super::fake::with(|s| (!s.silent).then(|| s.certs.clone())) {
         return certs;
     }
+    // `security` ends well for a keychain it cannot open.
+    std::fs::File::open(SYSTEM_KEYCHAIN).ok()?;
     output(
         "security",
         &[
@@ -210,7 +217,6 @@ pub(super) fn doze_root_pems() -> Vec<String> {
             .map(str::to_owned)
             .collect()
     })
-    .unwrap_or_default()
 }
 
 /// Whether macOS trusts a PEM certificate as an anchor.

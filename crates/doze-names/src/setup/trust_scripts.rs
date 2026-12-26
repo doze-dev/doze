@@ -339,7 +339,9 @@ fn untrust_root(os: Os, file: Option<&std::path::Path>, fp: &str) -> Lines {
 /// Stops trusting every root of a home, by their certificates: no key is needed.
 pub(crate) fn untrust_home(os: Os, roots: &Roots) -> Vec<Lines> {
     if os == Os::Linux {
-        return vec![untrust_bundle(&roots.files())];
+        // Told by the store itself too: a root's own file may be broken or gone.
+        let held = crate::trust_store::linux_bundle_of(&roots.fingerprints());
+        return vec![untrust_bundle(&roots.files(), held.as_deref())];
     }
     let all = roots.current.iter().chain(&roots.previous);
     all.map(|(file, fp)| untrust_root(os, Some(file), fp))
@@ -353,10 +355,11 @@ pub(crate) fn untrust_home(os: Os, roots: &Roots) -> Vec<Lines> {
 fn linux_untrust(ca: &Ca) -> Lines {
     let mut ours = vec![ca.root_path()];
     ours.extend(ca.previous().iter().map(|fp| ca.previous_path(fp)));
-    untrust_bundle(&ours)
+    untrust_bundle(&ours, None)
 }
 
-fn untrust_bundle(ours: &[std::path::PathBuf]) -> Lines {
+/// `held`: the checksum of the bundle's file when it is known to be a copy of one of them.
+fn untrust_bundle(ours: &[std::path::PathBuf], held: Option<&str>) -> Lines {
     let (path, update) = crate::trust_store::linux_ca_bundle_path();
     let bundle = shell_quote(path);
     let mut lines: Vec<String> = ours
@@ -369,6 +372,12 @@ fn untrust_bundle(ours: &[std::path::PathBuf]) -> Lines {
             )
         })
         .collect();
+    lines.extend(held.map(|sum| {
+        format!(
+            "if [ -f {bundle} ] && [ \"$(sha256sum < {bundle} | cut -d' ' -f1)\" = {} ]; then rm -f {bundle}; fi",
+            shell_quote(sum)
+        )
+    }));
     if lines.is_empty() {
         return Lines::default();
     }

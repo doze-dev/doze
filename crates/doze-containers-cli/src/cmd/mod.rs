@@ -87,7 +87,7 @@ pub(crate) use docker::side as docker_side;
 pub(crate) use docker::spots as docker_spots;
 /// Where the engine's program is (`place::down` names it in the fix on a Mac).
 pub(crate) use doctor::program as engine_program;
-pub(crate) use engine_set::is_set;
+pub(crate) use engine_set::{engines, is_set, whose};
 
 /// Whether `default` took the default socket for the engine under `home`: its record is there, so `default --undo`
 /// has something to give back (`crate::default_taken`).

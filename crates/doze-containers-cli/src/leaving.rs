@@ -17,8 +17,10 @@ pub struct Here {
     pub socket: Option<Socket>,
     /// The folder of the `doze` Docker context, when it is this engine's.
     pub context: Option<PathBuf>,
-    /// Whether docker's configuration names that context, or [`Here::context_old`], as the one in use, or cannot be read.
+    /// Whether docker's configuration names that context, or [`Here::context_old`], as the one in use.
     pub context_in_use: bool,
+    /// Docker's configuration, when it is there and cannot be read: whether the context is in use cannot be told.
+    pub context_untold: Option<PathBuf>,
     /// The folder of a `doze` context that doze wrote and that leads to another engine's socket than this one's.
     pub context_old: Option<PathBuf>,
     /// Where the default socket leads, when a record of doze's says that doze made it lead there and it is not this
@@ -110,6 +112,33 @@ pub fn engine_set(dir: &Path) -> bool {
     {
         let _ = dir;
         false
+    }
+}
+
+/// Whose `at` is, which is the folder of the engine's copies in the doze home `home` or in it.
+#[must_use]
+pub fn whose(home: &Path, at: &Path) -> doze_os::fs::Whose {
+    #[cfg(unix)]
+    return cmd::whose(&cmd::engines(home), at);
+    #[cfg(not(unix))]
+    {
+        let _ = (home, at);
+        doze_os::fs::Whose::Theirs
+    }
+}
+
+/// Whose `at` is, which is the folder `logs` of the engine's own log or in it: the log is `engine.log`, and `engine.log.1`
+/// before it.
+#[must_use]
+pub fn whose_log(logs: &Path, at: &Path) -> doze_os::fs::Whose {
+    use doze_os::fs::Whose;
+    let log = ["engine.log", "engine.log.1"]
+        .iter()
+        .any(|name| at == logs.join(name));
+    match (at == logs, log) {
+        (true, _) => Whose::Folder,
+        (_, true) => Whose::Doze,
+        _ => Whose::Theirs,
     }
 }
 

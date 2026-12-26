@@ -53,9 +53,18 @@ fn asked(x: &Run<'_, '_>, program: &str, args: &[&str]) -> Result<Option<String>
     }
 }
 
+/// The version of the package that dpkg says `said` of: `<status> <version>`. dpkg still knows a package that was removed and
+/// not purged, and its version, for the data it left; nothing of the engine runs then.
+fn in_place(said: &str) -> Option<String> {
+    let (status, version) = said.split_once(' ').unwrap_or(("", said));
+    let gone = ["config-files", "not-installed"].contains(&status);
+    (!gone).then(|| version.trim().to_owned())
+}
+
 /// The engine as it is on this machine: its package, a script install, the socket unit.
 pub(super) fn present(x: &Run<'_, '_>) -> Present {
-    let deb = asked(x, "dpkg-query", &["-W", "-f", "${Version}", PACKAGE]);
+    let query = ["-W", "-f", "${db:Status-Status} ${Version}", PACKAGE];
+    let deb = asked(x, "dpkg-query", &query).map(|said| said.and_then(|s| in_place(&s)));
     let rpm = match &deb {
         Ok(Some(_)) => Ok(None),
         _ => asked(x, "rpm", &["-q", "--qf", "%{VERSION}", PACKAGE]),

@@ -93,30 +93,31 @@ pub fn last(dir: &Path, n: usize) -> Vec<String> {
         .collect()
 }
 
-/// Removes an authority's files, all but its history, and records why.
+/// Removes an authority's files, all but its history, and records why. Given back: what is not doze's there and stays
+/// ([`crate::ca_files`]).
 ///
 /// # Errors
 /// When a file there cannot be removed.
-pub fn remove_keeping_history(dir: &Path, why: &str) -> std::io::Result<()> {
+pub fn remove_keeping_history(dir: &Path, why: &str) -> std::io::Result<Vec<PathBuf>> {
     doze_os::guard::real_home_write(dir, "delete the certificate authority");
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    for e in entries.flatten() {
-        if e.file_name() == HISTORY {
-            continue;
-        }
-        let p = e.path();
-        if p.is_dir() {
-            std::fs::remove_dir_all(&p)?;
+    if let Err(e) = std::fs::read_dir(dir) {
+        return if e.kind() == std::io::ErrorKind::NotFound {
+            Ok(Vec::new())
         } else {
-            std::fs::remove_file(&p)?;
-        }
+            Err(e)
+        };
     }
+    let history = dir.join(HISTORY);
+    let mut went = doze_os::fs::remove(dir, &|at| match at == history {
+        true => doze_os::fs::Whose::Theirs,
+        false => crate::ca_files::whose(dir, at),
+    });
+    if let Some((_, e)) = went.left.pop() {
+        return Err(e);
+    }
+    went.theirs.retain(|at| *at != history);
     record(dir, "remove", why);
-    Ok(())
+    Ok(went.theirs)
 }
 
 /// The other homes recorded under the person's own home, each once.
@@ -186,15 +187,18 @@ mod tests {
     fn history_survives_removal_and_says_who() {
         let d = tempfile_dir();
         let ca = d.join("ca");
-        std::fs::create_dir_all(ca.join("certs")).unwrap();
-        std::fs::write(ca.join("root.crt"), "x").unwrap();
-        record(&ca, "create", "fp=ab");
-        remove_keeping_history(&ca, "doze trust --remove").unwrap();
-        assert!(!ca.join("root.crt").exists() && !ca.join("certs").exists());
+        let fp = crate::ca::Ca::load_or_create(&ca).unwrap().fingerprint();
+        // A key of the person's own in the folder stays, and is said.
+        let own = ca.join("my-company.key");
+        std::fs::write(&own, "mine").unwrap();
+        let stays = remove_keeping_history(&ca, "doze trust --remove").unwrap();
+        assert_eq!(stays, std::slice::from_ref(&own));
+        assert!(!ca.join("root.crt").exists() && !ca.join("root.key").exists());
+        assert!(own.is_file());
         let lines = last(&ca, 5);
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(
-            lines[0].contains(" create pid=") && lines[0].ends_with("fp=ab"),
+            lines[0].contains(" create pid=") && lines[0].contains(&fp),
             "{lines:?}"
         );
         assert!(

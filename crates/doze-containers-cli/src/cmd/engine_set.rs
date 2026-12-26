@@ -8,6 +8,7 @@
 //! and the one before it are kept: going back one step is pointing the job at the one before.
 
 use doze_containers_client::launchd::{DAEMON, DAEMON_BEFORE};
+use doze_os::fs::Whose;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
@@ -116,6 +117,48 @@ pub(crate) fn is_set(dir: &Path) -> bool {
             })
         })
     })
+}
+
+/// What every engine's copy has, whatever its manifest says or whether it still has one.
+const PROGRAMS: [&str; 6] = [
+    DAEMON,
+    DAEMON_BEFORE,
+    "doze-vmm",
+    "Image",
+    "initramfs.cpio",
+    MANIFEST,
+];
+
+/// Whose `at` is, which is the folder of the copies `engines` or in it: the installs' record, and in each copy the files its
+/// manifest names. Anything else somebody put there.
+pub(crate) fn whose(engines: &Path, at: &Path) -> Whose {
+    let Ok(rel) = at.strip_prefix(engines) else {
+        return Whose::Theirs;
+    };
+    let rel: Vec<String> = rel
+        .iter()
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+    // `<version>-<commit>`, or `.<version>-<commit>.partial`.
+    let is_copy = |name: &str| {
+        let name = name.trim_start_matches('.');
+        name.starts_with(|c: char| c.is_ascii_digit()) && name.contains('-')
+    };
+    let doze = match rel.as_slice() {
+        [] => return Whose::Folder,
+        [name] if is_copy(name) && at.is_dir() => return Whose::Folder,
+        [STATE | ".state.json.new"] => std::fs::read(at)
+            .is_ok_and(|text| text.is_empty() || serde_json::from_slice::<State>(&text).is_ok()),
+        [".install.lock"] => std::fs::metadata(at).is_ok_and(|m| m.len() == 0),
+        [copy, file] if is_copy(copy) => {
+            PROGRAMS.contains(file)
+                || Set::read(&engines.join(copy))
+                    .is_ok_and(|s| s.manifest.files.contains_key(*file))
+        }
+        _ => false,
+    };
+    if doze { Whose::Doze } else { Whose::Theirs }
 }
 
 /// A name with no directory in it, so a manifest cannot name a file outside its set.

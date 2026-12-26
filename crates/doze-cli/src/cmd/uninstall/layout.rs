@@ -1,155 +1,387 @@
-//! What doze writes in its home, and where: told of each entry by its name and by the first levels inside it, down to where
-//! a folder of the person's own with the same name would differ. What does not fit, or cannot be looked at, is not doze's.
+//! What doze writes in its home, file by file: each is told by where it is and by what is in it. A name alone says
+//! nothing, for `bin`, `reports` or `homes` are words a person uses too. What is not shown to be doze's stays.
 
-use super::files::{FINDER, known};
-use super::ours::GOING;
-use doze_names::ca_roots::Roots;
+use doze_containers_cli::leaving as engine;
+use doze_names::ca_files;
+use doze_os::fs::{Sorted, Whose};
+use serde_json::{Map, Value};
 use std::path::Path;
+use std::time::SystemTime;
 
-/// Whether the entry `at` of a home has a name doze gives, and in it only what doze puts there.
-pub(super) fn fits(at: &Path) -> bool {
-    let name = name_of(at);
-    let name = whole(&name);
-    if !known(name) {
+/// The folders doze makes in its home, beside the authority's.
+const FOLDERS: [&str; 14] = [
+    "bin",
+    "cache",
+    "containers",
+    "desk",
+    "downloads",
+    "held",
+    "locks",
+    "modules",
+    "names-users",
+    "projects",
+    "registry",
+    "reports",
+    "resets",
+    "shared",
+];
+/// The programs an older doze put in `bin`.
+const PROGRAMS: [&str; 4] = ["doze", "dzc", "doze-aws", "doze-kafka"];
+
+/// What of `at`, an entry of the home `home`, is doze's and what is not. Nothing is changed.
+pub(super) fn sort(home: &Path, at: &Path) -> Sorted {
+    doze_os::fs::sort(at, &|at| whose(home, at))
+}
+
+/// Removes what is doze's of `at`: each file is judged once more right before it goes.
+pub(super) fn remove(home: &Path, at: &Path) -> Sorted {
+    doze_os::fs::remove(at, &|at| whose(home, at))
+}
+
+/// Whose `at` is, which is in the home `home`.
+fn whose(home: &Path, at: &Path) -> Whose {
+    let Ok(rel) = at.strip_prefix(home) else {
+        return Whose::Theirs;
+    };
+    let rel: Vec<String> = rel
+        .iter()
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+    let is_dir = at.is_dir();
+    let doze = match rel.as_slice() {
+        ["ca", ..] => return ca_files::whose(&home.join("ca"), at),
+        ["containers", "engine", ..] => return engine::whose(home, at),
+        ["containers", "logs", ..] => return engine::whose_log(&home.join("containers/logs"), at),
+        // A link that stands for one of the folders goes as a link: what it leads to is not looked through.
+        [top] if FOLDERS.contains(top) && is_dir => return folder(at),
+        [top] => at.is_file() && is_record(at, top),
+        [top, inner @ ..] => match (*top, is_dir) {
+            (_, true) if is_folder(top, inner) => return folder(at),
+            (_, true) => false,
+            ("modules", _) => is_of_a_build(at, inner),
+            ("downloads" | "cache", _) => is_unpacked(&home.join(top), at, inner),
+            _ => is_inner(at, top, inner),
+        },
+        [] => false,
+    };
+    if doze { Whose::Doze } else { Whose::Theirs }
+}
+
+fn folder(at: &Path) -> Whose {
+    match std::fs::symlink_metadata(at) {
+        Ok(m) if m.is_symlink() => Whose::Doze,
+        _ => Whose::Folder,
+    }
+}
+
+/// Whether doze makes a folder at `inner` in its folder `top`.
+fn is_folder(top: &str, inner: &[&str]) -> bool {
+    match (top, inner) {
+        // `<namespace>/<module>`, a copy of the registry.
+        ("registry", [_] | [_, _])
+        | ("modules", [_] | [_, _])
+        | ("containers", ["run" | "data"]) => true,
+        ("modules", [_, _, build] | [_, _, build, "bin"]) => is_build(build),
+        // An address that was fetched, unpacked. What is in it is told by when it came.
+        ("downloads" | "cache", [key, ..]) => is_key(key),
+        _ => false,
+    }
+}
+
+/// A file right in the home. One that is empty and has such a name is nobody's loss.
+fn is_record(at: &Path, name: &str) -> bool {
+    if half_written(name).is_some() {
+        return is_one_of(name, &RECORDS);
+    }
+    if name.ends_with(".lock") {
+        return RECORDS.contains(&name.trim_end_matches(".lock")) && is_empty(at);
+    }
+    if !RECORDS.contains(&name) {
         return false;
     }
-    match name {
-        "projects" => each(at, &|p, name| name.starts_with(GOING) || is_project(p)),
-        "reports" => each(at, &|_, name| name.starts_with("doze-bug-")),
-        "downloads" => each(at, &|_, name| is_key(name)),
-        "locks" => each(at, &|_, name| name.starts_with("lock-")),
-        // `<namespace>/<module>/index.yaml`: a copy of the registry.
-        "registry" => each(at, &|ns, _| {
-            each(ns, &|module, _| {
-                each(module, &|p, name| {
-                    let doc = ["index", "meta"].contains(&stem(name));
-                    p.is_file() && doc && (name.ends_with(".yaml") || is_temporary(name))
-                })
-            })
-        }),
-        // `<namespace>/<module>/<version>-<system>`, a build, and its lock beside it.
-        "modules" => each(at, &|ns, _| {
-            each(ns, &|module, _| each(module, &|p, name| is_build(p, name)))
-        }),
-        "resets" | "held" => each(at, &|p, name| {
-            p.is_file() && [".json", ".lock"].iter().any(|x| whole(name).ends_with(x))
-        }),
-        "shared" => each(at, &|p, name| name == "names-off" && p.is_file()),
-        "desk" => each(at, &|p, name| {
-            let own = ["app.lock", "app.log", "app.sock", "prefs.json"];
-            !p.is_dir() && own.contains(&whole(name))
-        }),
-        "containers" => each(at, &is_engines),
-        // A name's owner, and in its file the path of the program.
-        "names-users" => each(at, &|p, _| {
-            std::fs::read_to_string(p).is_ok_and(|t| Path::new(t.trim()).is_absolute())
-        }),
-        "ca" => is_authority(at),
-        // An older doze made these two.
-        "bin" => each(at, &|p, name| {
-            !p.is_dir() && (name == "doze" || name == "dzc" || name.starts_with("doze-"))
-        }),
-        "cache" => each(at, &|_, name| is_key(name)),
-        _ => at.is_file(),
-    }
-}
-
-fn name_of(at: &Path) -> String {
-    at.file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned()
-}
-
-/// Whether `ok` holds for everything in the folder `dir`. One that cannot be read is nobody's to delete.
-fn each(dir: &Path, ok: &dyn Fn(&Path, &str) -> bool) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|mut all| {
-        all.all(|e| {
-            e.is_ok_and(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                name == FINDER || ok(&e.path(), &name)
-            })
-        })
-    })
-}
-
-/// The file that `name` is a half-written copy of (`names.json.tmp`, `update.json.tmp4711`), or `name`: doze writes a file
-/// whole under such a name first, and one that was stopped there leaves it.
-pub(super) fn whole(name: &str) -> &str {
-    match name.rsplit_once(".tmp") {
-        Some(("netd", "")) => "netd.resolver",
-        Some((of, pid)) if of.contains('.') && pid.bytes().all(|b| b.is_ascii_digit()) => of,
-        _ => name,
-    }
-}
-
-fn is_temporary(name: &str) -> bool {
-    let end = name.rsplit_once(".tmp").map(|(_, pid)| pid);
-    end.is_some_and(|pid| pid.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn stem(name: &str) -> &str {
-    name.split('.').next().unwrap_or_default()
-}
-
-/// A name made of the first half of a checksum: an address that was fetched, or its lock.
-fn is_key(name: &str) -> bool {
-    let key = stem(name);
-    key.len() == 16 && key.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-/// A module's build, unpacked or on its way, or the lock beside it.
-fn is_build(at: &Path, name: &str) -> bool {
-    let (build, lock) = match name.strip_suffix(".lock") {
-        Some(build) => (build, true),
-        None => (whole(name), false),
+    let Some(text) = text(at) else {
+        return false;
     };
-    let systems = ["-apple-darwin", "-pc-windows-msvc", "-unknown-"];
-    let named = build.starts_with(|c: char| c.is_ascii_digit())
-        && systems.iter().any(|system| build.contains(system));
-    named && if lock { at.is_file() } else { at.is_dir() }
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match name {
+        _ if is_empty(at) => true,
+        "netd.pid" => number(text.trim()),
+        // Its pid, when, and the address it answers at.
+        "netd.resolver" => {
+            let parts: Vec<&str> = text.split_whitespace().collect();
+            matches!(parts.as_slice(), [pid, when, addr]
+                if number(pid) && number(when) && addr.parse::<std::net::SocketAddr>().is_ok())
+        }
+        "homes" => text
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .all(|l| Path::new(l.trim()).is_absolute()),
+        "routes.json" => doze_names::routes::is_record(at),
+        "fixed.json" => serde_json::from_str::<Vec<doze_names::fixed::Fixed>>(&text).is_ok(),
+        _ => object(at).is_some_and(|all| is_table(name, &all)),
+    }
 }
 
-/// A project's folder: doze's record of it, or what its daemon leaves in `run`.
-fn is_project(at: &Path) -> bool {
+/// The files doze keeps right in its home.
+const RECORDS: [&str; 11] = [
+    "names.json",
+    "names.ports.json",
+    "routes.json",
+    "domains.json",
+    "loopback.json",
+    "aws-ingress.json",
+    "fixed.json",
+    "update.json",
+    "netd.pid",
+    "netd.resolver",
+    "homes",
+];
+
+/// Whether `all` is what doze keeps in its file `name`.
+fn is_table(name: &str, all: &Map<String, Value>) -> bool {
+    let each = |keys: &[&str], one: &str| {
+        all.values().all(|v| {
+            v.as_object()
+                .is_some_and(|o| o.contains_key(one) && only(o, keys))
+        })
+    };
+    match name {
+        // A newer doze's names it by its format.
+        "names.json" => {
+            all.get("_format").is_some_and(|f| f["format"].is_u64())
+                || all
+                    .values()
+                    .all(|v| v["ip"].is_string() && v["pid"].is_i64())
+        }
+        "names.ports.json" => each(&["pid", "ip", "ports"], "pid"),
+        "aws-ingress.json" => each(&["target", "pid"], "target"),
+        "update.json" => only(
+            all,
+            &["checked_at", "attempted_at", "latest", "shown_at", "failed"],
+        ),
+        // An older doze's, which left them empty.
+        _ => all.is_empty(),
+    }
+}
+
+/// A file in one of the folders.
+fn is_inner(at: &Path, top: &str, inner: &[&str]) -> bool {
+    let link = std::fs::symlink_metadata(at).is_ok_and(|m| m.is_symlink());
+    match (top, inner) {
+        ("bin", [name]) => {
+            PROGRAMS.contains(&name.trim_end_matches(".exe"))
+                && (link || is_empty(at) || is_program(at))
+        }
+        ("reports", [name]) => {
+            let when = name
+                .strip_prefix("doze-bug-")
+                .and_then(|n| n.strip_suffix(".md"));
+            when.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+                && (is_empty(at) || text(at).is_some_and(|t| t.starts_with("# doze bug report")))
+        }
+        ("locks", [name]) => {
+            let key = name
+                .strip_prefix("lock-")
+                .and_then(|n| n.strip_suffix(".lock"));
+            key.is_some_and(is_key) && is_empty(at)
+        }
+        ("registry", [_, _, name]) => is_registry(at, name),
+        ("resets", [name]) => is_note(
+            at,
+            name,
+            &[
+                "project",
+                "block",
+                "folders",
+                "containers",
+                "volumes",
+                "stacks",
+                "empty",
+            ],
+        ),
+        ("held", [name]) => is_note(at, name, &["project"]),
+        ("shared", [name]) => *name == "names-off" && is_empty(at),
+        ("desk", [name]) => match *name {
+            "app.lock" => is_empty(at),
+            "app.log" => at.is_file(),
+            "app.sock" => !at.is_file(),
+            "prefs.json" => is_empty(at) || object(at).is_some(),
+            _ => half_written(name).is_some_and(|of| stem(of) == "prefs"),
+        },
+        // A name's owner, and in its file the path of the program.
+        ("names-users", [_]) => text(at).is_some_and(|text| {
+            text.trim().lines().count() == 1 && Path::new(text.trim()).is_absolute()
+        }),
+        ("containers", ["default-socket.json"]) => {
+            is_note(at, "default-socket.json", &["socket", "was", "ours"])
+        }
+        ("containers", ["run", name]) => {
+            let own = [
+                "console.log",
+                "daemon.lock",
+                "vm-size.json",
+                "vmm.lock",
+                "vmm.log",
+            ];
+            // A socket holds nothing.
+            link || !at.is_file() || own.contains(name)
+        }
+        _ => false,
+    }
+}
+
+/// A note of doze's in a file of its own: an object with `keys` and no others.
+fn is_note(at: &Path, name: &str, keys: &[&str]) -> bool {
+    let named = name.ends_with(".json") || name.ends_with(".json.new") || name.ends_with(".lock");
+    named && (is_empty(at) || object(at).is_some_and(|all| only(&all, keys)))
+}
+
+fn is_registry(at: &Path, name: &str) -> bool {
+    use doze_fetch::registry::{index, meta};
+    let reads = |ok: fn(&str) -> bool| is_empty(at) || text(at).is_some_and(|t| ok(&t));
+    match name {
+        "index.yaml" => reads(|t| index::parse(t).is_ok()),
+        "meta.yaml" => reads(|t| meta::parse(t).is_ok()),
+        _ => half_written(name).is_some_and(|of| ["index", "meta"].contains(&of)),
+    }
+}
+
+/// A file of a module's build, or the lock beside it: the marks doze leaves in one, and the module's one program.
+fn is_of_a_build(at: &Path, inner: &[&str]) -> bool {
+    match inner {
+        [_, _, lock] => lock.strip_suffix(".lock").is_some_and(is_build) && is_empty(at),
+        [_, _, build, mark] if is_build(build) => [
+            doze_fetch::archive::SHA_FILE,
+            doze_fetch::modules::PROTOCOL_FILE,
+        ]
+        .contains(mark),
+        [_, module, build, "bin", program] if is_build(build) => {
+            let program = program.trim_end_matches(".exe");
+            program == format!("doze-{module}") || program == format!("{module}-plugin")
+        }
+        _ => false,
+    }
+}
+
+/// A file of an address that was fetched and unpacked at `top`: the lock beside it, or what came with it. Doze writes the
+/// checksum once all of it is there, so a file that changed later is somebody else's.
+fn is_unpacked(top: &Path, at: &Path, inner: &[&str]) -> bool {
+    let key = match inner {
+        [lock] => return lock.strip_suffix(".lock").is_some_and(is_key) && is_empty(at),
+        [key, ..] if is_key(key) => key,
+        _ => return false,
+    };
+    let content = top.join(key);
+    let marked = doze_fetch::archive::recorded_sha(&content).is_some_and(|sha| {
+        let hex = sha.strip_prefix("sha256:").unwrap_or(&sha);
+        hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    });
+    let mark = changed(&content.join(doze_fetch::archive::SHA_FILE));
+    marked && changed(at).is_some_and(|when| mark.is_some_and(|mark| when <= mark))
+}
+
+/// When the file `at` itself last changed or came where it is.
+fn changed(at: &Path) -> Option<SystemTime> {
+    let meta = std::fs::symlink_metadata(at).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let (s, ns) = (meta.ctime(), meta.ctime_nsec());
+        let since = std::time::Duration::new(u64::try_from(s).ok()?, u32::try_from(ns).ok()?);
+        SystemTime::UNIX_EPOCH.checked_add(since)
+    }
+    // Windows does not say when a file was moved.
+    #[cfg(not(unix))]
+    {
+        let (made, written) = (meta.created().ok()?, meta.modified().ok()?);
+        Some(made.max(written))
+    }
+}
+
+/// Whether the engine's data is at `data`: its format is written first, and its folders say it where that is not. One that
+/// cannot be looked into is taken for it: it is never deleted unasked.
+pub(super) fn is_engine_data(data: &Path) -> bool {
+    data.join("FORMAT").is_file()
+        || ["layers", "state"].iter().all(|d| data.join(d).is_dir())
+        || std::fs::read_dir(data).is_err()
+}
+
+/// Whether `at`, in the projects' folder, is a project's: doze's record of it, what its daemon leaves in `run`, or a name
+/// that only a removal gives.
+pub(super) fn is_project(at: &Path) -> bool {
+    let name = at.file_name().unwrap_or_default().to_string_lossy();
     let recorded = doze_projects::load(at).ok().flatten();
     let run = at.join("run");
     let daemon = ["doze.pid", "doze.daemon.lock", "doze.ctl.lock"];
-    recorded.is_some_and(|p| p.schema > 0) || daemon.iter().any(|f| run.join(f).is_file())
+    name.starts_with(super::ours::GOING)
+        || recorded.is_some_and(|p| p.schema > 0)
+        || daemon.iter().any(|f| run.join(f).is_file())
 }
 
-/// What the container engine keeps in the home.
-fn is_engines(at: &Path, name: &str) -> bool {
-    let plain = |name: &str| {
-        ["sock", "lock", "log", "json"]
-            .iter()
-            .any(|x| name.rsplit_once('.').is_some_and(|(_, ext)| ext == *x))
-    };
-    match name {
-        "data" => at.is_dir(),
-        "engine" => each(at, &|p, name| match name {
-            "state.json" | ".install.lock" | ".state.json.new" => p.is_file(),
-            // A copy: `<version>-<commit>`.
-            _ => {
-                p.is_dir()
-                    && name
-                        .trim_start_matches('.')
-                        .starts_with(|c: char| c.is_ascii_digit())
-                    && name.contains('-')
-            }
-        }),
-        "logs" => each(at, &|p, name| !p.is_dir() && name.starts_with("engine.log")),
-        "run" => each(at, &|p, name| !p.is_dir() && plain(whole(name))),
-        _ => whole(name) == "default-socket.json" && at.is_file(),
-    }
+/// Whether `name` is one of `records`, or one of them half written.
+pub(super) fn is_one_of(name: &str, records: &[&str]) -> bool {
+    let half = half_written(name);
+    let of = |r: &&str| *r == name || half.is_some_and(|of| *r == of || stem(r) == of);
+    records.iter().any(of)
 }
 
-/// A certificate authority: its root is told, or is beyond telling; or the history alone, which outlives it.
-fn is_authority(at: &Path) -> bool {
-    let r = Roots::of(at.parent().unwrap_or(at));
-    r.current.is_some()
-        || r.untold.is_some()
-        || each(at, &|_, name| {
-            name == doze_names::ca_history::HISTORY || name == "previous"
-        })
+/// What a half-written file was to become: doze writes one whole beside its place first (`names.json.tmp`,
+/// `update.json.tmp4711`, `routes.tmp.4711.1795311937`), and one that was stopped there leaves it.
+fn half_written(name: &str) -> Option<&str> {
+    ca_files::half_written(name).or_else(|| {
+        let (of, pid) = name.rsplit_once(".tmp")?;
+        (!of.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())).then_some(of)
+    })
 }
+
+fn stem(name: &str) -> &str {
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+}
+
+/// A name made of the first half of a checksum.
+fn is_key(name: &str) -> bool {
+    name.len() == 16 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// `<version>-<system>`, a module's build, whole or on its way.
+fn is_build(name: &str) -> bool {
+    let systems = ["-apple-darwin", "-pc-windows-msvc", "-unknown-"];
+    name.starts_with(|c: char| c.is_ascii_digit()) && systems.iter().any(|s| name.contains(s))
+}
+
+fn is_empty(at: &Path) -> bool {
+    std::fs::metadata(at).is_ok_and(|m| m.is_file() && m.len() == 0)
+}
+
+/// Whether the file is a program of this or another system.
+fn is_program(at: &Path) -> bool {
+    use std::io::Read as _;
+    let mut head = [0; 4];
+    let read = std::fs::File::open(at).and_then(|mut f| f.read_exact(&mut head));
+    let magic = |m: &[u8]| head.starts_with(m);
+    read.is_ok()
+        && (magic(b"\x7fELF")
+            || magic(b"MZ")
+            || magic(&[0xcf, 0xfa, 0xed, 0xfe])
+            || magic(&[0xca, 0xfe, 0xba, 0xbe]))
+}
+
+/// The file's text; what is not text, or longer than any record, has none.
+fn text(at: &Path) -> Option<String> {
+    const MOST: u64 = 16 << 20;
+    let small = std::fs::metadata(at).is_ok_and(|m| m.len() <= MOST);
+    small.then(|| std::fs::read_to_string(at).ok()).flatten()
+}
+
+fn object(at: &Path) -> Option<Map<String, Value>> {
+    serde_json::from_str(&text(at)?).ok()
+}
+
+fn only(all: &Map<String, Value>, keys: &[&str]) -> bool {
+    all.keys().all(|k| keys.contains(&k.as_str()))
+}
+
+#[cfg(test)]
+#[path = "layout_tests.rs"]
+mod tests;

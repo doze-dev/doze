@@ -219,8 +219,16 @@ pub fn already_uninstalled(on: &str, inv: &Invocation) -> Problem {
 
 /// `uninstall` done on a Mac.
 #[must_use]
-pub fn removed(data: &str, deleted: bool, others: &[String], inv: &Invocation) -> String {
-    let mut said = if deleted {
+pub fn removed(
+    kept: &crate::install::Kept,
+    deleted: bool,
+    others: &[String],
+    inv: &Invocation,
+) -> String {
+    let data = &kept.data;
+    let mut said = if deleted && let Some(still) = kept.still_there() {
+        format!("removed the containers engine; {still}")
+    } else if deleted {
         format!("removed the containers engine and its data ({data})")
     } else {
         format!(
@@ -323,7 +331,11 @@ mod tests {
         assert!(
             kept(Kept::DirtyOverClean, "0.4.0 (dev)", "0.3.0").contains("never replaces a release")
         );
-        let both = removed("/d", false, &["Doze".to_owned()], &Invocation::dzc());
+        let kept = crate::install::Kept {
+            data: "/d".into(),
+            ..Default::default()
+        };
+        let both = removed(&kept, false, &["Doze".to_owned()], &Invocation::dzc());
         assert!(
             both.contains("dzc uninstall --delete-data")
                 && both.contains("it stays uninstalled for Doze too, until dzc install"),

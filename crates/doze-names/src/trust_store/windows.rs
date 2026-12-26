@@ -96,19 +96,22 @@ pub(super) fn route_foreign(domain: &str) -> bool {
 
 /// SHA-256 of each certificate the machine's Root store holds (with `filter`, only those it keeps), one per line.
 fn root_fingerprints(filter: &str) -> Vec<String> {
+    told_fingerprints(filter).unwrap_or_default()
+}
+
+/// The fingerprints of the Root store's certificates that pass `filter`; `None` when it cannot be asked.
+fn told_fingerprints(filter: &str) -> Option<Vec<String>> {
     let cmd = format!(
         "$h = [Security.Cryptography.SHA256]::Create(); Get-ChildItem Cert:\\LocalMachine\\Root {filter}| \
          ForEach-Object {{ ([BitConverter]::ToString($h.ComputeHash($_.RawData)) -replace '-','').ToLower() }}"
     );
-    powershell(&cmd)
-        .map(|o| {
-            o.lines()
-                .map(str::trim)
-                .filter(|fp| valid_fingerprint(fp))
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+    powershell(&cmd).map(|o| {
+        o.lines()
+            .map(str::trim)
+            .filter(|fp| valid_fingerprint(fp))
+            .map(str::to_string)
+            .collect()
+    })
 }
 
 pub(super) fn ca_trusted(ca: &Ca) -> (bool, String) {
@@ -132,7 +135,11 @@ pub(super) fn fingerprint_trusted(fp: &str) -> bool {
 }
 
 pub(super) fn doze_roots() -> Vec<String> {
-    root_fingerprints(&format!(
+    told_doze_roots().unwrap_or_default()
+}
+
+pub(super) fn told_doze_roots() -> Option<Vec<String>> {
+    told_fingerprints(&format!(
         "| Where-Object {{ $_.Subject -like 'CN={CA_COMMON_NAME}*' }} "
     ))
 }

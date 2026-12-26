@@ -139,6 +139,8 @@ impl Person {
             ".doze/containers/default-socket.json",
             &format!("{{\"socket\":\"{SOCKET}\",\"was\":null,\"ours\":\"{OURS}\"}}"),
         );
+        let record = r#"{"schema": 1, "config": "/w/shop/doze.hcl"}"#;
+        self.file(".doze/projects/shop-1/project.json", record);
         self.file(".doze/projects/shop-1/clusters/db/base", "precious");
         self.file(
             ".config/autostart/dev.doze.app.desktop",
@@ -150,6 +152,7 @@ impl Person {
              printf '#!/bin/sh\\n' > $d/p/usr/libexec/doze-containers/dzc; chmod 755 $d/p/usr/libexec/doze-containers/dzc; ln -s /usr/libexec/doze-containers/dzc $d/p/usr/libexec/doze-containers/link; \
              mkdir -p $d/p/usr/local/bin; mv $d/p/usr/libexec/doze-containers/link $d/p/usr/local/bin/dzc; \
              printf 'Package: doze-containers\\nVersion: 0.1.11\\nArchitecture: all\\nMaintainer: e2e\\nDescription: e2e\\n' > $d/p/DEBIAN/control; \
+             printf '#!/bin/sh\\n[ \"$1\" != purge ] || rm -rf /var/lib/doze-containers\\n' > $d/p/DEBIAN/postrm; chmod 755 $d/p/DEBIAN/postrm; \
              dpkg-deb --build $d/p $d/e.deb >/dev/null; dpkg -i $d/e.deb >/dev/null; mkdir -p /var/lib/doze-containers; echo image > /var/lib/doze-containers/layer",
         );
         assert_eq!(made.code, 0, "{}", made.out);
@@ -217,7 +220,9 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
     assert!(!under.out.contains("still here"), "{}", under.out);
     // The `sudo` that was typed, and doze's one for all of root's work: it gave root up to go on as the person.
     assert_eq!(p.passwords(), asked + 2);
-    let left = of_doze();
+    // A package that was removed and not purged is still in dpkg's own list, for its data's sake.
+    let mut left = of_doze();
+    left.retain(|l| !l.starts_with("/var/lib/dpkg/"));
     assert!(
         left.iter().all(|l| l.starts_with(ENGINE_DATA)) && !left.is_empty(),
         "{left:?}"
@@ -387,6 +392,81 @@ fn a_broken_key_does_not_keep_the_trust() {
     let ran = p.doze("uninstall --yes");
     assert_eq!(ran.code, 0, "{}", ran.out);
     assert_eq!(store(), before);
+    assert_eq!(of_doze(), Vec::<String>::new());
+    std::fs::rename(&kept, &exe).unwrap();
+}
+
+/// Point 1: another disk is mounted under the engine's data. Neither uninstall empties it, not even by the package's own
+/// purge, which looks at no mounts: nothing of the engine goes until it is unmounted.
+#[test]
+fn a_disk_mounted_under_the_data_is_never_emptied() {
+    let Some(p) = person() else { return };
+    let exe = p.home.join(".local/bin/doze");
+    let kept = p.home.join("doze-kept");
+    std::fs::copy(&exe, &kept).unwrap();
+    p.set_up();
+    let disk = format!("{ENGINE_DATA}/disk");
+    let film = Path::new(&disk).join("film");
+    let mounted = sh(&format!(
+        "mkdir -p {disk} && mount -t tmpfs none {disk} && echo mine > {disk}/film"
+    ));
+    assert_eq!(mounted.code, 0, "{}", mounted.out);
+    let installed =
+        || sh("dpkg-query -W -f '${Status}' doze-containers").out == "install ok installed";
+    for args in [
+        "containers uninstall --delete-data -y --force",
+        "uninstall --yes --delete-data",
+    ] {
+        let ran = p.doze(args);
+        assert_ne!(ran.code, 0, "{args}: {}", ran.out);
+        assert!(film.is_file(), "{args}: {}", ran.out);
+        assert!(Path::new(ENGINE_DATA).join("layer").is_file(), "{args}");
+        assert!(
+            installed() && is_group(),
+            "{args}: nothing of it is removed"
+        );
+        assert!(ran.out.contains("mounted"), "{args}: {}", ran.out);
+    }
+    assert_eq!(sh(&format!("umount {disk}")).code, 0);
+    assert_eq!(p.doze("uninstall --yes --delete-data").code, 0);
+    assert_eq!(of_doze(), Vec::<String>::new());
+    std::fs::rename(&kept, &exe).unwrap();
+}
+
+/// Point 3 on Linux: the file that was kept of a rotated-out root is broken, and the root is still in the store.
+#[test]
+fn a_rotated_root_whose_file_is_broken_is_no_longer_trusted() {
+    let Some(p) = person() else { return };
+    let exe = p.home.join(".local/bin/doze");
+    let kept = p.home.join("doze-kept");
+    let store = || std::fs::read("/etc/ssl/certs/ca-certificates.crt").unwrap();
+    let before = store();
+    std::fs::copy(&exe, &kept).unwrap();
+    assert_eq!(p.doze("dns-setup").code, 0);
+    let ca = p.home.join(".doze/ca");
+    let old = std::fs::read_to_string(ca.join("root.crt")).unwrap();
+    let sum = sh(&format!(
+        "openssl x509 -in {}/root.crt -outform der | sha256sum | cut -d' ' -f1",
+        ca.display()
+    ));
+    let fp = sum.out.trim();
+    assert_eq!(fp.len(), 64, "{fp}");
+    p.file("shop/doze.hcl", "");
+    let stack = p.home.join("shop/doze.hcl");
+    let rotated = p.doze(&format!("-c {} trust --rotate", stack.display()));
+    assert_eq!(rotated.code, 0, "{}", rotated.out);
+    // Trusted again, as after a rotation whose password was refused.
+    let held = "/usr/local/share/ca-certificates/doze-local-ca.crt";
+    std::fs::write(held, &old).unwrap();
+    assert_eq!(sh("update-ca-certificates").code, 0);
+    assert!(String::from_utf8_lossy(&store()).contains(old.trim()));
+    p.file(".doze/ca/previous.json", &format!("[\"{fp}\"]"));
+    p.file(&format!(".doze/ca/previous/{fp}.crt"), "garbage");
+    let ran = p.doze("uninstall --yes");
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let now = String::from_utf8_lossy(&store()).into_owned();
+    assert!(!now.contains(old.trim()), "{}", ran.out);
+    assert_eq!(now, String::from_utf8_lossy(&before));
     assert_eq!(of_doze(), Vec::<String>::new());
     std::fs::rename(&kept, &exe).unwrap();
 }

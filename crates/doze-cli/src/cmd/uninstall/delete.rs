@@ -45,14 +45,22 @@ impl Run<'_, '_> {
         // Windows removes no folder with an open file in it.
         let app = app.ok().flatten().filter(|_| cfg!(unix));
         let now = found.files_now(&home, &self.agreed);
-        let left = files::remove(&now.made);
+        let left = files::remove_made(&home, &now.made);
         if left.is_empty() && !now.made.is_empty() {
             self.say("doze's own files are gone");
         }
         self.not_deleted(left);
         if self.delete_data {
             self.go_on()?;
-            self.data(&now, &home);
+            self.data(&found, &now, &home);
+        }
+        // What the data was in is empty now, and what is not doze's may have come meanwhile.
+        let last = found.files_now(&home, &self.agreed);
+        let left = files::remove_made(&home, &last.made);
+        self.not_deleted(left);
+        if !self.delete_data || !found.own {
+            let new = last.unknown.into_iter();
+            self.came = new.filter(|at| !self.agreed.unknown.contains(at)).collect();
         }
         files::remove_empty(&home);
         drop(app);
@@ -60,7 +68,7 @@ impl Run<'_, '_> {
     }
 
     /// The data that a yes was given for, and none that is new since.
-    fn data(&mut self, now: &Files, home: &Path) {
+    fn data(&mut self, found: &found::Found, now: &Files, home: &Path) {
         let before = self.failed.len();
         let elsewhere = now.elsewhere(home);
         let mut any = false;
@@ -68,7 +76,7 @@ impl Run<'_, '_> {
             any = true;
             let r = files::remove_projects(at, &self.agreed.each_project);
             if r.all() {
-                self.not_deleted(files::remove(&now.with_projects));
+                self.not_deleted(files::remove_made(home, &now.with_projects));
             }
             for at in r.in_use {
                 self.fail(
@@ -83,7 +91,9 @@ impl Run<'_, '_> {
             self.not_deleted(r.left);
         }
         let agreed = [self.agreed.engine.as_slice(), &self.agreed.unknown].concat();
-        for at in now.engine.iter().chain(&now.unknown) {
+        // Of a folder somebody named as doze's home, what is not doze's is never doze's to delete.
+        let unknown = now.unknown.iter().filter(|_| found.own);
+        for at in now.engine.iter().chain(unknown) {
             any = true;
             if agreed.contains(at) {
                 self.not_deleted(files::remove([at]));
@@ -92,6 +102,10 @@ impl Run<'_, '_> {
             }
         }
         if !any || self.failed.len() > before {
+            return;
+        }
+        let still = found.files_now(home, &self.agreed);
+        if still.projects.is_some() || still.engine.is_some() {
             return;
         }
         match elsewhere.first() {
@@ -113,11 +127,11 @@ impl Run<'_, '_> {
 
     fn not_deleted(&mut self, left: Vec<(PathBuf, std::io::Error)>) {
         for (at, e) in left {
-            self.fail(
-                Step::Files,
-                format!("{}: {e}", shown(&at)),
-                format!("delete {}", shown(&at)),
-            );
+            let why = format!("{}: {e}", shown(&at));
+            if self.failed.iter().any(|f| f.why == why) {
+                continue;
+            }
+            self.fail(Step::Files, why, format!("delete {}", shown(&at)));
         }
     }
 }

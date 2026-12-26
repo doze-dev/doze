@@ -348,8 +348,6 @@ fn write_previous(dir: &Path, fps: &[String]) -> Result<(), Error> {
     write_atomic(&dir.join(PREVIOUS_FILE), text.as_bytes(), false)
 }
 
-/// The fingerprints of roots rotated out, from `previous.json`; anything that is not a fingerprint is dropped (the
-/// file is the person's to edit, and what it holds reaches a privileged script).
 /// Where the authority in `dir` keeps the root `fp` that it rotated out.
 pub(crate) fn previous_file(dir: &Path, fp: &str) -> PathBuf {
     dir.join(PREVIOUS_DIR).join(format!("{fp}.crt"))
@@ -363,6 +361,8 @@ pub(crate) fn previous_unread(dir: &Path) -> bool {
     }
 }
 
+/// The fingerprints of roots rotated out, from `previous.json`; anything that is not a fingerprint is dropped (the
+/// file is the person's to edit, and what it holds reaches a privileged script).
 pub(crate) fn read_previous(dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(dir.join(PREVIOUS_FILE)).unwrap_or_default();
     let fps: Vec<String> = serde_json::from_slice(text.as_bytes()).unwrap_or_default();

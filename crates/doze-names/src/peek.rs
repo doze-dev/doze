@@ -23,6 +23,24 @@ pub fn peek(home: &Path) -> Peek {
     Peek::read(&home.join(crate::registry::FILE_NAME))
 }
 
+/// Why the registry in `home` does not say who holds a name, when it is there: [`peek`] is then as empty as one that
+/// nobody holds anything in.
+#[must_use]
+pub fn unread(home: &Path) -> Option<String> {
+    let raw = match std::fs::read(home.join(crate::registry::FILE_NAME)) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(format!("it cannot be read: {e}")),
+    };
+    match serde_json::from_slice::<BTreeMap<String, Entry>>(&raw) {
+        Ok(all) => all
+            .get(FORMAT_KEY)
+            .is_some_and(|s| s.format > FORMAT_VERSION)
+            .then(|| "a newer doze wrote it".to_owned()),
+        Err(e) => Some(format!("it does not read as doze's: {e}")),
+    }
+}
+
 impl Registry {
     /// This registry read once, writing nothing.
     #[must_use]

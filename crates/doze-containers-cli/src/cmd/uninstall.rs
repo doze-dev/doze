@@ -14,6 +14,7 @@ use doze_containers_view::install::{self as words, Kept};
 use doze_containers_view::problem::{Problem, codes};
 use doze_containers_view::{Line, Os, container, disk};
 use serde_json::json;
+use std::path::Path;
 
 pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     if cfg!(target_os = "macos") {
@@ -49,7 +50,8 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     } else {
         Vec::new()
     };
-    let (awake, kept) = engine_now(x);
+    let (awake, mut kept) = engine_now(x);
+    kept.leads = leads(&x.io.host.system_file(DATA));
     let script = script(x, &now, a.delete_data);
     let fields = |did: &str| {
         json!({"package": now.package.as_ref().map(|(pm, v)| json!({"manager": pm.name(), "version": v})),
@@ -67,16 +69,9 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         ));
         return Ok(done_lines(lines, crate::out::object(fields("uninstall"))));
     }
-    agreed(x, a, (&awake, &shared), DATA)?;
+    agreed(x, a, (&awake, &shared), &kept)?;
     x.io.host.privileged("remove Doze Containers", &script)?;
-    let mut said = if a.delete_data {
-        format!("removed Doze Containers; its data and the {GROUP} group are gone")
-    } else {
-        format!(
-            "removed Doze Containers; its data stays in {DATA} ({} removes it)",
-            x.inv.cmd("uninstall --delete-data")
-        )
-    };
+    let mut said = removed(x, &kept, a.delete_data);
     if default::record_path(&x.io.home).exists() {
         said.push_str(&format!(
             "; /var/run/docker.sock still points at it: {}",
@@ -84,6 +79,34 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         ));
     }
     Ok(done(said, None, crate::out::object(fields("removed"))))
+}
+
+/// What went, and where the data is that stays.
+fn removed(x: &Run<'_, '_>, kept: &Kept, delete_data: bool) -> String {
+    match kept.still_there() {
+        Some(still) if delete_data => {
+            format!("removed Doze Containers and the {GROUP} group; {still}")
+        }
+        None if delete_data => {
+            format!("removed Doze Containers; its data and the {GROUP} group are gone")
+        }
+        _ => format!(
+            "removed Doze Containers; its data stays in {DATA} ({} removes it)",
+            x.inv.cmd("uninstall --delete-data")
+        ),
+    }
+}
+
+/// Where `data` leads, when it is a link.
+pub(super) fn leads(data: &Path) -> Option<String> {
+    let to = std::fs::read_link(data).ok()?;
+    let to = data.parent().map_or(to.clone(), |dir| dir.join(&to));
+    Some(
+        std::fs::canonicalize(&to)
+            .unwrap_or(to)
+            .display()
+            .to_string(),
+    )
 }
 
 /// Why doze cannot remove the engine that is here: it has no uninstaller beside it, or its package cannot be told.
@@ -120,16 +143,20 @@ pub(super) fn script(x: &Run<'_, '_>, now: &Present, delete_data: bool) -> Strin
 }
 
 /// The two questions: stopping the containers that are awake, then deleting the data. `Ok` when both are answered
-/// yes (or not needed). `shared` says who else uses the engine.
+/// yes (or not needed). `shared` says who else uses the engine: it is always said, whatever flags leave the question out.
 pub(super) fn agreed(
     x: &mut Run<'_, '_>,
     a: &UninstallEngine,
     (awake, shared): (&[String], &[Line]),
-    data: &str,
+    kept: &Kept,
 ) -> Result<(), Problem> {
     // A plain yes is the person's word for their own containers, not for other people's.
     if !shared.is_empty() && !a.force && x.mode.yes {
         return Err(words::others_need_force(shared, x.inv));
+    }
+    if a.force && !shared.is_empty() {
+        let said = x.mode.err().block(shared);
+        let _ = write!(x.io.err, "{said}");
     }
     if !(awake.is_empty() && shared.is_empty() || a.force || x.mode.yes) {
         let (stops, question) = words::stop_ask(awake);
@@ -145,7 +172,7 @@ pub(super) fn agreed(
     if !a.delete_data || (x.mode.yes && a.force) {
         return Ok(());
     }
-    let (lines, question) = words::delete_ask(data);
+    let (lines, question) = words::delete_ask(kept);
     match x.typed(&lines, &question, words::DELETE_WORD) {
         Some(true) => Ok(()),
         Some(false) => Err(Problem::declined("nothing removed")),

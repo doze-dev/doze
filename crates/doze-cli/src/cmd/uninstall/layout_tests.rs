@@ -1,0 +1,267 @@
+//! Each file doze writes in its home, against files of a person's own in the same places.
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+use std::path::PathBuf;
+
+/// A folder of its own, removed when dropped.
+struct Home(PathBuf);
+
+impl Home {
+    fn new(tag: &str) -> Home {
+        let at = std::env::temp_dir().join(format!("dz-layout-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).unwrap();
+        Home(at)
+    }
+
+    fn file(&self, at: &str, text: &str) {
+        let at = self.0.join(at);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+
+    /// Whose the file `at` is, seen by the home's entry that it is in.
+    fn is_doze(&self, at: &str) -> bool {
+        let top = self.0.join(at.split('/').next().unwrap());
+        let of = sort(&self.0, &top);
+        let at = self.0.join(at);
+        let theirs = of.theirs.iter().any(|t| at.starts_with(t));
+        assert_ne!(
+            theirs,
+            of.doze.contains(&at),
+            "{} is one of the two",
+            at.display()
+        );
+        !theirs
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const INDEX: &str = "schema: 1\nmodule: kafka\nnamespace: doze\n";
+const SHA: &str = "sha256:9780ab30701678e69780ab30701678e69780ab30701678e69780ab30701678e6\n";
+
+/// What doze writes, as it writes it.
+const DOZE: [(&str, &str); 47] = [
+    (
+        "names.json",
+        r#"{"_format": {"ip": "", "pid": 0, "format": 2}, "shop.doze": {"ip": "198.19.0.4", "pid": 12, "owner": "doze"}}"#,
+    ),
+    ("names.json.lock", ""),
+    ("names.json.tmp", r#"{"_form"#),
+    (
+        "names.ports.json",
+        r#"{"shop.doze": {"pid": 12, "ip": "198.19.0.4", "ports": {"80": 62681}}}"#,
+    ),
+    ("names.ports.json.tmp", ""),
+    ("names-users/doze-kafka", "/usr/bin/doze-kafka"),
+    (
+        "routes.json",
+        r#"{"dev.acme.com": ["/w/shop"], "old.acme.com": []}"#,
+    ),
+    ("routes.json.lock", ""),
+    ("routes.tmp.4711.1795311937000", "{"),
+    ("domains.json", "{}"),
+    ("loopback.json", "{}"),
+    (
+        "aws-ingress.json",
+        r#"{"aws.shop.doze": {"target": "127.0.0.10:4566", "pid": 53374}}"#,
+    ),
+    ("netd.pid", "84724"),
+    ("netd.resolver", "84724 1798221532 127.0.0.1:5323\n"),
+    ("netd.tmp", "847"),
+    (
+        "fixed.json",
+        r#"[{"when": 1, "what": "a", "how": "b", "evidence": "c"}]"#,
+    ),
+    ("homes", "/w/other-home\n\n"),
+    (
+        "update.json",
+        r#"{"checked_at": 1, "attempted_at": 1, "latest": null, "shown_at": 0}"#,
+    ),
+    ("update.json.tmp4711", "{"),
+    ("bin/doze", "\u{7f}ELF program"),
+    ("bin/dzc", ""),
+    ("reports/doze-bug-1795311937.md", "# doze bug report\n"),
+    ("locks/lock-212e2ce395173265.lock", ""),
+    ("downloads/9780ab30701678e6.lock", ""),
+    ("downloads/9780ab30701678e6/root/bin/mailpit", "a program"),
+    ("downloads/9780ab30701678e6/.doze-archive-sha", SHA),
+    ("cache/9780ab30701678e6/tool", "a program"),
+    ("cache/9780ab30701678e6/.doze-archive-sha", SHA),
+    ("registry/doze/kafka/index.yaml", INDEX),
+    ("registry/doze/kafka/meta.tmp4711", "sche"),
+    (
+        "modules/doze/kafka/0.2.1-aarch64-apple-darwin/bin/doze-kafka",
+        "x",
+    ),
+    (
+        "modules/doze/kafka/0.2.1-aarch64-apple-darwin/.doze-archive-sha",
+        SHA,
+    ),
+    (
+        "modules/doze/kafka/0.2.1-aarch64-apple-darwin/.doze-module-protocol",
+        "2",
+    ),
+    ("modules/doze/kafka/0.2.1-aarch64-apple-darwin.lock", ""),
+    (
+        "modules/doze/kafka/0.2.2-x86_64-unknown-linux-gnu.tmp4711/bin/kafka-plugin",
+        "x",
+    ),
+    ("held/post-mail.json", r#"{"project": "/w/shop"}"#),
+    (
+        "resets/shop-db.json",
+        r#"{"project": "/w/shop", "block": "db", "folders": [], "containers": [], "volumes": [], "stacks": [], "empty": true}"#,
+    ),
+    ("shared/names-off", ""),
+    ("desk/prefs.json", r#"{"theme": "dark"}"#),
+    ("desk/app.log", "a line"),
+    (
+        "containers/default-socket.json",
+        r#"{"socket": "/var/run/docker.sock", "was": null, "ours": "/h/run/docker.sock"}"#,
+    ),
+    ("containers/run/vm-size.json", "{}"),
+    ("containers/run/daemon.lock", ""),
+    ("desk/app.lock", ""),
+    (".DS_Store", "\u{0}Bud1"),
+    ("reports/.DS_Store", "\u{0}Bud1"),
+    ("ca/.lock", ""),
+];
+
+/// A person's own, in the same places and with names like doze's.
+const THEIRS: [&str; 52] = [
+    "letters/l",
+    "letter.txt.tmp",
+    "routes.json",
+    "domains.json",
+    "loopback.json",
+    "aws-ingress.json",
+    "names.json",
+    "names.json.lock",
+    "names.ports.json",
+    "fixed.json",
+    "update.json",
+    "netd.pid",
+    "netd.resolver",
+    "homes",
+    "bin/tool",
+    "bin/backup.sh",
+    "bin/doze",
+    "bin/doze-notes.sh",
+    "bin/deep/doze",
+    "cache/x",
+    "cache/thesis.pdf",
+    "cache/9780ab30701678e6",
+    "reports/2026.pdf",
+    "reports/doze-bug-2/thesis.pdf",
+    "reports/doze-bug-2.md",
+    "reports/doze-bug-notes.md",
+    "downloads/a",
+    "downloads/9780ab30701678e7/film.mp4",
+    "registry/r",
+    "registry/people.json",
+    "registry/doze/kafka/people.yaml",
+    "registry/doze/kafka/index.yaml",
+    "modules/m",
+    "modules/vpc/main.tf",
+    "modules/aws/vpc/main.tf",
+    "modules/doze/kafka/0.2.1-aarch64-apple-darwin/notes.txt",
+    "modules/doze/kafka/0.2.1-aarch64-apple-darwin/bin/notes",
+    "shared/s",
+    "shared/names-off",
+    "held/h",
+    "held/people.json",
+    "resets/passwords.json",
+    "locks/l",
+    "locks/lock-photos/a.jpg",
+    "locks/lock-212e2ce395173265.lock",
+    "desk/plan.txt",
+    "containers/web/Dockerfile",
+    "containers/logs/mine.txt",
+    "containers/run/people.json",
+    "containers/engine/notes.txt",
+    "ca/my-company.key",
+    "ca/previous/letter.txt",
+];
+
+#[test]
+fn every_file_doze_writes_is_told_to_be_dozes() {
+    let h = Home::new("doze");
+    for (at, text) in DOZE {
+        h.file(at, text);
+    }
+    for (at, _) in DOZE {
+        assert!(h.is_doze(at), "{at}");
+    }
+}
+
+/// Each by itself, beside all that doze wrote and in place of it.
+#[test]
+fn a_file_of_the_persons_own_is_never_dozes() {
+    for theirs in THEIRS {
+        for beside in [true, false] {
+            let h = Home::new("theirs");
+            for (at, text) in DOZE.iter().filter(|_| beside) {
+                h.file(at, text);
+            }
+            // A folder of theirs where doze has a file, and the other way round, are not two things at once.
+            let clash = DOZE
+                .iter()
+                .any(|(at, _)| at.starts_with(&format!("{theirs}/")));
+            if beside && clash {
+                continue;
+            }
+            h.file(theirs, "mine: 12 Oak Street");
+            assert!(!h.is_doze(theirs), "{theirs}");
+            let top = h.0.join(theirs.split('/').next().unwrap());
+            let went = remove(&h.0, &top);
+            assert!(went.left.is_empty(), "{theirs}: {went:?}");
+            let text = std::fs::read_to_string(h.0.join(theirs));
+            assert_eq!(
+                text.ok().as_deref(),
+                Some("mine: 12 Oak Street"),
+                "{theirs}"
+            );
+            // What is doze's beside it went.
+            let left = sort(&h.0, &top);
+            assert!(left.doze.is_empty(), "{theirs}: {left:?}");
+        }
+    }
+}
+
+/// Doze notes the checksum of what it unpacked last of all: what comes after is not of it.
+#[cfg(unix)] // WHY: Windows does not say when a file was moved
+#[test]
+fn a_file_that_came_into_a_download_later_is_not_dozes() {
+    let h = Home::new("later");
+    let letter = h.0.join("letter.txt");
+    h.file("letter.txt", "mine");
+    for (at, text) in DOZE.iter().filter(|(at, _)| at.starts_with("downloads")) {
+        h.file(at, text);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // Moved, so it is older than all of doze's by the day it was written.
+    let at = "downloads/9780ab30701678e6/root/letter.txt";
+    std::fs::rename(letter, h.0.join(at)).unwrap();
+    assert!(!h.is_doze(at));
+    assert!(h.is_doze("downloads/9780ab30701678e6/root/bin/mailpit"));
+}
+
+/// A link in the home goes as a link: what it leads to is not looked through.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_a_link_goes_as_one() {
+    let (h, other) = (Home::new("link"), Home::new("link-to"));
+    other.file("precious", "mine");
+    for top in ["modules", "ca"] {
+        std::os::unix::fs::symlink(&other.0, h.0.join(top)).unwrap();
+        assert!(remove(&h.0, &h.0.join(top)).theirs.is_empty());
+        assert!(std::fs::symlink_metadata(h.0.join(top)).is_err(), "{top}");
+    }
+    assert!(other.0.join("precious").is_file());
+}

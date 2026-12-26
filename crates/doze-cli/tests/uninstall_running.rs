@@ -309,6 +309,27 @@ fn a_project_that_only_the_registry_knows_stops_the_uninstall() {
     assert!(w.has(Part::Files));
 }
 
+/// Point 6. A registry of names that does not parse, or that a newer doze wrote, does not say that nobody holds a name.
+#[test]
+fn a_registry_that_does_not_say_is_not_nobody() {
+    let newer =
+        r#"{"_format": {"ip": "", "pid": 0, "format": 99}, "a.doze": {"ip": "", "pid": 1}}"#;
+    for (text, why) in [
+        ("{ garbage", "it does not read as doze's"),
+        ("[]", "it does not read as doze's"),
+        (newer, "a newer doze wrote it"),
+    ] {
+        let w = World::new("unsaid", &[Part::Files]);
+        write(&w.sb.home().join("names.json"), text);
+        let ran = w.doze(NONE, &["--yes", "uninstall"]);
+        assert_eq!(ran.code, 10, "{text}: {}", ran.stderr);
+        for said in ["whether a project holds a name cannot be told", why] {
+            assert!(ran.stderr.contains(said), "{text}: {}", ran.stderr);
+        }
+        assert!(w.has(Part::Files), "{text}");
+    }
+}
+
 /// A daemon that starts for the project `late-1`: its files, and its lock, held for as long as what is given back lives.
 fn late(home: &Path) -> std::fs::File {
     let dir = home.join("projects/late-1");

@@ -50,6 +50,9 @@ pub fn installed(home: &Path) -> Vec<(String, PathBuf)> {
                 return Some((UNTOLD.to_owned(), dir.clone()));
             };
             let who = e.file_name().to_string_lossy().into_owned();
+            if who == doze_os::fs::FINDER {
+                return None;
+            }
             match std::fs::read_to_string(e.path()) {
                 Ok(text) => {
                     let program = PathBuf::from(text);
@@ -125,6 +128,13 @@ mod tests {
         ];
         assert_eq!(installed(&home), both, "the engine is not one");
         std::fs::write(home.join(USERS_DIR).join("doze"), "/nowhere/doze").unwrap();
+        assert_eq!(installed(&home).len(), 1);
+        // What the Finder leaves is binary, so it does not read as a path.
+        std::fs::write(
+            home.join(USERS_DIR).join(doze_os::fs::FINDER),
+            b"\0\0\0\x01Bud1\xff",
+        )
+        .unwrap();
         assert_eq!(installed(&home).len(), 1);
         #[cfg(feature = "serve")]
         assert!(NOT_USERS.contains(&crate::prefer::NETD_OWNER));

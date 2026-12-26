@@ -14,6 +14,8 @@ pub const DELETE_WORD: &str = "delete";
 pub struct Kept {
     /// Where it is.
     pub data: String,
+    /// Where it really is, when `data` is a link: deleting takes the link, and never what it leads to.
+    pub leads: Option<String>,
     /// What it holds in all, when the engine answered.
     pub bytes: Option<u64>,
     /// Images in it.
@@ -37,6 +39,16 @@ impl Kept {
             ));
         }
         (self.data.clone(), rest)
+    }
+
+    /// What is said of a link that was deleted in place of the data; `None` when it is none.
+    #[must_use]
+    pub fn still_there(&self) -> Option<String> {
+        let to = self.leads.as_ref()?;
+        Some(format!(
+            "the data is still in {to}, where {} led: delete it there, if nobody needs it",
+            self.data
+        ))
     }
 }
 
@@ -63,7 +75,10 @@ pub fn uninstall_preview(
             "would remove the engine's files and its {activation}"
         )),
     ];
-    if delete_data {
+    if delete_data && let Some(to) = &kept.leads {
+        out.push(Line::of(format!("would delete the link {data}")));
+        out.push(Line::of(format!("would keep your data: {to}")).dim(rest));
+    } else if delete_data {
         out.push(Line::of(format!("would delete your data: {data}")).dim(rest));
     } else {
         out.push(Line::of(format!("would keep your data: {data}")).dim(rest));
@@ -123,6 +138,25 @@ pub fn others_use_it(who: &[String], untold: Option<&str>) -> Vec<Line> {
     out
 }
 
+/// The same on a Mac, where the engine is one person's and other programs of theirs may use it.
+#[must_use]
+pub fn users_untold(why: &str) -> Vec<Line> {
+    vec![Line::of(format!(
+        "Which other programs use this engine cannot be told: {why}. They would have no engine then."
+    ))]
+}
+
+/// Deleting that engine's data: not before it can be told.
+#[must_use]
+pub fn data_untold(why: &str, inv: &Invocation) -> Problem {
+    Problem::new(
+        codes::ENGINE_REFUSED,
+        format!("which other programs use this engine cannot be told: {why}: nothing removed"),
+    )
+    .note("its data may be theirs too")
+    .fix(inv.cmd("uninstall"))
+}
+
 /// Taking an engine from other people without a question that names them: exit 9, naming the flag.
 #[must_use]
 pub fn others_need_force(shared: &[Line], inv: &Invocation) -> Problem {
@@ -147,14 +181,14 @@ pub fn not_yours_alone(who: &[String], untold: Option<&str>, inv: &Invocation) -
 
 /// Before the data is deleted: what it is, and the word to type.
 #[must_use]
-pub fn delete_ask(data: &str) -> (Vec<Line>, Line) {
+pub fn delete_ask(kept: &Kept) -> (Vec<Line>, Line) {
+    let data = &kept.data;
+    let what = match &kept.leads {
+        Some(to) => format!("will delete the link {data}; what it leads to, {to}, stays"),
+        None => format!("will delete {data}: every image, volume and container's data"),
+    };
     (
-        vec![
-            Line::of(format!(
-                "will delete {data}: every image, volume and container's data"
-            )),
-            Line::of("This cannot be undone."),
-        ],
+        vec![Line::of(what), Line::of("This cannot be undone.")],
         Line::of("Type the word ")
             .bright(DELETE_WORD)
             .text(" to go on: "),
@@ -183,6 +217,7 @@ mod tests {
             bytes: Some(15_032_385_536),
             images: Some(14),
             volumes: Some(4),
+            ..Kept::default()
         };
         let said: Vec<String> = uninstall_preview(0, &kept, false, Os::Linux, &Invocation::dzc())
             .iter()
@@ -219,13 +254,25 @@ mod tests {
             (p.code.exit, p.fix.as_deref()),
             (9, Some("dzc uninstall --force"))
         );
-        let (lines, question) = delete_ask("/var/lib/doze-containers");
+        let mut kept = Kept {
+            data: "/var/lib/doze-containers".into(),
+            ..Kept::default()
+        };
+        let (lines, question) = delete_ask(&kept);
         assert!(
             lines[0]
                 .plain()
                 .starts_with("will delete /var/lib/doze-containers")
         );
         assert_eq!(question.plain(), "Type the word delete to go on: ");
+        assert_eq!(kept.still_there(), None);
+        // A link goes as a link, and where the data stays is said each time.
+        kept.leads = Some("/big/dzc".into());
+        let ask = delete_ask(&kept).0[0].plain();
+        let preview = uninstall_preview(0, &kept, true, Os::Linux, &Invocation::dzc())[3].plain();
+        for said in [ask, preview, kept.still_there().unwrap()] {
+            assert!(said.contains("/big/dzc"), "{said}");
+        }
         assert_eq!(
             delete_needs_typing(&Invocation::doze()).fix.as_deref(),
             Some("doze containers uninstall --delete-data -y --force")

@@ -27,7 +27,7 @@ pub(crate) fn look(
     ctx: &Ctx<'_>,
     own: bool,
     homes: &[PathBuf],
-    known: &[Stack],
+    (known, of_doze): (&[Stack], bool),
 ) -> (Vec<Stack>, Vec<Unplaced>) {
     let (mut found, mut unplaced): (Vec<Stack>, Vec<Unplaced>) = (Vec::new(), Vec::new());
     let mut placed: Vec<u32> = known
@@ -76,7 +76,8 @@ pub(crate) fn look(
             Placed::Unknown => {}
         }
     }
-    unplaced.extend(unread_registry(&ctx.home));
+    // A home that is not doze's has no registry of doze's.
+    unplaced.extend(unread_registry(&ctx.home).filter(|_| of_doze));
     unplaced.extend(holders(&ctx.home, &placed));
     (found, unplaced)
 }
@@ -150,16 +151,13 @@ fn may_be_of(p: &Process, config: &Path, home: &Path) -> bool {
             .is_ok_and(|text| text.contains(&home.display().to_string()))
 }
 
-/// The registry of names, when it is there and cannot be read: who holds a name cannot be told then.
+/// The registry of names, when it is there and does not say who holds a name.
 fn unread_registry(home: &Path) -> Option<Unplaced> {
-    let at = home.join(super::ours::REGISTRY);
-    let e = std::fs::read(&at).err()?;
-    (e.kind() != std::io::ErrorKind::NotFound).then(|| Unplaced {
-        who: format!(
-            "whether a project holds a name cannot be told: {} cannot be read ({e})",
-            doze_os::fs::shown(&at)
-        ),
-        fix: "put that right".to_owned(),
+    let why = doze_names::unread(home)?;
+    let at = doze_os::fs::shown(&home.join(super::ours::REGISTRY));
+    Some(Unplaced {
+        who: format!("whether a project holds a name cannot be told from {at}: {why}"),
+        fix: format!("run doze down in each project's folder, and move {at} away"),
     })
 }
 

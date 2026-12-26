@@ -12,10 +12,11 @@ use x509_cert::der::{DecodePem as _, Encode as _};
 pub struct Roots {
     /// The root in use.
     pub current: Option<(PathBuf, String)>,
-    /// The ones that were rotated out and are remembered; a file may be gone.
+    /// The ones that were rotated out and are remembered; a file may be gone, or broken.
     pub previous: Vec<(PathBuf, String)>,
     /// The authority's folder, when there is an authority in it whose root cannot be told: its certificate is gone, cannot
-    /// be read, or is none that doze made. Whether the machine trusts it cannot be said then.
+    /// be read, or is none that doze made; or one it rotated out, whose certificate does not say what it is and the
+    /// machine's store cannot be asked. Whether the machine trusts it cannot be said then.
     pub untold: Option<PathBuf>,
 }
 
@@ -27,12 +28,14 @@ impl Roots {
         let (crt, key) = (dir.join(ROOT_CRT), dir.join(ROOT_KEY));
         let current = fingerprint(&crt).map(|fp| (crt.clone(), fp));
         let is_there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+        let (rotated, all_told) = rotated(&dir);
         Roots {
             untold: (current.is_none() && (is_there(&crt) || is_there(&key))
-                || previous_unread(&dir))
-            .then(|| dir.clone()),
+                || previous_unread(&dir)
+                || !all_told)
+                .then(|| dir.clone()),
             current,
-            previous: previous(&dir)
+            previous: rotated
                 .into_iter()
                 .map(|fp| (previous_file(&dir, &fp), fp))
                 .collect(),
@@ -48,7 +51,15 @@ impl Roots {
             .any(|(file, fp)| crate::trust_store::root_trusted(file, fp))
     }
 
+    /// Every one's fingerprint.
+    #[cfg(feature = "setup")]
+    pub(crate) fn fingerprints(&self) -> Vec<String> {
+        let all = self.current.iter().chain(&self.previous);
+        all.map(|(_, fp)| fp.clone()).collect()
+    }
+
     /// Every one's certificate file.
+    #[cfg(feature = "setup")]
     pub(crate) fn files(&self) -> Vec<PathBuf> {
         self.current
             .iter()
@@ -59,20 +70,25 @@ impl Roots {
 }
 
 /// The rotated-out roots that the authority in `dir` remembers and that are doze's by their certificate: the file that was
-/// kept, or, where none was, the one the machine's store holds. The list is a file of the person's own, so a fingerprint in
+/// kept, or, where that is gone or does not show it, the one the machine's store holds. The list is a file of the person's own, so a fingerprint in
 /// it alone says nothing: a root script that went by it could take away the trust in anybody's certificate.
 #[must_use]
 pub fn previous(dir: &Path) -> Vec<String> {
+    rotated(dir).0
+}
+
+/// The same, and whether each one the authority remembers could be told to be one or not.
+fn rotated(dir: &Path) -> (Vec<String>, bool) {
+    let mut all_told = true;
     let mut all = read_previous(dir);
     all.retain(|fp| {
-        let file = previous_file(dir, fp);
-        if file.exists() {
-            fingerprint(&file).is_some_and(|of| of == *fp)
-        } else {
-            crate::trust_store::holds_doze_made(fp)
-        }
+        let kept = fingerprint(&previous_file(dir, fp)).is_some_and(|of| of == *fp);
+        kept || crate::trust_store::holds_doze_made(fp).unwrap_or_else(|| {
+            all_told = false;
+            false
+        })
     });
-    all
+    (all, all_told)
 }
 
 /// The fingerprint of the doze root certificate at `file`. Another program's certificate has none here, wherever it lies:
@@ -142,6 +158,43 @@ mod tests {
         // A list that does not read may name one that is still trusted.
         std::fs::write(dir.join("previous.json"), "garbage").unwrap();
         assert_eq!(Roots::of(&home).untold, Some(dir));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// The file that was kept of a rotated-out root is broken: the store says whether it still holds that root, and where it
+    /// cannot say either, nobody can.
+    #[test]
+    fn a_broken_file_of_a_rotated_root_is_asked_of_the_store() {
+        use crate::trust_store::fake::{Store, install, take};
+        let home = crate::registry::tests::home();
+        let dir = ca_dir(&home);
+        let fp = Ca::load_or_create(&dir).unwrap().fingerprint();
+        let pem = std::fs::read_to_string(dir.join(ROOT_CRT)).unwrap();
+        Ca::rotate(&dir).unwrap();
+        let file = previous_file(&dir, &fp);
+        for broken in [Some("garbage"), None] {
+            match broken {
+                Some(text) => std::fs::write(&file, text).unwrap(),
+                None => std::fs::remove_file(&file).unwrap(),
+            }
+            install(Store {
+                certs: vec![pem.clone()],
+                admin: [fp.clone()].into(),
+                ..Store::default()
+            });
+            let roots = Roots::of(&home);
+            assert_eq!(roots.previous, [(file.clone(), fp.clone())], "{broken:?}");
+            assert_eq!(roots.untold, None);
+            assert!(roots.trusted(), "{broken:?}: it still is");
+            install(Store::default());
+            assert_eq!(Roots::of(&home).previous, [], "it is off this computer");
+            install(Store {
+                silent: true,
+                ..Store::default()
+            });
+            assert_eq!(Roots::of(&home).untold, Some(dir.clone()), "{broken:?}");
+        }
+        take();
         std::fs::remove_dir_all(&home).unwrap();
     }
 

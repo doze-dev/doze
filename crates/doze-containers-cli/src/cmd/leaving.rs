@@ -19,6 +19,8 @@ pub(crate) fn look(x: &Run<'_, '_>, delete_data: bool) -> Here {
         Some(env::context_folder(&docker::context_meta(config)))
     };
     let (context, context_old) = (of_doze(ContextState::Present), of_doze(ContextState::Stale));
+    let named = context.is_some() || context_old.is_some();
+    let in_use = docker::current_context(x, config.as_deref()).as_deref() == Some(CONTEXT);
     let (engine, data) = if cfg!(target_os = "macos") {
         (on_mac(x), place.data.clone())
     } else {
@@ -28,9 +30,8 @@ pub(crate) fn look(x: &Run<'_, '_>, delete_data: bool) -> Here {
     Here {
         socket,
         socket_doubt,
-        context_in_use: (context.is_some() || context_old.is_some())
-            && (docker::current_context(x, config.as_deref()).as_deref() == Some(CONTEXT)
-                || docker::unread(config.as_deref())),
+        context_in_use: named && in_use,
+        context_untold: docker::unread(config.as_deref()).filter(|_| named && !in_use),
         context,
         context_old,
         engine,
@@ -142,5 +143,5 @@ pub(crate) fn take_off(x: &Run<'_, '_>) -> Result<(), Problem> {
     if here.nothing() {
         return Ok(());
     }
-    here.take_off(x)
+    here.take_off(x).map(|_| ())
 }

@@ -1,23 +1,11 @@
 //! The doze home's own files: which can be made again and go, which are data and stay unless they are asked for, and which
-//! a part that is still on the machine needs. A file doze does not know is taken for data. Whether a folder somebody named
-//! as the home is doze's at all is `ours.rs`'s to say.
+//! a part that is still on the machine needs. Whose each file is `layout.rs` says; one that is not shown to be doze's stays,
+//! and is named. Whether a folder somebody named as the home is doze's at all is `ours.rs`'s to say.
 
 use super::{layout, ours};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Made again when they are needed, or of no use without doze.
-const MADE: [&str; 9] = [
-    "modules",
-    "downloads",
-    "registry",
-    "cache",
-    "desk",
-    "reports",
-    "bin",
-    "locks",
-    "update.json",
-];
 /// What the names' set-up, the domains' routes and the certificate authority go by.
 const NAMES: [&str; 14] = [
     "names.json",
@@ -43,8 +31,6 @@ const WITH_PROJECTS: [&str; 3] = ["shared", "resets", "held"];
 /// The container engine's folder, and its data in it.
 const ENGINE: &str = "containers";
 const ENGINE_DATA: &str = "data";
-/// What macOS's Finder leaves in every folder it shows.
-pub(super) const FINDER: &str = ".DS_Store";
 
 /// Parts still on the machine, or somebody else's, whose files stay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -58,9 +44,9 @@ pub(crate) struct Keep {
 /// What is in the home.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Files {
-    /// Goes with doze.
+    /// The entries of the home, and of the engine's folder in it, with something of doze's in them that goes with doze.
     pub(crate) made: Vec<PathBuf>,
-    /// Somebody's data: the projects', the engine's, and what doze does not know.
+    /// Somebody's data: the projects', the engine's, and what is not shown to be doze's.
     pub(crate) projects: Option<PathBuf>,
     pub(crate) engine: Option<PathBuf>,
     pub(crate) unknown: Vec<PathBuf>,
@@ -92,16 +78,12 @@ pub(super) fn has_files(dir: &Path) -> bool {
     }
 }
 
-pub(super) fn is_link(at: &Path) -> bool {
-    std::fs::symlink_metadata(at).is_ok_and(|m| m.is_symlink())
+fn is_finders(at: &Path) -> bool {
+    at.ends_with(doze_os::fs::FINDER) && at.is_file()
 }
 
-/// Whether doze makes an entry of this name in its home.
-pub(super) fn known(name: &str) -> bool {
-    MADE.contains(&name)
-        || NAMES.contains(&name)
-        || WITH_PROJECTS.contains(&name)
-        || [CA, PROJECTS, ENGINE, FINDER].contains(&name)
+pub(super) fn is_link(at: &Path) -> bool {
+    std::fs::symlink_metadata(at).is_ok_and(|m| m.is_symlink())
 }
 
 impl Files {
@@ -110,24 +92,23 @@ impl Files {
         let mut f = Files::default();
         for at in names_in(home) {
             let name = at.file_name().unwrap_or_default().to_string_lossy();
-            let name = layout::whole(name.as_ref());
-            if NAMES.contains(&name) || name == CA {
-                if !(keep.names || name == CA && keep.ca) {
-                    f.made.push(at);
+            let name = name.as_ref();
+            let of_names = name == CA || layout::is_one_of(name, &NAMES);
+            if keep.names && of_names || keep.ca && name == CA {
+                continue;
+            }
+            match name {
+                ENGINE if keep.engine => {}
+                ENGINE => f.engine_folder(home, &at),
+                PROJECTS if has_files(&at) => f.projects_folder(home, &at),
+                _ => {
+                    let doze = f.sorted(home, &at);
+                    if doze && WITH_PROJECTS.contains(&name) {
+                        f.with_projects.push(at);
+                    } else if doze {
+                        f.made.push(at);
+                    }
                 }
-            } else if name == ENGINE {
-                if !keep.engine {
-                    f.engine_folder(&at);
-                }
-            } else if name == PROJECTS && has_files(&at) {
-                f.each_project = names_in(&at);
-                f.projects = Some(at);
-            } else if WITH_PROJECTS.contains(&name) {
-                f.with_projects.push(at);
-            } else if known(name) {
-                f.made.push(at);
-            } else {
-                f.unknown.push(at);
             }
         }
         if f.projects.is_none() {
@@ -139,16 +120,54 @@ impl Files {
         f
     }
 
-    fn engine_folder(&mut self, at: &Path) {
-        let data = at.join(ENGINE_DATA);
+    /// Whether something at `at` is doze's; what is not is put down as such.
+    fn sorted(&mut self, home: &Path, at: &Path) -> bool {
+        let mut of = layout::sort(home, at);
+        of.theirs.sort();
+        self.unknown.append(&mut of.theirs);
+        !of.doze.is_empty()
+    }
+
+    fn projects_folder(&mut self, home: &Path, at: &Path) {
+        if is_link(at) {
+            // It goes as a link, or stays: what is in it is not sorted.
+            self.each_project = names_in(at);
+            self.projects = Some(at.to_path_buf());
+            return;
+        }
+        let (projects, rest): (Vec<_>, Vec<_>) = names_in(at)
+            .into_iter()
+            .partition(|p| layout::is_project(p));
+        let rest: Vec<_> = rest.into_iter().filter(|p| !is_finders(p)).collect();
+        // One that cannot be read may have some.
+        if !projects.is_empty() || std::fs::read_dir(at).is_err() {
+            self.projects = Some(at.to_path_buf());
+        } else if rest.is_empty() && self.sorted(home, at) {
+            self.made.push(at.to_path_buf());
+        }
+        self.unknown.extend(rest);
+        self.each_project = projects;
+    }
+
+    fn engine_folder(&mut self, home: &Path, at: &Path) {
         if is_link(at) && has_files(at) {
             // It is somewhere else: what is there is not looked through.
             self.engine = Some(at.to_path_buf());
-        } else if has_files(&data) {
-            let rest = names_in(at).into_iter().filter(|p| *p != data);
-            self.made.extend(rest);
-            self.engine = Some(data);
-        } else {
+            return;
+        }
+        let data = at.join(ENGINE_DATA);
+        for inner in names_in(at) {
+            if inner == data && has_files(&data) {
+                if is_link(&data) || layout::is_engine_data(&data) {
+                    self.engine = Some(inner);
+                } else {
+                    self.unknown.push(inner);
+                }
+            } else if self.sorted(home, &inner) {
+                self.made.push(inner);
+            }
+        }
+        if names_in(at).is_empty() && self.sorted(home, at) {
             self.made.push(at.to_path_buf());
         }
     }
@@ -167,7 +186,8 @@ impl Files {
         let real = |p: &PathBuf| p.is_dir() && !is_link(p);
         // A project's own folder, and one database's in it.
         for deep in [&["clusters"][..], &[]] {
-            for project in self.each_project.iter().filter(|p| real(p)) {
+            let all = self.each_project.iter().chain(&self.unknown);
+            for project in all.filter(|p| real(p)) {
                 let inside = deep.iter().fold(project.clone(), |p, d| p.join(d));
                 at.extend(names_in(&inside));
             }
@@ -195,7 +215,14 @@ impl Files {
     }
 }
 
-/// Removes each of `paths`, a link as a link; the ones that could not be, and why. A path that is gone is gone.
+/// Removes what is doze's of each of `made`, the entries of the home `home`; the ones that could not be, and why.
+pub(crate) fn remove_made(home: &Path, made: &[PathBuf]) -> Vec<(PathBuf, io::Error)> {
+    made.iter()
+        .flat_map(|at| layout::remove(home, at).left)
+        .collect()
+}
+
+/// Removes each of `paths` whole, a link as a link; the ones that could not be, and why. A path that is gone is gone.
 pub(crate) fn remove<'a>(
     paths: impl IntoIterator<Item = &'a PathBuf>,
 ) -> Vec<(PathBuf, io::Error)> {
@@ -233,24 +260,34 @@ impl Removed {
 }
 
 /// Removes the projects' folder `at`, or the link that stands for it: each of `agreed` while its daemon's lock is held, so
-/// none that runs loses its files. One that is no longer or not among them stays.
+/// none that runs loses its files. One that is no longer or not among them stays, and so does what is no project's.
 pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf]) -> Removed {
     let mut r = Removed::default();
     if is_link(at) {
         r.left = remove([&at.to_path_buf()]);
         return r;
     }
+    if let Err(e) = std::fs::read_dir(at) {
+        r.left.push((at.to_path_buf(), e));
+        return r;
+    }
     for p in names_in(at) {
-        if !agreed.contains(&p) {
-            r.new.push(p);
+        if is_finders(&p) {
+            r.left.extend(remove([&p]));
+        } else if !agreed.contains(&p) {
+            if layout::is_project(&p) {
+                r.new.push(p);
+            }
         } else if is_link(&p) || !p.is_dir() {
             r.left.extend(remove([&p]));
         } else {
             remove_project(at, p, &mut r);
         }
     }
-    if r.all() {
-        let _ = std::fs::remove_dir(at);
+    if names_in(at).is_empty()
+        && let Err(e) = std::fs::remove_dir(at)
+    {
+        r.left.push((at.to_path_buf(), e));
     }
     r
 }

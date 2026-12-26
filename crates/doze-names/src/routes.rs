@@ -185,11 +185,31 @@ impl Routes {
         keep.into_iter().collect()
     }
 
-    /// Removes the record and its lock (setup's uninstall, after the privileged part ran).
+    /// Removes the record and its lock (setup's uninstall, after the privileged part ran). A file of that name that is
+    /// not doze's record stays.
     pub fn remove_all(&self) {
-        let _ = std::fs::remove_file(self.path());
-        let _ = std::fs::remove_file(format!("{}.lock", self.path().display()));
+        if is_record(&self.path()) {
+            let _ = std::fs::remove_file(self.path());
+        }
+        let lock = PathBuf::from(format!("{}.lock", self.path().display()));
+        if std::fs::metadata(&lock).is_ok_and(|m| m.is_file() && m.len() == 0) {
+            let _ = std::fs::remove_file(lock);
+        }
     }
+}
+
+/// Whether the file `at` is a routes record: domains, each with the folders of the projects that say it.
+#[must_use]
+pub fn is_record(at: &Path) -> bool {
+    let Ok(text) = std::fs::read(at) else {
+        return false;
+    };
+    let is_dir = |d: &String| Path::new(d).is_absolute();
+    text.is_empty()
+        || serde_json::from_slice::<Record>(&text).is_ok_and(|all| {
+            all.iter()
+                .all(|(d, dirs)| valid_domain(d).is_ok() && dirs.iter().all(is_dir))
+        })
 }
 
 impl Routes {

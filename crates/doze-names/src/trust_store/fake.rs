@@ -18,6 +18,8 @@ pub struct Store {
     pub admin: BTreeSet<String>,
     /// Fingerprints with a user trust setting (`add-trusted-cert` without `-d`).
     pub user: BTreeSet<String>,
+    /// The keychain cannot be read.
+    pub silent: bool,
     /// macOS's own dialogs raised (each trust setting added or removed).
     pub dialogs: usize,
     /// Certificates added to the keychain.

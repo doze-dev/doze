@@ -12,10 +12,16 @@ question and never the second: data goes for `--delete-data`, or for the word `d
 
 **The rule behind it:** delete only what doze can show it made, name it beforehand, and when in doubt keep it and say so.
 
-- A home that is not the person's `~/.doze` is judged by what doze wrote in it (`ours.rs`): a project's record, the registry
-  of names, the engine's record or a doze certificate, and no entry that doze does not make. An entry's name is not enough:
-  `layout.rs` knows what doze writes in each, down to where a folder of the person's own would differ, half-written files
-  (`.tmp`) with it. Else all of it stays.
+- **Each file is judged by itself, right before it is deleted**, by one walk for every home (`doze_os::fs::remove`). A folder
+  goes only when it is empty by then. So a file that came while the password was asked stays, and is named.
+- What shows that a file is doze's is in `layout.rs`: a record by the keys doze writes, a certificate by its maker, an
+  unpacked download by the checksum noted when it was complete (what came later is not of it), a module build by its marks and its
+  program's name, a lock by being empty. A name alone counts only where doze alone gives it. What is not shown to be doze's stays
+  and is named. In the person's own `~/.doze` it goes with the data, when that is asked for; in another `DOZE_HOME` never.
+- A home that is not the person's `~/.doze` is touched only when something in it shows that doze made it (`ours.rs`): a project's
+  record, the registry of names, the engine's record or a doze certificate.
+- The engine's data on Linux is deleted by doze's own script, never by a package's purge. It looks for a mount at or under the
+  folder first, before anything is removed, and once more before it deletes.
 - **A look that fails is not an empty answer.** What decides that something is deleted has three answers: yes, no and cannot be
   told, and the third one keeps. So for who is in the group (`getent`), what is installed (`dpkg-query`, `rpm`), what is mounted,
   the engine's record, Docker's config, the certificates and their history, who uses the names, and what is in a folder.
@@ -71,5 +77,5 @@ delete itself: the names and the home go, and the rest is said.
 dns-setup --uninstall` now takes the `/usr/local/bin/doze` link away too.
 
 **Proof.** `tests/uninstall.rs` holds what is found times what is asked, a second run, a stop after every step and each
-failure, in a sandbox; `tests/uninstall_keeps.rs` what stays and is said; `tests/uninstall_users.rs` who else uses the engine, and looks that fail; `tests/uninstall_running.rs` what runs, with real
+failure, in a sandbox; `tests/uninstall_keeps.rs` what stays and is said (`layout_tests.rs` file by file); `tests/uninstall_users.rs` who else uses the engine, and looks that fail; `tests/uninstall_running.rs` what runs, with real
 daemons. Every root script is run with paths a shell would act on (`hostile_tests.rs` in doze-names, and beside each). `tests/uninstall_as_root.rs` does it for real as root in a throwaway Linux container with systemd.

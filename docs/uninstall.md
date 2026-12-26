@@ -14,7 +14,7 @@ projects down and removes, of what is there:
 - the `.doze` names: the helpers, the look-ups and the trust in doze's certificate;
 - the link `/usr/local/bin/doze`, and the start at login;
 - the Doze app, which it asks to quit first, and the `doze` program. An app in `/Applications` is every user's on that Mac;
-- `~/.doze`, but your data.
+- what doze wrote in `~/.doze`, but your data.
 
 **Your data stays** unless you ask: with `--delete-data`, or by typing `delete` when it asks. `--yes` never answers for
 it. The end says where the data is and how much there is. `doze.hcl` and `.doze/` in your projects' folders always stay.
@@ -22,6 +22,10 @@ it. The end says where the data is and how much there is. `doze.hcl` and `.doze/
 So does data that is not in doze's folder: what a link in it leads to, and a folder that a project names as its own `home` or
 `data_dir`. A project like that is taken down when it runs, and the list says where its data is. Doze keeps no list of the
 ones that are not running, so look for `data_dir` in your `doze.hcl` files.
+
+**A file that doze does not know stays**, wherever in `~/.doze` it is: a script of yours in `bin`, a PDF in `cache`, a key
+beside doze's in `ca`. Doze looks at each file just before it deletes it, and goes by what is in the file and not only by its
+name. What stays is named, before and after. In your own `~/.doze` these files count as data, so `--delete-data` takes them too.
 
 **What runs keeps its files.** If the app or a project starts while the question or the password waits, doze stops, names it
 and leaves its files. A project that doze cannot take down is named too, and nothing is changed until you have.
@@ -46,7 +50,10 @@ that puts back what was there.
 
 `doze containers uninstall` (and `dzc uninstall`) takes the engine itself away, for everybody. It names the other people
 first and asks; `-y` alone is not enough then, it takes `-y --force`. Their images and volumes it never deletes: with others on
-the computer, or when that cannot be told, `--delete-data` is refused.
+the computer, or when that cannot be told, `--delete-data` is refused. With `--force` nothing is asked, and it still names them.
+
+A disk mounted at `/var/lib/doze-containers`, or under it, is never emptied: with `--delete-data` doze looks for one first, and
+removes nothing until you have unmounted it. Where that folder is a link, the link goes, and you are told where the data is.
 
 **In a script**, `doze uninstall --yes` asks nothing; without a terminal and without `--yes` it changes nothing.
 
@@ -58,8 +65,8 @@ changed or deleted while it ran. Put the file back as it was and run `doze down`
 shown.
 
 **With a `DOZE_HOME` of its own**, only that folder goes, with its projects and engine, and only when it is shown to be
-doze's: something in it was written by doze, and nothing in it is anybody else's, also not inside folders with names that doze
-uses (your own `modules/vpc`, say). Otherwise all of it stays and you are told.
+doze's by something that doze wrote in it. Otherwise all of it stays and you are told. A file in it that doze does not know
+stays too, also with `--delete-data`, and is named for you to look at.
 
 **On Windows** the names, the
 certificate's trust and doze's files go. `doze down` does not stop a project there yet, so end those first, and delete

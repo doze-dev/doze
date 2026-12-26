@@ -13,7 +13,7 @@ mod world;
 
 use doze_cli::ctx::Refused;
 use std::path::Path;
-use world::{MAC, NONE, Part, World, is_there, link, write};
+use world::{MAC, NONE, Part, RECORD, World, is_there, link, write};
 
 /// Who else uses the names keeps them, and their files with them.
 #[test]
@@ -61,8 +61,6 @@ fn what_another_tool_installed_is_said_and_stays() {
     assert!(w.at("elsewhere/doze").is_file());
 }
 
-const RECORD: &str = r#"{"schema": 1, "config": "/w/shop/doze.hcl"}"#;
-
 /// A `DOZE_HOME` of its own that is doze's takes nothing with it that there is one of on a computer.
 #[test]
 fn another_doze_home_goes_alone() {
@@ -91,8 +89,8 @@ fn another_doze_home_goes_alone() {
     assert!(!w.sb.home().exists());
 }
 
-/// Finding 1. A folder somebody named as the doze home, with everyday names in it and nothing that shows doze made it, or
-/// with one thing of theirs beside what doze made: all of it stays, asked for or not, and is said.
+/// Finding 1. A folder somebody named as the doze home, with everyday names in it and nothing that shows doze made it: all of
+/// it stays, asked for or not, and is said.
 #[test]
 fn a_folder_that_is_not_shown_to_be_dozes_stays_whole() {
     let everyday = [
@@ -100,26 +98,13 @@ fn a_folder_that_is_not_shown_to_be_dozes_stays_whole() {
         "cache/x",
         "reports/2026.pdf",
         "downloads/a",
-        "registry/r",
-        "modules/m",
-        "shared/s",
         "projects/novel/draft",
         "ca/key",
-        "letters/l",
-    ];
-    let beside = [
-        "projects/shop-1/clusters/db/base",
         "names.json",
         "letters/l",
     ];
-    for (theirs, why) in [
-        (&everyday[..], "bin in it is not doze's"),
-        (
-            &["modules/doze/kafka/0.2.1-aarch64-apple-darwin/bin/x"][..],
-            "nothing in it shows that doze made it",
-        ),
-        (&beside[..], "letters in it is not doze's"),
-    ] {
+    let unproven = ["modules/doze/kafka/0.2.1-aarch64-apple-darwin/bin/doze-kafka"];
+    for theirs in [&everyday[..], &unproven] {
         for args in [
             &["--yes", "uninstall"][..],
             &["--yes", "uninstall", "--delete-data"],
@@ -129,9 +114,6 @@ fn a_folder_that_is_not_shown_to_be_dozes_stays_whole() {
             for f in theirs {
                 write(&w.sb.home().join(f), "mine");
             }
-            if theirs.len() == beside.len() {
-                write(&w.sb.home().join("projects/shop-1/project.json"), RECORD);
-            }
             let ran = w.doze(NONE, args);
             assert_eq!(ran.code, 0, "{}", ran.stderr);
             for f in theirs {
@@ -139,7 +121,7 @@ fn a_folder_that_is_not_shown_to_be_dozes_stays_whole() {
             }
             let home = w.sb.home().display().to_string();
             for said in [
-                why,
+                "nothing in it shows that doze made it",
                 &format!("the folder {home}"),
                 &format!("delete {home}, once you have seen"),
             ] {
@@ -154,7 +136,7 @@ fn a_folder_that_is_not_shown_to_be_dozes_stays_whole() {
 fn the_list_names_every_entry_that_goes() {
     let w = World::new("named", &[Part::Files, Part::Data]);
     for f in [
-        "ca/x",
+        "ca/.lock",
         "desk/prefs.json",
         "held/post-mail.json",
         "update.json",
@@ -487,7 +469,7 @@ fn the_engine_stays_for_dzc() {
         let state = serde_json::json!({"doors": [{"program": "dzc", "set": w.at("dzc-set")}]});
         let at = w.sb.home().join("containers/engine/state.json");
         write(&at, &state.to_string());
-        write(&w.sb.home().join("containers/data/disk.img"), "image");
+        write(&w.sb.home().join("containers/data/FORMAT"), "image");
     } else {
         w.with_dzc();
         write(&w.at("system/var/lib/doze-containers/layer"), "image");
@@ -508,7 +490,7 @@ fn the_engine_stays_for_dzc() {
     assert_eq!(w.prompts(), 0);
     assert!(ran.stdout.contains("the container engine") && ran.stdout.contains("dzc"));
     let data = if MAC {
-        w.sb.home().join("containers/data/disk.img")
+        w.sb.home().join("containers/data/FORMAT")
     } else {
         w.at("system/var/lib/doze-containers/layer")
     };
@@ -639,41 +621,264 @@ fn a_look_connects_to_no_socket_of_the_engine() {
     assert_eq!(count, 0, "a look connected to the engine's socket");
 }
 
-/// Folders with doze's names and the person's own files in them, beside a registry of names that doze did write: all of the
-/// home stays, whether the data was asked for or not.
+/// A person's own files in folders with doze's names, beside what doze did write there.
+const THEIRS: [&str; 19] = [
+    "ca/my-company.key",
+    "ca/previous/letter.txt",
+    "bin/doze-notes.sh",
+    "bin/backup.sh",
+    "cache/thesis.pdf",
+    "reports/tax.pdf",
+    "reports/doze-bug-2/thesis.pdf",
+    "containers/web/Dockerfile",
+    "containers/run/people.json",
+    "containers/engine/notes.txt",
+    "containers/logs/mine.txt",
+    "locks/lock-photos/a.jpg",
+    "modules/vpc/main.tf",
+    "registry/doze/kafka/people.yaml",
+    "desk/plan.txt",
+    "projects/novel/run/draft.txt",
+    "routes.json",
+    "domains.json",
+    "homes",
+];
+
+/// Puts all of them, and a thing of doze's own beside each, in a home where doze set all up.
+fn with_theirs(own: bool) -> World {
+    let mut w = World::new("theirs", &[Part::Engine, Part::Names, Part::Files]);
+    if !own {
+        w.of_a_doze_home();
+    }
+    let home = w.sb.home();
+    doze_names::ca::Ca::load_or_create(&home.join("ca")).unwrap();
+    write(
+        &home.join("names.json"),
+        r#"{"_format": {"ip": "", "format": 2}}"#,
+    );
+    for one in THEIRS {
+        write(&home.join(one), "mine");
+    }
+    for own in OURS {
+        write(&home.join(own), "");
+    }
+    w
+}
+
+const OURS: [&str; 5] = [
+    "bin/doze",
+    "reports/doze-bug-1.md",
+    "locks/lock-212e2ce395173265.lock",
+    "desk/prefs.json",
+    "containers/logs/engine.log",
+];
+
+/// Point 4. Only what doze can show to be its own goes, file by file and by one rule for the person's own home and for
+/// another `DOZE_HOME`; all the rest stays where it is and is named, before and after.
 #[test]
-fn folders_of_the_persons_own_with_dozes_names_stay() {
-    let registry = r#"{"_format": {"ip": "", "format": 2}}"#;
-    let theirs = [
-        "modules/vpc/main.tf",
-        "modules/aws/vpc/main.tf",
-        "containers/web/Dockerfile",
-        "containers/engine/notes.txt",
-        "registry/people.json",
-        "registry/doze/kafka/people.yaml",
-        "desk/plan.txt",
-        "projects/novel/run/draft.txt",
-        "projects/novel/project.json",
-        "bin/tool",
-        "cache/x",
-    ];
-    for one in theirs {
-        for args in [
-            &["--yes", "uninstall"][..],
-            &["--yes", "uninstall", "--delete-data"],
-        ] {
-            let mut w = World::new("own-names", &[Part::Files]);
-            w.of_a_doze_home();
-            write(&w.sb.home().join("names.json"), registry);
-            write(&w.sb.home().join(one), "{}");
-            let ran = w.doze(NONE, args);
-            assert_eq!(ran.code, 0, "{one}: {}", ran.stderr);
-            assert!(w.sb.home().join(one).is_file(), "{one}: {}", ran.stdout);
-            assert!(w.has(Part::Files), "{one}: all of it stays");
-            let top = one.split('/').next().unwrap();
-            let why = format!("{top} in it is not doze's");
-            assert!(ran.stdout.contains(&why), "{one}: {}", ran.stdout);
+fn a_file_of_the_persons_own_stays_and_is_named_in_every_home() {
+    for (own, args) in [
+        (true, &["uninstall"][..]),
+        (false, &["uninstall"]),
+        (false, &["uninstall", "--delete-data"]),
+    ] {
+        let w = with_theirs(own);
+        let home = w.sb.home();
+        let named = |text: &str, when: &str| {
+            for one in THEIRS {
+                // A folder that is no project of doze's is named, and not each file in it.
+                let one = one.replace("projects/novel/run/draft.txt", "projects/novel");
+                let one = one.replace("/lock-photos/a.jpg", "/lock-photos");
+                let one = one.replace("/doze-bug-2/thesis.pdf", "/doze-bug-2");
+                let one = one.replace("containers/web/Dockerfile", "containers/web");
+                assert!(text.contains(&one), "{own} {when}: {one}: {text}");
+            }
+        };
+        let ran = w.doze(NONE, &[args, &["--dry-run"]].concat());
+        named(ran.stdout.split("This stays").nth(1).unwrap(), "before");
+        let ran = w.doze(NONE, &[&["--yes"], args].concat());
+        assert_eq!(ran.code, 0, "{own}: {}", ran.stderr);
+        for one in THEIRS {
+            let text = std::fs::read_to_string(home.join(one));
+            assert_eq!(text.ok().as_deref(), Some("mine"), "{own} {args:?}: {one}");
         }
+        named(ran.stdout.split("Still here").nth(1).unwrap(), "after");
+        for one in OURS
+            .iter()
+            .chain(&["names.json", "ca/root.key", world::MODULE])
+        {
+            assert!(!home.join(one).exists(), "{own} {args:?}: {one} is doze's");
+        }
+    }
+    // In one's own home the typed word takes them too, for they are in its list.
+    let w = with_theirs(true);
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!w.sb.home().exists(), "{}", ran.stdout);
+}
+
+/// A folder with very many of them, as a copied home has, is one line that says how many.
+#[test]
+fn many_files_doze_does_not_know_are_one_line() {
+    let w = World::new("many", &[Part::Files]);
+    for n in 0..30 {
+        write(&w.sb.home().join(format!("cache/{n}.pdf")), "mine");
+    }
+    let ran = w.doze(NONE, &["--yes", "uninstall"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let said = ran.stdout.matches("doze does not know").count();
+    assert!(said == 1 && ran.stdout.contains("30 files doze does not know"));
+    assert!(w.sb.home().join("cache/29.pdf").is_file());
+}
+
+/// Point 4. It is told at the moment of deletion: a file that somebody puts beside doze's while the password is asked stays
+/// and is named.
+#[test]
+fn a_file_put_there_while_the_password_is_asked_stays() {
+    let mut w = World::new("late", &[Part::Names, Part::Files]);
+    write(&w.sb.home().join("bin/doze"), "");
+    let late = w.sb.home().join("bin/backup.sh");
+    let (at, root) = (late.clone(), w.host.root.take().unwrap());
+    w.host.root = Some(Box::new(move |plan| {
+        write(&at, "mine");
+        root(plan)
+    }));
+    let ran = w.doze(NONE, &["--yes", "uninstall"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(late.is_file() && !w.sb.home().join("bin/doze").exists());
+    assert!(ran.stdout.contains("bin/backup.sh"), "{}", ran.stdout);
+    assert_eq!(w.left(), []);
+}
+
+/// Point 4. The names' own removal, on its own, goes by the same rule.
+#[test]
+fn the_names_removal_leaves_what_is_not_dozes_beside_the_authority() {
+    let w = World::new("beside-ca", &[Part::Names]);
+    let home = w.sb.home();
+    doze_names::ca::Ca::load_or_create(&home.join("ca")).unwrap();
+    let theirs = ["ca/my-company.key", "ca/previous/letter.txt", "routes.json"];
+    for one in theirs {
+        write(&home.join(one), "mine");
+    }
+    let ran = w.doze(NONE, &["--yes", "dns-setup", "--uninstall"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    for one in theirs {
+        assert!(home.join(one).is_file(), "{one}");
+    }
+    assert!(!home.join("ca/root.key").exists());
+    assert!(
+        World::says(&ran, "my-company.key"),
+        "{}{}",
+        ran.stdout,
+        ran.stderr
+    );
+}
+
+/// Point 2. What the Finder leaves in the folder of those records is nobody's.
+#[test]
+fn what_the_finder_leaves_is_no_user_of_the_names() {
+    let w = World::new("finder", &[Part::Names, Part::Files]);
+    let dir = w.sb.home().join("names-users");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".DS_Store"), b"\0\0\0\x01Bud1\xff").unwrap();
+    let ran = w.doze(NONE, &["--yes", "uninstall"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert_eq!(w.left(), [], "{}", ran.stdout);
+    assert!(!w.sb.home().exists());
+}
+
+/// Point 3. The file that was kept of a rotated-out root is broken: the root is no longer trusted afterwards all the same, or,
+/// where the keychain cannot be asked, the authority stays and that is said.
+#[test]
+fn a_broken_file_of_a_rotated_root_does_not_leave_it_trusted_in_silence() {
+    use doze_names::ca::Ca;
+    use doze_names::trust_store::fake;
+    if !MAC {
+        return;
+    }
+    for silent in [false, true] {
+        let w = World::new("rotated", &[Part::Names, Part::Files]);
+        let dir = w.sb.home().join("ca");
+        let old = Ca::load_or_create(&dir).unwrap().fingerprint();
+        let pem = std::fs::read_to_string(dir.join("root.crt")).unwrap();
+        Ca::rotate(&dir).unwrap();
+        write(&dir.join(format!("previous/{old}.crt")), "garbage");
+        fake::install(fake::Store {
+            certs: vec![pem],
+            user: [old.clone()].into(),
+            silent,
+            ..fake::Store::default()
+        });
+        let ran = w.doze(NONE, &["--yes", "uninstall"]);
+        let store = fake::take().unwrap();
+        assert_eq!(ran.code, 0, "{silent}: {}", ran.stderr);
+        assert_eq!(store.trusted(&old), silent, "{silent}: {}", ran.stdout);
+        assert_eq!(store.held().contains(&old), silent, "{silent}");
+        assert_eq!(dir.is_dir(), silent, "{silent}");
+        let said = ran.stdout.contains("still trusts it cannot be told");
+        assert_eq!(said, silent, "{silent}: {}", ran.stdout);
+    }
+}
+
+/// Point 7. A linked /var/lib/doze-containers goes as a link: where the data is then is said, by doze's uninstall and by the
+/// engine's own.
+#[test]
+fn the_engines_data_behind_a_link_stays_and_is_said() {
+    if MAC {
+        return;
+    }
+    for args in [
+        &["--yes", "uninstall", "--delete-data"][..],
+        &["containers", "uninstall", "--delete-data", "-y", "--force"],
+    ] {
+        for dry in [true, false] {
+            let w = World::new("big", &[Part::Engine, Part::Files]);
+            let at = w.at("system/var/lib/doze-containers");
+            write(&w.at("big/layer"), "image");
+            link(&at, &w.at("big"));
+            let ran = w.doze(NONE, &[args, &["--dry-run"][..usize::from(dry)]].concat());
+            assert_eq!(ran.code, 0, "{args:?}: {}", ran.stderr);
+            assert!(w.at("big/layer").is_file(), "{args:?}");
+            assert_eq!(is_there(&at), dry, "{args:?}");
+            let big = std::fs::canonicalize(w.at("big")).unwrap();
+            let said = ran.stdout.contains(&big.display().to_string());
+            assert!(said, "{args:?} {dry}: {}", ran.stdout);
+        }
+    }
+}
+
+/// Point 7. Data that cannot be looked into is not said to be deleted.
+#[test]
+fn data_that_did_not_go_is_not_said_to_be_deleted() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = World::new("unread", &[Part::Files, Part::Data]);
+    let at = w.sb.home().join("projects");
+    let mode = |mode| std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode));
+    mode(0o000).unwrap();
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    mode(0o700).unwrap();
+    assert_eq!(ran.code, 10, "{}", ran.stderr);
+    assert!(!ran.stderr.contains("is deleted"), "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains(&at.display().to_string()),
+        "{}",
+        ran.stderr
+    );
+    assert!(at.join("shop-1/clusters/db/base").is_file());
+}
+
+/// Point 7. Docker's configuration does not read, so whether docker uses the context cannot be told: it stays, and that is
+/// what is said.
+#[test]
+fn a_docker_configuration_that_does_not_read_is_not_docker_using_the_context() {
+    let w = World::new("config", &[Part::Context, Part::Files]);
+    write(&w.at("me/.docker/config.json"), "{ garbage");
+    let ran = w.doze(NONE, &["--yes", "uninstall"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(w.has(Part::Context), "{}", ran.stdout);
+    assert!(ran.stdout.contains("cannot be told"), "{}", ran.stdout);
+    for wrong in ["docker uses it now", "docker uses the doze context now"] {
+        assert!(!ran.stdout.contains(wrong), "{}", ran.stdout);
     }
 }
 

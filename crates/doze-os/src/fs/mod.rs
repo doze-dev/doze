@@ -8,8 +8,13 @@ use std::path::Path;
 mod shown;
 mod watch;
 mod watch_many;
+mod whose;
 pub use shown::{shown, shown_text};
 pub use watch::Watch;
+pub use whose::{Sorted, Whose, remove, sort};
+
+/// What macOS's Finder leaves in every folder it shows: nobody's file.
+pub const FINDER: &str = ".DS_Store";
 pub use watch_many::Watches;
 
 #[cfg(unix)]

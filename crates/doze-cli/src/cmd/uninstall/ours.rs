@@ -1,9 +1,8 @@
 //! Whether a folder that somebody named as the doze home (`DOZE_HOME`) is one, told by what doze writes and never by a
-//! name alone: `projects`, `reports` or `bin` are everyday names. Something in it must show that doze made it, and nothing
-//! in it may be of another's making. Otherwise all of it stays.
+//! name alone: `projects`, `reports` or `bin` are everyday names. Something in it must show that doze made it. Otherwise
+//! all of it stays. What of it is doze's then is `layout.rs`'s to say, as for the person's own.
 
 use super::files::names_in;
-use super::layout;
 use doze_names::ca_roots::Roots;
 use std::path::Path;
 
@@ -12,16 +11,15 @@ pub(super) const REGISTRY: &str = "names.json";
 /// Before the name of a project's folder that is being removed.
 pub(super) const GOING: &str = ".going-";
 
-/// Why the files in `home` stay; `None` when they are doze's to remove. `shown` is whether it was seen before in this run
-/// that doze made it: the steps before the files take some of the marks away.
+/// Why all of `home` stays; `None` when what is doze's in it is doze's to remove. `shown` is whether that doze made it is
+/// known: it is the person's own, or was seen before in this run, for the steps before the files take some marks away.
 pub(crate) fn doubt(home: &Path, shown: bool) -> Option<String> {
-    let all = names_in(home);
-    let odd = all.iter().find(|at| !layout::fits(at));
-    if let Some(at) = odd {
-        let name = at.file_name().unwrap_or_default().to_string_lossy();
-        return Some(format!("{name} in it is not doze's"));
+    if let Err(e) = std::fs::read_dir(home)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Some(format!("it cannot be looked into: {e}"));
     }
-    if !shown && !all.is_empty() && !marked(home) {
+    if !shown && !names_in(home).is_empty() && !marked(home) {
         return Some("nothing in it shows that doze made it".to_owned());
     }
     None

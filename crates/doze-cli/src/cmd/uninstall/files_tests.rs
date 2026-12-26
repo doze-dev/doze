@@ -18,6 +18,17 @@ impl Home {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, "0123456789").unwrap();
     }
+    fn empty(&self, at: &str) {
+        let at = self.0.join(at);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "").unwrap();
+    }
+    /// A project of doze's, by its record.
+    fn project(&self, name: &str) {
+        self.file(&["projects", name, "clusters", "db", "data"]);
+        let record = self.0.join("projects").join(name).join("project.json");
+        std::fs::write(record, r#"{"schema": 1, "config": "/w/shop/doze.hcl"}"#).unwrap();
+    }
     fn names(&self, all: &[PathBuf]) -> Vec<String> {
         let name = |p: &PathBuf| {
             let rest = p.strip_prefix(&self.0).unwrap();
@@ -36,16 +47,21 @@ impl Drop for Home {
 
 fn full(tag: &str) -> Home {
     let h = Home::new(tag);
-    h.file(&["projects", "shop-1", "clusters", "db", "data"]);
-    h.file(&["shared", "doze.hcl"]);
-    h.file(&["containers", "data", "disk.img"]);
-    h.file(&["containers", "engine", "state.json"]);
-    h.file(&["containers", "default-socket.json"]);
-    h.file(&["ca", "root.crt"]);
-    h.file(&["names.json"]);
-    h.file(&["modules", "kafka", "doze-kafka"]);
-    h.file(&["update.json"]);
+    h.project("shop-1");
+    h.file(&["containers", "data", "FORMAT"]);
     h.file(&["my-notes.txt"]);
+    // Empty ones are told by their names.
+    for own in [
+        "shared/names-off",
+        "containers/engine/state.json",
+        "containers/default-socket.json",
+        "ca/.lock",
+        "names.json",
+        "modules/doze/kafka/0.2.1-aarch64-apple-darwin.lock",
+        "update.json",
+    ] {
+        h.empty(own);
+    }
     h
 }
 
@@ -123,9 +139,11 @@ fn what_is_still_needed_stays_and_data_is_never_doze_s_own_file() {
 fn only_the_projects_a_yes_was_given_for_go_and_none_that_runs() {
     let h = Home::new("projects");
     for p in ["gone-1", "late-1", "runs-1"] {
-        h.file(&["projects", p, "clusters", "db", "data"]);
+        h.project(p);
     }
     h.file(&["projects", "runs-1", "run", "doze.daemon.lock"]);
+    // What is no project's stays without a word: the list has it by its name.
+    h.file(&["projects", "novel", "draft"]);
     let at = h.0.join("projects");
     let lock = std::fs::File::options()
         .write(true)
@@ -137,25 +155,34 @@ fn only_the_projects_a_yes_was_given_for_go_and_none_that_runs() {
     assert!(r.left.is_empty() && !r.all(), "{r:?}");
     assert_eq!(h.names(&r.new), ["projects/late-1"]);
     assert_eq!(h.names(&r.in_use), ["projects/runs-1"]);
-    assert_eq!(names_in(&at), [at.join("late-1"), at.join("runs-1")]);
+    let left = [at.join("late-1"), at.join("novel"), at.join("runs-1")];
+    assert_eq!(names_in(&at), left);
     for p in ["late-1", "runs-1"] {
         assert!(at.join(p).join("clusters/db/data").is_file(), "{p}");
     }
     drop(lock);
-    assert!(remove_projects(&at, &names_in(&at)).all());
+    let f = Files::look(&h.0, Keep::default());
+    assert_eq!(f.unknown, [at.join("novel")]);
+    assert!(remove_projects(&at, &f.each_project).all());
+    assert_eq!(names_in(&at), [at.join("novel")]);
+    assert!(remove(&f.unknown).is_empty());
+    assert!(remove_projects(&at, &[]).all());
     assert!(!at.exists());
 }
 
 #[test]
 fn without_data_everything_is_doze_s_own() {
     let h = Home::new("bare");
-    h.file(&["shared", "names-off"]);
-    h.file(&["containers", "engine", "state.json"]);
+    h.empty("shared/names-off");
+    h.empty("containers/engine/state.json");
     std::fs::create_dir_all(h.0.join("projects")).unwrap();
     let f = Files::look(&h.0, Keep::default());
     assert!(f.no_data(), "{f:?}");
-    assert_eq!(h.names(&f.made), ["containers", "projects", "shared"]);
-    assert!(remove(&f.made).is_empty());
+    assert_eq!(
+        h.names(&f.made),
+        ["containers/engine", "projects", "shared"]
+    );
+    assert!(remove_made(&h.0, &f.made).is_empty());
     remove_empty(&h.0);
     assert!(!h.0.exists());
     assert_eq!(Files::look(&h.0, Keep::default()), Files::default());
@@ -179,7 +206,7 @@ fn a_link_is_not_followed() {
     other.file(&["precious"]);
     std::os::unix::fs::symlink(&other.0, h.0.join("modules")).unwrap();
     let f = Files::look(&h.0, Keep::default());
-    assert!(remove(&f.made).is_empty());
+    assert!(remove_made(&h.0, &f.made).is_empty());
     assert!(!h.0.join("modules").exists());
     assert!(other.0.join("precious").is_file());
 }

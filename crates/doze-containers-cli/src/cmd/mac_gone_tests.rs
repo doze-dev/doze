@@ -146,6 +146,58 @@ fn uninstall_twice_keeps_the_first_day_and_install_twice_is_one_install() {
     assert_eq!(mac.calls().len(), 1, "one bootstrap for the two installs");
 }
 
+/// The record of who installed the engine does not read: that is not "nobody". The engine goes only for `--force`, said
+/// each time, and its data stays whatever is asked.
+#[test]
+fn a_record_that_does_not_read_is_not_nobody() {
+    for (args, code) in [
+        (&["uninstall"][..], 9),
+        (&["-y", "uninstall"], 9),
+        (&["uninstall", "--delete-data", "--force"], 1),
+        (&["-y", "uninstall", "--delete-data", "--force"], 1),
+        (&["uninstall", "--force"], 0),
+        (&["-y", "uninstall", "--force"], 0),
+    ] {
+        let mac = at(Place::Installed);
+        std::fs::write(note::record(&mac.home), "garbage").unwrap();
+        let (got, out, err) = mac.dzc(args);
+        assert_eq!(got, code, "{args:?}: {out}{err}");
+        assert!(err.contains("cannot be told"), "{args:?}: {out}{err}");
+        assert_eq!(mac.copies().is_empty(), code == 0, "{args:?}");
+    }
+}
+
+/// What somebody put beside the engine's files stays with every removal, and is said.
+#[test]
+fn a_file_of_somebody_elses_beside_the_engine_stays() {
+    let mac = at(Place::Installed);
+    let containers = mac.home.join("containers");
+    let copy = containers.join("engine").join(mac.copies().remove(0));
+    let theirs = [
+        containers.join("engine/notes.txt"),
+        copy.join("letter.txt"),
+        containers.join("logs/mine.txt"),
+    ];
+    for at in &theirs {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "mine").unwrap();
+    }
+    std::fs::write(containers.join("logs/engine.log"), "").unwrap();
+    let (code, out, err) = mac.dzc(&["-y", "uninstall", "--delete-data", "--force"]);
+    assert_eq!(code, 0, "{out}{err}");
+    for at in &theirs {
+        assert!(
+            at.is_file() && out.contains(&at.display().to_string()),
+            "{out}"
+        );
+    }
+    assert!(!copy.join("manifest.json").exists());
+    assert!(!containers.join("logs/engine.log").exists());
+    // A folder with nothing of the engine's in it is no engine.
+    let (code, _, err) = mac.dzc(&["uninstall"]);
+    assert!(code == 1 && err.contains("already uninstalled"), "{err}");
+}
+
 #[test]
 fn the_record_keeps_only_the_note_and_doctor_reads_it_as_no_job() {
     let mac = at(Place::Uninstalled);

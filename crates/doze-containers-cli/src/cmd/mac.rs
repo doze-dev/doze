@@ -19,6 +19,7 @@ use doze_containers_client::control::Op;
 use doze_containers_client::launchd::{Job, agent_file, domain};
 use doze_containers_client::{ErrorCode, dirs};
 use doze_containers_view::activation::{self as words, Kept};
+use doze_containers_view::install as leaving;
 use doze_containers_view::problem::codes;
 use doze_containers_view::{Line, Problem};
 use serde_json::json;
@@ -555,26 +556,34 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         });
     }
     let place = place::of(x.io);
-    let data = place.data.display().to_string();
     let (awake, mut kept) = if here.loaded() {
         linux::engine_now(x)
     } else {
         (Vec::new(), Default::default())
     };
-    kept.data.clone_from(&data);
+    kept.data = place.data.display().to_string();
+    kept.leads = linux::leads(&place.data);
+    // A record that does not read is not "nobody".
+    let untold = here.untold();
+    let shared = untold.as_deref().map(leaving::users_untold);
+    let shared = shared.unwrap_or_default();
+    if let Some(why) = untold.filter(|_| a.delete_data) {
+        return Err(leaving::data_untold(&why, x.inv));
+    }
     let fields = |did: &str| {
         json!({"deleteData": a.delete_data, "stops": awake, "did": did, "dryRun": a.dry_run,
         "steps": steps.iter().map(ToString::to_string).collect::<Vec<_>>()})
     };
     if a.dry_run {
         #[cfg_attr(not(target_os = "macos"), allow(unused_mut))] // WHY: names are a Mac's
-        let mut lines = doze_containers_view::install::uninstall_preview(
+        let mut lines = shared;
+        lines.extend(leaving::uninstall_preview(
             awake.len(),
             &kept,
             a.delete_data,
             doze_containers_view::Os::Mac,
             x.inv,
-        );
+        ));
         // Above "nothing removed", the preview's last line.
         #[cfg(target_os = "macos")]
         if let Some(line) = names.would(x) {
@@ -585,14 +594,12 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
             crate::out::object(fields("uninstall")),
         ));
     }
-    linux::agreed(x, a, (&awake, &[]), &data)?;
-    here.take_off(x)?;
+    linux::agreed(x, a, (&awake, &shared), &kept)?;
+    let mut theirs = here.take_off(x)?;
     if a.delete_data {
-        for dir in [&place.data, &x.io.home.join("containers").join("logs")] {
-            let _ = std::fs::remove_dir_all(dir);
-        }
+        theirs.extend(delete_data(x, &place.data)?);
     }
-    let said = removed(x, &data, a.delete_data, state);
+    let said = removed(x, &kept, a.delete_data, state) + &stays(&theirs);
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))] // WHY: names are a Mac's
     let mut lines = vec![Line::new().good("✓").text(format!("  {said}"))];
     #[cfg(target_os = "macos")]
@@ -601,6 +608,35 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         lines,
         crate::out::object(fields("removed")),
     ))
+}
+
+/// Names what somebody else put beside the engine's files.
+fn stays(theirs: &[PathBuf]) -> String {
+    let theirs: Vec<String> = theirs.iter().map(|p| p.display().to_string()).collect();
+    if theirs.is_empty() {
+        return String::new();
+    }
+    format!("; {} stays: doze did not write it", theirs.join(", "))
+}
+
+/// Deletes the engine's data, and its own log. Given back: what somebody else put beside the log, which stays.
+fn delete_data(x: &Run<'_, '_>, data: &Path) -> Result<Vec<PathBuf>, Problem> {
+    let failed = |at: &Path, e: &std::io::Error| {
+        machine(&format!(
+            "the engine is gone, its data is not: {}: {e}",
+            at.display()
+        ))
+    };
+    match std::fs::remove_dir_all(data) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(data, &e)),
+        _ => {}
+    }
+    let logs = x.io.home.join("containers").join("logs");
+    let went = doze_os::fs::remove(&logs, &|at| crate::leaving::whose_log(&logs, at));
+    match went.left.first() {
+        Some((at, e)) => Err(failed(at, e)),
+        None => Ok(went.theirs),
+    }
 }
 
 /// What of the engine is on this Mac, and the steps that take it off.
@@ -654,20 +690,24 @@ impl Installed {
     }
 
     /// The engine off this Mac: its containers stopped, its job, files and copies gone, and the note left that it went on
-    /// purpose. Its data stays.
-    pub(super) fn take_off(&self, x: &Run<'_, '_>) -> Result<(), Problem> {
+    /// purpose. Its data stays, and so does what somebody else put beside its copies, which is given back.
+    pub(super) fn take_off(&self, x: &Run<'_, '_>) -> Result<Vec<PathBuf>, Problem> {
         if self.now.loaded {
             stop_all(x);
         }
         apply(x, &self.steps)?;
-        let _ = std::fs::remove_dir_all(&self.m.engines);
-        leave_note(x, &self.m.engines)
+        let went = doze_os::fs::remove(&self.m.engines, &|at| set::whose(&self.m.engines, at));
+        leave_note(x, &self.m.engines)?;
+        if let Some((at, e)) = went.left.first() {
+            return Err(machine(&format!("{}: {e}", at.display())));
+        }
+        Ok(went.theirs)
     }
 }
 
 /// What `uninstall` says when it is done, with the machine's Docker socket when that still points here.
-fn removed(x: &Run<'_, '_>, data: &str, deleted: bool, state: &State) -> String {
-    let mut said = words::removed(data, deleted, &others(state, x), x.inv);
+fn removed(x: &Run<'_, '_>, kept: &leaving::Kept, deleted: bool, state: &State) -> String {
+    let mut said = words::removed(kept, deleted, &others(state, x), x.inv);
     if super::default::record_path(&x.io.home).exists() {
         said.push_str(&format!(
             "; /var/run/docker.sock still points at it: {}",
@@ -708,9 +748,14 @@ fn others(state: &State, x: &Run<'_, '_>) -> Vec<String> {
         .collect()
 }
 
-/// Whether any engine copy (a folder) is under `engines`: the install record and its lock alone are none.
+/// Whether any engine copy (a folder) is under `engines`: the install record and its lock alone are none, and so is a folder
+/// with nothing of doze's in it.
 fn has_copies(engines: &Path) -> bool {
-    std::fs::read_dir(engines).is_ok_and(|d| d.flatten().any(|e| e.path().is_dir()))
+    let is_copy = |at: &Path| {
+        let of = doze_os::fs::sort(at, &|at| set::whose(engines, at));
+        at.is_dir() && !of.doze.is_empty()
+    };
+    std::fs::read_dir(engines).is_ok_and(|d| d.flatten().any(|e| is_copy(&e.path())))
 }
 
 /// A day, as the note says it (`2026-12-11`).

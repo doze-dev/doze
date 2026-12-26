@@ -86,7 +86,7 @@ pub(crate) struct Found {
     pub(crate) login: Option<PathBuf>,
     pub(crate) programs: Vec<Program>,
     pub(crate) files: Files,
-    /// Why nothing is deleted from a home that is not the person's own: it is not shown to be doze's, or not doze's alone.
+    /// Why nothing is deleted from the home: it cannot be looked into, or is not the person's own nor shown to be doze's.
     pub(crate) doubt: Option<String>,
     /// The folder of a certificate authority whose root cannot be told.
     pub(crate) untold: Option<PathBuf>,
@@ -111,9 +111,7 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
     let m = machine::machine(ctx);
     let own = own_home(ctx);
     let mixed = holds_the_person(ctx);
-    let doubt = (!own && !mixed)
-        .then(|| ours::doubt(&ctx.home, false))
-        .flatten();
+    let doubt = (!mixed).then(|| ours::doubt(&ctx.home, own)).flatten();
     // On Linux the engine is the machine's, not a home's. A Mac's has its programs in the home.
     let engine = if own || cfg!(target_os = "macos") && doubt.is_none() {
         containers::leaving(ctx, delete_data)
@@ -141,7 +139,7 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
     };
     let homes = homes(ctx);
     let mut stacks = stacks(&ctx.home);
-    let (more, unplaced) = daemons::look(ctx, own, &homes, &stacks);
+    let (more, unplaced) = daemons::look(ctx, own, &homes, (&stacks, doubt.is_none() && !mixed));
     stacks.extend(more);
     stacks.sort_by(|a, b| (a.shared, &a.name).cmp(&(b.shared, &b.name)));
     Found {
@@ -186,10 +184,7 @@ impl Found {
     /// The files that may go now: what a part that is still here needs is left out, so another run can finish it. Whether
     /// they are doze's at all was seen when the yes was given (`agreed`): the steps before took marks of it away.
     pub(crate) fn files_now(&self, home: &Path, agreed: &Files) -> Files {
-        if self.mixed
-            || *agreed == Files::default()
-            || !self.own && ours::doubt(home, true).is_some()
-        {
+        if self.mixed || *agreed == Files::default() || ours::doubt(home, true).is_some() {
             return Files::default();
         }
         let engine = has_engine_files(&self.engine);

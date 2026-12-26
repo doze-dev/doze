@@ -405,14 +405,20 @@ pub fn cleanup_after(home: &Path, why: &str) -> Option<String> {
     let dir = ca_dir(home);
     match roots.untold {
         Some(untold) => Some(untold_words(&untold)),
-        None if doze_made => crate::ca_history::remove_keeping_history(&dir, why)
-            .err()
-            .map(|e| {
-                format!(
-                    "{} is still there, its private key with it ({e}): delete the folder",
-                    doze_os::fs::shown(&dir)
-                )
-            }),
+        None if doze_made => match crate::ca_history::remove_keeping_history(&dir, why) {
+            Err(e) => Some(format!(
+                "{} is still there, its private key with it ({e}): delete the folder",
+                doze_os::fs::shown(&dir)
+            )),
+            Ok(theirs) if theirs.is_empty() => None,
+            Ok(theirs) => {
+                let theirs: Vec<String> = theirs.iter().map(|p| doze_os::fs::shown(p)).collect();
+                Some(format!(
+                    "{} stays: doze did not write it",
+                    theirs.join(", ")
+                ))
+            }
+        },
         None => None,
     }
 }

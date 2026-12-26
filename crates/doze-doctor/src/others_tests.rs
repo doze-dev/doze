@@ -112,6 +112,20 @@ fn serving() -> Vec<Row> {
     };
     vec![
         (
+            "what the Finder leaves among the records",
+            Box::new(|r| {
+                let at = r.join("home/names-users/.DS_Store");
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, b"\0Bud1\xff").unwrap();
+            }),
+            None,
+        ),
+        (
+            "a registry that does not read",
+            Box::new(|r| write(&r.join("home/names.json"), "garbage")),
+            Some("a program that cannot be told ("),
+        ),
+        (
             "a project's domain",
             Box::new(|r| {
                 let project = r.join("shop").display().to_string();

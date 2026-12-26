@@ -175,8 +175,12 @@ fn stacks(home: &Path) -> Option<usize> {
     (n > 0).then_some(n)
 }
 
-/// The other programs holding a name now, each once.
+/// The other programs holding a name now, each once. A registry that does not say is not one that nobody is in.
 fn holders(home: &Path) -> Vec<String> {
+    if let Some(why) = doze_names::unread(home) {
+        let at = crate::shown(&home.join("names.json"));
+        return vec![format!("a program that cannot be told ({at}: {why})")];
+    }
     let live = Registry::open(home, "dzc").peek();
     let mut out: Vec<String> = live
         .entries()

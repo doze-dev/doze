@@ -58,6 +58,9 @@ pub(crate) const PARTS: [Part; 10] = [
 /// A module as doze unpacks it.
 pub(crate) const MODULE: &str = "modules/doze/kafka/0.2.10-aarch64-apple-darwin";
 
+/// Doze's record of a project.
+pub(crate) const RECORD: &str = r#"{"schema": 1, "config": "/w/shop/doze.hcl"}"#;
+
 pub(crate) struct World {
     pub(crate) sb: Sandbox,
     pub(crate) host: FakeHost,
@@ -162,7 +165,7 @@ impl World {
                 ("getent", Some("group")) => Some((0, "doze-containers:x:990:\n".into())),
                 ("getent", Some("passwd")) => Some((0, "root:x:0:0::/root:/bin/sh\n".into())),
                 ("dpkg-query", Some("-W")) if system.join("package").is_file() => {
-                    Some((0, "0.1.11".into()))
+                    Some((0, "installed 0.1.11".into()))
                 }
                 _ => None,
             }
@@ -227,7 +230,10 @@ impl World {
                 write(&at, "");
             }
             Part::Files => write(&home.join(MODULE).join("bin/doze-kafka"), "x"),
-            Part::Data => write(&home.join("projects/shop-1/clusters/db/base"), "precious"),
+            Part::Data => {
+                write(&home.join("projects/shop-1/project.json"), RECORD);
+                write(&home.join("projects/shop-1/clusters/db/base"), "precious");
+            }
             Part::App => {
                 write(
                     &self.at("Applications/Doze.app/Contents/MacOS/doze-app"),

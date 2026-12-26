@@ -254,40 +254,52 @@ pub(crate) fn group_script(user: &str) -> String {
 }
 
 /// Root's script for `uninstall`: the package removed by its manager, a script install by its own uninstaller.
-/// `delete_data`: images, volumes and the group go too (refused while something is mounted under the data).
+/// `delete_data`: images, volumes and the group go too. Nothing at all goes while something is mounted there or that cannot
+/// be told: `rm` would go into the mount. The uninstaller and the package are never asked to delete the data, for neither
+/// looks as closely; the package is purged only once the data is gone.
 pub(crate) fn uninstall_script(present: &Present, delete_data: bool, at: &At) -> String {
     let (prefix, data) = (at.prefix.as_str(), at.data.as_str());
     let mut s = String::from("set -e\n");
+    if delete_data {
+        s.push_str(&nothing_mounted(data, &at.mounts));
+        s.push_str("nothing_mounted 'nothing is removed'\n");
+    }
     if present.script.is_some() {
-        let purge = if delete_data { " --purge" } else { "" };
-        s.push_str(&format!("{}/uninstall.sh{purge}\n", quote(&lib(prefix))));
+        s.push_str(&format!("{}/uninstall.sh\n", quote(&lib(prefix))));
     }
     match present.package.as_ref().map(|(pm, _)| *pm) {
-        Some(Pm::Deb) => {
-            let verb = if delete_data { "purge" } else { "remove" };
-            s.push_str(&format!("apt-get {verb} -y {PACKAGE}\n"));
-        }
+        Some(Pm::Deb) => s.push_str(&format!("apt-get remove -y {PACKAGE}\n")),
         Some(Pm::Rpm) => s.push_str(&format!("dnf remove -y {PACKAGE}\n")),
         None => {}
     }
     if delete_data {
         s.push_str(&format!(
-            "found=0; grep -qF -- {} {} || found=$?\n\
-             if [ $found = 0 ]; then {}; exit 3; fi\n\
-             if [ $found != 1 ]; then {}; exit 3; fi\n\
-             rm -rf -- {}\ngroupdel {GROUP} 2>/dev/null || true\n",
-            quote(&format!(" {data}/")),
-            quote(&at.mounts),
-            say(&format!(
-                "something is still mounted under {data}; it stays"
-            )),
-            say(&format!(
-                "whether something is mounted under {data} cannot be told; it stays"
-            )),
+            "nothing_mounted 'it stays'\nrm -rf -- {}\ngroupdel {GROUP} 2>/dev/null || true\n",
             quote(data),
+        ));
+        // One that was removed earlier is still in dpkg's list too.
+        s.push_str(&format!(
+            "status=$(dpkg-query -W -f '${{db:Status-Status}}' {PACKAGE} 2>/dev/null) || status=\n\
+             if [ \"$status\" = config-files ]; then apt-get purge -y {PACKAGE}; fi\n"
         ));
     }
     s
+}
+
+/// The shell function that ends the script when a disk is mounted at `data` or under it, or when the list of `mounts` does
+/// not say; its argument is what comes of that. The list has the place itself, wherever a link above it leads. A `data`
+/// that is a link goes as a link, whatever is mounted where it leads.
+fn nothing_mounted(data: &str, mounts: &str) -> String {
+    let (data, mounts) = (quote(data), quote(mounts));
+    format!(
+        "nothing_mounted () {{\n\
+         up=$(cd -P -- \"$(dirname -- {data})\" && pwd) || up=$(dirname -- {data})\n\
+         at=$up/$(basename -- {data})\n\
+         found=0; grep -qF -e \" $at/\" -e \" $at \" -- {mounts} || found=$?\n\
+         if [ $found = 0 ]; then printf '%s\\n' \"something is mounted at $at or under it: $1\" >&2; exit 3; fi\n\
+         if [ $found != 1 ]; then printf '%s\\n' \"whether something is mounted under $at cannot be told: $1\" >&2; exit 3; fi\n\
+         }}\n"
+    )
 }
 
 /// Where the engine is, its data, and the machine's list of mounts ([`PREFIX`], [`DATA`], `/proc/mounts`, or all three

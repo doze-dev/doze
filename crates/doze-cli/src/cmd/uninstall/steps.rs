@@ -8,6 +8,7 @@ use doze_containers_cli::leaving as engine;
 use doze_names::setup::{shell_quote as quote, trust::untold_words};
 use doze_os::fs::shown;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// One step, in the order they are done.
@@ -56,6 +57,11 @@ pub(crate) struct Steps {
 }
 
 impl Steps {
+    /// Something that is not doze's and came while the steps were done.
+    pub(super) fn came(&mut self, at: &Path) {
+        self.stay(UNKNOWN, format!("{} ({})", shown(at), taken(at)), true);
+    }
+
     pub(crate) fn has(&self, step: Step) -> bool {
         self.goes.iter().any(|g| g.step == step)
     }
@@ -262,7 +268,15 @@ fn context(f: &Found, s: &mut Steps) {
     // One that docker uses would leave it pointing at nothing: it stays until docker uses another.
     let away = "docker context use default && docker context rm doze";
     let used = f.engine.context_in_use;
-    if f.engine.context.is_some() {
+    if let Some(config) = f.engine.context_untold.as_ref() {
+        let why = format!(
+            "named doze; whether docker uses it cannot be told, as {} cannot be read",
+            shown(config)
+        );
+        s.stay("a Docker context", why, false);
+        s.by_hand
+            .push(format!("{away}   (once {} is put right)", shown(config)));
+    } else if f.engine.context.is_some() {
         if used {
             s.stay(
                 "the Docker context",
@@ -339,8 +353,26 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     let mut all: Vec<(&str, &PathBuf)> = Vec::new();
     all.extend(f.files.projects.iter().map(|at| (PROJECTS, at)));
     all.extend(f.files.engine.iter().map(|at| (IMAGES, at)));
-    let unknown = f.files.unknown.iter();
-    all.extend(unknown.map(|at| ("a file doze does not know", at)));
+    let (few, many) = unknown(f, home);
+    for (at, n) in many {
+        let (what, detail) = (
+            format!("{n} files doze does not know"),
+            format!("in {}", shown(&at)),
+        );
+        if delete_data && f.own {
+            s.add(Step::Data, what, detail);
+        } else {
+            s.stay(what, detail, f.own);
+        }
+    }
+    // Of a folder somebody named as doze's home, what is not doze's is never doze's to delete.
+    if f.own {
+        all.extend(few.into_iter().map(|at| (UNKNOWN, at)));
+    } else {
+        for at in few {
+            s.stay(UNKNOWN, format!("{} ({})", shown(at), taken(at)), false);
+        }
+    }
     for (what, at) in all {
         let leads = elsewhere.iter().find(|(link, _)| link == at);
         match (leads, delete_data) {
@@ -374,6 +406,25 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     }
 }
 
+/// What is not shown to be doze's: each by its name, and an entry of the home with many of them in it by how many.
+fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, usize)>) {
+    let mut by_entry: BTreeMap<PathBuf, Vec<&PathBuf>> = BTreeMap::new();
+    for at in &f.files.unknown {
+        let entry = at.strip_prefix(home).ok().and_then(|rel| rel.iter().next());
+        let entry = entry.map_or_else(|| at.clone(), |entry| home.join(entry));
+        by_entry.entry(entry).or_default().push(at);
+    }
+    let (mut few, mut many) = (Vec::new(), Vec::new());
+    for (entry, all) in by_entry {
+        if all.len() > MOST_FILES {
+            many.push((entry, all.len()));
+        } else {
+            few.extend(all);
+        }
+    }
+    (few, many)
+}
+
 /// Whether the engine's data outside the home is root's to delete now: asked for, on Linux, and nobody else's.
 pub(crate) fn engine_data_goes(f: &Found, delete_data: bool) -> bool {
     let stuck = f.engine.engine.as_ref().is_some_and(|e| e.stuck.is_some());
@@ -402,8 +453,19 @@ fn engine_data(f: &Found, at: &Path, delete_data: bool, s: &mut Steps) {
     // The engine keeps it as root.
     let size = size.map_or_else(|| ROOTS.to_owned(), |s| format!("{s}; {ROOTS}"));
     let detail = format!("{} ({size})", shown(at));
+    // Root's script deletes the link, and never what it leads to.
+    let to = files::is_link(at)
+        .then(|| std::fs::canonicalize(at).ok())
+        .flatten();
     if engine_data_goes(f, delete_data) {
-        s.add(Step::Data, IMAGES, detail);
+        if let Some(to) = to {
+            let what = format!("{}; what it leads to stays", shown(at));
+            s.add(Step::Data, format!("the link to {IMAGES}"), what);
+            let there = format!("{} ({size}; {} led there)", shown(&to), shown(at));
+            s.stay(IMAGES, there, false);
+        } else {
+            s.add(Step::Data, IMAGES, detail);
+        }
     } else {
         s.stay(IMAGES, detail, true);
     }
@@ -441,9 +503,13 @@ fn kept(f: &Found, home: &Path, s: &mut Steps) {
     }
 }
 
+/// How many files doze does not know are said one by one in an entry of the home.
+const MOST_FILES: usize = 20;
 /// How many links that lead out of the home are said one by one.
 const MOST_LINKS: usize = 5;
 const PROJECTS: &str = "your projects' data";
+/// What is not shown to be doze's.
+pub(super) const UNKNOWN: &str = "a file doze does not know";
 /// Said when the home is a `DOZE_HOME` of its own.
 const OWN: &str = "they go with your own ~/.doze; this is another doze home";
 /// Beside the size of a folder only root may delete.

@@ -18,6 +18,7 @@ use crate::view::View;
 use doze_containers_cli::leaving as engine;
 use doze_os::fs::shown;
 use doze_os::interrupt::Interrupt;
+use std::path::PathBuf;
 use std::time::Instant;
 
 /// How the steps ended before the last.
@@ -38,13 +39,15 @@ pub(super) struct Run<'r, 'c> {
     pub(super) failed: Vec<Failed>,
     /// Something of doze's still runs: what it uses stays.
     pub(super) running: bool,
+    /// What is not doze's in the home and was not there when the yes was given: it stays, and is said.
+    pub(super) came: Vec<PathBuf>,
 }
 
 pub(crate) fn run(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     (found, agreed): (Found, Files),
-    steps: Steps,
+    mut steps: Steps,
     delete_data: bool,
 ) -> Outcome {
     let interrupt = ctx.host.watch_interrupt();
@@ -56,9 +59,13 @@ pub(crate) fn run(
         interrupt,
         failed: Vec::new(),
         running: false,
+        came: Vec::new(),
     };
     let stopped = r.all(found, &steps).err();
     let failed = std::mem::take(&mut r.failed);
+    for at in std::mem::take(&mut r.came) {
+        steps.came(&at);
+    }
     let report = Report::done(steps, failed, stopped.is_none(), ctx.person());
     let problem = match stopped {
         Some(Stop::Interrupted) => Some(
@@ -297,7 +304,8 @@ impl Run<'_, '_> {
             .engine
             .context
             .as_ref()
-            .filter(|_| !found.engine.context_in_use && !yours)
+            .filter(|_| !found.engine.context_in_use && found.engine.context_untold.is_none())
+            .filter(|_| !yours)
         else {
             return Ok(());
         };
