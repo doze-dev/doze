@@ -427,6 +427,61 @@ fn a_block_that_leaves_the_file_moves_no_other() {
     assert_eq!(["b", "c"].map(|n| at(&c, n)), [5001, 5003]);
 }
 
+/// The one that had the port they all ask for leaves: who used it there does not find another in its place unsaid.
+#[test]
+fn a_port_that_was_anothers_is_taken_by_nobody_unsaid() {
+    let read = |src: &str, given: &[(&str, u16)], runs, others: &[u16]| {
+        let given = given.iter().map(|(k, p)| ((*k).to_owned(), *p)).collect();
+        let look = true;
+        let ports = PortsHere { given, runs, look };
+        let c = read_beside("was", src, NOT_SET_UP, true, (ports, others.to_vec())).unwrap();
+        let of = |n: &str| c.instance(n).unwrap().port;
+        ([of("a"), of("b")], c.start_warnings.join("\n"), c)
+    };
+    let block = |n: &str, more: &str| {
+        format!("container \"{n}\" {{\n  image = \"x\"\n  port  = 5000\n{more}}}\n")
+    };
+    let two = [block("a", ""), block("b", "")].concat();
+    let given = [("5000 a", 5001), ("5000 b", 5002)];
+    for (runs, others) in [(true, &[5000, 5001, 5002][..]), (false, &[])] {
+        let (at, said, c) = read(&two, &given, runs, others);
+        assert_eq!(at, [5001, 5002], "{runs}: {said}");
+        for says in ["a stays at port 5001 here, not 5000", "host_port = 5000"] {
+            assert!(said.contains(says), "{says}: {said}");
+        }
+        // And at the next start.
+        assert_eq!(c.moved_ports.values().collect::<Vec<_>>(), [&5001, &5002]);
+    }
+    // As it was told to.
+    let fixed = [block("a", "  host_port = 5000\n"), block("b", "")].concat();
+    let (at, said, _) = read(&fixed, &given, false, &[]);
+    assert_eq!(at, [5000, 5002]);
+    let again = "a is at port 5000 here again, and no longer at 5001";
+    assert!(said.contains(again), "{said}");
+    // Another program has it by now.
+    let (at, said, _) = read(&two, &given, false, &[5001]);
+    assert_eq!(at, [5000, 5002]);
+    assert!(said.contains(again), "{said}");
+    // No port that is given to anybody.
+    for bad in [0, 22, 5000] {
+        let (at, _, _) = read(&two, &[("5000 b", bad)], false, &[]);
+        assert_eq!(at, [5000, 5001], "{bad}");
+    }
+    // A module has no host_port.
+    let module = |n: &str, more: &str| {
+        format!("module \"recorddb\" \"{n}\" {{\n  version = \"1\"\n{more}}}\n")
+    };
+    let two = [module("a", ""), module("b", "")].concat();
+    let (at, said, _) = read(&two, &[("5432 a", 5433), ("5432 b", 5434)], false, &[]);
+    assert_eq!(at, [5433, 5434]);
+    let way = "listen = \"127.0.0.1:5432\"";
+    assert!(said.contains(way), "{said}");
+    let two = [module("a", &format!("  {way}\n")), module("b", "")].concat();
+    let c = read(&two, &[("5432 b", 5434)], false, &[]).2;
+    assert_eq!(c.instance("a").unwrap().listen, "127.0.0.1:5432");
+    assert_eq!(c.instance("b").unwrap().port, 5434);
+}
+
 #[test]
 fn an_apps_domains_are_no_mistake_on_a_machine_that_cannot_serve_them() {
     let src = "app \"web\" {\n  run = \"x\"\n  port = 3000\n  domains = [\"shop.example\"]\n}\n";

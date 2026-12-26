@@ -132,6 +132,44 @@ fn an_edit_moves_no_block_and_up_says_where_each_is() {
     says(&[("b", port + 2), ("c", port + 3), ("new", port + 1)]);
 }
 
+/// What a daemon that ran gave is not known, so what is said before the next one starts is wrong: the person hears what that
+/// one did.
+#[test]
+fn what_up_says_of_a_port_is_what_the_new_daemon_did() {
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let port = free(3);
+    let file = |root: &Path, names: &[&str]| {
+        let dir = root.join("d");
+        let head = format!("stack = \"shop\"\ndata_dir = \"{}\"\n", dir.display());
+        let all = names.iter().map(|n| block(n, port));
+        std::iter::once(head).chain(all).collect::<String>()
+    };
+    let p = Project::new("did", |root| file(root, &["db"]));
+    let (code, said) = p.doze(&["up"]);
+    assert_eq!(code, Some(0), "{said}");
+    let run = RunDir::of(&p.root.join("d"));
+    std::fs::remove_file(run.path().join("ports.given")).unwrap();
+    let _other = TcpListener::bind(("127.0.0.1", port + 1)).unwrap();
+    std::fs::write(p.root.join("shop/doze.hcl"), file(&p.root, &["db", "a"])).unwrap();
+    let foreseen = p.doze(&["up", "--dry-run"]).1;
+    assert!(
+        foreseen.contains(&format!("a is at port {} here", port + 1)),
+        "this shows nothing: {foreseen}"
+    );
+    let (code, said) = p.doze(&["up"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains(&format!("a is at port {} here", port + 2)),
+        "{said}"
+    );
+    assert!(
+        !said.contains(&format!("a is at port {} here", port + 1)),
+        "{said}"
+    );
+}
+
 #[test]
 fn a_first_up_starts_everything_at_127_0_0_1_and_says_the_command() {
     let _turn = TURN
