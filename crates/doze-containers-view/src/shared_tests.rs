@@ -11,6 +11,7 @@ fn c(projects: &[&str], connections: u64) -> SharedContainer {
         asleep: false,
         trouble: String::new(),
         unwritten: Vec::new(),
+        gone: Vec::new(),
     }
 }
 
@@ -294,4 +295,17 @@ fn a_project_with_no_doze_hcl_is_let_go_of_by_a_person() {
         "postgres-18 is not deleted: market and shop use it"
     );
     assert!(p.notes.iter().any(|n| n == said));
+}
+
+/// Nobody uses it, so it can go; who used it is said first, for a project that was only moved.
+#[test]
+fn one_whose_projects_are_gone_can_go_and_says_who_they_were() {
+    let mut one = c(&[], 0);
+    one.gone = vec!["shop used it, from /code/shop, which is gone".into()];
+    assert_eq!(in_use(&one), None);
+    let (said, question) = SharedAct::Delete.asks(&one).unwrap();
+    let said: Vec<String> = said.iter().map(Line::plain).collect();
+    assert_eq!(said.last().unwrap(), &one.gone[0]);
+    assert!(said[0].ends_with("; no project uses it"));
+    assert_eq!(question, "Delete postgres-18?");
 }

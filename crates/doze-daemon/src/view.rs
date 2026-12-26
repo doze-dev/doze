@@ -259,6 +259,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .into_owned(),
         last_error: i.last_error.clone(),
         used_by: shares.map(|s| s.used_by(&i.name)).unwrap_or_default(),
+        once_used_by: shares.map(|s| s.once_used(&i.name)).unwrap_or_default(),
         data: shares.map(|s| s.data(&i.name)).unwrap_or_default(),
         waits_for: shares.map(|s| s.waits_for(&i.name)).unwrap_or_default(),
         held_by: around.held.of(&i.last_error),

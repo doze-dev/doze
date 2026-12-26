@@ -182,6 +182,9 @@ pub struct InstanceView {
     /// Rust daemon, additive: for a shared container, the projects that use it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_by: Vec<super::share::ShareProject>,
+    /// Rust daemon, additive: for a shared container, the projects that used it and whose folder is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub once_used_by: Vec<super::share::ShareProject>,
     /// Rust daemon, additive: for a shared container, which data is in it: another word whenever it starts empty, sent
     /// before anything can connect to it. Empty until it was first made.
     #[serde(default, skip_serializing_if = "String::is_empty")]

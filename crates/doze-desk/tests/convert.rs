@@ -93,6 +93,7 @@ fn wire_instance() -> wire::InstanceView {
         connect: None,
         data_dir: "/data/api".into(),
         used_by: Vec::new(),
+        once_used_by: Vec::new(),
         data: String::new(),
         unserved: false,
         kept_asleep_by: "doze backup, pid 7".into(),

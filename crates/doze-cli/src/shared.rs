@@ -251,6 +251,7 @@ fn container(v: &InstanceView) -> SharedContainer {
         name: v.name.clone(),
         projects: projects(&v.used_by),
         unwritten: v.used_by.iter().filter_map(unwritten).collect(),
+        gone: v.once_used_by.iter().map(gone).collect(),
         connections: u64::try_from(v.conns).unwrap_or(0),
         asleep: doze_control::words::look(v) == doze_display::Look::Asleep,
         trouble: if crate::cmd::status::awake(&v.state) {
@@ -266,6 +267,11 @@ fn unwritten(p: &ShareProject) -> Option<Unwritten> {
         said: doze_projects::shared::no_file(&p.name, &p.dir)?,
         dir: p.dir.clone(),
     })
+}
+
+/// `shop used it, from /code/shop, which is gone`.
+fn gone(p: &ShareProject) -> String {
+    format!("{} used it, from {}, which is gone", p.name, p.dir)
 }
 
 /// The projects by name, with the folder of each whose name another has too.
