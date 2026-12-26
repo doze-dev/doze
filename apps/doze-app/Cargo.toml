@@ -67,6 +67,9 @@ gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
 # ever on a screen.
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", features = ["wayland", "x11"] }
+# Not used here: held under 1.7, whose idle threads never end and wake twice a second for as long as the app runs. GPUI's
+# portal and keyring code start them.
+blocking = ">=1.6.2, <1.7"
 
 [dev-dependencies]
 # The trait doze's own command line is parsed by: the dialogs' "From a script" lines are read with it.

@@ -28,8 +28,9 @@ program that links the D-Bus code GPUI links, with the item in an Xfce panel for
 | Release size over the same program with no tray | 106 kB | 299 kB |
 | Idle wakes in 60 s | 0 | 120 |
 
-The wakes are the `blocking` crate's pool: zbus connects its socket on it, and its idle thread then looks for work twice a
-second for good. The item connects its own socket, so it never starts the pool. The size was measured just before that change.
+The wakes are the `blocking` crate's pool, on which zbus connects its socket: from 1.7 its idle threads never end, and wake
+twice a second. The item connects its own socket, so it never starts the pool; and the app, whose GPUI does, holds the crate
+under 1.7 (`apps/doze-app/Cargo.toml`). The size was measured just before that change.
 
 What the menu does not carry: key equivalents (`MenuEntry`'s ⌘ keys do not work from a tray menu on Linux). The icon is
 painted in doze's amber, because a Linux tray does not tint a template image and may be dark or light.
@@ -75,12 +76,10 @@ Sizes are working days for one builder, and guesses.
 |---|---|
 | Keyboard shortcuts: they are `cmd-`, which GPUI reads as the Super key, and most desktops keep Super for themselves. They need Ctrl (or Ctrl+Shift where the Shell terminal wants Ctrl), chosen per action, and hints that say so; the hints now read "Win+K" and "UpDown" | 2, after a decision on the keys |
 | Notifications: off, because the app only asks for them from inside a `.app` (`around::bundled`). GPUI can send them on Linux | 1 |
-| Words: "menu bar", "Show in Finder", "doze stays in the menu bar" | 0.5 |
 | The containers engine: the app sets it up at its start on macOS only (`own::install_engine`); on Linux a person runs `doze containers install` | 1–2 |
 | "Open a terminal here" runs `x-terminal-emulator`, which only Debian and its relatives have | 0.5 |
 | Bringing the window forward: a second launch or a tray click opens a closed window, but on Wayland an open one behind others needs an activation token to come forward | 1 |
 | Memory: `give_back_memory` does nothing on Linux when the window closes | 0.5 |
-| Idle wakes: the app has a `blocking` pool thread that wakes twice a second for as long as it runs. The tray does not start it; GPUI's portal and keyring code, which use zbus too, are the likely cause | 0.5–1, upstream |
 | Packages: check `depends` against `ldd` and what is opened at run time (Vulkan, Wayland, EGL), install the deb and the rpm on clean machines, open at login, `doze://` links | 1–2 |
 | x86_64: only arm64 has been built and run | 0.5 |
 | CI: a job that builds the app on Linux and opens it on a virtual display, so it does not break unseen | 1 |
