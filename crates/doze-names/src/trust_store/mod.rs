@@ -281,15 +281,17 @@ pub(crate) fn output(program: &str, args: &[&str]) -> Option<String> {
 
 /// Whether a route file's text points at this zone's resolver: doze's route, where a route is a file.
 #[cfg(feature = "serve")]
-pub(crate) use mac::points_here;
+pub(crate) use crate::here::points_here;
 
+#[cfg(feature = "setup")]
+pub(crate) use crate::here::resolver_port as mac_resolver_port;
 #[cfg(feature = "setup")]
 pub(crate) use linux::ca_bundle_path as linux_ca_bundle_path;
 #[cfg(feature = "setup")]
 pub(crate) use mac::{
     FLUSH_CACHE as MAC_FLUSH_CACHE, POKE_CONFIGD as MAC_POKE_CONFIGD,
     RELOAD_RESOLVERS as MAC_RELOAD_RESOLVERS, RESOLVER_DIR as MAC_RESOLVER_DIR, SYSTEM_KEYCHAIN,
-    resolver_port as mac_resolver_port, route_tmp as mac_route_tmp,
+    route_tmp as mac_route_tmp,
 };
 #[cfg(feature = "setup")]
 pub(crate) use windows::{ROUTE_COMMENT, rules as machine_nrpt_rules};
