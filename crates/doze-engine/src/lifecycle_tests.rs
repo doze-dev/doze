@@ -43,6 +43,27 @@ fn reapable_only_after_the_idle_time_and_never_when_held_or_pinned() {
     assert!(t.reapable(None, now.after(secs(1000))).is_empty());
 }
 
+/// A page polled through the front door is held for each request and let go between two: it reads idle there, and as long
+/// as the next one comes within the idle time it is never put to sleep, however long that goes on. The process stays, so
+/// the next request finds it as it was.
+#[test]
+fn requests_closer_than_the_idle_time_keep_it_from_sleeping() {
+    let (mut t, now) = (Table::new(), t0());
+    t.mark_running("queue", "127.0.0.1:9", 7, now);
+    let limit = Some(secs(20));
+    for poll in 1..=50 {
+        let at = now.after(secs(poll * 19));
+        assert!(t.reapable(limit, at).is_empty(), "before poll {poll}");
+        t.acquire("queue");
+        t.release("queue", at);
+        let v = t.get("queue", at).unwrap();
+        assert_eq!((v.state, v.pid), (State::Idle, 7));
+    }
+    let last = now.after(secs(50 * 19));
+    assert!(t.reapable(limit, last.after(secs(19))).is_empty());
+    assert_eq!(t.reapable(limit, last.after(secs(20))), vec!["queue"]);
+}
+
 #[test]
 fn the_next_reap_is_the_first_idle_deadline_and_none_when_nothing_can_sleep() {
     let (mut t, now) = (Table::new(), t0());
