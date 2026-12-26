@@ -11,7 +11,7 @@ use super::steps::{Step, Steps, engine_data_goes, steps};
 use super::words::{Failed, Report};
 use super::{app, words};
 use crate::cmd::{containers, down};
-use crate::ctx::Ctx;
+use crate::ctx::{Ctx, Refused};
 use crate::diag::{Diagnostic, ids};
 use crate::machine;
 use crate::output::{Done, Mode, Outcome};
@@ -27,7 +27,7 @@ use std::time::Instant;
 pub(super) enum Stop {
     /// Ctrl-C.
     Interrupted,
-    /// The password prompt was closed.
+    /// The password was not given: nothing was done as root.
     Declined(Diagnostic),
 }
 
@@ -45,6 +45,8 @@ pub(super) struct Run<'r, 'c> {
     pub(super) running: bool,
     /// What is not doze's in the home and was not there when the yes was given: it stays, and is said.
     pub(super) came: Vec<PathBuf>,
+    /// What is gone by now, for one that is stopped here.
+    gone: Vec<String>,
 }
 
 pub(crate) fn run(
@@ -77,9 +79,11 @@ pub(crate) fn run(
         failed: Vec::new(),
         running: false,
         came: Vec::new(),
+        gone: Vec::new(),
     };
     let stopped = r.all(found, &steps).err();
     let failed = std::mem::take(&mut r.failed);
+    let gone = words::gone(&r.gone);
     for at in std::mem::take(&mut r.came) {
         steps.came(&at);
     }
@@ -87,9 +91,10 @@ pub(crate) fn run(
     let problem = match stopped {
         Some(Stop::Interrupted) => Some(
             Diagnostic::new(ids::INTERRUPTED, "stopped before the end")
+                .note(gone)
                 .fix("doze uninstall takes away what is left"),
         ),
-        Some(Stop::Declined(d)) => Some(d),
+        Some(Stop::Declined(d)) => Some(d.note(gone)),
         None => words::problem(&report.failed),
     };
     Ok(Done {
@@ -119,6 +124,7 @@ impl Run<'_, '_> {
     }
 
     pub(super) fn say(&mut self, line: &str) {
+        self.gone.push(line.to_owned());
         if !self.mode.json && !self.mode.quiet {
             let mark = self.mode.err().ok("✓").into_owned();
             let line = doze_os::fs::plain(line);
@@ -216,12 +222,19 @@ impl Run<'_, '_> {
             return Ok(None);
         };
         self.go_on()?;
+        // On a Mac the person's part, which ends the trust, comes before root's.
+        let trusted = !plan.as_user_before.is_empty() && found.machine.setup.home_remains().1;
         let why = match root::run(self.ctx, &plan) {
             Went::Well => String::new(),
             Went::Declined(r) => {
-                return Err(Stop::Declined(
-                    machine::refused(&r, &plan).fix("doze uninstall takes away what is left"),
-                ));
+                if trusted && !found.machine.setup.home_remains().1 {
+                    self.say("this computer no longer trusts doze's certificate");
+                }
+                let fix = match r {
+                    Refused::Unsupported => "run doze uninstall in a terminal",
+                    _ => "doze uninstall takes away what is left",
+                };
+                return Err(Stop::Declined(machine::refused(&r, &plan).fix(fix)));
             }
             Went::Badly(why) => why,
         };

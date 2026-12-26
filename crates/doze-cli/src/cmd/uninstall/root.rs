@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 pub(crate) enum Went {
     /// Every part ran, or there was none.
     Well,
-    /// The person closed the prompt, or macOS's dialog for the trust: a no.
+    /// Nothing was done as root: the person closed the prompt, or macOS's dialog for the trust, or sudo refused. A no.
     Declined(Refused),
-    /// It could not be asked, or a part of it failed: why.
+    /// A part of it failed: why.
     Badly(String),
 }
 
@@ -103,12 +103,7 @@ pub(crate) fn engine_stays(f: &Found) -> bool {
 pub(crate) fn run(ctx: &Ctx<'_>, plan: &Plan) -> Went {
     match ctx.host.privileged(plan, machine::prompt(ctx)) {
         Ok(()) => Went::Well,
-        Err(
-            r @ (Refused::Cancelled
-            | Refused::Dialog {
-                after_root: false, ..
-            }),
-        ) => Went::Declined(r),
+        Err(r) if r.before_root() => Went::Declined(r),
         Err(r) => Went::Badly(r.to_string()),
     }
 }

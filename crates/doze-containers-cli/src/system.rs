@@ -123,8 +123,11 @@ impl Host for System {
                 run_as_user(script, part)
             },
             |plan| {
-                self.privileged(what, &plan.script)
-                    .map_err(|p| Refused::Failed(p.message))
+                self.root(what, &plan.script)
+                    .map_err(|(p, began)| match began {
+                        true => Refused::Failed(p.message),
+                        false => Refused::NotBegun(p.message),
+                    })
             },
         )
     }
@@ -135,20 +138,25 @@ impl Host for System {
     }
 
     fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
+        self.root(what, script).map_err(|(why, _)| *why)
+    }
+}
+
+impl System {
+    /// Runs `script` as root; why it did not go through, and whether it began.
+    fn root(&self, what: &str, script: &str) -> Result<(), (Box<Problem>, bool)> {
         if !self.asks {
-            return Err(root::no_terminal(what));
+            return Err((Box::new(root::no_terminal(what)), false));
         }
-        let status = Command::new("sudo")
-            .arg("-p")
-            .arg(root::sudo_prompt(what))
-            .args(["/bin/sh", "-c", &doze_os::privilege::as_root(script)])
-            .status()
-            .map_err(|e| root::no_sudo(what, &e.to_string()))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(root::failed(what, status.code()))
-        }
+        let mut sudo = Command::new("sudo");
+        sudo.arg("-p").arg(root::sudo_prompt(what));
+        let (why, began) = match doze_os::privilege::begun::run(sudo, script) {
+            Ok((ended, _)) if ended.success() => return Ok(()),
+            Ok((ended, true)) => (root::failed(what, ended.code()), true),
+            Ok((_, false)) => (root::refused(what), false),
+            Err(e) => (root::no_sudo(what, &e.to_string()), false),
+        };
+        Err((Box::new(why), began))
     }
 }
 

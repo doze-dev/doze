@@ -208,6 +208,10 @@ impl Process {
 /// Why a privileged script did not run, or did not finish; and what a cancelled prompt says.
 pub use doze_names::setup::{CANCELLED, Refused};
 
+/// What the real process runs root's script with; a test gives it a stand-in for sudo.
+#[doc(hidden)]
+pub use crate::machine::root_part;
+
 /// The variable the app sets on the doze commands it runs, so their privileged step asks with the system's prompt
 /// instead of sudo (Go `adminprompt.Env`).
 pub const PROMPT_ENV: &str = "DOZE_ADMIN_PROMPT";

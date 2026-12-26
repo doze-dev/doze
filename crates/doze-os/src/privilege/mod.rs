@@ -10,6 +10,7 @@
 use std::io;
 
 mod admin;
+pub mod begun;
 
 pub use admin::{AdminError, admin, admin_supported, prompt};
 

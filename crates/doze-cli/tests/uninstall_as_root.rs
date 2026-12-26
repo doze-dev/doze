@@ -252,6 +252,36 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
     std::fs::rename(&kept, &exe).unwrap();
 }
 
+/// The person may not use sudo any more: it exits 1, and nothing is deleted, however much was asked for. Once they may, all goes.
+#[test]
+fn a_sudo_that_refuses_deletes_nothing() {
+    let Some(p) = person() else { return };
+    let exe = p.home.join(".local/bin/doze");
+    let kept = p.home.join("doze-kept");
+    std::fs::copy(&exe, &kept).unwrap();
+    p.set_up();
+    let before = of_doze();
+    assert_eq!(sh("mv /etc/sudoers.d/e2e /root/").code, 0);
+    let ran = p.doze("uninstall --yes --delete-data </dev/null");
+    let back = sh("mv /root/e2e /etc/sudoers.d/");
+    assert_eq!(back.code, 0, "{}", back.out);
+    assert_eq!(ran.code, 10, "{}", ran.out);
+    let said = "nothing was done as an administrator";
+    assert!(ran.out.contains(said), "{}", ran.out);
+    assert_eq!(of_doze(), before);
+    let data = p.home.join(".doze/projects/shop-1/clusters/db/base");
+    assert!(data.is_file() && exe.exists() && is_group());
+    assert!(
+        p.home
+            .join(".config/autostart/dev.doze.app.desktop")
+            .is_file()
+    );
+    assert_eq!(p.doze("uninstall --yes --delete-data").code, 0);
+    assert_eq!(of_doze(), Vec::<String>::new());
+    assert!(!p.home.join(".doze").exists() && !exe.exists());
+    std::fs::rename(&kept, &exe).unwrap();
+}
+
 fn is_group() -> bool {
     // By its own path: a test puts one that fails before it.
     sh(&format!("/usr/bin/getent group {GROUP}")).code == 0

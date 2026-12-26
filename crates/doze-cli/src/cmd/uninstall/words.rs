@@ -226,6 +226,14 @@ fn tilde(text: &str, person: Option<&Path>) -> String {
     }
 }
 
+/// What an uninstall that is stopped has done by then.
+pub(super) fn gone(all: &[String]) -> String {
+    match all {
+        [] => "nothing was changed".to_owned(),
+        all => format!("done before that: {}", plain(&all.join("; "))),
+    }
+}
+
 /// Something runs, and what it is cannot be told.
 pub(super) fn unplaced(u: &Unplaced) -> Diagnostic {
     Diagnostic::new(

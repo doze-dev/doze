@@ -15,10 +15,15 @@ mod world;
 
 use doze_cli::Terminals;
 use doze_cli::ctx::Refused;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
 use world::fixture::Ran;
 use world::{MAC, NONE, PARTS, Part, TERMINAL, World, link, on_the_sandbox, write};
+
+/// Root's script ran, and did nothing.
+fn failed() -> Refused {
+    Refused::Failed("the script exited with exit status: 1".into())
+}
 
 /// How it is asked.
 struct Ask {
@@ -211,12 +216,75 @@ fn a_closed_password_prompt_is_a_no_and_takes_nothing() {
     assert_eq!(w.left(), PARTS);
 }
 
-/// Root's script cannot be run: what the person owns goes, each thing that needs root is said with its command, and what
+/// sudo refuses: three wrong passwords, Ctrl-D, or somebody who may not use it. It exits 1, as a script may that failed halfway,
+/// and it is a no all the same: nothing is deleted, by this or by any other command that needs root, and the next run
+/// does all of it.
+#[test]
+fn a_sudo_that_refuses_is_a_no_and_takes_nothing() {
+    if doze_os::privilege::is_privileged().unwrap() {
+        return; // root asks no sudo, and would run the script on this machine
+    }
+    for refuses in [true, false] {
+        for args in [
+            &["--yes", "uninstall", "--delete-data"][..],
+            &["--yes", "uninstall"],
+            &["dns-setup", "--uninstall"],
+        ] {
+            let mut w = World::new("sudo", &PARTS);
+            // One that is not there says no either.
+            let sudo = w.at("bin/sudo");
+            if refuses {
+                write(
+                    &sudo,
+                    "#!/bin/sh\necho 'sudo: 3 incorrect password attempts' >&2\nexit 1\n",
+                );
+                let mode = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(&sudo, mode).unwrap();
+            }
+            let root = w.host.root.replace(Box::new(move |plan| {
+                doze_cli::ctx::root_part(plan, false, &sudo)
+            }));
+            let before = files_of(&w.sb.home());
+            let ran = w.doze(NONE, args);
+            assert_eq!(ran.code, 10, "{args:?}: {}", ran.stderr);
+            assert_eq!(w.left(), PARTS, "{args:?}: {}", ran.stderr);
+            assert_eq!(files_of(&w.sb.home()), before, "{args:?}");
+            for said in [
+                "nothing was done as an administrator",
+                "nothing more was changed",
+            ] {
+                assert!(ran.stderr.contains(said), "{args:?}: {}", ran.stderr);
+            }
+            w.host.root = root;
+            let ran = w.doze(NONE, args);
+            assert_eq!(ran.code, 0, "{args:?}: {}", ran.stderr);
+        }
+    }
+}
+
+/// Every file under `dir`.
+fn files_of(dir: &Path) -> Vec<std::path::PathBuf> {
+    let (mut all, mut dirs) = (Vec::new(), vec![dir.to_path_buf()]);
+    while let Some(dir) = dirs.pop() {
+        for at in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            match at.is_dir() && !at.is_symlink() {
+                true => dirs.push(at),
+                false => all.push(at),
+            }
+        }
+    }
+    // The locks of this very run.
+    all.retain(|at| !at.parent().unwrap().ends_with("locks"));
+    all.sort();
+    all
+}
+
+/// Root's script fails: what the person owns goes, each thing that needs root is said with its command, and what
 /// a second run needs is kept. Then it can, and the second run finishes.
 #[test]
 fn a_step_that_fails_does_not_stop_the_others_and_is_said() {
     let mut w = World::new("fail", &PARTS);
-    let root = w.host.root.replace(Box::new(|_| Err(Refused::Unsupported)));
+    let root = w.host.root.replace(Box::new(|_| Err(failed())));
     let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
     assert_eq!(ran.code, 10, "{}", ran.stderr);
     for said in [

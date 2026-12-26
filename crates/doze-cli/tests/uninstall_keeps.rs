@@ -400,7 +400,10 @@ fn a_context_that_docker_uses_stays() {
     let config = w.at("me/.docker/config.json");
     write(&config, "{\"currentContext\":\"doze\"}");
     let hand = "docker context use default && docker context rm doze";
-    let root = w.host.root.replace(Box::new(|_| Err(Refused::Unsupported)));
+    let root = w
+        .host
+        .root
+        .replace(Box::new(|_| Err(Refused::Failed("no".into()))));
     let ran = w.doze(NONE, &["--yes", "uninstall"]);
     assert_eq!(ran.code, 10, "{}", ran.stderr);
     assert!(
