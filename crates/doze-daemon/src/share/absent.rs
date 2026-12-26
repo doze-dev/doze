@@ -97,9 +97,9 @@ fn beside(p: &ContainerPort, s: &Shared, domain: &str) -> PortView {
     let localhost = localhost.unwrap_or_default();
     PortView {
         name: p.name.clone(),
-        address: match domain {
-            "" => localhost.clone(),
-            name => format!("{name}:{}", p.port),
+        address: match (domain, s.named_ports.get(&p.name)) {
+            ("", _) => localhost.clone(),
+            (name, at) => format!("{name}:{}", at.unwrap_or(&p.port)),
         },
         localhost,
         ..PortView::default()

@@ -85,6 +85,7 @@ pub(super) struct Was {
     port: Option<u16>,
     named: Option<u16>,
     ports: BTreeMap<String, u16>,
+    named_ports: BTreeMap<String, u16>,
     by_port: BTreeSet<String>,
 }
 
@@ -149,6 +150,7 @@ pub(super) fn judge(
         port: shared.port,
         named: shared.named,
         ports: shared.ports.clone(),
+        named_ports: shared.named_ports.clone(),
         by_port: shared.by_port.clone(),
     };
     if let Some(had) = had.filter(|_| others.is_empty()) {
@@ -168,6 +170,7 @@ fn moved(shared: &mut Shared, had: &SharedSettings, settings: &SharedSettings) {
     if had.port() != settings.port() {
         (shared.port, shared.named) = (None, None);
         shared.ports.clear();
+        shared.named_ports.clear();
         shared.by_port.clear();
     }
     let number = |s: &SharedSettings, name: &str| {
@@ -176,6 +179,7 @@ fn moved(shared: &mut Shared, had: &SharedSettings, settings: &SharedSettings) {
     };
     let stays = |name: &String, _: &mut u16| number(had, name) == number(settings, name);
     shared.ports.retain(stays);
+    shared.named_ports.retain(stays);
 }
 
 /// Why it is not given, besides other settings.
@@ -213,6 +217,7 @@ pub(super) fn undo(users: &mut Users, w: &Wanted, did: &Verdict) {
             shared.settings = was.settings.clone();
             (shared.port, shared.named) = (was.port, was.named);
             shared.ports.clone_from(&was.ports);
+            shared.named_ports.clone_from(&was.named_ports);
             shared.by_port.clone_from(&was.by_port);
             *joined
         }

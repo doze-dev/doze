@@ -3,9 +3,10 @@
 use super::judge::{Not, Verdict, Wanted, judge, undo};
 use super::kept::Kept;
 use super::shares::Shares;
-use super::store::{Shared, Users};
+use super::store::Users;
 use super::{project, words};
 use doze_bind::Addressing;
+use doze_config::SharedSettings;
 use doze_control::ShareProject;
 use doze_fs::fs::Fs;
 
@@ -60,10 +61,15 @@ impl<F: Fs> Shares<F> {
         let name = name.to_owned();
         self.blocking(move |me| {
             let users = me.0.store.users()?;
-            let settings = users.get(&name).map(|s| s.settings.read());
-            let own = settings.and_then(Result::ok).map_or(0, |s| s.port());
-            let place = place(&users, &name, own, addressing)?;
-            Ok(place.told.into_iter().find(|p| !nobody_has(*p)))
+            let settings = users.get(&name).and_then(|s| s.settings.read().ok());
+            let own = settings.map_or(0, SharedSettings::port);
+            let main = place(&users, &name, own, addressing)?;
+            if let Some(busy) = main.busy() {
+                return Ok(Some(busy));
+            }
+            let beside = settings.map(SharedSettings::ports).unwrap_or_default();
+            let ports = (main.port, beside);
+            super::placed_ports::busy(&users, &name, ports, addressing)
         })
         .await
     }
@@ -129,8 +135,8 @@ impl<F: Fs> Shares<F> {
         self.blocking(move |me| {
             me.0.store.change(|users| {
                 let place = place(users, &name, own, addressing)?;
-                if let Some(busy) = place.told.iter().find(|p| !nobody_has(**p)) {
-                    return Ok(Err(*busy));
+                if let Some(busy) = place.busy() {
+                    return Ok(Err(busy));
                 }
                 if let Some(s) = users.get_mut(&name) {
                     (s.port, s.named) = (place.record.0, place.record.1);
@@ -270,30 +276,47 @@ pub(crate) struct Place {
     /// On 127.0.0.1 too, beside that.
     pub beside: Option<u16>,
     /// The ports on 127.0.0.1 that its projects were told, here or by a name that leads here now.
-    told: Vec<u16>,
+    pub(super) told: Vec<u16>,
     /// What the record says from now on: the port on 127.0.0.1, and the one at the name.
-    record: (Option<u16>, Option<u16>),
+    pub(super) record: (Option<u16>, Option<u16>),
 }
 
-/// Where `key` listens. What its projects were told stays for as long as there is one, because an app that is awake goes
-/// on asking there; with nobody told, its settings' `own` port or a free one.
-///
-/// | names | listens at | and beside it on 127.0.0.1 |
-/// |---|---|---|
-/// | with addresses of their own | the port told with the name, or `own` | the port told there |
-/// | that all lead to 127.0.0.1 | the port told with the name, or the one told there | the one told there, when another |
-/// | off | the port told there | |
+impl Place {
+    /// One of the ports that its projects were told, which something else has.
+    pub(super) fn busy(&self) -> Option<u16> {
+        self.told.iter().copied().find(|p| !nobody_has(*p))
+    }
+}
+
+/// Where `key` listens, by [`table`].
 pub(super) fn place(
     users: &Users,
     key: &str,
     own: u16,
     addressing: Addressing,
 ) -> Result<Place, String> {
-    let mine = users.get(key);
-    let kept =
-        |port: fn(&Shared) -> Option<u16>| mine.filter(|s| !s.projects.is_empty()).and_then(port);
-    let (told, named) = (kept(|s| s.port), kept(|s| s.named));
-    let choose = || choose(users, key, own, addressing);
+    let mine = users.get(key).filter(|s| !s.projects.is_empty());
+    let told = (mine.and_then(|s| s.port), mine.and_then(|s| s.named));
+    table(told, own, addressing, || {
+        choose(users, key, own, addressing)
+    })
+}
+
+/// Where a port listens: `told` is what its projects were told on 127.0.0.1, and at the name. That stays for as long as there
+/// is a project, because an app that is awake goes on asking there; with nobody told, its settings' `own` port or one
+/// that is free on 127.0.0.1 (`choose`).
+///
+/// | names | listens at | and beside it on 127.0.0.1 |
+/// |---|---|---|
+/// | with addresses of their own | the port told with the name, or `own` | the port told there |
+/// | that all lead to 127.0.0.1 | the port told with the name, or the one told there | the one told there, when another |
+/// | off | the port told there | |
+pub(super) fn table(
+    (told, named): (Option<u16>, Option<u16>),
+    own: u16,
+    addressing: Addressing,
+    choose: impl FnOnce() -> Result<u16, String>,
+) -> Result<Place, String> {
     Ok(match addressing {
         Addressing::Own => {
             let port = named.unwrap_or(own);
@@ -337,7 +360,7 @@ fn choose(users: &Users, key: &str, own: u16, addressing: Addressing) -> Result<
         .iter()
         .filter(|(k, _)| *k != key)
         .flat_map(|(_, s)| {
-            let named = s.named.filter(|_| addressing == Addressing::Shared);
+            let named = s.at_name().filter(|_| addressing == Addressing::Shared);
             s.on_loopback().chain(named)
         })
         .collect();

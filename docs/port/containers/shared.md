@@ -53,7 +53,7 @@ name (`share/surroundings.rs`). It runs on for every project, so nothing that on
 |---|---|
 | `settings` | what the container is made with, resolved (`doze_config::SharedSettings`) |
 | `port`, `named` | the ports that projects were told, on 127.0.0.1 and with the name |
-| `ports` | the ports on 127.0.0.1 of its `port` blocks, by name (`share/placed_ports.rs`) |
+| `ports`, `named_ports` | the same two of each of its `port` blocks, by name (`share/placed_ports.rs`) |
 | `off` | it was turned off, and stays off for the next daemon |
 | `projects` | who uses it: the name, for people, and the folder, which tells one from another |
 | `data` | the id of the data in it |
@@ -176,7 +176,7 @@ has lost that, and doze's daemon starts again, all names resolve to 127.0.0.1: t
 127.0.0.1:5432, where another program may listen. So the port told with a name is on the record too (`named`), and the
 container has to have it on 127.0.0.1 then. If it cannot, the container stays out as above and its name is not claimed, so
 the name does not resolve. Two containers that were both told 5432 with a name cannot both have it on 127.0.0.1: the second
-stays out until names have addresses again. `place` in `share/listed.rs` is the table.
+stays out until names have addresses again. `table` in `share/listed.rs` is the table, for its `port` blocks too.
 
 What doze cannot prevent:
 

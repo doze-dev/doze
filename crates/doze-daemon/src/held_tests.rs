@@ -1,7 +1,6 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
-use doze_control::InstanceView;
 
 #[test]
 fn the_address_a_bind_failure_names() {
@@ -79,6 +78,27 @@ fn the_holder_is_named_as_doze_knows_it() {
             )
         });
         assert_eq!(got, want, "{case}");
+    }
+}
+
+/// A port beside the main one is its instance's too, on 127.0.0.1 or at a name.
+#[test]
+fn a_port_beside_the_main_one_names_its_instance() {
+    let port = |address: &str, localhost: &str| PortView {
+        address: address.into(),
+        localhost: localhost.into(),
+        ..PortView::default()
+    };
+    let mut post = snap("post", &[("mail", 0, "mail.post.doze:1025", "")]);
+    post.instances[0].ports = vec![
+        port("127.0.0.1:8025", "127.0.0.1:8025"),
+        port("mail.post.doze:9000", ""),
+    ];
+    let others = [(Some(900), post)];
+    let pid = (900, "doze".to_owned());
+    for (at, service) in [(8025, "mail"), (9000, "mail"), (7000, "")] {
+        let h = holder(at, None, "shop", Some(&pid), &others).unwrap();
+        assert_eq!((h.stack.as_str(), h.service.as_str()), ("post", service));
     }
 }
 

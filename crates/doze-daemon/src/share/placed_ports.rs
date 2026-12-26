@@ -1,7 +1,7 @@
-//! Where a shared container's ports beside its main one are: at its name each has its own number, and on 127.0.0.1 that
-//! one or a free one, on the record from then on. There they stay for as long as somebody was told, as the main one does.
+//! Where a shared container's ports beside its main one are: as the main one, by the same table ([`table`]), each with what
+//! its projects were told of it on 127.0.0.1 and at the name.
 
-use super::listed::nobody_has;
+use super::listed::{Place, nobody_has, table};
 use super::shares::Shares;
 use super::store::Users;
 use doze_bind::Addressing;
@@ -64,36 +64,68 @@ fn place(
     (main, ports): (u16, &[ContainerPort]),
     addressing: Addressing,
 ) -> Result<Result<Ports, u16>, String> {
-    let told = users.get(key).filter(|s| !s.projects.is_empty());
-    let mut told = told.map(|s| s.ports.clone()).unwrap_or_default();
-    // One that its settings have no more.
-    told.retain(|name, _| ports.iter().any(|p| p.name == *name));
-    if let Some(busy) = told.values().find(|p| !nobody_has(**p)) {
-        return Ok(Err(*busy));
+    let all = places(users, key, (main, ports), addressing)?;
+    if let Some(busy) = all.values().find_map(Place::busy) {
+        return Ok(Err(busy));
     }
-    let mut placed = Ports::default();
-    if addressing == Addressing::Own {
-        placed.at = ports.iter().map(|p| (p.name.clone(), p.port)).collect();
-        placed.beside.clone_from(&told);
-    } else {
-        for p in ports {
-            let port = match told.get(&p.name) {
-                Some(port) => *port,
-                None => {
-                    let mut mine: Vec<u16> =
-                        placed.at.values().chain(told.values()).copied().collect();
-                    mine.push(main);
-                    choose(users, key, p, &mine)?
-                }
-            };
-            placed.at.insert(p.name.clone(), port);
-        }
-        told.clone_from(&placed.at);
-    }
+    let each = |of: fn(&Place) -> Option<u16>| -> BTreeMap<String, u16> {
+        let its = all
+            .iter()
+            .filter_map(|(name, p)| Some((name.clone(), of(p)?)));
+        its.collect()
+    };
     if let Some(s) = users.get_mut(key) {
-        s.ports = told;
+        s.ports = each(|p| p.record.0);
+        s.named_ports = each(|p| p.record.1);
     }
-    Ok(Ok(placed))
+    Ok(Ok(Ports {
+        at: each(|p| Some(p.port)),
+        beside: each(|p| p.beside),
+    }))
+}
+
+/// One of the `ports` that the projects of `key` were told, which something else has.
+///
+/// # Errors
+/// There is no free port.
+pub(super) fn busy(
+    users: &Users,
+    key: &str,
+    ports: (u16, &[ContainerPort]),
+    addressing: Addressing,
+) -> Result<Option<u16>, String> {
+    let all = places(users, key, ports, addressing)?;
+    Ok(all.values().find_map(Place::busy))
+}
+
+/// Where each of `ports` of `key` listens, whose main port is at `main`. One that its settings have no more is nowhere.
+fn places(
+    users: &Users,
+    key: &str,
+    (main, ports): (u16, &[ContainerPort]),
+    addressing: Addressing,
+) -> Result<BTreeMap<String, Place>, String> {
+    let used = users.get(key).filter(|s| !s.projects.is_empty());
+    let told = |name: &str| {
+        let on_loopback = used.and_then(|s| s.ports.get(name)).copied();
+        (
+            on_loopback,
+            used.and_then(|s| s.named_ports.get(name)).copied(),
+        )
+    };
+    let mut all: BTreeMap<String, Place> = BTreeMap::new();
+    for p in ports {
+        let free = || {
+            let others = ports.iter().filter(|o| o.name != p.name);
+            let others = others.flat_map(|o| <[Option<u16>; 2]>::from(told(&o.name)));
+            let mut mine: Vec<u16> = others.flatten().collect();
+            mine.extend(all.values().map(|at| at.port).chain([main]));
+            choose(users, key, p, &mine)
+        };
+        let place = table(told(&p.name), p.port, addressing, free)?;
+        all.insert(p.name.clone(), place);
+    }
+    Ok(all)
 }
 
 /// A port on 127.0.0.1 for `p` of `key` that nobody was told: the one it had, its own, or a free one. Never one of `mine`.
@@ -102,9 +134,9 @@ fn choose(users: &Users, key: &str, p: &ContainerPort, mine: &[u16]) -> Result<u
     let others = |port: &u16| {
         let mut all = users.iter();
         all.any(|(k, s)| {
-            let named = s.named == Some(*port);
+            let named = k != key && s.at_name().any(|at| at == *port);
             let its = |(name, at): (&String, &u16)| at == port && (k != key || *name != p.name);
-            named && k != key || s.port == Some(*port) || s.ports.iter().any(its)
+            named || s.port == Some(*port) || s.ports.iter().any(its)
         })
     };
     let free = |port: &u16| !mine.contains(port) && !others(port) && nobody_has(*port);

@@ -143,9 +143,10 @@ impl InstanceView {
                     });
                     ports::owned_by(&mut h, pids);
                     let listeners = stacks.iter().flat_map(|s| {
-                        s.instances
-                            .iter()
-                            .map(move |v| (s.name.as_str(), v.name.as_str(), v.localhost.as_str()))
+                        s.instances.iter().flat_map(move |v| {
+                            ports::listeners(v)
+                                .map(move |at| (s.name.as_str(), v.name.as_str(), at))
+                        })
                     });
                     ports::fronted_by(&mut h, listeners);
                     Some(h)

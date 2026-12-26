@@ -31,6 +31,9 @@ pub(super) struct Shared {
     /// Its port at its name, once projects were told the name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub named: Option<u16>,
+    /// The same of each of its ports beside that, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub named_ports: BTreeMap<String, u16>,
     /// It was turned off, and stays off when the daemon is started again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
@@ -59,6 +62,12 @@ impl Shared {
     /// Its ports on 127.0.0.1.
     pub(super) fn on_loopback(&self) -> impl Iterator<Item = u16> {
         self.port.into_iter().chain(self.ports.values().copied())
+    }
+
+    /// Its ports at its name.
+    pub(super) fn at_name(&self) -> impl Iterator<Item = u16> {
+        let beside = self.named_ports.values().copied();
+        self.named.into_iter().chain(beside)
     }
 
     /// Whether the project in the folder `dir` uses it.
