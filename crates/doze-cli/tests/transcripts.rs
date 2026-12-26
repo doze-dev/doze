@@ -312,6 +312,8 @@ fn transcripts() {
         .map(|e| e.unwrap().path())
         .collect();
     files.sort();
+    // An engine's answer may name the platform of the machine that the test runs on, which `normalize` takes out.
+    let anywhere = |t: &str| t.replace(&doze_cli::platform::os_arch(), "{os}/{arch}");
     let mut failed = Vec::new();
     for f in files
         .iter()
@@ -327,7 +329,7 @@ fn transcripts() {
             continue;
         }
         let got = transcript(&parse(&want));
-        if got != want {
+        if anywhere(&got) != anywhere(&want) {
             if bless {
                 std::fs::write(f, &got).unwrap();
             } else {
