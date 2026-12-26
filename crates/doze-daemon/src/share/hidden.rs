@@ -133,6 +133,7 @@ impl Hidden {
             opens_engine: self.opens_engine(),
             ..ask.clone()
         };
+        let waits = || self.on_its_way(&ask.name).unwrap_or_else(|| waits.clone());
         self.ask(true, |c| {
             aloud(&waits, &says, || c.share_ask(Op::ShareJoin, ask.clone()))
         })
@@ -148,11 +149,18 @@ impl Hidden {
     pub(super) fn keep(&self, project: &ShareProject, names: &[String]) -> Result<(), String> {
         let waits = "waiting for the daemon that runs them to hear which ones this project uses";
         self.ask(true, |c| {
-            aloud(waits, &say, || {
+            aloud(&|| waits.to_owned(), &say, || {
                 c.share_keep(project.clone(), names.to_vec())
             })
         })
         .map_err(|e| said(&e))
+    }
+
+    /// How far the image is that is on its way for the container `name`. Blocks.
+    fn on_its_way(&self, name: &str) -> Option<String> {
+        let all = self.there().ok()?.snapshot().ok()?;
+        let its = all.instances.into_iter().find(|v| v.name == name)?;
+        Some(format!("for the shared {name}: {}", its.pulling?.said))
     }
 
     /// See [`ask_daemon`].
@@ -444,13 +452,17 @@ impl Turn {
     }
 }
 
-/// What `ask` answers, with `waits` given to `says` every [`SAY_EVERY`] until it does.
-fn aloud<T>(waits: &str, says: &(impl Fn(&str) + Sync), ask: impl FnOnce() -> T) -> T {
+/// What `ask` answers, with what `waits` then says given to `says` every [`SAY_EVERY`] until it does.
+fn aloud<T>(
+    waits: &(impl Fn() -> String + Sync),
+    says: &(impl Fn(&str) + Sync),
+    ask: impl FnOnce() -> T,
+) -> T {
     let (answered, over) = std::sync::mpsc::channel::<()>();
     std::thread::scope(|s| {
         s.spawn(move || {
             while over.recv_timeout(SAY_EVERY) == Err(RecvTimeoutError::Timeout) {
-                says(waits);
+                says(&waits());
             }
         });
         let answer = ask();

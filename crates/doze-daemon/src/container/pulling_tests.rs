@@ -264,3 +264,33 @@ async fn a_start_waits_for_its_image_for_as_long_as_it_comes() {
     assert!(why.contains("the registry went away"), "{why}");
     assert_eq!(pulls().await, None);
 }
+
+/// No start waits for it, so nothing of the stack moves with it: who follows the stack is told all the same when it begins to
+/// come and, above all, when it does no more.
+#[test]
+fn who_looks_hears_of_an_image_that_no_start_waits_for() {
+    let s = scene("told", 1);
+    let slow = s.slow.first().unwrap().clone();
+    on_the_daemons(async {
+        let all = crate::container::Containers::new(vec![slow.clone()]);
+        let tells = super::pulling::tell_of_images(&s.engine, &all);
+        let mut looks = s.engine.changes();
+        let mut heard = async |what: &str, so: bool| {
+            let hears = async {
+                while slow.pulls().is_some() != so {
+                    looks.changed().await.unwrap();
+                }
+            };
+            assert!(
+                tokio::time::timeout(4 * SOON, hears).await.is_ok(),
+                "nobody is told that it {what}"
+            );
+        };
+        crate::container::prepare_all(&all.now());
+        heard("comes", true).await;
+        s.pulling(1).await;
+        s.fake.hang_up();
+        heard("ended", false).await;
+        tells.abort();
+    });
+}

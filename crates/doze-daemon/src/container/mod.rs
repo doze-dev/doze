@@ -410,12 +410,13 @@ impl ContainerPlanner {
     /// # Errors
     /// Why the image cannot be had.
     pub fn provide(&self) -> Result<(), String> {
+        self.provide_saying(|said| self.image.is(said))
+    }
+
+    fn provide_saying(&self, says: impl FnMut(String)) -> Result<(), String> {
         match self.uninstalled() {
             Some(why) => Err(why),
-            None => {
-                let told = (&*self.any_image, |said| self.image.is(said));
-                engine::provide(&self.socket, &self.want, told)
-            }
+            None => engine::provide(&self.socket, &self.want, (&self.any_image, says)),
         }
     }
 
