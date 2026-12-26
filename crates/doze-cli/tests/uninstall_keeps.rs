@@ -599,14 +599,28 @@ fn a_look_connects_to_no_socket_of_the_engine() {
             l
         })
         .collect();
-    let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
+    // Whoever connects is counted and hung up on, so that a look that does so ends too.
+    let calls = |heard: &[std::os::unix::net::UnixListener]| -> usize {
+        heard.iter().filter(|l| l.accept().is_ok()).count()
+    };
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let (ran, count) = std::thread::scope(|s| {
+        let counted = s.spawn(|| {
+            let mut n = 0;
+            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                n += calls(&heard);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            n + calls(&heard)
+        });
+        let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        (ran, counted.join().unwrap())
+    });
     assert!(
         ran.stdout.contains("the container engine"),
         "{}",
         ran.stdout
     );
-    for (l, at) in heard.iter().zip(&sockets) {
-        let e = l.accept().unwrap_err();
-        assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock, "{}", at.display());
-    }
+    assert_eq!(count, 0, "a look connected to the engine's socket");
 }
