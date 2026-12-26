@@ -3,8 +3,8 @@
 //! | The block here                                    | Then                                                        |
 //! |---------------------------------------------------|-------------------------------------------------------------|
 //! | is of another kind (a module, not a container)    | refused                                                     |
-//! | has another image, or another major version of it | refused, unless `--any-version`                             |
-//! | is to have the image of the data by a doze.hcl that is not in force yet, and another major version runs | refused: the restart first |
+//! | has another image, another major version of it, or an older release | refused, unless `--any-version`                             |
+//! | is to have the image of the data by a doze.hcl that is not in force yet, and another major version runs | refused: the restart first; a shared container of others too: `--change-shared` |
 //! | is an older module than the data                  | the same: a newer one reads what an older one wrote         |
 //! | has a volume that somebody else made, or uses     | refused                                                     |
 //! | has a volume more than the backup                 | it is left as it is, and that is said                       |
@@ -12,6 +12,7 @@
 //! | is half replaced, and cannot be put back          | only `--from` replaces it, and only what is so together      |
 //! | is on another kind of processor                   | that is said                                                |
 
+use super::steps::Steps;
 use super::{Wanted, series};
 use crate::cli::data::Restore;
 use crate::cmd::backup::{Block, FOLDER, half_restored, interrupted, listed, shown};
@@ -25,7 +26,6 @@ struct To<'a> {
     a: &'a Restore,
     /// doze.hcl as it is now, which a running stack may not have taken yet.
     cfg: &'a Config,
-    from: &'a Path,
     project: &'a Path,
 }
 
@@ -34,7 +34,6 @@ pub(super) fn check(w: &mut Wanted, a: &Restore, cfg: &Config) -> Result<(), Dia
     let to = To {
         a,
         cfg,
-        from: w.from.path(),
         project: &w.blocks.project,
     };
     let mut notes = each(&w.blocks.all, &w.from.manifest, &to)?;
@@ -68,6 +67,7 @@ fn each(
     for b in blocks {
         if let Some(m) = from.block(&b.name) {
             one(b, m, to)?;
+            notes.extend(unknown(b, m, &image_of(to.cfg, &b.name)));
             notes.extend(differs(b, m));
         }
     }
@@ -100,8 +100,19 @@ pub(super) fn lost(w: &Wanted, a: &Restore) -> Result<bool, Diagnostic> {
         .fix(format!("{fix}, and then the others")))
 }
 
+/// The backup does not say which image wrote it.
+fn unknown(b: &Block, m: &manifest::Block, written: &str) -> Option<String> {
+    let some = m.kind == "container" && m.parts.iter().any(|p| p.file.is_some());
+    (some && m.image.is_empty()).then(|| {
+        format!(
+            "it is not known which image wrote the data of {}: look whether {written} reads it",
+            b.name
+        )
+    })
+}
+
 /// The image doze.hcl has for `name` now; empty: it is no container there.
-fn image_of(cfg: &Config, name: &str) -> String {
+pub(super) fn image_of(cfg: &Config, name: &str) -> String {
     match cfg.instance(name).map(|i| &i.spec) {
         Some(Spec::Container(c)) => c.image.clone(),
         Some(Spec::Shared(s)) => s.settings.image().to_owned(),
@@ -125,7 +136,11 @@ fn one(b: &Block, m: &manifest::Block, to: &To<'_>) -> Result<(), Diagnostic> {
             return Err(no(what).note(why.clone()));
         }
     }
-    match version(b, m, written) {
+    // Nothing was there: any program starts on that.
+    if !m.parts.iter().any(|p| p.file.is_some()) {
+        return Ok(());
+    }
+    match version(b, m, to, written) {
         Some((what, way)) if !to.a.any_version => Err(no(what)
             .note(way)
             .fix("--any-version puts it back all the same")),
@@ -136,7 +151,12 @@ fn one(b: &Block, m: &manifest::Block, to: &To<'_>) -> Result<(), Diagnostic> {
 /// The data fits what doze.hcl says, and what runs is another major version still: it would start on that data.
 fn in_force(b: &Block, m: &manifest::Block, to: &To<'_>, written: &str) -> Result<(), Diagnostic> {
     let runs = b.data.image.as_str();
-    if written.is_empty() || !series::same(&m.image, written) || series::same(runs, written) {
+    let changes = to.a.change_shared && !b.shared.is_empty();
+    if changes
+        || written.is_empty()
+        || !series::reads(&m.image, written)
+        || series::reads(&m.image, runs)
+    {
         return Ok(());
     }
     let what = format!(
@@ -147,29 +167,12 @@ fn in_force(b: &Block, m: &manifest::Block, to: &To<'_>, written: &str) -> Resul
         "nothing was replaced: {runs} would be started on the data of {}",
         m.image
     ));
-    if b.shared.is_empty() {
-        return Err(no.fix(format!("doze down, then {}", super::typed(to.a))));
-    }
-    // It goes on without the project, and an `up` starts the new one on what is there.
-    let whose = match b.others(to.project).as_slice() {
-        [] => String::new(),
-        others => format!(" here and in {}", listed(others)),
-    };
-    Err(no
-        .note(format!(
-            "doze up alone would start {written} on the data of {runs}: that has to go first, and is in a backup then"
-        ))
-        .fix(format!(
-            "doze backup {0} · doze down{whose} · doze containers reset {1} · doze up · doze restore --from {2} {0}",
-            b.name,
-            b.shared,
-            shown(to.from)
-        )))
+    Err(no.fix(Steps::of(b, to.a, to.project).to_have(written)))
 }
 
 /// Why the program here may not read the data, and the way on. A container's is what doze.hcl has (`written`): it is what
 /// starts on the data from the next `up` on.
-fn version(b: &Block, m: &manifest::Block, written: &str) -> Option<(String, String)> {
+fn version(b: &Block, m: &manifest::Block, to: &To<'_>, written: &str) -> Option<(String, String)> {
     let (was, is) = match b.data.kind.as_str() {
         "container" if written.is_empty() => (m.image.as_str(), b.data.image.as_str()),
         "container" => (m.image.as_str(), written),
@@ -194,7 +197,7 @@ fn version(b: &Block, m: &manifest::Block, written: &str) -> Option<(String, Str
             (what, way)
         });
     }
-    if series::same(was, is) {
+    if was.is_empty() || series::reads(was, is) {
         return None;
     }
     let runs = b.data.image.as_str();
@@ -207,7 +210,8 @@ fn version(b: &Block, m: &manifest::Block, written: &str) -> Option<(String, Str
         b.name
     );
     let way = format!(
-        "a database reads only the data of its own major version. To move over: image = \"{was}\" in doze.hcl, doze restore, a dump with the database's own tool, then the new image and the dump into it"
+        "a database reads only the data of its own major version, and an older release not always what a newer one wrote. To move over: {}",
+        Steps::of(b, to.a, to.project).to_move_over(was, is)
     );
     Some((what, way))
 }
@@ -288,6 +292,10 @@ mod tests {
                 name: "db".into(),
                 kind: "container".into(),
                 image: was.into(),
+                parts: vec![manifest::Part {
+                    file: Some("db/data.tar".into()),
+                    ..manifest::Part::default()
+                }],
                 ..manifest::Block::default()
             }],
             ..manifest::Manifest::default()
@@ -306,9 +314,10 @@ mod tests {
         };
         let a = Restore {
             names: Vec::new(),
-            from: None,
+            from: Some("old.tar".into()),
             undo: false,
             shared: false,
+            change_shared: false,
             any_version,
             dry: crate::cli::args::DryRun { dry_run: false },
         };
@@ -316,15 +325,14 @@ mod tests {
         let to = To {
             a: &a,
             cfg: &cfg,
-            from: Path::new("old.tar"),
             project: Path::new("here"),
         };
         each(std::slice::from_ref(b), &from, &to).err().map(said)
     }
 
-    /// Its daemon goes on, and an `up` would start the new one on the old data: that is out of the way first.
+    /// Another project uses it: it is changed for both by the restore itself, and nothing is deleted on the way there.
     #[test]
-    fn a_shared_one_is_emptied_before_the_new_version_starts() {
+    fn a_shared_one_is_changed_for_all_by_the_restore() {
         let mut b = Block::for_tests("db", "container", "postgres:17");
         b.shared = "pg".into();
         b.data.used_by = vec![doze_control::ShareProject {
@@ -333,14 +341,28 @@ mod tests {
         }];
         let said = refused_of(&b, "postgres:18", "postgres:18", true).unwrap();
         let steps = [
-            "| doze backup db ·",
+            "| image = \"postgres:18\" for pg in doze.hcl, here and in market ·",
             "doze down here and in market ·",
-            "doze containers reset pg ·",
-            "doze up ·",
-            "doze restore --from old.tar db",
+            "doze restore --from old.tar --change-shared --any-version ·",
+            "doze up, here and in market",
         ];
         let at: Vec<usize> = steps.iter().map(|s| said.find(s).expect(s)).collect();
         assert!(at.windows(2).all(|w| w[0] < w[1]), "{said}");
+        assert!(!said.contains("reset"), "{said}");
+        // It is this project's alone: its start changes it.
+        b.data.used_by.clear();
+        let said = refused_of(&b, "postgres:18", "postgres:18", false).unwrap();
+        assert!(
+            said.ends_with("| doze down, then doze restore --from old.tar"),
+            "{said}"
+        );
+    }
+
+    /// Nobody noted what wrote it, or there was nothing: that is no other version.
+    #[test]
+    fn what_is_not_known_is_not_refused() {
+        assert_eq!(refused("", "postgres:17", "postgres:17", false), None);
+        assert_eq!(refused("", "postgres:17", "postgres:18", false), None);
     }
 
     /// `17` runs in all of them. Its data never comes to be under another major version, now or at the next `up`.

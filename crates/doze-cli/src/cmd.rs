@@ -100,7 +100,7 @@ pub(crate) fn dispatch(
         Cmd::Restart(n) => verbs::restart(ctx, mode, &n),
         Cmd::Reset(n) => reset::reset(ctx, mode, &n),
         Cmd::Backup(b) => backup::run(ctx, mode, &b),
-        Cmd::Restore(r) => restore::run(ctx, mode, &r),
+        Cmd::Restore(r) => restore::run(ctx, mode, &r, notices),
         Cmd::Off(n) => verbs::on_off(ctx, mode, &n, true),
         Cmd::On(n) => verbs::on_off(ctx, mode, &n, false),
         Cmd::Pin(p) => pin::run(ctx, mode, &p),

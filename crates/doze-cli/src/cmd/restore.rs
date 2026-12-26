@@ -7,6 +7,8 @@ mod from;
 mod half_done;
 mod place;
 mod series;
+mod shared_settings;
+mod steps;
 
 use crate::cli::data::Restore;
 use crate::cmd::backup::{
@@ -14,6 +16,7 @@ use crate::cmd::backup::{
 };
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
+use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
 use crate::plan::{Op, Plan};
@@ -21,6 +24,7 @@ use crate::view::View;
 use doze_backup::manifest::{self, Manifest};
 use doze_backup::opened::Opened;
 use doze_backup::shelf;
+use doze_config::Config;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -74,12 +78,13 @@ impl Wanted {
     }
 }
 
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore) -> Outcome {
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore, notices: &mut Notices) -> Outcome {
     if let Some(done) = half_done::finish(ctx, mode, a)? {
         return Ok(done);
     }
     let from = from::pick(ctx, mode, a)?;
     let names = from::blocks_of(ctx, mode, &from, &a.names)?;
+    let cfg = &names.2;
     let blocks = gather(ctx, mode, &names.0, "doze restore")?;
     let mut wanted = Wanted {
         from,
@@ -87,10 +92,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore) -> Outcome {
         notes: names.1,
         lost: false,
     };
-    fits::check(&mut wanted, a, &names.2)?;
+    fits::check(&mut wanted, a, cfg)?;
+    shared_settings::all_down(ctx, &wanted, a)?;
     wanted.lost = fits::lost(&wanted, a)?;
     if a.dry.dry_run {
-        return Ok(Done::ok(View::Plan(plan(&wanted, a))));
+        return Ok(Done::ok(View::Plan(plan(&wanted, a, cfg))));
     }
     fits::whole(&wanted)?;
     let (old, new) = wanted.bytes();
@@ -112,9 +118,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore) -> Outcome {
         old.saturating_add(new),
         "make room on that disk, then doze restore",
     )?;
-    if !agreed(ctx, mode, &wanted, a)? {
+    if !agreed(ctx, mode, &wanted, (a, cfg))? {
         return Ok(Done::ok(View::Restored(Restored::default())));
     }
+    let changed = shared_settings::change(ctx, mode, notices, cfg, (&mut wanted, a))?;
     say(ctx, mode, &wanted.blocks.sleeps_said("replaced"));
     let restored = place::place(
         ctx,
@@ -124,7 +131,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore) -> Outcome {
             to: To::Shelf(shelf),
             before: true,
         },
-    )?;
+    )
+    .map_err(|d| shared_settings::not_followed(d, &changed))?;
     Ok(Done::ok(View::Restored(restored)))
 }
 
@@ -150,12 +158,26 @@ fn replaces(w: &Wanted, b: &backup::Block) -> String {
 
 /// The command as it was typed.
 fn typed(a: &Restore) -> String {
+    typed_with(a, a.change_shared)
+}
+
+fn typed_with(a: &Restore, change_shared: bool) -> String {
     let mut with = String::from("doze restore");
     if a.undo {
         with.push_str(" --undo");
     }
     if let Some(from) = &a.from {
         with.push_str(&format!(" --from {}", shown(from)));
+    }
+    for (flag, given) in [
+        ("--shared", a.shared),
+        ("--change-shared", change_shared),
+        ("--any-version", a.any_version),
+    ] {
+        if given {
+            with.push(' ');
+            with.push_str(flag);
+        }
     }
     for n in &a.names {
         with.push(' ');
@@ -164,8 +186,11 @@ fn typed(a: &Restore) -> String {
     with
 }
 
-fn plan(w: &Wanted, a: &Restore) -> Plan {
+fn plan(w: &Wanted, a: &Restore, cfg: &Config) -> Plan {
     let mut plan = Plan::new(typed(a));
+    for line in shared_settings::said(w, a, cfg) {
+        plan.step("its settings", Op::Change, line, "before its data");
+    }
     for b in &w.blocks.all {
         plan.step(&b.name, Op::Change, "its data", replaces(w, b));
     }
@@ -188,7 +213,7 @@ fn plan(w: &Wanted, a: &Restore) -> Plan {
 }
 
 /// The lines before the question.
-fn said(ctx: &Ctx<'_>, w: &Wanted) -> Vec<String> {
+fn said(ctx: &Ctx<'_>, w: &Wanted, (a, cfg): (&Restore, &Config)) -> Vec<String> {
     let m: &Manifest = &w.from.manifest;
     let of = w.elses().map(|of| format!(", {of}")).unwrap_or_default();
     let mut out = vec![format!(
@@ -207,18 +232,24 @@ fn said(ctx: &Ctx<'_>, w: &Wanted) -> Vec<String> {
             listed(&others)
         ));
     }
+    out.extend(shared_settings::said(w, a, cfg));
     out.extend(w.notes.iter().cloned());
     out
 }
 
 /// Asks on a terminal; refuses (exit 9) where nobody can answer. With nothing there to replace there is no question.
-fn agreed(ctx: &mut Ctx<'_>, mode: &Mode, w: &Wanted, a: &Restore) -> Result<bool, Diagnostic> {
+fn agreed(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    w: &Wanted,
+    (a, cfg): (&Restore, &Config),
+) -> Result<bool, Diagnostic> {
     let others = w.of_others();
     let empty = !w.lost && w.blocks.all.iter().all(|b| b.parts().next().is_none());
     if (mode.yes || empty) && (others.is_empty() || a.shared) {
         return Ok(true);
     }
-    let lines = said(ctx, w);
+    let lines = said(ctx, w, (a, cfg));
     if ctx.interactive() && !mode.json {
         for l in &lines {
             let _ = writeln!(ctx.err, "{l}");
@@ -239,7 +270,7 @@ fn agreed(ctx: &mut Ctx<'_>, mode: &Mode, w: &Wanted, a: &Restore) -> Result<boo
         }
     }
     let mut way = format!("{} -y", typed(a));
-    if !others.is_empty() {
+    if !others.is_empty() && !a.shared {
         way.push_str(" --shared");
     }
     let d = Diagnostic::new(ids::NEEDS_YES, "restore replaces data and will not guess");
