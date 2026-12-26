@@ -33,6 +33,13 @@ pub(crate) fn enabled_names(cfg: &Config) -> Vec<String> {
     start::everything(&nodes(cfg))
 }
 
+/// The tasks that only a person runs (`doze task`): bringing everything up leaves them out.
+pub(crate) fn by_hand(cfg: &Config) -> Vec<String> {
+    let names = crate::cmd::declared::names(cfg);
+    let manual = |n: &String| cfg.task(n).is_some_and(|t| t.manual);
+    names.into_iter().filter(manual).collect()
+}
+
 /// The targets and everything they need, each after what it needs (Go `bootClosure`). A name doze.hcl does not
 /// declare is left out; a dependency that is off does not come.
 pub(crate) fn closure(cfg: &Config, targets: &[String]) -> Vec<String> {

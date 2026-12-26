@@ -53,6 +53,8 @@ pub mod front;
 pub mod front_door;
 #[cfg(feature = "serve")]
 pub mod helper_build;
+#[cfg(feature = "setup")]
+pub mod here;
 #[cfg(feature = "serve")]
 mod index;
 pub mod labels;
@@ -134,7 +136,8 @@ pub const ENV_INGRESS: &str = "DOZE_ZONE_INGRESS";
 pub const ENV_INGRESS_TLS: &str = "DOZE_ZONE_INGRESS_TLS";
 /// The shared doze home, as doze core names it.
 pub const ENV_HOME: &str = "DOZE_HOME";
-/// Turns the zone off for every doze program at once: `DOZE_ZONE=off` (or 0, false, no).
+/// Turns the zone off for every doze program at once: `DOZE_ZONE=off` (or 0, false, no). A stack takes `on` (or 1, true,
+/// yes) for "this machine leads the names here", and does not look for itself ([`here`]).
 pub const ENV_ZONE: &str = "DOZE_ZONE";
 
 /// Which tier a name is in.

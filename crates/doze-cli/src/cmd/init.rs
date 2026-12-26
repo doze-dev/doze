@@ -294,10 +294,10 @@ fn picks<'a>(line: &str, offers: &[Offer<'a>]) -> Vec<Offer<'a>> {
 const LINT_ASKED: &str = "\0lint";
 
 const HEADER: &str = "# doze.hcl — declarative local services.\n\
-# Each instance pins its own port; doze boots it on first connect, reaps when idle.\n\
+# Each service has a name, <name>.<stack>.doze. It starts at its first connection and sleeps when nothing uses it.\n\
 # Edit freely, then: doze lint · doze up · doze status\n\n";
 
-const DEFAULTS: &str = "defaults {\n  sleep = \"2m\"\n  names = true # DNS names per service: <name>.<stack>.doze, e.g. app.myproject.doze:5432\n}\n";
+const DEFAULTS: &str = "defaults {\n  sleep = \"2m\"\n}\n";
 
 /// The line a new doze.hcl starts with: the oldest doze the stack needs (this one's major and minor); none for a
 /// development build (Go's `dozeversion.Marker`).

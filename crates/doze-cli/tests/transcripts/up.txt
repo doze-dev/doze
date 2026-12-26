@@ -8,7 +8,7 @@ exit 0
 stdout:
 | ✓ db awake in 38ms
 | ✓ api awake in 1.2s
-| › up — supervised in the background. doze for the dash · doze down to stop
+| › up — supervised in the background. doze status shows it · doze down stops it
 stderr:
 | → db waking…
 | → api waking…

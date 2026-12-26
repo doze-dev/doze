@@ -47,8 +47,9 @@ never decides who has a port.
 | `container` with `host_port = 18025` | its name, and also `127.0.0.1:18025` | `127.0.0.1:18025` |
 | `module` | its name and its port | `127.0.0.1` at its port |
 
-"With names on" is a Mac (or Linux) where each name has an address of its own. Where it cannot (the network daemon is
-not set up), names share `127.0.0.1`, and every block is at `127.0.0.1` at its port, as with names off.
+"With names on" is a machine that was set up for names (`doze dns-setup`), and a stack that does not say `names = false`.
+Where the machine was not set up, every block is at `127.0.0.1` at its port, as with names off, and `doze up` says so in one
+line. All the cases: [port/names/default.md](../port/names/default.md).
 
 ### The names of a shared container
 

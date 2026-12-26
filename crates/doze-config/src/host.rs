@@ -30,6 +30,14 @@ pub trait Host {
     /// doze-names' `CheckCertificate`: the reason the pair does not serve `domain`.
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String>;
 
+    /// Whether this machine leads the `.doze` names of `home` to it: it was set up for them (doze-names' `here`).
+    fn leads_names(&self, home: &Path) -> bool;
+    /// Whether a stack that says nothing of `names` has them. Only Go's oracle says no: it is held to a doze that had
+    /// them off.
+    fn names_by_default(&self) -> bool {
+        true
+    }
+
     /// `path` made absolute against [`Host::cwd`] (Go's `filepath.Abs`), lexically cleaned.
     fn abs(&self, path: &Path) -> PathBuf {
         crate::paths::clean(&if path.is_absolute() {
@@ -50,6 +58,19 @@ pub fn names_disabled(host: &dyn Host) -> bool {
     })
 }
 
+/// Why a stack that would have names has none on this machine; `None` where it has them. `DOZE_ZONE` decides when it is
+/// set, else whether the machine was set up. Nobody is asked anything.
+pub(crate) fn unnamed(host: &dyn Host, home: &Path) -> Option<crate::model::Unnamed> {
+    use crate::model::Unnamed;
+    let zone = host.env("DOZE_ZONE").unwrap_or_default();
+    let on = ["on", "1", "true", "yes"].contains(&zone.trim().to_lowercase().as_str());
+    match names_disabled(host) {
+        true => Some(Unnamed::SwitchedOff),
+        false if on || host.leads_names(home) => None,
+        false => Some(Unnamed::NotSetUp),
+    }
+}
+
 /// The process's own environment, working folder and home, with doze-names' checks given by the
 /// caller (doze-config does not link doze-names).
 pub struct OsHost<'a> {
@@ -61,6 +82,7 @@ pub trait DomainChecks {
     fn valid_domain(&self, host: &str) -> Result<(), String>;
     fn route_domain(&self, host: &str) -> String;
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String>;
+    fn leads_names(&self, home: &Path) -> bool;
 }
 
 impl std::fmt::Debug for OsHost<'_> {
@@ -95,5 +117,8 @@ impl Host for OsHost<'_> {
     }
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String> {
         self.domains.check_certificate(cert, key, domain)
+    }
+    fn leads_names(&self, home: &Path) -> bool {
+        self.domains.leads_names(home)
     }
 }

@@ -113,7 +113,7 @@ pub(crate) async fn wait_owned(
             // Still late, not broken, where something else owns what runs.
             Err(NotReady::Timeout(d)) if owner.is_some() => Err(NotReady::Late(format!(
                 "not ready within {}",
-                crate::godur::go_duration(d)
+                crate::spoken::duration(d)
             ))),
             said => said,
         },
@@ -129,7 +129,7 @@ impl std::fmt::Display for NotReady {
                 write!(
                     f,
                     "did not become ready within {}",
-                    crate::godur::go_duration(*d)
+                    crate::spoken::duration(*d)
                 )
             }
             NotReady::Late(m) | NotReady::Broken(m) => f.write_str(m),

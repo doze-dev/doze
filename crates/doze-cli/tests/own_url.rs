@@ -67,7 +67,7 @@ impl Stack {
             .env("DOZE_HOME", &self.home)
             .env("NO_COLOR", "1")
             .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
-            .env_remove("DOZE_ZONE")
+            .env("DOZE_ZONE", "on")
             .output()
             .unwrap();
         (
@@ -206,7 +206,7 @@ fn start(
         .env("DOZE_ZONE_RESOLVER", &dns)
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{}", free_tcp()))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", free_tcp()))
-        .env_remove("DOZE_ZONE")
+        .env("DOZE_ZONE", "on")
         .stderr(std::fs::File::create(root.join("daemon.log")).unwrap())
         .spawn()
         .unwrap();
@@ -560,6 +560,10 @@ fn with_a_secret(data: &Path, port: u16) -> String {
     format!(
         r#"stack = "ownurl"
 data_dir = "{}"
+
+defaults {{
+  names = false
+}}
 
 variable "pw" {{
   default   = "s3cret"

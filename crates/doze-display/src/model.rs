@@ -193,6 +193,8 @@ pub struct Instance {
     pub idle_after: Duration,
     /// `always_on`: it never sleeps.
     pub always_on: bool,
+    /// `stays`: why it never sleeps, with `always_on`.
+    pub stays: crate::Stays,
     /// `ram`: resident bytes, 0 asleep.
     pub ram: u64,
     /// `endpoint`: the client-facing address.

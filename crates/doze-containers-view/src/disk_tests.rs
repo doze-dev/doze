@@ -105,8 +105,8 @@ fn the_dry_run_names_what_would_go_and_keeps_volumes() {
         plain(&plan.preview()),
         [
             "would remove 6 images, 5.1 GB",
-            "  node:20-alpine   412 MB",
-            "  postgres:16      438 MB   … 4 more: -o json lists all",
+            "  old:0            1.1 GB",
+            "  old:1            1.1 GB   … 4 more: -o json lists all",
             "would keep every volume (add --volumes to include the 1 unused)",
             "nothing removed",
         ]
@@ -132,6 +132,22 @@ fn the_dry_run_names_what_would_go_and_keeps_volumes() {
     assert_eq!(
         plain(&none.preview()),
         ["would keep every volume", "nothing to remove"]
+    );
+}
+
+/// The largest come first, and an image that is all other images' layers is not said to be 0 B without a word.
+#[test]
+fn an_image_that_gives_nothing_back_says_why() {
+    let r = DiskReclaimView {
+        images: vec![image("debian:12", 0), image("app:1", 40 * MB)],
+        ..DiskReclaimView::default()
+    };
+    assert_eq!(
+        plain(&image_rows(&r)),
+        [
+            "  app:1       40 MB",
+            "  debian:12   0 B   its layers are other images' too",
+        ]
     );
 }
 

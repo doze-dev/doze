@@ -5,7 +5,7 @@ use crate::command::RESTART;
 use crate::error::{At, Result, Sources, diag_error, pos_err};
 use crate::gohcl::{Spec, Ty, decode_body, opt};
 use crate::gotime;
-use crate::host::{Host, names_disabled};
+use crate::host::Host;
 use crate::model::{Config, Tls};
 use crate::runspec;
 use doze_hcl::eval::Context;
@@ -98,7 +98,11 @@ pub(crate) fn decode_defaults(
             .map_err(|e| pos_err(src, at, "invalid sleep in defaults", e))?;
         cfg.defaults.idle_timeout = if sl.never { Duration::ZERO } else { sl.after };
     }
-    cfg.defaults.names = d.bool("names") && !names_disabled(host);
+    if d.fields.contains_key("names") {
+        let home = std::path::PathBuf::from(&cfg.home);
+        let unnamed = || crate::host::unnamed(host, &home);
+        cfg.defaults.set_names(d.bool("names"), unnamed);
+    }
     let rt = d.str("ready_timeout");
     if !rt.is_empty() {
         cfg.defaults.commands.ready_timeout = runspec::parse_ready_timeout(&rt)

@@ -75,7 +75,13 @@ impl Source {
 /// it never sees broken nesting.
 // fuzz:parser fuzz_parse
 pub fn parse_body(src: &Source) -> Result<Body, Diagnostics> {
-    let found = crate::check::check(src.text().as_bytes(), "x.hcl");
+    parse_named(src, "")
+}
+
+/// [`parse_body`] of the file `name`, which a diagnostic that points at another place says it by ("already set at
+/// doze.hcl:1:1").
+pub fn parse_named(src: &Source, name: &str) -> Result<Body, Diagnostics> {
+    let found = crate::check::check(src.text().as_bytes(), name);
     if found.has_errors() {
         return Err(found);
     }

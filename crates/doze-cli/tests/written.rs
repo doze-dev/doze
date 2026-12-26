@@ -48,7 +48,7 @@ fn the_apps_fixtures_are_what_the_cli_prints() {
             .args(["--json", "status"])
             .current_dir(&project)
             .env("DOZE_HOME", &home)
-            .env_remove("DOZE_ZONE")
+            .env("DOZE_ZONE", "on")
             .output()
             .unwrap();
         let got: Value = serde_json::from_slice(&out.stdout).expect("status --json");

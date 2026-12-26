@@ -88,7 +88,7 @@ async fn wait(tree: &mut Tree, limit: Duration) -> Result<(), String> {
             let _ = tokio::time::timeout(Duration::from_secs(2), tree.wait()).await;
             Err(format!(
                 "did not finish within {}",
-                crate::godur::go_duration(limit)
+                crate::spoken::duration(limit)
             ))
         }
     }

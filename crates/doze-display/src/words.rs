@@ -175,7 +175,7 @@ fn held_by(v: &Instance, snap: &Snapshot, now: SystemTime) -> Option<String> {
     if !by.is_empty() {
         Some(by.join(" · "))
     } else if v.always_on {
-        Some("runs until stopped".to_owned())
+        Some(crate::stays::RUNS_ON.to_owned())
     } else if v.state == State::Idle {
         hint(v, snap, now)
     } else {

@@ -23,7 +23,7 @@ use doze_config::{Options, load, load_shape};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use support::{Fixtures, OracleHost, config_json, normalize};
+use support::{Fixtures, OracleHost, config_json, normalize, our_names, our_places};
 
 /// Sources where we differ from Go on purpose, by mode and file, and why. Each must differ.
 const KNOWN: &[(&str, &str, &str)] = &[
@@ -211,7 +211,7 @@ fn run(mode: &str, shape: bool, c: &Corpus) -> (usize, Vec<(String, Json, Json)>
     );
     let mut diffs = Vec::new();
     for line in lines.lines() {
-        let g: Json = serde_json::from_str(line).unwrap();
+        let g: Json = serde_json::from_str(&our_names(&our_places(line))).unwrap();
         let id = g["id"].as_str().unwrap().to_owned();
         let r = if shape {
             load_shape(&id, &opts)

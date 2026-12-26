@@ -476,10 +476,7 @@ impl Run<'_> {
             .e
             .update(|c| c.m.task_done(name, boot, took, Now::current()));
         self.e.run(fx);
-        tracing::info!(
-            "task \"{name}\" done in {}",
-            crate::godur::go_duration(took)
-        );
+        tracing::info!("task \"{name}\" done in {}", crate::spoken::duration(took));
         Endpoint::default()
     }
 }

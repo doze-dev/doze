@@ -22,9 +22,31 @@ fn web_names(cfg: &Config) -> bool {
             .any(|i| i.enabled && i.port > 0 && matches!(i.kind(), Kind::App | Kind::Service))
 }
 
+/// One line when the stack would have names and has none here, as the machine was not set up for them: where everything is
+/// instead, and the command. None for `names = false` and `DOZE_ZONE=off`, which somebody chose, for a stack with nothing
+/// to reach, and where there is no set-up to run.
+fn unnamed_line(cfg: &Config, p: Paint) -> Option<String> {
+    let missing = cfg.defaults.unnamed == Some(doze_config::model::Unnamed::NotSetUp);
+    let reached = cfg.instances.iter().any(|i| i.enabled && i.port > 0);
+    if !missing || !reached || !matches!(Os::native(), Os::Mac | Os::Linux) {
+        return None;
+    }
+    Some(format!(
+        "{} .doze names aren't set up on this machine, so everything is at 127.0.0.1 and its port. To use names: {}{}",
+        p.dim("›"),
+        p.bold(doze_doctor::FIX_NAMES),
+        p.dim(" (one password), then doze up")
+    ))
+}
+
+/// What `status` says under its table of names and https here: at most one line.
+pub(crate) fn status_line(cfg: &Config, home: &Path, p: Paint) -> Option<String> {
+    unnamed_line(cfg, p).or_else(|| https_line(cfg, home, p))
+}
+
 /// One line when the stack has web names and this machine does not trust https for them yet: none otherwise, and none
 /// where setup does not run. Looks only (the authority's files and the system's trust), never makes anything.
-pub(crate) fn https_line(cfg: &Config, home: &Path, p: Paint) -> Option<String> {
+fn https_line(cfg: &Config, home: &Path, p: Paint) -> Option<String> {
     if !web_names(cfg)
         || !matches!(Os::native(), Os::Mac | Os::Linux)
         || doze_doctor::zone_off(std::env::var(doze_names::ENV_ZONE).ok().as_deref())
@@ -52,6 +74,10 @@ pub(crate) fn https_line(cfg: &Config, home: &Path, p: Paint) -> Option<String> 
 
 /// The hint's lines, for stdout.
 pub(crate) fn lines(cfg: &Config, p: Paint) -> Vec<String> {
+    // Without names here an app's domains are not served either: the one line says what to do for both.
+    if cfg.defaults.unnamed.is_some() {
+        return unnamed_line(cfg, p).into_iter().collect();
+    }
     let enabled = || cfg.instances.iter().filter(|i| i.enabled);
     let domains: Vec<String> = enabled().flat_map(|i| i.domains.clone()).collect();
     if domains.is_empty() {
@@ -159,6 +185,29 @@ mod tests {
         c.instances[0].port = 0;
         assert!(lines(&c, p).is_empty(), "no web name: nothing to say");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_machine_without_names_is_told_where_everything_is_and_the_command() {
+        use doze_config::model::Unnamed;
+        let p = Paint::new(false);
+        let mut c = cfg(&["shop.hint-test"], true);
+        c.defaults.unnamed = Some(Unnamed::NotSetUp);
+        assert!(lines(&c, p).is_empty(), "nothing to reach");
+        c.instances[0].port = 3000;
+        let got = lines(&c, p);
+        if matches!(Os::native(), Os::Mac | Os::Linux) {
+            assert_eq!(
+                got,
+                [
+                    "› .doze names aren't set up on this machine, so everything is at 127.0.0.1 and its port. To use names: doze dns-setup (one password), then doze up"
+                ]
+            );
+        } else {
+            assert!(got.is_empty());
+        }
+        c.defaults.unnamed = Some(Unnamed::SwitchedOff);
+        assert!(lines(&c, p).is_empty(), "somebody chose that");
     }
 
     #[test]

@@ -60,16 +60,33 @@ pub fn ensure(home: &Path, url: &str, expected: Option<&str>) -> Result<(PathBuf
     Ok((root(&content), digest))
 }
 
+/// What `bytes` are when they are packed some other way than doze unpacks: left alone they would be run as a program.
+fn other_archive(bytes: &[u8]) -> Option<&'static str> {
+    const KNOWN: [(&[u8], &str); 5] = [
+        (b"PK\x03\x04", "a .zip archive"),
+        (b"\xfd7zXZ\0", "an .xz file"),
+        (b"BZh", "a .bz2 file"),
+        (b"\x28\xb5\x2f\xfd", "a .zst file"),
+        (b"7z\xbc\xaf\x27\x1c", "a .7z archive"),
+    ];
+    let known = KNOWN.iter().find(|(magic, _)| bytes.starts_with(magic));
+    // A tar that is not compressed says so past its first entry's name.
+    let tar = || bytes.get(257..262) == Some(b"ustar");
+    known
+        .map(|(_, what)| *what)
+        .or_else(|| tar().then_some("a .tar archive that is not compressed"))
+}
+
 fn unpack_into(bytes: &[u8], url: &str, tmp: &Path, digest: &str) -> Result<(), String> {
     let body = tmp.join("root");
     std::fs::create_dir_all(&body).map_err(|e| e.to_string())?;
+    if let Some(what) = other_archive(bytes) {
+        return Err(format!(
+            "{what}: doze unpacks .tar.gz archives and single executables"
+        ));
+    }
     match bytes {
         [0x1f, 0x8b, ..] => archive::untar_into(bytes, &body).map_err(|e| e.to_string())?,
-        [b'P', b'K', 3, 4, ..] => {
-            return Err(
-                "a .zip archive: doze unpacks .tar.gz archives and single executables".into(),
-            );
-        }
         _ => {
             let name = url
                 .split(['?', '#'])
@@ -161,5 +178,26 @@ mod tests {
         }
         let e = ensure(h, &served(h, "x.zip", b"PK\x03\x04rest"), None).unwrap_err();
         assert!(e.contains(".zip"), "{e}");
+    }
+
+    /// Whatever the address calls it: the bytes say what it is, and a program they are not.
+    #[test]
+    fn what_doze_does_not_unpack_is_refused_and_not_run() {
+        let h_dir = home("packed");
+        let h = h_dir.path();
+        let mut tar = vec![0u8; 512];
+        tar[257..262].copy_from_slice(b"ustar");
+        for (name, bytes, what) in [
+            ("a", b"\xfd7zXZ\0rest".as_slice(), "an .xz file"),
+            ("b", b"BZh91AY".as_slice(), "a .bz2 file"),
+            ("c", b"\x28\xb5\x2f\xfdrest".as_slice(), "a .zst file"),
+            ("d", b"7z\xbc\xaf\x27\x1c".as_slice(), "a .7z archive"),
+            ("e", tar.as_slice(), "not compressed"),
+        ] {
+            let url = served(h, name, bytes);
+            let e = ensure(h, &url, None).unwrap_err();
+            assert!(e.contains(what), "{name}: {e}");
+            assert!(!content_dir(h, &url).exists(), "{name}");
+        }
     }
 }

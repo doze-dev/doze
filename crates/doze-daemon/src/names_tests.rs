@@ -49,7 +49,7 @@ impl World {
                 "DOZE_HOME".to_owned(),
                 self.0.join("home").display().to_string(),
             ),
-            ("DOZE_ZONE".to_owned(), String::new()),
+            ("DOZE_ZONE".to_owned(), "on".to_owned()),
         ]);
         let file = file.display().to_string();
         let joins = crate::share::Joins::new(&env, "no-such-doze".into(), "0.0.0")?;

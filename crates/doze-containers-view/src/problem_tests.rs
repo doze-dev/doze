@@ -127,9 +127,9 @@ fn no_engine_on_a_mac_is_installed_by_its_own_front_door() {
             false,
         );
         assert!(p.notes[2].contains("carries no engine"), "{:?}", p.notes);
-        let p = other_protocol("another protocol", Os::Mac, &inv);
-        assert_eq!(p.fix, None);
-        assert!(!format!("{:?}", p.notes).contains(&inv.cmd("install")));
+        // On a Mac too: the install switches it to this program's engine.
+        let p = other_protocol("another protocol", &inv);
+        assert_eq!(p.fix, Some(inv.cmd("install")));
     }
 }
 

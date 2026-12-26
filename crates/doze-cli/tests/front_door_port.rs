@@ -112,7 +112,7 @@ fn up(front: u16) -> Stack {
         .env("DOZE_ZONE_RESOLVER", format!("127.0.0.1:{}", free_tcp()))
         .env("DOZE_ZONE_INGRESS", format!("0.0.0.0:{front}"))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", free_tcp()))
-        .env_remove("DOZE_ZONE")
+        .env("DOZE_ZONE", "on")
         .stderr(std::fs::File::create(root.join("daemon.log")).unwrap())
         .spawn()
         .unwrap();

@@ -47,18 +47,15 @@ exit 0
 stdout:
 | → container "cache3"
 |   container "cache3" {
-|     image     = "valkey/valkey:9"
-|     port      = 6379
-|     host_port = 6380
-|     ready     = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
-|     url       = "redis://$HOST:$PORT"
+|     image = "valkey/valkey:9"
+|     port  = 6379
+|     ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
+|     url   = "redis://$HOST:$PORT"
 | 
 |     volume "data" {
 |       path = "/data"
 |     }
 |   }
-| 
-|   port 6380, as "cache2" has 6379
 | 
 |   use it from an app:  REDIS_URL = container.cache3.url
 | 
@@ -109,18 +106,15 @@ exit 0
 stdout:
 | → container "mongo3"
 |   container "mongo3" {
-|     image     = "mongo:8.0"
-|     port      = 27017
-|     host_port = 27019
-|     ready     = tcp()
-|     url       = "mongodb://$HOST:$PORT"
+|     image = "mongo:8.0"
+|     port  = 27017
+|     ready = tcp()
+|     url   = "mongodb://$HOST:$PORT"
 | 
 |     volume "data" {
 |       path = "/data/db"
 |     }
 |   }
-| 
-|   port 27019, as "mongo" has 27017
 | 
 |   use it from an app:  MONGODB_URI = container.mongo3.url
 | 

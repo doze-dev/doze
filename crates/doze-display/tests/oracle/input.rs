@@ -112,6 +112,8 @@ impl InstIn {
             engine: self.engine,
             version: self.version,
             always_on: self.always_on,
+            // Go's daemon did not say why.
+            stays: doze_display::Stays::Unsaid,
             ram: self.ram,
             endpoint: self.endpoint,
             // Go's views carry neither: the words fall back to the one rule on the endpoint.

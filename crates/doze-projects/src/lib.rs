@@ -10,6 +10,7 @@
 mod discover;
 mod gojson;
 pub mod legacy;
+pub mod moved;
 mod paths;
 mod rawscan;
 mod record;

@@ -371,7 +371,7 @@ impl<'a> Loader<'a, '_> {
                 .map_err(fail)?
         } else {
             task(cfg, &raw, &base, &name, (&after, &refs))
-                .map_err(|e| Error::msg(format!("{what}: {e}")))?
+                .map_err(|e| Error::msg(format!("{what}: {e}")).about(Some(r.def.clone())))?
         };
         if let RunSpec::Command(c) = &mut inst.spec {
             apply_defaults(c, &cfg.defaults.commands, &body);

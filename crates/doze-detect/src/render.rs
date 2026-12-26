@@ -140,17 +140,61 @@ pub fn scaffold(f: &Found) -> String {
         if t.manual {
             b.push_str("  manual = true\n");
         }
+        if fills(&t.name) {
+            environment(databases(f), &mut b);
+        }
         b.push_str("}\n");
     }
     apps(f, &mut b);
     String::from_utf8_lossy(&doze_hcl::fmt::format(b.as_bytes())).into_owned()
 }
 
+/// The names of the tasks that change a database's tables, which an app that reads it waits for.
+const MIGRATIONS: [&str; 4] = ["migrate", "migrate-up", "db-migrate", "migrations"];
+
+/// Whether the task `name` works on the project's database, by what projects call one.
+fn fills(name: &str) -> bool {
+    MIGRATIONS.contains(&name) || name.contains("seed")
+}
+
+fn is_database(f: &Found, u: &crate::Use) -> bool {
+    f.modules.iter().any(|m| m.module == u.kind && m.database)
+        || answer(f, u).is_some_and(|c| c.database)
+}
+
+/// How the project reads its databases: as its apps do, else each at the usual variable. A reference to one is also what
+/// starts it first and waits until it is ready.
+fn databases(f: &Found) -> Vec<String> {
+    let uses = f.apps.iter().flat_map(|a| &a.uses);
+    let read: Vec<String> = uses
+        .filter(|u| is_database(f, u))
+        .map(|u| env_line(f, u))
+        .collect();
+    if !read.is_empty() {
+        return read;
+    }
+    let mut own = f.containers.iter().filter(|c| c.enabled && c.database);
+    let first = own.find(|c| c.port > 0 && c.has_url());
+    first
+        .map(|c| format!("    DATABASE_URL = container.{}.url", c.name))
+        .into_iter()
+        .collect()
+}
+
+/// The `env` of a block, each line once.
+fn environment(mut lines: Vec<String>, b: &mut String) {
+    lines.sort();
+    lines.dedup();
+    if !lines.is_empty() {
+        let _ = write!(b, "\n  env = {{\n{}\n  }}\n", lines.join("\n"));
+    }
+}
+
 fn apps(f: &Found, b: &mut String) {
     let fronted = f.containers.iter().map(crate::Container::fronted);
     let mut used: BTreeSet<u16> = f.apps.iter().map(|a| a.port).chain(fronted).collect();
     let mut next = 8080u16;
-    let migrations: Vec<&str> = ["migrate", "migrate-up", "db-migrate", "migrations"]
+    let migrations: Vec<&str> = MIGRATIONS
         .into_iter()
         .filter(|n| f.tasks.iter().any(|t| t.name == *n))
         .collect();
@@ -177,17 +221,9 @@ fn apps(f: &Found, b: &mut String) {
         if let Some(env) = &f.env_file {
             let _ = writeln!(b, "  env_file = {}", quote(env));
         }
-        let mut lines: Vec<String> = a.uses.iter().map(|u| env_line(f, u)).collect();
-        lines.sort();
-        if !lines.is_empty() {
-            let _ = write!(b, "\n  env = {{\n{}\n  }}\n", lines.join("\n"));
-        }
+        environment(a.uses.iter().map(|u| env_line(f, u)).collect(), b);
         // An app that reads a database waits for the project's migration.
-        let database = |u: &crate::Use| {
-            f.modules.iter().any(|m| m.module == u.kind && m.database)
-                || answer(f, u).is_some_and(|c| c.database)
-        };
-        let reads_db = a.uses.iter().any(database);
+        let reads_db = a.uses.iter().any(|u| is_database(f, u));
         if reads_db && !migrations.is_empty() {
             let refs: Vec<String> = migrations.iter().map(|n| format!("task.{n}")).collect();
             let _ = write!(b, "\n  after = [{}]\n", refs.join(", "));

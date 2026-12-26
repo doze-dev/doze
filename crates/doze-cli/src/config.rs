@@ -97,13 +97,18 @@ impl Loader {
         doze_config::validate::ports(cfg, modules).map_err(|e| render::diagnose(&e, &self.host.cwd))
     }
 
+    /// Refuses a stack name that is doze's own, which the shape pass leaves out.
+    pub(crate) fn stack_name(&self, cfg: &Config) -> Result<(), Diagnostic> {
+        doze_config::validate::stack_name(cfg).map_err(|e| render::diagnose(&e, &self.host.cwd))
+    }
+
     /// Refuses a certificate whose files are not there, as the daemon does when it loads the stack.
     pub(crate) fn certificates(&self, cfg: &Config) -> Result<(), Diagnostic> {
         for i in cfg.instances.iter().filter(|i| !i.cert.is_empty()) {
             for file in [&i.cert, &i.key] {
                 if !self.host.cwd.join(file).is_file() {
                     let said = format!("{}: {file} is not a file", i.title());
-                    let e = doze_config::Error::msg(said);
+                    let e = doze_config::Error::msg(said).about(cfg.place(&i.name));
                     return Err(render::diagnose(&e, &self.host.cwd));
                 }
             }
@@ -238,6 +243,9 @@ impl doze_config::Host for CliHost {
     }
     fn home_dir(&self) -> Option<PathBuf> {
         self.home.clone()
+    }
+    fn leads_names(&self, home: &Path) -> bool {
+        doze_names::here::names_lead_here(home)
     }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         doze_names::domains::valid_domain(host)

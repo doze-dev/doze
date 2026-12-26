@@ -56,10 +56,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
         }
     };
     if !mode.json && !a.graph {
-        // One line when https:// for the stack's names is not set up here: a refused https says nothing at the client.
+        // One line when names, or https:// for them, are not set up here: a refused https says nothing at the client.
         report.hint = crate::config::shape_of(ctx, mode, &stack.project)
             .ok()
-            .and_then(|cfg| crate::cmd::trust_hint::https_line(&cfg, &ctx.home, mode.out()));
+            .and_then(|cfg| crate::cmd::trust_hint::status_line(&cfg, &ctx.home, mode.out()));
     }
     Ok(Done::ok(if a.graph {
         View::Graph(Box::new(report))

@@ -5,9 +5,13 @@ use super::*;
 fn cfg(name: &str, body: &str) -> Config {
     let dir = std::env::temp_dir();
     let src = format!("stack = \"{name}\"\n{body}");
-    Loader::process(&dir)
+    let mut c = Loader::process(&dir)
         .parse_shape(&src, &dir.join(format!("{name}.hcl")))
-        .unwrap()
+        .unwrap();
+    // As on a machine that was set up for names, which a test's is not.
+    c.defaults.names = c.defaults.wants_names();
+    c.defaults.unnamed = None;
+    c
 }
 
 /// market's mailpit, as doze-examples has it: a fixed SMTP port and a console its command is told to serve on.
@@ -22,7 +26,7 @@ fn post(mail: &str) -> Config {
     cfg(
         "post",
         &format!(
-            "defaults {{\n  names = true\n}}\ncontainer \"mail\" {{\n  image = \"axllent/mailpit:v1.34.1\"\n  port = 8025\n{mail}}}\n"
+            "container \"mail\" {{\n  image = \"axllent/mailpit:v1.34.1\"\n  port = 8025\n{mail}}}\n"
         ),
     )
 }
@@ -46,7 +50,7 @@ fn what_a_stack_fixes() {
     assert_eq!((p[0].port, p[0].why.as_str()), (8025, "host_port = 8025"));
     let off = cfg(
         "off",
-        "container \"web\" {\n  image = \"nginx\"\n  port = 8080\n}\n",
+        "defaults {\n  names = false\n}\ncontainer \"web\" {\n  image = \"nginx\"\n  port = 8080\n}\n",
     );
     assert_eq!(fixed(&off)[0].why, "port = 8080 (names off)");
 }

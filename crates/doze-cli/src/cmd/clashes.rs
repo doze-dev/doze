@@ -108,7 +108,7 @@ fn clash(port: u16, cs: &[&Claim]) -> Check {
         if who.len() == 2 { "both" } else { "all" }
     );
     Check::new(format!("ports: 127.0.0.1:{port}"), State::Warn, detail)
-        .action("give one of them another port in its doze.hcl (a container needs no host_port with names on)")
+        .action("give one of them another port in its doze.hcl (a container needs no host_port with .doze names, which `doze dns-setup` sets up)")
 }
 
 fn join(parts: &[String]) -> String {

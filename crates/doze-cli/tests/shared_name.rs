@@ -18,7 +18,7 @@ fn refused(tag: &str, folder: &str, stack: &str, name: &str) {
             .args(args)
             .current_dir(&project)
             .env("DOZE_HOME", root.join("h"))
-            .env_remove("DOZE_ZONE")
+            .env("DOZE_ZONE", "on")
             .output()
             .unwrap();
         let said = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned());
@@ -58,7 +58,11 @@ fn a_stack_with_names_called_containers_is_refused_too() {
 #[test]
 fn a_stack_may_be_called_aws_or_kafka_and_without_names_containers() {
     let names = "defaults {\n  names = true\n}\n";
-    for (stack, more) in [("aws", names), ("kafka", names), ("containers", "")] {
+    for (stack, more) in [
+        ("aws", names),
+        ("kafka", names),
+        ("containers", "defaults {\n  names = false\n}\n"),
+    ] {
         let root = std::env::temp_dir().join(format!("dz-sn-{stack}-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let hcl = format!("stack = \"{stack}\"\n{more}app \"api\" {{\n  run = \"true\"\n}}\n");
@@ -67,7 +71,7 @@ fn a_stack_may_be_called_aws_or_kafka_and_without_names_containers() {
             .arg("lint")
             .current_dir(&root)
             .env("DOZE_HOME", root.join("h"))
-            .env_remove("DOZE_ZONE")
+            .env("DOZE_ZONE", "on")
             .output()
             .unwrap();
         let _ = std::fs::remove_dir_all(&root);

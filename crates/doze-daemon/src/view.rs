@@ -213,6 +213,15 @@ pub(crate) fn declared(
     }
 }
 
+/// Why `i` never sleeps, in the wire's word; empty when it does.
+fn stays(e: &Engine, i: &Instance) -> String {
+    let stack = e.stack();
+    let why = stack
+        .service(&i.name)
+        .and_then(|svc| doze_engine::process::stays(i, svc));
+    why.map(|s| s.as_str().to_owned()).unwrap_or_default()
+}
+
 /// One instance, with what is `around` it read for this view.
 pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around) -> InstanceView {
     let shares = around.shares.as_ref();
@@ -234,6 +243,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         idle_since: stamp(i.idle_since),
         idle_after: i.idle_after.map_or(GoDuration(0), go_duration),
         always_on: i.always_on,
+        stays: stays(e, i),
         data_dir: e
             .stack()
             .cluster_dir(&i.name)

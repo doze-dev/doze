@@ -211,7 +211,7 @@ impl<'a> Loader<'a, '_> {
         paths::folder_of(self.opts.host, &def.file)
     }
 
-    /// What a block's relative `dir` and `env_file` are resolved against: the stack's `defaults.dir` if it has one,
+    /// What a block's relative `dir`, and a container's `env_file`, are resolved against: the stack's `defaults.dir` if it has one,
     /// else the folder of the file that declares the block.
     pub(crate) fn work_base(&self, cfg: &Config, def: &At) -> String {
         if cfg.defaults.dir.is_empty() {
@@ -272,7 +272,7 @@ fn load_with(path: &str, opts: &Options<'_>, shape: bool) -> Result<Config> {
         validate::ports(&cfg, opts.modules)?;
         validate::networks(&cfg, opts.modules)?;
     }
-    validate::app_domains(&cfg, opts.host)?;
+    validate::app_domains(&cfg)?;
     validate::domains(&cfg)?;
     cfg.path = primary;
     Ok(cfg)
@@ -351,6 +351,7 @@ fn build<'a>(
     if let Err(e) = l.build(&mut cfg, content, auto) {
         return Err(l.shown.error(e));
     }
+    cfg.places.blocks = std::mem::take(&mut l.decl_ranges);
     cfg.warnings.extend(env.warnings());
     for w in cfg.warnings.iter_mut().chain(&mut cfg.start_warnings) {
         *w = l.shown.owned(std::mem::take(w));
@@ -429,6 +430,9 @@ impl<'a> Loader<'a, '_> {
         self.note_secret_values();
         self.root_attributes(cfg, &content.attributes)?;
         paths::resolve_home(cfg, self.opts.host).map_err(Error::msg)?;
+        let (host, home) = (self.opts.host, std::path::PathBuf::from(&cfg.home));
+        let unnamed = || crate::host::unnamed(host, &home);
+        cfg.defaults.set_names(host.names_by_default(), unnamed);
         if let Some(b) = &c.defaults {
             self.in_ctx(None, Probes::No, |ctx| {
                 defaults::decode_defaults(cfg, files, self.opts.host, b, ctx)
@@ -447,6 +451,7 @@ impl<'a> Loader<'a, '_> {
             self.declare_runnable(cfg, b)?;
         }
         let known = declared(cfg);
+        let moved = self.apart(cfg);
         self.join_shared(cfg, &known)?;
         self.publish_runnables(cfg);
         self.evaluate(cfg, &mut pending, &known)?;
@@ -466,12 +471,30 @@ impl<'a> Loader<'a, '_> {
             &self.decl_ranges,
         ));
         cfg.warnings.extend(cfg.start_warnings.iter().cloned());
+        // Of this machine and not of the file, so nothing `doze lint` finds.
+        cfg.start_warnings.extend(moved);
+        cfg.start_warnings.extend(crate::validate::unserved(cfg));
         cfg.warnings.extend(crate::lint_paths::warnings(
             cfg,
             self.opts.host,
             &self.decl_ranges,
         ));
         Ok(())
+    }
+
+    /// Where names are wanted and there are none, each block at a port of its own ([`crate::spread`]).
+    fn apart(&self, cfg: &mut Config) -> Vec<String> {
+        if cfg.defaults.unnamed.is_none() {
+            return Vec::new();
+        }
+        let of = self.runnables.iter();
+        let shared = of.filter(|r| !r.enabled || r.shared.is_some());
+        let off = cfg.instances.iter().filter(|i| !i.enabled);
+        let skip = shared
+            .map(|r| r.name.clone())
+            .chain(off.map(|i| i.name.clone()))
+            .collect();
+        crate::spread::apart(cfg, &skip, self.opts.modules)
     }
 
     /// The secret variables' and locals' own values, for the messages of this load. Of a local only a text: an object
@@ -515,7 +538,10 @@ impl<'a> Loader<'a, '_> {
             let dst = match name.as_str() {
                 "home" => &mut cfg.home,
                 "data_dir" => &mut cfg.data_dir,
-                "stack" => &mut cfg.stack_name,
+                "stack" => {
+                    cfg.places.stack = Some(At::new(attr.file, attr.range));
+                    &mut cfg.stack_name
+                }
                 _ => continue,
             };
             *dst = self

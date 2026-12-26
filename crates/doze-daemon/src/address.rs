@@ -414,10 +414,12 @@ container "store" {
         let dir = std::env::temp_dir().join(format!("doze-daemon-{test}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
-        let env = std::collections::BTreeMap::from([(
-            "DOZE_HOME".to_owned(),
-            dir.join("home").to_string_lossy().into_owned(),
-        )]);
+        let home = dir.join("home").to_string_lossy().into_owned();
+        let env = std::collections::BTreeMap::from([
+            ("DOZE_HOME".to_owned(), home),
+            // The machine leads names here.
+            ("DOZE_ZONE".to_owned(), "on".to_owned()),
+        ]);
         let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
             doze_config::parse(hcl, &path, o, false)
         })

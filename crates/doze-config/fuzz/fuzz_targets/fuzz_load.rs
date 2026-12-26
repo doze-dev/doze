@@ -26,6 +26,9 @@ impl Host for FuzzHost {
     fn route_domain(&self, host: &str) -> String {
         host.strip_prefix("*.").unwrap_or(host).to_owned()
     }
+    fn leads_names(&self, _home: &Path) -> bool {
+        false
+    }
     fn check_certificate(&self, _cert: &Path, _key: &Path, _domain: &str) -> Result<(), String> {
         Ok(())
     }
