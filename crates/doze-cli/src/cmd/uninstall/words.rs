@@ -1,5 +1,6 @@
 //! What `uninstall` says: the list before the question, and what came of it.
 
+use super::daemons::Unplaced;
 use super::steps::{Goes, Stays, Step, Steps};
 use crate::diag::{Diagnostic, ids};
 use crate::paint::{Paint, pad, width};
@@ -115,7 +116,7 @@ impl Report {
                 self.after(p, true)
             ),
             // The problem says what is left.
-            Ended::Left => String::new(),
+            Ended::Left => hand(&self.steps.by_hand, person, p),
         }
     }
 
@@ -210,6 +211,28 @@ fn tilde(text: &str, person: Option<&Path>) -> String {
         }
         None => text.to_owned(),
     }
+}
+
+/// Something runs, and what it is cannot be told.
+pub(super) fn unplaced(u: &Unplaced) -> Diagnostic {
+    Diagnostic::new(
+        ids::NOT_ALL_REMOVED,
+        format!("{}: nothing was changed", u.who),
+    )
+    .note("its files would be taken from under it")
+    .fix(format!("{}, then doze uninstall again", u.fix))
+}
+
+/// These started after the list was shown.
+pub(super) fn started(who: &[String]) -> Diagnostic {
+    Diagnostic::new(
+        ids::NOT_ALL_REMOVED,
+        format!(
+            "{} started since you were asked, and doze is still in use: nothing was changed",
+            who.join(", ")
+        ),
+    )
+    .fix("run doze uninstall again: it shows what goes now")
 }
 
 /// The question of the data, of its own.

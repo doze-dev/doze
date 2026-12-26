@@ -48,11 +48,52 @@ pub fn installed(home: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// A `dzc` of its own in one of `bins`: a user of the engine and of the names whatever else goes. The engine's own, which
+/// its installer links into `/usr/local/bin` and its package keeps in `/usr/libexec`, goes with the engine and is none.
+/// `usr` is the machine's `/usr`.
+#[must_use]
+pub fn standalone_dzc(bins: &[PathBuf], usr: &Path) -> Option<PathBuf> {
+    bins.iter()
+        .map(|dir| dir.join("dzc"))
+        .find(|at| at.is_file() && !of_the_engine(at, usr))
+}
+
+/// Whether the program `at`, wherever links lead, is one of the engine's own.
+#[must_use]
+pub fn of_the_engine(at: &Path, usr: &Path) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    real(at).is_some_and(|to| {
+        ["local/lib/doze-containers", "libexec/doze-containers"]
+            .iter()
+            .filter_map(|lib| real(&usr.join(lib)))
+            .any(|lib| to.starts_with(lib))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::{Name, Registry};
+
+    #[cfg(unix)]
+    #[test]
+    fn the_engines_own_dzc_is_no_user_and_any_other_is() {
+        let root = crate::registry::tests::home();
+        let (usr, bin) = (root.join("usr"), root.join("usr/local/bin"));
+        std::fs::create_dir_all(&bin).unwrap();
+        let bins = [bin.clone()];
+        for lib in ["local/lib/doze-containers", "libexec/doze-containers"] {
+            let engines = usr.join(lib).join("dzc");
+            std::fs::create_dir_all(engines.parent().unwrap()).unwrap();
+            std::fs::write(&engines, "").unwrap();
+            std::os::unix::fs::symlink(&engines, bin.join("dzc")).unwrap();
+            assert_eq!(standalone_dzc(&bins, &usr), None, "{lib}");
+            std::fs::remove_file(bin.join("dzc")).unwrap();
+        }
+        std::fs::write(bin.join("dzc"), "").unwrap();
+        assert_eq!(standalone_dzc(&bins, &usr), Some(bin.join("dzc")));
+    }
 
     #[test]
     fn a_program_is_remembered_after_it_stopped_and_until_it_is_removed() {

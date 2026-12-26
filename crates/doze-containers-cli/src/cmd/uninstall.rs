@@ -82,8 +82,11 @@ pub(super) fn stuck(now: &Present) -> Option<Problem> {
 
 /// Root's script that removes what is `now` here, and the data when asked.
 pub(super) fn script(x: &Run<'_, '_>, now: &Present, delete_data: bool) -> String {
-    let at = |path: &str| x.io.host.system_file(path).display().to_string();
-    plan::uninstall_script(now, delete_data, (&at(PREFIX), &at(DATA)))
+    plan::uninstall_script(
+        now,
+        delete_data,
+        &plan::At::of(|p| x.io.host.system_file(p)),
+    )
 }
 
 /// The two questions: stopping the containers that are awake, then deleting the data. `Ok` when both are answered

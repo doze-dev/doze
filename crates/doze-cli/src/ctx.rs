@@ -5,7 +5,7 @@
 use crate::registry;
 use doze_os::interrupt::Interrupt;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The process's own environment, as [`Host::env_lookup`] reads it.
@@ -147,6 +147,17 @@ pub trait Host {
     fn person_home(&self) -> Option<PathBuf> {
         doze_names::ca_history::person_home()
     }
+    /// This user's doze programs that run now, on Windows none. A test's host has only the ones it was given: the person's
+    /// own daemons and app run on the same machine.
+    ///
+    /// # Errors
+    /// The processes could not be looked at: nothing is known.
+    fn processes(&self) -> io::Result<Vec<Process>> {
+        if doze_os::guard::kept_from_the_machine() {
+            return Ok(Vec::new());
+        }
+        Process::own()
+    }
     /// The domains the system's resolver configuration lists now (macOS: `scutil --dns`, what configd has taken up
     /// from /etc/resolver), asked as the person after a script wrote routes; `None` when there is no way to ask. Only
     /// the real process asks the machine; a test's host answers for it.
@@ -158,6 +169,39 @@ pub trait Host {
     fn fixd(&self, verb: doze_names::fixd::Verb) -> doze_names::fixd_client::Asked {
         let _ = verb;
         doze_names::fixd_client::Asked::NotInstalled
+    }
+}
+
+/// A program that runs: its arguments, itself first, and the environment it was started with (empty where the system does
+/// not show it).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Process {
+    pub pid: u32,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+impl Process {
+    /// This user's processes whose program is one of doze's by its name.
+    fn own() -> io::Result<Vec<Process>> {
+        use doze_os::identity;
+        let of = |pid: u32| {
+            let args = identity::arguments(pid)?;
+            let name = Path::new(args.first()?).file_name()?.to_string_lossy();
+            matches!(name.as_ref(), "doze" | "doze-app").then(|| Process {
+                pid,
+                env: identity::environment(pid).unwrap_or_default(),
+                args,
+            })
+        };
+        Ok(identity::own()?.into_iter().filter_map(of).collect())
+    }
+
+    /// A variable it was started with (unset and empty are the same).
+    #[must_use]
+    pub fn var(&self, name: &str) -> Option<&str> {
+        let set = self.env.iter().find(|(n, _)| n == name);
+        set.map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
     }
 }
 

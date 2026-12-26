@@ -170,9 +170,14 @@ pub(crate) fn decide(
     }
 }
 
-/// Single-quoted for `sh`.
+/// Single-quoted for `sh`: every value that reaches a script goes through this, whoever wrote it.
 pub(crate) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// The command that says `text` on a script's stderr.
+pub(crate) fn say(text: &str) -> String {
+    format!("printf '%s\\n' {} >&2", quote(text))
 }
 
 /// Root's one script: the file copied into a directory of root's own and checked again there (the person's
@@ -205,7 +210,7 @@ pub(crate) fn install_script(
             s.push_str(&format!(
                 "tar -xzf \"$d/{name}\" -C \"$d\"\n\"$d/doze-containers/install.sh\" --prefix {}\n\
                  install -m 0755 \"$d/doze-containers/uninstall.sh\" {lib}/uninstall.sh\n\
-                 echo {} > {lib}/RELEASE\n",
+                 printf '%s\\n' {} > {lib}/RELEASE\n",
                 quote(prefix),
                 quote(version),
             ));
@@ -217,6 +222,12 @@ pub(crate) fn install_script(
     s
 }
 
+/// The members a line of the machine's groups names (`doze-containers:x:998:ann,ben`).
+pub(crate) fn members(line: &str) -> impl Iterator<Item = &str> {
+    let last = line.trim().splitn(4, ':').nth(3).unwrap_or_default();
+    last.split(',').filter(|who| !who.is_empty())
+}
+
 /// The script that adds `user` to the group, when the engine is already in place.
 pub(crate) fn group_script(user: &str) -> String {
     format!("set -e\nusermod -aG {GROUP} {}\n", quote(user))
@@ -224,12 +235,8 @@ pub(crate) fn group_script(user: &str) -> String {
 
 /// Root's script for `uninstall`: the package removed by its manager, a script install by its own uninstaller.
 /// `delete_data`: images, volumes and the group go too (refused while something is mounted under the data).
-/// `prefix` and `data` are where the engine is and its data ([`PREFIX`], [`DATA`], or both under a test's root).
-pub(crate) fn uninstall_script(
-    present: &Present,
-    delete_data: bool,
-    (prefix, data): (&str, &str),
-) -> String {
+pub(crate) fn uninstall_script(present: &Present, delete_data: bool, at: &At) -> String {
+    let (prefix, data) = (at.prefix.as_str(), at.data.as_str());
     let mut s = String::from("set -e\n");
     if present.script.is_some() {
         let purge = if delete_data { " --purge" } else { "" };
@@ -245,9 +252,40 @@ pub(crate) fn uninstall_script(
     }
     if delete_data {
         s.push_str(&format!(
-            "if grep -q ' {data}/' /proc/mounts; then echo 'something is still mounted under {data}; it stays' >&2; exit 3; fi\n\
-             rm -rf {data}\ngroupdel {GROUP} 2>/dev/null || true\n"
+            "if grep -qF -- {} {}; then {}; exit 3; fi\n\
+             rm -rf -- {}\ngroupdel {GROUP} 2>/dev/null || true\n",
+            quote(&format!(" {data}/")),
+            quote(&at.mounts),
+            say(&format!(
+                "something is still mounted under {data}; it stays"
+            )),
+            quote(data),
         ));
     }
     s
+}
+
+/// Where the engine is, its data, and the machine's list of mounts ([`PREFIX`], [`DATA`], `/proc/mounts`, or all three
+/// under a test's root).
+#[derive(Debug, Clone)]
+pub(crate) struct At {
+    pub prefix: String,
+    pub data: String,
+    pub mounts: String,
+}
+
+impl At {
+    pub(crate) fn of(at: impl Fn(&str) -> std::path::PathBuf) -> At {
+        let at = |path| at(path).display().to_string();
+        At {
+            prefix: at(PREFIX),
+            data: at(DATA),
+            mounts: at("/proc/mounts"),
+        }
+    }
+}
+
+/// Root's script that takes `user` out of the group, for an engine that others go on using.
+pub(crate) fn leave_script(user: &str) -> String {
+    format!("set -e\ngpasswd -d {} {GROUP}\n", quote(user))
 }

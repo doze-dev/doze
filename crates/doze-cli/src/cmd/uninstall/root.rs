@@ -31,7 +31,9 @@ pub(crate) fn plan(f: &Found, link: bool) -> Result<Option<Plan>, Error> {
     if let Some(e) = &f.engine.engine
         && let Some(script) = e.script.as_ref().filter(|_| e.stuck.is_none())
     {
-        let what = if e.installed {
+        let what = if !e.others.is_empty() {
+            "take you out of the engine's group"
+        } else if e.installed {
             "remove the container engine"
         } else {
             "delete the container engine's data"

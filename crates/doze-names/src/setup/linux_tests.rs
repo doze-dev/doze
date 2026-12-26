@@ -109,7 +109,7 @@ fn the_daemon_unit_runs_as_the_person_after_the_interface() {
         assert!(u.contains(&want), "the unit lacks {want:?}:\n{u}");
     }
     assert_eq!(
-        netd_serves(&u),
+        crate::here::netd_serves(&u),
         Some(s.registry().display().to_string().as_str())
     );
     let dir = std::env::temp_dir().join(format!("doze-names-unit-{}", std::process::id()));

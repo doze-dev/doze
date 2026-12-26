@@ -102,7 +102,12 @@ fn a_stack_that_cannot_be_moved_is_named_and_the_update_is_partial() {
     host.env.insert("PATH".into(), bin.display().to_string());
     host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
-    let config = sb.project().join("doze.hcl").display().to_string();
+    let config = sb.project().join("doze.hcl");
+    // Should a daemon start after all, it is of this home.
+    let stack = std::fs::read_to_string(&config).unwrap();
+    let home = format!("home = \"{}\"\n{stack}", sb.home().display());
+    std::fs::write(&config, home).unwrap();
+    let config = config.display().to_string();
     doze_projects::update(key.dir(), |p| p.config = config).unwrap();
     let upd = fixture::run(&sb, &host, Terminals::default(), true, &["update"]);
     assert_eq!(upd.code, 11, "{}\n{}", upd.stdout, upd.stderr);

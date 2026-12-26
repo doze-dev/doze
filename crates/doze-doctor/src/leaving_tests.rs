@@ -36,6 +36,23 @@ fn sh(script: &str) -> bool {
     out.unwrap().status.success()
 }
 
+/// A path with everything in it that a shell acts on is only ever a path: the link goes, and nothing of it runs.
+#[test]
+fn a_links_script_runs_nothing_of_its_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "a $(touch ran) `touch ran` 'q' \"d\"\ntouch ran\nb";
+    let (at, to) = (dir.path().join(name), dir.path().join(format!("to {name}")));
+    symlink(&to, &at).unwrap();
+    let plan = Link { at: at.clone(), to }.plan();
+    let out = Command::new("/bin/sh")
+        .args(["-c", &plan.script])
+        .current_dir(dir.path())
+        .output();
+    assert!(out.unwrap().status.success());
+    assert!(std::fs::symlink_metadata(&at).is_err());
+    assert!(!dir.path().join("ran").exists());
+}
+
 /// What is at `/usr/local/bin/doze`, against whether it is this doze's to remove: from `dns-setup --uninstall`, and from
 /// `uninstall`, which also takes a link that leads nowhere now.
 #[test]

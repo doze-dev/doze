@@ -10,264 +10,15 @@
     clippy::panic
 )]
 
-#[path = "support/fixture.rs"]
-mod fixture;
+#[path = "support/uninstall_world.rs"]
+mod world;
 
 use doze_cli::Terminals;
 use doze_cli::ctx::Refused;
-use doze_names::setup::{Paths, Plan};
-use fixture::{FakeHost, Ran, Sandbox};
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-const TERMINAL: Terminals = Terminals {
-    stdin: true,
-    stdout: true,
-    stderr: true,
-};
-const MAC: bool = cfg!(target_os = "macos");
-
-/// One thing doze leaves on a computer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Part {
-    Socket,
-    Engine,
-    Names,
-    Link,
-    Context,
-    Login,
-    Files,
-    Data,
-    App,
-    Program,
-}
-
-const PARTS: [Part; 10] = [
-    Part::Socket,
-    Part::Engine,
-    Part::Names,
-    Part::Link,
-    Part::Context,
-    Part::Login,
-    Part::Files,
-    Part::Data,
-    Part::App,
-    Part::Program,
-];
-
-struct World {
-    sb: Sandbox,
-    host: FakeHost,
-}
-
-fn write(at: &Path, text: &str) {
-    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-    std::fs::write(at, text).unwrap();
-}
-
-fn link(at: &Path, to: &Path) {
-    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-    symlink(to, at).unwrap();
-}
-
-fn is_there(at: &Path) -> bool {
-    std::fs::symlink_metadata(at).is_ok()
-}
-
-/// `script` as root would run it, on the sandbox at `root`.
-fn on_the_sandbox(root: &Path, plan: &Plan) -> Result<(), Refused> {
-    let system = root.join("system").display().to_string();
-    let mut script = String::new();
-    for name in [
-        "launchctl",
-        "systemctl",
-        "killall",
-        "dscacheutil",
-        "security",
-        "sysctl",
-        "ip",
-        "groupdel",
-        "update-ca-certificates",
-        "update-ca-trust",
-    ] {
-        script.push_str(&format!("{} () {{ :; }}\n", name.replace('-', "_")));
-    }
-    script.push_str(&format!("aptget () {{ rm -f '{system}/package'; }}\n"));
-    let body = plan
-        .script
-        .replace("/usr/sbin/scutil", "cat >/dev/null")
-        .replace("apt-get", "aptget")
-        .replace("update-ca-certificates", "update_ca_certificates")
-        .replace("update-ca-trust", "update_ca_trust")
-        .replace("'/var/run/doze-", &format!("'{system}/var/run/doze-"))
-        .replace("'/var/log/doze-", &format!("'{system}/var/log/doze-"))
-        .replace(
-            "/usr/local/share/ca-",
-            &format!("{system}/usr/local/share/ca-"),
-        )
-        .replace("/etc/pki/", &format!("{system}/etc/pki/"));
-    // A path that is the sandbox's already was given its prefix twice.
-    script.push_str(&body.replace(&format!("{system}{system}"), &system));
-    let out = Command::new("/bin/sh")
-        .args(["-c", &script])
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(Refused::Failed(said))
-    }
-}
-
-impl World {
-    /// A computer with `parts` of doze on it, and nothing else of it.
-    fn new(tag: &str, parts: &[Part]) -> World {
-        let sb = Sandbox::new(tag);
-        let root = sb.root.clone();
-        std::fs::remove_dir_all(sb.home()).unwrap();
-        let mut host = FakeHost {
-            system: Some(root.join("system")),
-            person_home: Some(sb.home()),
-            exe: Some(root.join("elsewhere/doze")),
-            apps: vec![root.join("Applications")],
-            ..FakeHost::default()
-        };
-        write(&root.join("elsewhere/doze"), "");
-        write(&root.join("system/etc/hosts"), "127.0.0.1 localhost\n");
-        for (k, v) in [
-            ("HOME", "me"),
-            ("TMPDIR", "tmp"),
-            ("DOZE_CONTAINERS_RUN", "run"),
-        ] {
-            std::fs::create_dir_all(root.join(v)).unwrap();
-            host.env
-                .insert(k.into(), root.join(v).display().to_string());
-        }
-        let system = root.join("system");
-        host.programs = Some(Box::new(move |program, args| {
-            let first = args.first().map(String::as_str);
-            match (program, first) {
-                ("id", _) => Some((0, "501\n".into())),
-                ("launchctl", _) => Some((113, String::new())),
-                ("dpkg-query", Some("-W")) if system.join("package").is_file() => {
-                    Some((0, "0.1.11".into()))
-                }
-                _ => None,
-            }
-        }));
-        let at = root.clone();
-        host.root = Some(Box::new(move |plan| on_the_sandbox(&at, plan)));
-        let mut w = World { sb, host };
-        // Before the link, which leads to it.
-        let first = parts.iter().filter(|p| **p == Part::Program);
-        for p in first.chain(parts.iter().filter(|p| **p != Part::Program)) {
-            w.put(*p);
-        }
-        w
-    }
-
-    fn at(&self, path: &str) -> PathBuf {
-        self.sb.root.join(path)
-    }
-
-    fn put(&mut self, p: Part) {
-        let home = self.sb.home();
-        let paths = Paths::under(&self.at("system"));
-        match p {
-            Part::Socket => {
-                let ours = self.at("run/docker.sock");
-                let socket = self.at("system/var/run/docker.sock");
-                link(&socket, &ours);
-                let record = serde_json::json!({"socket": socket, "was": "/other/docker.sock", "ours": ours});
-                write(
-                    &home.join("containers/default-socket.json"),
-                    &record.to_string(),
-                );
-            }
-            Part::Engine if MAC => {
-                write(
-                    &home.join("containers/engine/0.1.11-abc/doze-containerd"),
-                    "",
-                );
-            }
-            Part::Engine => write(&self.at("system/package"), ""),
-            Part::Names if MAC => {
-                write(
-                    &paths.launchd_job,
-                    &format!("<string>{}</string>", home.join("names.json").display()),
-                );
-                write(&paths.helper, "");
-                write(&home.join("names.json"), "{}");
-            }
-            Part::Names => {
-                write(&paths.netd_unit, "");
-                write(&paths.sysctl, "");
-                write(&home.join("names.json"), "{}");
-            }
-            Part::Link => link(&paths.path_link, self.host.exe.as_ref().unwrap()),
-            Part::Context => {
-                let host = format!("unix://{}", self.at("run/docker.sock").display());
-                let ran = self.doze(Terminals::default(), &["containers", "context"]);
-                assert_eq!(ran.code, 0, "{}{} ({host})", ran.stdout, ran.stderr);
-            }
-            Part::Login => {
-                let at = doze_os::autostart::path_in(&self.at("me"), None).unwrap();
-                write(&at, "");
-            }
-            Part::Files => write(&home.join("modules/kafka/doze-kafka"), "x"),
-            Part::Data => write(&home.join("projects/shop-1/clusters/db/base"), "precious"),
-            Part::App => write(
-                &self.at("Applications/Doze.app/Contents/MacOS/doze-app"),
-                "",
-            ),
-            Part::Program => {
-                let at = self.at("me/.local/bin/doze");
-                write(&at, "");
-                self.host.exe = Some(at);
-            }
-        }
-    }
-
-    /// Whether `p` is still on the computer.
-    fn has(&self, p: Part) -> bool {
-        let home = self.sb.home();
-        let paths = Paths::under(&self.at("system"));
-        match p {
-            Part::Socket => std::fs::read_link(self.at("system/var/run/docker.sock"))
-                .is_ok_and(|to| to.starts_with(&self.sb.root)),
-            Part::Engine if MAC => is_there(&home.join("containers/engine/0.1.11-abc")),
-            Part::Engine => is_there(&self.at("system/package")),
-            Part::Names => is_there(&paths.launchd_job) || is_there(&paths.netd_unit),
-            Part::Link => is_there(&paths.path_link),
-            Part::Context => std::fs::read_dir(self.at("me/.docker/contexts/meta"))
-                .is_ok_and(|mut d| d.next().is_some()),
-            Part::Login => is_there(&doze_os::autostart::path_in(&self.at("me"), None).unwrap()),
-            Part::Files => is_there(&home.join("modules")),
-            Part::Data => is_there(&home.join("projects/shop-1/clusters/db/base")),
-            Part::App => is_there(&self.at("Applications/Doze.app")),
-            Part::Program => is_there(&self.at("me/.local/bin/doze")),
-        }
-    }
-
-    fn left(&self) -> Vec<Part> {
-        PARTS.into_iter().filter(|p| self.has(*p)).collect()
-    }
-
-    fn doze(&self, term: Terminals, args: &[&str]) -> Ran {
-        fixture::run(&self.sb, &self.host, term, false, args)
-    }
-
-    fn types(&self, lines: &[&str]) {
-        let mut all = self.host.answers.borrow_mut();
-        all.extend(lines.iter().map(|l| (*l).to_owned()));
-    }
-
-    fn prompts(&self) -> usize {
-        self.host.privileged.borrow().len()
-    }
-}
+use std::path::Path;
+use world::fixture::Ran;
+use world::{MAC, NONE, PARTS, Part, TERMINAL, World, link, on_the_sandbox, write};
 
 /// How it is asked.
 struct Ask {
@@ -296,11 +47,6 @@ const fn ask(
     }
 }
 
-const NONE: Terminals = Terminals {
-    stdin: false,
-    stdout: false,
-    stderr: false,
-};
 const ASKS: [Ask; 13] = [
     ask(
         &["uninstall", "--dry-run"],
@@ -533,137 +279,6 @@ fn one_part_of_roots_script_that_fails_leaves_the_others_done() {
     assert_eq!(w.left(), [Part::Data]);
 }
 
-/// Who else uses the names keeps them, and their files with them.
-#[test]
-fn the_names_stay_while_somebody_else_uses_them() {
-    for who in ["dzc", "doze-aws", "doze-kafka"] {
-        let mut w = World::new("others", &[Part::Names, Part::Files, Part::Link]);
-        write(&w.at("bin").join(who), "");
-        w.host
-            .env
-            .insert("PATH".into(), w.at("bin").display().to_string());
-        let ran = w.doze(NONE, &["--yes", "uninstall"]);
-        assert_eq!(ran.code, 0, "{who}: {}", ran.stderr);
-        assert_eq!(w.left(), [Part::Names], "{who}");
-        assert!(
-            ran.stdout.contains(&format!("used by {who}")),
-            "{}",
-            ran.stdout
-        );
-        assert!(w.sb.home().join("names.json").is_file(), "{who}");
-    }
-}
-
-/// What Homebrew installed is Homebrew's to remove, and a program that is not where doze puts one is the person's.
-#[test]
-fn what_another_tool_installed_is_said_and_stays() {
-    let mut w = World::new("brew", &[Part::App, Part::Files]);
-    std::fs::create_dir_all(w.at("system/opt/homebrew/Caskroom/doze")).unwrap();
-    let brewed = w.at("homebrew/Cellar/doze/0.3.0/bin/doze");
-    write(&brewed, "");
-    w.host.exe = Some(brewed);
-    let ran = w.doze(NONE, &["--yes", "uninstall"]);
-    assert_eq!(ran.code, 0, "{}", ran.stderr);
-    assert!(w.has(Part::App));
-    for said in ["brew uninstall --cask doze", "brew uninstall doze "] {
-        assert!(ran.stdout.contains(said), "{said}: {}", ran.stdout);
-    }
-    let w = World::new("hand", &[Part::Files]);
-    let ran = w.doze(NONE, &["--yes", "uninstall"]);
-    assert!(
-        ran.stdout
-            .contains(&format!("delete {}", w.at("elsewhere/doze").display())),
-        "{}",
-        ran.stdout
-    );
-    assert!(w.at("elsewhere/doze").is_file());
-}
-
-/// A `DOZE_HOME` of its own takes nothing with it that there is one of on a computer.
-#[test]
-fn another_doze_home_goes_alone() {
-    let mut w = World::new(
-        "home",
-        &[
-            Part::App,
-            Part::Link,
-            Part::Login,
-            Part::Program,
-            Part::Files,
-        ],
-    );
-    write(&w.sb.home().join("somebodys.txt"), "");
-    w.host.person_home = Some(w.at("me/.doze"));
-    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
-    assert_eq!(ran.code, 0, "{}", ran.stderr);
-    assert_eq!(
-        w.left(),
-        [Part::Link, Part::Login, Part::App, Part::Program]
-    );
-    assert_eq!(w.prompts(), 0);
-    assert!(
-        w.sb.home().join("somebodys.txt").is_file(),
-        "not doze's to delete"
-    );
-}
-
-/// `DOZE_HOME=$HOME`: folders with everyday names in it may be the person's, so none is deleted, asked for or not.
-#[test]
-fn a_home_with_the_persons_own_files_is_left_alone() {
-    let mut w = World::new("mixed", &[]);
-    for mine in ["bin/tool", "projects/novel/draft"] {
-        write(&w.sb.home().join(mine), "mine");
-    }
-    let me = w.sb.home().display().to_string();
-    w.host.env.insert("HOME".into(), me);
-    w.host.person_home = Some(w.sb.home().join(".doze"));
-    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
-    assert_eq!(ran.code, 0, "{}", ran.stderr);
-    for mine in ["bin/tool", "projects/novel/draft"] {
-        assert!(w.sb.home().join(mine).is_file(), "{mine}");
-    }
-    assert!(
-        ran.stdout.contains("holds your own files too"),
-        "{}",
-        ran.stdout
-    );
-}
-
-/// The app holds its lock: it is asked to quit, and never killed. While it stays open its folder and itself stay.
-#[test]
-fn an_open_app_is_asked_to_quit() {
-    for quits in [true, false] {
-        let mut w = World::new("open", &[Part::App, Part::Files, Part::Data]);
-        let lock = doze_projects::app::lock(&w.sb.home());
-        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
-        let held = std::rc::Rc::new(std::cell::RefCell::new(
-            doze_os::fs::try_lock(&lock).unwrap(),
-        ));
-        let asked = std::rc::Rc::new(std::cell::Cell::new(false));
-        let (theirs, was_asked) = (held.clone(), asked.clone());
-        w.host.programs = Some(Box::new(move |program, args| {
-            if program != "osascript" {
-                return None;
-            }
-            assert_eq!(args[1], "tell application id \"dev.doze.app\" to quit");
-            was_asked.set(true);
-            if quits {
-                theirs.borrow_mut().take();
-            }
-            Some((0, String::new()))
-        }));
-        if !MAC && quits {
-            continue; // nothing asks it there: the person quits it
-        }
-        let ran = w.doze(NONE, &["--yes", "uninstall"]);
-        assert_eq!(asked.get(), MAC);
-        assert_eq!(ran.code, if quits { 0 } else { 10 }, "{}", ran.stderr);
-        assert_eq!(w.has(Part::App), !quits);
-        assert_eq!(w.has(Part::Files), !quits, "{}", ran.stderr);
-        assert!(w.has(Part::Data));
-    }
-}
-
 /// Lines in a shell's start-up file that run doze are named; a comment is none.
 #[test]
 fn shell_lines_that_run_doze_are_named() {
@@ -713,82 +328,6 @@ fn dns_setup_uninstall_takes_its_own_link() {
     }
 }
 
-/// Stops the daemon if a test failed before `uninstall` did.
-struct Reap(u32);
-
-impl Drop for Reap {
-    fn drop(&mut self) {
-        if doze_os::process::alive(self.0) {
-            let _ = doze_os::process::terminate(self.0);
-        }
-    }
-}
-
-/// A project that runs, with the real daemon: it is down before anything else goes, its data stands, and one whose daemon
-/// was killed has what it left running stopped too.
-#[test]
-fn a_running_project_is_taken_down_first() {
-    for killed in [false, true] {
-        let mut w = World::new("up", &[Part::Files, Part::Names]);
-        let off = doze_projects::shared::names_off(&w.sb.home());
-        write(&off, "");
-        w.host.daemon_exe = Some(env!("CARGO_BIN_EXE_doze").into());
-        w.host.env.insert("DOZE_ZONE".into(), "off".into());
-        let (config, started) = (w.sb.project().join("doze.hcl"), w.at("started"));
-        let app = format!(
-            "stack = \"shop\"\nhome = \"{}\"\n\ndefaults {{\n  names = false\n}}\n\napp \"api\" {{\n  run = \"echo $$ > {}; exec sleep 600\"\n}}\n",
-            w.sb.home().display(),
-            started.display()
-        );
-        // The daemon is a real process with this one's environment: without this line it would use the person's own home.
-        assert!(app.contains("home = \"/private/tmp/dz-") || app.contains("home = \"/tmp/dz-"));
-        write(&config, &app);
-        let up = w.doze(NONE, &["up"]);
-        assert_eq!(up.code, 0, "{}{}", up.stdout, up.stderr);
-        let key = doze_projects::StackKey::for_config(&w.sb.home(), &config);
-        let daemon = doze_projects::daemon_pid(&key).unwrap().pid;
-        let _reap = Reap(daemon);
-        let api: u32 = std::fs::read_to_string(&started)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        let _reap_api = Reap(api);
-        if killed {
-            // Ours by its exact pid.
-            let pid = daemon.to_string();
-            assert!(
-                Command::new("kill")
-                    .args(["-9", &pid])
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-            while doze_os::process::alive(daemon) {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            // Linux ends a daemon's processes with it.
-            assert!(!MAC || doze_os::process::alive(api));
-        }
-        let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
-        assert!(
-            ran.stdout.contains("shop: taken down first"),
-            "{}",
-            ran.stdout
-        );
-        assert!(
-            (killed && !MAC) || doze_os::process::alive(api),
-            "a dry run stops nothing"
-        );
-        let ran = w.doze(NONE, &["--yes", "uninstall"]);
-        assert_eq!(ran.code, 0, "{}", ran.stderr);
-        assert!(!doze_os::process::alive(daemon) && !doze_os::process::alive(api));
-        assert_eq!(w.left(), []);
-        assert!(key.dir().is_dir(), "the project's data stays");
-        assert!(config.is_file());
-    }
-}
-
 /// The whole of it as a person reads it, in a terminal: the list, the two questions, each step, and the end.
 #[test]
 fn as_a_person_reads_it() {
@@ -826,5 +365,26 @@ fn as_a_person_reads_it() {
     assert!(
         end.contains("doze.hcl and .doze/ in your projects' folders stay"),
         "{end}"
+    );
+}
+
+/// The harness itself: a run whose home, or whose person's home, is that of the person who runs the tests never starts.
+#[test]
+fn no_test_runs_in_the_persons_own_home() {
+    let own = doze_names::ca_history::person_home().unwrap();
+    let person = own.parent().unwrap().to_path_buf();
+    for (name, at) in [("HOME", &person), ("DOZE_HOME", &own)] {
+        let mut w = World::new("real", &[]);
+        w.host.env.insert(name.into(), at.display().to_string());
+        let run = std::panic::AssertUnwindSafe(|| w.doze(NONE, &["--version"]));
+        assert!(std::panic::catch_unwind(run).is_err(), "{name}");
+    }
+    let mut w = World::new("real", &[]);
+    w.host.daemon_exe = Some(env!("CARGO_BIN_EXE_doze").into());
+    write(&w.sb.project().join("doze.hcl"), "stack = \"shop\"\n");
+    let run = std::panic::AssertUnwindSafe(|| w.doze(NONE, &["--version"]));
+    assert!(
+        std::panic::catch_unwind(run).is_err(),
+        "a daemon in no home"
     );
 }

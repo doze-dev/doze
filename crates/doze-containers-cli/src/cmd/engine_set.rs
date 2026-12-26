@@ -103,6 +103,21 @@ impl Set {
     }
 }
 
+/// Whether `dir` is a set, with no other file in it than the ones its manifest names.
+pub(crate) fn is_set(dir: &Path) -> bool {
+    let Ok(set) = Set::read(dir) else {
+        return false;
+    };
+    std::fs::read_dir(dir).is_ok_and(|mut all| {
+        all.all(|e| {
+            e.is_ok_and(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name == MANIFEST || set.manifest.files.contains_key(&name)
+            })
+        })
+    })
+}
+
 /// A name with no directory in it, so a manifest cannot name a file outside its set.
 fn plain_name(name: &str) -> bool {
     !name.is_empty()

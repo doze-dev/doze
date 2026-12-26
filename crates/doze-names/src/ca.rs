@@ -27,8 +27,8 @@ use x509_cert::time::{Time, Validity};
 
 pub use crate::ca_under::UNDER_CAP;
 
-const ROOT_CRT: &str = crate::ROOT_FILE;
-const ROOT_KEY: &str = "root.key";
+pub(crate) const ROOT_CRT: &str = crate::ROOT_FILE;
+pub(crate) const ROOT_KEY: &str = "root.key";
 pub(crate) const CERTS: &str = "certs";
 /// Under `certs/`: the leaves of names under a registered one (Go's programs never look there).
 pub(crate) const UNDER: &str = "under";
@@ -293,7 +293,7 @@ impl Ca {
 
     /// Where a rotated-out root is kept, for the admin trust store's removal.
     pub fn previous_path(&self, fp: &str) -> PathBuf {
-        self.dir.join(PREVIOUS_DIR).join(format!("{fp}.crt"))
+        previous_file(&self.dir, fp)
     }
 
     /// The folder the authority lives in.
@@ -350,7 +350,12 @@ fn write_previous(dir: &Path, fps: &[String]) -> Result<(), Error> {
 
 /// The fingerprints of roots rotated out, from `previous.json`; anything that is not a fingerprint is dropped (the
 /// file is the person's to edit, and what it holds reaches a privileged script).
-fn read_previous(dir: &Path) -> Vec<String> {
+/// Where the authority in `dir` keeps the root `fp` that it rotated out.
+pub(crate) fn previous_file(dir: &Path, fp: &str) -> PathBuf {
+    dir.join(PREVIOUS_DIR).join(format!("{fp}.crt"))
+}
+
+pub(crate) fn read_previous(dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(dir.join(PREVIOUS_FILE)).unwrap_or_default();
     let fps: Vec<String> = serde_json::from_slice(text.as_bytes()).unwrap_or_default();
     fps.into_iter()

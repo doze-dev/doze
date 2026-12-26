@@ -632,6 +632,12 @@ impl Installed {
         self.steps.is_empty() && !has_copies(&self.m.engines)
     }
 
+    /// The socket of an engine that somebody started by hand: its daemon runs, and launchd has no job of it.
+    pub(super) fn by_hand(&self, socket: &Path) -> Option<String> {
+        let runs = !self.now.loaded && doze_containers_client::daemon_runs(socket);
+        runs.then(|| socket.display().to_string())
+    }
+
     /// Whether launchd has its job, so the engine can be asked.
     pub(super) fn loaded(&self) -> bool {
         self.now.loaded

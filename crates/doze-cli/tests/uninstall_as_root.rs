@@ -120,7 +120,10 @@ impl Person {
             "[Desktop Entry]\n",
         );
         let made = sh(
-            "set -e; d=$(mktemp -d); mkdir -p $d/p/DEBIAN $d/p/usr/share/doc/doze-containers; echo x > $d/p/usr/share/doc/doze-containers/x; \
+            // With the engine's own `dzc`, and the link its tarball's installer makes for it: neither is a user of the names.
+            "set -e; d=$(mktemp -d); mkdir -p $d/p/DEBIAN $d/p/usr/share/doc/doze-containers $d/p/usr/libexec/doze-containers; echo x > $d/p/usr/share/doc/doze-containers/x; \
+             printf '#!/bin/sh\\n' > $d/p/usr/libexec/doze-containers/dzc; chmod 755 $d/p/usr/libexec/doze-containers/dzc; ln -s /usr/libexec/doze-containers/dzc $d/p/usr/libexec/doze-containers/link; \
+             mkdir -p $d/p/usr/local/bin; mv $d/p/usr/libexec/doze-containers/link $d/p/usr/local/bin/dzc; \
              printf 'Package: doze-containers\\nVersion: 0.1.11\\nArchitecture: all\\nMaintainer: e2e\\nDescription: e2e\\n' > $d/p/DEBIAN/control; \
              dpkg-deb --build $d/p $d/e.deb >/dev/null; dpkg -i $d/e.deb >/dev/null; mkdir -p /var/lib/doze-containers; echo image > /var/lib/doze-containers/layer",
         );

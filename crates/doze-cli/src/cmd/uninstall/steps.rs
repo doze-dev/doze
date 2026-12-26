@@ -1,11 +1,13 @@
 //! What an uninstall does with what was found, as data and in the order it is done: what goes, what stays, what is
 //! somebody else's to remove. `--dry-run`, the question and the run read the same one.
 
+use super::files;
 use super::found::{Found, Names, taken};
-use super::programs::Remover;
+use super::programs::{APP, Remover};
+use doze_names::setup::trust::untold_words;
 use doze_os::fs::shown;
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// One step, in the order they are done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -80,7 +82,7 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
     if f.app_open {
         s.add(Step::QuitApp, "the Doze app is open", "it is asked to quit");
     }
-    projects(f, &mut s);
+    projects(f, home, &mut s);
     engine(f, &mut s);
     names(f, &mut s);
     if let Some(l) = &f.link {
@@ -94,6 +96,8 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
         s.add(Step::Login, "the start at login", shown(l));
     }
     files(f, home, delete_data, &mut s);
+    data(f, home, delete_data, &mut s);
+    kept(f, home, &mut s);
     programs(f, &mut s);
     if f.mixed {
         s.by_hand.push(format!(
@@ -118,6 +122,14 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
             "DOZE_HOME={at} doze uninstall   (another doze home; before this one)"
         ));
     }
+    for fp in &f.old_roots {
+        s.by_hand.push(format!(
+            "sudo security delete-certificate -t -Z {fp} /Library/Keychains/System.keychain   (an older doze certificate, still trusted)"
+        ));
+    }
+    for u in &f.unplaced {
+        s.by_hand.push(format!("{}, before this: {}", u.fix, u.who));
+    }
     if !f.own {
         s.stay("the app and the program", OWN, false);
     }
@@ -125,7 +137,7 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
     s
 }
 
-fn projects(f: &Found, s: &mut Steps) {
+fn projects(f: &Found, home: &Path, s: &mut Steps) {
     let (shared, own): (Vec<_>, Vec<_>) = f.stacks.iter().partition(|p| p.shared);
     let names: Vec<&str> = own.iter().map(|p| p.name.as_str()).collect();
     if let [one] = names.as_slice() {
@@ -148,6 +160,12 @@ fn projects(f: &Found, s: &mut Steps) {
             "stopped after them",
         );
     }
+    for p in &f.stacks {
+        if let Some(at) = p.outside(home) {
+            let detail = format!("{} ({}; its doze.hcl keeps it there)", shown(at), taken(at));
+            s.stay(format!("{}'s data", p.said()), detail, false);
+        }
+    }
 }
 
 fn engine(f: &Found, s: &mut Steps) {
@@ -155,8 +173,18 @@ fn engine(f: &Found, s: &mut Steps) {
         return docker(f, s);
     };
     if !e.others.is_empty() {
-        let who = e.others.join(", ");
-        s.stay("the container engine", format!("{who} uses it too"), false);
+        s.stay(
+            "the container engine",
+            format!("used by {}", e.others.join(", ")),
+            false,
+        );
+        if e.script.is_some() {
+            s.add(
+                Step::Engine,
+                "your use of the container engine",
+                "you leave the doze-containers group",
+            );
+        }
         return;
     }
     docker(f, s);
@@ -164,6 +192,8 @@ fn engine(f: &Found, s: &mut Steps) {
         return;
     }
     let detail = match e.awake.len() {
+        // One that sleeps is not woken to be asked.
+        0 if !e.asked => "with what runs in it".to_owned(),
         0 => String::new(),
         1 => "1 container is awake, and stops".to_owned(),
         n => format!("{n} containers are awake, and stop"),
@@ -179,12 +209,35 @@ fn docker(f: &Found, s: &mut Steps) {
         };
         s.add(Step::Socket, "doze as Docker's default", back);
     }
+    if let Some((at, to)) = &f.engine.socket_doubt {
+        s.by_hand.push(format!(
+            "look at {at}: it leads to {to}, and doze has a note that it made it, which cannot be right"
+        ));
+    }
+    // One that docker uses would leave it pointing at nothing: it stays until docker uses another.
+    let away = "docker context use default && docker context rm doze";
+    let used = f.engine.context_in_use;
     if f.engine.context.is_some() {
-        s.add(Step::Context, "the Docker context", "named doze");
-        if f.engine.context_in_use {
+        if used {
+            s.stay(
+                "the Docker context",
+                "named doze; docker uses it now",
+                false,
+            );
             s.by_hand
-                .push("docker context use default   (docker uses the doze context now)".to_owned());
+                .push(format!("{away}   (docker uses the doze context now)"));
+        } else {
+            s.add(Step::Context, "the Docker context", "named doze");
         }
+    } else if f.engine.context_old.is_some() {
+        s.stay(
+            "a Docker context",
+            "named doze; it leads to another place than this engine",
+            false,
+        );
+        let command = if used { away } else { "docker context rm doze" };
+        s.by_hand
+            .push(format!("{command}   (it has an old address)"));
     }
 }
 
@@ -209,55 +262,147 @@ fn names(f: &Found, s: &mut Steps) {
     }
 }
 
+/// Doze's own files, each entry of the home by its name.
 fn files(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
-    let nothing_else = f.files.no_data() || delete_data;
-    if !f.files.made.is_empty() {
-        let what = if nothing_else {
+    let mut go: Vec<&PathBuf> = f.files.made.iter().collect();
+    if delete_data {
+        go.extend(&f.files.with_projects);
+    }
+    if !go.is_empty() {
+        let what = if f.files.no_data() || delete_data {
             "doze's folder"
         } else {
             "doze's own files"
         };
+        let names: Vec<String> = go
+            .iter()
+            .map(|p| shown(p.strip_prefix(home).unwrap_or(p)))
+            .collect();
         s.add(
             Step::Files,
             what,
-            format!("{}: modules, logs, settings, certificates", shown(home)),
+            format!("{}: {}", shown(home), names.join(", ")),
         );
-    }
-    let mut data: Vec<(&str, &std::path::PathBuf, String)> = Vec::new();
-    if let Some(at) = &f.files.projects {
-        data.push(("your projects' data", at, taken(at)));
-    }
-    if let Some(at) = &f.files.engine {
-        data.push((IMAGES, at, taken(at)));
-    }
-    if let Some(at) = &f.engine_data {
-        let bytes = f.engine.engine.as_ref().and_then(|e| e.bytes);
-        let size = bytes.map(|b| doze_display::size(i64::try_from(b).unwrap_or(i64::MAX)));
-        // The engine keeps it as root.
-        let size = size.map_or_else(|| ROOTS.to_owned(), |s| format!("{s}; {ROOTS}"));
-        data.push((IMAGES, at, size));
-    }
-    for at in &f.files.unknown {
-        data.push(("a file doze does not know", at, taken(at)));
-    }
-    for (what, at, size) in data {
-        let detail = match size.as_str() {
-            "" => shown(at),
-            size => format!("{} ({size})", shown(at)),
-        };
-        // A folder somebody named as the home may have anything in it.
-        let unknown = !f.own && f.files.unknown.contains(at);
-        if delete_data && !unknown {
-            s.add(Step::Data, what, detail);
-        } else {
-            s.stay(what, detail, !unknown);
-        }
-    }
-    if delete_data && !f.mixed && f.files.made.is_empty() && f.files.no_data() && home.is_dir() {
+    } else if !f.mixed && home.is_dir() && !files::has_files(home) {
         s.add(Step::Files, "doze's folder", shown(home));
     }
 }
 
+/// The data in the home, and the engine's where that is not in it.
+fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
+    let elsewhere = f.files.elsewhere(home);
+    let mut all: Vec<(&str, &PathBuf)> = Vec::new();
+    all.extend(f.files.projects.iter().map(|at| (PROJECTS, at)));
+    all.extend(f.files.engine.iter().map(|at| (IMAGES, at)));
+    let unknown = f.files.unknown.iter();
+    all.extend(unknown.map(|at| ("a file doze does not know", at)));
+    for (what, at) in all {
+        let leads = elsewhere.iter().find(|(link, _)| link == at);
+        match (leads, delete_data) {
+            (None, true) => s.add(Step::Data, what, format!("{} ({})", shown(at), taken(at))),
+            (None, false) => s.stay(what, format!("{} ({})", shown(at), taken(at)), true),
+            // A link goes as a link.
+            (Some(_), true) => s.add(
+                Step::Data,
+                format!("the link to {what}"),
+                format!("{}; what it leads to stays", shown(at)),
+            ),
+            (Some((_, to)), false) => s.stay(
+                what,
+                format!("{} ({}, in {})", shown(at), taken(at), shown(to)),
+                true,
+            ),
+        }
+    }
+    if delete_data {
+        for (link, to) in elsewhere.iter().take(MOST_LINKS) {
+            let detail = format!("{} ({}; {} leads there)", shown(to), taken(to), shown(link));
+            s.stay("data outside doze's folder", detail, false);
+        }
+        if elsewhere.len() > MOST_LINKS {
+            let more = elsewhere.len() - MOST_LINKS;
+            s.stay("data outside doze's folder", format!("{more} more"), false);
+        }
+    }
+    if let Some(at) = &f.engine_data {
+        engine_data(f, at, delete_data, s);
+    }
+}
+
+/// Whether the engine's data outside the home is root's to delete now: asked for, on Linux, and nobody else's.
+pub(crate) fn engine_data_goes(f: &Found, delete_data: bool) -> bool {
+    let others = f
+        .engine
+        .engine
+        .as_ref()
+        .is_some_and(|e| !e.others.is_empty());
+    delete_data && f.engine_data.is_some() && !others && !cfg!(target_os = "macos")
+}
+
+/// The engine's data outside the home: root's on Linux, where a person told it to be on a Mac.
+fn engine_data(f: &Found, at: &Path, delete_data: bool, s: &mut Steps) {
+    let engine = f.engine.engine.as_ref();
+    if let Some(e) = engine.filter(|e| !e.others.is_empty()) {
+        let detail = format!("{}, used by {}", shown(at), e.others.join(", "));
+        s.stay(IMAGES, detail, false);
+        return;
+    }
+    if cfg!(target_os = "macos") {
+        let detail = format!(
+            "{} ({}; DOZE_CONTAINERS_DATA put it there, so it is yours to delete)",
+            shown(at),
+            taken(at)
+        );
+        s.stay(IMAGES, detail, false);
+        return;
+    }
+    let bytes = engine.and_then(|e| e.bytes);
+    let size = bytes.map(|b| doze_display::size(i64::try_from(b).unwrap_or(i64::MAX)));
+    // The engine keeps it as root.
+    let size = size.map_or_else(|| ROOTS.to_owned(), |s| format!("{s}; {ROOTS}"));
+    let detail = format!("{} ({size})", shown(at));
+    if engine_data_goes(f, delete_data) {
+        s.add(Step::Data, IMAGES, detail);
+    } else {
+        s.stay(IMAGES, detail, true);
+    }
+}
+
+/// What stays because it is not shown to be doze's.
+fn kept(f: &Found, home: &Path, s: &mut Steps) {
+    if let Some(why) = &f.doubt {
+        s.stay(
+            format!("the folder {}", shown(home)),
+            format!("all of it: {why}"),
+            false,
+        );
+        s.by_hand.push(format!(
+            "delete {}, once you have seen that nothing in it is yours",
+            shown(home)
+        ));
+    }
+    if let Some(dir) = &f.untold {
+        s.stay("doze's certificate", shown(dir), false);
+        s.by_hand.push(untold_words(dir));
+    }
+    if files::is_link(home)
+        && let Ok(to) = std::fs::canonicalize(home)
+    {
+        let detail = format!("{}: the folder it leads to", shown(&to));
+        s.stay(format!("{} is a link", shown(home)), detail, false);
+    }
+    for at in &f.other_apps {
+        s.stay(
+            "another Doze.app",
+            format!("{}: it is not doze's", shown(at)),
+            false,
+        );
+    }
+}
+
+/// How many links that lead out of the home are said one by one.
+const MOST_LINKS: usize = 5;
+const PROJECTS: &str = "your projects' data";
 /// Said when the home is a `DOZE_HOME` of its own.
 const OWN: &str = "they go with your own ~/.doze; this is another doze home";
 /// Beside the size of a folder only root may delete.
@@ -266,13 +411,24 @@ const IMAGES: &str = "images, volumes and containers";
 
 fn programs(f: &Found, s: &mut Steps) {
     for p in &f.programs {
-        let step = if p.what == super::programs::APP {
+        let step = if p.what == APP {
             Step::App
         } else {
             Step::Program
         };
         match &p.by {
-            Remover::Doze => s.add(step, p.what, shown(&p.at)),
+            Remover::Doze => {
+                let mut at = shown(&p.at);
+                // Not in the person's own Applications.
+                if p.what == APP
+                    && p.at
+                        .parent()
+                        .is_some_and(|d| f.all_users.as_deref() == Some(d))
+                {
+                    at.push_str(" (every user of this Mac has it)");
+                }
+                s.add(step, p.what, at);
+            }
             Remover::Command(c) => s
                 .by_hand
                 .push(format!("{c}   ({}, {})", p.what, shown(&p.at))),

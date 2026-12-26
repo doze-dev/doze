@@ -17,6 +17,12 @@ pub fn apply(s: &Setup, root: &Path, script: &str) -> Result<(), String> {
     // The jobs taken down and not yet seen to be gone: launchd refuses to load one again meanwhile.
     let mut leaving: Vec<String> = Vec::new();
     while let Some(line) = lines.next() {
+        let mut line = line.to_owned();
+        // A quote that is open goes on in the next line: a job's text.
+        while line.matches('\'').count() % 2 == 1 {
+            let Some(more) = lines.next() else { break };
+            line = format!("{line}\n{more}");
+        }
         let line = line.trim();
         let line = line.split(" 2>/dev/null").next().unwrap_or(line);
         let w = words(line);
@@ -63,12 +69,11 @@ pub fn apply(s: &Setup, root: &Path, script: &str) -> Result<(), String> {
                 }
                 std::fs::copy(from, to).map_err(io)?;
             }
-            ("cat", [to]) => {
-                let body: Vec<&str> = lines.by_ref().take_while(|l| *l != "PLIST").collect();
+            ("printf", [to]) if args.first().is_some_and(|a| a == "%s") => {
                 if let Some(dir) = to.parent() {
                     std::fs::create_dir_all(dir).map_err(io)?;
                 }
-                std::fs::write(to, body.join("\n") + "\n").map_err(io)?;
+                std::fs::write(to, args.get(1).map_or("", String::as_str)).map_err(io)?;
             }
             ("printf", [to]) => {
                 let text = args.first().map(|a| a.replace("\\n", "\n"));

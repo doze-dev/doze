@@ -285,10 +285,10 @@ cp {program} {copy}
 chown root:wheel {copy}
 chmod 755 {copy}
 mv -f {copy} {helper}
-cat > {job} <<'PLIST'
-{plist}PLIST
+printf '%s' {plist} > {job}
 launchctl bootstrap system {job}
 {fixd}{route}",
+        plist = shell_quote(plist),
         program = shell_quote(&s.daemon.program.display().to_string()),
         copy = shell_quote(&format!("{}.new", p.helper.display())),
         fixd_label = crate::fixd::LABEL,
@@ -351,11 +351,11 @@ launchctl bootstrap system {job}
 /// The repair helper's job written and loaded.
 fn fixd_lines(s: &Setup, plist: &str) -> String {
     format!(
-        "cat > {job} <<'PLIST'
-{plist}PLIST
+        "printf '%s' {plist} > {job}
 rm -f {socket}
 launchctl bootstrap system {job}
 ",
+        plist = shell_quote(plist),
         job = q(&s.paths.fixd_job),
         socket = shell_quote(crate::fixd::SOCKET),
     )

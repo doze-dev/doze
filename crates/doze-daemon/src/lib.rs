@@ -153,6 +153,18 @@ fn holder_said(said: &str) -> LockHolder {
     }
 }
 
+/// The daemon lock of the stack whose data folder is `data_dir`, taken: no daemon starts for it until this is dropped
+/// (`doze uninstall`, while the folder goes).
+///
+/// # Errors
+/// A daemon holds it, or it could not be taken.
+pub fn hold(data_dir: &Path) -> Result<std::fs::File, String> {
+    let held = entry::daemon_lock(&ctl::RunDir::of(data_dir))?;
+    // Not a daemon: whoever looks meanwhile must not take the pid file's process for its holder.
+    entry::write_holder(&held, "uninstall").map_err(|e| e.to_string())?;
+    Ok(held)
+}
+
 /// The pids [`stop_leftovers`] would ask to stop now. It signals nothing.
 #[must_use]
 pub fn leftovers_now(data_dir: &Path) -> Vec<u32> {

@@ -262,6 +262,8 @@ pub(crate) struct FakeHost {
     pub apps: Vec<PathBuf>,
     /// What the person types, a line per question asked (`read_line`); none left: the input ended.
     pub answers: RefCell<std::collections::VecDeque<String>>,
+    /// What happens on the computer while a question waits for its answer.
+    pub at_question: Option<Box<dyn Fn()>>,
     /// `@ privileged-runs`: root's scripts run by `/bin/sh` as this user (every path in them under the sandbox).
     pub run_scripts: bool,
     /// Stands in for root: given each plan instead of `run_scripts`.
@@ -274,6 +276,8 @@ pub(crate) struct FakeHost {
     pub keep: RefCell<Vec<Box<dyn std::any::Any>>>,
     /// The program `up` starts as the daemon (`None`: nothing is started).
     pub daemon_exe: Option<PathBuf>,
+    /// This user's doze programs that run (never the machine's own).
+    pub processes: Vec<doze_cli::ctx::Process>,
     /// The person's own doze home (`None`: none, never the real one).
     pub person_home: Option<PathBuf>,
     /// What the system's resolver listing (macOS `scutil --dns`) says after a script (`None`: it cannot be asked).
@@ -434,10 +438,19 @@ impl Host for FakeHost {
         self.read_line().map(|said| said == "y")
     }
     fn read_line(&self) -> Option<String> {
+        self.at_question.iter().for_each(|f| f());
         self.answers.borrow_mut().pop_front()
     }
     fn daemon_exe(&self) -> Option<PathBuf> {
         self.daemon_exe.clone()
+    }
+    fn processes(&self) -> std::io::Result<Vec<doze_cli::ctx::Process>> {
+        let mut all = self.processes.clone();
+        // A daemon that a test started may be gone by now.
+        all.retain(|p| {
+            p.args.get(1).is_none_or(|a| a != "__daemon") || doze_os::process::alive(p.pid)
+        });
+        Ok(all)
     }
     fn person_home(&self) -> Option<PathBuf> {
         self.person_home.clone()

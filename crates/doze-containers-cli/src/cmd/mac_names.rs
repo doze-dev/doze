@@ -417,8 +417,13 @@ impl Going {
         if m.setup.netd_state() != NetdState::Absent {
             return left(Some("its files are still there"), x);
         }
-        others::forget_files(m, "dzc uninstall");
-        Some(Line::new().good("✓").text(format!("  {}", words::gone())))
+        let kept = others::forget_files(m, "dzc uninstall");
+        let kept = kept.map(|words| format!("; {words}")).unwrap_or_default();
+        Some(
+            Line::new()
+                .good("✓")
+                .text(format!("  {}{kept}", words::gone())),
+        )
     }
 }
 

@@ -1,11 +1,12 @@
 //! The steps, done. One that fails does not stop the others: it is kept for the end. Nothing a second run would need goes
 //! while something is left: the records of what was not undone, and the program itself.
 
-use super::files;
+use super::delete;
+use super::files::{self, Files};
 use super::found::{self, Found, Stack};
 use super::programs::Remover;
 use super::root::{self, Went};
-use super::steps::{Step, Steps, steps};
+use super::steps::{Step, Steps, engine_data_goes, steps};
 use super::words::{Failed, Report};
 use super::{app, words};
 use crate::cmd::{containers, down};
@@ -15,33 +16,34 @@ use crate::machine;
 use crate::output::{Done, Mode, Outcome};
 use crate::view::View;
 use doze_containers_cli::leaving as engine;
-use doze_doctor::others;
 use doze_os::fs::shown;
 use doze_os::interrupt::Interrupt;
 use std::time::Instant;
 
 /// How the steps ended before the last.
-enum Stop {
+pub(super) enum Stop {
     /// Ctrl-C.
     Interrupted,
     /// The password prompt was closed.
     Declined(Diagnostic),
 }
 
-struct Run<'r, 'c> {
-    ctx: &'r mut Ctx<'c>,
+pub(super) struct Run<'r, 'c> {
+    pub(super) ctx: &'r mut Ctx<'c>,
     mode: &'r Mode,
-    delete_data: bool,
+    pub(super) delete_data: bool,
+    /// What was in the home when the yes was given: of the data, only that goes.
+    pub(super) agreed: Files,
     interrupt: Interrupt,
-    failed: Vec<Failed>,
+    pub(super) failed: Vec<Failed>,
     /// Something of doze's still runs: what it uses stays.
-    running: bool,
+    pub(super) running: bool,
 }
 
 pub(crate) fn run(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    found: Found,
+    (found, agreed): (Found, Files),
     steps: Steps,
     delete_data: bool,
 ) -> Outcome {
@@ -50,6 +52,7 @@ pub(crate) fn run(
         ctx,
         mode,
         delete_data,
+        agreed,
         interrupt,
         failed: Vec::new(),
         running: false,
@@ -84,14 +87,14 @@ impl Run<'_, '_> {
         self.programs()
     }
 
-    fn say(&mut self, line: &str) {
+    pub(super) fn say(&mut self, line: &str) {
         if !self.mode.json && !self.mode.quiet {
             let mark = self.mode.err().ok("✓").into_owned();
             let _ = writeln!(self.ctx.err, "{mark} {line}");
         }
     }
 
-    fn fail(&mut self, step: Step, why: impl Into<String>, fix: impl Into<String>) {
+    pub(super) fn fail(&mut self, step: Step, why: impl Into<String>, fix: impl Into<String>) {
         self.failed.push(Failed {
             step,
             why: why.into(),
@@ -100,7 +103,7 @@ impl Run<'_, '_> {
     }
 
     /// Whether to go on to the next step.
-    fn go_on(&self) -> Result<(), Stop> {
+    pub(super) fn go_on(&self) -> Result<(), Stop> {
         if self.ctx.host.stopped(&self.interrupt) {
             return Err(Stop::Interrupted);
         }
@@ -197,11 +200,35 @@ impl Run<'_, '_> {
         let now = self.settled(&found, why.is_empty());
         let still = steps_of(&now, self.ctx, self.delete_data);
         if found.names_go() && !still.has(Step::Names) {
-            others::forget_files(&now.machine, "doze uninstall");
+            delete::forget(&now);
         }
+        self.came_of(steps, &still, (&found, &why));
+        if engine_data_goes(&now, self.delete_data) {
+            let why = if why.is_empty() {
+                "the engine's data is still there".to_owned()
+            } else {
+                why
+            };
+            self.fail(Step::Data, why, "");
+        }
+        Ok(now)
+    }
+
+    /// Says of each of root's steps whether it went, by what is `still` here; `why` is what root's script said.
+    fn came_of(&mut self, steps: &Steps, still: &Steps, (found, why): (&Found, &str)) {
+        let group = found
+            .engine
+            .engine
+            .as_ref()
+            .is_some_and(|e| !e.others.is_empty());
+        let engine_gone = if group {
+            "you are out of the doze-containers group"
+        } else {
+            "the container engine is gone"
+        };
         for (step, said) in [
             (Step::Socket, "Docker's place is given back"),
-            (Step::Engine, "the container engine is gone"),
+            (Step::Engine, engine_gone),
             (Step::Names, "the .doze names are off this computer"),
             (Step::Link, "the link on your PATH is gone"),
         ] {
@@ -216,20 +243,16 @@ impl Run<'_, '_> {
                 let why = if why.is_empty() {
                     "it is still there".to_owned()
                 } else {
-                    why.clone()
+                    why.to_owned()
                 };
-                self.fail(step, why, words::by_hand(step));
+                let fix = if step == Step::Engine && group {
+                    "sudo gpasswd -d $USER doze-containers"
+                } else {
+                    words::by_hand(step)
+                };
+                self.fail(step, why, fix);
             }
         }
-        if still.has(Step::Data) && now.engine_data.is_some() {
-            let why = if why.is_empty() {
-                "the engine's data is still there".to_owned()
-            } else {
-                why
-            };
-            self.fail(Step::Data, why, "");
-        }
-        Ok(now)
     }
 
     /// The machine after root's script. macOS says for a moment more that a certificate is trusted.
@@ -247,7 +270,14 @@ impl Run<'_, '_> {
 
     /// The engine of a Mac.
     fn engine(&mut self, found: &Found, steps: &Steps) -> Result<(), Stop> {
-        if !cfg!(target_os = "macos") || !steps.has(Step::Engine) || root::engine_stays(found) {
+        let engine = found.engine.engine.as_ref();
+        // Why it cannot is said already.
+        let stuck = engine.is_some_and(|e| e.stuck.is_some());
+        if !cfg!(target_os = "macos")
+            || !steps.has(Step::Engine)
+            || stuck
+            || root::engine_stays(found)
+        {
             return Ok(());
         }
         self.go_on()?;
@@ -263,7 +293,7 @@ impl Run<'_, '_> {
             .engine
             .context
             .as_ref()
-            .filter(|_| !root::engine_stays(found))
+            .filter(|_| !found.engine.context_in_use && !root::engine_stays(found))
         else {
             return Ok(());
         };
@@ -295,55 +325,15 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    /// Doze's folder, but what is still needed, and the data when it was asked for.
-    fn files(&mut self, steps: &Steps) -> Result<(), Stop> {
-        if !steps.has(Step::Files) && !steps.has(Step::Data) {
-            return Ok(());
-        }
-        self.go_on()?;
-        let home = self.ctx.home.clone();
-        if self.running {
-            self.fail(
-                Step::Files,
-                format!("{} is still in use", shown(&home)),
-                "it goes once nothing of doze runs",
-            );
-            return Ok(());
-        }
-        let found = found::look(self.ctx, self.delete_data);
-        let now = found.files_now(&home);
-        let mut left = files::remove(&now.made);
-        self.say_unless(&left, "doze's own files are gone");
-        if self.delete_data {
-            self.go_on()?;
-            let data = files::remove(now.data(found.own));
-            self.say_unless(&data, "your data is deleted");
-            left.extend(data);
-        }
-        files::remove_empty(&home);
-        for (at, e) in left {
-            self.fail(
-                Step::Files,
-                format!("{}: {e}", shown(&at)),
-                format!("delete {}", shown(&at)),
-            );
-        }
-        Ok(())
-    }
-
-    fn say_unless(&mut self, left: &[(std::path::PathBuf, std::io::Error)], line: &str) {
-        if left.is_empty() {
-            self.say(line);
-        }
-    }
-
     /// The app and the program, last: until all the rest is gone they are what finishes it.
     fn programs(&mut self) -> Result<(), Stop> {
         let found = found::look(self.ctx, self.delete_data);
         // Whatever is still here and nobody said why: doze stays to finish it.
         for g in steps_of(&found, self.ctx, self.delete_data).goes {
             let last = matches!(g.step, Step::App | Step::Program);
-            if !last && self.failed.is_empty() {
+            // An empty folder that will not go (a disk of its own) holds nothing back.
+            let empty = g.step == Step::Files && !files::has_files(&self.ctx.home);
+            if !last && !empty && self.failed.is_empty() {
                 self.fail(g.step, format!("{} is still here", g.what), "");
             }
         }

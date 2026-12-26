@@ -60,15 +60,29 @@ fn what_is_still_needed_stays_and_data_is_never_doze_s_own_file() {
                 "containers/default-socket.json",
                 "containers/engine",
                 "modules",
-                "names.json",
                 "update.json",
+                "names.json",
+            ],
+            true,
+        ),
+        (
+            Keep {
+                ca: true,
+                ..Keep::default()
+            },
+            vec![
+                "containers/default-socket.json",
+                "containers/engine",
+                "modules",
+                "update.json",
+                "names.json",
             ],
             true,
         ),
         (
             Keep {
                 names: true,
-                engine: false,
+                ..Keep::default()
             },
             vec![
                 "containers/default-socket.json",
@@ -80,16 +94,17 @@ fn what_is_still_needed_stays_and_data_is_never_doze_s_own_file() {
         ),
         (
             Keep {
-                names: false,
                 engine: true,
+                ..Keep::default()
             },
-            vec!["ca", "modules", "names.json", "update.json"],
+            vec!["ca", "modules", "update.json", "names.json"],
             false,
         ),
         (
             Keep {
                 names: true,
                 engine: true,
+                ..Keep::default()
             },
             vec!["modules", "update.json"],
             false,
@@ -105,18 +120,30 @@ fn what_is_still_needed_stays_and_data_is_never_doze_s_own_file() {
 }
 
 #[test]
-fn a_file_doze_does_not_know_goes_only_from_the_persons_own_home() {
-    let h = full("unknown");
-    let f = Files::look(&h.0, Keep::default());
-    let named = |whole| {
-        let all: Vec<PathBuf> = f.data(whole).into_iter().cloned().collect();
-        h.names(&all)
-    };
-    assert_eq!(named(false), ["projects", "shared", "containers/data"]);
-    assert_eq!(
-        named(true),
-        ["projects", "shared", "containers/data", "my-notes.txt"]
-    );
+fn only_the_projects_a_yes_was_given_for_go_and_none_that_runs() {
+    let h = Home::new("projects");
+    for p in ["gone-1", "late-1", "runs-1"] {
+        h.file(&["projects", p, "clusters", "db", "data"]);
+    }
+    h.file(&["projects", "runs-1", "run", "doze.daemon.lock"]);
+    let at = h.0.join("projects");
+    let lock = std::fs::File::options()
+        .write(true)
+        .open(at.join("runs-1/run/doze.daemon.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let agreed = [at.join("gone-1"), at.join("runs-1")];
+    let r = remove_projects(&at, &agreed);
+    assert!(r.left.is_empty() && !r.all(), "{r:?}");
+    assert_eq!(h.names(&r.new), ["projects/late-1"]);
+    assert_eq!(h.names(&r.in_use), ["projects/runs-1"]);
+    assert_eq!(names_in(&at), [at.join("late-1"), at.join("runs-1")]);
+    for p in ["late-1", "runs-1"] {
+        assert!(at.join(p).join("clusters/db/data").is_file(), "{p}");
+    }
+    drop(lock);
+    assert!(remove_projects(&at, &names_in(&at)).all());
+    assert!(!at.exists());
 }
 
 #[test]

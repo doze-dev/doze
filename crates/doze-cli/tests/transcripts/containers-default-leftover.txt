@@ -59,6 +59,6 @@ stdout:
 |   "ours": "{sandbox}/run/docker.sock",
 |   "path": "{sandbox}/system/var/run/docker.sock",
 |   "schema": "doze/v2",
-|   "script": "set -e/nif [ /"$(readlink '{sandbox}/system/var/run/docker.sock')/" != '/Users/me/.docker/run/docker.sock' ]; then echo /"{sandbox}/system/var/run/docker.sock changed since doze looked; nothing changed/" >&2; exit 3; fi/nmkdir -p '{sandbox}/system/var/run'/nln -sfn '{sandbox}/run/docker.sock' '{sandbox}/system/var/run/docker.sock'/n",
+|   "script": "set -e/nif [ /"$(readlink '{sandbox}/system/var/run/docker.sock')/" != '/Users/me/.docker/run/docker.sock' ]; then printf '%s/n' '{sandbox}/system/var/run/docker.sock changed since doze looked; nothing changed' >&2; exit 3; fi/nmkdir -p '{sandbox}/system/var/run'/nln -sfn -- '{sandbox}/run/docker.sock' '{sandbox}/system/var/run/docker.sock'/n",
 |   "was": "/Users/me/.docker/run/docker.sock"
 | }

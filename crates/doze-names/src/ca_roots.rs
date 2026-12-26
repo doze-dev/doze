@@ -1,0 +1,117 @@
+//! The roots a doze home's certificate authority stands for, told from their certificates alone. Taking the trust in them
+//! away needs no key, so an authority whose key is lost or broken, or that has expired, does not stay trusted for it.
+
+use crate::ca::{ROOT_CRT, ROOT_KEY, ca_dir, previous_file, read_previous};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use x509_cert::Certificate;
+use x509_cert::der::{DecodePem as _, Encode as _};
+
+/// A home's roots: each one's certificate file and fingerprint (SHA-256, hex).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Roots {
+    /// The root in use.
+    pub current: Option<(PathBuf, String)>,
+    /// The ones that were rotated out and are remembered; a file may be gone.
+    pub previous: Vec<(PathBuf, String)>,
+    /// The authority's folder, when there is an authority in it whose root cannot be told: its certificate is gone, cannot
+    /// be read, or is none that doze made. Whether the machine trusts it cannot be said then.
+    pub untold: Option<PathBuf>,
+}
+
+impl Roots {
+    /// The roots of `home`.
+    #[must_use]
+    pub fn of(home: &Path) -> Roots {
+        let dir = ca_dir(home);
+        let (crt, key) = (dir.join(ROOT_CRT), dir.join(ROOT_KEY));
+        let current = fingerprint(&crt).map(|fp| (crt.clone(), fp));
+        let is_there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+        Roots {
+            untold: (current.is_none() && (is_there(&crt) || is_there(&key))).then(|| dir.clone()),
+            current,
+            previous: read_previous(&dir)
+                .into_iter()
+                .map(|fp| (previous_file(&dir, &fp), fp))
+                .collect(),
+        }
+    }
+
+    /// Whether the machine trusts any of them.
+    #[must_use]
+    pub fn trusted(&self) -> bool {
+        self.current
+            .iter()
+            .chain(&self.previous)
+            .any(|(file, fp)| crate::trust_store::root_trusted(file, fp))
+    }
+
+    /// Every one's certificate file.
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
+        self.current
+            .iter()
+            .chain(&self.previous)
+            .map(|(file, _)| file.clone())
+            .collect()
+    }
+}
+
+/// The fingerprint of the doze root certificate at `file`. Another program's certificate has none here, wherever it lies:
+/// a script that stops trusting a root must never name one of those.
+fn fingerprint(file: &Path) -> Option<String> {
+    let pem = std::fs::read(file).ok()?;
+    let cert = Certificate::from_pem(&pem).ok()?;
+    if !crate::trust_store::doze_made(&cert) {
+        return None;
+    }
+    Some(hex::encode(Sha256::digest(cert.to_der().ok()?)))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::ca::Ca;
+
+    /// The authority's two files, each as it should be, broken or gone.
+    #[test]
+    fn the_certificate_alone_says_which_root_it_is() {
+        let home = crate::registry::tests::home();
+        let dir = ca_dir(&home);
+        assert_eq!(Roots::of(&home), Roots::default(), "no authority, no doubt");
+        let ca = Ca::load_or_create(&dir).unwrap();
+        let (crt, key) = (dir.join(ROOT_CRT), dir.join(ROOT_KEY));
+        let good = std::fs::read(&crt).unwrap();
+        for key_is in [Some("garbage"), None] {
+            match key_is {
+                Some(text) => std::fs::write(&key, text).unwrap(),
+                None => std::fs::remove_file(&key).unwrap(),
+            }
+            let roots = Roots::of(&home);
+            assert_eq!(roots.current, Some((crt.clone(), ca.fingerprint())));
+            assert_eq!(roots.untold, None, "{key_is:?}");
+        }
+        std::fs::write(&crt, "garbage").unwrap();
+        assert_eq!(Roots::of(&home).untold, Some(dir.clone()));
+        std::fs::remove_file(&crt).unwrap();
+        assert_eq!(Roots::of(&home), Roots::default());
+        std::fs::write(&key, "a key").unwrap();
+        assert_eq!(Roots::of(&home).untold, Some(dir.clone()));
+        std::fs::write(&crt, good).unwrap();
+        assert_eq!(Roots::of(&home).untold, None);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A rotated-out root is told too.
+    #[test]
+    fn a_root_that_was_rotated_out_is_one_of_them() {
+        let home = crate::registry::tests::home();
+        let dir = ca_dir(&home);
+        let old = Ca::load_or_create(&dir).unwrap().fingerprint();
+        let new = Ca::rotate(&dir).unwrap().fingerprint();
+        let roots = Roots::of(&home);
+        assert_eq!(roots.current.unwrap().1, new);
+        assert_eq!(roots.previous.first().unwrap().1, old);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+}

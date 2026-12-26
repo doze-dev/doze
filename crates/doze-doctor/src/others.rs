@@ -65,12 +65,15 @@ pub fn using_beside_doze(m: &Machine, places: &Places) -> Vec<String> {
         .filter(|(name, at)| name != DOZE && !at.starts_with(m.home()))
         .map(|(name, at)| format!("{name} ({})", crate::shown(&at)))
         .collect();
-    let dzc = places.bins.iter().map(|b| b.join(DZC));
+    // `/usr/local/bin/doze` is where the link would be: the machine's `/usr`, or a test's.
+    let link = &m.paths().path_link;
+    let usr = link.ancestors().nth(3).unwrap_or(Path::new("/usr"));
+    let dzc = users::standalone_dzc(&places.bins, usr);
     let set_up = m.setup.set_up_by().filter(|s| s.by == By::Containers);
-    if let Some(at) = dzc
-        .chain(set_up.and_then(|s| s.program))
-        .find(|p| p.is_file())
-    {
+    let theirs = set_up
+        .and_then(|s| s.program)
+        .filter(|p| p.is_file() && !users::of_the_engine(p, usr));
+    if let Some(at) = dzc.or(theirs) {
         out.push(format!("{DZC} ({})", crate::shown(&at)));
     }
     if let Some(home) = another_home(m) {
@@ -152,10 +155,11 @@ fn programs(m: &Machine, bins: &[PathBuf]) -> Vec<(String, PathBuf)> {
 }
 
 /// After the setup was taken away: the files that were the person's own go too (the authority, whose trust went with
-/// it, and the routes record), and `why` is kept in the authority's history.
-pub fn forget_files(m: &Machine, why: &str) {
-    let _ = doze_names::ca_history::remove_keeping_history(&doze_names::ca::ca_dir(m.home()), why);
-    Routes::open(m.home()).remove_all();
+/// it, and the routes record), and `why` is kept in the authority's history. Given back: what to say of an authority that
+/// stays, as its root cannot be told.
+pub fn forget_files(m: &Machine, why: &str) -> Option<String> {
+    use doze_names::setup::trust;
+    trust::cleanup_after(m.home(), why).map(|dir| trust::untold_words(&dir))
 }
 
 /// How many projects this home keeps state for; `None` for none.

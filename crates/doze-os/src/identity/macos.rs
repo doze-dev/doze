@@ -167,14 +167,52 @@ pub(super) fn split(data: &[u8]) -> Option<Strings<'_>> {
     Some((args, env))
 }
 
-pub(crate) fn command(pid: u32) -> Option<String> {
+pub(crate) fn arguments(pid: u32) -> Option<Vec<String>> {
     let data = procargs(pid)?;
     let (args, _) = split(&data)?;
-    let args: Vec<String> = args
-        .iter()
-        .map(|a| String::from_utf8_lossy(a).into_owned())
-        .collect();
-    Some(args.join(" "))
+    Some(
+        args.iter()
+            .map(|a| String::from_utf8_lossy(a).into_owned())
+            .collect(),
+    )
+}
+
+pub(crate) fn command(pid: u32) -> Option<String> {
+    Some(arguments(pid)?.join(" "))
+}
+
+pub(crate) fn environment(pid: u32) -> Option<Vec<(String, String)>> {
+    let data = procargs(pid)?;
+    let (_, env) = split(&data)?;
+    Some(env.iter().filter_map(|e| super::pair(e)).collect())
+}
+
+/// `proc_listpids` for the processes whose effective user is this one (`PROC_UID_ONLY` in `sys/proc_info.h`).
+pub(crate) fn own() -> std::io::Result<Vec<u32>> {
+    const PROC_UID_ONLY: u32 = 4;
+    let me = rustix::process::getuid().as_raw();
+    let each = std::mem::size_of::<libc::pid_t>();
+    let mut buf: Vec<libc::pid_t> = vec![0; 2048];
+    loop {
+        let bytes = c_int::try_from(std::mem::size_of_val(buf.as_slice())).unwrap_or(c_int::MAX);
+        // SAFETY: `buf` holds `bytes` writable bytes, and the call writes no more than that.
+        let n = unsafe { libc::proc_listpids(PROC_UID_ONLY, me, buf.as_mut_ptr().cast(), bytes) };
+        // It answers with how many bytes it wrote; 0 when it could not look.
+        let n = usize::try_from(n).unwrap_or(0) / each;
+        if n == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if n < buf.len() || buf.len() >= MOST_MEMBERS * 4 {
+            buf.truncate(n);
+            return Ok(buf
+                .into_iter()
+                .filter_map(|p| u32::try_from(p).ok())
+                .filter(|p| *p != 0 && !zombie(*p))
+                .collect());
+        }
+        // Full: there may be more.
+        buf.resize(buf.len() * 4, 0);
+    }
 }
 
 pub(crate) fn carries(pid: u32, entry: &str) -> Option<bool> {

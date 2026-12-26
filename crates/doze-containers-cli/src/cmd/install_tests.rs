@@ -5,6 +5,7 @@ use super::{sha256, version_in};
 const INV: Invocation = Invocation::DOZE;
 use doze_containers_view::Invocation;
 use doze_containers_view::problem::codes;
+use std::path::Path;
 use std::process::Command;
 
 /// The engine's release as doze-containers' engine-release.yml lists it in its run summary (engine/v0.1.0's names,
@@ -129,18 +130,53 @@ fn the_uninstall_script_removes_each_install_and_the_data_only_when_asked() {
         enabled: true,
         uninstaller: true,
     };
-    let keep = uninstall_script(&both, false, (PREFIX, DATA));
+    let keep = uninstall_script(&both, false, &real());
     assert!(keep.contains("'/usr/local/lib/doze-containers'/uninstall.sh\n"));
     assert!(keep.contains("apt-get remove -y doze-containers"));
-    assert!(!keep.contains("rm -rf /var/lib") && !keep.contains("groupdel"));
+    assert!(!keep.contains("rm -rf") && !keep.contains("groupdel"));
     let rpm = Present {
         package: Some((Pm::Rpm, "0.4.0".into())),
         ..Present::default()
     };
-    let gone = uninstall_script(&rpm, true, (PREFIX, DATA));
+    let gone = uninstall_script(&rpm, true, &real());
     assert!(gone.contains("dnf remove -y doze-containers"));
-    assert!(gone.contains("/proc/mounts") && gone.contains("rm -rf /var/lib/doze-containers"));
+    assert!(gone.contains("/proc/mounts") && gone.contains("rm -rf -- '/var/lib/doze-containers'"));
     assert!(gone.contains("groupdel doze-containers"));
+}
+
+fn real() -> At {
+    At::of(|p| Path::new(p).to_owned())
+}
+
+/// The data goes only while nothing is mounted under it: `rm` would go into the mount.
+#[test]
+fn data_with_something_mounted_under_it_stays() {
+    // A folder whose name a shell would run, break at or end a quote with.
+    let root = std::env::temp_dir().join(format!(
+        "dz-mounts-{} $(touch ran) 'q'\nx",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("data/layers")).unwrap();
+    let at = At {
+        prefix: root.join("prefix").display().to_string(),
+        data: root.join("data").display().to_string(),
+        mounts: root.join("mounts").display().to_string(),
+    };
+    let script = uninstall_script(&Present::default(), true, &at).replace("groupdel", "true");
+    std::fs::write(
+        &at.mounts,
+        format!("overlay {}/layers/1 overlay rw 0 0\n", at.data),
+    )
+    .unwrap();
+    let (ok, said) = sh(&script);
+    assert!(!ok && said.contains("still mounted under"), "{said}");
+    assert!(root.join("data/layers").is_dir(), "{said}");
+    std::fs::write(&at.mounts, "proc /proc proc rw 0 0\n").unwrap();
+    let (ok, said) = sh(&script);
+    assert!(ok, "{said}");
+    assert!(!root.join("data").exists() && !Path::new("ran").exists());
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 fn sh(script: &str) -> (bool, String) {

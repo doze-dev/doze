@@ -87,6 +87,24 @@ impl Loader {
         }
     }
 
+    /// A loader for another process, in its environment: the file is read as that process read it. Where the environment does
+    /// not say which doze home it has, it is `doze_home`.
+    pub(crate) fn of_process(env: &[(String, String)], cwd: &Path, doze_home: &Path) -> Loader {
+        let mut env: BTreeMap<String, String> = env.iter().cloned().collect();
+        let home = doze_home.display().to_string();
+        env.entry(doze_os::home::HOME_ENV.to_owned())
+            .or_insert(home);
+        Loader {
+            host: CliHost {
+                home: env.get("HOME").map(PathBuf::from),
+                env: std::sync::Arc::new(move |name: &str| env.get(name).cloned()),
+                cwd: cwd.to_path_buf(),
+                certs_skipped: std::cell::Cell::new(false),
+            },
+            vars: BTreeMap::new(),
+        }
+    }
+
     /// Refuses two blocks on one port, which the shape pass leaves out; `modules` says which port a block without one
     /// takes.
     pub(crate) fn ports(

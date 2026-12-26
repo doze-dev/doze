@@ -174,6 +174,22 @@ pub(crate) fn pretend_store_holds(fps: Option<Vec<String>>) {
     STORE_HOLDS.with(|s| *s.borrow_mut() = fps);
 }
 
+/// Whether the machine trusts the root whose certificate is `file` and whose fingerprint is `fp`; the file may be gone.
+pub(crate) fn root_trusted(file: &std::path::Path, fp: &str) -> bool {
+    if mac_store() {
+        return match file.exists() {
+            true => mac::root_trusted(file),
+            false => mac::fingerprint_trusted(None, fp),
+        };
+    }
+    if cfg!(target_os = "windows") {
+        return windows::fingerprint_trusted(fp);
+    }
+    // Linux: the bundle's file is a copy of the root it trusts.
+    let bundle = std::fs::read(linux::ca_bundle_path().0);
+    matches!((bundle, std::fs::read(file)), (Ok(have), Ok(want)) if have == want)
+}
+
 /// The roots the machine trusts for TLS, as PEM, when the system has a way to say (macOS: Apple's curated file plus
 /// any authority an administrator trusted); empty where the distribution's bundle file is the answer.
 pub(crate) fn platform_roots_pem() -> String {

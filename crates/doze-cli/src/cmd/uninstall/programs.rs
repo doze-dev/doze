@@ -29,12 +29,14 @@ pub(crate) struct Program {
 /// What a program is called.
 pub(super) const APP: &str = "the Doze app";
 const PROGRAM: &str = "the doze program";
+const ENGINE_SET: &str = "the engine's files beside it";
 
 /// Every doze that is installed here: the app, this program, and the others where doze's installer, its packages and
 /// Homebrew put one.
 pub(crate) fn look(ctx: &Ctx<'_>) -> Vec<Program> {
     let mut out = apps(ctx);
     let own = ctx.host.exe();
+    out.extend(engine_sets(ctx));
     let brewed = ctx.host.setup_paths().homebrew_doze;
     let installed = installer_folders(ctx).into_iter().map(|d| d.join("doze"));
     let there = own
@@ -55,6 +57,49 @@ pub(crate) fn look(ctx: &Ctx<'_>) -> Vec<Program> {
                 remover(ctx, &at)
             },
             at,
+        });
+    }
+    out
+}
+
+/// The engine that `scripts/install.sh` lays down beside doze on a Mac (`../libexec/doze-containers`), where doze is: a
+/// `dzc` that uses it keeps it, and one with anything else in it is the person's to look at.
+fn engine_sets(ctx: &Ctx<'_>) -> Vec<Program> {
+    let mut out: Vec<Program> = Vec::new();
+    let path = ctx.var("PATH").unwrap_or_default();
+    let bins: Vec<PathBuf> = std::env::split_paths(&path)
+        .chain(installer_folders(ctx))
+        .collect();
+    let dzc = doze_names::users::standalone_dzc(&bins, &ctx.host.system_file("/usr"));
+    for dir in installer_folders(ctx) {
+        let Some(at) = dir.parent().map(|up| up.join("libexec/doze-containers")) else {
+            continue;
+        };
+        if !dir.join("doze").is_file() || !at.is_dir() || out.iter().any(|p| p.at == at) {
+            continue;
+        }
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let up = dir.parent().map(real);
+        let theirs = dzc
+            .as_ref()
+            .is_some_and(|dzc| up.is_some_and(|up| real(dzc).starts_with(up)));
+        let by = if theirs {
+            Remover::Hand(format!(
+                "delete {} once dzc is gone too: it uses it",
+                doze_os::fs::shown(&at)
+            ))
+        } else if doze_containers_cli::leaving::engine_set(&at) {
+            Remover::Doze
+        } else {
+            Remover::Hand(format!(
+                "delete {}, if what is in it is not yours",
+                doze_os::fs::shown(&at)
+            ))
+        };
+        out.push(Program {
+            what: ENGINE_SET,
+            at,
+            by,
         });
     }
     out
@@ -119,16 +164,33 @@ fn package(ctx: &Ctx<'_>, at: &Path) -> Option<String> {
     ask("rpm", &["-qf", "--qf", "%{NAME}"]).map(|name| format!("sudo dnf remove {name}"))
 }
 
+/// The apps called Doze where doze's would be.
+fn called_doze(ctx: &Ctx<'_>) -> impl Iterator<Item = PathBuf> {
+    let folders = ctx.host.applications().into_iter();
+    folders.map(|d| d.join("Doze.app")).filter(|a| a.is_dir())
+}
+
+/// Those of them that are another's: their bundle does not say `dev.doze.app`.
+pub(crate) fn other_apps(ctx: &Ctx<'_>) -> Vec<PathBuf> {
+    called_doze(ctx).filter(|a| !is_dozes(a)).collect()
+}
+
+/// Whether the bundle `app` says that it is doze's.
+fn is_dozes(app: &Path) -> bool {
+    let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
+    let id = plist
+        .split_once("<key>CFBundleIdentifier</key>")
+        .and_then(|(_, rest)| rest.trim_start().strip_prefix("<string>"))
+        .and_then(|rest| rest.split_once("</string>"));
+    id.is_some_and(|(id, _)| id.trim() == doze_os::autostart::LABEL)
+}
+
 fn apps(ctx: &Ctx<'_>) -> Vec<Program> {
     let cask = ["/opt/homebrew/Caskroom/doze", "/usr/local/Caskroom/doze"]
         .iter()
         .any(|at| ctx.host.system_file(at).is_dir());
-    let mut out: Vec<Program> = ctx
-        .host
-        .applications()
-        .into_iter()
-        .map(|d| d.join("Doze.app"))
-        .filter(|a| a.is_dir())
+    let mut out: Vec<Program> = called_doze(ctx)
+        .filter(|a| is_dozes(a))
         .map(|at| Program {
             what: APP,
             by: if cask {

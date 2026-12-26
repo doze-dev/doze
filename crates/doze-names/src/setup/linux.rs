@@ -15,7 +15,7 @@ use super::linux_units::{
 use super::run::shell_quote;
 use super::who::job_outdated;
 use super::{Options, Plan, Setup, Shell, Status, Step};
-use crate::here::netd_serves;
+use crate::here::unit_serves;
 use crate::resolvconf::{Manager, can_route_domain, detect};
 use crate::{Error, RESOLVER_IP, RESOLVER_PORT, SUFFIX};
 use std::fmt::Write as _;
@@ -105,11 +105,11 @@ fn netd_step(s: &Setup) -> Step {
             (false, super::OLDER_NETD.into())
         }
         // Set up under a sudo that swapped HOME for root's: the daemon answers from a registry nobody writes.
-        Some(u) if netd_serves(u).is_some_and(|r| r != registry) => (
+        Some(u) if unit_serves(u).is_some_and(|r| r != registry) => (
             false,
             format!(
                 "answers from {}, not your registry — run setup again (one sudo)",
-                netd_serves(u).unwrap_or_default()
+                unit_serves(u).unwrap_or_default()
             ),
         ),
         Some(_) if !active(NETD_UNIT_NAME) => (

@@ -17,8 +17,13 @@ pub struct Here {
     pub socket: Option<Socket>,
     /// The folder of the `doze` Docker context, when it is this engine's.
     pub context: Option<PathBuf>,
-    /// Whether docker's configuration names that context as the one in use.
+    /// Whether docker's configuration names that context, or [`Here::context_old`], as the one in use.
     pub context_in_use: bool,
+    /// The folder of a `doze` context that doze wrote and that leads to another engine's socket than this one's.
+    pub context_old: Option<PathBuf>,
+    /// Where the default socket leads, when a record of doze's says that doze made it lead there and it is not this
+    /// engine's socket: whose it is cannot be told, so it is left.
+    pub socket_doubt: Option<(String, String)>,
     /// The engine.
     pub engine: Option<Engine>,
     /// The folder of its images, containers and volumes, when it is there.
@@ -41,15 +46,20 @@ pub struct Socket {
 pub struct Engine {
     /// Whether it is installed. When it is not, only its data is left here.
     pub installed: bool,
-    /// Its containers that are awake, by name: they stop with it.
+    /// Its containers that are awake, by name: they stop with it. Known only while the engine runs ([`Engine::asked`]).
     pub awake: Vec<String>,
+    /// Whether the engine ran and was asked. One that sleeps is not woken to be asked.
+    pub asked: bool,
     /// What its data takes, when it says.
     pub bytes: Option<u64>,
-    /// Root's script that removes it (Linux); `None` where the person's own steps do ([`take_off`], a Mac).
+    /// Root's script that removes it (Linux); `None` where the person's own steps do ([`take_off`], a Mac). While there are
+    /// [`Engine::others`] it removes nothing: it takes the person out of the group whose members use the engine, and is
+    /// `None` when they are not in it, or need it for a `dzc` of their own.
     pub script: Option<String>,
     /// Why it cannot be removed from here.
     pub stuck: Option<Problem>,
-    /// The other programs that installed it and are still here: it is theirs too.
+    /// Who else uses it: the other programs that installed it and are still here, a `dzc` of its own, and on Linux, where
+    /// one engine serves the whole machine, the other members of its group.
     pub others: Vec<String>,
 }
 
@@ -63,6 +73,19 @@ pub fn look(host: &dyn Host, home: &Path, version: &str, delete_data: bool) -> H
     {
         let _ = (host, home, version, delete_data);
         Here::default()
+    }
+}
+
+/// Whether `dir` is a set of the engine's files as doze's and dzc's installers lay it down beside the program, and nothing
+/// else is in it.
+#[must_use]
+pub fn engine_set(dir: &Path) -> bool {
+    #[cfg(unix)]
+    return cmd::is_set(dir);
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        false
     }
 }
 

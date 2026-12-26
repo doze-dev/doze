@@ -95,13 +95,13 @@ fn owner(x: &Run<'_, '_>) -> Option<Pm> {
 }
 
 /// The person to add to the group: the one who ran it under sudo, else this user; never root.
-fn person(x: &Run<'_, '_>) -> Option<String> {
+pub(super) fn person(x: &Run<'_, '_>) -> Option<String> {
     x.io.var("SUDO_USER")
         .or_else(|| ask(x, "id", &["-un"]))
         .filter(|u| !u.is_empty() && u != "root")
 }
 
-fn in_group(x: &Run<'_, '_>, user: &str) -> bool {
+pub(super) fn in_group(x: &Run<'_, '_>, user: &str) -> bool {
     ask(x, "id", &["-nG", user]).is_some_and(|g| g.split_whitespace().any(|w| w == GROUP))
 }
 

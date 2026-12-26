@@ -4,8 +4,11 @@
 //! `dns-setup --uninstall`'s.
 
 mod app;
+mod daemons;
+mod delete;
 mod files;
 mod found;
+mod ours;
 mod programs;
 mod root;
 mod run;
@@ -17,7 +20,6 @@ use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::view::View;
-use found::Found;
 use steps::Steps;
 pub(crate) use words::Report;
 
@@ -38,22 +40,28 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Uninstall) -> Outcome {
             ctx.person(),
         )))));
     }
-    match agreed(ctx, mode, a, &steps)? {
+    if let Some(who) = found.unplaced.first() {
+        return Err(words::unplaced(who));
+    }
+    let delete_data = match agreed(ctx, mode, a, &steps)? {
         Agreed::No => {
             let said = words::declined(mode.err());
             let _ = writeln!(ctx.err, "{said}");
-            Ok(Done::ok(View::Silent))
+            return Ok(Done::ok(View::Silent));
         }
-        Agreed::Yes { delete_data } if delete_data == a.delete_data => {
-            run::run(ctx, mode, found, steps, delete_data)
-        }
-        // The data was asked for at the question: what goes is worked out again with it.
-        Agreed::Yes { delete_data } => {
-            let found: Found = found::look(ctx, delete_data);
-            let steps = steps::steps(&found, &ctx.home, delete_data);
-            run::run(ctx, mode, found, steps, delete_data)
-        }
+        Agreed::Yes { delete_data } => delete_data,
+    };
+    // The question may have waited for hours: what goes is worked out again, and what started meanwhile was never shown.
+    let now = found::look(ctx, delete_data);
+    if let Some(who) = now.unplaced.first() {
+        return Err(words::unplaced(who));
     }
+    let new = now.started_since(&found);
+    if !new.is_empty() {
+        return Err(words::started(&new));
+    }
+    let steps = steps::steps(&now, &ctx.home, delete_data);
+    run::run(ctx, mode, (now, found.files), steps, delete_data)
 }
 
 /// The person's answer.

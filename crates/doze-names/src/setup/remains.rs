@@ -3,7 +3,7 @@
 //! another's to keep.
 
 use super::{Os, Plan, Setup, hosts, trust, windows};
-use crate::ca::{Ca, ca_dir};
+use crate::ca_roots::Roots;
 use crate::routes::Routes;
 use std::path::PathBuf;
 
@@ -32,20 +32,14 @@ impl Setup {
         }
     }
 
-    /// The domains this home routes, and whether its certificate authority, or one it replaced, is trusted here.
+    /// The domains this home routes, and whether its certificate authority, or one it replaced, is trusted here: told from
+    /// the certificates, whatever became of the key.
     #[must_use]
     pub fn home_remains(&self) -> (Vec<String>, bool) {
-        let trusted = Ca::probe(&ca_dir(&self.home))
-            .ok()
-            .flatten()
-            .is_some_and(|ca| {
-                crate::trust_store::ca_trusted(&ca).0
-                    || ca
-                        .previous()
-                        .iter()
-                        .any(|fp| crate::trust_store::fingerprint_trusted(Some(&ca), fp))
-            });
-        (Routes::open(&self.home).recorded(), trusted)
+        (
+            Routes::open(&self.home).recorded(),
+            Roots::of(&self.home).trusted(),
+        )
     }
 
     /// The script that takes away only what this home has on the machine: its domains' routes and its authority's trust.

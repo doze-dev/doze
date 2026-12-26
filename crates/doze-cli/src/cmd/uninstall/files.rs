@@ -1,6 +1,8 @@
 //! The doze home's own files: which can be made again and go, which are data and stay unless they are asked for, and which
-//! a part that is still on the machine needs. A file doze does not know is taken for data.
+//! a part that is still on the machine needs. A file doze does not know is taken for data. Whether a folder somebody named
+//! as the home is doze's at all is `ours.rs`'s to say.
 
+use super::ours;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -17,8 +19,7 @@ const MADE: [&str; 9] = [
     "update.json",
 ];
 /// What the names' set-up, the domains' routes and the certificate authority go by.
-const NAMES: [&str; 15] = [
-    "ca",
+const NAMES: [&str; 14] = [
     "names.json",
     "names.json.lock",
     "names.ports.json",
@@ -34,17 +35,23 @@ const NAMES: [&str; 15] = [
     "fixed.json",
     "homes",
 ];
+/// The certificate authority.
+const CA: &str = "ca";
 /// The projects' data, and what doze keeps to look after it: it says nothing on its own.
 const PROJECTS: &str = "projects";
 const WITH_PROJECTS: [&str; 3] = ["shared", "resets", "held"];
 /// The container engine's folder, and its data in it.
 const ENGINE: &str = "containers";
 const ENGINE_DATA: &str = "data";
+/// What macOS's Finder leaves in every folder it shows.
+pub(super) const FINDER: &str = ".DS_Store";
 
 /// Parts still on the machine, or somebody else's, whose files stay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Keep {
     pub(crate) names: bool,
+    /// The authority alone: whether the machine trusts it cannot be told.
+    pub(crate) ca: bool,
     pub(crate) engine: bool,
 }
 
@@ -58,10 +65,12 @@ pub(crate) struct Files {
     pub(crate) engine: Option<PathBuf>,
     pub(crate) unknown: Vec<PathBuf>,
     /// Goes with the projects' data.
-    with_projects: Vec<PathBuf>,
+    pub(crate) with_projects: Vec<PathBuf>,
+    /// What is in the projects' folder, one by one: only these go when a yes was given for them.
+    pub(crate) each_project: Vec<PathBuf>,
 }
 
-fn names_in(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn names_in(dir: &Path) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -72,8 +81,20 @@ fn names_in(dir: &Path) -> Vec<PathBuf> {
     all
 }
 
-fn has_files(dir: &Path) -> bool {
+pub(super) fn has_files(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some())
+}
+
+pub(super) fn is_link(at: &Path) -> bool {
+    std::fs::symlink_metadata(at).is_ok_and(|m| m.is_symlink())
+}
+
+/// Whether doze makes an entry of this name in its home.
+pub(super) fn known(name: &str) -> bool {
+    MADE.contains(&name)
+        || NAMES.contains(&name)
+        || WITH_PROJECTS.contains(&name)
+        || [CA, PROJECTS, ENGINE, FINDER].contains(&name)
 }
 
 impl Files {
@@ -83,8 +104,8 @@ impl Files {
         for at in names_in(home) {
             let name = at.file_name().unwrap_or_default().to_string_lossy();
             let name = name.as_ref();
-            if NAMES.contains(&name) {
-                if !keep.names {
+            if NAMES.contains(&name) || name == CA {
+                if !(keep.names || name == CA && keep.ca) {
                     f.made.push(at);
                 }
             } else if name == ENGINE {
@@ -92,10 +113,11 @@ impl Files {
                     f.engine_folder(&at);
                 }
             } else if name == PROJECTS && has_files(&at) {
+                f.each_project = names_in(&at);
                 f.projects = Some(at);
             } else if WITH_PROJECTS.contains(&name) {
                 f.with_projects.push(at);
-            } else if name == PROJECTS || MADE.contains(&name) {
+            } else if known(name) {
                 f.made.push(at);
             } else {
                 f.unknown.push(at);
@@ -104,12 +126,18 @@ impl Files {
         if f.projects.is_none() {
             f.made.append(&mut f.with_projects);
         }
+        // The registry of names is a mark that this is a doze home (`ours.rs`): it goes last, so that a run which was
+        // stopped here is finished by the next.
+        f.made.sort_by_key(|p| p.ends_with(ours::REGISTRY));
         f
     }
 
     fn engine_folder(&mut self, at: &Path) {
         let data = at.join(ENGINE_DATA);
-        if has_files(&data) {
+        if is_link(at) && has_files(at) {
+            // It is somewhere else: what is there is not looked through.
+            self.engine = Some(at.to_path_buf());
+        } else if has_files(&data) {
             let rest = names_in(at).into_iter().filter(|p| *p != data);
             self.made.extend(rest);
             self.engine = Some(data);
@@ -123,16 +151,40 @@ impl Files {
         self.projects.is_none() && self.engine.is_none() && self.unknown.is_empty()
     }
 
-    /// Everything that is data and goes when it is asked for. What doze does not know goes only from the home that is
-    /// doze's own by its name (`whole`): a `DOZE_HOME` may be a folder with other things in it.
-    pub(crate) fn data(&self, whole: bool) -> Vec<&PathBuf> {
-        let unknown = self.unknown.iter().filter(|_| whole);
-        self.projects
-            .iter()
-            .chain(&self.with_projects)
-            .chain(&self.engine)
-            .chain(unknown)
-            .collect()
+    /// Where data is that the home only leads to: each link among the data, or just inside it, and the folder outside the
+    /// home that it leads to. A link goes as a link, so what is there stays.
+    pub(crate) fn elsewhere(&self, home: &Path) -> Vec<(PathBuf, PathBuf)> {
+        let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+        let top = self.projects.iter().chain(&self.engine);
+        let mut at: Vec<PathBuf> = top.chain(&self.unknown).cloned().collect();
+        let real = |p: &PathBuf| p.is_dir() && !is_link(p);
+        // A project's own folder, and one database's in it.
+        for deep in [&["clusters"][..], &[]] {
+            for project in self.each_project.iter().filter(|p| real(p)) {
+                let inside = deep.iter().fold(project.clone(), |p, d| p.join(d));
+                at.extend(names_in(&inside));
+            }
+        }
+        at.extend(self.each_project.iter().cloned());
+        at.extend(
+            self.engine
+                .iter()
+                .filter(|p| real(p))
+                .flat_map(|p| names_in(p)),
+        );
+        let mut out: Vec<(PathBuf, PathBuf)> = at
+            .into_iter()
+            .filter(|p| is_link(p))
+            .filter_map(|p| Some((std::fs::canonicalize(&p).ok()?, p)))
+            .filter(|(to, _)| !to.starts_with(&home))
+            .map(|(to, p)| (p, to))
+            .collect();
+        out.sort();
+        out.dedup_by(|a, b| a.0 == b.0);
+        // Through a `projects` that is a link itself, one is enough to say where all of it is.
+        let links: Vec<PathBuf> = out.iter().map(|(p, _)| p.clone()).collect();
+        out.retain(|(p, _)| !links.iter().any(|l| l != p && p.starts_with(l)));
+        out
     }
 }
 
@@ -157,10 +209,82 @@ fn remove_one(p: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes the folders that are left empty: the engine's, then the home itself.
+/// What came of removing the projects' folders.
+#[derive(Debug, Default)]
+pub(crate) struct Removed {
+    /// A daemon runs for these now.
+    pub(crate) in_use: Vec<PathBuf>,
+    /// These were not there when the yes was given.
+    pub(crate) new: Vec<PathBuf>,
+    pub(crate) left: Vec<(PathBuf, io::Error)>,
+}
+
+impl Removed {
+    pub(crate) fn all(&self) -> bool {
+        self.in_use.is_empty() && self.new.is_empty() && self.left.is_empty()
+    }
+}
+
+/// Removes the projects' folder `at`, or the link that stands for it: each of `agreed` while its daemon's lock is held, so
+/// none that runs loses its files. One that is no longer or not among them stays.
+pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf]) -> Removed {
+    let mut r = Removed::default();
+    if is_link(at) {
+        r.left = remove([&at.to_path_buf()]);
+        return r;
+    }
+    for p in names_in(at) {
+        if !agreed.contains(&p) {
+            r.new.push(p);
+        } else if is_link(&p) || !p.is_dir() {
+            r.left.extend(remove([&p]));
+        } else {
+            remove_project(at, p, &mut r);
+        }
+    }
+    if r.all() {
+        let _ = std::fs::remove_dir(at);
+    }
+    r
+}
+
+/// One project's folder: out of its place first, with its lock held, so that a daemon which starts now begins with nothing
+/// and never has files taken from under it.
+fn remove_project(projects: &Path, dir: PathBuf, r: &mut Removed) {
+    if let Err(e) = std::fs::create_dir_all(dir.join("run")) {
+        r.left.push((dir, e));
+        return;
+    }
+    let held = match doze_daemon::hold(&dir) {
+        Ok(held) => held,
+        Err(_) if held_by_another(&dir) => return r.in_use.push(dir),
+        Err(why) => return r.left.push((dir, io::Error::other(why))),
+    };
+    // Windows moves no folder with an open file in it.
+    let held = cfg!(unix).then_some(held);
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let going = projects.join(format!("{}{name}", ours::GOING));
+    let from = match std::fs::rename(&dir, &going) {
+        Ok(()) => going,
+        Err(_) => dir,
+    };
+    r.left.extend(remove([&from]));
+    drop(held);
+}
+
+fn held_by_another(dir: &Path) -> bool {
+    doze_daemon::lock_holder(dir) != doze_daemon::LockHolder::Nobody
+}
+
+/// Removes the folders that are left empty: the engine's, then the home itself. A home that is a link goes as a link once
+/// nothing is in the folder it leads to, which stays.
 pub(crate) fn remove_empty(home: &Path) {
     let _ = std::fs::remove_dir(home.join(ENGINE));
-    let _ = std::fs::remove_dir(home);
+    if !is_link(home) {
+        let _ = std::fs::remove_dir(home);
+    } else if names_in(home).is_empty() {
+        let _ = std::fs::remove_file(home);
+    }
 }
 
 /// What `path` takes on the disk, links not followed. A database file's holes and an engine's sparse disk count for what

@@ -36,6 +36,8 @@ pub mod ca_history;
 #[cfg(feature = "serve")]
 mod ca_leaf;
 #[cfg(feature = "serve")]
+pub mod ca_roots;
+#[cfg(feature = "serve")]
 mod ca_under;
 #[cfg(feature = "serve")]
 pub mod certs;

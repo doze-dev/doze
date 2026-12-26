@@ -12,6 +12,7 @@ use super::trust_scripts as scripts;
 use super::{How, Options, Os, Plan, Shell, Step};
 use crate::Error;
 use crate::ca::{Ca, ca_dir};
+use crate::ca_roots::Roots;
 use crate::domains::route_domains;
 use crate::routes::Routes;
 use crate::trust_store::{ca_trusted, domain_routed, fingerprint_trusted, route_foreign};
@@ -377,12 +378,7 @@ pub(crate) fn cleanup_script(os: Os, home: &Path) -> (Vec<String>, String) {
             os, &recorded,
         )));
     }
-    if let Ok(Some(ca)) = Ca::probe(&ca_dir(home)) {
-        lines.push(scripts::untrust(os, Some(&ca)));
-        for fp in ca.previous() {
-            lines.push(scripts::untrust_fingerprint(os, Some(&ca), fp));
-        }
-    }
+    lines.extend(scripts::untrust_home(os, &Roots::of(home)));
     let mut root = Vec::new();
     let mut before = Vec::new();
     for l in lines {
@@ -393,10 +389,29 @@ pub(crate) fn cleanup_script(os: Os, home: &Path) -> (Vec<String>, String) {
     (root, join(before))
 }
 
-/// What the person owns, removed once the privileged part ran: the authority's files and the routes record.
-pub(crate) fn cleanup_after(home: &Path) {
-    let _ = crate::ca_history::remove_keeping_history(&ca_dir(home), "setup uninstalled");
+/// What to say of the folder `dir` of an authority whose root cannot be told.
+#[must_use]
+pub fn untold_words(dir: &Path) -> String {
+    format!(
+        "{} stays: its certificate cannot be read, so whether this computer still trusts it cannot be told. Look for \
+         \"{}\" among the certificates it trusts and delete it, then delete the folder",
+        doze_os::fs::shown(dir),
+        crate::trust_store::CA_COMMON_NAME
+    )
+}
+
+/// What the person owns, removed once the privileged part ran: the authority's files and the routes record. An authority
+/// whose root cannot be told ([`Roots::untold`]) stays: it may still be trusted, and its folder, which is given back, is
+/// all there is to tell it by.
+pub fn cleanup_after(home: &Path, why: &str) -> Option<std::path::PathBuf> {
+    let roots = Roots::of(home);
+    let doze_made = roots.current.is_some() || !roots.previous.is_empty();
+    let untold = roots.untold;
+    if untold.is_none() && doze_made {
+        let _ = crate::ca_history::remove_keeping_history(&ca_dir(home), why);
+    }
     Routes::open(home).remove_all();
+    untold
 }
 
 #[cfg(test)]
