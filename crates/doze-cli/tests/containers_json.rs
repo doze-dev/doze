@@ -21,6 +21,12 @@ const CASES: &[(&str, Option<&str>, &str, u8)] = &[
     ("container-list", Some("awake"), "containers -o json", 0),
     ("container-list-all", Some("awake"), "cs -a -o json", 0),
     (
+        "container-address",
+        Some("web"),
+        "containers open site -o json",
+        0,
+    ),
+    (
         "engine-status",
         Some("awake"),
         "containers status -o json",
@@ -159,6 +165,7 @@ fn every_document_is_as_written() {
         let _engine = script.map(|s| engine(&run, s));
         let args: Vec<&str> = line.split(' ').collect();
         let ran = fixture::run(&sb, &host, Terminals::default(), false, &args);
+        assert!(host.opened.borrow().is_empty(), "{case}: a page was opened");
         let root = sb.root.display().to_string();
         let norm = |s: &str| socket_length(&s.replace(&root, "{sandbox}"));
         let (out, err) = (norm(&ran.stdout), norm(&ran.stderr));

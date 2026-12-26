@@ -254,6 +254,8 @@ pub struct Instance {
     pub waits_for: Vec<String>,
     /// `kept_asleep_by`: who copies or replaces its data, or that of something it uses.
     pub kept_asleep_by: String,
+    /// `kept_asleep_while`: that one is gone, and what doze does before it wakes again.
+    pub kept_asleep_while: String,
     /// `unserved`: no daemon runs this shared container, so nobody listens for a connection to wake it.
     pub unserved: bool,
     /// A shared container that cannot be here at all (its port is another program's, its settings cannot be read): it was

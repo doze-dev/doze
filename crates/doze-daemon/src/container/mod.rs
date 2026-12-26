@@ -63,6 +63,8 @@ mod copied;
 #[cfg(not(unix))]
 #[path = "copied_off.rs"]
 mod copied;
+#[cfg(all(test, unix))]
+mod copied_tests;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod reset;
 #[cfg(all(test, unix))]

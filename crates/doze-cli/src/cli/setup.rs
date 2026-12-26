@@ -137,7 +137,8 @@ pub struct Open {
     /// Open the window at this service
     #[arg(long, value_name = "service")]
     pub show: Option<String>,
-    /// Open this service's web console (the aws console, kafka's, a container's page) in the browser
+    /// Open this service's web console (the aws console, kafka's, a container's page) in the browser; with --json only
+    /// print its address
     #[arg(long, value_name = "name", conflicts_with = "show")]
     pub console: Option<String>,
 }
@@ -177,7 +178,7 @@ pub struct Docs {
     /// aws, kafka, … (or namespace/module)
     #[arg(value_name = "module")]
     pub module: String,
-    /// Open its page on the registry site instead
+    /// Open its page on the registry site instead; with --json only print its address
     #[arg(long)]
     pub web: bool,
 }

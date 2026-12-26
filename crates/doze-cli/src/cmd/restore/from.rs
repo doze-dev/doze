@@ -1,69 +1,15 @@
 //! Which backup, and which of its blocks.
 
-use super::Restored;
 use crate::cli::data::Restore;
-use crate::cmd::backup::{folder_of, listed, say, shown};
+use crate::cmd::backup::{folder_of, listed, shown};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
-use crate::output::{Done, Mode};
+use crate::output::Mode;
 use crate::stack::{Stack, not_in, unique};
-use crate::view::View;
-use doze_backup::Engine;
-use doze_backup::note;
 use doze_backup::opened::Opened;
 use doze_backup::shelf;
+use doze_config::Config;
 use std::path::Path;
-
-/// A restore of this project that was stopped halfway, and that no daemon has undone yet, is undone before anything
-/// else; with `--undo` that is all. When it cannot be, only another backup named with `--from` goes over it.
-pub(super) fn finish_half_done(
-    ctx: &mut Ctx<'_>,
-    mode: &Mode,
-    a: &Restore,
-) -> Result<Option<Done>, Diagnostic> {
-    let stack = Stack::find(ctx, mode)?;
-    let cfg = stack.loader.shape(&stack.project)?;
-    let project = folder_of(&cfg);
-    // One of another folder that is about the same containers is the daemon's to undo, when it starts.
-    let its = |n: &note::Note| n.is_of(&project);
-    if a.dry.dry_run
-        || !note::readable(&ctx.home)
-            .iter()
-            .any(|(_, n)| !n.placed && its(n))
-    {
-        return Ok(None);
-    }
-    let mut lines = Vec::new();
-    let done = note::finish(&ctx.home, &Engine::of(&ctx.home), its, &mut |l| {
-        lines.push(l)
-    });
-    for l in lines {
-        say(ctx, mode, &l);
-    }
-    if done.is_empty() {
-        let who = note::busy(&ctx.home, its);
-        // It may have ended in the moment since.
-        let who = who.unwrap_or_else(|| "another doze has just put it right".into());
-        return Err(Diagnostic::new(ids::DAEMON_REFUSED, who)
-            .note("nothing was replaced")
-            .fix("run it again when that is done"));
-    }
-    let mut blocks = Vec::new();
-    for one in done {
-        match one {
-            Ok(n) => blocks.extend(n.blocks()),
-            Err(not) if a.from.is_some() => say(ctx, mode, &not.why),
-            Err(not) => return Err(Diagnostic::new(ids::DAEMON_REFUSED, not.why)),
-        }
-    }
-    Ok((a.undo && !blocks.is_empty()).then(|| {
-        Done::ok(View::Restored(Restored {
-            blocks: unique(&blocks),
-            half_done_undone: true,
-            ..Restored::default()
-        }))
-    }))
-}
 
 /// The file: the one named, what the last restore in this folder replaced, or the newest somebody asked for. That one is of
 /// this folder's project when there is any; else of one of the same name in another folder, which a script has to name.
@@ -115,15 +61,17 @@ pub(super) fn pick(ctx: &Ctx<'_>, mode: &Mode, a: &Restore) -> Result<Opened, Di
     }
 }
 
-/// The blocks to put back, of those the project has; and what is said of the ones it has not.
+/// The blocks to put back, of those the project has; what is said of the ones it has not; and the project, as its
+/// doze.hcl is now.
 pub(super) fn blocks_of(
     ctx: &Ctx<'_>,
     mode: &Mode,
     from: &Opened,
     names: &[String],
-) -> Result<(Vec<String>, Vec<String>), Diagnostic> {
+) -> Result<(Vec<String>, Vec<String>, Config), Diagnostic> {
     let stack = Stack::find(ctx, mode)?;
-    let has = crate::cmd::declared::names(&stack.loader.shape(&stack.project)?);
+    let cfg = stack.loader.shape(&stack.project)?;
+    let has = crate::cmd::declared::names(&cfg);
     let holds: Vec<String> = from
         .manifest
         .blocks
@@ -143,7 +91,7 @@ pub(super) fn blocks_of(
         }
     }
     if !names.is_empty() {
-        return Ok((unique(names), Vec::new()));
+        return Ok((unique(names), Vec::new(), cfg));
     }
     let (its, not): (Vec<String>, Vec<String>) = holds.into_iter().partition(|n| has.contains(n));
     if its.is_empty() {
@@ -151,7 +99,7 @@ pub(super) fn blocks_of(
         return Err(d.note(format!("the project has {}", listed(&has))));
     }
     let left = |n: String| format!("{n} is in the backup and not in doze.hcl: it is left out");
-    Ok((its, not.into_iter().map(left).collect()))
+    Ok((its, not.into_iter().map(left).collect(), cfg))
 }
 
 fn none_fits(path: &Path, holds: &[String]) -> Diagnostic {

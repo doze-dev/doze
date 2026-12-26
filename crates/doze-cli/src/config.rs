@@ -247,6 +247,12 @@ impl doze_config::Host for CliHost {
     fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<doze_config::model::Unnamed> {
         doze_daemon::entry::unnamed(home, zone)
     }
+    fn ports_here(&self, data_dir: &Path) -> doze_config::host::PortsHere {
+        doze_daemon::moved_ports::here(data_dir)
+    }
+    fn someone_has(&self, port: u16, protocol: doze_config::model::Transport) -> bool {
+        doze_daemon::moved_ports::someone_has(port, protocol)
+    }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         doze_names::domains::valid_domain(host)
     }

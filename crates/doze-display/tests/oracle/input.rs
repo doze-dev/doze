@@ -104,6 +104,7 @@ impl InstIn {
             shared: None,
             waits_for: Vec::new(),
             kept_asleep_by: String::new(),
+            kept_asleep_while: String::new(),
             unserved: false,
             absent: false,
             idle_after: Duration::from_nanos(self.idle_after),

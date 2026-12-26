@@ -313,7 +313,7 @@ pub(crate) async fn let_work_end(
     say: &mut (dyn FnMut(String) + Send),
 ) {
     const LOOK: std::time::Duration = std::time::Duration::from_millis(50);
-    let under_way = || d.inner.works.said().join(", ");
+    let under_way = || d.inner.works.said(&d.inner.holds).join(", ");
     let first = under_way();
     if first.is_empty() {
         return;

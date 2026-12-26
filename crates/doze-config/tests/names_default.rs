@@ -10,6 +10,7 @@
 
 mod support;
 
+use doze_config::host::PortsHere;
 use doze_config::model::Unnamed;
 use doze_config::{Config, Host, NoShares, Options, load, load_shape};
 use std::path::{Path, PathBuf};
@@ -20,6 +21,9 @@ use support::{Fixtures, OracleHost};
 struct Machine {
     os: OracleHost,
     set_up: bool,
+    ports: PortsHere,
+    /// What other programs listen at.
+    others: Vec<u16>,
 }
 
 impl Host for Machine {
@@ -45,6 +49,12 @@ impl Host for Machine {
     fn unnamed(&self, _home: &Path, zone: Option<&str>) -> Option<Unnamed> {
         support::unnamed(zone, self.set_up)
     }
+    fn ports_here(&self, _data_dir: &Path) -> PortsHere {
+        self.ports.clone()
+    }
+    fn someone_has(&self, port: u16, _: doze_config::model::Transport) -> bool {
+        self.others.contains(&port)
+    }
 }
 
 const SET_UP: (bool, Option<&str>) = (true, None);
@@ -55,6 +65,17 @@ fn read(
     src: &str,
     (set_up, zone): (bool, Option<&str>),
     shape: bool,
+) -> Result<Config, doze_config::Error> {
+    let nobody = (PortsHere::default(), Vec::new());
+    read_beside(tag, src, (set_up, zone), shape, nobody)
+}
+
+fn read_beside(
+    tag: &str,
+    src: &str,
+    (set_up, zone): (bool, Option<&str>),
+    shape: bool,
+    (ports, others): (PortsHere, Vec<u16>),
 ) -> Result<Config, doze_config::Error> {
     let dir = std::env::temp_dir().join(format!("doze-names-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -67,6 +88,8 @@ fn read(
             zone: zone.map(str::to_owned),
         },
         set_up,
+        ports,
+        others,
     };
     let opts = Options {
         host: &host,
@@ -303,6 +326,58 @@ app "api" {
     );
     let c = read("beside-named", src, SET_UP, false).unwrap();
     assert_eq!(c.instance("queue").unwrap().ports[0].port, 8080);
+}
+
+/// A web server's image at 80 is given the next port that no other program has, and keeps it while the stack runs, whose own
+/// listener is at it then.
+#[test]
+fn a_port_that_another_program_has_is_given_to_no_block() {
+    let src = r#"
+container "site" {
+  image = "nginx"
+  port  = 80
+}
+container "admin" {
+  image = "nginx"
+  port  = 80
+}
+container "api" {
+  image = "x:1"
+  port  = 8082
+}
+"#;
+    let read = |given: &[(&str, u16)], look: bool, others: &[u16]| {
+        let given = given.iter().map(|(k, p)| ((*k).to_owned(), *p)).collect();
+        let ports = PortsHere { given, look };
+        read_beside("others", src, NOT_SET_UP, true, (ports, others.to_vec())).unwrap()
+    };
+    let at = |c: &Config| ["site", "admin", "api"].map(|n| c.instance(n).unwrap().port);
+
+    let free = read(&[], true, &[]);
+    assert_eq!(at(&free), [8080, 8081, 8082]);
+    assert!(
+        !free.start_warnings.join("\n").contains("other program"),
+        "{:?}",
+        free.start_warnings
+    );
+    // 8082 is what the file has `api` at, taken or not: its start says who has it.
+    let c = read(&[], true, &[8080, 8082, 8083]);
+    assert_eq!(at(&c), [8081, 8084, 8082]);
+    let said = c.start_warnings.join("\n");
+    assert!(
+        said.contains("site is at port 8081 here, not 80")
+            && said.contains("another program has 8080")
+            && said.contains("admin is at port 8084 here, not 80"),
+        "{said}"
+    );
+    // The stack runs, and what it listens at is its own.
+    let given = c.moved_ports.iter().map(|(k, p)| (k.as_str(), *p));
+    let given: Vec<(&str, u16)> = given.collect();
+    let again = read(&given, true, &[8080, 8081, 8082, 8084]);
+    assert_eq!(at(&again), at(&c));
+    assert_eq!(again.block_fingerprints(), c.block_fingerprints());
+    // It runs, and wrote nothing down.
+    assert_eq!(at(&read(&[], false, &[8080, 8081])), [8080, 8081, 8082]);
 }
 
 #[test]

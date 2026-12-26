@@ -494,7 +494,7 @@ impl<'a> Loader<'a, '_> {
             .map(|r| r.name.clone())
             .chain(off.map(|i| i.name.clone()))
             .collect();
-        crate::spread::apart(cfg, &skip, self.opts.modules)
+        crate::spread::apart(cfg, &skip, self.opts.modules, self.opts.host)
     }
 
     /// The secret variables' and locals' own values, for the messages of this load. Of a local only a text: an object

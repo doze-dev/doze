@@ -53,6 +53,21 @@ impl PartOf<'_> {
 }
 
 impl Block {
+    #[cfg(test)]
+    pub(crate) fn for_tests(name: &str, kind: &str, image: &str) -> Block {
+        Block {
+            name: name.into(),
+            shared: String::new(),
+            data: DataView {
+                name: name.into(),
+                kind: kind.into(),
+                image: image.into(),
+                ..DataView::default()
+            },
+            folder: None,
+        }
+    }
+
     pub(crate) fn is_folder(&self) -> bool {
         matches!(self.data.kind.as_str(), "module" | "app")
     }

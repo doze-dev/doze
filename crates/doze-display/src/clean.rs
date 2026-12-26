@@ -126,6 +126,7 @@ pub fn clean_instance(v: &mut Instance) {
         &mut v.url_shown,
         &mut v.domain,
         &mut v.kept_asleep_by,
+        &mut v.kept_asleep_while,
     ] {
         clean_in_place(s, clean);
     }

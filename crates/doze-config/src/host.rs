@@ -2,8 +2,18 @@
 //! folder, and the domain and certificate checks (which belong to doze-names). Tests give the
 //! oracle's machine; the CLI gives [`OsHost`].
 
-use crate::model::Unnamed;
+use crate::model::{Transport, Unnamed};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// The ports of this machine, for a stack whose blocks are given other ones than their own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PortsHere {
+    /// Those its running daemon gave ([`crate::Config::moved_ports`]).
+    pub given: BTreeMap<String, u16>,
+    /// Whether [`Host::someone_has`] is asked for the others.
+    pub look: bool,
+}
 
 pub trait Host {
     /// The environment (`DOZE_HOME`, `DOZE_ZONE`, `DOZE_VAR_<name>`, and `env(…)` in expressions, which reads
@@ -34,6 +44,14 @@ pub trait Host {
     /// Why this machine does not lead the `.doze` names of `home` to it, given what `DOZE_ZONE` says; `None` where it
     /// does. doze-names' `here` decides, for a stack as for every list.
     fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed>;
+    /// The ports here, for the stack whose state is in `data_dir`.
+    fn ports_here(&self, _data_dir: &Path) -> PortsHere {
+        PortsHere::default()
+    }
+    /// Whether some program listens at `port` of 127.0.0.1.
+    fn someone_has(&self, _port: u16, _protocol: Transport) -> bool {
+        false
+    }
     /// Whether a stack that says nothing of `names` has them. Only Go's oracle says no: it is held to a doze that had
     /// them off.
     fn names_by_default(&self) -> bool {

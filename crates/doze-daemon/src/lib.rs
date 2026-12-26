@@ -33,6 +33,7 @@ mod hold;
 pub mod lint;
 pub mod live;
 mod meters;
+pub mod moved_ports;
 pub mod names;
 pub mod notices;
 mod outbox;

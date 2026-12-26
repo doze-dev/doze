@@ -210,6 +210,7 @@ async fn a_wake_that_comes_before_the_end_of_a_killed_restore_is_seen_waits_for_
     half_done(&e.stack().home, &data);
     let no = crate::unary::wake(&d, "db").await.unwrap_err().to_string();
     assert!(no.contains(&who), "it lives: {no}");
+    assert_eq!(d.kept_off().left("db"), None);
 
     restore.kill().unwrap();
     restore.wait().unwrap();
@@ -219,7 +220,14 @@ async fn a_wake_that_comes_before_the_end_of_a_killed_restore_is_seen_waits_for_
     assert!(early.is_err(), "{early:?}");
     assert_eq!(rows(), "new, in half", "the hold is still there");
     let why = kept(&d, "db").unwrap();
-    assert!(why.contains("left is put right"), "{why}");
+    let says = format!("doze is {}", doze_backup::PUTTING_BACK);
+    assert!(why.contains(&says) && !why.contains(&who), "{why}");
+    let not = d.claim("db", "reset").err().unwrap();
+    assert!(not.contains(&says) && !not.contains(&who), "{not}");
+    let all = crate::view::snapshot(&e, &BTreeMap::new(), &[], &d.around());
+    let v = all.iter().find(|v| v.name == "db").unwrap();
+    assert_eq!(v.kept_asleep_while, doze_backup::PUTTING_BACK);
+    assert_eq!(v.kept_asleep_by, who, "for an older reader");
     open.abort();
     let woke = tokio::time::timeout(Duration::from_secs(15), wakes).await;
     woke.unwrap().unwrap().unwrap();

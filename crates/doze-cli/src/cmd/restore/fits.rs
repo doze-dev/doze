@@ -4,6 +4,7 @@
 //! |---------------------------------------------------|-------------------------------------------------------------|
 //! | is of another kind (a module, not a container)    | refused                                                     |
 //! | has another image, or another major version of it | refused, unless `--any-version`                             |
+//! | is to have the image of the data by a doze.hcl that is not in force yet, and another major version runs | refused: the restart first |
 //! | is an older module than the data                  | the same: a newer one reads what an older one wrote         |
 //! | has a volume that somebody else made, or uses     | refused                                                     |
 //! | has a volume more than the backup                 | it is left as it is, and that is said                       |
@@ -16,15 +17,17 @@ use crate::cli::data::Restore;
 use crate::cmd::backup::{Block, FOLDER, half_restored, interrupted, listed, shown};
 use crate::diag::{Diagnostic, ids};
 use doze_backup::manifest;
+use doze_config::{Config, Spec};
 
 /// The blocks of `w` that something is put back into stay in it.
-pub(super) fn check(w: &mut Wanted, a: &Restore) -> Result<(), Diagnostic> {
+/// `cfg`: doze.hcl as it is now, which a running stack may not have taken yet.
+pub(super) fn check(w: &mut Wanted, a: &Restore, cfg: &Config) -> Result<(), Diagnostic> {
     let mut notes = Vec::new();
     for b in &w.blocks.all {
         let Some(m) = w.from.manifest.block(&b.name) else {
             continue;
         };
-        one(b, m, a)?;
+        one(b, m, a, &image_of(cfg, &b.name))?;
         notes.extend(differs(b, m));
     }
     let from = &w.from.manifest;
@@ -73,7 +76,17 @@ pub(super) fn lost(w: &Wanted, a: &Restore) -> Result<bool, Diagnostic> {
         .fix(format!("{fix}, and then the others")))
 }
 
-fn one(b: &Block, m: &manifest::Block, a: &Restore) -> Result<(), Diagnostic> {
+/// The image doze.hcl has for `name` now; empty: it is no container there.
+fn image_of(cfg: &Config, name: &str) -> String {
+    match cfg.instance(name).map(|i| &i.spec) {
+        Some(Spec::Container(c)) => c.image.clone(),
+        Some(Spec::Shared(s)) => s.settings.image().to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// `written`: the image doze.hcl has for it ([`image_of`]).
+fn one(b: &Block, m: &manifest::Block, a: &Restore, written: &str) -> Result<(), Diagnostic> {
     let no = |what: String| Diagnostic::new(ids::DAEMON_REFUSED, what).note("nothing was replaced");
     if m.kind != b.data.kind {
         let what = format!(
@@ -88,18 +101,43 @@ fn one(b: &Block, m: &manifest::Block, a: &Restore) -> Result<(), Diagnostic> {
             return Err(no(what).note(why.clone()));
         }
     }
-    match version(b, m) {
+    match version(b, m, written) {
         Some((what, way)) if !a.any_version => Err(no(what)
             .note(way)
             .fix("--any-version puts it back all the same")),
-        _ => Ok(()),
+        _ => in_force(b, m, a, written),
     }
 }
 
-/// Why the program here may not read the data, and the way on.
-fn version(b: &Block, m: &manifest::Block) -> Option<(String, String)> {
+/// The data fits what doze.hcl says, and what runs is another major version still: it would start on that data.
+fn in_force(b: &Block, m: &manifest::Block, a: &Restore, written: &str) -> Result<(), Diagnostic> {
+    let runs = b.data.image.as_str();
+    if written.is_empty() || !same_major(&m.image, written) || same_major(runs, written) {
+        return Ok(());
+    }
+    let what = format!(
+        "doze.hcl has {written} for {}, and that is not in force yet: it is {runs} until the stack starts again",
+        b.name
+    );
+    // The daemon of the shared containers goes on: only an `up` tells it.
+    let restart = match b.shared.is_empty() {
+        true => "doze down",
+        false => "doze up",
+    };
+    Err(Diagnostic::new(ids::DAEMON_REFUSED, what)
+        .note(format!(
+            "nothing was replaced: {runs} would be started on the data of {}",
+            m.image
+        ))
+        .fix(format!("{restart}, then {}", super::typed(a))))
+}
+
+/// Why the program here may not read the data, and the way on. A container's is what doze.hcl has (`written`): it is what
+/// starts on the data from the next `up` on.
+fn version(b: &Block, m: &manifest::Block, written: &str) -> Option<(String, String)> {
     let (was, is) = match b.data.kind.as_str() {
-        "container" => (&m.image, &b.data.image),
+        "container" if written.is_empty() => (m.image.as_str(), b.data.image.as_str()),
+        "container" => (m.image.as_str(), written),
         "module" if m.module != b.data.module => {
             let what = format!(
                 "{} was the module {} and is {} now, so its data does not fit",
@@ -107,7 +145,7 @@ fn version(b: &Block, m: &manifest::Block) -> Option<(String, String)> {
             );
             return Some((what, String::new()));
         }
-        "module" => (&m.version, &b.data.version),
+        "module" => (m.version.as_str(), b.data.version.as_str()),
         _ => return None,
     };
     if b.data.kind == "module" {
@@ -117,13 +155,22 @@ fn version(b: &Block, m: &manifest::Block) -> Option<(String, String)> {
                 "the data of {} is of {} {was}, and {is} is here: an older one may not read it",
                 b.name, b.data.module
             );
-            (what, format!("doze modules upgrade {}", b.data.module))
+            let way = format!("doze modules upgrade {}, then doze up", b.data.module);
+            (what, way)
         });
     }
     if same_major(was, is) {
         return None;
     }
-    let what = format!("the data of {} is of {was}, and doze.hcl has {is}", b.name);
+    let runs = b.data.image.as_str();
+    let still = match same_major(runs, is) {
+        true => String::new(),
+        false => format!(" ({runs} until the stack starts again)"),
+    };
+    let what = format!(
+        "the data of {} is of {was}, and doze.hcl has {is}{still}",
+        b.name
+    );
     let way = format!(
         "a database reads only the data of its own major version. To move over: image = \"{was}\" in doze.hcl, doze restore, a dump with the database's own tool, then the new image and the dump into it"
     );
@@ -249,6 +296,66 @@ mod tests {
         ] {
             assert_eq!(same_major(was, is), same, "{was} and {is}");
         }
+    }
+
+    /// What is here, a container that runs `runs`, with the backup's of `was`, under a doze.hcl that has `written`.
+    fn refused(was: &str, runs: &str, written: &str, any_version: bool) -> Option<String> {
+        let b = Block::for_tests("db", "container", runs);
+        let m = manifest::Block {
+            name: "db".into(),
+            kind: "container".into(),
+            image: was.into(),
+            ..manifest::Block::default()
+        };
+        let a = Restore {
+            names: Vec::new(),
+            from: None,
+            undo: false,
+            shared: false,
+            any_version,
+            dry: crate::cli::args::DryRun { dry_run: false },
+        };
+        let said = |d: Diagnostic| format!("{} | {}", d.message, d.fix.unwrap_or_default());
+        one(&b, &m, &a, written).err().map(said)
+    }
+
+    /// `17` runs in all of them. Its data never comes to be under another major version, now or at the next `up`.
+    #[test]
+    fn an_edit_that_is_not_in_force_counts() {
+        const RUNS: &str = "postgres:17";
+        let any = "--any-version puts";
+        let rows = [
+            ("postgres:17", "postgres:17", None, None),
+            // The next `up` starts 18 on it.
+            ("postgres:17", "postgres:18", Some(any), None),
+            // It is what is wanted, and 17 would start on it now, whatever is asked for.
+            (
+                "postgres:18",
+                "postgres:18",
+                Some("doze down, then"),
+                Some("doze down, then"),
+            ),
+            ("postgres:16", "postgres:18", Some(any), None),
+            ("postgres:18", "postgres:17", Some(any), None),
+            // One of the same major version is no other.
+            ("postgres:17", "postgres:17.2", None, None),
+        ];
+        for (was, written, plain, any_version) in rows {
+            for (any, says) in [(false, plain), (true, any_version)] {
+                let said = refused(was, RUNS, written, any);
+                let ok = match (&said, says) {
+                    (None, None) => true,
+                    (Some(said), Some(says)) => said.contains(says),
+                    _ => false,
+                };
+                assert!(ok, "{was} under {written}, {any}: {said:?}");
+            }
+        }
+        let said = refused("postgres:18", RUNS, "postgres:18", false).unwrap();
+        assert!(
+            said.contains("postgres:17 until the stack starts again"),
+            "{said}"
+        );
     }
 
     #[test]

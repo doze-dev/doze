@@ -402,6 +402,62 @@ impl Drop for Killed {
     }
 }
 
+/// A restore was killed, and doze is putting its old data back (here this test is that doze): whoever asks for the same waits
+/// until it is done, and hears what goes on.
+#[test]
+fn an_undo_waits_for_the_one_that_is_under_way() {
+    use doze_backup::note::{Held, Note};
+    use doze_backup::{Place, Spot};
+    let (sb, host, _) = setup::prepare(&["project bare".to_owned()]);
+    let home = sb.home();
+    let kept = home.join("kept.tar");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(&kept, "").unwrap();
+    let note = Note {
+        project: sb.project().canonicalize().unwrap(),
+        kept: Some(kept.clone()),
+        spots: vec![Spot {
+            block: "notes".into(),
+            part: "data".into(),
+            place: Place::Folder(home.join("notes")),
+        }],
+        ..Note::default()
+    };
+    let held = Held::begin(&home, "1", note).unwrap();
+    let at = |end: &str| {
+        let all = std::fs::read_dir(home.join("restores")).unwrap();
+        let mut all = all.map(|e| e.unwrap().path());
+        all.find(|p| p.extension().is_some_and(|x| x == end))
+            .unwrap()
+    };
+    let (json, lock) = (at("json"), at("lock"));
+    std::fs::write(&lock, format!("{} undo\n", std::process::id())).unwrap();
+    let doze = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        for gone in [&json, &lock, &kept] {
+            std::fs::remove_file(gone).unwrap();
+        }
+        drop(held);
+    });
+    let r = fixture::run(
+        &sb,
+        &host,
+        Terminals::default(),
+        false,
+        &["restore", "--undo"],
+    );
+    assert!(doze.is_finished(), "it did not wait: {}", r.stderr);
+    doze.join().unwrap();
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("notes as before the restore"),
+        "{}",
+        r.stdout
+    );
+    let says = format!("is {} of notes", doze_backup::PUTTING_BACK);
+    assert_eq!(r.stderr.matches(&says).count(), 1, "{}", r.stderr);
+}
+
 /// Stopped where it stands, a restore holds on to the data and does nothing, so whoever wants it hears who that is, how it
 /// goes on and how it ends.
 #[test]

@@ -9,6 +9,9 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The tests here take turns: each looks for free ports and then has others listen at them.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct Project {
     root: PathBuf,
 }
@@ -21,8 +24,8 @@ impl Drop for Project {
 }
 
 impl Project {
-    fn new(hcl: impl Fn(&Path) -> String) -> Project {
-        let root = std::env::temp_dir().join(format!("dznosetup-{}", std::process::id()));
+    fn new(tag: &str, hcl: impl Fn(&Path) -> String) -> Project {
+        let root = std::env::temp_dir().join(format!("dzno{tag}-{}", std::process::id()));
         std::fs::create_dir_all(root.join("shop")).unwrap();
         let root = root.canonicalize().unwrap();
         std::fs::write(root.join("shop/doze.hcl"), hcl(&root)).unwrap();
@@ -45,31 +48,66 @@ impl Project {
     }
 }
 
-/// A port with the next one free as well.
-fn two_free() -> u16 {
+/// A port with the next ones free as well, `all` in all.
+fn free(all: u16) -> u16 {
     loop {
         let first = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = first.local_addr().unwrap().port();
-        if port < u16::MAX && TcpListener::bind(("127.0.0.1", port + 1)).is_ok() {
+        let is_free = |n| TcpListener::bind(("127.0.0.1", port + n)).is_ok();
+        if port < u16::MAX - all && (1..all).all(is_free) {
             return port;
         }
     }
 }
 
+fn block(name: &str, port: u16) -> String {
+    format!(
+        "service \"{name}\" {{\n  run   = \"echo up; exec sleep 600\"\n  port  = {port}\n  ready = log(\"up\")\n  url   = \"postgres://$HOST:$PORT/{name}\"\n}}\n"
+    )
+}
+
+/// Another program has the port that the second would be given: it gets the one after, everybody is told so, and a stack
+/// that runs is not taken for a changed one because its own ports are not free.
+#[test]
+fn a_port_that_another_program_has_is_passed_over() {
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let port = free(3);
+    let _other = TcpListener::bind(("127.0.0.1", port + 1)).unwrap();
+    let p = Project::new("other", |root| {
+        let dir = root.join("d");
+        let head = format!("stack = \"shop\"\ndata_dir = \"{}\"\n", dir.display());
+        [head, block("db", port), block("reports", port)].concat()
+    });
+    let (code, said) = p.doze(&["up"]);
+    assert_eq!(code, Some(0), "{said}");
+    let moved = format!("reports is at port {} here, not {port}", port + 2);
+    let why = format!("another program has {}", port + 1);
+    assert!(said.contains(&moved) && said.contains(&why), "{said}");
+    std::net::TcpStream::connect(("127.0.0.1", port + 2)).unwrap();
+    let at = format!("postgres://127.0.0.1:{}/reports", port + 2);
+    assert_eq!(p.doze(&["url", "reports"]).1.trim(), at);
+    let pid = || ctl::pid(&RunDir::of(&p.root.join("d")));
+    let was = pid();
+    let (code, said) = p.doze(&["up"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("changed since"), "{said}");
+    assert_eq!((pid(), was.is_some()), (was, true));
+}
+
 #[test]
 fn a_first_up_starts_everything_at_127_0_0_1_and_says_the_command() {
-    let port = two_free();
-    let block = |name: &str| {
-        format!(
-            "service \"{name}\" {{\n  run   = \"echo up; exec sleep 600\"\n  port  = {port}\n  ready = log(\"up\")\n  url   = \"postgres://$HOST:$PORT/{name}\"\n}}\n"
-        )
-    };
-    let p = Project::new(|root| {
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let port = free(2);
+    let p = Project::new("setup", |root| {
         format!(
             "stack = \"shop\"\ndata_dir = \"{}\"\n{}{}app \"api\" {{\n  run = \"echo api is told $REPORTS; exec sleep 600\"\n  env = {{ REPORTS = service.reports.url }}\n}}\n",
             root.join("d").display(),
-            block("db"),
-            block("reports"),
+            block("db", port),
+            block("reports", port),
         )
     });
     let (code, said) = p.doze(&["up"]);

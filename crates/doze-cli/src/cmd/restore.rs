@@ -4,6 +4,7 @@
 
 mod fits;
 mod from;
+mod half_done;
 mod place;
 
 use crate::cli::data::Restore;
@@ -73,7 +74,7 @@ impl Wanted {
 }
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore) -> Outcome {
-    if let Some(done) = from::finish_half_done(ctx, mode, a)? {
+    if let Some(done) = half_done::finish(ctx, mode, a)? {
         return Ok(done);
     }
     let from = from::pick(ctx, mode, a)?;
@@ -85,7 +86,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore) -> Outcome {
         notes: names.1,
         lost: false,
     };
-    fits::check(&mut wanted, a)?;
+    fits::check(&mut wanted, a, &names.2)?;
     wanted.lost = fits::lost(&wanted, a)?;
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(plan(&wanted, a))));

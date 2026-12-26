@@ -279,13 +279,14 @@ fn who_is_at_work_is_named() {
         named.starts_with("the data of app is being replaced"),
         "{named}"
     );
+    assert!(!putting_back(home, |_| true));
     held.held.say(&Doing::PutsBack.mine()).unwrap();
     let named = busy(home, |_| true).unwrap();
-    assert!(
-        named.contains("the old data of app is being put back by doze"),
-        "{named}"
-    );
+    let says = format!("doze, pid {pid}, is {} of app: wait", crate::PUTTING_BACK);
+    assert!(named.starts_with(&says), "{named}");
+    assert!(putting_back(home, |_| true) && !putting_back(home, |_| false));
     drop(held);
+    assert!(!putting_back(home, |_| true));
     assert_eq!(busy(home, |_| true), None);
 }
 

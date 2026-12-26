@@ -191,6 +191,10 @@ pub struct InstanceView {
     /// `doze backup, pid 123`. Nothing wakes it until that ends.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kept_asleep_by: String,
+    /// Rust daemon, additive: what doze does before it wakes again, once who kept it asleep is gone: `putting back what a
+    /// stopped restore left`. Empty while that one is there.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kept_asleep_while: String,
     /// Rust daemon, additive: for a shared container, no daemon runs it now, so nobody listens where it is reached: a
     /// connection is refused, and wakes nothing. Said from the record that the last daemon left.
     #[serde(default, skip_serializing_if = "is_false")]

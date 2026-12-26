@@ -6,11 +6,16 @@
 //! A web server's image at 80 is moved too, to 8080: at its name doze's front door leads there, and on 127.0.0.1 that port is
 //! the front door's own, or one the system keeps from its users.
 //!
-//! Who keeps a port does not depend on what runs: first the ports a person fixed (an app's, a service's, a
+//! A port that a block is given is one no other program has on this machine. While the stack runs its own daemon has them, so
+//! what it gave is on record, and whoever reads doze.hcl then finds the same ([`PortsHere`]). A port that the file names is
+//! never moved for another program's sake: its start says who has it.
+//!
+//! Who keeps a port among the blocks does not depend on what runs: first the ports a person fixed (an app's, a service's, a
 //! `host_port`), then the main ports of the others, then a container's `port` blocks, each in the order the file declares
 //! them. So a page beside one container never moves the database of another.
 
-use crate::model::{Config, Kind};
+use crate::host::{Host, PortsHere};
+use crate::model::{Config, Kind, Transport};
 use crate::modules::Modules;
 use crate::ports::loopback_port;
 use doze_order::{Distinct, Keyed};
@@ -39,7 +44,15 @@ struct Wanted {
     block: String,
     what: String,
     port: u16,
+    protocol: Transport,
     slot: Slot,
+}
+
+impl Wanted {
+    /// How the record names it.
+    fn key(&self) -> String {
+        format!("{} {}", self.port, self.what)
+    }
 }
 
 /// Every port of `cfg` that can be moved, or was fixed.
@@ -49,6 +62,7 @@ fn wanted(cfg: &Config) -> Vec<Wanted> {
         block: name.to_owned(),
         what: name.to_owned(),
         port,
+        protocol: Transport::Tcp,
         slot,
     };
     let mut all = Vec::new();
@@ -69,6 +83,7 @@ fn wanted(cfg: &Config) -> Vec<Wanted> {
             block: c.name.clone(),
             what: format!("{} of {}", p.title(), c.name),
             port: p.port,
+            protocol: p.protocol,
             slot: Slot::Beside(n, k),
         }));
     }
@@ -81,6 +96,7 @@ pub(crate) fn apart(
     cfg: &mut Config,
     skip: &BTreeSet<String>,
     modules: &dyn Modules,
+    host: &dyn Host,
 ) -> Vec<String> {
     let mut all = wanted(cfg);
     all.retain(|w| w.port > 0 && !skip.contains(&w.block));
@@ -106,6 +122,7 @@ pub(crate) fn apart(
         }
     }
     let numbers: BTreeSet<u16> = all.iter().map(|w| w.port).distinct();
+    let here = host.ports_here(std::path::Path::new(&cfg.data_dir));
     let mut said = Vec::new();
     for turn in [Turn::Fixed, Turn::Main, Turn::Beside] {
         for w in all.iter().filter(|w| w.turn == turn) {
@@ -125,14 +142,43 @@ pub(crate) fn apart(
                 }
             };
             let free = |p: &u16| !numbers.contains(p) && !taken.contains_key(p);
-            if let Some(next) = (above(*port)..=u16::MAX).find(free) {
-                said.push(format!("{what} is at port {next} here, not {port}, {why}"));
+            if let Some((next, others)) = next_for(w, &here, host, free) {
+                let others = others_said(&others);
+                said.push(format!(
+                    "{what} is at port {next} here, not {port}, {why}{others}"
+                ));
                 taken.insert(next, w.block.clone());
+                cfg.moved_ports.insert(w.key(), next);
                 move_to(cfg, &w.slot, next);
             }
         }
     }
     said
+}
+
+/// The port `w` gets instead of its own, of those `free` among the blocks, and the ones before it that other programs have.
+fn next_for(
+    w: &Wanted,
+    here: &PortsHere,
+    host: &dyn Host,
+    free: impl Fn(&u16) -> bool,
+) -> Option<(u16, Vec<u16>)> {
+    let all = || (above(w.port)..=u16::MAX).filter(&free);
+    let given = here.given.get(&w.key()).copied().filter(&free);
+    let nobodys = |p: &u16| !here.look || !host.someone_has(*p, w.protocol);
+    let next = given
+        .or_else(|| all().find(nobodys))
+        .or_else(|| all().next())?;
+    Some((next, all().take_while(|p| *p < next).collect()))
+}
+
+fn others_said(ports: &[u16]) -> String {
+    let all: Vec<String> = ports.iter().map(u16::to_string).collect();
+    match all.as_slice() {
+        [] => String::new(),
+        [one] => format!("; another program has {one}"),
+        all => format!("; other programs have {}", all.join(", ")),
+    }
 }
 
 /// Where to look for another port than `port`: past it, and past those a system keeps from its users (80 is 8080 then).

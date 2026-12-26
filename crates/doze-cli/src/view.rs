@@ -22,8 +22,11 @@ pub enum View {
     /// Printed in full, errors included, by a command that is a library of its own (`doze containers …`): nothing
     /// more is written, and this is the process exit code.
     Exited(u8),
-    /// A page was opened in the browser.
-    Opened(String),
+    /// A page that was opened in the browser, or with `--json` only its address.
+    Web {
+        url: String,
+        opened: bool,
+    },
     Version(version::Info),
     Plan(Plan),
     Docs(Box<docs::Page>),
@@ -65,7 +68,7 @@ impl View {
         match self {
             View::Raw(s) => s.clone(),
             View::Silent | View::Streamed | View::Exited(_) | View::Verbs(_) => String::new(),
-            View::Opened(url) => format!("→ opened {url} in your browser\n"),
+            View::Web { url, .. } => format!("→ opened {url} in your browser\n"),
             View::Console(c) => c.human(),
             View::Env(e) => e.human(p),
             View::Url(u) => format!("{}\n", u.url),
@@ -107,8 +110,9 @@ impl View {
 }
 
 #[derive(Serialize)]
-struct Opened<'a> {
-    opened: &'a str,
+struct Web<'a> {
+    url: &'a str,
+    opened: bool,
 }
 
 #[derive(Serialize)]
@@ -124,7 +128,11 @@ impl Serialize for View {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
             View::Raw(_) | View::Silent | View::Streamed | View::Exited(_) => s.serialize_none(),
-            View::Opened(url) => Opened { opened: url }.serialize(s),
+            View::Web { url, opened } => Web {
+                url,
+                opened: *opened,
+            }
+            .serialize(s),
             View::Console(c) => c.serialize(s),
             View::Env(e) => e.serialize(s),
             View::Url(u) => u.serialize(s),

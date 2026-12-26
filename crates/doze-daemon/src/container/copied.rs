@@ -1,21 +1,37 @@
 //! What of a container block a backup copies, and what it leaves out: the block's named volumes, read from the engine by
 //! the rules a reset goes by (`reset.rs`), so that what a restore replaces is only ever the block's own.
 
-use super::ContainerPlanner;
 use super::engine::{all_volumes, connect_within, inspect};
 use super::request::{BLOCK_LABEL, STACK_LABEL, volume_of};
 use super::reset::Found;
+use super::{ContainerPlanner, kept};
 use crate::reset_note::Owed;
 use doze_containers_proto::control::VolumeView;
 use doze_control::{DataLeftOut, DataView, DataVolume};
 use doze_order::Keyed;
 use doze_runspec::Mount;
 
-const NO_NAME: &str =
-    "it has no name in doze.hcl: with a `volume` block for its path it is in the next backup";
+const NO_NAME: &str = "doze.hcl gives that volume no name. ";
 const A_MOUNT: &str = "a folder of this machine: it is yours, and is left as it is";
 const OLD_NAME: &str = "doze.hcl no longer names it";
 const NONE: &str = "it has no volume: what it writes goes with it when it is made again";
+
+/// An unnamed volume by where it is mounted, and how what is written there comes to be in a backup. A named one takes its
+/// place: nothing is moved into it.
+fn no_name(volume: &str, unnamed: &[Mount]) -> DataLeftOut {
+    let is = |m: &&Mount| kept::named(std::slice::from_ref(*m)).any(|n| n == volume);
+    let (what, path) = match unnamed.iter().find(is) {
+        Some(m) => (m.target().to_owned(), m.target()),
+        None => {
+            let short: String = volume.chars().take(12).collect();
+            (format!("the unnamed volume {short}"), "its path")
+        }
+    };
+    let why = format!(
+        "{NO_NAME}With `volume \"data\" {{ path = \"{path}\" }}` in the block, which starts empty, what is written there is in every backup"
+    );
+    DataLeftOut { what, why }
+}
 
 impl ContainerPlanner {
     /// What there is of its data now. It blocks, and wakes nothing.
@@ -38,10 +54,12 @@ impl ContainerPlanner {
         let found = self.reset_plan(&Owed::default(), true)?;
         let mut c = connect_within(&self.socket, self.says_within)?;
         let there = inspect(&mut c, &self.want.container)?;
+        let all = all_volumes(&mut c)?;
+        // With those of a container that went, whose next one is not made yet.
+        let unnamed = kept::known(self.first.folder(), there.as_ref(), &all)?;
         v.digest = there
             .map(|t| t.image_digest.to_string())
             .unwrap_or_default();
-        let all = all_volumes(&mut c)?;
         let whose = found
             .leaves
             .iter()
@@ -53,7 +71,7 @@ impl ContainerPlanner {
             );
         }
         v.volumes = self.its_volumes(&all, &found);
-        v.left_out = self.left_out(&found);
+        v.left_out = self.left_out(&found, &unnamed);
         Ok(())
     }
 
@@ -91,7 +109,8 @@ impl ContainerPlanner {
             .collect()
     }
 
-    fn left_out(&self, found: &Found) -> Vec<DataLeftOut> {
+    /// `unnamed`: where each of its unnamed volumes is.
+    fn left_out(&self, found: &Found, unnamed: &[Mount]) -> Vec<DataLeftOut> {
         let left = |what: &str, why: &str| DataLeftOut {
             what: what.to_owned(),
             why: why.to_owned(),
@@ -100,7 +119,7 @@ impl ContainerPlanner {
         let mut out: Vec<DataLeftOut> = its
             .filter(|i| !found.fresh.contains(&i.name) && !self.want.volumes.contains(&i.name))
             .filter_map(|i| match i.what.as_str() {
-                "unnamed volume" => Some(left(&i.name, NO_NAME)),
+                "unnamed volume" => Some(no_name(&i.name, unnamed)),
                 "volume" => Some(left(&i.name, OLD_NAME)),
                 "folder" => Some(left(&i.name, A_MOUNT)),
                 _ => None,

@@ -125,7 +125,7 @@ stdout:
 |   <module>  aws, kafka, … (or namespace/module)
 | 
 | Options:
-|       --web   Open its page on the registry site instead
+|       --web   Open its page on the registry site instead; with --json only print its address
 |   -h, --help  Print help
 | 
 | Flags for every command:

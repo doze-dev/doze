@@ -405,6 +405,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     daemon.last_words().await;
     front.close();
     zone.close().await;
+    crate::moved_ports::gone(&run);
     let _ = std::fs::remove_file(run.pid_file());
     Ok(())
 }
@@ -530,6 +531,9 @@ pub(crate) fn no_daemon_yet(
             "could not record what of doze.hcl it starts with: {e}"
         ));
     }
+    // Before it listens at any: from then on they are not free.
+    crate::moved_ports::record(&run, &shape)
+        .map_err(|e| format!("writing down the ports it gives: {e}"))?;
     // And the module pins of doze.lock it starts with, so `doze up` sees a pin moved since.
     if let Err(e) = crate::started_pins::write(&run, &crate::started_pins::lock_of(config)) {
         crate::say::say(format_args!(
