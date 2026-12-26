@@ -232,7 +232,7 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
     assert!(!exe.exists());
 
     // The person comes back for the data; then there is nothing.
-    std::fs::rename(&kept, &exe).unwrap();
+    std::fs::copy(&kept, &exe).unwrap();
     assert_eq!(p.doze("uninstall --yes --delete-data").code, 0);
     assert_eq!(of_doze(), Vec::<String>::new());
     assert!(!p.home.join(".doze").exists() && !exe.exists());
@@ -243,6 +243,8 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
         roots
     );
     assert_ne!(sh("getent hosts api.shop.doze").code, 0);
+    // For the next test.
+    std::fs::rename(&kept, &exe).unwrap();
 }
 
 fn is_group() -> bool {
