@@ -8,3 +8,8 @@ Both measured with the zig cross build on a Mac, `release-doze`; `main` is `94c8
 By symbols it is 172 KB: the look, the steps and the run in `doze-cli` 106 KB, the engine's side 13 KB, the names' 10 KB, and
 4 KB for the new JSON types. The rest is unwind tables and relocations. Compared symbol by symbol, nothing is compiled a second
 time for it: its sorts go through `doze-order`, its JSON through `from_slice`, and certificates through the one PEM reader.
+
+**After the review of what it may delete:** 12,567,160 B, +24,624 B, which is 8,160 B over the line. The line is not moved here.
+It is the look for mounted disks, the locks between a copy and an uninstall, the engine's side of both, the second look before
+the engine goes, and root's look in its script. Compared symbol by symbol it is some twenty new functions of 0.4 to 2 KB, none
+compiled a second time and no library new.
