@@ -117,8 +117,8 @@ impl Asks {
 pub enum Job {
     /// The machine's setup: what each failing part's fix does in a terminal.
     Repair(Vec<Step>),
-    /// What stacks left behind: one leftover by its id, or `all` but the data.
-    Clear(String),
+    /// What stacks left behind, by the ids of the list that the person saw: what a later look finds as well is not taken.
+    Clear(Vec<String>),
     /// `doze doctor`, its report as it prints it, in a stack's folder (doctor reads the names setting from one).
     Doctor(Option<PathBuf>),
 }
@@ -128,8 +128,8 @@ impl Job {
     pub fn title(&self) -> String {
         match self {
             Job::Repair(_) => "Fix everything on this Mac".into(),
-            Job::Clear(id) if id == "all" => "Clean up what stacks left behind".into(),
-            Job::Clear(_) => "Clear a leftover".into(),
+            Job::Clear(ids) if ids.len() == 1 => "Clear a leftover".into(),
+            Job::Clear(_) => "Clean up what stacks left behind".into(),
             Job::Doctor(_) => "Run doze doctor".into(),
         }
     }
@@ -178,10 +178,10 @@ impl Job {
                     }
                 })
                 .collect(),
-            Job::Clear(id) => {
+            Job::Clear(ids) => {
                 let m = leftovers::gather(home, stacks, admin);
-                seen.leftovers = leftovers::chosen(id, &m);
-                leftovers::plan_clear(id, &m)
+                seen.leftovers = leftovers::chosen(ids, &m);
+                leftovers::plan_clear(&seen.leftovers, &m)
             }
             Job::Doctor(dir) => vec![Planned::Doze {
                 what: "the machine's report".into(),

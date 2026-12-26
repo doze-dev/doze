@@ -89,6 +89,15 @@ pub fn carries(pid: u32, token: &str) -> Option<bool> {
     imp::carries(pid, &format!("{TREE_VAR}={token}"))
 }
 
+/// The value of the variable `name` in the environment that process `pid` was started with. `None` when it has none, and when
+/// the environment could not be read ([`carries`] says which are not shown).
+pub fn var(pid: u32, name: &str) -> Option<String> {
+    if pid == 0 || name.is_empty() {
+        return None;
+    }
+    imp::var(pid, &format!("{name}="))
+}
+
 /// The command line of process `pid`, its arguments with spaces between; `None` when it is gone or could not be
 /// read.
 pub fn command(pid: u32) -> Option<String> {
@@ -133,7 +142,7 @@ mod imp {
     use rustix::io::Errno;
     use rustix::process::{Pid, Signal};
 
-    pub(super) use super::look::{boot_secs, carries, command, group_members, mark, stopped};
+    pub(super) use super::look::{boot_secs, carries, command, group_members, mark, stopped, var};
 
     #[cfg(target_os = "macos")]
     pub(super) use super::look::started_secs;
@@ -262,6 +271,10 @@ mod imp {
         None
     }
 
+    pub(super) fn var(_pid: u32, _entry: &str) -> Option<String> {
+        None
+    }
+
     pub(super) fn started_secs(_pid: u32) -> Option<u64> {
         None
     }
@@ -318,6 +331,10 @@ mod look {
     }
 
     pub(crate) fn command(_pid: u32) -> Option<String> {
+        None
+    }
+
+    pub(crate) fn var(_pid: u32, _entry: &str) -> Option<String> {
         None
     }
 }

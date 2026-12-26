@@ -297,8 +297,8 @@ impl Hands for SystemHands {
         doze_os::process::kill(pid).map_err(|e| Fail::Failed(e.to_string()))
     }
 
-    fn alive(&mut self, pid: u32) -> bool {
-        doze_os::process::alive(pid)
+    fn mark(&mut self, pid: u32) -> Option<String> {
+        doze_os::identity::mark(pid)
     }
 
     fn pause(&mut self) {

@@ -145,9 +145,10 @@ impl SettingsView {
         if self.fixture {
             return;
         }
-        let (home, stacks) = (self.hub.home().to_path_buf(), self.hub.stacks());
+        let home = self.hub.home().to_path_buf();
+        let stacks = self.hub.has_looked().then(|| self.hub.stacks());
         let (left, looking) = self.facts.update(cx, |f, cx| {
-            let l = f.leftovers(&home, &stacks, true, cx);
+            let l = f.leftovers(&home, stacks.as_deref(), true, cx);
             (l, f.looking_left())
         });
         if left != self.left || looking != self.looking {
@@ -157,7 +158,7 @@ impl SettingsView {
         }
     }
 
-    /// Clears one leftover by its id, or `all`; looking again first, and again after.
+    /// Clears one leftover by its id, or `all` that the list shows but the data; looking again first, and again after.
     pub(crate) fn clear(&mut self, id: &str, cx: &mut Context<Self>) {
         self.asking.clear();
         if self.fixture {
@@ -172,7 +173,13 @@ impl SettingsView {
         // before anything asks for the password, and acts on that alone. A single process or data folder (asked
         // already) is cleared at once, by hands that refuse root.
         if id == "all" || id.starts_with("route:") {
-            cx.emit(SettingsEvent::Run(Job::Clear(id.to_owned())));
+            // Asked for from the menu bar, the list may not have been read yet.
+            self.read_left(cx);
+            let ids = match id {
+                "all" => leftovers::cleaned_up(self.left.as_deref().unwrap_or_default()),
+                one => vec![one.to_owned()],
+            };
+            cx.emit(SettingsEvent::Run(Job::Clear(ids)));
             cx.notify();
             return;
         }
@@ -325,8 +332,8 @@ impl doze_desk::settings::Hands for NoRoot {
     fn kill(&mut self, pid: u32) -> Result<(), doze_desk::settings::Fail> {
         self.0.kill(pid)
     }
-    fn alive(&mut self, pid: u32) -> bool {
-        self.0.alive(pid)
+    fn mark(&mut self, pid: u32) -> Option<String> {
+        self.0.mark(pid)
     }
     fn pause(&mut self) {
         self.0.pause();

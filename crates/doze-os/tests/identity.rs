@@ -30,6 +30,9 @@ async fn a_tree_is_proven_by_its_token_and_its_mark() {
     assert_eq!(identity::carries(pid, &identity::new_token()), Some(false));
     // This test's own process is no part of that tree.
     assert_eq!(identity::carries(std::process::id(), &token), Some(false));
+    let tree_var = |pid| identity::var(pid, identity::TREE_VAR);
+    assert_eq!(tree_var(pid).as_deref(), Some(token.as_str()));
+    assert_eq!(identity::var(pid, "DOZE_NOBODY_SETS_THIS"), None);
     let first = identity::mark(pid);
     assert!(first.is_some());
     assert_eq!(identity::mark(pid), first, "a mark does not move");

@@ -48,6 +48,14 @@ pub(crate) fn group_members(pgid: u32) -> std::io::Result<Vec<u32>> {
     Ok(out)
 }
 
+/// `entry`: the variable's name and its `=`.
+pub(crate) fn var(pid: u32, entry: &str) -> Option<String> {
+    let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    let mut all = env.split(|b| *b == 0);
+    let value = all.find_map(|e| e.strip_prefix(entry.as_bytes()))?;
+    String::from_utf8(value.to_vec()).ok()
+}
+
 pub(crate) fn carries(pid: u32, entry: &str) -> Option<bool> {
     let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
     Some(env.split(|b| *b == 0).any(|e| e == entry.as_bytes()))

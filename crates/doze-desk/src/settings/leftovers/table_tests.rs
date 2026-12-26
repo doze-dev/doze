@@ -1,3 +1,6 @@
+//! Every state a daemon, a state folder and a route can be in: a person is asked only about what is proven to be this
+//! home's, is not on its way up or down, and is no stack's.
+//!
 //! Every state a route can be in, against doze-names' verdict: Settings › Left behind offers
 //! exactly what doze-names calls doze's and unneeded, and doctor and `doze trust` (one request, doctor's) read the
 //! same. A temporary home and a resolver folder of its own; nothing touches the machine.
@@ -7,8 +10,172 @@ use std::path::{Path, PathBuf};
 
 use doze_doctor::domains::{Source, StackDomains, request_with};
 
-use super::tests::{ours, routes_of};
-use super::{find, gather_with};
+use super::tests::{Says, id_of, ours, routes_of};
+use super::{Asks, Leftover, find, found_twice, gather_with, summary};
+use std::time::Duration;
+
+/// How a home shows itself in a daemon's environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Env {
+    This,
+    Other,
+    /// The system does not show it.
+    Hidden,
+}
+
+/// What this home has in the daemon's state folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    Nothing,
+    /// Its pid file alone.
+    Pid,
+    /// The project's record as well: Home lists it, now or at its next look.
+    Record,
+}
+
+/// Whether a daemon that is so is offered.
+fn daemon_row(env: Env, kept: Kept, age: u64) -> bool {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let config = tmp.path().join("work/doze.hcl");
+    let key = doze_projects::StackKey::for_config(&home, &config);
+    std::fs::create_dir_all(home.join("projects")).unwrap();
+    // This process stands for the daemon, so that its pid file names one that is there.
+    let pid = std::process::id();
+    if kept != Kept::Nothing {
+        std::fs::create_dir_all(key.run_dir()).unwrap();
+        std::fs::write(key.pid_file(), format!("{pid}\n")).unwrap();
+    }
+    if kept == Kept::Record {
+        let project = serde_json::json!({
+            "schema": doze_projects::SCHEMA, "name": "work", "config": config
+        });
+        std::fs::write(key.record(), project.to_string()).unwrap();
+    }
+    let ps = daemon(pid, &config);
+    let says = Says {
+        home: match env {
+            Env::This => Some(home.to_string_lossy().into_owned()),
+            Env::Other => Some("/tmp/a-tests-home".to_owned()),
+            Env::Hidden => None,
+        },
+        age: Duration::from_secs(age),
+    };
+    let routes = routes_of(&home, &tmp.path().join("resolver"));
+    let items = find(&gather_with(&[], (&ps, &says), &routes));
+    let ids: Vec<&str> = items.iter().map(|l| l.id.as_str()).collect();
+    assert!(ids.is_empty() || ids == [id_of(pid)], "{ids:?}");
+    !ids.is_empty()
+}
+
+/// A daemon as `ps` lists it.
+fn daemon(pid: u32, config: &Path) -> String {
+    format!(
+        "{pid} 1 Fri Nov  6 20:00:00 2026 /usr/local/bin/doze __daemon --config {}\n",
+        config.display()
+    )
+}
+
+/// Another home's daemon is somebody's work, one that just started may not be recorded yet, and one of a recorded project is
+/// a stack's. One whose home cannot be told is not offered either.
+#[test]
+fn a_daemon_is_offered_only_when_it_is_proven_ours_and_no_stacks() {
+    const YOUNG: u64 = 29;
+    const OLD: u64 = 30;
+    for env in [Env::This, Env::Other, Env::Hidden] {
+        for kept in [Kept::Nothing, Kept::Pid, Kept::Record] {
+            let ours = env == Env::This || (env == Env::Hidden && kept == Kept::Pid);
+            let want = ours && kept != Kept::Record;
+            assert_eq!(daemon_row(env, kept, OLD), want, "{env:?}, {kept:?}");
+            assert!(!daemon_row(env, kept, YOUNG), "{env:?}, {kept:?}, young");
+        }
+    }
+}
+
+/// The two daemons of the owner's screenshot (2026-12-26), each with the home it was started with.
+struct Two(String);
+
+impl Asks for Two {
+    fn mark(&self, pid: u32) -> Option<String> {
+        Some(format!("{pid}.1"))
+    }
+    fn var(&self, pid: u32, name: &str) -> Option<String> {
+        match (pid, name) {
+            // The app starts its daemons with no DOZE_HOME of its own.
+            (201, "HOME") => Some(self.0.clone()),
+            (202, "DOZE_HOME") => Some("/private/tmp/try/home".to_owned()),
+            (202, "HOME") => Some("/private/tmp/try".to_owned()),
+            _ => None,
+        }
+    }
+    fn age(&self, _: u32) -> Option<Duration> {
+        Some(Duration::from_secs(600))
+    }
+}
+
+/// "Clean up 2" offered to stop doze's own daemon for shared containers, whose doze.hcl is never there, and the daemon of
+/// somebody's test in another home, whose doze.hcl was. Neither is left behind.
+#[test]
+fn the_shared_daemon_and_another_homes_make_an_empty_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path().join("you");
+    let home = person.join(".doze");
+    std::fs::create_dir_all(home.join("projects")).unwrap();
+    let theirs = tmp.path().join("try/stack/doze.hcl");
+    std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+    std::fs::write(&theirs, "").unwrap();
+    let ps = daemon(201, &doze_projects::shared::config(&home)) + &daemon(202, &theirs);
+    let routes = routes_of(&home, &tmp.path().join("resolver"));
+    let says = Two(person.to_string_lossy().into_owned());
+    let m = gather_with(&[], (&ps, &says), &routes);
+    assert_eq!(m.procs.len(), 2);
+    let items = find(&m);
+    assert_eq!(items, []);
+    assert!(summary(&items).starts_with("nothing: "));
+}
+
+/// The app's list may be from before a stack started, or empty as the app starts: the record on the disk is looked at too.
+/// A folder asks for a decision only when something is in it that no stack has.
+#[test]
+fn a_folder_is_offered_only_with_data_that_no_stack_has() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let make = |name: &str, files: &[(&str, &str)]| {
+        let dir = home.join("projects").join(name);
+        std::fs::create_dir_all(dir.join("run")).unwrap();
+        for (file, text) in files {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+    };
+    let me = std::process::id().to_string();
+    make("recorded-1", &[("project.json", "{}"), ("db", "x")]);
+    make("starting-1", &[("run/doze.pid", &me), ("db", "x")]);
+    make("shared-1", &[("shares.json", "{}")]);
+    make("empty-1", &[("run/doze.daemon.lock", "")]);
+    make("crashed-1", &[("run/doze.pid", "999999999"), ("db", "x")]);
+    make("old-1", &[("db", "x")]);
+    let routes = routes_of(&home, &tmp.path().join("resolver"));
+    let items = find(&gather_with(&[], ("", &Says::of(&home)), &routes));
+    let of = |l: &Leftover| Path::new(&l.id).file_name().unwrap().to_owned();
+    let names: Vec<_> = items.iter().map(of).collect();
+    assert_eq!(names, ["crashed-1", "old-1"]);
+}
+
+/// One look is no proof: what starts or stops is out of step for a moment.
+#[test]
+fn nothing_is_left_behind_by_one_look() {
+    let of = |id: &str| Leftover {
+        id: id.to_owned(),
+        ..Leftover::default()
+    };
+    let (a, b, reused) = (of("pid:7:1.0"), of("dir:/x"), of("pid:7:2.0"));
+    let both = [a.clone(), b];
+    assert_eq!(found_twice(&[], &both), [], "the first look");
+    let one = std::slice::from_ref(&a);
+    assert_eq!(found_twice(one, &both), one);
+    assert_eq!(found_twice(&both, &[]), [], "it is gone");
+    assert_eq!(found_twice(one, &[reused]), [], "another process");
+}
 
 const DOMAIN: &str = "dev.acme.test";
 
@@ -110,7 +277,7 @@ fn row(folder: Folder, file: File) {
     assert_eq!(verdict.routes.len(), usize::from(stale), "{case}");
 
     // Left behind offers exactly that.
-    let items = find(&gather_with(&[], "", &routes));
+    let items = find(&gather_with(&[], ("", &Says::of(&home)), &routes));
     let offered: Vec<String> = items
         .iter()
         .filter_map(|l| l.id.strip_prefix("route:").map(str::to_owned))

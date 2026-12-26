@@ -14,6 +14,15 @@ pub(crate) struct Record {
     pub(crate) fail: Option<String>,
     /// macOS's dialog for a script as the person is closed.
     pub(crate) cancel_as_user: bool,
+    /// Processes whose number another one has by now.
+    pub(crate) reused: Vec<u32>,
+    /// They do not end when asked to.
+    pub(crate) stubborn: bool,
+}
+
+/// The mark a test's process has.
+pub(crate) fn mark_of(pid: u32) -> String {
+    format!("{pid}.5")
 }
 
 impl Hands for Record {
@@ -51,8 +60,12 @@ impl Hands for Record {
         self.asked.push(format!("kill {pid}"));
         Ok(())
     }
-    fn alive(&mut self, _: u32) -> bool {
-        false
+    fn mark(&mut self, pid: u32) -> Option<String> {
+        if self.reused.contains(&pid) {
+            return Some("another".to_owned());
+        }
+        let asked = self.asked.contains(&format!("term {pid}"));
+        (self.stubborn || !asked).then(|| mark_of(pid))
     }
     fn pause(&mut self) {}
     fn remove_dir(&mut self, dir: &Path) -> Result<(), Fail> {

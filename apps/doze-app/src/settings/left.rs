@@ -56,7 +56,7 @@ pub(super) fn section(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsVie
                 .when(!busy, |b| b.on_click(cx.listener(|v: &mut SettingsView, _, _, cx| v.clear("all", cx))))
                 .tooltip(|window, cx| {
                     gpui_component::tooltip::Tooltip::new(
-                        "Stops the stray processes and removes the stale routes; data is never deleted this way",
+                        "Stops the daemons no stack has and removes the stale routes; data is never deleted this way",
                     )
                     .build(window, cx)
                 }),

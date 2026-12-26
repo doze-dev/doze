@@ -54,8 +54,8 @@ pub trait Hands {
     fn terminate(&mut self, pid: u32) -> Result<(), Fail>;
     /// Stops process `pid` at once.
     fn kill(&mut self, pid: u32) -> Result<(), Fail>;
-    /// Whether process `pid` is still there.
-    fn alive(&mut self, pid: u32) -> bool;
+    /// What tells process `pid` from the next one with its number; `None` once it is gone.
+    fn mark(&mut self, pid: u32) -> Option<String>;
     /// Waits a little (a tenth of a second) for a process to go.
     fn pause(&mut self);
     /// Deletes a folder and everything in it.

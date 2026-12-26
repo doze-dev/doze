@@ -25,6 +25,11 @@ pub(crate) fn start(
             admin: true,
             ..Staged::default()
         },
+        "left-none" => Staged {
+            machine: Some(nobodys()),
+            admin: true,
+            ..Staged::default()
+        },
         "stale-cert" | "stale-cert-details" => stale_cert(),
         "names-off" => names_off(),
         "heal-sheet" | "heal-done" => {
@@ -63,7 +68,7 @@ pub(crate) fn start(
         if act == "stale-cert-details" {
             s.details = vec!["https".into(), "earlier certificate".into()];
         }
-        if matches!(act, "left" | "danger" | "left-many") {
+        if matches!(act, "left" | "danger" | "left-many" | "left-none") {
             s.scroll
                 .set_offset(gpui::point(gpui::px(0.), gpui::px(-10_000.)));
         }
@@ -312,26 +317,45 @@ fn names_off() -> Staged {
     }
 }
 
-/// What a made-up machine left behind: a daemon for a deleted folder, an orphaned engine (nine of them when `many`),
-/// a state folder, a stale route, the authority still trusted.
-fn machine(many: bool) -> Machine {
-    let home = std::path::PathBuf::from("/Users/you/.doze");
-    let plugin = |pid: u32| Proc {
+/// A machine where only two daemons run that no stack has: doze's own for shared containers, and one of another home.
+/// Neither is left behind.
+fn nobodys() -> Machine {
+    let daemon = |pid: u32, config: &str| Proc {
         pid,
-        ppid: 1,
-        since: "Nov 12 09:14".into(),
-        exe: "/Users/you/.doze/modules/doze/valkey/8.0.2/bin/valkey-plugin".into(),
+        mark: "1762884120.5".into(),
+        since: "Dec 26 22:41".into(),
+        daemon: config.into(),
         ..Proc::default()
     };
-    let mut procs = vec![Proc {
-        pid: 4182,
-        ppid: 1,
+    Machine {
+        procs: vec![
+            Proc {
+                ours: true,
+                shares: true,
+                ..daemon(4182, "/Users/you/.doze/shared/doze.hcl")
+            },
+            daemon(4190, "/private/tmp/try/stack/doze.hcl"),
+        ],
+        dirs: Vec::new(),
+        routes: Vec::new(),
+        ..machine(false)
+    }
+}
+
+/// What a made-up machine left behind: daemons for deleted folders (ten of them when `many`), a state folder, a stale route.
+fn machine(many: bool) -> Machine {
+    let home = std::path::PathBuf::from("/Users/you/.doze");
+    let daemon = |pid: u32, folder: &str| Proc {
+        pid,
+        mark: "1762884120.5".into(),
         since: "Nov 11 18:02".into(),
-        exe: "/opt/homebrew/bin/doze".into(),
-        daemon: "/Users/you/code/old-shop/doze.hcl".into(),
-        config_there: false,
-    }];
-    procs.extend((0..if many { 9 } else { 1 }).map(|i| plugin(4190 + i)));
+        daemon: format!("/Users/you/code/{folder}/doze.hcl"),
+        ours: true,
+        ..Proc::default()
+    };
+    let mut procs = vec![daemon(4182, "old-shop")];
+    let more = if many { 9 } else { 1 };
+    procs.extend((0..more).map(|i| daemon(4190 + i, &format!("old-blog-{i}"))));
     Machine {
         known: Vec::new(),
         procs,
@@ -340,6 +364,7 @@ fn machine(many: bool) -> Machine {
             listed: false,
             running: false,
             size: "412 MB".into(),
+            ..StateDir::default()
         }],
         routes: vec!["old-shop.test".into()],
         admin: true,
