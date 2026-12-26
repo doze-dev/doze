@@ -1,11 +1,12 @@
 //! What doze writes in its home, file by file: each is told by where it is and by what is in it. A name alone says
 //! nothing, for `bin`, `reports` or `homes` are words a person uses too. What is not shown to be doze's stays.
 
+use super::ours::GOING;
 use doze_containers_cli::leaving as engine;
 use doze_names::ca_files;
 use doze_os::fs::{Sorted, Whose};
 use serde_json::{Map, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The folders doze makes in its home, beside the authority's.
@@ -38,27 +39,58 @@ pub(super) fn sort(home: &Path, at: &Path) -> Sorted {
 /// Removes what is doze's of `at`: each file is judged once more right before it goes.
 ///
 /// A download's files are told by when they last changed, and one that goes changes the others it is a hard link of. So
-/// they are judged before the first goes, and one that was doze's then is so while its text is as it was.
+/// they are judged before the first goes. A download that is all doze's gets a name first that says so, for a run that is
+/// killed among them is finished by the next. In one with something of somebody else's in it, a file that was doze's then is
+/// so while its text is as it was.
 pub(super) fn remove(home: &Path, at: &Path) -> Sorted {
-    let unpacked = ["downloads", "cache"].iter().any(|d| at == home.join(d));
-    let before: Vec<_> = if unpacked {
-        let ours = sort(home, at).doze.into_iter();
-        ours.map(|p| (as_written(&p), p)).collect()
-    } else {
-        Vec::new()
-    };
-    let as_before = |at: &Path| {
-        let was = before.iter().find(|(_, p)| p == at);
-        was.is_some_and(|(was, _)| was.is_some() && *was == as_written(at))
-    };
-    doze_os::fs::remove(at, &|at| match whose(home, at) {
-        Whose::Theirs if as_before(at) => Whose::Doze,
+    renamed(home, at);
+    let before = before(home, at);
+    doze_os::fs::remove(at, &judge(home, &before))
+}
+
+/// Gives each download in `at` that is all doze's the name that says so.
+fn renamed(home: &Path, at: &Path) {
+    for one in super::files::names_in(at)
+        .iter()
+        .filter(|_| unpacks(home, at))
+    {
+        let name = one.file_name().unwrap_or_default().to_string_lossy();
+        if is_key(&name) && one.is_dir() && sort(home, one).theirs.is_empty() {
+            let _ = std::fs::rename(one, at.join(format!("{GOING}{name}")));
+        }
+    }
+}
+
+type Written = Option<(SystemTime, u64)>;
+
+/// The files of the downloads in `at` that are doze's now, each as it is written.
+fn before(home: &Path, at: &Path) -> Vec<(Written, PathBuf)> {
+    if !unpacks(home, at) {
+        return Vec::new();
+    }
+    let ours = sort(home, at).doze.into_iter();
+    ours.map(|p| (as_written(&p), p)).collect()
+}
+
+fn unpacks(home: &Path, at: &Path) -> bool {
+    ["downloads", "cache"].iter().any(|d| at == home.join(d))
+}
+
+/// Whether `at` was doze's then, and its text is as it was.
+fn as_before(before: &[(Written, PathBuf)], at: &Path) -> bool {
+    let was = before.iter().find(|(_, p)| p == at);
+    was.is_some_and(|(was, _)| was.is_some() && *was == as_written(at))
+}
+
+fn judge(home: &Path, before: &[(Written, PathBuf)]) -> impl Fn(&Path) -> Whose {
+    move |at| match whose(home, at) {
+        Whose::Theirs if as_before(before, at) => Whose::Doze,
         said => said,
-    })
+    }
 }
 
 /// What changes when somebody writes to the file, and not when a link to it goes.
-fn as_written(at: &Path) -> Option<(SystemTime, u64)> {
+fn as_written(at: &Path) -> Written {
     let meta = std::fs::symlink_metadata(at).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
@@ -78,6 +110,12 @@ fn whose(home: &Path, at: &Path) -> Whose {
         ["ca", ..] => return ca_files::whose(&home.join("ca"), at),
         ["containers", "engine", ..] => return engine::whose(home, at),
         ["containers", "logs", ..] => return engine::whose_log(&home.join("containers/logs"), at),
+        // A link that somebody made to where their backups are is the only word of them.
+        ["backups"] | ["backups", _] if super::files::is_link(at) => false,
+        // What was shown to be doze's, all of it, before it got this name.
+        ["downloads" | "cache", going, ..] if going.strip_prefix(GOING).is_some_and(is_key) => {
+            return if is_dir { folder(at) } else { Whose::Doze };
+        }
         // A link that stands for one of the folders goes as a link: what it leads to is not looked through.
         [top] if FOLDERS.contains(top) && is_dir => return folder(at),
         [top] => at.is_file() && is_record(at, top),
@@ -215,6 +253,7 @@ fn is_inner(at: &Path, top: &str, inner: &[&str]) -> bool {
         }
         // One that is not placed stops the uninstall, long before this.
         ("restores", [name]) => doze_backup::note::is_over(at, name),
+        ("locks", [name]) if doze_os::copying::LOCKS.contains(name) => is_empty(at),
         ("locks", [name]) => {
             let key = name
                 .strip_prefix("lock-")
@@ -334,14 +373,6 @@ fn changed(at: &Path) -> Option<SystemTime> {
     }
 }
 
-/// Whether the engine's data is at `data`: its format is written first, and its folders say it where that is not. One that
-/// cannot be looked into is taken for it: it is never deleted unasked.
-pub(super) fn is_engine_data(data: &Path) -> bool {
-    data.join("FORMAT").is_file()
-        || ["layers", "state"].iter().all(|d| data.join(d).is_dir())
-        || std::fs::read_dir(data).is_err()
-}
-
 /// Whether `at`, in the projects' folder, is a project's: doze's record of it, what its daemon leaves in `run`, or a name
 /// that only a removal gives.
 pub(super) fn is_project(at: &Path) -> bool {
@@ -349,7 +380,7 @@ pub(super) fn is_project(at: &Path) -> bool {
     let recorded = doze_projects::load(at).ok().flatten();
     let run = at.join("run");
     let daemon = ["doze.pid", "doze.daemon.lock", "doze.ctl.lock"];
-    name.starts_with(super::ours::GOING)
+    name.starts_with(GOING)
         || recorded.is_some_and(|p| p.schema > 0)
         || object(&at.join("shares.json")).is_some_and(|all| is_shares(&all))
         || daemon.iter().any(|f| run.join(f).is_file())

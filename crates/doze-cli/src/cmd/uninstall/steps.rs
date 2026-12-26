@@ -341,7 +341,7 @@ fn files(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
         go.extend(&f.files.with_projects);
     }
     if !go.is_empty() {
-        let what = if f.files.no_data() || delete_data {
+        let what = if f.files.disks.is_empty() && (f.files.no_data() || delete_data) {
             "doze's folder"
         } else {
             "doze's own files"
@@ -367,6 +367,8 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     all.extend(f.files.projects.iter().map(|at| (PROJECTS, at)));
     all.extend(f.files.engine.iter().map(|at| (IMAGES, at)));
     shelf(f, home, &elsewhere, delete_data, s);
+    unread(f, delete_data, s);
+    disks(f, s);
     let (few, many) = unknown(f, home);
     for (at, all) in many {
         let folders = all.iter().any(|p| p.is_dir());
@@ -403,21 +405,7 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     }
     for (what, at) in all {
         let leads = elsewhere.iter().find(|(link, _)| link == at);
-        match (leads, delete_data) {
-            (None, true) => s.add(Step::Data, what, format!("{} ({})", shown(at), taken(at))),
-            (None, false) => s.stay(what, format!("{} ({})", shown(at), taken(at)), true),
-            // A link goes as a link.
-            (Some(_), true) => s.add(
-                Step::Data,
-                format!("the link to {what}"),
-                format!("{}; what it leads to stays", shown(at)),
-            ),
-            (Some((_, to)), false) => s.stay(
-                what,
-                format!("{} ({}, in {})", shown(at), taken(at), shown(to)),
-                true,
-            ),
-        }
+        one(what, at, leads.map(|(_, to)| to), delete_data, s);
     }
     if delete_data {
         for (link, to) in elsewhere.iter().take(MOST_LINKS) {
@@ -431,6 +419,51 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     }
     if let Some(at) = &f.engine_data {
         engine_data(f, at, delete_data, s);
+    }
+}
+
+/// What stays for the disk that is mounted in it.
+fn disks(f: &Found, s: &mut Steps) {
+    for (at, disk) in &f.files.disks {
+        let (what, why) = match at == disk {
+            true => ("a mounted disk", "nothing on it is touched".to_owned()),
+            false => (
+                "a folder with a disk in it",
+                format!("a disk is mounted at {}, so all of it stays", shown(disk)),
+            ),
+        };
+        s.stay(what, format!("{}: {why}", shown(at)), false);
+    }
+}
+
+/// One entry of the data at `at`; `leads`: the folder outside the home that it is a link to.
+fn one(what: &str, at: &Path, leads: Option<&PathBuf>, delete_data: bool, s: &mut Steps) {
+    match (leads, delete_data) {
+        // One that leads nowhere, or to a place in the home.
+        (None, _) if files::is_link(at) => {
+            let to = std::fs::read_link(at).unwrap_or_default();
+            let detail = format!("{} → {}", shown(at), shown(&to));
+            match delete_data {
+                true => s.add(Step::Data, what, detail),
+                false => s.stay(what, detail, true),
+            }
+        }
+        (None, true) => s.add(Step::Data, what, format!("{} ({})", shown(at), taken(at))),
+        (None, false) => s.stay(what, format!("{} ({})", shown(at), taken(at)), true),
+        // A link goes as a link.
+        (Some(_), true) => s.add(
+            Step::Data,
+            match what == LINK {
+                true => LINK.to_owned(),
+                false => format!("the link to {what}"),
+            },
+            format!("{}; what it leads to stays", shown(at)),
+        ),
+        (Some(to), false) => s.stay(
+            what,
+            format!("{} ({}, in {})", shown(at), taken(at), shown(to)),
+            true,
+        ),
     }
 }
 
@@ -474,17 +507,36 @@ fn shelf(
     }
 }
 
-/// What is not shown to be doze's: each by its name, and an entry of the home with many of them in it as one.
-fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, &'a [PathBuf])>) {
+/// The backups that this doze cannot read: each may be all that is left of its data.
+fn unread(f: &Found, delete_data: bool, s: &mut Steps) {
+    for (at, why) in &f.files.unread {
+        let what = "a backup doze cannot read";
+        let detail = format!(
+            "{} ({}): it {why}; it may be the only copy of its data",
+            shown(at),
+            taken(at)
+        );
+        if delete_data && f.own {
+            s.add(Step::Data, what, detail);
+        } else {
+            s.stay(what, detail, f.own);
+        }
+    }
+}
+
+/// What else is not shown to be doze's: each by its name, and an entry of the home with many of them in it as one.
+fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, Vec<&'a PathBuf>)>) {
     let entry = |at: &Path| {
         let entry = at.strip_prefix(home).ok().and_then(|rel| rel.iter().next());
         entry.map_or_else(|| at.to_path_buf(), |entry| home.join(entry))
     };
     let (mut few, mut many) = (Vec::new(), Vec::new());
     // Those of one entry are beside each other.
-    for all in f.files.unknown.chunk_by(|a, b| entry(a) == entry(b)) {
+    let unread = |p: &&PathBuf| f.files.unread.iter().any(|(at, _)| at == *p);
+    let all: Vec<&PathBuf> = f.files.unknown.iter().filter(|p| !unread(p)).collect();
+    for all in all.chunk_by(|a, b| entry(a) == entry(b)) {
         match all.first() {
-            Some(first) if all.len() > MOST_FILES => many.push((entry(first), all)),
+            Some(first) if all.len() > MOST_FILES => many.push((entry(first), all.to_vec())),
             _ => few.extend(all),
         }
     }
@@ -495,7 +547,7 @@ fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, &'
 fn unknown_is(at: &Path) -> &'static str {
     match std::fs::symlink_metadata(at) {
         Ok(m) if m.is_dir() => "a folder doze does not know",
-        Ok(m) if m.is_symlink() => "a link doze does not know",
+        Ok(m) if m.is_symlink() => LINK,
         _ => "a file doze does not know",
     }
 }
@@ -583,6 +635,7 @@ const MOST_FILES: usize = 20;
 /// How many links that lead out of the home are said one by one.
 const MOST_LINKS: usize = 5;
 const PROJECTS: &str = "your projects' data";
+const LINK: &str = "a link doze does not know";
 /// Said when the home is a `DOZE_HOME` of its own.
 const OWN: &str = "they go with your own ~/.doze; this is another doze home";
 /// Beside the size of a folder only root may delete.

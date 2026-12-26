@@ -22,6 +22,7 @@ use doze_containers_view::activation::{self as words, Kept};
 use doze_containers_view::install as leaving;
 use doze_containers_view::problem::codes;
 use doze_containers_view::{Line, Problem};
+use doze_order::Order as _;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -559,6 +560,10 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         return Err(stuck);
     }
     let place = place::of(x.io);
+    crate::copies::done(&x.io.home)?;
+    if a.delete_data {
+        no_disk_in(&place.data)?;
+    }
     let (awake, mut kept) = if here.loaded() {
         linux::engine_now(x)
     } else {
@@ -598,10 +603,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         ));
     }
     linux::agreed(x, a, (&awake, &shared), &kept)?;
-    let mut theirs = here.take_off(x)?;
-    if a.delete_data {
-        theirs.extend(delete_data(x, &place.data)?);
-    }
+    let theirs = go(x, &here, a.delete_data.then_some(&*place.data))?;
     let said = removed(x, &kept, a.delete_data, state) + &stays(&theirs);
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))] // WHY: names are a Mac's
     let mut lines = vec![Line::new().good("✓").text(format!("  {said}"))];
@@ -611,6 +613,31 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         lines,
         crate::out::object(fields("removed")),
     ))
+}
+
+/// Takes the engine off, and deletes `data` when it goes too. Given back: what is somebody else's, which stays.
+fn go(x: &Run<'_, '_>, here: &Installed, data: Option<&Path>) -> Result<Vec<PathBuf>, Problem> {
+    // The question may have waited: nothing is copied from here on.
+    let home = &x.io.home;
+    let _held =
+        doze_os::copying::leave(home).map_err(|e| machine(&format!("{}: {e}", home.display())))?;
+    crate::copies::done(home)?;
+    let mut theirs = here.take_off(x)?;
+    if let Some(data) = data {
+        theirs.extend(delete_data(x, data)?);
+    }
+    Ok(theirs)
+}
+
+/// Of a link only the link goes, whatever is mounted where it leads.
+fn no_disk_in(data: &Path) -> Result<(), Problem> {
+    if std::fs::symlink_metadata(data).is_ok_and(|m| m.is_symlink()) {
+        return Ok(());
+    }
+    doze_os::fs::no_disk_in(data).map_err(|e| {
+        machine(&format!("nothing was removed: {}: {e}", data.display()))
+            .fix("unmount it first, or leave --delete-data out")
+    })
 }
 
 /// Names what somebody else put beside the engine's files.
@@ -630,15 +657,12 @@ fn delete_data(x: &Run<'_, '_>, data: &Path) -> Result<Vec<PathBuf>, Problem> {
             at.display()
         ))
     };
-    match std::fs::remove_dir_all(data) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(data, &e)),
-        _ => {}
-    }
+    let theirs = crate::engine_data::delete(data).map_err(|(at, e)| failed(&at, &e))?;
     let logs = x.io.home.join("containers").join("logs");
     let went = doze_os::fs::remove(&logs, &|at| crate::leaving::whose_log(&logs, at));
     match went.left.first() {
         Some((at, e)) => Err(failed(at, e)),
-        None => Ok(went.theirs),
+        None => Ok([theirs, went.theirs].concat()),
     }
 }
 
@@ -682,10 +706,19 @@ impl Installed {
         let at = &self.m.engines;
         let to = std::fs::read_link(at).ok()?;
         let to = at.parent().map_or(to.clone(), |up| up.join(&to));
+        // Somebody may keep more than the engine there.
+        let doze_wrote = |p: &PathBuf| {
+            let of = doze_os::fs::sort(p, &|p| set::whose(&to, p));
+            !of.doze.is_empty()
+        };
+        let all = std::fs::read_dir(&to).into_iter().flatten().flatten();
+        let mut its: Vec<PathBuf> = all.map(|e| e.path()).filter(doze_wrote).collect();
+        its.order();
+        let its: Vec<String> = its.iter().map(|p| p.display().to_string()).collect();
         Some(doze_containers_view::activation::copies_behind_a_link(
             &at.display().to_string(),
             &to.display().to_string(),
-            to.is_dir(),
+            &its,
         ))
     }
 

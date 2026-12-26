@@ -36,6 +36,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     if let Some(stuck) = stuck(&now) {
         return Err(stuck);
     }
+    crate::copies::done(&x.io.home)?;
     // One engine serves everybody in its group.
     let users = users::beside_me(x);
     if a.delete_data && users.any() {
@@ -52,7 +53,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     };
     let (awake, mut kept) = engine_now(x);
     kept.leads = leads(&x.io.host.system_file(DATA));
-    let script = script(x, &now, a.delete_data);
+    let script = crate::copies::guard(&[&x.io.home]) + &script(x, &now, a.delete_data);
     let fields = |did: &str| {
         json!({"package": now.package.as_ref().map(|(pm, v)| json!({"manager": pm.name(), "version": v})),
             "script": now.script.is_some(), "deleteData": a.delete_data, "stops": awake, "did": did,
@@ -70,6 +71,11 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         return Ok(done_lines(lines, crate::out::object(fields("uninstall"))));
     }
     agreed(x, a, (&awake, &shared), &kept)?;
+    // Nothing is copied from here on; a home that is not there is not made for that.
+    let _held =
+        x.io.home
+            .is_dir()
+            .then(|| doze_os::copying::leave(&x.io.home));
     x.io.host.privileged("remove Doze Containers", &script)?;
     let mut said = removed(x, &kept, a.delete_data);
     if default::record_path(&x.io.home).exists() {

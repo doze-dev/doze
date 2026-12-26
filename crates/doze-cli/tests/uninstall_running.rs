@@ -347,7 +347,13 @@ fn what_starts_while_the_password_waits_keeps_its_files() {
     for app in [false, true] {
         let mut w = World::new(
             "late",
-            &[Part::Names, Part::Files, Part::Data, Part::Program],
+            &[
+                Part::Engine,
+                Part::Names,
+                Part::Files,
+                Part::Data,
+                Part::Program,
+            ],
         );
         let (root, home) = (w.sb.root.clone(), w.sb.home());
         let held = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Box<dyn std::any::Any>>::new()));
@@ -367,11 +373,14 @@ fn what_starts_while_the_password_waits_keeps_its_files() {
         let who = if app { "the Doze app" } else { "late-1" };
         let said = format!("is still in use: {who}");
         assert!(ran.stderr.contains(&said), "{}", ran.stderr);
-        assert_eq!(w.left(), [Part::Files, Part::Data, Part::Program]);
+        // The project's containers run in the engine.
+        let kept = [Part::Engine, Part::Files, Part::Data, Part::Program];
+        assert_eq!(w.left(), kept, "{}", ran.stderr);
         let live = w.sb.home().join("projects/late-1/clusters/db/base");
         assert_eq!(live.is_file(), !app);
         held.borrow_mut().clear();
-        w.host.root = None;
+        let root = w.sb.root.clone();
+        w.host.root = Some(Box::new(move |plan| on_the_sandbox(&root, plan)));
         let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
         assert_eq!(ran.code, 0, "{}", ran.stderr);
         assert_eq!(w.left(), []);

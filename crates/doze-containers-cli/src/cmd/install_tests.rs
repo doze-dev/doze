@@ -160,7 +160,7 @@ fn real() -> At {
 fn data_with_something_mounted_under_it_stays() {
     // A folder whose name a shell would run, break at or end a quote with.
     let root = std::env::temp_dir().join(format!(
-        "dz-mounts-{} $(touch ran) 'q'\nx",
+        "dz-mounts-{} $(touch ran) 'q'\n\tx\\",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -186,11 +186,14 @@ fn data_with_something_mounted_under_it_stays() {
     };
     let script = uninstall_script(&present, true, &at).replace("groupdel", "true");
     let real = std::fs::canonicalize(root.join("data")).unwrap();
+    // As the kernel writes a path in the list.
+    let real = real.display().to_string().replace('\\', r"\134");
+    let real = real
+        .replace(' ', r"\040")
+        .replace('\t', r"\011")
+        .replace('\n', r"\012");
     // Under the data, and the data itself on a disk of its own.
-    for mounted in [
-        format!("{}/layers/1", real.display()),
-        real.display().to_string(),
-    ] {
+    for mounted in [format!("{real}/layers/1"), real.clone()] {
         std::fs::write(&at.mounts, format!("overlay {mounted} overlay rw 0 0\n")).unwrap();
         let (ok, said) = sh(&script);
         assert!(!ok && said.contains("something is mounted at"), "{said}");

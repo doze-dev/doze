@@ -128,6 +128,10 @@ jobs:
           CI_CRATES: ${{ needs.plan.outputs.crates }}
           CI_THEMES: ${{ needs.plan.outputs.check_themes }}
           CI_TOOLS: ${{ needs.plan.outputs.check_tools }}
+      # On this runner alone, in a container of its own: `doze uninstall` as root, with systemd, a package and mounted disks.
+      - name: doze uninstall for real, as root (a throwaway container)
+        if: needs.plan.outputs.check_scope == 'all' || contains(format(' {0} ', needs.plan.outputs.crates), ' doze-cli ')
+        run: .github/ci/uninstall-as-root.sh
 
   # doze-os and the module protocol on every Linux and Windows target (docs/port/modules/PLAN.md D10; on macOS,
   # `cargo xtask mac-check`): the only platform code and the only `unsafe` in the workspace, and the protocol that runs

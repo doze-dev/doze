@@ -5,10 +5,12 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::Path;
 
+mod disks;
 mod shown;
 mod watch;
 mod watch_many;
 mod whose;
+pub use disks::{disks_in, no_disk_in, remove_whole};
 pub use shown::{shown, shown_text};
 pub use watch::Watch;
 pub use whose::{Sorted, Whose, remove, sort};
@@ -58,6 +60,17 @@ pub fn lock(path: &Path) -> io::Result<Lock> {
     let f = open_lock_file(path)?;
     f.lock()?;
     Ok(Lock(f))
+}
+
+/// Takes the lock at `path` together with any number of others who take it so, unless somebody has it alone:
+/// `Ok(None)`. It is kept as [`lock`]'s.
+pub fn try_lock_shared(path: &Path) -> io::Result<Option<Lock>> {
+    let f = open_lock_file(path)?;
+    match f.try_lock_shared() {
+        Ok(()) => Ok(Some(Lock(f))),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
 }
 
 /// Takes the lock at `path` if nobody holds it; `Ok(None)` if another process does.

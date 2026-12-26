@@ -142,12 +142,25 @@ pub fn whose_log(logs: &Path, at: &Path) -> doze_os::fs::Whose {
     }
 }
 
+/// The beginning of root's script that keeps the engine while a backup or a restore of one of the doze homes `homes` is not
+/// done (Linux). It leaves `free <lock>…` and `in_use <what>` for what comes after.
+#[must_use]
+pub fn unless_copied(homes: &[&Path]) -> String {
+    #[cfg(unix)]
+    return crate::copies::guard(homes);
+    #[cfg(not(unix))]
+    {
+        let _ = homes;
+        String::new()
+    }
+}
+
 /// Takes the `doze` Docker context away: `folder` is [`Here::context`].
 ///
 /// # Errors
 /// The folder could not be removed.
 pub fn drop_context(folder: &Path) -> std::io::Result<()> {
-    std::fs::remove_dir_all(folder)
+    doze_os::fs::remove_whole(folder)
 }
 
 /// Takes the engine off a Mac: its containers stopped, its launchd job and its copies gone. Its data stays.

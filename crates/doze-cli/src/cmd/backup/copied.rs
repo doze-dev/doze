@@ -2,7 +2,7 @@
 //! is about to replace.
 
 use super::blocks::{Block, Blocks, interrupted};
-use super::{Copied, Held, Line, hold, is_there, say, size, stamp};
+use super::{Copied, Held, Line, begun, hold, is_there, say, size, stamp};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
@@ -53,6 +53,7 @@ pub(crate) fn copy(
     mut blocks: Blocks,
     copy: Copy,
 ) -> Result<Copied, Diagnostic> {
+    let _begun = begun(ctx)?;
     let held = hold(&blocks, false)?;
     let written = same(&mut blocks, mode, false);
     let written = written.and_then(|()| into(ctx, mode, &blocks, &held, &copy));

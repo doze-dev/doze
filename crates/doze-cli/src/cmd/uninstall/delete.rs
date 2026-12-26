@@ -5,6 +5,7 @@ use super::files::{self, Files};
 use super::run::{Run, Stop};
 use super::steps::{Step, Steps};
 use super::{app, found};
+use doze_containers_cli::engine_data;
 use doze_doctor::others;
 use doze_os::fs::shown;
 use std::path::{Path, PathBuf};
@@ -13,38 +14,37 @@ impl Run<'_, '_> {
     /// Doze's folder, but what is still needed, and the data when it was asked for.
     pub(super) fn files(&mut self, steps: &Steps) -> Result<(), Stop> {
         if !steps.has(Step::Files) && !steps.has(Step::Data) {
+            // Nothing else is doze's in there.
+            self.alone = self.alone.take().filter(|_| cfg!(unix));
+            files::remove_made(&self.ctx.home, &[self.ctx.home.join("locks")]);
             return Ok(());
         }
         self.go_on()?;
         let home = self.ctx.home.clone();
-        if self.running {
-            self.fail(
-                Step::Files,
-                format!("{} is still in use", shown(&home)),
-                "it goes once nothing of doze runs",
-            );
+        let found = found::look(self.ctx, self.delete_data);
+        if self.in_use(&found.running()) {
             return Ok(());
         }
-        let found = found::look(self.ctx, self.delete_data);
-        let running = found.running();
         // The app that opens now waits, and goes when it finds its folder gone.
         let app = app::hold(&home);
-        if !running.is_empty() || app.is_err() {
-            let who = if running.is_empty() {
-                "the Doze app".to_owned()
-            } else {
-                running.join(", ")
-            };
-            self.fail(
-                Step::Files,
-                format!("{} is still in use: {who}", shown(&home)),
-                "stop it first: its files stay until then",
-            );
+        if app.is_err() && self.in_use(&["the Doze app".to_owned()]) {
             return Ok(());
         }
         // Windows removes no folder with an open file in it.
         let app = app.ok().flatten().filter(|_| cfg!(unix));
-        let now = found.files_now(&home, &self.agreed);
+        let mut now = found.files_now(&home, &self.agreed);
+        // Ours is held in there until the data is gone.
+        now.made.retain(|at| !at.ends_with("locks"));
+        for (at, disk) in &now.disks {
+            if !self.agreed.disks.iter().any(|(was, _)| was == at) {
+                let why = "a disk is mounted there since you were asked";
+                self.fail(
+                    Step::Data,
+                    format!("{} stays: {why}: {}", shown(at), shown(disk)),
+                    "unmount it",
+                );
+            }
+        }
         let left = files::remove_made(&home, &now.made);
         if left.is_empty() && !now.made.is_empty() {
             self.say("doze's own files are gone");
@@ -54,6 +54,7 @@ impl Run<'_, '_> {
             self.go_on()?;
             self.data(&found, &now, &home);
         }
+        self.alone = self.alone.take().filter(|_| cfg!(unix));
         // What the data was in is empty now, and what is not doze's may have come meanwhile.
         let last = found.files_now(&home, &self.agreed);
         let left = files::remove_made(&home, &last.made);
@@ -65,6 +66,23 @@ impl Run<'_, '_> {
         files::remove_empty(&home);
         drop(app);
         Ok(())
+    }
+
+    /// Whether what goes is used now, by `who` or by what could not be stopped before. It is said, and all that is left stays.
+    pub(super) fn in_use(&mut self, who: &[String]) -> bool {
+        if who.is_empty() && !self.running {
+            return false;
+        }
+        let home = shown(&self.ctx.home);
+        let (why, fix) = if self.running {
+            let fix = "it goes once nothing of doze runs";
+            (format!("{home} is still in use"), fix)
+        } else {
+            let fix = "stop it first: its files stay until then";
+            (format!("{home} is still in use: {}", who.join(", ")), fix)
+        };
+        self.fail(Step::Files, why, fix);
+        true
     }
 
     /// The data that a yes was given for, and none that is new since.
@@ -94,9 +112,12 @@ impl Run<'_, '_> {
         let agreed = [self.agreed.engine.as_slice(), &self.agreed.unknown].concat();
         // Of a folder somebody named as doze's home, what is not doze's is never doze's to delete.
         let unknown = now.unknown.iter().filter(|_| found.own);
-        for at in now.engine.iter().chain(unknown) {
+        // The engine's folder after what somebody else put in it.
+        for at in unknown.chain(&now.engine) {
             any = true;
-            if agreed.contains(at) {
+            if agreed.contains(at) && now.engine.as_ref() == Some(at) {
+                self.not_deleted(engine_data::delete(at).err().into_iter().collect());
+            } else if agreed.contains(at) {
                 self.not_deleted(files::remove([at]));
             } else {
                 self.new_since(at);

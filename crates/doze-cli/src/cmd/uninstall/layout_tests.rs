@@ -2,7 +2,6 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use std::path::PathBuf;
 
 /// A folder of its own, removed when dropped.
 struct Home(PathBuf);
@@ -58,7 +57,8 @@ const INDEX: &str = "schema: 1\nmodule: kafka\nnamespace: doze\n";
 const SHA: &str = "sha256:9780ab30701678e69780ab30701678e69780ab30701678e69780ab30701678e6\n";
 
 /// What doze writes, as it writes it.
-const DOZE: [(&str, &str); 47] = [
+const DOZE: [(&str, &str); 48] = [
+    ("locks/backup.lock", ""),
     (
         "names.json",
         r#"{"_format": {"ip": "", "pid": 0, "format": 2}, "shop.doze": {"ip": "198.19.0.4", "pid": 12, "owner": "doze"}}"#,
@@ -145,7 +145,8 @@ const DOZE: [(&str, &str); 47] = [
 ];
 
 /// A person's own, in the same places and with names like doze's.
-const THEIRS: [&str; 61] = [
+const THEIRS: [&str; 62] = [
+    "locks/backup.lock",
     "letters/l",
     "letter.txt.tmp",
     "routes.json",
@@ -292,6 +293,76 @@ fn hard_links_in_a_download_all_go() {
     let went = remove(&h.0, &h.0.join("downloads"));
     assert!(went.theirs.is_empty(), "{went:?}");
     assert!(!h.0.join("downloads").exists());
+}
+
+/// Of a download with something of a person's in it the hard links go too, but not one that somebody wrote to meanwhile.
+#[cfg(unix)]
+#[test]
+fn a_hard_link_that_is_written_to_meanwhile_stays() {
+    for written in [false, true] {
+        let h = Home::new("meanwhile");
+        let key = "downloads/9780ab30701678e6";
+        h.file(&format!("{key}/a"), "a program");
+        for name in ["b", "z"] {
+            std::fs::hard_link(h.0.join(key).join("a"), h.0.join(key).join(name)).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.file(&format!("{key}/.doze-archive-sha"), SHA);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.file(&format!("{key}/letter.txt"), "mine");
+        let before = before(&h.0, &h.0.join("downloads"));
+        if written {
+            h.file(&format!("{key}/a"), "a program, and what I wrote in it");
+        }
+        std::fs::remove_file(h.0.join(key).join("z")).unwrap();
+        for name in ["a", "b"] {
+            let at = h.0.join(key).join(name);
+            assert_eq!(whose(&h.0, &at), Whose::Theirs, "it changed");
+            assert_eq!(as_before(&before, &at), !written, "{name}");
+        }
+        let went = doze_os::fs::remove(&h.0.join("downloads"), &judge(&h.0, &before));
+        assert_eq!(h.0.join(key).join("a").exists(), written, "{went:?}");
+        assert!(h.0.join(key).join("letter.txt").is_file());
+    }
+}
+
+/// A run that was killed among them is finished by the next, though each that is left has changed since.
+#[cfg(unix)]
+#[test]
+fn a_download_that_was_going_is_finished() {
+    let h = Home::new("going");
+    let key = h.0.join("downloads/9780ab30701678e6");
+    h.file("downloads/9780ab30701678e6/a", "a program");
+    for name in ["b", "z"] {
+        std::fs::hard_link(key.join("a"), key.join(name)).unwrap();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    h.file("downloads/9780ab30701678e6/.doze-archive-sha", SHA);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    renamed(&h.0, &h.0.join("downloads"));
+    // Killed after the first.
+    let going = h.0.join("downloads/.going-9780ab30701678e6");
+    std::fs::remove_file(going.join("z")).unwrap();
+    assert!(sort(&h.0, &h.0.join("downloads")).theirs.is_empty());
+    assert!(remove(&h.0, &h.0.join("downloads")).theirs.is_empty());
+    assert!(!h.0.join("downloads").exists());
+    // Only a name that doze gives says so.
+    h.file("downloads/.going-to-spain/plan.txt", "mine");
+    assert!(!h.is_doze("downloads/.going-to-spain/plan.txt"));
+}
+
+/// Where somebody's backups are is said by a link of theirs alone.
+#[cfg(unix)]
+#[test]
+fn a_link_to_backups_is_not_dozes() {
+    let (h, other) = (Home::new("shelf"), Home::new("shelf-to"));
+    other.file("shop/letter", "mine");
+    std::fs::create_dir_all(h.0.join("backups")).unwrap();
+    std::os::unix::fs::symlink(&other.0, h.0.join("backups/shop")).unwrap();
+    assert!(!h.is_doze("backups/shop"));
+    std::fs::remove_dir_all(h.0.join("backups")).unwrap();
+    std::os::unix::fs::symlink(&other.0, h.0.join("backups")).unwrap();
+    assert!(!h.is_doze("backups"));
 }
 
 /// A link in the home goes as a link: what it leads to is not looked through.

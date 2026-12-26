@@ -1,6 +1,7 @@
 //! The steps, done. One that fails does not stop the others: it is kept for the end. Nothing a second run would need goes
 //! while something is left: the records of what was not undone, and the program itself.
 
+use super::daemons::Unplaced;
 use super::delete;
 use super::files::{self, Files};
 use super::found::{self, Found, Stack};
@@ -16,7 +17,8 @@ use crate::machine;
 use crate::output::{Done, Mode, Outcome};
 use crate::view::View;
 use doze_containers_cli::leaving as engine;
-use doze_os::fs::shown;
+use doze_os::copying;
+use doze_os::fs::{Lock, shown};
 use doze_os::interrupt::Interrupt;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -37,6 +39,8 @@ pub(super) struct Run<'r, 'c> {
     pub(super) agreed: Files,
     interrupt: Interrupt,
     pub(super) failed: Vec<Failed>,
+    /// No backup and no restore begins while it is held.
+    pub(super) alone: Option<Lock>,
     /// Something of doze's still runs: what it uses stays.
     pub(super) running: bool,
     /// What is not doze's in the home and was not there when the yes was given: it stays, and is said.
@@ -50,6 +54,15 @@ pub(crate) fn run(
     mut steps: Steps,
     delete_data: bool,
 ) -> Outcome {
+    // A home with nothing of doze's in it is not written to.
+    let alone = match agreed == Files::default() {
+        true => None,
+        false => Some(copying::leave(&ctx.home).ok().flatten().ok_or_else(|| {
+            let who = "a backup, a restore or another uninstall is under way".to_owned();
+            let fix = "wait until it is done".to_owned();
+            words::unplaced(&Unplaced { who, fix })
+        })?),
+    };
     let interrupt = ctx.host.watch_interrupt();
     let mut r = Run {
         ctx,
@@ -57,6 +70,7 @@ pub(crate) fn run(
         delete_data,
         agreed,
         interrupt,
+        alone,
         failed: Vec::new(),
         running: false,
         came: Vec::new(),
@@ -86,7 +100,14 @@ impl Run<'_, '_> {
     fn all(&mut self, found: Found, steps: &Steps) -> Result<(), Stop> {
         self.quit(steps)?;
         self.projects(&found)?;
-        let found = self.rooted(found, steps)?;
+        // What began while the password was waited for uses the engine too: nothing more goes.
+        let found = match self.rooted(found, steps)? {
+            Some(now) => now,
+            None => found::look(self.ctx, self.delete_data),
+        };
+        if self.in_use(&found.running()) {
+            return Ok(());
+        }
         self.engine(&found, steps)?;
         self.context(&found)?;
         self.login(&found)?;
@@ -174,9 +195,9 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    /// What needs the password, then the machine looked at again: what is still there did not go.
-    fn rooted(&mut self, found: Found, steps: &Steps) -> Result<Found, Stop> {
-        let plan = match root::plan(&found, self.failed.is_empty()) {
+    /// What needs the password, then the machine looked at again: what is still there did not go. `None`: nothing did.
+    fn rooted(&mut self, found: Found, steps: &Steps) -> Result<Option<Found>, Stop> {
+        let plan = match root::plan(self.ctx, &found, self.failed.is_empty(), !self.running) {
             Ok(plan) => plan,
             Err(e) => {
                 self.fail(Step::Names, e.to_string(), "doze dns-setup --uninstall");
@@ -188,7 +209,7 @@ impl Run<'_, '_> {
             self.fail(Step::Engine, stuck.message.clone(), fix);
         }
         let Some(plan) = plan else {
-            return Ok(found);
+            return Ok(None);
         };
         self.go_on()?;
         let why = match root::run(self.ctx, &plan) {
@@ -214,7 +235,7 @@ impl Run<'_, '_> {
             };
             self.fail(Step::Data, why, "");
         }
-        Ok(now)
+        Ok(Some(now))
     }
 
     /// Says of each of root's steps whether it went, by what is `still` here; `why` is what root's script said.

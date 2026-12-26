@@ -235,20 +235,27 @@ pub fn all(home: &Path) -> Vec<(PathBuf, Result<Note, String>)> {
     out
 }
 
+/// Whether `path` has a name that a note is given: when, and by which process.
+#[must_use]
+pub fn is_name(path: &Path) -> bool {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+}
+
 /// Whether `path`, called `name` in the folder of the notes, is of a restore that is over: a note that is placed, or what one
 /// that was struck out left beside it.
 #[must_use]
 pub fn is_over(path: &Path, name: &str) -> bool {
     let (stem, kind) = name.rsplit_once('.').unwrap_or((name, ""));
-    let its = !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit() || b == b'-');
     let beside = || !path.with_extension("json").exists() && holder::of(path).is_none();
-    its && match kind {
-        "json" => read(Path::new(""), path).is_ok_and(|n| n.placed),
-        "lock" | "new" => {
-            beside() || is_over(&path.with_extension("json"), &format!("{stem}.json"))
+    is_name(path)
+        && match kind {
+            "json" => read(Path::new(""), path).is_ok_and(|n| n.placed),
+            "lock" | "new" => {
+                beside() || is_over(&path.with_extension("json"), &format!("{stem}.json"))
+            }
+            _ => false,
         }
-        _ => false,
-    }
 }
 
 /// Those that read.

@@ -1,7 +1,7 @@
 //! `doze uninstall` for real, as root, on a whole Linux machine: the names are set up by `doze dns-setup` with systemd's
-//! own units, and everything goes. It alters the machine it runs on, so it runs only when asked, in a throwaway Linux
-//! container with systemd as its first process (`docker run --privileged --tmpfs /run … /usr/lib/systemd/systemd`; packages
-//! sudo, ca-certificates, systemd-resolved, dbus), as root:
+//! own units, and everything goes. It alters the machine it runs on, so it runs only when asked, as root in a throwaway Linux
+//! container with systemd as its first process. `.github/ci/uninstall-as-root.sh` makes one, runs it there and removes it; CI
+//! does so on its Linux runner.
 //!
 //! `DOZE_UNINSTALL_AS_ROOT_UID=<uid> uninstall_as_root --nocapture`
 //!

@@ -26,9 +26,14 @@ With `--delete-data` they are a line of their own, for a backup may be the only 
 2 backups   2 of shop: ~/.doze/backups/shop (1.2 GB); a backup may be the only copy of its data
 ```
 
-Copy the ones you want to keep to another folder first. Where `~/.doze/backups` is a link, the link goes and the backups stay.
+Copy the ones you want to keep to another folder first. Where `~/.doze/backups`, or a project's folder in it, is a link, only
+`--delete-data` takes the link. The backups it leads to stay, and the list says where they are.
 
-**A backup or a restore that is not done stops the uninstall**, before anything is changed. While one runs, wait for it. A
+A backup that this doze cannot read, for a newer doze made it or it is damaged, is listed by its name with the reason. It may
+be the only copy of its data all the same.
+
+**A backup or a restore that is not done stops the uninstall**, before anything is changed. While one runs, wait for it,
+wherever its file goes (`doze backup --to`). One that you start while doze is being taken away is refused. A
 restore that was stopped halfway has your old data in one file, and only doze can put it back: run `doze restore --undo` in
 the project's folder, as the message says, or `doze reset` if you want none of it.
 
@@ -40,8 +45,13 @@ ones that are not running, so look for `data_dir` in your `doze.hcl` files.
 beside doze's in `ca`. Doze looks at each file just before it deletes it, and goes by what is in the file and not only by its
 name. A bug report that you added to is yours as well. What stays is named, before and after. In your own `~/.doze` these files count as data, so `--delete-data` takes them too.
 
+**A disk mounted in `~/.doze` is never emptied**, wherever in it and whatever you ask for. The project, backups or folder that
+has the disk in it stays whole, and the list says so before you answer. Unmount the disk and run it again if you want the
+rest of that folder gone.
+
 **What runs keeps its files.** If the app or a project starts while the question or the password waits, doze stops, names it
-and leaves its files. A project that doze cannot take down is named too, and nothing is changed until you have.
+and leaves its files, and the container engine with its volumes. The names may be off by then, for the password was for them
+too: `doze dns-setup` puts them back. A project that doze cannot take down is named too, and nothing is changed until you have.
 
 **One password** at most is asked for, for the parts that need an administrator. Run it without `sudo`: with `sudo` in front
 it still works as you, and `sudo` may ask a second time. On a Mac, macOS may also ask in its own
@@ -64,6 +74,10 @@ that puts back what was there.
 `doze containers uninstall` (and `dzc uninstall`) takes the engine itself away, for everybody. It names the other people
 first and asks; `-y` alone is not enough then, it takes `-y --force`. Their images and volumes it never deletes: with others on
 the computer, or when that cannot be told, `--delete-data` is refused. With `--force` nothing is asked, and it still names them.
+It waits for a backup or a restore too, and removes nothing beside one.
+
+On a Mac `doze containers uninstall --delete-data` deletes what the engine wrote in its data folder and nothing else: a file of
+yours in there stays and is named. With a disk mounted in the folder it removes nothing until you have unmounted it.
 
 A disk mounted at `/var/lib/doze-containers`, or under it, is never emptied: with `--delete-data` doze looks for one first, and
 removes nothing until you have unmounted it. Where that folder is a link, the link goes, and you are told where the data is.
@@ -71,7 +85,7 @@ removes nothing until you have unmounted it. Where that folder is a link, the li
 **In a script**, `doze uninstall --yes` asks nothing; without a terminal and without `--yes` it changes nothing.
 
 **If `~/.doze/containers/engine` is a link**, the engine stays, because doze deletes nothing through a link. You are given the
-command that moves the engine's files back in its place; after that `doze uninstall` takes them.
+command that moves the engine's files, and nothing else that is there, back in its place; after that `doze uninstall` takes them.
 
 If something cannot be removed, the rest is done all the same, and the end says what is left and what to do (exit code
 10). The doze program stays then: run `doze uninstall` again and it finishes. With nothing left it says so.

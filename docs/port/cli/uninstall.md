@@ -18,14 +18,23 @@ question and never the second: data goes for `--delete-data`, or for the word `d
   unpacked download by the checksum noted when it was complete (what came later is not of it), a module build by its marks and its
   program's name, a lock by being empty. A name alone counts only where doze alone gives it. What is not shown to be doze's stays
   and is named. In the person's own `~/.doze` it goes with the data, when that is asked for; in another `DOZE_HOME` never.
-- A download's files are all judged before the first goes: removing one changes the date of the others it is a hard link of. One
-  that was doze's then goes as long as its text is as it was.
+- A download's files are all judged before the first goes: removing one changes the date of the others it is a hard link of. A
+  download that is all doze's is renamed `.going-<key>` first, so that a run which is killed among them is finished by the next.
+  In one with something of a person's in it, a file that was doze's then goes as long as its text is as it was; a run killed
+  there leaves the rest, named as files doze does not know.
 - A bug report is doze's while its date is the one in its name, which `doze bug` gives it. People are asked to add to it.
 - **A backup is the person's data**, told by its manifest (`backups.rs`), in every home. Each is listed by project, goes only for
-  `--delete-data`, and only when it was there at the yes. One that does not read is a file doze does not know. A
-  `.tar.part` that nobody writes any more is doze's.
+  `--delete-data`, and only when it was there at the yes. One that
+  begins as a backup and does not read is named as such, with why. A link at `backups` or `backups/<stack>` is somebody's own,
+  for it is the only word of where they are. A `.tar.part` that nobody writes any more is doze's.
 - A home that is not the person's `~/.doze` is touched only when something in it shows that doze made it (`ours.rs`): a project's
   record, the registry of names, the engine's record, a doze certificate or a backup.
+- **Nothing is deleted whole but by `doze_os::fs::remove_whole`**, and it refuses a folder with a disk in it. What is mounted is
+  the system's list of mounts (`disks.rs`), not a device's number: a bind mount on Linux has the number of the folder around it.
+  The walk that goes file by file stops at a disk too. `Files::keep_disks` takes what has a disk in it, or is on one, out of
+  every list of what may go, so it is said before the question; one that is mounted after the yes is a failure and is named. A
+  disk that is mounted while one folder is being deleted can still lose files: nothing on either system prevents that.
+- Of the engine's data folder only what the engine writes goes (`engine_data.rs`), for `DOZE_CONTAINERS_DATA` may name any.
 - The engine's data on Linux is deleted by doze's own script, never by a package's purge. It looks for a mount at or under the
   folder first, before anything is removed, and once more before it deletes.
 - **A look that fails is not an empty answer.** What decides that something is deleted has three answers: yes, no and cannot be
@@ -54,10 +63,17 @@ not read from the script: the machine is looked at again. The link is its last p
 found by its daemon: a process of this user's (`Host::processes`), its file read in its own environment, and proven by the lock
 in the folder that file names. One that holds a name in the registry counts too. If one cannot be told, uninstall refuses,
 names it with its pid, and says the two ways out: the doze.hcl as it was and `doze down`, or `kill`. A project of another home
-is said to be of it. The look is made again after the yes, and just before the files go: whatever started meanwhile stops it, "still in
-use". Of the data only what was there at the yes goes, each project while its daemon's lock is held.
+is said to be of it. The look is made again after the yes, once root is done and before the engine of a Mac goes, and just before the files go:
+whatever started meanwhile stops it there, "still in use". On Linux the engine goes in root's script, so the script looks for
+itself right before that part (`root.rs`, `unless_used`): the locks of the homes' projects, the app and the backups, by
+`flock`, and a daemon of this person's by its arguments. Without `flock` the engine stays. Of the data only what was there at the yes goes, each project while its daemon's lock is held.
 
-**A backup or a restore that is not done** refuses the uninstall in the same way (`not_done`): a note in `restores/` that is not
+**A backup or a restore holds `locks/backup.lock`** of the home from before it stops anything, wherever its file goes, together
+with the others; an uninstall holds `locks/uninstall.lock` from the yes to the end. Each takes its own first and then looks for
+the other (`doze_os::copying`), so of two that begin at once one gives way. The system lets go of a killed one's. A doze from
+before these locks is seen by what it leaves on the shelf.
+
+**One that is not done** refuses the uninstall in the same way as what runs (`not_done`): a note in `restores/` that is not
 placed or does not read, a held `restoring.lock`, a `.tar.part` that is being written. Uninstall does not finish a restore
 itself: that takes the engine and the project's own file, and may fail, while stopping loses nothing. For the person's own
 `~/.doze` the other homes are asked too, as the program and the engine go. The note of a restore that is over stays and
@@ -93,5 +109,7 @@ delete itself: the names and the home go, and the rest is said.
 dns-setup --uninstall` now takes the `/usr/local/bin/doze` link away too.
 
 **Proof.** `tests/uninstall.rs` holds what is found times what is asked, a second run, a stop after every step and each
-failure, in a sandbox; `tests/uninstall_keeps.rs` what stays and is said (`layout_tests.rs` file by file); `tests/uninstall_users.rs` who else uses the engine, and looks that fail; `tests/uninstall_backups.rs` backups, restores and changed files, in both homes; `tests/uninstall_running.rs` what runs, with real
-daemons. Every root script is run with paths a shell would act on (`hostile_tests.rs` in doze-names, and beside each). `tests/uninstall_as_root.rs` does it for real as root in a throwaway Linux container with systemd.
+failure, in a sandbox; `tests/uninstall_keeps.rs` what stays and is said (`layout_tests.rs` file by file); `tests/uninstall_users.rs` who else uses the engine, and looks that fail; `tests/uninstall_backups.rs` backups, restores and changed files, in both homes; `tests/uninstall_disks.rs` a disk of
+the test's own in each place; `tests/uninstall_running.rs` what runs, with real
+daemons. Every root script is run with paths a shell would act on (`hostile_tests.rs` in doze-names, and beside each). `tests/uninstall_as_root.rs` does it for real as root in a throwaway Linux container
+with systemd, which `.github/ci/uninstall-as-root.sh` makes and CI's `check` runs.

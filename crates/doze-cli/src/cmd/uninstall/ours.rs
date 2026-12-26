@@ -19,6 +19,9 @@ pub(crate) fn doubt(home: &Path, shown: bool) -> Option<String> {
     {
         return Some(format!("it cannot be looked into: {e}"));
     }
+    if let Err(e) = doze_os::fs::disks_in(home) {
+        return Some(format!("which disks are mounted in it cannot be told: {e}"));
+    }
     if !shown && !names_in(home).is_empty() && !marked(home) {
         return Some("nothing in it shows that doze made it".to_owned());
     }

@@ -146,7 +146,7 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
     } else {
         Default::default()
     };
-    let (stacks, unplaced) = running(ctx, (own, doubt.is_none() && !mixed), &homes);
+    let (stacks, unplaced) = running(ctx, (own, doubt.is_none(), mixed), &homes);
     Found {
         app_open: app::open(&ctx.home),
         stacks,
@@ -182,14 +182,15 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
     }
 }
 
-/// The stacks that run, and what is under way and stops an uninstall. `of_doze`: the home is shown to be doze's.
+/// The stacks that run, and what is under way and stops an uninstall. `of_doze`: the home is shown to be doze's, or
+/// is `mixed`: then doze was told to use it all the same, and its data is in it.
 fn running(
     ctx: &Ctx<'_>,
-    (own, of_doze): (bool, bool),
+    (own, of_doze, mixed): (bool, bool, bool),
     homes: &[PathBuf],
 ) -> (Vec<Stack>, Vec<Unplaced>) {
     let mut stacks = stacks(&ctx.home);
-    let (more, mut unplaced) = daemons::look(ctx, own, homes, (&stacks, of_doze));
+    let (more, mut unplaced) = daemons::look(ctx, own, homes, (&stacks, of_doze && !mixed));
     stacks.extend(more);
     stacks.order_by(|a, b| (a.shared, &a.name).cmp(&(b.shared, &b.name)));
     let this = [&ctx.home].into_iter().filter(|_| of_doze);

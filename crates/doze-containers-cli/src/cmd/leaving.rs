@@ -143,5 +143,6 @@ pub(crate) fn take_off(x: &Run<'_, '_>) -> Result<(), Problem> {
     if here.nothing() {
         return Ok(());
     }
+    crate::copies::done(&x.io.home)?;
     here.take_off(x).map(|_| ())
 }

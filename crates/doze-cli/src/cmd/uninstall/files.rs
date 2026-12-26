@@ -4,7 +4,9 @@
 
 use super::backups::{self, Backup};
 use super::{layout, ours};
+use doze_containers_cli::engine_data;
 use doze_order::Order;
+use doze_os::fs::{disks_in, no_disk_in, remove_whole};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -54,6 +56,10 @@ pub(crate) struct Files {
     pub(crate) unknown: Vec<PathBuf>,
     /// The backups, by project.
     pub(crate) backups: Vec<Backup>,
+    /// The backups among what is unknown, and why each does not read.
+    pub(crate) unread: Vec<(PathBuf, String)>,
+    /// What has a disk mounted in it, or is on one, and where that is: all of it stays, whatever was asked for.
+    pub(crate) disks: Vec<(PathBuf, PathBuf)>,
     /// Goes with the projects' data.
     pub(crate) with_projects: Vec<PathBuf>,
     /// What is in the projects' folder, one by one: only these go when a yes was given for them.
@@ -94,6 +100,9 @@ impl Files {
     /// Sorts what is in `home`; what `keep` says is needed is left out of it.
     pub(crate) fn look(home: &Path, keep: Keep) -> Files {
         let mut f = Files::default();
+        // The home may be a disk of its own. What cannot be told may be on one.
+        let mut disks = disks_in(home).unwrap_or_else(|_| names_in(home));
+        disks.retain(|d| d != home);
         for at in names_in(home) {
             let name = at.file_name().unwrap_or_default().to_string_lossy();
             let name = name.as_ref();
@@ -102,6 +111,7 @@ impl Files {
                 continue;
             }
             match name {
+                _ if disks.contains(&at) => f.disks.push((at.clone(), at)),
                 ENGINE if keep.engine => {}
                 ENGINE => f.engine_folder(home, &at),
                 PROJECTS if has_files(&at) => f.projects_folder(home, &at),
@@ -116,13 +126,44 @@ impl Files {
                 }
             }
         }
-        if f.projects.is_none() {
+        let of_projects = home.join(PROJECTS);
+        f.keep_disks(&disks);
+        if f.disks.iter().any(|(at, _)| at.starts_with(&of_projects)) {
+            // It is of the ones that stay too.
+            f.with_projects.clear();
+        } else if f.projects.is_none() {
             f.made.append(&mut f.with_projects);
         }
         // The registry of names is a mark that this is a doze home (`ours.rs`): it goes last, so that a run which was
         // stopped here is finished by the next.
         f.made.order_by_key(|p| p.ends_with(ours::REGISTRY));
         f
+    }
+
+    /// Takes out of what may be deleted whole all that has one of `disks` in it, or is on one. What is doze's own goes file
+    /// by file, and never on a disk.
+    fn keep_disks(&mut self, disks: &[PathBuf]) {
+        let kept = &mut self.disks;
+        let mut may_go = |at: &PathBuf| {
+            let on = |d: &&PathBuf| d.starts_with(at) || at.starts_with(d);
+            let Some(disk) = disks.iter().find(on) else {
+                return true;
+            };
+            let whole = if at.starts_with(disk) { disk } else { at };
+            kept.push((whole.clone(), disk.clone()));
+            false
+        };
+        self.unknown.retain(&mut may_go);
+        self.unread.retain(|(at, _)| may_go(at));
+        self.backups.retain(|b| may_go(&b.at));
+        self.engine = self.engine.take().filter(&mut may_go);
+        let had = !self.each_project.is_empty();
+        self.each_project.retain(&mut may_go);
+        if had && self.each_project.is_empty() {
+            self.projects = None;
+        }
+        self.disks.order();
+        self.disks.dedup();
     }
 
     /// Whether something at `at` is doze's; what is not is put down as such.
@@ -140,16 +181,21 @@ impl Files {
                 self.made.push(at.to_path_buf());
             }
         } else {
-            // Of a folder that is a link nothing is looked through here.
+            // Of a folder that is a link nothing is looked through here, and the backups stand for it.
             let mut of = layout::sort(home, at);
             of.theirs
-                .retain(|p| !self.backups.iter().any(|b| b.at == *p));
+                .retain(|p| p != at && !self.backups.iter().any(|b| b.at == *p));
             of.theirs.order();
             self.unknown.append(&mut of.theirs);
             // What a doze that was killed left half written is no backup.
             let half = |p: &PathBuf| p.extension().is_some_and(|x| x == "part");
             self.made.extend(of.doze.into_iter().filter(half));
         }
+        let its = |p: &&PathBuf| backups::is_file_of_one(home, p);
+        let unread = self.unknown.iter().filter(its);
+        self.unread = unread
+            .filter_map(|p| Some((p.clone(), doze_backup::shelf::unread(p)?)))
+            .collect();
     }
 
     fn projects_folder(&mut self, home: &Path, at: &Path) {
@@ -182,7 +228,9 @@ impl Files {
         let data = at.join(ENGINE_DATA);
         for inner in names_in(at) {
             if inner == data && has_files(&data) {
-                if is_link(&data) || layout::is_engine_data(&data) {
+                if is_link(&data) || engine_data::is_it(&data) {
+                    // What somebody else put in it goes, or stays, by its own name.
+                    self.unknown.extend(engine_data::not_its(&data));
                     self.engine = Some(inner);
                 } else {
                     self.unknown.push(inner);
@@ -202,6 +250,7 @@ impl Files {
             && self.engine.is_none()
             && self.unknown.is_empty()
             && self.backups.is_empty()
+            && self.disks.is_empty()
     }
 
     /// Where data is that the home only leads to: each link among the data, or just inside it, and the folder outside the
@@ -252,25 +301,18 @@ pub(crate) fn remove_made(home: &Path, made: &[PathBuf]) -> Vec<(PathBuf, io::Er
         .collect()
 }
 
-/// Removes each of `paths` whole, a link as a link; the ones that could not be, and why. A path that is gone is gone.
+/// Removes each of `paths` whole, a link as a link; the ones that could not be, and why: a disk may be mounted in one. A path
+/// that is gone is gone.
 pub(crate) fn remove<'a>(
     paths: impl IntoIterator<Item = &'a PathBuf>,
 ) -> Vec<(PathBuf, io::Error)> {
     paths
         .into_iter()
-        .filter_map(|p| match remove_one(p) {
+        .filter_map(|p| match remove_whole(p) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Some((p.clone(), e)),
             _ => None,
         })
         .collect()
-}
-
-fn remove_one(p: &Path) -> io::Result<()> {
-    if std::fs::symlink_metadata(p)?.is_dir() {
-        std::fs::remove_dir_all(p)
-    } else {
-        std::fs::remove_file(p)
-    }
 }
 
 /// What came of removing the projects' folders.
@@ -305,7 +347,8 @@ pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf]) -> Removed {
         if is_finders(&p) {
             r.left.extend(remove([&p]));
         } else if !agreed.contains(&p) {
-            if layout::is_project(&p) {
+            // One with a disk in it is said by itself.
+            if layout::is_project(&p) && no_disk_in(&p).is_ok() {
                 r.new.push(p);
             }
         } else if is_link(&p) || !p.is_dir() {
@@ -325,7 +368,9 @@ pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf]) -> Removed {
 /// One project's folder: out of its place first, with its lock held, so that a daemon which starts now begins with nothing
 /// and never has files taken from under it.
 fn remove_project(projects: &Path, dir: PathBuf, r: &mut Removed) {
-    if let Err(e) = std::fs::create_dir_all(dir.join("run")) {
+    // A disk goes with its folder when that is renamed.
+    let ready = no_disk_in(&dir).and_then(|()| std::fs::create_dir_all(dir.join("run")));
+    if let Err(e) = ready {
         r.left.push((dir, e));
         return;
     }

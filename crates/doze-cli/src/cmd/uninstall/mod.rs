@@ -32,7 +32,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Uninstall) -> Outcome {
     let found = found::look(ctx, a.delete_data);
     let steps = steps::steps(&found, &ctx.home, a.delete_data);
     if a.dry_run {
-        let script = root::plan(&found, true).map_err(|e| crate::machine::failed(&e))?;
+        let script = root::plan(ctx, &found, true, true).map_err(|e| crate::machine::failed(&e))?;
         let report = Report::dry(steps, script.map(|p| p.script), ctx.person(), a.delete_data);
         return Ok(Done::ok(View::Uninstalled(Box::new(report))));
     }

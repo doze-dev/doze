@@ -20,6 +20,9 @@ pub mod args;
 mod client;
 #[cfg(unix)]
 mod cmd;
+#[cfg(unix)]
+mod copies;
+pub mod engine_data;
 pub mod leaving;
 mod out;
 mod paint;
