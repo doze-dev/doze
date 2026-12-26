@@ -1,7 +1,7 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
-use super::first_start::{FirstStart, VOLUME_LABEL};
+use super::first_start::{FirstStart, Ran, VOLUME_LABEL};
 use super::request::{Private, SPEC_LABEL, Want};
 use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
@@ -341,6 +341,22 @@ pub fn volume_id(socket: &Path, name: &str) -> Option<String> {
     let all = all_volumes(&mut connect(socket).ok()?).ok()?;
     let volume = all.into_iter().find(|v| v.name == name)?;
     volume.labels.get(VOLUME_LABEL).cloned()
+}
+
+/// What the container of `want`, which is ready, runs, and on which volumes.
+pub(super) fn ran(socket: &Path, want: &Want) -> Result<Ran, String> {
+    let mut c = connect(socket)?;
+    let is = inspect(&mut c, &want.container)?.ok_or("it is there no more")?;
+    let its = |v: &VolumeView| want.volumes.contains(&v.name);
+    let id = |v: VolumeView| {
+        let id = v.labels.get(VOLUME_LABEL).cloned().unwrap_or_default();
+        (v.name, id)
+    };
+    Ok(Ran {
+        image: want.image.clone(),
+        digest: is.image_digest.to_string(),
+        volumes: all_volumes(&mut c)?.into_iter().filter(its).map(id).keyed(),
+    })
 }
 
 /// Container `name`'s id, and which data it holds: the word on each volume it mounts, and the name of each that nobody
