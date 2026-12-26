@@ -118,6 +118,7 @@ pub enum Cmd {
     /// A service's connect line (pipe it to your clipboard)
     ///
     /// The address is the running daemon's: when doze is stopped this starts it, and wakes no service.
+    /// A port that a container has beside its main one goes by both names: `doze url rabbitmq.web`.
     #[command(visible_alias = "copy")]
     Url(Service),
     /// Open a service's own client, signed in: the one on this machine, or the one inside its container

@@ -44,7 +44,7 @@ pub struct Private {
     pub beside: BTreeMap<String, u16>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl Private {
     /// One with a main port alone.
     pub(super) fn at(main: u16) -> Private {
