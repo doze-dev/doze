@@ -2,9 +2,10 @@
 //! (`settings::Staged`), so a shot shows the real page in each state without touching this Mac: parts not in place
 //! with Repair, what stacks left behind with the danger ask, an update out, none, or GitHub unreachable.
 
+use doze_daemon::state_folder::Runs;
 use doze_desk::library::{Check, Doctor};
 use doze_desk::settings::Update;
-use doze_desk::settings::leftovers::{Machine, Proc, StateDir};
+use doze_desk::settings::leftovers::{Machine, StateDir};
 use gpui::{Context, Window};
 
 use crate::settings::Staged;
@@ -20,7 +21,7 @@ pub(crate) fn start(
     let staged = match act {
         "repair" | "repairing" => unset(true),
         "repair-terminal" => unset(false),
-        "left" | "danger" | "left-many" => Staged {
+        "left" | "danger" | "left-stop" | "left-many" => Staged {
             machine: Some(machine(act == "left-many")),
             admin: true,
             ..Staged::default()
@@ -68,15 +69,18 @@ pub(crate) fn start(
         if act == "stale-cert-details" {
             s.details = vec!["https".into(), "earlier certificate".into()];
         }
-        if matches!(act, "left" | "danger" | "left-many" | "left-none") {
+        if matches!(
+            act,
+            "left" | "danger" | "left-stop" | "left-many" | "left-none"
+        ) {
             s.scroll
                 .set_offset(gpui::point(gpui::px(0.), gpui::px(-10_000.)));
         }
-        if act == "danger" {
+        if matches!(act, "danger" | "left-stop") {
             s.asking = s
                 .left
                 .as_ref()
-                .and_then(|l| l.iter().find(|x| x.danger))
+                .and_then(|l| l.iter().find(|x| x.danger == (act == "danger")))
                 .map(|x| x.id.clone())
                 .unwrap_or_default();
         }
@@ -317,26 +321,15 @@ fn names_off() -> Staged {
     }
 }
 
-/// A machine where only two daemons run that no stack has: doze's own for shared containers, and one of another home.
-/// Neither is left behind.
+/// A machine where only the folder of doze's own daemon for shared containers is there. It is not left behind.
 fn nobodys() -> Machine {
-    let daemon = |pid: u32, config: &str| Proc {
-        pid,
-        mark: "1762884120.5".into(),
-        since: "Dec 26 22:41".into(),
-        daemon: config.into(),
-        ..Proc::default()
+    let shared = StateDir {
+        dir: "/Users/you/.doze/projects/shared-1a2b3c4d".into(),
+        shares: true,
+        ..StateDir::default()
     };
     Machine {
-        procs: vec![
-            Proc {
-                ours: true,
-                shares: true,
-                ..daemon(4182, "/Users/you/.doze/shared/doze.hcl")
-            },
-            daemon(4190, "/private/tmp/try/stack/doze.hcl"),
-        ],
-        dirs: Vec::new(),
+        dirs: vec![shared],
         routes: Vec::new(),
         ..machine(false)
     }
@@ -345,27 +338,30 @@ fn nobodys() -> Machine {
 /// What a made-up machine left behind: daemons for deleted folders (ten of them when `many`), a state folder, a stale route.
 fn machine(many: bool) -> Machine {
     let home = std::path::PathBuf::from("/Users/you/.doze");
-    let daemon = |pid: u32, folder: &str| Proc {
-        pid,
-        mark: "1762884120.5".into(),
-        since: "Nov 11 18:02".into(),
-        daemon: format!("/Users/you/code/{folder}/doze.hcl"),
-        ours: true,
-        ..Proc::default()
+    let of = |folder: &str| StateDir {
+        dir: home.join(format!("projects/{folder}-1a2b3c4d")),
+        project: Some(format!("/Users/you/code/{folder}").into()),
+        gone: true,
+        ..StateDir::default()
     };
-    let mut procs = vec![daemon(4182, "old-shop")];
+    let daemon = |pid: u32, folder: &str| StateDir {
+        runs: Runs::Daemon {
+            pid,
+            mark: "1762884120.5".into(),
+        },
+        up: "up 3d".into(),
+        services: vec!["api".into(), "db".into(), "web".into()],
+        ..of(folder)
+    };
+    let mut dirs = vec![daemon(4182, "old-shop")];
     let more = if many { 9 } else { 1 };
-    procs.extend((0..more).map(|i| daemon(4190 + i, &format!("old-blog-{i}"))));
+    dirs.extend((0..more).map(|i| daemon(4190 + i, &format!("old-blog-{i}"))));
+    dirs.push(StateDir {
+        size: "412 MB".into(),
+        ..of("old-notes")
+    });
     Machine {
-        known: Vec::new(),
-        procs,
-        dirs: vec![StateDir {
-            dir: home.join("projects/old-shop-1a2b3c"),
-            listed: false,
-            running: false,
-            size: "412 MB".into(),
-            ..StateDir::default()
-        }],
+        dirs,
         routes: vec!["old-shop.test".into()],
         admin: true,
         user_home: Some("/Users/you".into()),

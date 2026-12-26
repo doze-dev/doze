@@ -60,7 +60,7 @@ pub fn machine_items(
                 "{leftovers} thing{} left behind",
                 words::plural(leftovers as u64)
             ),
-            detail: "processes and routes from stacks that went out of step with doze".into(),
+            detail: "daemons and routes from stacks that went out of step with doze".into(),
             fixes: vec![Fix::new("Clean up", FixKind::Clean).primary()],
             show: machine(),
             ..Item::default()

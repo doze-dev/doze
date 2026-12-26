@@ -2,7 +2,7 @@
 //! and Settings › Machine (the list, each with its way to clear it). Things are left behind when a stack goes down,
 //! so it looks again when the running stacks change (and once more shortly after, past whatever was still exiting),
 //! every few seconds only while the list is on screen, and otherwise seldom. The look is `doze_desk::settings::leftovers::{gather, find}`, run off the UI thread, and only reads:
-//! `ps`, the home's folders, the routes record. Nothing here stops or deletes anything; clearing is Settings', one click
+//! the home's folders, the routes record. Nothing here stops or deletes anything; clearing is Settings', one click
 //! at a time.
 //!
 //! What starts or stops is out of step for a moment, so nothing is said to be left behind before two looks in a row found
@@ -41,6 +41,13 @@ pub(crate) struct Look {
     found: Vec<Leftover>,
 }
 
+impl Look {
+    /// What there is to say; `None` while this look alone found something, which only the next one makes sure of.
+    fn said(&self) -> Option<Vec<Leftover>> {
+        (!self.found.is_empty() || self.raw.is_empty()).then(|| self.found.clone())
+    }
+}
+
 /// Which stacks run, as one number.
 fn running(stacks: &[StackView]) -> u64 {
     let mut h = DefaultHasher::new();
@@ -57,7 +64,7 @@ fn due(age: Duration, changed: bool, soon: bool) -> bool {
 }
 
 impl Facts {
-    /// What stacks left behind, as last found (`None` until the first look ends); looks again when that is due.
+    /// What stacks left behind, as last found (`None` while it is still looking); looks again when that is due.
     /// `stacks`: those of a hub that has looked at the disk ([`doze_desk::Hub::has_looked`]), else `None`: no look is taken.
     /// `on_screen`: the list itself is showing.
     pub(crate) fn leftovers(
@@ -79,11 +86,10 @@ impl Facts {
         if wanted && !self.left_asked {
             self.left_asked = true;
             let home = PathBuf::from(home);
-            let stacks = stacks.to_vec();
             let admin = doze_os::privilege::admin_supported();
             let job = cx
                 .background_executor()
-                .spawn(async move { leftovers::find(&leftovers::gather(&home, &stacks, admin)) });
+                .spawn(async move { leftovers::find(&leftovers::gather(&home, admin)) });
             cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
                 let raw = job.await;
                 let _ = this.update(cx, |f, cx| {
@@ -110,7 +116,7 @@ impl Facts {
             })
             .detach();
         }
-        self.left.as_ref().map(|l| l.found.clone())
+        self.left.as_ref().and_then(Look::said)
     }
 
     /// A look is under way.
@@ -128,6 +134,27 @@ impl Facts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Nothing" is said only when nothing was found: one look that found something is still looking.
+    #[test]
+    fn what_one_look_found_is_neither_said_nor_denied() {
+        let of = |id: &str| Leftover {
+            id: id.into(),
+            ..Leftover::default()
+        };
+        let look = |raw: &[Leftover], found: &[Leftover]| Look {
+            at: Instant::now(),
+            of: (0, 0),
+            settling: false,
+            raw: raw.to_vec(),
+            found: found.to_vec(),
+        };
+        let (a, b) = (of("dir:/a"), of("dir:/b"));
+        assert_eq!(look(&[], &[]).said(), Some(Vec::new()));
+        assert_eq!(look(std::slice::from_ref(&a), &[]).said(), None);
+        let one = std::slice::from_ref(&a);
+        assert_eq!(look(&[a.clone(), b], one).said(), Some(one.to_vec()));
+    }
 
     #[test]
     fn it_looks_on_a_change_soon_on_screen_and_seldom_otherwise() {

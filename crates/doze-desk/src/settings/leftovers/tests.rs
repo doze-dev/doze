@@ -1,54 +1,41 @@
-//! Left behind, against made-up machines: a temporary home, `ps` text, a resolver folder of its own. Nothing here
-//! reads or touches the real machine's processes, routes or keychain.
+//! Left behind, against made-up machines: a temporary home and a resolver folder of its own. Nothing here reads or touches
+//! the real machine's processes, routes or keychain: the daemons are made up, and hands that only note what they are asked
+//! get their pids.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::settings::record::{Record, mark_of};
-use crate::view::StackView;
+use crate::settings::record::Record;
 
-const PS: &str = "  101     1 Fri Nov  6 20:00:00 2026 /usr/local/bin/doze __daemon --config /gone/doze.hcl\n\
-  102     1 Fri Nov  6 20:01:00 2026 /usr/local/bin/doze __daemon --config /gone too/doze.hcl\n\
-  103     1 Fri Nov  6 20:02:00 2026 /x/.doze/modules/doze/valkey/1.0.0/bin/valkey-plugin --serve\n\
-  104     1 Fri Nov  6 20:03:00 2026 /bin/zsh -l\n\
-  garbage line\n";
-
-/// The system, for made-up processes: each has a mark, is a day old, and shows the home it was started with.
-pub(super) struct Says {
-    pub(super) home: Option<String>,
-    pub(super) age: Duration,
+/// The mark a made-up daemon has.
+pub(super) fn mark_of(pid: u32) -> String {
+    format!("{pid}.5")
 }
 
-impl Says {
-    pub(super) fn of(home: &std::path::Path) -> Says {
-        Says {
-            home: Some(home.to_string_lossy().into_owned()),
-            age: Duration::from_secs(86_400),
-        }
-    }
-}
-
-impl Asks for Says {
-    fn mark(&self, pid: u32) -> Option<String> {
-        Some(mark_of(pid))
-    }
-    fn var(&self, _: u32, name: &str) -> Option<String> {
-        self.home.clone().filter(|_| name == "DOZE_HOME")
-    }
-    fn age(&self, _: u32) -> Option<Duration> {
-        Some(self.age)
-    }
-}
-
-/// The id a list has for a process.
+/// The id a list has for a daemon.
 pub(super) fn id_of(pid: u32) -> String {
     format!("pid:{pid}:{}", mark_of(pid))
 }
 
+/// A made-up folder whose daemon serves a project that is gone.
+fn daemon(pid: u32, folder: &str) -> StateDir {
+    StateDir {
+        dir: format!("/h/projects/{folder}-1").into(),
+        project: Some(format!("/work/{folder}").into()),
+        gone: true,
+        runs: Runs::Daemon {
+            pid,
+            mark: mark_of(pid),
+        },
+        up: "up 3h".into(),
+        services: vec!["api".into(), "db".into()],
+        ..StateDir::default()
+    }
+}
+
 struct World {
     _home: tempfile::TempDir,
-    home: std::path::PathBuf,
+    home: PathBuf,
     resolver: tempfile::TempDir,
 }
 
@@ -86,40 +73,25 @@ pub(super) fn ours() -> String {
 }
 
 /// The record under a test home, its route files in a folder of its own.
-pub(super) fn routes_of(
-    home: &std::path::Path,
-    resolver: &std::path::Path,
-) -> doze_names::routes::Routes {
+pub(super) fn routes_of(home: &Path, resolver: &Path) -> doze_names::routes::Routes {
     doze_names::routes::Routes::with_resolver_dir(home, resolver)
 }
 
 /// Whether the record still lists a domain.
-fn recorded(home: &std::path::Path, d: &str) -> bool {
+fn recorded(home: &Path, d: &str) -> bool {
     doze_names::routes::Routes::open(home)
         .recorded()
         .iter()
         .any(|x| x == d)
 }
 
-/// The machine, with no project declaring a domain: the authority is there and nothing claims it.
+/// The machine, and two made-up daemons.
 fn look(w: &World) -> Machine {
-    let mut st = StackView::new(crate::StackKey::new(w.home.join("projects/shop")));
-    st.dir = "/work/shop".into();
-    st.instances = Arc::new(Vec::new());
-    let routes = routes_of(&w.home, w.resolver.path());
-    let mut m = gather_with(&[st], (PS, &Says::of(&w.home)), &routes);
+    let mut m = gather_with(&routes_of(&w.home, w.resolver.path()));
+    m.dirs
+        .extend([daemon(101, "gone"), daemon(102, "gone too")]);
     m.admin = true;
     m
-}
-
-#[test]
-fn ps_reads_as_go_read_it() {
-    let ps = gather::parse_ps(PS);
-    assert_eq!(ps.len(), 2, "only the daemons");
-    assert_eq!(ps[0].since, "Nov 6 20:00");
-    assert_eq!(ps[0].daemon, "/gone/doze.hcl");
-    assert_eq!(ps[1].daemon, "/gone too/doze.hcl", "a path has spaces");
-    assert!(gather::parse_ps("1 2 3").is_empty());
 }
 
 #[test]
@@ -127,20 +99,21 @@ fn finds_what_no_stack_holds() {
     let w = world();
     let items = find(&look(&w));
     let ids: Vec<&str> = items.iter().map(|l| l.id.as_str()).collect();
-    // The two daemons for a gone doze.hcl, and no other process; the unlisted folder; the route that is doze's, not the
-    // one that points elsewhere. Never the authority.
+    // The two daemons; the unlisted folder; the route that is doze's, not the one that points elsewhere. Never the
+    // authority.
     assert_eq!(ids.len(), 4, "{ids:?}");
     assert_eq!(ids[0], id_of(101));
     assert_eq!(
         items[0].what,
-        "a stack's daemon, for a doze.hcl that is gone"
+        "a stack's daemon, for a project folder that is gone"
     );
+    assert_eq!(items[0].detail, "pid 101 · /work/gone · up 3h");
     assert_eq!(ids[1], id_of(102));
     assert!(
         ids[2].starts_with("dir:")
-            && std::path::Path::new(ids[2].trim_start_matches("dir:")).ends_with("projects/old")
+            && Path::new(ids[2].trim_start_matches("dir:")).ends_with("projects/old")
     );
-    assert!(items[2].danger && items[2].detail.ends_with("· 2 KB"));
+    assert!(items[2].danger && items[2].detail.ends_with("· 2 KB · nothing says whose"));
     assert_eq!(ids[3], "route:stale.test");
     assert_eq!(items[3].action, "Remove (one password)");
     assert_eq!(counts(&items), (3, 1));
@@ -151,9 +124,37 @@ fn finds_what_no_stack_holds() {
     assert_eq!(kinds(&items), ["daemon", "state", "route"]);
 }
 
+/// A row's button does nothing at once: what will end is said first. A route's opens the run sheet, which shows it.
+#[test]
+fn a_stop_and_a_deletion_ask_first_and_say_what_ends() {
+    let w = world();
+    let mut m = look(&w);
+    m.dirs.push(StateDir {
+        services: Vec::new(),
+        ..daemon(103, "bare")
+    });
+    let asks: Vec<String> = find(&m).into_iter().map(|l| l.ask).collect();
+    assert_eq!(
+        asks,
+        [
+            "This stops the daemon and every service it runs (api, db). Data stays.",
+            "This stops the daemon and every service it runs (api, db). Data stays.",
+            "This stops the daemon and every service it runs. Data stays.",
+            "This deletes 2 KB of data for good.",
+            "",
+        ]
+    );
+    let steps = plan_clear(&cleaned_up(&find(&m)), &m);
+    assert!(steps[0].what().contains("(api, db)"), "{steps:?}");
+}
+
 /// Clean up, as its button does it: all of the list but the data.
 fn clean_up(m: &Machine, hands: &mut Record) -> Cleared {
     clear_these(&cleaned_up(&find(m)), m, hands)
+}
+
+fn stopped(pid: u32, folder: &str) -> String {
+    format!("stop {pid} {} in /h/projects/{folder}-1", mark_of(pid))
 }
 
 #[test]
@@ -163,28 +164,29 @@ fn clean_up_leaves_data_and_asks_once_for_the_routes() {
     let done = clean_up(&look(&w), &mut hands);
     assert!(!done.bad, "{done:?}");
     assert_eq!(done.said, "cleaned up what was left behind");
-    let admin: Vec<&String> = hands
-        .asked
-        .iter()
-        .filter(|a| a.starts_with("admin"))
-        .collect();
-    // Every route in one prompt; the authority is never part of Clean up (it is asked on its own).
+    // Every route in one prompt; neither the authority nor data is part of it.
+    let (admin, rest): (Vec<&String>, Vec<&String>) =
+        hands.asked.iter().partition(|a| a.starts_with("admin"));
     assert_eq!(admin.len(), 1, "{:?}", hands.asked);
-    assert!(
-        !hands
-            .asked
-            .iter()
-            .any(|a| a.contains("certificate") || a.ends_with("/ca")),
-        "{:?}",
-        hands.asked
-    );
-    assert!(hands.asked.contains(&"term 101".to_owned()));
-    assert!(hands.asked.contains(&"term 102".to_owned()));
-    assert!(
-        !hands.asked.iter().any(|a| a.contains("projects/old")),
-        "data is never cleaned up"
-    );
+    assert!(!admin[0].contains("certificate"));
+    assert_eq!(rest, [&stopped(101, "gone"), &stopped(102, "gone too")]);
     assert!(!recorded(&w.home, "stale.test"));
+}
+
+/// A daemon that stopped and left something running is not said to be gone with all it ran.
+#[test]
+fn what_still_runs_after_a_stop_is_said() {
+    let w = world();
+    let mut hands = Record {
+        stays: vec![7, 9],
+        ..Record::default()
+    };
+    let done = clear(&id_of(101), &look(&w), &mut hands);
+    assert!(done.bad);
+    assert_eq!(
+        done.said,
+        "pid 101 has stopped, but it left pid 7, 9 running"
+    );
 }
 
 #[test]
@@ -195,10 +197,13 @@ fn one_at_a_time_and_only_while_it_is_still_left_behind() {
     let old = find(&m).into_iter().find(|l| l.kind == "state").unwrap();
     let done = clear(&old.id, &m, &mut hands);
     assert!(done.said.starts_with("deleted "), "{done:?}");
-    // A pid that is not a leftover is never stopped.
-    let done = clear(&id_of(104), &m, &mut hands);
-    assert!(done.bad && done.said.contains("no longer left behind"));
-    assert!(!hands.asked.iter().any(|a| a.contains("104")));
+    // Neither a pid that is not a leftover, nor one with another mark: the system hands a dead process's number to the
+    // next one.
+    for old in ["pid:104:104.5", "pid:101", "pid:101:", "pid:101:4.2"] {
+        let done = clear(old, &m, &mut hands);
+        assert!(done.bad && done.said.contains("no longer left behind"));
+    }
+    assert!(!hands.asked.iter().any(|a| a.starts_with("stop")));
     // A listed stack's folder is never a leftover.
     let listed = format!("dir:{}", w.home.join("projects/shop").display());
     assert!(clear(&listed, &m, &mut hands).bad);
@@ -236,21 +241,17 @@ fn a_shown_clean_up_touches_only_what_it_showed() {
     let shown = [id_of(101), id_of(7)];
     assert_eq!(chosen(&shown, &m), [id_of(101)]);
     assert_eq!(plan_clear(&shown, &m).len(), 1);
-    assert!(all.contains(&id_of(101)), "{all:?}");
     assert!(
         !all.iter().any(|id| id.starts_with("dir:")),
         "data is never in Clean up"
     );
-    // Shown: one process only. A process, routes or the authority found since are not touched.
+    // Shown: the two daemons. Routes or the authority found since are not touched.
     let mut hands = Record::default();
     let done = clear_these(&[id_of(101), id_of(102)], &m, &mut hands);
     assert!(!done.bad, "{done:?}");
-    assert!(hands.asked.contains(&"term 101".to_owned()));
-    assert!(hands.asked.contains(&"term 102".to_owned()));
-    assert!(
-        !hands.asked.iter().any(|a| a.starts_with("admin")),
-        "nothing shown asked for root: {:?}",
-        hands.asked
+    assert_eq!(
+        hands.asked,
+        [stopped(101, "gone"), stopped(102, "gone too")]
     );
     let mut none = Record::default();
     assert_eq!(
@@ -258,30 +259,6 @@ fn a_shown_clean_up_touches_only_what_it_showed() {
         "nothing was left behind to clear"
     );
     assert!(none.asked.is_empty());
-}
-
-/// The system hands a dead process's number to the next one: neither an id from an older list nor one that changed hands
-/// between the look and the signal reaches another process.
-#[test]
-fn another_process_with_the_number_is_never_stopped() {
-    let w = world();
-    let m = look(&w);
-    let mut hands = Record::default();
-    for old in ["pid:101", "pid:101:", "pid:101:4.2"] {
-        let done = clear(old, &m, &mut hands);
-        assert!(done.bad && done.said.contains("no longer left behind"));
-    }
-    hands.reused = vec![101];
-    let done = clear(&id_of(101), &m, &mut hands);
-    assert_eq!(done.said, "pid 101 has stopped already");
-    assert!(hands.asked.is_empty(), "{:?}", hands.asked);
-    // One that does not end when asked is stopped at once, being the same one.
-    let mut hands = Record {
-        stubborn: true,
-        ..Record::default()
-    };
-    clear(&id_of(101), &m, &mut hands);
-    assert_eq!(hands.asked, ["term 101", "kill 101"]);
 }
 
 /// doze's authority is never left behind (owner, 2026-12-13: the `.doze` names are primary), with no stack declaring a

@@ -1,154 +1,97 @@
-//! The look at the machine: only reads. `ps` for this person's daemons, the home's state folders and their sizes,
-//! and doze-names' word on which routes are left behind ([`doze_names::leftovers`], the one owner of what doze still
-//! needs; doze's certificate authority is never one).
+//! The look at the machine: only reads. This home's state folders, each with what its daemon's lock says
+//! ([`doze_daemon::state_folder`]), and doze-names' word on which routes are left behind ([`doze_names::leftovers`], the one
+//! owner of what doze still needs; doze's certificate authority is never one).
+//!
+//! It starts from the folders and never from the system's processes: a process that has no folder here is not this home's,
+//! as far as anybody can prove, so there is nothing to say of it.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
-use doze_names::routes::Routes;
+use doze_daemon::state_folder::{self, Runs};
+use doze_names::routes::{Routes, gone};
 
-use super::{Machine, Proc, StateDir};
-use crate::view::StackView;
-use doze_projects::shared;
-
-/// A daemon this young may not have its stack on the record yet.
-const FRESH: Duration = Duration::from_secs(30);
-
-/// What the system says of one process.
-pub trait Asks {
-    /// [`doze_os::identity::mark`].
-    fn mark(&self, pid: u32) -> Option<String>;
-    /// The value of a variable in its environment; `None` also where that cannot be read.
-    fn var(&self, pid: u32, name: &str) -> Option<String>;
-    /// How long ago it started.
-    fn age(&self, pid: u32) -> Option<Duration>;
-}
-
-struct System;
-
-impl Asks for System {
-    fn mark(&self, pid: u32) -> Option<String> {
-        doze_os::identity::mark(pid)
-    }
-    fn var(&self, pid: u32, name: &str) -> Option<String> {
-        doze_os::identity::var(pid, name)
-    }
-    fn age(&self, pid: u32) -> Option<Duration> {
-        let at = doze_os::process::started_at(pid)?;
-        Some(SystemTime::now().duration_since(at).unwrap_or_default())
-    }
-}
+use super::{Machine, StateDir};
 
 /// Looks at this machine.
-pub fn gather(home: &Path, stacks: &[StackView], admin: bool) -> Machine {
-    let uid = doze_os::process::uid().to_string();
-    let ps = Command::new("ps")
-        .args(["-U", &uid, "-o", "pid=,ppid=,lstart=,command="])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .unwrap_or_default();
-    let user_home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
-    let routes = Routes::open(home);
-    let mut m = gather_with(stacks, (&ps, &System), &routes);
+pub fn gather(home: &Path, admin: bool) -> Machine {
+    // A home that is told as `.doze` means another folder once somebody changes theirs.
+    let home = std::path::absolute(home).unwrap_or_else(|_| home.to_path_buf());
+    let mut m = gather_with(&Routes::open(&home));
     m.admin = admin;
-    m.user_home = user_home;
+    m.user_home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
     m
 }
 
-/// Looks, given what `ps` printed, what the system says of a process, and the routes record (whose home is looked at).
-pub fn gather_with(
-    stacks: &[StackView],
-    (ps, asks): (&str, &dyn Asks),
-    routes: &Routes,
-) -> Machine {
+/// Looks, given the routes record (whose home is looked at).
+pub fn gather_with(routes: &Routes) -> Machine {
     let home = routes.home();
-    // The record as well as the app's list, which may be from before a stack started.
-    let recorded = doze_projects::list(home);
-    let listed = stacks.iter().filter(|s| !s.dir.is_empty());
-    let known = listed
-        .map(|s| Path::new(&s.dir).join("doze.hcl"))
-        .chain(recorded.iter().map(|p| PathBuf::from(&p.config)))
-        .map(|config| canon(&config))
-        .collect();
-    let dirs = state_dirs(home);
-    let pids: Vec<u32> = dirs.iter().filter_map(|(_, pid)| *pid).collect();
-    let procs = parse_ps(ps)
-        .into_iter()
-        .map(|mut p| {
-            let config = PathBuf::from(&p.daemon);
-            p.config_there = config.is_file();
-            p.shares = shared::is_config(home, &config);
-            p.daemon = canon(&config);
-            p.mark = asks.mark(p.pid).unwrap_or_default();
-            // A pid file outlives its daemon: it speaks only for one whose environment does not show.
-            p.ours = match home_of(p.pid, asks) {
-                Some(its) => same(&its, home),
-                None => pids.contains(&p.pid),
-            };
-            p.fresh = asks.age(p.pid).is_none_or(|a| a < FRESH);
-            p
-        })
-        .collect();
     Machine {
-        home: PathBuf::from(canon(home)),
-        known,
-        procs,
-        dirs: dirs.into_iter().map(|(d, _)| d).collect(),
+        home: home.to_path_buf(),
+        dirs: state_dirs(home),
         routes: doze_names::leftovers::of(routes).routes,
         admin: false,
         user_home: None,
     }
 }
 
-/// The doze home that process `pid` was started with, from its environment, as `doze_os::home` reads its own.
-fn home_of(pid: u32, asks: &dyn Asks) -> Option<PathBuf> {
-    let var = |name: &str| asks.var(pid, name).filter(|v| !v.is_empty());
-    var(doze_os::home::HOME_ENV)
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(var("HOME")?).join(".doze")))
-}
-
-fn same(a: &Path, b: &Path) -> bool {
-    canon(a) == canon(b)
-}
-
-/// The folders under `<home>/projects`, with their sizes when nothing claims them, and the daemon that runs in each.
-fn state_dirs(home: &Path) -> Vec<(StateDir, Option<u32>)> {
+/// The folders under `<home>/projects`, by name. A link there is no state folder: doze makes none.
+fn state_dirs(home: &Path) -> Vec<StateDir> {
     let Ok(rd) = std::fs::read_dir(home.join("projects")) else {
         return Vec::new();
     };
-    let mut out: Vec<(StateDir, Option<u32>)> = rd
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .map(|dir| {
-            let listed = dir.join("project.json").is_file();
-            let daemon = doze_projects::daemon_pid(&doze_projects::StackKey::new(&dir));
-            let daemon = daemon.filter(|p| p.alive).map(|p| p.pid);
-            let running = daemon.is_some();
-            let shares = shared::is_state(home, &dir);
-            let size = if listed || running || shares {
-                String::new()
-            } else {
-                match du(&dir) {
-                    0 => String::new(),
-                    bytes => super::size_words(bytes),
-                }
-            };
-            let of = StateDir {
-                dir,
-                listed,
-                running,
-                shares,
-                size,
-            };
-            (of, daemon)
-        })
+    let folders = rd.filter_map(Result::ok);
+    let mut out: Vec<StateDir> = folders
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| state_dir(home, e.path()))
         .collect();
-    out.sort_by(|(a, _), (b, _)| a.dir.cmp(&b.dir));
+    out.sort_by(|a, b| a.dir.cmp(&b.dir));
     out
+}
+
+fn state_dir(home: &Path, dir: PathBuf) -> StateDir {
+    // A record that cannot be looked at is taken to be there.
+    let record = doze_projects::StackKey::new(&dir).record();
+    let listed = record.try_exists().unwrap_or(true);
+    let shares = state_folder::may_be_shared(home, &dir);
+    if listed || shares {
+        return StateDir {
+            dir,
+            listed,
+            shares,
+            ..StateDir::default()
+        };
+    }
+    let project = state_folder::serves(&dir);
+    let gone = project.as_deref().is_some_and(gone);
+    let runs = state_folder::runs(&dir);
+    let recorded = state_folder::recorded(&dir);
+    let mut of = StateDir {
+        project,
+        gone,
+        recorded,
+        ..StateDir::default()
+    };
+    if let Runs::Daemon { pid, .. } = &runs {
+        of.up = up(*pid);
+        let run = doze_daemon::ctl::RunDir::of(&dir);
+        let blocks = doze_daemon::ctl::blocks(&run).unwrap_or_default();
+        of.services = blocks.into_keys().collect();
+    }
+    if runs == Runs::Nothing && of.recorded.is_empty() {
+        of.size = match du(&dir) {
+            0 => String::new(),
+            bytes => super::size_words(bytes),
+        };
+    }
+    StateDir { dir, runs, ..of }
+}
+
+/// "up 3h"; empty when the system does not say.
+fn up(pid: u32) -> String {
+    let started = doze_os::process::started_at(pid);
+    let age = started.and_then(|at| SystemTime::now().duration_since(at).ok());
+    age.map_or_else(String::new, |a| format!("up {}", doze_display::ago(a)))
 }
 
 /// The bytes of every file under `dir`; links are not followed.
@@ -163,42 +106,4 @@ fn du(dir: &Path) -> u64 {
             _ => 0,
         })
         .sum()
-}
-
-/// A path with its links followed (`/var` is `/private/var` on a Mac), so two spellings of one file compare equal.
-pub(super) fn canon(p: &Path) -> String {
-    std::fs::canonicalize(p)
-        .or_else(|_| std::path::absolute(p))
-        .unwrap_or_else(|_| p.to_path_buf())
-        .to_string_lossy()
-        .into_owned()
-}
-
-/// The daemons among the processes `ps -o pid=,ppid=,lstart=,command=` printed (Go `processes`): `pid ppid Day Mon DD
-/// HH:MM:SS YYYY command…`. A line that does not read so is skipped.
-// fuzz:parser fuzz_ps
-pub fn parse_ps(text: &str) -> Vec<Proc> {
-    text.lines().filter_map(ps_line).collect()
-}
-
-fn ps_line(line: &str) -> Option<Proc> {
-    let f: Vec<&str> = line.split_whitespace().collect();
-    let pid = f.first()?.parse().ok()?;
-    let clock = f.get(5)?;
-    if !f.get(8..)?.contains(&"__daemon") {
-        return None;
-    }
-    // The path is the last argument and may have spaces in it.
-    let (_, config) = line.split_once(" --config ")?;
-    Some(Proc {
-        pid,
-        since: format!(
-            "{} {} {}",
-            f.get(3)?,
-            f.get(4)?,
-            clock.get(..5).unwrap_or(clock)
-        ),
-        daemon: config.trim().to_owned(),
-        ..Proc::default()
-    })
 }

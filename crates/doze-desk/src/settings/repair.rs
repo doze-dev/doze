@@ -50,16 +50,11 @@ pub trait Hands {
         let _ = script;
         Err(Fail::Failed(format!("{what}: these hands cannot run it")))
     }
-    /// Asks process `pid` to stop.
-    fn terminate(&mut self, pid: u32) -> Result<(), Fail>;
-    /// Stops process `pid` at once.
-    fn kill(&mut self, pid: u32) -> Result<(), Fail>;
-    /// What tells process `pid` from the next one with its number; `None` once it is gone.
-    fn mark(&mut self, pid: u32) -> Option<String>;
-    /// Waits a little (a tenth of a second) for a process to go.
-    fn pause(&mut self);
-    /// Deletes a folder and everything in it.
-    fn remove_dir(&mut self, dir: &std::path::Path) -> Result<(), Fail>;
+    /// Stops the daemon with this pid and mark, which runs in the state folder `dir`, and what it left running; the
+    /// answer is what still runs ([`doze_daemon::state_folder::stop`]).
+    fn stop_daemon(&mut self, dir: &std::path::Path, its: (u32, &str)) -> Result<Vec<u32>, Fail>;
+    /// Deletes the state folder `dir` of the doze home `home` ([`doze_daemon::state_folder::delete`]).
+    fn delete_state(&mut self, home: &std::path::Path, dir: &std::path::Path) -> Result<(), Fail>;
 }
 
 /// What a repair came to.

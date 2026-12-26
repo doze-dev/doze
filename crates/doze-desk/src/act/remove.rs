@@ -5,33 +5,40 @@
 //! Go also forgets the domain routes the stack claimed; that is the names daemon's, and waits for its Rust port: a
 //! route left behind shows in Settings › Machine as left behind, and `doze doctor` names it.
 
-use std::time::{Duration, Instant};
+use doze_daemon::state_folder::{self, Runs};
 
 use super::failure::Failure;
 use crate::StackKey;
 
-/// How long a daemon may take to stop (what `doze down` gives it: its whole shutdown, dependants first).
-pub const STOP_WAIT: Duration = Duration::from_secs(140);
-
-/// Removes the stack `key`, named `name`. Blocks while its daemon stops.
+/// Removes the stack `key`, named `name`. Blocks while its daemon stops: it is given what `doze down` gives it.
 pub fn remove(key: &StackKey, name: &str) -> Result<String, Failure> {
-    if let Some(d) = doze_projects::daemon_pid(key).filter(|d| d.alive) {
-        // The daemon stops its services as it exits.
-        let _ = doze_os::process::terminate(d.pid);
-        let start = Instant::now();
-        while doze_os::process::alive(d.pid) && start.elapsed() < STOP_WAIT {
-            std::thread::sleep(Duration::from_millis(100));
+    let failed = |line: String, problem: String| Failure {
+        what: format!("Removing {name} failed"),
+        lines: vec![line],
+        problem,
+        ..Failure::default()
+    };
+    match state_folder::runs(key.dir()) {
+        Runs::Nothing => {}
+        Runs::Daemon { pid, mark } => {
+            // The daemon stops its services as it exits.
+            let left = state_folder::stop(key.dir(), (pid, &mark), &mut |_| {}).map_err(|why| {
+                let line = format!("its daemon did not stop ({why}); try doze down in its folder");
+                failed(line, format!("its daemon (pid {pid}) did not stop"))
+            })?;
+            if !left.is_empty() {
+                let pids: Vec<String> = left.iter().map(u32::to_string).collect();
+                let problem = format!(
+                    "its daemon stopped and left pid {} running",
+                    pids.join(", ")
+                );
+                return Err(failed(problem.clone(), problem));
+            }
         }
-        if doze_os::process::alive(d.pid) {
-            return Err(Failure {
-                what: format!("Removing {name} failed"),
-                lines: vec![format!(
-                    "its daemon (pid {}) did not stop; try doze down in its folder",
-                    d.pid
-                )],
-                problem: format!("its daemon (pid {}) did not stop", d.pid),
-                ..Failure::default()
-            });
+        Runs::Somebody => {
+            let problem = "its daemon could not be proven to be one doze started".to_owned();
+            let line = format!("{problem}, so nothing was stopped; try doze down in its folder");
+            return Err(failed(line, problem));
         }
     }
     for f in [key.record(), key.socket(), key.pid_file()] {

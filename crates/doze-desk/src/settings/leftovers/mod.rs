@@ -1,19 +1,20 @@
 //! Left behind (Go `serve/leftovers.go`): what stacks leave when they go out of step with doze, and a person has to decide
-//! about. Daemons of this home for stacks the Library does not list, state folders with no stack, and routes for domains no
+//! about. A daemon of this home whose project's folder is gone, the state folder of such a project, and routes for domains no
 //! stack declares. Each has a way to clear it; nothing here is cleared unasked.
 //!
-//! Only what is proven to be this home's is listed: another doze home's daemon (a test's, another person's program) is
-//! somebody's work, and looks the same in `ps`. The engines and apps that a killed daemon left running are not listed
-//! either: doze has a record of each with what proves it, and the stack's next start or `doze down` stops them.
+//! The list starts from this home's state folders, and a process is on it only as the one that is proven to hold such a
+//! folder's lock ([`doze_daemon::state_folder`]). Everything else that runs on the machine, another home's daemon, a test's,
+//! another person's, is not looked at. The engines and apps that a killed daemon left running are not listed: doze has a
+//! record of each with what proves it, and the stack's next start or `doze down` stops them. While one of them runs, its
+//! folder is not offered either.
 //!
 //! doze's own daemon for the containers that projects share is never offered, nor the folder with the record of them:
 //! no stack lists it, and it is no stack's (`doze_projects::shared` knows it).
 //! doze's certificate authority is never offered (owner, 2026-12-13: the `.doze` names are primary to doze).
 //!
-//! Looking only reads: `ps`, the home's folders, and doze-names' word on which routes are left behind (the one owner
-//! of what doze still needs; nothing here decides it again) ([`gather`]). [`find`] is a pure function of what was
-//! read, so the tests feed it made-up machines. Clearing ([`clear`]) goes through [`super::repair::Hands`] and looks
-//! again first.
+//! Looking only reads ([`gather`]). [`find`] is a pure function of what was read, so the tests feed it made-up machines.
+//! Clearing ([`clear`]) goes through [`super::repair::Hands`] and looks again first; the deed itself looks once more, under
+//! the lock that a daemon takes.
 
 mod clear;
 mod gather;
@@ -21,10 +22,11 @@ mod routes;
 
 use std::path::{Path, PathBuf};
 
+use doze_daemon::state_folder::Runs;
 use serde::Serialize;
 
 pub use clear::{Cleared, chosen, cleaned_up, clear, clear_these, plan as plan_clear};
-pub use gather::{Asks, gather, gather_with, parse_ps};
+pub use gather::{gather, gather_with};
 pub use routes::{forget_routes, routable, route_script};
 
 /// One thing left behind (Go `view.Leftover`).
@@ -37,8 +39,11 @@ pub struct Leftover {
     pub id: String,
     pub what: String,
     pub detail: String,
-    /// Stop, Remove, Delete…
+    /// Stop…, Remove, Delete…
     pub action: String,
+    /// What its button asks before it does anything: what will end. Empty for what the run sheet shows first.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ask: String,
     /// A deletion of data: asked one by one, never cleared by Clean up.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub danger: bool,
@@ -59,36 +64,26 @@ impl Leftover {
     }
 }
 
-/// One `doze __daemon` process, as `ps` lists it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Proc {
-    pub pid: u32,
-    /// What tells it from the next process with its number; empty: the system does not say, and nothing is proven of it.
-    pub mark: String,
-    /// When it started: "Nov 6 20:00".
-    pub since: String,
-    /// The doze.hcl it serves, canonical; and whether it is still there.
-    pub daemon: String,
-    pub config_there: bool,
-    /// It is proven to be this home's.
-    pub ours: bool,
-    /// It started a moment ago: its stack may not be recorded yet.
-    pub fresh: bool,
-    /// It is doze's own daemon for the containers that projects share, which has no doze.hcl: never left behind.
-    pub shares: bool,
-}
-
-/// A folder under `<home>/projects`.
+/// A folder under `<home>/projects`. Of one that is `listed` or `shares`, nothing else is looked at.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StateDir {
     pub dir: PathBuf,
     /// It has a project record: a stack the Library lists, missing files and all.
     pub listed: bool,
-    /// A daemon holds it.
-    pub running: bool,
     /// The record of the containers projects share is in it, or belongs in it: never left behind.
     pub shares: bool,
-    /// Its size on disk, in words; empty when nothing is in it, or nobody asks.
+    /// The project folder its daemon serves, or last served; `None`: nothing says.
+    pub project: Option<PathBuf>,
+    /// That folder was deleted: not one on another git branch, nor on a disk that is not there now.
+    pub gone: bool,
+    pub runs: Runs,
+    /// How long its daemon has been up: "up 3h".
+    pub up: String,
+    /// The services its daemon was started with, by name.
+    pub services: Vec<String>,
+    /// The processes its records name that are not proven gone.
+    pub recorded: Vec<u32>,
+    /// Its size on disk, in words; empty when nothing is in it, or something runs there.
     pub size: String,
 }
 
@@ -96,10 +91,6 @@ pub struct StateDir {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Machine {
     pub home: PathBuf,
-    /// The doze.hcl of every stack the Library lists, or this home has a record of, canonical.
-    pub known: Vec<String>,
-    /// The daemons that run on this machine, whoever's.
-    pub procs: Vec<Proc>,
     pub dirs: Vec<StateDir>,
     /// Routes doze wrote that no project claims (doze-names' word).
     pub routes: Vec<String>,
@@ -107,6 +98,13 @@ pub struct Machine {
     pub admin: bool,
     /// The person's home folder, for `~`.
     pub user_home: Option<String>,
+}
+
+impl StateDir {
+    /// It is a stack's, or the shared containers'.
+    fn is_somebodys(&self) -> bool {
+        self.listed || self.shares
+    }
 }
 
 impl Machine {
@@ -118,45 +116,59 @@ impl Machine {
 
 /// What the machine holds that no stack does (Go `Service.Leftovers`).
 pub fn find(m: &Machine) -> Vec<Leftover> {
-    let mut out = Vec::new();
-    let left = |p: &&Proc| {
-        p.ours && !p.shares && !p.fresh && !p.mark.is_empty() && !m.known.contains(&p.daemon)
-    };
-    for p in m.procs.iter().filter(left) {
-        out.push(Leftover {
+    let mut out: Vec<Leftover> = m.dirs.iter().filter_map(|d| m.daemon(d)).collect();
+    out.extend(m.dirs.iter().filter_map(|d| m.data(d)));
+    machine_parts(m, &mut out);
+    out
+}
+
+impl Machine {
+    /// The row of the daemon that runs in `d`, when it is left behind: proven, and its project deleted.
+    fn daemon(&self, d: &StateDir) -> Option<Leftover> {
+        let Runs::Daemon { pid, mark } = &d.runs else {
+            return None;
+        };
+        let project = d
+            .project
+            .as_deref()
+            .filter(|_| d.gone && !d.is_somebodys())?;
+        let said = [format!("pid {pid}"), self.tilde(project), d.up.clone()];
+        let said: Vec<String> = said.into_iter().filter(|s| !s.is_empty()).collect();
+        let its = match d.services.as_slice() {
+            [] => "every service it runs".to_owned(),
+            names => format!("every service it runs ({})", names.join(", ")),
+        };
+        Some(Leftover {
             kind: "daemon",
-            id: format!("pid:{}:{}", p.pid, p.mark),
-            what: if p.config_there {
-                "a stack's daemon, for a stack Home does not list"
-            } else {
-                "a stack's daemon, for a doze.hcl that is gone"
-            }
-            .into(),
-            detail: format!(
-                "pid {} · {} · since {}",
-                p.pid,
-                m.tilde(Path::new(&p.daemon)),
-                p.since
-            ),
-            action: "Stop".into(),
+            id: format!("pid:{pid}:{mark}"),
+            what: "a stack's daemon, for a project folder that is gone".into(),
+            detail: said.join(" · "),
+            action: "Stop…".into(),
+            ask: format!("This stops the daemon and {its}. Data stays."),
             ..Leftover::default()
-        });
+        })
     }
-    // An empty one asks for no decision.
-    let nobodys = |d: &&StateDir| !d.listed && !d.running && !d.shares && !d.size.is_empty();
-    for d in m.dirs.iter().filter(nobodys) {
-        out.push(Leftover {
+
+    /// The row of the data in `d`, when it is left behind: nothing runs there, and its project is deleted or not known. An
+    /// empty one asks for no decision.
+    fn data(&self, d: &StateDir) -> Option<Leftover> {
+        let idle = d.runs == Runs::Nothing && d.recorded.is_empty();
+        let nobodys = !d.is_somebodys() && (d.gone || d.project.is_none());
+        let whose = match &d.project {
+            Some(p) => format!("of {}, which is gone", self.tilde(p)),
+            None => "nothing says whose".to_owned(),
+        };
+        (idle && nobodys && !d.size.is_empty()).then(|| Leftover {
             kind: "state",
             id: format!("dir:{}", d.dir.to_string_lossy()),
             what: "data of a stack doze no longer lists".into(),
-            detail: format!("{} · {}", m.tilde(&d.dir), d.size),
+            detail: format!("{} · {} · {whose}", self.tilde(&d.dir), d.size),
             action: "Delete…".into(),
+            ask: format!("This deletes {} of data for good.", d.size),
             danger: true,
             ..Leftover::default()
-        });
+        })
     }
-    machine_parts(m, &mut out);
-    out
 }
 
 /// Routes: the machine's, so removing them takes the administrator's password, asked once for all of them.

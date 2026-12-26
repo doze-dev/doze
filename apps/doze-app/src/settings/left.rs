@@ -1,6 +1,6 @@
 //! Left behind (Go `settings.tsx`'s `Leftovers`): what stacks left out of step with doze, by kind, six of a kind at
-//! first. Each has its own button; Clean up N does all but the data, which is deleted one folder at a time after an
-//! ask in its own row (Delete it / Keep). Look again reads the machine afresh.
+//! first. Each has its own button; Clean up N does all but the data, which is deleted one folder at a time. A row's Stop
+//! and Delete ask in the row first, with what will end. Look again reads the machine afresh.
 
 use doze_desk::settings::Leftover;
 use doze_desk::settings::leftovers::{SHOWN, counts, kinds, summary};
@@ -18,11 +18,7 @@ pub(super) fn section(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsVie
             .px(px(28.))
             .pb(px(14.))
             .text_color(t.dim)
-            .child(if v.looking {
-                "looking for what stacks left behind…"
-            } else {
-                ""
-            })
+            .child("looking for what stacks left behind…")
             .into_any_element();
     };
     let (safe, _) = counts(items);
@@ -89,7 +85,7 @@ fn kind_table(
             t,
             (if l.danger { t.bad } else { t.warn }, true),
             &l.what,
-            &l.detail,
+            if v.asking == l.id { &l.ask } else { &l.detail },
             act(t, v, l, cx),
         ));
     }
@@ -117,7 +113,7 @@ fn kind_table(
     c
 }
 
-/// A row's button: its action, or the ask before data is deleted, or "…" while it (or Clean up) runs.
+/// A row's button: its action, or the ask before anything ends, or "…" while it (or Clean up) runs.
 fn act(t: &Tokens, v: &SettingsView, l: &Leftover, cx: &mut Context<SettingsView>) -> AnyElement {
     let id = l.id.clone();
     if v.asking == l.id {
@@ -126,11 +122,18 @@ fn act(t: &Tokens, v: &SettingsView, l: &Leftover, cx: &mut Context<SettingsView
             .flex()
             .gap(px(6.))
             .child(
-                btn(t, "delete-it", "Delete it", "", Btn::Plain, None)
-                    .bg(t.bad)
-                    .text_color(t.ink)
-                    .border_color(t.bad)
-                    .on_click(cx.listener(move |v: &mut SettingsView, _, _, cx| v.clear(&yes, cx))),
+                btn(
+                    t,
+                    "do-it",
+                    if l.danger { "Delete it" } else { "Stop it" },
+                    "",
+                    Btn::Plain,
+                    None,
+                )
+                .bg(t.bad)
+                .text_color(t.ink)
+                .border_color(t.bad)
+                .on_click(cx.listener(move |v: &mut SettingsView, _, _, cx| v.clear(&yes, cx))),
             )
             .child(
                 btn(t, "keep-it", "Keep", "", Btn::Quiet, None).on_click(cx.listener(
@@ -143,12 +146,17 @@ fn act(t: &Tokens, v: &SettingsView, l: &Leftover, cx: &mut Context<SettingsView
             .into_any_element();
     }
     let running = v.busy == l.id || v.busy == "all";
-    let label = if running { "…" } else { l.action.as_str() };
+    let label = match l.kind {
+        _ if !running => l.action.as_str(),
+        "daemon" => "Stopping…",
+        "state" => "Deleting…",
+        _ => "…",
+    };
     let mut b = copy_link(t, gpui::SharedString::from(format!("left-{}", l.id)), label);
     if v.busy.is_empty() {
-        let danger = l.danger;
+        let asks = !l.ask.is_empty();
         b = b.on_click(cx.listener(move |v: &mut SettingsView, _, _, cx| {
-            if danger {
+            if asks {
                 v.asking = id.clone();
                 cx.notify();
             } else {

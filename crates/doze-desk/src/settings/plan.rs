@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use super::cli::{Cli, Verb};
 use super::leftovers::{self, Cleared};
 use super::repair::{self, Fail, Hands, Outcome, Step};
-use crate::view::StackView;
 
 /// One thing a job will do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +23,7 @@ pub enum Planned {
     /// A script run as the person, after root's, where macOS asks in its own dialog (its trust settings: as root under
     /// the app's prompt, macOS refuses them, "no user interaction was possible").
     AsYou { what: String, script: String },
-    /// A process stopped by its exact pid.
+    /// A daemon asked to stop, by its exact pid.
     Stop { what: String, pid: u32 },
     /// A folder deleted.
     Delete { what: String, dir: PathBuf },
@@ -59,7 +58,8 @@ impl Planned {
             Planned::Doze { args, .. } => cli.line(args),
             Planned::Admin { script, .. } | Planned::AsYou { script, .. } => script.clone(),
             Planned::Stop { pid, .. } => {
-                format!("kill -TERM {pid}   (then -KILL if it is still there after 5 s)")
+                let most = doze_daemon::state_folder::STOP_WAIT.as_secs();
+                format!("kill -TERM {pid}   (and waits for it to end, {most} s at most)")
             }
             Planned::Delete { dir, .. } => {
                 format!("rm -r {}", super::quote(&dir.to_string_lossy()))
@@ -145,20 +145,14 @@ impl Job {
     /// What it will do, step by step, doing nothing, and what it saw (the routes and leftovers it names): Run acts
     /// on those alone, never on something found later and not shown. `home` is the doze home, `admin` whether the
     /// app can ask for the password (leftovers needing it are refused without).
-    pub fn plan(
-        &self,
-        cli: &Cli,
-        home: &Path,
-        stacks: &[StackView],
-        admin: bool,
-    ) -> (Vec<Planned>, Seen) {
+    pub fn plan(&self, cli: &Cli, home: &Path, admin: bool) -> (Vec<Planned>, Seen) {
         let mut seen = Seen::default();
         let planned = match self {
             Job::Repair(steps) => steps
                 .iter()
                 .map(|s| {
                     if s.prune {
-                        let m = leftovers::gather(home, &[], true);
+                        let m = leftovers::gather(home, true);
                         seen.routes.clone_from(&m.routes);
                         Planned::Admin {
                             what: s.what.clone(),
@@ -179,7 +173,7 @@ impl Job {
                 })
                 .collect(),
             Job::Clear(ids) => {
-                let m = leftovers::gather(home, stacks, admin);
+                let m = leftovers::gather(home, admin);
                 seen.leftovers = leftovers::chosen(ids, &m);
                 leftovers::plan_clear(&seen.leftovers, &m)
             }
@@ -211,12 +205,12 @@ pub struct Ended {
     pub outcome: Option<Outcome>,
 }
 
-/// Runs a job through `hands`, acting only on what its plan showed (`seen`): `(home, stacks, admin)` as for the plan.
+/// Runs a job through `hands`, acting only on what its plan showed (`seen`): `(home, admin)` as for the plan.
 pub fn run(
     job: &Job,
     cli: &Cli,
     hands: &mut dyn Hands,
-    (home, stacks, admin): (&Path, &[StackView], bool),
+    (home, admin): (&Path, bool),
     seen: &Seen,
 ) -> Ended {
     match job {
@@ -234,7 +228,7 @@ pub fn run(
             }
         }
         Job::Clear(_) => {
-            let m = leftovers::gather(home, stacks, admin);
+            let m = leftovers::gather(home, admin);
             let Cleared { said, bad } = leftovers::clear_these(&seen.leftovers, &m, hands);
             Ended {
                 said,
@@ -262,7 +256,7 @@ pub fn run(
 /// Removes the stale routes the plan showed and that are stale still, behind one prompt, then forgets them (a
 /// repair's step when no stack runs doze trust).
 fn prune_routes(home: &Path, shown: &[String], hands: &mut dyn Hands) -> Result<(), Fail> {
-    let m = leftovers::gather(home, &[], true);
+    let m = leftovers::gather(home, true);
     let routes: Vec<String> = m.routes.into_iter().filter(|r| shown.contains(r)).collect();
     let script = leftovers::route_script(&routes);
     if script.is_empty() {
@@ -296,7 +290,7 @@ mod tests {
             step("put doze on your PATH", &[], "ln -sf a b"),
         ]);
         let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-        let (p, _) = job.plan(&cli, dir.path(), &[], true);
+        let (p, _) = job.plan(&cli, dir.path(), true);
         assert_eq!(p.len(), 2);
         assert_eq!(p[0].command(&cli), "doze dns-setup");
         assert!(p[0].asks(&cli));
@@ -308,7 +302,7 @@ mod tests {
             }
         );
         assert_eq!(job.title(), "Fix everything on this Mac");
-        let (doctor, _) = Job::Doctor(None).plan(&cli, dir.path(), &[], true);
+        let (doctor, _) = Job::Doctor(None).plan(&cli, dir.path(), true);
         assert_eq!(doctor[0].command(&cli), "doze doctor");
         assert!(!doctor[0].asks(&cli));
     }

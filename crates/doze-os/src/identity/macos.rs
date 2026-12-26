@@ -182,14 +182,6 @@ pub(crate) fn command(pid: u32) -> Option<String> {
     Some(args.join(" "))
 }
 
-/// `entry`: the variable's name and its `=`.
-pub(crate) fn var(pid: u32, entry: &str) -> Option<String> {
-    let data = procargs(pid)?;
-    let (_, env) = split(&data)?;
-    let value = env.iter().find_map(|e| e.strip_prefix(entry.as_bytes()))?;
-    String::from_utf8(value.to_vec()).ok()
-}
-
 pub(crate) fn carries(pid: u32, entry: &str) -> Option<bool> {
     let data = procargs(pid)?;
     let (_, env) = split(&data)?;

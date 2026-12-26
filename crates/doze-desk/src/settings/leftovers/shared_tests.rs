@@ -2,18 +2,19 @@
 //! left behind, by no spelling of the home, and no clear touches them, with an id from an older list neither. No stack lists
 //! it, so it once was: "a stack's daemon, for a doze.hcl that is gone" with a Stop, then its folder with a Delete.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use doze_projects::shared;
 
-use super::tests::{Says, id_of, routes_of};
+use super::tests::{id_of, routes_of};
 use super::{Machine, chosen, clear, clear_these, find, gather_with, plan_clear};
 use crate::settings::record::Record;
 
-/// What the daemon left on the disk, and whether `ps` lists it.
+/// What the daemon left on the disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Its {
-    /// `ps` lists it, and its folder is not made yet.
+    /// It holds its lock, and has written nothing else.
     Starting,
     Runs,
     /// Stopped in an orderly way: no pid file.
@@ -38,6 +39,11 @@ enum Spelled {
     Real,
     #[cfg(unix)]
     Link,
+    /// Yet another way to it.
+    #[cfg(unix)]
+    Second,
+    /// In another letter case, where the system takes both for one.
+    Case,
     Slash,
 }
 
@@ -45,6 +51,9 @@ const SPELLED: &[Spelled] = &[
     Spelled::Real,
     #[cfg(unix)]
     Spelled::Link,
+    #[cfg(unix)]
+    Spelled::Second,
+    Spelled::Case,
     Spelled::Slash,
 ];
 
@@ -53,49 +62,55 @@ struct World {
 }
 
 impl World {
-    /// With a space in the path, as a person's folder may have.
+    /// With a space and an é in the path, as a person's folder may have.
     fn new() -> World {
         let tmp = tempfile::tempdir().unwrap();
-        let real = tmp.path().join("my home");
+        let real = tmp.path().join("José home");
         std::fs::create_dir_all(real.join("projects")).unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&real, tmp.path().join("link")).unwrap();
+        for link in ["link", "second"] {
+            std::os::unix::fs::symlink(&real, tmp.path().join(link)).unwrap();
+        }
         World { tmp }
     }
 
     fn home(&self, how: Spelled) -> PathBuf {
         let at = |name: &str| self.tmp.path().join(name);
         match how {
-            Spelled::Real => at("my home"),
+            Spelled::Real => at("José home"),
             #[cfg(unix)]
             Spelled::Link => at("link"),
-            Spelled::Slash => PathBuf::from(format!("{}/", at("my home").display())),
+            #[cfg(unix)]
+            Spelled::Second => at("second"),
+            Spelled::Case => match at("JOSé HOME") {
+                other if other.exists() => other,
+                _ => at("José home"),
+            },
+            Spelled::Slash => PathBuf::from(format!("{}/", at("José home").display())),
         }
     }
 
-    fn look(&self, home: &Path, ps: &str) -> Machine {
+    fn look(&self, home: &Path) -> Machine {
         let resolver = self.tmp.path().join("resolver");
         std::fs::create_dir_all(&resolver).unwrap();
-        let mut m = gather_with(&[], (ps, &Says::of(home)), &routes_of(home, &resolver));
+        let mut m = gather_with(&routes_of(home, &resolver));
         m.admin = true;
         m
     }
 }
 
-/// The daemon of `home`, as `ps` lists it.
-fn listed(pid: u32, home: &Path) -> String {
-    format!(
-        "{pid} 1 Fri Nov  6 20:00:00 2026 /Applications/Doze.app/Contents/MacOS/doze __daemon --config {}\n",
-        shared::config(home).display()
-    )
-}
-
-/// Its folder under `home` as `its` leaves it.
-fn folder(home: &Path, its: Its) -> PathBuf {
+/// Its folder under `home` as `its` leaves it, and its lock when a daemon holds it.
+fn folder(home: &Path, its: Its) -> (PathBuf, std::fs::File) {
     let key = shared::key(home);
+    std::fs::create_dir_all(key.run_dir()).unwrap();
+    let mut lock = std::fs::File::create(key.run_dir().join("doze.daemon.lock")).unwrap();
+    if matches!(its, Its::Starting | Its::Runs) {
+        lock.try_lock().unwrap();
+    }
     if its != Its::Starting {
-        std::fs::create_dir_all(key.run_dir()).unwrap();
-        std::fs::write(key.journal(), "").unwrap();
+        let serves = home.join("shared");
+        writeln!(lock, "101 101.5\nserves {}", serves.display()).unwrap();
+        std::fs::write(key.journal(), "x").unwrap();
     }
     if !matches!(its, Its::Starting | Its::RecordGone) {
         std::fs::write(key.dir().join(shared::RECORD), "{}").unwrap();
@@ -103,7 +118,7 @@ fn folder(home: &Path, its: Its) -> PathBuf {
     if its == Its::Crashed {
         std::fs::write(key.pid_file(), "999999999\n").unwrap();
     }
-    key.dir().to_path_buf()
+    (key.dir().to_path_buf(), lock)
 }
 
 /// Nothing is offered, and nothing of `ids`, which an older list may have had, is done.
@@ -128,16 +143,9 @@ fn neither_the_daemon_nor_its_folder_is_ever_left_behind() {
             for &daemon in SPELLED {
                 let w = World::new();
                 let started = w.home(daemon);
-                // With no record in it, only the name of the folder says whose it is.
-                if its == Its::RecordGone && shared::key(&started) != shared::key(&w.home(app)) {
-                    continue;
-                }
-                let dir = folder(&started, its);
-                let ps = match its {
-                    Its::Starting | Its::Runs => listed(101, &started),
-                    _ => String::new(),
-                };
-                let m = w.look(&w.home(app), &ps);
+                let (dir, _lock) = folder(&started, its);
+                let m = w.look(&w.home(app));
+                assert_eq!(m.dirs.len(), 1);
                 let ids = [id_of(101), format!("dir:{}", dir.display())];
                 left_alone(&m, &ids, &format!("{its:?}, {app:?}, {daemon:?}"));
             }
@@ -154,15 +162,6 @@ fn a_folder_with_the_record_in_it_stays_whatever_its_name() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(shared::RECORD), "{}").unwrap();
     let id = format!("dir:{}", dir.display());
-    let mut m = w.look(&home, "");
-    left_alone(&m, std::slice::from_ref(&id), "under another name");
-    // With a look at the machine that has not seen it, the deletion looks for itself.
-    for d in &mut m.dirs {
-        d.shares = false;
-        d.size = "2 B".into();
-    }
-    let mut hands = Record::default();
-    let done = clear(&id, &m, &mut hands);
-    assert!(done.bad && done.said.contains("projects share"), "{done:?}");
-    assert!(hands.asked.is_empty(), "{:?}", hands.asked);
+    let m = w.look(&home);
+    left_alone(&m, &[id], "under another name");
 }

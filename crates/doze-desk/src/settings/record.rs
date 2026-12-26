@@ -1,4 +1,4 @@
-//! Hands for tests: they only record what they were asked, and every process they stop is gone at once. Nothing
+//! Hands for tests: they only record what they were asked, and every daemon they stop is gone at once. Nothing
 //! runs on the machine.
 
 use std::path::Path;
@@ -14,15 +14,8 @@ pub(crate) struct Record {
     pub(crate) fail: Option<String>,
     /// macOS's dialog for a script as the person is closed.
     pub(crate) cancel_as_user: bool,
-    /// Processes whose number another one has by now.
-    pub(crate) reused: Vec<u32>,
-    /// They do not end when asked to.
-    pub(crate) stubborn: bool,
-}
-
-/// The mark a test's process has.
-pub(crate) fn mark_of(pid: u32) -> String {
-    format!("{pid}.5")
+    /// What still runs once a daemon has stopped.
+    pub(crate) stays: Vec<u32>,
 }
 
 impl Hands for Record {
@@ -52,23 +45,12 @@ impl Hands for Record {
             Ok(())
         }
     }
-    fn terminate(&mut self, pid: u32) -> Result<(), Fail> {
-        self.asked.push(format!("term {pid}"));
-        Ok(())
+    fn stop_daemon(&mut self, dir: &Path, (pid, mark): (u32, &str)) -> Result<Vec<u32>, Fail> {
+        self.asked
+            .push(format!("stop {pid} {mark} in {}", dir.display()));
+        Ok(self.stays.clone())
     }
-    fn kill(&mut self, pid: u32) -> Result<(), Fail> {
-        self.asked.push(format!("kill {pid}"));
-        Ok(())
-    }
-    fn mark(&mut self, pid: u32) -> Option<String> {
-        if self.reused.contains(&pid) {
-            return Some("another".to_owned());
-        }
-        let asked = self.asked.contains(&format!("term {pid}"));
-        (self.stubborn || !asked).then(|| mark_of(pid))
-    }
-    fn pause(&mut self) {}
-    fn remove_dir(&mut self, dir: &Path) -> Result<(), Fail> {
+    fn delete_state(&mut self, _: &Path, dir: &Path) -> Result<(), Fail> {
         self.asked.push(format!("rm {}", dir.display()));
         Ok(())
     }

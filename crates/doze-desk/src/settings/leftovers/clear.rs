@@ -1,11 +1,12 @@
 //! Clearing what was left behind (Go `ClearLeftover`): one by its id, or all that a list showed but the data.
 //! Each looks again first, against a fresh look at the machine: only what the list named, and only while it still is
-//! a leftover, is stopped, deleted or removed. A process is stopped by its exact pid; a folder is deleted only under
-//! `<home>/projects` and only without a project record; routes are removed together, behind one password.
+//! a leftover, is stopped, deleted or removed. A daemon is asked to stop as `doze down` asks it, waited for as long, and never
+//! killed; a folder is deleted under the lock a daemon takes ([`doze_daemon::state_folder`]); routes are removed together,
+//! behind one password.
 
-use std::path::Path;
+use doze_daemon::state_folder::Runs;
 
-use super::{Leftover, Machine, find, forget_routes, route_script};
+use super::{Leftover, Machine, StateDir, find, forget_routes, route_script};
 use crate::settings::plan::Planned;
 use crate::settings::repair::{Fail, Hands};
 
@@ -52,72 +53,37 @@ pub fn clear(id: &str, m: &Machine, hands: &mut dyn Hands) -> Cleared {
 }
 
 fn one(l: &Leftover, m: &Machine, hands: &mut dyn Hands) -> Result<String, Fail> {
-    let (kind, arg) = l.id.split_once(':').unwrap_or((&l.id, ""));
-    match kind {
-        "pid" => stop(arg, hands),
-        "dir" => delete(Path::new(arg), m, hands),
-        "route" => clear_routes(m, &[arg.to_owned()], hands)
-            .map(|()| format!("removed the route for {arg}")),
-        _ => Err(Fail::Failed(format!("no leftover called “{}”", l.id))),
+    if let Some(domain) = l.id.strip_prefix("route:") {
+        clear_routes(m, &[domain.to_owned()], hands)?;
+        return Ok(format!("removed the route for {domain}"));
     }
-}
-
-/// The process an id names, and its mark.
-fn process_of(arg: &str) -> Option<(u32, &str)> {
-    let (pid, mark) = arg.split_once(':')?;
-    let pid = pid.parse().ok()?;
-    (!mark.is_empty()).then_some((pid, mark))
-}
-
-/// Asks the process to stop, waits up to five seconds, then stops it at once. Its mark is looked at before each signal: the
-/// system hands a dead process's number to the next one.
-fn stop(arg: &str, hands: &mut dyn Hands) -> Result<String, Fail> {
-    let (pid, mark) =
-        process_of(arg).ok_or_else(|| Fail::Failed(format!("“{arg}” names no process")))?;
-    let there = |hands: &mut dyn Hands| hands.mark(pid).as_deref() == Some(mark);
-    if !there(hands) {
-        return Ok(format!("pid {pid} has stopped already"));
-    }
-    hands.terminate(pid)?;
-    for _ in 0..50 {
-        if !there(hands) {
-            break;
+    let none = || Fail::Failed(format!("no leftover called “{}”", l.id));
+    let d = dir_of(l, m).ok_or_else(none)?;
+    match &d.runs {
+        Runs::Daemon { pid, mark } => {
+            let left = hands.stop_daemon(&d.dir, (*pid, mark))?;
+            if left.is_empty() {
+                return Ok(format!("stopped pid {pid} and what it ran"));
+            }
+            let pids: Vec<String> = left.iter().map(u32::to_string).collect();
+            Err(Fail::Failed(format!(
+                "pid {pid} has stopped, but it left pid {} running",
+                pids.join(", ")
+            )))
         }
-        hands.pause();
+        _ => {
+            hands.delete_state(&m.home, &d.dir)?;
+            Ok(format!("deleted {}", m.tilde(&d.dir)))
+        }
     }
-    if there(hands) {
-        hands.kill(pid)?;
-    }
-    Ok(format!("stopped pid {pid}"))
 }
 
-/// Deletes a state folder: only under `<home>/projects`, only without a project record or the one of shared containers.
-fn delete(dir: &Path, m: &Machine, hands: &mut dyn Hands) -> Result<String, Fail> {
-    let projects = std::path::PathBuf::from(super::gather::canon(&m.home.join("projects")));
-    let canon = std::path::PathBuf::from(super::gather::canon(dir));
-    if canon == projects
-        || !canon.starts_with(&projects)
-        || dir.components().any(|c| c.as_os_str() == "..")
-    {
-        return Err(Fail::Failed(format!(
-            "{} is not a doze state folder",
-            dir.display()
-        )));
-    }
-    if dir.join("project.json").is_file() {
-        return Err(Fail::Failed(format!(
-            "{} belongs to a listed stack; nothing was deleted",
-            dir.display()
-        )));
-    }
-    if doze_projects::shared::is_state(&m.home, dir) {
-        return Err(Fail::Failed(format!(
-            "{} keeps doze's record of the containers that projects share; nothing was deleted",
-            dir.display()
-        )));
-    }
-    hands.remove_dir(dir)?;
-    Ok(format!("deleted {}", m.tilde(dir)))
+/// The state folder that `l` is the row of.
+fn dir_of<'a>(l: &Leftover, m: &'a Machine) -> Option<&'a StateDir> {
+    m.dirs.iter().find(|d| {
+        let its = m.daemon(d).or_else(|| m.data(d));
+        its.is_some_and(|its| its.id == l.id)
+    })
 }
 
 /// Removes the routes' resolver files behind one password, then forgets them from the record.
@@ -148,18 +114,15 @@ pub fn plan(ids: &[String], m: &Machine) -> Vec<Planned> {
     let chosen: Vec<&Leftover> = items.iter().filter(|l| ids.contains(&l.id)).collect();
     let mut out = Vec::new();
     for l in chosen.iter().filter(|l| l.kind != "route") {
-        let (kind, arg) = l.id.split_once(':').unwrap_or((&l.id, ""));
-        match kind {
-            "pid" => out.push(Planned::Stop {
-                what: l.what.clone(),
-                pid: process_of(arg).map(|(pid, _)| pid).unwrap_or_default(),
-            }),
-            "dir" => out.push(Planned::Delete {
-                what: l.what.clone(),
-                dir: Path::new(arg).to_path_buf(),
-            }),
-            _ => {}
-        }
+        let Some(d) = dir_of(l, m) else { continue };
+        let what = format!("{}. {}", l.what, l.ask);
+        out.push(match d.runs {
+            Runs::Daemon { pid, .. } => Planned::Stop { what, pid },
+            _ => Planned::Delete {
+                what,
+                dir: d.dir.clone(),
+            },
+        });
     }
     let routes: Vec<String> = chosen
         .iter()
@@ -192,7 +155,7 @@ pub fn chosen(ids: &[String], m: &Machine) -> Vec<String> {
     still.filter(|id| ids.contains(id)).collect()
 }
 
-/// Clears exactly the leftovers `ids` names (what a plan showed), each only while it is a leftover still: processes
+/// Clears exactly the leftovers `ids` names (what a plan showed), each only while it is a leftover still: daemons
 /// one by one, the routes together behind one password. Nothing found since is touched.
 pub fn clear_these(ids: &[String], m: &Machine, hands: &mut dyn Hands) -> Cleared {
     if ids.is_empty() {
