@@ -54,7 +54,7 @@ pub struct Meta {
     pub homepage: String,
     pub arguments: Vec<Arg>,
     pub blocks: Vec<BlockDoc>,
-    /// The instance label the example uses (`doze add` and `doze init` name a new block with it).
+    /// The instance label the example uses (`doze init` names a new block with it).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub label: String,
     /// The `version` written when none is named.

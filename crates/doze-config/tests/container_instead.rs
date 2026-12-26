@@ -45,7 +45,7 @@ fn a_module_block_of_a_program_that_runs_as_a_container_says_what_to_write() {
         );
         assert_eq!(
             detail,
-            "write: container \"db\" { image = \"postgres:18\" … }, and container.db where other blocks say module.db; or delete this block and run `doze add postgres db`, which writes the whole block"
+            "write: container \"db\" { image = \"postgres:18\" … }, and container.db where other blocks say module.db; the whole block, to copy, is at https://doze-dev.com/recipes/postgres/"
         );
     }
 }
@@ -60,9 +60,9 @@ fn every_one_of_them_names_its_image() {
         );
         assert!(detail.contains(&format!("image = \"{image}\"")), "{detail}");
     }
-    // MongoDB is what `doze add` knows it as.
+    // Among the recipes it is MongoDB.
     let (_, detail) = refused("module ferret \"docs\" {}\n", true);
-    assert!(detail.contains("`doze add mongo docs`"), "{detail}");
+    assert!(detail.ends_with("/recipes/mongo/"), "{detail}");
 }
 
 #[test]

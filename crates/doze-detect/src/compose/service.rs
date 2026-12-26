@@ -386,7 +386,7 @@ fn head(file: &File<'_>, p: &Planned<'_>) -> Container {
     c.beside.clone_from(&p.port.beside);
     c.enabled = p.enabled;
     if let Some(r) = known {
-        (c.speaks, c.database) = (r.speaks, r.database);
+        (c.speaks, c.database, c.sleep) = (r.speaks, r.database, r.sleep);
         if !r.note.is_empty() {
             c.remarks.push(r.note.to_owned());
         }

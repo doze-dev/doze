@@ -1,11 +1,11 @@
-//! Checks across the whole stack once it is read: ports that collide, names that collide, and an
+//! Checks across the whole stack once it is read: names that collide (ports are [`crate::clash`]'s), and an
 //! app's own domains (Go's `validate.go`, `network.go` and `domains.go`).
 //!
 //! A known gap: Go also refuses a module listener whose route name (from the module's declared
 //! listeners, through `netplan`) is another block's doze name. Route names need the module's
 //! listener declarations, which come through [`Modules`] once the module catalog declares them.
 
-use crate::attrs::{instance_addr, join_host_port, split_host_port};
+use crate::attrs::{join_host_port, split_host_port};
 use crate::error::{At, Error, Result};
 use crate::host::Host;
 use crate::kinds::Head;
@@ -17,63 +17,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Every mistake in one refusal, which is drawn at the first one's place.
-fn join(errs: Vec<(String, Option<At>)>) -> Result<()> {
+pub(crate) fn join(errs: Vec<(String, Option<At>)>) -> Result<()> {
     let Some((_, at)) = errs.first() else {
         return Ok(());
     };
     let at = at.clone();
     let all: Vec<String> = errs.into_iter().map(|(e, _)| e).collect();
     Err(Error::msg(all.join("\n")).about(at))
-}
-
-/// Go's `validatePorts`: every enabled instance needs an address, and no two share one.
-pub fn ports(cfg: &Config, modules: &dyn Modules) -> Result<()> {
-    let mut addrs: BTreeMap<String, String> = BTreeMap::new();
-    let mut errs = Vec::new();
-    for d in cfg.instances.iter().filter(|d| d.enabled) {
-        let addr = match instance_addr(d, modules) {
-            Ok(a) => a,
-            Err(e) => {
-                errs.push((e, cfg.place(&d.name)));
-                continue;
-            }
-        };
-        if addr.is_empty() || cfg.defaults.names {
-            continue;
-        }
-        let mut uses = BTreeMap::from([(addr, go_quote(&d.name))]);
-        // Without names but for this machine, the blocks were kept off them (`spread`); of two modules' the second moves
-        // as it starts.
-        if cfg.defaults.unnamed.is_none() {
-            uses.extend(extra_listeners(d, modules));
-            uses.extend(d.ports.iter().filter(|_| d.container().is_some()).map(|p| {
-                let at = join_host_port("127.0.0.1", &p.port.to_string());
-                (at, format!("{} of {}", p.title(), go_quote(&d.name)))
-            }));
-        }
-        for (a, what) in uses {
-            if let Some(other) = addrs.get(&a) {
-                let said = format!(
-                    "port conflict: {other} and {what} both use {a} — {}",
-                    port_of_its_own(cfg)
-                );
-                errs.push((said, cfg.place(&d.name)));
-                continue;
-            }
-            addrs.insert(a, what);
-        }
-    }
-    join(errs)
-}
-
-/// What to do about two blocks at one address.
-fn port_of_its_own(cfg: &Config) -> &'static str {
-    match cfg.defaults.wants_names() {
-        true => "give each instance a unique port",
-        false => {
-            "give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own"
-        }
-    }
 }
 
 /// Go's `extraListenerAddrs`: a module's other listeners, which hold ports too.
@@ -156,7 +106,7 @@ pub fn stack_name(cfg: &Config) -> Result<()> {
 }
 
 /// Go's `validateNetworks`, without route names (see the module docs): what a module's network
-/// asks for is checked by [`ports`]; nothing else is decided here yet.
+/// asks for is checked by [`crate::clash::ports`]; nothing else is decided here yet.
 pub fn networks(_cfg: &Config, _modules: &dyn Modules) -> Result<()> {
     Ok(())
 }

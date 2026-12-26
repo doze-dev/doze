@@ -1,5 +1,5 @@
 # status from a running daemon's snapshot: Go's golden status table (cmd/doze/testdata/status.golden), byte for byte
-# on stdout, the Go status --json shape, and the dependency tree. An instance the daemon added at run time ("added",
+# on stdout, the Go status --json shape, and the dependency tree. An instance an older daemon added at run time ("added",
 # not declared in doze.hcl) is not listed, as Go lists only declared ones.
 @ project bare
 @ daemon shop

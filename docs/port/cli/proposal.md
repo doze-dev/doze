@@ -103,7 +103,6 @@ plan (otherwise the class of what stopped it: 5 a config error, 4 an unknown nam
 | `reset` | each service and the data it would delete: folder and size; for a container, its container and each volume, what is left and why, and the tasks that run again |
 | `migrate` | the version from and to, the folder it would set aside, the steps (dump, fresh cluster, restore) |
 | `task` | the task and what it would wake first; the task does not run |
-| `add` | the block (as Go) |
 | `init` | the `doze.hcl` it would write, with the reason for each block |
 | `fmt` | a diff per file; `--check` stays (the same, and exit 1 if any file would change, for CI) |
 | `modules upgrade` | each module's pin from and to; `--check` stays (exit 1 if any would move) |
@@ -184,7 +183,7 @@ cache is awake
   next: doze up
 ```
 
-and with nothing found: "found nothing doze runs here; wrote a commented starter (doze add <what> to fill it)".
+and with nothing found: "found nothing doze runs here; wrote a commented starter (blocks to copy: https://doze-dev.com/recipes/)".
 
 `open --console`:
 
@@ -214,7 +213,7 @@ valkey 0.2.1 (pinned) · Valkey, the Redis-compatible key-value store
   port               number   default 6379
   maxmemory_policy   string   default "noeviction"  one of noeviction, allkeys-lru, …
   …
-  next: doze add valkey · the whole page: doze modules docs valkey --web
+  next: copy the block into doze.hcl · the whole page: doze modules docs valkey --web
 ```
 
 `modules verify`:
@@ -411,7 +410,7 @@ docs live in the doze repo and doze-website).
    versions. Today it should say "in `doze modules upgrade` output and in `doze.lock`"; the Rust `doze modules`
    (added above) makes the sentence true.
 3. **`doze migrate postgres`** (site/data/module-extras.ts:218, site/pages/changelog.astro:55): `migrate` takes the
-   service's name, not the module's, and `doze add postgres` names the service `db`. Say `doze migrate db` (or
+   service's name, not the module's, and the usual name of a postgres service is `db`. Say `doze migrate db` (or
    `doze migrate <name>`). docs/guides/postgres-upgrades.mdx:58 is right: its service is named `postgres` (line 32).
 
 What changes on the website when the Rust CLI ships (correct for Go today, so not fixes yet): the exit-code table

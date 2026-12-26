@@ -329,7 +329,7 @@ fn all_asleep(s: &mut Script) {
 /// A stand-in `doze` in the fixture home (`<home>/bin/doze`), which the app's stack actions run as the real CLI: a
 /// subprocess, its envelope on stdout, its progress on stderr. As Go's fixture server does, a stack action takes a
 /// moment and then fails to start ("this is a fixture"), and a restart is refused before `down` (two blocks on one
-/// port), unless `DOZE_FIXTURE_UP=ok`; down works; `init` and `add` write a small doze.hcl.
+/// port), unless `DOZE_FIXTURE_UP=ok`; down works; `init` writes a small doze.hcl.
 fn seed_doze(home: &Path) -> anyhow::Result<()> {
     let bin = home.join("bin");
     std::fs::create_dir_all(&bin).context("fixture bin")?;
@@ -340,11 +340,10 @@ const FAKE_DOZE: &str = r#"#!/bin/sh
 name=$(basename "$PWD")
 case "$1" in
   init) printf 'stack = "%s"\n\napp "web" {\n  run = "npm run dev"\n}\n' "$name" > doze.hcl; echo "wrote doze.hcl"; exit 0;;
-  add) printf 'stack = "%s"\n\nmodule %s "%s" { }\n' "$name" "$2" "$2" > doze.hcl; echo "added $2"; exit 0;;
 esac
 case "$*" in
   *lint*) [ "$DOZE_FIXTURE_UP" = ok ] && { echo '{"schema":"doze/v1","command":"doze lint","ok":true}'; exit 0; }
-    echo '{"schema":"doze/v1","command":"doze lint","ok":false,"error":{"code":"config_invalid","message":"port conflict: \"api\" and \"admin\" both use 127.0.0.1:8080 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own","exit":5}}'; exit 5;;
+    echo '{"schema":"doze/v1","command":"doze lint","ok":false,"error":{"code":"config_invalid","message":"port conflict: \"api\" and \"admin\" both use 127.0.0.1:8080 — give \"admin\" port = 8081, which no other block has, or take `names = false` out of the defaults block, so that each has a name and an address of its own","exit":5}}'; exit 5;;
 esac
 sleep 2
 case "$*" in

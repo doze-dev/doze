@@ -2,7 +2,7 @@
 //! added to the surface cannot go unanswered.
 
 mod accepts;
-pub(crate) mod add;
+mod add;
 mod ask;
 pub(crate) mod backup;
 pub(crate) mod bug;
@@ -109,7 +109,7 @@ pub(crate) fn dispatch(
         Cmd::Why(w) => why::run(ctx, mode, &w),
         Cmd::Lint(l) => lint::run(ctx, mode, &l),
         Cmd::Fmt(f) => format::run(ctx, mode, &f),
-        Cmd::Add(a) => add::run(ctx, mode, &a),
+        Cmd::Add(a) => add::run(&a),
         Cmd::Init(i) => init::run(ctx, mode, &i),
         Cmd::Bug => bug::run(ctx, mode),
         Cmd::Down(d) => down::run(ctx, mode, &d, notices),

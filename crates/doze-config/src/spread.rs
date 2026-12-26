@@ -17,7 +17,7 @@ use doze_order::{Distinct, Keyed};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where a port is written.
-enum Slot {
+pub(crate) enum Slot {
     Instance(usize),
     Service(usize),
     Container(usize),
@@ -27,23 +27,24 @@ enum Slot {
 
 /// Who chooses first.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Turn {
+pub(crate) enum Turn {
     Fixed,
     Main,
     Beside,
 }
 
 /// A port somebody wants: whose it is, and how that is said when it moves.
-struct Wanted {
-    turn: Turn,
+pub(crate) struct Wanted {
+    pub(crate) turn: Turn,
     block: String,
-    what: String,
-    port: u16,
-    slot: Slot,
+    pub(crate) what: String,
+    pub(crate) port: u16,
+    pub(crate) slot: Slot,
 }
 
-/// Every port of `cfg` that can be moved, or was fixed.
-fn wanted(cfg: &Config) -> Vec<Wanted> {
+/// Every port of `cfg` that can be moved, or was fixed, but for those of the blocks `skip`, which take none here: those
+/// turned off, and shared containers.
+pub(crate) fn wanted(cfg: &Config, skip: &BTreeSet<String>) -> Vec<Wanted> {
     let main = |fixed: bool, name: &str, port: u16, slot: Slot| Wanted {
         turn: if fixed { Turn::Fixed } else { Turn::Main },
         block: name.to_owned(),
@@ -72,18 +73,18 @@ fn wanted(cfg: &Config) -> Vec<Wanted> {
             slot: Slot::Beside(n, k),
         }));
     }
+    all.retain(|w| w.port > 0 && !skip.contains(&w.block));
     all
 }
 
-/// Gives each block of `cfg` a port no other has, and says of each that moved where it is now. `skip` are the names of the
-/// blocks that take no port here: those turned off, and shared containers.
+/// Gives each block of `cfg` a port no other has, and says of each that moved where it is now. `skip` is
+/// [`wanted`]'s.
 pub(crate) fn apart(
     cfg: &mut Config,
     skip: &BTreeSet<String>,
     modules: &dyn Modules,
 ) -> Vec<String> {
-    let mut all = wanted(cfg);
-    all.retain(|w| w.port > 0 && !skip.contains(&w.block));
+    let all = wanted(cfg, skip);
     // A `listen` is an address the person wrote whole: it stays, and so does its port.
     let listens = cfg
         .instances
@@ -136,7 +137,7 @@ pub(crate) fn apart(
 }
 
 /// Where to look for another port than `port`: past it, and past those a system keeps from its users (80 is 8080 then).
-fn above(port: u16) -> u16 {
+pub(crate) fn above(port: u16) -> u16 {
     match port {
         443 => 8443,
         p if p < 1024 => p.saturating_add(8000),
