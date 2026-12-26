@@ -1,6 +1,6 @@
 //! `doze open --console <name>` (new in the Rust doze; the Go dash's `o` key, `display.WebURL`): the module's own web
 //! console (the aws console, kafka's) in the browser. The address is the running stack's: the instance's
-//! `console`, else its `web_url` (the module's, its address filled in by the daemon). With no display here (SSH, a
+//! `console`, else its `web_url` (the module's, its address filled in by the daemon), else the page a container serves. With no display here (SSH, a
 //! Linux box with none) the address is printed instead, so it can be opened from where the person sits.
 
 use crate::ctx::Ctx;
@@ -41,11 +41,16 @@ pub(crate) fn open(ctx: &mut Ctx<'_>, mode: &Mode, name: &str, display: bool) ->
     let v = stack::declared(&snap)
         .find(|v| v.name == name)
         .ok_or_else(|| stack::not_declared(&snap, name))?;
-    let url = if v.console.is_empty() {
-        v.web_url.clone()
-    } else {
-        v.console.clone()
+    let page = match v.kind.as_str() {
+        "container" => &v.open_url,
+        _ => "",
     };
+    let url = [v.console.as_str(), v.web_url.as_str(), page];
+    let url = url
+        .into_iter()
+        .find(|u| !u.is_empty())
+        .unwrap_or_default()
+        .to_owned();
     if url.is_empty() {
         return Err(Diagnostic::new(
             ids::NOTHING_TO_DO,

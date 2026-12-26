@@ -338,9 +338,8 @@ fn choose(users: &Users, key: &str, own: u16, addressing: Addressing) -> Result<
         .filter(|(k, _)| *k != key)
         .flat_map(|(_, s)| {
             let named = s.named.filter(|_| addressing == Addressing::Shared);
-            [s.port, named]
+            s.on_loopback().chain(named)
         })
-        .flatten()
         .collect();
     let had = users.get(key).and_then(|s| s.port);
     match had

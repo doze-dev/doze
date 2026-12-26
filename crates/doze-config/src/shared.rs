@@ -22,7 +22,9 @@ use doze_hcl::Value;
 use doze_hcl::decode::Attr;
 use doze_hcl::diag::Range;
 use doze_hcl::value::quote::go_quote;
+use doze_order::Keyed;
 use hcl_edit::Span;
+use std::collections::BTreeMap;
 
 /// The way out of each refusal here.
 const OWN: &str = "or leave shared out, and the container is this project's own";
@@ -216,10 +218,15 @@ impl<'a> Loader<'a, '_> {
             } else {
                 self.opts.shares.join(who, named, &shared)
             };
-            let address = match answer {
-                Answer::Ready(j) => j.address,
-                Answer::Nobody if host.is_empty() => shared.address(cfg.defaults.names),
-                Answer::Nobody => shared.address_at(&host),
+            let (address, ports) = match answer {
+                Answer::Ready(j) => (j.address, j.ports),
+                Answer::Nobody => {
+                    let host = match host.is_empty() {
+                        true => shared.host(cfg.defaults.names),
+                        false => host,
+                    };
+                    (shared.address_at(&host), shared.ports_at(&host))
+                }
                 Answer::Differs(d) => {
                     let fix = d.fix(&shared.name, who.stack);
                     return Err(self.not_had(r, &d.sentence(&shared.name), fix));
@@ -228,7 +235,7 @@ impl<'a> Loader<'a, '_> {
             };
             if let Some(decl) = cfg.containers.iter_mut().find(|c| c.name == r.name) {
                 decl.shared = Some(Box::new(shared));
-                decl.address = address;
+                (decl.address, decl.port_addresses) = (address, ports);
             }
         }
         Ok(())
@@ -281,11 +288,25 @@ impl SharedContainer {
     /// may have had to give it another port.
     #[must_use]
     pub fn address(&self, names: bool) -> String {
+        self.address_at(&self.host(names))
+    }
+
+    /// Its host among the shared containers; 127.0.0.1 without names.
+    #[must_use]
+    pub fn host(&self, names: bool) -> String {
         if !names {
-            return self.address_at("127.0.0.1");
+            return "127.0.0.1".into();
         }
         let (shared, zone) = (doze_projects::shared::NAME, crate::paths::DOMAIN_SUFFIX);
-        self.address_at(&format!("{}.{shared}.{zone}", self.name))
+        format!("{}.{shared}.{zone}", self.name)
+    }
+
+    /// Each of its other ports at `host`, by name.
+    #[must_use]
+    pub fn ports_at(&self, host: &str) -> BTreeMap<String, String> {
+        let each = self.settings.ports().iter();
+        each.map(|p| (p.name.clone(), join_host_port(host, &p.port.to_string())))
+            .keyed()
     }
 
     /// Its port at `host`; empty without one.

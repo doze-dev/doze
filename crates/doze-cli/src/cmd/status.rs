@@ -138,6 +138,9 @@ impl Report {
             t.label(label);
             for v in rows {
                 t.row(self.cells(v, p));
+                for port in &v.ports {
+                    t.row(port_cells(port, p));
+                }
             }
         }
         out.push_str(&t.draw(p));
@@ -248,6 +251,16 @@ impl Report {
                 .collect(),
         }
     }
+}
+
+/// A container's port beside its main one, in the row under the container's: its name, and where it is.
+fn port_cells(port: &doze_control::PortView, p: Paint) -> Vec<String> {
+    let mut cells = vec![String::new(); 9];
+    if let [_, name, _, _, endpoint, ..] = cells.as_mut_slice() {
+        *name = p.dim(&format!("  {}", port.name)).into_owned();
+        endpoint.clone_from(&port.address);
+    }
+    cells
 }
 
 /// The groups, in the order the table shows them.
@@ -396,6 +409,9 @@ struct Service<'a> {
     /// Its connection string, a secret in it as doze.hcl writes it (`doze url` gives it whole).
     #[serde(skip_serializing_if = "blank")]
     url: Cow<'a, str>,
+    /// A container's ports beside its main one, each with its name, its address and its URL.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ports: Vec<doze_control::PortView>,
     #[serde(skip_serializing_if = "str::is_empty")]
     resource: &'a str,
     conns: i64,
@@ -445,6 +461,7 @@ fn service<'a>(
         bind: &v.bind,
         domain: &v.domain,
         url: v.shown(&v.url),
+        ports: v.to_show().ports,
         resource: &v.resource,
         conns: v.conns,
         mem_bytes: v.ram,

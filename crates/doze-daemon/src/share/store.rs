@@ -25,6 +25,9 @@ pub(super) struct Shared {
     /// Its port on 127.0.0.1, once projects were told one there: the settings' own, or a free one when that was taken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
+    /// The same of each of its ports beside that, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ports: BTreeMap<String, u16>,
     /// Its port at its name, once projects were told the name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub named: Option<u16>,
@@ -53,6 +56,11 @@ pub(super) struct Shut {
 }
 
 impl Shared {
+    /// Its ports on 127.0.0.1.
+    pub(super) fn on_loopback(&self) -> impl Iterator<Item = u16> {
+        self.port.into_iter().chain(self.ports.values().copied())
+    }
+
     /// Whether the project in the folder `dir` uses it.
     pub(super) fn used_by(&self, dir: &str) -> bool {
         self.projects.iter().any(|p| p.dir == dir)

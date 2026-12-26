@@ -36,6 +36,8 @@ pub struct Decl {
     /// Its web page beside its listeners, which then has its plain name (`@`); without names, or routes, there is nothing
     /// to lead to it.
     pub page: Option<Page>,
+    /// doze.hcl gives every listener its port, not the main one alone: none of them moves when something else has it.
+    pub written: bool,
 }
 
 /// A host a route gives, and whether it is the instance's own name or a twin claimed beside it.
@@ -61,6 +63,8 @@ pub struct ListenerPlan {
     pub routes: Vec<RouteHost>,
     /// It is for this page of the program's: what is listened on is a port of doze's choosing.
     pub page: Option<Page>,
+    /// A person put it there ([`Decl::written`]).
+    pub written: bool,
 }
 
 /// One instance, placed.
@@ -78,7 +82,7 @@ impl ListenerPlan {
     /// routes to it) or by the address doze shows. The main listener stays where the person put it.
     pub(crate) fn moves(&self, named: bool) -> bool {
         let found = !named || !self.routes.is_empty();
-        self.name != MAIN && self.http && self.transport == Transport::Tcp && found
+        self.name != MAIN && !self.written && self.http && self.transport == Transport::Tcp && found
     }
 }
 
@@ -245,6 +249,7 @@ fn place(stack: &str, d: &Decl, names: bool) -> Result<InstancePlan, Vec<String>
             transport: l.transport,
             routes,
             page: None,
+            written: d.written,
         });
     }
     // The person's port can land on another listener's conventional one (of the same protocol: one port number may
@@ -281,6 +286,7 @@ fn page_plan(d: &Decl, host: Option<&str>) -> Option<ListenerPlan> {
             twin: false,
         }],
         page: Some(page),
+        written: false,
     })
 }
 

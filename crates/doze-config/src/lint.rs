@@ -71,7 +71,7 @@ fn urls_elsewhere(cfg: &Config, runnables: &[Runnable<'_>]) -> Vec<String> {
             continue;
         };
         let what = title(r.kind, "", &r.name);
-        if elsewhere(&i.url) {
+        if elsewhere(&i.url) || i.ports.iter().any(|p| elsewhere(&p.url)) {
             out.push(format!(
                 "{}: {what}: url writes its host out, so what reads it is sent there, while doze connect dials where doze listens; write $HOST for the host",
                 r.def

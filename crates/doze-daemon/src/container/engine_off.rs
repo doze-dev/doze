@@ -10,7 +10,7 @@ use std::path::Path;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
     pub id: String,
-    pub private_port: Option<u16>,
+    pub private: super::request::Private,
 }
 
 /// No container ever ran here.

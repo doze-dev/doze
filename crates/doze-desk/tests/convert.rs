@@ -87,6 +87,7 @@ fn wire_instance() -> wire::InstanceView {
         env_var: "API_URL".into(),
         // The Rust daemon's additive fields (the desk does not show them yet).
         given_names: Vec::new(),
+        ports: Vec::new(),
         env: Default::default(),
         client: String::new(),
         connect: None,

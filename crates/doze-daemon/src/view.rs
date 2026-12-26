@@ -43,6 +43,8 @@ pub struct Labels {
     pub name_only: bool,
     /// `127.0.0.1:<port>` when doze listens there for it (additive).
     pub localhost: String,
+    /// A container's ports beside its main one, finished.
+    pub ports: Vec<doze_control::PortView>,
     /// Which of its names another program holds, said for status and doctor.
     pub name_held: String,
     /// The `.doze` names in the environment it is started with.
@@ -71,7 +73,7 @@ pub enum Open {
     Address,
     /// The front door serves its name: the URL the names registry gives the name, else its address.
     Name,
-    /// The front door serves its web page (doze.hcl `console`) by its name: that URL with the page's path, else the
+    /// The front door serves its web page (doze.hcl `console`, or a container's `port` block) by its name: that URL with the page's path, else the
     /// page's own URL.
     Page(doze_config::console::Console),
 }
@@ -198,6 +200,7 @@ pub(crate) fn declared(
         https: l.https,
         name_only: l.name_only,
         localhost: l.localhost,
+        ports: l.ports,
         name_held: l.name_held,
         given_names: l.given_names,
         url,

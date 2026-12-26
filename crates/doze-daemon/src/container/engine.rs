@@ -2,7 +2,7 @@
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
 use super::first_start::{FirstStart, VOLUME_LABEL};
-use super::request::{SPEC_LABEL, Want};
+use super::request::{Private, SPEC_LABEL, Want};
 use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{
@@ -29,8 +29,8 @@ const SAMPLE_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
     pub id: String,
-    /// The port on 127.0.0.1 its port is published on, where doze's front door sends connections.
-    pub private_port: Option<u16>,
+    /// Where its ports are published on 127.0.0.1: there doze's front sends connections.
+    pub private: Private,
 }
 
 /// Connects, saying who asks.
@@ -81,13 +81,13 @@ pub fn ensure(
     {
         super::kept::settle(first.folder(), v)?;
         return Ok(Prepared {
-            private_port: published(v),
+            private: published(v, want),
             id: v.id.clone(),
         });
     }
     has_or_pulls(&mut c, &want.image)?;
-    let (id, private_port) = super::create::create(&mut c, want, old, first, noted)?;
-    Ok(Prepared { id, private_port })
+    let (id, private) = super::create::create(&mut c, want, old, first, noted)?;
+    Ok(Prepared { id, private })
 }
 
 fn has_or_pulls(c: &mut Client, image: &str) -> Result<(), String> {
@@ -238,12 +238,26 @@ fn gone(c: &mut Client, name: &str) -> Result<(), String> {
     }
 }
 
-/// The host port its published port is on, as it was made.
-fn published(v: &ContainerView) -> Option<u16> {
-    v.request.ports.iter().find_map(|p| match p.host_port {
-        HostPort::Fixed(port) => Some(port),
-        _ => None,
-    })
+/// Where the ports of `want` were published when it was made.
+fn published(v: &ContainerView, want: &Want) -> Private {
+    let at = |inside: u16| {
+        let mut its = v
+            .request
+            .ports
+            .iter()
+            .filter(|p| p.container_port == inside);
+        its.find_map(|p| match p.host_port {
+            HostPort::Fixed(port) => Some(port),
+            _ => None,
+        })
+    };
+    let beside = want.beside.iter();
+    Private {
+        main: want.port.and_then(at),
+        beside: beside
+            .filter_map(|b| Some((b.name.clone(), at(b.inside)?)))
+            .keyed(),
+    }
 }
 
 /// Whether the engine has `image`, compared as Docker does (`alpine` is `docker.io/library/alpine:latest`).

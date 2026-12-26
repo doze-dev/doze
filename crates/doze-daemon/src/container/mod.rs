@@ -41,6 +41,8 @@ mod namesake_start_tests;
 mod output;
 #[cfg(all(test, unix))]
 mod output_tests;
+#[cfg(all(test, unix))]
+mod ports_tests;
 pub(crate) mod pulling;
 #[cfg(all(test, unix))]
 mod pulling_tests;
@@ -356,6 +358,12 @@ impl ContainerPlanner {
         crate::lock(&self.ready).clone()
     }
 
+    /// Where its port `name`, one beside the main one, is reached once it is made ready.
+    pub(crate) fn beside(&self, name: &str) -> Option<String> {
+        let port = *self.prepared()?.private.beside.get(name)?;
+        Some(format!("{}:{port}", doze_engine::process::PRIVATE_HOST))
+    }
+
     /// While the containers engine is uninstalled on purpose (`doze containers uninstall`, `dzc uninstall`): why it
     /// cannot start, and the fix. Nothing is asked of the engine then (there is none to ask).
     pub fn uninstalled(&self) -> Option<String> {
@@ -380,7 +388,8 @@ impl ContainerPlanner {
 
     fn planned(&self, p: &engine::Prepared) -> Planned {
         let backend = p
-            .private_port
+            .private
+            .main
             .map(|port| format!("{}:{port}", doze_engine::process::PRIVATE_HOST))
             .unwrap_or_default();
         let process = Process {
@@ -404,7 +413,7 @@ impl ContainerPlanner {
             restart: None,
             // With a port doze fronts it and it sleeps after the stack's time; without one nothing could wake it,
             // so it stays on (as an app without a port), unless its own `sleep` says otherwise.
-            supervised: p.private_port.is_none(),
+            supervised: p.private.main.is_none(),
             ready_within: self
                 .want
                 .ready_timeout
@@ -417,7 +426,7 @@ impl ContainerPlanner {
     /// TCP check): then it is ready once it runs.
     fn ready_check(&self, p: &engine::Prepared) -> Option<Ready> {
         let at = |port: u16| format!("{}:{port}", doze_engine::process::PRIVATE_HOST);
-        match (&self.want.ready, p.private_port) {
+        match (&self.want.ready, p.private.main) {
             (Some(r), _) if r.kind == "log" => Some(Ready::LogLine(regex_lite::escape(&r.arg))),
             (Some(r), Some(port)) if r.kind == "http" => {
                 Some(Ready::Http(format!("http://{}{}", at(port), r.arg)))
@@ -456,7 +465,7 @@ impl Planner for ContainerPlanner {
 
     /// Asked on the daemon's few async threads, so it never waits for a container that is being made or reset.
     fn endpoint(&self, _ctx: &PlanCtx) -> Option<Endpoint> {
-        let port = self.prepared()?.private_port?;
+        let port = self.prepared()?.private.main?;
         Some(Endpoint {
             backend: format!("{}:{port}", doze_engine::process::PRIVATE_HOST),
         })

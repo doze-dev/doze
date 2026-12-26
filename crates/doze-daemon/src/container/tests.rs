@@ -4,6 +4,7 @@
 
 use super::engine::{Prepared, ensure};
 use super::first_start::{FirstStart, VOLUME_LABEL};
+use super::request::Private;
 use super::{ContainerPlanner, Want};
 use doze_containers_client::fake::FakeEngine;
 use std::collections::BTreeMap;
@@ -109,7 +110,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             "volume.list"
         ]
     );
-    assert!(p.private_port.is_some_and(|p| p > 0));
+    assert!(p.private.main.is_some_and(|p| p > 0));
     let create = fake
         .seen()
         .into_iter()
@@ -186,7 +187,7 @@ fn one_that_a_person_deleted_is_made_again() {
 fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
     let s = Scratch::new("same");
     let w = want(&s.0, BLOCK);
-    let request = serde_json::to_value(w.request(Some(41234), &[])).unwrap();
+    let request = serde_json::to_value(w.request(&Private::at(41234), &[])).unwrap();
     let view = serde_json::json!({"on": "container.inspect", "frames": [{"ok": {"container": {
         "id": "5ea7000000000000000000000000000000000000000000000000000000000000", "name": "shop-search",
         "image": "getmeili/meilisearch:v1.11",
@@ -194,7 +195,7 @@ fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
         "phase": "exited", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]});
     let fake = FakeEngine::start(&s.0.join("run"), &script(&[&view.to_string()])).unwrap();
     let p = ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap();
-    assert_eq!(p.private_port, Some(41234));
+    assert_eq!(p.private.main, Some(41234));
     assert_eq!(
         fake.ops(),
         ["container.inspect"],
@@ -204,7 +205,7 @@ fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
 
 /// The container as it was made from other settings, with `mounts` in it.
 fn older(w: &Want, mounts: &[doze_runspec::Mount]) -> String {
-    let mut request = serde_json::to_value(w.request(Some(41234), &[])).unwrap();
+    let mut request = serde_json::to_value(w.request(&Private::at(41234), &[])).unwrap();
     request["labels"]["dev.doze.spec"] = "other".into();
     let mut all: Vec<doze_runspec::Mount> = w.request.mounts.clone();
     all.extend(mounts.iter().cloned());
@@ -222,7 +223,7 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
     let w = want(&s.0, BLOCK);
     let older = want(&s.0, &BLOCK.replace("development", "production"));
     assert_ne!(w.fingerprint(), older.fingerprint());
-    let request = serde_json::to_value(older.request(Some(41234), &[])).unwrap();
+    let request = serde_json::to_value(older.request(&Private::at(41234), &[])).unwrap();
     let view = serde_json::json!({"on": "container.inspect", "frames": [{"ok": {"container": {
         "id": "01d0000000000000000000000000000000000000000000000000000000000000", "name": "shop-search",
         "image": "getmeili/meilisearch:v1.11",
@@ -304,7 +305,7 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
     };
     let fronted = p.planned(&Prepared {
         id: "i".into(),
-        private_port: Some(40001),
+        private: Private::at(40001),
     });
     assert!(!fronted.supervised);
     assert_eq!(fronted.endpoint.backend, "127.0.0.1:40001");
@@ -319,7 +320,7 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
     );
     let alone = p.planned(&Prepared {
         id: "i".into(),
-        private_port: None,
+        private: Private::default(),
     });
     assert!(alone.supervised && alone.plan.processes[0].ready.is_none());
 }
@@ -397,7 +398,7 @@ fn how_it_is_judged_ready_is_no_part_of_what_it_is_made_from() {
         (None, None)
     );
     let same = |w: &Want, line: &str| {
-        let labels = &w.request(Some(40002), &[]).labels;
+        let labels = &w.request(&Private::at(40002), &[]).labels;
         assert!(!labels.contains_key(READY) && !labels.contains_key(READY_WITHIN));
         assert_eq!(w.fingerprint(), plain.fingerprint(), "{line}");
     };
@@ -455,7 +456,7 @@ fn host_port_moves_doze_and_leaves_the_containers_own_port() {
         Some(80),
         "the engine publishes the image's own port"
     );
-    let r = serde_json::to_string(&w.request(Some(40002), &[])).unwrap();
+    let r = serde_json::to_string(&w.request(&Private::at(40002), &[])).unwrap();
     assert!(r.contains(r#""container_port":80"#), "{r}");
 }
 
@@ -504,7 +505,7 @@ fn a_udp_port_is_published_as_udp_and_a_tcp_fingerprint_is_unchanged() {
         &BLOCK.replace("port  = 7700", "port  = 7700\n  protocol = \"udp\""),
     );
     let carried = |w: &Want| -> Vec<Protocol> {
-        w.request(Some(45000), &[])
+        w.request(&Private::at(45000), &[])
             .ports
             .iter()
             .map(|p| p.protocol)

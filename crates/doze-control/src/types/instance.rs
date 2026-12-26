@@ -112,6 +112,9 @@ pub struct InstanceView {
     /// The directly addressable path behind a shared front door (a bucket URL, a queue URL, a topic ARN).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub resource: String,
+    /// Rust daemon, additive: a container's ports beside its main one, in doze.hcl's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<PortView>,
     /// The conventional env var (`DATABASE_URL`, …).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub env_var: String,
@@ -219,6 +222,10 @@ impl InstanceView {
     #[must_use]
     pub fn to_show(&self) -> InstanceView {
         let mut v = self.clone();
+        for p in &mut v.ports {
+            v.open_url = doze_display::url_shown(&v.open_url, &p.url, &p.url_shown).into_owned();
+            p.url = p.shown().to_owned();
+        }
         if self.url_shown.is_empty() {
             return v;
         }
@@ -230,6 +237,44 @@ impl InstanceView {
         }
         v.connect = None;
         v
+    }
+}
+
+/// A port of a container beside its main one: `port "web" { … }` (Rust daemon, additive).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PortView {
+    pub name: String,
+    /// Where a client connects, finished, as [`InstanceView::address`].
+    pub address: String,
+    /// How: the port's own `url`, else http; empty for a UDP port with none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    /// As [`InstanceView::url_shown`].
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url_shown: String,
+    /// As [`InstanceView::localhost`].
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub localhost: String,
+}
+
+impl PortView {
+    /// `url` with nothing secret in it.
+    #[must_use]
+    pub fn shown(&self) -> &str {
+        match self.url_shown.as_str() {
+            "" => &self.url,
+            shown => shown,
+        }
+    }
+
+    /// What is said of where it is: its URL, else its address.
+    #[must_use]
+    pub fn place(&self) -> &str {
+        match self.shown() {
+            "" => &self.address,
+            url => url,
+        }
     }
 }
 

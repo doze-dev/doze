@@ -4,7 +4,9 @@ use doze_hcl::Value;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-pub use crate::model_container::{Container, ContainerDecl, Mount, UnsetMount, Volume};
+pub use crate::model_container::{
+    Container, ContainerDecl, ContainerPort, Mount, UnsetMount, Volume,
+};
 pub use crate::shared_settings::SharedContainer;
 pub use doze_module_proto::msg::instance::Transport;
 
@@ -220,6 +222,8 @@ pub struct Instance {
     pub port: u16,
     /// What `port` carries: an app's, a service's or a container's `protocol` (a module's listeners say their own).
     pub protocol: Transport,
+    /// A container's ports beside `port`, in the file's order.
+    pub ports: Vec<ContainerPort>,
     pub domains: Vec<String>,
     pub cert: String,
     pub key: String,
@@ -278,6 +282,15 @@ impl Instance {
     #[must_use]
     pub fn url_shown(&self, address: &str) -> Option<String> {
         match self.shown.text(&self.url) {
+            std::borrow::Cow::Owned(written) => Some(crate::url::at(&written, address)),
+            std::borrow::Cow::Borrowed(_) => None,
+        }
+    }
+
+    /// [`Self::url_shown`] of its port `p`.
+    #[must_use]
+    pub fn port_url_shown(&self, p: &ContainerPort, address: &str) -> Option<String> {
+        match self.shown.text(&p.url) {
             std::borrow::Cow::Owned(written) => Some(crate::url::at(&written, address)),
             std::borrow::Cow::Borrowed(_) => None,
         }

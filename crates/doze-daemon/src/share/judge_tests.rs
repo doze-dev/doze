@@ -84,6 +84,7 @@ fn each_row_of_the_table_and_back() {
                 joined: false,
                 others: false,
                 was: Box::new(Was {
+                    ports: BTreeMap::new(),
                     settings: wants("shop", "db:1").settings.unwrap().into(),
                     port: None,
                     named: None,

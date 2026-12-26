@@ -53,6 +53,7 @@ mod maker;
 mod moved;
 mod on_disk;
 mod own_name;
+mod placed_ports;
 mod planner;
 pub(crate) mod project;
 mod reached;

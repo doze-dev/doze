@@ -8,7 +8,7 @@
 //!
 //! Prints are only ever compared with prints from the same build, so they need not agree with Go's.
 
-use crate::model::{Config, Instance, Kind, Spec};
+use crate::model::{Config, ContainerPort, Instance, Kind, Spec};
 use doze_order::Keyed;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -48,6 +48,14 @@ fn print_of(text: impl AsRef<[u8]>) -> String {
 }
 
 impl Instance {
+    /// Its `url`, and that of each of its other ports; empty when none has one.
+    fn urls(&self) -> String {
+        let named = self.ports.iter().filter(|p| !p.url.is_empty());
+        named.fold(self.url.clone(), |all, p| {
+            format!("{all}\n{} {}", p.name, p.url)
+        })
+    }
+
     /// What it is and what it runs with: every field but those named as left out below.
     pub fn fingerprint(&self) -> String {
         let Instance {
@@ -59,6 +67,7 @@ impl Instance {
             listen,
             port,
             protocol,
+            ports,
             domains,
             cert,
             key,
@@ -98,9 +107,18 @@ impl Instance {
             decoded => format!("{decoded:?}"),
         };
         let head = (self.kind().as_str(), ty, name, version, enabled);
-        let reached = (listen, port, protocol, domains, cert, key);
+        let ports: Vec<ContainerPort> = ports.iter().map(without_url).collect();
+        let reached = (listen, port, protocol, ports, domains, cert, key);
         let around = (deps, after, refs, sleep, no_routes);
         print_of(format!("{head:?}\n{reached:?}\n{around:?}\n{spec}"))
+    }
+}
+
+/// Its `url` is with the block's in [`BlockPrint::url`].
+fn without_url(p: &ContainerPort) -> ContainerPort {
+    ContainerPort {
+        url: String::new(),
+        ..p.clone()
     }
 }
 
@@ -124,9 +142,9 @@ impl Config {
                         kind: d.kind(),
                         ty: d.ty.clone(),
                         fingerprint: d.fingerprint(),
-                        url: match d.url.as_str() {
+                        url: match d.urls().as_str() {
                             "" => String::new(),
-                            url => print_of(url),
+                            urls => print_of(urls),
                         },
                     },
                 )

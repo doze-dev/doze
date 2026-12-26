@@ -46,6 +46,31 @@ pub struct Container {
     pub host_port: bool,
 }
 
+/// `port "<name>" { port = … }`: one of a container's ports beside its main one. It is known with the block's name, as
+/// references read it.
+///
+/// It is among the settings of a shared container, and kept in their record as JSON: a field added later reads as its
+/// default there.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContainerPort {
+    pub name: String,
+    /// Where clients reach it: its `host_port`, else its `port`.
+    pub port: u16,
+    /// The one the image listens on.
+    pub inside: u16,
+    /// A `host_port` fixes it.
+    pub host_port: bool,
+    #[serde(
+        with = "crate::shared_settings::carried",
+        skip_serializing_if = "crate::container_ports::tcp"
+    )]
+    pub protocol: Transport,
+    /// Its `url` template ([`crate::url`]); empty: none.
+    #[serde(skip)]
+    pub url: String,
+}
+
 /// `volume "<name>" { path = … }`: a volume of the engine's, kept by `doze down`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -94,4 +119,8 @@ pub struct ContainerDecl {
     pub shared: Option<Box<SharedContainer>>,
     /// Where a shared one is reached: what the daemon that runs it said, or where doze.hcl puts it.
     pub address: String,
+    /// Its ports beside the main one, in the file's order.
+    pub ports: Vec<ContainerPort>,
+    /// Where each of those of a shared one is reached, by its name.
+    pub port_addresses: BTreeMap<String, String>,
 }
