@@ -16,7 +16,7 @@ stdout:
 |   db: not carried over from compose.yaml: restart
 | 
 | ✓ wrote doze.hcl
-|   next: read it   ·   doze lint   ·   doze up   ·   doze add <what> for more
+|   next: read it   ·   doze lint   ·   doze up   ·   more blocks to copy: https://doze-dev.com/recipes/
 
 $ doze init --force --dry-run
 exit 0

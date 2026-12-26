@@ -205,13 +205,16 @@ fn unreachable(src: &Source, why: &FetchError) -> Diagnostic {
 
 /// What is said of a module type that doze once had and that now runs as a container.
 pub(crate) fn a_container_now(ty: &str) -> Option<Diagnostic> {
-    let what = doze_config::kinds::added_as(ty)?;
+    let (what, image) = doze_config::kinds::runs_as(ty)?;
     Some(
         Diagnostic::new(
             ids::NO_SUCH_MODULE,
             format!("doze has no {ty} module: {what} runs as a container"),
         )
-        .fix(format!("doze add {what}")),
+        .fix(format!(
+            "write container {what:?} {{ image = {image:?} … }} in doze.hcl; the whole block, to copy, is at {}",
+            doze_config::kinds::recipe_page(what)
+        )),
     )
 }
 

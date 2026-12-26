@@ -35,7 +35,7 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
         .map_or_else(|| PathBuf::from("doze.hcl"), PathBuf::from);
     // Small on purpose: a stack daemon mostly waits, and the default (a worker per core, 512 blocking threads) left it at
     // ~40 threads; the control socket runs on the two workers too. Four blocking threads take the disk and process-table
-    // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (add, lint, a
+    // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (lint, a
     // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). A pull and the wait for a
     // container to be ready have a thread of their own (`container/pulling.rs`). Past four, jobs queue.
     let rt = match tokio::runtime::Builder::new_multi_thread()
@@ -562,7 +562,7 @@ fn refuse_if_running(run: &RunDir) -> Result<(), String> {
 #[path = "entry_load.rs"]
 mod load;
 pub use load::unnamed;
-pub(crate) use load::{host_has_names, load, parse_block, with_options};
+pub(crate) use load::{host_has_names, load, with_options};
 
 #[cfg(debug_assertions)]
 #[path = "entry_slow_start.rs"]

@@ -320,14 +320,10 @@ impl Acts {
         .detach();
     }
 
-    /// Presses a dialog's button: its verb on its targets, a stack's action, a module's action with what was typed,
-    /// or a folder set up with the name typed.
+    /// Presses a dialog's button: its verb on its targets, a stack's action, or a module's action with what was
+    /// typed.
     pub(crate) fn choose(&mut self, ask: &Ask, b: &Button, text: String, cx: &mut Context<Self>) {
         let d = &ask.dialog;
-        if !d.setup.is_empty() {
-            self.setup(Path::new(&d.setup), &b.verb, text, cx);
-            return;
-        }
         let Some(key) = &ask.key else { return };
         if d.stack {
             if let Some(a) = StackAction::parse(&b.verb, &b.targets) {
@@ -342,7 +338,7 @@ impl Acts {
     }
 
     /// Sets `dir` up the way chosen, then shows its stack.
-    pub(crate) fn setup(&mut self, dir: &Path, way: &str, arg: String, cx: &mut Context<Self>) {
+    pub(crate) fn setup(&mut self, dir: &Path, way: &str, cx: &mut Context<Self>) {
         let Some(cli) = self.cli.clone() else {
             self.say(NO_DOZE, true, cx);
             return;
@@ -354,7 +350,7 @@ impl Acts {
             let d = dir.clone();
             let done = cx
                 .background_executor()
-                .spawn(async move { doze_desk::act::setup(&cli, &d, &way, &arg) })
+                .spawn(async move { doze_desk::act::setup(&cli, &d, &way) })
                 .await;
             let _ = this.update(cx, |a, cx| {
                 a.writing = None;

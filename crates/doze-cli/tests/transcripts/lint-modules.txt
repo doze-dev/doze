@@ -148,7 +148,7 @@ json:
 $ doze -c ports lint
 exit 5
 stderr:
-| error[DZ0301]: port conflict: "cache" and "db" both use 127.0.0.1:6379 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own
+| error[DZ0301]: port conflict: "cache" and "db" both use 127.0.0.1:6379 — give "db" port = 6380, which no other block has, or take `names = false` out of the defaults block, so that each has a name and an address of its own
 |   --> ports/doze.hcl:9:1
 |    |
 |  9 | module recorddb "db" {
@@ -162,7 +162,7 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "config_invalid",
-|     "message": "port conflict: \"cache\" and \"db\" both use 127.0.0.1:6379 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
+|     "message": "port conflict: \"cache\" and \"db\" both use 127.0.0.1:6379 — give \"db\" port = 6380, which no other block has, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
 |     "exit": 5,
 |     "id": "DZ0301",
 |     "span": {
@@ -177,7 +177,7 @@ json:
 $ doze -c blind lint
 exit 5
 stderr:
-| error[DZ0301]: port conflict: "one" and "two" both use 127.0.0.1:9000 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own
+| error[DZ0301]: port conflict: "one" and "two" both use 127.0.0.1:9000 — give "two" port = 9001, which no other block has, or take `names = false` out of the defaults block, so that each has a name and an address of its own
 |   --> blind/doze.hcl:9:1
 |    |
 |  9 | module kafka "two" {
@@ -191,7 +191,7 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "config_invalid",
-|     "message": "port conflict: \"one\" and \"two\" both use 127.0.0.1:9000 — give each instance a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
+|     "message": "port conflict: \"one\" and \"two\" both use 127.0.0.1:9000 — give \"two\" port = 9001, which no other block has, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
 |     "exit": 5,
 |     "id": "DZ0301",
 |     "span": {

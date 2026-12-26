@@ -183,3 +183,23 @@ json:
 |     "fix": "drop --json"
 |   }
 | }
+
+$ doze ad
+exit 2
+stderr:
+| error[DZ0101]: there is no command `ad`
+|   fix: doze --help
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "there is no command `ad`",
+|     "exit": 2,
+|     "id": "DZ0101",
+|     "fix": "doze --help"
+|   }
+| }

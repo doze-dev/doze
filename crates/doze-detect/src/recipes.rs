@@ -1,5 +1,5 @@
 //! The well-known images: for each, how a project shows it uses one, and what its `container` block needs. It is
-//! recipe data for `doze init` and `doze add`, and nothing else in doze reads it: once the block is written, it says
+//! recipe data for `doze init`, and nothing else in doze writes from it: once the block is written, it says
 //! everything there is to know, and a person may change any of it.
 //!
 //! A recipe is found by an image of a Compose file, a package a project depends on, or a variable its code reads.
@@ -76,27 +76,12 @@ impl Beside {
     pub(crate) fn is_in(&self, image: &str) -> bool {
         Image::read(image).tag.contains(self.tag)
     }
-
-    /// The tag of `version` that has it: its word is after the number and before `-alpine` (`4-management-alpine`), and
-    /// the newest one is the word alone. Of any other tag it is not known whether there is one, so that stays as it is.
-    fn tag_at(&self, version: &str) -> String {
-        let (number, alpine) = match version.strip_suffix("alpine") {
-            Some(number) => (number.strip_suffix('-').unwrap_or(number), "-alpine"),
-            None => (version, ""),
-        };
-        let word = self.tag;
-        match number {
-            "" | "latest" => format!("{word}{alpine}"),
-            n if n.chars().all(|c| c.is_ascii_digit() || c == '.') => format!("{n}-{word}{alpine}"),
-            _ => version.to_owned(),
-        }
-    }
 }
 
 /// One image doze knows how to set up.
 #[derive(Debug, Clone, Copy)]
 pub struct Recipe {
-    /// What `doze add` calls it.
+    /// What it is called: here, in the wizard, and in the address of its page among the website's recipes.
     pub name: &'static str,
     /// The name a new block gets.
     pub label: &'static str,
@@ -143,11 +128,10 @@ pub struct Recipe {
     pub login: Option<Login>,
     /// Variables the image reads only while its volume is empty: changed later they do nothing.
     pub first: &'static [&'static str],
+    /// How long it is idle before it sleeps, where that is not the stack's own rule.
+    pub sleep: &'static str,
     /// A line to write above every block of it.
     pub note: &'static str,
-    /// The program on the PATH that is it, and its `run` line (`--as installed`); empty when doze knows neither.
-    pub binary: &'static str,
-    pub run: &'static str,
 }
 
 const NONE: Recipe = Recipe {
@@ -177,10 +161,9 @@ const NONE: Recipe = Recipe {
     scheme: "",
     login: None,
     first: &[],
+    sleep: "",
     note: "",
     beside: None,
-    binary: "",
-    run: "",
 };
 
 const LOGIN: Login = Login {
@@ -442,8 +425,6 @@ const MONGO: Recipe = Recipe {
         "MONGO_INITDB_ROOT_PASSWORD",
         "MONGO_INITDB_DATABASE",
     ],
-    binary: "mongod",
-    run: "mongod --dbpath $DATA --bind_ip $HOST --port $PORT",
     ..NONE
 };
 
@@ -566,8 +547,6 @@ const MAILPIT: Recipe = Recipe {
         port: 8025,
         tag: "",
     }),
-    binary: "mailpit",
-    run: "mailpit --smtp $HOST:$PORT --listen $HOST:$((PORT + 1)) --database $DATA/mail.db",
     ..NONE
 };
 
@@ -582,8 +561,6 @@ const MEILISEARCH: Recipe = Recipe {
     port_words: &["--http-addr", "MEILI_HTTP_ADDR"],
     data: Data::At("/meili_data"),
     ready: "http(\"/health\")",
-    binary: "meilisearch",
-    run: "meilisearch --http-addr $HOST:$PORT --db-path $DATA",
     ..NONE
 };
 
@@ -597,9 +574,8 @@ const MEMCACHED: Recipe = Recipe {
     port: 11211,
     port_words: &["-p", "--port"],
     scheme: "memcached",
-    note: "it keeps everything in memory, so each sleep empties it: write sleep = \"never\" to keep it while the stack is up",
-    binary: "memcached",
-    run: "memcached -l $HOST -p $PORT",
+    sleep: "never",
+    note: "it keeps everything in memory, so a sleep would empty it; without sleep = \"never\" it sleeps like the rest",
     ..NONE
 };
 
@@ -614,8 +590,6 @@ const MINIO: Recipe = Recipe {
     // Where it keeps its data is the folder its command names.
     data: Data::None,
     note: "nobody can pull minio/minio any more, from any registry, so this block is off: name an image you can pull, then remove enabled = false",
-    binary: "minio",
-    run: "minio server $DATA --address $HOST:$PORT --console-address $HOST:$((PORT + 1))",
     ..NONE
 };
 
@@ -632,8 +606,6 @@ const NATS: Recipe = Recipe {
     command: &["-js", "-sd", "/data"],
     vars: &[("NATS_URL", Attr::Url)],
     scheme: "nats",
-    binary: "nats-server",
-    run: "nats-server -a $HOST -p $PORT -sd $DATA",
     ..NONE
 };
 
@@ -702,11 +674,6 @@ pub fn for_image(image: &str) -> Option<(&'static Recipe, bool)> {
         .or_else(|| kin().map(|r| (r, false)))
 }
 
-/// Every recipe's name, for "did you mean".
-pub fn names() -> Vec<String> {
-    RECIPES.iter().map(|r| r.name.to_owned()).collect()
-}
-
 /// What an image's tag says of its Postgres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Major {
@@ -753,7 +720,7 @@ const POSTGRES_18: &str = "/var/lib/postgresql";
 
 impl Recipe {
     /// Whether its image can be pulled: an image nobody publishes any more is in a block that is off.
-    pub(crate) fn pulls(&self) -> bool {
+    pub fn pulls(&self) -> bool {
         !self.image.is_empty()
     }
 
@@ -778,21 +745,6 @@ impl Recipe {
         match self.kept(image, true) {
             Kept::At { path, .. } if !self.first.is_empty() => Some(path),
             _ => None,
-        }
-    }
-
-    /// The image with another tag, one that has its web page too where that is known; the recipe's own when `version` is
-    /// empty.
-    pub fn image_at(&self, version: &str) -> String {
-        if version.is_empty() || self.image.is_empty() {
-            return self.image.to_owned();
-        }
-        let image = format!("{}:{version}", Image::read(self.image).name);
-        match self.beside {
-            Some(b) if !b.is_in(&image) => {
-                format!("{}:{}", Image::read(&image).name, b.tag_at(version))
-            }
-            _ => image,
         }
     }
 }
@@ -827,28 +779,6 @@ mod tests {
         ] {
             assert!(for_image(other).is_none(), "{other}");
         }
-    }
-
-    /// Each tag that is written here is one that is published; `4-alpine-management` is not.
-    #[test]
-    fn a_version_gets_the_tag_that_has_the_page() {
-        for (version, tag, page) in [
-            ("", "4-management", true),
-            ("4", "4-management", true),
-            ("4.1.3", "4.1.3-management", true),
-            ("4-alpine", "4-management-alpine", true),
-            ("4-management-alpine", "4-management-alpine", true),
-            ("latest", "management", true),
-            ("alpine", "management-alpine", true),
-            // Not known to have one with it.
-            ("4-alpine3.21", "4-alpine3.21", false),
-            ("4.2-rc", "4.2-rc", false),
-        ] {
-            let image = RABBITMQ.image_at(version);
-            assert_eq!(image, format!("rabbitmq:{tag}"));
-            assert_eq!(RABBITMQ.beside.unwrap().is_in(&image), page, "{version}");
-        }
-        assert_eq!(MAILPIT.image_at("v1.20"), "axllent/mailpit:v1.20");
     }
 
     #[test]
@@ -904,7 +834,9 @@ mod tests {
             let image = r.images.first().copied().unwrap_or_default();
             crate::Container::fresh(r, name, image).render(true)
         };
-        assert!(block("memcached").contains("each sleep empties it"));
+        let memcached = block("memcached");
+        assert!(memcached.contains("a sleep would empty it"));
+        assert!(memcached.contains("\n  sleep = \"never\"\n"), "{memcached}");
         assert!(block("mysql").contains("allowPublicKeyRetrieval"));
         assert!(!block("mariadb").contains("allowPublicKeyRetrieval"));
         // Nobody can pull it, so nothing waits for it to start.
@@ -929,7 +861,7 @@ mod tests {
         }
     }
 
-    /// A block of a module doze no longer has is refused with the image to run in its place: the one `doze add` writes.
+    /// A block of a module doze no longer has is refused with the image to run in its place: the one a new block has.
     #[test]
     fn the_image_named_in_place_of_a_module_is_the_recipes() {
         for (module, image) in doze_config::kinds::CONTAINER_INSTEAD {

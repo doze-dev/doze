@@ -7,10 +7,10 @@ use crate::lex::{Kind, Token, lex};
 
 /// A token with the spaces written before it.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Tok<'s> {
-    pub(crate) kind: Kind,
-    pub(crate) bytes: &'s [u8],
-    pub(crate) spaces: usize,
+struct Tok<'s> {
+    kind: Kind,
+    bytes: &'s [u8],
+    spaces: usize,
 }
 
 /// hclwrite's `Format`: the source with canonical spacing. It never fails; a file that does not
@@ -21,8 +21,8 @@ pub fn format(src: &[u8]) -> Vec<u8> {
     render(writer_tokens(src, &tokens))
 }
 
-/// Formats a token sequence and writes it out (hclwrite's `File.Bytes`: edits are formatted too).
-pub(crate) fn render(mut toks: Vec<Tok<'_>>) -> Vec<u8> {
+/// Formats a token sequence and writes it out.
+fn render(mut toks: Vec<Tok<'_>>) -> Vec<u8> {
     let lines = lines(&toks);
     indent(&mut toks, &lines);
     spaces(&mut toks, &lines);
@@ -36,7 +36,7 @@ pub(crate) fn render(mut toks: Vec<Tok<'_>>) -> Vec<u8> {
 }
 
 /// hclwrite's `writerTokens`: the spaces before a token are the bytes between it and the last one.
-pub(crate) fn writer_tokens<'s>(src: &'s [u8], tokens: &[Token]) -> Vec<Tok<'s>> {
+fn writer_tokens<'s>(src: &'s [u8], tokens: &[Token]) -> Vec<Tok<'s>> {
     let mut last = 0;
     tokens
         .iter()

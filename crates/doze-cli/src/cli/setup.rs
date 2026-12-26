@@ -16,25 +16,20 @@ pub struct Init {
     pub dry: DryRun,
 }
 
+/// `doze add …`: gone. What it took is still read, so that whoever types it is told that and not of a flag.
 #[derive(Debug, Args)]
-pub struct Add {
-    /// A well-known image (postgres, valkey, …), a module, or an image's name
-    #[arg(value_name = "what")]
-    pub what: String,
-    /// The block's name (default: its usual one)
-    #[arg(value_name = "name")]
+pub struct AddWord {
+    pub what: Option<String>,
+    #[arg(hide = true)]
     pub name: Option<String>,
-    /// The image's tag, or the module's engine version (default: the one doze knows)
-    #[arg(long, value_name = "v")]
+    #[arg(long, hide = true)]
     pub version: Option<String>,
-    /// The port on this machine (default: its usual one)
-    #[arg(long, value_name = "n")]
-    pub port: Option<u16>,
-    /// How it is run (default: a well-known image is a container)
-    #[arg(long = "as", value_name = "how", value_parser = ["installed", "container", "download"])]
+    #[arg(long, hide = true)]
+    pub port: Option<String>,
+    #[arg(long = "as", hide = true)]
     pub run_as: Option<String>,
-    #[command(flatten)]
-    pub dry: DryRun,
+    #[arg(long, hide = true)]
+    pub dry_run: bool,
 }
 
 #[derive(Debug, Args)]

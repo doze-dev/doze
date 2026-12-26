@@ -7,7 +7,7 @@ $ doze init
 exit 0
 stdout:
 | ✓ wrote doze.hcl · found nothing doze runs here, so it is a commented starter
-|   next: doze add <what> fills it
+|   next: write in it what the project needs · blocks to copy: https://doze-dev.com/recipes/
 tty exit 0
 tty stdout:
 | Let's scaffold a doze stack. (Ctrl-C to bail)

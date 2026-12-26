@@ -17,7 +17,7 @@ stdout:
 |   maxmemory_policy   string  default noeviction  Eviction policy.
 |   snapshot_on_sleep  bool    default false       Save before sleeping. (since 0.3.0)
 | 
-|   next: doze add viewdb · the whole page: doze modules docs viewdb --web
+|   next: copy the block into doze.hcl · the whole page: doze modules docs viewdb --web
 json exit 0
 json:
 | {

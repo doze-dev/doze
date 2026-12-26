@@ -123,7 +123,7 @@ pub struct Manifest {
     /// The instance label used in `example`.
     #[n(19)]
     pub example_label: Option<String>,
-    /// The `version` `doze add` writes when the user names none (protocol 1's core kept a table of these).
+    /// The `version` `doze init` writes when the project names none (protocol 1's core kept a table of these).
     #[n(20)]
     #[cbor(default)]
     pub default_version: Option<String>,

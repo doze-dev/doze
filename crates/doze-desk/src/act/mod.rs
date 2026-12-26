@@ -16,10 +16,12 @@ mod remove;
 mod stack;
 pub(crate) mod starting;
 
-pub use asks::{action_dialog, add_dialog, forget_dialog, stop_dialog};
+pub use asks::{action_dialog, forget_dialog, stop_dialog};
 pub use choose::{Choosing, Pressed};
 pub use detect::{Detected, Found, detect};
 pub use dialog::{Button, Dialog, Fact, Kv, Span, dialog_of, reset_container_dialog};
+/// Where "Add one thing" goes.
+pub use doze_config::kinds::RECIPES;
 pub use doze_detect::Declared;
 pub use empty::{Empty, Way, empty_of, no_config, record, setup, stack_name};
 pub use failure::{Advice, Failure, LINES_KEPT, failure_of};

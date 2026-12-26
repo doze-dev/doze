@@ -1,5 +1,5 @@
 //! A `container` block: what is in it, and how it is written. `doze init` fills one from a Compose file's service or
-//! from a recipe, `doze add` from a recipe, and all of them are written by [`Container::render`].
+//! from a recipe, and both are written by [`Container::render`].
 
 use crate::expr::Expr;
 use crate::recipes::{self, Attr, Kept, Recipe};
@@ -40,6 +40,8 @@ pub struct Container {
     pub(crate) workdir: String,
     pub(crate) platform: String,
     pub(crate) init: Option<bool>,
+    /// Its `sleep`; empty for the stack's own.
+    pub(crate) sleep: &'static str,
     pub(crate) enabled: bool,
     /// References of `after`.
     pub(crate) after: Vec<String>,
@@ -87,7 +89,7 @@ pub(crate) struct Mount {
 
 impl Container {
     /// A block with an image and nothing else.
-    pub fn bare(name: &str, image: &str) -> Container {
+    pub(crate) fn bare(name: &str, image: &str) -> Container {
         Container {
             name: name.to_owned(),
             why: String::new(),
@@ -112,6 +114,7 @@ impl Container {
             workdir: String::new(),
             platform: String::new(),
             init: None,
+            sleep: "",
             enabled: true,
             after: Vec::new(),
         }
@@ -157,6 +160,7 @@ impl Container {
             port: recipe.port,
             ready: recipe.ready_for(&env),
             ready_timeout: recipe.ready_timeout.into(),
+            sleep: recipe.sleep,
             url: recipe.url(&env, None),
             command: recipe.command.iter().map(|w| Expr::from(*w)).collect(),
             env,
@@ -239,6 +243,9 @@ impl Container {
         }
         if let Some(url) = &self.url {
             arg("url", url.hcl());
+        }
+        if !self.sleep.is_empty() {
+            arg("sleep", quote(self.sleep));
         }
         if !self.after.is_empty() {
             arg("after", format!("[{}]", self.after.join(", ")));

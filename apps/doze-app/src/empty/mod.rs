@@ -11,7 +11,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::act::{Acts, Ask};
+use crate::act::Acts;
 use crate::actions::{Confirm, MoveLeft, MoveRight, Way1, Way2, Way3};
 use crate::kit::{keys_bar, mono, s};
 use crate::theme::{Tokens, mix, tokens, ty};
@@ -86,18 +86,12 @@ impl EmptyView {
         if way.off || self.writing(cx).is_some() {
             return;
         }
+        if way.action == "recipes" {
+            crate::outward::open_url(cx, doze_desk::act::RECIPES);
+            return;
+        }
         let dir = self.dir.clone();
-        let add = self.page.add.clone();
-        self.acts.update(cx, |a, cx| {
-            if way.action == "add" {
-                cx.emit(crate::act::ActsEvent::Ask(Ask {
-                    key: None,
-                    dialog: add,
-                }));
-            } else {
-                a.setup(&dir, way.action, String::new(), cx);
-            }
-        });
+        self.acts.update(cx, |a, cx| a.setup(&dir, way.action, cx));
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
@@ -334,7 +328,7 @@ fn banner(t: &Tokens, e: &Empty) -> impl IntoElement {
         .flex_col()
         .gap(px(1.))
         .child(div().font_weight(ty::SEMIBOLD).text_color(t.bright).child(lead))
-        .child(div().text_size(px(ty::SM)).text_color(t.dim).child("Pick one of the three ways below; each writes a doze.hcl you can open in your editor. Nothing runs until you bring the stack up."));
+        .child(div().text_size(px(ty::SM)).text_color(t.dim).child("Pick one of the three ways below. What this folder runs is written in its doze.hcl, a file you open in your editor. Nothing runs until you bring the stack up."));
     div()
         .mx(px(28.))
         .flex()
@@ -366,3 +360,6 @@ fn model(t: &Tokens) -> impl IntoElement {
         .child(mono("doze.hcl", ty::SM, t.dim))
         .child("behind your back: after this, the file is yours.")
 }
+
+#[cfg(all(test, feature = "capture"))]
+mod tests;

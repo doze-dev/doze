@@ -91,14 +91,6 @@ pub(crate) const INIT: &str = "Examples:
   doze init --wizard         pick the services yourself (on a terminal)
   doze init --force          write over the doze.hcl that is here";
 
-pub(crate) const ADD: &str = "Examples:
-  doze add postgres                   container \"db\", set up: login, data, ready, url
-  doze add postgres main --port 5433  a second one, named and on its own port
-  doze add kafka                      a module, from what it declares
-  doze add nginx:1 --port 80          any image, with the port it listens on
-  doze add mailpit --as installed     the program on your PATH instead of its image
-  doze add valkey --dry-run           show the block, write nothing";
-
 pub(crate) const OPEN: &str = "Examples:
   doze open                  the app, at this project
   doze open ~/code/shop      the app, at that project

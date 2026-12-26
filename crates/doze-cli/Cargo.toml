@@ -51,7 +51,7 @@ time = "0.3"
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "string"] }
 # Completions: the static scripts, and the dynamic engine the shell calls back into (`COMPLETE=<shell> doze`).
 clap_complete = { version = "4", features = ["unstable-dynamic"] }
-# The registry, module and engine fetch, the cache and doze.lock (core plan F1): `modules`, `init`, `add`, `update`.
+# The registry, module and engine fetch, the cache and doze.lock (core plan F1): `modules`, `init`, `update`.
 doze-fetch = { path = "../doze-fetch", default-features = false }
 # What a project needs (`init`), from what modules declare.
 doze-detect = { path = "../doze-detect" }

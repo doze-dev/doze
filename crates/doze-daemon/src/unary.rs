@@ -79,13 +79,12 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         }
         Op::Value => return crate::blocks::value(d, req).await,
         Op::Children => return crate::blocks::children(d, req).await,
-        Op::Add => return crate::live::add(d, &req.block).await,
         Op::Reread => return crate::reread::reread(d).await,
         Op::ShareJoin | Op::ShareReady | Op::ShareKeep | Op::ShareQuiet => {
             return crate::share::answer(d, op, req.share.as_ref()).await;
         }
         Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
-        Op::Remove => return crate::live::remove_asked(d, req).await,
+        Op::Remove => return crate::share::remove(d, req).await,
         // Streams and cancel are the session's.
         Op::Subscribe | Op::Events | Op::Cancel | Op::Hold => {
             return failed(&format!("unknown op: {}", req.op), "");

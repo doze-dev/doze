@@ -38,10 +38,7 @@ pub struct Request {
     /// Scopes a `logs` follow, or the `logs` and `console` topics, to these instances.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<String>,
-    /// `add`: the rendered HCL of one instance.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub block: String,
-    /// `remove`: also delete the instance's data directory.
+    /// `remove`: also delete the shared container's data.
     #[serde(skip_serializing_if = "is_false")]
     pub wipe: bool,
     /// `subscribe`: the topics.
@@ -308,15 +305,7 @@ impl Request {
         }
     }
 
-    /// Wire one rendered HCL block into the running stack.
-    pub fn add(block: &str) -> Request {
-        Request {
-            block: block.to_owned(),
-            ..Request::op(Op::Add)
-        }
-    }
-
-    /// Tear an instance down; `wipe` deletes a shared container's data too.
+    /// Delete a shared container; `wipe` deletes its data too.
     pub fn remove(name: &str, wipe: bool) -> Request {
         Request {
             wipe,

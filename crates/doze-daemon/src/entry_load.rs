@@ -1,5 +1,4 @@
-//! Reading doze.hcl: the stack, or one block alone, through doze-config with this process's machine and doze-names'
-//! domain checks.
+//! Reading doze.hcl through doze-config with this process's machine and doze-names' domain checks.
 
 use doze_config::model::Unnamed;
 use std::collections::BTreeMap;
@@ -60,35 +59,6 @@ pub(super) fn read(
     Ok(cfg)
 }
 
-/// Why a block of this kind is not added to a running stack, for the kinds that are not. A container's engine work (a
-/// pull, the container made) is done at `up`.
-fn only_at_up(kind: doze_config::Kind) -> Option<&'static str> {
-    match kind {
-        doze_config::Kind::Container => Some("a container"),
-        doze_config::Kind::Module
-        | doze_config::Kind::App
-        | doze_config::Kind::Service
-        | doze_config::Kind::Task => None,
-    }
-}
-
-/// Refuses a block that is not added to a running stack by name, rather than hand it to the module pool as if it were
-/// a module.
-fn not_live_yet(cfg: &doze_config::Config) -> Result<(), String> {
-    let refused = cfg
-        .instances
-        .iter()
-        .filter(|i| i.enabled)
-        .find_map(|i| only_at_up(i.kind()).map(|what| (i, what)));
-    match refused {
-        Some((i, what)) => Err(format!(
-            "{}: {what} is not added to a running stack yet; write it into doze.hcl and run `doze up`",
-            i.title()
-        )),
-        None => Ok(()),
-    }
-}
-
 /// The daemon's half of #186: a stack whose state folder is the default place (`<home>/projects/<slug>`, no
 /// `data_dir`) and does not exist yet takes over the folder an older doze named another way, when that folder's
 /// record names this project and nothing runs from it. Called before the run folder is made (`no_daemon_yet`), so
@@ -109,22 +79,6 @@ pub(super) fn adopt_legacy(cfg: &doze_config::Config) {
             crate::say::say(format_args!("{}", found.line()));
         }
     }
-}
-
-/// One block read alone as if it were in the stack at `path` (Go's `Parse` of the add op's block): its references to
-/// other instances do not resolve.
-pub(crate) fn parse_block(
-    block: &str,
-    path: &str,
-    version: &str,
-    modules: &dyn doze_config::modules::Modules,
-    env: BTreeMap<String, String>,
-) -> Result<doze_config::Config, String> {
-    let cfg = with_options(version, modules, env, |opts| {
-        doze_config::parse(block, path, opts, false)
-    })?;
-    not_live_yet(&cfg)?;
-    Ok(cfg)
 }
 
 /// `f` with this process's machine, for a read that starts nothing: nobody is asked about a shared container.
@@ -233,26 +187,6 @@ impl doze_config::host::DomainChecks for Domains {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    #[test]
-    fn a_container_block_is_not_added_to_a_running_stack() {
-        let dir =
-            std::env::temp_dir().join(format!("doze-daemon-container-{}", std::process::id()));
-        let path = dir.join("doze.hcl").to_string_lossy().into_owned();
-        let env = std::collections::BTreeMap::from([(
-            "DOZE_HOME".to_owned(),
-            dir.join("home").to_string_lossy().into_owned(),
-        )]);
-        let block = "container \"search\" {\n  image = \"m:1\"\n  port = 7700\n}\n";
-        let e = super::parse_block(block, &path, "0.0.0", &doze_config::NoModules, env.clone())
-            .unwrap_err();
-        assert!(
-            e.contains("container \"search\": a container is not added to a running stack yet"),
-            "{e}"
-        );
-        let off = "container \"search\" {\n  image = \"m:1\"\n  enabled = false\n}\n";
-        assert!(super::parse_block(off, &path, "0.0.0", &doze_config::NoModules, env).is_ok());
-    }
-
     /// Whichever project starts it, and with whatever in its shell.
     #[test]
     fn only_a_file_in_the_home_turns_the_names_of_shared_containers_off() {
@@ -279,9 +213,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// A stack with a shared container is read without asking anybody, and one is not added to a running stack.
+    /// A stack with a shared container is read without asking anybody.
     #[test]
-    fn a_shared_container_is_not_added_to_a_running_stack() {
+    fn a_shared_container_is_read_with_nobody_asked() {
         let dir = std::env::temp_dir().join(format!("doze-daemon-shared-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doze.hcl").to_string_lossy().into_owned();
@@ -292,12 +226,7 @@ mod tests {
             dir.join("home").to_string_lossy().into_owned(),
         )]);
         let none = &doze_config::NoModules;
-        super::with_options("0.0.0", none, env.clone(), |o| doze_config::load(&path, o)).unwrap();
-        let e = super::parse_block(block, &path, "0.0.0", none, env).unwrap_err();
-        assert!(
-            e.contains("container \"db\": a container is not added to a running stack yet"),
-            "{e}"
-        );
+        super::with_options("0.0.0", none, env, |o| doze_config::load(&path, o)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
