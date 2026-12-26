@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::*;
 use doze_backup::manifest::{Block, FORMAT, Manifest, Part};
@@ -54,6 +54,8 @@ async fn what_is_held_sleeps_with_its_users_until_it_is_let_go() {
     let second = Held::take(&d, &names(&["db"]), true, WHO).await;
     assert!(second.is_err_and(|why| why.contains("is being backed up by doze backup, pid 7")));
     assert_eq!(d.kept_off().by("web"), WHO);
+    let no = crate::unary::wake(&d, "web").await.unwrap_err().to_string();
+    assert!(no.contains(WHO), "{no}");
     let back = held.put_back(&d).await;
     assert_eq!(d.kept_off().by("web"), "");
     assert_eq!(back.lines, ["db", "web"]);
@@ -244,4 +246,63 @@ async fn who_copies_and_says_nothing_is_not_waited_for() {
         () = speaking => {}
     }
     assert_eq!(began.elapsed(), Duration::from_secs(600) + SILENT_FOR);
+}
+
+/// A container goes for as long as its volumes are replaced, and nothing makes it again meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_container_that_is_held_goes_and_its_volumes_stay() {
+    use crate::container::reset_tests as engine;
+    let s = engine::Scratch::new("holds");
+    let (d, e, _p) = engine::daemon(&s.0, engine::DB);
+    let had = [engine::data(&[engine::OURS])];
+    // Stopped in the engine: it ran, so its volume holds data.
+    let mut there = engine::made(engine::OURS, "shop-db", &engine::ours());
+    there["ok"]["container"]["phase"] = "exited".into();
+    let fake = engine::start(
+        &s.0,
+        &[
+            engine::always("container.inspect", &there),
+            engine::always("volume.list", &engine::volumes(&had)),
+            engine::always("container.remove", &engine::done()),
+        ],
+    );
+    let db = names(&["db"]);
+    let v = crate::data::answer(&d, &db).await.data;
+    assert!(v[0].volumes[0].there && v[0].refused.is_empty(), "{v:?}");
+    let held = Held::take(&d, &db, true, "doze restore, pid 7").await;
+    let held = held.unwrap();
+    assert!(fake.ops().iter().any(|o| o == "container.remove"));
+    assert!(engine::removed(&fake).is_empty());
+    assert!(e.wake("db", Cause::Command).await.is_err());
+    let v = crate::data::answer(&d, &db).await.data;
+    assert!(v[0].volumes[0].there, "its data is said to be gone");
+    let back = held.put_back(&d).await;
+    assert!(back.lines.is_empty() && back.result.is_empty(), "{back:?}");
+    assert!(!e.get("db").unwrap().off);
+    drop(fake);
+}
+
+/// Of a shared container the data is everybody's who uses it, and whoever asks for it meanwhile hears who has it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_container_that_is_held_says_whose_it_is_and_who_holds_it() {
+    use doze_control::Op;
+    let s = crate::share::fake::daemon(&crate::share::fake::folder("holds")).await;
+    for project in ["shop", "blog"] {
+        s.told(Op::ShareReady, "db", project).await;
+    }
+    let db = names(&["db"]);
+    let v = crate::data::answer(&s.d, &db).await.data;
+    let by: Vec<&str> = v[0].used_by.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(by, ["shop", "blog"]);
+    assert_eq!(v[0].sleeps, ["db"]);
+    let held = Held::take(&s.d, &db, false, WHO).await.unwrap();
+    assert!(!s.running("db"));
+    assert_eq!(s.view("db").await.kept_asleep_by, WHO);
+    let no = s.call(Op::ShareReady, s.ask("db", "shop")).await;
+    assert!(!no.ok && no.error.contains(WHO), "{}", no.error);
+    let back = held.put_back(&s.d).await;
+    assert_eq!((back.lines, back.result.as_str()), (db, ""));
+    assert!(s.running("db"));
+    s.told(Op::ShareReady, "db", "shop").await;
+    s.end().await;
 }

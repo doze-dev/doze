@@ -139,8 +139,7 @@ pub(crate) fn into(
                 .note("no file was kept")
         }
         _ if held.lost() => {
-            let why =
-                "doze's daemon was stopped, so what it kept still is no longer: no file was kept";
+            let why = "doze's daemon keeps it still no longer (it was stopped, or this command was for minutes): no file was kept";
             Diagnostic::new(ids::DAEMON_REFUSED, why).fix("run it again")
         }
         _ => interrupted().note("no file was kept"),

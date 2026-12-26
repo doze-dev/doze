@@ -114,7 +114,9 @@ fn replaced(
             return interrupted();
         }
         if held.lost() {
-            return refused("doze's daemon was stopped, so what it kept still is no longer".into());
+            return refused(
+                "doze's daemon was stopped, so it keeps nothing still any longer".into(),
+            );
         }
         refused(format!("the data was not replaced: {e}"))
     });

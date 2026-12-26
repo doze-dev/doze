@@ -172,22 +172,27 @@ fn a_backup_is_put_back_and_that_is_undone() {
     assert!(list.contains("what the last restore replaced"), "{list}");
 }
 
+/// Enough that a step of a restore lasts, and nothing that gets smaller.
+fn noise() -> Vec<u8> {
+    let mut n = 1_u64;
+    let next = || {
+        n = n
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        n.to_le_bytes()
+    };
+    std::iter::repeat_with(next)
+        .take(1 << 21)
+        .flatten()
+        .collect()
+}
+
 /// Killed outright at each of its steps, a restore leaves all of the old data or all of the new, and what uses it runs.
 #[test]
 fn a_restore_that_is_killed_leaves_the_old_data_or_the_new_whole() {
     let Some(s) = Stack::up() else { return };
     wait_for(&s.data().join("starts"));
-    // Enough that a step lasts, and nothing that gets smaller.
-    let mut n = 1_u64;
-    let noise: Vec<u8> = std::iter::repeat_with(|| {
-        n = n
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        n.to_le_bytes()
-    })
-    .take(1 << 21)
-    .flatten()
-    .collect();
+    let noise = noise();
     let write = |text: &str| {
         s.write(text);
         let mut all = noise.clone();

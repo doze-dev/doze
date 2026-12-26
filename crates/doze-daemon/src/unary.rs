@@ -245,7 +245,11 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
     }
     crate::reopen::taken(d).await;
     aligned(d, name).await;
-    d.engine().wake(name, Cause::Command).await.map(|_| ())
+    let woke = d.engine().wake(name, Cause::Command).await;
+    woke.map(|_| ()).map_err(|err| match &err {
+        Error::Off(_) => crate::hold::kept(d, name).map_or(err, Error::Failed),
+        _ => err,
+    })
 }
 
 /// A container block's instance brought to the engine's phase, looked at now, before a verb decides anything on it:

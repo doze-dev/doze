@@ -5,7 +5,7 @@
 use super::Blocks;
 use super::blocks::{interrupted, refused};
 use crate::diag::{Diagnostic, ids};
-use doze_control::{Connection, Request, Response, Stream, StreamEvent};
+use doze_control::{Connection, Error, Request, Response, Stream, StreamEvent, fault};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -128,6 +128,8 @@ impl Held {
                     back.awake.extend(lines);
                     trouble.extend(Some(result).filter(|r| !r.is_empty()));
                 }
+                // It let go of it by itself, and woke what was awake.
+                Err(Error::Daemon { code, .. }) if code == fault::NOT_FOUND => {}
                 Err(e) => trouble.push(e.to_string()),
             }
             drop(one);

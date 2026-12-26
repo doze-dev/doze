@@ -149,6 +149,12 @@ pub(crate) async fn release(d: &Daemon, word: &str) -> Response {
     said.unwrap_or_else(|| failed("what was held was not put back", ""))
 }
 
+/// Why `name` does not wake, when somebody holds it.
+pub(crate) fn kept(d: &Daemon, name: &str) -> Option<String> {
+    let who = Some(d.kept_off().by(name)).filter(|by| !by.is_empty())?;
+    Some(format!("{name} is kept asleep by {who} until it is done"))
+}
+
 /// Blocks that are held.
 struct Held {
     /// What was awake, in the order it was stopped.
@@ -262,8 +268,8 @@ impl Held {
         let mut lines = Vec::new();
         // What is used before what uses it.
         for n in self.awake.iter().rev() {
-            match e.wake(n, Cause::Command).await {
-                Ok(_) => lines.push(n.clone()),
+            match woken(d, n).await {
+                Ok(()) => lines.push(n.clone()),
                 Err(err) => problems.push(format!("{n} did not wake: {err}")),
             }
         }
@@ -272,6 +278,25 @@ impl Held {
             lines,
             result: problems.join(". "),
             ..Response::default()
+        }
+    }
+}
+
+/// `name` awake. What uses a shared container whose data is new is stopped once more on its way up, and started again after
+/// its tasks (`crate::share`), so a start that ends in that is no failure yet.
+async fn woken(d: &Daemon, name: &str) -> Result<(), doze_engine::Error> {
+    let shares = || {
+        let all = &d.inner.uses;
+        all.keys()
+            .any(|s| d.engine().stack().users_of(s).iter().any(|n| n == name))
+    };
+    let mut tries = if shares() { 4 } else { 1 };
+    loop {
+        tries -= 1;
+        match d.engine().wake(name, Cause::Command).await {
+            Ok(_) => return Ok(()),
+            Err(err) if tries == 0 => return Err(err),
+            Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
         }
     }
 }
