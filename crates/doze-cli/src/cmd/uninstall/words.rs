@@ -223,6 +223,17 @@ pub(super) fn unplaced(u: &Unplaced) -> Diagnostic {
     .fix(format!("{}, then doze uninstall again", u.fix))
 }
 
+/// The locks in the doze home cannot be written, so no backup that begins now would be kept from it.
+pub(super) fn unwritable(home: &Path, why: &std::io::Error) -> Diagnostic {
+    let at = doze_os::fs::shown(&home.join("locks"));
+    Diagnostic::new(
+        ids::NOT_ALL_REMOVED,
+        format!("{at} cannot be written to: nothing was changed"),
+    )
+    .note(why.to_string())
+    .fix("free some space on that disk, or make the folder writable, then doze uninstall again")
+}
+
 /// These started after the list was shown.
 pub(super) fn started(who: &[String]) -> Diagnostic {
     Diagnostic::new(

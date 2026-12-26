@@ -44,7 +44,8 @@ pub fn begin(home: &Path) -> io::Result<Option<Lock>> {
 pub fn leave(home: &Path) -> io::Result<Option<Lock>> {
     std::fs::create_dir_all(home.join("locks"))?;
     let ours = patient(|| try_lock(&leaves(home)))?;
-    Ok(ours.filter(|_| !under_way(home)))
+    let free = is_free(home)?;
+    Ok(ours.filter(|_| free))
 }
 
 /// Whether a backup or a restore is under way. What cannot be told may be. Nothing is written.
@@ -54,7 +55,10 @@ pub fn under_way(home: &Path) -> bool {
 }
 
 /// Whether nobody copies. Those who do hold the lock together: only somebody who wants it alone is in their way.
-fn is_free(home: &Path) -> io::Result<bool> {
+///
+/// # Errors
+/// It cannot be told.
+pub fn is_free(home: &Path) -> io::Result<bool> {
     let free = || {
         let file = match std::fs::File::open(copies(home)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Some(())),

@@ -617,3 +617,27 @@ fn the_engines_own_uninstall_waits_for_a_copy() {
         drop((held, copies));
     }
 }
+
+/// The disk is full or read-only, or the folder of the locks is closed: that is what is said, and not that a backup runs.
+#[test]
+fn locks_that_cannot_be_written_are_said_to_be_that() {
+    use std::os::unix::fs::PermissionsExt;
+    for (mode, said) in [
+        (0o500, "locks cannot be written to: nothing was changed"),
+        (0o000, "whether a backup is under way cannot be told from "),
+    ] {
+        let w = world(true, &[Part::Files, Part::Data]);
+        let locks = w.sb.home().join("locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        let set = |mode| std::fs::set_permissions(&locks, PermissionsExt::from_mode(mode)).unwrap();
+        set(mode);
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        set(0o700);
+        assert_eq!(ran.code, 10, "{}", ran.stderr);
+        for said in [said, "ermission denied"] {
+            assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
+        }
+        assert!(!ran.stderr.contains("is under way:"), "{}", ran.stderr);
+        assert!(w.has(Part::Files) && w.has(Part::Data));
+    }
+}

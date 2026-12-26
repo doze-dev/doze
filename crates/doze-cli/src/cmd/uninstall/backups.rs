@@ -95,8 +95,16 @@ pub(super) fn not_done(home: &Path) -> Vec<Unplaced> {
         let mut of: Vec<String> = shelf::at_work(home);
         of.iter_mut().for_each(|stack| stack.insert_str(0, " of "));
         // One whose file goes elsewhere (`--to`), or is not begun yet.
-        if of.is_empty() && doze_os::copying::under_way(home) {
-            of.push(String::new());
+        match doze_os::copying::is_free(home) {
+            Ok(false) if of.is_empty() => of.push(String::new()),
+            Err(e) => out.push(Unplaced {
+                who: format!(
+                    "whether a backup is under way cannot be told from {}: {e}",
+                    shown(&home.join("locks"))
+                ),
+                fix: "put that right".to_owned(),
+            }),
+            Ok(_) => {}
         }
         out.extend(of.into_iter().map(|of| Unplaced {
             who: format!("a backup or a restore{of} is under way"),

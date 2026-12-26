@@ -11,7 +11,13 @@ use std::path::{Path, PathBuf};
 /// Why the engine cannot go now, for a person: a backup or a restore in the doze home `home` is not done.
 pub(crate) fn done(home: &Path) -> Result<(), Problem> {
     let nothing = "nothing was removed";
-    if copying::under_way(home) {
+    let free = copying::is_free(home).map_err(|e| {
+        let at = shown(&home.join("locks"));
+        let why = format!("whether a backup is under way cannot be told from {at}: {e}");
+        let p = Problem::new(codes::ENGINE_MACHINE, why).note(nothing);
+        p.fix("put that right, and run it again")
+    })?;
+    if !free {
         let why = "a backup or a restore is under way, and it uses the engine";
         let p = Problem::new(codes::ENGINE_MACHINE, why).note(nothing);
         return Err(p.fix("wait until it is done, and run it again"));

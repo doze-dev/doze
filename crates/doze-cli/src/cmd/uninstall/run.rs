@@ -57,11 +57,14 @@ pub(crate) fn run(
     // A home with nothing of doze's in it is not written to.
     let alone = match agreed == Files::default() {
         true => None,
-        false => Some(copying::leave(&ctx.home).ok().flatten().ok_or_else(|| {
-            let who = "a backup, a restore or another uninstall is under way".to_owned();
-            let fix = "wait until it is done".to_owned();
-            words::unplaced(&Unplaced { who, fix })
-        })?),
+        false => {
+            let held = copying::leave(&ctx.home).map_err(|e| words::unwritable(&ctx.home, &e))?;
+            Some(held.ok_or_else(|| {
+                let who = "a backup, a restore or another uninstall is under way".to_owned();
+                let fix = "wait until it is done".to_owned();
+                words::unplaced(&Unplaced { who, fix })
+            })?)
+        }
     };
     let interrupt = ctx.host.watch_interrupt();
     let mut r = Run {
