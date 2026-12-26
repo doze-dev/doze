@@ -75,7 +75,14 @@ fn a_container_that_doze_did_not_make_is_not_replaced() {
     let lines = script.map(|l| l.to_string()).join("\n");
     let fake = FakeEngine::start(&dir.join("r"), &lines).unwrap();
     let (want, first) = want(&dir);
-    let why = ensure(fake.socket(), &want, &first, &Mutex::default()).unwrap_err();
+    let why = ensure(
+        fake.socket(),
+        &want,
+        &first,
+        &Mutex::default(),
+        &Default::default(),
+    )
+    .unwrap_err();
     assert_eq!(
         why,
         "the container shop-db has the name that this block's gets, and doze did not make it, so it stays as it is. \

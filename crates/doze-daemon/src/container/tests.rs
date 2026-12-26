@@ -12,7 +12,8 @@ use std::path::PathBuf;
 
 const HELLO: &str = r#"{"hello": {"proto": 1, "version": "0.1.0"}}"#;
 const NOT_THERE: &str = r#"{"on": "container.inspect", "frames": [{"err": {"code": "not-found", "message": "no such container: shop-search"}}]}"#;
-const NO_IMAGES: &str = r#"{"on": "image.list", "frames": [{"ok": {"images": []}}]}"#;
+const NO_IMAGES: &str =
+    r#"{"on": "image.list", "repeat": true, "frames": [{"ok": {"images": []}}]}"#;
 const PULLED: &str = r#"{"on": "image.pull", "frames": [{"ok": {"done": {}}}, {"event": {"seq": 1, "at_ms": 1, "event": "pull", "step": "ready", "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "references": ["getmeili/meilisearch:v1.11"], "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}}, {"end": {}}]}"#;
 const NO_VOLUMES: &str = r#"{"on": "volume.list", "frames": [{"ok": {"volumes": []}}]}"#;
 const VOLUME_MADE: &str = r#"{"on": "volume.create", "frames": [{"ok": {"volume": {"name": "shop-search-data", "bytes": 0, "used_by": [], "anonymous": false}}}]}"#;
@@ -97,7 +98,14 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
         ]),
     )
     .unwrap();
-    let p: Prepared = ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap();
+    let p: Prepared = ensure(
+        fake.socket(),
+        &w,
+        &record(&s.0),
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
     assert_eq!(
         fake.ops(),
         [
@@ -107,6 +115,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             "volume.list",
             "volume.create",
             "container.create",
+            "image.list",
             "volume.list"
         ]
     );
@@ -174,7 +183,8 @@ fn one_that_a_person_deleted_is_made_again() {
     let fake = FakeEngine::start(p.socket().parent().unwrap(), &script(&lines)).unwrap();
     let first = p.prepare().unwrap();
     assert_eq!(p.prepare().unwrap(), first);
-    assert_eq!(fake.ops().len(), made.len() + 1);
+    // Its image is looked at once more when it is made.
+    assert_eq!(fake.ops().len(), made.len() + 2);
     p.prepare().unwrap();
     let created = |o: &&String| *o == "container.create";
     assert_eq!(fake.ops().iter().filter(created).count(), 2);
@@ -194,7 +204,14 @@ fn a_container_made_from_the_same_block_is_kept_and_its_port_read_back() {
         "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "phase": "exited", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]});
     let fake = FakeEngine::start(&s.0.join("run"), &script(&[&view.to_string()])).unwrap();
-    let p = ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap();
+    let p = ensure(
+        fake.socket(),
+        &w,
+        &record(&s.0),
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
     assert_eq!(p.private.main, Some(41234));
     assert_eq!(
         fake.ops(),
@@ -229,7 +246,7 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
         "image": "getmeili/meilisearch:v1.11",
         "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "phase": "exited", "created_ms": 1, "request": request, "sleep": {"rule": "never"}}}}]});
-    let have_image = r#"{"on": "image.list", "frames": [{"ok": {"images": [{"digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "references": ["docker.io/getmeili/meilisearch:v1.11"], "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}}]}"#;
+    let have_image = r#"{"on": "image.list", "repeat": true, "frames": [{"ok": {"images": [{"digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "references": ["docker.io/getmeili/meilisearch:v1.11"], "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}}]}"#;
     let have_volume = r#"{"on": "volume.list", "repeat": true, "frames": [{"ok": {"volumes": [{"name": "shop-search-data", "bytes": 9, "used_by": [], "anonymous": false}]}}]}"#;
     let stopped = r#"{"on": "container.stop", "frames": [{"err": {"code": "unchanged", "message": "not running"}}]}"#;
     let removed = r#"{"on": "container.remove", "frames": [{"ok": {"done": {}}}]}"#;
@@ -239,13 +256,20 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
             &view.to_string(),
             stopped,
             removed,
-            have_image,
+            &have_image.replace("arm64", super::reset_tests::HERE),
             have_volume,
             CREATED,
         ]),
     )
     .unwrap();
-    ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap();
+    ensure(
+        fake.socket(),
+        &w,
+        &record(&s.0),
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
     assert_eq!(
         fake.ops(),
         [
@@ -257,6 +281,7 @@ fn a_container_from_an_older_block_is_made_again_and_its_volume_kept() {
             "container.remove",
             "volume.list",
             "container.create",
+            "image.list",
             "volume.list"
         ]
     );
@@ -274,7 +299,14 @@ fn no_engine_is_said_with_where_it_was_looked_for() {
     let s = Scratch::new("none");
     let w = want(&s.0, BLOCK);
     let at = s.0.join("run").join("engine.sock");
-    let e = ensure(&at, &w, &record(&s.0), &Default::default()).unwrap_err();
+    let e = ensure(
+        &at,
+        &w,
+        &record(&s.0),
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap_err();
     assert!(e.contains(&at.display().to_string()), "{e}");
     assert!(
         e.contains("no containers engine answers") && e.contains("doze containers install"),
@@ -293,6 +325,7 @@ fn a_container_without_a_port_stays_on_and_one_with_a_port_sleeps_behind_doze() 
         dir: PathBuf::new(),
         place: Default::default(),
         agreed: Default::default(),
+        any_image: Default::default(),
         held: Default::default(),
         image: Default::default(),
         making: Default::default(),
@@ -347,6 +380,7 @@ fn an_engine_uninstalled_on_purpose_blocks_the_block_and_asks_nothing() {
             dir: PathBuf::new(),
             place: Default::default(),
             agreed: Default::default(),
+            any_image: Default::default(),
             held: Default::default(),
             image: Default::default(),
             making: Default::default(),
@@ -536,7 +570,14 @@ fn a_container_is_not_removed_before_its_new_image_is_there() {
     let there = older(&w, &[]);
     let bad = r#"{"on": "image.pull", "frames": [{"err": {"code": "not-found", "message": "no such image"}}]}"#;
     let fake = FakeEngine::start(&s.0.join("run"), &script(&[&there, NO_IMAGES, bad])).unwrap();
-    let e = ensure(fake.socket(), &w, &record(&s.0), &Default::default()).unwrap_err();
+    let e = ensure(
+        fake.socket(),
+        &w,
+        &record(&s.0),
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap_err();
     assert!(e.contains("no such image"), "{e}");
     assert_eq!(
         fake.ops(),

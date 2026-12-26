@@ -103,7 +103,10 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         match d.heavy(move || c.remove_there()).await {
             Ok(Ok(stay)) => volumes = stay,
             // It is still on the record, so the next daemon has it, and it can be asked again.
-            Ok(Err(why)) | Err(why) => return failed(&words::not_gone(name, &why), ""),
+            Ok(Err(why)) | Err(why) => {
+                stays(d, on_record(host, shares, name, &listed)).await;
+                return failed(&words::not_gone(name, &why), "");
+            }
         }
     }
     shares.take(name);
@@ -131,6 +134,14 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
     }
 }
 
+/// One that could not be deleted is this daemon's to stop when it ends: another planner's, for the one before does no more
+/// to it.
+async fn stays(d: &Daemon, left: Result<Option<Arc<ContainerPlanner>>, String>) {
+    if let Ok(Some(left)) = left {
+        d.inner.containers.add(left).await;
+    }
+}
+
 /// Its container in the containers engine, where one that could not be here may be all the same.
 fn there(
     d: &Daemon,
@@ -139,9 +150,19 @@ fn there(
     name: &str,
     listed: &Listed,
 ) -> Result<Option<Arc<ContainerPlanner>>, String> {
-    if let Some(c) = d.inner.containers.of_block(name) {
-        return Ok(Some(c));
+    match d.inner.containers.of_block(name) {
+        Some(c) => Ok(Some(c)),
+        None => on_record(host, shares, name, listed),
     }
+}
+
+/// The same, made anew from what the record says.
+fn on_record(
+    host: &Host,
+    shares: &Shares,
+    name: &str,
+    listed: &Listed,
+) -> Result<Option<Arc<ContainerPlanner>>, String> {
     let remains = listed.settings.remains().instance(name)?;
     Ok(host.made(&remains, shares)?.container)
 }

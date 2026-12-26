@@ -1,7 +1,7 @@
 //! `doze modules verify`: every pin in `doze.lock` checked again against the signed index, fetched fresh: the index's
-//! signature (with the key built into doze), each platform's sha256 the lock pins against the index's, each artifact's
+//! seal (with the key built into doze) and its age against the newest this machine has seen, each platform's sha256 the lock pins against the index's, each artifact's
 //! own signature, and this machine's downloaded copy against the pin. Exits 0 all verified; 1 a mismatch (named, with
-//! the fix); 10 the registry can't be reached and nothing could be checked; 11 some checked against this machine's
+//! the fix) or an index that is refused (then that is the error: the lock may well be right); 10 the registry can't be reached and nothing could be checked; 11 some checked against this machine's
 //! copy of the index only.
 
 use super::fetch::{self, Origin, Prefer};
@@ -49,22 +49,24 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
     let project = super::modules::find(ctx, mode)?;
     let lock = super::modules::read_lock(&project)?;
     let mut modules = Vec::new();
+    let mut refused = None;
     for (source, pin) in &lock.modules {
-        modules.push(check(ctx, source, pin));
+        modules.push(check(ctx, source, pin, &mut refused));
     }
     let report = Report {
         key: signed::fingerprint(&ctx.registry.key),
         platform: platform::triple(),
         modules,
     };
-    let problem = verdict(&report);
+    let problem = refused.or_else(|| verdict(&report));
     Ok(Done {
         view: View::Verify(report),
         problem,
     })
 }
 
-fn check(ctx: &mut Ctx<'_>, source: &str, pin: &Pin) -> Checked {
+/// One pin; the first index that is refused goes to `refused`.
+fn check(ctx: &mut Ctx<'_>, source: &str, pin: &Pin, refused: &mut Option<Diagnostic>) -> Checked {
     let out = |state, detail: String| Checked {
         module: Source::parse(source).map_or_else(|| source.to_string(), |s| s.short()),
         version: pin.version.clone(),
@@ -77,10 +79,16 @@ fn check(ctx: &mut Ctx<'_>, source: &str, pin: &Pin) -> Checked {
             format!("`{source}` is not a module source"),
         );
     };
-    let m = match fetch::module(ctx, &src, false, Prefer::Network) {
+    let m = match fetch::module(ctx, &src, false, Prefer::Asked) {
         Ok(m) => m,
         Err(d) if d.id == ids::REGISTRY_UNREACHABLE => return out(State::NotChecked, d.message),
-        Err(d) => return out(State::Mismatch, d.message),
+        Err(d) => {
+            let detail = d.message.clone();
+            if d.id == ids::REGISTRY_UNSIGNED || d.id == ids::REGISTRY_OLDER {
+                refused.get_or_insert(d);
+            }
+            return out(State::Mismatch, detail);
+        }
     };
     let Some(rel) = m.index.releases.get(&pin.version) else {
         return out(

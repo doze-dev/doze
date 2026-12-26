@@ -14,7 +14,7 @@ const A_WHILE: Duration = Duration::from_millis(300);
 
 fn images(has: bool) -> Value {
     let one = json!({"digest": format!("sha256:{}", "b".repeat(64)), "references": ["postgres:17"],
-        "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1});
+        "platform": {"os": "linux", "architecture": HERE}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1});
     let all: Vec<Value> = has.then_some(one).into_iter().collect();
     json!({"ok": {"images": all}})
 }

@@ -18,7 +18,7 @@ use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::shared;
-use crate::stack::{self, Stack};
+use crate::stack::{self, BootLock, Stack};
 use crate::view::View;
 use doze_containers_cli::SharedAct;
 use doze_control::{Connection, Snapshot, Verb};
@@ -103,6 +103,18 @@ pub(crate) fn timed(
     targets: &[String],
     label: &dyn Fn(&str) -> (&'static str, &'static str),
 ) -> Outcome {
+    timed_under(ctx, mode, (stack, ask, None), verb, targets, label)
+}
+
+/// [`timed`], under the stack's lock.
+pub(crate) fn timed_under(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    (stack, ask, mut lock): (&Stack, &Asker, Option<&mut BootLock>),
+    verb: Verb,
+    targets: &[String],
+    label: &dyn Fn(&str) -> (&'static str, &'static str),
+) -> Outcome {
     let mut r = Report::new(mode);
     let mut ready = Ready::watch(stack);
     // `up` says each boot as it goes (Go `bootOne`); the others say only the result.
@@ -115,7 +127,12 @@ pub(crate) fn timed(
                 if label(name).0 == "done" {
                     boot.is_task(name);
                 }
-                let asked = ask.verb_while(verb, name, &mut |image| boot.poll(ctx.err, image));
+                let asked = ask.verb_while(verb, name, &mut |image| {
+                    if let Some(lock) = &mut lock {
+                        lock.is_waiting(image.is_some());
+                    }
+                    boot.poll(ctx.err, image);
+                });
                 boot.end(ctx.err);
                 asked
             }

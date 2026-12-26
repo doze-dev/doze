@@ -2,6 +2,8 @@
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
 use super::first_start::{FirstStart, VOLUME_LABEL};
+pub use super::image::AnyDoes;
+use super::image::{self, There};
 use super::request::{Private, SPEC_LABEL, Want};
 use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
@@ -59,12 +61,14 @@ fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
 /// again (its volumes are kept, the unnamed ones too). The image is pulled only when it is missing. `first` notes what a
-/// volume made here is first filled with, and `noted` what became of its volumes.
+/// volume made here is first filled with, `noted` what became of its volumes, and `any` whether an image for another
+/// platform does.
 pub fn ensure(
     socket: &Path,
     want: &Want,
     first: &FirstStart,
     noted: &Mutex<super::Volumes>,
+    any: &AnyDoes,
 ) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
     super::create::refused(&mut c, noted)?;
@@ -75,7 +79,7 @@ pub fn ensure(
         return Err(who.refusal("container", &v.name));
     }
     if let Some(v) = &old
-        && is_made_from(&mut c, want, v)?
+        && is_made_from(&mut c, want, v, any)?
     {
         super::kept::settle(first.folder(), v)?;
         return Ok(Prepared {
@@ -84,8 +88,8 @@ pub fn ensure(
         });
     }
     // It is there, unless somebody deleted it since `provide`.
-    has_or_pulls(&mut c, socket, want, drop)?;
-    let (id, private) = super::create::create(&mut c, want, old, first, noted)?;
+    has_or_pulls(&mut c, socket, want, (any, drop))?;
+    let (id, private) = super::create::create(&mut c, want, old, first, (noted, any))?;
     Ok(Prepared { id, private })
 }
 
@@ -93,37 +97,62 @@ fn has_or_pulls(
     c: &mut Client,
     socket: &Path,
     want: &Want,
-    says: impl FnMut(String),
+    (any, says): (&AnyDoes, impl FnMut(String)),
 ) -> Result<(), String> {
-    if super::image::is_there(c, want)? {
+    let there = image::there(c, want, any)?;
+    if there == There::Its {
         return Ok(());
     }
-    super::pull::pull(c, socket, want, says)
+    match super::pull::pull(c, socket, want, says) {
+        Ok(platform) => {
+            any.is(want.request.platform.is_none() && !image::is_this_machines(&platform));
+            Ok(())
+        }
+        Err(why) if there == There::Another => {
+            crate::say::say(format_args!(
+                "container {}: it runs on the image of {} that is here, which is for another platform: {why}",
+                want.block, want.image
+            ));
+            any.is(true);
+            Ok(())
+        }
+        Err(why) => Err(why),
+    }
 }
 
-/// Whether the container `v` is of this block, as it is now.
-fn is_made_from(c: &mut Client, want: &Want, v: &ContainerView) -> Result<bool, String> {
+/// Whether the container `v` is of this block, as it is now. One of a block that says no platform is, whatever it was made
+/// from.
+fn is_made_from(
+    c: &mut Client,
+    want: &Want,
+    v: &ContainerView,
+    any: &AnyDoes,
+) -> Result<bool, String> {
     Ok(
         v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
-            && super::image::made_right(c, want, v)?,
+            && (want.request.platform.is_none() || image::made_right(c, want, v, any)?),
     )
 }
 
 /// The image of `want` in the engine, pulled when it is missing; `says` is told how far it is. It holds nothing, and two
-/// at once are no harm.
-pub fn provide(socket: &Path, want: &Want, says: impl FnMut(String)) -> Result<(), String> {
-    has_or_pulls(&mut connect(socket)?, socket, want, says)
+/// at once are no harm. `any` is told whether one for another platform does.
+pub fn provide(
+    socket: &Path,
+    want: &Want,
+    (any, says): (&AnyDoes, impl FnMut(String)),
+) -> Result<(), String> {
+    has_or_pulls(&mut connect(socket)?, socket, want, (any, says))
 }
 
 /// Whether [`ensure`] would have to pull the image: it is missing, and so is a container made from this block.
-pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
+pub(super) fn needs_image(socket: &Path, want: &Want, any: &AnyDoes) -> Result<bool, String> {
     let mut c = connect(socket)?;
     let there = inspect(&mut c, &want.container)?;
     let made = match &there {
-        Some(v) => is_made_from(&mut c, want, v)?,
+        Some(v) => is_made_from(&mut c, want, v, any)?,
         None => false,
     };
-    Ok(!made && !super::image::is_there(&mut c, want)?)
+    Ok(!made && image::there(&mut c, want, any)? != There::Its)
 }
 
 /// The volumes of `want` in the engine, made when missing, as [`ensure`] would.

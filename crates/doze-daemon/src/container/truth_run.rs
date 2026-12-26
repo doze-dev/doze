@@ -423,33 +423,38 @@ pub async fn after_verb(
     if !doze_containers_client::daemon_runs(&p.socket) {
         return Ok(());
     }
-    after_look(p, asked, &|| up(engine, block)).await
+    let wanted = || match asked {
+        Asked::Sleep => !up(engine, block),
+        // One that is still being put to sleep counts as up, so that says nothing here.
+        Asked::Off => engine.get(block).is_none_or(|i| i.off),
+    };
+    after_look(p, asked, &wanted).await
 }
 
 /// [`after_verb`] past its look at whether the engine runs (the tests' seam: the scripted engine holds no lock).
-/// `woken`: whether the stack itself has the container up, or is waking it.
+/// `wanted`: whether what was asked is still what the stack wants of it.
 pub(super) async fn after_look(
     p: &ContainerPlanner,
     asked: Asked,
-    woken: &(dyn Fn() -> bool + Sync),
+    wanted: &(dyn Fn() -> bool + Sync),
 ) -> Result<(), String> {
     let name = &p.want.container;
     let first = look(p).await?;
     let fix = truth::after(asked, first.seen);
     p.heard(first);
-    if fix == Fix::Nothing || asked == Asked::Sleep && woken() {
+    if fix == Fix::Nothing || !wanted() {
         return Ok(());
     }
     let done = match fix {
-        Fix::StopThere => p.end(|| !woken(), stop_there).await,
-        _ => p.end(|| !woken(), sleep_there).await,
+        Fix::StopThere => p.end(wanted, stop_there).await,
+        _ => p.end(wanted, sleep_there).await,
     };
     let last = look(p).await?;
     let seen = last.seen;
     p.heard(last);
     match (done, truth::after(asked, seen)) {
         (Ok(()), Fix::Nothing) => Ok(()),
-        (Ok(()), _) if asked == Asked::Sleep && woken() => Ok(()),
+        (Ok(()), _) if !wanted() => Ok(()),
         (Err(e), _) => Err(format!(
             "{name} is still {} in the containers engine: {e}",
             word(seen)

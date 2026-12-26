@@ -9,6 +9,17 @@ use serde_json::{Value, json};
 /// The image for arm64, and the one for amd64.
 const ARM: char = 'b';
 const AMD: char = 'c';
+/// The one for this machine, and the one that is not.
+const HERE: char = if cfg!(target_arch = "x86_64") {
+    AMD
+} else {
+    ARM
+};
+const THERE: char = if cfg!(target_arch = "x86_64") {
+    ARM
+} else {
+    AMD
+};
 
 fn digest(of: char) -> String {
     format!("sha256:{}", of.to_string().repeat(64))
@@ -28,7 +39,14 @@ fn images(all: &[Value]) -> String {
 
 /// Every pull brings the image `of`.
 fn brings(of: char) -> String {
-    let mut ready = image(of, true);
+    brings_this(image(of, true))
+}
+
+fn refuses(why: &str) -> String {
+    always("image.pull", &fault("registry", why))
+}
+
+fn brings_this(mut ready: Value) -> String {
     ready["step"] = "ready".into();
     ready["event"] = "pull".into();
     ready["seq"] = 1.into();
@@ -96,8 +114,6 @@ async fn an_image_that_is_there_for_another_platform_is_pulled() {
     let fake = engine(&s, &[image(ARM, true)], None, AMD);
     planner(&s.0, &db("amd64")).provide().unwrap();
     assert_eq!(pulled(&fake), ["amd64"]);
-    // Who asks for none takes what is there, as before, and so does who asks for that one.
-    planner(&s.0, DB).provide().unwrap();
     planner(&s.0, &db("arm64")).provide().unwrap();
     assert_eq!(pulled(&fake).len(), 1);
 }
@@ -151,4 +167,119 @@ fn an_image_that_comes_for_another_platform_is_refused() {
     for part in ["linux/arm64", "platform = \"linux/amd64\""] {
         assert!(why.contains(part), "{part:?} in {why}");
     }
+}
+
+/// Its config names neither an operating system nor an architecture (one made by hand, or by an old builder): the engine
+/// runs it for any platform.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_image_that_says_no_platform_is_one_for_each() {
+    let mut mute = image(ARM, true);
+    mute["platform"] = json!({"os": "", "architecture": ""});
+    let s = Scratch::new("mute");
+    let fake = engine(&s, std::slice::from_ref(&mute), None, ARM);
+    planner(&s.0, &db("arm64")).make_ready().await.unwrap();
+    assert!(pulled(&fake).is_empty());
+    assert_eq!(asked(&fake, "container.create").len(), 1);
+    drop(fake);
+    // The same, not there yet.
+    let s = Scratch::new("mutepull");
+    let fake = engine(&s, &[], None, ARM);
+    fake.answer(&brings_this(mute)).unwrap();
+    planner(&s.0, &db("arm64")).provide().unwrap();
+    assert_eq!(pulled(&fake).len(), 1);
+}
+
+/// Another block pulled the name for the other platform: this one asked for none, and gets the image for this machine.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_block_that_says_no_platform_gets_this_machines_image() {
+    let s = Scratch::new("unasked");
+    let fake = engine(&s, &[image(THERE, true)], None, HERE);
+    planner(&s.0, DB).provide().unwrap();
+    assert_eq!(pulled(&fake).len(), 1);
+    fake.answer(&images(&[image(HERE, true)])).unwrap();
+    planner(&s.0, DB).provide().unwrap();
+    assert_eq!(pulled(&fake).len(), 1, "it is there now");
+}
+
+/// There is none for this machine, or none can be had: what is there is taken, as ever, and asked for once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_image_of_another_platform_is_taken_when_there_is_none_for_this_machine() {
+    let no = doze_oci::Error::NoPlatform {
+        wanted: "linux/here".into(),
+        available: "linux/there".into(),
+    };
+    let rows = [
+        ("the registry has one platform", brings(THERE)),
+        ("it has others only", refuses(&no.to_string())),
+        ("it is not reached", refuses("no route to host")),
+    ];
+    for (n, (case, pull)) in rows.into_iter().enumerate() {
+        let s = Scratch::new(&format!("nothere{n}"));
+        let fake = engine(&s, &[image(THERE, true)], None, THERE);
+        fake.answer(&pull).unwrap();
+        planner(&s.0, DB).make_ready().await.unwrap();
+        assert_eq!(pulled(&fake).len(), 1, "{case}");
+        assert_eq!(asked(&fake, "container.create").len(), 1, "{case}");
+        assert!(asked(&fake, "container.remove").is_empty(), "{case}");
+    }
+}
+
+/// Somebody built it here, or loaded it, for that platform: no pull puts another in its place.
+#[test]
+fn an_image_that_was_not_pulled_is_taken_as_it_is() {
+    let s = Scratch::new("built");
+    let mut built = image(THERE, true);
+    built["origin"] = "built".into();
+    let fake = engine(&s, &[built], None, HERE);
+    planner(&s.0, DB).provide().unwrap();
+    assert!(pulled(&fake).is_empty());
+}
+
+/// The name is moved to the other platform's image between the look and the container.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_container_made_from_another_blocks_image_is_taken_back() {
+    let s = Scratch::new("moved");
+    let there = [image(HERE, true), image(THERE, false)];
+    let fake = engine(&s, &there, None, THERE);
+    let why = planner(&s.0, DB).make_ready().await.unwrap_err();
+    assert!(why.contains("start again"), "{why}");
+    assert_eq!(asked(&fake, "container.remove").len(), 1);
+}
+
+/// One that is there already, of a doze that took what was there, is left as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_container_that_asked_for_no_platform_is_not_made_again() {
+    let s = Scratch::new("leftalone");
+    let p = planner(&s.0, DB);
+    let mut labels = ours();
+    labels[super::request::SPEC_LABEL] = p.want.fingerprint().into();
+    let fake = engine(
+        &s,
+        &[image(THERE, true)],
+        Some(made_from(THERE, &labels)),
+        HERE,
+    );
+    p.make_ready().await.unwrap();
+    assert!(pulled(&fake).is_empty());
+    assert!(asked(&fake, "container.create").is_empty());
+}
+
+/// What it was made from is not known, and it would pass for a good one at the next start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_container_whose_image_cannot_be_looked_at_is_taken_back() {
+    let s = Scratch::new("unlooked");
+    let fake = engine(&s, &[], None, HERE);
+    fake.answer(&always(
+        "image.list",
+        &fault("internal", "the disk went away"),
+    ))
+    .unwrap();
+    let there = json!({"ok": {"images": [image(HERE, true)]}});
+    for _ in 0..2 {
+        fake.answer(&on("image.list", &there)).unwrap();
+    }
+    let why = planner(&s.0, DB).make_ready().await.unwrap_err();
+    assert!(why.contains("the disk went away"), "{why}");
+    assert_eq!(asked(&fake, "container.create").len(), 1);
+    assert_eq!(asked(&fake, "container.remove").len(), 1);
 }

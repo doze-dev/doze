@@ -6,7 +6,7 @@
 use super::image;
 use super::request::Want;
 use doze_containers_client::Client;
-use doze_containers_proto::control::{Event, EventKind, Op, PullProgress};
+use doze_containers_proto::control::{Event, EventKind, Op, Platform, PullProgress};
 use doze_containers_view::pull::Pull;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -33,12 +33,14 @@ const WATCH: Watch = Watch {
 ///
 /// # Errors
 /// The engine's own, that there is none any more, or that the image is not for the platform.
+///
+/// It answers which platform the image is for.
 pub(super) fn pull(
     c: &mut Client,
     socket: &Path,
     want: &Want,
     says: impl FnMut(String),
-) -> Result<(), String> {
+) -> Result<Platform, String> {
     watched(c, socket, want, (WATCH, says))
 }
 
@@ -48,7 +50,7 @@ pub(super) fn watched(
     socket: &Path,
     want: &Want,
     (watch, mut says): (Watch, impl FnMut(String)),
-) -> Result<(), String> {
+) -> Result<Platform, String> {
     let name = want.image.as_str();
     let at = socket.to_owned();
     let mut answered = Instant::now();
@@ -69,17 +71,14 @@ pub(super) fn watched(
         ..Pull::default()
     };
     says(said(&so_far));
-    let mut not = None;
+    let mut came = None;
     let each = |e: Event| {
         if let EventKind::Pull(step) = &e.kind {
             so_far.apply(step);
             // As doze.hcl has it, whatever the engine calls it.
             so_far.reference = Some(name.to_owned());
             match step {
-                PullProgress::Ready(i) if !image::fits(want, &i.platform) => {
-                    not = Some(image::another(want, &i.platform));
-                }
-                PullProgress::Ready(_) => {}
+                PullProgress::Ready(i) => came = Some(i.platform.clone()),
                 _ => says(said(&so_far)),
             }
         }
@@ -92,13 +91,10 @@ pub(super) fn watched(
     c.stream(op, each)
         .map_err(|f| super::engine::said(&format!("pulling {name}"), &f))
         .map_err(image::with_the_line)?;
-    if let Some(not) = not {
-        return Err(not);
-    }
-    if so_far.is_ready() {
-        Ok(())
-    } else {
-        Err(format!("pulling {name} ended without the image"))
+    match came {
+        Some(p) if image::fits(want, &p) => Ok(p),
+        Some(p) => Err(image::another(want, &p)),
+        None => Err(format!("pulling {name} ended without the image")),
     }
 }
 

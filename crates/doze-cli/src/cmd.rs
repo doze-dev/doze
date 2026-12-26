@@ -3,7 +3,7 @@
 
 mod accepts;
 mod add;
-mod ask;
+pub(crate) mod ask;
 pub(crate) mod backup;
 pub(crate) mod bug;
 pub(crate) mod clashes;

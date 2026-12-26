@@ -49,6 +49,8 @@ mod mounted;
 mod namesake;
 #[cfg(all(test, unix))]
 mod namesake_start_tests;
+#[cfg(all(test, unix))]
+mod off_while_stopping_tests;
 #[cfg(unix)]
 mod output;
 #[cfg(all(test, unix))]
@@ -232,6 +234,8 @@ pub struct ContainerPlanner {
     program: PathBuf,
     /// The image that is on its way for it.
     image: Arc<pulling::OnItsWay>,
+    /// It says no platform, and there is no image for this machine (`image.rs`).
+    any_image: Arc<engine::AnyDoes>,
     /// Held while its image is pulled and its container made; a wait for it takes no thread (`pulling.rs`).
     making: Arc<tokio::sync::Mutex<pulling::Failed>>,
     /// Held while its container is made, or its data deleted: only a thread that may block waits for it.
@@ -274,6 +278,7 @@ impl ContainerPlanner {
             place: Place::declared(cfg),
             program,
             image: Arc::default(),
+            any_image: Arc::default(),
             making: Arc::default(),
             work: Arc::default(),
             ends: Arc::default(),
@@ -365,7 +370,13 @@ impl ContainerPlanner {
             return Err(why);
         }
         let _first = self.take()?;
-        let p = engine::ensure(&self.socket, &self.want, &self.first, &self.volumes)?;
+        let p = engine::ensure(
+            &self.socket,
+            &self.want,
+            &self.first,
+            &self.volumes,
+            &self.any_image,
+        )?;
         *crate::lock(&self.ready) = Some(p.clone());
         Ok(p)
     }
@@ -401,9 +412,13 @@ impl ContainerPlanner {
     /// # Errors
     /// Why the image cannot be had.
     pub fn provide(&self) -> Result<(), String> {
+        self.provide_saying(|said| self.image.is(said))
+    }
+
+    fn provide_saying(&self, says: impl FnMut(String)) -> Result<(), String> {
         match self.uninstalled() {
             Some(why) => Err(why),
-            None => engine::provide(&self.socket, &self.want, |said| self.image.is(said)),
+            None => engine::provide(&self.socket, &self.want, (&self.any_image, says)),
         }
     }
 

@@ -73,6 +73,7 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
                     std::fs::copy(sb.registry().join("doze").join(arg).join(f), to).unwrap();
                 }
             }
+            "index" => index(&sb, arg),
             "copy" | "copy-bad" => module_copy(&sb, arg, verb == "copy"),
             "latest" => {
                 let now = std::time::SystemTime::now()
@@ -86,6 +87,30 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
         }
     }
     (sb, host, daemon)
+}
+
+/// `@ index changed viewdb`: what the registry serves as a module's index, not as it was sealed; or `older` than one
+/// this machine has seen.
+fn index(sb: &Sandbox, arg: &str) {
+    let (how, m) = arg.split_once(' ').unwrap();
+    let file = sb.registry().join(format!("doze/{m}/index.yaml"));
+    let served = std::fs::read_to_string(&file).unwrap();
+    let now = match how {
+        "changed" => served.replace("\"doze\":\"0.3.0\"", "\"doze\":\"9.9.9\""),
+        "unsealed" => served.split_once("seal: ").unwrap().0.to_owned(),
+        "older" => {
+            let at = doze_cli::registry::Base::Dir(sb.registry()).address();
+            let seen = doze_cli::registry::seen::Seen::new(&sb.home());
+            assert_eq!(
+                seen.newer(&at, &format!("doze/{m}"), 20_261_226_000_005),
+                None
+            );
+            return;
+        }
+        other => panic!("unknown `@ index {other}`"),
+    };
+    assert_ne!(now, served);
+    std::fs::write(file, now).unwrap();
 }
 
 /// This machine's copy of a module, `viewdb 0.2.1`; one that is not `good` has another archive's sum.

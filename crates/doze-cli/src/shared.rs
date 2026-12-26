@@ -303,9 +303,16 @@ pub(crate) fn act(
         act,
         SharedAct::Reset | SharedAct::Remove | SharedAct::Delete
     );
-    to_daemon(home, exe, (name, act.word()), twice, |conn| {
-        ask(conn, name, act, agreed)
+    to_daemon(home, exe, (name, act.word()), twice, |conn| match act {
+        SharedAct::Restart => starts(conn, home, Verb::Restart, name).map(|()| String::new()),
+        _ => ask(conn, name, act, agreed),
     })
+}
+
+/// `verb`, which starts its container `name`, waited for as any call is, and for as long as its image is on its way.
+fn starts(conn: &Connection, home: &Path, verb: Verb, name: &str) -> Result<(), Error> {
+    let within = conn.timeout().unwrap_or(doze_control::CALL_TIMEOUT);
+    crate::cmd::ask::Asker::within(conn.clone(), home, within).verb_done(verb, name)
 }
 
 /// A verb of the engine's side on one of them (`doze containers top`), as [`act`].
@@ -321,7 +328,7 @@ pub(crate) fn verb(
         StackVerb::On => SharedAct::On,
         StackVerb::Wake => {
             return to_daemon(home, exe, (name, "wake"), true, |conn| {
-                conn.run_verb(Verb::Wake, name)
+                starts(conn, home, Verb::Wake, name)
             });
         }
     };
@@ -428,6 +435,34 @@ mod tests {
             name: name.into(),
             shared: shared.into(),
             ..InstanceView::default()
+        }
+    }
+
+    /// A wake and a restart of one whose image takes twice as long to come as an answer may.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_is_waited_for_while_its_image_comes() {
+        use doze_control::fixture::{FixtureDaemon, Script, temp_socket};
+        for (coming, verb) in [
+            (true, Verb::Wake),
+            (true, Verb::Restart),
+            (false, Verb::Wake),
+        ] {
+            let mut script = Script {
+                verb_delay: std::time::Duration::from_millis(3600),
+                at_once: true,
+                ..Script::default()
+            };
+            let pulling = coming.then(doze_control::PullingView::default);
+            script.status.instances = vec![InstanceView {
+                pulling,
+                ..view("db", "")
+            }];
+            let daemon = FixtureDaemon::start(&temp_socket("starts"), script).unwrap();
+            let within = Some(std::time::Duration::from_millis(1800));
+            let conn = daemon.client().with_timeout(within).dial().unwrap();
+            let done = starts(&conn, Path::new(""), verb, "db");
+            assert_eq!(done.is_ok(), coming, "{verb:?}: {done:?}");
         }
     }
 

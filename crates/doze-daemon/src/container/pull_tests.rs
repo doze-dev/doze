@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
-use crate::container::reset_tests::{DB, Scratch, planner, start};
+use crate::container::reset_tests::{DB, HERE, Scratch, planner, start};
 use doze_containers_client::fake::FakeEngine;
 use serde_json::{Value, json};
 use std::sync::mpsc::{Receiver, channel};
@@ -49,7 +49,7 @@ fn pulling(
     let pull = std::thread::spawn(move || {
         let mut c = crate::container::engine::connect(&at)?;
         let says = |line| tx.send(line).unwrap();
-        watched(&mut c, &at, &p.want, (SOON, says))
+        watched(&mut c, &at, &p.want, (SOON, says)).map(drop)
     });
     while fake.open("image.pull") == 0 {
         std::thread::sleep(Duration::from_millis(5));
@@ -87,7 +87,7 @@ fn a_pull_says_how_far_it_is_and_is_not_given_up_while_the_engine_is_there() {
         "image.pull",
         &step(
             json!({"step": "ready", "digest": format!("sha256:{}", "b".repeat(64)), "references": ["ollama/ollama"],
-            "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}),
+            "platform": {"os": "linux", "architecture": HERE}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}),
         ),
     );
     fake.push("image.pull", &json!({"end": {}}));

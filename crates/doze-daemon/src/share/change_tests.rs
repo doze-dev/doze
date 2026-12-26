@@ -3,7 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::fake::{Seen, Shared, daemon, daemon_of, folder, settings};
-use crate::container::reset_tests::{HELLO, OURS, always, asked, done, fault, on, volume, volumes};
+use crate::container::reset_tests::{
+    HELLO, HERE, OURS, always, asked, done, fault, on, volume, volumes,
+};
 use crate::share::Limits;
 use doze_bind::Addressing;
 use doze_containers_client::fake::FakeEngine;
@@ -27,7 +29,7 @@ fn lines(pull: &str) -> Vec<String> {
         format!("sha256:{}", "b".repeat(64)), "phase": "running", "created_ms": 1, "started_ms": 2,
         "request": {"labels": labels, "mounts": [mount]}, "sleep": {"rule": "never"}}}});
     let image = json!({"ok": {"images": [{"digest": format!("sha256:{}", "b".repeat(64)),
-        "references": ["docker.io/library/echo:1"], "platform": {"os": "linux", "architecture": "arm64"},
+        "references": ["docker.io/library/echo:1"], "platform": {"os": "linux", "architecture": HERE},
         "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}});
     vec![
         HELLO.to_owned(),
@@ -121,6 +123,9 @@ async fn a_slow_image_holds_nobody_up() {
         .await
         .expect("they do not wait for the pull");
     assert!(served(&mut client).await);
+    // Whoever looks at the one that runs sees what is on its way for it.
+    let coming = s.view("db").await.pulling.expect("nothing says so");
+    assert!(coming.said.contains("echo:2"), "{}", coming.said);
     let end = fault("internal", "the network went away");
     // It is seen a moment before it is open.
     while fake.push("image.pull", &end) == 0 {
@@ -134,6 +139,7 @@ async fn a_slow_image_holds_nobody_up() {
     );
     assert_ne!(r.code, code::DIFFERS);
     assert!(served(&mut client).await);
+    assert!(s.view("db").await.pulling.is_none());
     s.end().await;
 }
 

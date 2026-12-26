@@ -187,8 +187,12 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     {
         let not = |why: String| No::Why(words::not_changed(&w.name, &why));
         drop(turn);
-        let image = c.clone();
-        crate::container::pulling::pulling(move || image.provide())
+        let (image, runs) = (c.clone(), d.container(&w.name));
+        let provide = move || match &runs {
+            Some(runs) => image.provide_in_place_of(runs),
+            None => image.provide(),
+        };
+        crate::container::pulling::pulling(provide)
             .await?
             .map_err(not)?;
         turn = host.turn(&w.name).await;

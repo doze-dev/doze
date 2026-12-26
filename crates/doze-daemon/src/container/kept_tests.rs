@@ -7,6 +7,7 @@ use super::first_start::FirstStart;
 use super::kept::{FILE, known, named, names, taken};
 use super::request::{KEPT_LABEL, Want};
 use super::reset::{Has, never_ran};
+use super::reset_tests::HERE;
 use doze_containers_client::fake::FakeEngine;
 use doze_containers_proto::control::ContainerView;
 use doze_runspec::Mount;
@@ -89,12 +90,13 @@ impl Stack {
 
     fn engine(&self, script: &[Value]) -> FakeEngine {
         let hello = json!({"hello": {"proto": 1, "version": "0.1.0"}});
-        let image = on(
+        let mut image = on(
             "image.list",
             json!({"images": [{"digest": format!("sha256:{}", id("bb")),
-            "references": ["docker.io/library/db:1"], "platform": {"os": "linux", "architecture": "arm64"},
+            "references": ["docker.io/library/db:1"], "platform": {"os": "linux", "architecture": HERE},
             "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}),
         );
+        image["repeat"] = true.into();
         let lines: Vec<String> = [&hello, &image]
             .into_iter()
             .chain(script)
@@ -105,7 +107,13 @@ impl Stack {
 }
 
 fn made(fake: &FakeEngine, want: &(Want, FirstStart)) -> Result<Prepared, String> {
-    ensure(fake.socket(), &want.0, &want.1, &Default::default())
+    ensure(
+        fake.socket(),
+        &want.0,
+        &want.1,
+        &Default::default(),
+        &Default::default(),
+    )
 }
 
 /// What the new container is asked for.
