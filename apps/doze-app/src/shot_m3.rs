@@ -187,13 +187,13 @@ pub(crate) fn stale_cert() -> Staged {
                         "earlier certificate: doze local CA · Srini-MBP · 2026-11-28".into(),
                         "valid from 2026-11-28 08:12 UTC".into(),
                         format!("SHA-256 {fp}"),
-                        "trusted in the System keychain; no doze home on this Mac has its key"
+                        "trusted in the System keychain; no doze home that is known here has its key"
                             .into(),
                     ],
                     ..check(
                         "earlier certificate",
-                        "An earlier doze certificate is still trusted. Its key is gone from this Mac, so nothing \
-                         uses it; remove it to tidy up.",
+                        "An earlier doze certificate is still trusted, and no doze home that is known here has its key. \
+                         Remove it to tidy up, unless you use a doze home in a temporary folder: it may be that one's.",
                     )
                 },
                 path(true),

@@ -130,7 +130,8 @@ pub fn orphan_checks(m: &Machine) -> Vec<Check> {
                     format!("{EARLIER}: {}", or_unnamed(&o.common_name)),
                     format!("valid from {}", o.valid_from),
                     format!("SHA-256 {}", o.fingerprint),
-                    "trusted in the System keychain; no doze home on this Mac has its key".into(),
+                    "trusted in the System keychain; no doze home that is known here has its key"
+                        .into(),
                 ])
         })
         .collect()
@@ -150,9 +151,10 @@ pub const EARLIER: &str = "earlier certificate";
 /// The command that removes a leftover root by hand (`doze doctor --fix` removes every one).
 pub const FORGET: &str = "doze trust --forget";
 
-/// What doctor says of a leftover root.
-pub const ORPHAN: &str = "An earlier doze certificate is still trusted. Its key is gone from this Mac, so nothing \
-     uses it; remove it to tidy up.";
+/// What doctor says of a leftover root. A home in the temporary folder is written down nowhere
+/// ([`doze_names::known_homes`]), so one of those may have the key.
+pub const ORPHAN: &str = "An earlier doze certificate is still trusted, and no doze home that is known here has its key. \
+     Remove it to tidy up, unless you use a doze home in a temporary folder: it may be that one's.";
 
 /// The repair's part for https: the script, and whether the authority must be made before it runs. `None` when there
 /// is nothing to do or it cannot be done here (a broken authority is said by the domains' part and by the check).

@@ -106,3 +106,44 @@ fn a_passing_home_is_kept_out_of_a_persons_file_only() {
     assert!(records(&std::env::temp_dir().join("person"), &trial));
     assert!(!records(person, person));
 }
+
+/// Any error but that there is none says nothing of what is in it: the home is added at its end, and the others stay.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_loses_no_home() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let d = folder("unread");
+    let person = home(&d, "person");
+    let (a, b, c) = (home(&d, "a"), home(&d, "b"), home(&d, "c"));
+    remember_in(&person, &a);
+    remember_in(&person, &b);
+    let file = person.join("homes");
+    let mode = |m| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(m)).unwrap();
+    // Not to be read, and to be written to.
+    mode(0o200);
+    remember_in(&person, &c);
+    mode(0o600);
+    assert_eq!(known(&person), [a.clone(), b.clone(), c.clone()]);
+    // Nor to be written to: it is as it was.
+    mode(0o000);
+    remember_in(&person, &home(&d, "d"));
+    mode(0o600);
+    assert_eq!(known(&person), [a, b, c]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_line_that_is_no_utf8_stays_as_it_is() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let d = folder("bytes");
+    let (person, a, c) = (home(&d, "person"), home(&d, "a"), home(&d, "c"));
+    let odd = b"/Volumes/disk/\xff";
+    let was = [a.as_os_str().as_bytes(), b"\n", odd, b"\n"].concat();
+    std::fs::write(person.join("homes"), &was).unwrap();
+    remember_in(&person, &c);
+    let now = std::fs::read(person.join("homes")).unwrap();
+    assert_eq!(now, [&was, c.as_os_str().as_bytes(), b"\n"].concat());
+    assert_eq!(known(&person).len(), 3);
+    let _ = std::fs::remove_dir_all(&d);
+}

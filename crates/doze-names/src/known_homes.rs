@@ -9,22 +9,51 @@
 //! when it was deleted, as far as can be told (`gone`), and kept when it may be on a disk that is not connected. A
 //! home in the system's temporary folder is a test's or a trial's, and is not written into the person's file at all.
 
-use std::io::Write as _;
+use std::ffi::OsString;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 const HOMES: &str = "homes";
 
 /// The other homes recorded under the person's own home, each once.
 pub fn known(person: &Path) -> Vec<PathBuf> {
-    let text = std::fs::read_to_string(person.join(HOMES)).unwrap_or_default();
-    let mut out: Vec<PathBuf> = Vec::new();
-    for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let p = PathBuf::from(l);
-        if !out.contains(&p) {
-            out.push(p);
+    let lines = read(person).unwrap_or_default();
+    lines.iter().map(|l| home_of(l)).collect()
+}
+
+/// The file's lines, each once, as they are: a folder's name need not be UTF-8.
+///
+/// # Errors
+/// It is there, and cannot be read: which homes it has is not known.
+fn read(person: &Path) -> std::io::Result<Vec<Vec<u8>>> {
+    let all = match std::fs::read(person.join(HOMES)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        read => read?,
+    };
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for l in all.split(|b| *b == b'\n').map(<[u8]>::trim_ascii) {
+        if !l.is_empty() && !out.iter().any(|o| o == l) {
+            out.push(l.to_vec());
         }
     }
-    out
+    Ok(out)
+}
+
+fn home_of(line: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    let text: OsString = std::os::unix::ffi::OsStringExt::from_vec(line.to_vec());
+    #[cfg(not(unix))]
+    let text = OsString::from(String::from_utf8_lossy(line).into_owned());
+    text.into()
+}
+
+/// [`home_of`], back.
+fn line_of(home: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    let line = std::os::unix::ffi::OsStrExt::as_bytes(home.as_os_str()).to_vec();
+    #[cfg(not(unix))]
+    let line = home.display().to_string().into_bytes();
+    line
 }
 
 /// Records `home` (one whose authority was just made or loaded) under the person's own home, when it is another one, and
@@ -43,8 +72,10 @@ pub fn remember_in(person: &Path, home: &Path) {
     }
     let records = records(person, home);
     let new = |known: &[PathBuf]| records && !known.iter().any(|h| h == home);
-    let all = known(person);
-    if !new(&all) && !all.iter().any(|h| gone(h)) {
+    // One that cannot be read is only added to: written anew, it would lose the homes it has.
+    let before = known(person);
+    let readable = read(person).is_ok();
+    if !new(&before) && !(readable && before.iter().any(|h| gone(h))) {
         return;
     }
     doze_os::guard::real_home_write(person, "record a doze home");
@@ -56,20 +87,21 @@ pub fn remember_in(person: &Path, home: &Path) {
         false => doze_os::fs::lock(&person.join("homes.lock")).ok(),
     };
     // Read again under the lock: another program may have written it meanwhile.
-    let all = known(person);
-    let add = new(&all).then(|| home.to_path_buf());
-    if lock.is_none() {
-        if let Some(home) = add {
-            append(person, &home);
+    let lines = read(person);
+    let all: Vec<PathBuf> = lines.iter().flatten().map(|l| home_of(l)).collect();
+    let add = new(&all).then(|| line_of(home));
+    let (Ok(lines), Some(_)) = (lines, lock) else {
+        if let Some(line) = add {
+            append(person, &line);
         }
         return;
-    }
-    let mut text = String::new();
-    for h in all.into_iter().filter(|h| !gone(h)).chain(add) {
-        text.push_str(&h.display().to_string());
-        text.push('\n');
-    }
-    let _ = crate::ca::write_atomic(&person.join(HOMES), text.as_bytes(), false);
+    };
+    let stay = lines.into_iter().filter(|l| !gone(&home_of(l)));
+    let text: Vec<u8> = stay
+        .chain(add)
+        .flat_map(|l| l.into_iter().chain(*b"\n"))
+        .collect();
+    let _ = crate::ca::write_atomic(&person.join(HOMES), &text, false);
 }
 
 /// Whether `home` is one for `person`'s file: another than their own, and no passing one, unless the person is a test's,
@@ -78,10 +110,10 @@ fn records(person: &Path, home: &Path) -> bool {
     home != person && (!in_temp(home) || in_temp(person))
 }
 
-fn append(person: &Path, home: &Path) {
+fn append(person: &Path, line: &[u8]) {
     let mut file = std::fs::OpenOptions::new();
     if let Ok(mut f) = file.create(true).append(true).open(person.join(HOMES)) {
-        let _ = writeln!(f, "{}", home.display());
+        let _ = f.write_all(&[line, b"\n"].concat());
     }
 }
 
@@ -89,8 +121,8 @@ fn append(person: &Path, home: &Path) {
 /// same but for where the path ends: at the folder disks appear in, at an empty folder one is mounted on, at a link that
 /// leads nowhere, or, for a drive's letter or a share, nowhere at all. Those are kept, and so is what cannot be looked at.
 fn gone(home: &Path) -> bool {
-    use std::io::ErrorKind::NotFound;
-    let missing = |p: &Path| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == NotFound);
+    let missing =
+        |p: &Path| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == ErrorKind::NotFound);
     if !home.is_absolute() || !missing(home) {
         return false;
     }
