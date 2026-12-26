@@ -57,10 +57,16 @@ pub fn ports_path(registry: &Path) -> PathBuf {
 
 /// The ports file, or nothing (missing or unreadable alike: the registry still has the same ports).
 pub fn read_ports(registry: &Path) -> BTreeMap<String, PortsEntry> {
-    std::fs::read(ports_path(registry))
-        .ok()
-        .and_then(|raw| serde_json::from_slice(&raw).ok())
-        .unwrap_or_default()
+    try_read_ports(registry).unwrap_or_default()
+}
+
+/// [`read_ports`], telling a file that is missing or is not the ports' (nothing) from one that could not be read now.
+pub(crate) fn try_read_ports(registry: &Path) -> std::io::Result<BTreeMap<String, PortsEntry>> {
+    match std::fs::read(ports_path(registry)) {
+        Ok(raw) => Ok(serde_json::from_slice(&raw).unwrap_or_default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Sets `host`'s ports for `pid` (none: drops them, if they are `pid`'s), dropping hosts whose process is gone, under

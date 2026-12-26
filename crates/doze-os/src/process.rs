@@ -36,6 +36,12 @@ pub fn kill(pid: u32) -> std::io::Result<()> {
     imp::kill(pid)
 }
 
+/// How many files this process may have open at once (Unix's soft `RLIMIT_NOFILE`); `None` with no such limit, as on
+/// Windows.
+pub fn open_files_limit() -> Option<u64> {
+    imp::open_files_limit()
+}
+
 /// This process's user id: whose processes `ps -U` lists. 0 on Windows, which has none.
 pub fn uid() -> u32 {
     imp::uid()
@@ -194,6 +200,10 @@ mod imp {
         kill_process(pid, Signal::KILL).map_err(std::io::Error::from)
     }
 
+    pub(super) fn open_files_limit() -> Option<u64> {
+        rustix::process::getrlimit(rustix::process::Resource::Nofile).current
+    }
+
     pub(super) fn uid() -> u32 {
         rustix::process::getuid().as_raw()
     }
@@ -310,6 +320,10 @@ mod imp {
 
     pub(super) fn kill(_: u32) -> std::io::Result<()> {
         Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+    }
+
+    pub(super) fn open_files_limit() -> Option<u64> {
+        None
     }
 
     pub(super) fn uid() -> u32 {

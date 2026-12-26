@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
+use crate::Here;
 use crate::container::tests::{compose, container};
 use crate::labels::{BLOCK, COMPOSE_SERVICE, STACK};
 use doze_containers_proto::control::{ContainerPhase, Owner};
@@ -110,7 +111,7 @@ fn the_keys_for_all_act_on_the_members_they_can_and_say_who_is_left() {
     assert_eq!(names(&to_stop(&all)), ["shop-web-1", "shop-db-1"]);
     assert!(any_on(&all) && !any_on(&[&job]));
     // The awake one has no address here, so nothing would wake it: it is left, and said.
-    let (sleeps, stays) = to_sleep(&all, true);
+    let (sleeps, stays) = to_sleep(&all, Here::Fronted);
     assert!(sleeps.is_empty());
     assert_eq!(stays.len(), 1);
     let said = going_to_sleep(0, "shop", &stays);

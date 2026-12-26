@@ -24,7 +24,7 @@ fn the_counts_lead_each_project_is_headed_and_only_what_is_held_is_drawn() {
         one("db", "asleep", 4 << 20, Some("shop")),
         one("web", "running", 2 << 20, Some("shop")),
     ];
-    let said = draw(&items, 2, false, Paint::new(false));
+    let said = draw(&items, 2, Here::Ports, Paint::new(false));
     let lines: Vec<&str> = said.lines().collect();
     assert!(lines[0].contains("doze containers"), "{said}");
     assert!(
@@ -52,7 +52,7 @@ fn containers_run_by_hand_alone_have_no_heading() {
     let said = draw(
         &[one("solo", "running", 1, None)],
         2,
-        false,
+        Here::Ports,
         Paint::new(false),
     );
     assert!(!said.contains("on their own"), "{said}");
@@ -64,7 +64,7 @@ fn a_narrow_window_wraps_nothing_in_the_middle_of_a_word() {
         one("db", "asleep", 4 << 20, Some("shop")),
         one("web", "running", 2 << 20, Some("shop")),
     ];
-    let said = draw(&items, 2, false, Paint::new(false).fitted(Some(46)));
+    let said = draw(&items, 2, Here::Ports, Paint::new(false).fitted(Some(46)));
     assert!(!said.contains("given back"), "{said}");
     assert!(said.lines().all(|l| l.chars().count() <= 46), "{said}");
     // A command keeps a line of its own, whole.

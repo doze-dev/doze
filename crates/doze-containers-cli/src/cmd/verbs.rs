@@ -15,6 +15,7 @@ use doze_containers_client::control::{
 };
 use doze_containers_client::{ErrorCode, Fault};
 use doze_containers_view::Container;
+use doze_containers_view::Here;
 use doze_containers_view::problem::{self, Problem};
 use doze_containers_view::pull::Pull;
 use doze_containers_view::shared::SharedAct;
@@ -56,7 +57,7 @@ struct Each {
     notes: Vec<Line>,
     problem: Option<Problem>,
     /// Whether the front door is held, read with the first answer.
-    fronted: bool,
+    here: Here,
 }
 
 impl Each {
@@ -65,13 +66,13 @@ impl Each {
             acted: Vec::new(),
             notes: Vec::new(),
             problem: None,
-            fronted: false,
+            here: Here::Ports,
         }
     }
 
     fn take(&mut self, x: &mut Run<'_, '_>, r: Result<Turned, Problem>) {
         if self.acted.is_empty() {
-            self.fronted = super::open::front_door_held(x);
+            self.here = super::open::here(x);
         }
         match r {
             Ok((mut a, notes)) => {
@@ -97,7 +98,7 @@ impl Each {
             view: crate::out::View::of(Verbed {
                 acted: self.acted,
                 notes: self.notes,
-                fronted: self.fronted,
+                here: self.here,
                 refused: Vec::new(),
             }),
             problem: self.problem,
@@ -335,6 +336,6 @@ pub(crate) fn inspect(x: &mut Run<'_, '_>, names: &[String]) -> Outcome {
     }
     Ok(Done::ok(Inspected {
         all,
-        fronted: super::open::front_door_held(x),
+        here: super::open::here(x),
     }))
 }

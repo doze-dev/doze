@@ -19,7 +19,6 @@ pub mod dirs;
 mod error;
 pub mod files;
 pub mod follow;
-pub mod front_door;
 pub mod launchd;
 pub mod place;
 mod running;

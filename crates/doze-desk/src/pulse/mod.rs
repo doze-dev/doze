@@ -180,7 +180,7 @@ pub fn pulse(f: &Facts<'_>) -> Pulse {
     four.woken = tiles::woken(&day, f.zone, up > 0);
     let empty = empty::empty(f.stacks.len(), up, f.engine.containers.len());
     let first_run = empty == Some(Empty::FirstRun);
-    let invite = crate::containers::glance::invite(f.engine.fronted);
+    let invite = crate::containers::glance::invite(f.engine.here);
     Pulse {
         head: head::head(
             f.attention,

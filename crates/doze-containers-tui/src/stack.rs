@@ -77,7 +77,7 @@ pub(crate) fn rows(m: &Model, kind: &GroupKind) -> Vec<TopRow> {
         sort: m.sort,
         inv: &m.inv,
         now_ms: m.now_ms,
-        fronted: m.fronted,
+        here: m.here,
     });
     let found = groups.into_iter().find(|g| g.kind == *kind);
     found.map(|g| g.rows).unwrap_or_default()
@@ -297,7 +297,7 @@ fn all_up(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
 /// `z`: the awake members that a connection would wake again are put to sleep; the others are said.
 fn all_sleep(m: &mut Model, kind: &GroupKind, cmds: &mut Vec<Cmd>) {
     let members = members(m, kind);
-    let (sleeps, stays) = words::to_sleep(&members, m.fronted);
+    let (sleeps, stays) = words::to_sleep(&members, m.here);
     if sleeps.is_empty() && stays.is_empty() {
         m.said = Some((words::nothing_to("sleep", kind.label()), m.now_ms));
         return;

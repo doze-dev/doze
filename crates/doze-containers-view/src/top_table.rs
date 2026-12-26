@@ -3,6 +3,7 @@
 use super::MARGIN;
 use super::row::{Column, TopRow};
 use crate::Container;
+use crate::Here;
 use crate::container::{self, GroupKind, Memory};
 use crate::invocation::Invocation;
 use doze_containers_proto::control::ContainerStatsView;
@@ -97,8 +98,8 @@ pub struct Table<'a> {
     pub inv: &'a Invocation,
     /// Now, in milliseconds since the epoch.
     pub now_ms: u64,
-    /// A doze program holds the front door here: a web container's name needs no port.
-    pub fronted: bool,
+    /// How far a name gets on this machine.
+    pub here: Here,
 }
 
 /// The table's groups: projects and stacks by name, the containers on their own last; a group the filter empties
@@ -119,7 +120,7 @@ pub fn groups(t: &Table<'_>) -> Vec<Group> {
                 .into_iter()
                 .map(|c| {
                     let live = t.stats.iter().find(|s| s.id == c.id);
-                    let mut row = TopRow::of(c, live, t.containers, t.inv, t.now_ms, t.fronted);
+                    let mut row = TopRow::of(c, live, t.containers, t.inv, t.now_ms, t.here);
                     if t.stopping.contains(&c.id) && super::actions::can_stop(c) {
                         row.row.state = super::actions::STOPPING.to_owned();
                         row.row.tone = super::actions::STOPPING_TONE;

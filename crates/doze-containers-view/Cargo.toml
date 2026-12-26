@@ -17,6 +17,8 @@ doze-order = { path = "../doze-order" }
 doze-containers-proto = { path = "../doze-containers-proto" }
 # The published ports a container's request carries.
 doze-runspec = { path = "../doze-runspec" }
+# Whether `.doze` names work on this machine (`Here`): the one answer every address follows. Claims only, no runtime.
+doze-names = { path = "../doze-names", default-features = false, features = ["claim"] }
 # The marks, state words and tones every doze surface uses, so a container reads like a module. No dependencies.
 doze-display = { path = "../doze-display" }
 

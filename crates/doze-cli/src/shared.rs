@@ -59,6 +59,7 @@ fn told(c: &Container, v: &InstanceView, answers: bool) -> Told {
     Told {
         port: answers.then(|| here(&v.address)).flatten(),
         rests: asleep && put_down(c) == Some(true),
+        at_localhost: c.told.at_localhost,
     }
 }
 

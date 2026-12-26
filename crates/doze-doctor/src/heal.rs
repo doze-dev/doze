@@ -6,6 +6,7 @@
 
 use crate::repair::{Kind, Repair};
 use crate::{Machine, domains, https, names};
+use doze_names::setup::By;
 
 /// How one part came out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +93,10 @@ pub fn report(r: &Repair, m: &Machine, stacks: &[&domains::StackDomains], ran: b
             } else if fine(kind, r, m, stack) {
                 Came::Fixed
             } else {
-                Came::Failed(format!("still not in place: {}", next_step(kind)))
+                Came::Failed(format!(
+                    "still not in place: {}",
+                    next_step(kind, m.setup.by)
+                ))
             };
             Item { part, came }
         })
@@ -110,8 +114,9 @@ fn cannot(r: &Repair, kind: Kind) -> Option<String> {
 }
 
 /// The one next step when a part is still missing after the run.
-fn next_step(kind: Kind) -> &'static str {
+fn next_step(kind: Kind, by: By) -> &'static str {
     match kind {
+        Kind::Names if by == By::Containers => "dzc doctor says which piece, and tries again",
         Kind::Names => "doze doctor says which piece, and doze doctor --fix tries again",
         Kind::Https => {
             "open Keychain Access › System, find the doze certificate and set Trust to Always Trust"

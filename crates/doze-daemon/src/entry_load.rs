@@ -1,6 +1,7 @@
 //! Reading doze.hcl: the stack, or one block alone, through doze-config with this process's machine and doze-names'
 //! domain checks.
 
+use doze_config::model::Unnamed;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -190,8 +191,18 @@ impl doze_config::host::Host for Overlay<'_> {
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String> {
         self.os.check_certificate(cert, key, domain)
     }
-    fn leads_names(&self, home: &Path) -> bool {
-        self.os.leads_names(home)
+    fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        self.os.unnamed(home, zone)
+    }
+}
+
+/// Why a stack of `home` has no `.doze` names here, in the config's words: doze-names' one answer.
+pub fn unnamed(home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+    use doze_names::here::{Lead, Switch};
+    match Lead::of(home, Switch::of(zone)) {
+        Lead::Here => None,
+        Lead::SwitchedOff => Some(Unnamed::SwitchedOff),
+        Lead::NotSetUp => Some(Unnamed::NotSetUp),
     }
 }
 
@@ -199,8 +210,8 @@ impl doze_config::host::Host for Overlay<'_> {
 struct Domains;
 
 impl doze_config::host::DomainChecks for Domains {
-    fn leads_names(&self, home: &Path) -> bool {
-        doze_names::here::names_lead_here(home)
+    fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        unnamed(home, zone)
     }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         doze_names::domains::valid_domain(host)

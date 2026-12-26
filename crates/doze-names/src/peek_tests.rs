@@ -44,6 +44,39 @@ fn the_url_of_a_routed_name_follows_the_front_door() {
     }
 }
 
+/// The network daemon's own front door makes a name port-less where it has an address of its own, and nowhere else; a
+/// program's front door still says where it was moved to.
+#[test]
+fn the_daemons_front_door_is_for_names_with_an_address_of_their_own() {
+    let host = "web.containers.doze";
+    let netd = (
+        "_ingress_netd",
+        json!({"owner": "doze-netd", "target": "198.19.0.1:50080"}),
+    );
+    let at = |ip: &str| {
+        let mut e = route("127.0.0.1:8080");
+        e["ip"] = json!(ip);
+        (host, e)
+    };
+    let own = crate::Net::native().at(0x0902).to_string();
+    let p = file(&[at(&own), netd.clone()]);
+    assert_eq!(p.front_door_port(), Some("80"));
+    assert!(p.netd_fronts() && p.ingress_holder().is_none());
+    assert_eq!(
+        p.url_for(host).as_deref(),
+        Some("http://web.containers.doze")
+    );
+    let shared = file(&[at("10.1.2.3"), netd.clone()]);
+    assert_eq!(
+        shared.url_for(host).as_deref(),
+        Some("http://web.containers.doze:8080"),
+        "claimed before the daemon ran"
+    );
+    let moved = json!({"owner": "doze", "target": "127.0.0.1:18080"});
+    let both = file(&[at(&own), netd, ("_ingress", moved)]);
+    assert_eq!(both.front_door_port(), Some("18080"));
+}
+
 #[test]
 fn a_name_without_a_route_has_no_url() {
     let p = file(&[("db.shop.doze", route(""))]);
@@ -155,4 +188,45 @@ fn peeking_writes_nothing() {
         raw,
         "the dead entry is left for a writer to prune"
     );
+}
+
+/// A name given 127.0.0.1 before this machine had addresses to give has a port of its own there and no more, whatever
+/// the network daemon answers for the others; a program's front door is at every address, so it answers that name too.
+#[test]
+fn a_name_at_localhost_is_told_from_one_with_its_own_address() {
+    let mac = crate::Net {
+        virtual_: true,
+        ..crate::Net::native()
+    };
+    let own = mac.at(crate::pool::DYNAMIC_BASE).to_string();
+    let held = |front: Option<(&'static str, serde_json::Value)>| {
+        let mut all = vec![
+            ("old.containers.doze", json!({"ip": "127.0.0.1"})),
+            ("new.containers.doze", json!({"ip": own})),
+        ];
+        all.extend(front);
+        file(&all)
+    };
+    let netd = ("_ingress_netd", json!({"target": "198.19.0.1:61000"}));
+    for (what, names, want) in [
+        ("nobody", held(None), true),
+        ("the network daemon", held(Some(netd)), true),
+        ("a program", held(Some(front_80())), false),
+    ] {
+        assert_eq!(
+            names.at_localhost(mac, "old.containers.doze"),
+            want,
+            "{what}"
+        );
+        assert!(!names.at_localhost(mac, "new.containers.doze"), "{what}");
+        assert!(!names.at_localhost(mac, "none.containers.doze"), "{what}");
+        let elsewhere = crate::Net {
+            virtual_: false,
+            ..mac
+        };
+        assert!(
+            !names.at_localhost(elsewhere, "old.containers.doze"),
+            "{what}"
+        );
+    }
 }

@@ -4,6 +4,7 @@
 //! the engine's; it is `engine stop` now).
 
 use crate::Container;
+use crate::Here;
 use crate::format::seconds;
 use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
@@ -97,11 +98,11 @@ pub fn stack_of(c: &Container) -> Option<(String, String)> {
 /// `None` when it can be put to sleep, or is asleep already (said, not refused). A doze stack's container is not
 /// refused: its sleep is asked of its stack's daemon ([`crate::stack`]).
 #[must_use]
-pub fn sleep_refusal(c: &Container, fronted: bool, inv: &Invocation) -> Option<Problem> {
+pub fn sleep_refusal(c: &Container, here: Here, inv: &Invocation) -> Option<Problem> {
     if c.phase == ContainerPhase::Asleep {
         return None;
     }
-    let why = crate::page::sleep_refused(c, fronted)?;
+    let why = crate::page::sleep_refused(c, here)?;
     let name = &c.name;
     let p = Problem::new(codes::ENGINE_REFUSED, format!("{name} {why}"));
     Some(match c.phase {

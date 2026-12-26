@@ -10,6 +10,8 @@
 //! - [`domains`]: a stack's own domains: routed here, the authority trusted, stale routes.
 //! - [`path`]: whether a terminal finds this doze.
 //! - [`leftovers`]: what doze left behind that a person may want gone (routes nobody declares, names of dead processes).
+//! - [`others`]: who else on this machine uses the names, for a program about to take the setup away.
+//! - [`unasked`]: the repairs doctor makes with no password, through doze's repair helper.
 //! - [`repair`]: the failing parts as one script under one prompt.
 
 pub mod domains;
@@ -17,9 +19,11 @@ pub mod heal;
 pub mod https;
 pub mod leftovers;
 pub mod names;
+pub mod others;
 pub mod path;
 pub mod repair;
 mod repair_parts;
+pub mod unasked;
 pub use repair_parts::PATH_LINK;
 
 use doze_names::setup::{Paths, Setup};
@@ -105,9 +109,8 @@ impl Check {
     }
 }
 
-/// The command that sets the `.doze` names up.
-pub const FIX_NAMES: &str = "doze dns-setup";
-/// The command that has this machine trust https:// for the `.doze` names (with the zone's setup, one password).
+/// The command that has this machine trust https:// for the `.doze` names (with the zone's setup, one password), typed
+/// at doze's own command line. A check names the command of whichever program runs it ([`doze_names::setup::By`]).
 pub const FIX_HTTPS: &str = "doze doctor --fix";
 /// The command that sets a stack's domains up.
 pub const FIX_DOMAINS: &str = "doze trust";
@@ -123,6 +126,23 @@ pub struct Machine {
     /// The other doze homes on this machine (the person's own `~/.doze` when this is a `DOZE_HOME`, and every home
     /// recorded there): the roots they stand for are never taken for leftovers.
     pub homes: Vec<std::path::PathBuf>,
+}
+
+/// The other doze homes whose roots are never leftovers: the person's own (`person`: `~/.doze` from the user database,
+/// so a run under sudo with root's `HOME` still finds it) when `home` is another, and every home recorded there.
+#[must_use]
+pub fn other_homes(
+    person: Option<std::path::PathBuf>,
+    home: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
+    let Some(person) = person else {
+        return Vec::new();
+    };
+    let mut out = vec![person.clone()];
+    out.extend(doze_names::ca_history::known_homes(&person));
+    out.retain(|h| h != home);
+    out.dedup();
+    out
 }
 
 impl Machine {

@@ -115,7 +115,7 @@ fn first_of(m: &Model, c: &Container, out: &mut Vec<Item>) {
             out.push(item(format!("Start {name}"), "⏎", Does::Start(id.clone())))
         }
         ContainerPhase::Running | ContainerPhase::Dozing
-            if crate::actions::address(c, m.fronted).is_some() =>
+            if crate::actions::address(c, m.here).is_some() =>
         {
             out.push(item(
                 format!("Connect to {name}"),
@@ -161,7 +161,7 @@ fn of_container(m: &Model, c: &Container, out: &mut Vec<Item>) {
     first_of(m, c, out);
     let (name, id) = (&c.name, c.id.clone());
     let on = |key| Does::On(id.clone(), key);
-    if let Some(a) = crate::actions::address(c, m.fronted) {
+    if let Some(a) = crate::actions::address(c, m.here) {
         out.push(item(
             format!("Copy the address of {name}"),
             "c",
@@ -174,7 +174,7 @@ fn of_container(m: &Model, c: &Container, out: &mut Vec<Item>) {
     }
     // What ends something comes last: Enter on a box just opened never stops anything.
     let awake = matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing);
-    if awake && doze_containers_view::page::can_sleep(c, m.fronted) {
+    if awake && doze_containers_view::page::can_sleep(c, m.here) {
         out.push(item(
             format!("Sleep {name}"),
             keyed("a connection wakes it", "z"),

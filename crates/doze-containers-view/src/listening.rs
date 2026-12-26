@@ -5,7 +5,8 @@
 //! Where a port is reached is not guessed from its number. It is reached at the container's `.doze` name when the
 //! engine says the name answers on it (`names[].ports`, or the request's exposed and published ports, which the name
 //! answers on: [`address::own_ports`]); by `http://` and the name when it is the web port the front door found, or the
-//! front door's 80 or 443 of a web server, while a doze program holds the front door; at `localhost` when it is
+//! front door's 80 or 443 of a web server, while the front door is held; where names do not
+//! work, only its published ports count; at `localhost` when it is
 //! published with a fixed host port. Otherwise it is said plainly that nothing on this machine reaches it, and what
 //! would. Nothing here offers to publish a port: the engine has no operation that publishes one on a running
 //! container. An engine that does not send the list (an older one) shows nothing.
@@ -16,6 +17,7 @@
 //! --host)."
 
 use crate::Container;
+use crate::Here;
 use crate::address::{self, FRONT_DOOR};
 use crate::container;
 use crate::loopback;
@@ -25,7 +27,7 @@ use doze_containers_proto::control::ContainerPhase;
 use doze_order::Order;
 
 /// Who holds doze's front door, as [`names::NO_FRONT_DOOR`] says it.
-const FRONT_DOOR_HOLDERS: &str = "the Doze app, or a stack that is up";
+const FRONT_DOOR_HOLDERS: &str = "doze's network helper, the Doze app, or a stack that is up";
 
 /// The most ports a page lists; the rest are counted.
 pub const SHOWN_MOST: usize = 8;
@@ -69,7 +71,7 @@ impl Listen {
 /// Its listening ports, lowest first, each with where it is reached; `None` when the engine did not say (an older
 /// engine, before its first look, or a container that is not up or asleep), so a surface shows nothing.
 #[must_use]
-pub fn of(c: &Container, fronted: bool) -> Option<Vec<Listen>> {
+pub fn of(c: &Container, here: Here) -> Option<Vec<Listen>> {
     let up = matches!(
         c.phase,
         ContainerPhase::Running
@@ -81,10 +83,10 @@ pub fn of(c: &Container, fronted: bool) -> Option<Vec<Listen>> {
     let mut out: Vec<Listen> = ports
         .iter()
         .map(|p| {
-            let at = reached_at(c, *p, fronted);
+            let at = reached_at(c, *p, here);
             Listen {
                 port: *p,
-                why_not: at.is_none().then(|| why_not(c, *p, fronted)),
+                why_not: at.is_none().then(|| why_not(c, *p, here)),
                 at,
                 loopback: false,
             }
@@ -107,19 +109,19 @@ pub fn of(c: &Container, fronted: bool) -> Option<Vec<Listen>> {
 }
 
 /// Where `port` is reached from this machine, if anywhere.
-fn reached_at(c: &Container, port: u16, fronted: bool) -> Option<String> {
+fn reached_at(c: &Container, port: u16, here: Here) -> Option<String> {
     if address::is_stacks(c) {
         // A stack's published ports are its own plumbing: only the port it serves is reached, at its address.
         return (address::stack_port(c) == Some(port))
-            .then(|| address::of(c, fronted).map(|a| a.copy))
+            .then(|| address::of(c, here).map(|a| a.copy))
             .flatten();
     }
-    if let Some(host) = names::name_of(c) {
+    if let Some(host) = names::usable(c, here) {
         let named = c.names.iter().find(|n| n.host == host);
         let found = named.and_then(|n| n.port) == Some(port);
         let https = named.is_some_and(|n| n.https) || port == 443;
         let front = FRONT_DOOR.contains(&port) && address::is_web(c);
-        if fronted && (found || front) {
+        if here.fronted() && (found || front) {
             let scheme = if https { "https" } else { "http" };
             return Some(format!("{scheme}://{host}"));
         }
@@ -135,16 +137,22 @@ fn reached_at(c: &Container, port: u16, fronted: bool) -> Option<String> {
 }
 
 /// Why nothing reaches `port`, and what would.
-fn why_not(c: &Container, port: u16, fronted: bool) -> String {
+fn why_not(c: &Container, port: u16, here: Here) -> String {
     if address::is_stacks(c) {
         return "not reached from this machine: its stack serves another port".to_owned();
+    }
+    if names::name_of(c).is_some() && !here.named() {
+        return format!(
+            "not reached from this machine: {}, and it is not published (-p {port} when you make it)",
+            names::NOT_HERE
+        );
     }
     if let Some(host) = names::name_of(c) {
         let found = c
             .names
             .iter()
             .any(|n| n.host == host && n.port == Some(port));
-        if !fronted && (found || (FRONT_DOOR.contains(&port) && address::is_web(c))) {
+        if !here.fronted() && (found || (FRONT_DOOR.contains(&port) && address::is_web(c))) {
             return format!(
                 "not reached now: http by name needs doze's front door ({})",
                 FRONT_DOOR_HOLDERS
@@ -165,8 +173,8 @@ fn why_not(c: &Container, port: u16, fronted: bool) -> String {
 /// The page's rows: one per port, at most [`SHOWN_MOST`] and a count of the rest; for a container that listens on
 /// nothing, one row that says so. Asleep, the list is the one from before it slept, and each row says so.
 #[must_use]
-pub fn facts(c: &Container, fronted: bool) -> Vec<Fact> {
-    let Some(all) = of(c, fronted) else {
+pub fn facts(c: &Container, here: Here) -> Vec<Fact> {
+    let Some(all) = of(c, here) else {
         return Vec::new();
     };
     let before = if c.phase == ContainerPhase::Asleep {

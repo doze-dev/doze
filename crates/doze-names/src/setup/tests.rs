@@ -10,72 +10,9 @@ fn mac(root: &Path) -> Setup {
             args: vec![crate::HELPER_ARG.into()],
         },
         user: Some((501, 20)),
+        by: By::Doze,
+        leaves_older: false,
     }
-}
-
-/// Go: TestCheckSeesADaemonFromAnOlderSetup. The daemon that runs is the copy setup made, so a job from an older setup
-/// is reported until setup runs again; no job, or this build's, is not; nor is a job from before the version was
-/// recorded at all.
-#[test]
-fn check_sees_a_daemon_from_an_older_setup() {
-    let dir = std::env::temp_dir().join(format!("doze-names-job-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("job.plist");
-    assert!(!mac::netd_outdated(&path), "no job is not an old job");
-    let current = mac::launchd_plist(&mac(Path::new("/")), 501, 20);
-    std::fs::write(&path, &current).unwrap();
-    assert!(!mac::netd_outdated(&path), "this build's job is current");
-    let older = current.replace(
-        &format!("<string>{}</string></dict>", crate::netd::VERSION_DARWIN),
-        "<string>3</string></dict>",
-    );
-    assert_ne!(older, current);
-    std::fs::write(&path, older).unwrap();
-    assert!(
-        mac::netd_outdated(&path),
-        "a job naming an earlier version is old"
-    );
-    let (from, to) = (
-        current.find("  <key>EnvironmentVariables</key>").unwrap(),
-        current.find("  <key>ProgramArguments</key>").unwrap(),
-    );
-    std::fs::write(&path, format!("{}{}", &current[..from], &current[to..])).unwrap();
-    assert!(mac::netd_outdated(&path), "a job with no version is old");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Each daemon version a Mac can have installed, and what the check makes of it, read twice (the check changes
-/// nothing, so a second read agrees): 7 is the last daemon without UDP (reachability note, step 6), so a machine
-/// with it is offered setup again, which one password applies; 8 is this build's.
-#[test]
-fn the_daemon_before_udp_is_offered_the_update_and_the_check_is_idempotent() {
-    let dir = std::env::temp_dir().join(format!("doze-names-job-udp-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("job.plist");
-    let current = mac::launchd_plist(&mac(Path::new("/")), 501, 20);
-    let at = |v: &str| {
-        current.replace(
-            &format!("<string>{}</string></dict>", crate::netd::VERSION_DARWIN),
-            &format!("<string>{v}</string></dict>"),
-        )
-    };
-    for (installed, outdated) in [
-        ("5", true),
-        ("6", true),
-        ("7", true),
-        ("8", false),
-        ("9", true),
-    ] {
-        std::fs::write(&path, at(installed)).unwrap();
-        let first = mac::netd_outdated(&path);
-        assert_eq!(first, outdated, "netd {installed}");
-        assert_eq!(
-            mac::netd_outdated(&path),
-            first,
-            "netd {installed}, read again"
-        );
-    }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The macOS job runs the copy with the helper argument, the person's registry and ids; the script stops the job (and
@@ -109,13 +46,7 @@ fn the_macos_script_boots_out_before_bootstrap() {
         at(&format!(
             "launchctl bootout system {}",
             shell_quote(&p(&s.paths.old_launchd_job))
-        )) < at("cp -f ")
-    );
-    assert!(
-        at(&format!(
-            "cp -f '/Applications/Doze.app/Contents/MacOS/doze' {}",
-            shell_quote(&p(&s.paths.helper))
-        )) > 0
+        )) < at("cp ")
     );
     let port = crate::trust_store::mac_resolver_port();
     // The route is written whole beside /etc/resolver and renamed into it (configd never reads it empty), then
@@ -153,6 +84,28 @@ fn the_macos_script_boots_out_before_bootstrap() {
     );
 }
 
+#[test]
+fn the_helper_is_never_written_over_and_each_job_is_gone_before_it_is_loaded() {
+    let s = mac(Path::new("/r"));
+    let plist = mac::launchd_plist(&s, 501, 20);
+    let script = mac::plan_for(&s, &plist, &mac::fixd_plist(&s, 501)).script;
+    let at = |needle: &str| at_in(&script, needle);
+    let p = |path: &Path| path.display().to_string();
+    // Never written over while it runs: made beside it, then renamed.
+    let copy = shell_quote(&format!("{}.new", p(&s.paths.helper)));
+    let made = at(&format!(
+        "cp '/Applications/Doze.app/Contents/MacOS/doze' {copy}"
+    ));
+    assert!(
+        made < at(&format!(
+            "mv -f {copy} {}",
+            shell_quote(&p(&s.paths.helper))
+        ))
+    );
+    // Each job is seen to be gone before it is loaded again.
+    assert!(at("gone dev.doze.netd\n") < made && at("gone dev.doze.fixd\n") < made);
+}
+
 /// The daemon's job keeps it alive (a crash restarts it; a held block is waited out inside it, so it never exits
 /// for that). The repair helper's job goes in after the daemon's, on the same copy, booted out first like it, with a
 /// socket left from before removed first.
@@ -164,7 +117,7 @@ fn the_daemon_is_kept_alive_and_the_helper_goes_in_beside_it() {
         plist.contains("<key>KeepAlive</key><true/>") && !plist.contains("SuccessfulExit"),
         "{plist}"
     );
-    assert_eq!(crate::netd::VERSION_DARWIN, "8");
+    assert_eq!(crate::netd::VERSION_DARWIN, "9");
     let fixd = mac::fixd_plist(&s, 501);
     let script = mac::plan_for(&s, &plist, &fixd).script;
     let fixd_job = shell_quote(&s.paths.fixd_job.display().to_string());
@@ -280,54 +233,31 @@ fn check_on_a_bare_machine_says_what_is_missing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Setup's install decision, as a state table: the jobs (both plists) word for word this build's or not, the
-/// installed program this build of the helper code or not, the daemon serving (its checks pass) or not. Only all
-/// three gives "nothing to do"; and the network check names an older job first, then an older build of the program.
+/// Go: TestCheckSeesADaemonFromAnOlderSetup. The daemon that runs is the copy setup made, so one from an older setup is
+/// reported until setup runs again, and reading it changes nothing (the whole table is `standing_tests`').
 #[test]
-fn an_older_helper_program_is_installed_again_even_when_the_jobs_are_the_same() {
-    let mut rows = 0;
-    for checks_ok in [true, false] {
-        for jobs_same in [true, false] {
-            for helper_same in [true, false] {
-                let want = !(checks_ok && jobs_same && helper_same);
-                assert_eq!(
-                    mac::install_needed(checks_ok, jobs_same, helper_same),
-                    want,
-                    "checks {checks_ok}, jobs {jobs_same}, helper {helper_same}"
-                );
-                rows += 1;
-            }
-        }
-    }
-    assert_eq!(rows, 8);
-    assert_eq!(mac::older(false, false), None);
-    assert_eq!(mac::older(true, false), Some(super::OLDER_NETD));
-    assert_eq!(mac::older(false, true), Some(super::OLDER_BUILD));
-    assert_eq!(
-        mac::older(true, true),
-        Some(super::OLDER_NETD),
-        "the job first: setup again fixes both"
-    );
-    assert!(
-        super::OLDER_BUILD
-            .starts_with("the network daemon is an older build: doze dns-setup updates it")
-    );
-    // The program is read for its build id: one with none (an older doze), or another id, is another build; the
-    // current program is not; and the job being current is not enough for a repair to be tried on it.
+fn a_program_with_no_build_id_is_setups_work_and_this_build_is_not() {
     let dir = std::env::temp_dir().join(format!("doze-names-helper-build-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = mac(&dir);
     s.home = dir.join("home");
+    assert_eq!(
+        s.netd_state(),
+        NetdState::Absent,
+        "no job is not an old job"
+    );
     std::fs::create_dir_all(s.paths.launchd_job.parent().unwrap()).unwrap();
     std::fs::create_dir_all(s.paths.helper.parent().unwrap()).unwrap();
     std::fs::write(&s.paths.launchd_job, mac::launchd_plist(&s, 501, 20)).unwrap();
     std::fs::write(&s.paths.helper, b"yesterday's doze, no build id").unwrap();
-    assert!(
-        !s.netd_job_current(),
-        "an older program: setup's work, not a repair's"
-    );
+    for _ in 0..2 {
+        assert_eq!(s.netd_state(), NetdState::Old(OLDER_BUILD));
+        assert!(!s.netd_job_current(), "setup's work, not a repair's");
+    }
     std::fs::copy(std::env::current_exe().unwrap(), &s.paths.helper).unwrap();
     assert!(s.netd_job_current(), "this build: current");
+    std::fs::write(&s.paths.launchd_job, "<plist>no version</plist>").unwrap();
+    assert_eq!(s.netd_state(), NetdState::Old(OLDER_NETD));
     let _ = std::fs::remove_dir_all(&dir);
 }

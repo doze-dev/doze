@@ -8,6 +8,7 @@ use crate::msg::{Address, Cmd, Key};
 use crate::screens::Ask;
 use doze_containers_client::control::{ContainerPhase, VmPhase};
 use doze_containers_view::Container;
+use doze_containers_view::Here;
 use doze_containers_view::stack::{StackVerb, route};
 use doze_containers_view::top::actions;
 
@@ -26,8 +27,8 @@ fn awake(m: &Model) -> Vec<String> {
 }
 
 /// A container's address as the table shows it; `None`: it has neither a name nor a published port.
-pub(crate) fn address(c: &Container, fronted: bool) -> Option<Address> {
-    let at = doze_containers_view::address::of(c, fronted)?;
+pub(crate) fn address(c: &Container, here: Here) -> Option<Address> {
+    let at = doze_containers_view::address::of(c, here)?;
     Some(Address {
         container: c.name.clone(),
         connect: doze_containers_view::address::connect(c, &at),
@@ -85,7 +86,7 @@ fn sleep(m: &mut Model, cmds: &mut Vec<Cmd>) {
     if !matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing) {
         return;
     }
-    if let Some(why) = doze_containers_view::page::sleep_refused(c, m.fronted) {
+    if let Some(why) = doze_containers_view::page::sleep_refused(c, m.here) {
         let why = format!("{} {why}", c.name);
         m.said = None;
         m.refused = Some((why, m.now_ms));
@@ -134,13 +135,13 @@ pub(crate) fn on_key(m: &mut Model, key: Key, cmds: &mut Vec<Cmd>) -> bool {
         }
         // Copying wakes nothing: a sleeper's address is the same.
         Key::Char('c') => {
-            if let Some(a) = m.selected().and_then(|c| address(c, m.fronted)) {
+            if let Some(a) = m.selected().and_then(|c| address(c, m.here)) {
                 cmds.push(Cmd::Copy(a));
             }
         }
         // The whole command, to paste into a terminal.
         Key::Char('C') => {
-            if let Some(mut a) = m.selected().and_then(|c| address(c, m.fronted))
+            if let Some(mut a) = m.selected().and_then(|c| address(c, m.here))
                 && let Some(connect) = a.connect.clone()
             {
                 a.at.copy = connect;

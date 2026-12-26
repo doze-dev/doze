@@ -76,7 +76,7 @@ pub fn rows(e: &EngineState) -> Vec<Row> {
         .flat_map(|c| {
             let tone = container::mark(c).tone;
             let off = e.stack_off.contains(&c.name);
-            commands::of_container(c, e.engine.as_ref(), &Invocation::DOZE, (e.fronted, off))
+            commands::of_container(c, e.engine.as_ref(), &Invocation::DOZE, (e.here, off))
                 .into_iter()
                 .map(move |cmd| {
                     let mut r = row(&cmd, tone);

@@ -87,6 +87,53 @@ impl Host for System {
         crate::terminal::size()
     }
 
+    #[cfg(target_os = "macos")]
+    fn names_machine(&self, home: &Path) -> Option<doze_doctor::Machine> {
+        use doze_names::setup::{By, Daemon, Setup};
+        let setup = Setup {
+            home: home.to_path_buf(),
+            by: By::Containers,
+            ..Setup::native(Daemon {
+                program: self.exe()?,
+                args: vec![doze_names::HELPER_ARG.to_owned()],
+            })
+        };
+        Some(doze_doctor::Machine {
+            setup,
+            zone_off: doze_doctor::zone_off(self.var(doze_names::ENV_ZONE).as_deref()),
+            homes: doze_doctor::other_homes(doze_names::ca_history::person_home(), home),
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn names_plan(
+        &self,
+        plan: &doze_names::setup::Plan,
+        what: &str,
+    ) -> Result<(), doze_names::setup::Refused> {
+        use doze_names::setup::{Refused, run_as_user, run_parts};
+        doze_os::guard::real_machine("a names setup (sudo, or macOS's own dialog)");
+        if !self.asks {
+            return Err(Refused::Unsupported);
+        }
+        run_parts(
+            plan,
+            |part, script| {
+                eprintln!("  {}", part.asking());
+                run_as_user(script, part)
+            },
+            |plan| {
+                self.privileged(what, &plan.script)
+                    .map_err(|p| Refused::Failed(p.message))
+            },
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn names_repair(&self, verb: doze_names::fixd::Verb) -> doze_names::fixd_client::Asked {
+        doze_names::fixd_client::ask(verb)
+    }
+
     fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
         if !self.asks {
             return Err(root::no_terminal(what));
@@ -94,7 +141,7 @@ impl Host for System {
         let status = Command::new("sudo")
             .arg("-p")
             .arg(root::sudo_prompt(what))
-            .args(["/bin/sh", "-c", script])
+            .args(["/bin/sh", "-c", &doze_os::privilege::as_root(script)])
             .status()
             .map_err(|e| root::no_sudo(what, &e.to_string()))?;
         if status.success() {
@@ -134,16 +181,46 @@ pub fn home(host: &dyn Host) -> Option<PathBuf> {
         .or_else(|| set("HOME").map(|h| Path::new(&h).join(".doze")))
 }
 
+/// The network helper and the repair helper names setup installs are copies of this program (as they are of doze): launchd
+/// starts them with doze-names' words, which are answered before anything else. `None`: a command line of a person's.
+#[cfg(target_os = "macos")]
+fn as_helper() -> Option<u8> {
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    let word = argv.get(1)?;
+    let rest = argv.get(2..).unwrap_or_default();
+    if word == doze_names::HELPER_ARG {
+        return Some(doze_names::netd::main(rest, "dzc", "dzc doctor"));
+    }
+    if word == doze_names::fixd::ARG {
+        let args: Vec<String> = rest
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        return Some(doze_names::fixd::serve(&args));
+    }
+    None
+}
+
 /// Runs this process's command line as `inv`'s program (`dzc`) on this machine and gives the exit code: the whole of
 /// a standalone program's `main`. `version` is the program's own (the hello, `--version`).
 #[must_use]
 pub fn process(inv: &Invocation, version: &str) -> u8 {
+    #[cfg(target_os = "macos")]
+    if let Some(code) = as_helper() {
+        return code;
+    }
     let term = Terminals {
         stdin: io::stdin().is_terminal(),
         stdout: io::stdout().is_terminal(),
         stderr: io::stderr().is_terminal(),
     };
     let system = System::new(term);
+    // Under sudo on a Mac, dzc goes on as the person: the engine, its launchd job and the names' files are theirs, and
+    // the steps that need root ask for it themselves.
+    #[cfg(target_os = "macos")]
+    let refused = doze_os::privilege::as_person().err();
+    #[cfg(not(target_os = "macos"))]
+    let refused: Option<io::Error> = None;
     let argv: Vec<OsString> = std::env::args_os().collect();
     let (mut out, mut err) = (io::stdout().lock(), io::stderr());
     let home = home(&system);
@@ -155,9 +232,10 @@ pub fn process(inv: &Invocation, version: &str) -> u8 {
         home: home.clone().unwrap_or_default(),
         version,
     };
-    let code = match home {
-        Some(_) => crate::main(argv, inv, &mut io),
-        None => crate::standalone::refuse(&mut io, root::no_home()),
+    let code = match (home, refused) {
+        (_, Some(why)) => crate::standalone::refuse(&mut io, root::not_you(&why.to_string())),
+        (Some(_), None) => crate::main(argv, inv, &mut io),
+        (None, None) => crate::standalone::refuse(&mut io, root::no_home()),
     };
     let _ = io.out.flush();
     code

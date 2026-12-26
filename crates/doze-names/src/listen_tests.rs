@@ -7,7 +7,10 @@
     clippy::panic
 )]
 
-use crate::front::{INGRESS_BIND, INGRESS_KEY, INGRESS_TLS_BIND, INGRESS_TLS_KEY};
+use crate::front::{
+    INGRESS_BIND, INGRESS_KEY, INGRESS_NETD_KEY, INGRESS_NETD_TLS_KEY, INGRESS_TLS_BIND,
+    INGRESS_TLS_KEY,
+};
 use crate::nat::Forwards;
 use crate::pool::{LOOPBACK, Net};
 use crate::ports::{ports_path, read_ports};
@@ -32,7 +35,9 @@ fn reg(net: Net) -> Registry {
 }
 
 fn private(r: &Registry, ip: Ipv4Addr, public: u16) -> Option<u16> {
-    read_port_table(r.path(), TRANSLATED).private(ip.octets(), public)
+    read_port_table(r.path(), TRANSLATED)
+        .unwrap()
+        .private(ip.octets(), public)
 }
 
 /// TestListenBindsTheAddressWhereItCan
@@ -67,7 +72,9 @@ fn where_it_is_not_each_service_gets_a_private_port_the_table_has() {
     }
     for (lease, ln) in &held {
         let p = private(&r, lease.ip, 5432).expect("in the table");
-        let back = read_port_table(r.path(), TRANSLATED).public(lease.ip.octets(), p);
+        let back = read_port_table(r.path(), TRANSLATED)
+            .unwrap()
+            .public(lease.ip.octets(), p);
         assert_eq!(back, Some(5432));
         // The private port is the listener: what is sent there arrives.
         let mut c = TcpStream::connect((TRANSLATED.gateway(), p)).unwrap();
@@ -124,6 +131,55 @@ fn a_routed_name_is_served_by_the_front_door_unless_it_took_the_port() {
     // A front door moved off the wildcard (a test's) is not reachable at the gateway: nothing is forwarded to it.
     r.claim_holder(INGRESS_KEY, "127.0.0.1:18080").unwrap();
     assert_eq!(private(&r, api.ip, 80), None);
+}
+
+/// Every way the two front doors can stand, for http and for https alike: a program at the wildcard is used while it is
+/// there, the network daemon's own while none is, at its own port, and with neither the port is refused.
+#[test]
+fn the_daemons_own_front_door_answers_while_no_program_does() {
+    let r = reg(TRANSLATED);
+    let web = r.claim(&Name::qualified("web", "containers")).unwrap();
+    let db = r.claim(&Name::qualified("db", "containers")).unwrap();
+    web.route("127.0.0.1:3000").unwrap();
+    let gw = TRANSLATED.gateway();
+    let rows = [
+        (INGRESS_KEY, INGRESS_BIND, INGRESS_NETD_KEY, 80, 40_080),
+        (
+            INGRESS_TLS_KEY,
+            INGRESS_TLS_BIND,
+            INGRESS_NETD_TLS_KEY,
+            443,
+            40_443,
+        ),
+    ];
+    for (program, wildcard, netd, public, own) in rows {
+        for (at, want) in [
+            (None, None),
+            (Some(format!("{gw}:{own}")), Some(own)),
+            (Some("not an address".into()), None),
+            (Some(format!("10.0.0.1:{own}")), None),
+        ] {
+            r.release_key(netd).unwrap();
+            if let Some(at) = &at {
+                r.claim_holder(netd, at).unwrap();
+            }
+            assert_eq!(private(&r, web.ip, public), want, "{at:?} alone");
+            assert_eq!(private(&r, db.ip, public), None, "a name with no route");
+            r.claim_holder(program, wildcard).unwrap();
+            assert_eq!(
+                private(&r, web.ip, public),
+                Some(public),
+                "a program's, with {at:?}"
+            );
+            // Moved off the wildcard it is nobody's front door here: the daemon's answers.
+            r.claim_holder(program, "127.0.0.1:18080").unwrap();
+            assert_eq!(private(&r, web.ip, public), want, "moved, with {at:?}");
+            r.release_key(program).unwrap();
+            assert_eq!(private(&r, web.ip, public), want, "gone, with {at:?}");
+        }
+    }
+    web.forward(80, 4566).unwrap();
+    assert_eq!(private(&r, web.ip, 80), Some(4566), "its own listener");
 }
 
 /// TestRegistryListenFindsTheNameByItsAddress

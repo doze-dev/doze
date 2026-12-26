@@ -490,7 +490,7 @@ pub(crate) fn details_of(m: &Model, c: &Container) -> details::Details {
         images: &m.images,
         now_ms: m.now_ms,
         os: m.os,
-        fronted: m.fronted,
+        here: m.here,
         inv: m.inv,
         // The terminal UI reads no doze stack: it never says one is off.
         stack_off: false,
@@ -546,7 +546,7 @@ fn details_screen(m: &Model, pane: Pane, down: usize, pen: &mut Pen<'_>) {
         return;
     }
     pane_body(m, c, pane, down, &mut body(pen, title));
-    let mut keys = details::legend(c, m.vm(), pane);
+    let mut keys = details::legend(c, m.vm(), pane, m.here);
     if pane != Pane::Facts && has_secrets(c) {
         let does = if m.reveal {
             "hide secrets"

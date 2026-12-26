@@ -157,36 +157,8 @@ pub trait Host {
     }
 }
 
-/// Why a privileged script did not run, or did not finish.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Refused {
-    /// The person closed the prompt (or said no to sudo).
-    Cancelled,
-    /// There is no way to ask for root here.
-    Unsupported,
-    /// macOS's own dialog for a person's part (the certificate authority's trust) was cancelled: what to say, and
-    /// whether root's part had run (a trust is set after it; a removal of trust comes before it, so nothing ran).
-    Dialog { why: String, after_root: bool },
-    /// It ran and failed; what it said.
-    Failed(String),
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            // The app tells a cancel from a failure by these words in the command's output (Go
-            // `adminprompt.CancelledText`).
-            Refused::Cancelled => f.write_str(CANCELLED),
-            Refused::Unsupported => f.write_str(
-                "no way to ask for an administrator's password here: run the command in a terminal",
-            ),
-            Refused::Dialog { why, .. } | Refused::Failed(why) => f.write_str(why),
-        }
-    }
-}
-
-/// What a cancelled prompt says (Go `adminprompt.CancelledText`; the app reads it).
-pub const CANCELLED: &str = "the administrator prompt was cancelled";
+/// Why a privileged script did not run, or did not finish; and what a cancelled prompt says.
+pub use doze_names::setup::{CANCELLED, Refused};
 
 /// The variable the app sets on the doze commands it runs, so their privileged step asks with the system's prompt
 /// instead of sudo (Go `adminprompt.Env`).

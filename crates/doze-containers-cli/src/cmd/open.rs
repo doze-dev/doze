@@ -7,8 +7,8 @@ use super::Run;
 use crate::out::{Done, Outcome, Render, doc, object};
 use crate::paint::Paint;
 use crate::place::{self, Conn};
-use doze_containers_view::Container;
 use doze_containers_view::problem::codes;
+use doze_containers_view::{Container, Here};
 use doze_containers_view::{Problem, address, names};
 use serde_json::{Value, json};
 
@@ -73,9 +73,10 @@ pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
         Problem::new(codes::ENGINE_NO_SUCH, format!("no container {asked}"))
             .fix(format!("{} lists them", x.inv.cmd("")))
     })?;
-    let fronted = front_door_held(x);
-    let a = address::of(c, fronted)
-        .ok_or_else(|| Problem::new(codes::NOTHING_TO_DO, names::nothing_to_open(&c.name)))?;
+    let here = here(x);
+    let a = address::of(c, here).ok_or_else(|| {
+        Problem::new(codes::NOTHING_TO_DO, names::nothing_to_open(c, here, x.inv))
+    })?;
     let mut notes = names::refused(c);
     notes.extend(a.note.map(str::to_owned));
     let connect = address::connect(c, &a);
@@ -127,15 +128,7 @@ pub(crate) fn find<'a>(all: &'a [Container], asked: &str) -> Option<&'a Containe
         })
 }
 
-/// Whether a live doze program holds the front door here: the registry under the Doze home names its holder, alive.
-pub(crate) fn front_door_held(x: &Run<'_, '_>) -> bool {
-    let Some(home) = crate::system::home(x.io.host) else {
-        return false;
-    };
-    let file =
-        x.io.host
-            .system_file(&home.join("names.json").to_string_lossy());
-    std::fs::read(file)
-        .ok()
-        .is_some_and(|raw| doze_containers_client::front_door::held_by(&raw))
+/// How far a `.doze` name gets on this machine: what every address a command says follows.
+pub(crate) fn here(x: &Run<'_, '_>) -> Here {
+    x.io.host.names_here(&x.io.home)
 }

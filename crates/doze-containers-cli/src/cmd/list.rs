@@ -7,6 +7,7 @@ use crate::out::{Done, Outcome};
 use crate::place::{self, Conn};
 use crate::render::container::Listing;
 use doze_containers_view::Container;
+use doze_containers_view::Here;
 use doze_containers_view::address;
 use doze_containers_view::container;
 use doze_containers_view::shared;
@@ -30,8 +31,8 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
     let all_shared = x.io.host.shared().unwrap_or_default();
     let mut shared = shared::troubles(&all_shared);
     shared.extend(shared::not_made(&all_shared, |n| names.contains(n)));
-    let fronted = super::open::front_door_held(x);
-    shared.extend(unsaid(&items, fronted));
+    let here = super::open::here(x);
+    shared.extend(unsaid(&items, here));
     // Docker's side is said only under an empty list: it is not looked at otherwise.
     let docker = (items.is_empty() && hidden == 0).then(|| docker::facts(x, &place, false));
     Ok(Done::ok(Listing {
@@ -43,16 +44,16 @@ pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
         docker,
         shared,
         inv: *x.inv,
-        fronted,
+        here,
         styled: x.mode.color_out && x.mode.columns.is_some(),
     }))
 }
 
 /// Under the list: whose address is not known here. One that is down has none for another reason: its stack is.
-fn unsaid(items: &[Container], fronted: bool) -> Option<Line> {
+fn unsaid(items: &[Container], here: Here) -> Option<Line> {
     let mut all = items
         .iter()
-        .filter(|c| container::is_awake(c) && address::unsaid(c, fronted));
+        .filter(|c| container::is_awake(c) && address::unsaid(c, here));
     let first = &all.next()?.name;
     let who = match all.count() {
         0 => first.clone(),
