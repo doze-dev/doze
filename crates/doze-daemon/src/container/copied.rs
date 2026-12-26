@@ -19,7 +19,7 @@ const NONE: &str = "it has no volume: what it writes goes with it when it is mad
 
 /// An unnamed volume by where it is mounted, and how what is written there comes to be in a backup. A named one takes its
 /// place: nothing is moved into it, and the unnamed one is kept beside it (`kept.rs`). `names` are those that the block has
-/// or was told to take.
+/// or was told to take, and those of a volume that is there.
 pub(super) fn no_name(
     volume: &str,
     unnamed: &[Mount],
@@ -90,7 +90,7 @@ impl ContainerPlanner {
             );
         }
         v.volumes = self.its_volumes(&all, &found);
-        v.left_out = self.left_out(&found, &unnamed);
+        v.left_out = self.left_out(&found, &unnamed, &all);
         Ok(())
     }
 
@@ -128,8 +128,8 @@ impl ContainerPlanner {
             .collect()
     }
 
-    /// `unnamed`: where each of its unnamed volumes is.
-    fn left_out(&self, found: &Found, unnamed: &[Mount]) -> Vec<DataLeftOut> {
+    /// `unnamed`: where each of its unnamed volumes is; `all`: every volume there is.
+    fn left_out(&self, found: &Found, unnamed: &[Mount], all: &[VolumeView]) -> Vec<DataLeftOut> {
         let left = |what: &str, why: &str| DataLeftOut {
             what: what.to_owned(),
             why: why.to_owned(),
@@ -137,7 +137,9 @@ impl ContainerPlanner {
         let start = volume_of(&self.want.stack, &self.want.block, "");
         let named = kept::named(&self.want.request.mounts);
         let named = named.map(|n| n.strip_prefix(&start).unwrap_or(n).to_owned());
-        let mut names: BTreeSet<String> = named.distinct();
+        // One that is there from an earlier doze.hcl has something in it.
+        let there = all.iter().filter_map(|v| v.name.strip_prefix(&start));
+        let mut names: BTreeSet<String> = named.chain(there.map(str::to_owned)).distinct();
         let its = found.deletes.iter().chain(&found.leaves);
         let mut out: Vec<DataLeftOut> = its
             .filter(|i| !found.fresh.contains(&i.name) && !self.want.volumes.contains(&i.name))

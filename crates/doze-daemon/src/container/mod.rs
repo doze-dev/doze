@@ -131,6 +131,7 @@ pub use first_start::{FirstStart, VOLUME_LABEL, new_id};
 pub use list::Containers;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
+pub(crate) use reset::AT_WORK;
 pub use settle::{keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
 #[cfg(unix)]
