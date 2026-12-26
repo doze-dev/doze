@@ -182,6 +182,17 @@ pub(crate) const TABLE: &[Spec] = &[
         true,
         true
     ),
+    // ⌘K names what it stars (`crate::favourites::palette_rows`), so the row is not listed there again.
+    spec!(
+        "Add or remove a favourite",
+        "the stack or the page on screen, in the menu bar",
+        ToggleFavourite,
+        ["cmd-d"],
+        Global,
+        Some(File),
+        false,
+        true
+    ),
     spec!(
         "Dark, light or system",
         "the mode",

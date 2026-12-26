@@ -8,11 +8,6 @@ use gpui::{Context, Window};
 use super::{Root, Screen};
 
 impl Root {
-    /// Home's Containers tab (the Containers screen). Opening it is a hint to the engine that it may be needed soon.
-    pub(crate) fn open_containers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(Screen::Containers, window, cx);
-    }
-
     /// One of Home's doors.
     pub(crate) fn go_door(&mut self, door: Door, window: &mut Window, cx: &mut Context<Self>) {
         let screen = match door {
