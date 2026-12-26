@@ -554,8 +554,9 @@ fn unknown_is(at: &Path) -> &'static str {
 
 /// Whether the engine's data outside the home is root's to delete now: asked for, on Linux, and nobody else's.
 pub(crate) fn engine_data_goes(f: &Found, delete_data: bool) -> bool {
-    let stuck = f.engine.engine.as_ref().is_some_and(|e| e.stuck.is_some());
-    let stays = stuck || engine_stays(&f.engine);
+    let engine = f.engine.engine.as_ref();
+    let stays = engine.is_some_and(|e| e.stuck.is_some() || !e.volumes_of.is_empty())
+        || engine_stays(&f.engine);
     delete_data && f.engine_data.is_some() && !stays && !cfg!(target_os = "macos")
 }
 
@@ -564,6 +565,15 @@ fn engine_data(f: &Found, at: &Path, delete_data: bool, s: &mut Steps) {
     let engine = f.engine.engine.as_ref();
     if let Some(why) = engine.and_then(engine::Engine::kept_for) {
         s.stay(IMAGES, format!("{}, {why}", shown(at)), false);
+        return;
+    }
+    let theirs = engine.map(|e| e.volumes_of.join(", "));
+    if let Some(theirs) = theirs.filter(|t| !t.is_empty()) {
+        let why = format!("volumes of {theirs}, no project of this doze home, are in it");
+        s.stay(IMAGES, format!("{}: {why}", shown(at)), false);
+        let command = format!("sudo rm -rf {}", quote(&at.display().to_string()));
+        s.by_hand
+            .push(format!("{command}   (once nobody needs those volumes)"));
         return;
     }
     if cfg!(target_os = "macos") {
@@ -610,6 +620,10 @@ fn kept(f: &Found, home: &Path, s: &mut Steps) {
             "delete {}, once you have seen that nothing in it is yours",
             shown(home)
         ));
+    }
+    if f.homes_stay() {
+        let at = shown(&home.join(files::HOMES));
+        s.stay("the list of your doze homes", at, false);
     }
     if let Some(dir) = &f.untold {
         s.stay("doze's certificate", shown(dir), false);

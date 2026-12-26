@@ -43,8 +43,8 @@ fn half_done(home: &Path) -> Option<PathBuf> {
     all.find(|at| its(at) && !over(at))
 }
 
-/// The same in root's script, for each of the doze homes `homes`: it ends there when one is not done. `free <lock>…` and `in_use <what>` are
-/// functions of it for what comes after.
+/// The same in root's script, for each of the doze homes `homes`: it ends there when one is not done. `free <lock>…`
+/// and `in_use <what>` are functions of it for what comes after.
 pub(crate) fn guard(homes: &[&Path]) -> String {
     let homes = homes.iter().map(|h| h.display().to_string());
     let homes: Vec<String> = homes.map(|h| quote(&h)).collect();

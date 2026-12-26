@@ -161,6 +161,119 @@ fn a_macs_record_that_does_not_read_is_not_nobody() {
     );
 }
 
+const NOBODY: Says = |list| {
+    Some(if list == "group" {
+        (0, ALONE)
+    } else {
+        (0, ROOT)
+    })
+};
+
+/// Another doze home of the same person has a project that sleeps: its volumes are in the one engine there is.
+#[test]
+fn another_doze_home_with_a_project_uses_the_engine() {
+    if MAC {
+        return;
+    }
+    for (args, code) in [
+        (&["--yes", "uninstall", "--delete-data"][..], 0),
+        (
+            &["containers", "uninstall", "--delete-data", "-y", "--force"],
+            1,
+        ),
+    ] {
+        let w = linux(NOBODY, &[]);
+        let other = w.another_home();
+        let ran = w.doze(NONE, args);
+        assert_eq!(ran.code, code, "{args:?}: {}{}", ran.stdout, ran.stderr);
+        assert!(has_layer(&w) && w.has(Part::Engine), "{args:?}");
+        let said = format!("the doze home {}", other.display());
+        assert!(World::says(&ran, &said), "{args:?}: {}", ran.stdout);
+        assert!(!w.at("system/left-the-group").exists());
+        assert!(other.join("projects/blog-1/project.json").is_file());
+        // The list that has it stays with the engine.
+        assert!(w.sb.home().join("homes").is_file(), "{args:?}");
+    }
+    // One on a disk that is not connected may have some, and so may each in a list that cannot be read. The list stays, and
+    // the next run says the same.
+    let list = |w: &World| w.sb.home().join("homes");
+    for unread in [false, true] {
+        let w = linux(NOBODY, &[]);
+        write(&list(&w), "/mnt/not-connected/doze\n");
+        if unread {
+            std::fs::remove_file(list(&w)).unwrap();
+            std::fs::create_dir(list(&w)).unwrap();
+        }
+        for _ in 0..2 {
+            let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+            assert_eq!(ran.code, 0, "{unread}: {}{}", ran.stdout, ran.stderr);
+            assert!(has_layer(&w) && w.has(Part::Engine), "{}", ran.stdout);
+            assert!(list(&w).exists(), "{unread}: {}", ran.stdout);
+        }
+    }
+    // One with no project in it uses nothing.
+    let w = linux(NOBODY, &[]);
+    let other = w.another_home();
+    std::fs::remove_dir_all(other.join("projects/blog-1")).unwrap();
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!has_layer(&w) && !w.has(Part::Engine), "{}", ran.stdout);
+}
+
+/// A volume in the engine names a project that this home does not have: the data stays, and whose it is is said. The engine
+/// says it, or its own record of its volumes where none answers.
+#[test]
+fn volumes_of_another_homes_project_stay() {
+    if MAC {
+        return;
+    }
+    let record = "system/var/lib/doze-containers/state/volumes.json";
+    let volumes =
+        |of: &str| format!(r#"{{"x":{{"name":"x","labels":{{"dev.doze.stack":"{of}"}}}}}}"#);
+    for asleep in [false, true] {
+        for (of, stays) in [("blog", true), ("shop", false)] {
+            let w = linux(NOBODY, &[]);
+            let named = r#"{"schema": 1, "config": "/w/shop/doze.hcl", "name": "shop"}"#;
+            write(&w.sb.home().join("projects/shop-1/project.json"), named);
+            write(&w.at(record), &volumes(of));
+            let engine = (!asleep).then(|| w.engine_with_volumes_of(&[of]));
+            let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+            drop(engine);
+            assert_eq!(ran.code, 0, "{of} {asleep}: {}{}", ran.stdout, ran.stderr);
+            assert_eq!(has_layer(&w), stays, "{of} {asleep}: {}", ran.stdout);
+            assert!(!w.has(Part::Engine), "{of} {asleep}: {}", ran.stdout);
+            assert_eq!(ran.stdout.contains("volumes of blog"), stays);
+            assert_eq!(ran.stdout.contains("sudo rm -rf '"), stays);
+        }
+    }
+    // Only root can read whose they are, or nobody: nothing of the engine goes, and it says why.
+    for (text, why) in [
+        ("{ garbage", "cannot be told"),
+        (&volumes("blog"), "(blog)"),
+    ] {
+        let mut w = linux(NOBODY, &[]);
+        write(&w.at(record), text);
+        let root = w.sb.root.clone();
+        let mode = move |m| {
+            use std::os::unix::fs::PermissionsExt as _;
+            let m = std::fs::Permissions::from_mode(m);
+            std::fs::set_permissions(root.join(record), m).unwrap();
+        };
+        mode(0o0);
+        let root = w.sb.root.clone();
+        w.host.root = Some(Box::new(move |plan| {
+            mode(0o600);
+            let went = world::on_the_sandbox(&root, plan);
+            mode(0o0);
+            went
+        }));
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 10, "{}{}", ran.stdout, ran.stderr);
+        assert!(ran.stderr.contains(why), "{}", ran.stderr);
+        assert!(has_layer(&w) && w.has(Part::Engine), "{}", ran.stderr);
+    }
+}
+
 /// Whom a Linux machine's engine is shared with, or may be: what is said of them, by `getent` and by doze.
 fn shared_with() -> Vec<(&'static str, Says, [&'static str; 2])> {
     if MAC {

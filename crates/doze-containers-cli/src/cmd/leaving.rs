@@ -2,7 +2,7 @@
 //! (`default`, `env`, `mac`, `uninstall`).
 
 use super::install_plan::{self as plan, DATA};
-use super::{Run, default, docker, env, install, mac, uninstall, users};
+use super::{Run, default, docker, env, install, mac, uninstall, users, volumes_of};
 use crate::leaving::{Engine, Here, Socket};
 use crate::place;
 use doze_containers_view::Problem;
@@ -10,7 +10,7 @@ use doze_containers_view::activation::started_by_hand;
 use doze_containers_view::docker::{CONTEXT, ContextState, DEFAULT_SOCKET};
 use std::path::{Path, PathBuf};
 
-pub(crate) fn look(x: &Run<'_, '_>, delete_data: bool) -> Here {
+pub(crate) fn look(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Here {
     let place = place::of(x.io);
     let config = docker::config_dir(x);
     let state = docker::context_state(config.as_deref(), &place.docker_host());
@@ -65,9 +65,9 @@ fn asked(x: &Run<'_, '_>) -> Option<(Vec<String>, Option<u64>)> {
     })
 }
 
-fn on_linux(x: &Run<'_, '_>, delete_data: bool) -> Option<Engine> {
+fn on_linux(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Option<Engine> {
     let now = install::present(x);
-    let left = delete_data && x.io.host.system_file(DATA).is_dir();
+    let left = delete_data.is_some() && x.io.host.system_file(DATA).is_dir();
     let unsure = now.untold.is_some() && x.io.host.system_file(DATA).is_dir();
     if now.none() && !left && !unsure {
         return None;
@@ -78,19 +78,28 @@ fn on_linux(x: &Run<'_, '_>, delete_data: bool) -> Option<Engine> {
     let me = install::person(x);
     let dzc = doze_names::users::standalone_dzc(&bins(x), &x.io.host.system_file("/usr"));
     let users = users::look(x, me.as_deref());
-    let script = if !users.any() && dzc.is_none() {
-        Some(uninstall::script(x, &now, delete_data))
+    let still_yours = dzc.is_some() || !users.homes.is_empty();
+    let alone = !users.any() && !still_yours;
+    let volumes = delete_data.filter(|_| alone);
+    let volumes_of = volumes.and_then(|own| volumes_of::others(x, own, !now.none()));
+    let volumes_of = volumes_of.unwrap_or_default();
+    let script = if alone {
+        let own = volumes.filter(|_| volumes_of.is_empty());
+        let data = x.io.host.system_file(DATA).display().to_string();
+        let guard = own.map(|own| volumes_of::guard(&data, own));
+        Some(guard.unwrap_or_default() + &uninstall::script(x, &now, own.is_some()))
     } else {
-        // Their own `dzc` reaches the engine as a member of the group. One whose own first group it is cannot leave it.
-        me.filter(|_| dzc.is_none() && users.listed)
+        // Their own `dzc`, and another home of theirs, reach the engine as a member of the group. One whose own first group
+        // it is cannot leave it.
+        me.filter(|_| !still_yours && users.listed)
             .map(|me| plan::leave_script(&me))
     };
-    let still_yours = dzc.is_some();
     let mut others: Vec<String> = users
         .others
         .iter()
         .map(|who| format!("the user {who}"))
         .collect();
+    others.extend(users.homes_said());
     others.extend(dzc.map(|at| format!("dzc ({})", at.display())));
     Some(Engine {
         installed: !now.none() || unsure,
@@ -102,6 +111,8 @@ fn on_linux(x: &Run<'_, '_>, delete_data: bool) -> Option<Engine> {
         others,
         untold: users.untold,
         still_yours,
+        by_list: users.by_list,
+        volumes_of,
     })
 }
 

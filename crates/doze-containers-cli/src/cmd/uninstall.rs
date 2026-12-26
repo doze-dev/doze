@@ -14,7 +14,7 @@ use doze_containers_view::install::{self as words, Kept};
 use doze_containers_view::problem::{Problem, codes};
 use doze_containers_view::{Line, Os, container, disk};
 use serde_json::json;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     if cfg!(target_os = "macos") {
@@ -36,24 +36,18 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     if let Some(stuck) = stuck(&now) {
         return Err(stuck);
     }
-    crate::copies::done(&x.io.home)?;
-    // One engine serves everybody in its group.
+    // One engine serves everybody in its group, and each of their homes.
     let users = users::beside_me(x);
-    if a.delete_data && users.any() {
-        return Err(words::not_yours_alone(
-            &users.others,
-            users.untold.as_deref(),
-            x.inv,
-        ));
-    }
-    let shared = if users.any() {
+    let homes = may_go(x, &users, a.delete_data)?;
+    let shared = if !users.others.is_empty() || users.untold.is_some() {
         words::others_use_it(&users.others, users.untold.as_deref())
     } else {
         Vec::new()
     };
     let (awake, mut kept) = engine_now(x);
     kept.leads = leads(&x.io.host.system_file(DATA));
-    let script = crate::copies::guard(&[&x.io.home]) + &script(x, &now, a.delete_data);
+    let script = crate::copies::guard(&homes.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+        + &script(x, &now, a.delete_data);
     let fields = |did: &str| {
         json!({"package": now.package.as_ref().map(|(pm, v)| json!({"manager": pm.name(), "version": v})),
             "script": now.script.is_some(), "deleteData": a.delete_data, "stops": awake, "did": did,
@@ -85,6 +79,28 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         ));
     }
     Ok(done(said, None, crate::out::object(fields("removed"))))
+}
+
+/// The doze homes that use the engine, when it may go now: no copy of any of them is under way, and the data, when it is to be
+/// deleted, is nobody else's.
+fn may_go(
+    x: &Run<'_, '_>,
+    users: &users::Users,
+    delete_data: bool,
+) -> Result<Vec<PathBuf>, Problem> {
+    let homes: Vec<PathBuf> = users.homes.iter().chain([&x.io.home]).cloned().collect();
+    homes.iter().try_for_each(|h| crate::copies::done(h))?;
+    if delete_data && users.any() {
+        let all: Vec<String> = users
+            .others
+            .iter()
+            .cloned()
+            .chain(users.homes_said())
+            .collect();
+        let why = users.untold.as_deref();
+        return Err(words::not_yours_alone(&all, why, x.inv));
+    }
+    Ok(homes)
 }
 
 /// What went, and where the data is that stays.

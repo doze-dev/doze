@@ -25,8 +25,10 @@ const NAMES: [&str; 14] = [
     "netd.pid",
     "netd.resolver",
     "fixed.json",
-    "homes",
+    HOMES,
 ];
+/// The other doze homes.
+pub(super) const HOMES: &str = "homes";
 /// The certificate authority.
 const CA: &str = "ca";
 /// The projects' data, and what doze keeps to look after it: it says nothing on its own.
@@ -43,6 +45,8 @@ pub(crate) struct Keep {
     /// The authority alone: whether the machine trusts it cannot be told.
     pub(crate) ca: bool,
     pub(crate) engine: bool,
+    /// The list of the other homes, for one of them uses the engine that stays.
+    pub(crate) homes: bool,
 }
 
 /// What is in the home.
@@ -107,7 +111,10 @@ impl Files {
             let name = at.file_name().unwrap_or_default().to_string_lossy();
             let name = name.as_ref();
             let of_names = name == CA || layout::is_one_of(name, &NAMES);
-            if keep.names && of_names || keep.ca && name == CA {
+            if keep.names && of_names
+                || keep.ca && name == CA
+                || keep.homes && layout::is_one_of(name, &[HOMES])
+            {
                 continue;
             }
             match name {

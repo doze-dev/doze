@@ -36,6 +36,7 @@ mod top;
 mod uninstall;
 mod users;
 mod verbs;
+mod volumes_of;
 mod wait;
 mod warm;
 

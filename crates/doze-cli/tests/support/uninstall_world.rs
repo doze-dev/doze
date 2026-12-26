@@ -9,6 +9,7 @@ pub(crate) mod fixture;
 
 use doze_cli::Terminals;
 use doze_cli::ctx::{Process, Refused};
+use doze_containers_client::fake::FakeEngine;
 use doze_names::setup::{Paths, Plan};
 use fixture::{FakeHost, Ran, Sandbox};
 use std::os::unix::fs::{PermissionsExt as _, symlink};
@@ -257,6 +258,29 @@ impl World {
                 "<dict>\n  <key>CFBundleName</key>\n  <string>Doze</string>\n  <key>CFBundleIdentifier</key>\n  <string>{id}</string>\n</dict>\n"
             ),
         );
+    }
+
+    /// The engine answers, and has a volume of each project in `stacks`, until what this gives back is dropped.
+    pub(crate) fn engine_with_volumes_of(&self, stacks: &[&str]) -> FakeEngine {
+        let volume = |s: &&str| serde_json::json!({"name": format!("{s}-db-data"), "bytes": 7, "used_by": [], "anonymous": false, "labels": {"dev.doze.stack": s}});
+        let volumes: Vec<_> = stacks.iter().map(volume).collect();
+        let answer = serde_json::json!({"on": "volume.list", "repeat": true, "frames": [{"ok": {"volumes": volumes}}]});
+        let script = format!(
+            "{}\n{{\"on\": \"container.list\", \"repeat\": true, \"frames\": [{{\"ok\": {{\"containers\": []}}}}]}}\n{answer}",
+            r#"{"hello": {"proto": 1, "version": "0.1.11"}}"#
+        );
+        FakeEngine::start(&self.at("run"), &script).unwrap()
+    }
+
+    /// Another doze home of the person's, with the project `blog`, whose daemon does not run.
+    pub(crate) fn another_home(&self) -> PathBuf {
+        let other = self.at("other");
+        write(&other.join("projects/blog-1/project.json"), RECORD);
+        write(
+            &self.sb.home().join("homes"),
+            &format!("{}\n", other.display()),
+        );
+        other
     }
 
     /// The home is not the person's own from here on: theirs is in their folder.
