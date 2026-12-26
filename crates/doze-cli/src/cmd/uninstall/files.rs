@@ -139,7 +139,8 @@ impl Files {
             if self.sorted(home, at) {
                 self.made.push(at.to_path_buf());
             }
-        } else if !is_link(at) {
+        } else {
+            // Of a folder that is a link nothing is looked through here.
             let mut of = layout::sort(home, at);
             of.theirs
                 .retain(|p| !self.backups.iter().any(|b| b.at == *p));

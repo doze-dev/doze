@@ -45,6 +45,12 @@ impl Drop for Home {
     }
 }
 
+/// The folder of the engine's copies is doze's where there is an engine.
+fn here(mut made: Vec<&str>) -> Vec<&str> {
+    made.retain(|m| cfg!(unix) || *m != "containers/engine");
+    made
+}
+
 fn full(tag: &str) -> Home {
     let h = Home::new(tag);
     h.project("shop-1");
@@ -60,6 +66,9 @@ fn full(tag: &str) -> Home {
         "modules/doze/kafka/0.2.1-aarch64-apple-darwin.lock",
         "update.json",
     ] {
+        if own.starts_with("containers/engine") && cfg!(windows) {
+            continue;
+        }
         h.empty(own);
     }
     h
@@ -128,7 +137,7 @@ fn what_is_still_needed_stays_and_data_is_never_doze_s_own_file() {
     ];
     for (keep, made, engine) in rows {
         let f = Files::look(&h.0, keep);
-        assert_eq!(h.names(&f.made), made, "{keep:?}");
+        assert_eq!(h.names(&f.made), here(made), "{keep:?}");
         assert_eq!(f.engine.is_some(), engine, "{keep:?}");
         assert!(f.projects.is_some() && !f.no_data(), "{keep:?}");
         assert_eq!(h.names(&f.unknown), ["my-notes.txt"], "{keep:?}");
@@ -174,13 +183,15 @@ fn only_the_projects_a_yes_was_given_for_go_and_none_that_runs() {
 fn without_data_everything_is_doze_s_own() {
     let h = Home::new("bare");
     h.empty("shared/names-off");
-    h.empty("containers/engine/state.json");
+    if cfg!(unix) {
+        h.empty("containers/engine/state.json");
+    }
     std::fs::create_dir_all(h.0.join("projects")).unwrap();
     let f = Files::look(&h.0, Keep::default());
     assert!(f.no_data(), "{f:?}");
     assert_eq!(
         h.names(&f.made),
-        ["containers/engine", "projects", "shared"]
+        here(vec!["containers/engine", "projects", "shared"])
     );
     assert!(remove_made(&h.0, &f.made).is_empty());
     remove_empty(&h.0);

@@ -18,7 +18,12 @@ impl Home {
     fn file(&self, at: &str, text: &str) {
         let at = self.0.join(at);
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::write(&at, text).unwrap();
+        // A folder of a Mac's or a Linux's is no whole path on Windows.
+        let text = match cfg!(windows) {
+            true => text.replace("/w/", "C:/w/").replace("/usr/", "C:/usr/"),
+            false => text.to_owned(),
+        };
+        std::fs::write(&at, &text).unwrap();
         // As `doze bug` leaves one.
         if text.starts_with("# doze bug report") {
             let f = std::fs::File::options().write(true).open(&at).unwrap();

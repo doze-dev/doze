@@ -52,7 +52,7 @@ fn is_record(at: &Path, name: &str) -> bool {
             .lines()
             .filter(|l| !l.trim().is_empty())
             .all(|l| l.contains(" pid=") && l.contains(" ppid=")),
-        "previous.json" => serde_json::from_str::<Vec<String>>(&text())
+        "previous.json" => serde_json::from_slice::<Vec<String>>(text().as_bytes())
             .is_ok_and(|all| all.iter().all(|fp| valid_fingerprint(fp))),
         "bundle.pem" => of_blocks(&text()),
         _ => ["root", "previous", "bundle"].contains(&half_written(name).unwrap_or_default()),

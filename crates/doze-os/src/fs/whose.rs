@@ -2,6 +2,7 @@
 //! and not by a list of names alone, and right before it goes. A folder goes only when nothing is left in it.
 
 use super::FINDER;
+use doze_order::Order as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -76,7 +77,7 @@ fn folder(at: &Path, judge: &dyn Fn(&Path) -> Whose, remove: bool, out: &mut Sor
         return out.theirs.push(at.to_path_buf());
     };
     let mut names: Vec<_> = all.into_iter().map(|e| e.file_name()).collect();
-    names.sort_by_key(|n| std::cmp::Reverse((*n != *"manifest.json", n.clone())));
+    names.order_by_key(|n| std::cmp::Reverse((*n != *"manifest.json", n.clone())));
     let before = (out.theirs.len(), out.left.len());
     for name in &names {
         walk(&at.join(name), judge, remove, out);

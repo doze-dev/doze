@@ -144,7 +144,9 @@ fn is_record(at: &Path, name: &str) -> bool {
             .filter(|l| !l.trim().is_empty())
             .all(|l| Path::new(l.trim()).is_absolute()),
         "routes.json" => doze_names::routes::is_record(at),
-        "fixed.json" => serde_json::from_str::<Vec<doze_names::fixed::Fixed>>(&text).is_ok(),
+        "fixed.json" => {
+            serde_json::from_slice::<Vec<doze_names::fixed::Fixed>>(text.as_bytes()).is_ok()
+        }
         _ => object(at).is_some_and(|all| is_table(name, &all)),
     }
 }
@@ -415,7 +417,7 @@ fn text(at: &Path) -> Option<String> {
 }
 
 fn object(at: &Path) -> Option<Map<String, Value>> {
-    serde_json::from_str(&text(at)?).ok()
+    serde_json::from_slice(text(at)?.as_bytes()).ok()
 }
 
 fn only(all: &Map<String, Value>, keys: &[&str]) -> bool {
