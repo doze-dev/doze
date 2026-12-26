@@ -67,7 +67,8 @@ fn normalize(text: &str, sb: &Sandbox) -> String {
         .unwrap_or_else(|_| root.clone());
     let mut t = sandboxed(text, &root, &canon)
         .replace(&doze_cli::platform::triple(), "{triple}")
-        .replace(&os_arch, "{os}/{arch}")
+        // As the version says it alone: a platform that an image is for is the same on each machine.
+        .replace(&format!("({os_arch}, "), "({os}/{arch}, ")
         .replace(&format!("\"os\": \"{os}\""), "\"os\": \"{os}\"")
         .replace(&format!("\"arch\": \"{arch}\""), "\"arch\": \"{arch}\"")
         .replace(&docker_hint(), "{docker-install}")
