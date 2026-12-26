@@ -96,19 +96,11 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         Ok(container) => container,
         Err(why) => return failed(&words::not_gone(name, &why), ""),
     };
-    let mut volumes = Vec::new();
-    // First: an image still on its way for it would make it again.
-    d.inner.containers.remove(name);
-    if let Some(c) = container {
-        match d.heavy(move || c.remove_there()).await {
-            Ok(Ok(stay)) => volumes = stay,
-            // It is still on the record, so the next daemon has it, and it can be asked again.
-            Ok(Err(why)) | Err(why) => {
-                stays(d, on_record(host, shares, name, &listed)).await;
-                return failed(&words::not_gone(name, &why), "");
-            }
-        }
-    }
+    let again = || on_record(host, shares, name, &listed);
+    let volumes = match deleted(d, name, container, again).await {
+        Ok(stay) => stay,
+        Err(why) => return failed(&words::not_gone(name, &why), ""),
+    };
     shares.take(name);
     if let Err(why) = shares.drop_unused(name, &req.release).await {
         // On the record it still is, so it comes back.
@@ -134,11 +126,30 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
     }
 }
 
-/// One that could not be deleted is this daemon's to stop when it ends: another planner's, for the one before does no more
-/// to it.
-async fn stays(d: &Daemon, left: Result<Option<Arc<ContainerPlanner>>, String>) {
-    if let Ok(Some(left)) = left {
-        d.inner.containers.add(left).await;
+/// Takes `c` off the daemon's list and deletes it in the engine: the volumes that stay. Meanwhile nobody has it on a list, so
+/// its name is held, which a daemon that is told to end waits for. One that could not be deleted is this daemon's to stop
+/// when it ends: `again` makes another planner of it, for the one before does no more to it. It is still on the record, so
+/// the next daemon has it, and it can be asked again.
+async fn deleted(
+    d: &Daemon,
+    name: &str,
+    c: Option<Arc<ContainerPlanner>>,
+    again: impl FnOnce() -> Result<Option<Arc<ContainerPlanner>>, String>,
+) -> Result<Vec<String>, String> {
+    let _held = d.claim(name, "removed")?;
+    // First: an image still on its way for it would make it again.
+    d.inner.containers.remove(name);
+    let Some(c) = c else {
+        return Ok(Vec::new());
+    };
+    match d.heavy(move || c.remove_there()).await {
+        Ok(Ok(stay)) => Ok(stay),
+        Ok(Err(why)) | Err(why) => {
+            if let Ok(Some(left)) = again() {
+                d.inner.containers.add(left).await;
+            }
+            Err(why)
+        }
     }
 }
 
