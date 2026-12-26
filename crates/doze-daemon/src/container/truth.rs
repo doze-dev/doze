@@ -63,11 +63,16 @@ pub struct Heard {
     /// Of a late one ([`Seen::Late`]): what was missing, and whether it may be put to sleep. The engine decides that,
     /// and the stack's idle rule follows it.
     pub late: Option<Late>,
+    /// Of one awake: its TCP ports beside the main one that do not listen, by their number in the container.
+    pub shut: Vec<u16>,
 }
 
 impl From<Seen> for Heard {
     fn from(seen: Seen) -> Self {
-        Self { seen, late: None }
+        Self {
+            seen,
+            ..Self::default()
+        }
     }
 }
 
@@ -83,7 +88,11 @@ impl Heard {
             why: r.why.clone().unwrap_or_else(|| "not ready in time".into()),
             setting_up: r.setting_up,
         });
-        Self { seen, late }
+        Self {
+            seen,
+            late,
+            ..Self::default()
+        }
     }
 }
 

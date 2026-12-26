@@ -216,7 +216,10 @@ pub fn connect_rows(wire: &wire::InstanceView, v: &words::Instance) -> Vec<Kv> {
     }
     for p in &wire.ports {
         let copy = if p.url.is_empty() { &p.address } else { &p.url };
-        rows.push(Kv::mono(&format!("Port {}", p.name), p.place(), copy));
+        rows.push(Kv {
+            note: p.remark(&wire.name).unwrap_or_default(),
+            ..Kv::mono(&format!("Port {}", p.name), p.place(), copy)
+        });
     }
     if !wire.shared.is_empty() {
         // One container, whatever each stack calls it.

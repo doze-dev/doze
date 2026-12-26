@@ -56,7 +56,7 @@ pub use types::frame::{
 };
 pub use types::instance::{
     ClientView, HeldByView, HolderView, InsideView, InstanceView, PortView, ProcView, StatView,
-    TaskView,
+    TaskView, unopened,
 };
 pub use types::journal::{Cause, Event};
 pub use types::ops::{

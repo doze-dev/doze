@@ -484,8 +484,9 @@ database first; "sleep catalog's needs" puts to sleep a container only a sleepin
 A port beside `port` is a block with a name, `port "web" { port = 9001 }`: a listener of its own under that name, at the
 container's one address ([addresses.md](../../containers/addresses.md), "A container with more ports than one"). The model keeps `port` as the main one
 (`doze-config/src/container_ports.rs`), and that one decides when the container is ready (`doze-daemon/src/container/main_port.rs`):
-the engine is asked as for any container, and its answer says which ports listen. One beside it that nothing opens is a remark in the
-log (`container/unopened.rs`). The order of the blocks makes nothing again.
+the engine is asked as for any container, and its answer says which ports listen. One beside it that nothing opens is a remark
+(`container/unopened.rs`): the daemon alone keeps it, sends it as `ports[].unopened` in the snapshot, and takes it back when
+the engine says that the port listens. The order of the blocks makes nothing again.
 
 ## 5. What people see
 

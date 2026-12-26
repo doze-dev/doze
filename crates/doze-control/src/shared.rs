@@ -72,6 +72,10 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     out.container.clone_from(&c.container);
     out.waits_for.clone_from(&c.waits_for);
     out.unserved = c.unserved;
+    for p in &mut out.ports {
+        let its = c.ports.iter().find(|o| o.name == p.name);
+        p.unopened = its.map_or(0, |o| o.unopened);
+    }
     if out.address.is_empty() {
         out.address.clone_from(&c.address);
     }

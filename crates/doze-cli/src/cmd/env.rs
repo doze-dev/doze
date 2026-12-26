@@ -96,7 +96,15 @@ pub(crate) fn url(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
         .find(|v| v.name == name)
         .ok_or_else(|| stack::not_declared(&snap, &name))?;
     if let Some(port) = port {
-        return port_url(v, port);
+        // Whether a port of a shared container listens is its own daemon's to say.
+        let mut v = [v.clone()];
+        crate::shared::fold(&ctx.home, &mut v, true);
+        let [v] = &v;
+        let (line, remark) = port_url(v, port)?;
+        if let Some(said) = remark {
+            let _ = writeln!(ctx.err, "{}", mode.err().dim(&said));
+        }
+        return Ok(Done::ok(View::Url(line)));
     }
     let line = [&v.https, &v.url, &v.endpoint]
         .into_iter()
@@ -111,8 +119,11 @@ pub(crate) fn url(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     Ok(Done::ok(View::Url(Line { name, url: line })))
 }
 
-/// The same of a container's port beside its main one.
-fn port_url(v: &doze_control::InstanceView, port: &str) -> Outcome {
+/// The same of a container's port beside its main one, and what is to be known of it: that nothing listens there.
+pub(crate) fn port_url(
+    v: &doze_control::InstanceView,
+    port: &str,
+) -> Result<(Line, Option<String>), Diagnostic> {
     let name = &v.name;
     let Some(p) = v.ports.iter().find(|p| p.name == port) else {
         let has: Vec<String> = v
@@ -134,10 +145,11 @@ fn port_url(v: &doze_control::InstanceView, port: &str) -> Outcome {
         let why = format!("{name}.{port} has no address yet: {name} could not be reached");
         return Err(Diagnostic::new(ids::NOTHING_TO_DO, why).fix(format!("doze why {name}")));
     }
-    Ok(Done::ok(View::Url(Line {
+    let line = Line {
         name: format!("{name}.{port}"),
         url: url.clone(),
-    })))
+    };
+    Ok((line, p.remark(name)))
 }
 
 /// `doze url`'s result (Go's `{name, url}`).

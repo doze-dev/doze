@@ -260,17 +260,23 @@ async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
         let there = super::engine::found(&p.socket, &p.want)?;
         let its = there.filter(|v| p.want.container_elses(&v.request.labels).is_none());
         let heard = Heard::of_view(its.as_ref());
-        Ok(Decides::of(&p.want).heard(heard, its.as_ref()))
+        let decides = Decides::of(&p.want);
+        let mut heard = decides.heard(heard, its.as_ref());
+        if let Some(v) = its.filter(|_| heard.seen == Seen::Awake) {
+            heard.shut = super::unopened::shut(&v, &p.want.beside);
+        }
+        Ok(heard)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 /// Looks at one container afresh (an event only says when), and has the stack say what it is.
-async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
+pub(super) async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
     if p.heard(look(p).await.unwrap_or_default()) {
         engine.nudge();
     }
+    super::unopened_run::begin(engine, p, super::unopened_run::GIVEN);
 }
 
 /// Before the stack decides anything about `block` (a verb, a connection at its front): its instance brought to

@@ -2,7 +2,7 @@
 //! meters. Field order and `omitempty` follow Go's `internal/control/types.go` exactly, so a view re-encodes byte for
 //! byte.
 
-use crate::json::{is_false, is_zero_f64, is_zero_i64};
+use crate::json::{is_false, is_zero_f64, is_zero_i64, is_zero_u16};
 use crate::time::{GoDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -256,9 +256,27 @@ pub struct PortView {
     /// As [`InstanceView::localhost`].
     #[serde(skip_serializing_if = "String::is_empty")]
     pub localhost: String,
+    /// Its number in the container, when the container is up, this port had its time and nothing listens on it; else 0.
+    /// A remark ([`PortView::remark`]) and no failure: the container serves its main port.
+    #[serde(skip_serializing_if = "is_zero_u16")]
+    pub unopened: u16,
+}
+
+/// What is said of port `name` of the container `block`, number `port` in it, that nothing there listens on.
+#[must_use]
+pub fn unopened(block: &str, name: &str, port: u16) -> String {
+    format!(
+        "{block} is up, but nothing listens on its port {port}: take port \"{name}\" out of doze.hcl, or use an image that opens it"
+    )
 }
 
 impl PortView {
+    /// That nothing listens on it, as every surface says it, when that is so; `block`: the container's name there.
+    #[must_use]
+    pub fn remark(&self, block: &str) -> Option<String> {
+        (self.unopened != 0).then(|| unopened(block, &self.name, self.unopened))
+    }
+
     /// `url` with nothing secret in it.
     #[must_use]
     pub fn shown(&self) -> &str {

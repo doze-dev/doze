@@ -135,6 +135,10 @@ pub(crate) fn snapshot(
         let mut v = view(e, i, labels.get(&i.name), around);
         if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
             followed(&mut v, i, &p.said());
+            for shut in p.unopened() {
+                let its = v.ports.iter_mut().find(|port| port.name == shut.name);
+                its.into_iter().for_each(|port| port.unopened = shut.inside);
+            }
         }
         v
     });

@@ -139,7 +139,7 @@ impl Report {
             for v in rows {
                 t.row(self.cells(v, p));
                 for port in &v.ports {
-                    t.row(port_cells(port, p));
+                    t.row(port_cells(&v.name, port, p));
                 }
             }
         }
@@ -253,12 +253,16 @@ impl Report {
     }
 }
 
-/// A container's port beside its main one, in the row under the container's: its name, and where it is.
-fn port_cells(port: &doze_control::PortView, p: Paint) -> Vec<String> {
+/// A port of the container `block` beside its main one, in the row under the container's: its name, where it is, and
+/// that nothing listens there.
+fn port_cells(block: &str, port: &doze_control::PortView, p: Paint) -> Vec<String> {
     let mut cells = vec![String::new(); 9];
-    if let [_, name, _, _, endpoint, ..] = cells.as_mut_slice() {
+    if let [_, name, _, _, endpoint, .., note] = cells.as_mut_slice() {
         *name = p.dim(&format!("  {}", port.name)).into_owned();
         endpoint.clone_from(&port.address);
+        if let Some(said) = port.remark(block) {
+            *note = p.dim(&said).into_owned();
+        }
     }
     cells
 }
@@ -495,3 +499,7 @@ pub(crate) fn go_order(mut views: Vec<InstanceView>) -> Vec<InstanceView> {
 #[cfg(test)]
 #[path = "look_tests.rs"]
 mod look_tests;
+
+#[cfg(test)]
+#[path = "unopened_tests.rs"]
+mod unopened_tests;

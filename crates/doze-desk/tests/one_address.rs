@@ -104,21 +104,31 @@ fn a_containers_other_ports_are_beside_its_address() {
         url: url.into(),
         ..Default::default()
     };
+    let web = port(
+        "web",
+        "queue.shop.doze:15672",
+        "http://queue.shop.doze:15672",
+    );
     v.ports = vec![
-        port(
-            "web",
-            "queue.shop.doze:15672",
-            "http://queue.shop.doze:15672",
-        ),
+        // Its card is where the page says that nothing listens there.
+        doze_control::PortView {
+            unopened: 15672,
+            ..web
+        },
         port("dns", "queue.shop.doze:53", ""),
     ];
     surfaces(&v);
     let st = stack(vec![v], true);
     let page = instance_page(&st, "queue", None, SystemTime::now(), Zone::UTC);
     let rows = page.connect.iter().filter(|r| r.k.starts_with("Port "));
-    let rows: Vec<_> = rows
-        .map(|r| (r.k.as_str(), r.v.as_str(), r.copy.as_str()))
-        .collect();
+    let (rows, notes): (Vec<_>, Vec<_>) = rows
+        .map(|r| ((r.k.as_str(), r.v.as_str(), r.copy.as_str()), &r.note))
+        .unzip();
+    assert!(
+        notes[0].contains("nothing listens on its port 15672"),
+        "{notes:?}"
+    );
+    assert!(notes[1].is_empty() && page.unwell.is_empty(), "no failure");
     let (web, dns) = ("http://queue.shop.doze:15672", "queue.shop.doze:53");
     assert_eq!(rows, [("Port web", web, web), ("Port dns", dns, dns)]);
 }

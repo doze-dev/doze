@@ -126,6 +126,7 @@ pub(crate) fn view(i: &Instance, p: &ContainerPort, address: String) -> PortView
         url: p.url_at(&address),
         url_shown: i.port_url_shown(p, &address).unwrap_or_default(),
         localhost: String::new(),
+        unopened: 0,
         address,
     }
 }

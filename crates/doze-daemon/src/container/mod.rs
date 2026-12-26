@@ -98,8 +98,10 @@ pub mod truth;
 mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
-#[cfg(unix)]
+#[cfg_attr(not(unix), allow(dead_code))]
 mod unopened;
+#[cfg(unix)]
+mod unopened_run;
 #[cfg(unix)]
 mod unseen;
 #[cfg(all(test, unix))]
@@ -227,9 +229,8 @@ pub struct ContainerPlanner {
     uses_ended: Arc<watch::Sender<u64>>,
     /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
     agreed: Arc<Mutex<Vec<String>>>,
-    /// Whether it was said that nothing opens one of its ports (`unopened.rs`).
-    #[cfg_attr(not(unix), allow(dead_code))]
-    unopened: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether its ports beside the main one had their time to listen (`unopened.rs`).
+    unopened: Arc<unopened::Time>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
     #[cfg_attr(not(unix), allow(dead_code))]
     says_within: std::time::Duration,
@@ -284,16 +285,32 @@ impl ContainerPlanner {
         self.seen.borrow().clone()
     }
 
+    /// Its ports beside the main one that nothing listens on, though it is up and they had their time.
+    pub(crate) fn unopened(&self) -> Vec<&request::Beside> {
+        if !self.unopened.is_over() {
+            return Vec::new();
+        }
+        let shut = self.said().shut;
+        let beside = self.want.beside.iter();
+        beside
+            .filter(|b| b.protocol.tcp() && shut.contains(&b.inside))
+            .collect()
+    }
+
     /// Hears what the engine says; `true` when it moved. (Only the follower hears it, and it runs where the engine's
     /// client builds.)
     #[cfg(unix)]
     pub(crate) fn heard(&self, now: impl Into<truth::Heard>) -> bool {
         let now = now.into();
-        self.seen.send_if_modified(|held| {
+        let moved = self.seen.send_if_modified(|held| {
             let moved = *held != now;
             *held = now;
             moved
-        })
+        });
+        if self.seen() != truth::Seen::Awake {
+            self.unopened.is_down();
+        }
+        moved
     }
 
     /// Makes the container ready (blocking). Once it is, later calls only ask whether it is still there: one that a person

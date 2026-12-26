@@ -88,11 +88,7 @@ impl Readiness for ContainerPlanner {
                 ended = &mut ends => ended,
                 () = slow => ends.await,
             };
-            let ended = ended.unwrap_or_else(|e| Err(NotReady::Broken(e)));
-            if ended.is_ok() {
-                super::unopened::look(self, self.unopened.clone());
-            }
-            ended
+            ended.unwrap_or_else(|e| Err(NotReady::Broken(e)))
         })
     }
 
