@@ -2,7 +2,9 @@
 //! a part that is still on the machine needs. Whose each file is `layout.rs` says; one that is not shown to be doze's stays,
 //! and is named. Whether a folder somebody named as the home is doze's at all is `ours.rs`'s to say.
 
+use super::backups::{self, Backup};
 use super::{layout, ours};
+use doze_order::Order;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -27,7 +29,7 @@ const NAMES: [&str; 14] = [
 const CA: &str = "ca";
 /// The projects' data, and what doze keeps to look after it: it says nothing on its own.
 const PROJECTS: &str = "projects";
-const WITH_PROJECTS: [&str; 3] = ["shared", "resets", "held"];
+const WITH_PROJECTS: [&str; 4] = ["shared", "resets", "held", "restores"];
 /// The container engine's folder, and its data in it.
 const ENGINE: &str = "containers";
 const ENGINE_DATA: &str = "data";
@@ -50,6 +52,8 @@ pub(crate) struct Files {
     pub(crate) projects: Option<PathBuf>,
     pub(crate) engine: Option<PathBuf>,
     pub(crate) unknown: Vec<PathBuf>,
+    /// The backups, by project.
+    pub(crate) backups: Vec<Backup>,
     /// Goes with the projects' data.
     pub(crate) with_projects: Vec<PathBuf>,
     /// What is in the projects' folder, one by one: only these go when a yes was given for them.
@@ -63,7 +67,7 @@ pub(super) fn names_in(dir: &Path) -> Vec<PathBuf> {
         .flatten()
         .map(|e| e.path())
         .collect();
-    all.sort();
+    all.order();
     all
 }
 
@@ -101,6 +105,7 @@ impl Files {
                 ENGINE if keep.engine => {}
                 ENGINE => f.engine_folder(home, &at),
                 PROJECTS if has_files(&at) => f.projects_folder(home, &at),
+                backups::FOLDER => f.backups_folder(home, &at),
                 _ => {
                     let doze = f.sorted(home, &at);
                     if doze && WITH_PROJECTS.contains(&name) {
@@ -116,16 +121,34 @@ impl Files {
         }
         // The registry of names is a mark that this is a doze home (`ours.rs`): it goes last, so that a run which was
         // stopped here is finished by the next.
-        f.made.sort_by_key(|p| p.ends_with(ours::REGISTRY));
+        f.made.order_by_key(|p| p.ends_with(ours::REGISTRY));
         f
     }
 
     /// Whether something at `at` is doze's; what is not is put down as such.
     fn sorted(&mut self, home: &Path, at: &Path) -> bool {
         let mut of = layout::sort(home, at);
-        of.theirs.sort();
+        of.theirs.order();
         self.unknown.append(&mut of.theirs);
         !of.doze.is_empty()
+    }
+
+    fn backups_folder(&mut self, home: &Path, at: &Path) {
+        self.backups = backups::look(home);
+        if self.backups.is_empty() {
+            if self.sorted(home, at) {
+                self.made.push(at.to_path_buf());
+            }
+        } else if !is_link(at) {
+            let mut of = layout::sort(home, at);
+            of.theirs
+                .retain(|p| !self.backups.iter().any(|b| b.at == *p));
+            of.theirs.order();
+            self.unknown.append(&mut of.theirs);
+            // What a doze that was killed left half written is no backup.
+            let half = |p: &PathBuf| p.extension().is_some_and(|x| x == "part");
+            self.made.extend(of.doze.into_iter().filter(half));
+        }
     }
 
     fn projects_folder(&mut self, home: &Path, at: &Path) {
@@ -174,7 +197,10 @@ impl Files {
 
     /// Whether none of it is somebody's data.
     pub(crate) fn no_data(&self) -> bool {
-        self.projects.is_none() && self.engine.is_none() && self.unknown.is_empty()
+        self.projects.is_none()
+            && self.engine.is_none()
+            && self.unknown.is_empty()
+            && self.backups.is_empty()
     }
 
     /// Where data is that the home only leads to: each link among the data, or just inside it, and the folder outside the
@@ -183,6 +209,9 @@ impl Files {
         let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
         let top = self.projects.iter().chain(&self.engine);
         let mut at: Vec<PathBuf> = top.chain(&self.unknown).cloned().collect();
+        // A backup's path is `backups/<stack>/<name>`.
+        let shelf = self.backups.first().and_then(|b| b.at.ancestors().nth(2));
+        at.extend(shelf.map(Path::to_path_buf));
         let real = |p: &PathBuf| p.is_dir() && !is_link(p);
         // A project's own folder, and one database's in it.
         for deep in [&["clusters"][..], &[]] {
@@ -206,7 +235,7 @@ impl Files {
             .filter(|(to, _)| !to.starts_with(&home))
             .map(|(to, p)| (p, to))
             .collect();
-        out.sort();
+        out.order();
         out.dedup_by(|a, b| a.0 == b.0);
         // Through a `projects` that is a link itself, one is enough to say where all of it is.
         let links: Vec<PathBuf> = out.iter().map(|(p, _)| p.clone()).collect();

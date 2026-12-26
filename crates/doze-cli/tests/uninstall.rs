@@ -371,7 +371,7 @@ fn as_a_person_reads_it() {
 /// The harness itself: a run whose home, or whose person's home, is that of the person who runs the tests never starts.
 #[test]
 fn no_test_runs_in_the_persons_own_home() {
-    let own = doze_names::ca_history::person_home().unwrap();
+    let own = doze_names::known_homes::person_home().unwrap();
     let person = own.parent().unwrap().to_path_buf();
     for (name, at) in [("HOME", &person), ("DOZE_HOME", &own)] {
         let mut w = World::new("real", &[]);

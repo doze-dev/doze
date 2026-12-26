@@ -18,7 +18,13 @@ impl Home {
     fn file(&self, at: &str, text: &str) {
         let at = self.0.join(at);
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::write(at, text).unwrap();
+        std::fs::write(&at, text).unwrap();
+        // As `doze bug` leaves one.
+        if text.starts_with("# doze bug report") {
+            let f = std::fs::File::options().write(true).open(&at).unwrap();
+            let when = crate::cmd::bug::at(1_795_311_937).unwrap();
+            f.set_modified(when).unwrap();
+        }
     }
 
     /// Whose the file `at` is, seen by the home's entry that it is in.
@@ -134,7 +140,7 @@ const DOZE: [(&str, &str); 47] = [
 ];
 
 /// A person's own, in the same places and with names like doze's.
-const THEIRS: [&str; 52] = [
+const THEIRS: [&str; 61] = [
     "letters/l",
     "letter.txt.tmp",
     "routes.json",
@@ -160,6 +166,15 @@ const THEIRS: [&str; 52] = [
     "reports/2026.pdf",
     "reports/doze-bug-2/thesis.pdf",
     "reports/doze-bug-2.md",
+    "reports/doze-bug-18446744073709551615.md",
+    "backups/letter.txt",
+    "backups/shop/photos.tar",
+    "backups/shop/film.tar.part",
+    "backups/shop/restoring.lock",
+    "backups/shop/old/letter.txt",
+    "restores/people.json",
+    "restores/2026-01-01-000000-7.json",
+    "restores/letter.lock",
     "reports/doze-bug-notes.md",
     "downloads/a",
     "downloads/9780ab30701678e7/film.mp4",
@@ -250,6 +265,28 @@ fn a_file_that_came_into_a_download_later_is_not_dozes() {
     std::fs::rename(letter, h.0.join(at)).unwrap();
     assert!(!h.is_doze(at));
     assert!(h.is_doze("downloads/9780ab30701678e6/root/bin/mailpit"));
+}
+
+/// A file that goes changes the ones it is a hard link of. They were doze's before the first went, so they are after it.
+#[cfg(unix)]
+#[test]
+fn hard_links_in_a_download_all_go() {
+    let h = Home::new("hard");
+    for (at, text) in DOZE.iter().filter(|(at, _)| at.starts_with("downloads")) {
+        h.file(at, text);
+    }
+    let dir = h.0.join("downloads/9780ab30701678e6");
+    let root = dir.join("root/bin");
+    for name in ["a", "z"] {
+        std::fs::hard_link(root.join("mailpit"), root.join(name)).unwrap();
+    }
+    let mark = dir.join(doze_fetch::archive::SHA_FILE);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&mark, SHA).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let went = remove(&h.0, &h.0.join("downloads"));
+    assert!(went.theirs.is_empty(), "{went:?}");
+    assert!(!h.0.join("downloads").exists());
 }
 
 /// A link in the home goes as a link: what it leads to is not looked through.

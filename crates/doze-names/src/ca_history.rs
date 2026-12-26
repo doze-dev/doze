@@ -7,7 +7,7 @@
 //! The homes themselves are [`crate::known_homes`]'s.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The history file in an authority's folder.

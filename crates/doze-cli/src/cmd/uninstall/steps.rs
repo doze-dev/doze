@@ -1,14 +1,14 @@
 //! What an uninstall does with what was found, as data and in the order it is done: what goes, what stays, what is
 //! somebody else's to remove. `--dry-run`, the question and the run read the same one.
 
-use super::files;
-use super::found::{Found, Names, engine_stays, taken};
+use super::found::{Found, Names, engine_stays, size, taken};
 use super::programs::{APP, Remover};
+use super::{backups, files};
 use doze_containers_cli::leaving as engine;
 use doze_names::setup::{shell_quote as quote, trust::untold_words};
+use doze_order::Order;
 use doze_os::fs::shown;
 use serde::Serialize;
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// One step, in the order they are done.
@@ -59,7 +59,11 @@ pub(crate) struct Steps {
 impl Steps {
     /// Something that is not doze's and came while the steps were done.
     pub(super) fn came(&mut self, at: &Path) {
-        self.stay(UNKNOWN, format!("{} ({})", shown(at), taken(at)), true);
+        self.stay(
+            unknown_is(at),
+            format!("{} ({})", shown(at), taken(at)),
+            true,
+        );
     }
 
     pub(crate) fn has(&self, step: Step) -> bool {
@@ -134,13 +138,18 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
             "sudo security delete-certificate -t -Z {fp} /Library/Keychains/System.keychain   (an older doze certificate, still trusted)"
         ));
     }
+    if let Some(why) = &f.unread {
+        s.by_hand.push(format!(
+            "look for other doze homes, and for older doze certificates in Keychain Access   ({why})"
+        ));
+    }
     for u in &f.unplaced {
         s.by_hand.push(format!("{}, before this: {}", u.fix, u.who));
     }
     if !f.own {
         s.stay("the app and the program", OWN, false);
     }
-    s.goes.sort_by_key(|g| g.step);
+    s.goes.order_by_key(|g| g.step);
     s
 }
 
@@ -219,6 +228,10 @@ fn engine(f: &Found, s: &mut Steps) {
         n => format!("{n} containers are awake, and stop"),
     };
     s.add(Step::Engine, "the container engine", detail);
+    if let Some(p) = &e.stuck {
+        let fix = p.fix.clone().unwrap_or_default();
+        s.by_hand.push(format!("{fix}, before this: {}", p.message));
+    }
 }
 
 /// Docker's side of an engine that stays. The place it has in Docker is the whole computer's, so it stays with it; the
@@ -353,11 +366,22 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     let mut all: Vec<(&str, &PathBuf)> = Vec::new();
     all.extend(f.files.projects.iter().map(|at| (PROJECTS, at)));
     all.extend(f.files.engine.iter().map(|at| (IMAGES, at)));
+    shelf(f, home, &elsewhere, delete_data, s);
     let (few, many) = unknown(f, home);
-    for (at, n) in many {
+    for (at, all) in many {
+        let folders = all.iter().any(|p| p.is_dir());
+        let kind = if folders {
+            "files and folders"
+        } else {
+            "files"
+        };
+        let bytes = all
+            .iter()
+            .map(|p| files::size(p))
+            .fold(0, u64::saturating_add);
         let (what, detail) = (
-            format!("{n} files doze does not know"),
-            format!("in {}", shown(&at)),
+            format!("{} {kind} doze does not know", all.len()),
+            format!("in {} ({})", shown(&at), size(bytes)),
         );
         if delete_data && f.own {
             s.add(Step::Data, what, detail);
@@ -367,10 +391,14 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     }
     // Of a folder somebody named as doze's home, what is not doze's is never doze's to delete.
     if f.own {
-        all.extend(few.into_iter().map(|at| (UNKNOWN, at)));
+        all.extend(few.into_iter().map(|at| (unknown_is(at), at)));
     } else {
         for at in few {
-            s.stay(UNKNOWN, format!("{} ({})", shown(at), taken(at)), false);
+            s.stay(
+                unknown_is(at),
+                format!("{} ({})", shown(at), taken(at)),
+                false,
+            );
         }
     }
     for (what, at) in all {
@@ -406,23 +434,70 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     }
 }
 
-/// What is not shown to be doze's: each by its name, and an entry of the home with many of them in it by how many.
-fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, usize)>) {
-    let mut by_entry: BTreeMap<PathBuf, Vec<&PathBuf>> = BTreeMap::new();
-    for at in &f.files.unknown {
-        let entry = at.strip_prefix(home).ok().and_then(|rel| rel.iter().next());
-        let entry = entry.map_or_else(|| at.clone(), |entry| home.join(entry));
-        by_entry.entry(entry).or_default().push(at);
+/// The backups, on a line of their own: one may be all that is left of its data.
+fn shelf(
+    f: &Found,
+    home: &Path,
+    elsewhere: &[(PathBuf, PathBuf)],
+    delete_data: bool,
+    s: &mut Steps,
+) {
+    let all = &f.files.backups;
+    let of_one = all
+        .iter()
+        .all(|b| Some(&b.stack) == all.first().map(|b| &b.stack));
+    let Some(one) = all.first() else {
+        return;
+    };
+    let top = home.join(backups::FOLDER);
+    let at = one.at.parent().filter(|_| of_one).unwrap_or(&top);
+    let bytes = all.iter().map(|b| b.bytes).fold(0, u64::saturating_add);
+    let detail = format!("{}: {} ({})", backups::counted(all), shown(at), size(bytes));
+    let what = match all.len() {
+        1 => "1 backup".to_owned(),
+        n => format!("{n} backups"),
+    };
+    let leads = elsewhere.iter().find(|(link, _)| *link == top);
+    match (leads, delete_data) {
+        (None, true) => s.add(
+            Step::Data,
+            what,
+            format!("{detail}; a backup may be the only copy of its data"),
+        ),
+        (None, false) => s.stay(what, detail, true),
+        (Some(_), true) => s.add(
+            Step::Data,
+            "the link to your backups",
+            format!("{}; what it leads to stays", shown(&top)),
+        ),
+        (Some((_, to)), false) => s.stay(what, format!("{detail}, in {}", shown(to)), true),
     }
+}
+
+/// What is not shown to be doze's: each by its name, and an entry of the home with many of them in it as one.
+fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, &'a [PathBuf])>) {
+    let entry = |at: &Path| {
+        let entry = at.strip_prefix(home).ok().and_then(|rel| rel.iter().next());
+        entry.map_or_else(|| at.to_path_buf(), |entry| home.join(entry))
+    };
     let (mut few, mut many) = (Vec::new(), Vec::new());
-    for (entry, all) in by_entry {
-        if all.len() > MOST_FILES {
-            many.push((entry, all.len()));
-        } else {
-            few.extend(all);
+    // Those of one entry are beside each other.
+    for all in f.files.unknown.chunk_by(|a, b| entry(a) == entry(b)) {
+        match all.first() {
+            Some(first) if all.len() > MOST_FILES => many.push((entry(first), all)),
+            _ => few.extend(all),
         }
     }
     (few, many)
+}
+
+/// What is not shown to be doze's, for a person.
+fn unknown_is(at: &Path) -> &'static str {
+    match std::fs::symlink_metadata(at) {
+        Ok(m) if m.is_dir() => "a folder doze does not know",
+        Ok(m) if m.is_symlink() => "a link doze does not know",
+        _ => "a file doze does not know",
+    }
 }
 
 /// Whether the engine's data outside the home is root's to delete now: asked for, on Linux, and nobody else's.
@@ -508,8 +583,6 @@ const MOST_FILES: usize = 20;
 /// How many links that lead out of the home are said one by one.
 const MOST_LINKS: usize = 5;
 const PROJECTS: &str = "your projects' data";
-/// What is not shown to be doze's.
-pub(super) const UNKNOWN: &str = "a file doze does not know";
 /// Said when the home is a `DOZE_HOME` of its own.
 const OWN: &str = "they go with your own ~/.doze; this is another doze home";
 /// Beside the size of a folder only root may delete.

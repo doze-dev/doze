@@ -31,6 +31,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
     let file = dir.join(format!("doze-bug-{}.md", ctx.unix_now()));
     std::fs::create_dir_all(&dir)
         .and_then(|()| std::fs::write(&file, text))
+        .map(|()| {
+            // Its time says that nobody added to it: an uninstall keeps it otherwise, so failing here loses nothing.
+            let its = std::fs::File::options().write(true).open(&file);
+            let _ = its.map(|f| at(ctx.unix_now()).map(|when| f.set_modified(when)));
+        })
         .map_err(|e| {
             Diagnostic::new(
                 ids::REPORT_UNWRITABLE,
@@ -42,6 +47,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
         report: file.display().to_string(),
         issues: ISSUES,
     })))
+}
+
+/// When the report whose name says `secs` was last changed, if nobody did after doze wrote it.
+pub(crate) fn at(secs: u64) -> Option<std::time::SystemTime> {
+    std::time::SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(secs))
 }
 
 fn report(ctx: &Ctx<'_>, mode: &Mode) -> String {

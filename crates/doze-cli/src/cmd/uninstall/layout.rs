@@ -9,7 +9,8 @@ use std::path::Path;
 use std::time::SystemTime;
 
 /// The folders doze makes in its home, beside the authority's.
-const FOLDERS: [&str; 14] = [
+const FOLDERS: [&str; 16] = [
+    "backups",
     "bin",
     "cache",
     "containers",
@@ -23,6 +24,7 @@ const FOLDERS: [&str; 14] = [
     "registry",
     "reports",
     "resets",
+    "restores",
     "shared",
 ];
 /// The programs an older doze put in `bin`.
@@ -34,8 +36,31 @@ pub(super) fn sort(home: &Path, at: &Path) -> Sorted {
 }
 
 /// Removes what is doze's of `at`: each file is judged once more right before it goes.
+///
+/// A download's files are told by when they last changed, and one that goes changes the others it is a hard link of. So
+/// they are judged before the first goes, and one that was doze's then is so while its text is as it was.
 pub(super) fn remove(home: &Path, at: &Path) -> Sorted {
-    doze_os::fs::remove(at, &|at| whose(home, at))
+    let unpacked = ["downloads", "cache"].iter().any(|d| at == home.join(d));
+    let before: Vec<_> = if unpacked {
+        let ours = sort(home, at).doze.into_iter();
+        ours.map(|p| (as_written(&p), p)).collect()
+    } else {
+        Vec::new()
+    };
+    let as_before = |at: &Path| {
+        let was = before.iter().find(|(_, p)| p == at);
+        was.is_some_and(|(was, _)| was.is_some() && *was == as_written(at))
+    };
+    doze_os::fs::remove(at, &|at| match whose(home, at) {
+        Whose::Theirs if as_before(at) => Whose::Doze,
+        said => said,
+    })
+}
+
+/// What changes when somebody writes to the file, and not when a link to it goes.
+fn as_written(at: &Path) -> Option<(SystemTime, u64)> {
+    let meta = std::fs::symlink_metadata(at).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
 }
 
 /// Whose `at` is, which is in the home `home`.
@@ -80,6 +105,7 @@ fn is_folder(top: &str, inner: &[&str]) -> bool {
     match (top, inner) {
         // `<namespace>/<module>`, a copy of the registry.
         ("registry", [_] | [_, _])
+        | ("backups", [_])
         | ("modules", [_] | [_, _])
         | ("containers", ["run" | "data"]) => true,
         ("modules", [_, _, build] | [_, _, build, "bin"]) => is_build(build),
@@ -177,9 +203,16 @@ fn is_inner(at: &Path, top: &str, inner: &[&str]) -> bool {
             let when = name
                 .strip_prefix("doze-bug-")
                 .and_then(|n| n.strip_suffix(".md"));
-            when.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
-                && (is_empty(at) || text(at).is_some_and(|t| t.starts_with("# doze bug report")))
+            // One that somebody added to since is theirs: doze asks for that.
+            let written = std::fs::metadata(at).and_then(|m| m.modified()).ok();
+            let when = when.and_then(|n| crate::cmd::bug::at(n.parse().ok()?));
+            when.is_some_and(|when| is_empty(at) || written == Some(when))
         }
+        ("backups", [_, name]) => {
+            *name == "restoring.lock" && is_empty(at) || doze_backup::shelf::is_left(at)
+        }
+        // One that is not placed stops the uninstall, long before this.
+        ("restores", [name]) => doze_backup::note::is_over(at, name),
         ("locks", [name]) => {
             let key = name
                 .strip_prefix("lock-")
@@ -316,7 +349,14 @@ pub(super) fn is_project(at: &Path) -> bool {
     let daemon = ["doze.pid", "doze.daemon.lock", "doze.ctl.lock"];
     name.starts_with(super::ours::GOING)
         || recorded.is_some_and(|p| p.schema > 0)
+        || object(&at.join("shares.json")).is_some_and(|all| is_shares(&all))
         || daemon.iter().any(|f| run.join(f).is_file())
+}
+
+/// Whether `all` is what the daemon of the shared containers keeps of them.
+fn is_shares(all: &Map<String, Value>) -> bool {
+    let one = |v: &Value| v["settings"].is_object() && v["projects"].is_array();
+    !all.is_empty() && all.values().all(one)
 }
 
 /// Whether `name` is one of `records`, or one of them half written.

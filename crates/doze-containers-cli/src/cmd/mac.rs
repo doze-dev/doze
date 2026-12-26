@@ -555,6 +555,9 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
             None => words::not_installed(),
         });
     }
+    if let Some(stuck) = here.behind_a_link() {
+        return Err(stuck);
+    }
     let place = place::of(x.io);
     let (awake, mut kept) = if here.loaded() {
         linux::engine_now(x)
@@ -674,6 +677,18 @@ impl Installed {
         runs.then(|| socket.display().to_string())
     }
 
+    /// Why its copies cannot be deleted: their folder is a link.
+    pub(super) fn behind_a_link(&self) -> Option<Problem> {
+        let at = &self.m.engines;
+        let to = std::fs::read_link(at).ok()?;
+        let to = at.parent().map_or(to.clone(), |up| up.join(&to));
+        Some(doze_containers_view::activation::copies_behind_a_link(
+            &at.display().to_string(),
+            &to.display().to_string(),
+            to.is_dir(),
+        ))
+    }
+
     /// Whether launchd has its job, so the engine can be asked.
     pub(super) fn loaded(&self) -> bool {
         self.now.loaded
@@ -692,6 +707,9 @@ impl Installed {
     /// The engine off this Mac: its containers stopped, its job, files and copies gone, and the note left that it went on
     /// purpose. Its data stays, and so does what somebody else put beside its copies, which is given back.
     pub(super) fn take_off(&self, x: &Run<'_, '_>) -> Result<Vec<PathBuf>, Problem> {
+        if let Some(stuck) = self.behind_a_link() {
+            return Err(stuck);
+        }
         if self.now.loaded {
             stop_all(x);
         }

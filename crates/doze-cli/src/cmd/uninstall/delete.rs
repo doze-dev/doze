@@ -90,6 +90,7 @@ impl Run<'_, '_> {
             }
             self.not_deleted(r.left);
         }
+        any |= self.backups(now, home);
         let agreed = [self.agreed.engine.as_slice(), &self.agreed.unknown].concat();
         // Of a folder somebody named as doze's home, what is not doze's is never doze's to delete.
         let unknown = now.unknown.iter().filter(|_| found.own);
@@ -105,7 +106,7 @@ impl Run<'_, '_> {
             return;
         }
         let still = found.files_now(home, &self.agreed);
-        if still.projects.is_some() || still.engine.is_some() {
+        if still.projects.is_some() || still.engine.is_some() || !still.backups.is_empty() {
             return;
         }
         match elsewhere.first() {
@@ -115,6 +116,22 @@ impl Run<'_, '_> {
                 shown(to)
             )),
         }
+    }
+
+    /// The backups; whether there were any. Where their folder is a link, the link goes and they stay.
+    fn backups(&mut self, now: &Files, home: &Path) -> bool {
+        let shelf = home.join(super::backups::FOLDER);
+        for b in &now.backups {
+            if !self.agreed.backups.contains(b) {
+                self.new_since(&b.at);
+            } else if !files::is_link(&shelf) {
+                self.not_deleted(files::remove([&b.at]));
+            }
+        }
+        if !now.backups.is_empty() && files::is_link(&shelf) {
+            self.not_deleted(files::remove([&shelf]));
+        }
+        !now.backups.is_empty()
     }
 
     fn new_since(&mut self, at: &Path) {

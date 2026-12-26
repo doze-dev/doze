@@ -51,6 +51,36 @@ pub fn alone(home: &Path, stack: &str) -> io::Result<Option<doze_os::fs::Lock>> 
     doze_os::fs::try_lock(&made(home, stack)?.join("restoring.lock"))
 }
 
+/// Whether `path` is an unfinished backup that nobody writes any more: its name, nobody's lock, and its first entry say so.
+#[must_use]
+pub fn is_left(path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".tar.part")
+        && written::is_ours(path)
+        && written::is_left(path)
+}
+
+/// The stacks of which a backup is being written, or a project restored, right now.
+#[must_use]
+pub fn at_work(home: &Path) -> Vec<String> {
+    let its = |dir: std::io::Result<std::fs::ReadDir>| dir.into_iter().flatten().flatten();
+    let mut out = Vec::new();
+    for stack in its(std::fs::read_dir(home.join("backups"))) {
+        // A lock that cannot be looked at may be held.
+        let restores = !matches!(
+            doze_os::fs::held(&stack.path().join("restoring.lock")),
+            Ok(false)
+        );
+        let mut all = its(std::fs::read_dir(stack.path())).map(|e| e.path());
+        let writes =
+            |p: PathBuf| p.to_string_lossy().ends_with(".tar.part") && !written::is_left(&p);
+        if stack.path().is_dir() && (restores || all.any(writes)) {
+            out.push(stack.file_name().to_string_lossy().into_owned());
+        }
+    }
+    out.order();
+    out
+}
+
 /// One begun in `dir`, under the first free name for `stamp`; `first`: what the name begins with.
 ///
 /// # Errors

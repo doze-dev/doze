@@ -25,8 +25,8 @@ pub(crate) fn doubt(home: &Path, shown: bool) -> Option<String> {
     None
 }
 
-/// Whether doze itself wrote something in `home`: a project's record, the registry of names, the engine's record or a
-/// certificate authority. Each is read, not taken by its name.
+/// Whether doze itself wrote something in `home`: a project's record, the registry of names, the engine's record, a
+/// certificate authority or a backup. Each is read, not taken by its name.
 fn marked(home: &Path) -> bool {
     let json = |at: &Path| -> Option<serde_json::Value> {
         serde_json::from_slice(&std::fs::read(at).ok()?).ok()
@@ -45,6 +45,7 @@ fn marked(home: &Path) -> bool {
                 .any(|k| v.get(k).is_some())
         })
         || Roots::of(home).current.is_some()
+        || !super::backups::look(home).is_empty()
 }
 
 #[cfg(test)]

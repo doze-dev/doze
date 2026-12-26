@@ -186,6 +186,20 @@ pub fn started_by_hand(socket: &str, inv: &Invocation) -> Problem {
     ))
 }
 
+/// The folder of the engine's copies, `at`, is a link to `to`: whose the files there are is not known, so none is deleted.
+#[must_use]
+pub fn copies_behind_a_link(at: &str, to: &str, leads: bool) -> Problem {
+    let fix = match leads {
+        true => format!("rm '{at}' && mv '{to}' '{at}'"),
+        false => format!("rm '{at}'"),
+    };
+    Problem::new(
+        codes::ENGINE_MACHINE,
+        format!("{at} is a link to {to}, and nothing is deleted through a link: the engine stays"),
+    )
+    .fix(fix)
+}
+
 /// Nothing of the engine is installed for this home.
 #[must_use]
 pub fn not_installed() -> Problem {

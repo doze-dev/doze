@@ -126,10 +126,10 @@ fn on_mac(x: &Run<'_, '_>) -> Option<Engine> {
         awake,
         asked,
         bytes,
-        stuck: by_hand.map(|socket| {
-            let mut p = started_by_hand(&socket, x.inv);
+        stuck: here.behind_a_link().or_else(|| {
+            let mut p = started_by_hand(&by_hand?, x.inv);
             p.notes.clear();
-            p.fix(x.inv.cmd("engine stop"))
+            Some(p.fix(x.inv.cmd("engine stop")))
         }),
         others: here.others(x),
         untold: here.untold(),

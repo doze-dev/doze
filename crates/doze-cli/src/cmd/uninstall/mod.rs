@@ -4,6 +4,7 @@
 //! `dns-setup --uninstall`'s.
 
 mod app;
+mod backups;
 mod daemons;
 mod delete;
 mod files;

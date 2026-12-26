@@ -4,7 +4,7 @@
 use super::daemons::{self, Unplaced, same};
 use super::files::{self, Files, Keep};
 use super::programs::{self, Program};
-use super::{app, ours};
+use super::{app, backups, ours};
 use crate::cmd::{containers, down};
 use crate::ctx::Ctx;
 use crate::machine;
@@ -12,6 +12,7 @@ use doze_containers_cli::leaving as engine;
 use doze_doctor::leaving::{self, Link};
 use doze_doctor::{Machine, https, others};
 use doze_names::ca_roots::Roots;
+use doze_order::Order;
 use doze_projects::StackKey;
 use std::path::{Path, PathBuf};
 
@@ -92,6 +93,8 @@ pub(crate) struct Found {
     pub(crate) untold: Option<PathBuf>,
     /// The fingerprints of older doze certificates that macOS still trusts, and no home stands for.
     pub(crate) old_roots: Vec<String>,
+    /// Why it cannot be told which other homes and older certificates there are.
+    pub(crate) unread: Option<String>,
     /// Apps called Doze that are not doze's.
     pub(crate) other_apps: Vec<PathBuf>,
     /// The home is a folder with the person's own in it (`DOZE_HOME=$HOME`): nothing is deleted from it.
@@ -137,11 +140,27 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
         let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         d.starts_with(&ctx.home) || real(d).starts_with(real(&ctx.home))
     };
-    let homes = homes(ctx);
+    let (homes, homes_unread) = homes(ctx);
+    let (old_roots, roots_unread) = if own {
+        old_roots(&m)
+    } else {
+        Default::default()
+    };
     let mut stacks = stacks(&ctx.home);
-    let (more, unplaced) = daemons::look(ctx, own, &homes, (&stacks, doubt.is_none() && !mixed));
+    let (more, mut unplaced) =
+        daemons::look(ctx, own, &homes, (&stacks, doubt.is_none() && !mixed));
     stacks.extend(more);
-    stacks.sort_by(|a, b| (a.shared, &a.name).cmp(&(b.shared, &b.name)));
+    stacks.order_by(|a, b| (a.shared, &a.name).cmp(&(b.shared, &b.name)));
+    if doubt.is_none() && !mixed {
+        unplaced.extend(backups::not_done(&ctx.home));
+    }
+    // The program and the engine that would finish it go with one's own home.
+    unplaced.extend(
+        homes
+            .iter()
+            .filter(|_| own)
+            .flat_map(|h| backups::not_done(h)),
+    );
     Found {
         app_open: app::open(&ctx.home),
         stacks,
@@ -156,7 +175,8 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
         }),
         engine_data: engine.data.clone().filter(|d| !in_home(d)),
         homes: if own { homes } else { Vec::new() },
-        old_roots: if own { old_roots(&m) } else { Vec::new() },
+        old_roots,
+        unread: homes_unread.filter(|_| own).or(roots_unread),
         other_apps: if own {
             programs::other_apps(ctx)
         } else {
@@ -326,10 +346,18 @@ fn login(ctx: &Ctx<'_>) -> Option<PathBuf> {
     doze_os::autostart::path_in(&ctx.person()?, config.as_deref()).filter(|p| p.is_file())
 }
 
-fn homes(ctx: &Ctx<'_>) -> Vec<PathBuf> {
-    let mut all = doze_names::ca_history::known_homes(&ctx.home);
+/// The other doze homes, or why they cannot be told.
+fn homes(ctx: &Ctx<'_>) -> (Vec<PathBuf>, Option<String>) {
+    let (mut all, why) = told(doze_names::known_homes::known(&ctx.home));
     all.retain(|h| *h != ctx.home && h.is_dir());
-    all
+    (all, why)
+}
+
+fn told<T>(read: Result<Vec<T>, doze_doctor::Unread>) -> (Vec<T>, Option<String>) {
+    match read {
+        Ok(all) => (all, None),
+        Err(why) => (Vec::new(), Some(why.to_string())),
+    }
 }
 
 /// The projects of the home to take down, and the shared containers' daemon among them.
@@ -351,11 +379,9 @@ fn stacks(home: &Path) -> Vec<Stack> {
 }
 
 /// The older doze certificates that nothing uses any more.
-fn old_roots(m: &Machine) -> Vec<String> {
-    https::orphans(m)
-        .into_iter()
-        .map(|o| o.fingerprint)
-        .collect()
+fn old_roots(m: &Machine) -> (Vec<String>, Option<String>) {
+    let (all, why) = told(https::orphans(m));
+    (all.into_iter().map(|o| o.fingerprint).collect(), why)
 }
 
 /// Whether a daemon holds the stack, or one that is gone left something running.
@@ -380,5 +406,10 @@ fn name(key: &StackKey) -> String {
 /// What `path`, or the folder it leads to, takes, for a person.
 pub(crate) fn taken(path: &Path) -> String {
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    doze_display::size(i64::try_from(files::size(&real)).unwrap_or(i64::MAX))
+    size(files::size(&real))
+}
+
+/// `bytes`, for a person.
+pub(crate) fn size(bytes: u64) -> String {
+    doze_display::size(i64::try_from(bytes).unwrap_or(i64::MAX))
 }

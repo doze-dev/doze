@@ -109,7 +109,7 @@ impl Write for Printed {
 /// process's environment and reads its doze home in the stack's file.
 fn kept_from_the_person(sb: &Sandbox, host: &FakeHost, cwd: &Path) {
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let own = doze_names::ca_history::person_home();
+    let own = doze_names::known_homes::person_home();
     let person = own.as_deref().and_then(Path::parent);
     let set = |name: &str| host.env.get(name).map(std::path::PathBuf::from);
     let homes = [
