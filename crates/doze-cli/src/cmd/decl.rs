@@ -14,6 +14,7 @@ use crate::registry::Cache;
 use crate::registry::source::Source;
 use doze_detect::Declared;
 use doze_module_proto::version;
+use doze_order::Order;
 
 /// The namespace whose modules `init` guesses from (the official one).
 const NS: &str = "doze";
@@ -89,7 +90,7 @@ pub(crate) fn all(ctx: &mut Ctx<'_>) -> Known {
         }
         Err(e) => Some(e.reasons()),
     };
-    names.sort();
+    names.order();
     names.dedup();
     let mut declared = Vec::new();
     let mut failed = Vec::new();

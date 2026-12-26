@@ -1,4 +1,4 @@
-//! What the front asks the daemon about a connection (D2): where a module's other listeners are reached, and whether
+//! What the front asks the daemon about a connection (D2): where a module's or a container's other listeners are reached, and whether
 //! its module takes its clients itself (`wire.accept`), with the TLS it terminates them with.
 
 use crate::front::{Wire, dial};
@@ -43,8 +43,11 @@ impl crate::front::Targets for Targets {
     }
 
     fn listener(&self, instance: &str, listener: &str) -> Option<String> {
-        let mi = self.daemon()?.module(instance)?;
-        mi.listener_backend(listener).map(|a| dial(&a))
+        let d = self.daemon()?;
+        match d.module(instance) {
+            Some(mi) => mi.listener_backend(listener).map(|a| dial(&a)),
+            None => d.container(instance)?.beside(listener),
+        }
     }
 
     fn wire<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, Option<Wire>> {

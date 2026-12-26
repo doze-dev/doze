@@ -129,6 +129,18 @@ pub const ALL: &[Action] = &[
         None,
     ),
     row(
+        "backup",
+        "copy the project's data into one file",
+        Optional,
+        Local,
+    ),
+    confirm(row(
+        "restore",
+        "put the data of a backup in place of what is there",
+        Optional,
+        Local,
+    )),
+    row(
         "task",
         "run a task now, or list the tasks and how they last ran",
         Optional,

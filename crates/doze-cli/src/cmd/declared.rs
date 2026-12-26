@@ -47,6 +47,7 @@ fn view(cfg: &Config, i: &Instance, names: &doze_names::Peek) -> InstanceView {
         engine: i.ty.clone(),
         version: i.version.clone(),
         state: String::new(),
+        ports: d.ports,
         endpoint: d.endpoint,
         domain: d.domain,
         address: d.address,

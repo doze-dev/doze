@@ -11,6 +11,7 @@ use doze_hcl::convert::convert;
 use doze_hcl::eval::Context;
 use doze_hcl::types::Type;
 use doze_hcl::value::quote::go_quote;
+use doze_order::Order;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const ENV_PREFIX: &str = "DOZE_VAR_";
@@ -422,7 +423,7 @@ pub fn load_auto_vars(
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| n.ends_with(AUTO_VARS_SUFFIX))
         .collect();
-    names.sort();
+    names.order();
     for n in names {
         let path =
             crate::files::path_string(&crate::paths::clean(&std::path::Path::new(dir).join(&n)));

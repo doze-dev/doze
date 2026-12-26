@@ -5,6 +5,8 @@
 use super::hidden::say;
 use doze_config::{join_host_port, split_host_port};
 use doze_names::{Error, Name, Registry, Tier};
+use doze_order::Keyed;
+use std::collections::BTreeMap;
 
 /// Where a project's apps reach a shared container.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +23,21 @@ impl Own {
             address: told.to_owned(),
             held: String::new(),
         }
+    }
+
+    /// Each of its other `ports` where its project's apps reach it: at the host of [`Own::address`], when they were told a
+    /// name.
+    pub(super) fn ports(&self, told: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        let host = split_host_port(&self.address).map(|(host, _)| host);
+        let host = host.filter(|h| doze_names::in_zone(h));
+        let at = |told: &String| {
+            let port = split_host_port(told).map(|(_, port)| port);
+            match (&host, port) {
+                (Some(host), Some(port)) => join_host_port(host, &port),
+                _ => told.clone(),
+            }
+        };
+        told.iter().map(|(n, t)| (n.clone(), at(t))).keyed()
     }
 
     /// At `host`, which leads to the name in `told` from now on. Where it was told, when that is no name, `host` is none, or

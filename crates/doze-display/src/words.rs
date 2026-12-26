@@ -87,6 +87,8 @@ pub(crate) fn took(t: &TaskRecord, to: i64) -> String {
 pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     if v.paused {
         "enabled = false in doze.hcl".to_owned()
+    } else if let Some(who) = kept_asleep(v) {
+        who
     } else if v.shared.is_some() {
         crate::shared::because(v, snap, now)
     } else if v.disabled {
@@ -110,6 +112,12 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     } else {
         "starts when needed".to_owned()
     }
+}
+
+/// Who keeps it asleep while its data is copied or replaced.
+pub(crate) fn kept_asleep(v: &Instance) -> Option<String> {
+    let by = Some(&v.kept_asleep_by).filter(|by| !by.is_empty())?;
+    Some(format!("kept asleep by {by} until it is done"))
 }
 
 fn task_because(v: &Instance, now: SystemTime) -> String {

@@ -20,6 +20,18 @@ pub(crate) const RESTART: &str = "Examples:
   doze restart api           stop api and start it again
   doze restart api worker --dry-run";
 
+pub(crate) const BACKUP: &str = "Examples:
+  doze backup                everything with data: databases, topics, $DATA
+  doze backup db             db alone
+  doze backup --to ~/demo.tar    a file to hand to somebody
+  doze backup --list         the backups there are";
+
+pub(crate) const RESTORE: &str = "Examples:
+  doze restore               everything, from the newest backup (it asks first)
+  doze restore db            db alone
+  doze restore --from ~/demo.tar    from a file somebody gave you
+  doze restore --undo        back to before the last restore";
+
 pub(crate) const TASK: &str = "Examples:
   doze task                  the tasks and how each last ran
   doze task migrate          run migrate now (its output follows)";

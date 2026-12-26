@@ -1,6 +1,6 @@
 //! Each project is told where it can reach a container, whatever the machine does with names, and the same all the while
 //! it runs.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::super::fake::{Seen, Shared, daemon_of, echoes, folder};
 use crate::share::Limits;
@@ -58,6 +58,46 @@ async fn a_project_with_names_off_is_told_a_port_where_containers_have_addresses
     assert!(echoes(&at).await);
     assert_eq!(told(&s, s.ask("db", "shop")).await, at);
     s.end().await;
+}
+
+/// `ask`, for a container that has a port "web" beside its main one.
+fn with_page(ask: ShareAsk, port: u16) -> ShareAsk {
+    let mut settings = ask.settings.clone();
+    settings["ports"] = serde_json::json!([{"name": "web", "port": port, "inside": port}]);
+    ShareAsk { settings, ..ask }
+}
+
+/// Each of its ports is told as its main one is: at the name, or on 127.0.0.1, and there it stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_port_is_told_where_the_first_one_is() {
+    for names in [Addressing::Own, Addressing::Off] {
+        let page = doze_engine::ports::free_port().unwrap();
+        let seen = Arc::default();
+        let s = with(&folder(&format!("page{names:?}")), names, &seen).await;
+        let web = |r: doze_control::Response| {
+            assert!(r.ok, "{}", r.error);
+            r.share.unwrap().ports["web"].clone()
+        };
+        let named = with_page(named(&s, "blog"), page);
+        let by_name = web(s.call(Op::ShareReady, named).await);
+        let nameless = || with_page(s.ask("db", "shop"), page);
+        let by_port = web(s.call(Op::ShareReady, nameless()).await);
+        match names {
+            Addressing::Own => assert_eq!(by_name, format!("db.shared.doze:{page}")),
+            _ => assert_eq!(by_name, by_port),
+        }
+        assert_eq!(by_port, format!("127.0.0.1:{page}"));
+        let at = by_port.parse::<std::net::SocketAddr>().unwrap();
+        assert!(std::net::TcpStream::connect(at).is_ok());
+        let v = s.view("db").await;
+        assert_eq!((v.ports.len(), &v.ports[0].localhost), (1, &by_port));
+        // The next daemon listens there too.
+        let ask = nameless();
+        let s = with(&s.stopped().await, names, &seen).await;
+        assert!(std::net::TcpStream::connect(at).is_ok());
+        assert_eq!(web(s.call(Op::ShareReady, ask).await), by_port);
+        s.end().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -109,7 +109,11 @@ pub(crate) type Outcome = Result<Done, Problem>;
 pub(crate) fn doc(kind: &str, v: Value) -> Value {
     let mut map = match v {
         Value::Object(m) => m,
-        other => Map::from_iter([("value".to_owned(), other)]),
+        other => {
+            let mut only = Map::new();
+            only.insert("value".into(), other);
+            only
+        }
     };
     map.insert("schema".into(), SCHEMA.into());
     map.insert("kind".into(), kind.into());

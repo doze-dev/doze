@@ -22,6 +22,7 @@ use crate::Daemon;
 use crate::live::RunAs;
 use doze_config::Instance;
 use doze_control::{ShareDiffers, UnseenVolume};
+use doze_module_proto::network::MAIN;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -254,8 +255,8 @@ pub(super) async fn would_join(
 struct Ready {
     inst: Instance,
     made: Made,
-    /// On 127.0.0.1 too, beside its own address.
-    beside: Option<u16>,
+    /// On 127.0.0.1 too, beside its own address: each of its listeners that is.
+    beside: BTreeMap<String, u16>,
     off: bool,
 }
 
@@ -269,12 +270,23 @@ async fn ready(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<R
         .ok_or_else(|| words::unknown(name))?;
     let mut inst = listed.settings.read()?.instance(name)?;
     let made = host.made(&inst, shares)?;
-    let mut beside = None;
+    let mut beside = BTreeMap::new();
     if d.engine().get(name).is_none() {
         let names = live.front().zone().addressing();
-        match shares.place(name, inst.port, names).await? {
+        let placed = match shares.place(name, inst.port, names).await? {
             Ok(place) => {
-                (inst.port, beside) = (place.port, place.beside);
+                inst.port = place.port;
+                beside.extend(place.beside.map(|port| (MAIN.to_owned(), port)));
+                shares.place_ports(name, &inst, names).await?
+            }
+            Err(port) => Err(port),
+        };
+        match placed {
+            Ok(ports) => {
+                for p in &mut inst.ports {
+                    p.port = ports.at.get(&p.name).copied().unwrap_or(p.port);
+                }
+                beside.extend(ports.beside);
                 crate::lock(&host.held).remove(name);
             }
             // Nor is its name claimed, so it leads nowhere meanwhile.
@@ -323,15 +335,17 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
     let run_as = RunAs {
         planner: made.planner,
         off,
-        localhost: beside,
+        localhost: beside.clone(),
     };
     let added = crate::live::add_planned(d, inst, run_as).await;
-    // The second port is only tried for, and something may have come since it was free.
-    let has = |port: u16| {
-        let front = d.inner.live.as_ref().map(crate::live::Live::front);
-        front.is_some_and(|f| f.localhost(name).ends_with(&format!(":{port}")))
-    };
-    let lost = beside.filter(|port| added.is_ok() && !has(*port));
+    // Those are only tried for, and something may have come since they were free.
+    let front = d.inner.live.as_ref().map(crate::live::Live::front);
+    let has = front.map(|f| f.localhosts(name)).unwrap_or_default();
+    let lost = beside.into_iter().filter(|_| added.is_ok());
+    let lost = lost
+        .map(|(listener, port)| (has.get(&listener), port))
+        .find(|(at, port)| at.is_none_or(|at| !at.ends_with(&format!(":{port}"))))
+        .map(|(_, port)| port);
     let added = match lost {
         Some(port) => {
             crate::live::remove(d, name).await;
@@ -368,7 +382,8 @@ async fn change(
     }
     let Ready { inst, made, .. } = ready(d, host, shares, name).await?;
     let moves = shares.of(name, |s| (s.port, s.named)) == Some((None, None));
-    if moves || was.settings.read()?.instance(name)?.protocol != inst.protocol {
+    let was = was.settings.read()?.instance(name)?;
+    if moves || (was.protocol, &was.ports) != (inst.protocol, &inst.ports) {
         // It listens somewhere else or in another way, so its front is made again too.
         let gone = crate::live::remove(d, name).await;
         if !gone.ok {
@@ -380,7 +395,7 @@ async fn change(
     let run_as = RunAs {
         planner: made.planner,
         off: d.engine().get(name).is_some_and(|i| i.off),
-        localhost: None,
+        localhost: BTreeMap::new(),
     };
     let meanwhile = || {
         shares.put(name, made.data);

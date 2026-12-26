@@ -22,6 +22,7 @@ use crate::function::Functions;
 use crate::number::Number;
 use crate::syntax::Source;
 use crate::value::Value;
+use doze_order::Order;
 use hcl_edit::Span;
 use hcl_edit::expr::Expression;
 use std::collections::BTreeMap;
@@ -189,7 +190,7 @@ impl<'s> Evaluator<'s> {
 /// Go's `nameSuggestion`: the first candidate within edit distance 2.
 pub(crate) fn suggestion(given: &str, candidates: &[String]) -> Option<String> {
     let mut sorted: Vec<&String> = candidates.iter().collect();
-    sorted.sort();
+    sorted.order();
     sorted
         .into_iter()
         .find(|c| levenshtein(given, c) < 3)

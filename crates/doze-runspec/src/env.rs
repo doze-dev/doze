@@ -1,4 +1,4 @@
-use doze_order::Keyed;
+use doze_order::{Distinct, Keyed};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Error;
@@ -43,7 +43,7 @@ pub fn merge_env(inputs: EnvInputs<'_>) -> Result<Vec<String>, Error> {
             _ => request.push(entry.clone()),
         }
     }
-    let named: BTreeSet<&str> = request.iter().map(|e| key(e)).collect();
+    let named: BTreeSet<&str> = request.iter().map(|e| key(e)).distinct();
     let inherited: Vec<String> = inputs
         .image
         .iter()

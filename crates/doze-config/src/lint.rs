@@ -7,6 +7,7 @@ use crate::load::Runnable;
 use crate::model::{Config, Kind, title};
 use crate::refs::walk_body;
 use doze_hcl::value::quote::go_quote;
+use doze_order::{Distinct, Order};
 use std::collections::BTreeSet;
 
 pub(crate) fn warnings(
@@ -40,7 +41,7 @@ pub(crate) fn warnings(
         .instances
         .iter()
         .flat_map(|d| d.deps.iter().map(|x| x.name.as_str()))
-        .collect();
+        .distinct();
     for t in &cfg.tasks {
         if t.manual || waited.contains(t.name.as_str()) {
             continue;
@@ -58,7 +59,7 @@ pub(crate) fn warnings(
         ));
     }
     out.extend(urls_elsewhere(cfg, runnables));
-    out.sort();
+    out.order();
     out
 }
 
@@ -71,7 +72,7 @@ fn urls_elsewhere(cfg: &Config, runnables: &[Runnable<'_>]) -> Vec<String> {
             continue;
         };
         let what = title(r.kind, "", &r.name);
-        if elsewhere(&i.url) {
+        if elsewhere(&i.url) || i.ports.iter().any(|p| elsewhere(&p.url)) {
             out.push(format!(
                 "{}: {what}: url writes its host out, so what reads it is sent there, while doze connect dials where doze listens; write $HOST for the host",
                 r.def

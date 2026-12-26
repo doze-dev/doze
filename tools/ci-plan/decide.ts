@@ -72,7 +72,7 @@ function macWords(mac: Record<MacCheck, JobPlan>, crates: string[] | "all", osPk
 export const JOBS = ["check", "windows", "os", "weight-doze", "supply-chain", "fuzz"] as const;
 
 /** doze-os and the module protocol: .github/ci/os.sh's packages. */
-export const OS_PKGS = ["doze-os", "doze-module-proto", "doze-module", "doze-module-host", "doze-module-test", "doze-module-release", "doze-names", "doze-control", "doze-projects", "doze-journal", "doze-display", "doze-desk", "doze-cli", "doze-doctor", "doze-logstore", "doze-bind", "doze-dial", "doze-fetch", "doze-detect", "doze-hcl", "doze-config", "doze-engine", "doze-daemon", "doze-module-derive"];
+export const OS_PKGS = ["doze-os", "doze-module-proto", "doze-module", "doze-module-host", "doze-module-test", "doze-module-release", "doze-names", "doze-control", "doze-projects", "doze-journal", "doze-display", "doze-desk", "doze-cli", "doze-doctor", "doze-logstore", "doze-bind", "doze-dial", "doze-fetch", "doze-detect", "doze-hcl", "doze-config", "doze-engine", "doze-backup", "doze-daemon", "doze-module-derive"];
 
 /** The binaries the weight jobs build, by job. */
 export const WEIGHED = { "weight-doze": "doze-cli" } as const;

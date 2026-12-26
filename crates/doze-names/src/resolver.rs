@@ -309,10 +309,10 @@ async fn answer_until_stopped(
             continue;
         }
         let (sock, upstreams) = (sock.clone(), cfg.upstreams.clone());
-        forwards.spawn(async move {
+        forwards.spawn(doze_os::task::boxed(async move {
             let reply = upstreams.forward(&q).await.map(|r| cap_ttl(&r, RELAY_TTL));
             let _ = sock.send_to(reply.as_deref().unwrap_or(&resp), peer).await;
-        });
+        }));
     }
 }
 

@@ -1,21 +1,27 @@
 stack = "compose-side-ports"
 
 # compose.yaml has a axllent/mailpit service
-# the file publishes 8025, which is not reached from outside: a container has one port here, and it is 1025, which programs use; for the other, write port = 8025 and take out url and ready
 container "mail" {
   image = "axllent/mailpit:v1.20"
   port  = 1025
   ready = tcp()
   url   = "smtp://$HOST:$PORT"
+
+  port "web" {
+    port = 8025
+  }
 }
 
 # compose.yaml has a rabbitmq service
-# the file publishes 15672, which is not reached from outside: a container has one port here, and it is 5672, which programs use; for the other, write port = 15672 and take out url and ready
 container "mq" {
   image = "rabbitmq:3-management"
   port  = 5672
   ready = tcp()
   url   = "amqp://$HOST:$PORT"
+
+  port "web" {
+    port = 15672
+  }
 
   env = {
     RABBITMQ_NODENAME = "rabbit@mq"
@@ -27,12 +33,15 @@ container "mq" {
 }
 
 # compose.yaml has a clickhouse/clickhouse-server service
-# the file publishes 9000, which is not reached from outside: a container has one port here, and it is 8123, which programs use; for the other, write port = 9000 and take out url and ready
 container "click" {
   image = "clickhouse/clickhouse-server:25.8"
   port  = 8123
   ready = http("/ping")
   url   = "http://default@$HOST:$PORT"
+
+  port "port-9000" {
+    port = 9000
+  }
 
   volume "data" {
     path = "/var/lib/clickhouse"

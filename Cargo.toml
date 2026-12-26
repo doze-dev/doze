@@ -389,3 +389,8 @@ opt-level = "z"
 opt-level = "z"
 [profile.release-doze.package.hcl-edit]
 opt-level = "z"
+# Deflate and SHA-256 are what a backup waits for (times and bytes: docs/port/weight/2026-12-26-backup-and-ports.md).
+[profile.release-doze.package.miniz_oxide]
+opt-level = 2
+[profile.release-doze.package.sha2]
+opt-level = 2

@@ -74,7 +74,10 @@ impl Secrets {
     /// `var`) may read any of them, so it is secret when any is.
     pub(crate) fn is_secret(&self, t: &refs::Traversal) -> bool {
         // Read whole (`jsonencode(container.db)`), a block hands over its url with the rest.
-        if t.step(1).is_none_or(|attr| attr == crate::url::WORD)
+        let whole_or_url = |n: usize| t.step(n).is_none_or(|attr| attr == crate::url::WORD);
+        // One of its other ports has a `url` too: `container.queue.ports.web.url`.
+        let of_a_port = t.step(1) == Some("ports") && whole_or_url(3);
+        if (whole_or_url(1) || of_a_port)
             && self.urls.iter().any(|b| {
                 b.kind.as_str() == t.root.as_str() && t.step(0).is_none_or(|name| name == b.name)
             })

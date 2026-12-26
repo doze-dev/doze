@@ -2,7 +2,7 @@
 #![allow(clippy::indexing_slicing)]
 
 use super::{Owner, said};
-use crate::{DiffersView, GoDuration, HolderView, InstanceView, Timestamp, words};
+use crate::{DiffersView, GoDuration, HolderView, InstanceView, PortView, Timestamp, words};
 use std::time::{Duration, UNIX_EPOCH};
 
 /// The block's own view, as the project's daemon sends it.
@@ -175,4 +175,34 @@ fn the_new_fields_are_sent_only_when_set() {
     let sent = serde_json::json!({"instance": "db", "name": "postgres-18", "projects": [{"name": "market", "dir": "/code/market"}], "settings": ["memory"]});
     let d: DiffersView = serde_json::from_value(sent.clone()).unwrap();
     assert_eq!(serde_json::to_value(&d).unwrap(), sent);
+}
+
+/// Whether a port listens is the owner's to say; the block's name in the sentence is this stack's own.
+#[test]
+fn a_port_that_nothing_opens_is_said_under_the_stacks_own_name() {
+    let port = |unopened| PortView {
+        name: "web".into(),
+        unopened,
+        ..PortView::default()
+    };
+    let mut mine = view();
+    mine.ports = vec![port(0)];
+    for (state, unopened) in [("active", 8080), ("active", 0), ("reaped", 0)] {
+        let mut its = container(state);
+        its.ports = vec![port(unopened)];
+        let owner = Owner {
+            instances: &[its],
+            idle_timeout: GoDuration(0),
+        };
+        let folded = said(&mine, Some(owner));
+        let remark = folded.ports[0].remark(&folded.name);
+        assert_eq!(remark.is_some(), unopened != 0, "{state}");
+        if let Some(said) = remark {
+            assert!(
+                said.starts_with("db is up") && said.contains("8080"),
+                "{said}"
+            );
+        }
+    }
+    assert_eq!(said(&mine, None).ports[0].unopened, 0);
 }

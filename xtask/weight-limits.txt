@@ -12,4 +12,7 @@
 # 11,900,000 B (weight/2026-12-25-one-sort.md).
 # 2026-12-25, the engine modules removed: 11,846,640 to 11,849,200 B on the same cross build. They were programs of
 # their own and never in this binary, so the line stays.
-doze-cli 11900000 240 0
+# 2026-12-26, doze backup, doze restore and containers with several ports: 11,894,808 to 12,519,688 B on the same cross
+# build. 218,944 B of it was code compiled again and is gone; the line is the 12,313,080 B left plus 2 %
+# (weight/2026-12-26-backup-and-ports.md).
+doze-cli 12559000 240 0

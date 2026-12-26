@@ -160,17 +160,22 @@ pub(crate) fn dns_setup(ctx: &mut Ctx<'_>, a: &crate::cli::setup::DnsSetup) -> O
 /// `doze doctor --fix`: the names and every stack's domains doctor reports, in one prompt.
 pub(crate) fn fix(ctx: &mut Ctx<'_>, mode: &Mode, dry_run: bool) -> Outcome {
     let m = machine::machine(ctx);
+    fix_on(ctx, mode, &m, dry_run)
+}
+
+/// [`fix`] of `m`, which was looked at already: what was said of it still holds.
+pub(crate) fn fix_on(ctx: &mut Ctx<'_>, mode: &Mode, m: &Machine, dry_run: bool) -> Outcome {
     let here = project::find(&ctx.cwd, mode.config.as_deref()).map(|p| p.dir);
     let every = doze_doctor::domains::every(m.home(), here.as_deref());
     let stacks: Vec<&StackDomains> = every.iter().collect();
     let r = repair::plan_with(
-        &m,
+        m,
         &repair::With {
             stacks: stacks.clone(),
             link: None,
         },
     );
-    finish(ctx, &m, r, dry_run, "doze doctor --fix", &stacks)
+    finish(ctx, m, r, dry_run, "doze doctor --fix", &stacks)
 }
 
 /// A repair with nothing to run: what was said, "nothing to do" unless a part cannot be repaired (then that is the

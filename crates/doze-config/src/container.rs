@@ -26,6 +26,7 @@ use std::time::Duration;
 pub mod words {
     pub const BLOCK: &str = "container";
     pub const IMAGE: &str = "image";
+    /// Also `port "<name>" { port = … }`, for each port beside it ([`crate::container_ports`]).
     pub const PORT: &str = "port";
     /// Where doze fronts it on this machine when that is not `port` (names off, a taken or privileged number).
     pub const HOST_PORT: &str = "host_port";
@@ -101,7 +102,11 @@ static MOUNT: Spec = Spec {
 };
 
 /// What a person may write that a container does not take, and why.
-const NOT_HERE: [(&str, &str); 2] = [
+const NOT_HERE: [(&str, &str); 3] = [
+    (
+        "ports",
+        "write the main one as port = 5672, and each other as a block with a name: port \"web\" { port = 15672 }",
+    ),
     (
         "run",
         "a container runs its image: write image = \"…\" (and command = [\"…\"] to change what it runs)",
@@ -124,7 +129,8 @@ impl<'a> Loader<'a, '_> {
         self.refuse_container_args(&what, rest)?;
         let nested = Schema::default()
             .block(w::VOLUME, &["name"])
-            .block(w::MOUNT, &[]);
+            .block(w::MOUNT, &[])
+            .block(w::PORT, &["name"]);
         let (inner, body, ds) = rest.partial_content(&nested);
         if ds.has_errors() {
             return Err(diag_error(self.files, ds));
@@ -153,7 +159,8 @@ impl<'a> Loader<'a, '_> {
         let mut c = settings(&raw, &self.work_base(cfg, &r.def), port).map_err(fail)?;
         c.port = inside;
         apply_defaults(&mut c, &cfg.defaults.commands, rest);
-        for b in &inner.blocks {
+        // The `port` blocks were read with the declaration.
+        for b in inner.blocks.iter().filter(|b| b.ty != w::PORT) {
             self.nested(r, b, &base, &mut c, &what)?;
         }
         Ok(Instance {
@@ -162,6 +169,7 @@ impl<'a> Loader<'a, '_> {
             name: r.name.clone(),
             port,
             protocol,
+            ports: crate::container_ports::declared(cfg, &r.name),
             sleep: c.sleep,
             spec: RunSpec::Container(Box::new(c)),
             ..Instance::default()
@@ -424,6 +432,7 @@ pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
         } else {
             join_host_port(&own, &c.port.to_string())
         };
+        let ports = crate::container_ports::published(c, &own);
         let (host, port) = match crate::url::reached_at(&address) {
             Some((host, port)) if c.shared.is_some() => (host, port.parse().unwrap_or(c.port)),
             _ => (own, c.port),
@@ -443,6 +452,7 @@ pub(crate) fn published(cfg: &Config) -> BTreeMap<String, Value> {
             ("host".to_owned(), s(&host)),
             ("port".to_owned(), Value::int(i64::from(port))),
             ("url".to_owned(), s(&url)),
+            ("ports".to_owned(), ports),
         ]);
         if c.shared.is_none() {
             attrs.insert("data".to_owned(), s(&cfg.cluster_dir(&c.name)));

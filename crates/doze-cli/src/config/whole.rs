@@ -16,6 +16,7 @@ use crate::diag::Diagnostic;
 use crate::project::Project;
 use doze_config::{Config, Kind};
 use doze_control::UncheckedView;
+use doze_order::Order;
 
 /// doze.hcl, read whole, and what of it could not be checked here.
 #[derive(Debug)]
@@ -70,7 +71,7 @@ pub(crate) fn module_types(cfg: &Config) -> Vec<String> {
         .filter(|i| i.kind() == Kind::Module)
         .map(|i| i.ty.clone())
         .collect();
-    out.sort();
+    out.order();
     out.dedup();
     out
 }

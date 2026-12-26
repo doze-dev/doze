@@ -31,6 +31,9 @@ doze-names = { path = "../doze-names", features = ["setup"] }
 # What doctor checks and the one-prompt repair, as data.
 doze-doctor = { path = "../doze-doctor" }
 # doze.hcl: the stack's shape (offline), its diagnostics with their spans, `fmt` (core plan H3, H4).
+doze-backup = { path = "../doze-backup" }
+# How much room a disk has, before a copy is begun.
+doze-fs = { path = "../doze-fs", features = ["space"] }
 doze-config = { path = "../doze-config" }
 doze-hcl = { path = "../doze-hcl" }
 doze-module-proto = { path = "../doze-module-proto" }

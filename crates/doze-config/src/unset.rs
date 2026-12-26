@@ -9,6 +9,7 @@ use crate::dotenv::DotEnv;
 use crate::error::At;
 use crate::load::Runnable;
 use crate::model::{Config, Kind, title};
+use doze_order::Order;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MARK: &str = "-is-not-set";
@@ -75,7 +76,7 @@ pub(crate) fn warnings(
             }
         }
     }
-    out.sort();
+    out.order();
     out
 }
 

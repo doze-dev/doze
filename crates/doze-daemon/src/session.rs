@@ -15,6 +15,7 @@ use crate::{Daemon, Open, lock, stop_asked, topics, unary};
 use doze_control::codec::{self, CodecError, Decoder};
 use doze_control::{Build, Frame, Hello, Op, PROTO_VERSION, Request, Response};
 use doze_os::local_async::{ReadHalf, WriteHalf};
+use doze_os::task::boxed;
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -366,7 +367,7 @@ where
 async fn caught<T: Send + 'static>(
     fut: impl std::future::Future<Output = T> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::spawn(fut).await.map_err(|e| {
+    tokio::spawn(boxed(fut)).await.map_err(|e| {
         tracing::error!("control: a request's handler failed: {e}");
         "the daemon failed while answering this request (a bug; its log says more)".to_owned()
     })

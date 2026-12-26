@@ -39,7 +39,7 @@ The CLI, the daemon and the app read one config through one rule, so an app's `e
 
 With names, two databases are both at 5432, and a doze.hcl need not say anything to keep them apart. A stack that would have
 names and has none here is still to start, so its blocks are moved apart (`doze-config/src/spread.rs`): an app's port, a
-service's and a `host_port` stay, then the others in the order of the file; the second to want a port gets the next one that no block
+service's and a `host_port` stay, then the others in the order of the file, a container's `port` blocks after every main port; the second to want a port gets the next one that no block
 has or wants. A container's or a module's port below 1024 is moved too (80 is 8080): at a name doze's front door leads there, and on 127.0.0.1 a
 Mac or Linux keeps those from its users. `doze up` says each that moved. Its `url` and what other blocks read of it follow. `doze lint` says nothing: the
 file has no mistake. With `names = false` it is an error, as it was.
@@ -61,6 +61,7 @@ On a machine that is set up, its next `doze up` restarts it with names:
 |---|---|---|
 | A container's or a module's address | `127.0.0.1:5432` | `db.shop.doze:5432`; nothing listens on 127.0.0.1 |
 | An app's or a service's `port` | `127.0.0.1:3000` | its name, and `127.0.0.1:3000` too |
+| A `port "web"` block of a container | `127.0.0.1:8025` | its container's name, and that port |
 | A `host_port` | `127.0.0.1:18025` | its name, and `127.0.0.1:18025` too |
 | `container.db.url`, `$HOST` and `$PORT` in `env` | 127.0.0.1 | the name |
 | http and https | `http://localhost:3000` | also `http://web.shop.doze`, and `https://` where the authority is trusted |

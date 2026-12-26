@@ -383,14 +383,13 @@ fn head(file: &File<'_>, p: &Planned<'_>) -> Container {
         .defaulted(&file.dotenv)
         .expr(&mut |t, _| Expr::from(t), &mut |_, _| {});
     (c.port, c.host_port, c.udp) = (p.port.inside, p.port.host, p.port.udp);
+    c.beside.clone_from(&p.port.beside);
     c.enabled = p.enabled;
     if let Some(r) = known {
         (c.speaks, c.database) = (r.speaks, r.database);
-        // What a recipe says of its port is said by the file's own ports, when it has them.
-        let of_port = p.node.get("ports").is_none();
-        let notes = [(r.note, true), (r.port_note, of_port)];
-        let said = notes.iter().filter(|(n, on)| *on && !n.is_empty());
-        c.remarks.extend(said.map(|(n, _)| (*n).to_owned()));
+        if !r.note.is_empty() {
+            c.remarks.push(r.note.to_owned());
+        }
     }
     if file.ends(p.name) {
         c.remarks.push("another service waits for it to end, and a container is kept running here: if it only prepares something, write it as a task".into());

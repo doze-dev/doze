@@ -8,8 +8,9 @@
 //!
 //! Prints are only ever compared with prints from the same build, so they need not agree with Go's.
 
-use crate::model::{Config, Instance, Kind, Spec};
-use doze_order::Keyed;
+use crate::container_ports::Page;
+use crate::model::{Config, ContainerPort, Instance, Kind, Spec};
+use doze_order::{Distinct, Keyed, Order};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -35,7 +36,7 @@ impl BlockPrint {
 /// The names whose print is not the same in both, or is in one of them only, in name order.
 #[must_use]
 pub fn differing(then: &BTreeMap<String, String>, now: &BTreeMap<String, String>) -> Vec<String> {
-    let names: std::collections::BTreeSet<&String> = then.keys().chain(now.keys()).collect();
+    let names: std::collections::BTreeSet<&String> = then.keys().chain(now.keys()).distinct();
     names
         .into_iter()
         .filter(|n| then.get(*n) != now.get(*n))
@@ -48,6 +49,20 @@ fn print_of(text: impl AsRef<[u8]>) -> String {
 }
 
 impl Instance {
+    /// Its `url`, and that of each of its other ports; empty when none has one. Of several ports the order they are written
+    /// in can say which is the page, and nothing else.
+    fn urls(&self) -> String {
+        let mut named: Vec<_> = self.ports.iter().filter(|p| !p.url.is_empty()).collect();
+        named.order_by_key(|p| &p.name);
+        let urls = named.into_iter().fold(self.url.clone(), |all, p| {
+            format!("{all}\n{} {}", p.name, p.url)
+        });
+        match self.page(false) {
+            Some(Page::Port(p)) if self.ports.len() > 1 => format!("{urls}\npage {}", p.name),
+            _ => urls,
+        }
+    }
+
     /// What it is and what it runs with: every field but those named as left out below.
     pub fn fingerprint(&self) -> String {
         let Instance {
@@ -59,6 +74,7 @@ impl Instance {
             listen,
             port,
             protocol,
+            ports,
             domains,
             cert,
             key,
@@ -88,7 +104,7 @@ impl Instance {
             .iter()
             .map(|d| format!("{}:{}", d.name, d.condition.as_str()))
             .collect();
-        deps.sort();
+        deps.order();
         let spec = match spec {
             // The shape pass: the module block's body as its print (an edit inside the block is a change).
             Spec::None => body_print.clone(),
@@ -98,9 +114,19 @@ impl Instance {
             decoded => format!("{decoded:?}"),
         };
         let head = (self.kind().as_str(), ty, name, version, enabled);
-        let reached = (listen, port, protocol, domains, cert, key);
+        let mut ports: Vec<ContainerPort> = ports.iter().map(without_url).collect();
+        ports.order_by_key(|p| p.inside);
+        let reached = (listen, port, protocol, ports, domains, cert, key);
         let around = (deps, after, refs, sleep, no_routes);
         print_of(format!("{head:?}\n{reached:?}\n{around:?}\n{spec}"))
+    }
+}
+
+/// Its `url` is with the block's in [`BlockPrint::url`].
+fn without_url(p: &ContainerPort) -> ContainerPort {
+    ContainerPort {
+        url: String::new(),
+        ..p.clone()
     }
 }
 
@@ -124,9 +150,9 @@ impl Config {
                         kind: d.kind(),
                         ty: d.ty.clone(),
                         fingerprint: d.fingerprint(),
-                        url: match d.url.as_str() {
+                        url: match d.urls().as_str() {
                             "" => String::new(),
-                            url => print_of(url),
+                            urls => print_of(urls),
                         },
                     },
                 )

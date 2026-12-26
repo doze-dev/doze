@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 # What is said, and how it reads: every word a command prints comes from here.
 doze-containers-view = { path = "../doze-containers-view" }
 doze-display = { path = "../doze-display" }

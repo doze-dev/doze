@@ -7,7 +7,7 @@
 //! it wrote ([`Said`]), so a page acts on who holds the port without reading the words back.
 
 use crate::front::Front;
-use doze_control::{Client, HeldByView, Snapshot};
+use doze_control::{Client, HeldByView, InstanceView, PortView, Snapshot};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Command;
@@ -154,11 +154,11 @@ pub(crate) fn holder(
             .instances
             .iter()
             .find(|v| v.pid > 0 && v.pid == i64::from(*pid));
-        let by_port = || {
-            snap.instances
-                .iter()
-                .find(|v| v.localhost == local || port_of(&v.endpoint) == Some(port))
+        let has = |v: &InstanceView| {
+            let beside = |p: &PortView| p.localhost == local || port_of(&p.address) == Some(port);
+            v.localhost == local || port_of(&v.endpoint) == Some(port) || v.ports.iter().any(beside)
         };
+        let by_port = || snap.instances.iter().find(|v| has(v));
         if let Some(v) = by_pid {
             return Some(at(&snap.stack, &v.name));
         }

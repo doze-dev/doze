@@ -173,7 +173,7 @@ impl Listing {
 }
 
 /// How long ago, as the task list says it (Go `since`): 42s, 5m, 3h, 2d.
-fn since(t: Option<SystemTime>, now: SystemTime) -> String {
+pub(crate) fn since(t: Option<SystemTime>, now: SystemTime) -> String {
     let d = t
         .and_then(|t| now.duration_since(t).ok())
         .unwrap_or_default();

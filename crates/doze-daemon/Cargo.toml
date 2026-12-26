@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 doze-order = { path = "../doze-order" }
+doze-backup = { path = "../doze-backup" }
 doze-config = { path = "../doze-config" }
 # A stack's `container` blocks: the engine is spoken to over its control protocol, never linked (already in the
 # `doze` binary through `doze containers`).

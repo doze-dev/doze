@@ -6,6 +6,7 @@ use crate::invocation::Invocation;
 use crate::problem::{Problem, codes};
 use crate::text::{Line, Mark};
 use doze_containers_proto::control::{DiskReclaimView, DiskView, ImageGone};
+use doze_order::Order;
 
 /// The word typed before volumes are removed.
 pub const VOLUMES_WORD: &str = "volumes";
@@ -125,7 +126,7 @@ pub(crate) fn volumes_said(r: &DiskReclaimView) -> String {
 /// are another image's too, and stay with it.
 fn image_rows(r: &DiskReclaimView) -> Vec<Line> {
     let mut images: Vec<&ImageGone> = r.images.iter().collect();
-    images.sort_by_key(|i| std::cmp::Reverse(i.bytes));
+    images.order_by_key(|i| std::cmp::Reverse(i.bytes));
     let names: Vec<String> = images.iter().map(|i| image_name(i)).collect();
     let width = names.iter().map(|n| n.chars().count()).max().unwrap_or(0) + 3;
     let more = images.len().saturating_sub(SHOWN);

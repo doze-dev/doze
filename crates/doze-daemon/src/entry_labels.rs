@@ -91,6 +91,7 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
         Some(page) => crate::address::open_page(page, grant),
         None => crate::address::open_of(i.kind(), &l, main),
     };
+    crate::ports_beside::say(&mut l, i, grant);
     l
 }
 
@@ -104,22 +105,24 @@ fn names_of(c: &doze_config::model::Command) -> Vec<String> {
 pub(crate) fn label_of(share: &crate::share::Share, i: &Instance, cat: &Catalog) -> Labels {
     Labels {
         name_held: share.name_held().to_owned(),
-        ..shared_label(i, cat, share.address())
+        ..shared_label(i, cat, share.address(), share.ports())
     }
 }
 
 /// What the config says about `i`, a container another daemon runs, for this stack that was told `address` for it: as it
-/// would be of one that this stack runs and doze listens for there.
-fn shared_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
+/// would be of one that this stack runs and doze listens for there. `ports` is where its other ports are, by name.
+fn shared_label(
+    i: &Instance,
+    cat: &Catalog,
+    address: &str,
+    ports: &BTreeMap<String, String>,
+) -> Labels {
     let host = doze_config::split_host_port(address).map_or_else(String::new, |(host, _)| host);
     let named = !host.is_empty() && host.parse::<std::net::IpAddr>().is_err();
     let own = i.shared().and_then(|s| s.settings.instance(&i.name).ok());
-    let http = own.is_some_and(|own| {
-        serves_http(&Instance {
-            url: i.url.clone(),
-            ..own
-        })
-    });
+    // Its plain name leads where the daemon that runs it says, which knows no project's `url`.
+    let page = own.as_ref().and_then(crate::ports_beside::page_of);
+    let http = page.is_none() && own.is_some() && serves_http(&crate::ports_beside::whole(i));
     let mut grant = Grant {
         host: if named { host.clone() } else { String::new() },
         listeners: BTreeMap::new(),
@@ -142,11 +145,22 @@ fn shared_label(i: &Instance, cat: &Catalog, address: &str) -> Labels {
         };
         let name = doze_module_proto::network::MAIN;
         grant.listeners.insert(name.to_owned(), main);
+        for (port, address) in ports {
+            let any = doze_module_proto::msg::instance::Address::Tcp(address.clone());
+            let mut its = crate::catalog::granted(address.clone(), any);
+            if named && page.as_ref().is_some_and(|(p, _)| p.name == *port) {
+                its.hosts = vec![grant.host.clone()];
+            }
+            grant.listeners.insert(port.clone(), its);
+        }
     }
     let mut l = label(i, cat, Some(&grant));
     l.endpoint = address.to_owned();
     if !named {
         l.localhost = address.to_owned();
+        for p in &mut l.ports {
+            p.localhost.clone_from(&p.address);
+        }
     }
     l
 }
@@ -242,7 +256,8 @@ fn public_addr(g: &doze_module_proto::msg::instance::Granted) -> Option<String> 
 
 /// Where doze listens for `i`, if it sits in front of it: every module that is not supervised, and every app or
 /// service with a port it does not bind itself. Its listeners are what its module declares (`network`); an app's is
-/// one HTTP listener, routed through the front door by its name (Go's ingress: `http://api.shop.doze`, no port).
+/// one HTTP listener, routed through the front door by its name (Go's ingress: `http://api.shop.doze`, no port), and a
+/// container has one more for each of its `port` blocks.
 pub(crate) fn fronted_one(
     i: &Instance,
     cat: &Catalog,
@@ -271,12 +286,17 @@ pub(crate) fn fronted_one(
             port: 0,
             http,
             // A database is reached at `name.stack.doze:port`, never through the front door as http.
-            routes: if http { vec!["@".into()] } else { Vec::new() },
+            routes: match crate::ports_beside::page(i) {
+                Some(doze_config::container_ports::Page::Main) => vec!["@".into()],
+                _ => Vec::new(),
+            },
             tcp: !http,
             transport: i.protocol,
             ..Default::default()
         };
-        (vec![main], 0, any)
+        let mut all = vec![main];
+        all.extend(crate::ports_beside::listeners(i));
+        (all, 0, any)
     } else {
         let m = cat.manifest_for(&i.ty, &i.version)?;
         let mi = crate::planners::as_module_sees_it(cat, i)?;
@@ -297,9 +317,10 @@ pub(crate) fn fronted_one(
                 port: c.port,
                 tls: c.tls,
             }),
+            written: app,
         },
         app,
-        localhost: doze_config::ports::holds_own_port(i).then_some(i.port),
+        localhost: crate::ports_beside::fixed(i),
         domains: i.domains.clone(),
         cert: i.cert.clone(),
         key: i.key.clone(),

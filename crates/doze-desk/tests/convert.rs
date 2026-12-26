@@ -87,6 +87,7 @@ fn wire_instance() -> wire::InstanceView {
         env_var: "API_URL".into(),
         // The Rust daemon's additive fields (the desk does not show them yet).
         given_names: Vec::new(),
+        ports: Vec::new(),
         env: Default::default(),
         client: String::new(),
         connect: None,
@@ -94,6 +95,7 @@ fn wire_instance() -> wire::InstanceView {
         used_by: Vec::new(),
         data: String::new(),
         unserved: false,
+        kept_asleep_by: "doze backup, pid 7".into(),
         waits_for: Vec::new(),
         last_error: "panic: boom".into(),
         tainted: true,
@@ -197,6 +199,7 @@ fn an_instance_carries_every_field_the_words_read() {
         restart_max: 5,
         next_restart: Some(t(4)),
         shared: Some("postgres-18".into()),
+        kept_asleep_by: "doze backup, pid 7".into(),
         waits_for: Vec::new(),
         unserved: false,
         absent: false,

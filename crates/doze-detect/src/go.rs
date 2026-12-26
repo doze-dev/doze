@@ -3,6 +3,7 @@
 
 use crate::files::{read_dir_sorted, slug};
 use crate::{App, Scan};
+use doze_order::Order;
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -52,7 +53,7 @@ pub(crate) fn captures(re: &LazyLock<Option<Regex>>, text: &str) -> Vec<String> 
                 .collect()
         })
         .unwrap_or_default();
-    out.sort();
+    out.order();
     out.dedup();
     out
 }

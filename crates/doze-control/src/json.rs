@@ -142,6 +142,11 @@ pub(crate) fn is_zero_i64(n: &i64) -> bool {
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
+pub(crate) fn is_zero_u16(n: &u16) -> bool {
+    *n == 0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
 pub(crate) fn is_zero_u64(n: &u64) -> bool {
     *n == 0
 }

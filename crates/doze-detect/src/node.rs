@@ -4,6 +4,7 @@
 use crate::files::{exists, read_dir_sorted, slug};
 use crate::go::{GETENV, captures, re};
 use crate::{App, Scan};
+use doze_order::Order;
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -69,7 +70,7 @@ fn variables(text: &str) -> Vec<String> {
         });
         out.extend(names.filter(|n| n.starts_with(|c: char| c.is_ascii_uppercase())));
     }
-    out.sort();
+    out.order();
     out.dedup();
     out
 }

@@ -5,6 +5,7 @@
 //! Better than Go: when the system cannot say what listens (no `ps`, `lsof` or `ss`, as on Windows), there is no hint;
 //! Go then said the app "listens on no port", which was a guess.
 
+use doze_order::Distinct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 use tokio::process::Command;
@@ -182,11 +183,7 @@ fn port_of(addr: &str) -> u16 {
 
 fn uniq(ports: impl Iterator<Item = u16>) -> Vec<u16> {
     // Sorted, as Go's `uniq` sorts: the hint names them in port order.
-    ports
-        .filter(|p| *p > 0)
-        .collect::<BTreeSet<u16>>()
-        .into_iter()
-        .collect()
+    ports.filter(|p| *p > 0).distinct().into_iter().collect()
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ use super::kept::{is_free, unnamed};
 use super::request::{Want, volume_of};
 use doze_config::Unseen;
 use doze_containers_proto::control::{ContainerView, VolumeView};
+use doze_order::Order;
 use doze_runspec::Mount;
 use std::path::Path;
 use std::time::Duration;
@@ -37,7 +38,7 @@ pub(super) fn of(old: &ContainerView, all: &[VolumeView], want: &Want) -> Vec<Un
         .iter()
         .filter_map(|m| one(m, all, want))
         .collect();
-    out.sort();
+    out.order();
     out
 }
 

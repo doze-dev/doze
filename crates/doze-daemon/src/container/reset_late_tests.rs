@@ -115,6 +115,7 @@ async fn a_late_container_is_reset_and_no_longer_late() {
             why: "port 5432 does not listen".into(),
             setting_up: true,
         }),
+        ..Heard::default()
     });
     let why = e.wake("db", Cause::Command).await.unwrap_err().to_string();
     assert!(why.contains("does not listen"), "{why}");

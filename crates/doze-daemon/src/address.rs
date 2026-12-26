@@ -139,6 +139,8 @@ pub struct Declared {
     pub url: String,
     /// `url` as it is shown, when it holds a secret ([`doze_control::InstanceView::url_shown`]).
     pub url_shown: String,
+    /// A container's ports beside its main one ([`doze_control::InstanceView::ports`]).
+    pub ports: Vec<doze_control::PortView>,
 }
 
 /// [`Declared`] for `i` of `cfg`, the names registry as `names` read it.
@@ -171,6 +173,8 @@ pub fn declared(
         String::new()
     };
     let page = doze_config::console::of(i).filter(|_| i.enabled);
+    let ports = ports_declared(cfg, i, &domain);
+    let beside = crate::ports_beside::declared_page(i, &ports, !domain.is_empty());
     let open = if i.kind() == doze_config::Kind::Task {
         Open::Nothing
     } else if let Some(page) = page {
@@ -180,6 +184,8 @@ pub fn declared(
         } else {
             Open::At(page.url)
         }
+    } else if let Some(open) = beside {
+        open
     } else if let Some(first) = i.domains.first().filter(|_| on) {
         Open::At(format!(
             "https://{}",
@@ -206,6 +212,7 @@ pub fn declared(
         _ => String::new(),
     };
     Declared {
+        ports,
         endpoint: if by_name { domain.clone() } else { addr },
         domain,
         address,
@@ -213,6 +220,25 @@ pub fn declared(
         url,
         url_shown,
     }
+}
+
+/// Where the `port` blocks of `i` will be reached: at its `domain`, or on 127.0.0.1. Those of a shared container with
+/// names off are not known until its daemon says them.
+fn ports_declared(
+    cfg: &doze_config::Config,
+    i: &doze_config::Instance,
+    domain: &str,
+) -> Vec<doze_control::PortView> {
+    let shared = i.shared().and_then(|_| cfg.declared_container(&i.name));
+    let at = |p: &doze_config::model::ContainerPort| match shared {
+        Some(_) if domain.is_empty() => String::new(),
+        Some(c) => c.port_addresses.get(&p.name).cloned().unwrap_or_default(),
+        None if domain.is_empty() => format!("{}:{}", doze_bind::LOOPBACK, p.port),
+        None => format!("{domain}:{}", p.port),
+    };
+    let each = i.ports.iter();
+    each.map(|p| crate::ports_beside::view(i, p, at(p)))
+        .collect()
 }
 
 /// The `url` a view says for an instance whose own URL the labels hold as `url`: an app's is what Open opens (the
@@ -233,7 +259,8 @@ pub(crate) fn url(own: bool, open: &Open, url: String, open_url: &str) -> String
 /// image, never a UDP port), and only while it is enabled and keeps its routes.
 #[must_use]
 pub fn fronted_by_name(i: &doze_config::Instance) -> bool {
-    crate::entry::serves_http(i) && i.enabled && !i.no_routes
+    let page = crate::ports_beside::page(i);
+    page == Some(doze_config::container_ports::Page::Main) && i.enabled && !i.no_routes
 }
 
 #[cfg(test)]

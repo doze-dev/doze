@@ -1,4 +1,4 @@
-use doze_order::Keyed;
+use doze_order::{Distinct, Keyed};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
@@ -106,7 +106,7 @@ fn parse_address(text: &str) -> Result<IpAddr, Error> {
 /// The addresses of a subnet that no container may have: its first, its last if it is IPv4, its gateway and its
 /// auxiliary addresses.
 fn reserved(subnet: &Subnet) -> BTreeSet<IpAddr> {
-    let mut taken: BTreeSet<IpAddr> = subnet.aux_addresses.values().copied().collect();
+    let mut taken: BTreeSet<IpAddr> = subnet.aux_addresses.values().copied().distinct();
     taken.insert(subnet.gateway);
     taken.extend(edges(&subnet.subnet));
     taken
@@ -232,7 +232,7 @@ fn furnish(subnet: Cidr, request: &Parsed) -> Subnet {
     let taken: BTreeSet<IpAddr> = edges(&subnet)
         .into_iter()
         .chain(aux_addresses.values().copied())
-        .collect();
+        .distinct();
     let fallback =
         lowest_free(&ip_range.unwrap_or(subnet), &taken).unwrap_or_else(|| subnet.first());
     Subnet {

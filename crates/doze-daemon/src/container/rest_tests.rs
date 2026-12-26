@@ -74,7 +74,7 @@ fn a_use_ends_with_a_command_run_in_it() {
     );
     *p.ready.lock().unwrap() = Some(engine::Prepared {
         id: "5ea7".into(),
-        private_port: Some(1),
+        private: crate::container::request::Private::at(1),
     });
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let mut ended = p.uses_ended.subscribe();

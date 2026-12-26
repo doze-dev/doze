@@ -22,7 +22,7 @@ fn machine(root: &Path) -> Machine {
             leaves_older: false,
         },
         zone_off: false,
-        homes: Vec::new(),
+        homes: Ok(Vec::new()),
     }
 }
 

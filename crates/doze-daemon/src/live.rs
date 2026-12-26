@@ -15,6 +15,7 @@ use doze_control::{Response, fault};
 use doze_engine::Cause;
 use doze_engine::modules::ModuleInstance;
 use doze_engine::stack::{Planner, Service};
+use doze_order::{Distinct, Order};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -155,7 +156,7 @@ fn prepare(
         extra_env: BTreeMap::new(),
         fetch: cat.service_downloads(),
     };
-    let names: BTreeSet<&str> = declared.iter().map(String::as_str).collect();
+    let names: BTreeSet<&str> = declared.iter().map(String::as_str).distinct();
     let service = doze_config::stack::service(&inst, &wiring, &names);
     Ok(Prepared {
         labels: entry::label(&inst, cat, grant.as_ref()),
@@ -190,7 +191,7 @@ pub(crate) fn opened_labels(
     {
         (l.web_url, l.console_front) = (url, front);
     }
-    (l.name_only, l.localhost) = (live.front.name_only(name), live.front.localhost(name));
+    crate::ports_beside::opened(l, &live.front, name);
     l.name_held = live.front.zone().held(name).unwrap_or_default();
 }
 
@@ -234,8 +235,8 @@ pub(crate) struct RunAs {
     pub planner: Arc<dyn Planner>,
     /// Off from its first moment: nothing wakes it.
     pub off: bool,
-    /// Its port on 127.0.0.1 beside its name, when it has one.
-    pub localhost: Option<u16>,
+    /// Its ports on 127.0.0.1 beside its name, by listener: those it has.
+    pub localhost: BTreeMap<String, u16>,
 }
 
 /// Adds `inst`, which `run_as` plans, to the running stack.
@@ -299,19 +300,19 @@ async fn put(d: &Daemon, live: &Live, inst: Instance, run_as: Option<RunAs>) -> 
     // The engine's instances and the config's disabled ones (a name doze.hcl uses is taken either way).
     let mut declared: Vec<String> = stack.services.iter().map(|s| s.name.clone()).collect();
     declared.extend(d.labels().into_keys());
-    declared.sort();
+    declared.order();
     declared.dedup();
     let run_dir = stack.run_dir();
     let off = run_as.as_ref().is_some_and(|r| r.off);
-    let localhost = run_as.as_ref().and_then(|r| r.localhost);
+    let localhost = run_as.as_ref().map(|r| r.localhost.clone());
     let owned = d.clone();
     let p = d
         .heavy(move || {
             let live = owned.inner.live.as_ref().ok_or_else(String::new)?;
             let mut p = prepare(live, inst, run_as.map(|r| r.planner), &declared, &run_dir)?;
             crate::own_url::from_inside(&mut p.labels, &p.inst, &owned.engine().stack().name);
-            if let Some(f) = p.fronted.as_mut().filter(|_| localhost.is_some()) {
-                f.localhost = localhost;
+            if let Some(f) = p.fronted.as_mut() {
+                f.localhost.extend(localhost.unwrap_or_default());
             }
             Ok::<_, String>(p)
         })

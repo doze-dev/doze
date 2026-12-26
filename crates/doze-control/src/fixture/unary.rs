@@ -58,7 +58,9 @@ pub(crate) fn answer(state: &State, req: &Request) -> Response {
             ..Response::default()
         },
         // Unscripted: as a daemon from before the op.
-        Op::ResetPlan => unknown(req),
+        Op::ResetPlan | Op::Data | Op::Hold | Op::Holding | Op::Release | Op::Restored => {
+            unknown(req)
+        }
         _ => {
             pause(state);
             let fail = lock(&state.script).failure(&req.op, &req.db).cloned();
@@ -98,6 +100,8 @@ fn canned(state: &State, req: &Request, op: Op) -> Option<Response> {
             | Op::Remove
             | Op::ShareJoin
             | Op::ShareReady
+            | Op::Data
+            | Op::Holding
     ) {
         return None;
     }

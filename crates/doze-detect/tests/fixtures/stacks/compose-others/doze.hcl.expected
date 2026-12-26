@@ -1,22 +1,28 @@
 stack = "compose-others"
 
 # compose.yaml has a axllent/mailpit service
-# port 8025 is not reached from outside: a container has one port here, and it is 1025
 container "mail" {
   image = "axllent/mailpit:v1.20"
   port  = 1025
   ready = tcp()
   url   = "smtp://$HOST:$PORT"
+
+  port "web" {
+    port = 8025
+  }
 }
 
 # compose.yaml has a rabbitmq service
 # RABBITMQ_NODENAME is added: the image keeps its data under that name, which is otherwise a new one each time the container is made
-# port 15672 is not reached from outside: a container has one port here, and it is 5672
 container "mq" {
   image = "rabbitmq:3-management"
   port  = 5672
   ready = tcp()
   url   = "amqp://$HOST:$PORT"
+
+  port "web" {
+    port = 15672
+  }
 
   env = {
     RABBITMQ_NODENAME = "rabbit@localhost"
@@ -28,12 +34,15 @@ container "mq" {
 }
 
 # compose.yaml has a clickhouse/clickhouse-server service
-# port 9000 is not reached from outside: a container has one port here, and it is 8123
 container "click" {
   image = "clickhouse/clickhouse-server"
   port  = 8123
   ready = http("/ping")
   url   = "http://default@$HOST:$PORT"
+
+  port "port-9000" {
+    port = 9000
+  }
 
   volume "data" {
     path = "/var/lib/clickhouse"
@@ -66,13 +75,20 @@ container "mem" {
 
 # compose.yaml has a minio/minio service
 # nobody can pull minio/minio any more, from any registry, so this block is off: name an image you can pull, then remove enabled = false
-# port 9001 is not reached from outside: a container has one port here, and it is 9000
+# on this machine it is 9001, not 9000: another block has it
+# on this machine it is 9002, not 9001: another block has it
 container "s3" {
-  enabled = false
-  image   = "minio/minio:latest"
-  port    = 9000
-  command = ["server", "/data", "--console-address", ":9001"]
-  ready   = tcp()
+  enabled   = false
+  image     = "minio/minio:latest"
+  port      = 9000
+  host_port = 9001
+  command   = ["server", "/data", "--console-address", ":9001"]
+  ready     = tcp()
+
+  port "port-9001" {
+    port      = 9001
+    host_port = 9002
+  }
 
   volume "s3" {
     path = "/data"

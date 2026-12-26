@@ -14,11 +14,14 @@
 //! by a process this one cannot hear from without a kernel watch (`unsafe` here), so the look stays, and the phase is
 //! never the last one heard while it runs.
 
+use super::main_port::Decides;
 use super::truth::{self, Asked, Fix, Heard, Seen};
 use super::{ContainerPlanner, Containers};
 use doze_containers_proto::control::EventKind;
 use doze_engine::State;
 use doze_engine::events::Cause;
+use doze_order::Distinct;
+use doze_os::task::boxed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -87,7 +90,7 @@ impl Added {
                 std::future::pending::<()>().await;
             }
             let all = self.changes.borrow_and_update().clone();
-            let now: BTreeSet<String> = all.iter().map(|p| p.want.container.clone()).collect();
+            let now: BTreeSet<String> = all.iter().map(|p| p.want.container.clone()).distinct();
             let new: Vec<String> = now.difference(&self.looked_at).cloned().collect();
             self.looked_at = now;
             if !new.is_empty() {
@@ -158,7 +161,7 @@ impl Bringing {
         let (e, q) = (engine.clone(), p.clone());
         let task = self
             .tasks
-            .spawn(async move { bring(&e, &q, q.seen()).await });
+            .spawn(boxed(async move { bring(&e, &q, q.seen()).await }));
         self.held.insert(task.id(), (p.clone(), false));
     }
 
@@ -258,17 +261,25 @@ async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
         }
         let there = super::engine::found(&p.socket, &p.want)?;
         let its = there.filter(|v| p.want.container_elses(&v.request.labels).is_none());
-        Ok(Heard::of_view(its.as_ref()))
+        let heard = Heard::of_view(its.as_ref());
+        let decides = Decides::of(&p.want);
+        let mut heard = decides.heard(heard, its.as_ref());
+        if let Some(v) = its.filter(|_| heard.seen == Seen::Awake) {
+            heard.main_shut = decides.shut(&v);
+            heard.shut = super::unopened_run::shut(&v, &p.want.beside);
+        }
+        Ok(heard)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 /// Looks at one container afresh (an event only says when), and has the stack say what it is.
-async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
+pub(super) async fn hear(engine: &doze_engine::Engine, p: &ContainerPlanner) {
     if p.heard(look(p).await.unwrap_or_default()) {
         engine.nudge();
     }
+    super::unopened_run::begin(engine, p, super::unopened_run::GIVEN);
 }
 
 /// Before the stack decides anything about `block` (a verb, a connection at its front): its instance brought to

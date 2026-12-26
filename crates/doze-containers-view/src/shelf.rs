@@ -53,7 +53,7 @@ fn users(i: &ImageView, containers: &[Container]) -> Vec<String> {
             None => id.chars().take(12).collect(),
         })
         .collect();
-    out.sort();
+    out.order();
     out
 }
 

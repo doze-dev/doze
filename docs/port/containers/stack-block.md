@@ -30,6 +30,7 @@ app "catalog" {
 |---|---|---|
 | `image` | string, required | pulled on `doze up` if missing |
 | `port` | number | the container's own port (the one the image listens on); doze fronts it on the host at the same number; none: nothing fronted |
+| `port "web" { … }` | block | a port beside that one, with a name ([addresses.md](../../containers/addresses.md), "A container with more ports than one"); it takes `port`, `host_port`, `protocol` and `url` |
 | `host_port` | number | where doze fronts it on the host instead (names off, or a number that is taken or below 1024); needs `port` |
 | `sleep` | `"never"` / duration | as every block (`model::Sleep`); the stack daemon owns it (§3) |
 | `url` | string | how a client reaches it, as a template: `"postgres://shop:shop@$HOST:$PORT/shop"` (below); needs `port` |
@@ -480,10 +481,12 @@ database first; "sleep catalog's needs" puts to sleep a container only a sleepin
   wrong name: a small doze-containers PR beside PR 3 gives no `containers.doze` name to a container labelled
   `dev.doze.stack` (until then harmless).
 
-A second fronted port (MinIO's 9000 and 9001) is the likely next addition, not built: a nested
-`listener "console" { port = 9001 }` beside `port`, which becomes a doze-bind extra listener with its route name
-(`console.search.market.doze`), the shape a module's extra listeners already have. The model keeps `port` as the
-main one, so the addition is a list beside it, not a change to it.
+A port beside `port` is a block with a name, `port "web" { port = 9001 }`: a listener of its own under that name, at the
+container's one address ([addresses.md](../../containers/addresses.md), "A container with more ports than one"). The model keeps `port` as the main one
+(`doze-config/src/container_ports.rs`), and that one decides when the container is ready (`doze-daemon/src/container/main_port.rs`):
+the engine is asked as for any container, and its answer says which ports listen. One beside it that nothing opens is a remark
+(`container/unopened.rs`): the daemon alone keeps it, sends it as `ports[].unopened` in the snapshot, and takes it back when
+the engine says that the port listens. The order of the blocks makes nothing again.
 
 ## 5. What people see
 
@@ -503,7 +506,7 @@ needs a doze that reads it: older doze refuses it with that message.
 
 ## 7. Left out on purpose
 
-Builds (`build = "./Dockerfile"`), several fronted ports (`ports`), healthchecks from the image, resource limits,
+Builds (`build = "./Dockerfile"`), healthchecks from the image, resource limits,
 networks and aliases, editing from the app (H1), freezing in place of stopping on sleep (a
 follow-up: it needs an engine operation to freeze and thaw a container the stack owns; wakes would then be the
 engine's thaw, not a container start), Linux names, and adding a container to `market` or `shop` (a separate
@@ -519,7 +522,7 @@ app know no image.
 | In a Compose service | In the block |
 |---|---|
 | `image`, `environment`, `command`, `entrypoint`, `user`, `working_dir`, `platform` | the attribute of the same meaning |
-| `ports` | `port`, and `host_port` where it differs. Of a well-known image it is the port its program listens on (the table's, or the one the command gives it), whatever is published; of another, the first. The others are said |
+| `ports` | `port`, and `host_port` where it differs. Of a well-known image it is the port its program listens on (the table's, or the one the command gives it), whatever is published; of another, the first. Each other one is a `port` block: `web` where the table knows it as the page, else `port-9000` |
 | a named or unnamed volume | `volume`, new and empty: said once for the file, as Compose's own is neither touched nor copied. `driver`, `driver_opts`, `name` and `subpath` are said. A well-known image with nothing at its data path gets one |
 | a volume whose `driver_opts` bind a folder | `mount` of that folder |
 | a bind mount | `mount`, its source as written: `$PWD` is `.`, `$HOME` is `env("HOME")`, and a variable nothing in the project sets is said, with a default that names it (`./X-is-not-set`): no empty volume takes the folder's place, and nothing is mounted until it is set (§2) |

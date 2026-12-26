@@ -304,3 +304,43 @@ fn one(c: Case) {
     }
     fake::take();
 }
+
+/// With the list of homes unread nobody can say that a certificate is left over: it is said, and nothing is removed.
+#[test]
+fn nothing_is_forgotten_while_the_list_of_homes_cannot_be_read() {
+    let c = Case {
+        files: Files::Readable,
+        in_keychain: true,
+        trust: Trust::Admin,
+        other: Other::Orphan,
+    };
+    let (sb, mut host, _) = setup::prepare(&["project pinned".to_owned()]);
+    host.env.remove("DOZE_ZONE");
+    let person = sb.root.join("person");
+    host.person_home = Some(person.join(".doze"));
+    let mut store = Store::default();
+    let f = other_root(c, &sb, &person, &mut store).unwrap();
+    this_root(c, &sb.home(), &mut store);
+    fake::install(store);
+    assert_eq!(doctor(&sb, &host).1, 1);
+    let list = person.join(".doze/homes");
+    std::fs::create_dir_all(&list).unwrap();
+    let (_, orphans, report) = doctor(&sb, &host);
+    let path = list.display().to_string();
+    assert!(orphans == 0 && report.contains(&path), "{report}");
+    let ran = doze(&sb, &host, &["trust", "--forget", &f]);
+    assert!(
+        ran.stderr.contains(&path) && ran.stderr.contains("nothing was removed"),
+        "{}",
+        ran.stderr
+    );
+    let ran = doze(&sb, &host, &["dns-setup"]);
+    assert!(
+        ran.stdout.contains("– skipped: earlier doze certificates") && ran.stdout.contains(&path),
+        "{}\n{}",
+        ran.stdout,
+        ran.stderr
+    );
+    assert!(fake::with(|s| s.trusted(&f)).unwrap());
+    fake::take();
+}

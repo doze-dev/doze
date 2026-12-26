@@ -358,6 +358,21 @@ fn not_known(name: &str, word: &str, cut: &Error) -> Diagnostic {
     .fix("doze containers -a")
 }
 
+/// What the data of `names` is and where. It starts the daemon when none runs, as for a reset.
+pub(crate) fn data(
+    home: &Path,
+    exe: Option<PathBuf>,
+    names: &[String],
+) -> Result<Vec<doze_control::DataView>, Diagnostic> {
+    let exe = exe.ok_or_else(no_program)?;
+    let request = doze_control::Request::data(names);
+    ask_daemon(home, exe, crate::ctx::VERSION, true, |conn| {
+        conn.call(request.clone())
+    })
+    .map(|r| r.data)
+    .map_err(|e| crate::cmd::backup::refused(&e))
+}
+
 /// What a reset of one would delete and leave. It starts the daemon when none runs: only that one can look.
 pub(crate) fn reset_plan(
     home: &Path,

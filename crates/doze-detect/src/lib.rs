@@ -26,7 +26,7 @@ mod render;
 mod yaml;
 
 pub use compose::compose_blocks;
-pub use container::Container;
+pub use container::{Container, SidePort};
 pub use files::{make_targets, slug};
 pub use free::{free_name, free_port};
 pub use go::requires;

@@ -2,6 +2,7 @@
 
 use super::host::{Host, No, joined, would_join};
 use super::judge::{Agreed, Wanted};
+use super::reached::At;
 use super::shares::Connected;
 use super::{Shares, login, project, reached, words};
 use crate::Daemon;
@@ -138,21 +139,21 @@ async fn asked(
         let unseen = would_join(d, host, shares, &wanted)
             .await
             .map_err(|no| refused(no, &wanted))?;
-        let (address, new_port) = reached::would_be(d, shares, ask, &wanted.project).await?;
+        let (at, new_port) = reached::would_be(d, shares, ask, &wanted.project).await?;
         return Ok(ShareView {
             new_port,
             unseen,
-            ..told(shares, ask, address)
+            ..told(shares, ask, at)
         });
     }
     joined(d, host, shares, &wanted)
         .await
         .map_err(|no| refused(no, &wanted))?;
-    let address = reached::by(d, host, shares, ask, &wanted.project).await?;
+    let at = reached::by(d, host, shares, ask, &wanted.project).await?;
     if op == Op::ShareReady {
-        return awake(d, shares, ask, &wanted.project, address).await;
+        return awake(d, shares, ask, &wanted.project, at).await;
     }
-    Ok(told(shares, ask, address))
+    Ok(told(shares, ask, at))
 }
 
 fn named(name: &str) -> Result<(), Refused> {
@@ -207,10 +208,11 @@ pub(super) fn refused(no: No, w: &Wanted) -> Refused {
 }
 
 /// Where the container is, and which data it has.
-fn told(shares: &Shares, ask: &ShareAsk, address: String) -> ShareView {
+fn told(shares: &Shares, ask: &ShareAsk, at: At) -> ShareView {
     ShareView {
-        second: super::reached::is_name(&address),
-        address,
+        second: reached::is_name(&at.address),
+        address: at.address,
+        ports: at.ports,
         data: shares.data(&ask.name),
         ..ShareView::default()
     }
@@ -224,8 +226,12 @@ async fn not_off(d: &Daemon, name: &str) -> Result<(), Refused> {
     {
         drop(host.turn(name).await);
     }
+    while off() && crate::hold::over(d, name).await {}
     if !off() {
         return Ok(());
+    }
+    if let Some(why) = crate::hold::kept(d, name) {
+        return Err(Refused::new(words::not_ready(name, &why), ""));
     }
     // One that a reset left half done is no person's off, and is not turned on.
     Err(match crate::admin::half_reset(d, name) {
@@ -240,7 +246,7 @@ async fn awake(
     shares: &Shares,
     ask: &ShareAsk,
     project: &ShareProject,
-    address: String,
+    at: At,
 ) -> Result<ShareView, Refused> {
     let name = &ask.name;
     not_off(d, name).await?;
@@ -269,7 +275,7 @@ async fn awake(
             gates.opened(name).await;
             // Told while it is open, and not of data that is new again since.
             let turn = gates.turn(name);
-            let told = told(shares, ask, address.clone());
+            let told = told(shares, ask, at.clone());
             if gates.is_open(name) && gates.turn(name) == turn {
                 return told;
             }

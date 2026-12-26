@@ -308,7 +308,7 @@ fn one_set_aside_is_mounted_again_with_the_old_settings() {
     drop(fake);
     let now = here(&third, vec![mount(&data(), DATA)]);
     let fake = s.engine(&[now, volumes(&all), remove]);
-    let stay = super::engine::remove(fake.socket(), &without.0, without.1.folder()).unwrap();
+    let (_, stay) = super::engine::remove(fake.socket(), &without.0, without.1.folder()).unwrap();
     assert_eq!(stay, [data()]);
     assert_eq!(names(without.1.folder()).unwrap(), [data()]);
 }

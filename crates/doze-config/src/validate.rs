@@ -46,6 +46,10 @@ pub fn ports(cfg: &Config, modules: &dyn Modules) -> Result<()> {
         // as it starts.
         if cfg.defaults.unnamed.is_none() {
             uses.extend(extra_listeners(d, modules));
+            uses.extend(d.ports.iter().filter(|_| d.container().is_some()).map(|p| {
+                let at = join_host_port("127.0.0.1", &p.port.to_string());
+                (at, format!("{} of {}", p.title(), go_quote(&d.name)))
+            }));
         }
         for (a, what) in uses {
             if let Some(other) = addrs.get(&a) {

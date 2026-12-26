@@ -7,7 +7,7 @@ use crate::load::{Declared, Loader, Pending, Probes};
 use crate::model::{Condition, Config, Dependency, Kind, Spec};
 use crate::refs::referenced;
 use doze_hcl::Value;
-use doze_order::Keyed;
+use doze_order::{Distinct, Keyed};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl<'a> Loader<'a, '_> {
@@ -194,7 +194,7 @@ impl<'a> Loader<'a, '_> {
             .filter_map(|q| cfg.instances.get(q.idx))
             .filter(|o| !o.enabled)
             .map(|o| o.name.as_str())
-            .collect();
+            .distinct();
         for p in pending {
             let Some(inst) = cfg.instances.get(p.idx).filter(|i| i.enabled) else {
                 continue;

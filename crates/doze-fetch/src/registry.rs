@@ -3,6 +3,7 @@
 //! into doze, so a second host is a mirror and never a risk.
 
 use crate::http;
+use doze_order::Order;
 pub mod index;
 pub mod latest;
 pub mod meta;
@@ -226,7 +227,7 @@ impl Cache {
     /// guessed against and shells are offered from. A copy that does not read is left out, never guessed from.
     pub fn hints(&self, ns: &str) -> Vec<doze_module_proto::msg::hints::ModuleHints> {
         let mut names = self.modules(ns);
-        names.sort();
+        names.order();
         names
             .into_iter()
             .filter_map(|m| {

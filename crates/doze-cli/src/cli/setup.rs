@@ -137,7 +137,7 @@ pub struct Open {
     /// Open the window at this service
     #[arg(long, value_name = "service")]
     pub show: Option<String>,
-    /// Open this service's web console (the aws console, kafka's) in the browser
+    /// Open this service's web console (the aws console, kafka's, a container's page) in the browser
     #[arg(long, value_name = "name", conflicts_with = "show")]
     pub console: Option<String>,
 }

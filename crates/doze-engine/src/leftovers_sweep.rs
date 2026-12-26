@@ -3,6 +3,7 @@
 //! however many leftovers there are, whoever watches hears from the sweep every few seconds.
 
 use super::{Found, Swept, Verdict, forget_record, records_in};
+use doze_order::Order;
 use doze_os::identity::{self, Presence};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -112,7 +113,7 @@ impl Notes {
             say(line);
         }
         for (instance, (mut pids, last)) in self.unproven {
-            pids.sort_unstable();
+            pids.order();
             pids.dedup();
             let (listed, spaced) = (pids_of(&pids), pids_spaced(&pids));
             let after = match last {

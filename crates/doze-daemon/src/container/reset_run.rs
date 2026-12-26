@@ -94,8 +94,7 @@ impl ContainerPlanner {
         let _held = crate::lock(&self.work);
         let (mut c, found) = self.look(owed, shared).map_err(NotReset::before)?;
         begin(&found).map_err(NotReset::before)?;
-        *crate::lock(&self.ready) = None;
-        crate::lock(&self.volumes).made.clear();
+        self.forget();
         delete(&mut c, &found).map_err(NotReset::midway)?;
         self.heard(super::truth::Seen::Gone);
         crate::lock(&self.agreed).clear();

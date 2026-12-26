@@ -7,7 +7,7 @@ use doze_config::modules::{Attributes, Call, Endpoint, Listener, ModuleInfo, Mod
 use doze_module_proto::msg::hello::Manifest;
 use doze_module_proto::msg::instance::{Address, Granted, Instance};
 use doze_module_proto::network::MAIN;
-use doze_order::Keyed;
+use doze_order::{Keyed, Order};
 use std::collections::BTreeMap;
 
 /// The instance a module is asked about while the config loads: reached at `endpoint`, its backend there too.
@@ -118,7 +118,7 @@ impl Modules for Catalog {
         let mut names = doze_fetch::registry::Cache::new(&self.home)
             .modules(doze_fetch::registry::source::DEFAULT_NAMESPACE);
         names.extend(crate::lock(&self.manifests).keys().cloned());
-        names.sort();
+        names.order();
         names.dedup();
         names
     }

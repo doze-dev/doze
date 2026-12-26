@@ -59,7 +59,7 @@ fn fine(kind: Kind, r: &Repair, m: &Machine, stacks: &[&domains::StackDomains]) 
         Kind::Names => names::set_up(m),
         Kind::Https => https::set_up(m),
         Kind::Domains => stacks.iter().all(|s| domains::set_up(m, Some(s))),
-        Kind::Forget => https::orphans(m).is_empty(),
+        Kind::Forget => https::orphans(m).is_ok_and(|o| o.is_empty()),
         Kind::Link => r.link.as_deref().is_none_or(crate::repair_parts::linked),
     }
 }
@@ -108,7 +108,8 @@ fn cannot(r: &Repair, kind: Kind) -> Option<String> {
     let key = match kind {
         Kind::Names => "the .doze names",
         Kind::Https | Kind::Domains => "the certificate authority",
-        Kind::Forget | Kind::Link => return None,
+        Kind::Forget => return r.unread.as_ref().map(ToString::to_string),
+        Kind::Link => return None,
     };
     r.cannot.iter().find(|c| c.starts_with(key)).cloned()
 }

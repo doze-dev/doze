@@ -13,6 +13,11 @@ pub(crate) fn zombie(pid: u32) -> bool {
     stat(pid).is_some_and(|f| f.first().is_some_and(|s| s == "Z" || s == "X"))
 }
 
+/// Whether `pid` was stopped where it stands (Ctrl-Z) and has not been continued.
+pub(crate) fn stopped(pid: u32) -> bool {
+    stat(pid).is_some_and(|f| f.first().is_some_and(|s| s == "T"))
+}
+
 pub(crate) fn mark(pid: u32) -> Option<String> {
     let ticks = stat(pid)?.get(19)?.clone();
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;

@@ -6,10 +6,11 @@
 //! An `env` holds passwords, so nothing here prints a value: not the `Debug`, not a refusal, not the comparison.
 
 use crate::container::{self, words as w};
-use crate::model::{Container, Instance, Kind, Mount, Spec, Transport, Volume};
+use crate::container_ports::{self, Main};
+use crate::model::{Container, ContainerPort, Instance, Kind, Mount, Spec, Transport, Volume};
 use doze_hcl::value::quote::go_quote;
 use doze_oci::Reference;
-use doze_order::{Keyed, Order};
+use doze_order::{Distinct, Keyed, Order};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -38,6 +39,9 @@ pub struct SharedSettings {
     port: u16,
     #[serde(with = "carried")]
     protocol: Transport,
+    /// Its `port` blocks, by name; what a `url` in one says is one project's, as the block's own is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ports: Vec<ContainerPort>,
     /// Its `env` has the variables of `env_file` too, and `env_file` is empty.
     container: Container,
 }
@@ -54,16 +58,16 @@ impl std::fmt::Debug for SharedSettings {
 }
 
 /// `protocol` as doze.hcl's word.
-mod carried {
+pub(crate) mod carried {
     use crate::model::Transport;
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 
     #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde gives a reference")]
-    pub(super) fn serialize<S: Serializer>(t: &Transport, s: S) -> Result<S::Ok, S::Error> {
+    pub(crate) fn serialize<S: Serializer>(t: &Transport, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(t.word())
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Transport, D::Error> {
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Transport, D::Error> {
         let word = String::deserialize(d)?;
         Transport::from_word(&word)
             .ok_or_else(|| D::Error::custom("protocol is not one doze knows"))
@@ -87,7 +91,11 @@ impl SharedSettings {
         container.unset_mounts.clear();
         container.volumes.order_by(|a, b| a.name.cmp(&b.name));
         container.mounts.order_by(|a, b| a.path.cmp(&b.path));
+        let mut ports = i.ports.clone();
+        ports.iter_mut().for_each(|p| p.url.clear());
+        ports.order_by(|a, b| a.name.cmp(&b.name));
         Some(SharedSettings {
+            ports,
             port: i.port,
             protocol: i.protocol,
             container,
@@ -104,6 +112,12 @@ impl SharedSettings {
     #[must_use]
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Its ports beside [`Self::port`], by name.
+    #[must_use]
+    pub fn ports(&self) -> &[ContainerPort] {
+        &self.ports
     }
 
     /// The folders and files of this machine it mounts.
@@ -172,13 +186,14 @@ impl SharedSettings {
             .filter(|(_, differs)| *differs)
             .map(|(name, _)| name.to_owned())
             .collect();
+        out.extend(unlike(&self.ports, &other.ports, ContainerPort::title));
         out.extend(unlike(volumes, &o.volumes, |v: &Volume| {
             format!("{} {}", w::VOLUME, go_quote(&v.name))
         }));
         out.extend(unlike(mounts, &o.mounts, |m: &Mount| {
             format!("{} at {}", w::MOUNT, m.path)
         }));
-        let names: BTreeSet<&String> = env.keys().chain(o.env.keys()).collect();
+        let names: BTreeSet<&String> = env.keys().chain(o.env.keys()).distinct();
         let changed = names.into_iter().filter(|n| env.get(*n) != o.env.get(*n));
         out.extend(changed.cloned());
         out
@@ -201,6 +216,11 @@ impl SharedSettings {
         if !c.host_port && self.port != c.port {
             return Err("it is reached at another port than its own, and has no host_port".into());
         }
+        let main = Main {
+            inside: c.port,
+            port: self.port,
+        };
+        container_ports::check(main, &self.ports)?;
         if let Some(p) = &c.ready {
             crate::runspec::check_probe(p)?;
             if p.needs_port() && self.port == 0 {
@@ -275,6 +295,7 @@ impl SharedSettings {
             name: name.to_owned(),
             port: self.port,
             protocol: self.protocol,
+            ports: self.ports.clone(),
             sleep: self.container.sleep,
             spec: Spec::Container(Box::new(self.container.clone())),
             enabled: true,
@@ -284,7 +305,7 @@ impl SharedSettings {
 
     /// Every setting with its value, for a print of the block.
     pub(crate) fn whole(&self) -> impl std::fmt::Debug + '_ {
-        (self.port, self.protocol, &self.container)
+        (self.port, self.protocol, &self.ports, &self.container)
     }
 }
 
@@ -294,7 +315,7 @@ fn unlike<T: PartialEq>(mine: &[T], theirs: &[T], of: impl Fn(&T) -> String) -> 
         all.iter().enumerate().map(|(i, t)| (of(t), i)).keyed()
     };
     let (a, b) = (by_name(mine), by_name(theirs));
-    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+    let names: BTreeSet<&String> = a.keys().chain(b.keys()).distinct();
     names
         .into_iter()
         .filter(|n| {

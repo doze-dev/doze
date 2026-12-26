@@ -362,7 +362,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     } = assembled;
     let settling = running::start_containers(&engine, &containers);
     for (name, l) in &mut labels {
-        (l.name_only, l.localhost) = (front.name_only(name), front.localhost(name));
+        crate::ports_beside::opened(l, &front, name);
     }
     catalog.attach(&engine);
     // Loading took a while: one started meanwhile still wins.
@@ -697,9 +697,10 @@ mod tests {
                 }],
                 default_port: 0,
                 page: None,
+                written: false,
             },
             app: true,
-            localhost: None,
+            localhost: Default::default(),
             domains: Vec::new(),
             cert: String::new(),
             key: String::new(),

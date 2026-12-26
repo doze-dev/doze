@@ -1,6 +1,7 @@
 //! A Makefile's preparing targets, `.env`, and the small helpers the readers share.
 
 use crate::{Found, Task};
+use doze_order::Order;
 use std::path::{Path, PathBuf};
 
 /// The Makefile targets that read as preparing something.
@@ -29,7 +30,7 @@ pub(crate) fn read_dir_sorted(dir: &Path) -> Vec<(String, PathBuf)> {
                 .collect()
         })
         .unwrap_or_default();
-    v.sort();
+    v.order();
     v
 }
 

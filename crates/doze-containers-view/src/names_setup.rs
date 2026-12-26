@@ -104,9 +104,12 @@ pub fn offer(missing: Missing, asks: Asks, inv: &Invocation) -> (Vec<Line>, Stri
             "Trust it?",
         ),
         Missing::OldCertificate => (
-            vec![Line::of(
-                "An earlier doze certificate is still trusted here and nothing uses it.",
-            )],
+            vec![
+                Line::of(
+                    "An earlier doze certificate is still trusted here, and no doze home that is known has its key.",
+                ),
+                Line::of("If you use a doze home in a temporary folder, it may be that one's."),
+            ],
             "Remove it?",
         ),
     };
@@ -403,6 +406,18 @@ mod tests {
                 "{there:?}"
             );
         }
+    }
+
+    /// A home in a temporary folder is written down nowhere, so nobody can say that nothing uses the certificate.
+    #[test]
+    fn an_old_certificate_is_not_said_to_be_unused() {
+        let (lines, question) = offer(Missing::OldCertificate, BOTH, &Invocation::dzc());
+        let all = lines.iter().map(Line::plain).collect::<Vec<_>>().join("\n");
+        assert!(
+            all.contains("that is known") && all.contains("temporary folder"),
+            "{all}"
+        );
+        assert!(!all.contains("nothing uses it") && question == "Remove it?");
     }
 
     #[test]

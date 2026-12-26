@@ -6,12 +6,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 /// What is done to an instance by whoever holds its name.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Work {
     /// As the refusal of the next one says it: "reset".
     doing: &'static str,
+    /// Who does it, when somebody else than this daemon does: `doze backup, pid 123`.
+    by: String,
+    /// The word of its hold (`crate::hold`).
+    word: String,
     /// The instance is on, and out of the run while the work lasts ([`Claim::keeps_off`]).
     keeps_off: bool,
+}
+
+impl Work {
+    fn said(&self) -> String {
+        match self.by.is_empty() {
+            true => self.doing.to_owned(),
+            false => format!("{} by {}", self.doing, self.by),
+        }
+    }
 }
 
 /// The work under way, one at a time for each name.
@@ -24,7 +37,7 @@ impl Works {
         let all = lock(&self.0);
         let said = all
             .iter()
-            .map(|(name, w)| format!("{name:?} is being {}", w.doing));
+            .map(|(name, w)| format!("{name:?} is being {}", w.said()));
         said.collect()
     }
 
@@ -48,6 +61,18 @@ impl KeptOff {
     pub(crate) fn has(&self, name: &str) -> bool {
         self.before.contains(name) || lock(&self.works.0).get(name).is_some_and(|w| w.keeps_off)
     }
+
+    /// Who outside this daemon keeps `name` asleep; empty: nobody does.
+    pub(crate) fn by(&self, name: &str) -> String {
+        let all = lock(&self.works.0);
+        all.get(name).map(|w| w.by.clone()).unwrap_or_default()
+    }
+
+    /// The word of the hold that keeps `name` asleep; empty: none does.
+    pub(crate) fn word(&self, name: &str) -> String {
+        let all = lock(&self.works.0);
+        all.get(name).map(|w| w.word.clone()).unwrap_or_default()
+    }
 }
 
 /// An add, change, reset or remove holding one instance name; dropping it lets the next one in.
@@ -64,11 +89,13 @@ impl Daemon {
         if let Some(now) = all.get(name) {
             return Err(format!(
                 "instance {name:?} is being {} right now, so it cannot be {doing}; try again when that ends",
-                now.doing
+                now.said()
             ));
         }
         let work = Work {
             doing,
+            by: String::new(),
+            word: String::new(),
             keeps_off: false,
         };
         all.insert(name.to_owned(), work);
@@ -88,6 +115,18 @@ impl Daemon {
 }
 
 impl Claim {
+    pub(crate) fn is_of(&self, name: &str) -> bool {
+        self.name == name
+    }
+
+    /// Somebody outside this daemon does it, by a hold with that word.
+    pub(crate) fn is_by(&self, (who, word): (&str, &str)) {
+        if let Some(work) = lock(&self.d.inner.works.0).get_mut(&self.name) {
+            who.clone_into(&mut work.by);
+            word.clone_into(&mut work.word);
+        }
+    }
+
     /// The work turns the instance off for as long as it lasts, though it is on: whoever looks meanwhile is not told
     /// that somebody turned it off. Said before it is turned off.
     pub(crate) fn keeps_off(&self) {

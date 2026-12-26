@@ -11,7 +11,7 @@
 use super::engine::{all_volumes, free_port, said, stop_old};
 use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
 use super::made_for::Elses;
-use super::request::{BLOCK_LABEL, STACK_LABEL, Want};
+use super::request::{BLOCK_LABEL, Private, STACK_LABEL, Want};
 use super::{Volumes, kept};
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
@@ -23,7 +23,7 @@ use std::sync::Mutex;
 /// What each volume of the block says of itself.
 type Labels = BTreeMap<String, BTreeMap<String, String>>;
 
-/// Creates the container of `want` in place of `old`, and starts nothing; its id, and the port it is published on. `first`
+/// Creates the container of `want` in place of `old`, and starts nothing; its id, and where its ports are published. `first`
 /// notes what a volume made here is first filled with, and `noted` what became of the volumes.
 pub(super) fn create(
     c: &mut Client,
@@ -31,9 +31,9 @@ pub(super) fn create(
     old: Option<ContainerView>,
     first: &FirstStart,
     noted: &Mutex<Volumes>,
-) -> Result<(String, Option<u16>), String> {
+) -> Result<(String, Private), String> {
     let notes = first.folder();
-    let private = want.port.map(|_| free_port()).transpose()?;
+    let private = free_ports(want)?;
     let mut its = volumes(c, want, first, noted)?;
     let known = match &old {
         None if kept::names(notes)?.is_empty() => Vec::new(),
@@ -46,7 +46,7 @@ pub(super) fn create(
         its = volumes(c, want, first, noted)?;
     }
     let (kept, set_aside) = kept::taken(known, want);
-    let v = create_once(c, want, private, &kept)?;
+    let v = create_once(c, want, &private, &kept)?;
     let lost = lost(c, want, &its, &kept).inspect_err(|_| {
         // Not looked at, it would be taken for a good one the next time.
         let _ = take_back(c, &v);
@@ -92,10 +92,23 @@ fn not_known(name: &str) -> String {
     )
 }
 
+/// A free port for each that `want` publishes.
+fn free_ports(want: &Want) -> Result<Private, String> {
+    let main = want.port.map(|_| free_port()).transpose()?;
+    let mut private = Private {
+        main,
+        ..Private::default()
+    };
+    for b in &want.beside {
+        private.beside.insert(b.name.clone(), free_port()?);
+    }
+    Ok(private)
+}
+
 fn create_once(
     c: &mut Client,
     want: &Want,
-    private: Option<u16>,
+    private: &Private,
     kept: &[Mount],
 ) -> Result<ContainerView, String> {
     let made = c

@@ -125,6 +125,12 @@ pub fn owned_by<'a>(h: &mut Holder, stacks: impl IntoIterator<Item = (&'a str, &
     }
 }
 
+/// Where doze listens on 127.0.0.1 for `v`: its port, and each it has beside that.
+pub fn listeners(v: &doze_control::InstanceView) -> impl Iterator<Item = &str> {
+    let beside = v.ports.iter().map(|p| p.localhost.as_str());
+    std::iter::once(v.localhost.as_str()).chain(beside)
+}
+
 /// Marks a holder that is a stack's daemon listening on 127.0.0.1 for one of its instances (an app's fixed port, a
 /// container's `host_port`, any port with names off): that instance, so the page says "inbox in keeper" rather than
 /// "another doze program". `listeners` are (stack, instance, `localhost`) as the daemons report them.
@@ -145,7 +151,7 @@ pub fn fronted_by<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{fronted_by, parse_lsof, parse_ss};
+    use super::{fronted_by, listeners, parse_lsof, parse_ss};
 
     #[test]
     fn a_daemon_holding_a_port_for_an_instance_names_it() {
@@ -162,6 +168,22 @@ mod tests {
         let mut other = parse_lsof(9, "p1\ncnginx\n").unwrap();
         fronted_by(&mut other, listeners);
         assert!(other.stack.is_empty() && !other.doze);
+    }
+
+    #[test]
+    fn a_page_beside_the_main_port_names_its_instance() {
+        let port = |at: &str| doze_control::PortView {
+            localhost: at.into(),
+            ..doze_control::PortView::default()
+        };
+        let v = doze_control::InstanceView {
+            localhost: "127.0.0.1:5672".into(),
+            ports: vec![port("127.0.0.1:15672"), port("")],
+            ..doze_control::InstanceView::default()
+        };
+        let mut h = parse_lsof(15672, "p47172\ncdoze\n").unwrap();
+        fronted_by(&mut h, listeners(&v).map(|at| ("shop", "queue", at)));
+        assert_eq!((h.stack.as_str(), h.service.as_str()), ("shop", "queue"));
     }
 
     #[test]

@@ -6,14 +6,24 @@
 //! are short, so what counts is the size of the code. Here the sort orders positions, which are one type for every list,
 //! and a map is filled by inserting.
 //!
+//! `sort()` and `collect()` into a `BTreeSet` are the same again: [`Order::order`] and [`Distinct::distinct`].
+//!
 //! The results are those of the standard library: the sorts are stable, and of two equal keys a map keeps the later
 //! value.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Sorting in place, as `sort_by` and `sort_by_key` do.
 pub trait Order<T> {
+    /// Sorts, as `sort` and `sort_unstable` do.
+    fn order(&mut self)
+    where
+        T: Ord,
+    {
+        self.order_by(T::cmp);
+    }
+
     /// Sorts by a comparison. Equal elements keep their order.
     fn order_by(&mut self, compare: impl FnMut(&T, &T) -> Ordering);
 
@@ -74,6 +84,23 @@ pub trait TryKeyed<K, V, E>: Iterator<Item = Result<(K, V), E>> + Sized {
 
 impl<K, V, E, I: Iterator<Item = Result<(K, V), E>>> TryKeyed<K, V, E> for I {}
 
+/// Collecting values into a sorted set.
+pub trait Distinct<T>: Iterator<Item = T> + Sized {
+    /// The values as a set, as `collect()` makes it.
+    fn distinct(self) -> BTreeSet<T>
+    where
+        T: Ord,
+    {
+        let mut set = BTreeSet::new();
+        for value in self {
+            set.insert(value);
+        }
+        set
+    }
+}
+
+impl<T, I: Iterator<Item = T>> Distinct<T> for I {}
+
 /// For each place in the sorted list, the position its element is at now.
 fn positions(len: usize, compare: &mut dyn FnMut(usize, usize) -> Ordering) -> Vec<usize> {
     let mut from: Vec<usize> = (0..len).collect();
@@ -119,6 +146,9 @@ mod tests {
             ours.order_by_key(|(key, _)| *key);
             theirs.sort_by_key(|(key, _)| *key);
             assert_eq!(ours, theirs, "{list:?}");
+            ours.order();
+            theirs.sort();
+            assert_eq!(ours, theirs, "{list:?}");
             ours.order_by(|a, b| b.0.cmp(&a.0));
             theirs.sort_by_key(|(key, _)| std::cmp::Reverse(*key));
             assert_eq!(ours, theirs, "{list:?}");
@@ -130,6 +160,14 @@ mod tests {
         for list in lists() {
             let theirs: BTreeMap<_, _> = list.iter().copied().collect();
             assert_eq!(list.iter().copied().keyed(), theirs, "{list:?}");
+        }
+    }
+
+    #[test]
+    fn a_set_is_the_one_collect_makes() {
+        for list in lists() {
+            let keys = || list.iter().map(|(key, _)| *key);
+            assert_eq!(keys().distinct(), keys().collect(), "{list:?}");
         }
     }
 

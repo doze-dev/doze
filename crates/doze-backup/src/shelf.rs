@@ -1,0 +1,151 @@
+//! Where the backups of a project are: `<doze home>/backups/<stack>/`, by its stack's name, so that a fresh clone in
+//! another folder finds them; and which is which, by their names.
+//!
+//! | Name                                  | What                                                                |
+//! |---------------------------------------|---------------------------------------------------------------------|
+//! | `2026-12-26-141502.tar`               | a backup somebody asked for; kept until somebody deletes it         |
+//! | `before-restore-2026-12-26-150010.tar`| what a restore replaced; the next one in that project's folder puts its own there |
+//! | `….tar.part`                          | one being written, or left by a doze that was killed                |
+//! | `restoring.lock`                      | held by whoever restores a project of that name                     |
+//!
+//! Two folders may have one stack name (a clone beside another). What a restore replaced is the way back of its own
+//! folder alone, which the manifest's word for the folder tells.
+
+use crate::manifest::Manifest;
+use crate::note;
+use crate::opened::Opened;
+use crate::written::{self, Written};
+use doze_order::Order;
+use std::io;
+use std::path::{Path, PathBuf};
+
+const BEFORE: &str = "before-restore-";
+
+/// The folder of the backups of the stack `stack`.
+#[must_use]
+pub fn folder(home: &Path, stack: &str) -> PathBuf {
+    home.join("backups").join(stack)
+}
+
+/// It made, for this person alone, and what a killed doze left in it gone.
+///
+/// # Errors
+/// It cannot be made.
+pub fn made(home: &Path, stack: &str) -> io::Result<PathBuf> {
+    doze_os::fs::private_dir(&home.join("backups"))?;
+    let dir = folder(home, stack);
+    doze_os::fs::private_dir(&dir)?;
+    for path in std::fs::read_dir(&dir)?.flatten().map(|e| e.path()) {
+        if path.extension().is_some_and(|x| x == "part") && written::is_left(&path) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    Ok(dir)
+}
+
+/// Kept until it is dropped by whoever restores a project of the stack `stack`; `None`: another does.
+///
+/// # Errors
+/// The shelf cannot be written to.
+pub fn alone(home: &Path, stack: &str) -> io::Result<Option<doze_os::fs::Lock>> {
+    doze_os::fs::try_lock(&made(home, stack)?.join("restoring.lock"))
+}
+
+/// One begun in `dir`, under the first free name for `stamp`; `first`: what the name begins with.
+///
+/// # Errors
+/// The folder cannot be written to.
+pub fn begin(dir: &Path, first: &str, stamp: &str) -> io::Result<Written> {
+    let mut n = 1;
+    loop {
+        let path = match n {
+            1 => dir.join(format!("{first}{stamp}.tar")),
+            n => dir.join(format!("{first}{stamp}-{n}.tar")),
+        };
+        match Written::begin(&path) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            begun => return begun,
+        }
+    }
+}
+
+/// The same for what a restore replaces.
+///
+/// # Errors
+/// See [`begin`].
+pub fn begin_before(dir: &Path, stamp: &str) -> io::Result<Written> {
+    begin(dir, BEFORE, stamp)
+}
+
+/// One that is there.
+#[derive(Debug)]
+pub struct Found {
+    pub path: PathBuf,
+    /// Its bytes on the disk.
+    pub bytes: u64,
+    pub before_restore: bool,
+    /// Or why it is none.
+    pub opened: Result<Opened, String>,
+}
+
+impl Found {
+    /// It was taken of the project in the folder `project`; `None`: it does not read.
+    #[must_use]
+    pub fn is_of(&self, project: &Path) -> Option<bool> {
+        let of = |o: &Opened| o.manifest.folder == Manifest::word_of(project);
+        self.opened.as_ref().ok().map(of)
+    }
+}
+
+/// Those of the stack `stack`, the newest first.
+///
+/// # Errors
+/// The folder is there and cannot be read.
+pub fn all(home: &Path, stack: &str) -> io::Result<Vec<Found>> {
+    let dir = match std::fs::read_dir(folder(home, stack)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        dir => dir?,
+    };
+    let mut all = Vec::new();
+    for e in dir {
+        let path = e?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if !name.ends_with(".tar") {
+            continue;
+        }
+        all.push(Found {
+            bytes: std::fs::metadata(&path).map_or(0, |m| m.len()),
+            before_restore: name.starts_with(BEFORE),
+            opened: Opened::at(&path),
+            path,
+        });
+    }
+    // The names begin with the time, or with one word and then the time; the second of one second ends in its number.
+    let when = |f: &Found| {
+        let name = f.path.file_stem().unwrap_or_default().to_string_lossy();
+        let name = name.trim_start_matches(BEFORE);
+        let (stamp, n) = name.split_at_checked(17).unwrap_or((name, ""));
+        let n: u32 = n.trim_start_matches('-').parse().unwrap_or(1);
+        (stamp.to_owned(), n)
+    };
+    all.order_by(|a, b| when(b).cmp(&when(a)));
+    Ok(all)
+}
+
+/// Deletes what earlier restores of the project in the folder `project` replaced, once `newest` is what its last one did.
+/// One that a restore that is not done may have to put back stays, and so do all when that is not known.
+pub fn drop_older(home: &Path, stack: &str, project: &Path, newest: &Path) {
+    let Some(needed) = note::kept(home) else {
+        return;
+    };
+    for f in all(home, stack).unwrap_or_default() {
+        let its = f.before_restore && f.is_of(project) == Some(true);
+        if its && f.path != newest && !needed.contains(&f.path) {
+            let _ = std::fs::remove_file(&f.path);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "shelf_tests.rs"]
+mod tests;

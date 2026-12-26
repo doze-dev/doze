@@ -96,7 +96,7 @@ fn the_certificate_in_use_is_kept_and_a_stale_one_removed_once() {
         let stale = root(&dir.path().join("gone"), &mut store, admin, true);
         let current = root(&home, &mut store, true, false);
         fake::install(store);
-        let live = crate::ca::home_fingerprints(&home);
+        let live = crate::ca::home_fingerprints(&home).unwrap();
         let orphans = orphaned_roots(&live);
         assert_eq!(orphans.len(), 1, "admin {admin}");
         assert!(orphans[0].common_name.starts_with("doze local CA"));
@@ -133,7 +133,7 @@ fn none_stale_is_nothing_to_do() {
     let mut store = Store::default();
     let current = root(&home, &mut store, true, false);
     fake::install(store);
-    let live = crate::ca::home_fingerprints(&home);
+    let live = crate::ca::home_fingerprints(&home).unwrap();
     let orphans = orphaned_roots(&live);
     assert!(orphans.is_empty());
     assert!(plan(Os::Mac, &home, &orphans).is_none());
@@ -159,7 +159,7 @@ fn several_stale_go_together_and_a_shared_prefix_is_refused() {
     let b = root(&dir.path().join("b"), &mut store, false, true);
     let current = root(&home, &mut store, true, false);
     fake::install(store);
-    let live = crate::ca::home_fingerprints(&home);
+    let live = crate::ca::home_fingerprints(&home).unwrap();
     let orphans = orphaned_roots(&live);
     assert_eq!(orphans.len(), 2);
     // The same leftovers under a prefix both share: refused, never a guess.
@@ -190,7 +190,7 @@ fn a_certificate_doze_did_not_make_is_refused_and_never_offered() {
     root(&home, &mut store, true, false);
     let other = lookalike(dir.path(), &mut store);
     fake::install(store);
-    let live = crate::ca::home_fingerprints(&home);
+    let live = crate::ca::home_fingerprints(&home).unwrap();
     let orphans = orphaned_roots(&live);
     assert!(orphans.is_empty(), "{orphans:?}");
     let look = lookalike_roots();

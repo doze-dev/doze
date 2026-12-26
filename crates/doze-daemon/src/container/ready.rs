@@ -2,9 +2,10 @@
 //! inside the VM, while a published port on this machine accepts before the program does. An engine from before the op
 //! says nothing, and the plan's own check decides ([`ContainerPlanner::ready_check`]).
 
+use super::main_port::{Decides, listens};
 use super::{ContainerPlanner, engine};
 use doze_containers_proto::control::{
-    Answer, ContainerPhase, ContainerView, Op, ReadyAsk, ReadyState,
+    Answer, ContainerPhase, ContainerView, Op, ReadyAsk, ReadyProbe, ReadyState,
 };
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_engine::ready::{Late, NotReady, Readied, Readiness};
@@ -23,6 +24,9 @@ const ENGINES_OWN: Duration = Duration::from_secs(120);
 /// How long past the container's own time an engine that settles nothing is waited for: its VM's start, and a restart.
 const PATIENCE: Duration = Duration::from_secs(120);
 
+/// How often it is seen which ports listen, while another than the main one does.
+const LOOKS: Duration = Duration::from_millis(250);
+
 /// One wait for one start.
 struct Wait {
     socket: PathBuf,
@@ -31,6 +35,7 @@ struct Wait {
     exec: bool,
     /// How the block has it judged.
     judged: ReadyAsk,
+    decides: Decides,
     /// When it began, in milliseconds since the Unix epoch: what ended before it is not this start's.
     since_ms: u64,
     until: Instant,
@@ -55,11 +60,17 @@ impl Readiness for ContainerPlanner {
             name: self.want.container.clone(),
             exec: self.want.ready.as_ref().is_some_and(|p| p.kind == "exec"),
             judged: self.want.judged(),
+            decides: Decides::of(&self.want),
             since_ms: now_ms(),
             until: Instant::now() + self.want.ready_timeout.unwrap_or(ENGINES_OWN) + PATIENCE,
             over: over.clone(),
         };
         let (first, block) = (self.first.clone(), self.want.block.clone());
+        let slow = super::awaited::say(
+            wait.socket.clone(),
+            wait.name.clone(),
+            (block.clone(), wait.decides),
+        );
         Box::pin(async move {
             let _over = Over(over);
             let run = move || {
@@ -71,28 +82,61 @@ impl Readiness for ContainerPlanner {
                 }
                 said
             };
-            super::pulling::on_its_own("wait", run)
-                .await
-                .unwrap_or_else(|e| Err(NotReady::Broken(e)))
+            let ends = super::pulling::on_its_own("wait", run);
+            tokio::pin!(ends);
+            let ended = tokio::select! {
+                ended = &mut ends => ended,
+                () = slow => ends.await,
+            };
+            ended.unwrap_or_else(|e| Err(NotReady::Broken(e)))
         })
     }
 
     /// The engine looks at a late container now and then, and its events say when a look passes, and whether the
     /// container is still at work meanwhile (`truth_run.rs` follows them). An engine that says nothing of readiness has
     /// it awake, which is all there is to know.
+    ///
+    /// A port beside the main one makes nothing ready here either. Once the main one listens the engine is asked as the
+    /// block says again: it may still look for every port (`Wait::opened`), and would call the container late, and refuse
+    /// it its sleep, for as long as one of the others is shut.
     fn late_now(&self, known: Option<Late>) -> BoxFuture<'_, Option<Late>> {
         let mut said = self.seen.subscribe();
+        let main = matches!(Decides::of(&self.want), Decides::Port(_));
+        let (socket, name, judged) = (
+            self.socket.clone(),
+            self.want.container.clone(),
+            self.want.judged(),
+        );
         Box::pin(async move {
             let news = |h: &super::truth::Heard| {
-                h.seen == super::Seen::Awake || h.late.is_some() && h.late != known
+                let awake = h.seen == super::Seen::Awake && h.main_shut.is_none();
+                awake || h.late.is_some() && h.late != known
             };
             let now = said.wait_for(news).await.map(|h| h.late.clone());
             match now {
+                Ok(None) if main => {
+                    let ask = move || ask_again(&socket, name, judged);
+                    let _ = super::pulling::on_its_own("ready", ask).await;
+                    None
+                }
                 Ok(late) => late,
                 Err(_) => std::future::pending().await,
             }
         })
     }
+}
+
+/// Has the engine judge the container `name`, which is ready, by `judged` from here on.
+fn ask_again(socket: &std::path::Path, name: String, judged: ReadyAsk) -> Result<(), String> {
+    let ask = Op::ContainerReady {
+        container: name,
+        by: Some(judged),
+    };
+    let mut c = engine::connect(socket)?;
+    let asked = c.call(ask);
+    asked
+        .map(drop)
+        .map_err(|f| engine::said("waiting for it", &f))
 }
 
 impl Wait {
@@ -127,11 +171,24 @@ impl Wait {
     /// Asks once: what the engine says, or why it is to be asked again.
     fn ask(&self) -> Result<Result<Readied, NotReady>, String> {
         let mut c = engine::connect(&self.socket)?;
-        let fault = match c.call(Op::ContainerReady {
-            container: self.name.clone(),
-            by: Some(self.judged.clone()),
-        }) {
+        if self.decides == Decides::Running {
+            let v = engine::inspect(&mut c, &self.name)?;
+            if v.as_ref()
+                .is_some_and(|v| v.phase == ContainerPhase::Running)
+            {
+                return Ok(Ok(Readied::Running));
+            }
+            return self.begins(v.as_ref(), "it does not run yet".into());
+        }
+        let fault = match c.call(self.op(&self.judged)) {
             Ok(Answer::Container(v)) => {
+                let ready = v
+                    .ready
+                    .as_ref()
+                    .is_some_and(|r| r.state == ReadyState::Ready);
+                if let Some(port) = self.decides.shut(&v).filter(|_| ready) {
+                    return self.opened(port);
+                }
                 return said(&v).ok_or_else(|| "the engine is still waiting for it".into());
             }
             Ok(_) => return Err("the engine answered container.ready with something else".into()),
@@ -147,13 +204,62 @@ impl Wait {
             });
         }
         let why = engine::said("waiting for it", &fault);
-        // Not begun yet, or over already.
-        match engine::inspect(&mut c, &self.name)?.and_then(|v| self.ended(&v)) {
+        self.begins(engine::inspect(&mut c, &self.name)?.as_ref(), why)
+    }
+
+    fn op(&self, by: &ReadyAsk) -> Op {
+        Op::ContainerReady {
+            container: self.name.clone(),
+            by: Some(by.clone()),
+        }
+    }
+
+    /// Of one that is not up: over already, or not begun yet and to be asked again (`why`).
+    fn begins(
+        &self,
+        v: Option<&ContainerView>,
+        why: String,
+    ) -> Result<Result<Readied, NotReady>, String> {
+        match v.and_then(|v| self.ended(v)) {
             Some(how) => Ok(Err(NotReady::Broken(format!(
                 "{how} while it was starting"
             )))),
             None => Err(why),
         }
+    }
+
+    /// Another port was first, and `port` decides: waits until it listens. Asked for every port, the engine looks at them
+    /// until all listen, and says which do; then it is asked as before, so that the others hold nothing up. When it is late it stays asked for every port, so that it
+    /// says what is missing, until the main one listens (`late_now`).
+    fn opened(&self, port: u16) -> Result<Result<Readied, NotReady>, String> {
+        let every = ReadyAsk {
+            probe: Some(ReadyProbe::Port.label()),
+            ..self.judged.clone()
+        };
+        let waits = format!("waiting for port {port} to listen");
+        while !self.over.load(Ordering::Relaxed) && Instant::now() < self.until {
+            let next = Instant::now() + LOOKS;
+            let mut c = engine::connect(&self.socket)?;
+            // It answers only when all of them listen, or none did in time.
+            c.give_up_at(next);
+            let v = match c.call(self.op(&every)) {
+                Ok(Answer::Container(v)) => Some(*v),
+                _ => engine::inspect(&mut engine::connect(&self.socket)?, &self.name)?,
+            };
+            let Some(v) = v.filter(|v| v.phase == ContainerPhase::Running) else {
+                return Err(waits);
+            };
+            if listens(&v, port) {
+                ask_again(&self.socket, self.name.clone(), self.judged.clone())?;
+                return Ok(Ok(Readied::Checked));
+            }
+            if let Some(Err(late)) = said(&v) {
+                return Ok(Err(late));
+            }
+            // An answer that settles nothing may come at once.
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        }
+        Err(waits)
     }
 
     /// How the run that was waited for was ended by someone: it ended after this wait began, whenever it had begun (one

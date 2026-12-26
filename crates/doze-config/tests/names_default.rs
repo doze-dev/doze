@@ -272,6 +272,40 @@ app "web" {
 }
 
 #[test]
+fn a_port_beside_a_container_makes_way_for_every_main_one() {
+    let src = r#"
+container "queue" {
+  image = "rabbitmq:4-management"
+  port  = 5672
+  port "web" {
+    port = 8080
+  }
+}
+container "db" {
+  image = "x:1"
+  port  = 8080
+}
+app "api" {
+  run = "x"
+  env = { WEB = container.queue.ports.web.url }
+}
+"#;
+    let c = read("beside", src, NOT_SET_UP, false).unwrap();
+    assert_eq!(c.instance("db").unwrap().port, 8080);
+    let queue = c.instance("queue").unwrap();
+    assert_eq!((queue.port, queue.ports[0].port), (5672, 8081));
+    assert_eq!(queue.ports[0].inside, 8080);
+    assert_eq!(env(&c, "WEB"), "http://127.0.0.1:8081");
+    let said = c.start_warnings.join("\n");
+    assert!(
+        said.contains("port \"web\" of queue is at port 8081 here, not 8080, which is db's"),
+        "{said}"
+    );
+    let c = read("beside-named", src, SET_UP, false).unwrap();
+    assert_eq!(c.instance("queue").unwrap().ports[0].port, 8080);
+}
+
+#[test]
 fn an_apps_domains_are_no_mistake_on_a_machine_that_cannot_serve_them() {
     let src = "app \"web\" {\n  run = \"x\"\n  port = 3000\n  domains = [\"shop.example\"]\n}\n";
     assert!(read("dom", src, SET_UP, false).is_ok());

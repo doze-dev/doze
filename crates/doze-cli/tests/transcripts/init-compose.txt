@@ -14,7 +14,6 @@ stdout:
 |   the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
 |   compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it
 |   db: not carried over from compose.yaml: restart
-|   cache: port 9000 is not reached from outside: a container has one port here, and it is 6379
 | 
 | ✓ wrote doze.hcl
 |   next: read it   ·   doze lint   ·   doze up   ·   doze add <what> for more
@@ -28,7 +27,6 @@ stdout:
 |   the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
 |   compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it
 |   db: not carried over from compose.yaml: restart
-|   cache: port 9000 is not reached from outside: a container has one port here, and it is 6379
 | 
 | stack = "project"
 | 
@@ -50,12 +48,15 @@ stdout:
 | }
 | 
 | # compose.yaml has a valkey/valkey service
-| # port 9000 is not reached from outside: a container has one port here, and it is 6379
 | container "cache" {
 |   image = "valkey/valkey:9"
 |   port  = 6379
 |   ready = exec("valkey-cli ping | grep -qE 'PONG|NOAUTH'")
 |   url   = "redis://$HOST:$PORT"
+| 
+|   port "port-9000" {
+|     port = 9000
+|   }
 | 
 |   volume "data" {
 |     path = "/data"

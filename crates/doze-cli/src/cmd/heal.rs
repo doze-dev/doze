@@ -58,9 +58,17 @@ pub(crate) fn rest_said(r: &Repair, m: &Machine, ran: bool) -> Vec<String> {
 /// with whatever else is pending, under one prompt.
 pub(crate) fn forget(ctx: &mut Ctx<'_>, mode: &Mode, asked: &str, dry_run: bool) -> Outcome {
     let m = machine::machine(ctx);
-    let orphans = doze_doctor::https::orphans(&m);
+    let unread = |why: doze_doctor::Unread| {
+        Diagnostic::new(
+            ids::HOME_UNUSABLE,
+            format!("{why}. Without it doze cannot tell whether that certificate is in use"),
+        )
+        .note("nothing was removed")
+    };
+    let orphans = doze_doctor::https::orphans(&m).map_err(unread)?;
+    let live = m.live_roots().map_err(unread)?;
     let lookalikes = doze_names::trust_store::lookalike_roots();
-    let first = match choose(asked, &orphans, &m.live_roots(), &lookalikes) {
+    let first = match choose(asked, &orphans, &live, &lookalikes) {
         Chosen::These(o) => o.first().map_or_else(String::new, |o| {
             format!(
                 "› the earlier certificate {}, valid from {}, is removed with the rest of the repair",
@@ -71,7 +79,7 @@ pub(crate) fn forget(ctx: &mut Ctx<'_>, mode: &Mode, asked: &str, dry_run: bool)
             .to_owned(),
         refused => return Err(refusal(&refused, asked)),
     };
-    let mut done = crate::cmd::setup::fix(ctx, mode, dry_run)?;
+    let mut done = crate::cmd::setup::fix_on(ctx, mode, &m, dry_run)?;
     if let View::Ran(Ran { said, .. }) = &mut done.view {
         said.insert(0, first);
     }

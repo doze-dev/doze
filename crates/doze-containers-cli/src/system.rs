@@ -101,7 +101,7 @@ impl Host for System {
         Some(doze_doctor::Machine {
             setup,
             zone_off: doze_doctor::zone_off(self.var(doze_names::ENV_ZONE).as_deref()),
-            homes: doze_doctor::other_homes(doze_names::ca_history::person_home(), home),
+            homes: doze_doctor::other_homes(doze_names::known_homes::person_home(), home),
         })
     }
 
