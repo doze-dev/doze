@@ -13,10 +13,11 @@
 
 use serde_json::Value;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 struct Line {
     on: String,
@@ -42,7 +43,7 @@ struct Shared {
     seen: Vec<String>,
     open: Vec<Open>,
     /// Every connection, to hang up on when the engine goes.
-    conns: Vec<UnixStream>,
+    conns: Vec<Arc<UnixStream>>,
     /// The ops whose answers are kept back.
     held: std::collections::BTreeSet<String>,
     gone: bool,
@@ -127,7 +128,7 @@ impl FakeEngine {
             if since.elapsed() > std::time::Duration::from_secs(2) {
                 return Err(bad("another engine holds this run directory".to_owned()));
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
         let socket = run.join(crate::dirs::CONTROL_SOCKET);
         let _ = std::fs::remove_file(&socket);
@@ -148,20 +149,24 @@ impl FakeEngine {
                     if lock(&accepting).gone {
                         return;
                     }
-                    if let Ok(kept) = conn.try_clone() {
-                        lock(&accepting).conns.push(kept);
-                    }
+                    // Kept until it has been served, for `hang_up`.
+                    let Ok(kept) = conn.try_clone() else {
+                        continue;
+                    };
+                    let kept = Arc::new(kept);
+                    lock(&accepting).conns.push(Arc::clone(&kept));
                     let (shared, hello) = (Arc::clone(&accepting), hello.clone());
                     let _ = std::thread::Builder::new()
                         .name("fake-engine conn".into())
                         .spawn(move || {
                             // A connection served to its end is closed, as a real engine closes it: a stream whose
                             // peer sent what is not a request (bytes typed into a shell) ends there.
-                            let closer = conn.try_clone().ok();
+                            // Closed for good, not only shut down: macOS refuses the shutdown (ENOTCONN) when the
+                            // peer shuts its side at the same moment, and the peer then waits for an end that comes
+                            // only with the last descriptor. A test hung on that for 48 minutes.
                             serve(conn, &shared, &hello);
-                            if let Some(c) = closer {
-                                let _ = c.shutdown(std::net::Shutdown::Both);
-                            }
+                            let _ = kept.shutdown(std::net::Shutdown::Both);
+                            lock(&shared).conns.retain(|c| !Arc::ptr_eq(c, &kept));
                         });
                 }
             })?;
@@ -308,11 +313,34 @@ fn answer(shared: &Mutex<Shared>, op: &str, req: &Value) -> Vec<Value> {
     }
 }
 
+/// How long a read waits before it looks again ([`Looks`]).
+const LOOK_AGAIN: Duration = Duration::from_millis(250);
+
+/// Reads that look again. macOS now and then does not wake a reader whose peer shuts its side just as the read begins;
+/// the end is there, and the next read finds it.
+struct Looks(UnixStream);
+
+impl Read for Looks {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.0.read(buf) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                done => return done,
+            }
+        }
+    }
+}
+
 fn serve(conn: UnixStream, shared: &Mutex<Shared>, hello: &str) {
     let Ok(mut out) = conn.try_clone() else {
         return;
     };
-    let mut reader = BufReader::new(conn);
+    let _ = conn.set_read_timeout(Some(LOOK_AGAIN));
+    let mut reader = BufReader::new(Looks(conn));
     let mut text = String::new();
     if reader.read_line(&mut text).unwrap_or(0) == 0 {
         return;
@@ -408,4 +436,42 @@ fn stream_bytes(shared: &Mutex<Shared>, hello: &str) -> Option<Vec<u8>> {
 /// The ops that answer with a stream.
 fn is_stream(op: &str) -> bool {
     matches!(op, "events" | "stats" | "container.logs" | "image.pull")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The reader shuts its side while the engine closes: a program asked its version does just that. With a script line
+    /// for the ticket the engine ends the stream; without one it waits for the reader's half-close and then ends it.
+    #[test]
+    fn a_stream_ends_when_both_sides_close_at_once() {
+        both_sides_close("T1");
+        both_sides_close("T2");
+    }
+
+    fn both_sides_close(ticket: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"{"hello": {}}
+{"on": "stream", "when": {"stream": "T1"}, "frames": [[1, "psql 18\n"]], "repeat": true}"#;
+        let engine = FakeEngine::start(dir.path(), script).unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    for round in 0..1500 {
+                        let mut c = UnixStream::connect(engine.socket()).unwrap();
+                        c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+                        writeln!(c, r#"{{"hello": {{"stream": "{ticket}"}}}}"#).unwrap();
+                        c.read_exact(&mut [0u8; 1]).unwrap();
+                        let _ = c.shutdown(std::net::Shutdown::Write);
+                        let ended = c.read_to_end(&mut Vec::new());
+                        assert!(
+                            ended.is_ok(),
+                            "round {round}: the stream never ended: {ended:?}"
+                        );
+                    }
+                });
+            }
+        });
+    }
 }
