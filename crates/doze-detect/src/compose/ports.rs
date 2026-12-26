@@ -135,12 +135,25 @@ fn told(service: &Node, recipe: &Recipe, dotenv: &BTreeMap<String, String>) -> O
     None
 }
 
+/// Whether the service may have its image do more than it does by itself: a program of its own, a build, or files put into
+/// it (RabbitMQ's page is a line in `enabled_plugins`).
+fn changes_the_image(service: &Node) -> bool {
+    let words = ["command", "entrypoint", "build", "configs", "secrets"];
+    let from_here = |v: &Node| match v.text() {
+        Some(short) => short.starts_with(['.', '/', '~', '$']),
+        None => v.get("type").and_then(Node::text) == Some("bind"),
+    };
+    let mounts = service.get("volumes").map(Node::items).unwrap_or_default();
+    words.iter().any(|w| service.get(w).is_some()) || mounts.into_iter().any(from_here)
+}
+
 /// The published port `e` as a block beside the main one; `port` has those before it. What cannot be one is said.
+/// `image` is what alone says which ports there are; `None` when the service changes that.
 fn beside(
     port: &mut Port,
     e: &Entry,
     (main, recipe): (&Entry, Option<&Recipe>),
-    image: &str,
+    image: Option<&str>,
 ) -> bool {
     let known = recipe.and_then(|r| r.beside).filter(|b| b.port == e.inside);
     let there = |p: &SidePort| p.port == e.inside;
@@ -150,7 +163,7 @@ fn beside(
         "it is published twice, and is reached at the first".to_owned()
     } else if e.inside == 443 {
         "doze answers https at the container's name itself".to_owned()
-    } else if let Some(b) = known.filter(|b| !b.is_in(image)) {
+    } else if let Some(b) = known.filter(|b| image.is_some_and(|i| !b.is_in(i))) {
         format!(
             "this image does not serve it, only one with {} in its tag does",
             b.tag
@@ -237,8 +250,9 @@ pub(super) fn of(
         .get("image")
         .and_then(|n| Value::read(n.text()?).resolve(dotenv));
     let image = image.unwrap_or_default();
+    let image = (!changes_the_image(service)).then_some(image.as_str());
     for e in found.iter().filter(|e| **e != main) {
-        if beside(&mut port, e, (&main, recipe), &image) {
+        if beside(&mut port, e, (&main, recipe), image) {
             let host = on_this_machine(&mut port.remarks, taken, e.inside, e.host);
             if let Some(p) = port.beside.last_mut() {
                 p.host_port = host;
@@ -356,6 +370,30 @@ mod tests {
                 .collect();
             assert_eq!(got, want, "{text}");
             assert_eq!(p.remarks.len(), remarks, "{text}: {:?}", p.remarks);
+        }
+    }
+
+    /// The page may be turned on by what the service puts into the image, and then nothing is claimed of it.
+    #[test]
+    fn a_page_is_kept_when_the_service_changes_what_the_image_does() {
+        for (more, kept) in [
+            ("command: [sh, -c, x]", true),
+            ("build: .", true),
+            ("volumes: ['./plugins:/etc/rabbitmq/enabled_plugins']", true),
+            ("volumes: [{type: bind, source: x, target: /y}]", true),
+            ("configs: [plugins]", true),
+            ("volumes: ['data:/var/lib/rabbitmq']", false),
+            ("restart: always", false),
+        ] {
+            let text = format!("{{image: 'rabbitmq:4', ports: ['15672:15672'], {more}}}");
+            let n = crate::yaml::read(&text).unwrap();
+            let r = crate::recipes::recipe("rabbitmq");
+            let p = of(&n, r, &BTreeMap::new(), &mut Taken::default());
+            assert_eq!(
+                (p.beside.len(), p.remarks.len()),
+                if kept { (1, 0) } else { (0, 1) },
+                "{more}"
+            );
         }
     }
 

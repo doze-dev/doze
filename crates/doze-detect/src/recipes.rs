@@ -76,6 +76,21 @@ impl Beside {
     pub(crate) fn is_in(&self, image: &str) -> bool {
         Image::read(image).tag.contains(self.tag)
     }
+
+    /// The tag of `version` that has it: its word is after the number and before `-alpine` (`4-management-alpine`), and
+    /// the newest one is the word alone. Of any other tag it is not known whether there is one, so that stays as it is.
+    fn tag_at(&self, version: &str) -> String {
+        let (number, alpine) = match version.strip_suffix("alpine") {
+            Some(number) => (number.strip_suffix('-').unwrap_or(number), "-alpine"),
+            None => (version, ""),
+        };
+        let word = self.tag;
+        match number {
+            "" | "latest" => format!("{word}{alpine}"),
+            n if n.chars().all(|c| c.is_ascii_digit() || c == '.') => format!("{n}-{word}{alpine}"),
+            _ => version.to_owned(),
+        }
+    }
 }
 
 /// One image doze knows how to set up.
@@ -766,14 +781,17 @@ impl Recipe {
         }
     }
 
-    /// The image with another tag, one that has its web page too; the recipe's own when `version` is empty.
+    /// The image with another tag, one that has its web page too where that is known; the recipe's own when `version` is
+    /// empty.
     pub fn image_at(&self, version: &str) -> String {
         if version.is_empty() || self.image.is_empty() {
             return self.image.to_owned();
         }
         let image = format!("{}:{version}", Image::read(self.image).name);
         match self.beside {
-            Some(b) if !b.is_in(&image) => format!("{image}-{}", b.tag),
+            Some(b) if !b.is_in(&image) => {
+                format!("{}:{}", Image::read(&image).name, b.tag_at(version))
+            }
             _ => image,
         }
     }
@@ -809,6 +827,28 @@ mod tests {
         ] {
             assert!(for_image(other).is_none(), "{other}");
         }
+    }
+
+    /// Each tag that is written here is one that is published; `4-alpine-management` is not.
+    #[test]
+    fn a_version_gets_the_tag_that_has_the_page() {
+        for (version, tag, page) in [
+            ("", "4-management", true),
+            ("4", "4-management", true),
+            ("4.1.3", "4.1.3-management", true),
+            ("4-alpine", "4-management-alpine", true),
+            ("4-management-alpine", "4-management-alpine", true),
+            ("latest", "management", true),
+            ("alpine", "management-alpine", true),
+            // Not known to have one with it.
+            ("4-alpine3.21", "4-alpine3.21", false),
+            ("4.2-rc", "4.2-rc", false),
+        ] {
+            let image = RABBITMQ.image_at(version);
+            assert_eq!(image, format!("rabbitmq:{tag}"));
+            assert_eq!(RABBITMQ.beside.unwrap().is_in(&image), page, "{version}");
+        }
+        assert_eq!(MAILPIT.image_at("v1.20"), "axllent/mailpit:v1.20");
     }
 
     #[test]
