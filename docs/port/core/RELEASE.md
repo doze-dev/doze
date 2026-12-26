@@ -39,16 +39,16 @@ the `v`, as Go's `doze 0.1.1` did. Each build job checks it.
 
 ### The Linux app gate
 
-The Linux desktop app ships at the cut-over (owner, 2026-11-19), but it does not run on Linux yet: another builder is
-making it. Its build and packages are therefore behind a gate, off by default:
+The Linux desktop app ships at the cut-over (owner, 2026-11-19). It runs on Linux, but is not ready to be released:
+`docs/port/app/linux.md` lists what is left. Its build and packages are therefore behind a gate, off by default:
 
 - the `linux_app` input of a manual run, or
 - the repository variable `DOZE_LINUX_APP=true` (for tag-started releases).
 
 With the gate off, the Linux packages are the CLI's only and the run says so in a notice. With it on, `linux-packages`
 installs GPUI's development libraries, builds `doze-app` with `release-app`, prints its `ldd` (check the `depends` list
-in `nfpm-doze-app.yaml` against it the first time), and packages it. Unchecked until the app builds on Linux: the
-`depends` names, `StartupWMClass` in `doze.desktop` (it must match the window's app id), and whether the app needs
+in `nfpm-doze-app.yaml` against it the first time), and packages it. Unchecked until a
+package is installed on a clean machine: the `depends` names, and whether the app needs
 anything else installed (Go's package carried an AppArmor profile for WebKit's sandbox; GPUI starts no sandbox, so
 there is none).
 

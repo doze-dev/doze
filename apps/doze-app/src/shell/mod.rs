@@ -16,6 +16,7 @@ mod ct_page_tests;
 #[cfg(all(test, feature = "capture", unix))]
 mod ct_remove_tests;
 mod first_run;
+mod frame;
 #[cfg(all(test, feature = "capture"))]
 mod help_tests;
 mod history;
@@ -439,7 +440,7 @@ impl Render for Root {
             .flex()
             .flex_col()
             .size_full()
-            .child(titlebar::titlebar(&t, self, cx))
+            .child(titlebar::titlebar(&t, self, frame::is_ours(window), cx))
             .children(self.away_el(cx))
             .child(div().flex().flex_1().min_h_0().child(page))
             .child(self.status_el(f32::from(window.viewport_size().width), cx));
@@ -477,5 +478,6 @@ impl Render for Root {
             .child(page)
             .child(self.foot_column(cx))
             .children(self.overlay_el(cx))
+            .children(frame::edges(window))
     }
 }

@@ -117,6 +117,8 @@ pub(crate) fn options(bounds: Bounds<gpui::Pixels>, show: bool) -> WindowOptions
             traffic_light_position: Some(point(px(14.), px(14.))),
         }),
         window_min_size: Some(size(px(760.), px(400.))),
+        // The launcher's name for the window on Linux (packaging/linux/doze.desktop): its icon, and its place in the dock.
+        app_id: Some("doze".into()),
         show,
         // A hands-off run (tests, shots, the bench, a script) never takes the keyboard (`crate::handsoff`).
         focus: show && !crate::handsoff::on(),
@@ -242,6 +244,14 @@ pub(crate) fn take(batch: &doze_desk::Batch, window: Option<WindowHandle<Root>>,
     }
 }
 
+/// A Linux session with no display server (a console, ssh): GPUI would run there with a window nobody can see.
+fn no_display() -> bool {
+    cfg!(target_os = "linux")
+        && ["WAYLAND_DISPLAY", "DISPLAY"]
+            .iter()
+            .all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty()))
+}
+
 /// Runs the app until it quits.
 pub(crate) fn run(mut a: cli::App) -> ExitCode {
     crate::handsoff::from_env();
@@ -276,6 +286,12 @@ pub(crate) fn run(mut a: cli::App) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if no_display() {
+        eprintln!(
+            "doze-app: no display to open a window on (neither WAYLAND_DISPLAY nor DISPLAY is set)"
+        );
+        return ExitCode::FAILURE;
+    }
     prefs::set_home(&home);
     // The zone's resolver and front door, standing by as a peer: with no stack up, nothing else serves
     // `http://web.containers.doze` port-less. Not for a fixture's run.
@@ -332,6 +348,7 @@ fn started(
             cx.global_mut::<State>().window = None;
             cx.set_activation_policy(ActivationPolicy::Accessory);
             window_gone(cx);
+            crate::around::presence::window_closed(cx);
         }
     })
     .detach();

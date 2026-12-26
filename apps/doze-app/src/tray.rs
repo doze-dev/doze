@@ -165,6 +165,11 @@ impl Menu {
         }
     }
 
+    /// The item itself: whether it shows, and what the desktop does to it (`around::presence`).
+    pub(crate) fn tray(&self) -> &Tray {
+        &self.tray
+    }
+
     /// What a picked line asks for, from whichever recent menu it was picked in.
     pub(crate) fn cmd(&self, id: u32) -> Option<Cmd> {
         self.picks.cmd(id)
