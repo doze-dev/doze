@@ -1,0 +1,4 @@
+{"hello": {"proto": 1, "version": "0.1.0"}}
+{"on": "engine.status", "frames": [{"ok": {"engine": {"vm": "awake", "footprint_bytes": 205520896, "running": 0, "version": "0.1.0", "since_ms": 1796374800000, "problem": {"code": "host", "message": "the VM's clock is behind"}}}}], "repeat": true}
+{"on": "engine.wake", "frames": [{"ok": {"engine": {"vm": "awake", "footprint_bytes": 205520896, "running": 0, "version": "0.1.0", "since_ms": 1796374800000}}}], "repeat": true}
+{"on": "image.pull", "frames": [{"err": {"code": "registry", "message": "Docker Hub did not answer"}}]}
