@@ -40,7 +40,13 @@ pub(super) fn made_right(c: &mut Client, want: &Want, v: &ContainerView) -> Resu
 /// Whether an image for `platform` is one for `want`.
 pub(super) fn fits(want: &Want, platform: &Platform) -> bool {
     let asked = want.request.platform.as_ref();
-    asked.is_none_or(|p| p.accepts(platform))
+    asked.is_none_or(|p| is_for(p, platform))
+}
+
+/// Whether an image for `platform` runs as `asked`. One whose config leaves it out (made by hand, or by an old builder) is
+/// one for any, as it is to the engine (`doze-runspec`'s `check_platform`).
+fn is_for(asked: &Platform, platform: &Platform) -> bool {
+    platform.os.is_empty() || platform.arch.is_empty() || asked.accepts(platform)
 }
 
 /// Why the image that came for `want` is not used: a registry that has it for one platform alone sends that one.

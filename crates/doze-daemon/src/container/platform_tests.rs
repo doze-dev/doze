@@ -28,7 +28,10 @@ fn images(all: &[Value]) -> String {
 
 /// Every pull brings the image `of`.
 fn brings(of: char) -> String {
-    let mut ready = image(of, true);
+    brings_this(image(of, true))
+}
+
+fn brings_this(mut ready: Value) -> String {
     ready["step"] = "ready".into();
     ready["event"] = "pull".into();
     ready["seq"] = 1.into();
@@ -151,4 +154,24 @@ fn an_image_that_comes_for_another_platform_is_refused() {
     for part in ["linux/arm64", "platform = \"linux/amd64\""] {
         assert!(why.contains(part), "{part:?} in {why}");
     }
+}
+
+/// Its config names neither an operating system nor an architecture (one made by hand, or by an old builder): the engine
+/// runs it for any platform.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_image_that_says_no_platform_is_one_for_each() {
+    let mut mute = image(ARM, true);
+    mute["platform"] = json!({"os": "", "architecture": ""});
+    let s = Scratch::new("mute");
+    let fake = engine(&s, std::slice::from_ref(&mute), None, ARM);
+    planner(&s.0, &db("arm64")).make_ready().await.unwrap();
+    assert!(pulled(&fake).is_empty());
+    assert_eq!(asked(&fake, "container.create").len(), 1);
+    drop(fake);
+    // The same, not there yet.
+    let s = Scratch::new("mutepull");
+    let fake = engine(&s, &[], None, ARM);
+    fake.answer(&brings_this(mute)).unwrap();
+    planner(&s.0, &db("arm64")).provide().unwrap();
+    assert_eq!(pulled(&fake).len(), 1);
 }
