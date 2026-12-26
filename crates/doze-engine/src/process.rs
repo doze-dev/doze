@@ -195,7 +195,7 @@ impl ProcessSpec {
         Some(match probe {
             Probe::Tcp => Ready::Tcp(at),
             Probe::Http(path) => Ready::Http(format!("http://{at}{path}")),
-            Probe::Log(text) => Ready::LogLine(regex_lite::escape(&text)),
+            Probe::Log(text) => Ready::LogLine(regex::escape(&text)),
             Probe::Exec(argv) => Ready::Exec(argv),
         })
     }
