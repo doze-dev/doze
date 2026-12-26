@@ -316,12 +316,25 @@ pub fn our_places(text: &str) -> String {
 /// Go's two refusals that said to turn names on, as doze says them: they are on unless doze.hcl turns them off
 /// (difference 21). `text` is a line of JSON.
 pub fn our_names(text: &str) -> String {
-    text.replace(
-        "a unique port (or `defaults { names = true }` to share ports by name)",
-        "a unique port, or take `names = false` out of the defaults block, so that each has a name and an address of its own",
-    )
-    .replace(
+    a_free_port(text).replace(
         "which need names on: add `names = true` to the defaults block",
         "which need names: take `names = false` out of the defaults block",
+    )
+}
+
+/// Go's port conflict, which asked for "a unique port", with the line to write in the second block: the next port, which no
+/// block of an oracle source has.
+fn a_free_port(text: &str) -> String {
+    let go =
+        "give each instance a unique port (or `defaults { names = true }` to share ports by name)";
+    let Some((said, rest)) = text.split_once(go) else {
+        return text.to_owned();
+    };
+    let (_, second) = said.rsplit_once(" and ").unwrap();
+    let (second, port) = second.split_once(" both use 127.0.0.1:").unwrap();
+    let port: u16 = port.trim_end_matches(" — ").parse().unwrap();
+    format!(
+        "{said}give {second} port = {}, which no other block has, or take `names = false` out of the defaults block, so that each has a name and an address of its own{rest}",
+        port + 1
     )
 }

@@ -1,4 +1,4 @@
-//! What a new block, volume or port gets when the usual one is taken: decided here, for `doze init` and `doze add`.
+//! What a new block, volume or port gets when the usual one is taken: decided here, for `doze init`.
 
 /// `base`, or `base2`, `base3`… when it is taken.
 pub fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
@@ -9,7 +9,7 @@ pub fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
 }
 
 /// `want`, or the next port that is free; `want` when there is none.
-pub fn free_port(want: u16, taken: impl Fn(u16) -> bool) -> u16 {
+pub(crate) fn free_port(want: u16, taken: impl Fn(u16) -> bool) -> u16 {
     (want..=u16::MAX).find(|p| !taken(*p)).unwrap_or(want)
 }
 

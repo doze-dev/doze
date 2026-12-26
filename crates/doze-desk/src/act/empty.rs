@@ -7,9 +7,7 @@ use std::path::Path;
 
 use doze_display::{self as words, EMPTY_CHOICES, EMPTY_NOTHING_FOUND, STARTER_FILE};
 
-use super::asks::add_dialog;
 use super::detect::{Detected, Found};
-use super::dialog::Dialog;
 use super::stack::Cli;
 use crate::StackKey;
 
@@ -24,15 +22,13 @@ pub struct Empty {
     pub ways: Vec<Way>,
     pub note: String,
     pub items: Vec<Found>,
-    /// The dialog "Add one thing" opens.
-    pub add: Dialog,
 }
 
 /// One way to start.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Way {
     pub n: usize,
-    /// `init`, `add` or `empty`.
+    /// `init`, `recipes` or `empty`.
     pub action: &'static str,
     pub title: &'static str,
     pub what: &'static str,
@@ -49,7 +45,7 @@ pub fn empty_of(dir: &Path, found: &Detected) -> Empty {
     let counts = found.counts();
     let ways = EMPTY_CHOICES
         .iter()
-        .zip(["init", "add", "empty"])
+        .zip(["init", "recipes", "empty"])
         .enumerate()
         .map(|(i, (c, action))| {
             let off = i == 0 && counts.is_empty();
@@ -74,7 +70,6 @@ pub fn empty_of(dir: &Path, found: &Detected) -> Empty {
         },
         note: "The same three choices as a bare doze in an empty folder.".into(),
         items: found.items(),
-        add: add_dialog(&shown),
         ways,
         name,
         dir: shown,
@@ -86,21 +81,14 @@ pub fn no_config(dir: &Path) -> bool {
     dir.is_dir() && !dir.join("doze.hcl").exists()
 }
 
-/// Sets `dir` up the way chosen (`init`, `add` with `arg`, `empty`), records it stopped under the CLI's doze home, and
+/// Sets `dir` up the way chosen (`init`, `empty`), records it stopped under the CLI's doze home, and
 /// says what was done; or says why not.
-pub fn setup(cli: &Cli, dir: &Path, way: &str, arg: &str) -> Result<String, String> {
+pub fn setup(cli: &Cli, dir: &Path, way: &str) -> Result<String, String> {
     let shown = words::tilde(&dir.display().to_string(), words::home().as_deref()).into_owned();
     let failed = |e: String| format!("setting up {shown} failed: {e}");
     match way {
-        "init" | "add" => {
-            let mut args = vec![way.to_owned()];
-            if way == "add" {
-                if arg.trim().is_empty() {
-                    return Err(failed("add what? name a database or any image".into()));
-                }
-                args.push(arg.trim().to_owned());
-            }
-            let ran = cli.run(dir, &args);
+        "init" => {
+            let ran = cli.run(dir, &["init".to_owned()]);
             if !ran.ok {
                 let last = ran
                     .printed
@@ -108,7 +96,7 @@ pub fn setup(cli: &Cli, dir: &Path, way: &str, arg: &str) -> Result<String, Stri
                     .rev()
                     .find(|l| !l.trim().is_empty())
                     .unwrap_or("it failed");
-                return Err(failed(format!("doze {way}: {}", last.trim())));
+                return Err(failed(format!("doze init: {}", last.trim())));
             }
         }
         "empty" => {
@@ -122,7 +110,6 @@ pub fn setup(cli: &Cli, dir: &Path, way: &str, arg: &str) -> Result<String, Stri
     record(&cli.home, dir).map_err(|e| failed(e.to_string()))?;
     Ok(match way {
         "init" => format!("wrote doze.hcl from what {shown} says"),
-        "add" => format!("wrote doze.hcl with {} in {shown}", arg.trim()),
         _ => format!("wrote a starter doze.hcl in {shown} — fill it in, then: doze up"),
     })
 }
@@ -168,15 +155,11 @@ mod tests {
         assert!(e.found.is_empty());
         let first = e.ways.first().unwrap();
         assert!(first.off);
-        assert_eq!(
-            first.what,
-            "nothing here it recognises; add one thing instead"
-        );
+        assert_eq!(first.what, "nothing here it recognises; pick another way");
         assert_eq!(
             e.ways.iter().map(|w| w.action).collect::<Vec<_>>(),
-            ["init", "add", "empty"]
+            ["init", "recipes", "empty"]
         );
-        assert_eq!(e.add.title, "Add one thing");
         let found = Detected {
             apps: vec![Found::default()],
             modules: vec![Found::default(), Found::default()],
@@ -195,13 +178,20 @@ mod tests {
             program: "/nonexistent/doze".into(),
             home: home.path().to_path_buf(),
         };
-        let said = setup(&cli, dir.path(), "empty", "").unwrap();
+        let said = setup(&cli, dir.path(), "empty").unwrap();
         assert!(said.starts_with("wrote a starter doze.hcl in "));
         let key = record(home.path(), dir.path()).unwrap();
         let rec = std::fs::read_to_string(key.record()).unwrap();
         assert!(rec.contains("\"name\":\"my-project\""), "{rec}");
-        assert!(setup(&cli, dir.path(), "add", " ").is_err());
-        let e = setup(&cli, dir.path(), "init", "").unwrap_err();
+        // The recipes are a page of the website: nothing here writes one.
+        assert!(setup(&cli, dir.path(), "recipes").is_err());
+        let e = setup(&cli, dir.path(), "init").unwrap_err();
         assert!(e.contains("doze init: could not run"), "{e}");
+    }
+
+    /// The address is in words of doze-display, which knows no other crate.
+    #[test]
+    fn the_recipes_are_at_the_one_address() {
+        assert!(doze_display::STARTER_FILE.contains(doze_config::kinds::RECIPES));
     }
 }

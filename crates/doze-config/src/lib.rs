@@ -14,6 +14,7 @@
 
 mod attrs;
 mod body;
+pub mod clash;
 pub mod command;
 pub mod console;
 pub mod container;

@@ -5,7 +5,7 @@
 > changes, missing pieces and plans that move.
 
 doze runs local development infrastructure (your apps, any container, a Kafka-compatible broker, local cloud APIs) from
-one config file, and puts what you are not using to sleep. A database is a container: `doze add postgres` writes its block. One Cargo workspace, each part its own crate.
+one config file, and puts what you are not using to sleep. A database is a container: `container "db" { image = "postgres:18" }`, and whole blocks to copy are at [https://doze-dev.com/recipes/](https://doze-dev.com/recipes/). One Cargo workspace, each part its own crate.
 
 ## What is here
 

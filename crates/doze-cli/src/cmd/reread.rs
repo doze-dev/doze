@@ -32,7 +32,7 @@ pub(crate) struct Restarted {
     pub(crate) conn: Connection,
     /// What was awake (declared in doze.hcl), to wake again.
     pub(crate) awake: Vec<String>,
-    /// What a restart does not carry over, each said as a person would: `api (added with doze add)`, `db's pin`.
+    /// What a restart does not carry over, each said as a person would: `db's pin`, `web being off`.
     pub(crate) lost: Vec<String>,
 }
 
@@ -91,13 +91,14 @@ pub(crate) fn restart(
     Ok(Restarted { conn, awake, lost })
 }
 
-/// What a restart loses, as the warning names it: what `doze add` added, pins, and what `doze off` turned off (its
+/// What a restart loses, as the warning names it: what an older daemon had added while it ran, pins, and what `doze off`
+/// turned off (its
 /// look is off: the daemon holds that, not doze.hcl).
 pub(crate) fn lost(snap: &doze_control::Snapshot) -> Vec<String> {
     snap.instances
         .iter()
         .filter_map(|v| match () {
-            () if !v.declared => Some(format!("{} (added with doze add)", v.name)),
+            () if !v.declared => Some(format!("{} (not in doze.hcl)", v.name)),
             () if v.keep_awake => Some(format!("{}'s pin", v.name)),
             () if doze_control::words::look(v) == doze_display::Look::Off => {
                 Some(format!("{} being off", v.name))
