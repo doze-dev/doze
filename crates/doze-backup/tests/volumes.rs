@@ -95,6 +95,7 @@ fn fake(tag: &str, looks: &[Value]) -> Fake {
     let engine = Engine {
         socket: control.socket().to_owned(),
         docker: at,
+        who: "a test",
     };
     Fake {
         dir,

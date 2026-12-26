@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 pub struct Engine {
     pub socket: PathBuf,
     pub docker: PathBuf,
+    /// What the engine is told is asking.
+    pub who: &'static str,
 }
 
 impl Engine {
@@ -18,6 +20,7 @@ impl Engine {
         Engine {
             socket: place.socket(),
             docker: place.docker_socket(),
+            who: "doze backup",
         }
     }
 }

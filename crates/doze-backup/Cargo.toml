@@ -12,10 +12,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-doze-containers-client = { path = "../doze-containers-client" }
 doze-order = { path = "../doze-order" }
 doze-os = { path = "../doze-os" }
-doze-runspec = { path = "../doze-runspec" }
+doze-volume-copy = { path = "../doze-volume-copy" }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }

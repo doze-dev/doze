@@ -75,7 +75,7 @@ impl Opened {
         let name = part.file.as_deref().unwrap_or_default();
         let shown = doze_os::fs::shown(&self.path);
         let hash = || {
-            let mut from = crate::Until {
+            let mut from = doze_volume_copy::Until {
                 from: self.stored(part)?,
                 stop,
             };

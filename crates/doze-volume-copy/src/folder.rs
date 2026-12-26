@@ -13,10 +13,10 @@ use std::path::{Component, Path, PathBuf};
 use tar::EntryType;
 
 /// The name everything is under, and the name of the part.
-pub(crate) const TOP: &str = "data";
+pub const TOP: &str = "data";
 
 /// All of `folder`, written to `to`. The folder may itself be a link to where it is.
-pub(crate) fn pack(folder: &Path, to: &mut dyn Write) -> io::Result<()> {
+pub fn pack(folder: &Path, to: &mut dyn Write) -> io::Result<()> {
     let folder = fs::canonicalize(folder)?;
     let walk = Walk::new();
     let mut tar = tar::Builder::new(Seen { to, walk });
@@ -76,7 +76,7 @@ fn copied(kind: FileType) -> bool {
 }
 
 /// Whether there is anything to copy in `folder`, and the bytes of its files, each once.
-pub(crate) fn measure(folder: &Path) -> io::Result<(bool, u64)> {
+pub fn measure(folder: &Path) -> io::Result<(bool, u64)> {
     let (mut any, mut bytes) = (false, 0);
     let mut left = vec![folder.to_path_buf()];
     while let Some(at) = left.pop() {
@@ -100,12 +100,12 @@ pub(crate) fn measure(folder: &Path) -> io::Result<(bool, u64)> {
 }
 
 /// Something of a tar that was not unpacked, and why.
-pub(crate) type LeftOut = (PathBuf, &'static str);
+pub type LeftOut = (PathBuf, &'static str);
 
 /// `tar` unpacked into the empty folder `into`, which then has a `data`; the links that were left out.
 ///
 /// The links are made when all else is there, so nothing is ever written through one.
-pub(crate) fn unpack(tar: impl Read, into: &Path) -> io::Result<Vec<LeftOut>> {
+pub fn unpack(tar: impl Read, into: &Path) -> io::Result<Vec<LeftOut>> {
     let mut tar = tar::Archive::new(tar);
     // Without the set-user bits; whose a file was on the other machine means nothing here.
     tar.set_preserve_permissions(false);

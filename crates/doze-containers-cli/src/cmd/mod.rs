@@ -39,6 +39,7 @@ mod top;
 mod uninstall;
 mod users;
 mod verbs;
+mod volumes;
 mod wait;
 mod warm;
 
@@ -168,6 +169,7 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::Rm(r)) => verbs::rm(x, r),
         Some(ContainersCmd::Pull(p)) => verbs::pull(x, p),
         Some(ContainersCmd::Images) => verbs::images(x),
+        Some(ContainersCmd::Volume(v)) => volumes::run(x, v),
         Some(ContainersCmd::Inspect(i)) => verbs::inspect(x, &i.names),
         Some(ContainersCmd::Engine(e)) => engine(x, e),
         Some(ContainersCmd::Status(w)) => status::run(x, w.watch),

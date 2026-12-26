@@ -106,12 +106,12 @@ mod engine_ops {
             Op::ContainerFiles { .. } | Op::ContainerRead { .. } => Err(
                 "the app's Files tab browses them; in a terminal `containers exec` lists and reads, `docker cp` copies out",
             ),
-            Op::ImageRemove { .. }
-            | Op::VolumeCreate { .. }
-            | Op::VolumeList
-            | Op::VolumeRemove { .. } => Err(
-                "images and volumes beyond pull and clean stay Docker's (`docker rmi`, `docker volume …`)",
-            ),
+            Op::VolumeCreate { .. } => Ok(&["containers volume create"]),
+            Op::VolumeList => Ok(&["containers volume ls"]),
+            Op::VolumeRemove { .. } => Ok(&["containers volume rm"]),
+            Op::ImageRemove { .. } => {
+                Err("images beyond pull and clean stay Docker's (`docker rmi`)")
+            }
         }
     }
 
@@ -243,6 +243,8 @@ mod engine_ops {
             // `ps` is the list by its Docker name; `engine` is a group, whose words are checked above.
             "ps",
             "engine",
+            // Another group; its `cp` reads through Docker's socket.
+            "volume",
             "env",
             "shell-init",
             "default",

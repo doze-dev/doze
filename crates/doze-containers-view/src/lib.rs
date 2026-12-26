@@ -81,6 +81,7 @@ mod told;
 pub use told::{Container, Told, addresses};
 pub mod top;
 pub mod verbs;
+pub mod volumes;
 pub mod wake;
 pub mod who;
 pub mod why;

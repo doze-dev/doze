@@ -9,7 +9,7 @@ const SHARED: (&str, &str) = (
     "one that projects share (sleep, restart and rm take it too)",
 );
 
-const CONTAINERS: [(&str, &str); 7] = [
+const CONTAINERS: [(&str, &str); 8] = [
     (
         "run IMAGE [CMD]",
         "a new container (-d, -it, --rm, -p, -e, -v; all: run --help)",
@@ -28,6 +28,10 @@ const CONTAINERS: [(&str, &str); 7] = [
         "remove one (-f if it runs), or see it as JSON",
     ),
     ("pull · images", "fetch an image, and what is here"),
+    (
+        "volume ls|create|rm|cp",
+        "volumes: the list, a new one, remove, copy out to a folder",
+    ),
     (
         "open NAME · names",
         "one in the browser, and every address they answer at",
@@ -126,6 +130,7 @@ mod tests {
   sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)
   rm · inspect               remove one (-f if it runs), or see it as JSON
   pull · images              fetch an image, and what is here
+  volume ls|create|rm|cp     volumes: the list, a new one, remove, copy out to a folder
   open NAME · names          one in the browser, and every address they answer at
 
   engine start|stop|logs     the engine itself (and engine status)

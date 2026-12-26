@@ -1732,7 +1732,7 @@ dependencies = [
  "doze-containers-client",
  "doze-order",
  "doze-os",
- "doze-runspec",
+ "doze-volume-copy",
  "flate2",
  "hex",
  "rustix",
@@ -1832,12 +1832,14 @@ dependencies = [
  "doze-order",
  "doze-os",
  "doze-runspec",
+ "doze-volume-copy",
  "hex",
  "ratatui-crossterm",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "signal-hook 0.3.18",
+ "tar",
 ]
 
 [[package]]
@@ -2335,6 +2337,20 @@ name = "doze-term"
 version = "0.0.0"
 dependencies = [
  "alacritty_terminal",
+]
+
+[[package]]
+name = "doze-volume-copy"
+version = "0.0.0"
+dependencies = [
+ "doze-containers-client",
+ "doze-order",
+ "doze-os",
+ "doze-runspec",
+ "hex",
+ "serde_json",
+ "sha2 0.11.1",
+ "tar",
 ]
 
 [[package]]

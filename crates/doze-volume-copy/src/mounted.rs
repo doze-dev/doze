@@ -26,7 +26,7 @@ const GOES_WITHIN: Duration = Duration::from_secs(5);
 
 /// The helper, with its volumes mounted.
 #[derive(Debug)]
-pub(crate) struct Mounted {
+pub struct Mounted {
     client: Client,
     docker: Docker,
     name: String,
@@ -41,9 +41,9 @@ fn said(doing: &str) -> impl Fn(Fault) -> io::Error {
 }
 
 /// The engine, for this.
-pub(crate) fn connect(engine: &Engine) -> io::Result<Client> {
+pub fn connect(engine: &Engine) -> io::Result<Client> {
     let version = env!("CARGO_PKG_VERSION");
-    Client::connect_within(&engine.socket, "doze backup", version, ANSWERS_WITHIN)
+    Client::connect_within(&engine.socket, engine.who, version, ANSWERS_WITHIN)
         .map_err(|e| io::Error::other(format!("the containers engine: {e}")))
 }
 
@@ -78,7 +78,7 @@ fn removed(name: &str) -> Op {
 
 impl Mounted {
     /// The volumes `volumes` of `container`: each by its name in the block, and the engine's.
-    pub(crate) fn of(
+    pub fn of(
         engine: &Engine,
         container: &str,
         volumes: &[(&str, &str)],
@@ -154,13 +154,13 @@ impl Mounted {
     }
 
     /// All of the volume `its` as a tar, whose entries are under `its/`: one that ends before its end is an error.
-    pub(crate) fn read<'a>(&self, its: &str, stop: Stop<'a>) -> io::Result<impl Read + use<'a>> {
+    pub fn read<'a>(&self, its: &str, stop: Stop<'a>) -> io::Result<impl Read + use<'a>> {
         let path = format!("/containers/{}/archive?path={UNDER}/{its}", self.name);
         self.docker.get(&path, until(stop)).map(Whole::of)
     }
 
     /// Such a tar put into the volumes. What is in them stays, but for what it names.
-    pub(crate) fn write(&mut self, tar: &mut dyn Read, stop: Stop<'_>) -> io::Result<()> {
+    pub fn write(&mut self, tar: &mut dyn Read, stop: Stop<'_>) -> io::Result<()> {
         self.written = true;
         let path = format!("/containers/{}/archive?path={UNDER}", self.name);
         let to = ("PUT", path.as_str());
@@ -169,7 +169,7 @@ impl Mounted {
 
     /// Lets the volumes go, once what was written is on the disk: the helper sees to that before it ends by itself, and one
     /// that ended in any other way may not have. After a copy out of them there is nothing to see to.
-    pub(crate) fn close(mut self) -> io::Result<()> {
+    pub fn close(mut self) -> io::Result<()> {
         let ending = match self.written {
             true => Some(self.docker.ending(&self.name, LETS_GO_WITHIN)?),
             false => None,
@@ -210,10 +210,10 @@ impl Drop for Mounted {
 }
 
 /// Which run of a container it is, to see whether there was another since. `None`: there is no such container.
-pub(crate) type Run = Option<(String, Option<u64>)>;
+pub type Run = Option<(String, Option<u64>)>;
 
 /// The last run of `container`, which is over.
-pub(crate) fn asleep(engine: &Engine, container: &str) -> io::Result<Run> {
+pub fn asleep(engine: &Engine, container: &str) -> io::Result<Run> {
     let look = Op::ContainerInspect {
         container: container.to_owned(),
     };
@@ -238,7 +238,7 @@ pub(crate) fn asleep(engine: &Engine, container: &str) -> io::Result<Run> {
 
 /// The volume `name` of `container` there and empty, saying `labels`, whatever was in it; no container but a helper that a
 /// killed doze left may mount it. `labels`: `None`: it is not made again.
-pub(crate) fn emptied(
+pub fn emptied(
     engine: &Engine,
     (container, name): (&str, &str),
     labels: Option<&BTreeMap<String, String>>,
