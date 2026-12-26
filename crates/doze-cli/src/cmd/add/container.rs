@@ -68,13 +68,30 @@ pub(super) fn image(ed: &Edit, image: &str, a: &Add, config: Option<&Config>) ->
 /// port, or the next free one when names are off and another block has it.
 fn added(mut c: Container, asked: Option<u16>, config: Option<&Config>) -> Added {
     // With names on, each container has an address of its own, so blocks share the usual port.
-    let (port, port_moved) = match (asked, config.filter(|cfg| !cfg.defaults.wants_names())) {
+    let (port, mut port_moved) = match (asked, config.filter(|cfg| !cfg.defaults.wants_names())) {
         (Some(p), _) => (p, String::new()),
         (None, Some(cfg)) => free_port(c.port, &taken(cfg, None)),
         (None, None) => (c.port, String::new()),
     };
     if port != c.port {
         c.host_port = port;
+    }
+    // On one address the ports beside it make way too.
+    if let Some(cfg) = config.filter(|cfg| !cfg.defaults.wants_names()) {
+        let mut taken = taken(cfg, None);
+        taken.insert(port, c.name.clone());
+        for p in &mut c.beside {
+            let (at, moved) = free_port(p.port, &taken);
+            taken.insert(at, c.name.clone());
+            if at != p.port {
+                p.host_port = at;
+                port_moved = [port_moved, moved]
+                    .into_iter()
+                    .filter(|m| !m.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
+        }
     }
     Added {
         file: String::new(),

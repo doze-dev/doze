@@ -60,6 +60,24 @@ pub struct Login {
     pub query_with_login: bool,
 }
 
+/// A port of an image beside its main one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Beside {
+    /// What its block is called.
+    pub name: &'static str,
+    /// The port inside the container.
+    pub port: u16,
+    /// The word in the tag of the images that have it; empty when all do.
+    pub tag: &'static str,
+}
+
+impl Beside {
+    /// Whether `image` has it.
+    pub(crate) fn is_in(&self, image: &str) -> bool {
+        Image::read(image).tag.contains(self.tag)
+    }
+}
+
 /// One image doze knows how to set up.
 #[derive(Debug, Clone, Copy)]
 pub struct Recipe {
@@ -88,6 +106,8 @@ pub struct Recipe {
     pub vars: &'static [(&'static str, Attr)],
     /// The port inside the container.
     pub port: u16,
+    /// The port of its web page, beside that.
+    pub beside: Option<Beside>,
     /// The flags, settings and variables that give the program another port.
     pub port_words: &'static [&'static str],
     pub data: Data,
@@ -110,8 +130,6 @@ pub struct Recipe {
     pub first: &'static [&'static str],
     /// A line to write above every block of it.
     pub note: &'static str,
-    /// The same, of the port it is reached on: left out where a Compose file says its ports.
-    pub port_note: &'static str,
     /// The program on the PATH that is it, and its `run` line (`--as installed`); empty when doze knows neither.
     pub binary: &'static str,
     pub run: &'static str,
@@ -145,7 +163,7 @@ const NONE: Recipe = Recipe {
     login: None,
     first: &[],
     note: "",
-    port_note: "",
+    beside: None,
     binary: "",
     run: "",
 };
@@ -440,7 +458,11 @@ const TEMPORAL: Recipe = Recipe {
     ],
     ready: "exec(\"temporal operator cluster health\")",
     scheme: "grpc",
-    port_note: "only 7233 is reached from outside: its web page, on 8233, is not",
+    beside: Some(Beside {
+        name: "web",
+        port: 8233,
+        tag: "",
+    }),
     ..NONE
 };
 
@@ -449,9 +471,14 @@ const RABBITMQ: Recipe = Recipe {
     label: "rabbitmq",
     about: "RabbitMQ, a message broker",
     speaks: "amqp",
-    image: "rabbitmq:4",
+    image: "rabbitmq:4-management",
     images: &["rabbitmq"],
     port: 5672,
+    beside: Some(Beside {
+        name: "web",
+        port: 15672,
+        tag: "management",
+    }),
     port_words: &["RABBITMQ_NODE_PORT"],
     data: Data::Volume("/var/lib/rabbitmq"),
     // Its data is kept under the node's name, which is otherwise the container's own.
@@ -519,7 +546,11 @@ const MAILPIT: Recipe = Recipe {
     data: Data::Asked("/data"),
     env: &[("MP_DATABASE", "/data/mailpit.db")],
     scheme: "smtp",
-    port_note: "only one port is reached from outside: 1025 takes mail; write port = 8025 to see its web page instead",
+    beside: Some(Beside {
+        name: "web",
+        port: 8025,
+        tag: "",
+    }),
     binary: "mailpit",
     run: "mailpit --smtp $HOST:$PORT --listen $HOST:$((PORT + 1)) --database $DATA/mail.db",
     ..NONE
@@ -735,12 +766,15 @@ impl Recipe {
         }
     }
 
-    /// The image with another tag; the recipe's own when `version` is empty.
+    /// The image with another tag, one that has its web page too; the recipe's own when `version` is empty.
     pub fn image_at(&self, version: &str) -> String {
         if version.is_empty() || self.image.is_empty() {
-            self.image.to_owned()
-        } else {
-            format!("{}:{version}", Image::read(self.image).name)
+            return self.image.to_owned();
+        }
+        let image = format!("{}:{version}", Image::read(self.image).name);
+        match self.beside {
+            Some(b) if !b.is_in(&image) => format!("{image}-{}", b.tag),
+            _ => image,
         }
     }
 }

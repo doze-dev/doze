@@ -1,6 +1,7 @@
-//! A Compose service's ports. A `container` block has one port that is reached from outside; the others are said.
+//! A Compose service's ports: the main one of its `container` block, and a `port` block for each of the others.
 
 use super::interpolate::Value;
+use crate::container::SidePort;
 use crate::recipes::Recipe;
 use crate::yaml::Node;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +42,8 @@ pub(super) struct Port {
     pub(super) udp: bool,
     /// The service gives a known image's program another port than its usual one.
     pub(super) moved: bool,
+    /// The others the file publishes.
+    pub(super) beside: Vec<SidePort>,
     pub(super) remarks: Vec<String>,
 }
 
@@ -132,32 +135,60 @@ fn told(service: &Node, recipe: &Recipe, dotenv: &BTreeMap<String, String>) -> O
     None
 }
 
-/// Says what became of the published ports that are not `main`.
-fn say_others(port: &mut Port, found: &[Entry], main: &Entry, known: bool) {
-    let others: Vec<String> = found
-        .iter()
-        .filter(|e| *e != main)
-        .map(|e| format!("{}{}", e.inside, if e.udp { "/udp" } else { "" }))
-        .collect();
-    let first = others.first().filter(|_| known && !found.contains(main));
-    if let Some(first) = first {
-        port.remarks.push(format!(
-            "the file publishes {}, which is not reached from outside: a container has one port here, and it is {}, which programs use; for the other, write port = {first} and take out url and ready",
-            others.join(" and "),
-            main.inside
-        ));
-        return;
+/// The published port `e` as a block beside the main one; `port` has those before it. What cannot be one is said.
+fn beside(
+    port: &mut Port,
+    e: &Entry,
+    (main, recipe): (&Entry, Option<&Recipe>),
+    image: &str,
+) -> bool {
+    let known = recipe.and_then(|r| r.beside).filter(|b| b.port == e.inside);
+    let there = |p: &SidePort| p.port == e.inside;
+    let not = if e.inside == main.inside && e.udp != main.udp {
+        "write protocol = \"both\" in the block, and it carries TCP and UDP there".to_owned()
+    } else if e.inside == main.inside || port.beside.iter().any(there) {
+        "it is published twice, and is reached at the first".to_owned()
+    } else if e.inside == 443 {
+        "doze answers https at the container's name itself".to_owned()
+    } else if let Some(b) = known.filter(|b| !b.is_in(image)) {
+        format!(
+            "this image does not serve it, only one with {} in its tag does",
+            b.tag
+        )
+    } else {
+        port.beside.push(SidePort {
+            name: known.map_or_else(|| format!("port-{}", e.inside), |b| b.name.to_owned()),
+            port: e.inside,
+            host_port: 0,
+            udp: e.udp,
+        });
+        return true;
+    };
+    let which = if e.udp { "/udp" } else { "" };
+    port.remarks.push(format!(
+        "port {}{which} is not carried over: {not}",
+        e.inside
+    ));
+    false
+}
+
+/// The port of this machine for one that is `inside` the container: `want`, or a free one, which is said.
+fn on_this_machine(remarks: &mut Vec<String>, taken: &mut Taken, inside: u16, want: u16) -> u16 {
+    let want = if want > 0 { want } else { inside };
+    let host = taken.take(want);
+    if host != want {
+        let why = if want < 1024 {
+            "a port below 1024 needs an administrator"
+        } else {
+            "another block has it"
+        };
+        remarks.push(format!("on this machine it is {host}, not {want}: {why}"));
     }
-    for other in others {
-        port.remarks.push(format!(
-            "port {other} is not reached from outside: a container has one port here, and it is {}",
-            main.inside
-        ));
-    }
+    if host == inside { 0 } else { host }
 }
 
 /// The port of `service`: for a known image the one its program listens on (the recipe's, or the one the command
-/// gives it), whatever is published; else the first TCP one published, else the first.
+/// gives it), whatever is published; else the first TCP one published, else the first. Every other one is beside it.
 pub(super) fn of(
     service: &Node,
     recipe: Option<&Recipe>,
@@ -199,25 +230,21 @@ pub(super) fn of(
     let Some(main) = main else {
         return port;
     };
-    say_others(&mut port, &found, &main, usual > 0);
-    let want = if main.host > 0 {
-        main.host
-    } else {
-        main.inside
-    };
-    let host = taken.take(want);
-    if host != want {
-        let why = if want < 1024 {
-            "a port below 1024 needs an administrator"
-        } else {
-            "another block has it"
-        };
-        port.remarks
-            .push(format!("on this machine it is {host}, not {want}: {why}"));
-    }
     port.inside = main.inside;
     port.udp = main.udp;
-    port.host = if host == main.inside { 0 } else { host };
+    port.host = on_this_machine(&mut port.remarks, taken, main.inside, main.host);
+    let image = service
+        .get("image")
+        .and_then(|n| Value::read(n.text()?).resolve(dotenv));
+    let image = image.unwrap_or_default();
+    for e in found.iter().filter(|e| **e != main) {
+        if beside(&mut port, e, (&main, recipe), &image) {
+            let host = on_this_machine(&mut port.remarks, taken, e.inside, e.host);
+            if let Some(p) = port.beside.last_mut() {
+                p.host_port = host;
+            }
+        }
+    }
     port
 }
 
@@ -260,7 +287,7 @@ mod tests {
             ("expose: [9000, 6379]", Some("redis"), (6379, 0, false, 0)),
             ("image: x", Some("redis"), (6379, 0, false, 0)),
             // Only a side port is published: the program's own is still the one that is fronted.
-            ("ports: ['8025:8025']", Some("mailpit"), (1025, 0, false, 1)),
+            ("ports: ['8025:8025']", Some("mailpit"), (1025, 0, false, 0)),
             (
                 "ports: ['15672:15672']",
                 Some("rabbitmq"),
@@ -269,11 +296,66 @@ mod tests {
             (
                 "ports: ['9000:9000']",
                 Some("clickhouse"),
-                (8123, 0, false, 1),
+                (8123, 0, false, 0),
             ),
             ("image: x", None, (0, 0, false, 0)),
         ] {
             assert_eq!(read(text, recipe), want, "{text}");
+        }
+    }
+
+    /// Each other port that is published is a block beside the main one: its name, its two numbers, what it carries.
+    #[test]
+    fn a_second_port_is_kept_beside_the_main_one() {
+        type Want = &'static [(&'static str, u16, u16, bool)];
+        let rows: [(&str, Option<&str>, Want, usize); 9] = [
+            (
+                "{image: 'rabbitmq:4-management', ports: ['15672:15672', '5672:5672']}",
+                Some("rabbitmq"),
+                &[("web", 15672, 0, false)],
+                0,
+            ),
+            (
+                "{image: 'rabbitmq:4', ports: ['15672:15672']}",
+                Some("rabbitmq"),
+                &[],
+                1,
+            ),
+            (
+                "ports: ['8080:8025', '1025:1025']",
+                Some("mailpit"),
+                &[("web", 8025, 8080, false)],
+                0,
+            ),
+            (
+                "ports: ['3000:3000', '9090:9090', '9000:9000/udp']",
+                None,
+                &[("port-9090", 9090, 0, false), ("port-9000", 9000, 0, true)],
+                0,
+            ),
+            // Two that would have one port of this machine.
+            (
+                "ports: ['8080:80', '8080:81']",
+                None,
+                &[("port-81", 81, 8081, false)],
+                1,
+            ),
+            // The front door has 443 itself.
+            ("ports: ['80:80', '443:443']", None, &[], 2),
+            ("ports: ['53:53/tcp', '53:53/udp']", None, &[], 2),
+            ("ports: ['81:80', '82:80']", None, &[], 2),
+            ("ports: ['3000:3000']", None, &[], 0),
+        ];
+        for (text, recipe, want, remarks) in rows {
+            let n = crate::yaml::read(text).unwrap();
+            let r = recipe.and_then(crate::recipes::recipe);
+            let p = of(&n, r, &BTreeMap::new(), &mut Taken::default());
+            let got = p.beside.iter();
+            let got: Vec<_> = got
+                .map(|b| (b.name.as_str(), b.port, b.host_port, b.udp))
+                .collect();
+            assert_eq!(got, want, "{text}");
+            assert_eq!(p.remarks.len(), remarks, "{text}: {:?}", p.remarks);
         }
     }
 

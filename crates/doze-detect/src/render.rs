@@ -191,7 +191,8 @@ fn environment(mut lines: Vec<String>, b: &mut String) {
 }
 
 fn apps(f: &Found, b: &mut String) {
-    let fronted = f.containers.iter().map(crate::Container::fronted);
+    let fronted = f.containers.iter();
+    let fronted = fronted.flat_map(|c| c.fronted_beside().chain([c.fronted()]));
     let mut used: BTreeSet<u16> = f.apps.iter().map(|a| a.port).chain(fronted).collect();
     let mut next = 8080u16;
     let migrations: Vec<&str> = MIGRATIONS

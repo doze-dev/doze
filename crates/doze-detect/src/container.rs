@@ -24,6 +24,7 @@ pub struct Container {
     /// Where it is fronted on this machine when that is another port; else 0.
     pub host_port: u16,
     pub(crate) udp: bool,
+    pub beside: Vec<SidePort>,
     pub(crate) env: Vec<(String, Expr)>,
     pub(crate) env_file: Option<Expr>,
     pub(crate) entrypoint: Vec<Expr>,
@@ -42,6 +43,27 @@ pub struct Container {
     pub(crate) enabled: bool,
     /// References of `after`.
     pub(crate) after: Vec<String>,
+}
+
+/// A port of a block beside its main one: `port "web" { … }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SidePort {
+    pub name: String,
+    /// The port inside the container.
+    pub port: u16,
+    /// Where it is on this machine when that is another port; else 0.
+    pub host_port: u16,
+    pub(crate) udp: bool,
+}
+
+impl SidePort {
+    /// The port it takes on this machine.
+    pub fn fronted(&self) -> u16 {
+        match self.host_port {
+            0 => self.port,
+            host => host,
+        }
+    }
 }
 
 /// Said where a volume would be, when the image's name does not say its version.
@@ -76,6 +98,7 @@ impl Container {
             port: 0,
             host_port: 0,
             udp: false,
+            beside: Vec::new(),
             env: Vec::new(),
             env_file: None,
             entrypoint: Vec::new(),
@@ -102,7 +125,7 @@ impl Container {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), Expr::from(*v)))
             .collect();
-        let notes = [recipe.note, recipe.port_note, recipe.ready_note];
+        let notes = [recipe.note, recipe.ready_note];
         let mut remarks: Vec<String> = notes
             .into_iter()
             .filter(|n| !n.is_empty())
@@ -120,7 +143,15 @@ impl Container {
                 Vec::new()
             }
         };
+        let beside = recipe.beside.filter(|b| b.is_in(image));
+        let beside = beside.map(|b| SidePort {
+            name: b.name.into(),
+            port: b.port,
+            host_port: 0,
+            udp: false,
+        });
         Container {
+            beside: beside.into_iter().collect(),
             speaks: recipe.speaks,
             database: recipe.database,
             port: recipe.port,
@@ -134,6 +165,11 @@ impl Container {
             enabled: recipe.pulls(),
             ..Container::bare(name, image)
         }
+    }
+
+    /// The ports it takes on this machine beside [`Container::fronted`].
+    pub(crate) fn fronted_beside(&self) -> impl Iterator<Item = u16> {
+        self.beside.iter().map(SidePort::fronted)
     }
 
     /// The port it takes on this machine; 0 for none.
@@ -241,8 +277,18 @@ impl Container {
         }
     }
 
-    /// Its variables, volumes and mounts.
+    /// Its other ports, variables, volumes and mounts.
     fn maps(&self, b: &mut String) {
+        for p in &self.beside {
+            let _ = write!(b, "\n  port {} {{\n    port = {}\n", quote(&p.name), p.port);
+            if p.host_port > 0 {
+                let _ = writeln!(b, "    host_port = {}", p.host_port);
+            }
+            if p.udp {
+                let _ = writeln!(b, "    protocol = \"udp\"");
+            }
+            b.push_str("  }\n");
+        }
         if !self.env.is_empty() {
             b.push_str("\n  env = {\n");
             for (k, v) in &self.env {
