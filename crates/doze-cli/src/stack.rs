@@ -228,6 +228,24 @@ impl BootLock {
         }
         false
     }
+
+    /// Whether the daemon ended on its own terms, or somebody who has the lock is ending it now. A start that a `doze down`
+    /// cancels can be answered just before the connection is cut. False at once while nobody else has the lock and it runs.
+    pub(crate) fn is_stopped(&self) -> bool {
+        let from = Instant::now();
+        loop {
+            // Asked first: whoever ends the daemon lets go of the lock after it is gone.
+            let theirs = self.held.is_none() && matches!(StackLock::try_take(&self.run), Ok(None));
+            let gone = doze_daemon::lock_holder(&self.data) == doze_daemon::LockHolder::Nobody;
+            if gone && !self.run.pid_file().exists() {
+                return true;
+            }
+            if !theirs || from.elapsed() > ENDS_WITHIN {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 }
 
 /// The names in the order given, each once: a name typed twice is acted on once.

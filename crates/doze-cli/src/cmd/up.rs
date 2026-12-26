@@ -372,10 +372,7 @@ fn boot(
     };
     let under = (stack, &ask, Some(&mut lock));
     let mut done = verbs::timed_under(ctx, mode, under, Verb::Up, closure, &label)?;
-    let cut = |d: &Diagnostic| d.id == ids::DAEMON_UNREADABLE;
-    if done.problem.as_ref().is_some_and(cut) && lock.was_stopped() {
-        done.problem = Some(stopped());
-    }
+    done.problem = done.problem.map(|d| unless_stopped(d, &lock));
     let (View::Verbs(r), None) = (&done.view, &done.problem) else {
         return Ok(done);
     };
@@ -399,12 +396,27 @@ fn boot(
     Ok(done)
 }
 
-fn stopped() -> Diagnostic {
-    Diagnostic::new(
+/// `d`, or that somebody stopped the stack meanwhile. That shows as a connection that is cut, or, a moment before, as a
+/// start that failed: what that one said is told too, as it may have failed for its own reason.
+fn unless_stopped(d: Diagnostic, lock: &BootLock) -> Diagnostic {
+    let cut = d.id == ids::DAEMON_UNREADABLE;
+    if !(if cut {
+        lock.was_stopped()
+    } else {
+        lock.is_stopped()
+    }) {
+        return d;
+    }
+    let stopped = Diagnostic::new(
         ids::DAEMON_DOWN,
         "the stack was stopped before all of it was up",
     )
-    .fix("doze up")
+    .fix("doze up");
+    if cut {
+        stopped
+    } else {
+        stopped.note(d.message)
+    }
 }
 
 /// Go's checks, in Go's order: the names are declared (exit 4), `--last`/`--all` go with a bare `up` (exit 2), and a
