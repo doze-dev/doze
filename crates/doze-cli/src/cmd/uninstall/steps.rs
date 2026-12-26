@@ -1,6 +1,7 @@
 //! What an uninstall does with what was found, as data and in the order it is done: what goes, what stays, what is
 //! somebody else's to remove. `--dry-run`, the question and the run read the same one.
 
+use super::daemons::same;
 use super::found::{Found, Names, engine_stays, size, taken};
 use super::programs::{APP, Remover};
 use super::{backups, files};
@@ -369,6 +370,7 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     shelf(f, home, &elsewhere, delete_data, s);
     unread(f, delete_data, s);
     disks(f, s);
+    own_folders(f, home, s);
     let (few, many) = unknown(f, home);
     for (at, all) in many {
         let folders = all.iter().any(|p| p.is_dir());
@@ -433,6 +435,18 @@ fn disks(f: &Found, s: &mut Steps) {
             ),
         };
         s.stay(what, format!("{}: {why}", shown(at)), false);
+    }
+}
+
+/// The projects' own folders in the home. One that runs is said already.
+fn own_folders(f: &Found, home: &Path, s: &mut Steps) {
+    let said = |at: &Path| {
+        let mut of = f.stacks.iter().filter_map(|p| p.outside(home));
+        of.any(|dir| same(dir, at))
+    };
+    for at in f.files.own.iter().filter(|at| !said(at)) {
+        let detail = format!("{} ({})", shown(at), taken(at));
+        s.stay("a project's own folder", detail, false);
     }
 }
 

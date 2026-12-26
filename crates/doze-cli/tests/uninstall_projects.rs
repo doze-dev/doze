@@ -83,3 +83,48 @@ fn a_file_of_the_persons_in_a_projects_folder_is_named() {
         assert!(!w.at("home/projects/shop-1/run/doze.pid").exists());
     }
 }
+
+/// A project's own folder in doze's: its source, wherever it is, and the data its doze.hcl keeps in a place of its own. It is no
+/// file that doze does not know: it stays whole, and is said once.
+#[test]
+fn a_projects_own_folder_in_dozes_stays() {
+    for own in [true, false] {
+        let mut w = World::new("own", &[Part::Files, Part::Data]);
+        if !own {
+            w.of_a_doze_home();
+        }
+        let theirs = [
+            ("blog", "blog/doze.hcl"),
+            ("code", "code/deep/shop/doze.hcl"),
+            ("projects/source-1", "projects/source-1/doze.hcl"),
+            ("data", "data/shop/project.json"),
+        ];
+        write(&w.at("home/projects/source-1/project.json"), world::RECORD);
+        for (_, file) in theirs {
+            write(&w.sb.home().join(file), world::RECORD);
+            write(&w.sb.home().join(file).with_file_name("main.rs"), "mine");
+        }
+        let dry = w.doze(NONE, &["uninstall", "--dry-run", "--delete-data"]);
+        let ran = w.doze(NONE, &DELETE);
+        assert_eq!(ran.code, 0, "{own}: {}{}", ran.stdout, ran.stderr);
+        for (whole, file) in theirs {
+            let at = w.sb.home().join(file);
+            assert!(at.is_file(), "{own} {file}: {}", ran.stdout);
+            assert!(at.with_file_name("main.rs").is_file(), "{own} {file}");
+            let line = format!("{} (", w.sb.home().join(whole).display());
+            assert_eq!(
+                dry.stdout.matches(&line).count(),
+                1,
+                "{line}: {}",
+                dry.stdout
+            );
+            let stays = dry.stdout.split_once("This stays").unwrap().1;
+            assert!(stays.contains(&line), "{line}: {}", dry.stdout);
+        }
+        assert!(
+            !w.has(Part::Data) && !w.has(Part::Files),
+            "{own}: {}",
+            ran.stdout
+        );
+    }
+}

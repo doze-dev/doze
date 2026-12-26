@@ -233,6 +233,26 @@ fn a_running_project_with_its_own_data_dir_is_taken_down() {
     }
 }
 
+/// One that keeps its data inside doze's own folder is taken down, and the data stays all the same: it is said once.
+#[test]
+fn a_running_project_with_its_data_in_dozes_folder_keeps_it() {
+    let mut w = World::new("in", &[Part::Files, Part::Program]);
+    w.with_the_daemon();
+    let data = w.at("home/kept");
+    shop(&w, "data_dir = \"../home/kept\"\n");
+    let Up { daemon, _reap, .. } = up(&w, &data);
+    w.host.processes = vec![process(daemon)];
+    let line = format!("{} (", data.display());
+    let dry = w.doze(NONE, &["uninstall", "--dry-run", "--delete-data"]);
+    assert_eq!(dry.stdout.matches(&line).count(), 1, "{}", dry.stdout);
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!doze_os::process::alive(daemon));
+    assert!(data.join("project.json").is_file(), "{}", ran.stdout);
+    assert!(ran.stdout.contains(&line), "{}", ran.stdout);
+    assert_eq!(w.left(), []);
+}
+
 /// Finding 3. A daemon that cannot be told, for its file changed since it started, is named, and nothing is done beside it.
 #[test]
 fn a_daemon_that_cannot_be_told_stops_the_uninstall() {

@@ -3,7 +3,7 @@
 //! and is named. Whether a folder somebody named as the home is doze's at all is `ours.rs`'s to say.
 
 use super::backups::{self, Backup};
-use super::{in_project, layout, ours};
+use super::{in_project, layout, ours, own_folder};
 use doze_containers_cli::engine_data;
 use doze_order::Order;
 use doze_os::fs::{disks_in, no_disk_in, remove_whole};
@@ -64,6 +64,8 @@ pub(crate) struct Files {
     pub(crate) unread: Vec<(PathBuf, String)>,
     /// What has a disk mounted in it, or is on one, and where that is: all of it stays, whatever was asked for.
     pub(crate) disks: Vec<(PathBuf, PathBuf)>,
+    /// Projects' own folders: all of each stays, whatever was asked for.
+    pub(crate) own: Vec<PathBuf>,
     /// Goes with the projects' data.
     pub(crate) with_projects: Vec<PathBuf>,
     /// What is in the projects' folder, one by one: only these go when a yes was given for them.
@@ -135,7 +137,9 @@ impl Files {
         }
         let of_projects = home.join(PROJECTS);
         f.keep_disks(&disks);
-        if f.disks.iter().any(|(at, _)| at.starts_with(&of_projects)) {
+        f.keep_own();
+        let kept = f.disks.iter().map(|(at, _)| at).chain(&f.own);
+        if kept.into_iter().any(|at| at.starts_with(&of_projects)) {
             // It is of the ones that stay too.
             f.with_projects.clear();
         } else if f.projects.is_none() {
@@ -171,6 +175,23 @@ impl Files {
         }
         self.disks.order();
         self.disks.dedup();
+    }
+
+    /// Takes the projects' own folders out of what may be deleted.
+    fn keep_own(&mut self) {
+        let own = &mut self.own;
+        let mut goes = |at: &PathBuf, is_own: bool| {
+            own.extend(is_own.then(|| at.clone()));
+            !is_own
+        };
+        self.unknown
+            .retain(|at| goes(at, own_folder::holds_one(at)));
+        let had = !self.each_project.is_empty();
+        self.each_project
+            .retain(|at| goes(at, own_folder::is_source(at)));
+        if had && self.each_project.is_empty() {
+            self.projects = None;
+        }
     }
 
     /// Whether something at `at` is doze's; what is not is put down as such.
@@ -223,7 +244,9 @@ impl Files {
             self.made.push(at.to_path_buf());
         }
         self.unknown.extend(rest);
-        let of = projects.iter().flat_map(|p| in_project::theirs_in(p));
+        // One with a project's own file stays whole, and is said by itself.
+        let taken = projects.iter().filter(|p| !own_folder::is_source(p));
+        let of = taken.flat_map(|p| in_project::theirs_in(p));
         self.unknown.extend(of);
         self.each_project = projects;
     }
@@ -260,6 +283,7 @@ impl Files {
             && self.unknown.is_empty()
             && self.backups.is_empty()
             && self.disks.is_empty()
+            && self.own.is_empty()
     }
 
     /// Where data is that the home only leads to: each link among the data, or just inside it, and the folder outside the
@@ -357,8 +381,9 @@ pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf], theirs: &[PathBuf])
         if is_finders(&p) {
             r.left.extend(remove([&p]));
         } else if !agreed.contains(&p) {
-            // One with a disk in it is said by itself.
-            if layout::is_project(&p) && no_disk_in(&p).is_ok() {
+            // One with a disk in it is said by itself, and so is one with a project's own file.
+            let said = no_disk_in(&p).is_err() || own_folder::is_source(&p);
+            if layout::is_project(&p) && !said {
                 r.new.push(p);
             }
         } else if is_link(&p) || !p.is_dir() {

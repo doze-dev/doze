@@ -12,6 +12,7 @@ mod found;
 mod in_project;
 mod layout;
 mod ours;
+mod own_folder;
 mod programs;
 mod root;
 mod run;
