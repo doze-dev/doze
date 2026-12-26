@@ -11,11 +11,12 @@
 
 use crate::LockHolder;
 use crate::ctl::{self, RunDir};
+use crate::listens::Listens;
 use doze_config::host::PortsHere;
 use doze_config::model::Transport;
 use doze_order::TryKeyed;
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 
 /// The last line of a record that is whole.
@@ -104,11 +105,45 @@ impl Given {
     }
 }
 
-/// Whether some program listens at `port` of 127.0.0.1, or of every address of this machine.
+/// How long lies between two looks at a port that is in use.
+const BETWEEN: std::time::Duration = std::time::Duration::from_millis(30);
+
+/// Whether some program listens at `port` of 127.0.0.1, or of every address of this machine. It is so when it is seen
+/// twice: a program that only tries whether it could have the port is gone by the second look.
 #[must_use]
 pub fn someone_has(port: u16, protocol: Transport) -> bool {
+    has_now(port, protocol) && {
+        std::thread::sleep(BETWEEN);
+        has_now(port, protocol)
+    }
+}
+
+fn has_now(port: u16, protocol: Transport) -> bool {
+    let Some(l) = Listens::now() else {
+        return tried(port, protocol);
+    };
+    let (tcp, udp) = (l.tcp.contains(&port), l.udp.contains(&port));
+    match protocol {
+        Transport::Tcp => tcp,
+        Transport::Udp => udp,
+        Transport::Both => tcp || udp,
+    }
+}
+
+/// The same where the system does not say who listens. The port is bound for that, never listened at, and let go of at once.
+/// Another doze that looks in that moment finds it in use, so it is only when it is so at every one of some looks.
+fn tried(port: u16, protocol: Transport) -> bool {
+    (0..5).all(|n| {
+        if n > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        bound(port, protocol)
+    })
+}
+
+fn bound(port: u16, protocol: Transport) -> bool {
     let at = (doze_bind::LOOPBACK, port);
-    let tcp = || in_use(&TcpListener::bind(at)) || everywhere(port);
+    let tcp = || any_in_use(port);
     let udp = || in_use(&UdpSocket::bind(at));
     match protocol {
         Transport::Tcp => tcp(),
@@ -122,22 +157,20 @@ fn in_use<T>(bound: &std::io::Result<T>) -> bool {
     e.is_some_and(|e| e.kind() == std::io::ErrorKind::AddrInUse)
 }
 
-/// Some program listens at `port` of every address. Linux says so to whoever wants the port of one of them; a Mac and
-/// Windows give it, and part the connections. The port is only bound here, never listened at, which a firewall asks about.
-fn everywhere(port: u16) -> bool {
-    if cfg!(target_os = "linux") {
-        return false;
+/// Some program listens at `port` of this address, or of every one. Linux says the second to whoever wants the port of one of
+/// them; a Mac and Windows give it, and part the connections.
+fn any_in_use(port: u16) -> bool {
+    let mut all: Vec<SocketAddr> = vec![(doze_bind::LOOPBACK, port).into()];
+    if !cfg!(target_os = "linux") {
+        all.push((Ipv4Addr::UNSPECIFIED, port).into());
+        all.push((Ipv6Addr::UNSPECIFIED, port).into());
     }
-    let all: [SocketAddr; 2] = [
-        (Ipv4Addr::UNSPECIFIED, port).into(),
-        (Ipv6Addr::UNSPECIFIED, port).into(),
-    ];
     let bound = |at: SocketAddr| {
         let s = match at.is_ipv4() {
             true => tokio::net::TcpSocket::new_v4()?,
             false => tokio::net::TcpSocket::new_v6()?,
         };
-        // As the listener above: a connection that ended a moment ago is in nobody's way. On Windows it means another thing.
+        // As a listener would: a connection that ended a moment ago is in nobody's way. On Windows it means another thing.
         if cfg!(unix) {
             s.set_reuseaddr(true)?;
         }

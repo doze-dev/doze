@@ -1,6 +1,10 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+use std::net::TcpListener;
+
+/// A look can start a program, which has what this process holds until it runs: a daemon's lock that a test lets go of too.
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const KEY: &str = "80 port \"web\" of site";
 
@@ -37,6 +41,7 @@ fn daemon(run: &RunDir) -> std::fs::File {
 
 #[test]
 fn what_a_daemon_gave_is_its_own_while_it_runs_and_liked_after() {
+    let _turn = crate::lock(&TURN);
     let (dir, run) = folder("given");
     assert_eq!(here(&dir), looks(&[], false), "nothing ran");
     record(&run, &one()).unwrap();
@@ -55,6 +60,7 @@ fn what_a_daemon_gave_is_its_own_while_it_runs_and_liked_after() {
 /// After a power cut the pid file stays, and its number is another program's: here this one's.
 #[test]
 fn a_pid_file_that_was_left_is_no_daemon() {
+    let _turn = crate::lock(&TURN);
     let (dir, run) = folder("left");
     ctl::write_pid(&run).unwrap();
     assert_eq!(here(&dir), looks(&[], false));
@@ -64,6 +70,7 @@ fn a_pid_file_that_was_left_is_no_daemon() {
 /// What is there of it may be any part. With a daemon it is not known what that gave; without one it is of no use.
 #[test]
 fn a_record_that_is_not_whole_is_none() {
+    let _turn = crate::lock(&TURN);
     let (dir, run) = folder("part");
     record(&run, &one()).unwrap();
     let whole = std::fs::read(file(&run)).unwrap();
@@ -98,6 +105,7 @@ fn holds(at: SocketAddr) -> std::io::Result<(Box<dyn std::any::Any>, u16)> {
 
 #[test]
 fn a_port_that_is_listened_at_is_someones() {
+    let _turn = crate::lock(&TURN);
     let one = (doze_bind::LOOPBACK, 0).into();
     let all: SocketAddr = (Ipv4Addr::UNSPECIFIED, 0).into();
     let six: SocketAddr = (Ipv6Addr::UNSPECIFIED, 0).into();
@@ -116,4 +124,47 @@ fn a_port_that_is_listened_at_is_someones() {
     let held = UdpSocket::bind(one).unwrap();
     let port = held.local_addr().unwrap().port();
     assert!(someone_has(port, Transport::Udp));
+}
+
+/// Two that look at one port, and a program that starts there, are not in each other's way.
+#[test]
+fn to_look_at_a_port_is_in_nobodys_way() {
+    let _turn = crate::lock(&TURN);
+    let one: SocketAddr = (doze_bind::LOOPBACK, 0).into();
+    let port = TcpListener::bind(one).unwrap().local_addr().unwrap().port();
+    let looks = || (0..20).any(|_| someone_has(port, Transport::Tcp));
+    let seen = std::thread::scope(|s| {
+        let all: Vec<_> = (0..8).map(|_| s.spawn(looks)).collect();
+        all.into_iter()
+            .map(|t| t.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(seen, [false; 8], "they took each other for a program");
+    if Listens::now().is_none() {
+        // This system does not say, so the looks have the port for some microseconds each.
+        return;
+    }
+    let starts = std::thread::scope(|s| {
+        (0..8).for_each(|_| drop(s.spawn(looks)));
+        (0..200)
+            .filter(|_| TcpListener::bind((doze_bind::LOOPBACK, port)).is_err())
+            .count()
+    });
+    assert_eq!(starts, 0, "a program could not start");
+}
+
+/// One that is there for a moment is nobody.
+#[test]
+fn a_port_that_is_taken_for_a_moment_is_free() {
+    let _turn = crate::lock(&TURN);
+    let one: SocketAddr = (doze_bind::LOOPBACK, 0).into();
+    let held = TcpListener::bind(one).unwrap();
+    let port = held.local_addr().unwrap().port();
+    let gone = std::thread::spawn(move || {
+        std::thread::sleep(BETWEEN / 3);
+        drop(held);
+    });
+    // It may have gone before the first look on a busy machine; it is not there at the second.
+    assert!(!someone_has(port, Transport::Tcp));
+    gone.join().unwrap();
 }
