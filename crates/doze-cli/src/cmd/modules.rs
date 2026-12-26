@@ -135,7 +135,7 @@ pub(crate) fn find(ctx: &Ctx<'_>, mode: &Mode) -> Result<Project, Diagnostic> {
 /// is nothing to look up, verify or upgrade for it.
 pub(crate) fn in_use(mut lock: Lock) -> Lock {
     lock.modules.retain(|source, _| {
-        Source::parse(source).is_none_or(|s| doze_config::kinds::added_as(s.name()).is_none())
+        Source::parse(source).is_none_or(|s| doze_config::kinds::runs_as(s.name()).is_none())
     });
     lock
 }

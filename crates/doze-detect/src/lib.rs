@@ -28,11 +28,11 @@ mod yaml;
 pub use compose::compose_blocks;
 pub use container::{Container, SidePort};
 pub use files::{make_targets, slug};
-pub use free::{free_name, free_port};
+pub use free::free_name;
 pub use go::requires;
 pub use image::Image;
 pub use packages::{requirements, toml_dependencies};
-pub use render::{download_block, installed_block, quote, render_module, scaffold, wiring};
+pub use render::{quote, render_module, scaffold, wiring};
 
 use compose::{Around, Names, Taken};
 use doze_module_proto::msg::hints::{Detect, ModuleHints};
@@ -40,7 +40,7 @@ use recipes::{Attr, RECIPES, Recipe};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// What one module declares, as `doze init` and `doze add` use it.
+/// What one module declares, as `doze init` uses it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Declared {
     /// The module type (`valkey`).
@@ -164,7 +164,7 @@ pub fn beside_recipes(declared: &[Declared]) -> Vec<&Declared> {
     let known = |i: &String| recipes::for_image(i).is_some();
     declared
         .iter()
-        .filter(|d| doze_config::kinds::added_as(&d.module).is_none())
+        .filter(|d| doze_config::kinds::runs_as(&d.module).is_none())
         .filter(|d| recipes::recipe(&d.module).is_none() && !d.detect.images.iter().any(known))
         .collect()
 }

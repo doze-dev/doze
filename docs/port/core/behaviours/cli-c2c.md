@@ -117,8 +117,6 @@ the block's evaluated attributes (doze-config), with references still unresolved
 
 ## Open (session 11)
 
-- `blocks.json` is written when the daemon starts; a block added or removed at run time (`doze add` against a running
-  daemon) is not in it, so `sync` lists it as new until the next start. Go's daemon had the same record and no live add.
 - A Go daemon's `blocks.json` is not compared (every block would read as changed); `sync` against a Go daemon shows no
   block section.
 - Found in D1 while testing lint (for D1): an attribute the echo module does not declare (`colour = "red"`) passes alone,
@@ -256,10 +254,6 @@ Open, for the daemon (Builder A's crates):
   is there (row 39). What remains: `ctl::Start` carries "for a dry run" and sets `DOZE_LOCK_READ_ONLY=1` on the daemon
   it spawns (its `__fetch` children inherit it), and `sync --dry-run` (and the other dry runs that start a daemon) asks
   for it through `up::start_for`.
-- `blocks.json` is written once, when the daemon starts. A block the `add` op adds at run time (`live::add`) is not
-  recorded, so `sync` names it "new" until the next start, and a removed one stays. The record is the daemon's: after
-  a successful `add` (and on removal) it should merge that block's *shape* print (`doze_config::parse(block, …, true)`,
-  not the full parse, whose module prints differ) into `run/blocks.json` under its own lock. Nothing in the CLI changes.
 
 For the owner (unchanged, as called): row 13, `down` with a doze.hcl that does not load stops the stack and exits 0
 with a warning, where Go exited 5 and left it running.

@@ -30,7 +30,6 @@ const WITH_EXAMPLES: &[&str] = &[
     "fmt",
     "completion",
     "init",
-    "add",
     "open",
     "modules",
     "modules upgrade",

@@ -153,6 +153,8 @@ Two stacks can still fix the same port: two apps with `port = 3000`, or a `host_
 `console = "http://127.0.0.1:8025"`. Then the stack that starts second cannot have it. This is not settled by start
 order in silence:
 
+- Two blocks of one doze.hcl: `doze lint` and `doze up` name both when a `host_port` is also another block's, with a
+  port that no block has.
 - `doze doctor` lists every port two stacks fix on this Mac (`ports: 127.0.0.1:8025`), with both blocks and how to
   move one.
 - A start that fails on "address already in use" says who holds the port, first in its error:

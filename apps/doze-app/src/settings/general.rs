@@ -1,4 +1,4 @@
-//! Settings › General (Go `settings.tsx`, the General part): the mode, the rows, Startup, and where it is all saved.
+//! Settings › General (Go `settings.tsx`, the General part): the mode, the rows, the favourites, Startup, and where it is all saved.
 //! Go's colour theme row (the five palettes as swatches) is gone: doze has one look, Graphite, since 2026-11-19.
 
 use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px};
@@ -119,6 +119,7 @@ pub(super) fn page(
             "how much room each row gets, on Home and in a stack's List",
             rows(t, v.density, cx),
         ))
+        .child(super::favourites::row(t, &v.hub.stacks(), cx))
         .child(set_row(
             t,
             "Startup",

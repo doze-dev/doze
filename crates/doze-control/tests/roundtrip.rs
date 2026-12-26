@@ -41,10 +41,21 @@ fn same_bytes<T: DeserializeOwned + Serialize>(name: &str, text: &str) -> usize 
     n
 }
 
+/// Go's request without `block`, which its `add` took: doze has no such op since 2026-12-26.
+fn without_block(text: &str) -> String {
+    let Some((before, rest)) = text.split_once("\"block\":") else {
+        return text.to_owned();
+    };
+    let mut value = serde_json::Deserializer::from_str(rest).into_iter::<String>();
+    value.next().unwrap().unwrap();
+    let after = &rest[value.byte_offset()..];
+    format!("{before}{}", after.strip_prefix(',').unwrap())
+}
+
 fn check_type(file: &str, text: &str) {
     let ty = file.split('.').next().unwrap();
     match ty {
-        "request" => same_bytes::<Request>(file, text),
+        "request" => same_bytes::<Request>(file, &without_block(text)),
         "hello" => same_bytes::<Hello>(file, text),
         "log_frame" => same_bytes::<LogFrame>(file, text),
         "event_frame" => same_bytes::<EventFrame>(file, text),
@@ -184,11 +195,11 @@ fn requests_are_written_as_go_writes_them() {
 #[test]
 fn the_names_match_go() {
     // server.go dispatches 23 op names (with the aliases down/sleep, boot/wake, keepawake/pin); types.go has five
-    // topics; daemon.go ten verbs. The Rust daemon adds `plan`, `resetplan`, `lint`, `outputs`, `reread`,
+    // topics; daemon.go ten verbs. Its `add` is gone here. The Rust daemon adds `plan`, `resetplan`, `lint`, `outputs`, `reread`,
     // the console blocks' `value` and `children`, `share.join`, `share.ready`, `share.keep`, `share.quiet` and
     // `share.stop`, and `data`, `hold`, `holding`, `release` and `restored` of a
     // backup.
-    assert_eq!(Op::ALL.len(), 40);
+    assert_eq!(Op::ALL.len(), 39);
     assert_eq!(Topic::ALL.len(), 5);
     assert_eq!(Verb::ALL.len(), 10);
     for op in Op::ALL {

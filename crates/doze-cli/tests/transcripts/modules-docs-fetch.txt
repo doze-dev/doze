@@ -19,7 +19,7 @@ stdout:
 |   maxmemory_policy   string  default noeviction  Eviction policy.
 |   snapshot_on_sleep  bool    default false       Save before sleeping. (since 0.3.0)
 | 
-|   next: doze add viewdb · the whole page: doze modules docs viewdb --web
+|   next: copy the block into doze.hcl · the whole page: doze modules docs viewdb --web
 json exit 0
 json:
 | {
@@ -87,7 +87,7 @@ tty stdout:
 |   maxmemory_policy   ⟨2mstring  ⟨0mdefault noeviction  Eviction policy.
 |   snapshot_on_sleep  ⟨2mbool    ⟨0mdefault false       Save before sleeping. (since 0.3.0)
 | 
-|   next: ⟨36mdoze add viewdb⟨0m · the whole page: ⟨36mdoze modules docs viewdb --web⟨0m
+|   next: copy the block into doze.hcl · the whole page: ⟨36mdoze modules docs viewdb --web⟨0m
 tty stderr:
 | fetching viewdb from the registry…⟨cr⟩⟨K
 tty spawned:
@@ -108,7 +108,7 @@ stdout:
 | 
 |     owner  string
 | 
-|   next: doze add recorddb · the whole page: doze modules docs recorddb --web
+|   next: copy the block into doze.hcl · the whole page: doze modules docs recorddb --web
 json exit 0
 json:
 | {
@@ -172,6 +172,6 @@ tty stdout:
 | 
 |     owner  ⟨2mstring  ⟨0m
 | 
-|   next: ⟨36mdoze add recorddb⟨0m · the whole page: ⟨36mdoze modules docs recorddb --web⟨0m
+|   next: copy the block into doze.hcl · the whole page: ⟨36mdoze modules docs recorddb --web⟨0m
 tty stderr:
 | fetching recorddb from the registry…⟨cr⟩⟨K

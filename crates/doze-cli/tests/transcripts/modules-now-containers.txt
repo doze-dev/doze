@@ -42,7 +42,7 @@ $ doze modules docs postgres
 exit 4
 stderr:
 | error[DZ0203]: doze has no postgres module: postgres runs as a container
-|   fix: doze add postgres
+|   fix: write container "postgres" { image = "postgres:18" … } in doze.hcl; the whole block, to copy, is at https://doze-dev.com/recipes/postgres/
 json exit 4
 json:
 | {
@@ -54,7 +54,7 @@ json:
 |     "message": "doze has no postgres module: postgres runs as a container",
 |     "exit": 4,
 |     "id": "DZ0203",
-|     "fix": "doze add postgres"
+|     "fix": "write container \"postgres\" { image = \"postgres:18\" … } in doze.hcl; the whole block, to copy, is at https://doze-dev.com/recipes/postgres/"
 |   }
 | }
 
@@ -62,7 +62,7 @@ $ doze modules upgrade valkey
 exit 4
 stderr:
 | error[DZ0203]: doze has no valkey module: valkey runs as a container
-|   fix: doze add valkey
+|   fix: write container "valkey" { image = "valkey/valkey:9" … } in doze.hcl; the whole block, to copy, is at https://doze-dev.com/recipes/valkey/
 json exit 4
 json:
 | {
@@ -74,6 +74,6 @@ json:
 |     "message": "doze has no valkey module: valkey runs as a container",
 |     "exit": 4,
 |     "id": "DZ0203",
-|     "fix": "doze add valkey"
+|     "fix": "write container \"valkey\" { image = \"valkey/valkey:9\" … } in doze.hcl; the whole block, to copy, is at https://doze-dev.com/recipes/valkey/"
 |   }
 | }

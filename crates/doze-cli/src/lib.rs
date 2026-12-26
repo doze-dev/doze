@@ -169,7 +169,8 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
         doze_display::usage_said(first.strip_prefix("error: ").unwrap_or(&first).trim()),
     );
     for p in paragraphs {
-        if let Some(tip) = p.strip_prefix("tip: ") {
+        // Nobody is sent to the one command that is gone.
+        if let Some(tip) = p.strip_prefix("tip: ").filter(|t| !t.ends_with(": 'add'")) {
             d = d.note(tip.to_string());
         }
     }

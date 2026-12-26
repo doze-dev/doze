@@ -1,18 +1,23 @@
 //! What ⌘K and Needs you remember, in the shared prefs file under Go's keys, so the two apps read each other's:
-//! `recent` (the services opened lately), `commands` (the commands done from ⌘K), `notNow` (items put aside, by id,
+//! `recent` (the services opened lately), `commands` (the commands done from ⌘K), `favourites` (the app's own key), `notNow` (items put aside, by id,
 //! with what each said) and `windowClosed` (for "while the window was closed").
 
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
+use doze_desk::favourites::Favourite;
 use doze_desk::palette::{RecentCommand, RecentService, opened as put_first, remember as keep};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::{load, save};
 
 fn list<T: serde::de::DeserializeOwned>(key: &str) -> Vec<T> {
-    load()
-        .get(key)
+    list_in(&load(), key)
+}
+
+/// The list `m` holds at `key`: an empty one when it has none, and without what does not read.
+pub(super) fn list_in<T: serde::de::DeserializeOwned>(m: &Map<String, Value>, key: &str) -> Vec<T> {
+    m.get(key)
         .and_then(|v| v.as_array())
         .map(|a| {
             a.iter()
@@ -52,6 +57,16 @@ pub(crate) fn commands() -> Vec<RecentCommand> {
 /// Keeps a command done from ⌘K.
 pub(crate) fn remember(c: RecentCommand) {
     put("commands", &keep(&commands(), c));
+}
+
+/// The stacks and pages starred (`favourites`; a file from before them has none), in the order they were.
+pub(crate) fn favourites() -> Vec<Favourite> {
+    list("favourites")
+}
+
+/// Keeps the favourites.
+pub(crate) fn save_favourites(f: &[Favourite]) {
+    put("favourites", &f);
 }
 
 /// The items put aside: id → what each said.

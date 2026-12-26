@@ -52,7 +52,6 @@ names! {
         Reset = "reset",
         Task = "task",
         Logs = "logs",
-        Add = "add",
         Remove = "remove",
         KeepAwake = "keepawake",
         Pin = "pin",
