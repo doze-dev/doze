@@ -3,7 +3,13 @@
 
 use crate::invocation::Invocation;
 
-const CONTAINERS: [(&str, &str); 8] = [
+/// What only Doze itself can do: projects share containers through it.
+const SHARED: (&str, &str) = (
+    "off · on · reset NAME",
+    "one that projects share (sleep, restart and rm take it too)",
+);
+
+const CONTAINERS: [(&str, &str); 7] = [
     (
         "run IMAGE [CMD]",
         "a new container (-d, -it, --rm, -p, -e, -v, --name)",
@@ -20,10 +26,6 @@ const CONTAINERS: [(&str, &str); 8] = [
     (
         "rm · inspect",
         "remove one (-f if it runs), or see it as JSON",
-    ),
-    (
-        "off · on · reset NAME",
-        "one that projects share (sleep, restart and rm take it too)",
     ),
     ("pull · images", "fetch an image, and what is here"),
     (
@@ -92,6 +94,9 @@ pub fn root(inv: &Invocation) -> String {
         inv.cmd("top")
     ));
     rows(&mut out, &CONTAINERS, width);
+    if !inv.standalone() {
+        rows(&mut out, &[SHARED], width);
+    }
     out.push('\n');
     rows(&mut out, &ENGINE, width);
     out.push_str("\n  -o table|plain|json   --no-color\n");
@@ -120,7 +125,6 @@ mod tests {
   start · stop · restart     containers, by name
   sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)
   rm · inspect               remove one (-f if it runs), or see it as JSON
-  off · on · reset NAME      one that projects share (sleep, restart and rm take it too)
   pull · images              fetch an image, and what is here
   open NAME · names          one in the browser, and every address they answer at
 
@@ -140,6 +144,7 @@ mod tests {
         );
         let doze = root(&Invocation::doze());
         assert!(doze.contains("  doze containers            the list (-a includes stopped)\n"));
+        assert!(doze.contains("  off · on · reset NAME      one that projects share"));
         assert!(doze.contains("  doze containers top        the live view (full screen)\n"));
         assert!(doze.contains("eval \"$(doze containers shell-init)\""));
     }
