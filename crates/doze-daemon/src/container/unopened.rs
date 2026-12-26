@@ -5,9 +5,6 @@
 //! (`truth::Heard::shut`). Whether it had its time is kept here ([`Time`]); both together are the remark
 //! ([`super::ContainerPlanner::unopened`]), which goes out with the snapshot.
 
-use super::main_port::listens;
-use super::request::Beside;
-use doze_containers_proto::control::ContainerView;
 use std::sync::Mutex;
 
 /// The time a container's ports have to listen, from each time it comes up.
@@ -73,16 +70,6 @@ impl Time {
     pub(super) fn to_log(&self) -> bool {
         !std::mem::replace(&mut crate::lock(&self.0).logged, true)
     }
-}
-
-/// Those of `beside` that do not listen in `v`, by their number in the container: none when the engine does not say, and
-/// never a UDP one, of which nobody can tell.
-pub(super) fn shut(v: &ContainerView, beside: &[Beside]) -> Vec<u16> {
-    if v.listening.is_none() {
-        return Vec::new();
-    }
-    let shut = |b: &&Beside| b.protocol.tcp() && !listens(v, b.inside);
-    beside.iter().filter(shut).map(|b| b.inside).collect()
 }
 
 #[cfg(all(test, unix))]

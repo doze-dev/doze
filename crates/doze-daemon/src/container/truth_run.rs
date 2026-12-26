@@ -264,7 +264,7 @@ async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
         let mut heard = decides.heard(heard, its.as_ref());
         if let Some(v) = its.filter(|_| heard.seen == Seen::Awake) {
             heard.main_shut = decides.shut(&v);
-            heard.shut = super::unopened::shut(&v, &p.want.beside);
+            heard.shut = super::unopened_run::shut(&v, &p.want.beside);
         }
         Ok(heard)
     })

@@ -2,12 +2,25 @@
 //! sent again with what does not listen by then. From there on the engine's events alone move it (`truth_run.rs`).
 
 use super::ContainerPlanner;
+use super::main_port::listens;
+use super::request::Beside;
 use super::truth::Seen;
+use doze_containers_proto::control::ContainerView;
 use std::time::Duration;
 
 /// How long a port may take once the container is up. What the engine knows of its ports can be that old too, so the time
 /// is two of these, and the engine is asked to look again after each.
 pub(super) const GIVEN: Duration = Duration::from_secs(10);
+
+/// Those of `beside` that do not listen in `v`, by their number in the container: none when the engine does not say, and
+/// never a UDP one, of which nobody can tell.
+pub(super) fn shut(v: &ContainerView, beside: &[Beside]) -> Vec<u16> {
+    if v.listening.is_none() {
+        return Vec::new();
+    }
+    let shut = |b: &&Beside| b.protocol.tcp() && !listens(v, b.inside);
+    beside.iter().filter(shut).map(|b| b.inside).collect()
+}
 
 /// Begins the time of `p`'s ports, when it has some, is up, and nobody waits yet.
 pub(super) fn begin(engine: &doze_engine::Engine, p: &ContainerPlanner, given: Duration) {
