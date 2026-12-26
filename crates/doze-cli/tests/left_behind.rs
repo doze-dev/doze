@@ -40,9 +40,10 @@ fn a_daemon_whose_project_was_deleted_is_stopped_and_then_its_data_is_offered() 
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    // The home comes from the file alone: the environment has another one.
+    let elsewhere = sb.root.join("elsewhere");
+    host.daemon_exe = Some(fixture::program::wrapped(&sb.root.join("bin"), &elsewhere));
     let (home, saved) = (sb.home(), sb.root.join("saved"));
-    // The home comes from the file alone, and is in no environment.
     let hcl = format!(
         r#"stack = "shop"
 home = "{}"

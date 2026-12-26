@@ -63,7 +63,7 @@ pub fn record(home: &Path, f: Fixed) -> Result<(), Error> {
     let drop = all.len().saturating_sub(KEEP);
     all.drain(..drop);
     let text = serde_json::to_vec_pretty(&all).map_err(|e| Error::Io(std::io::Error::other(e)))?;
-    std::fs::create_dir_all(home)?;
+    doze_os::fs::create_private(home)?;
     crate::ca::write_atomic(&path(home), &text, false)
 }
 

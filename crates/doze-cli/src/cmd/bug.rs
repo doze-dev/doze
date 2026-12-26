@@ -29,7 +29,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
     let text = report(ctx, mode);
     let dir = ctx.home.join("reports");
     let file = dir.join(format!("doze-bug-{}.md", ctx.unix_now()));
-    std::fs::create_dir_all(&dir)
+    doze_os::fs::create_private(&dir)
         .and_then(|()| std::fs::write(&file, text))
         .map_err(|e| {
             Diagnostic::new(

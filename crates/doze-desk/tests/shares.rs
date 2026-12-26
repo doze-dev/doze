@@ -200,7 +200,8 @@ fn one_that_is_deleted_keeps_its_last_word_until_it_is_gone() {
     use doze_desk::shared::{SharedAct, find};
     for fails in [false, true] {
         let mut script = shared_script("shared");
-        script.verb_delay = std::time::Duration::from_millis(400);
+        let delay = std::time::Duration::from_millis(400);
+        script.verb_delay = delay;
         if fails {
             script.fail.push(doze_control::fixture::Fail {
                 key: "remove".into(),
@@ -217,6 +218,8 @@ fn one_that_is_deleted_keeps_its_last_word_until_it_is_gone() {
         let look = |hub: &Hub| find(&hub.shared(), "mysql-8").map(|s| words::look(&s.words()));
         wait("the owner is live", || look(&hub) == Some(Look::Asleep));
         let other = hub.clone();
+        // Its daemon answers no sooner than this; the word may change then, a moment before the delete has returned.
+        let answers = std::time::Instant::now() + delay;
         let deleting = std::thread::spawn(move || {
             other.shared_act("shared:mysql-8", SharedAct::Delete, &Agreed::default())
         });
@@ -233,8 +236,12 @@ fn one_that_is_deleted_keeps_its_last_word_until_it_is_gone() {
             instances: off,
             ..Frame::default()
         });
-        while !deleting.is_finished() {
-            assert_eq!(look(&hub), Some(Look::Asleep));
+        loop {
+            let word = look(&hub);
+            if std::time::Instant::now() >= answers {
+                break;
+            }
+            assert_eq!(word, Some(Look::Asleep));
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(deleting.join().unwrap().is_err(), fails);

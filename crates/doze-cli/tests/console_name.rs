@@ -10,6 +10,9 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/program.rs"]
+mod program;
+
 use doze_daemon::ctl::{self, RunDir};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -100,10 +103,9 @@ fn up(test: &str, names: bool, blocks: &str) -> Stack {
         front: free_tcp(),
         root,
     };
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+    let mut child = program::doze(&s.root.join("h"))
         .args(["__daemon", "--config"])
         .arg(project.join("doze.hcl"))
-        .env("DOZE_HOME", s.root.join("h"))
         .env("DOZE_ZONE_RESOLVER", format!("127.0.0.1:{}", free_tcp()))
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{}", s.front))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", free_tcp()))
@@ -152,10 +154,9 @@ impl Stack {
     /// `name` as `doze --json status` says it once its daemon is stopped.
     fn stopped(&self, name: &str) -> Value {
         assert_eq!(ctl::stop(&self.run), Ok(true));
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = program::doze(&self.root.join("h"))
             .args(["--json", "status"])
             .current_dir(self.root.join("p"))
-            .env("DOZE_HOME", self.root.join("h"))
             .env("DOZE_ZONE", "on")
             .output()
             .unwrap();

@@ -84,7 +84,7 @@ impl Links {
                 continue;
             }
             if let Some(folder) = into.join(at).parent() {
-                std::fs::create_dir_all(folder)?;
+                doze_os::fs::create_private(folder)?;
             }
             match link(to, &into.join(at)) {
                 Err(_) if cfg!(windows) => {

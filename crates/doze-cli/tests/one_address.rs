@@ -11,6 +11,9 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/program.rs"]
+mod program;
+
 use doze_daemon::ctl::{self, RunDir};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
@@ -82,10 +85,9 @@ struct Stack {
 
 impl Stack {
     fn doze(&self, args: &[&str]) -> String {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = program::doze(&self.home)
             .args(args)
             .current_dir(&self.project)
-            .env("DOZE_HOME", &self.home)
             .env("NO_COLOR", "1")
             .env("DOZE_ZONE", "on")
             .output()
@@ -173,10 +175,9 @@ fn start(root: &Path) -> Started {
     let dns = free_udp();
     let (front, front_tls) = (free_tcp(), free_tcp());
     let squatter = TcpListener::bind(("127.0.0.1", front)).unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+    let mut child = program::doze(&home)
         .args(["__daemon", "--config"])
         .arg(project.join("doze.hcl"))
-        .env("DOZE_HOME", &home)
         .env("DOZE_ZONE_RESOLVER", &dns)
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{front}"))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{front_tls}"))

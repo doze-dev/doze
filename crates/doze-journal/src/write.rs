@@ -14,6 +14,15 @@ use tokio::sync::broadcast;
 /// [`Journal::since`]).
 pub const SUBSCRIBER_BUFFER: usize = 256;
 
+/// Makes `dir` and what is missing above it for this account alone. One that is there already stays as it is.
+fn private_dir(dir: &Path) -> io::Result<()> {
+    let mut make = std::fs::DirBuilder::new();
+    make.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    make.create(dir)
+}
+
 /// The journal of one stack, open for writing. Cheap to clone; every clone is the same journal.
 #[derive(Debug, Clone)]
 pub struct Journal {
@@ -65,7 +74,7 @@ impl Journal {
             }
         }
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            private_dir(dir)?;
         }
         let mut file = open_append(path)?;
         let mut size = file.metadata()?.len();

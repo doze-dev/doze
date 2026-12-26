@@ -9,6 +9,9 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/program.rs"]
+mod program;
+
 use doze_daemon::ctl::{self, RunDir};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -126,10 +129,9 @@ impl Zone {
         );
         std::fs::write(project.join("doze.hcl"), hcl).unwrap();
         let run = RunDir::of(&data);
-        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+        let mut child = program::doze(&self.root.join("h"))
             .args(["__daemon", "--config"])
             .arg(project.join("doze.hcl"))
-            .env("DOZE_HOME", self.root.join("h"))
             .env("DOZE_ZONE_RESOLVER", format!("127.0.0.1:{}", self.resolver))
             .env("DOZE_ZONE_INGRESS", format!("0.0.0.0:{}", self.front))
             .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", self.tls))

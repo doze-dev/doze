@@ -412,7 +412,7 @@ async fn change(
 
 /// How long until the containers that could not be brought are tried again, the first time and at most: it doubles. Who asks
 /// for one is not made to wait for it, for each ask tries at once.
-const AGAIN: Duration = Duration::from_secs(2);
+pub(super) const AGAIN: Duration = Duration::from_secs(2);
 const AT_MOST: Duration = Duration::from_secs(30);
 
 /// Every container of the record brought here, before the daemon answers anybody. One that cannot be is said, and tried

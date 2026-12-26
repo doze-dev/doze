@@ -36,7 +36,7 @@ fn down_waits_for_a_slow_stop_and_stops_dependants_first() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let up_file = sb.root.join("broker.up");
     let seen = sb.root.join("worker.seen");
     let (up_file, seen) = (up_file.display(), seen.display());
@@ -93,7 +93,7 @@ fn a_kill_at_the_end_of_the_grace_is_said() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let hcl = format!(
         "stack = \"shop\"\nhome = \"{}\"\n\napp \"stubborn\" {{\n  run = \"trap '' TERM; while :; do sleep 0.1; done\"\n}}\n",
         sb.home().display()
@@ -133,7 +133,7 @@ fn a_second_stop_request_hurries_the_shutdown() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let hcl = format!(
         "stack = \"shop\"\nhome = \"{}\"\n\napp \"stubborn\" {{\n  run = \"trap '' TERM; while :; do sleep 0.1; done\"\n}}\n",
         sb.home().display()
@@ -174,7 +174,7 @@ fn down_with_c_from_elsewhere_stops_the_stack_up_started_inside() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let hcl = format!(
         "stack = \"shop\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"while :; do sleep 0.1; done\"\n}}\n",
         sb.home().display()
