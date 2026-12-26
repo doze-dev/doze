@@ -148,7 +148,7 @@ impl Pids {
 
 fn write_one(file: &Path, rec: &Record, now: u64) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
+        doze_os::fs::create_private(dir)?;
     }
     let ask = match rec.ask {
         Ask::Interrupt => "int",

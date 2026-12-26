@@ -198,7 +198,7 @@ impl Lock {
             self.doze = v.into();
         }
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir)?;
+            doze_os::fs::create_private(dir)?;
         }
         let tmp = path.with_extension(format!("lock.tmp{}", std::process::id()));
         std::fs::write(&tmp, render(self))?;

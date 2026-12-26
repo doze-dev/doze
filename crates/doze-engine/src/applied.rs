@@ -205,7 +205,7 @@ impl Applied {
 
 /// Makes `dir`; a `.doze` folder also gets a `.gitignore` that ignores everything in it (Go's `dotdoze.Ensure`), once.
 pub fn ensure_dot_doze(dir: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
+    doze_os::fs::create_private(dir)?;
     if dir.file_name().is_none_or(|n| n != ".doze") {
         return Ok(());
     }
@@ -249,7 +249,7 @@ fn try_lock_once(path: &Path) -> io::Result<Locked> {
     name.push(".lock");
     let lock_path = PathBuf::from(name);
     if let Some(dir) = lock_path.parent() {
-        std::fs::create_dir_all(dir)?;
+        doze_os::fs::create_private(dir)?;
     }
     match doze_os::fs::try_lock(&lock_path)? {
         Some(l) => Ok(Locked(l)),

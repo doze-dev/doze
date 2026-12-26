@@ -97,7 +97,7 @@ impl Ca {
             .build::<_, DerSignature>(&self.key)
             .map_err(ca_err)?;
         let secret = p256::SecretKey::from(&key);
-        std::fs::create_dir_all(self.dir.join(CERTS))?;
+        doze_os::fs::create_private(&self.dir.join(CERTS))?;
         let key_pem = secret.to_sec1_pem(LineEnding::LF).map_err(ca_err)?;
         write_atomic(&with_suffix(base, "key"), key_pem.as_bytes(), true)?;
         write_atomic(
