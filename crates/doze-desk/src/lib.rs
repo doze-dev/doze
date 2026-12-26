@@ -27,6 +27,7 @@ pub mod convert;
 pub mod copied;
 mod error;
 mod events;
+pub mod favourites;
 mod hub;
 pub mod library;
 pub mod machine_names;

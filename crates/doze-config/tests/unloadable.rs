@@ -5,7 +5,7 @@
 
 mod support;
 
-use doze_config::{Error, Options, parse, validate};
+use doze_config::{Error, Options, clash, parse, validate};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use support::{Fixtures, OracleHost};
@@ -115,7 +115,7 @@ fn a_mistake_across_blocks_is_drawn_at_the_block_it_is_about() {
     assert_eq!(cfg.places.stack, None);
 
     let twice = "defaults {\n  names = false\n}\ncontainer \"a\" {\n  image = \"x:1\"\n  port = 5432\n}\ncontainer \"b\" {\n  image = \"x:1\"\n  port = 5432\n}\n";
-    let e = validate::ports(&read(twice, false).unwrap(), &Fixtures).unwrap_err();
+    let e = clash::ports(&read(twice, false).unwrap(), &Fixtures).unwrap_err();
     assert_eq!(at(&e), "doze.hcl:8:1", "{}", e.text);
 
     let dots = "defaults {\n  names = true\n}\napp \"a-b\" {\n  run = \"x\"\n  port = 1\n}\napp \"a_b\" {\n  run = \"x\"\n  port = 2\n}\n";

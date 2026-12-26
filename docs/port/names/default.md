@@ -50,8 +50,9 @@ lets two projects have the same ports.
 
 ## What the file says does not depend on the machine
 
-`doze lint` finds the same on every machine: two blocks with one name, a stack called `containers`. `doze add` picks the port the
-module or image is known by, whether or not this machine has names.
+`doze lint` finds the same on every machine: two blocks with one name, a stack called `containers`. So are two
+blocks at one port: a `host_port` that another block has too is a warning, with a port that no block has, whether or not
+this machine has names. With `names = false` in the file two blocks at one port are a mistake, said the same way.
 
 ## A stack that had no `names` line before 0.3.0
 

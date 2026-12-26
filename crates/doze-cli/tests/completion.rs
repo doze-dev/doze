@@ -89,6 +89,7 @@ fn commands_complete_by_their_own_names() {
     for hidden in ["__refresh", "ls\t", "mod\t"] {
         assert!(!all.contains(hidden), "offers {hidden}:\n{all}");
     }
+    assert_eq!(complete(&sb, "fish", &["ad"]).stdout, "");
     assert!(
         complete(&sb, "fish", &["kee"])
             .stdout

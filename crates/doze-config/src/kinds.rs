@@ -18,8 +18,17 @@ pub const RESERVED: [&str; 5] = ["defaults", "tls", "variable", "locals", "outpu
 /// Top-level blocks a later release reads.
 pub const FUTURE: [&str; 1] = ["recall"];
 
+/// The website's recipes: for each tool, a block to copy into doze.hcl. A message that names it says besides what can be
+/// done without a network.
+pub const RECIPES: &str = "https://doze-dev.com/recipes/";
+
+/// The page of the recipe `name`.
+pub fn recipe_page(name: &str) -> String {
+    format!("{RECIPES}{name}/")
+}
+
 /// Programs that were once modules and run as containers, each with an image to run: doze's own modules are `aws` and
-/// `kafka`. The images are the ones `doze add` writes (doze-detect's recipes, held to these by its tests).
+/// `kafka`. The images are those of doze-detect's recipes, held to these by its tests.
 pub const CONTAINER_INSTEAD: [(&str, &str); 6] = [
     ("postgres", "postgres:18"),
     ("valkey", "valkey/valkey:9"),
@@ -29,24 +38,24 @@ pub const CONTAINER_INSTEAD: [(&str, &str); 6] = [
     ("ferret", "mongo:8.0"),
 ];
 
-/// What `doze add` calls the program of module type `ty`, when that runs as a container: its own name, but for ferret,
-/// whose image is MongoDB itself. `None` for a type that can be a module.
-pub fn added_as(ty: &str) -> Option<&str> {
-    let known = CONTAINER_INSTEAD.iter().any(|(t, _)| *t == ty);
-    known.then_some(if ty == "ferret" { "mongo" } else { ty })
+/// The program of module type `ty`, when that runs as a container: its name among the recipes, and its image. The name is
+/// its own, but for ferret, whose image is MongoDB itself. `None` for a type that can be a module.
+pub fn runs_as(ty: &str) -> Option<(&'static str, &'static str)> {
+    let (name, image) = CONTAINER_INSTEAD.iter().find(|(t, _)| *t == ty)?;
+    Some((if ty == "ferret" { "mongo" } else { name }, image))
 }
 
 /// What is said of a block of module type `ty`, when that is a program to run as a container: the summary, and what to
 /// write instead.
 fn container_instead(ty: &str, name: &str) -> Option<(String, String)> {
-    let (_, image) = CONTAINER_INSTEAD.iter().find(|(t, _)| *t == ty)?;
-    let what = added_as(ty)?;
+    let (what, image) = runs_as(ty)?;
     let q = go_quote(name);
     Some((
         format!("doze has no {ty} module: {what} runs as a container"),
         format!(
-            "write: container {q} {{ image = {} … }}, and container.{name} where other blocks say module.{name}; or delete this block and run `doze add {what} {name}`, which writes the whole block",
-            go_quote(image)
+            "write: container {q} {{ image = {} … }}, and container.{name} where other blocks say module.{name}; the whole block, to copy, is at {}",
+            go_quote(image),
+            recipe_page(what)
         ),
     ))
 }
@@ -184,7 +193,7 @@ const ELSEWHERE: [(&[&str], &str); 6] = [
     ),
     (
         &["database", "image", "build", "compose"],
-        "a program that comes as an image is a container block: container \"db\" { image = \"postgres:18\" }; `doze add postgres` writes the whole of one",
+        "a program that comes as an image is a container block: container \"db\" { image = \"postgres:18\" … }; whole ones, to copy, are at https://doze-dev.com/recipes/",
     ),
 ];
 
