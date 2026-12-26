@@ -62,7 +62,11 @@ pub fn using(m: &Machine, places: &Places) -> Vec<String> {
 pub fn using_beside_doze(m: &Machine, places: &Places) -> Vec<String> {
     let mut out: Vec<String> = programs(m, &places.bins)
         .into_iter()
-        .filter(|(name, at)| name != DOZE && !at.starts_with(m.home()))
+        // A program in the home goes with it. What stands there for a record that cannot be read does not say so.
+        .filter(|(name, at)| {
+            let record = at.starts_with(m.home().join(users::USERS_DIR));
+            name != DOZE && (record || !at.starts_with(m.home()))
+        })
         .map(|(name, at)| format!("{name} ({})", crate::shown(&at)))
         .collect();
     // `/usr/local/bin/doze` is where the link would be: the machine's `/usr`, or a test's.

@@ -13,6 +13,9 @@ pub const USERS_DIR: &str = "names-users";
 /// Who is not a user of the names' setup: the containers engine, the network daemon, `dzc`.
 pub const NOT_USERS: [&str; 3] = ["doze-containers", "doze-netd", "dzc"];
 
+/// Who uses the names when their records cannot be listed.
+const UNTOLD: &str = "a program that cannot be told";
+
 /// Records that this program claims names as `owner` in `home`. Best effort, and written only when it says something
 /// new.
 pub(crate) fn note(home: &Path, owner: &str) {
@@ -31,17 +34,29 @@ pub(crate) fn note(home: &Path, owner: &str) {
     let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&at, text));
 }
 
-/// The programs that used the names in `home` and are still installed where they were: who, and where.
+/// The programs that used the names in `home` and are still installed where they were: who, and where. A record that cannot
+/// be read is of a user too, for it does not say that there is none: its place is then the record's own.
 #[must_use]
 pub fn installed(home: &Path) -> Vec<(String, PathBuf)> {
-    let mut out: Vec<(String, PathBuf)> = std::fs::read_dir(home.join(USERS_DIR))
-        .into_iter()
-        .flatten()
-        .flatten()
+    let dir = home.join(USERS_DIR);
+    let all = match std::fs::read_dir(&dir) {
+        Ok(all) => all,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(_) => return vec![(UNTOLD.to_owned(), dir)],
+    };
+    let mut out: Vec<(String, PathBuf)> = all
         .filter_map(|e| {
-            let program = PathBuf::from(std::fs::read_to_string(e.path()).ok()?);
+            let Ok(e) = e else {
+                return Some((UNTOLD.to_owned(), dir.clone()));
+            };
             let who = e.file_name().to_string_lossy().into_owned();
-            program.is_file().then_some((who, program))
+            match std::fs::read_to_string(e.path()) {
+                Ok(text) => {
+                    let program = PathBuf::from(text);
+                    program.is_file().then_some((who, program))
+                }
+                Err(_) => Some((who, e.path())),
+            }
         })
         .collect();
     out.sort();

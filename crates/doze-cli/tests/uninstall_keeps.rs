@@ -703,3 +703,27 @@ fn what_did_not_go_is_named() {
     let said = "still here: the helpers and look-ups of the .doze names";
     assert!(ran.stderr.contains(said), "{}", ran.stderr);
 }
+
+/// A record of who uses the names that cannot be read does not say that nobody does: the names stay, and the list says why.
+#[test]
+fn a_record_of_a_names_user_that_cannot_be_read_keeps_the_names() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for (at, said) in [
+        ("names-users/doze-kafka", "used by doze-kafka ("),
+        ("names-users", "used by a program that cannot be told ("),
+    ] {
+        let w = World::new("records", &[Part::Names, Part::Files]);
+        write(
+            &w.sb.home().join("names-users/doze-kafka"),
+            "/nowhere/doze-kafka",
+        );
+        let at = w.sb.home().join(at);
+        let mode = |mode| std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode));
+        mode(0o000).unwrap();
+        let ran = w.doze(NONE, &["--yes", "uninstall"]);
+        let _ = mode(0o700);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        assert!(w.has(Part::Names), "{}", ran.stdout);
+        assert!(World::says(&ran, said), "{said}: {}", ran.stdout);
+    }
+}
