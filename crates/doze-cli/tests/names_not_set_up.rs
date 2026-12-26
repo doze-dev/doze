@@ -2,7 +2,7 @@
 //! project starts, two blocks at one port are both reached, everybody is told the same address, nobody is asked for
 //! anything, and one line says what to do for names.
 #![cfg(unix)] // the services are shell lines
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)] // test code
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)] // test code
 
 #[path = "support/program.rs"]
 mod program;

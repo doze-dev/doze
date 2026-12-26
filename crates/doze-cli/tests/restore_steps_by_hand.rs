@@ -92,11 +92,9 @@ impl World {
     }
 
     fn command(&self, project: &str, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_doze"));
+        let mut c = fixture::program::doze(&self.home());
         c.args(args)
             .current_dir(self.sandbox.root.join(project))
-            .env("DOZE_HOME", self.home())
-            .env("HOME", self.home())
             .env(
                 "DOZE_CONTAINERS_RUN",
                 std::env::var("DOZE_STEPS_RUN").unwrap(),
