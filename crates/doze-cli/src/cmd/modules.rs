@@ -57,15 +57,16 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
         let copy = src
             .as_ref()
             .and_then(|s| cache.read(&s.file("index.yaml"), ctx.now));
+        let copy = copy.and_then(|(text, age)| {
+            Some((index::open(text.as_bytes(), &ctx.registry.key).ok()?, age))
+        });
         if copy
             .as_ref()
             .is_none_or(|(_, age)| *age > Duration::from_secs(86_400))
         {
             refresh.extend(src.as_ref().map(ToString::to_string));
         }
-        let idx = copy
-            .and_then(|(text, _)| index::parse(&text).ok())
-            .filter(|i| index::verify(i, &ctx.registry.key).is_ok());
+        let idx = copy.map(|(idx, _)| idx);
         let (newest, note) = match idx.map(|i| newest_that_fits(&i, here, &pin.engines)) {
             Some(Fit::Release(v)) => (Some(v), String::new()),
             Some(Fit::NeedsDoze(need)) => (None, format!("newer ones need doze {need}")),

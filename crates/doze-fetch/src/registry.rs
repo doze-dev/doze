@@ -1,6 +1,7 @@
 //! The module registry: where it is, how its files are fetched (each host in turn, within one deadline), and this
 //! machine's copies of them. Hosts are interchangeable: what is trusted is the signature, checked with the key built
-//! into doze, so a second host is a mirror and never a risk.
+//! into doze. What a host can still do is serve an old index: `seen` is why it cannot do that to a machine that saw a
+//! newer one.
 
 use crate::http;
 use doze_order::Order;
@@ -8,9 +9,12 @@ pub mod index;
 pub mod latest;
 pub mod meta;
 mod meta_schema;
+pub mod seal;
+pub mod seen;
 /// What a module declares for doze's guessing (module contract), as [`Cache::hints`] gathers it.
 pub use doze_module_proto::msg::hints::ModuleHints;
 pub mod select;
+pub mod served;
 pub mod signed;
 pub mod source;
 pub(crate) mod yaml;
@@ -87,6 +91,17 @@ impl Base {
             Base::Dir(d) => d.display().to_string(),
         }
     }
+
+    /// The address as doze remembers it (`seen`), on one line: the host, or the folder wherever it was named from.
+    pub fn address(&self) -> String {
+        match self {
+            Base::Http(_) => self.name(),
+            Base::Dir(d) => {
+                let d = d.canonicalize().unwrap_or_else(|_| d.clone());
+                d.display().to_string().replace(char::is_control, "?")
+            }
+        }
+    }
 }
 
 /// Which registry, and the key its files must be signed with.
@@ -101,6 +116,8 @@ pub struct Config {
 #[derive(Debug)]
 pub struct Fetched {
     pub body: Vec<u8>,
+    pub base: Base,
+    /// Its name ([`Base::name`]).
     pub from: String,
     /// Bases that were tried first and did not answer, with why.
     pub skipped: Vec<(String, String)>,
@@ -147,6 +164,7 @@ impl Config {
                 Ok(body) => {
                     return Ok(Fetched {
                         body,
+                        base: base.clone(),
                         from: base.name(),
                         skipped,
                     });

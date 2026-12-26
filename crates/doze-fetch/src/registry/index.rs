@@ -1,12 +1,16 @@
-//! A module's signed release index (`<ns>/<name>/index.yaml`, schema 1), as the registry's signer
-//! (doze-registry `scripts/lib.mjs`) writes it and the Go `modindex` reads it. Two signatures: the index's own covers
-//! the release metadata (protocol, engine majors, channels, each artifact's sha256 and signature), so a host cannot
-//! lie about compatibility or roll a channel back; each artifact's covers what doze would run.
+//! A module's signed release index (`<ns>/<name>/index.yaml`, schema 1), as doze-registry's `scripts/publish.mjs`
+//! writes it. Its seal ([`super::seal`]) is over the whole file, so a host cannot lie about any of it: the doze a
+//! release needs, its protocol, its engines, what is stable. Its serial only grows, so an older index is known for one
+//! ([`super::seen`]). Each artifact's own signature covers what doze would run.
+//!
+//! The file also has a `signature` over some of its fields. That is for the dozes from before the seal, and is not
+//! read here.
 
-use super::signed;
+use super::seal;
+use super::signed::Refused;
 use super::yaml::{self, YamlError, entries, scalar, sub, text, texts};
 use doze_order::Keyed;
-use serde::Serialize;
+use ed25519_dalek::VerifyingKey;
 use std::collections::BTreeMap;
 use yaml_rust2::Yaml;
 
@@ -29,7 +33,7 @@ pub struct Release {
     /// The engine majors it runs; empty means no gate.
     pub engines: Vec<String>,
     pub artifacts: BTreeMap<String, Artifact>,
-    /// The oldest doze that runs it (outside the signed payload, as Go publishes it); empty for older releases.
+    /// The oldest doze that runs it; empty for older releases.
     pub doze: String,
 }
 
@@ -39,13 +43,32 @@ pub struct Index {
     pub module: String,
     pub namespace: String,
     pub releases: BTreeMap<String, Release>,
-    /// `None` when the file has none: it signs as `null`, as Go's nil map does.
-    pub channels: Option<BTreeMap<String, String>>,
-    pub signature: String,
+    pub channels: BTreeMap<String, String>,
+    /// Higher in each index than in the one it replaces: when it was made, as `YYYYMMDDhhmmss` in UTC. 0 for none.
+    pub serial: i64,
+}
+
+/// Why a file is not an index to use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unusable {
+    /// The registry did not seal it as it stands.
+    Refused(Refused),
+    /// Sealed, and not an index this doze can read.
+    Unreadable(YamlError),
+}
+
+/// Reads an index as it was served or kept: its seal first, and then only what the seal is over.
+pub fn open(file: &[u8], key: &VerifyingKey) -> Result<Index, Unusable> {
+    let text = seal::open(file, key).map_err(Unusable::Refused)?;
+    let idx = parse(&String::from_utf8_lossy(text)).map_err(Unusable::Unreadable)?;
+    if idx.serial < 1 {
+        return Err(Unusable::Unreadable(YamlError::new("it has no serial")));
+    }
+    Ok(idx)
 }
 
 // fuzz:parser fuzz_index
-/// Reads an index. Anything but schema 1 is refused (the module must be re-published for this doze).
+/// Reads an index, sealed or not. Anything but schema 1 is refused (the module must be re-published for this doze).
 pub fn parse(text_: &str) -> Result<Index, YamlError> {
     let h = yaml::mapping(text_)?;
     if yaml::get(&h, "schema").as_i64() != Some(SCHEMA) {
@@ -61,17 +84,17 @@ pub fn parse(text_: &str) -> Result<Index, YamlError> {
     for (version, r) in sub(&h, "releases")?.into_iter().flat_map(entries) {
         releases.insert(version.clone(), release(&version, r)?);
     }
-    let channels = sub(&h, "channels")?.map(|c| {
-        entries(c)
-            .filter_map(|(k, v)| scalar(v).map(|v| (k, v)))
-            .keyed()
-    });
+    let channels = sub(&h, "channels")?
+        .into_iter()
+        .flat_map(entries)
+        .filter_map(|(k, v)| scalar(v).map(|v| (k, v)))
+        .keyed();
     Ok(Index {
         module,
         namespace: text(&h, "namespace"),
         releases,
         channels,
-        signature: text(&h, "signature"),
+        serial: yaml::get(&h, "serial").as_i64().unwrap_or_default(),
     })
 }
 
@@ -110,75 +133,9 @@ fn release(version: &str, r: &Yaml) -> Result<Release, YamlError> {
     })
 }
 
-// The signed payload: JSON, keys sorted (the fields below are declared in order), no whitespace, empty optional
-// fields left out. Byte for byte what the registry's signer produces (the conformance fixture pins it).
-#[derive(Serialize)]
-struct Payload<'a> {
-    channels: Option<&'a BTreeMap<String, String>>,
-    module: &'a str,
-    namespace: &'a str,
-    releases: BTreeMap<&'a str, PayloadRelease<'a>>,
-}
-
-#[derive(Serialize)]
-struct PayloadRelease<'a> {
-    artifacts: BTreeMap<&'a str, PayloadArtifact<'a>>,
-    #[serde(skip_serializing_if = "<[String]>::is_empty")]
-    engines: &'a [String],
-    protocol: i64,
-}
-
-#[derive(Serialize)]
-struct PayloadArtifact<'a> {
-    sha256: String,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    sig: &'a str,
-    url: &'a str,
-}
-
-/// The bytes the index signature covers.
-pub fn payload(idx: &Index) -> String {
-    let releases = idx
-        .releases
-        .iter()
-        .map(|(v, r)| {
-            let artifacts = r
-                .artifacts
-                .iter()
-                .map(|(t, a)| {
-                    let art = PayloadArtifact {
-                        sha256: a.sha256.to_ascii_lowercase(),
-                        sig: &a.sig,
-                        url: &a.url,
-                    };
-                    (t.as_str(), art)
-                })
-                .keyed();
-            let rel = PayloadRelease {
-                artifacts,
-                engines: &r.engines,
-                protocol: r.protocol,
-            };
-            (v.as_str(), rel)
-        })
-        .keyed();
-    let p = Payload {
-        channels: idx.channels.as_ref(),
-        module: &idx.module,
-        namespace: &idx.namespace,
-        releases,
-    };
-    serde_json::to_string(&p).unwrap_or_default()
-}
-
-/// Checks the index's own signature against the registry key.
-pub fn verify(idx: &Index, key: &ed25519_dalek::VerifyingKey) -> Result<(), signed::Refused> {
-    signed::verify(key, &payload(idx), &idx.signature)
-}
-
 impl Index {
     /// The `stable` channel's head, if the index names one.
     pub fn stable(&self) -> Option<&str> {
-        self.channels.as_ref()?.get("stable").map(String::as_str)
+        self.channels.get("stable").map(String::as_str)
     }
 }

@@ -1,11 +1,13 @@
 //! A module's registry files for a command, by rule 5: a read command uses this machine's copy and refreshes it in
 //! the background when it is a day old; only a module this machine has never seen goes out, within the 3 s budget and
-//! with a progress line on a terminal. Every index is checked against the registry key, the cached copy included.
+//! with a progress line on a terminal. Every index is checked against the registry key, the cached copy included, and
+//! a fetched one against the newest this machine has seen.
 
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::registry::index::{self, Index};
 use crate::registry::meta::{self, Meta};
+use crate::registry::served::{self, Served};
 use crate::registry::source::Source;
 use crate::registry::{Cache, FetchError};
 use std::time::Duration;
@@ -92,8 +94,7 @@ enum Failure {
 /// This machine's copy, if it has a whole one that still verifies.
 fn cached(ctx: &Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Option<(Module, Duration)> {
     let (text, age) = cache.read(&src.file("index.yaml"), ctx.now)?;
-    let idx = index::parse(&text).ok()?;
-    index::verify(&idx, &ctx.registry.key).ok()?;
+    let idx = index::open(text.as_bytes(), &ctx.registry.key).ok()?;
     let meta = if docs {
         Some(meta::parse(&cache.read(&src.file("meta.yaml"), ctx.now)?.0).ok()?)
     } else {
@@ -123,36 +124,17 @@ fn fetch(ctx: &mut Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Result<M
 }
 
 fn fetch_files(ctx: &Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Result<Module, Failure> {
-    let got = match ctx.registry.get(&src.file("index.yaml")) {
-        Ok(f) => f,
-        Err(FetchError::Missing { .. }) => return Err(Failure::Refused(no_such_module(ctx, src))),
-        Err(e) => return Err(Failure::Unreachable(e)),
-    };
-    let text = String::from_utf8_lossy(&got.body);
-    let idx = index::parse(&text).map_err(|e| {
-        Failure::Refused(
-            Diagnostic::new(
-                ids::REGISTRY_UNREADABLE,
-                format!(
-                    "the registry's index for {} can't be read: {}",
-                    src.short(),
-                    e.message
-                ),
-            )
-            .note(format!("from {}", got.from))
-            .fix("doze bug (this is the registry's problem or doze's, not yours)"),
-        )
-    })?;
-    index::verify(&idx, &ctx.registry.key).map_err(|why| {
-        Failure::Refused(
-            Diagnostic::new(
-                ids::REGISTRY_UNSIGNED,
-                format!("the registry's index for {} is refused: {why}", src.short()),
-            )
-            .note(format!("from {}; nothing from it was used", got.from))
-            .fix("do not work around this: report it with doze bug"),
-        )
-    })?;
+    let got = ctx
+        .registry
+        .index(&ctx.home, src)
+        .and_then(Served::newest)
+        .map_err(|f| match f {
+            served::Failure::Fetch(FetchError::Missing { .. }) => {
+                Failure::Refused(no_such_module(ctx, src))
+            }
+            served::Failure::Fetch(e) => Failure::Unreachable(e),
+            f => Failure::Refused(bad_index(src, &f)),
+        })?;
     let meta = if docs {
         let m = match ctx.registry.get(&src.file("meta.yaml")) {
             Ok(m) => m,
@@ -185,10 +167,34 @@ fn fetch_files(ctx: &Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Result
     // Kept only once it verified, so the cache never holds an index the key did not sign.
     let _ = cache.write(&src.file("index.yaml"), &got.body);
     Ok(Module {
-        index: idx,
+        index: got.index,
         meta,
         origin: Origin::Fetched { from: got.from },
     })
+}
+
+/// An index that was served and is of no use, and why.
+fn bad_index(src: &Source, f: &served::Failure) -> Diagnostic {
+    let (name, why) = (src.short(), f.why());
+    let from = format!("from {}", f.from().unwrap_or("the registry"));
+    if !f.refused() {
+        return Diagnostic::new(
+            ids::REGISTRY_UNREADABLE,
+            format!("the registry's index for {name} can't be read: {why}"),
+        )
+        .note(from)
+        .fix("doze bug (this is the registry's problem or doze's, not yours)");
+    }
+    let id = match f {
+        served::Failure::Older(_) => ids::REGISTRY_OLDER,
+        _ => ids::REGISTRY_UNSIGNED,
+    };
+    Diagnostic::new(
+        id,
+        format!("the registry's index for {name} is refused: {why}"),
+    )
+    .note(format!("{from}; nothing from it was used"))
+    .fix(f.fix())
 }
 
 fn unreachable(src: &Source, why: &FetchError) -> Diagnostic {

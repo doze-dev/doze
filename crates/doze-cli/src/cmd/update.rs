@@ -242,9 +242,15 @@ fn newest(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
 
 /// The one update check, behind `doze update`, its daily line and the app's About: the registry's release file, read
 /// now. What it found, or why it found nothing, is kept in the state file, where the app reads it.
+///
+/// An older release file has a good signature too, so a host could go back to one to keep a newer doze quiet. The
+/// registry never announces an older doze, so what this machine was told of stays the newest.
 fn check(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
-    let got = read(ctx);
     let mut state = update::load(&ctx.home);
+    let got = read(ctx).map(|l| match state.latest.take() {
+        Some(told) if update::newer(&told.version, &l.version) => told,
+        _ => l,
+    });
     state.attempted_at = ctx.unix_now();
     match &got {
         Ok(l) => {

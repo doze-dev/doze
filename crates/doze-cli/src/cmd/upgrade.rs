@@ -278,7 +278,9 @@ fn problem(done: &Upgraded, u: &Upgrade) -> Option<Diagnostic> {
         ]
         .iter()
         .any(|w| first.error.contains(w));
-        let fix = if network {
+        let fix = if first.error.contains(" is refused: ") {
+            "doze modules verify checks every index again, once that is done".into()
+        } else if network {
             format!(
                 "check the network, then: doze modules upgrade {}",
                 first.module

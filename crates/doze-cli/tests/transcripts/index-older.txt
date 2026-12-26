@@ -1,0 +1,125 @@
+# The registry serves an index older than one this machine has seen: nothing is chosen from it, and it says why and what
+# to do. The lock is not at fault, so verify does not say it is.
+@ registry
+@ project pinned
+@ index older viewdb
+
+$ doze modules verify
+exit 1
+stdout:
+| registry key ed25519 642a…09 (built into this doze)
+| ✓ recorddb 0.2.5  sha256 edfb…e235 matches the signed index (not downloaded here)
+| ✗ viewdb   0.2.1  the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it
+|   1 of 2 verified on {triple}
+stderr:
+| error[DZ0207]: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it
+|   from {sandbox}/registry; nothing from it was used
+|   fix: copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules verify",
+|   "ok": false,
+|   "data": {
+|     "key": "642a…09",
+|     "modules": [
+|       {
+|         "detail": "sha256 edfb…e235 matches the signed index (not downloaded here)",
+|         "module": "recorddb",
+|         "state": "verified",
+|         "version": "0.2.5"
+|       },
+|       {
+|         "detail": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it",
+|         "module": "viewdb",
+|         "state": "mismatch",
+|         "version": "0.2.1"
+|       }
+|     ],
+|     "platform": "{triple}"
+|   },
+|   "error": {
+|     "code": "failed",
+|     "message": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it",
+|     "exit": 1,
+|     "id": "DZ0207",
+|     "notes": [
+|       "from {sandbox}/registry; nothing from it was used"
+|     ],
+|     "fix": "copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy"
+|   }
+| }
+
+$ doze modules upgrade --check
+exit 1
+stdout:
+| MODULE    SOURCE         PINNED  SELECTED  STATUS
+| viewdb    doze/viewdb    0.2.1   -         failed
+| recorddb  doze/recorddb  0.2.5   0.2.5     up to date
+stderr:
+| error[DZ0205]: 1 module(s) failed
+|   viewdb: module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
+|   fix: doze modules verify checks every index again, once that is done
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules upgrade",
+|   "ok": false,
+|   "data": {
+|     "check": true,
+|     "lock": "doze.lock",
+|     "modules": [
+|       {
+|         "error": "module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy",
+|         "module": "viewdb",
+|         "pinned": "0.2.1",
+|         "selected": "-",
+|         "source": "doze/viewdb",
+|         "status": "failed"
+|       },
+|       {
+|         "module": "recorddb",
+|         "pinned": "0.2.5",
+|         "selected": "0.2.5",
+|         "source": "doze/recorddb",
+|         "status": "up to date"
+|       }
+|     ]
+|   },
+|   "error": {
+|     "code": "failed",
+|     "message": "1 module(s) failed",
+|     "exit": 1,
+|     "id": "DZ0205",
+|     "notes": [
+|       "viewdb: module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy"
+|     ],
+|     "fix": "doze modules verify checks every index again, once that is done"
+|   }
+| }
+
+$ doze modules docs viewdb
+exit 1
+stderr:
+| error[DZ0207]: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it
+|   from {sandbox}/registry; nothing from it was used
+|   fix: copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules docs",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it",
+|     "exit": 1,
+|     "id": "DZ0207",
+|     "notes": [
+|       "from {sandbox}/registry; nothing from it was used"
+|     ],
+|     "fix": "copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy"
+|   }
+| }

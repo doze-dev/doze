@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::archive::tests::targz;
-use crate::registry::index::{Artifact, Release, payload};
-use crate::registry::{Base, Config, signed};
+use crate::registry::index::{Artifact, Release};
+use crate::registry::{Base, Config, seal, signed};
 use base64ct::{Base64, Encoding};
 use ed25519_dalek::{Signer, SigningKey};
 use std::collections::BTreeMap;
@@ -36,7 +36,17 @@ impl Drop for Reg {
 pub(crate) fn registry(tag: &str, releases: &[(&str, i64, &[&str])], extra: &str) -> Reg {
     let d = std::env::temp_dir().join(format!("doze-fetch-mod-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    let dir = d.join("registry/doze/viewdb");
+    let reg = Reg {
+        root: d.join("registry"),
+        home: d.join("home"),
+    };
+    publish(&reg, releases, extra, 1);
+    reg
+}
+
+/// Publishes these releases in `reg` in place of what is there, as the index with this serial.
+pub(crate) fn publish(reg: &Reg, releases: &[(&str, i64, &[&str])], extra: &str, serial: i64) {
+    let dir = reg.root.join("doze/viewdb");
     std::fs::create_dir_all(&dir).unwrap();
     let mut idx = Index {
         module: "viewdb".into(),
@@ -57,22 +67,22 @@ pub(crate) fn registry(tag: &str, releases: &[(&str, i64, &[&str])], extra: &str
             protocol: *protocol,
             engines: engines.iter().map(|e| (*e).to_string()).collect(),
             artifacts: BTreeMap::from([(TRIPLE.to_string(), art)]),
-            doze: String::new(),
+            doze: "0.3.0".into(),
         };
         idx.releases.insert((*v).to_string(), rel);
     }
     let head = releases.last().map(|r| r.0).unwrap_or_default();
-    idx.channels = Some(BTreeMap::from([("stable".to_string(), head.to_string())]));
-    idx.signature = Base64::encode_string(
-        &key()
-            .sign(signed::sha256_hex(payload(&idx).as_bytes()).as_bytes())
-            .to_bytes(),
-    );
-    std::fs::write(dir.join("index.yaml"), render(&idx, extra)).unwrap();
-    Reg {
-        root: d.join("registry"),
-        home: d.join("home"),
-    }
+    idx.channels = BTreeMap::from([("stable".to_string(), head.to_string())]);
+    idx.serial = serial;
+    std::fs::write(dir.join("index.yaml"), seal(&render(&idx, extra))).unwrap();
+}
+
+/// `text` with its seal.
+pub(crate) fn seal(text: &str) -> String {
+    format!(
+        "{text}seal: {}\n",
+        sign_hex(&seal::message(text.as_bytes()))
+    )
 }
 
 fn render(idx: &Index, extra: &str) -> String {
@@ -89,16 +99,12 @@ fn render(idx: &Index, extra: &str) -> String {
                 a.url, a.sha256, a.sig
             );
         }
+        s += &format!("    doze: {}\n", r.doze);
     }
-    let head = idx
-        .channels
-        .as_ref()
-        .and_then(|c| c.get("stable"))
-        .cloned()
-        .unwrap_or_default();
     s + &format!(
-        "channels:\n  stable: {head}\nsignature: {}\n",
-        idx.signature
+        "channels:\n  stable: {}\nserial: {}\n",
+        idx.stable().unwrap_or_default(),
+        idx.serial
     )
 }
 
@@ -257,7 +263,7 @@ fn an_unsigned_index_or_one_signed_by_another_key_is_refused() {
     assert!(err.starts_with("module index for doze/viewdb"), "{err}");
     let unsigned: String = signed_text
         .lines()
-        .filter(|l| !l.starts_with("signature:"))
+        .filter(|l| !l.starts_with("seal:"))
         .map(|l| format!("{l}\n"))
         .collect();
     std::fs::write(&index, unsigned).unwrap();

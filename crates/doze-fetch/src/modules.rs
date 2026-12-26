@@ -8,10 +8,14 @@
 //!   there were no pin, and the new pin replaces it: the Rust doze cannot run a protocol-1 module, and the lock is the
 //!   project's to carry forward. A pin to a newer protocol says to update doze.
 //! - When the registry cannot be reached and nothing is pinned, the newest build this machine has will do, unpinned.
+//!   An index that is served and refused is no such case: that is an error.
+//! - An index older than one this machine has seen chooses no version. A pinned one can still be downloaded by it: the
+//!   lock says which, down to the checksum.
 
 use crate::lock::{Lock, Pin};
-use crate::registry::index::{self, Index, Release};
+use crate::registry::index::{Index, Release};
 use crate::registry::select::{self, Fit, Here};
+use crate::registry::served::{Failure, Served};
 use crate::registry::source::Source;
 use crate::registry::{self, FetchError};
 use crate::verified::{self, Want};
@@ -107,7 +111,7 @@ impl Modules {
         let old = lock.modules.get(&key).map(|p| p.version.clone());
         // An upgrade needs the registry: no offline fallback to the cache, which would report a move it did not make
         // (Go's `Upgrade` returns the index error). The index is fetched once (F1 audit 3, minor 4).
-        let got = self.index_from(src)?;
+        let got = self.newest_index(src).map_err(|f| said(src, &f))?;
         let mut fresh = Lock::default();
         let r = self.take_newest(src, majors, got, &mut fresh)?;
         if let Some(pin) = fresh.modules.remove(&key) {
@@ -147,23 +151,28 @@ impl Modules {
             let (bin, _) = verified::cached(&content, &what, expected)?;
             return self.ready(src, &pin.version, &bin, Vec::new());
         }
-        let (idx, from) = self.index_from(src)?;
-        let rel = idx.releases.get(&pin.version).ok_or_else(|| {
-            format!(
-                "module {key} {} (pinned in doze.lock) is no longer published — run 'doze modules upgrade {}'",
-                pin.version,
-                src.name()
-            )
-        })?;
-        let bin = self.download(src, &pin.version, rel, expected, &from)?;
+        let got = self.served(src).map_err(|f| said(src, &f))?;
+        let Some(rel) = got.index.releases.get(&pin.version) else {
+            return Err(match got.older {
+                Some(older) => said(src, &Failure::Older(older)),
+                None => format!(
+                    "module {key} {} (pinned in doze.lock) is no longer published — run 'doze modules upgrade {}'",
+                    pin.version,
+                    src.name()
+                ),
+            });
+        };
+        let bin = self.download(src, &pin.version, rel, expected, &got.from)?;
         self.ready(src, &pin.version, &bin, Vec::new())
     }
 
     fn fresh(&self, src: &Source, majors: &[String], lock: &mut Lock) -> Result<Resolved, String> {
         let key = src.to_string();
-        let (idx, from) = match self.index_from(src) {
+        let got = match self.newest_index(src) {
             Ok(got) => got,
-            Err(err) => {
+            Err(f) if f.refused() => return Err(said(src, &f)),
+            Err(f) => {
+                let err = said(src, &f);
                 let Some((v, bin)) = self.newest_cached(src) else {
                     return Err(err);
                 };
@@ -173,15 +182,17 @@ impl Modules {
                 return self.ready(src, &v, &bin, vec![note]);
             }
         };
-        self.take_newest(src, majors, (idx, from), lock)
+        self.take_newest(src, majors, got, lock)
     }
 
-    /// The newest release in `idx` that fits, downloaded and pinned in `lock`.
+    /// The newest release in the index that fits, downloaded and pinned in `lock`.
     fn take_newest(
         &self,
         src: &Source,
         majors: &[String],
-        (idx, from): (Index, String),
+        Served {
+            index: idx, from, ..
+        }: Served,
         lock: &mut Lock,
     ) -> Result<Resolved, String> {
         let key = src.to_string();
@@ -249,30 +260,20 @@ impl Modules {
 
     /// The module's signed index, verified with the registry key.
     pub fn index(&self, src: &Source) -> Result<Index, String> {
-        self.index_from(src).map(|(idx, _)| idx)
+        self.newest_index(src)
+            .map(|got| got.index)
+            .map_err(|f| said(src, &f))
     }
 
-    /// The verified index, and the registry base that served it (a relative artifact address is resolved there).
-    fn index_from(&self, src: &Source) -> Result<(Index, String), String> {
-        let path = src.file("index.yaml");
-        let got = self.registry.get(&path).map_err(|e| match e {
-            FetchError::Missing { from } => {
-                format!("module {src} is not published in the registry ({from} serves no index)")
-            }
-            other => format!("fetching module index {path}: {}", other.reasons()),
-        })?;
-        let text = String::from_utf8_lossy(&got.body);
-        let idx = index::parse(&text).map_err(|e| format!("{path}: {}", e.message))?;
-        if idx.module != src.name() {
-            return Err(format!(
-                "{path}: index is for module {:?}, expected {:?}",
-                idx.module,
-                src.name()
-            ));
-        }
-        index::verify(&idx, &self.registry.key)
-            .map_err(|r| format!("module index for {src}: {r}"))?;
-        Ok((idx, got.from))
+    /// The verified index and the registry base that served it (a relative artifact address is resolved there), an
+    /// older one than this machine has seen included.
+    fn served(&self, src: &Source) -> Result<Served, Failure> {
+        self.registry.index(&self.home, src)
+    }
+
+    /// The same, for choosing a version from: an older one is refused.
+    fn newest_index(&self, src: &Source) -> Result<Served, Failure> {
+        self.served(src)?.newest()
     }
 
     /// Release `version` of `src` for this platform, from the verified index, downloaded and checked (against
@@ -284,12 +285,13 @@ impl Modules {
         version: &str,
         expected: Option<&str>,
     ) -> Result<PathBuf, String> {
-        let (idx, from) = self.index_from(src)?;
-        let rel = idx
+        let got = self.newest_index(src).map_err(|f| said(src, &f))?;
+        let rel = got
+            .index
             .releases
             .get(version)
             .ok_or_else(|| format!("module {src} {version} is not published"))?;
-        self.download(src, version, rel, expected, &from)
+        self.download(src, version, rel, expected, &got.from)
     }
 
     /// Downloads release `version`'s archive for this platform, checked against the lock's pin (else the index's
@@ -378,6 +380,24 @@ impl Modules {
     }
 }
 
+/// Why there is no index of `src` to use, in one line.
+fn said(src: &Source, f: &Failure) -> String {
+    let path = src.file("index.yaml");
+    match f {
+        Failure::Fetch(FetchError::Missing { from }) => {
+            format!("module {src} is not published in the registry ({from} serves no index)")
+        }
+        Failure::Fetch(e) => format!("fetching module index {path}: {}", e.reasons()),
+        Failure::Unreadable { why, .. } => format!("{path}: {why}"),
+        refused => format!(
+            "module index for {src} from {} is refused: {} — {}",
+            refused.from().unwrap_or("the registry"),
+            refused.why(),
+            refused.fix()
+        ),
+    }
+}
+
 /// Why the release `pin` holds cannot run engine `major` of `src`, and what to do about it.
 pub fn needs_newer(src: &Source, major: &str, pin: &Pin) -> String {
     format!(
@@ -426,3 +446,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "modules_gates_tests.rs"]
 mod gates_tests;
+
+#[cfg(test)]
+#[path = "modules_index_tests.rs"]
+mod index_tests;

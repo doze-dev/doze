@@ -6,7 +6,10 @@
 #   CI_OS_PKGS    space-separated: only these of the packages below (default: all of them)
 #   CI_OS_PLAIN   false on Linux x64, where `check` has already run these packages' tests with default features: there
 #                 only the lint with test-support, doze-fetch's live registry test and the feature builds run (default true)
+#   DOZE_LIVE_REGISTRY  0 leaves out doze-fetch's live registry test, for a run while the registry does not serve yet
+#                 what this doze asks of it (default 1)
 set -euo pipefail
+export DOZE_LIVE_REGISTRY=${DOZE_LIVE_REGISTRY:-1}
 step() { echo "::endgroup::"; echo "::group::$*"; "$@"; }
 echo "::group::start"
 
@@ -34,9 +37,9 @@ if [ "${#pkgs[@]}" -gt 0 ] || [ "${#derive[@]}" -gt 0 ]; then
 fi
 if [ "${CI_OS_PLAIN:-true}" = true ]; then
   # doze-fetch's live test checks what the real registry publishes (its signed catalogue and key) for this runner's platform.
-  if [ "${#pkgs[@]}" -gt 0 ]; then DOZE_LIVE_REGISTRY=1 step cargo test ${pkgs[@]+"${pkgs[@]}"} --no-fail-fast -- --nocapture; fi
+  if [ "${#pkgs[@]}" -gt 0 ]; then step cargo test ${pkgs[@]+"${pkgs[@]}"} --no-fail-fast -- --nocapture; fi
 elif [[ "$want" == *" doze-fetch "* ]]; then
-  DOZE_LIVE_REGISTRY=1 step cargo test -p doze-fetch --no-fail-fast -- --nocapture
+  step cargo test -p doze-fetch --no-fail-fast -- --nocapture
 fi
 if [ "$names" = true ]; then
   # doze-names with the network daemon (tun-rs; the root end-to-end test skips itself here).
