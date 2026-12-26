@@ -113,6 +113,8 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         }
     } else if v.kind == Kind::Module {
         "wakes on a connection".to_owned()
+    } else if crate::stays::left_asleep(snap).contains(&v.name.as_str()) {
+        crate::stays::woken_by(v)
     } else {
         "starts when needed".to_owned()
     }

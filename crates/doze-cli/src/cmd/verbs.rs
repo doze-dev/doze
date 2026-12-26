@@ -179,6 +179,14 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         .filter(|v| !v.shared.is_empty())
         .map(|v| v.shared.clone())
         .collect();
+    // What was awake and does not come back with the others.
+    let words = doze_control::words::snapshot(Duration::ZERO, &snap.instances);
+    let hand: Vec<&str> = (doze_display::left_asleep(&words).into_iter())
+        .filter(|n| dry::find(&snap, n).is_some_and(|v| crate::cmd::status::awake(&v.state)))
+        .collect();
+    if let Some(line) = doze_display::wake_by_hand(&hand) {
+        r.say(ctx.out, &format!("  {line}"));
+    }
     if let Some(left) = shared::left(&stack::unique(&names)) {
         r.say(ctx.out, &format!("  {}", mode.out().dim(&left)));
     }
