@@ -57,6 +57,7 @@ actions!(
         UpAsLastTime,
         ChooseStart,
         OpenRowService,
+        ToggleFavourite,
     ]
 );
 

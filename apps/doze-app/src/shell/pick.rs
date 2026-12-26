@@ -52,6 +52,7 @@ impl Root {
                 self.do_stack_verb(&v, cx);
             }
             DoKind::Folder => self.pick_folder(false, cx),
+            DoKind::App if self.favourite_doing(d, window, cx) => {}
             DoKind::App => self.app_command(&d.text, window, cx),
             DoKind::Engine => self.engine_ask(&d.verb, &d.target, cx),
         }

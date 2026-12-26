@@ -6,7 +6,7 @@ use gpui::{Context, Window};
 use super::{Root, Screen};
 use crate::actions::{
     AboutDoze, Back, EditConfig, Forward, FullScreen, GoTab, HideDoze, HideOthers, Minimize,
-    OpenDocs, RowLogs, ShowAll, ViewSetup, Zoom,
+    OpenDocs, RowLogs, ShowAll, ToggleFavourite, ViewSetup, Zoom,
 };
 
 /// How many places back are kept.
@@ -161,6 +161,9 @@ impl Root {
             .on_action(cx.listener(|this, a: &GoTab, window, cx| this.tab_n(a.n, window, cx)))
             .on_action(cx.listener(|this, _: &EditConfig, _, cx| this.edit_config(cx)))
             .on_action(cx.listener(|this, _: &ViewSetup, window, cx| this.show_setup(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleFavourite, window, cx| {
+                this.toggle_favourite(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &RowLogs, window, cx| this.row_logs(window, cx)))
             .on_action(
                 // Go's About is the app's About (TRAY-07): Settings › About, with the version and the update line.

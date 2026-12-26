@@ -36,24 +36,19 @@ pub(super) fn run(cx: &mut App, cmd: Cmd) {
             crate::app::open(cx);
         }
         Cmd::Palette => cx.dispatch_action(&OpenPalette),
-        // Settings, at its link; Check for Updates is its About, asking GitHub now.
         Cmd::Settings => crate::app::follow_args(cx, &["doze://settings".into()]),
-        Cmd::Updates => crate::app::follow_args(cx, &["doze://settings/updates".into()]),
         Cmd::Quit => cx.quit(),
-        Cmd::OpenStack(k) => notes::show_instance(cx, &key_str(&k), ""),
-        Cmd::OpenUrl(u) => crate::outward::open_url(cx, &u),
-        Cmd::Stack(k, c) => stack(cx, &k, c),
-        Cmd::Service(k, name, verb) => acts(cx, |a, cx| a.verb(&k, &name, verb, cx)),
-        Cmd::Instance(k, name) => notes::show_instance(cx, &key_str(&k), &name),
-        Cmd::Logs(k, None) => go(cx, Screen::Logs(k)),
-        Cmd::Logs(k, Some(name)) => {
+        Cmd::Stacks => go(cx, Screen::Library),
+        Cmd::Containers => go(cx, Screen::Containers),
+        Cmd::Folder => {
             crate::app::with_window(cx, |h, cx| {
-                let _ = h.update(cx, |root, window, cx| {
-                    root.go(Screen::Instance(k, name), window, cx);
-                    root.open_tab(Some("logs"), window, cx);
-                });
+                let _ = h.update(cx, |root, _, cx| root.pick_folder(false, cx));
             });
         }
+        Cmd::OpenStack(k) => notes::show_instance(cx, &key_str(&k), ""),
+        Cmd::Instance(k, name) => notes::show_instance(cx, &key_str(&k), &name),
+        Cmd::OpenUrl(u) => crate::outward::open_url(cx, &u),
+        Cmd::Stack(k, c) => stack(cx, &k, c),
         Cmd::Fix(fix) => {
             let (it, f) = *fix;
             if !press(cx, &it, &f) {
@@ -61,11 +56,6 @@ pub(super) fn run(cx: &mut App, cmd: Cmd) {
             }
         }
         Cmd::Show(it) => show(cx, &it),
-        Cmd::Container(_) | Cmd::Engine => {
-            crate::app::with_window(cx, |h, cx| {
-                let _ = h.update(cx, |root, window, cx| root.open_containers(window, cx));
-            });
-        }
         Cmd::Bell => {
             crate::app::with_window(cx, |h, cx| {
                 let _ = h.update(cx, |root, window, cx| root.on_bell(&OpenBell, window, cx));
@@ -78,16 +68,14 @@ fn key_str(k: &StackKey) -> String {
     k.dir().to_string_lossy().into_owned()
 }
 
-/// A stack's action from its submenu: Sleep everything sends `sleep` with no target (Go `Do(key, "sleep", "")`);
-/// Restart goes straight to the CLI, as Go's menu did; Down asks only where the window would; Up looks first.
+/// A stack's action from its submenu: Sleep everything sends `sleep` with no target; Down asks only where the window
+/// would; Up brings up what was up last time, and looks first.
 fn stack(cx: &mut App, k: &StackKey, c: StackCmd) {
     let k = k.clone();
     match c {
         StackCmd::SleepAll => acts(cx, |a, cx| a.verb(&k, "", Verb::Sleep, cx)),
-        StackCmd::Restart => acts(cx, |a, cx| a.run_stack(&k, StackAction::Restart, cx)),
         StackCmd::Down => acts(cx, |a, cx| a.stack(&k, StackAction::Down, cx)),
-        StackCmd::UpLast => acts(cx, |a, cx| a.stack(&k, StackAction::UpLast, cx)),
-        StackCmd::UpAll => acts(cx, |a, cx| a.stack(&k, StackAction::UpAll, cx)),
+        StackCmd::Up => acts(cx, |a, cx| a.stack(&k, StackAction::UpLast, cx)),
     }
 }
 

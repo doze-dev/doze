@@ -1,70 +1,59 @@
-//! The whole menu as data (Go `app/tray.go`'s `menu`, rethought 2026-11-06): what needs you, at the top and only
-//! when something is red or worth doing; one line per stack, each a submenu of what fits its state; then Open doze,
-//! Search or do…, Settings…, Check for Updates… and Quit. Beyond Go's menu: a running stack's services, each a
-//! submenu with its own wake or sleep, its page and its logs, and the stack's All logs.
+//! The whole menu as data: what needs you, the favourites, what else is running, the containers' line, and the app's
+//! own lines. A stack's submenu holds the few things done to a whole stack; a service, its logs, a restart and the
+//! check for updates are in the app.
 
-use doze_control::Verb;
-use doze_display::{self as words, Kind, Look};
-
-use super::{Line, Model, Needs, needs_of, split};
+use super::{Line, Model, Needs, STOPPED, needs_of, shown};
 use crate::StackKey;
 use crate::attention::{Attention, Fix, Item};
+use crate::favourites::{Favourite, Place, page_of_stack, place};
 use crate::view::StackView;
-
-/// How many services a stack's Services submenu lists before the rest are a line that opens the stack.
-pub const SERVICES_SHOWN: usize = 24;
 
 /// What a line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cmd {
-    /// Open doze ⌘⇧D: the window, as it was.
+    /// Open doze: the window, as it was.
     OpenDoze,
     /// Search or do… ⌘K: the window with ⌘K open.
     Palette,
     /// Settings… ⌘,.
     Settings,
-    /// Check for Updates….
-    Updates,
-    /// Quit doze; the stacks keep running.
+    /// Quit doze ⌘Q; the stacks keep running.
     Quit,
+    /// All stacks…: the window, on the list of them.
+    Stacks,
+    /// Open a folder…: the window, asking for one.
+    Folder,
     /// The window, on a stack.
     OpenStack(StackKey),
-    /// A stack's web address, in the browser.
+    /// The window, on a service of a running stack.
+    Instance(StackKey, String),
+    /// A web address, in the browser.
     OpenUrl(String),
     /// A stack's action.
     Stack(StackKey, StackCmd),
-    /// A verb on one service, through acting (it asks where the window asks).
-    Service(StackKey, String, Verb),
-    /// A service's page.
-    Instance(StackKey, String),
-    /// A service's logs, or the stack's All logs (`None`).
-    Logs(StackKey, Option<String>),
     /// A Needs you item's fix, pressed from the menu.
     Fix(Box<(Item, Fix)>),
     /// The page that explains a Needs you item.
     Show(Box<Item>),
     /// Needs you, in the window.
     Bell,
-    /// The Containers tab, on a Compose project's or a lone container's row.
-    Container(String),
-    /// The Containers tab's Engine page (where the engine is slept, after its question).
-    Engine,
+    /// The window, on Containers.
+    Containers,
 }
 
-/// A stack's action from its submenu (Go: Sleep everything, Restart, Down; Up as last time, Up everything).
+/// A stack's action from its submenu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StackCmd {
     SleepAll,
-    Restart,
     Down,
-    UpLast,
-    UpAll,
+    /// Up, with what was up last time.
+    Up,
 }
 
 /// One line of the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
-    /// A command, with its key equivalent (`"D"` is ⌘⇧D, `","` is ⌘,; empty for none).
+    /// A command, with its key equivalent (`","` is ⌘,; empty for none).
     Item {
         cmd: Cmd,
         title: String,
@@ -73,9 +62,9 @@ pub enum Entry {
     /// A line with no command, dimmed.
     Note(String),
     /// A dimmed line whose words change by the second (a countdown): left out of the [`signature`], so it does not
-    /// rebuild the menu every second, maybe while it is open (Go's `attnSig` leaves the detail out the same way).
+    /// rebuild the menu every second, maybe while it is open.
     Detail(String),
-    /// A section header ("Stacks", "Needs you · 2").
+    /// A section header ("Running", "Needs you · 2").
     Header(String),
     Separator,
     Submenu {
@@ -84,53 +73,66 @@ pub enum Entry {
     },
 }
 
+/// What the menu is made from, besides the [`Model`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Bar<'a> {
+    /// The bell's list.
+    pub needs: Option<&'a Attention>,
+    /// The stacks the model was built from.
+    pub stacks: &'a [StackView],
+    pub favourites: &'a [Favourite],
+    /// How many containers outside every stack there are, and how many of them run (`containers::tray::outside`).
+    pub containers: (usize, usize),
+}
+
 fn item(cmd: Cmd, title: impl Into<String>) -> Entry {
+    keyed(cmd, title, "")
+}
+
+fn keyed(cmd: Cmd, title: impl Into<String>, key: &str) -> Entry {
     Entry::Item {
         cmd,
         title: title.into(),
-        key: String::new(),
-    }
-}
-
-fn keyed(cmd: Cmd, title: &str, key: &str) -> Entry {
-    Entry::Item {
-        cmd,
-        title: title.to_owned(),
         key: key.to_owned(),
     }
 }
 
-/// The menu for the model, the bell's list and the stacks it was built from.
+/// What a line does, said after its words where pressing it leaves the menu bar for somewhere.
+fn then(title: &str, does: &str) -> String {
+    format!("{title}   ·   {does}")
+}
+
+const OPENS_DOZE: &str = "opens doze";
+const OPENS_PAGE: &str = "opens the page";
+
+/// The menu.
 #[must_use]
-pub fn menu(m: &Model, a: &Attention, stacks: &[StackView]) -> Vec<Entry> {
-    let mut out = needs_entries(&needs_of(a));
-    if m.lines.is_empty() {
-        out.push(Entry::Note("No stacks yet · open a folder in doze".into()));
-    } else {
-        out.push(Entry::Header("Stacks".into()));
+pub fn menu(m: &Model, bar: &Bar<'_>) -> Vec<Entry> {
+    let needs = bar.needs.map(needs_of).unwrap_or_default();
+    let mut out = Vec::new();
+    for section in [
+        needs_entries(&needs),
+        favourites(m, bar),
+        running(m, bar),
+        containers(bar),
+    ] {
+        if !section.is_empty() {
+            out.extend(section);
+            out.push(Entry::Separator);
+        }
     }
-    let find = |k: &StackKey| stacks.iter().find(|s| &s.key == k);
-    let (shown, more) = split(&m.lines);
-    out.extend(shown.iter().map(|l| stack_entry(l, find(&l.key))));
-    if !more.is_empty() {
-        // The rest, a submenu away: it scrolls on its own if it must.
-        out.push(Entry::Submenu {
-            title: format!("More stacks · {}", more.len()),
-            entries: more.iter().map(|l| stack_entry(l, find(&l.key))).collect(),
-        });
-    }
-    out.push(Entry::Separator);
-    out.push(keyed(Cmd::OpenDoze, "Open doze", "D"));
+    out.push(item(Cmd::OpenDoze, "Open doze"));
     out.push(keyed(Cmd::Palette, "Search or do…", "k"));
     out.push(keyed(Cmd::Settings, "Settings…", ","));
-    out.push(item(Cmd::Updates, "Check for Updates…"));
-    // Quit follows at once, as in Go's menu: no line between.
-    out.push(keyed(Cmd::Quit, "Quit doze   ·   stacks keep running", "q"));
+    out.push(keyed(
+        Cmd::Quit,
+        then("Quit doze", "stacks keep running"),
+        "q",
+    ));
     out
 }
 
-/// Needs you above the stacks: each red item a submenu with its detail, its fix and Show; the yellow line opens the
-/// bell.
+/// Each red item a submenu with its detail, its fix and Show; the last line opens the bell for the rest.
 fn needs_entries(n: &Needs) -> Vec<Entry> {
     let mut out = Vec::new();
     if !n.header.is_empty() {
@@ -150,180 +152,143 @@ fn needs_entries(n: &Needs) -> Vec<Entry> {
         }
         sub.push(item(Cmd::Show(Box::new(l.item.clone())), "Show in doze"));
         out.push(Entry::Submenu {
-            title: l.title.clone(),
+            title: format!("⚠︎  {}", l.title),
             entries: sub,
         });
     }
-    if !n.worth.is_empty() {
-        out.push(item(Cmd::Bell, n.worth.clone()));
-    }
-    if !n.is_empty() {
-        out.push(Entry::Separator);
+    if !n.rest.is_empty() {
+        out.push(item(Cmd::Bell, then(&n.rest, OPENS_DOZE)));
     }
     out
 }
 
-/// One stack's line and its submenu of what fits its state.
-fn stack_entry(l: &Line, st: Option<&StackView>) -> Entry {
-    let mark = if l.trouble {
+/// The favourites in the order they were starred. One that is gone is left out: the app's Settings names it.
+fn favourites(m: &Model, bar: &Bar<'_>) -> Vec<Entry> {
+    let mut out = Vec::new();
+    for f in bar.favourites.iter().take(crate::favourites::MOST) {
+        let name = || f.name(bar.stacks);
+        let entry = match place(f, bar.stacks) {
+            Place::Gone(_) => None,
+            Place::Stack(st) => m
+                .lines
+                .iter()
+                .find(|l| l.key == st.key)
+                .map(|l| stack_entry(l, Some(st))),
+            Place::Page { url, trouble, .. } => {
+                let mut title = format!("{}{}", mark(trouble.is_some(), true), name());
+                if let Some(word) = trouble {
+                    title = then(&title, word);
+                }
+                Some(item(Cmd::OpenUrl(url), then(&title, OPENS_PAGE)))
+            }
+            // A stopped stack has no services to show: its own page says it is down, and has Up.
+            Place::Shut(st) => Some(item(
+                if st.instance(&f.service).is_some() {
+                    Cmd::Instance(st.key.clone(), f.service.clone())
+                } else {
+                    Cmd::OpenStack(st.key.clone())
+                },
+                then(&format!("{}{}", mark(false, false), name()), OPENS_DOZE),
+            )),
+        };
+        out.extend(entry);
+    }
+    if !out.is_empty() {
+        out.insert(0, Entry::Header("Favourites".into()));
+    }
+    out
+}
+
+/// The running stacks that are no favourite, then the way to every stack, with how many are not listed.
+fn running(m: &Model, bar: &Bar<'_>) -> Vec<Entry> {
+    if m.lines.is_empty() {
+        return vec![
+            Entry::Note("No stacks yet".into()),
+            item(Cmd::Folder, "Open a folder…"),
+        ];
+    }
+    let starred = |l: &Line| {
+        bar.favourites
+            .iter()
+            .any(|f| f.service.is_empty() && StackKey::new(&f.key) == l.key)
+    };
+    let (up, down): (Vec<&Line>, Vec<&Line>) = m
+        .lines
+        .iter()
+        .filter(|l| !starred(l))
+        .partition(|l| l.running);
+    let listed = shown(&up);
+    let mut out = Vec::new();
+    if !listed.is_empty() {
+        out.push(Entry::Header("Running".into()));
+    } else if !m.lines.iter().any(|l| l.running) {
+        out.push(Entry::Note("Nothing is running".into()));
+    }
+    let find = |k: &StackKey| bar.stacks.iter().find(|s| &s.key == k);
+    out.extend(listed.iter().map(|l| stack_entry(l, find(&l.key))));
+    let mut rest = Vec::new();
+    if up.len() > listed.len() {
+        rest.push(format!("{} more running", up.len() - listed.len()));
+    }
+    if !down.is_empty() {
+        rest.push(format!("{} {STOPPED}", down.len()));
+    }
+    let title = if rest.is_empty() {
+        "All stacks…".to_owned()
+    } else {
+        then("All stacks…", &rest.join(", "))
+    };
+    out.push(item(Cmd::Stacks, then(&title, OPENS_DOZE)));
+    out
+}
+
+fn containers(bar: &Bar<'_>) -> Vec<Entry> {
+    let title = match bar.containers {
+        (0, _) => return Vec::new(),
+        (_, 0) => "Containers · none running".to_owned(),
+        (_, n) => format!("Containers · {n} running"),
+    };
+    vec![item(Cmd::Containers, then(&title, OPENS_DOZE))]
+}
+
+/// The mark before a line. It only repeats what the line says in words, for a menu that draws text alone.
+fn mark(trouble: bool, on: bool) -> &'static str {
+    if trouble {
         "⚠︎  "
-    } else if l.running {
+    } else if on {
         "●  "
     } else {
         "○  "
-    };
-    let mut title = format!("{mark}{}", l.name);
+    }
+}
+
+/// One stack's line and its submenu.
+fn stack_entry(l: &Line, st: Option<&StackView>) -> Entry {
+    let mut title = format!("{}{}", mark(l.trouble, l.running), l.name);
     if !l.sub.is_empty() {
-        title = format!("{title}   ·   {}", l.sub);
+        title = then(&title, &l.sub);
     }
     let k = &l.key;
-    let mut sub = vec![item(Cmd::OpenStack(k.clone()), "Open in doze")];
-    if !l.running {
-        sub.push(Entry::Separator);
-        sub.push(item(
-            Cmd::Stack(k.clone(), StackCmd::UpLast),
-            "Up as last time",
-        ));
-        sub.push(item(
-            Cmd::Stack(k.clone(), StackCmd::UpAll),
-            "Up everything",
-        ));
-        return Entry::Submenu {
-            title,
-            entries: sub,
-        };
-    }
-    if let Some(url) = st.and_then(web_url) {
-        sub.push(item(Cmd::OpenUrl(url.clone()), format!("Open {url}")));
-    }
-    if let Some(st) = st.filter(|s| !s.instances.is_empty()) {
-        sub.push(services(st));
-        sub.push(item(Cmd::Logs(k.clone(), None), "All logs"));
-    }
-    sub.push(Entry::Separator);
-    sub.push(item(
-        Cmd::Stack(k.clone(), StackCmd::SleepAll),
-        "Sleep everything",
-    ));
-    sub.push(item(Cmd::Stack(k.clone(), StackCmd::Restart), "Restart"));
-    sub.push(item(Cmd::Stack(k.clone(), StackCmd::Down), "Down"));
-    Entry::Submenu {
-        title,
-        entries: sub,
-    }
-}
-
-/// "Services · 5": each one a submenu with what fits its look, its page and its logs.
-fn services(st: &StackView) -> Entry {
-    let snap = st.words();
-    let n = snap.instances.len();
-    let mut entries: Vec<Entry> = snap
-        .instances
-        .iter()
-        .take(SERVICES_SHOWN)
-        .map(|v| service(&st.key, v))
-        .collect();
-    if n > SERVICES_SHOWN {
-        entries.push(Entry::Separator);
-        entries.push(item(
-            Cmd::OpenStack(st.key.clone()),
-            format!("{} more   ·   Open in doze", n - SERVICES_SHOWN),
-        ));
-    }
-    Entry::Submenu {
-        title: format!("Services · {n}"),
-        entries,
-    }
-}
-
-/// One service: "●  api   ·   awake", and its submenu.
-fn service(key: &StackKey, v: &words::Instance) -> Entry {
-    let look = words::look(v);
-    let name = v.name.clone();
-    let mut sub = Vec::new();
-    match verb_for(v, look) {
-        Some((verb, label)) => sub.push(item(Cmd::Service(key.clone(), name.clone(), verb), label)),
-        None if look == Look::Paused => {
-            sub.push(Entry::Note("enabled = false in doze.hcl".into()));
+    let act = |c, title: &str| item(Cmd::Stack(k.clone(), c), title);
+    let mut entries = vec![item(Cmd::OpenStack(k.clone()), "Open in doze")];
+    if l.running {
+        if let Some(url) = st.and_then(page_of_stack) {
+            entries.push(item(Cmd::OpenUrl(url), "Open its page"));
         }
-        None => {}
+        entries.push(Entry::Separator);
+        if !st.is_some_and(StackView::all_asleep) {
+            entries.push(act(StackCmd::SleepAll, "Sleep everything"));
+        }
+        entries.push(act(StackCmd::Down, "Down"));
+    } else {
+        entries.push(Entry::Separator);
+        entries.push(act(StackCmd::Up, "Up"));
     }
-    let url = crate::palette::web_url(v);
-    if !url.is_empty() {
-        sub.push(item(Cmd::OpenUrl(url.to_owned()), format!("Open {url}")));
-    }
-    if !sub.is_empty() {
-        sub.push(Entry::Separator);
-    }
-    sub.push(item(
-        Cmd::Instance(key.clone(), name.clone()),
-        "Open in doze",
-    ));
-    sub.push(item(Cmd::Logs(key.clone(), Some(name.clone())), "Logs"));
-    Entry::Submenu {
-        title: format!("{}  {name}   ·   {}", look.glyph(), look.word()),
-        entries: sub,
-    }
+    Entry::Submenu { title, entries }
 }
 
-/// The one verb a service's submenu offers for its look: sleep what is up, wake what sleeps, turn on what is off,
-/// restart what is in trouble, run a task that is not running. Waking has none: it is on its way.
-fn verb_for(v: &words::Instance, look: Look) -> Option<(Verb, &'static str)> {
-    if v.kind == Kind::Task {
-        return match look {
-            Look::Running | Look::Paused => None,
-            Look::NotRun => Some((Verb::Task, "Run")),
-            _ => Some((Verb::Task, "Run again")),
-        };
-    }
-    // One container of several stacks: what acts on it is in Containers.
-    if v.shared.is_some() {
-        return None;
-    }
-    match look {
-        Look::Awake | Look::Dozing => Some((Verb::Sleep, "Sleep")),
-        Look::Asleep => Some((Verb::Wake, "Wake")),
-        Look::Off => Some((Verb::On, "Turn on")),
-        Look::Crashing | Look::Failed | Look::Tainted => Some((Verb::Restart, "Restart")),
-        Look::Waking
-        | Look::Paused
-        | Look::Running
-        | Look::Done
-        | Look::NotRun
-        | Look::Restarting
-        | Look::Waiting
-        | Look::Refused
-        | Look::Unknown => None,
-    }
-}
-
-/// The address to open a running stack at (Go `WebURL`): the first https address, else an app's URL from the names
-/// registry as the daemon said it (`open_url`), else its name and port.
-fn web_url(st: &StackView) -> Option<String> {
-    if let Some(v) = st.instances.iter().find(|v| !v.https.is_empty()) {
-        return Some(v.https.clone());
-    }
-    st.instances
-        .iter()
-        .filter(|v| v.kind == "app" && !v.domain.is_empty())
-        .find_map(|v| {
-            if !v.open_url.is_empty() {
-                return Some(v.open_url.clone());
-            }
-            if !v.address.is_empty() {
-                // The daemon said nothing of it opens.
-                return None;
-            }
-            let w = crate::convert::instance(v);
-            let r = words::reach(&w)?;
-            r.addr
-                .starts_with("http")
-                .then(|| format!("{}{}", r.addr, r.port.unwrap_or("")))
-        })
-}
-
-/// What decides a rebuild: the menu with its countdowns left out (Go's signature of the model and `attnSig`). Two
-/// menus with the same signature look the same but for a detail's seconds.
+/// What decides a rebuild: the menu with its countdowns left out. Two menus with the same
+/// signature look the same but for a detail's seconds.
 #[must_use]
 pub fn signature(entries: &[Entry]) -> Vec<Entry> {
     entries.iter().map(masked).collect()
@@ -392,7 +357,7 @@ fn write_text(out: &mut String, entries: &[Entry], depth: usize) {
     }
 }
 
-/// "⌘⇧D" for `D`, "⌘," for `,`.
+/// "⌘," for `,`.
 fn key_hint(key: &str) -> String {
     let shifted = key.chars().any(char::is_uppercase);
     format!("⌘{}{}", if shifted { "⇧" } else { "" }, key.to_uppercase())

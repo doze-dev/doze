@@ -23,6 +23,7 @@ mod containers;
 mod driver;
 mod empty;
 mod facts;
+mod favourites;
 #[cfg(feature = "fixtures")]
 mod fixture;
 mod handsoff;

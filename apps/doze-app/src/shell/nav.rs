@@ -85,6 +85,9 @@ pub(super) fn foot(hub: &doze_desk::Hub) -> String {
 impl Root {
     /// Shows `screen`: its page reads the hub, the other stops watching, the keys go to it.
     pub(crate) fn go(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        if screen != Screen::Settings {
+            crate::favourites::forget_waiting(cx);
+        }
         // A container its stack shares has one page, in Containers: every way to it leads there.
         if let Screen::Instance(k, name) = &screen
             && let Some(shared) = self.hub.shared_key(k, name)

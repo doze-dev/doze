@@ -59,8 +59,8 @@ fn every_key_and_word_from_before_is_still_on_the_sheet() {
     // 162 since a container sleeps on `z` (2026-12-11); 163 since a stack's page has its Setup tab (2026-12-11);
     // 166 since a container row opens its address, restarts and is removed from the keys (2026-12-12); 167 since a
     // sync that did not finish has its own word, tainted (2026-12-13); 172 since a shared container has four words of
-    // its own and sleeps on `s` too (2026-12-25).
-    assert_eq!(before.len(), 172);
+    // its own and sleeps on `s` too (2026-12-25); 173 since a stack or a page can be starred (2026-12-26).
+    assert_eq!(before.len(), 173);
 }
 
 #[test]

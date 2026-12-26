@@ -8,6 +8,7 @@ use std::time::Duration;
 use doze_control::Verb;
 use doze_desk::StackKey;
 use doze_desk::act::StackAction;
+use doze_desk::favourites::{Favourite, page_of};
 use doze_desk::page::console::Action;
 use gpui::{AsyncApp, Context, Window, WindowHandle};
 
@@ -22,9 +23,31 @@ fn key(root: &Root, name: &str) -> Option<StackKey> {
         .map(|s| s.key)
 }
 
+/// A page, the other stacks and some that are gone as favourites, five in all, without the stack shown: the list a sixth has to wait on.
+fn star_five(root: &Root, cx: &mut Context<Root>) {
+    let mut five: Vec<Favourite> = Vec::new();
+    for st in root.hub().stacks() {
+        let page = st.instances.iter().find(|v| page_of(v).is_some());
+        five.extend(page.map(|v| Favourite::of(&st, &v.name)));
+        if root.key() != Some(&st.key) {
+            five.push(Favourite::of(&st, ""));
+        }
+    }
+    for name in ["billing", "notes", "blog", "old-site", "wiki"] {
+        five.push(Favourite {
+            key: format!("/gone/{name}"),
+            stack: name.to_owned(),
+            service: String::new(),
+        });
+    }
+    for f in five.iter().take(doze_desk::favourites::MOST) {
+        crate::favourites::add(f, cx);
+    }
+}
+
 /// The acts [`start`] does not name: the Images page's clean-up, asked of the engine or caught at work, and a
 /// stack's Sleep all and Wake all in flight; how long to wait for it.
-fn others(root: &Root, act: &str, cx: &mut Context<Root>) -> u64 {
+fn others(root: &Root, act: &str, window: &mut Window, cx: &mut Context<Root>) -> u64 {
     match act {
         "toast-not-done" => say_not_done(root, cx),
         "clean" => {
@@ -39,6 +62,15 @@ fn others(root: &Root, act: &str, cx: &mut Context<Root>) -> u64 {
         "wake-all" => {
             root.overview.update(cx, |o, cx| o.wake_all(cx));
             150
+        }
+        // The star of the page shown; five stacks starred before it.
+        "star" => {
+            window.dispatch_action(Box::new(crate::actions::ToggleFavourite), cx);
+            300
+        }
+        "star-five" => {
+            star_five(root, cx);
+            0
         }
         "clean-busy" => {
             root.containers.update(cx, |c, cx| {
@@ -214,7 +246,7 @@ fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>
         }
         "empty" => root.open_dir(&folder(false), None, window, cx),
         "empty-found" => root.open_dir(&folder(true), None, window, cx),
-        _ => return others(root, act, cx),
+        _ => return others(root, act, window, cx),
     }
     300
 }

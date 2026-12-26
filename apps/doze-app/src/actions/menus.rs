@@ -47,6 +47,7 @@ const BAR: [(MenuName, &str, &[Place]); 6] = [
             Row("New stack…"),
             Row("Edit doze.hcl"),
             Row("Show setup"),
+            Row("Add or remove a favourite"),
             Sep,
             Row("Restart the stack"),
             Row("Stop the stack"),
