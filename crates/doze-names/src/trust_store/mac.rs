@@ -76,7 +76,7 @@ pub(super) fn route_written(domain: &str) -> Option<std::time::SystemTime> {
         .ok()
 }
 
-pub(crate) use crate::here::{points_here, resolver_port};
+use crate::here::points_here;
 
 /// The folder route files are read from: /etc/resolver, or, for a test on this thread, a folder of its own.
 fn resolver_dir() -> std::path::PathBuf {
