@@ -26,7 +26,8 @@ ones that are not running, so look for `data_dir` in your `doze.hcl` files.
 **What runs keeps its files.** If the app or a project starts while the question or the password waits, doze stops, names it
 and leaves its files. A project that doze cannot take down is named too, and nothing is changed until you have.
 
-**One password** at most is asked for, for the parts that need an administrator. On a Mac, macOS may also ask in its own
+**One password** at most is asked for, for the parts that need an administrator. Run it without `sudo`: with `sudo` in front
+it still works as you, and `sudo` may ask a second time. On a Mac, macOS may also ask in its own
 window whether to stop trusting the certificate. Close either and it stops there.
 
 **What another tool installed** is that tool's to remove, and you are told the command: `brew uninstall --cask doze`, for

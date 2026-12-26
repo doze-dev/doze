@@ -202,7 +202,7 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
     assert_eq!(p.doze("uninstall </dev/null").code, 9);
     assert_eq!(of_doze(), before);
 
-    // Under sudo too it is the person's run: nothing of root's under the home, and no second password.
+    // Under sudo too it is the person's run: nothing of root's under the home.
     let asked = p.passwords();
     let under = sh(&format!(
         "cd / && sudo -u '#{}' -H sudo {} uninstall --yes",
@@ -215,7 +215,7 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
     );
     assert_eq!(under.code, 0, "{}", under.out);
     assert!(!under.out.contains("still here"), "{}", under.out);
-    // The `sudo` that was typed, and doze's one for all of root's work, which the first one's ticket answers.
+    // The `sudo` that was typed, and doze's one for all of root's work: it gave root up to go on as the person.
     assert_eq!(p.passwords(), asked + 2);
     let left = of_doze();
     assert!(
