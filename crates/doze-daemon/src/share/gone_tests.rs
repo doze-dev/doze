@@ -304,3 +304,27 @@ async fn one_deleted_without_its_data_leaves_word_of_its_unnamed_volume() {
     assert!(kept.contains(&drawn), "{kept}");
     s.end().await;
 }
+
+/// The engine does not delete it: it is still this daemon's, which stops it when it ends. Its instance is gone by then, so
+/// nothing else would.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_could_not_be_deleted_is_stopped_at_the_daemons_end() {
+    let s = contained(&folder("notgone"), Arc::default()).await;
+    s.told(Op::ShareReady, "db", "shop").await;
+    let fake = engine(&s.dir, true, 1, false);
+    let no = fault("internal", "the disk went away");
+    fake.answer(&always("container.remove", &no)).unwrap();
+    s.keeps("shop", &[]).await;
+    let r = crate::unary::answer(&s.d, &Request::remove("db", false)).await;
+    assert!(r.error.contains("the disk went away"), "{r:?}");
+    assert!(s.record().contains("\"db\""));
+    let stops = asked(&fake, "container.stop").len();
+    crate::container::stop_all_left(&s.d.inner.containers.now()).await;
+    assert_eq!(asked(&fake, "container.stop").len(), stops + 1);
+    // Asked again, it goes.
+    fake.answer(&always("container.remove", &done())).unwrap();
+    let r = crate::unary::answer(&s.d, &Request::remove("db", false)).await;
+    assert!(r.ok, "{}", r.error);
+    assert!(s.d.inner.containers.now().is_empty());
+    s.end().await;
+}

@@ -154,9 +154,11 @@ impl ContainerPlanner {
         if let Some(why) = self.blocked_now() {
             return Err(why);
         }
-        Ok(match engine::needs_image(&self.socket, &self.want)? {
-            true => There::Nothing,
-            false => There::Image,
-        })
+        Ok(
+            match engine::needs_image(&self.socket, &self.want, &self.any_image)? {
+                true => There::Nothing,
+                false => There::Image,
+            },
+        )
     }
 }

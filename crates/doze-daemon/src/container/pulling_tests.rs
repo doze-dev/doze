@@ -48,7 +48,7 @@ fn scene(tag: &str, slow: usize) -> Scene {
     };
     let digest = format!("sha256:{}", "b".repeat(64));
     let images = json!({"ok": {"images": [{"digest": digest, "references": ["postgres:17"],
-        "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}});
+        "platform": {"os": "linux", "architecture": HERE}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}});
     let silent = |op: &str| json!({"on": op, "repeat": true, "frames": []}).to_string();
     let fake = start(
         &s.0,

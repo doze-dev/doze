@@ -1,11 +1,40 @@
-//! The image of a block. The engine has one image by a name, and which platform that is for is the last pull's: a block
-//! that says a platform has its image only when the one there is for it. One that says none takes what is there.
+//! The image of a block. The engine has one image by a name, and which platform that is for is the last pull's, which may
+//! have been another block's. So a block has its image only when the one there is for the platform that it says.
+//!
+//! One that says none wants the image for this machine: is the one there for another platform, it is pulled again. When none
+//! can be had (the registry has it for other platforms, or is not reached) it takes what is there, and so it does with an
+//! image that did not come by a pull: somebody built it here, or loaded it, as it is. A container that is made already
+//! stays.
 
 use super::engine::said;
 use super::request::Want;
 use doze_containers_client::Client;
 use doze_containers_proto::control::{Answer, ContainerView, ImageView, Op, Platform};
 use doze_containers_view::platform::instead;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// What the engine has by the name of a block's image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum There {
+    Its,
+    /// One for another platform, and the block says none.
+    Another,
+    Nothing,
+}
+
+/// Set once there was no image for this machine to be had, for a block that says no platform: one for another does.
+#[derive(Debug, Default)]
+pub struct AnyDoes(AtomicBool);
+
+impl AnyDoes {
+    pub(super) fn is(&self, so: bool) {
+        self.0.store(so, Ordering::SeqCst);
+    }
+
+    fn get(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
 
 fn all(c: &mut Client) -> Result<Vec<ImageView>, String> {
     match c.call(Op::ImageList) {
@@ -15,26 +44,47 @@ fn all(c: &mut Client) -> Result<Vec<ImageView>, String> {
     }
 }
 
-/// Whether the engine has the image of `want`, compared as Docker does (`alpine` is `docker.io/library/alpine:latest`).
-pub(super) fn is_there(c: &mut Client, want: &Want) -> Result<bool, String> {
+/// What the engine has by the name of `want`'s image, compared as Docker does (`alpine` is `docker.io/library/alpine:latest`).
+pub(super) fn there(c: &mut Client, want: &Want, any: &AnyDoes) -> Result<There, String> {
     let named: Option<doze_oci::Reference> = want.image.parse().ok();
     let is = |r: &String| {
         *r == want.image || (named.is_some() && r.parse::<doze_oci::Reference>().ok() == named)
     };
     let all = all(c)?;
-    let mut its = all.iter().filter(|i| i.references.iter().any(is));
-    Ok(its.any(|i| fits(want, &i.platform)))
+    let its: Vec<&ImageView> = all.iter().filter(|i| i.references.iter().any(is)).collect();
+    Ok(if its.iter().any(|i| does(want, i, any)) {
+        There::Its
+    } else if its.is_empty() || want.request.platform.is_some() {
+        There::Nothing
+    } else {
+        There::Another
+    })
 }
 
-/// Whether the container `v` was made from an image for the platform of `want`: the name may have been another one's then.
-/// An image that is gone says nothing against it.
-pub(super) fn made_right(c: &mut Client, want: &Want, v: &ContainerView) -> Result<bool, String> {
-    if want.request.platform.is_none() {
-        return Ok(true);
+/// Whether `want` runs on the image `i`.
+fn does(want: &Want, i: &ImageView, any: &AnyDoes) -> bool {
+    match &want.request.platform {
+        Some(_) => fits(want, &i.platform),
+        None => any.get() || i.origin.is_some() || is_this_machines(&i.platform),
     }
+}
+
+/// Whether an image for `platform` is one for this machine, which is what a pull that says no platform asks for.
+pub(super) fn is_this_machines(platform: &Platform) -> bool {
+    is_for(&Platform::host_linux(), platform)
+}
+
+/// Whether the container `v` was made from an image that `want` runs on: the name may have been another one's then.
+/// An image that is gone says nothing against it.
+pub(super) fn made_right(
+    c: &mut Client,
+    want: &Want,
+    v: &ContainerView,
+    any: &AnyDoes,
+) -> Result<bool, String> {
     let all = all(c)?;
     let its = all.iter().find(|i| i.digest == v.image_digest);
-    Ok(its.is_none_or(|i| fits(want, &i.platform)))
+    Ok(its.is_none_or(|i| does(want, i, any)))
 }
 
 /// Whether an image for `platform` is one for `want`.
