@@ -189,15 +189,32 @@ pub fn awake<'a>(items: impl IntoIterator<Item = &'a Container>) -> usize {
         .count()
 }
 
-/// `4 awake`, `1 asleep`, `1 stopped`, `1 failed`: how many containers count under each of the list head's
-/// filters ([`statuses`]), those with none left out (awake is always said). Every count of them is made of these,
-/// so no two places disagree: the list's summary, the status line, the live view's line and `dzc`'s footer.
+/// `4 awake`, `1 dozing`, `1 asleep`, `1 stopped`, `1 failed`: how many containers count under each of [`statuses`],
+/// those with none left out (awake is always said), as the terminal says it: in the live view's line and under the
+/// list. The dozing ones are by themselves there, since they still hold memory and a sleeping one holds none.
 #[must_use]
 pub fn counts(items: &[Container]) -> Vec<String> {
-    counts_said(&statuses(items))
+    let dozing = items.iter().filter(|c| is_dozing(c)).count();
+    let mut by = statuses(items);
+    for (_, n) in by.iter_mut().filter(|(s, _)| *s == Status::Asleep) {
+        *n = n.saturating_sub(dozing);
+    }
+    let mut out = counts_said(&by);
+    if dozing > 0 {
+        // After the awake ones, which are always said.
+        out.insert(1.min(out.len()), format!("{dozing} dozing"));
+    }
+    out
 }
 
-/// [`counts`] of what [`statuses`] says: the app counts containers that the engine does not hold too.
+/// Whether it is frozen in memory: idle, and awake again at once.
+#[must_use]
+pub fn is_dozing(c: &Container) -> bool {
+    container::phase(c) == ContainerPhase::Dozing
+}
+
+/// How many count under each of the list head's filters, in its words: `4 awake`, `2 asleep`. The app's, whose filters
+/// have the dozing under asleep; it counts containers that the engine does not hold too.
 #[must_use]
 pub fn counts_said(by: &[(Status, usize)]) -> Vec<String> {
     Status::ALL
@@ -277,7 +294,7 @@ pub fn statuses(items: &[Container]) -> Vec<(Status, usize)> {
 /// said), so each figure is what its filter shows (owner, 2026-12-14), with what the awake ones hold.
 #[must_use]
 pub fn summary(items: &[Container]) -> Line {
-    let mut parts = counts(items);
+    let mut parts = counts_said(&statuses(items));
     let held = held_now(items);
     if held > 0 {
         parts.push(self::held(held));

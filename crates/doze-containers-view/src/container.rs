@@ -409,7 +409,7 @@ pub struct Under<'a> {
     pub inv: &'a Invocation,
 }
 
-/// `3 containers · 2 awake · 1 stopped`: how many, then [`crate::list::counts`], the words the app and `top` count in.
+/// `3 containers · 2 awake · 1 stopped`: how many, then [`crate::list::counts`], the words `top` counts in.
 fn counts(items: &[Container]) -> String {
     let mut parts = vec![count(items.len(), "container", "containers")];
     parts.extend(crate::list::counts(items));

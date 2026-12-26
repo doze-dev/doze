@@ -199,10 +199,12 @@ pub fn summary(
         )),
         (VmPhase::Awake, _, _) => {
             let held: u64 = stats.iter().map(|s| s.memory_bytes).sum();
-            let l = if held > 0 {
-                l.text(format!("{gap}memory {}", bytes(held)))
-            } else {
-                l
+            let l = match (held, dozing_holds(containers, stats)) {
+                (0, _) => l,
+                (held, 0) => l.text(format!("{gap}memory {}", bytes(held))),
+                (held, dozing) => l
+                    .text(format!("{gap}memory {} ", bytes(held)))
+                    .dim(format!("({} dozing)", bytes(dozing))),
             };
             match disk {
                 Some(d) if d.reclaimable_bytes > 0 => l
@@ -214,6 +216,15 @@ pub fn summary(
         }
         _ => l,
     }
+}
+
+/// What the dozing ones hold of the memory in `stats`: a sleep gives it back.
+fn dozing_holds(containers: &[Container], stats: &[ContainerStatsView]) -> u64 {
+    let dozing = |s: &&ContainerStatsView| {
+        let of = containers.iter().find(|c| c.id == s.id);
+        of.is_some_and(list::is_dozing)
+    };
+    stats.iter().filter(dozing).map(|s| s.memory_bytes).sum()
 }
 
 /// What stands where the rows would be when there are none: how to make the first, or how to see them again.
