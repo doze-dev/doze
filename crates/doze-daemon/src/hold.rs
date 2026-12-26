@@ -128,7 +128,9 @@ impl Held {
     async fn take(d: &Daemon, names: &[String], replaces: bool) -> Result<Held, String> {
         let doing = if replaces { "restored" } else { "backed up" };
         let e = d.engine();
-        if let Some(none) = names.iter().find(|n| e.get(n).is_none()) {
+        // A shared container is held where it runs; here it is what uses it that stops.
+        let here = |n: &&String| e.get(n).is_some() || d.inner.uses.contains_key(n.as_str());
+        if let Some(none) = names.iter().find(|n| !here(n)) {
             return Err(format!("{none} is not here now: try again"));
         }
         let mut held = Held {

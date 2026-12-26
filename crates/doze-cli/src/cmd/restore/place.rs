@@ -75,9 +75,14 @@ fn replaced(
     })?;
     say(ctx, mode, "putting the backup's data in place…");
     let stop = || w.blocks.ask.raised() || held.lost();
-    let put = replace(&engine, &w.from, &new, &stop).map_err(|e| match w.blocks.ask.raised() {
-        true => interrupted(),
-        false => refused(format!("the data was not replaced: {e}")),
+    let put = replace(&engine, &w.from, &new, &stop).map_err(|e| {
+        if w.blocks.ask.raised() {
+            return interrupted();
+        }
+        if held.lost() {
+            return refused("doze's daemon was stopped, so what it kept still is no longer".into());
+        }
+        refused(format!("the data was not replaced: {e}"))
     });
     let tasks = tasks(w, &new);
     let why = match put {
