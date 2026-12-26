@@ -413,9 +413,16 @@ pub fn busy(home: &Path, mine: impl Fn(&Note) -> bool) -> Option<String> {
 /// Whether the old data of what is `mine` is being put back right now, by somebody who gets on with it.
 #[must_use]
 pub fn putting_back(home: &Path, mine: impl Fn(&Note) -> bool) -> bool {
-    let all = readable(home);
-    let mut its = all.iter().filter(|(_, n)| !n.placed && mine(n));
-    its.any(|(p, _)| holder::of(&p.with_extension("lock")).is_some_and(Holder::puts_back))
+    put_back_now(home).iter().any(mine)
+}
+
+/// The notes whose old data is being put back right now, by somebody who gets on with it.
+#[must_use]
+pub fn put_back_now(home: &Path) -> Vec<Note> {
+    let mut all = readable(home);
+    let by = |p: &Path| holder::of(&p.with_extension("lock"));
+    all.retain(|(p, n)| !n.placed && by(p).is_some_and(Holder::puts_back));
+    all.into_iter().map(|(_, n)| n).collect()
 }
 
 /// Takes the notes of the project in `folder` that are placed: `hear` puts what they say of its tasks into its record.

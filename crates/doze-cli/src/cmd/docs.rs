@@ -56,10 +56,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, args: &Docs, notices: &mut Not
         let url = web_url(&src);
         // A program that asks gets the address, and no window on somebody's screen.
         if mode.json {
-            return Ok(Done::ok(View::Web { url, opened: false }));
+            return Ok(Done::ok(View::Web(url)));
         }
         return match ctx.host.open_url(&url) {
-            Ok(()) => Ok(Done::ok(View::Web { url, opened: true })),
+            Ok(()) => Ok(Done::ok(View::Web(url))),
             Err(e) => Err(Diagnostic::new(
                 ids::NO_BROWSER,
                 format!("the browser could not be opened ({e})"),

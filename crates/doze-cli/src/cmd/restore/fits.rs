@@ -12,24 +12,32 @@
 //! | is half replaced, and cannot be put back          | only `--from` replaces it, and only what is so together      |
 //! | is on another kind of processor                   | that is said                                                |
 
-use super::Wanted;
+use super::{Wanted, series};
 use crate::cli::data::Restore;
 use crate::cmd::backup::{Block, FOLDER, half_restored, interrupted, listed, shown};
 use crate::diag::{Diagnostic, ids};
 use doze_backup::manifest;
 use doze_config::{Config, Spec};
+use std::path::Path;
+
+/// What was asked, and of what.
+struct To<'a> {
+    a: &'a Restore,
+    /// doze.hcl as it is now, which a running stack may not have taken yet.
+    cfg: &'a Config,
+    from: &'a Path,
+    project: &'a Path,
+}
 
 /// The blocks of `w` that something is put back into stay in it.
-/// `cfg`: doze.hcl as it is now, which a running stack may not have taken yet.
 pub(super) fn check(w: &mut Wanted, a: &Restore, cfg: &Config) -> Result<(), Diagnostic> {
-    let mut notes = Vec::new();
-    for b in &w.blocks.all {
-        let Some(m) = w.from.manifest.block(&b.name) else {
-            continue;
-        };
-        one(b, m, a, &image_of(cfg, &b.name))?;
-        notes.extend(differs(b, m));
-    }
+    let to = To {
+        a,
+        cfg,
+        from: w.from.path(),
+        project: &w.blocks.project,
+    };
+    let mut notes = each(&w.blocks.all, &w.from.manifest, &to)?;
     let from = &w.from.manifest;
     let some = |b: &Block| {
         let m = from.block(&b.name);
@@ -48,6 +56,22 @@ pub(super) fn check(w: &mut Wanted, a: &Restore, cfg: &Config) -> Result<(), Dia
     }
     w.notes.extend(notes);
     Ok(())
+}
+
+/// Whether each of `blocks` can have its data of `from`, and what is said of those that can.
+fn each(
+    blocks: &[Block],
+    from: &manifest::Manifest,
+    to: &To<'_>,
+) -> Result<Vec<String>, Diagnostic> {
+    let mut notes = Vec::new();
+    for b in blocks {
+        if let Some(m) = from.block(&b.name) {
+            one(b, m, to)?;
+            notes.extend(differs(b, m));
+        }
+    }
+    Ok(notes)
 }
 
 /// `arm64` of `darwin/arm64`.
@@ -85,8 +109,8 @@ fn image_of(cfg: &Config, name: &str) -> String {
     }
 }
 
-/// `written`: the image doze.hcl has for it ([`image_of`]).
-fn one(b: &Block, m: &manifest::Block, a: &Restore, written: &str) -> Result<(), Diagnostic> {
+fn one(b: &Block, m: &manifest::Block, to: &To<'_>) -> Result<(), Diagnostic> {
+    let written = &image_of(to.cfg, &b.name);
     let no = |what: String| Diagnostic::new(ids::DAEMON_REFUSED, what).note("nothing was replaced");
     if m.kind != b.data.kind {
         let what = format!(
@@ -102,34 +126,45 @@ fn one(b: &Block, m: &manifest::Block, a: &Restore, written: &str) -> Result<(),
         }
     }
     match version(b, m, written) {
-        Some((what, way)) if !a.any_version => Err(no(what)
+        Some((what, way)) if !to.a.any_version => Err(no(what)
             .note(way)
             .fix("--any-version puts it back all the same")),
-        _ => in_force(b, m, a, written),
+        _ => in_force(b, m, to, written),
     }
 }
 
 /// The data fits what doze.hcl says, and what runs is another major version still: it would start on that data.
-fn in_force(b: &Block, m: &manifest::Block, a: &Restore, written: &str) -> Result<(), Diagnostic> {
+fn in_force(b: &Block, m: &manifest::Block, to: &To<'_>, written: &str) -> Result<(), Diagnostic> {
     let runs = b.data.image.as_str();
-    if written.is_empty() || !same_major(&m.image, written) || same_major(runs, written) {
+    if written.is_empty() || !series::same(&m.image, written) || series::same(runs, written) {
         return Ok(());
     }
     let what = format!(
         "doze.hcl has {written} for {}, and that is not in force yet: it is {runs} until the stack starts again",
         b.name
     );
-    // The daemon of the shared containers goes on: only an `up` tells it.
-    let restart = match b.shared.is_empty() {
-        true => "doze down",
-        false => "doze up",
+    let no = Diagnostic::new(ids::DAEMON_REFUSED, what).note(format!(
+        "nothing was replaced: {runs} would be started on the data of {}",
+        m.image
+    ));
+    if b.shared.is_empty() {
+        return Err(no.fix(format!("doze down, then {}", super::typed(to.a))));
+    }
+    // It goes on without the project, and an `up` starts the new one on what is there.
+    let whose = match b.others(to.project).as_slice() {
+        [] => String::new(),
+        others => format!(" here and in {}", listed(others)),
     };
-    Err(Diagnostic::new(ids::DAEMON_REFUSED, what)
+    Err(no
         .note(format!(
-            "nothing was replaced: {runs} would be started on the data of {}",
-            m.image
+            "doze up alone would start {written} on the data of {runs}: that has to go first, and is in a backup then"
         ))
-        .fix(format!("{restart}, then {}", super::typed(a))))
+        .fix(format!(
+            "doze backup {0} · doze down{whose} · doze containers reset {1} · doze up · doze restore --from {2} {0}",
+            b.name,
+            b.shared,
+            shown(to.from)
+        )))
 }
 
 /// Why the program here may not read the data, and the way on. A container's is what doze.hcl has (`written`): it is what
@@ -159,11 +194,11 @@ fn version(b: &Block, m: &manifest::Block, written: &str) -> Option<(String, Str
             (what, way)
         });
     }
-    if same_major(was, is) {
+    if series::same(was, is) {
         return None;
     }
     let runs = b.data.image.as_str();
-    let still = match same_major(runs, is) {
+    let still = match series::same(runs, is) {
         true => String::new(),
         false => format!(" ({runs} until the stack starts again)"),
     };
@@ -175,39 +210,6 @@ fn version(b: &Block, m: &manifest::Block, written: &str) -> Option<(String, Str
         "a database reads only the data of its own major version. To move over: image = \"{was}\" in doze.hcl, doze restore, a dump with the database's own tool, then the new image and the dump into it"
     );
     Some((what, way))
-}
-
-/// An image's name without its tag and digest, and the tag.
-fn split(image: &str) -> (&str, &str) {
-    let named = image.split('@').next().unwrap_or(image);
-    let slash = named.rfind('/').map_or(0, |n| n + 1);
-    match named.get(slash..).and_then(|last| last.find(':')) {
-        Some(n) => {
-            let (name, tag) = named.split_at(slash + n);
-            (name, tag.trim_start_matches(':'))
-        }
-        None => (named, "latest"),
-    }
-}
-
-/// `docker.io/library/postgres` is `postgres`.
-fn short(name: &str) -> &str {
-    let name = name.strip_prefix("docker.io/").unwrap_or(name);
-    name.strip_prefix("library/").unwrap_or(name)
-}
-
-/// The same image with the same first number in its tag, or with the very same tag.
-fn same_major(was: &str, is: &str) -> bool {
-    let ((name, tag), (other, now)) = (split(was), split(is));
-    let first = |t: &str| {
-        let from = t.trim_start_matches(|c: char| !c.is_ascii_digit());
-        let end = from
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(from.len());
-        from.get(..end).filter(|n| !n.is_empty()).map(str::to_owned)
-    };
-    let number = first(tag);
-    short(name) == short(other) && (tag == now || (number.is_some() && number == first(now)))
 }
 
 /// A version's numbers, to compare.
@@ -274,38 +276,33 @@ pub(super) fn whole(w: &Wanted) -> Result<(), Diagnostic> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_database_reads_its_own_major_version() {
-        for (was, is, same) in [
-            ("postgres:18", "postgres:18", true),
-            (
-                "postgres:18.1",
-                "docker.io/library/postgres:18-alpine",
-                true,
-            ),
-            ("postgres:17", "postgres:18", false),
-            ("postgres", "postgres:latest", true),
-            ("postgres:latest", "postgres:18", false),
-            ("mysql:8", "mariadb:8", false),
-            (
-                "localhost:5000/pg:v2.1",
-                "localhost:5000/pg:v2.3@sha256:ab",
-                true,
-            ),
-            ("localhost:5000/pg", "localhost:5000/pg:1", false),
-        ] {
-            assert_eq!(same_major(was, is), same, "{was} and {is}");
-        }
-    }
-
     /// What is here, a container that runs `runs`, with the backup's of `was`, under a doze.hcl that has `written`.
     fn refused(was: &str, runs: &str, written: &str, any_version: bool) -> Option<String> {
         let b = Block::for_tests("db", "container", runs);
-        let m = manifest::Block {
-            name: "db".into(),
-            kind: "container".into(),
-            image: was.into(),
-            ..manifest::Block::default()
+        refused_of(&b, was, written, any_version)
+    }
+
+    fn refused_of(b: &Block, was: &str, written: &str, any_version: bool) -> Option<String> {
+        let from = manifest::Manifest {
+            blocks: vec![manifest::Block {
+                name: "db".into(),
+                kind: "container".into(),
+                image: was.into(),
+                ..manifest::Block::default()
+            }],
+            ..manifest::Manifest::default()
+        };
+        let container = doze_config::model::Container {
+            image: written.into(),
+            ..Default::default()
+        };
+        let cfg = Config {
+            instances: vec![doze_config::Instance {
+                name: "db".into(),
+                spec: Spec::Container(Box::new(container)),
+                ..Default::default()
+            }],
+            ..Config::default()
         };
         let a = Restore {
             names: Vec::new(),
@@ -316,7 +313,34 @@ mod tests {
             dry: crate::cli::args::DryRun { dry_run: false },
         };
         let said = |d: Diagnostic| format!("{} | {}", d.message, d.fix.unwrap_or_default());
-        one(&b, &m, &a, written).err().map(said)
+        let to = To {
+            a: &a,
+            cfg: &cfg,
+            from: Path::new("old.tar"),
+            project: Path::new("here"),
+        };
+        each(std::slice::from_ref(b), &from, &to).err().map(said)
+    }
+
+    /// Its daemon goes on, and an `up` would start the new one on the old data: that is out of the way first.
+    #[test]
+    fn a_shared_one_is_emptied_before_the_new_version_starts() {
+        let mut b = Block::for_tests("db", "container", "postgres:17");
+        b.shared = "pg".into();
+        b.data.used_by = vec![doze_control::ShareProject {
+            name: "market".into(),
+            dir: "elsewhere".into(),
+        }];
+        let said = refused_of(&b, "postgres:18", "postgres:18", true).unwrap();
+        let steps = [
+            "| doze backup db ·",
+            "doze down here and in market ·",
+            "doze containers reset pg ·",
+            "doze up ·",
+            "doze restore --from old.tar db",
+        ];
+        let at: Vec<usize> = steps.iter().map(|s| said.find(s).expect(s)).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{said}");
     }
 
     /// `17` runs in all of them. Its data never comes to be under another major version, now or at the next `up`.

@@ -104,3 +104,22 @@ impl Holder {
         format!("{is}: wait until that is done, or `kill -9 {pid}` {after}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One that is stopped (Ctrl-Z) does not get on with it: whoever waited for it would wait for ever.
+    #[test]
+    fn only_one_that_gets_on_with_it_is_waited_for() {
+        let holder = |doing, stopped| Holder {
+            pid: Some(7),
+            doing,
+            stopped,
+        };
+        assert!(holder(Doing::PutsBack, false).puts_back());
+        assert!(!holder(Doing::PutsBack, true).puts_back());
+        assert!(!holder(Doing::Replaces, false).puts_back());
+        assert!(!Holder::UNKNOWN.puts_back());
+    }
+}

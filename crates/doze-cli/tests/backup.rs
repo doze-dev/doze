@@ -434,10 +434,13 @@ fn an_undo_waits_for_the_one_that_is_under_way() {
     std::fs::write(&lock, format!("{} undo\n", std::process::id())).unwrap();
     let doze = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(700));
-        for gone in [&json, &lock, &kept] {
-            std::fs::remove_file(gone).unwrap();
-        }
+        std::fs::remove_file(&json).unwrap();
+        std::fs::remove_file(&lock).unwrap();
         drop(held);
+        // The old data is back, and its file goes last: whoever looks in between is not told to undo once more, which
+        // would undo the restore before this one.
+        std::thread::sleep(Duration::from_millis(400));
+        std::fs::remove_file(&kept).unwrap();
     });
     let r = fixture::run(
         &sb,

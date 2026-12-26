@@ -6,6 +6,7 @@ mod fits;
 mod from;
 mod half_done;
 mod place;
+mod series;
 
 use crate::cli::data::Restore;
 use crate::cmd::backup::{
