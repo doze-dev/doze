@@ -10,6 +10,7 @@
 //! | while the data is replaced                 | not placed      | some old, some new     | puts all of the old back    |
 //! | while the old is put back                  | not placed      | some old, some new     | puts all of the old back    |
 //! | once it is placed                          | placed          | the new data           | the project hears of its tasks, and the copy of the old data is the way back (`shelf.rs`) |
+//! | over another that was cut short, before that one is struck out | two, the later without old data | as the first left it | puts all of the old back, and strikes out both |
 //! | once the project heard                     | none            | the new data           | nothing                     |
 //!
 //! The old data cannot always be put back: its file may be gone, or broken. The note then stays, and so does what it bars,
@@ -206,6 +207,8 @@ impl Held {
         };
         let from = Opened::at(kept)?;
         replace::replace(engine, &from, &self.note.spots, &|| false).map_err(|e| e.to_string())?;
+        // A later restore that was to go over this one, killed before it struck this out, knows of no older data.
+        given_up::has_older_data(&self.home, &self.path, &self.note.spots)?;
         let struck = std::fs::remove_file(&self.path);
         struck.map_err(|e| format!("{}: {e}", doze_os::fs::shown(&self.path)))?;
         let _ = std::fs::remove_file(&self.lock);
