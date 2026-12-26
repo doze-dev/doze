@@ -1,6 +1,6 @@
 # Uninstall (2026-12-26)
 
-`doze uninstall` brings `doze` on x86_64 Linux from 12,318,760 to 12,542,280 B, +223,520 B. That is 16,720 B under the line
+`doze uninstall` brings `doze` on x86_64 Linux from 12,318,760 to 12,542,536 B, +223,776 B. That is 16,464 B under the line
 of 12,559,000 B, so the line stays. No library is new.
 
 Both measured with the zig cross build on a Mac, `release-doze`; `main` is `94c84e6e6`.
