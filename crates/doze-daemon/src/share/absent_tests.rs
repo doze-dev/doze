@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::super::fake::{SECRET, Shared, daemon, daemon_with, echoes, folder};
+use super::super::host::AGAIN;
 use doze_bind::Addressing;
 use doze_control::{Op, ShareAsk, fault};
 use std::net::TcpListener;
@@ -67,14 +68,16 @@ async fn one_whose_port_is_held_is_seen_with_why_and_heals() {
     s.end().await;
 }
 
-/// Between two tries of its own a restart does not wait for the next.
+/// Between two tries of its own a restart does not wait for the next. The first of them fails here, so the next is twice
+/// [`AGAIN`] away, and a slow machine is not taken for one that waits.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_tries_at_once() {
     let (dir, at, _) = left("absent-restart").await;
     let stranger = TcpListener::bind(&at).unwrap();
     let s = daemon(&dir).await;
+    tokio::time::sleep(AGAIN + Duration::from_millis(500)).await;
     drop(stranger);
-    let r = tokio::time::timeout(Duration::from_secs(1), s.act(Op::Restart, "db")).await;
+    let r = tokio::time::timeout(Duration::from_secs(3), s.act(Op::Restart, "db")).await;
     let r = r.unwrap();
     assert!(r.ok, "{}", r.error);
     assert!(echoes(&at).await);

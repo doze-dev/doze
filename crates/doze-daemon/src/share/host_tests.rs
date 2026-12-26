@@ -400,13 +400,13 @@ async fn its_only_project_can_move_it() {
     let mut s = daemon(&folder("moves")).await;
     let port = |at: &str| at.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
     let first = s.ready("db", "shop").await;
-    s.port = doze_engine::ports::free_port().unwrap();
+    s.port = crate::share::fake::own_port();
     let second = s.ready("db", "shop").await;
     assert_eq!(port(&second), s.port);
     assert!(echoes(&second).await && !echoes(&first).await);
     s.ready("db", "blog").await;
     let stays = s.port;
-    s.port = doze_engine::ports::free_port().unwrap();
+    s.port = crate::share::fake::own_port();
     let ask = ShareAsk {
         change: true,
         ..s.ask("db", "shop")
