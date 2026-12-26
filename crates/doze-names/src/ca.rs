@@ -121,7 +121,7 @@ impl Ca {
     pub fn load_or_create(dir: &Path) -> Result<Ca, Error> {
         if let Some(ca) = Ca::probe(dir)? {
             if let Some(home) = dir.parent() {
-                crate::ca_history::remember_home(home);
+                crate::known_homes::remember(home);
             }
             return Ok(ca);
         }
@@ -135,7 +135,7 @@ impl Ca {
         let ca = Ca::create(dir, read_previous(dir))?;
         crate::ca_history::record(dir, "create", &format!("fp={}", ca.fingerprint()));
         if let Some(home) = dir.parent() {
-            crate::ca_history::remember_home(home);
+            crate::known_homes::remember(home);
         }
         Ok(ca)
     }
@@ -261,7 +261,7 @@ impl Ca {
         let ca = Ca::create(dir, previous)?;
         write_previous(dir, &ca.previous)?;
         if let Some(home) = dir.parent() {
-            crate::ca_history::remember_home(home);
+            crate::known_homes::remember(home);
         }
         crate::ca_history::record(
             dir,

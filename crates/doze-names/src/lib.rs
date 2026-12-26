@@ -58,6 +58,8 @@ pub mod helper_build;
 pub mod here;
 #[cfg(feature = "serve")]
 mod index;
+#[cfg(feature = "serve")]
+pub mod known_homes;
 pub mod labels;
 #[cfg(feature = "serve")]
 pub mod leftovers;

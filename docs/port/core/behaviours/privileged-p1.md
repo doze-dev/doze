@@ -75,7 +75,8 @@ everything machine-level doze can see**, and no doctor line ever promises a fix 
   the one next step`. A second run plans nothing and says every part is already fine.
 - **Earlier certificates** (`doze_names::setup::forget`). A root doze made (self-issued authority, common name `doze local
   CA …`), trusted in the System keychain, that no doze home here stands for (this home's current and rotated-out
-  roots, the person's own `~/.doze`, every home recorded in `~/.doze/homes`): its key is gone, nothing uses it. Doctor
+  roots, the person's own `~/.doze`, every home recorded in `~/.doze/homes`, which leaves out homes in the system's temporary
+  folder and drops deleted ones, `doze_names::known_homes`): its key is gone, nothing uses it. Doctor
   says it as a warning (`names: earlier certificate`, amber, never green and never failing), the line plain and the
   name, valid-from time and SHA-256 under Details, beside the certificate in use (`names: https` details), so the two
   never read the same. The repair removes it: its admin and the person's trust settings by file (written under

@@ -139,7 +139,7 @@ pub fn other_homes(
         return Vec::new();
     };
     let mut out = vec![person.clone()];
-    out.extend(doze_names::ca_history::known_homes(&person));
+    out.extend(doze_names::known_homes::known(&person));
     out.retain(|h| h != home);
     out.dedup();
     out

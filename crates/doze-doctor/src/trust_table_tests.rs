@@ -154,7 +154,7 @@ fn other_root(root: &Path, c: Case, store: &mut Store) -> Option<String> {
     match c.other {
         Other::Orphan | Other::UserOrphan | Other::Held => std::fs::remove_dir_all(&home).unwrap(),
         Other::Recorded => {
-            doze_names::ca_history::remember_home_in(&root.join("person/.doze"), &home);
+            doze_names::known_homes::remember_in(&root.join("person/.doze"), &home);
         }
         Other::Previous => {
             Ca::rotate(&ca_dir(&home)).unwrap();
@@ -170,7 +170,7 @@ fn arrange(root: &Path, c: Case) -> (Machine, Store, Option<String>) {
     let other_fp = other_root(root, c, &mut store);
     let person = root.join("person/.doze");
     let mut homes = vec![person.clone()];
-    homes.extend(doze_names::ca_history::known_homes(&person));
+    homes.extend(doze_names::known_homes::known(&person));
     let m = machine(root, homes);
     let dir = ca_dir(m.home());
     match c.files {

@@ -141,7 +141,7 @@ pub trait Host {
     /// The person's own doze home (`~/.doze`), from the user database, never from `HOME` (under sudo it can be root's):
     /// the home whose roots, and those of the homes it records, are never leftovers.
     fn person_home(&self) -> Option<PathBuf> {
-        doze_names::ca_history::person_home()
+        doze_names::known_homes::person_home()
     }
     /// The domains the system's resolver configuration lists now (macOS: `scutil --dns`, what configd has taken up
     /// from /etc/resolver), asked as the person after a script wrote routes; `None` when there is no way to ask. Only
