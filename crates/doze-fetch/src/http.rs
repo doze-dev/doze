@@ -53,7 +53,7 @@ pub fn get_up_to(url: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, Fa
 /// SYN_SENT for most of its 600 s, and `doze up` looked hung. Within it the host's addresses race (Happy Eyeballs,
 /// the doze-dial crate): a new attempt every 250 ms, families alternating, all ending by this deadline, so a dead
 /// address costs a quarter of a second rather than a share of the budget. A request with less time in all (the
-/// registry's 3 s) gives its connect the same: DNS, a 250 ms head start for a black-holed family, the connect, TLS
+/// registry's 3 s where this machine has a copy) gives its connect the same: DNS, a 250 ms head start for a black-holed family, the connect, TLS
 /// and the answer fit in it with room (`curl -4` takes the index in about a second from India).
 pub const CONNECT: Duration = Duration::from_secs(10);
 
@@ -102,7 +102,9 @@ fn read_file(path: &str, limit: u64) -> Result<Vec<u8>, Failure> {
 
 /// The words for a request that timed out.
 fn timed_out(timeout: Duration) -> String {
-    format!("no answer within {}s", timeout.as_secs_f32())
+    // To a tenth: what is left of a budget is never a round number.
+    let tenths = (timeout.as_secs_f32() * 10.0).round() / 10.0;
+    format!("no answer within {tenths}s")
 }
 
 /// The words for a connection that did not open in time.
