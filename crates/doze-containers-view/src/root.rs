@@ -48,6 +48,16 @@ pub fn failed(what: &str, code: Option<i32>) -> Problem {
     .note("what it said, and sudo's own refusal if it refused, is above")
 }
 
+/// Run under sudo, and it could not go on as the person who ran it.
+#[must_use]
+pub fn not_you(why: &str) -> Problem {
+    Problem::new(
+        codes::ENGINE_MACHINE,
+        format!("this works on your own files, and under sudo it could not go on as you: {why}"),
+    )
+    .fix("run it without sudo: it asks for your password itself")
+}
+
 /// Neither `DOZE_HOME` nor `HOME` is set: there is nowhere to look for the engine.
 #[must_use]
 pub fn no_home() -> Problem {
@@ -64,6 +74,12 @@ mod tests {
 
     #[test]
     fn each_refusal_names_the_step_and_its_class() {
+        let p = not_you("no user on this machine has the id 7");
+        assert!(
+            p.message
+                .ends_with("as you: no user on this machine has the id 7")
+        );
+        assert_eq!(p.code, codes::ENGINE_MACHINE);
         let p = no_terminal("point /var/run/docker.sock at Doze Containers");
         assert_eq!(
             p.message,

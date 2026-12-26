@@ -40,7 +40,7 @@ pub use run::{
 };
 #[doc(hidden)]
 pub use trust_scripts::{mac_remove_trust, routes_written};
-pub use who::{given_to, setup_home, setup_home_or, setup_user};
+pub use who::setup_user;
 
 use crate::Error;
 use std::fmt;
@@ -275,7 +275,7 @@ impl Daemon {
 pub struct Setup {
     pub os: Os,
     pub paths: Paths,
-    /// The names folder of the person running setup (also under sudo: [`setup_home`]).
+    /// The names folder of the person running setup ([`crate::home`]).
     pub home: PathBuf,
     pub daemon: Daemon,
     /// The person running setup (also under sudo: [`setup_user`]); `None` where there are no numeric ids, or when
@@ -294,7 +294,7 @@ impl Setup {
         Setup {
             os: Os::native(),
             paths: Paths::system(),
-            home: setup_home(),
+            home: crate::home(),
             daemon,
             user: setup_user().ok(),
             by: By::Doze,

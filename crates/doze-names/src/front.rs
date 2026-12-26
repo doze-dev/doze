@@ -105,7 +105,7 @@ impl Registry {
         self.holder(INGRESS_TLS_KEY)
     }
 
-    /// The network daemon, when it fronts the zone's names itself ([`INGRESS_NETD_KEY`]): what answers port-less
+    /// The network daemon, when it fronts the zone's names itself (`INGRESS_NETD_KEY`): what answers port-less
     /// names while no program holds the front door.
     pub fn netd_ingress_holder(&self) -> Option<Entry> {
         self.holder(INGRESS_NETD_KEY)

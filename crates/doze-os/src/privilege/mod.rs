@@ -134,6 +134,24 @@ pub fn may_open(file: &std::path::Path) -> bool {
     }
 }
 
+/// For a program a person ran under sudo that works on their own files too (a set-up): this process becomes that person,
+/// with all their groups, and starts again from the top (the same program, arguments and terminal, `HOME` theirs). It
+/// returns only when there is nothing to change (not root, or root that no sudo made) or when it could not be done.
+///
+/// So root never writes under a person's home, where a link they made would lead it anywhere, and nothing there is left
+/// root's. What needs root asks for it as it does for a run without sudo, which sudo's own timestamp then answers.
+/// Call it before any thread starts. Nothing on Windows, where an elevated program is still the person's.
+pub fn as_person() -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        unix::as_person()
+    }
+    #[cfg(windows)]
+    {
+        Ok(())
+    }
+}
+
 /// Gives up root for good, becoming `uid`/`gid` (supplementary groups: `gid` alone). For a daemon started as root
 /// to do one privileged thing (open a tunnel, add a route) and nothing else: call it before any thread starts, since
 /// the change must cover the whole process. Checked afterwards: a process that could get root back is an error.

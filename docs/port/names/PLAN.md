@@ -261,7 +261,7 @@ elevated Windows runners). Tests never touch the real zone: a private home with 
   system's own prompt through `privesc` where there is no terminal (`How::Prompt`), or the caller's runner
   (`How::With`, Go's `Options.Run`). macOS: the launchd job (version 4, bootout before bootstrap, a copy of the program
   run with `__doze-netd`) and /etc/resolver/doze; Linux: doze0 with 192.0.2.53, the resolved or dnsmasq route, the
-  netd unit (version 2, `User=`/`Group=` of the person under sudo), the hosts block, the sysctl; **Windows (new, Go
+  netd unit (version 2, `User=`/`Group=` of the person), the hosts block, the sysctl; **Windows (new, Go
   had a stub): an NRPT rule for `.doze` to 127.0.0.53, the resolver on port 53 there** (the NRPT takes addresses
   only). Trust: routes per domain (resolver files; resolved's link list restated now and in the zone unit's drop-in;
   an NRPT rule per domain on Windows) and the CA (System keychain checked with verify-cert; the distribution's
@@ -362,4 +362,9 @@ elevated Windows runners). Tests never touch the real zone: a private home with 
     program.
   - The job records who set the names up and with which program (`DOZE_NAMES_BY`, `DOZE_NAMES_PROGRAM`; not compared, so
     changing hands costs no password), and `<home>/names-users/` each program that claimed a name. `dzc uninstall`
-    reads both. `dzc` leaves an older helper alone while a doze is used here (`NetdState::Left`).
+    reads both. `dzc` leaves an older helper alone while Doze.app or a program named doze is on the Mac
+    (`others::doze_here`, `NetdState::Left`): nothing else could update it. An uninstall asks the wider `others::using`.
+  - Under sudo, `doze dns-setup`, `doze trust`, `doze doctor`, and on a Mac all of `dzc` and `doze containers`, become the
+    person first (`doze_os::privilege::as_person`: their uid, gid and groups, then the same program again), so root
+    writes nothing under a person's home, where a link would lead it anywhere. The script that needs root asks sudo as
+    in any run. Root tests: `crates/doze-names/tests/under_sudo.rs`, `crates/doze-os/tests/privilege.rs`.

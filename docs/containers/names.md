@@ -27,8 +27,10 @@ macOS sends no `.doze` lookup anywhere until it is told to, so names are set up 
   (over ssh, macOS has no window to ask in), names are on over `http://` and `dzc doctor` tries the rest again. `dzc doctor` offers it again whenever you like, and mends it.
   The first plain `dzc` never asks; it says in one line how to turn names on. Nothing is asked in a script or a pipe.
 - **Both on one Mac** share one setup. Install doze later and it takes over the same helper; install `dzc` later and
-  nothing changes. A newer helper is never replaced by an older one, and `dzc` leaves an older doze's helper to that doze:
-  update doze to update it.
+  nothing changes. A newer helper is never replaced by an older one, and `dzc` leaves an older doze's helper to that doze
+  while Doze.app or `doze` is on this Mac: update doze to update it. With doze gone, `dzc` updates the helper itself.
+- **Under `sudo`** `dzc` goes on as you, so nothing of yours ends up root's; it needs no `sudo`, and asks for your password
+  itself.
 - **`dzc uninstall`** takes all of it away, unless something else uses it: doze, its AWS or Kafka program, a project, or a
   doze that set the names up and is still installed. Then it stays, and `dzc uninstall` says who uses it.
 - **Without it**, containers work at their published ports. `dzc`, its live view and `dzc open` then show and use

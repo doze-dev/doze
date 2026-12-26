@@ -126,7 +126,7 @@ fn machine(x: &Run<'_, '_>) -> Option<Machine> {
 /// program would put its own in its place, that doze its own again, and so on, a password each time.
 fn look(x: &Run<'_, '_>) -> Option<Machine> {
     let mut m = x.io.host.names_machine(&x.io.home)?;
-    m.setup.leaves_older = !others::here(&m, &places(x)).is_empty();
+    m.setup.leaves_older = others::doze_here(&m, &places(x));
     Some(m)
 }
 

@@ -17,7 +17,9 @@ use doze_names::users;
 use std::path::{Path, PathBuf};
 
 /// The programs that use the names, by the name of their file.
-const PROGRAMS: [&str; 3] = ["doze", "doze-aws", "doze-kafka"];
+const PROGRAMS: [&str; 3] = [DOZE, "doze-aws", "doze-kafka"];
+/// The one of them that installs the network helper.
+const DOZE: &str = "doze";
 
 /// Where another user's program is looked for, beside where it said it was.
 #[derive(Debug, Clone, Default)]
@@ -52,15 +54,9 @@ pub fn using(m: &Machine, places: &Places) -> Vec<String> {
 }
 
 /// The other users that are seen on this machine and under this home, whoever set the names up.
-#[must_use]
-pub fn here(m: &Machine, places: &Places) -> Vec<String> {
+fn here(m: &Machine, places: &Places) -> Vec<String> {
     let mut out = Vec::new();
-    for app in places
-        .apps
-        .iter()
-        .map(|d| d.join("Doze.app"))
-        .filter(|a| a.exists())
-    {
+    for app in apps(places) {
         out.push(format!("the Doze app ({})", crate::shown(&app)));
     }
     out.extend(
@@ -82,11 +78,28 @@ pub fn here(m: &Machine, places: &Places) -> Vec<String> {
     out
 }
 
+/// Whether doze itself is on this machine: its app, or its program. Only that can put a newer network helper in place of
+/// its own, so only that is left an older one; projects, domains and the AWS and Kafka programs cannot.
+#[must_use]
+pub fn doze_here(m: &Machine, places: &Places) -> bool {
+    let said = m.setup.set_up_by().filter(|s| s.by == By::Doze);
+    let is_doze =
+        |p: &PathBuf| p.is_file() && (p.ends_with(DOZE) || p.iter().any(|part| part == "Doze.app"));
+    apps(places).next().is_some()
+        || programs(m, &places.bins).iter().any(|(n, _)| n == DOZE)
+        || said.and_then(|s| s.program).is_some_and(|p| is_doze(&p))
+}
+
+fn apps(places: &Places) -> impl Iterator<Item = PathBuf> {
+    let at = places.apps.iter().map(|d| d.join("Doze.app"));
+    at.filter(|a| a.exists())
+}
+
 /// The installed programs that use the names, each where it was found first: where a terminal finds doze, in `bins`,
 /// and where one that used them said it was.
 fn programs(m: &Machine, bins: &[PathBuf]) -> Vec<(String, PathBuf)> {
     let p = m.paths();
-    let doze = [&p.path_link, &p.homebrew_doze].map(|at| ("doze".to_owned(), at.clone()));
+    let doze = [&p.path_link, &p.homebrew_doze].map(|at| (DOZE.to_owned(), at.clone()));
     let in_bins = bins
         .iter()
         .flat_map(|dir| PROGRAMS.map(|name| (name.to_owned(), dir.join(name))));

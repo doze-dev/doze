@@ -174,7 +174,6 @@ impl Repair {
         }
         if let Some(dir) = self.make_ca.take() {
             doze_names::ca::Ca::load_or_create(&dir)?;
-            doze_names::setup::given_to(m.setup.user, &dir);
             let again = crate::https::plan(m).map(|(plan, _)| plan);
             self.parts
                 .retain(|p| p.kind != Kind::Https || again.is_some());

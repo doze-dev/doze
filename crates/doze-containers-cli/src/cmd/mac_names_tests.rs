@@ -235,6 +235,22 @@ impl Names {
         std::fs::write(bin.join("doze"), "").unwrap();
     }
 
+    /// What a doze that is gone left, and the programs that never put a helper in place.
+    fn leftovers(&self) {
+        let home = &self.0.home;
+        let project = home.join("projects/shop-1");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("project.json"), "{}").unwrap();
+        let bin = home.parent().unwrap().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for program in ["doze-aws", "doze-kafka"] {
+            std::fs::write(bin.join(program), "").unwrap();
+        }
+        doze_names::routes::Routes::open(home)
+            .record(&project.display().to_string(), &["shop.test".to_owned()])
+            .unwrap();
+    }
+
     fn arrange(&self, was: Was) {
         let home = self.0.home.clone();
         let route = self.paths().resolver_dir.join("doze");
@@ -248,6 +264,11 @@ impl Names {
             Was::DozeOlder => {
                 self.doze_sets_up(&home);
                 self.as_version("3");
+            }
+            Was::DozeOlderAndItsLeftovers => {
+                self.doze_sets_up(&home);
+                self.as_version("8");
+                self.leftovers();
             }
             Was::DozeOlderInUse => {
                 self.doze_sets_up(&home);
@@ -298,6 +319,8 @@ enum Was {
     DozeOtherBuild,
     /// An older helper of a doze nobody finds any more.
     DozeOlder,
+    /// The same, with what it left behind and doze's other programs.
+    DozeOlderAndItsLeftovers,
     /// The same, and that doze is installed.
     DozeOlderInUse,
     DozeNewer,
@@ -309,11 +332,12 @@ enum Was {
     AnotherHome,
 }
 
-const EVERY: [Was; 12] = [
+const EVERY: [Was; 13] = [
     Was::Nothing,
     Was::Doze,
     Was::DozeOtherBuild,
     Was::DozeOlder,
+    Was::DozeOlderAndItsLeftovers,
     Was::DozeOlderInUse,
     Was::DozeNewer,
     Was::NoRepairHelper,
@@ -334,9 +358,10 @@ fn answered(was: Was, answer: Answer) -> (bool, &'static str) {
         (Was::BrokenAuthority, _) => (true, "https:// does not: the certificate authority"),
         (Was::AnotherHome, _) => (true, "names were not set up"),
         (_, Answer::Yes) => (true, "names are on"),
-        (Was::DozeOlder | Was::NotTrusted | Was::NoRepairHelper, Answer::No | Answer::Nobody) => {
-            (true, "names work, and their setup is as it was")
-        }
+        (
+            Was::DozeOlder | Was::DozeOlderAndItsLeftovers | Was::NotTrusted | Was::NoRepairHelper,
+            Answer::No | Answer::Nobody,
+        ) => (true, "names work, and their setup is as it was"),
         (_, Answer::No | Answer::Nobody) => (true, "dzc doctor turns names on"),
         (_, Answer::ClosesTheWindow) if untrusted => (true, "https:// is not trusted here"),
         (_, Answer::NoScreen) if untrusted => (

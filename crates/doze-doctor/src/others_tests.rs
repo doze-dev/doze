@@ -87,6 +87,17 @@ fn installed() -> Vec<Row> {
             Some("1 doze project"),
         ),
         (
+            "a project's domain",
+            Box::new(|r| {
+                let project = r.join("shop").display().to_string();
+                let domain = ["shop.test".to_owned()];
+                Routes::open(&r.join("home"))
+                    .record(&project, &domain)
+                    .unwrap();
+            }),
+            Some("1 domain of doze projects"),
+        ),
+        (
             "an empty projects folder",
             Box::new(|r| std::fs::create_dir_all(r.join("home/projects")).unwrap()),
             None,
@@ -206,4 +217,23 @@ fn one_other_user_is_enough_and_the_engines_own_names_are_none() {
             None => assert!(got.is_empty(), "{what}: {got:?}"),
         }
     }
+}
+
+/// An older helper is left only to what can put its own in place of it: Doze.app or a program named doze. Every other
+/// user keeps the setup at an uninstall (above) and leaves nobody waiting for a doze that is not there.
+#[test]
+fn only_doze_itself_is_left_an_older_helper() {
+    let mut left = 0;
+    for (what, stage, want) in installed().into_iter().chain(serving()).chain(set_up()) {
+        let dir = tempfile::tempdir().unwrap();
+        stage(dir.path());
+        let places = Places {
+            apps: vec![dir.path().join("Applications")],
+            bins: vec![dir.path().join("me/.local/bin")],
+        };
+        let doze = want.is_some_and(|w| w == "the Doze app (" || w == "doze (");
+        assert_eq!(doze_here(&alone(dir.path()), &places), doze, "{what}");
+        left += usize::from(doze);
+    }
+    assert!(left >= 5, "{left}");
 }

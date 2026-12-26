@@ -89,10 +89,9 @@ impl Host for System {
 
     #[cfg(target_os = "macos")]
     fn names_machine(&self, home: &Path) -> Option<doze_doctor::Machine> {
-        use doze_names::setup::{By, Daemon, Setup, setup_home_or};
-        let home = setup_home_or(home.to_path_buf());
+        use doze_names::setup::{By, Daemon, Setup};
         let setup = Setup {
-            home: home.clone(),
+            home: home.to_path_buf(),
             by: By::Containers,
             ..Setup::native(Daemon {
                 program: self.exe()?,
@@ -102,7 +101,7 @@ impl Host for System {
         Some(doze_doctor::Machine {
             setup,
             zone_off: doze_doctor::zone_off(self.var(doze_names::ENV_ZONE).as_deref()),
-            homes: doze_doctor::other_homes(doze_names::ca_history::person_home(), &home),
+            homes: doze_doctor::other_homes(doze_names::ca_history::person_home(), home),
         })
     }
 
@@ -216,6 +215,12 @@ pub fn process(inv: &Invocation, version: &str) -> u8 {
         stderr: io::stderr().is_terminal(),
     };
     let system = System::new(term);
+    // Under sudo on a Mac, dzc goes on as the person: the engine, its launchd job and the names' files are theirs, and
+    // the steps that need root ask for it themselves.
+    #[cfg(target_os = "macos")]
+    let refused = doze_os::privilege::as_person().err();
+    #[cfg(not(target_os = "macos"))]
+    let refused: Option<io::Error> = None;
     let argv: Vec<OsString> = std::env::args_os().collect();
     let (mut out, mut err) = (io::stdout().lock(), io::stderr());
     let home = home(&system);
@@ -227,9 +232,10 @@ pub fn process(inv: &Invocation, version: &str) -> u8 {
         home: home.clone().unwrap_or_default(),
         version,
     };
-    let code = match home {
-        Some(_) => crate::main(argv, inv, &mut io),
-        None => crate::standalone::refuse(&mut io, root::no_home()),
+    let code = match (home, refused) {
+        (_, Some(why)) => crate::standalone::refuse(&mut io, root::not_you(&why.to_string())),
+        (Some(_), None) => crate::main(argv, inv, &mut io),
+        (None, None) => crate::standalone::refuse(&mut io, root::no_home()),
     };
     let _ = io.out.flush();
     code

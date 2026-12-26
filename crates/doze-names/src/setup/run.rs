@@ -154,41 +154,17 @@ impl std::fmt::Display for UserRefused {
     }
 }
 
-/// Runs a person's part of a plan as the person, in their login session, so macOS can show its own authorization
-/// dialog: directly when this process is the person (a terminal, or the app's child); as the person who ran sudo when
-/// this process is root (`launchctl asuser`, which puts the command in their session). Nothing to run is success.
+/// Runs a person's part of a plan, so macOS can show its own authorization dialog: this process is the person (a
+/// terminal, the app's child, or a run under sudo, which became them first: `doze_os::privilege::as_person`). Nothing
+/// to run is success.
 pub fn run_as_user(script: &str, part: UserPart) -> Result<(), UserRefused> {
     if script.trim().is_empty() {
         return Ok(());
     }
     doze_os::guard::real_machine("macOS's trust dialog (security, as the person)");
     let script = format!("set -e\n{script}");
-    let root = doze_os::privilege::is_privileged().unwrap_or(false);
-    let sudo_uid = std::env::var("SUDO_UID")
-        .ok()
-        .filter(|u| !u.is_empty() && u.bytes().all(|b| b.is_ascii_digit()) && u != "0");
-    let mut c = match (root, sudo_uid) {
-        (true, Some(uid)) => {
-            let mut c = Command::new("launchctl");
-            c.args([
-                "asuser",
-                &uid,
-                "sudo",
-                "-u",
-                &format!("#{uid}"),
-                "sh",
-                "-c",
-                &script,
-            ]);
-            c
-        }
-        _ => {
-            let mut c = Command::new("sh");
-            c.args(["-c", &script]);
-            c
-        }
-    };
-    let out = c
+    let out = Command::new("sh")
+        .args(["-c", &script])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| UserRefused::Failed(part, e.to_string()))?;
