@@ -2,6 +2,7 @@
 //! help that says what each does in plain words. Groups for `--help` are in [`crate::help`].
 
 pub mod args;
+pub mod data;
 mod examples;
 pub mod setup;
 pub mod values;
@@ -101,6 +102,12 @@ pub enum Cmd {
     Restart(SomeNames),
     /// Delete services' data; each starts fresh on its next wake
     Reset(SomeNames),
+    /// Copy the services' data into one file (no name: everything's); they sleep while it is copied
+    #[command(after_help = examples::BACKUP)]
+    Backup(data::Backup),
+    /// Put a backup's data back, keeping what is there now for the way back
+    #[command(after_help = examples::RESTORE)]
+    Restore(data::Restore),
     /// Run a task now, or list the tasks and how they last ran
     #[command(after_help = examples::TASK)]
     Task(Task),
@@ -118,6 +125,7 @@ pub enum Cmd {
     /// A service's connect line (pipe it to your clipboard)
     ///
     /// The address is the running daemon's: when doze is stopped this starts it, and wakes no service.
+    /// A port that a container has beside its main one goes by both names: `doze url rabbitmq.web`.
     #[command(visible_alias = "copy")]
     Url(Service),
     /// Open a service's own client, signed in: the one on this machine, or the one inside its container

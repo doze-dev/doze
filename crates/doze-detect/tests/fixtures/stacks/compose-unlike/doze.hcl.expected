@@ -2,8 +2,8 @@ stack = "compose-unlike"
 
 # compose.yaml has a web service (nginx:1.27)
 # a container has one env_file: put more.env into web.env
-# port 443 is not reached from outside: a container has one port here, and it is 80
 # on this machine it is 8080, not 80: a port below 1024 needs an administrator
+# port 443 is not carried over: doze answers https at the container's name itself
 # the volume static is shared with another service in compose.yaml: here each block has its own
 # /tmp is not kept in memory: doze has no tmpfs, so it lasts as long as the container
 # the Docker socket is not mounted: doze gives no container its engine
@@ -57,8 +57,8 @@ container "web" {
 }
 
 # compose.yaml has a dns service (coredns/coredns)
-# port 53/udp is not reached from outside: a container has one port here, and it is 53
 # on this machine it is 8053, not 53: a port below 1024 needs an administrator
+# port 53/udp is not carried over: write protocol = "both" in the block, and it carries TCP and UDP there
 # not carried over from compose.yaml: network_mode
 container "dns" {
   image     = "coredns/coredns"

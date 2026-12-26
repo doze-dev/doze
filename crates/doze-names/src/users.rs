@@ -5,6 +5,7 @@
 //!
 //! The containers engine and the network daemon are not recorded: they are what the setup belongs to.
 
+use doze_order::Order;
 use std::path::{Path, PathBuf};
 
 /// The folder in the doze home.
@@ -44,7 +45,7 @@ pub fn installed(home: &Path) -> Vec<(String, PathBuf)> {
             program.is_file().then_some((who, program))
         })
         .collect();
-    out.sort();
+    out.order();
     out
 }
 

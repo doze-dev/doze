@@ -12,13 +12,14 @@ use doze_containers_view::address;
 use doze_containers_view::container;
 use doze_containers_view::shared;
 use doze_containers_view::text::{Line, Mark};
+use doze_order::Distinct;
 use std::collections::BTreeSet;
 
 pub(crate) fn run(x: &mut Run<'_, '_>, all: bool) -> Outcome {
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let every = super::told(x, conn.containers()?);
-    let names: BTreeSet<String> = every.iter().map(|c| c.name.clone()).collect();
+    let names: BTreeSet<String> = every.iter().map(|c| c.name.clone()).distinct();
     let crashed = |c: &&_| container::mark(c) == Mark::CROSS;
     let failed = if all {
         0

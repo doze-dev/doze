@@ -2,6 +2,7 @@
 
 use crate::types::Type;
 use crate::value::quote::go_quote;
+use doze_order::Order;
 
 /// The message for `got` not converting to `want`.
 pub fn mismatch(got: &Type, want: &Type) -> String {
@@ -12,7 +13,7 @@ pub fn mismatch(got: &Type, want: &Type) -> String {
                 .keys()
                 .filter(|k| !g.attrs.contains_key(*k) && !w.optional.contains(*k))
                 .collect();
-            missing.sort();
+            missing.order();
             match missing.as_slice() {
                 [] => {}
                 [one] => return format!("attribute {} is required", go_quote(one)),

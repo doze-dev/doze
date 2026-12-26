@@ -42,9 +42,35 @@ pub const VOLUME_LABEL: &str = "dev.doze.volume";
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct Filled {
     id: String,
+    /// The id its values were hashed with, when that is another: of the volume this one was restored from.
+    salt: String,
     settled: bool,
     /// Each variable's hash.
     values: BTreeMap<String, String>,
+}
+
+impl Filled {
+    fn json(&self) -> serde_json::Value {
+        let mut v =
+            serde_json::json!({"id": self.id, "settled": self.settled, "values": self.values});
+        if let (false, Some(v)) = (self.salt.is_empty(), v.as_object_mut()) {
+            v.insert("salt".into(), self.salt.clone().into());
+        }
+        v
+    }
+
+    fn read(f: &serde_json::Value) -> Option<Filled> {
+        let salt = f.get("salt").and_then(|s| s.as_str());
+        let values = f.get("values")?.as_object()?.iter();
+        Some(Filled {
+            salt: salt.unwrap_or_default().to_owned(),
+            id: f.get("id")?.as_str()?.to_owned(),
+            settled: f.get("settled")?.as_bool()?,
+            values: values
+                .filter_map(|(k, h)| Some((k.clone(), h.as_str()?.to_owned())))
+                .keyed(),
+        })
+    }
 }
 
 type Record = BTreeMap<String, Filled>;
@@ -65,6 +91,51 @@ impl FirstStart {
         FirstStart(Path::new(&cfg.cluster_dir(block)).join(FILE))
     }
 
+    /// The record in the state folder `folder` of a block.
+    #[must_use]
+    pub fn in_folder(folder: &Path) -> FirstStart {
+        FirstStart(folder.join(FILE))
+    }
+
+    /// What it says of `volumes`, each with the name it has in a copy, to go with the copy.
+    #[must_use]
+    pub fn of_copies(&self, volumes: &[(&str, &str)]) -> serde_json::Value {
+        let all = self.read();
+        let of =
+            |(copy, volume): &(&str, &str)| Some(((*copy).to_owned(), all.get(*volume)?.json()));
+        let mut said = serde_json::Map::new();
+        said.extend(volumes.iter().filter_map(of));
+        if said.is_empty() {
+            return serde_json::Value::Null;
+        }
+        said.into()
+    }
+
+    /// `volumes` hold what `copies` ([`FirstStart::of_copies`]) speaks of now: each with its name in the copy, its own
+    /// and its new id.
+    ///
+    /// # Errors
+    /// It cannot be written.
+    pub fn restored(
+        &self,
+        volumes: &[(&str, &str, &str)],
+        copies: &serde_json::Value,
+    ) -> Result<(), String> {
+        let mut all = self.read();
+        let before = all.clone();
+        for (copy, volume, id) in volumes {
+            all.remove(*volume);
+            if let Some(mut f) = copies.get(*copy).and_then(Filled::read) {
+                let was = std::mem::replace(&mut f.id, (*id).to_owned());
+                if f.salt.is_empty() {
+                    f.salt = was;
+                }
+                all.insert((*volume).to_owned(), f);
+            }
+        }
+        self.write(&before, &all)
+    }
+
     /// The container is made from `want`; `made` are the volumes made for it just now, with their ids.
     pub(super) fn begin(&self, want: &Want, made: &BTreeMap<String, String>) -> Result<(), String> {
         let mut all = self.read();
@@ -77,6 +148,7 @@ impl FirstStart {
             all.insert(name.clone(), filled);
         }
         for f in all.values_mut().filter(|f| !f.settled) {
+            f.salt.clear();
             f.values = hashed(&f.id, want);
         }
         self.write(&before, &all)
@@ -94,7 +166,12 @@ impl FirstStart {
     /// are, or when nothing is known.
     fn changed(&self, want: &Want, volume: &str, names: &[&str]) -> Option<(String, Vec<String>)> {
         let filled = self.read().remove(volume).filter(|f| f.settled)?;
-        let now = hashed(&filled.id, want);
+        let with = if filled.salt.is_empty() {
+            &filled.id
+        } else {
+            &filled.salt
+        };
+        let now = hashed(with, want);
         let changed: Vec<String> = names
             .iter()
             .filter(|n| now.get(**n) != filled.values.get(**n))
@@ -108,20 +185,9 @@ impl FirstStart {
         let read = || -> Option<Record> {
             let v: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(&self.0).ok()?).ok()?;
-            let one = |f: &serde_json::Value| {
-                Some(Filled {
-                    id: f.get("id")?.as_str()?.to_owned(),
-                    settled: f.get("settled")?.as_bool()?,
-                    values: f
-                        .get("values")?
-                        .as_object()?
-                        .iter()
-                        .filter_map(|(k, h)| Some((k.clone(), h.as_str()?.to_owned())))
-                        .keyed(),
-                })
-            };
             let each = v.as_object()?.iter();
-            Some(each.filter_map(|(k, f)| Some((k.clone(), one(f)?))).keyed())
+            let one = |(k, f): (&String, _)| Some((k.clone(), Filled::read(f)?));
+            Some(each.filter_map(one).keyed())
         };
         read().unwrap_or_default()
     }
@@ -132,10 +198,7 @@ impl FirstStart {
             return Ok(());
         }
         let mut json = serde_json::Map::new();
-        json.extend(all.iter().map(|(k, f)| {
-            let f = serde_json::json!({"id": f.id, "settled": f.settled, "values": f.values});
-            (k.clone(), f)
-        }));
+        json.extend(all.iter().map(|(k, f)| (k.clone(), f.json())));
         let put = || -> std::io::Result<()> {
             if let Some(dir) = self.0.parent() {
                 std::fs::create_dir_all(dir)?;
@@ -168,8 +231,10 @@ fn hashed(id: &str, want: &Want) -> BTreeMap<String, String> {
 }
 
 /// A new volume's id.
-#[cfg(unix)]
-pub(super) fn new_id() -> Result<String, String> {
+///
+/// # Errors
+/// The system gives no random bytes.
+pub fn new_id() -> Result<String, String> {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).map_err(|e| format!("a volume's id: {e}"))?;
     Ok(hex::encode(b))

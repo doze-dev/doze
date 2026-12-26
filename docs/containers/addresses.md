@@ -95,6 +95,36 @@ A `console` at `127.0.0.1`, `localhost` or `[::1]` with a port is the service's 
   `console` at port 80 or 443, where the front door itself listens.
 - An `app`'s name is the app, also when it has a `console`.
 
+### A container with more ports than one
+
+```hcl
+container "rabbitmq" {
+  image = "rabbitmq:4-management"
+  port  = 5672
+  url   = "amqp://$HOST:$PORT"
+
+  port "web" { port = 15672 }
+}
+```
+
+Every port is at the container's one name: `rabbitmq.shop.doze:5672`, `rabbitmq.shop.doze:15672`. With names off they are
+`127.0.0.1:5672` and `127.0.0.1:15672`.
+
+- The plain name, `http://rabbitmq.shop.doze`, is the container's page, which is what Open opens: a port called `web`, else
+  the main port when it speaks http, else the first `port` block that does. A block does unless it carries UDP or its `url` says
+  something else. A port 80 is the page whatever it is called, as `http://<name>` is port 80.
+- A connection to any of them wakes the container, and any open one keeps it awake.
+- It is ready when its main port listens; with a `ready` of its own, when that says so. The others hold no start: a connection
+  to one waits until it listens. When one still does not 20 seconds after the container is up, doze says so and names it:
+  `doze status` beside its address, `doze why`, `doze url` of that port (beside the address, which it prints all the same) and
+  the app's page of the container. Take it out of doze.hcl, or use an image that opens it. It is no failure, and it is not
+  said any more once the port listens.
+- `doze status` has a line for each, `doze url rabbitmq.web` prints one, and in doze.hcl it is
+  `container.rabbitmq.ports.web.url` (`.address`, `.host`, `.port`).
+- `host_port` in a `port` block means what it means on the container.
+- Port 443 is refused on such a block where there are names, for the front door answers there; so is 80 beside a main port that
+  has either, and for what is not http.
+
 ### A web server on port 80 or 443
 
 An nginx with `port = 80` simply works, with names on: it is at `http://web.shop.doze`. doze's front door listens on 80 and

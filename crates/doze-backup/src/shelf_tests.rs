@@ -1,0 +1,147 @@
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use super::*;
+use crate::manifest::FORMAT;
+use crate::note::{Held, Note};
+
+struct Home(PathBuf);
+
+impl Home {
+    fn new(name: &str) -> Home {
+        let home = std::env::temp_dir().join(format!("dz-shelf-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        Home(home)
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// One of the project in `project`, finished.
+fn one(w: Written, project: &str) -> PathBuf {
+    let at = w.path().to_owned();
+    let manifest = Manifest {
+        format: FORMAT,
+        folder: Manifest::word_of(Path::new(project)),
+        ..Manifest::default()
+    };
+    w.finish(&manifest).unwrap();
+    at
+}
+
+fn names(all: Vec<Found>) -> Vec<String> {
+    let name = |f: Found| f.path.file_stem().unwrap().to_string_lossy().into_owned();
+    all.into_iter().map(name).collect()
+}
+
+#[test]
+fn the_newest_is_first_and_only_the_last_way_back_is_kept() {
+    let home = Home::new("newest");
+    let (home, me) = (&home.0, Path::new("/me"));
+    let dir = made(home, "shop").unwrap();
+    assert!(all(home, "other").unwrap().is_empty());
+    for stamp in ["2026-01-02-000000", "2026-01-01-000000"] {
+        one(begin(&dir, "", stamp).unwrap(), "/me");
+    }
+    let old = one(begin_before(&dir, "2026-01-01-120000").unwrap(), "/me");
+    let its = one(begin_before(&dir, "2026-01-01-130000").unwrap(), "/other");
+    let new = one(begin_before(&dir, "2026-01-03-000000").unwrap(), "/me");
+    std::fs::write(dir.join("x.tar.part"), "").unwrap();
+    assert_eq!(
+        names(all(home, "shop").unwrap()),
+        [
+            "before-restore-2026-01-03-000000",
+            "2026-01-02-000000",
+            "before-restore-2026-01-01-130000",
+            "before-restore-2026-01-01-120000",
+            "2026-01-01-000000",
+        ]
+    );
+    drop_older(home, "shop", me, &new);
+    assert!(!old.exists() && new.exists() && dir.join("2026-01-01-000000.tar").exists());
+    assert!(its.exists(), "the way back of a clone in another folder");
+}
+
+/// Two of one second have two names, and the second is the newer.
+#[test]
+fn a_name_is_reserved_before_the_first_byte() {
+    let home = Home::new("names");
+    let dir = made(&home.0, "shop").unwrap();
+    let mut open: Vec<Written> = Vec::new();
+    for _ in 0..11 {
+        open.push(begin(&dir, "", "2026-01-01-000000").unwrap());
+    }
+    let done: Vec<PathBuf> = open.into_iter().rev().map(|w| one(w, "/me")).collect();
+    let mut each = done.clone();
+    each.sort();
+    each.dedup();
+    assert_eq!(each.len(), 11);
+    assert_eq!(
+        names(all(&home.0, "shop").unwrap())[0],
+        "2026-01-01-000000-11"
+    );
+    // One finished meanwhile is not written over either.
+    let e = Written::begin(&done[0]).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+    assert!(Opened::at(&done[0]).is_ok());
+}
+
+/// One that is at work has its file locked; what a killed one left is taken away once it is old enough to be sure.
+#[test]
+fn an_unfinished_one_goes_when_nobody_writes_it() {
+    let home = Home::new("left");
+    let dir = made(&home.0, "shop").unwrap();
+    let at_work = begin(&dir, "", "2026-01-01-000000").unwrap();
+    let left = dir.join("2026-01-02-000000.tar.part");
+    std::fs::write(&left, "").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let at_works = dir.join("2026-01-01-000000.tar.part");
+    for p in [&left, &at_works] {
+        let f = std::fs::File::options().write(true).open(p).unwrap();
+        f.set_modified(old).unwrap();
+    }
+    made(&home.0, "shop").unwrap();
+    assert!(!left.exists() && at_works.exists());
+    drop(at_work);
+    assert!(!at_works.exists());
+}
+
+#[test]
+fn one_restore_of_a_stack_at_a_time() {
+    let home = Home::new("alone");
+    let held = alone(&home.0, "shop").unwrap();
+    assert!(held.is_some() && alone(&home.0, "other").unwrap().is_some());
+    assert!(alone(&home.0, "shop").unwrap().is_none());
+    drop(held);
+    assert!(alone(&home.0, "shop").unwrap().is_some());
+}
+
+/// Whoever ends deletes no file that another restore may have to put back, and none when that cannot be known.
+#[test]
+fn the_old_data_of_a_restore_under_way_stays() {
+    let home = Home::new("needed");
+    let (home, me) = (&home.0, Path::new("/me"));
+    let dir = made(home, "shop").unwrap();
+    let needed = one(begin_before(&dir, "2026-01-01-000000").unwrap(), "/me");
+    let new = one(begin_before(&dir, "2026-01-02-000000").unwrap(), "/me");
+    let note = Note {
+        kept: Some(needed.clone()),
+        ..Note::default()
+    };
+    let held = Held::begin(home, "1", note).unwrap();
+    drop_older(home, "shop", me, &new);
+    assert!(needed.exists());
+    drop(held);
+    let restores = home.join("restores");
+    std::fs::remove_dir_all(&restores).unwrap();
+    std::fs::create_dir_all(&restores).unwrap();
+    std::fs::write(restores.join("2.json"), "{").unwrap();
+    drop_older(home, "shop", me, &new);
+    assert!(needed.exists(), "a note that does not read may name it");
+    std::fs::remove_file(restores.join("2.json")).unwrap();
+    drop_older(home, "shop", me, &new);
+    assert!(!needed.exists());
+}

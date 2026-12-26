@@ -30,10 +30,16 @@ pub fn of(i: &Instance) -> Option<Console> {
         return None;
     }
     let port = crate::ports::loopback_port(&c.console).filter(|p| !matches!(p, 80 | 443))?;
-    let (scheme, rest) = c.console.split_once("://")?;
+    at(&c.console, port)
+}
+
+/// The page at `url`, which has `port`.
+#[must_use]
+pub fn at(url: &str, port: u16) -> Option<Console> {
+    let (scheme, rest) = url.split_once("://")?;
     let (at, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
     Some(Console {
-        url: c.console.clone(),
+        url: url.to_owned(),
         at: at.to_owned(),
         port,
         tls: scheme == "https",

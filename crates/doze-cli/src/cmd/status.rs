@@ -138,6 +138,9 @@ impl Report {
             t.label(label);
             for v in rows {
                 t.row(self.cells(v, p));
+                for port in &v.ports {
+                    t.row(port_cells(&v.name, port, p));
+                }
             }
         }
         out.push_str(&t.draw(p));
@@ -248,6 +251,20 @@ impl Report {
                 .collect(),
         }
     }
+}
+
+/// A port of the container `block` beside its main one, in the row under the container's: its name, where it is, and
+/// that nothing listens there.
+fn port_cells(block: &str, port: &doze_control::PortView, p: Paint) -> Vec<String> {
+    let mut cells = vec![String::new(); 9];
+    if let [_, name, _, _, endpoint, .., note] = cells.as_mut_slice() {
+        *name = p.dim(&format!("  {}", port.name)).into_owned();
+        endpoint.clone_from(&port.address);
+        if let Some(said) = port.remark(block) {
+            *note = p.dim(&said).into_owned();
+        }
+    }
+    cells
 }
 
 /// The groups, in the order the table shows them.
@@ -396,6 +413,9 @@ struct Service<'a> {
     /// Its connection string, a secret in it as doze.hcl writes it (`doze url` gives it whole).
     #[serde(skip_serializing_if = "blank")]
     url: Cow<'a, str>,
+    /// A container's ports beside its main one, each with its name, its address and its URL.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ports: Vec<doze_control::PortView>,
     #[serde(skip_serializing_if = "str::is_empty")]
     resource: &'a str,
     conns: i64,
@@ -422,7 +442,7 @@ fn service<'a>(
     written: Option<&'a declared::Written>,
 ) -> Service<'a> {
     let mut deps: Vec<&str> = v.needs.iter().map(String::as_str).collect();
-    deps.sort_unstable();
+    deps.order();
     Service {
         name: &v.name,
         engine: &v.engine,
@@ -445,6 +465,7 @@ fn service<'a>(
         bind: &v.bind,
         domain: &v.domain,
         url: v.shown(&v.url),
+        ports: v.to_show().ports,
         resource: &v.resource,
         conns: v.conns,
         mem_bytes: v.ram,
@@ -478,3 +499,7 @@ pub(crate) fn go_order(mut views: Vec<InstanceView>) -> Vec<InstanceView> {
 #[cfg(test)]
 #[path = "look_tests.rs"]
 mod look_tests;
+
+#[cfg(test)]
+#[path = "unopened_tests.rs"]
+mod unopened_tests;

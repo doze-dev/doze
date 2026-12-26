@@ -40,12 +40,38 @@ pub fn wall(t: &Timestamp, zone: &TimeZone) -> String {
     format!("{:02}:{:02}:{:02}", day / 3600, day / 60 % 60, day % 60)
 }
 
+/// `2026-12-26-150405` in `zone`, as a file is named by its time: they sort by it.
+pub fn stamp(t: &Timestamp, zone: &TimeZone) -> String {
+    let Some(ts) = t
+        .unix_nanos()
+        .and_then(|n| jiff::Timestamp::from_nanosecond(n).ok())
+    else {
+        return "0000-00-00-000000".to_owned();
+    };
+    let day = zone.to_datetime(ts).date();
+    let time = wall(t, zone).replace(':', "");
+    format!(
+        "{:04}-{:02}-{:02}-{time}",
+        day.year(),
+        day.month(),
+        day.day()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// The hand-written time of day is jiff's `strftime("%H:%M:%S")`, which `wall` used before, for every zone kind and
     /// across the epoch, a second's fraction before it, offsets of half and quarter hours, and both DST edges.
+    #[test]
+    fn a_stamp_is_of_the_day_there() {
+        let t = Timestamp::from_unix_nanos(1_798_243_199_000_000_000);
+        assert_eq!(stamp(&t, &TimeZone::UTC), "2026-12-25-235959");
+        let zone = TimeZone::posix("IST-5:30").unwrap();
+        assert_eq!(stamp(&t, &zone), "2026-12-26-052959");
+    }
+
     #[test]
     fn wall_is_strftime() {
         let zones = [

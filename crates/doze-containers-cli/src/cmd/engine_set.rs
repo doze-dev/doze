@@ -8,6 +8,7 @@
 //! and the one before it are kept: going back one step is pointing the job at the one before.
 
 use doze_containers_client::launchd::{DAEMON, DAEMON_BEFORE};
+use doze_order::Order;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
@@ -303,7 +304,7 @@ pub(crate) fn prune(engines: &Path, keep: &[&str]) -> Vec<PathBuf> {
             gone.push(path);
         }
     }
-    gone.sort();
+    gone.order();
     gone
 }
 

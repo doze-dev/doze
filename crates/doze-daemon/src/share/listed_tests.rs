@@ -5,6 +5,7 @@ use super::*;
 use crate::share::fake::settings;
 use crate::share::judge::Agreed;
 use crate::share::shares::Limits;
+use crate::share::store::Shared;
 use doze_fs::sim::SimFs;
 use std::path::Path;
 
@@ -138,6 +139,36 @@ fn what_was_told_stays_through_every_change_of_names() {
             let mine = users.get_mut("db-1").unwrap();
             (mine.port, mine.named) = p.record;
         }
+    }
+}
+
+/// A check says which port something else has, the main one or another, and writes nothing.
+#[tokio::test]
+async fn a_check_finds_any_port_that_was_told_and_is_taken() {
+    let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let busy = held.local_addr().unwrap().port();
+    let free = doze_engine::ports::free_port().unwrap();
+    for (main, web, want) in [(free, busy, Some(busy)), (busy, free, Some(busy))] {
+        let fs = disk();
+        let s = shares(&fs);
+        let mut said = settings("db:1", 5000);
+        said["ports"] = serde_json::json!([{"name": "web", "port": 5001, "inside": 5001}]);
+        let w = Wanted {
+            settings: Some(serde_json::from_value(said).unwrap()),
+            ..wants("a", "shop")
+        };
+        s.enter(&w).await.unwrap().unwrap();
+        // As they were told once.
+        let told = |users: &mut Users| {
+            let a = users.get_mut("a").unwrap();
+            a.port = Some(main);
+            a.ports.insert("web".into(), web);
+            Ok(())
+        };
+        s.0.store.change(told).unwrap();
+        let bytes = fs.contents(Path::new("/s/shares.json")).unwrap();
+        assert_eq!(s.would_be_taken("a", Addressing::Off).await.unwrap(), want);
+        assert_eq!(fs.contents(Path::new("/s/shares.json")).unwrap(), bytes);
     }
 }
 

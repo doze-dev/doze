@@ -53,11 +53,19 @@ name (`share/surroundings.rs`). It runs on for every project, so nothing that on
 |---|---|
 | `settings` | what the container is made with, resolved (`doze_config::SharedSettings`) |
 | `port`, `named` | the ports that projects were told, on 127.0.0.1 and with the name |
+| `ports`, `named_ports` | the same two of each of its `port` blocks, by name (`share/placed_ports.rs`) |
 | `off` | it was turned off, and stays off for the next daemon |
 | `projects` | who uses it: the name, for people, and the folder, which tells one from another |
 | `data` | the id of the data in it |
 | `shut` | that data is new and nobody is let in yet; and which projects have answered |
 
+- **Going back to an older doze.** One from before `port` blocks does not know `ports` and `named_ports`, and refuses the
+  whole file: it then gives out no shared container, not even those without such a block. The file has them once a shared
+  container with a `port` block was used. Who may go back copies `shares.json` first, before the newer doze runs, and
+  then, with every project down (`doze down`) and doze's own daemon for shared containers ended (10 minutes after the last use),
+  puts the copy back before the older doze starts. The containers and their data stay as they are. What was shared or
+  moved since the copy was made is not in it: a project says it again at its next start, and an app may be told another
+  port on 127.0.0.1.
 - It is written whole, flushed and put in place before anything in it is given out. One that is there and cannot be read
   stops the sharing with a sentence and is never written over: an empty one would move ports that apps were told. It is
   read again at the next ask. Containers run on without it.
@@ -156,6 +164,10 @@ has the same address. After a daemon was killed, which had no time to say that i
 other web server ([addresses.md](../../containers/addresses.md), "A web server on port 80 or 443"). A project without names is told
 another port on 127.0.0.1, for that one is taken there.
 
+**Its `port` blocks** are settings like `image`. Each is reached at its own number with the name, and where a project is told
+127.0.0.1, at that number or a free one, which stays like the main one. A change to one that everybody agreed to counts at
+once, so a project that was told another is told to run `doze down`, then `doze up`.
+
 With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one.
 
 **A port that a project was told never changes** while another project uses the container, because an app that is
@@ -171,7 +183,7 @@ has lost that, and doze's daemon starts again, all names resolve to 127.0.0.1: t
 127.0.0.1:5432, where another program may listen. So the port told with a name is on the record too (`named`), and the
 container has to have it on 127.0.0.1 then. If it cannot, the container stays out as above and its name is not claimed, so
 the name does not resolve. Two containers that were both told 5432 with a name cannot both have it on 127.0.0.1: the second
-stays out until names have addresses again. `place` in `share/listed.rs` is the table.
+stays out until names have addresses again. `table` in `share/listed.rs` is the table, for its `port` blocks too.
 
 What doze cannot prevent:
 

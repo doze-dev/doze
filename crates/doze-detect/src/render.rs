@@ -3,6 +3,7 @@
 
 use crate::recipes::{self, Attr};
 use crate::{Declared, Found};
+use doze_order::{Distinct, Order};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -183,7 +184,7 @@ fn databases(f: &Found) -> Vec<String> {
 
 /// The `env` of a block, each line once.
 fn environment(mut lines: Vec<String>, b: &mut String) {
-    lines.sort();
+    lines.order();
     lines.dedup();
     if !lines.is_empty() {
         let _ = write!(b, "\n  env = {{\n{}\n  }}\n", lines.join("\n"));
@@ -191,8 +192,9 @@ fn environment(mut lines: Vec<String>, b: &mut String) {
 }
 
 fn apps(f: &Found, b: &mut String) {
-    let fronted = f.containers.iter().map(crate::Container::fronted);
-    let mut used: BTreeSet<u16> = f.apps.iter().map(|a| a.port).chain(fronted).collect();
+    let fronted = f.containers.iter();
+    let fronted = fronted.flat_map(|c| c.fronted_beside().chain([c.fronted()]));
+    let mut used: BTreeSet<u16> = f.apps.iter().map(|a| a.port).chain(fronted).distinct();
     let mut next = 8080u16;
     let migrations: Vec<&str> = MIGRATIONS
         .into_iter()

@@ -16,6 +16,7 @@ use doze_module_proto::msg::console::WireAccept;
 use doze_module_proto::msg::instance::{Address, Transport};
 use doze_module_proto::network::MAIN;
 use doze_names::Lease;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -36,8 +37,9 @@ pub struct Fronted {
     /// container's `host_port`. With an address of its own it is then also on 127.0.0.1 at that port, when nothing
     /// else has it. A container without `host_port` is reached by its name only: a stack never takes a 127.0.0.1 port
     /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md). A
-    /// shared container's is the port that projects were told while there were no names.
-    pub localhost: Option<u16>,
+    /// shared container's is the port that projects were told while there were no names. By listener: a container's
+    /// `port` blocks may each have one.
+    pub localhost: BTreeMap<String, u16>,
     /// Its own domains (`dev.acme.com`), and the certificate the person brought for them.
     pub domains: Vec<String>,
     pub cert: String,
@@ -135,9 +137,9 @@ struct Opened {
     endpoint: String,
     /// An app with an address of its own that could not also have 127.0.0.1 at its port.
     name_only: bool,
-    /// `127.0.0.1:<port>` when doze listens there for it (its address with names off, or its fixed port beside its
-    /// own address); empty otherwise.
-    localhost: String,
+    /// `127.0.0.1:<port>` of each listener that doze has there (its address with names off, or its fixed port beside
+    /// its own address).
+    localhost: BTreeMap<String, String>,
     /// The public port each of its listeners was bound to (it may not be the planned one).
     ports: BTreeMap<String, u16>,
 }
@@ -243,34 +245,7 @@ impl Front {
                 None => {}
             }
         }
-        let mut name_only = false;
-        let mut localhost = inst
-            .listeners
-            .get(MAIN)
-            .map(|m| m.public)
-            .filter(|a| a.ip() == std::net::IpAddr::from(doze_bind::LOOPBACK))
-            // There the front door answers, by name.
-            .filter(|a| !self.zone.front_door_takes(a.port()))
-            .map_or_else(String::new, |a| a.to_string());
-        if f.app
-            && let Some(port) = f.localhost
-            && let local = SocketAddr::from((doze_bind::LOOPBACK, port))
-            && localhost != local.to_string()
-        {
-            match self.on_loopback(&f.name, transport_of(&f.decl), local) {
-                Ok(also) => {
-                    tasks.extend(also);
-                    localhost = local.to_string();
-                }
-                Err(_) => {
-                    name_only = true;
-                    crate::say::say(format_args!(
-                        "{}: {local} is taken, so it is reachable by name only",
-                        f.name
-                    ));
-                }
-            }
-        }
+        let (localhost, name_only) = self.beside_names(f, inst, &mut tasks);
         let domains = self.zone.domains(f, &bound);
         let ports = crate::entry::bound_ports(inst);
         let opened = Opened {
@@ -285,10 +260,52 @@ impl Front {
         crate::lock(&self.open).insert(f.name.clone(), opened);
     }
 
-    /// Clients of `name`'s main listener taken at `local` too.
+    /// Where doze has each listener of `f` on 127.0.0.1, those that doze.hcl wants there beside its name now among them;
+    /// and whether the main one could not be.
+    fn beside_names(
+        &self,
+        f: &Fronted,
+        inst: &doze_bind::BoundInstance,
+        tasks: &mut Vec<JoinHandle<()>>,
+    ) -> (BTreeMap<String, String>, bool) {
+        let own = inst.listeners.iter().map(|(l, b)| (l, b.public));
+        let mut localhost: BTreeMap<String, String> = own
+            .filter(|(_, a)| a.ip() == std::net::IpAddr::from(doze_bind::LOOPBACK))
+            // There the front door answers, by name.
+            .filter(|(_, a)| !self.zone.front_door_takes(a.port()))
+            .map(|(l, a)| (l.clone(), a.to_string()))
+            .keyed();
+        let mut name_only = false;
+        for (listener, port) in f.localhost.iter().filter(|_| f.app) {
+            let local = SocketAddr::from((doze_bind::LOOPBACK, *port));
+            if localhost.get(listener) == Some(&local.to_string()) {
+                continue;
+            }
+            match self.on_loopback((&f.name, listener), carries(&f.decl, listener), local) {
+                Ok(also) => {
+                    tasks.extend(also);
+                    localhost.insert(listener.clone(), local.to_string());
+                }
+                Err(_) => {
+                    let main = listener == MAIN;
+                    name_only |= main;
+                    let which = match main {
+                        true => f.name.clone(),
+                        false => format!("{}: port {listener:?}", f.name),
+                    };
+                    crate::say::say(format_args!(
+                        "{which}: {local} is taken, so it is reachable by name only"
+                    ));
+                }
+            }
+        }
+        (localhost, name_only)
+    }
+
+    /// Clients of a listener of an instance taken at `local` too.
     fn on_loopback(
         &self,
-        name: &str,
+        (name, listener): (&str, &str),
         carries: Transport,
         local: SocketAddr,
     ) -> std::io::Result<Vec<JoinHandle<()>>> {
@@ -305,10 +322,10 @@ impl Front {
         };
         let mut tasks = Vec::new();
         if let Some(l) = &tcp {
-            tasks.push(self.accept(name, To::Listener(MAIN.into()), tokio_listener(l)?));
+            tasks.push(self.accept(name, To::Listener(listener.into()), tokio_listener(l)?));
         }
         if let Some(s) = &udp {
-            match crate::front_udp::serve(&self.shared, name, MAIN, s) {
+            match crate::front_udp::serve(&self.shared, name, listener, s) {
                 Ok(t) => tasks.push(t),
                 Err(e) => {
                     tasks.iter().for_each(JoinHandle::abort);
@@ -319,17 +336,22 @@ impl Front {
         Ok(tasks)
     }
 
-    /// From now on `name`, which has an address of its own, is on 127.0.0.1 at `port` too.
-    pub(crate) fn beside(&self, name: &str, carries: Transport, port: u16) -> std::io::Result<()> {
+    /// From now on `listener` of `name`, which has an address of its own, is on 127.0.0.1 at `port` too.
+    pub(crate) fn beside(
+        &self,
+        (name, listener): (&str, &str),
+        carries: Transport,
+        port: u16,
+    ) -> std::io::Result<()> {
         let local = SocketAddr::from((doze_bind::LOOPBACK, port));
-        let also = self.on_loopback(name, carries, local)?;
+        let also = self.on_loopback((name, listener), carries, local)?;
         let mut open = crate::lock(&self.open);
         let Some(o) = open.get_mut(name) else {
             also.iter().for_each(JoinHandle::abort);
             return Err(std::io::ErrorKind::NotFound.into());
         };
         o.tasks.extend(also);
-        o.localhost = local.to_string();
+        o.localhost.insert(listener.to_owned(), local.to_string());
         Ok(())
     }
 
@@ -403,8 +425,13 @@ impl Front {
             .unwrap_or_default()
     }
 
-    /// `127.0.0.1:<port>` when doze listens there for `name`; empty when it does not.
+    /// `127.0.0.1:<port>` when doze listens there for `name`'s main listener; empty when it does not.
     pub fn localhost(&self, name: &str) -> String {
+        self.localhosts(name).remove(MAIN).unwrap_or_default()
+    }
+
+    /// The same of each of its listeners that is there, by listener name.
+    pub fn localhosts(&self, name: &str) -> BTreeMap<String, String> {
         crate::lock(&self.open)
             .get(name)
             .map(|o| o.localhost.clone())
@@ -416,7 +443,7 @@ impl Front {
         let want = format!("{}:{port}", doze_bind::LOOPBACK);
         crate::lock(&self.open)
             .iter()
-            .find(|(_, o)| o.localhost == want)
+            .find(|(_, o)| o.localhost.values().any(|at| *at == want))
             .map(|(n, _)| n.clone())
     }
 
@@ -428,10 +455,10 @@ impl Front {
     }
 }
 
-/// What the main listener carries.
-fn transport_of(d: &Decl) -> Transport {
-    let main = d.listeners.iter().find(|l| l.name == MAIN);
-    main.map(|l| l.transport).unwrap_or_default()
+/// What `listener` of `d` carries.
+fn carries(d: &Decl, listener: &str) -> Transport {
+    let its = d.listeners.iter().find(|l| l.name == listener);
+    its.map(|l| l.transport).unwrap_or_default()
 }
 
 /// A tokio listener on a duplicate of `s` (the original stays with its lease and forwarding).

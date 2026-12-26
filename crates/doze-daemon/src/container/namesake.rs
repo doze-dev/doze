@@ -404,8 +404,8 @@ impl ContainerPlanner {
 
 /// The folder the note at `path` names; `None`: there is none, or it does not read.
 fn noted(path: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let text = std::fs::read(path).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&text).ok()?;
     Some(PathBuf::from(v.get("project")?.as_str()?))
 }
 

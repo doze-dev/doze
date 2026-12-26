@@ -85,12 +85,27 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Env) -> Outcome {
 }
 
 /// `doze url <name>`: the one line a client needs: the app's own https domain, its connection string, or its address.
+/// `doze url queue.web` is that of the container's `port "web"`.
 pub(crate) fn url(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
-    let name = a.name.clone();
+    let (name, port) = match a.name.split_once('.') {
+        Some((name, port)) => (name.to_owned(), Some(port)),
+        None => (a.name.clone(), None),
+    };
     let (_, snap) = asked(ctx, mode, std::slice::from_ref(&name), "doze url")?;
     let v = stack::declared(&snap)
         .find(|v| v.name == name)
         .ok_or_else(|| stack::not_declared(&snap, &name))?;
+    if let Some(port) = port {
+        // Whether a port of a shared container listens is its own daemon's to say.
+        let mut v = [v.clone()];
+        crate::shared::fold(&ctx.home, &mut v, true);
+        let [v] = &v;
+        let (line, remark) = port_url(v, port)?;
+        if let Some(said) = remark {
+            let _ = writeln!(ctx.err, "{}", mode.err().dim(&said));
+        }
+        return Ok(Done::ok(View::Url(line)));
+    }
     let line = [&v.https, &v.url, &v.endpoint]
         .into_iter()
         .find(|s| !s.is_empty())
@@ -102,6 +117,39 @@ pub(crate) fn url(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
             )
         })?;
     Ok(Done::ok(View::Url(Line { name, url: line })))
+}
+
+/// The same of a container's port beside its main one, and what is to be known of it: that nothing listens there.
+pub(crate) fn port_url(
+    v: &doze_control::InstanceView,
+    port: &str,
+) -> Result<(Line, Option<String>), Diagnostic> {
+    let name = &v.name;
+    let Some(p) = v.ports.iter().find(|p| p.name == port) else {
+        let has: Vec<String> = v
+            .ports
+            .iter()
+            .map(|p| format!("{name}.{}", p.name))
+            .collect();
+        let no = Diagnostic::new(
+            ids::NO_SUCH_SERVICE,
+            format!("{name} has no port called {port}"),
+        );
+        return Err(match has.as_slice() {
+            [] => no.fix(format!("doze url {name} prints its address")),
+            has => no.fix(format!("it has {}", has.join(" · "))),
+        });
+    };
+    let url = if p.url.is_empty() { &p.address } else { &p.url };
+    if url.is_empty() {
+        let why = format!("{name}.{port} has no address yet: {name} could not be reached");
+        return Err(Diagnostic::new(ids::NOTHING_TO_DO, why).fix(format!("doze why {name}")));
+    }
+    let line = Line {
+        name: format!("{name}.{port}"),
+        url: url.clone(),
+    };
+    Ok((line, p.remark(name)))
 }
 
 /// `doze url`'s result (Go's `{name, url}`).

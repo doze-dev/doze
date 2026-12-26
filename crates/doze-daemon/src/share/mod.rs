@@ -53,6 +53,7 @@ mod maker;
 mod moved;
 mod on_disk;
 mod own_name;
+mod placed_ports;
 mod planner;
 pub(crate) mod project;
 mod reached;
@@ -69,6 +70,7 @@ mod users;
 mod using;
 mod words;
 
+pub(crate) use absent::bring_named;
 pub(crate) use answer::{answer, connected};
 #[cfg(test)]
 pub(crate) use fake::record;

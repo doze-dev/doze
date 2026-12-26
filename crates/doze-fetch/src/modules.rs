@@ -16,7 +16,7 @@ use crate::registry::source::Source;
 use crate::registry::{self, FetchError};
 use crate::verified::{self, Want};
 use doze_module_proto::version;
-use doze_order::Keyed;
+use doze_order::{Keyed, Order};
 use std::path::{Path, PathBuf};
 
 /// The file beside a cached module build that names the protocol its verified release speaks.
@@ -415,7 +415,7 @@ pub fn plugin_exe(bin: &Path, name: &str) -> Option<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.is_file())
         .collect();
-    files.sort();
+    files.order();
     files.into_iter().next()
 }
 

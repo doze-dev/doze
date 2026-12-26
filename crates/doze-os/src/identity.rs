@@ -50,6 +50,12 @@ pub fn group_presence(pgid: u32) -> Presence {
     imp::presence(pgid, true)
 }
 
+/// Whether process `pid` was stopped where it stands (Ctrl-Z in its terminal) and not continued since. `false` also where
+/// the system does not say.
+pub fn stopped(pid: u32) -> bool {
+    pid != 0 && imp::stopped(pid)
+}
+
 /// What identifies process `pid` for as long as it lives; `None` when it is gone or the system would not say.
 pub fn mark(pid: u32) -> Option<String> {
     if pid == 0 {
@@ -127,7 +133,7 @@ mod imp {
     use rustix::io::Errno;
     use rustix::process::{Pid, Signal};
 
-    pub(super) use super::look::{boot_secs, carries, command, group_members, mark};
+    pub(super) use super::look::{boot_secs, carries, command, group_members, mark, stopped};
 
     #[cfg(target_os = "macos")]
     pub(super) use super::look::started_secs;
@@ -236,6 +242,10 @@ mod imp {
         None
     }
 
+    pub(super) fn stopped(_pid: u32) -> bool {
+        false
+    }
+
     pub(super) fn boot_secs() -> Option<u64> {
         None
     }
@@ -291,6 +301,10 @@ mod look {
         None
     }
 
+    pub(crate) fn stopped(_pid: u32) -> bool {
+        false
+    }
+
     pub(crate) fn boot_secs() -> Option<u64> {
         None
     }
@@ -338,6 +352,36 @@ mod tests {
         let (args, env) = super::look::split(&data).unwrap();
         assert_eq!(args, [&b"x"[..], b"DOZE_TREE=arg"]);
         assert_eq!(env, [&b"HOME=/h"[..], b"DOZE_TREE=env"]);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn one_that_is_stopped_is_told_from_one_that_runs() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let signal = |how: &str| {
+            let of = [how, &pid.to_string()];
+            let done = std::process::Command::new("/bin/kill").args(of).status();
+            assert!(done.unwrap().success());
+        };
+        let becomes = |is: bool| {
+            let from = std::time::Instant::now();
+            while stopped(pid) != is {
+                assert!(from.elapsed() < std::time::Duration::from_secs(5));
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        becomes(false);
+        signal("-STOP");
+        becomes(true);
+        signal("-CONT");
+        becomes(false);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!stopped(pid) && !stopped(0));
     }
 
     /// A child that has exited and was not reaped is gone: nothing runs there.

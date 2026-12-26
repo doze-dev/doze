@@ -8,7 +8,8 @@ use super::store::Shared;
 use super::words;
 use crate::Daemon;
 use crate::unary::failed;
-use doze_control::{InstanceView, Op, Response, fault};
+use doze_config::model::ContainerPort;
+use doze_control::{InstanceView, Op, PortView, Response, fault};
 use doze_fs::fs::Fs;
 use std::collections::BTreeMap;
 
@@ -83,7 +84,26 @@ pub(super) fn row(name: &str, s: &Shared, named: bool) -> InstanceView {
         v.domain = own.host;
     }
     v.address = doze_control::address::address(&v.domain, &v.endpoint);
+    let settings = s.settings.read();
+    let ports = settings.as_ref().map(|s| s.ports()).unwrap_or_default();
+    v.ports = ports.iter().map(|p| beside(p, s, &v.domain)).collect();
     v
+}
+
+/// Port `p` of the one that `s` has, at `domain` when it has a name.
+fn beside(p: &ContainerPort, s: &Shared, domain: &str) -> PortView {
+    let localhost = s.ports.get(&p.name);
+    let localhost = localhost.map(|port| format!("{}:{port}", doze_bind::LOOPBACK));
+    let localhost = localhost.unwrap_or_default();
+    PortView {
+        name: p.name.clone(),
+        address: match (domain, s.named_ports.get(&p.name)) {
+            ("", _) => localhost.clone(),
+            (name, at) => format!("{name}:{}", at.unwrap_or(&p.port)),
+        },
+        localhost,
+        ..PortView::default()
+    }
 }
 
 /// `op` on `name` when that is not here. `None`: it is, by now, and the verb goes on as on any other.
@@ -112,6 +132,14 @@ pub(crate) async fn on_absent(d: &Daemon, op: Op, name: &str) -> Option<Response
             ..Response::default()
         }),
         Err((why, code)) => Some(failed(&why, code)),
+    }
+}
+
+/// The container `name` brought here when it is not, for an op on several names (`data`).
+pub(crate) async fn bring_named(d: &Daemon, name: &str) -> Result<(), String> {
+    match on_absent(d, Op::ResetPlan, name).await {
+        Some(no) if !no.error.is_empty() => Err(no.error),
+        _ => Ok(()),
     }
 }
 

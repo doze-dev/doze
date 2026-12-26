@@ -49,13 +49,15 @@ pub use types::console::{
     CELL_RUNTIME, ConsoleColumn, ConsoleExtension, ConsoleFrame, ConsoleNode, ConsolePanel,
     ConsoleRow, ConsoleSpec, ConsoleTab,
 };
+pub use types::data::{DataLeftOut, DataView, DataVolume};
 pub use types::differs::DiffersView;
 pub use types::frame::{
     ActionView, Build, ChangeView, EventFrame, Frame, Hello, LogFrame, OutputView, ResourceView,
     Response, UncheckedView,
 };
 pub use types::instance::{
-    ClientView, HeldByView, HolderView, InsideView, InstanceView, ProcView, StatView, TaskView,
+    ClientView, HeldByView, HolderView, InsideView, InstanceView, PortView, ProcView, StatView,
+    TaskView, unopened,
 };
 pub use types::journal::{Cause, Event};
 pub use types::ops::{

@@ -11,6 +11,8 @@
 //! takes up (`truth.rs`), and every sleep and off is checked in the engine afterwards.
 
 #[cfg(unix)]
+mod awaited;
+#[cfg(unix)]
 mod create;
 #[cfg(all(test, unix))]
 mod data_tests;
@@ -29,10 +31,14 @@ pub mod for_modules;
 pub(crate) mod kept;
 #[cfg(all(test, unix))]
 mod kept_tests;
+#[cfg(all(test, unix))]
+mod late_main_port_tests;
 pub mod let_go;
 mod list;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod made_for;
+#[cfg(unix)]
+mod main_port;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod namesake;
 #[cfg(all(test, unix))]
@@ -41,6 +47,8 @@ mod namesake_start_tests;
 mod output;
 #[cfg(all(test, unix))]
 mod output_tests;
+#[cfg(all(test, unix))]
+mod ports_tests;
 pub(crate) mod pulling;
 #[cfg(all(test, unix))]
 mod pulling_tests;
@@ -50,6 +58,11 @@ mod ready;
 mod ready_by_hand;
 mod request;
 // The rule and its tests are for every platform; where the engine's client does not build, only the tests call it.
+#[cfg(unix)]
+mod copied;
+#[cfg(not(unix))]
+#[path = "copied_off.rs"]
+mod copied;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod reset;
 #[cfg(all(test, unix))]
@@ -92,6 +105,10 @@ pub mod truth;
 mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
+#[cfg_attr(not(unix), allow(dead_code))]
+mod unopened;
+#[cfg(unix)]
+mod unopened_run;
 #[cfg(unix)]
 mod unseen;
 #[cfg(all(test, unix))]
@@ -108,6 +125,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
+pub use first_start::{FirstStart, VOLUME_LABEL, new_id};
 pub use list::Containers;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
@@ -219,6 +237,10 @@ pub struct ContainerPlanner {
     uses_ended: Arc<watch::Sender<u64>>,
     /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
     agreed: Arc<Mutex<Vec<String>>>,
+    /// Whether its ports beside the main one had their time to listen (`unopened.rs`).
+    unopened: Arc<unopened::Time>,
+    /// Somebody copies its data, or replaces it (`crate::hold`): nothing makes it, or its volumes, meanwhile.
+    held: Arc<std::sync::atomic::AtomicBool>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
     #[cfg_attr(not(unix), allow(dead_code))]
     says_within: std::time::Duration,
@@ -243,6 +265,8 @@ impl ContainerPlanner {
             seen: Arc::new(watch::Sender::default()),
             uses_ended: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
+            unopened: Arc::default(),
+            held: Arc::default(),
             says_within: SAYS_WITHIN,
         })
     }
@@ -272,16 +296,33 @@ impl ContainerPlanner {
         self.seen.borrow().clone()
     }
 
+    /// Its ports beside the main one that nothing listens on, though it is up and they had their time.
+    pub(crate) fn unopened(&self) -> Vec<&request::Beside> {
+        if !self.unopened.is_over() {
+            return Vec::new();
+        }
+        let shut = self.said().shut;
+        let beside = self.want.beside.iter();
+        beside
+            .filter(|b| b.protocol.tcp() && shut.contains(&b.inside))
+            .collect()
+    }
+
     /// Hears what the engine says; `true` when it moved. (Only the follower hears it, and it runs where the engine's
     /// client builds.)
     #[cfg(unix)]
     pub(crate) fn heard(&self, now: impl Into<truth::Heard>) -> bool {
         let now = now.into();
-        self.seen.send_if_modified(|held| {
+        let moved = self.seen.send_if_modified(|held| {
+            let now = now.after(held);
             let moved = *held != now;
             *held = now;
             moved
-        })
+        });
+        if self.seen() != truth::Seen::Awake {
+            self.unopened.is_down();
+        }
+        moved
     }
 
     /// Makes the container ready (blocking). Once it is, later calls only ask whether it is still there: one that a person
@@ -316,9 +357,19 @@ impl ContainerPlanner {
     /// that is being made ready, which would come after it otherwise.
     pub fn remove_there(&self) -> Result<Vec<String>, String> {
         let _held = crate::lock(&self.work);
-        let stay = engine::remove(&self.socket, &self.want, self.first.folder())?;
+        let (ran, stay) = engine::remove(&self.socket, &self.want, self.first.folder())?;
+        if ran.unwrap_or_else(|| self.prepared().is_some()) {
+            self.forget();
+        }
         *crate::lock(&self.ready) = None;
         Ok(stay)
+    }
+
+    /// Its container is to be made again, on volumes that somebody's data may be in: none of them is known to be empty any
+    /// longer, whoever made it (`reset::never_ran` goes by both).
+    pub(crate) fn forget(&self) {
+        *crate::lock(&self.ready) = None;
+        crate::lock(&self.volumes).made.clear();
     }
 
     /// Its image in the engine, pulled when it is missing (blocking, for minutes). It takes no turn, says at once that nothing
@@ -335,6 +386,9 @@ impl ContainerPlanner {
 
     /// Its volumes in the engine, made when missing (blocking).
     pub(crate) fn provide_volumes(&self) -> Result<(), String> {
+        if let Some(why) = self.half_reset() {
+            return Err(why);
+        }
         let _held = crate::lock(&self.work);
         engine::provide_volumes(&self.socket, &self.want, &self.first, &self.volumes)
     }
@@ -354,6 +408,12 @@ impl ContainerPlanner {
     /// The container as it was made ready; `None`: not yet. It never waits.
     fn prepared(&self) -> Option<engine::Prepared> {
         crate::lock(&self.ready).clone()
+    }
+
+    /// Where its port `name`, one beside the main one, is reached once it is made ready.
+    pub(crate) fn beside(&self, name: &str) -> Option<String> {
+        let port = *self.prepared()?.private.beside.get(name)?;
+        Some(format!("{}:{port}", doze_engine::process::PRIVATE_HOST))
     }
 
     /// While the containers engine is uninstalled on purpose (`doze containers uninstall`, `dzc uninstall`): why it
@@ -380,7 +440,8 @@ impl ContainerPlanner {
 
     fn planned(&self, p: &engine::Prepared) -> Planned {
         let backend = p
-            .private_port
+            .private
+            .main
             .map(|port| format!("{}:{port}", doze_engine::process::PRIVATE_HOST))
             .unwrap_or_default();
         let process = Process {
@@ -404,7 +465,7 @@ impl ContainerPlanner {
             restart: None,
             // With a port doze fronts it and it sleeps after the stack's time; without one nothing could wake it,
             // so it stays on (as an app without a port), unless its own `sleep` says otherwise.
-            supervised: p.private_port.is_none(),
+            supervised: p.private.main.is_none(),
             ready_within: self
                 .want
                 .ready_timeout
@@ -417,7 +478,7 @@ impl ContainerPlanner {
     /// TCP check): then it is ready once it runs.
     fn ready_check(&self, p: &engine::Prepared) -> Option<Ready> {
         let at = |port: u16| format!("{}:{port}", doze_engine::process::PRIVATE_HOST);
-        match (&self.want.ready, p.private_port) {
+        match (&self.want.ready, p.private.main) {
             (Some(r), _) if r.kind == "log" => Some(Ready::LogLine(regex_lite::escape(&r.arg))),
             (Some(r), Some(port)) if r.kind == "http" => {
                 Some(Ready::Http(format!("http://{}{}", at(port), r.arg)))
@@ -456,7 +517,7 @@ impl Planner for ContainerPlanner {
 
     /// Asked on the daemon's few async threads, so it never waits for a container that is being made or reset.
     fn endpoint(&self, _ctx: &PlanCtx) -> Option<Endpoint> {
-        let port = self.prepared()?.private_port?;
+        let port = self.prepared()?.private.main?;
         Some(Endpoint {
             backend: format!("{}:{port}", doze_engine::process::PRIVATE_HOST),
         })

@@ -17,6 +17,7 @@ use doze_containers_cli::{
     SharedContainer, StackAsker, StackRefused, StackVerb, Teller, Terminals, here, stack_of,
 };
 use doze_names::setup::{Plan, Shell};
+use doze_order::Distinct;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -228,7 +229,7 @@ fn stack_verb(
 /// does not answer says nothing.
 fn tell(home: &Path, all: &mut [Container]) {
     let of = |c: &Container| stack_of(c).map(|(stack, _)| stack);
-    let stacks: BTreeSet<String> = all.iter().filter_map(of).collect();
+    let stacks: BTreeSet<String> = all.iter().filter_map(of).distinct();
     if stacks.contains(doze_projects::shared::NAME) {
         shared::tell(home, all);
     }

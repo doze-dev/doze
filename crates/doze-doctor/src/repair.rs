@@ -57,6 +57,9 @@ pub struct Repair {
     make_ca: Option<std::path::PathBuf>,
     /// The earlier certificates the forget part removes: their files are written by [`Repair::prepare`].
     forget: Vec<doze_names::trust_store::Orphan>,
+    /// Why it is not known which certificates are earlier ones, when it is not: none is removed then. No failure, for all
+    /// else works.
+    pub(crate) unread: Option<crate::Unread>,
 }
 
 /// What the repair is planned for beyond the machine: the stacks whose domains it sets up, and the program it puts on
@@ -116,7 +119,10 @@ pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
             plan,
         });
     }
-    let mut forget = crate::https::orphans(m);
+    let (mut forget, unread) = match crate::https::orphans(m) {
+        Ok(found) => (found, None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
     match doze_names::setup::forget::plan(m.setup.os, m.home(), &forget) {
         Some(plan) => parts.push(Part {
             kind: Kind::Forget,
@@ -136,6 +142,7 @@ pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
         link: w.link.map(std::path::Path::to_path_buf),
         make_ca,
         forget,
+        unread,
     }
 }
 
@@ -342,3 +349,7 @@ mod tests;
 #[cfg(test)]
 #[path = "trust_table_tests.rs"]
 mod trust_table;
+
+#[cfg(test)]
+#[path = "unread_tests.rs"]
+mod unread;

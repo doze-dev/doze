@@ -37,7 +37,7 @@ fn stack(tag: &str, samples: &[(u64, u64)]) -> (Dir, FakeEngine, Vec<Arc<Contain
     let p = ContainerPlanner::new(&cfg, cfg.instance("db").unwrap(), "doze".into()).unwrap();
     *crate::lock(&p.ready) = Some(Prepared {
         id: "5ea7".into(),
-        private_port: None,
+        private: crate::container::request::Private::default(),
     });
     let mut script = vec![json!({"hello": {"proto": 1, "version": "0.1.0"}}).to_string()];
     for (memory, cpu) in samples {

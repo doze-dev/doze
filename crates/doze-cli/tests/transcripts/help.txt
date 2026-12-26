@@ -38,6 +38,10 @@ stdout:
 |   connect                   Open a service's own client, signed in: the one on this machine, or the one inside its container
 |   why                       Why a service is awake or asleep: what woke it, what keeps it, when it sleeps
 | 
+| Data:
+|   backup                    Copy the services' data into one file (no name: everything's); they sleep while it is copied
+|   restore                   Put a backup's data back, keeping what is there now for the way back
+| 
 | Set up and edit:
 |   init                      Write a doze.hcl for this project from what it finds, saying why (or a wizard)
 |   add                       Add a database, any image, a module or a service to doze.hcl

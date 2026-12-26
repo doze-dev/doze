@@ -24,6 +24,9 @@ pub fn first_line(s: &str) -> &str {
 /// (Go: `Note`.)
 #[must_use]
 pub fn note(v: &Instance, idle: Duration, now: SystemTime) -> Said {
+    if let Some(text) = crate::words::kept_asleep(v) {
+        return Said { text, bad: false };
+    }
     if v.shared.is_some() {
         let snap = crate::Snapshot {
             idle_timeout: idle,

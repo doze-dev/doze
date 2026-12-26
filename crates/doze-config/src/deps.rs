@@ -8,6 +8,7 @@ use crate::model::{COMMAND_ENGINE, Condition, Config, Kind, Ref};
 use crate::refs::Traversal;
 use doze_hcl::decode::Attr;
 use doze_hcl::value::quote::go_quote;
+use doze_order::Order;
 use hcl_edit::Span;
 use hcl_edit::expr::{Expression as E, TraversalOperator as Op};
 use std::collections::BTreeMap;
@@ -284,6 +285,6 @@ fn did_you_mean(name: &str, known: &Declared) -> String {
         .iter()
         .map(|(n, k)| format!("{}.{n}", k.as_str()))
         .collect();
-    all.sort();
+    all.order();
     format!("declared: {}", all.join(", "))
 }

@@ -18,7 +18,7 @@ use super::store::{Shared, Shut, Users};
 use super::words;
 use doze_config::SharedSettings;
 use doze_control::{ShareDiffers, ShareProject, UnseenVolume};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What is asked.
 #[derive(Debug, Clone)]
@@ -84,6 +84,8 @@ pub(super) struct Was {
     pub settings: Kept,
     port: Option<u16>,
     named: Option<u16>,
+    ports: BTreeMap<String, u16>,
+    named_ports: BTreeMap<String, u16>,
     by_port: BTreeSet<String>,
 }
 
@@ -142,16 +144,17 @@ pub(super) fn judge(
     if differs.is_empty() {
         return Ok(Verdict::Same { joined });
     }
-    let port = shared.settings.read().ok().map(|s| s.port());
+    let had = shared.settings.read().ok().cloned();
     let was = Was {
         settings: std::mem::replace(&mut shared.settings, settings.clone().into()),
         port: shared.port,
         named: shared.named,
+        ports: shared.ports.clone(),
+        named_ports: shared.named_ports.clone(),
         by_port: shared.by_port.clone(),
     };
-    if others.is_empty() && port.is_some_and(|p| p != settings.port()) {
-        (shared.port, shared.named) = (None, None);
-        shared.by_port.clear();
+    if let Some(had) = had.filter(|_| others.is_empty()) {
+        moved(shared, &had, settings);
     }
     let was = Box::new(was);
     Ok(Verdict::Change {
@@ -159,6 +162,24 @@ pub(super) fn judge(
         others: !others.is_empty(),
         was,
     })
+}
+
+/// Its only project has it with `settings` now, and not as it `had` it: a port with another number is where that says, and
+/// not where it was.
+fn moved(shared: &mut Shared, had: &SharedSettings, settings: &SharedSettings) {
+    if had.port() != settings.port() {
+        (shared.port, shared.named) = (None, None);
+        shared.ports.clear();
+        shared.named_ports.clear();
+        shared.by_port.clear();
+    }
+    let number = |s: &SharedSettings, name: &str| {
+        let its = s.ports().iter().find(|p| p.name == name);
+        its.map(|p| p.port)
+    };
+    let stays = |name: &String, _: &mut u16| number(had, name) == number(settings, name);
+    shared.ports.retain(stays);
+    shared.named_ports.retain(stays);
 }
 
 /// Why it is not given, besides other settings.
@@ -195,6 +216,8 @@ pub(super) fn undo(users: &mut Users, w: &Wanted, did: &Verdict) {
         Verdict::Change { joined, was, .. } => {
             shared.settings = was.settings.clone();
             (shared.port, shared.named) = (was.port, was.named);
+            shared.ports.clone_from(&was.ports);
+            shared.named_ports.clone_from(&was.named_ports);
             shared.by_port.clone_from(&was.by_port);
             *joined
         }

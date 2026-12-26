@@ -6,6 +6,7 @@
 
 use crate::registry::{Entry, Registry};
 use crate::{Error, Lease, Tier, in_zone, label, normalize};
+use doze_order::Distinct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
@@ -164,7 +165,7 @@ pub(crate) fn lookup_domain(m: &BTreeMap<String, Entry>, host: &str) -> Option<(
 
 /// Domains folded onto what their wildcards are under, without repeats: one machine route each, sorted.
 pub fn route_domains(domains: &[String]) -> Vec<String> {
-    let set: BTreeSet<String> = domains.iter().map(|d| route_domain(d)).collect();
+    let set: BTreeSet<String> = domains.iter().map(|d| route_domain(d)).distinct();
     set.into_iter().collect()
 }
 

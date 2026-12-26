@@ -5,6 +5,7 @@ pub mod inputs;
 pub(crate) mod run;
 
 use crate::applied::TaskRecord;
+use doze_order::Distinct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -246,7 +247,7 @@ pub(crate) fn other_data<'a>(
     then: &'a BTreeMap<String, String>,
     now: &'a BTreeMap<String, String>,
 ) -> Option<&'a str> {
-    let names: std::collections::BTreeSet<&String> = then.keys().chain(now.keys()).collect();
+    let names: std::collections::BTreeSet<&String> = then.keys().chain(now.keys()).distinct();
     names
         .into_iter()
         .find(|n| then.get(*n) != now.get(*n))

@@ -140,6 +140,10 @@ impl Why {
             if let Some(which) = self.live.as_ref().and_then(which_one) {
                 out.push_str(&format!("  {which}\n"));
             }
+            let ports = self.live.iter().flat_map(|v| &v.ports);
+            for said in ports.filter_map(|port| port.remark(&self.name)) {
+                out.push_str(&format!("  {said}\n"));
+            }
         } else {
             out.push_str(&format!(
                 "{} {}\n",

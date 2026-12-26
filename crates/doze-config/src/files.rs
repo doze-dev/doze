@@ -6,6 +6,7 @@ use crate::host::Host;
 use crate::version;
 use doze_hcl::diag::{Diagnostic, Diagnostics, Severity};
 use doze_hcl::syntax::{Source, parse_named};
+use doze_order::Order;
 use hcl_edit::structure::Body;
 use std::path::{Path, PathBuf};
 
@@ -132,7 +133,7 @@ fn glob(host: &dyn Host, dir: &Path, want: impl Fn(&str) -> bool) -> Vec<String>
         .filter(|n| want(n))
         .map(|n| path_string(&crate::paths::clean(&dir.join(n))))
         .collect();
-    out.sort();
+    out.order();
     out
 }
 

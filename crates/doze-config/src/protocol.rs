@@ -52,19 +52,24 @@ impl<'a> Loader<'a, '_> {
             .map_err(|e| pos_err(self.files, &At::new(a.file, a.range), e, ""))
     }
 
-    /// A container block's declaration: its port inside, the host port it is reached on, and what the port carries.
+    /// A container block's declaration: its port inside, the host port it is reached on, and what the port carries. `named` is
+    /// whether it is to have a name: the stack is to have names, or it is shared.
     pub(crate) fn container_decl(
         &mut self,
         body: &Body<'a>,
         run: &Runnable<'a>,
         name: String,
+        named: bool,
     ) -> LoadResult<ContainerDecl> {
         let inside = self.service_port(body, run, &name)?;
         let host = self.port_attr(body, run, &name, crate::container::words::HOST_PORT)?;
         let protocol = self.protocol_attr(body, run, &name)?;
         let port = if host > 0 { host } else { inside };
+        let main = crate::container_ports::Main { inside, port };
         Ok(ContainerDecl {
             url: self.url_attr(body, run, &name, port)?,
+            ports: self.container_ports(body, run, (&name, main), named)?,
+            port_addresses: Default::default(),
             port,
             host_port: host > 0,
             inside,

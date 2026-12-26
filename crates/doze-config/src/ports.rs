@@ -40,8 +40,17 @@ pub fn fixed(i: &Instance, names: bool) -> Vec<Fixed> {
             }
         }
         Spec::Container(c) if c.host_port => claim(i.port, format!("host_port = {}", i.port)),
+        // Another daemon holds them.
+        Spec::Shared(_) => return out,
         _ if !names => claim(i.port, format!("port = {} (names off)", i.port)),
         _ => {}
+    }
+    for p in &i.ports {
+        match p.host_port {
+            true => claim(p.port, format!("host_port = {} in {}", p.port, p.title())),
+            false if !names => claim(p.port, format!("{} (names off)", p.title())),
+            false => {}
+        }
     }
     out
 }

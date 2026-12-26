@@ -89,8 +89,8 @@ fn in_folder(
 /// What the record says of one that `w` gets.
 struct Found {
     data: String,
-    /// Its port on 127.0.0.1, when its projects were told one.
-    told: Option<u16>,
+    /// Its ports on 127.0.0.1, when its projects were told any.
+    told: Vec<u16>,
     /// What it is made with, when that would change.
     was: Option<Kept>,
 }
@@ -127,12 +127,15 @@ fn read(dir: &Path, w: &Wanted) -> Result<Found, ReadNo> {
     let found = users.get(&w.name).map_or_else(
         || Found {
             data: String::new(),
-            told: None,
+            told: Vec::new(),
             was: None,
         },
         |s| Found {
             data: s.data.clone(),
-            told: s.port.filter(|_| !s.projects.is_empty()),
+            told: match s.projects.is_empty() {
+                true => Vec::new(),
+                false => s.on_loopback().collect(),
+            },
             was: None,
         },
     );
@@ -148,7 +151,8 @@ fn read(dir: &Path, w: &Wanted) -> Result<Found, ReadNo> {
 
 /// Its port is its own to have, or nobody's yet.
 fn free(name: &str, found: Found, home: &Path, w: &Wanted) -> Result<ShareView, No> {
-    if let Some(port) = found.told.filter(|p| !super::listed::nobody_has(*p)) {
+    let mut told = found.told.into_iter();
+    if let Some(port) = told.find(|p| !super::listed::nobody_has(*p)) {
         let holder = crate::held::who_else(port, None, doze_projects::shared::NAME);
         let why = words::port_taken(port, holder.as_deref());
         return Err(No::Why(words::not_here(name, &why)));

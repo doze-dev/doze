@@ -22,9 +22,9 @@ use std::sync::Arc;
 
 pub(crate) const HELLO: &str = r#"{"hello": {"proto": 1, "version": "0.1.3"}}"#;
 pub(crate) const OURS: &str = "5ea7000000000000000000000000000000000000000000000000000000000000";
-pub(super) const OTHER: &str = "07be000000000000000000000000000000000000000000000000000000000000";
-pub(super) const DRAWN: &str = "a11a000000000000000000000000000000000000000000000000000000000000";
-pub(super) const DB: &str = r#"
+pub(crate) const OTHER: &str = "07be000000000000000000000000000000000000000000000000000000000000";
+pub(crate) const DRAWN: &str = "a11a000000000000000000000000000000000000000000000000000000000000";
+pub(crate) const DB: &str = r#"
 stack = "shop"
 container "db" {
   image = "postgres:17"
@@ -33,10 +33,10 @@ container "db" {
 }
 "#;
 
-pub(super) struct Scratch(pub(super) PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    pub(super) fn new(tag: &str) -> Scratch {
+    pub(crate) fn new(tag: &str) -> Scratch {
         let d = std::env::temp_dir().join(format!("dzs5-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -51,12 +51,12 @@ impl Drop for Scratch {
 }
 
 /// `src`'s `db` in the project `dir/shop`, doze's home and its engine's socket under `dir`.
-pub(super) fn planner(dir: &Path, src: &str) -> Arc<ContainerPlanner> {
+pub(crate) fn planner(dir: &Path, src: &str) -> Arc<ContainerPlanner> {
     planner_in(dir, "shop", src)
 }
 
 /// The same in the project's folder `dir/project`.
-pub(super) fn planner_in(dir: &Path, project: &str, src: &str) -> Arc<ContainerPlanner> {
+pub(crate) fn planner_in(dir: &Path, project: &str, src: &str) -> Arc<ContainerPlanner> {
     std::fs::create_dir_all(dir.join(project)).unwrap();
     let path = dir.join(project).join("doze.hcl");
     let path = path.to_string_lossy().into_owned();
@@ -77,21 +77,21 @@ pub(super) fn planner_in(dir: &Path, project: &str, src: &str) -> Arc<ContainerP
 }
 
 /// The project's own record of what ran.
-pub(super) fn state_of(p: &ContainerPlanner) -> PathBuf {
+pub(crate) fn state_of(p: &ContainerPlanner) -> PathBuf {
     p.dir.join(".doze/state.json")
 }
 
-pub(super) fn task(name: &str, needs: &str) -> Service {
+pub(crate) fn task(name: &str, needs: &str) -> Service {
     Service::task(name, TaskSpec::new(["/bin/sh", "-c", "exit 0"], ".")).needs(needs)
 }
 
 /// A daemon of a stack with `db`, `migrate` (needs db), `seed` (needs migrate) and `lint` (needs nothing).
-pub(super) fn daemon(dir: &Path, src: &str) -> (Daemon, Engine, Arc<ContainerPlanner>) {
+pub(crate) fn daemon(dir: &Path, src: &str) -> (Daemon, Engine, Arc<ContainerPlanner>) {
     daemon_in(dir, "shop", src)
 }
 
 /// The same of the project in `dir/project`.
-pub(super) fn daemon_in(
+pub(crate) fn daemon_in(
     dir: &Path,
     project: &str,
     src: &str,
@@ -123,16 +123,16 @@ pub(crate) fn volume(name: &str, labels: Value, used_by: &[&str]) -> Value {
     json!({"name": name, "bytes": 0, "used_by": used_by, "anonymous": name == DRAWN, "labels": labels})
 }
 
-pub(super) fn ours() -> Value {
+pub(crate) fn ours() -> Value {
     json!({"dev.doze.stack": "shop", "dev.doze.block": "db"})
 }
 
-pub(super) fn data(used_by: &[&str]) -> Value {
+pub(crate) fn data(used_by: &[&str]) -> Value {
     volume("shop-db-data", ours(), used_by)
 }
 
 /// The engine's answer to an inspect of the container `name`, made from `labels`.
-pub(super) fn made(id: &str, name: &str, labels: &Value) -> Value {
+pub(crate) fn made(id: &str, name: &str, labels: &Value) -> Value {
     json!({"ok": {"container": {"id": id, "name": name, "image": "postgres:17", "image_digest":
         "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "phase": "asleep",
         "created_ms": 1, "request": {"labels": labels}, "sleep": {"rule": "never"}}}})
@@ -158,14 +158,14 @@ pub(crate) fn fault(code: &str, message: &str) -> Value {
     json!({"err": {"code": code, "message": message}})
 }
 
-pub(super) fn start(dir: &Path, lines: &[String]) -> FakeEngine {
+pub(crate) fn start(dir: &Path, lines: &[String]) -> FakeEngine {
     let mut all = vec![HELLO.to_owned()];
     all.extend_from_slice(lines);
     FakeEngine::start(&dir.join("run"), &all.join("\n")).unwrap()
 }
 
 /// An engine that has db's container (or none) and `before`, does all it is asked, and is left with `after`.
-pub(super) fn willing(
+pub(crate) fn willing(
     dir: &Path,
     container: bool,
     before: &[Value],
@@ -207,12 +207,12 @@ pub(crate) fn removed(fake: &FakeEngine) -> Vec<String> {
 }
 
 /// Where a reset of db that is not finished is written down.
-pub(super) fn note(e: &Engine) -> PathBuf {
+pub(crate) fn note(e: &Engine) -> PathBuf {
     Place::of(&e.stack()).record("shop-db")
 }
 
 /// What a reset of db that was cut short owes, as it stood before anything went.
-pub(super) fn owes(e: &Engine) -> Owed {
+pub(crate) fn owes(e: &Engine) -> Owed {
     Owed {
         folders: vec![e.stack().cluster_dir("db")],
         containers: vec!["shop-db".into()],
@@ -222,17 +222,17 @@ pub(super) fn owes(e: &Engine) -> Owed {
     }
 }
 
-pub(super) fn half_done(e: &Engine, owed: &Owed) {
+pub(crate) fn half_done(e: &Engine, owed: &Owed) {
     Place::of(&e.stack()).write(&note(e), "db", owed).unwrap();
 }
 
 /// What the record of db's reset says; `None`: there is none.
-pub(super) fn still_owed(e: &Engine) -> Option<Owed> {
+pub(crate) fn still_owed(e: &Engine) -> Option<Owed> {
     let owing = Place::of(&e.stack()).owing("db", Some("shop-db"));
     owing.record.map(|r| r.owed)
 }
 
-pub(super) fn ran(e: &Engine, name: &str) {
+pub(crate) fn ran(e: &Engine, name: &str) {
     let rec = TaskRecord {
         result: "done".into(),
         ..TaskRecord::default()
@@ -499,12 +499,12 @@ async fn another_project_that_shares_the_container_refuses_the_reset() {
 }
 
 /// All that these tests' engine has of db's, agreed to.
-pub(super) fn listed() -> Option<Vec<String>> {
+pub(crate) fn listed() -> Option<Vec<String>> {
     agreed(&["shop-db", "shop-db-data", DRAWN])
 }
 
 /// The names `all`, as a client sends what a person agreed to.
-pub(super) fn agreed(all: &[&str]) -> Option<Vec<String>> {
+pub(crate) fn agreed(all: &[&str]) -> Option<Vec<String>> {
     Some(all.iter().map(|n| (*n).to_owned()).collect())
 }
 
@@ -733,13 +733,13 @@ async fn a_reset_that_outlasts_the_bound_is_finished_behind_the_stack() {
     assert!(!e.get("db").unwrap().off && !note(&e).exists());
 }
 
-pub(super) const QUICK: owed::Pace = owed::Pace {
+pub(crate) const QUICK: owed::Pace = owed::Pace {
     say_every: std::time::Duration::from_millis(100),
     within: std::time::Duration::from_millis(350),
 };
 
 /// Waits until nothing holds db's name.
-pub(super) async fn free(d: &Daemon) {
+pub(crate) async fn free(d: &Daemon) {
     let from = std::time::Instant::now();
     while d.claim("db", "looked at").is_err() {
         assert!(from.elapsed().as_secs() < 20, "its name was never let go");

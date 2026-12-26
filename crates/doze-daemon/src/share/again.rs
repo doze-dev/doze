@@ -20,6 +20,7 @@ use super::moved::Waiting;
 use super::told::Told;
 use crate::Daemon;
 use doze_engine::stack::BoxFuture;
+use doze_os::task::boxed;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
@@ -136,7 +137,7 @@ pub(super) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> (JoinSet<()>, Con
     let mut tasks = JoinSet::new();
     if d.inner.uses.is_empty() {
         if told.owed() {
-            tasks.spawn(async move { told.goodbye(&hidden).await });
+            tasks.spawn(boxed(async move { told.goodbye(&hidden).await }));
         }
         return (tasks, Connects(watch::Sender::new(true).subscribe()));
     }
@@ -144,18 +145,20 @@ pub(super) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> (JoinSet<()>, Con
     let connects = Connects(tried.subscribe());
     let waiting = Arc::new(Waiting::default());
     for one in super::renewed::by_name(d.inner.uses.values()) {
-        tasks.spawn(super::renewed::keep_up(d.clone(), one, waiting.clone()));
+        tasks.spawn(boxed(super::renewed::keep_up(
+            d.clone(),
+            one,
+            waiting.clone(),
+        )));
     }
     let back = Arc::new(Notify::new());
-    tasks.spawn({
-        let (d, waiting, back) = (d.clone(), waiting.clone(), back.clone());
-        async move {
-            loop {
-                back.notified().await;
-                waiting.settle(&d).await;
-            }
+    let (e, still, again) = (d.clone(), waiting.clone(), back.clone());
+    tasks.spawn(boxed(async move {
+        loop {
+            again.notified().await;
+            still.settle(&e).await;
         }
-    });
+    }));
     let it = Theirs {
         hidden,
         stack: d.clone(),
@@ -164,7 +167,7 @@ pub(super) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> (JoinSet<()>, Con
         back,
         tried,
     };
-    tasks.spawn(async move { keep(&it).await });
+    tasks.spawn(boxed(async move { keep(&it).await }));
     (tasks, connects)
 }
 

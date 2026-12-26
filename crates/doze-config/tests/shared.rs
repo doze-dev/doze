@@ -39,6 +39,7 @@ impl Recording {
     fn at(address: &str) -> Recording {
         Recording::says(Answer::Ready(Joined {
             address: address.into(),
+            ports: BTreeMap::new(),
             data: "d1".into(),
         }))
     }

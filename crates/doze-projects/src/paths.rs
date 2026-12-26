@@ -1,6 +1,7 @@
 //! Where a stack's state lives, as the Go doze lays it out: `<home>/projects/<slug>/`, its runtime files in `run/`.
 //! A stack is keyed by that folder, as the Go app keys it.
 
+use doze_order::Order;
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
 
@@ -164,7 +165,7 @@ pub(crate) fn project_dirs(home: &Path) -> Vec<PathBuf> {
         .filter_map(|e| e.ok().map(|e| e.file_name()))
         .filter(|n| !n.to_string_lossy().contains(SET_ASIDE))
         .collect();
-    names.sort();
+    names.order();
     names
         .into_iter()
         .map(|n| home.join("projects").join(n))

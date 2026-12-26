@@ -7,6 +7,7 @@ use crate::function::{FuncError, Param};
 use crate::number::Number;
 use crate::types::Type;
 use crate::value::{Refinement, Value};
+use doze_order::Order;
 use std::collections::BTreeMap;
 
 pub(super) fn functions() -> Vec<(&'static str, Spec)> {
@@ -351,7 +352,7 @@ fn sort(args: &[Value], ret: &Type) -> Out {
         };
         items.push(s.to_owned());
     }
-    items.sort();
+    items.order();
     let vals: Vec<Value> = items.iter().map(|s| Value::string(s)).collect();
     if vals.is_empty() {
         return Ok(v.clone());

@@ -3,6 +3,7 @@
 //! [`crate::Modules`] about a module. The shape pass asks nobody.
 
 use crate::shared_settings::{SharedContainer, valid_name};
+use std::collections::BTreeMap;
 
 /// The project that asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +42,8 @@ pub enum Answer {
 pub struct Joined {
     /// `host:port`; empty when it has no port.
     pub address: String,
+    /// `host:port` of each of its other ports, by name.
+    pub ports: BTreeMap<String, String>,
     /// Which data it holds: another word once it starts with none.
     pub data: String,
 }

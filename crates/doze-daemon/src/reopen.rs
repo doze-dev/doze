@@ -46,6 +46,6 @@ fn opened(d: &Daemon, name: &str) {
         l.bind.clone_from(&at);
         l.endpoint = at;
     }
-    (l.name_only, l.localhost) = (front.name_only(name), front.localhost(name));
+    crate::ports_beside::opened(l, front, name);
     l.name_held = front.zone().held(name).unwrap_or_default();
 }

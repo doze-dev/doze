@@ -83,20 +83,25 @@ pub fn moved(
         .unwrap_or_default()
         .into_iter()
         .filter_map(|w| {
-            let was = told(now, &w.ask.name)?;
+            let (was, ports) = told(now, &w.ask.name)?;
             match hidden.check(&w.ask, w.settings) {
-                Ok(ShareAnswer::Given(share)) => another(&w.ask.name, &was, &share),
+                Ok(ShareAnswer::Given(share)) => another(&w.ask.name, &was, &share)
+                    .or_else(|| another_port(&w.ask.name, ports, &share)),
                 _ => None,
             }
         })
         .collect()
 }
 
-/// The address that a running stack was told of the shared container `name`, whatever it calls it itself.
-fn told(now: &[doze_control::InstanceView], name: &str) -> Option<String> {
+/// The address that a running stack was told of the shared container `name`, whatever it calls it itself, and its other ports.
+fn told<'a>(
+    now: &'a [doze_control::InstanceView],
+    name: &str,
+) -> Option<(String, &'a [doze_control::PortView])> {
     let view = now.iter().find(|v| v.shared == name)?;
     let at = [&view.shared_address, &view.address];
-    at.into_iter().find(|a| !a.is_empty()).cloned()
+    let at = at.into_iter().find(|a| !a.is_empty()).cloned()?;
+    Some((at, &view.ports))
 }
 
 /// That `name` is not reached at `was` any more; `None` when it is, or when it is not known (no daemon runs it).
@@ -110,6 +115,29 @@ fn another(name: &str, was: &str, now: &doze_control::ShareView) -> Option<Strin
     Some(format!(
         "the shared container {name} is reached at {at} now, not at {was}"
     ))
+}
+
+/// The same of the first of its other ports (`were`) that is somewhere else. A stack may have a name of its own for the
+/// container, so of two names only the numbers are compared.
+fn another_port(
+    name: &str,
+    were: &[doze_control::PortView],
+    now: &doze_control::ShareView,
+) -> Option<String> {
+    let place = |at: &str| {
+        let (host, port) = doze_config::split_host_port(at)?;
+        Some((doze_names::in_zone(&host), port))
+    };
+    were.iter().find_map(|p| {
+        let at = now.ports.get(&p.name).filter(|at| !at.is_empty())?;
+        let moved = !p.address.is_empty() && place(at) != place(&p.address);
+        moved.then(|| {
+            format!(
+                "port {:?} of the shared container {name} is reached at {at} now, not at {}",
+                p.name, p.address
+            )
+        })
+    })
 }
 
 /// What `cfg` (read without asking anybody) would get of its shared containers. It changes nothing, wakes no
@@ -264,7 +292,7 @@ fn refusal(block: String, ask: &ShareAsk, answer: Result<ShareAnswer, String>) -
 
 #[cfg(test)]
 mod tests {
-    use super::{another, told};
+    use super::{another, another_port, told};
     use doze_control::{InstanceView, ShareView};
 
     /// A stack that has a name of its own for it, one of an older doze or without a name, and one that was told nothing.
@@ -282,9 +310,11 @@ mod tests {
                 shared_address: shared_address.into(),
                 ..InstanceView::default()
             };
-            assert_eq!(told(&[view], "db").as_deref(), want);
+            let views = [view];
+            let at = told(&views, "db").map(|(at, _)| at);
+            assert_eq!(at.as_deref(), want);
         }
-        assert_eq!(told(&[], "db"), None);
+        assert!(told(&[], "db").is_none());
     }
 
     #[test]
@@ -307,6 +337,37 @@ mod tests {
                 format!("the shared container db is reached at {at} now, not at {was}")
             });
             assert_eq!(another("db", was, &now), want);
+        }
+    }
+
+    /// The main port can be where it was while another one is not.
+    #[test]
+    fn a_further_port_that_moved_is_said() {
+        let (own, common) = ("db.shop.doze:9000", "db.shared.doze:9000");
+        for (was, now, said) in [
+            (own, common, false),
+            (common, "db.shared.doze:9001", true),
+            ("127.0.0.1:9000", common, true),
+            (common, "127.0.0.1:9000", true),
+            (own, "", false),
+        ] {
+            let were = [doze_control::PortView {
+                name: "web".into(),
+                address: was.into(),
+                ..doze_control::PortView::default()
+            }];
+            let share = ShareView {
+                ports: [("web".to_owned(), now.to_owned())].into(),
+                ..ShareView::default()
+            };
+            let want = format!(
+                "port \"web\" of the shared container db is reached at {now} now, not at {was}"
+            );
+            assert_eq!(
+                another_port("db", &were, &share),
+                said.then_some(want),
+                "{was} {now}"
+            );
         }
     }
 }

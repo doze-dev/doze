@@ -2,6 +2,8 @@
 //! program keeps the environment it began with, so names that are taken away from the machine leave it with addresses
 //! that nobody answers for. This is the one place that says it, for `status`, `why`, the app, `--json` and the uninstall.
 
+use doze_order::Order;
+
 /// The condition's id (`InstanceView::checks`).
 pub const NAMES_OFF: &str = "names_off";
 
@@ -27,7 +29,7 @@ pub fn names_in<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> {
         .filter(|host| host.strip_suffix(ZONE).is_some_and(|rest| !rest.is_empty()))
         .map(str::to_owned)
         .collect();
-    all.sort();
+    all.order();
     all.dedup();
     all
 }

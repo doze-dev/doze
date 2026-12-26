@@ -174,3 +174,28 @@ fn no_value_is_in_the_record_and_only_its_owner_reads_it() {
     let two = hashed("v2", &want(&s.cfg(OLD)));
     assert_ne!(one["DB_PASSWORD"], two["DB_PASSWORD"]);
 }
+
+#[test]
+fn a_restored_volume_was_filled_with_what_its_copy_says() {
+    let s = Stack::new("restored");
+    s.begin(OLD, "v1");
+    s.settle();
+    let record = s.record(&s.cfg(OLD));
+    let copies = record.of_copies(&[("data", VOLUME), ("none", "shop-db-none")]);
+    assert_eq!(copies.as_object().unwrap().len(), 1, "{copies}");
+    // The login was changed and the data with it, and then the copy was put back, under another word.
+    s.begin(NEW, "v2");
+    s.settle();
+    record.restored(&[("data", VOLUME, "v3")], &copies).unwrap();
+    assert_eq!(s.changed(NEW, Some("v3")), ["DB_PASSWORD"]);
+    assert!(s.changed(OLD, Some("v3")).is_empty());
+    // A copy of the copy says the same.
+    let again = record.of_copies(&[("data", VOLUME)]);
+    record.restored(&[("data", VOLUME, "v4")], &again).unwrap();
+    assert_eq!(s.changed(NEW, Some("v4")), ["DB_PASSWORD"]);
+    // One that says nothing leaves nothing of the volume before.
+    let none = serde_json::Value::Null;
+    record.restored(&[("data", VOLUME, "v5")], &none).unwrap();
+    assert!(s.changed(OLD, Some("v5")).is_empty());
+    assert!(record.of_copies(&[("data", VOLUME)]).is_null());
+}

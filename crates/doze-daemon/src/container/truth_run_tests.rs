@@ -454,7 +454,7 @@ fn two(s: &Scratch) -> (FakeEngine, [Arc<ContainerPlanner>; 2]) {
         p.program = program.clone();
         *p.ready.lock().unwrap() = Some(super::engine::Prepared {
             id: "5ea7".into(),
-            private_port: Some(1),
+            private: crate::container::request::Private::at(1),
         });
         Arc::new(p)
     };

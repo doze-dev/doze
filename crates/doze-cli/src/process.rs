@@ -16,7 +16,7 @@ use std::time::SystemTime;
 
 /// The real machine.
 #[derive(Debug)]
-struct Process;
+pub(crate) struct Process;
 
 impl Host for Process {
     fn var(&self, name: &str) -> Option<String> {

@@ -32,6 +32,7 @@ pub(crate) fn decl(
         listeners,
         default_port,
         page: None,
+        written: false,
     }
 }
 

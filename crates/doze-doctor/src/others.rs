@@ -14,6 +14,7 @@ use doze_names::Registry;
 use doze_names::routes::Routes;
 use doze_names::setup::By;
 use doze_names::users;
+use doze_order::Order;
 use std::path::{Path, PathBuf};
 
 /// The programs that use the names, by the name of their file.
@@ -142,7 +143,7 @@ fn holders(home: &Path) -> Vec<String> {
         .filter(|(host, e)| !host.starts_with('_') && !users::NOT_USERS.contains(&e.owner.as_str()))
         .map(|(_, e)| format!("{} (pid {})", e.owner, e.pid))
         .collect();
-    out.sort();
+    out.order();
     out.dedup();
     out
 }

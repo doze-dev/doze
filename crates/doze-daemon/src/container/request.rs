@@ -4,7 +4,7 @@
 use doze_config::model::{Container, Probe, Transport};
 use doze_config::{Config, Instance};
 use doze_containers_proto::shared;
-use doze_order::Keyed;
+use doze_order::{Keyed, Order};
 use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -27,6 +27,34 @@ pub use doze_containers_proto::labels::CA as TRUST_LABEL;
 /// (docs/containers/addresses.md). Left out of the fingerprint: adding it makes nothing again.
 pub(crate) use doze_containers_proto::labels::PORT as PORT_LABEL;
 
+/// A port of the container beside its main one (doze.hcl `port "web"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Beside {
+    pub name: String,
+    /// The port in the container.
+    pub inside: u16,
+    pub protocol: Transport,
+}
+
+/// Where the engine publishes a container's ports on 127.0.0.1: private, for the front alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Private {
+    pub main: Option<u16>,
+    /// Those beside it, by name.
+    pub beside: BTreeMap<String, u16>,
+}
+
+#[cfg(all(test, unix))]
+impl Private {
+    /// One with a main port alone.
+    pub(super) fn at(main: u16) -> Private {
+        Private {
+            main: Some(main),
+            ..Private::default()
+        }
+    }
+}
+
 /// One container as the engine is asked for it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Want {
@@ -38,7 +66,9 @@ pub struct Want {
     pub image: String,
     /// The port in the container doze fronts; `None`: none.
     pub port: Option<u16>,
-    /// Everything but the published port, which is picked when it is made.
+    /// Its other ports, each by its name.
+    pub beside: Vec<Beside>,
+    /// Everything but the published ports, which are picked when it is made.
     pub request: ContainerRequest,
     /// The engine's volumes it mounts, by their full name (`volume_of`).
     pub volumes: Vec<String>,
@@ -116,6 +146,7 @@ impl Want {
             container,
             image: c.image.clone(),
             port: (c.port > 0).then_some(c.port),
+            beside: beside(i),
             request,
             volumes,
             ready: c.ready.clone(),
@@ -136,6 +167,12 @@ impl Want {
         if self.protocol.udp() {
             h.update(format!("\n{}", self.protocol.word()));
         }
+        // And the ports beside the main one, for the same reason. In what order they are written is nothing to it.
+        let mut beside: Vec<&Beside> = self.beside.iter().collect();
+        beside.order_by_key(|b| (b.inside, b.protocol.word()));
+        for b in beside {
+            h.update(format!("\n{}/{}", b.inside, b.protocol.word()));
+        }
         hex::encode(h.finalize())
             .get(..16)
             .unwrap_or_default()
@@ -144,11 +181,15 @@ impl Want {
 
     /// How the containers engine, which owns whether it is ready, is to judge it: the block's `ready` and
     /// `ready_timeout`, said each time it is waited for (`ready.rs`) and never in what it is made from, so an edit of
-    /// either is heard at the next wake and makes nothing again. What the block leaves out is the engine's default.
+    /// either is heard at the next wake and makes nothing again. What the block leaves out is the engine's default. Of one
+    /// with `port` blocks the main port decides (`main_port.rs`), and `ready = tcp()` says no more than that.
     pub fn judged(&self) -> ReadyAsk {
-        let probe = self.ready.as_ref().map(|p| match p.kind.as_str() {
+        let plain = |kind: &str| kind == "tcp" && !self.beside.is_empty();
+        let said = self.ready.as_ref().filter(|p| !plain(&p.kind));
+        let probe = said.map(|p| match p.kind.as_str() {
             "http" => ReadyProbe::Http {
-                port: None,
+                // With one port the engine finds it.
+                port: self.port.filter(|_| !self.beside.is_empty()),
                 path: p.arg.clone(),
             },
             "log" => ReadyProbe::Log(p.arg.clone()),
@@ -165,9 +206,20 @@ impl Want {
         }
     }
 
-    /// The request to create it with, its port published on 127.0.0.1 at `private`, with the unnamed volumes `kept` of the
+    /// The ports it publishes: the one inside, what it carries and where `private` has it.
+    fn published(&self, private: &Private) -> Vec<(u16, Transport, u16)> {
+        let main = self.port.zip(private.main);
+        let main = main.map(|(inside, at)| (inside, self.protocol, at));
+        let beside = self.beside.iter().filter_map(|b| {
+            let at = private.beside.get(&b.name)?;
+            Some((b.inside, b.protocol, *at))
+        });
+        main.into_iter().chain(beside).collect()
+    }
+
+    /// The request to create it with, its ports published on 127.0.0.1 at `private`, with the unnamed volumes `kept` of the
     /// one before it.
-    pub fn request(&self, private: Option<u16>, kept: &[Mount]) -> ContainerRequest {
+    pub fn request(&self, private: &Private, kept: &[Mount]) -> ContainerRequest {
         let mut r = self.request.clone();
         r.labels.insert(SPEC_LABEL.into(), self.fingerprint());
         if !kept.is_empty() {
@@ -175,24 +227,31 @@ impl Want {
             r.labels.insert(KEPT_LABEL.into(), names.join(","));
             r.mounts.extend(kept.iter().cloned());
         }
-        if let (Some(inside), Some(host)) = (self.port, private) {
+        for (container_port, carries, host) in self.published(private) {
             let carried = [
-                (self.protocol.tcp(), Protocol::Tcp),
-                (self.protocol.udp(), Protocol::Udp),
+                (carries.tcp(), Protocol::Tcp),
+                (carries.udp(), Protocol::Udp),
             ];
-            r.ports = carried
-                .into_iter()
-                .filter(|(on, _)| *on)
-                .map(|(_, protocol)| PortMapping {
-                    host_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-                    host_port: HostPort::Fixed(host),
-                    container_port: inside,
-                    protocol,
-                })
-                .collect();
+            let mapped = carried.into_iter().filter(|(on, _)| *on);
+            r.ports.extend(mapped.map(|(_, protocol)| PortMapping {
+                host_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                host_port: HostPort::Fixed(host),
+                container_port,
+                protocol,
+            }));
         }
         r
     }
+}
+
+fn beside(i: &Instance) -> Vec<Beside> {
+    let each = i.ports.iter();
+    each.map(|p| Beside {
+        name: p.name.clone(),
+        inside: p.inside,
+        protocol: p.protocol,
+    })
+    .collect()
 }
 
 /// The engine's names of a block's volumes.

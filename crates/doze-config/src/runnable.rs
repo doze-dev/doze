@@ -138,9 +138,11 @@ impl<'a> Loader<'a, '_> {
                 name,
                 ..TaskDecl::default()
             }),
-            Kind::Container => cfg
-                .containers
-                .push(self.container_decl(&run.body, run, name)?),
+            Kind::Container => {
+                let named = cfg.defaults.wants_names() || run.shared.is_some();
+                let decl = self.container_decl(&run.body, run, name, named)?;
+                cfg.containers.push(decl);
+            }
             _ => {
                 let port = self.service_port(&run.body, run, &name)?;
                 cfg.services.push(ServiceDecl {
@@ -338,7 +340,7 @@ impl<'a> Loader<'a, '_> {
                 Some(shared) => crate::shared::instance(&r.name, shared),
                 None => self.container(cfg, r, &rest)?,
             };
-            inst.url = decl.url;
+            (inst.url, inst.ports) = (decl.url, decl.ports);
             inst.deps = boot_edges(&r.name, &refs, &after, &waits);
             (inst.enabled, inst.after, inst.refs, inst.index) =
                 (r.enabled, after, refs, cfg.instances.len());

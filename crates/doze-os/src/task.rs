@@ -16,9 +16,16 @@ use tokio::task::{JoinError, JoinHandle};
 type Work = Pin<Box<dyn Future<Output = ()> + Send>>;
 type Answer = Box<dyn Any + Send>;
 
+/// `work` as one type for each kind of answer: what a `JoinSet` is given, or a `tokio::spawn` that is waited for.
+pub fn boxed<T>(
+    work: impl Future<Output = T> + Send + 'static,
+) -> Pin<Box<dyn Future<Output = T> + Send>> {
+    Box::pin(work)
+}
+
 /// Runs `work` on a task of its own, as `tokio::spawn` does.
 pub fn spawn(work: impl Future<Output = ()> + Send + 'static) -> JoinHandle<()> {
-    let work: Work = Box::pin(work);
+    let work: Work = boxed(work);
     tokio::spawn(work)
 }
 
