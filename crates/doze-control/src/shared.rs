@@ -71,7 +71,7 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     out.checks.clone_from(&c.checks);
     out.container.clone_from(&c.container);
     out.waits_for.clone_from(&c.waits_for);
-    if !c.kept_asleep_by.is_empty() {
+    if !(c.kept_asleep_by.is_empty() && c.kept_asleep_while.is_empty()) {
         out.kept_asleep_by.clone_from(&c.kept_asleep_by);
         out.kept_asleep_while.clone_from(&c.kept_asleep_while);
     }

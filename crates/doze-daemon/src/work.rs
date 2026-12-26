@@ -79,7 +79,7 @@ impl KeptOff {
         all.get(name).map(|w| w.by.clone()).unwrap_or_default()
     }
 
-    /// What doze does before `name` wakes, when who kept it asleep is gone.
+    /// What doze does before `name` wakes, when who kept it asleep is gone, or was before this daemon started.
     pub(crate) fn left(&self, name: &str) -> Option<&'static str> {
         self.left.get(name).copied()
     }
@@ -125,10 +125,14 @@ impl Daemon {
     }
 
     pub(crate) fn kept_off(&self) -> KeptOff {
+        let mut left = self.inner.works.left(&self.inner.holds);
+        for name in crate::restores::put_back_now(self) {
+            left.insert(name, doze_backup::PUTTING_BACK);
+        }
         KeptOff {
             before: self.inner.works.kept_off(),
             works: self.inner.works.clone(),
-            left: self.inner.works.left(&self.inner.holds),
+            left,
         }
     }
 }
