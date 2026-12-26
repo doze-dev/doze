@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 /// The ports of this machine, for a stack whose blocks are given other ones than their own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PortsHere {
-    /// Those its running daemon gave ([`crate::Config::moved_ports`]).
+    /// Those its daemon gave ([`crate::Config::moved_ports`]), or the last one that ran.
     pub given: BTreeMap<String, u16>,
+    /// That daemon runs, and listens at them itself.
+    pub runs: bool,
     /// Whether [`Host::someone_has`] is asked for the others.
     pub look: bool,
 }

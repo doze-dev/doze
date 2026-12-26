@@ -13,6 +13,7 @@ mod support;
 use doze_config::host::PortsHere;
 use doze_config::model::Unnamed;
 use doze_config::{Config, Host, NoShares, Options, load, load_shape};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use support::{Fixtures, OracleHost};
@@ -348,7 +349,11 @@ container "api" {
 "#;
     let read = |given: &[(&str, u16)], look: bool, others: &[u16]| {
         let given = given.iter().map(|(k, p)| ((*k).to_owned(), *p)).collect();
-        let ports = PortsHere { given, look };
+        let ports = PortsHere {
+            given,
+            runs: true,
+            look,
+        };
         read_beside("others", src, NOT_SET_UP, true, (ports, others.to_vec())).unwrap()
     };
     let at = |c: &Config| ["site", "admin", "api"].map(|n| c.instance(n).unwrap().port);
@@ -376,8 +381,50 @@ container "api" {
     let again = read(&given, true, &[8080, 8081, 8082, 8084]);
     assert_eq!(at(&again), at(&c));
     assert_eq!(again.block_fingerprints(), c.block_fingerprints());
+    // Only what was looked for and found is said of others: 8083 is free again.
+    let said = read(&given, true, &[8080, 8081, 8082, 8084]);
+    let said = said.start_warnings.join("\n");
+    assert!(
+        said.contains("another program has 8080") && !said.contains("8083"),
+        "{said}"
+    );
     // It runs, and wrote nothing down.
     assert_eq!(at(&read(&[], false, &[8080, 8081])), [8080, 8081, 8082]);
+}
+
+/// A block that leaves the file takes its port with it, and the others stay where they are: with the daemon that runs, which
+/// has that port still, and with the next one.
+#[test]
+fn a_block_that_leaves_the_file_moves_no_other() {
+    let block = |n: &str| format!("container \"{n}\" {{\n  image = \"x\"\n  port  = 5000\n}}\n");
+    let read = |names: &[&str], given: &BTreeMap<String, u16>, runs, others: &[u16]| {
+        let ports = PortsHere {
+            given: given.clone(),
+            runs,
+            look: true,
+        };
+        let src: String = names.iter().map(|n| block(n)).collect();
+        read_beside("leaves", &src, NOT_SET_UP, true, (ports, others.to_vec())).unwrap()
+    };
+    let at = |c: &Config, n: &str| c.instance(n).unwrap().port;
+    let first = read(&["db", "a", "b", "c"], &BTreeMap::new(), false, &[]);
+    assert_eq!(["a", "b", "c"].map(|n| at(&first, n)), [5001, 5002, 5003]);
+    let given = &first.moved_ports;
+    let its = [5000, 5001, 5002, 5003];
+    for (runs, others) in [(true, &its[..]), (false, &[])] {
+        let c = read(&["db", "b", "c"], given, runs, others);
+        assert_eq!(["b", "c"].map(|n| at(&c, n)), [5002, 5003], "{runs}");
+        let said = c.start_warnings.join("\n");
+        assert!(!said.contains("other program"), "{said}");
+        // One that comes gets what was left, and nobody else's.
+        let c = read(&["db", "new", "b", "c"], given, runs, others);
+        assert_eq!(["new", "b", "c"].map(|n| at(&c, n)), [5001, 5002, 5003]);
+        let c = read(&["db", "new", "a", "b", "c"], given, runs, others);
+        assert_eq!(["new", "a"].map(|n| at(&c, n)), [5004, 5001], "{runs}");
+    }
+    // Another program took one meanwhile.
+    let c = read(&["db", "b", "c"], given, false, &[5002]);
+    assert_eq!(["b", "c"].map(|n| at(&c, n)), [5001, 5003]);
 }
 
 #[test]

@@ -42,7 +42,8 @@ names and has none here is still to start, so its blocks are moved apart (`doze-
 service's and a `host_port` stay, then the others in the order of the file, a container's `port` blocks after every main port; the second to want a port gets the next one that no block
 has or wants. A container's or a module's port below 1024 is moved too (80 is 8080): at a name doze's front door leads there, and on 127.0.0.1 a
 Mac or Linux keeps those from its users. A port that another program has is passed over, and said; while the stack runs its
-daemon's record (`run/ports.given`) says which each got, for they are not free then. `doze up` says each that moved. Its `url` and what other blocks read of it follow. `doze lint` says nothing: the
+daemon's record (`run/ports.given`) says which each got, for they are not free then. The record stays when the daemon ends, and the
+next one gives each block the same again unless another program has it by then, so taking a block out of doze.hcl moves no other. `doze up` says each that moved. Its `url` and what other blocks read of it follow. `doze lint` says nothing: the
 file has no mistake. With `names = false` it is an error, as it was.
 
 Another project's block, or another program, at the port that a block keeps is still a refusal: that block fails, the rest of the

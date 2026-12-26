@@ -96,6 +96,42 @@ fn a_port_that_another_program_has_is_passed_over() {
     assert_eq!((pid(), was.is_some()), (was, true));
 }
 
+/// A block leaves the file while the stack runs, and another comes: what `up` says of each port is where it is.
+#[test]
+fn an_edit_moves_no_block_and_up_says_where_each_is() {
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let port = free(5);
+    let file = |root: &Path, names: &[&str]| {
+        let dir = root.join("d");
+        let head = format!("stack = \"shop\"\ndata_dir = \"{}\"\n", dir.display());
+        let all = names.iter().map(|n| block(n, port));
+        std::iter::once(head).chain(all).collect::<String>()
+    };
+    let p = Project::new("edit", |root| file(root, &["db", "a", "b", "c"]));
+    let says = |all: &[(&str, u16)]| {
+        let (code, said) = p.doze(&["up"]);
+        assert_eq!(code, Some(0), "{said}");
+        for (name, at) in all {
+            let moved = format!("{name} is at port {at} here, not {port}");
+            assert!(said.contains(&moved), "{moved}: {said}");
+            let url = format!("postgres://127.0.0.1:{at}/{name}");
+            assert_eq!(p.doze(&["url", name]).1.trim(), url);
+            std::net::TcpStream::connect(("127.0.0.1", *at)).unwrap();
+        }
+        assert_eq!(said.matches(" here, not ").count(), all.len(), "{said}");
+        assert!(!said.contains("other program"), "{said}");
+    };
+    says(&[("a", port + 1), ("b", port + 2), ("c", port + 3)]);
+    std::fs::write(
+        p.root.join("shop/doze.hcl"),
+        file(&p.root, &["db", "b", "c", "new"]),
+    )
+    .unwrap();
+    says(&[("b", port + 2), ("c", port + 3), ("new", port + 1)]);
+}
+
 #[test]
 fn a_first_up_starts_everything_at_127_0_0_1_and_says_the_command() {
     let _turn = TURN

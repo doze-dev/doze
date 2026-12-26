@@ -7,8 +7,9 @@
 //! the front door's own, or one the system keeps from its users.
 //!
 //! A port that a block is given is one no other program has on this machine. While the stack runs its own daemon has them, so
-//! what it gave is on record, and whoever reads doze.hcl then finds the same ([`PortsHere`]). A port that the file names is
-//! never moved for another program's sake: its start says who has it.
+//! what it gave is on record, and whoever reads doze.hcl then finds the same ([`PortsHere`]). The next daemon gives the same
+//! again, but for a port that another program has by then: a block does not move because another left the file. A port that
+//! the file names is never moved for another program's sake: its start says who has it.
 //!
 //! Who keeps a port among the blocks does not depend on what runs: first the ports a person fixed (an app's, a service's, a
 //! `host_port`), then the main ports of the others, then a container's `port` blocks, each in the order the file declares
@@ -123,6 +124,8 @@ pub(crate) fn apart(
     }
     let numbers: BTreeSet<u16> = all.iter().map(|w| w.port).distinct();
     let here = host.ports_here(std::path::Path::new(&cfg.data_dir));
+    let its = |w: &Wanted| here.given.get(&w.key()).copied();
+    let kept: BTreeSet<u16> = all.iter().filter_map(its).distinct();
     let mut said = Vec::new();
     for turn in [Turn::Fixed, Turn::Main, Turn::Beside] {
         for w in all.iter().filter(|w| w.turn == turn) {
@@ -141,7 +144,11 @@ pub(crate) fn apart(
                     continue;
                 }
             };
-            let free = |p: &u16| !numbers.contains(p) && !taken.contains_key(p);
+            // What another block here was given is that one's still, whoever chooses first.
+            let free = |p: &u16| {
+                let anothers = kept.contains(p) && its(w) != Some(*p);
+                !numbers.contains(p) && !taken.contains_key(p) && !anothers
+            };
             if let Some((next, others)) = next_for(w, &here, host, free) {
                 let others = others_said(&others);
                 said.push(format!(
@@ -164,12 +171,16 @@ fn next_for(
     free: impl Fn(&u16) -> bool,
 ) -> Option<(u16, Vec<u16>)> {
     let all = || (above(w.port)..=u16::MAX).filter(&free);
-    let given = here.given.get(&w.key()).copied().filter(&free);
-    let nobodys = |p: &u16| !here.look || !host.someone_has(*p, w.protocol);
+    // The daemon that runs has those it gave, one of a block that left the file too, and lets go of them first.
+    let own = |p: &u16| here.runs && here.given.values().any(|g| g == p);
+    let others = |p: &u16| here.look && !own(p) && host.someone_has(*p, w.protocol);
+    let given = here.given.get(&w.key()).copied();
     let next = given
-        .or_else(|| all().find(nobodys))
+        .filter(|p| free(p) && !others(p))
+        .or_else(|| all().find(|p| !others(p)))
         .or_else(|| all().next())?;
-    Some((next, all().take_while(|p| *p < next).collect()))
+    let before = all().take_while(|p| *p < next);
+    Some((next, before.filter(others).collect()))
 }
 
 fn others_said(ports: &[u16]) -> String {

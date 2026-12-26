@@ -2,47 +2,118 @@
 
 use super::*;
 
-#[test]
-fn what_a_living_daemon_gave_stands_and_a_dead_ones_does_not() {
-    let dir = std::env::temp_dir().join(format!("dzd-ports-{}", std::process::id()));
+const KEY: &str = "80 port \"web\" of site";
+
+fn folder(tag: &str) -> (PathBuf, RunDir) {
+    let dir = std::env::temp_dir().join(format!("dzd-ports-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let run = RunDir::of(&dir);
     std::fs::create_dir_all(run.path()).unwrap();
-    let nothing = PortsHere {
+    (dir, run)
+}
+
+fn looks(given: &[(&str, u16)], runs: bool) -> PortsHere {
+    PortsHere {
+        given: given.iter().map(|(k, p)| ((*k).to_owned(), *p)).collect(),
+        runs,
         look: true,
-        ..PortsHere::default()
-    };
-    assert_eq!(here(&dir), nothing, "nothing runs");
+    }
+}
 
-    let key = "80 port \"web\" of site";
+fn one() -> doze_config::Config {
     let mut cfg = doze_config::Config::default();
-    cfg.moved_ports.insert(key.into(), 8081);
-    record(&run, &cfg).unwrap();
-    assert_eq!(here(&dir).given.get(key), Some(&8081));
-    assert!(here(&dir).look);
-    let text = std::fs::read_to_string(file(&run)).unwrap();
-    let (_, ports) = text.split_once('\n').unwrap();
-    std::fs::write(file(&run), format!("{} -\n{ports}", u32::MAX)).unwrap();
-    assert_eq!(here(&dir), nothing, "a dead one's");
+    cfg.moved_ports.insert(KEY.into(), 8081);
+    cfg
+}
 
-    // One that keeps no such record has them at the first by number.
-    gone(&run);
-    ctl::write_pid(&run).unwrap();
-    assert_eq!(here(&dir), PortsHere::default());
-    // One that gave none keeps none.
-    record(&run, &cfg).unwrap();
+/// This process as the stack's daemon, for as long as it is there.
+fn daemon(run: &RunDir) -> std::fs::File {
+    let held = crate::entry::daemon_lock(run).unwrap();
+    let pid = std::process::id();
+    let mark = doze_os::identity::mark(pid).unwrap_or_default();
+    crate::entry::write_holder(&held, &format!("{pid} {mark}")).unwrap();
+    held
+}
+
+#[test]
+fn what_a_daemon_gave_is_its_own_while_it_runs_and_liked_after() {
+    let (dir, run) = folder("given");
+    assert_eq!(here(&dir), looks(&[], false), "nothing ran");
+    record(&run, &one()).unwrap();
+    assert_eq!(here(&dir), looks(&[(KEY, 8081)], false), "it is gone");
+    let held = daemon(&run);
+    assert_eq!(here(&dir), looks(&[(KEY, 8081)], true));
     record(&run, &doze_config::Config::default()).unwrap();
-    assert!(!file(&run).exists());
+    assert_eq!(here(&dir), looks(&[], true), "it gave none");
+    // One that keeps no such record has them at the first by number.
+    std::fs::remove_file(file(&run)).unwrap();
+    assert_eq!(here(&dir), PortsHere::default());
+    drop(held);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// After a power cut the pid file stays, and its number is another program's: here this one's.
+#[test]
+fn a_pid_file_that_was_left_is_no_daemon() {
+    let (dir, run) = folder("left");
+    ctl::write_pid(&run).unwrap();
+    assert_eq!(here(&dir), looks(&[], false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What is there of it may be any part. With a daemon it is not known what that gave; without one it is of no use.
+#[test]
+fn a_record_that_is_not_whole_is_none() {
+    let (dir, run) = folder("part");
+    record(&run, &one()).unwrap();
+    let whole = std::fs::read(file(&run)).unwrap();
+    let cut = [0, 5, whole.len() - 5, whole.len() - 1];
+    for n in cut {
+        std::fs::write(file(&run), whole.get(..n).unwrap()).unwrap();
+        assert_eq!(here(&dir), looks(&[], false), "{n}");
+        let held = daemon(&run);
+        assert_eq!(here(&dir), PortsHere::default(), "{n}");
+        drop(held);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A program that has a port at `at`. On a Mac it does not listen there, which its firewall may ask the person about; the
+/// port is as much in use.
+fn holds(at: SocketAddr) -> std::io::Result<(Box<dyn std::any::Any>, u16)> {
+    if cfg!(target_os = "macos") {
+        let s = match at.is_ipv4() {
+            true => tokio::net::TcpSocket::new_v4()?,
+            false => tokio::net::TcpSocket::new_v6()?,
+        };
+        s.set_reuseaddr(true)?;
+        s.bind(at)?;
+        let port = s.local_addr()?.port();
+        return Ok((Box::new(s), port));
+    }
+    let held = TcpListener::bind(at)?;
+    let port = held.local_addr()?.port();
+    Ok((Box::new(held), port))
 }
 
 #[test]
 fn a_port_that_is_listened_at_is_someones() {
-    let held = TcpListener::bind((doze_bind::LOOPBACK, 0)).unwrap();
-    let port = held.local_addr().unwrap().port();
-    assert!(someone_has(port, Transport::Tcp));
-    assert!(someone_has(port, Transport::Both));
-    let held = UdpSocket::bind((doze_bind::LOOPBACK, 0)).unwrap();
+    let one = (doze_bind::LOOPBACK, 0).into();
+    let all: SocketAddr = (Ipv4Addr::UNSPECIFIED, 0).into();
+    let six: SocketAddr = (Ipv6Addr::UNSPECIFIED, 0).into();
+    let mut free = 0;
+    for at in [one, all, six] {
+        // A machine may have no IPv6.
+        let Ok((held, port)) = holds(at) else {
+            continue;
+        };
+        assert!(someone_has(port, Transport::Tcp), "{at}");
+        assert!(someone_has(port, Transport::Both), "{at}");
+        drop(held);
+        free += u8::from(!someone_has(port, Transport::Tcp));
+    }
+    assert!(free > 0, "none is free again");
+    let held = UdpSocket::bind(one).unwrap();
     let port = held.local_addr().unwrap().port();
     assert!(someone_has(port, Transport::Udp));
 }

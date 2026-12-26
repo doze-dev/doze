@@ -405,7 +405,6 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     daemon.last_words().await;
     front.close();
     zone.close().await;
-    crate::moved_ports::gone(&run);
     let _ = std::fs::remove_file(run.pid_file());
     Ok(())
 }
