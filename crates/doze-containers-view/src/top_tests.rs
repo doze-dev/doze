@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
+use crate::Here;
 use crate::container::tests::container;
 use doze_containers_proto::control::Sleep;
 use doze_runspec::{HostPort, PortMapping, Protocol};
@@ -104,7 +105,7 @@ fn table<'a>(
         sort,
         inv: &DZC,
         now_ms: NOW,
-        fronted: true,
+        here: Here::Fronted,
     })
 }
 
@@ -335,7 +336,7 @@ fn the_header_and_the_counts_follow_the_engine() {
 fn the_legend_shows_only_what_is_possible() {
     let all = world();
     let said = |e: Option<&EngineView>, c: Option<&Container>| -> Vec<String> {
-        legend(e, c, e.is_some(), 0, true)
+        legend(e, c, e.is_some(), 0, Here::Fronted)
             .iter()
             .map(|k| format!("{} {}", k.key, k.does))
             .collect()

@@ -31,6 +31,7 @@ fn main() {
         "orphan" => orphan(),
         "foreground" => foreground(args.get(1..).unwrap_or_default()),
         "privilege" => doze_os::privilege::is_privileged().map(|p| println!("privileged={p}")),
+        "as-person" => doze_os::privilege::as_person().map(|()| person()),
         "relaunch-privilege" => relaunch_then(|| {
             doze_os::privilege::is_privileged().map(|p| println!("privileged={p}"))
         }),
@@ -49,6 +50,26 @@ fn main() {
 fn fail(msg: &str) -> ! {
     eprintln!("doze-os-helper: {msg}");
     std::process::exit(2);
+}
+
+/// Who this process is, after `as_person`: its ids, its groups, and what it was told of its home and of sudo.
+fn person() {
+    #[cfg(unix)]
+    {
+        let mut groups: Vec<u32> = rustix::process::getgroups()
+            .unwrap_or_default()
+            .iter()
+            .map(|g| g.as_raw())
+            .collect();
+        groups.sort_unstable();
+        groups.dedup();
+        println!("groups={groups:?}");
+    }
+    println!("ids={:?}", doze_os::privilege::ids());
+    println!("args={:?}", std::env::args().skip(1).collect::<Vec<_>>());
+    for name in ["HOME", "USER", "SUDO_UID", "SUDO_USER"] {
+        println!("{name}={}", std::env::var(name).unwrap_or_default());
+    }
 }
 
 fn relaunch_then(f: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {

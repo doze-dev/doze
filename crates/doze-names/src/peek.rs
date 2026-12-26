@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::front::INGRESS_KEY;
+use crate::front::{INGRESS_KEY, INGRESS_NETD_KEY};
 use crate::registry::{Entry, FORMAT_KEY, FORMAT_VERSION, Registry, now_secs, zone_owner};
 use crate::{in_zone, normalize};
 
@@ -78,12 +78,42 @@ impl Peek {
         self.entries.get(INGRESS_KEY)
     }
 
-    /// The port the front door is held on (`80`, or where `DOZE_ZONE_INGRESS` moved it); `None` when no doze
-    /// process holds it.
+    /// Whether the network daemon fronts the names itself (macOS): a name with an address of its own is then
+    /// port-less though no program holds the front door.
+    #[must_use]
+    pub fn netd_fronts(&self) -> bool {
+        self.entries.contains_key(INGRESS_NETD_KEY)
+    }
+
+    /// The port a name is reached at through the front door (`80`, or where `DOZE_ZONE_INGRESS` moved it): a doze
+    /// program's, else the network daemon's, which answers each name's own port 80; `None` when neither is there.
     #[must_use]
     pub fn front_door_port(&self) -> Option<&str> {
-        let h = self.ingress_holder()?;
-        Some(h.target.rsplit_once(':').map_or("80", |(_, p)| p))
+        match self.ingress_holder() {
+            Some(h) => Some(h.target.rsplit_once(':').map_or("80", |(_, p)| p)),
+            None => self.netd_fronts().then_some("80"),
+        }
+    }
+
+    /// Whether the front door reaches `e`: a program's is at every address of this machine, the network daemon's only
+    /// at the addresses it translates (a name claimed before the daemon ran is at 127.0.0.1).
+    fn fronts(&self, e: &Entry) -> bool {
+        self.ingress_holder().is_some()
+            || e.addr()
+                .is_some_and(|ip| crate::Net::native().in_pool(ip) && self.netd_fronts())
+    }
+
+    /// Whether `host` is held at an address that is not its own (127.0.0.1, given before this machine had addresses to
+    /// give) while no program's front door is there to answer it: it is reached at a port of this machine and nowhere
+    /// else. Only where names have addresses of their own (`net`, the caller's).
+    #[must_use]
+    pub fn at_localhost(&self, net: crate::Net, host: &str) -> bool {
+        net.virtual_
+            && self.ingress_holder().is_none()
+            && self
+                .lookup(host)
+                .and_then(Entry::addr)
+                .is_some_and(|ip| !net.in_pool(ip))
     }
 
     /// The URL to open `host` at: port-less while a doze process holds the front door on 80 (asked of the registry,
@@ -91,12 +121,13 @@ impl Peek {
     /// when it was moved, else the backend's port; `None` for a name with no route.
     #[must_use]
     pub fn url_for(&self, host: &str) -> Option<String> {
-        let target = self
-            .lookup(host)
-            .map(|e| e.target.as_str())
-            .filter(|t| !t.is_empty())?;
-        let (_, backend) = target.rsplit_once(':')?;
-        Some(self.url_at(host, backend))
+        let e = self.lookup(host).filter(|e| !e.target.is_empty())?;
+        let (_, backend) = e.target.rsplit_once(':')?;
+        if self.fronts(e) {
+            Some(self.url_at(host, backend))
+        } else {
+            Some(format!("http://{}:{backend}", normalize(host)))
+        }
     }
 
     /// The URL `host` will open at once it is routed to `backend` (a port): [`Peek::url_for`]'s rule for a name a

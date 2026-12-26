@@ -7,8 +7,8 @@
 //! Anyone reaching for mDNS to avoid the setup step will find names that resolve everywhere except where it matters.
 
 use super::run::shell_quote;
-use super::who::job_outdated;
-use super::{Options, Plan, Setup, Shell, Status, Step};
+use super::standing::{BY_KEY, Build, Installed, PROGRAM_KEY, build_of, by_anyone, version_in};
+use super::{By, NetdState, Options, Plan, Setup, Shell, Status, Step};
 use crate::netd::VERSION_DARWIN;
 use crate::pool::Net;
 use crate::{Error, SUFFIX};
@@ -16,9 +16,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const LABEL: &str = "dev.doze.netd";
+const NETD_VERSION_KEY: &str = "DOZE_NETD_VERSION";
+const FIXD_VERSION_KEY: &str = "DOZE_FIXD_VERSION";
 
 fn stamp() -> String {
-    format!("<key>DOZE_NETD_VERSION</key><string>{VERSION_DARWIN}</string>")
+    format!("<key>{NETD_VERSION_KEY}</key><string>{VERSION_DARWIN}</string>")
 }
 
 fn xml_escape(s: &str) -> String {
@@ -51,8 +53,10 @@ pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
   <key>StandardErrorPath</key><string>{log}</string>
+  <key>SoftResourceLimits</key>
+  <dict><key>NumberOfFiles</key><integer>{FILES}</integer></dict>
   <key>EnvironmentVariables</key>
-  <dict>{stamp}</dict>
+  <dict><key>{BY_KEY}</key><string>{by}</string><key>{PROGRAM_KEY}</key><string>{program}</string>{stamp}</dict>
   <key>ProgramArguments</key>
   <array>
 {args}  </array>
@@ -60,13 +64,19 @@ pub(crate) fn launchd_plist(s: &Setup, uid: u32, gid: u32) -> String {
 </plist>
 "#,
         log = xml_escape(&s.paths.helper_log.display().to_string()),
+        by = s.by.word(),
+        program = xml_escape(&s.daemon.program.display().to_string()),
         stamp = stamp(),
     )
 }
 
+/// How many files the daemon may have open: its front door takes two for each connection, and launchd gives a daemon
+/// 256 unless its job says more. The door keeps to a part of it (`room.rs`).
+const FILES: u32 = 4096;
+
 fn fixd_stamp() -> String {
     format!(
-        "<key>DOZE_FIXD_VERSION</key><string>{}</string>",
+        "<key>{FIXD_VERSION_KEY}</key><string>{}</string>",
         crate::fixd::VERSION
     )
 }
@@ -123,9 +133,23 @@ pub(crate) fn fixd_plist(s: &Setup, uid: u32) -> String {
     )
 }
 
-/// Whether the job at `path` starts a daemon older than this build's.
-pub(crate) fn netd_outdated(path: &Path) -> bool {
-    job_outdated(path, &stamp())
+/// This build's versions of the daemon and the repair helper.
+pub(crate) fn versions() -> (u32, u32) {
+    (
+        VERSION_DARWIN.parse().unwrap_or(0),
+        crate::fixd::VERSION.parse().unwrap_or(0),
+    )
+}
+
+/// What is installed; `None` with no daemon job.
+pub(crate) fn installed(s: &Setup) -> Option<Installed> {
+    let job = std::fs::read_to_string(&s.paths.launchd_job).ok()?;
+    let fixd = std::fs::read_to_string(&s.paths.fixd_job).ok();
+    Some(Installed {
+        netd: version_in(&job, NETD_VERSION_KEY),
+        fixd: fixd.map(|f| version_in(&f, FIXD_VERSION_KEY)),
+        build: build_of(&s.paths.helper),
+    })
 }
 
 fn resolver_file(s: &Setup) -> PathBuf {
@@ -133,7 +157,7 @@ fn resolver_file(s: &Setup) -> PathBuf {
 }
 
 fn resolver_installed(s: &Setup) -> bool {
-    std::fs::read_to_string(resolver_file(s)).is_ok_and(|t| crate::trust_store::mac_points_here(&t))
+    crate::here::routed(&s.paths.resolver_dir)
 }
 
 /// Whether a live daemon translates from this zone's registry (the one that wrote its pid beside it), and its interface
@@ -151,10 +175,17 @@ pub(crate) fn check(s: &Setup) -> Status {
         if s.paths.launchd_job.exists() {
             detail.push_str(&format!(" (see {})", s.paths.helper_log.display()));
         }
-    } else if let super::NetdState::Old(why) = s.netd_state() {
-        // What runs is a copy made at setup, so it stays as it was until setup is run again.
-        up = false;
-        detail = why.into();
+    } else {
+        match s.netd_state() {
+            // What runs is a copy made at setup, so it stays as it was until setup is run again.
+            NetdState::Old(why) => {
+                up = false;
+                detail = why.into();
+            }
+            NetdState::Newer => detail.push_str(NEWER),
+            NetdState::Left => detail.push_str(LEFT),
+            NetdState::Current | NetdState::Absent => {}
+        }
     }
     let file = resolver_file(s);
     let routed = resolver_installed(s);
@@ -172,15 +203,19 @@ pub(crate) fn check(s: &Setup) -> Status {
     }
 }
 
-/// Why the running daemon is not this doze's, when it is not: an older job (its version stamp), or the same job on
-/// another build of the program (the helper copy's build id, `crate::helper_build`). The job stamp is said first.
-pub(crate) fn older(stamp_old: bool, build_old: bool) -> Option<&'static str> {
-    if stamp_old {
-        Some(super::OLDER_NETD)
-    } else if build_old {
-        Some(super::OLDER_BUILD)
-    } else {
-        None
+/// Added to the network line when a newer doze installed the daemon.
+const NEWER: &str = " (installed by a newer doze, and left as it is)";
+/// The same for an older one's that is left to it.
+const LEFT: &str =
+    " (installed by the older doze that is here, and left to it: updating doze updates it)";
+
+/// Whether setup leaves the installed program and its jobs alone: they are a newer doze's, or, for `dzc`, another
+/// program's of this version. What is missing around them (the daemon stopped, the route gone) is still put back.
+fn kept(s: &Setup) -> bool {
+    match s.netd_state() {
+        NetdState::Newer | NetdState::Left => true,
+        NetdState::Current => s.by == By::Containers && build_of(&s.paths.helper) == Build::Other,
+        NetdState::Absent | NetdState::Old(_) => false,
     }
 }
 
@@ -193,11 +228,28 @@ pub(crate) fn install_needed(checks_ok: bool, jobs_same: bool, helper_same: bool
 }
 
 pub(crate) fn install_plan(s: &Setup) -> Result<Option<Plan>, Error> {
+    // Another home's names: a newer doze's daemon is not taken from it, and dzc takes nobody's.
+    if (s.by == By::Containers || s.netd_state() == NetdState::Newer)
+        && let Some(other) = s.serves_another()
+    {
+        return Err(Error::Setup(format!(
+            "the names on this Mac are set up for another doze home ({}), and one home is served at a time",
+            other.display()
+        )));
+    }
+    if kept(s) {
+        return match check(s).ok() && !s.fixd_missing() {
+            true => Ok(None),
+            false => keeping_plan(s).map(Some),
+        };
+    }
     let (uid, gid) = s.person()?;
     let plist = launchd_plist(s, uid, gid);
     let fixd = fixd_plist(s, uid);
     let same = |path: &Path, want: &str| std::fs::read_to_string(path).is_ok_and(|cur| cur == want);
-    let jobs_same = same(&s.paths.launchd_job, &plist) && same(&s.paths.fixd_job, &fixd);
+    let netd_same = std::fs::read_to_string(&s.paths.launchd_job)
+        .is_ok_and(|cur| by_anyone(&cur) == by_anyone(&plist));
+    let jobs_same = netd_same && same(&s.paths.fixd_job, &fixd);
     let helper_same = !crate::helper_build::differs(&s.paths.helper);
     if !install_needed(check(s).ok(), jobs_same, helper_same) {
         return Ok(None);
@@ -205,48 +257,43 @@ pub(crate) fn install_plan(s: &Setup) -> Result<Option<Plan>, Error> {
     Ok(Some(plan_for(s, &plist, &fixd)))
 }
 
+/// Waits, ten seconds at most, until launchd has let a job go: `bootout` returns while the job is still being taken
+/// down, and a `bootstrap` of the same label in that moment fails and leaves nothing loaded.
+const GONE: &str = r#"gone() { n=0; while launchctl print "system/$1" >/dev/null 2>&1 && [ $n -lt 100 ]; do n=$((n+1)); sleep 0.1; done; }"#;
+
 /// The install script. The daemon is a copy of the program, so it does not vanish when the program is upgraded or
-/// moved; bootout before bootstrap, so re-running setup restarts a daemon that is already there on the new copy. The
+/// moved; bootout before bootstrap, so re-running setup restarts a daemon that is already there on the new copy. The copy
+/// is made beside the one that is there and renamed over it: macOS kills a program whose file is written over. The
 /// repair helper's job goes in beside it, on the same copy (launchd starts it only when asked).
 pub(crate) fn plan_for(s: &Setup, plist: &str, fixd: &str) -> Plan {
     let p = &s.paths;
     let (job, old, helper) = (q(&p.launchd_job), q(&p.old_launchd_job), q(&p.helper));
     let fixd_job = q(&p.fixd_job);
     let helper_dir = q(p.helper.parent().unwrap_or(Path::new("/")));
-    let resolver_dir = q(&p.resolver_dir);
-    let port = crate::trust_store::mac_resolver_port();
     let script = format!(
         "set -e
+{GONE}
 launchctl bootout system {job} 2>/dev/null || true
 launchctl bootout system {fixd_job} 2>/dev/null || true
 launchctl bootout system {old} 2>/dev/null || true
+gone {LABEL}
+gone {fixd_label}
 rm -f {old}
 mkdir -p {helper_dir}
-cp -f {program} {helper}
-chown root:wheel {helper}
-chmod 755 {helper}
+rm -f {copy}
+cp {program} {copy}
+chown root:wheel {copy}
+chmod 755 {copy}
+mv -f {copy} {helper}
 cat > {job} <<'PLIST'
 {plist}PLIST
 launchctl bootstrap system {job}
-cat > {fixd_job} <<'PLIST'
-{fixd}PLIST
-rm -f {socket}
-launchctl bootstrap system {fixd_job}
-mkdir -p {resolver_dir}
-{write}
-{reload}
-",
+{fixd}{route}",
         program = shell_quote(&s.daemon.program.display().to_string()),
-        socket = shell_quote(crate::fixd::SOCKET),
-        write = super::trust_scripts::mac_write_route(
-            &resolver_file(s).display().to_string(),
-            &crate::trust_store::mac_route_tmp(&p.resolver_dir, SUFFIX)
-                .display()
-                .to_string(),
-            &port
-        )
-        .join("\n"),
-        reload = super::trust_scripts::mac_reload().join("\n"),
+        copy = shell_quote(&format!("{}.new", p.helper.display())),
+        fixd_label = crate::fixd::LABEL,
+        fixd = fixd_lines(s, fixd),
+        route = route_lines(s),
     );
     Plan {
         what: format!(
@@ -257,6 +304,61 @@ mkdir -p {resolver_dir}
         as_user: String::new(),
         as_user_before: String::new(),
     }
+}
+
+/// The zone's route written and taken up.
+fn route_lines(s: &Setup) -> String {
+    format!(
+        "mkdir -p {}\n{}\n{}\n",
+        q(&s.paths.resolver_dir),
+        super::trust_scripts::mac_write_route(
+            &resolver_file(s).display().to_string(),
+            &crate::trust_store::mac_route_tmp(&s.paths.resolver_dir, SUFFIX)
+                .display()
+                .to_string(),
+            &crate::trust_store::mac_resolver_port()
+        )
+        .join("\n"),
+        super::trust_scripts::mac_reload().join("\n"),
+    )
+}
+
+/// Puts back what is missing around a daemon that is kept ([`kept`]): its own job started again, on its own program,
+/// the repair helper's job beside it when that is gone, and the route written.
+fn keeping_plan(s: &Setup) -> Result<Plan, Error> {
+    let job = q(&s.paths.launchd_job);
+    let fixd = match s.fixd_missing() {
+        true => fixd_lines(s, &fixd_plist(s, s.person()?.0)),
+        false => String::new(),
+    };
+    Ok(Plan::root(
+        format!(
+            "start the doze network daemon that is installed again, and route .{SUFFIX} to the resolver"
+        ),
+        Shell::Sh,
+        format!(
+            "set -e
+{GONE}
+launchctl bootout system {job} 2>/dev/null || true
+gone {LABEL}
+launchctl bootstrap system {job}
+{fixd}{}",
+            route_lines(s)
+        ),
+    ))
+}
+
+/// The repair helper's job written and loaded.
+fn fixd_lines(s: &Setup, plist: &str) -> String {
+    format!(
+        "cat > {job} <<'PLIST'
+{plist}PLIST
+rm -f {socket}
+launchctl bootstrap system {job}
+",
+        job = q(&s.paths.fixd_job),
+        socket = shell_quote(crate::fixd::SOCKET),
+    )
 }
 
 fn q(p: &Path) -> String {

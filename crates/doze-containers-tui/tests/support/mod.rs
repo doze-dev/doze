@@ -16,6 +16,7 @@ use doze_containers_client::control::{
     ContainerStatsView, ContainerView, DiskView, EngineView, Event, EventKind, StatsView,
 };
 use doze_containers_tui::{Cmd, Key, Model, Msg, update, view};
+use doze_containers_view::Here;
 use doze_containers_view::fold::Snapshot;
 use doze_containers_view::{Invocation, Os};
 use ratatui_core::backend::TestBackend;
@@ -182,7 +183,7 @@ impl Run {
         // architecture is marked, and which one that is must not depend on the host.
         model.arch = "arm64".into();
         // The Doze app holds the front door, as on most machines: a web container is its name alone.
-        model.fronted = true;
+        model.here = Here::Fronted;
         Run {
             model,
             asked: Vec::new(),

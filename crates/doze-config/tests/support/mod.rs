@@ -2,7 +2,7 @@
 
 #![allow(dead_code, unreachable_pub)]
 
-use doze_config::model::{Command, Config, Instance, ModuleBody, Probe, Sleep, Spec};
+use doze_config::model::{Command, Config, Instance, ModuleBody, Probe, Sleep, Spec, Unnamed};
 use doze_config::modules::{ModuleInfo, Modules};
 use doze_config::{Host, Kind};
 use doze_hcl::Value;
@@ -10,6 +10,16 @@ use doze_hcl::types::Type;
 use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// What a machine that was set up for names, or not, answers with that `DOZE_ZONE`: doze-names' rule.
+pub fn unnamed(zone: Option<&str>, set_up: bool) -> Option<Unnamed> {
+    use doze_names::here::{Lead, Switch};
+    match Lead::decided(Switch::of(zone), || set_up) {
+        Lead::Here => None,
+        Lead::SwitchedOff => Some(Unnamed::SwitchedOff),
+        Lead::NotSetUp => Some(Unnamed::NotSetUp),
+    }
+}
 
 /// The oracle's machine: only `PATH` and `HOME` are set.
 pub struct OracleHost {
@@ -41,8 +51,8 @@ impl Host for OracleHost {
     fn route_domain(&self, host: &str) -> String {
         doze_names::domains::route_domain(host)
     }
-    fn leads_names(&self, _home: &Path) -> bool {
-        true
+    fn unnamed(&self, _home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        unnamed(zone, true)
     }
     /// Go had them off until a doze.hcl asked (difference 21 in `differences.rs`).
     fn names_by_default(&self) -> bool {

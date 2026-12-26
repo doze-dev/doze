@@ -135,7 +135,7 @@ fn still_missing(checks: &[Check], req: &TrustRequest, trusted_as_you: bool) -> 
     checks.iter().find(|c| c.state == State::Fail).map(|c| {
         let why = match req.ca.as_ref() {
             Some(ca) if trusted_as_you && c.name == "certificate authority" => {
-                doze_doctor::repair::trust_not_taken(ca)
+                doze_doctor::repair::trust_not_taken(ca, doze_doctor::FIX_HTTPS)
             }
             _ => format!("{} is still not in place", c.name),
         };

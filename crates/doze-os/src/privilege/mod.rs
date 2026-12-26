@@ -25,6 +25,19 @@ mod windows;
 /// Set in the environment of a re-launched copy, so it can never re-launch again.
 pub const RELAUNCHED_ENV: &str = "DOZE_UNPRIVILEGED";
 
+/// `script` as it is given to root's shell: it names its programs (`launchctl`, `cp`, `security`) and finds them in the
+/// system's own folders first, whatever `PATH` the person has; on macOS nowhere else (sudo and the administrator
+/// prompt may pass the person's on). Elsewhere the folders vary with the system, so the rest of the `PATH` stays.
+#[must_use]
+pub fn as_root(script: &str) -> String {
+    let rest = if cfg!(target_os = "macos") {
+        ""
+    } else {
+        ":$PATH"
+    };
+    format!("PATH=/usr/bin:/bin:/usr/sbin:/sbin{rest}; export PATH\n{script}")
+}
+
 /// Whether this process holds the rights engines refuse to run with: an enabled Administrators (or Power Users)
 /// group on Windows, euid 0 on Unix.
 pub fn is_privileged() -> io::Result<bool> {
@@ -118,6 +131,24 @@ pub fn may_open(file: &std::path::Path) -> bool {
     #[cfg(windows)]
     {
         file.exists()
+    }
+}
+
+/// For a program a person ran under sudo that works on their own files too (a set-up): this process becomes that person,
+/// with all their groups, and starts again from the top (the same program, arguments and terminal, `HOME` theirs). It
+/// returns only when there is nothing to change (not root, or root that no sudo made) or when it could not be done.
+///
+/// So root never writes under a person's home, where a link they made would lead it anywhere, and nothing there is left
+/// root's. What needs root asks for it as it does for a run without sudo, which sudo's own timestamp then answers.
+/// Call it before any thread starts. Nothing on Windows, where an elevated program is still the person's.
+pub fn as_person() -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        unix::as_person()
+    }
+    #[cfg(windows)]
+    {
+        Ok(())
     }
 }
 

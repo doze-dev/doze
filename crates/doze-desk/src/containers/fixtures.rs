@@ -248,6 +248,7 @@ pub fn evening() -> EngineState {
             containers,
             ..EngineModel::default()
         },
+        here: doze_names::Here::Fronted,
         ..EngineState::default()
     }
 }
@@ -298,6 +299,7 @@ pub fn day_one() -> EngineState {
         known: engine(
             json!({"vm": VmPhase::Asleep, "running": 0, "version": "0.1.2", "daemon_bytes": 8_283_750}),
         ),
+        here: doze_names::Here::Fronted,
         ..EngineState::default()
     }
 }
@@ -311,6 +313,7 @@ pub fn awake_empty() -> EngineState {
             "vm": VmPhase::Awake, "running": 0, "version": "0.1.2", "footprint_bytes": 214 * MB,
             "since_ms": NOW - 3 * MIN, "sleeps_at_ms": NOW + 27 * MIN, "daemon_bytes": 8_283_750,
         })),
+        here: doze_names::Here::Fronted,
         ..EngineState::default()
     }
 }
@@ -321,6 +324,7 @@ pub fn awake_empty() -> EngineState {
 pub fn absent(reach: Reach) -> EngineState {
     EngineState {
         reach,
+        here: doze_names::Here::Fronted,
         ..EngineState::default()
     }
 }

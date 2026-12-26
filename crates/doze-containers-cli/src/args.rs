@@ -94,7 +94,8 @@ pub enum ContainersCmd {
     Sleep(SleepArgs),
     /// Wake the VM now, so the next container starts at once (the same as engine start)
     Wake,
-    /// Check the engine and this machine for it, then run the real tests: a pull, a name lookup, a published port
+    /// Check the engine and this machine for it, turn .doze names on or mend them, then run the real tests: a pull, a
+    /// name lookup, a published port
     Doctor(ContainersDoctor),
     /// What the engine holds on disk, and what a clean would give back
     Disk,
@@ -108,13 +109,14 @@ pub enum ContainersCmd {
     Default(DefaultSocket),
     /// Add (or --remove) a Docker context named doze for this engine; the current context is never changed
     Context(DockerContext),
-    /// Install the engine: on a Mac a launchd job that starts it on first use (no password); on Linux its
-    /// package, or under /usr/local (one password)
+    /// Install the engine: on a Mac a launchd job that starts it on first use (no password), and .doze names if you
+    /// say yes (one password); on Linux its package, or under /usr/local (one password)
     Install(InstallEngine),
-    /// Remove the engine, keeping its images and volumes unless --delete-data
+    /// Remove the engine, keeping its images and volumes unless --delete-data; on a Mac its .doze names go too, when
+    /// nothing else uses them
     Uninstall(UninstallEngine),
-    /// Open a container by its .doze name in the browser (--url prints the address); the port only when nothing
-    /// holds doze's front door
+    /// Open a container by its .doze name in the browser (--url prints the address); its port when names
+    /// do not reach it here
     Open(OpenContainer),
     /// The live view: every container as it changes, full screen, with keys for what can be done (looking
     /// never wakes the engine)

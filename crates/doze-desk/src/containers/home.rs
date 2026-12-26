@@ -165,7 +165,7 @@ pub fn fill(lib: &mut Library, e: &EngineState, now_ms: u64) {
         now_ms,
         home::At {
             home: home_dir.as_deref(),
-            fronted: e.fronted,
+            here: e.here,
         },
     );
     lib.containers = rows

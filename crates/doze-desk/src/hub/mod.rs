@@ -60,6 +60,8 @@ pub struct Options {
     pub spots: Option<Spots>,
     /// The shared containers while no daemon runs them ([`Keeper`]): none for a test's or a fixture's hub.
     pub keeper: Option<Arc<dyn Keeper>>,
+    /// How far a `.doze` name gets on this machine, for a doze home: a test answers for its own.
+    pub names_here: fn(&std::path::Path) -> doze_names::Here,
 }
 
 impl fmt::Debug for Options {
@@ -87,6 +89,7 @@ impl Options {
             engine: EngineSource::Off,
             spots: None,
             keeper: None,
+            names_here: doze_names::Here::at,
         }
     }
 }

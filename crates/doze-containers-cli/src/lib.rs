@@ -34,6 +34,7 @@ mod table;
 pub mod terminal;
 
 pub use client::{ClientInside, ClientRan, client_inside};
+use doze_containers_view::Here;
 pub use doze_containers_view::{Invocation, Problem, problem::Code};
 pub use standalone::{command, main};
 use std::io::{self, Write};
@@ -62,6 +63,11 @@ pub trait Host {
     /// A system file's path (`/var/run/docker.sock`, a systemd unit): the real one, or under a test's root.
     fn system_file(&self, path: &str) -> PathBuf {
         PathBuf::from(path)
+    }
+    /// How far a `.doze` name gets on this machine, for the Doze home `home`: names, or `localhost` ports. Files are
+    /// read and nothing is asked, so nothing is woken.
+    fn names_here(&self, home: &Path) -> Here {
+        Here::read(home, &|p| self.system_file(p))
     }
     /// Runs `program` with `args` to its end and gives its exit code and standard output.
     fn output(&self, program: &Path, args: &[String]) -> io::Result<(i32, Vec<u8>)> {
@@ -110,6 +116,33 @@ pub trait Host {
     fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
         let _ = (url, limit);
         Err("this program does not download".to_owned())
+    }
+    /// The machine this program sets `.doze` names up on, for the Doze home `home`: `dzc`'s, on a Mac. `None`: they are
+    /// another program's to set up (doze has its own commands for it), and nothing is said of them here.
+    #[cfg(target_os = "macos")]
+    fn names_machine(&self, home: &Path) -> Option<doze_doctor::Machine> {
+        let _ = home;
+        None
+    }
+    /// Runs a names plan: its script as root behind one password asked `what` for, its other parts as the person.
+    #[cfg(target_os = "macos")]
+    fn names_plan(
+        &self,
+        plan: &doze_names::setup::Plan,
+        what: &str,
+    ) -> Result<(), doze_names::setup::Refused> {
+        let _ = (plan, what);
+        Err(doze_names::setup::Refused::Unsupported)
+    }
+    /// Asks doze's repair helper to do `verb`, with no password.
+    #[cfg(target_os = "macos")]
+    fn names_repair(&self, verb: doze_names::fixd::Verb) -> doze_names::fixd_client::Asked {
+        let _ = verb;
+        doze_names::fixd_client::Asked::NotInstalled
+    }
+    /// How long to wait for the network helper after its setup ran: launchd starts it a beat later.
+    fn names_settle(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(6)
     }
     /// Fills in, for the containers of doze's stacks, what the doze that runs each says of it ([`Told`]). Nothing is asked
     /// when there is none among them. Another thread can own it: the live view asks while it keeps drawing. This program

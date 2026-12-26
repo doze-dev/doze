@@ -188,11 +188,41 @@ fn fetch() -> u8 {
     })
 }
 
+/// The commands that set this machine up for the person: they keep files under their home and ask for root themselves.
+const SETS_UP: [&str; 3] = ["dns-setup", "trust", "doctor"];
+
+/// Whether `argv` is one of them: under sudo it goes on as the person. The containers' engine is the person's own on a
+/// Mac (elsewhere a package's).
+fn sets_up(argv: &[OsString]) -> bool {
+    use clap::CommandFactory as _;
+    let Ok(m) = crate::cli::Cli::command().try_get_matches_from(argv) else {
+        return false;
+    };
+    m.subcommand_name()
+        .is_some_and(|c| SETS_UP.contains(&c) || (cfg!(target_os = "macos") && c == "containers"))
+}
+
+/// A set-up run under sudo starts again as the person who ran it; what to say when it cannot.
+fn as_person(argv: &[OsString]) -> Result<(), Diagnostic> {
+    if !doze_os::privilege::is_privileged().unwrap_or(false) || !sets_up(argv) {
+        return Ok(());
+    }
+    doze_os::privilege::as_person().map_err(|why| {
+        Diagnostic::new(
+            ids::SETUP_FAILED,
+            format!(
+                "this works on your own files, and under sudo it could not go on as you: {why}"
+            ),
+        )
+        .fix("run it without sudo: doze asks for your password itself")
+    })
+}
+
 /// Runs `argv` (`argv[0]` is the program) as this process and gives the exit code.
 pub fn main(argv: Vec<OsString>) -> u8 {
     // The network daemon dns-setup installs is this program: it runs before anything else (Go `names.Helper()`).
     if argv.get(1).is_some_and(|a| a == doze_names::HELPER_ARG) {
-        return crate::machine::netd(argv.get(2..).unwrap_or_default());
+        return doze_names::netd::main(argv.get(2..).unwrap_or_default(), "doze", "doze dns-setup");
     }
     if let Some(code) = fixd_words(&argv) {
         return code;
@@ -234,7 +264,7 @@ pub fn main(argv: Vec<OsString>) -> u8 {
     let stdout = io::stdout();
     let mut out = BufWriter::new(stdout.lock());
     let mut err = io::stderr();
-    let exit = match surroundings() {
+    let exit = match as_person(&argv).and_then(|()| surroundings()) {
         Ok((home, cwd, registry)) => {
             let mut ctx = Ctx {
                 host: &Process,
@@ -342,6 +372,26 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(answer(never_answers, &interrupt), Some(false));
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn what_sets_the_machine_up_is_the_persons_to_run() {
+        let is = |line: &str| {
+            let argv: Vec<OsString> = line.split(' ').map(OsString::from).collect();
+            sets_up(&argv)
+        };
+        for line in [
+            "doze dns-setup",
+            "doze dns-setup --uninstall",
+            "doze trust",
+            "doze doctor --fix",
+        ] {
+            assert!(is(line), "{line}");
+        }
+        assert_eq!(is("doze containers install"), cfg!(target_os = "macos"));
+        for line in ["doze", "doze up", "doze status", "doze nothing-like-it"] {
+            assert!(!is(line), "{line}");
+        }
     }
 
     #[test]

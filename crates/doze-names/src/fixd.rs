@@ -47,7 +47,7 @@ pub const IDLE: Duration = Duration::from_secs(5);
 /// The longest request line, newline included.
 pub const MAX_REQUEST: usize = 256;
 /// The network daemon's job file, as setup installs it (setup's `Paths` and the stack daemon read this one).
-pub const NETD_PLIST: &str = "/Library/LaunchDaemons/dev.doze.netd.plist";
+pub use crate::MAC_NETD_JOB as NETD_PLIST;
 /// The network daemon's job, the only one `kick-netd` starts.
 pub const NETD_JOB: &str = "system/dev.doze.netd";
 /// The longest fixd waits for `launchctl kickstart` before it answers a kick: well inside an ask's 5 s

@@ -25,11 +25,15 @@ fn a_sleeping_container_answers_the_verbs_a_module_does_with_its_own_commands() 
         protocol: Protocol::Tcp,
     });
     let e = engine("asleep", 0);
-    let got: Vec<(String, String, String)> =
-        of_container(&db, Some(&e), &Invocation::DOZE, (true, false))
-            .into_iter()
-            .map(|c| (c.label, c.note, c.cli))
-            .collect();
+    let got: Vec<(String, String, String)> = of_container(
+        &db,
+        Some(&e),
+        &Invocation::DOZE,
+        (crate::Here::Fronted, false),
+    )
+    .into_iter()
+    .map(|c| (c.label, c.note, c.cli))
+    .collect();
     let want = [
         (
             "Wake blog-db-1",
@@ -58,7 +62,7 @@ fn a_sleeping_container_answers_the_verbs_a_module_does_with_its_own_commands() 
 #[test]
 fn an_awake_one_can_be_stopped_and_a_stopped_one_started() {
     let up = container("happy_kare", ContainerPhase::Running);
-    let got = of_container(&up, None, &Invocation::DZC, (true, false));
+    let got = of_container(&up, None, &Invocation::DZC, (crate::Here::Fronted, false));
     assert_eq!(got[0].what, What::Stop);
     assert_eq!(got[1].note, "container · awake");
     assert_eq!(
@@ -70,7 +74,7 @@ fn an_awake_one_can_be_stopped_and_a_stopped_one_started() {
         "nothing would wake it: no Sleep"
     );
     let down = container("job", ContainerPhase::Exited);
-    let got = of_container(&down, None, &Invocation::DZC, (true, false));
+    let got = of_container(&down, None, &Invocation::DZC, (crate::Here::Fronted, false));
     assert_eq!(
         (got[0].what.clone(), got[0].label.as_str()),
         (What::Start, "Start job")
@@ -87,7 +91,7 @@ fn an_awake_one_a_connection_wakes_can_be_put_to_sleep_a_stacks_the_stacks_way()
         container_port: 80,
         protocol: Protocol::Tcp,
     });
-    let got = of_container(&up, None, &Invocation::DOZE, (true, false));
+    let got = of_container(&up, None, &Invocation::DOZE, (crate::Here::Fronted, false));
     assert_eq!(
         (got[0].what.clone(), got[1].what.clone()),
         (What::Stop, What::Sleep)
@@ -99,14 +103,14 @@ fn an_awake_one_a_connection_wakes_can_be_put_to_sleep_a_stacks_the_stacks_way()
     );
     crate::container::tests::stack(&mut up, "shop");
     crate::container::tests::block(&mut up, "web");
-    let got = of_container(&up, None, &Invocation::DOZE, (true, false));
+    let got = of_container(&up, None, &Invocation::DOZE, (crate::Here::Fronted, false));
     assert_eq!(
         (got[1].what.clone(), got[1].cli.as_str()),
         (What::Sleep, "doze sleep web   (in shop)"),
         "a stack's: asked of its stack, so the stack's command"
     );
     up.phase = ContainerPhase::Asleep;
-    let got = of_container(&up, None, &Invocation::DOZE, (true, false));
+    let got = of_container(&up, None, &Invocation::DOZE, (crate::Here::Fronted, false));
     assert_eq!(
         (got[0].what.clone(), got[0].cli.as_str()),
         (What::Wake, "doze wake web   (in shop)")
@@ -124,7 +128,7 @@ fn a_stacks_container_is_turned_off_and_on_the_stacks_way() {
         c
     };
     let first = |c: &Container, off: bool| {
-        let got = of_container(c, None, &Invocation::DOZE, (true, off));
+        let got = of_container(c, None, &Invocation::DOZE, (crate::Here::Fronted, off));
         let c = got[0].clone();
         (c.what, c.label, c.cli)
     };

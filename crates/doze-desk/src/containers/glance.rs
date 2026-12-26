@@ -5,6 +5,7 @@
 //! While there is no container, the rows' place holds one invitation (the command to run and the address it gets),
 //! so the section keeps its height when the first container comes; with no engine answering, the header says why.
 
+use doze_containers_view::Here;
 use serde::Serialize;
 
 use super::state::EngineState;
@@ -44,14 +45,18 @@ pub enum Offer {
     Open,
 }
 
-/// The invitation, as of what the engine is (`fronted`: a doze program holds the front door here).
+/// The invitation, as of what the engine is (`here`: how far a name gets on this machine).
 #[must_use]
-pub fn invite(fronted: bool) -> Invite {
+pub fn invite(here: Here) -> Invite {
     use doze_containers_view::home;
     Invite {
-        words: home::INVITE,
-        command: home::invite_command(&doze_containers_view::Invocation::DOZE),
-        address: home::invite_address(fronted).unwrap_or_default(),
+        words: if here.named() {
+            home::INVITE
+        } else {
+            home::INVITE_PORTS
+        },
+        command: home::invite_command(&doze_containers_view::Invocation::DOZE, here),
+        address: home::invite_address(here).unwrap_or_default(),
     }
 }
 
@@ -150,7 +155,7 @@ pub fn glance(e: &EngineState, now_ms: u64) -> Glance {
             } else {
                 Offer::Open
             },
-            invite: invite(e.fronted),
+            invite: invite(e.here),
         };
     };
     let page = super::containers(e, false, now_ms);
@@ -170,7 +175,7 @@ pub fn glance(e: &EngineState, now_ms: u64) -> Glance {
         asleep: v.vm != doze_containers_client::control::VmPhase::Awake,
         all: e.containers.len(),
         rows,
-        invite: e.containers.is_empty().then(|| invite(e.fronted)),
+        invite: e.containers.is_empty().then(|| invite(e.here)),
     }
 }
 

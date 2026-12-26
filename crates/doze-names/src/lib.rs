@@ -41,6 +41,8 @@ mod ca_under;
 pub mod certs;
 pub mod claims;
 pub mod domains;
+#[cfg(feature = "serve")]
+pub mod door_conns;
 pub mod error;
 #[cfg(feature = "serve")]
 pub mod fixd;
@@ -53,7 +55,6 @@ pub mod front;
 pub mod front_door;
 #[cfg(feature = "serve")]
 pub mod helper_build;
-#[cfg(feature = "setup")]
 pub mod here;
 #[cfg(feature = "serve")]
 mod index;
@@ -78,6 +79,8 @@ pub mod resolvconf;
 #[cfg(feature = "serve")]
 pub mod resolver;
 #[cfg(feature = "serve")]
+mod room;
+#[cfg(feature = "serve")]
 pub mod routes;
 #[cfg(feature = "serve")]
 pub mod settle;
@@ -92,10 +95,12 @@ mod tls_unchecked;
 pub mod trust_store;
 #[cfg(feature = "serve")]
 pub mod upstream;
+pub mod users;
 pub(crate) mod wire;
 
 pub use claims::{Lease, StackLease};
 pub use error::Error;
+pub use here::Here;
 pub use listen::{Forwarding, Listener, UdpListener, pool_usable, zone_usable};
 pub use peek::{Peek, peek};
 pub use pool::Net;
@@ -259,6 +264,9 @@ pub const ROUTES_FILE: &str = "routes.json";
 /// macOS's per-domain resolver folder, where setup writes the zone's route.
 pub const MAC_RESOLVER_DIR: &str = "/etc/resolver";
 
+/// macOS: the network daemon's launchd job, which says whose names it serves.
+pub const MAC_NETD_JOB: &str = "/Library/LaunchDaemons/dev.doze.netd.plist";
+
 /// Where names' machine state lives, for a watcher that asks doctor again when it changes (the app): the names and
 /// routes files under the doze home, the authority's folder, and on macOS the resolver folder. Files and folders.
 pub fn machine_spots(home: &std::path::Path) -> Vec<PathBuf> {
@@ -275,18 +283,13 @@ pub fn machine_spots(home: &std::path::Path) -> Vec<PathBuf> {
 
 /// Whether the zone has been switched off with [`ENV_ZONE`].
 pub fn disabled() -> bool {
-    disabled_by(std::env::var(ENV_ZONE).ok().as_deref())
+    here::Switch::here() == here::Switch::Off
 }
 
 /// Whether a [`ENV_ZONE`] value switches the zone off (`off`, `0`, `false`, `no`; Go `names.Disabled`): for a caller
 /// that was handed the environment rather than reading its own (doctor).
 pub fn disabled_by(value: Option<&str>) -> bool {
-    value.is_some_and(|v| {
-        matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "off" | "0" | "false" | "no"
-        )
-    })
+    here::Switch::of(value) == here::Switch::Off
 }
 
 /// Whether the zone is where the machine has it, whatever the environment says.

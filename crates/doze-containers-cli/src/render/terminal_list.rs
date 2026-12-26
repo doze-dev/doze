@@ -5,6 +5,7 @@ use crate::paint::Paint;
 use crate::table::{self, Give};
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::Container;
+use doze_containers_view::Here;
 use doze_containers_view::container::{self, GroupKind, HEADER, Memory, Row};
 use doze_containers_view::text::Mark;
 use doze_containers_view::{Line, Look, Tone};
@@ -106,7 +107,7 @@ fn bar(c: &Container, most: u64) -> Line {
 }
 
 /// The headline, then the table with a heading where the stack or project changes.
-pub(crate) fn draw(items: &[Container], now_ms: u64, fronted: bool, p: Paint) -> String {
+pub(crate) fn draw(items: &[Container], now_ms: u64, here: Here, p: Paint) -> String {
     let most = items
         .iter()
         .filter_map(|c| match Memory::of(c) {
@@ -120,7 +121,7 @@ pub(crate) fn draw(items: &[Container], now_ms: u64, fronted: bool, p: Paint) ->
     let rows: Vec<Vec<Line>> = items
         .iter()
         .map(|c| {
-            let mut cells = Row::of(c, now_ms, fronted).cells();
+            let mut cells = Row::of(c, now_ms, here).cells();
             // The project is said by the heading above it.
             cells.truncate(HEADER.len() - 1);
             cells.insert(5.min(cells.len()), bar(c, most));

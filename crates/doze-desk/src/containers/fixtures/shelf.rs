@@ -1,6 +1,7 @@
 //! Storyboard app-08's shelf, split from fixtures.rs for its size.
 
 use super::*;
+use doze_containers_view::Here;
 
 /// Storyboard app-08's shelf: the images (two used by nothing, one built for another architecture), the volumes,
 /// what the engine holds on disk, and what a clean-up would take (a dry run).
@@ -30,7 +31,7 @@ pub(super) fn shelf() -> EngineState {
     let unused = [(5, 1229), (6, 438)];
     EngineState {
         // The Doze app holds the front door, as it does while it runs.
-        fronted: true,
+        here: Here::Fronted,
         known: EngineModel {
             images: read(images).unwrap_or_default(),
             volumes: read(volumes).unwrap_or_default(),

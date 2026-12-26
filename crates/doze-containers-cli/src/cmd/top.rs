@@ -11,7 +11,7 @@ use doze_containers_view::problem;
 
 /// The view's way to a doze stack's daemon, and the words for when there is none to be had.
 fn stacks(x: &Run<'_, '_>) -> Stacks {
-    let tell = x.io.host.teller();
+    let tell = super::teller(x);
     let (ask, inv) = (x.io.host.stack_asker(), *x.inv);
     let ask = std::sync::Arc::new(move |r: &doze_containers_view::stack::Routed| {
         ask(&r.stack, &r.block, r.verb).map_err(|refused| match refused {

@@ -42,7 +42,7 @@ impl ContainersView {
             });
         }
         let c = self.state.containers.iter().find(|c| c.name == name)?;
-        address::of(c, self.state.fronted)
+        address::of(c, self.state.here)
     }
 
     /// Opens `pop` on the row `name`, or closes it when it is the one open.

@@ -195,6 +195,9 @@ fn one_row(n: usize, steps: &[Step]) {
     let home = run.join("home");
     let mut o = Options::new(home.clone());
     o.engine = EngineSource::Socket(run.join("engine.sock"));
+    // Names work here, with the front door as this home's registry says it; no test's home is served for real.
+    o.names_here =
+        |home| doze_names::Here::of(true, doze_names::peek(home).front_door_port().is_some());
     let h = Hub::start(o);
     let (mut engine, mut held) = (None, false);
     for (i, step) in steps.iter().enumerate() {
@@ -209,7 +212,7 @@ fn one_row(n: usize, steps: &[Step]) {
             }
         }
         let at = format!("row {n} {steps:?}, after step {i}");
-        assert_eq!(h.engine().fronted, held, "{at}");
+        assert_eq!(h.engine().here, doze_names::Here::of(true, held), "{at}");
         if engine.is_some() {
             let (list, page) = addresses(&h);
             let want = if held {

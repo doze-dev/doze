@@ -2,6 +2,7 @@
 //! groups with what each is, the summary over the list, and whether a container's switch is on.
 
 use crate::Container;
+use crate::Here;
 use crate::container::{self, GroupKind, Row};
 use crate::format::{clock, count, held, span, tilde, took};
 use crate::home::COMPOSE_DIR;
@@ -26,7 +27,7 @@ pub fn reason(c: &Container, engine: Option<&EngineView>, now_ms: u64) -> Option
         ContainerPhase::Asleep => Some(
             if engine.is_some_and(|e| e.vm == VmPhase::Failed) {
                 "cannot wake: the engine is down"
-            } else if crate::address::of(c, true).is_none() {
+            } else if crate::address::of(c, crate::Here::Fronted).is_none() {
                 "wakes on use"
             } else {
                 "wakes on a connection"
@@ -118,9 +119,9 @@ pub struct Group {
     pub rows: Vec<ListRow>,
 }
 
-fn list_row(c: &Container, engine: Option<&EngineView>, now_ms: u64, fronted: bool) -> ListRow {
+fn list_row(c: &Container, engine: Option<&EngineView>, now_ms: u64, here: Here) -> ListRow {
     ListRow {
-        row: Row::of(c, now_ms, fronted),
+        row: Row::of(c, now_ms, here),
         reason: reason(c, engine, now_ms),
         on: switch_on(c),
     }
@@ -170,7 +171,7 @@ pub fn groups(
                 sub,
                 rows: members
                     .iter()
-                    .map(|c| list_row(c, engine, now_ms, at.fronted))
+                    .map(|c| list_row(c, engine, now_ms, at.here))
                     .collect(),
             }
         })

@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
+use crate::Here;
 use crate::container::tests::container;
 use doze_runspec::{HostPort, PortMapping, Protocol};
 
@@ -61,7 +62,7 @@ fn tab() -> Vec<Container> {
 /// The person's home, with the front door held.
 const AT_HOME: crate::home::At<'static> = crate::home::At {
     home: Some("/Users/you"),
-    fronted: true,
+    here: Here::Fronted,
 };
 
 #[test]
@@ -121,7 +122,7 @@ fn the_tab_groups_projects_then_stacks_then_the_rest_and_says_why_each_is_so() {
         NOW,
         crate::home::At {
             home: None,
-            fronted: true,
+            here: Here::Fronted,
         },
     );
     assert_eq!(all[2].rows.len(), 2);
@@ -183,7 +184,7 @@ fn a_sleeping_container_says_what_wakes_it_or_that_nothing_can() {
             NOW,
             crate::home::At {
                 home: None,
-                fronted: true
+                here: Here::Fronted
             }
         )[0]
         .rows[0]

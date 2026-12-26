@@ -2,6 +2,7 @@
 //! of it, which the engine cannot know. The view alone goes over the wire.
 
 use doze_containers_proto::control::ContainerView;
+use doze_names::peek::Peek;
 use std::ops::{Deref, DerefMut};
 
 /// What the doze that runs a container's stack says of it. Empty where no doze was asked (`dzc`), or none answered.
@@ -11,6 +12,17 @@ pub struct Told {
     pub port: Option<u16>,
     /// It is stopped, because doze put it down when nobody used it any more: it reads as asleep.
     pub rests: bool,
+    /// Its name has no address of its own and no front door answers it: it was given before names worked on this machine,
+    /// by an engine that gives a running container no other. It is reached at `localhost` until it is started again.
+    pub at_localhost: bool,
+}
+
+/// Says of each of `all` whether its name has an address of its own, as the registry `names` has it.
+pub fn addresses(all: &mut [Container], names: &Peek, net: doze_names::Net) {
+    for c in all {
+        c.told.at_localhost =
+            crate::names::name_of(c).is_some_and(|host| names.at_localhost(net, host));
+    }
 }
 
 /// A container, with what was told of it. It reads as the engine's view.

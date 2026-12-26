@@ -187,7 +187,7 @@ fn a_route_dialled_through_the_network_daemon_reaches_its_listener() {
     let reg = Registry::open(&home(), "doze").with_net(TRANSLATED_LOOPBACK);
     let p = plan("shop", &[kafka(), aws("aws")], Addressing::Own).unwrap();
     let bound = bind(&p, &reg, &sock).unwrap();
-    let table = doze_names::table::read_port_table(reg.path(), TRANSLATED_LOOPBACK);
+    let table = doze_names::table::read_port_table(reg.path(), TRANSLATED_LOOPBACK).unwrap();
     let gw = TRANSLATED_LOOPBACK.gateway().octets();
     for (inst, listener, host) in [
         ("aws", "main", "aws.shop.doze"),

@@ -97,6 +97,39 @@ fn the_first_connection_after_a_restart_reaches_the_new_port() {
     assert_eq!(ask(addr).unwrap(), "second");
 }
 
+/// With no doze program but the daemon (the script's private home has none), a routed name answers on port 80 and is
+/// spoken to on 443: the daemon fronts it itself, whatever else on this Mac holds the real port 80.
+#[test]
+fn a_routed_name_needs_no_port_with_the_daemon_alone() {
+    let Some(r) = e2e() else { return };
+    let back = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = back.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for c in back.incoming() {
+            let Ok(mut c) = c else { return };
+            let _ = c.read(&mut [0u8; 4096]);
+            let _ =
+                c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        }
+    });
+    let lease = r.claim(&Name::qualified("web", "alone")).unwrap();
+    lease.route(&target).unwrap();
+    let mut c =
+        TcpStream::connect_timeout(&SocketAddr::from((lease.ip, 80)), Duration::from_secs(5))
+            .unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    c.write_all(b"GET / HTTP/1.1\r\nHost: web.alone.doze\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut said = String::new();
+    c.read_to_string(&mut said).unwrap();
+    assert!(
+        said.starts_with("HTTP/1.1 200") && said.ends_with("ok"),
+        "{said}"
+    );
+    TcpStream::connect_timeout(&SocketAddr::from((lease.ip, 443)), Duration::from_secs(5))
+        .expect("https is answered too");
+}
+
 /// A port nobody registered is refused at once, not left to time out.
 #[test]
 fn an_unregistered_port_is_refused_at_once() {
