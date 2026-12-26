@@ -26,7 +26,7 @@ pub(super) use super::unsupported::{
 use super::{Icons, MenuEntry, OnPick, OnTray, TrayEvent, TrayIcon};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_channel::Sender;
 
@@ -166,7 +166,7 @@ impl Tray {
     }
 
     pub(super) fn set_menu(&self, menu: &[MenuEntry]) {
-        self.change(|f| f.menu.set(menu));
+        self.change(|f| f.menu.set(menu, Instant::now()));
     }
 
     pub(super) fn set_icon(&self, icon: TrayIcon) {

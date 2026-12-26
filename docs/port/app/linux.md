@@ -32,6 +32,9 @@ The wakes are the `blocking` crate's pool, on which zbus connects its socket: fr
 twice a second. The item connects its own socket, so it never starts the pool; and the app, whose GPUI does, holds the crate
 under 1.7 (`apps/doze-app/Cargo.toml`). The size was measured just before that change.
 
+An open menu is left as it is: what changed meanwhile is told when it closes. Xfce never says that a menu closed, only that
+one is about to show, so there a line chosen or a minute with no sign of it counts as closed.
+
 What the menu does not carry: key equivalents (`MenuEntry`'s ⌘ keys do not work from a tray menu on Linux). The icon is
 painted in doze's amber, because a Linux tray does not tint a template image and may be dark or light.
 

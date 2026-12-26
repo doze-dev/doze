@@ -63,7 +63,7 @@ enum Woke {
     Changed,
     /// The app dropped the item.
     Dropped,
-    /// The tray has been missing for the grace.
+    /// The tray has been missing for the grace, or a menu has waited long enough.
     Due,
 }
 
@@ -133,6 +133,8 @@ impl Bus<'_> {
         // Asked whether or not a watcher is there: with none, the bus itself says no.
         self.ask(Ask::Register).await?;
         loop {
+            let menu = self.shared.face().menu.deadline();
+            let deadline = self.absence.deadline().into_iter().chain(menu).min();
             let message = async { Woke::Message(messages.next().await) };
             let change = async {
                 changes
@@ -141,7 +143,7 @@ impl Bus<'_> {
                     .map_or(Woke::Dropped, |()| Woke::Changed)
             };
             let due = async {
-                match self.absence.deadline() {
+                match deadline {
                     Some(t) => async_io::Timer::at(t).await,
                     None => future::pending().await,
                 };
@@ -152,7 +154,13 @@ impl Bus<'_> {
                 // The app dropped the item, or the bus closed.
                 Woke::Dropped | Woke::Message(None) => return Ok(()),
                 Woke::Changed => {}
-                Woke::Due => self.ask_lock().await?,
+                Woke::Due => {
+                    let now = Instant::now();
+                    self.shared.face().menu.let_go(now);
+                    if self.absence.deadline().is_some_and(|t| t <= now) {
+                        self.ask_lock().await?;
+                    }
+                }
                 Woke::Message(Some(m)) => self.heard(&m?).await?,
             }
             self.say().await?;
@@ -379,7 +387,8 @@ impl Bus<'_> {
             }
             "AboutToShow" => {
                 let id = body.deserialize::<i32>().ok()?;
-                back.build(&self.shared.face().menu.about_to_show(id)).ok()
+                back.build(&self.shared.face().menu.about_to_show(id, Instant::now()))
+                    .ok()
             }
             "AboutToShowGroup" => {
                 let ids = body.deserialize::<Vec<i32>>().ok()?;
@@ -388,7 +397,7 @@ impl Bus<'_> {
                     ids.into_iter().partition(|i| f.menu.knows(*i));
                 let stale: Vec<i32> = known
                     .into_iter()
-                    .filter(|i| f.menu.about_to_show(*i))
+                    .filter(|i| f.menu.about_to_show(*i, Instant::now()))
                     .collect();
                 back.build(&(stale, unknown)).ok()
             }
@@ -400,11 +409,10 @@ impl Bus<'_> {
     fn event(&self, id: i32, what: &str) -> bool {
         let (known, pick) = {
             let mut f = self.shared.face();
-            if matches!(what, "opened" | "closed") {
-                f.menu.opened(id, what == "opened");
-            }
             let pick = (what == "clicked").then(|| f.menu.pick(id)).flatten();
-            (f.menu.knows(id), pick)
+            let known = f.menu.knows(id);
+            f.menu.event(id, what, Instant::now());
+            (known, pick)
         };
         // Said with the face let go: the app may answer a pick by setting the menu.
         if let Some(id) = pick {

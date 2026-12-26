@@ -551,36 +551,74 @@ fn an_open_menu_stays_as_it_is_until_it_closes() {
     assert_eq!(seen.picks.recv_timeout(SOON), Ok(0x1_0001));
 }
 
+/// Xfce says that the menu is about to show, and never that it opened or closed.
+#[test]
+fn a_menu_only_said_to_be_about_to_show_is_left_alone_until_a_line_is_chosen() {
+    let (_bus, _watcher, seen, d) = shown();
+    let signals = d.signals();
+    let old = d.read();
+    d.menu("AboutToShowGroup", &vec![0]).unwrap();
+    seen.tray.set_menu(&[MenuEntry::item(9, "Quit", "q")]);
+    assert!(signals.recv_timeout(QUIET).is_err(), "told while open");
+    assert_eq!(d.read(), old);
+    d.event(old[5].0, "clicked");
+    assert_eq!(seen.picks.recv_timeout(SOON), Ok(0x1_0001));
+    assert_eq!(signals.recv_timeout(SOON).unwrap(), "LayoutUpdated");
+    assert_eq!(d.read()[0].1, "Quit");
+}
+
 #[test]
 fn a_menu_never_said_closed_is_fresh_when_opened_again() {
+    let now = Instant::now();
+    let quit = [MenuEntry::item(9, "Quit", "")];
     let mut m = Menu::new(&menu());
-    m.opened(0, true);
-    m.set(&[MenuEntry::item(9, "Quit", "")]);
+    m.event(0, "opened", now);
+    m.set(&quit, now);
     assert_eq!(m.revision(), 1);
-    assert!(m.about_to_show(0), "out of date");
+    assert_eq!(m.deadline(), None, "it will be said to close");
+    assert!(m.about_to_show(0, now), "out of date");
     assert_eq!(m.revision(), 2);
-    assert!(!m.about_to_show(0), "and now it is not");
-    m.set(&menu());
-    m.opened(0, true);
+    assert!(!m.about_to_show(0, now), "and now it is not");
+    m.set(&menu(), now);
+    m.event(0, "opened", now);
     assert_eq!(m.revision(), 3);
-    m.set(&[]);
-    m.opened(m.numbers()[4], false);
+    m.set(&[], now);
+    m.event(m.numbers()[4], "closed", now);
     assert_eq!(m.revision(), 3, "a submenu closing is not the menu's");
 }
 
 #[test]
+fn a_menu_of_which_nothing_more_is_heard_is_let_go_after_a_minute() {
+    let (t0, s) = (Instant::now(), Duration::from_secs);
+    let mut m = Menu::new(&menu());
+    m.about_to_show(0, t0);
+    assert_eq!(m.deadline(), None, "nothing waits");
+    m.set(&[], t0 + s(1));
+    assert_eq!(m.deadline(), Some(t0 + s(60)));
+    m.event(m.numbers()[4], "opened", t0 + s(30));
+    m.let_go(t0 + s(60));
+    assert_eq!(m.revision(), 1, "a submenu opened meanwhile");
+    assert_eq!(m.deadline(), Some(t0 + s(90)));
+    m.let_go(t0 + s(90));
+    assert_eq!((m.revision(), m.deadline()), (2, None));
+    m.set(&menu(), t0 + s(91));
+    assert_eq!(m.revision(), 3, "closed: told at once");
+}
+
+#[test]
 fn a_number_belongs_to_one_menu_and_old_ones_are_forgotten() {
+    let now = Instant::now();
     let mut m = Menu::new(&menu());
     let sleep = m.numbers()[6];
     assert_eq!(m.pick(sleep), Some(0x1_0001));
     for _ in 0..8 {
-        m.set(&[MenuEntry::item(9, "Quit", "")]);
+        m.set(&[MenuEntry::item(9, "Quit", "")], now);
         assert_eq!(m.pick(sleep), Some(0x1_0001));
     }
-    m.set(&[]);
+    m.set(&[], now);
     assert_eq!(m.pick(sleep), None);
     for _ in 0..70_000 {
-        m.set(&[MenuEntry::item(9, "Quit", "")]);
+        m.set(&[MenuEntry::item(9, "Quit", "")], now);
         assert!(m.numbers()[1] > 0);
     }
 }

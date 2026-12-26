@@ -4,10 +4,15 @@
 //! line that was clicked, never the one now in its place ([`KEPT`] menus back).
 //!
 //! An open menu is left alone. A menu may change every second while a stack runs, and a desktop that is told rebuilds
-//! what is on screen, closing the submenu under the pointer. So while the desktop says the menu is open the newest one
-//! waits, and is told when it closes, or when it is opened again (for a desktop that never said it closed).
+//! what is on screen, closing the submenu under the pointer. So while the menu is open the newest one waits, and
+//! is told when it closes, or when it is opened again.
+//!
+//! Desktops differ in what they say of that. Some say `opened` and `closed`. Others (Xfce) only ask `AboutToShow` each time
+//! the menu opens, and never say that it closed: there it counts as open until a line is chosen, or until nothing has
+//! been heard of it for [`HOLD`].
 
 use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use zbus::zvariant::{Array, Signature, Structure, StructureBuilder, Value};
 
@@ -15,6 +20,9 @@ use super::super::MenuEntry;
 
 /// How many menus back a click is still understood.
 const KEPT: usize = 8;
+
+/// How long after its last sign a menu that was about to show counts as open, where the desktop does not say.
+const HOLD: Duration = Duration::from_mins(1);
 
 /// A line's properties, by name.
 pub(super) type Props = HashMap<&'static str, Value<'static>>;
@@ -162,6 +170,16 @@ impl Sheet {
     }
 }
 
+/// Whether the menu is on screen, as far as the desktop says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Open {
+    No,
+    /// The desktop said it opened, so it will say that it closed.
+    Said,
+    /// It was about to show, and may be open until then.
+    Until(Instant),
+}
+
 /// The app's menu, and what the desktop has been told of it.
 #[derive(Debug)]
 pub(super) struct Menu {
@@ -169,7 +187,7 @@ pub(super) struct Menu {
     told: Sheet,
     /// The newest menu, while the told one is open on screen.
     waiting: Option<Sheet>,
-    open: bool,
+    open: Open,
     /// The ones told before, newest first.
     before: VecDeque<Sheet>,
     count: u32,
@@ -180,16 +198,32 @@ impl Menu {
         Menu {
             told: Sheet::new(1, entries),
             waiting: None,
-            open: false,
+            open: Open::No,
             before: VecDeque::new(),
             count: 1,
         }
     }
 
-    pub(super) fn set(&mut self, entries: &[MenuEntry]) {
+    pub(super) fn set(&mut self, entries: &[MenuEntry], now: Instant) {
         self.count = self.count.wrapping_add(1);
         self.waiting = Some(Sheet::new(self.count, entries));
-        if !self.open {
+        self.let_go(now);
+    }
+
+    /// When a waiting menu is to be told though nothing was heard: the time to [`Menu::let_go`].
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        match self.open {
+            Open::Until(t) if self.waiting.is_some() => Some(t),
+            _ => None,
+        }
+    }
+
+    /// Tells the waiting menu unless the one on screen is still open.
+    pub(super) fn let_go(&mut self, now: Instant) {
+        if matches!(self.open, Open::Until(t) if t <= now) {
+            self.open = Open::No;
+        }
+        if self.open == Open::No {
             self.turn();
         }
     }
@@ -210,15 +244,37 @@ impl Menu {
     }
 
     /// The desktop is about to open the menu, or a submenu of it: whether what it holds is out of date.
-    pub(super) fn about_to_show(&mut self, id: i32) -> bool {
-        id == 0 && self.turn()
+    pub(super) fn about_to_show(&mut self, id: i32, now: Instant) -> bool {
+        if id != 0 {
+            self.stirs(now);
+            return false;
+        }
+        if self.open != Open::Said {
+            self.open = Open::Until(now + HOLD);
+        }
+        self.turn()
     }
 
-    /// The desktop opened (`true`) or closed the menu. A submenu's opening is not the menu's.
-    pub(super) fn opened(&mut self, id: i32, open: bool) {
-        if id == 0 {
-            self.open = open;
-            self.turn();
+    /// The desktop said `what` of the line `id`, or of the menu itself. A submenu's opening is not the menu's.
+    pub(super) fn event(&mut self, id: i32, what: &str, now: Instant) {
+        match (id, what) {
+            (0, "opened") => {
+                self.open = Open::Said;
+                self.turn();
+            }
+            // Choosing a line closes the menu.
+            (0, "closed") | (_, "clicked") => {
+                self.open = Open::No;
+                self.turn();
+            }
+            _ => self.stirs(now),
+        }
+    }
+
+    /// A sign that the menu is still open, where the desktop does not say.
+    fn stirs(&mut self, now: Instant) {
+        if let Open::Until(t) = &mut self.open {
+            *t = now + HOLD;
         }
     }
 
