@@ -68,8 +68,12 @@ pub fn data_of(
 }
 
 /// Nothing to remove: there is no container.
-pub(super) fn remove(_socket: &Path, _want: &Want, _notes: &Path) -> Result<Vec<String>, String> {
-    Ok(Vec::new())
+pub(super) fn remove(
+    _socket: &Path,
+    _want: &Want,
+    _notes: &Path,
+) -> Result<(Option<bool>, Vec<String>), String> {
+    Ok((None, Vec::new()))
 }
 
 /// The same.

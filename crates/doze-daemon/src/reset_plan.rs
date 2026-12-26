@@ -5,7 +5,7 @@
 use crate::Daemon;
 use crate::container::ContainerPlanner;
 use crate::container::reset::Found;
-use crate::reset_note::{self, Owing, Place};
+use crate::reset_note::{Owing, Place};
 use doze_control::{ResetItemView, ResetView, Response, fault};
 use doze_engine::tasks::RanAgainst;
 use std::path::{Path, PathBuf};
@@ -122,28 +122,12 @@ impl Tasks {
         })
     }
 
-    /// Has every task that ran against the data of `name` run again: before any of it goes, and once `path` says that it
-    /// does. When they cannot be told nothing is deleted, and `path` is struck out if it is `new`.
-    pub(crate) fn tell(
-        &self,
-        e: &doze_engine::Engine,
-        name: &str,
-        path: &Path,
-        new: bool,
-    ) -> Result<(), String> {
-        let Err(err) = e.data_is_new(name) else {
-            return Ok(());
-        };
-        let struck = if new {
-            reset_note::remove(path)
-        } else {
-            Ok(())
-        };
-        let more = struck.err().map(|err| format!("; {err}"));
-        Err(format!(
-            "the tasks that ran against it could not be told to run again: {err}{}",
-            more.unwrap_or_default()
-        ))
+    /// Has every task that ran against the data of `name` run again: before any of it goes, and once it is written down that
+    /// it does. When they cannot be told nothing is deleted.
+    pub(crate) fn tell(&self, e: &doze_engine::Engine, name: &str) -> Result<(), String> {
+        e.data_is_new(name).map(drop).map_err(|err| {
+            format!("the tasks that ran against it could not be told to run again: {err}")
+        })
     }
 
     /// Those that run again, and what has to be restarted for it, when the instance starts empty, and those that are done

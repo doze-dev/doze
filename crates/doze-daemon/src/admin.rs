@@ -7,6 +7,7 @@ use crate::container::ContainerPlanner;
 use crate::container::reset::NotReset;
 use crate::reset_note::Place;
 use crate::wipe::Wipe;
+use doze_backup::note::Barred;
 use doze_control::{ActionView, ResetView, ResourceView, Response, fault};
 use doze_engine::modules::ModuleInstance;
 use std::sync::Arc;
@@ -174,6 +175,11 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
         return no;
     }
     let block = d.container(name);
+    let its = block.as_ref().map(|p| p.want().container.as_str());
+    // Before anything is stopped for it.
+    if let Some(Barred::Busy(why)) = Place::of(&d.engine().stack()).half_restored(name, its) {
+        return failed(nothing_removed(name, &why), "");
+    }
     let agreed = match (&block, agreed) {
         (Some(_), None) => return failed(nothing_removed(name, NO_LIST), ""),
         (_, agreed) => agreed.unwrap_or_default(),

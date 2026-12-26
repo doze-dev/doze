@@ -38,6 +38,9 @@
 //! | after the notes went             | yes     | yes  | nothing                 | removes the record             |
 //! | after the record went            | no      | yes  | nothing                 | nothing: the reset was done    |
 //!
+//! A reset that is refused, or fails, before the first thing goes leaves the record or the mark as it found it
+//! ([`or_as_before`]).
+//!
 //! What can happen to a project meanwhile. What is deleted is in every row what the record names, which is what was agreed
 //! to, or nothing:
 //!
@@ -61,6 +64,7 @@
 //! `done` on an empty database only where the copy or the backup is from before the tasks were told: such a copy could
 //! as well be from before the reset, and nothing in it is about this database.
 
+use doze_backup::given_up::GivenUp;
 use doze_engine::Stack;
 use serde_json::{Value, json};
 use std::io;
@@ -296,10 +300,37 @@ impl Place {
 
     /// Why nothing of `block` may start; `None`: nothing is owed that is in the way. A container would start on anything
     /// that is left of it, anything else only on its folder. It reads files, never the engine.
+    /// A restore that is not done is in the way in the same manner (`crate::restores`).
     pub(crate) fn barred(&self, block: &str, container: Option<&str>) -> Option<String> {
+        self.half_reset(block, container).or_else(|| {
+            let restore = self.half_restored(block, container);
+            restore.map(doze_backup::note::Barred::why)
+        })
+    }
+
+    /// The part of [`Place::barred`] that is a reset's.
+    pub(crate) fn half_reset(&self, block: &str, container: Option<&str>) -> Option<String> {
         let owing = self.owing(block, container);
         self.in_the_way(&owing, block, container.is_some())
             .then(|| why(&owing, block))
+    }
+
+    /// The part that is a restore's.
+    pub(crate) fn half_restored(
+        &self,
+        block: &str,
+        container: Option<&str>,
+    ) -> Option<doze_backup::note::Barred> {
+        crate::restores::barred(&self.home, &self.data(block), container)
+    }
+
+    /// See `crate::restores::giving_up`.
+    pub(crate) fn giving_up(
+        &self,
+        block: &str,
+        container: Option<&str>,
+    ) -> Result<GivenUp, String> {
+        crate::restores::giving_up(&self.home, &self.data(block), container)
     }
 
     /// `owing` is in the way of a start of `block`.
@@ -449,6 +480,38 @@ pub(crate) fn put(path: &Path, text: &[u8]) -> Result<(), String> {
     };
     write()
         .map_err(|err: io::Error| format!("{} could not be written first ({err})", path.display()))
+}
+
+/// Does `doing`, which writes into `path` what may be deleted, and makes ready for that. When it fails nothing is deleted,
+/// so `path` is again as it was: left there, it would have the next start delete what is there then.
+pub(crate) fn or_as_before(
+    path: &Path,
+    doing: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let before = match std::fs::read(path) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => {
+            return Err(format!(
+                "{} could not be written first ({err})",
+                path.display()
+            ));
+        }
+    };
+    let Err(why) = doing() else {
+        return Ok(());
+    };
+    let back = match before {
+        Some(text) => put(path, &text),
+        None => remove(path),
+    };
+    Err(match back {
+        Ok(()) => why,
+        Err(err) => format!(
+            "{why}. {} still says that it is to be deleted, and could not be put right ({err}): the next start of doze deletes it, unless you delete that file first",
+            path.display()
+        ),
+    })
 }
 
 /// Strikes out what `path` says: what it names is gone. Answered once a power cut cannot bring it back, for it would

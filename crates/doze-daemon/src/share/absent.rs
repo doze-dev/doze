@@ -135,6 +135,14 @@ pub(crate) async fn on_absent(d: &Daemon, op: Op, name: &str) -> Option<Response
     }
 }
 
+/// The container `name` brought here when it is not, for an op on several names (`data`).
+pub(crate) async fn bring_named(d: &Daemon, name: &str) -> Result<(), String> {
+    match on_absent(d, Op::ResetPlan, name).await {
+        Some(no) if !no.error.is_empty() => Err(no.error),
+        _ => Ok(()),
+    }
+}
+
 /// Whether it is here now, so that the verb is still to be done.
 async fn act(
     d: &Daemon,

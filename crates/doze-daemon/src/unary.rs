@@ -62,6 +62,10 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Destroy => d.engine().destroy(target(&req.db)).await,
         Op::Reset => return crate::admin::reset(d, &req.db, req.agreed.clone()).await,
         Op::ResetPlan => return crate::reset_plan::answer(d, &req.db).await,
+        Op::Data => return crate::data::answer(d, &req.names).await,
+        Op::Holding => return crate::hold::holding(d, &req.input),
+        Op::Release => return crate::hold::release(d, &req.input).await,
+        Op::Restored => return crate::restores::restored(d).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
         Op::Admin => return crate::admin::admin(d, req).await,
         Op::Plan => return plan(d, &req.db).await,
@@ -83,7 +87,7 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::ShareStop => return crate::share::stop(d, req.build.as_ref()),
         Op::Remove => return crate::live::remove_asked(d, req).await,
         // Streams and cancel are the session's.
-        Op::Subscribe | Op::Events | Op::Cancel => {
+        Op::Subscribe | Op::Events | Op::Cancel | Op::Hold => {
             return failed(&format!("unknown op: {}", req.op), "");
         }
     };
@@ -123,6 +127,9 @@ fn reads(op: Op) -> bool {
         Op::Status
             | Op::Logs
             | Op::Resources
+            | Op::Data
+            | Op::Holding
+            | Op::Release
             | Op::Plan
             | Op::Lint
             | Op::Outputs
@@ -238,7 +245,16 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
     }
     crate::reopen::taken(d).await;
     aligned(d, name).await;
-    d.engine().wake(name, Cause::Command).await.map(|_| ())
+    woken(d, name).await
+}
+
+/// `name` awake. One that a backup or a restore keeps off is not told to be turned on.
+async fn woken(d: &Daemon, name: &str) -> Result<(), Error> {
+    let woke = d.engine().wake(name, Cause::Command).await;
+    woke.map(|_| ()).map_err(|err| match &err {
+        Error::Off(_) => crate::hold::kept(d, name).map_or(err, Error::Failed),
+        _ => err,
+    })
 }
 
 /// A container block's instance brought to the engine's phase, looked at now, before a verb decides anything on it:
@@ -254,7 +270,7 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
     crate::reopen::taken(d).await;
     if !name.is_empty() {
         aligned(d, name).await;
-        return d.engine().wake(name, Cause::Command).await.map(|_| ());
+        return woken(d, name).await;
     }
     let names: Vec<String> = d
         .engine()
@@ -266,7 +282,7 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
         .collect();
     for n in names {
         aligned(d, &n).await;
-        d.engine().wake(&n, Cause::Command).await?;
+        woken(d, &n).await?;
     }
     Ok(())
 }
@@ -297,7 +313,7 @@ async fn restart(d: &Daemon, name: &str) -> Result<(), Error> {
     crate::reopen::taken(d).await;
     aligned(d, name).await;
     d.engine().stop(name, Cause::Command).await?;
-    d.engine().wake(name, Cause::Command).await.map(|_| ())
+    woken(d, name).await
 }
 
 fn pin(d: &Daemon, name: &str) -> Result<(), Error> {

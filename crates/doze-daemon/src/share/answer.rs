@@ -229,6 +229,9 @@ async fn not_off(d: &Daemon, name: &str) -> Result<(), Refused> {
     if !off() {
         return Ok(());
     }
+    if let Some(why) = crate::hold::kept(d, name) {
+        return Err(Refused::new(words::not_ready(name, &why), ""));
+    }
     // One that a reset left half done is no person's off, and is not turned on.
     Err(match crate::admin::half_reset(d, name) {
         Some(why) => Refused::new(words::not_ready(name, &words::in_its_words(name, &why)), ""),

@@ -49,6 +49,7 @@ pub use types::console::{
     CELL_RUNTIME, ConsoleColumn, ConsoleExtension, ConsoleFrame, ConsoleNode, ConsolePanel,
     ConsoleRow, ConsoleSpec, ConsoleTab,
 };
+pub use types::data::{DataLeftOut, DataView, DataVolume};
 pub use types::differs::DiffersView;
 pub use types::frame::{
     ActionView, Build, ChangeView, EventFrame, Frame, Hello, LogFrame, OutputView, ResourceView,

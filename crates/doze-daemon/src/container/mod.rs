@@ -58,6 +58,11 @@ mod ready;
 mod ready_by_hand;
 mod request;
 // The rule and its tests are for every platform; where the engine's client does not build, only the tests call it.
+#[cfg(unix)]
+mod copied;
+#[cfg(not(unix))]
+#[path = "copied_off.rs"]
+mod copied;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod reset;
 #[cfg(all(test, unix))]
@@ -120,6 +125,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
+pub use first_start::{FirstStart, VOLUME_LABEL, new_id};
 pub use list::Containers;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
@@ -233,6 +239,8 @@ pub struct ContainerPlanner {
     agreed: Arc<Mutex<Vec<String>>>,
     /// Whether its ports beside the main one had their time to listen (`unopened.rs`).
     unopened: Arc<unopened::Time>,
+    /// Somebody copies its data, or replaces it (`crate::hold`): nothing makes it, or its volumes, meanwhile.
+    held: Arc<std::sync::atomic::AtomicBool>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
     #[cfg_attr(not(unix), allow(dead_code))]
     says_within: std::time::Duration,
@@ -258,6 +266,7 @@ impl ContainerPlanner {
             uses_ended: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
             unopened: Arc::default(),
+            held: Arc::default(),
             says_within: SAYS_WITHIN,
         })
     }
@@ -348,9 +357,19 @@ impl ContainerPlanner {
     /// that is being made ready, which would come after it otherwise.
     pub fn remove_there(&self) -> Result<Vec<String>, String> {
         let _held = crate::lock(&self.work);
-        let stay = engine::remove(&self.socket, &self.want, self.first.folder())?;
+        let (ran, stay) = engine::remove(&self.socket, &self.want, self.first.folder())?;
+        if ran.unwrap_or_else(|| self.prepared().is_some()) {
+            self.forget();
+        }
         *crate::lock(&self.ready) = None;
         Ok(stay)
+    }
+
+    /// Its container is to be made again, on volumes that somebody's data may be in: none of them is known to be empty any
+    /// longer, whoever made it (`reset::never_ran` goes by both).
+    pub(crate) fn forget(&self) {
+        *crate::lock(&self.ready) = None;
+        crate::lock(&self.volumes).made.clear();
     }
 
     /// Its image in the engine, pulled when it is missing (blocking, for minutes). It takes no turn, says at once that nothing
@@ -367,6 +386,9 @@ impl ContainerPlanner {
 
     /// Its volumes in the engine, made when missing (blocking).
     pub(crate) fn provide_volumes(&self) -> Result<(), String> {
+        if let Some(why) = self.half_reset() {
+            return Err(why);
+        }
         let _held = crate::lock(&self.work);
         engine::provide_volumes(&self.socket, &self.want, &self.first, &self.volumes)
     }

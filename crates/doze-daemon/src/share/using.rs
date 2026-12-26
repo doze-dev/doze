@@ -311,7 +311,7 @@ impl Share {
     }
 
     /// Its name, which is the same in every project that uses it.
-    pub(super) fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         &self.ask.name
     }
 

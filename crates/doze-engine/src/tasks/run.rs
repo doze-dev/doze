@@ -194,19 +194,30 @@ impl Engine {
         self.keep_record(name, rec);
     }
 
+    /// The same, for who has to know that it is written down.
+    ///
+    /// # Errors
+    /// The state cannot be read or written.
+    pub fn record_task(&self, name: &str, rec: Option<TaskRecord>) -> std::io::Result<()> {
+        let _held = records_lock();
+        self.try_record(name, rec)
+    }
+
     /// The same, with the records' lock held.
     fn keep_record(&self, name: &str, rec: Option<TaskRecord>) {
-        let path = &self.stack().state_file;
-        let saved = Applied::load(path).and_then(|mut a| {
-            match rec {
-                Some(r) => a.tasks.insert(name.into(), r),
-                None => a.tasks.remove(name),
-            };
-            a.save(path)
-        });
-        if let Err(err) = saved {
+        if let Err(err) = self.try_record(name, rec) {
             tracing::warn!("cannot record task \"{name}\": {err}");
         }
+    }
+
+    fn try_record(&self, name: &str, rec: Option<TaskRecord>) -> std::io::Result<()> {
+        let path = &self.stack().state_file;
+        let mut a = Applied::load(path)?;
+        match rec {
+            Some(r) => a.tasks.insert(name.into(), r),
+            None => a.tasks.remove(name),
+        };
+        a.save(path)
     }
 }
 
