@@ -12,7 +12,7 @@ const SHARED: (&str, &str) = (
 const CONTAINERS: [(&str, &str); 7] = [
     (
         "run IMAGE [CMD]",
-        "a new container (-d, -it, --rm, -p, -e, -v, --name)",
+        "a new container (-d, -it, --rm, -p, -e, -v; all: run --help)",
     ),
     (
         "ps · logs · exec",
@@ -120,7 +120,7 @@ mod tests {
 
   dzc                        the list (-a includes stopped)
   dzc top                    the live view (full screen)
-  run IMAGE [CMD]            a new container (-d, -it, --rm, -p, -e, -v, --name)
+  run IMAGE [CMD]            a new container (-d, -it, --rm, -p, -e, -v; all: run --help)
   ps · logs · exec           the list, a container's output, a command in it
   start · stop · restart     containers, by name
   sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)

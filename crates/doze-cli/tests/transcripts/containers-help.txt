@@ -10,7 +10,7 @@ stdout:
 | 
 |   doze containers            the list (-a includes stopped)
 |   doze containers top        the live view (full screen)
-|   run IMAGE [CMD]            a new container (-d, -it, --rm, -p, -e, -v, --name)
+|   run IMAGE [CMD]            a new container (-d, -it, --rm, -p, -e, -v; all: run --help)
 |   ps · logs · exec           the list, a container's output, a command in it
 |   start · stop · restart     containers, by name
 |   sleep NAME                 asleep now: a connection wakes it (a stopped one stays off)

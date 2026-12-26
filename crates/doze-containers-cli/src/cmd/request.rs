@@ -2,12 +2,16 @@
 //! Docker reads them); `-v` the way Docker's CLI reads it: a path first is a folder of this machine (relative ones
 //! from where the command was typed), a name first is a volume, a path alone an unnamed volume.
 
+use super::{env_file, limits, networks};
 use crate::args::RunArgs;
 use doze_containers_view::problem::{Problem, codes};
-use doze_runspec::{ContainerRequest, Mount, Propagation, parse_port_spec};
+use doze_runspec::{
+    ContainerRequest, Mount, Propagation, Resources, RestartPolicy, parse_port_spec,
+    parse_restart_policy,
+};
 use std::collections::BTreeMap;
 
-fn wrong(what: String) -> Problem {
+pub(super) fn wrong(what: String) -> Problem {
     Problem::new(codes::USAGE, what)
 }
 
@@ -143,6 +147,37 @@ pub(crate) fn mount(raw: &str, cwd: Option<&str>) -> Result<Mount, Problem> {
     }
 }
 
+/// The variables of the `--env-file`s and then of `-e`; of one that is set twice the last.
+fn variables(a: &RunArgs, var: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, Problem> {
+    let mut all: Vec<String> = Vec::new();
+    for file in &a.env_file {
+        all.extend(env_file::read(file, var)?);
+    }
+    all.extend(env(&a.env, var));
+    let mut out: Vec<String> = Vec::new();
+    for one in all {
+        let name = |e: &str| e.split('=').next().unwrap_or_default().to_owned();
+        match out.iter_mut().find(|e| name(e) == name(&one)) {
+            Some(before) => *before = one,
+            None => out.push(one),
+        }
+    }
+    Ok(out)
+}
+
+fn restart(a: &RunArgs) -> Result<RestartPolicy, Problem> {
+    let Some(text) = &a.restart else {
+        return Ok(RestartPolicy::No);
+    };
+    let policy = parse_restart_policy(text).map_err(|e| wrong(format!("--restart {text}: {e}")))?;
+    if a.rm && policy != RestartPolicy::No {
+        return Err(wrong(format!(
+            "--restart {text} with --rm: one that is removed when it ends cannot start again; leave one of the two out"
+        )));
+    }
+    Ok(policy)
+}
+
 /// Everything `run` was given, as a request.
 pub(crate) fn request(
     a: &RunArgs,
@@ -162,10 +197,16 @@ pub(crate) fn request(
         let (k, v) = l.split_once('=').unwrap_or((l.as_str(), ""));
         labels.insert(k.to_owned(), v.to_owned());
     }
+    let (network_mode, extra_networks) = networks::read(&a.network, !ports.is_empty())?;
+    let resources = Resources {
+        memory: a.memory.as_deref().map_or(Ok(0), limits::memory)?,
+        nano_cpus: a.cpus.as_deref().map_or(Ok(0), limits::cpus)?,
+        ..Resources::default()
+    };
     Ok(ContainerRequest {
-        command: Some(a.command.clone()).filter(|c| !c.is_empty()),
+        command: Some(a.command().to_vec()).filter(|c| !c.is_empty()),
         entrypoint: a.entrypoint.clone().map(|e| vec![e]),
-        env: env(&a.env, var),
+        env: variables(a, var)?,
         user: a.user.clone(),
         working_dir: a.workdir.clone(),
         tty: a.tty,
@@ -173,6 +214,10 @@ pub(crate) fn request(
         labels,
         mounts,
         ports,
+        network_mode,
+        extra_networks,
+        resources,
+        restart: restart(a)?,
         ..ContainerRequest::default()
     })
 }
@@ -263,6 +308,78 @@ mod tests {
             let said = mount(raw, None).unwrap_err().message;
             assert!(said.contains(why), "{raw}: {said}");
         }
+    }
+
+    /// What is typed after `dzc run`, as a request, or why it is not one.
+    fn typed(line: &[&str]) -> Result<ContainerRequest, String> {
+        use clap::{CommandFactory, FromArgMatches, Parser};
+        #[derive(Parser)]
+        struct Typed {
+            #[command(flatten)]
+            run: RunArgs,
+        }
+        let words = std::iter::once("run").chain(line.iter().copied());
+        let m = Typed::command().try_get_matches_from(words);
+        let m = m.map_err(|e| e.to_string())?;
+        let a = Typed::from_arg_matches(&m).unwrap();
+        let var = |n: &str| (n == "HOME").then(|| "/home/me".to_owned());
+        request(&a.run, &var).map_err(|p| p.message)
+    }
+
+    #[test]
+    fn the_limits_the_policy_and_the_networks_are_the_requests() {
+        let r = typed(&[
+            "-m",
+            "512m",
+            "--cpus=1.5",
+            "--restart",
+            "on-failure:3",
+            "--network",
+            "shop",
+            "--net",
+            "ops",
+            "nginx",
+            "--memory",
+            "1g",
+        ])
+        .unwrap();
+        assert_eq!(r.resources.memory, 512 << 20);
+        assert_eq!(r.resources.nano_cpus, 1_500_000_000);
+        assert_eq!(r.restart, RestartPolicy::OnFailure { max_retries: 3 });
+        assert_eq!(
+            r.network_mode,
+            doze_runspec::NetworkMode::Named("shop".into())
+        );
+        assert_eq!(r.extra_networks, ["ops"]);
+        // What follows the image is the container's own.
+        assert_eq!(r.command.unwrap(), ["--memory", "1g"]);
+    }
+
+    /// A flag of Docker's that is not taken here is said, never dropped or taken for the image.
+    #[test]
+    fn no_flag_is_ignored() {
+        for (line, why) in [
+            (&["--privileged", "nginx"][..], "--privileged"),
+            (&["--gpus", "all", "nginx"], "--gpus"),
+            (&["--restart", "sometimes", "nginx"], "unknown policy"),
+            (&["--rm", "--restart", "always", "nginx"], "with --rm"),
+            (&["--memory", "lots", "nginx"], "--memory lots"),
+            (&["--cpus", "some", "nginx"], "--cpus some"),
+        ] {
+            let said = typed(line).unwrap_err();
+            assert!(said.contains(why), "{line:?}: {said}");
+        }
+        assert!(typed(&["--rm", "--restart", "no", "nginx"]).is_ok());
+    }
+
+    #[test]
+    fn a_variable_on_the_line_wins_over_the_files() {
+        let file = std::env::temp_dir().join(format!("dzc-env-{}", std::process::id()));
+        std::fs::write(&file, "A=1\nB=file\nHOME\n").unwrap();
+        let path = file.to_string_lossy();
+        let r = typed(&["-e", "B=line", "--env-file", &path, "nginx"]);
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(r.unwrap().env, ["A=1", "B=line", "HOME=/home/me"]);
     }
 
     #[test]
