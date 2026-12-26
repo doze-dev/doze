@@ -32,6 +32,28 @@ fn stack(tag: &str) -> (Daemon, Engine, PathBuf) {
     (d, e, dir)
 }
 
+/// What a daemon does with the notes at its start, and says.
+async fn starts(e: &Engine) -> Vec<String> {
+    let mut said = Vec::new();
+    crate::restores::at_start(e, &[], crate::resets_owed::START, &mut |l| said.push(l)).await;
+    said
+}
+
+/// The note of a restore of `block`, whose data is in `at`, that is under way for as long as it is there.
+fn under_way(e: &Engine, project: &str, block: &str) -> note::Held {
+    let home = e.stack().home.clone();
+    let note = Note {
+        project: home.join(project),
+        spots: vec![Spot {
+            block: block.into(),
+            part: "data".into(),
+            place: Place::Folder(e.stack().cluster_dir(block)),
+        }],
+        ..Note::default()
+    };
+    note::Held::begin(&home, "9", note).unwrap()
+}
+
 fn names(all: &[&str]) -> Vec<String> {
     all.iter().map(|n| (*n).to_owned()).collect()
 }
@@ -128,7 +150,7 @@ async fn a_restore_cut_short_is_undone_before_anything_starts() {
     assert_eq!(std::fs::read_to_string(data.join("rows")).unwrap(), "old");
     assert!(crate::admin::half_reset(&d, "db").is_none());
     half_done(&e.stack().home, &data);
-    crate::restores::at_start(&e, &[]).await;
+    starts(&e).await;
     assert_eq!(std::fs::read_to_string(data.join("rows")).unwrap(), "old");
     e.wake("db", Cause::Command).await.unwrap();
     e.stop("db", Cause::Command).await.unwrap();
@@ -179,9 +201,148 @@ async fn a_reset_is_a_way_out_of_a_restore_cut_short() {
     e.wake("db", Cause::Command).await.unwrap();
     // The disk is back: what was reset is not undone.
     std::fs::rename(&away, &kept).unwrap();
-    crate::restores::at_start(&e, &[]).await;
+    starts(&e).await;
     assert!(!data.join("rows").exists());
     e.stop("db", Cause::Command).await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Refused, a reset leaves nothing that says that the data may go: the next start would delete what is there then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_that_a_restore_refuses_deletes_nothing_later() {
+    let (d, e, dir) = stack("refused");
+    let data = e.stack().cluster_dir("db");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("rows"), "old").unwrap();
+    e.wake("db", Cause::Command).await.unwrap();
+    let restoring = under_way(&e, "project", "db");
+    let r = crate::admin::reset(&d, "db", None).await;
+    let pid = format!("kill -9 {}", std::process::id());
+    assert!(
+        !r.ok && r.error.contains("nothing of db was removed"),
+        "{}",
+        r.error
+    );
+    assert!(r.error.contains(&pid), "{}", r.error);
+    assert!(
+        e.get("db").unwrap().state.running(),
+        "it was stopped for nothing"
+    );
+    // The same when the restore begins once the reset is at work.
+    let wipe = crate::wipe::Wipe {
+        engine: &e,
+        name: "db",
+        container: None,
+        agreed: &[],
+        asked_now: true,
+    };
+    let not = wipe.run().unwrap_err();
+    assert!(!not.begun && not.why.contains(&pid), "{}", not.why);
+    let left = std::fs::read_dir(data.parent().unwrap()).unwrap().count();
+    assert_eq!(left, 1, "the mark of the reset is left");
+    drop(restoring);
+    // And when it may begin, but the note it has to change cannot be written.
+    std::fs::write(data.join("rows"), "restored").unwrap();
+    let new = |e: std::io::Result<std::fs::DirEntry>| e.unwrap().path().with_extension("new");
+    let note = std::fs::read_dir(e.stack().home.join("restores"))
+        .unwrap()
+        .map(new)
+        .next()
+        .unwrap();
+    let both = Note {
+        spots: ["db", "web"]
+            .map(|b| Spot {
+                block: b.into(),
+                part: "data".into(),
+                place: Place::Folder(e.stack().cluster_dir(b)),
+            })
+            .to_vec(),
+        ..Note::default()
+    };
+    std::fs::write(
+        note.with_extension("json"),
+        serde_json::to_vec(&both).unwrap(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(note.join("x")).unwrap();
+    let not = wipe.run().unwrap_err();
+    assert!(!not.begun, "{}", not.why);
+    assert_eq!(
+        std::fs::read_dir(data.parent().unwrap()).unwrap().count(),
+        1
+    );
+    assert_eq!(
+        std::fs::read_to_string(data.join("rows")).unwrap(),
+        "restored"
+    );
+    e.stop("db", Cause::Command).await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The end of a hold waits for restores of what it held, and for no other: of this project's, or of another's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hold_ends_beside_a_restore_of_something_else() {
+    let (d, e, dir) = stack("beside");
+    e.wake("web", Cause::Command).await.unwrap();
+    for project in ["project", "elsewhere"] {
+        let other = under_way(&e, project, "other");
+        let held = Held::take(&d, &names(&["db"]), false, WHO).await.unwrap();
+        let back = tokio::time::timeout(Duration::from_secs(10), held.put_back(&d));
+        let back = back
+            .await
+            .expect("it waited for the restore of another block");
+        assert_eq!((back.lines.len(), back.result.as_str()), (2, ""));
+        drop(other);
+        std::fs::remove_dir_all(e.stack().home.join("restores")).unwrap();
+    }
+    // One of what it held is waited for, and takes no place among what may block.
+    let its = under_way(&e, "project", "db");
+    let held = Held::take(&d, &names(&["db"]), false, WHO).await.unwrap();
+    let (theirs, waits) = (d.clone(), Duration::from_millis(1500));
+    let mut back = tokio::spawn(async move { held.put_back(&theirs).await });
+    assert!(tokio::time::timeout(waits, &mut back).await.is_err());
+    let places = d.inner.heavy.available_permits();
+    let mut most = places;
+    for _ in 0..50 {
+        most = most.max(d.inner.heavy.available_permits());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(most, 2, "it keeps a place while it waits");
+    drop(its);
+    let back = tokio::time::timeout(Duration::from_secs(20), back).await;
+    assert!(
+        back.unwrap()
+            .unwrap()
+            .result
+            .contains("could not be put back")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Whoever starts a daemon gives up on one that says nothing for a while.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_that_waits_for_a_restore_says_so_all_the_while() {
+    let (_, e, dir) = stack("waits");
+    let its = under_way(&e, "project", "db");
+    let pace = crate::resets_owed::Pace {
+        say_every: Duration::from_millis(300),
+        within: Duration::from_secs(1),
+    };
+    let mut said = Vec::new();
+    crate::restores::at_start(&e, &[], pace, &mut |l| said.push(l)).await;
+    let waits = said.iter().filter(|l| l.starts_with("still waiting"));
+    assert!(waits.count() >= 2, "{said:?}");
+    let who = format!(
+        "the data of db is being replaced by a `doze restore`, pid {}",
+        std::process::id()
+    );
+    assert!(said.iter().all(|l| l.contains(&who)), "{said:?}");
+    assert!(
+        said.last()
+            .unwrap()
+            .starts_with("the rest of the stack starts meanwhile")
+    );
+    drop(its);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -199,7 +360,7 @@ async fn a_moved_home_is_put_right_at_its_next_start() {
     let data = moved.stack().cluster_dir("db");
     let barred = || crate::restores::barred(&to, &data, None);
     assert!(barred().is_some());
-    crate::restores::at_start(&moved, &[]).await;
+    starts(&moved).await;
     assert_eq!(std::fs::read_to_string(data.join("rows")).unwrap(), "old");
     assert_eq!(barred(), None);
     let _ = std::fs::remove_dir_all(&to);

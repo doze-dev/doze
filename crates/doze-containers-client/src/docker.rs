@@ -2,6 +2,8 @@
 //! stream out of a container and into it, and an image given as a file. HTTP/1.1, one connection a call, and nothing of
 //! it is held in memory but one buffer.
 
+pub use crate::heard::Ends;
+use crate::heard::Heard;
 use crate::polled::Polled;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -44,13 +46,13 @@ impl Docker {
         Docker { socket }
     }
 
-    /// What `GET path` answers.
+    /// What `GET path` answers. Every wait for it, and for more of it, ends when `ends` says so.
     ///
     /// # Errors
     /// The engine is not there, or refuses in words of its own.
-    pub fn get(&self, path: &str) -> io::Result<Body<BufReader<Polled>>> {
-        let mut to = self.open("GET", path, "")?;
-        to.flush()?;
+    pub fn get<'a>(&self, path: &str, ends: Ends<'a>) -> io::Result<Body<BufReader<Heard<'a>>>> {
+        let mut to = Heard::new(self.connect()?, ends)?;
+        asks(&mut to, "GET", path, "")?;
         answer(to)
     }
 
@@ -61,12 +63,13 @@ impl Docker {
     /// The engine is not there, or has no such container.
     pub fn ending(&self, name: &str, within: std::time::Duration) -> io::Result<Ending> {
         let path = format!("/containers/{name}/wait?condition=not-running");
-        let mut to = self.open("POST", &path, "Content-Length: 0\r\n")?;
-        to.flush()?;
+        let mut to = self.connect()?;
+        asks(&mut to, "POST", &path, "Content-Length: 0\r\n")?;
         read_answer(BufReader::new(Polled::new(to, Some(within)))).map(Ending)
     }
 
-    /// `method path` with all of `body`; what the engine says when it is done is read and dropped.
+    /// `method path` with all of `body`; what the engine says when it is done is read and dropped. Every wait for the engine
+    /// ends when `ends` says so.
     ///
     /// # Errors
     /// As [`Docker::get`], and when `body` cannot be read to its end: the engine is then not told that it had one.
@@ -75,9 +78,11 @@ impl Docker {
         (method, path): (&str, &str),
         content: &str,
         body: &mut dyn Read,
+        ends: Ends<'_>,
     ) -> io::Result<()> {
         let head = format!("Content-Type: {content}\r\nTransfer-Encoding: chunked\r\n");
-        let mut to = self.open(method, path, &head)?;
+        let mut to = Heard::new(self.connect()?, ends)?;
+        asks(&mut to, method, path, &head)?;
         // A refusal (a full disk) may come before all is sent: its words are worth more than the broken pipe.
         match pour(body, &mut to) {
             Err(Poured::Reading(e)) => return Err(e),
@@ -92,14 +97,17 @@ impl Docker {
         io::copy(&mut answer(to)?, &mut io::sink()).map(drop)
     }
 
-    fn open(&self, method: &str, path: &str, more: &str) -> io::Result<UnixStream> {
-        let mut to = UnixStream::connect(&self.socket)?;
-        write!(
-            to,
-            "{method} /{VERSION}{path} HTTP/1.1\r\nHost: doze\r\nConnection: close\r\n{more}\r\n"
-        )?;
-        Ok(to)
+    fn connect(&self) -> io::Result<UnixStream> {
+        UnixStream::connect(&self.socket)
     }
+}
+
+/// The head of a request, `more` its other fields.
+fn asks(to: &mut dyn Write, method: &str, path: &str, more: &str) -> io::Result<()> {
+    write!(
+        to,
+        "{method} /{VERSION}{path} HTTP/1.1\r\nHost: doze\r\nConnection: close\r\n{more}\r\n"
+    )
 }
 
 /// The end of a container, asked for before it came.
@@ -148,8 +156,8 @@ fn pour(body: &mut dyn Read, to: &mut dyn Write) -> Result<(), Poured> {
     }
 }
 
-fn answer(from: UnixStream) -> io::Result<Body<BufReader<Polled>>> {
-    read_answer(BufReader::with_capacity(PIECE, Polled::new(from, None)))
+fn answer(from: Heard<'_>) -> io::Result<Body<BufReader<Heard<'_>>>> {
+    read_answer(BufReader::with_capacity(PIECE, from))
 }
 
 // fuzz:parser fuzz_docker_answer

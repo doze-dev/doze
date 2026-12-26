@@ -32,6 +32,8 @@ pub mod docker;
 #[cfg(all(unix, feature = "test-support"))]
 pub mod fake;
 #[cfg(unix)]
+mod heard;
+#[cfg(unix)]
 mod polled;
 
 #[cfg(unix)]

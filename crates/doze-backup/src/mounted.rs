@@ -2,11 +2,11 @@
 //! volume and shows one only in a container that runs, so one of doze's own mounts them: no network, no name of the
 //! project's on it, and gone by itself when the one who asked is (`program.rs`).
 
-use crate::Engine;
 use crate::program;
 use crate::walk::Whole;
+use crate::{Engine, STOPPED, Stop};
 use doze_containers_client::control::{Answer, ContainerPhase, Create, Op, Sleep};
-use doze_containers_client::docker::{Docker, Ending};
+use doze_containers_client::docker::{Docker, Ending, Ends};
 use doze_containers_client::{Client, ErrorCode, Fault};
 
 use doze_runspec::{ContainerRequest, Mount, NetworkMode};
@@ -17,8 +17,12 @@ use std::time::{Duration, Instant};
 
 /// The folder the volumes are under.
 const UNDER: &str = "/v";
+/// How long the engine may say nothing to what is asked of it.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(300);
 /// How long the helper has to write its last to the disk.
 const LETS_GO_WITHIN: Duration = Duration::from_secs(30);
+/// How long it is waited for until the helper is gone, once nothing is wanted of it.
+const GOES_WITHIN: Duration = Duration::from_secs(5);
 
 /// The helper, with its volumes mounted.
 #[derive(Debug)]
@@ -38,8 +42,16 @@ fn said(doing: &str) -> impl Fn(Fault) -> io::Error {
 
 /// The engine, for this.
 pub(crate) fn connect(engine: &Engine) -> io::Result<Client> {
-    Client::connect_as(&engine.socket, "doze backup", env!("CARGO_PKG_VERSION"))
+    let version = env!("CARGO_PKG_VERSION");
+    Client::connect_within(&engine.socket, "doze backup", version, ANSWERS_WITHIN)
         .map_err(|e| io::Error::other(format!("the containers engine: {e}")))
+}
+
+fn until(stop: Stop<'_>) -> Ends<'_> {
+    Ends {
+        asked: stop,
+        says: STOPPED,
+    }
 }
 
 /// Answers whether it was there.
@@ -70,6 +82,7 @@ impl Mounted {
         engine: &Engine,
         container: &str,
         volumes: &[(&str, &str)],
+        stop: Stop<'_>,
     ) -> io::Result<Mounted> {
         let docker = Docker::at(engine.docker.clone());
         let mut client = connect(engine)?;
@@ -80,6 +93,7 @@ impl Mounted {
             ("POST", "/images/load?quiet=true"),
             "application/x-tar",
             &mut program::image(&image)?.as_slice(),
+            until(stop),
         )?;
         let mount = |(its, named): &(&str, &str)| Mount::Volume {
             name: Some((*named).to_owned()),
@@ -140,16 +154,17 @@ impl Mounted {
     }
 
     /// All of the volume `its` as a tar, whose entries are under `its/`: one that ends before its end is an error.
-    pub(crate) fn read(&self, its: &str) -> io::Result<impl Read + use<>> {
+    pub(crate) fn read<'a>(&self, its: &str, stop: Stop<'a>) -> io::Result<impl Read + use<'a>> {
         let path = format!("/containers/{}/archive?path={UNDER}/{its}", self.name);
-        self.docker.get(&path).map(Whole::of)
+        self.docker.get(&path, until(stop)).map(Whole::of)
     }
 
     /// Such a tar put into the volumes. What is in them stays, but for what it names.
-    pub(crate) fn write(&mut self, tar: &mut dyn Read) -> io::Result<()> {
+    pub(crate) fn write(&mut self, tar: &mut dyn Read, stop: Stop<'_>) -> io::Result<()> {
         self.written = true;
         let path = format!("/containers/{}/archive?path={UNDER}", self.name);
-        self.docker.send(("PUT", &path), "application/x-tar", tar)
+        let to = ("PUT", path.as_str());
+        self.docker.send(to, "application/x-tar", tar, until(stop))
     }
 
     /// Lets the volumes go, once what was written is on the disk: the helper sees to that before it ends by itself, and one
@@ -186,6 +201,8 @@ impl Mounted {
 impl Drop for Mounted {
     fn drop(&mut self) {
         self.input = None;
+        // An engine that hangs is not waited for: the helper goes by itself, and the next one looks for it.
+        self.client.give_up_at(Instant::now() + GOES_WITHIN);
         let _ = self.client.call(removed(&self.name));
         let image = std::mem::take(&mut self.image);
         let _ = self.client.call(Op::ImageRemove { image });

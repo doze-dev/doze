@@ -117,6 +117,12 @@ impl Held {
             .any(|o| o.stream.frames().is_closed() || !o.stream.frames().is_empty())
     }
 
+    /// All of it is held, and each daemon has just said so: one may have let go, and this not have heard of it yet.
+    pub(crate) fn holds(&self) -> bool {
+        let says = |o: &One| o.conn.call(Request::holding(&o.word)).is_ok();
+        !self.lost() && self.all.iter().all(says)
+    }
+
     /// Ends it, the shared containers first, and waits until what was awake is again.
     pub(crate) fn release(self) -> Back {
         let mut back = Back::default();
@@ -153,4 +159,21 @@ fn says(conn: Connection, word: String) -> std::io::Result<mpsc::Sender<()>> {
         .name("holding".into())
         .spawn(say)?;
     Ok(ends)
+}
+
+#[cfg(test)]
+impl Held {
+    /// One daemon's, by `word`, heard from by `stream`.
+    pub(super) fn by(conn: Connection, stream: Stream, word: &str) -> Held {
+        let one = One {
+            conn,
+            stream,
+            word: word.to_owned(),
+            _says: mpsc::channel().0,
+        };
+        Held {
+            all: vec![one],
+            since: Instant::now(),
+        }
+    }
 }

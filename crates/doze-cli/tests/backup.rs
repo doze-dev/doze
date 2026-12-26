@@ -391,3 +391,95 @@ fn what_does_not_fit_replaces_nothing() {
     assert_eq!(from(&[]).code, 0);
     assert_eq!(s.note(), "one");
 }
+
+/// A program that is not left behind, stopped where it stands, by a test that fails.
+struct Killed(std::process::Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Stopped where it stands, a restore holds on to the data and does nothing, so whoever wants it hears who that is, how it
+/// goes on and how it ends.
+#[test]
+fn a_restore_that_is_stopped_where_it_stands_is_named() {
+    let Some(s) = Stack::up() else { return };
+    wait_for(&s.data().join("starts"));
+    std::fs::write(s.data().join("rows"), noise()).unwrap();
+    s.write("new");
+    s.ok(&["backup"]);
+    s.write("old");
+    let mut child = Killed(s.child(&["restore", "-y"]));
+    while s.restores().is_empty() {
+        let over = child.0.try_wait().unwrap();
+        assert!(over.is_none(), "it was over too soon");
+    }
+    let pid = child.0.id();
+    let stop = std::process::Command::new("/bin/kill")
+        .args(["-STOP", &pid.to_string()])
+        .status();
+    assert!(stop.unwrap().success());
+    let named = |r: &fixture::Ran| {
+        let ways = format!("`fg` in its terminal continues it, or `kill -9 {pid}` ends it");
+        let who = format!("pid {pid}, which is stopped (Ctrl-Z)");
+        let said = &r.stderr;
+        assert!(said.contains(&who) && said.contains(&ways), "{said}");
+        assert!(!said.contains("doze on"), "{said}");
+    };
+    for args in [
+        &["wake", "notes"][..],
+        &["up"],
+        &["up", "web"],
+        &["restart", "notes"],
+        &["restore", "--undo", "-y"],
+        &["restore", "-y"],
+        &["reset", "notes", "-y"],
+    ] {
+        let r = s.run(args);
+        assert_eq!(r.code, 1, "{args:?}: {}", r.stdout);
+        named(&r);
+    }
+    let down = s.run(&["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+    named(&down);
+    drop(child);
+    s.ok(&["up"]);
+    assert_eq!(s.note(), "old");
+    assert!(s.restores().is_empty(), "{:?}", s.restores());
+}
+
+/// `quiet` writes its first data on its way out, once it is stopped for the restore: nobody was asked about that.
+#[test]
+fn data_that_is_written_while_it_is_stopped_is_not_replaced_unasked() {
+    let Some(s) = Stack::up() else { return };
+    wait_for(&s.data().join("starts"));
+    let data = s.data().with_file_name("quiet");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("late"), "backed up").unwrap();
+    s.ok(&["backup"]);
+    s.ok(&["down"]);
+    std::fs::remove_dir_all(&data).unwrap();
+    let hcl = s.sb.project().join("doze.hcl");
+    let text = std::fs::read_to_string(&hcl).unwrap();
+    let ready = s.sb.root.join("ready");
+    let writes = format!(
+        r#"app "quiet" {{ run = "trap 'mkdir -p $DATA; echo mine > $DATA/late; exit 0' TERM; touch {}; while :; do sleep 0.1; done""#,
+        ready.display()
+    );
+    let was = r#"app "quiet" { run = "exec sleep 600""#;
+    assert!(text.contains(was));
+    std::fs::write(&hcl, text.replace(was, &writes)).unwrap();
+    s.ok(&["up"]);
+    wait_for(&ready);
+    let no = s.run(&["restore", "-y"]);
+    assert!(
+        no.code == 1 && no.stderr.contains("changed hands") && no.stderr.contains("there was none"),
+        "{}",
+        no.stderr
+    );
+    let late = std::fs::read_to_string(data.join("late")).unwrap();
+    assert_eq!(late, "mine\n");
+}

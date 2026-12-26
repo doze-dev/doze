@@ -39,6 +39,7 @@ pub(super) fn place(
         }
         Ok(old)
     });
+    copied::interrupted_said(ctx, mode, &w.blocks);
     let back = held.release();
     let old = done.map_err(|d| match back.trouble.is_empty() {
         true => d,
@@ -105,7 +106,7 @@ fn replaced(
     })?;
     if w.lost {
         // From here on the older note is not needed to say that this is half replaced.
-        begun.takes_over().map_err(refused)?;
+        begun = begun.takes_over().map_err(refused)?;
     }
     say(ctx, mode, "putting the backup's data in place…");
     let stop = || w.blocks.ask.raised() || held.lost();

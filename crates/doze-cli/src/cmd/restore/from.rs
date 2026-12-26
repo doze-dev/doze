@@ -41,15 +41,19 @@ pub(super) fn finish_half_done(
         say(ctx, mode, &l);
     }
     if done.is_empty() {
-        let busy = "another doze is restoring this project's data right now";
-        return Err(Diagnostic::new(ids::DAEMON_REFUSED, busy).fix("try again when it is done"));
+        let who = note::busy(&ctx.home, its);
+        // It may have ended in the moment since.
+        let who = who.unwrap_or_else(|| "another doze has just put it right".into());
+        return Err(Diagnostic::new(ids::DAEMON_REFUSED, who)
+            .note("nothing was replaced")
+            .fix("run it again when that is done"));
     }
     let mut blocks = Vec::new();
     for one in done {
         match one {
             Ok(n) => blocks.extend(n.blocks()),
-            Err(why) if a.from.is_some() => say(ctx, mode, &why),
-            Err(why) => return Err(Diagnostic::new(ids::DAEMON_REFUSED, why)),
+            Err(not) if a.from.is_some() => say(ctx, mode, &not.why),
+            Err(not) => return Err(Diagnostic::new(ids::DAEMON_REFUSED, not.why)),
         }
     }
     Ok((a.undo && !blocks.is_empty()).then(|| {

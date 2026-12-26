@@ -60,6 +60,10 @@ fn begun(name: &str) -> (Home, PathBuf, Note) {
     (Home(home), data, note)
 }
 
+fn strike(home: &Path, its: impl Fn(&Spot) -> bool) -> Result<(), String> {
+    given_up::given_up(home, its)?.done()
+}
+
 fn its(s: &Spot) -> bool {
     s.block == "app"
 }
@@ -109,6 +113,7 @@ fn what_cannot_be_put_back_stays_barred() {
         done[0]
             .as_ref()
             .unwrap_err()
+            .why
             .contains("could not be put back")
     );
     assert!(barring(home, its).is_some());
@@ -152,7 +157,7 @@ fn one_with_no_old_data_waits_for_a_person() {
     let note = Note { kept: None, ..note };
     drop(Held::begin(home, "1", note).unwrap());
     let done = finish(home, &engine(), |_| true, &mut |_| {});
-    assert!(done[0].as_ref().unwrap_err().contains("doze reset app"));
+    assert!(done[0].as_ref().unwrap_err().why.contains("doze reset app"));
     let Some(Barred::CutShort(why)) = barring(home, its) else {
         panic!("not barred")
     };
@@ -167,11 +172,116 @@ fn a_restore_over_what_was_given_up_takes_its_place() {
     drop(Held::begin(home, "1", note.clone()).unwrap());
     let over = Held::begin(home, "2", Note { kept: None, ..note }).unwrap();
     assert_eq!(all(home).len(), 2);
-    over.takes_over().unwrap();
+    let over = over.takes_over().unwrap();
     assert_eq!(all(home).len(), 1);
     assert!(matches!(barring(home, its), Some(Barred::Busy(_))));
     drop(over);
     assert!(matches!(barring(home, its), Some(Barred::CutShort(_))));
+}
+
+/// Refused, it leaves no note of its own: that one says that there is no older data, and the other knows better.
+#[test]
+fn a_restore_that_may_not_take_over_leaves_no_note() {
+    let (home, _, note) = begun("notover");
+    let home = &home.0;
+    let kept = note.kept.clone();
+    let older = Held::begin(home, "1", note.clone()).unwrap();
+    let over = Held::begin(home, "2", Note { kept: None, ..note }).unwrap();
+    assert!(over.takes_over().unwrap_err().contains("being replaced"));
+    drop(older);
+    let left = readable(home);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].1.kept, kept);
+    assert!(matches!(barring(home, its), Some(Barred::CutShort(why)) if why.contains("--undo")));
+}
+
+/// One of two notes about a place cannot be written: both are as they were, whichever comes first.
+#[test]
+fn what_cannot_be_given_up_whole_is_not_given_up_in_part() {
+    let (home, _, mut note) = begun("part");
+    let home = &home.0;
+    drop(Held::begin(home, "1", note.clone()).unwrap());
+    note.spots.push(Spot {
+        block: "other".into(),
+        part: "data".into(),
+        place: Place::Folder(home.join("clusters").join("other")),
+    });
+    let second = Held::begin(home, "2", note).unwrap();
+    let new = second.path.with_extension("new");
+    drop(second);
+    // The place of the file it is written to first is taken.
+    std::fs::create_dir_all(new.join("x")).unwrap();
+    let before = readable(home);
+    assert!(strike(home, its).is_err());
+    assert_eq!(readable(home), before);
+    std::fs::remove_dir_all(&new).unwrap();
+    strike(home, its).unwrap();
+    assert_eq!(readable(home).len(), 1);
+}
+
+/// Who looks is not in the way of who looks, nor of who comes to put the old data back.
+#[test]
+fn any_number_may_look_at_a_note_that_nobody_holds() {
+    let (home, data, note) = begun("looks");
+    let home = &home.0;
+    drop(Held::begin(home, "1", note).unwrap());
+    let looks = || {
+        for _ in 0..2000 {
+            let is = barring(home, its);
+            assert!(!matches!(is, Some(Barred::Busy(_))), "{is:?}");
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 0..3 {
+            s.spawn(looks);
+        }
+    });
+    std::fs::write(data.join("f"), "half").unwrap();
+    let over = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        for _ in 0..3 {
+            s.spawn(|| {
+                while !over.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = barring(home, its);
+                }
+            });
+        }
+        let done = finish(home, &engine(), |_| true, &mut |_| {});
+        over.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(matches!(done.as_slice(), [Ok(_)]), "{done:?}");
+    });
+    assert_eq!(std::fs::read_to_string(data.join("f")).unwrap(), "old");
+}
+
+/// Whoever is barred hears which process it is, and how it ends.
+#[cfg(unix)]
+#[test]
+fn who_is_at_work_is_named() {
+    let (home, _, note) = begun("who");
+    let home = &home.0;
+    let held = Held::begin(home, "1", note).unwrap();
+    let pid = std::process::id();
+    let Some(Barred::Busy(why)) = barring(home, its) else {
+        panic!("not busy")
+    };
+    let end = format!("`kill -9 {pid}` ends it, and the old data is put back");
+    assert!(
+        why.contains(&format!("pid {pid}")) && why.contains(&end),
+        "{why}"
+    );
+    let named = busy(home, |_| true).unwrap();
+    assert!(
+        named.starts_with("the data of app is being replaced"),
+        "{named}"
+    );
+    held.held.say(&Doing::PutsBack.mine()).unwrap();
+    let named = busy(home, |_| true).unwrap();
+    assert!(
+        named.contains("the old data of app is being put back by doze"),
+        "{named}"
+    );
+    drop(held);
+    assert_eq!(busy(home, |_| true), None);
 }
 
 /// The home is where its notes are, by whatever path.

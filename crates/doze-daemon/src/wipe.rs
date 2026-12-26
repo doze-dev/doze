@@ -74,12 +74,14 @@ impl Wipe<'_> {
                 folders: folders.clone(),
                 ..found.owed.clone()
             };
-            place.write(&path, self.name, &owed)?;
-            place.gives_up(self.name, Some(&p.want().container))?;
-            match found.empty {
-                true => told.tell(self.engine, self.name, &path, earlier.is_none()),
-                false => Ok(()),
-            }
+            let old = place.giving_up(self.name, Some(&p.want().container))?;
+            reset_note::or_as_before(&path, || {
+                place.write(&path, self.name, &owed)?;
+                if found.empty {
+                    told.tell(self.engine, self.name)?;
+                }
+                old.done()
+            })
         };
         let shared = self.asked_now && !owing.asked_here();
         let found = p.reset(&owing.owed(), shared, &mut begin)?;
@@ -108,18 +110,22 @@ impl Wipe<'_> {
         let tasks = tasks.map_err(NotReset::before)?;
         let held = was.and_then(|_| folder_held(&own));
         let goes = self.asked_now || owing.mark.is_some();
-        if goes {
-            place.write_mark(self.name).map_err(NotReset::before)?;
-            place.gives_up(self.name, None).map_err(NotReset::before)?;
-        }
-        if let (Some(tasks), Some(r)) = (&tasks, was) {
-            let (says, new) = match goes {
-                true => (&mark, owing.mark.is_none()),
-                false => (&r.path, false),
-            };
-            let told = tasks.tell(self.engine, self.name, says, new);
-            told.map_err(NotReset::before)?;
-        }
+        let tell = || match &tasks {
+            Some(tasks) => tasks.tell(self.engine, self.name),
+            None => Ok(()),
+        };
+        let begun = if goes {
+            place.giving_up(self.name, None).and_then(|old| {
+                reset_note::or_as_before(&mark, || {
+                    place.write_mark(self.name)?;
+                    tell()?;
+                    old.done()
+                })
+            })
+        } else {
+            tell()
+        };
+        begun.map_err(NotReset::before)?;
         if goes {
             remove_folder("data", &own).map_err(NotReset::midway)?;
             remove_migrating_note(&own)?;
@@ -238,7 +244,7 @@ impl UnderOldName<'_> {
         let mut told = ResetView::default();
         if r.owed.empty {
             let tasks = Tasks::of(self.engine, self.name).map_err(NotReset::before)?;
-            let done = tasks.tell(self.engine, self.name, self.path, false);
+            let done = tasks.tell(self.engine, self.name);
             done.map_err(NotReset::before)?;
             told.empty = true;
             tasks.put(&mut told);

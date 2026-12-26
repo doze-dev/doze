@@ -16,9 +16,11 @@
 
 use crate::Daemon;
 use crate::container::{Asked, ContainerPlanner};
+use crate::reset_note::Place;
 use crate::session::{Writer, reply, send};
 use crate::unary::failed;
 use crate::work::Claim;
+use doze_backup::note::Barred;
 use doze_control::{Request, Response, fault};
 use doze_engine::{Cause, State};
 use std::collections::BTreeMap;
@@ -152,11 +154,24 @@ pub(crate) async fn release(d: &Daemon, word: &str) -> Response {
 /// Why `name` does not wake, when somebody holds it.
 pub(crate) fn kept(d: &Daemon, name: &str) -> Option<String> {
     let who = Some(d.kept_off().by(name)).filter(|by| !by.is_empty())?;
-    Some(format!("{name} is kept asleep by {who} until it is done"))
+    let block = d.container(name);
+    let its = block.as_ref().map(|p| p.want().container.as_str());
+    // A restore that is at the data says more of itself.
+    if let Some(Barred::Busy(why)) = Place::of(&d.engine().stack()).half_restored(name, its) {
+        return Some(format!("{name} is kept asleep: {why}"));
+    }
+    let pid = who.rsplit_once(", pid ").and_then(|(_, n)| n.parse().ok());
+    Some(match pid {
+        Some(pid) if doze_os::identity::stopped(pid) => format!(
+            "{name} is kept asleep by {who}, which is stopped (Ctrl-Z): `fg` in its terminal continues it, or `kill -9 {pid}` ends it"
+        ),
+        _ => format!("{name} is kept asleep by {who} until it is done"),
+    })
 }
 
 /// Blocks that are held.
 struct Held {
+    names: Vec<String>,
     /// What was awake, in the order it was stopped.
     awake: Vec<String>,
     /// What this turned off.
@@ -176,6 +191,7 @@ impl Held {
             return Err(format!("{none} is not here now: try again"));
         }
         let mut held = Held {
+            names: names.to_vec(),
             awake: Vec::new(),
             off: Vec::new(),
             containers: names.iter().filter_map(|n| d.container(n)).collect(),
@@ -254,7 +270,7 @@ impl Held {
 
     /// All of it as it was: what a restore left half done first. `lines`: what is awake; `result`: what is not, and why.
     async fn put_back(self, d: &Daemon) -> Response {
-        let mut problems = crate::restores::settle(d).await;
+        let mut problems = crate::restores::settle(d, &self.names, &self.containers).await;
         for c in &self.containers {
             c.let_go();
         }

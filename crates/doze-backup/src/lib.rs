@@ -10,6 +10,8 @@
 pub mod copy;
 mod engine;
 mod folder;
+pub mod given_up;
+mod holder;
 mod links;
 pub mod manifest;
 #[cfg(unix)]

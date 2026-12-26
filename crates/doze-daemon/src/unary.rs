@@ -245,6 +245,11 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
     }
     crate::reopen::taken(d).await;
     aligned(d, name).await;
+    woken(d, name).await
+}
+
+/// `name` awake. One that a backup or a restore keeps off is not told to be turned on.
+async fn woken(d: &Daemon, name: &str) -> Result<(), Error> {
     let woke = d.engine().wake(name, Cause::Command).await;
     woke.map(|_| ()).map_err(|err| match &err {
         Error::Off(_) => crate::hold::kept(d, name).map_or(err, Error::Failed),
@@ -265,7 +270,7 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
     crate::reopen::taken(d).await;
     if !name.is_empty() {
         aligned(d, name).await;
-        return d.engine().wake(name, Cause::Command).await.map(|_| ());
+        return woken(d, name).await;
     }
     let names: Vec<String> = d
         .engine()
@@ -277,7 +282,7 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
         .collect();
     for n in names {
         aligned(d, &n).await;
-        d.engine().wake(&n, Cause::Command).await?;
+        woken(d, &n).await?;
     }
     Ok(())
 }
@@ -308,7 +313,7 @@ async fn restart(d: &Daemon, name: &str) -> Result<(), Error> {
     crate::reopen::taken(d).await;
     aligned(d, name).await;
     d.engine().stop(name, Cause::Command).await?;
-    d.engine().wake(name, Cause::Command).await.map(|_| ())
+    woken(d, name).await
 }
 
 fn pin(d: &Daemon, name: &str) -> Result<(), Error> {

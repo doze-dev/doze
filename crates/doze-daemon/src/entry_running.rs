@@ -37,8 +37,8 @@ pub(super) async fn finish_resets(
     containers: &[Arc<crate::container::ContainerPlanner>],
 ) -> Vec<crate::resets_owed::Unfinished> {
     // First: a reset that was asked for later deletes what is put back here.
-    crate::restores::at_start(engine, containers).await;
     let mut line = |l: String| say(format_args!("{l}"));
+    crate::restores::at_start(engine, containers, crate::resets_owed::START, &mut line).await;
     crate::resets_owed::finish(engine, containers, crate::resets_owed::START, &mut line).await
 }
 

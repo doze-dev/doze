@@ -302,7 +302,7 @@ pub(crate) fn interrupted() -> Diagnostic {
 
 /// Each block with what is known of its data: of a shared container that is what its own daemon says, and how the
 /// project uses it is what the project's does.
-fn merged(
+pub(super) fn merged(
     own: Vec<DataView>,
     shared: impl FnOnce(&[String]) -> Result<Vec<DataView>, Diagnostic>,
 ) -> Result<Vec<Block>, Diagnostic> {

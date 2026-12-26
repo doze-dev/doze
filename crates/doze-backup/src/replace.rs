@@ -61,10 +61,10 @@ pub fn replace(
             .iter()
             .map(|(_, part, name, _)| (*part, *name))
             .collect();
-        let mut mounted = Mounted::of(engine, container, &names)?;
+        let mut mounted = Mounted::of(engine, container, &names, stop)?;
         for (.., part) in its {
             let from = from.part(part)?;
-            mounted.write(&mut Whole::of(Until { from, stop }))?;
+            mounted.write(&mut Whole::of(Until { from, stop }), stop)?;
         }
         mounted.close()?;
     }

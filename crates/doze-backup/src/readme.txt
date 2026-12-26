@@ -19,5 +19,9 @@ the volume `data` (the first word of each path in the entry, so the last of the 
 The files are a database's own, as they were while it was stopped. They open in the same
 major version of the image that manifest.json names.
 
-Not in it: sockets, pipes and devices of a folder, and extended attributes (labels of a file
-beside its rights), but for the capabilities of a program in a volume.
+Not in it: sockets, pipes and devices of a folder, and extended attributes and access control
+lists (what a file has beside its owner, group and rights), but for the capabilities of a
+program in a volume.
+
+This is not for a volume in which another containers engine keeps its images and containers
+(/var/lib/docker of a Docker in a container): its storage lives by what is left out here.

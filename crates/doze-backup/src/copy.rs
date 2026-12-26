@@ -51,7 +51,7 @@ pub fn block(
                 .iter()
                 .map(|(_, part, name)| (*part, *name))
                 .collect();
-            Some(Mounted::of(engine, container, &all)?)
+            Some(Mounted::of(engine, container, &all, stop)?)
         }
         None => None,
     };
@@ -67,7 +67,7 @@ pub fn block(
                 })?;
             }
             (Place::Volume { .. }, Some(m)) => {
-                let from = m.read(&part.name)?;
+                let from = m.read(&part.name, stop)?;
                 to.part(&named, part, |w| {
                     io::copy(&mut Until { from, stop }, w).map(drop)
                 })?;

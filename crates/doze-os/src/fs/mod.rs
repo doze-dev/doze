@@ -25,6 +25,20 @@ use windows as imp;
 #[derive(Debug)]
 pub struct Lock(#[allow(dead_code)] File);
 
+impl Lock {
+    /// Writes `text` into the file, for who looks while it is held ([`held`]). On Windows nobody can read it then.
+    ///
+    /// # Errors
+    /// It cannot be written.
+    pub fn say(&self, text: &str) -> io::Result<()> {
+        use std::io::{Seek as _, SeekFrom, Write as _};
+        let mut f = &self.0;
+        f.set_len(0)?;
+        f.seek(SeekFrom::Start(0))?;
+        f.write_all(text.as_bytes())
+    }
+}
+
 fn open_lock_file(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .create(true)
@@ -47,6 +61,23 @@ pub fn try_lock(path: &Path) -> io::Result<Option<Lock>> {
     match f.try_lock() {
         Ok(()) => Ok(Some(Lock(f))),
         Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// Whether somebody holds the lock at `path`. Any number may look at once without seeing each other, and a look makes no
+/// file. Who takes the lock in that moment with [`try_lock`] is refused, though nobody holds it.
+///
+/// # Errors
+/// The file cannot be looked at.
+pub fn held(path: &Path) -> io::Result<bool> {
+    let f = match File::open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        f => f?,
+    };
+    match f.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(e)) => Err(e),
     }
 }

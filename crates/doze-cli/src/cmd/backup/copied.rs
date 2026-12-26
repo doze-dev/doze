@@ -56,6 +56,7 @@ pub(crate) fn copy(
     let held = hold(&blocks, false)?;
     let written = same(&mut blocks, mode, false);
     let written = written.and_then(|()| into(ctx, mode, &blocks, &held, &copy));
+    interrupted_said(ctx, mode, &blocks);
     let back = held.release();
     let (manifest, file) = written.map_err(|d| match back.trouble.is_empty() {
         true => d,
@@ -82,12 +83,28 @@ pub(crate) fn copy(
     })
 }
 
+/// Ctrl-C was heard, though what slept has to be woken before this ends, which may take a while.
+pub(crate) fn interrupted_said(ctx: &mut Ctx<'_>, mode: &Mode, blocks: &Blocks) {
+    if blocks.ask.raised() {
+        let line = "interrupted: waking what slept (Ctrl-C again leaves that to doze's daemon)";
+        say(ctx, mode, line);
+    }
+}
+
 /// The blocks as they are now that they are held: nobody writes to them any more, and what was looked at before anybody was
 /// asked may have changed since. What is there now is refused when it is not what the person agreed to.
 pub(crate) fn same(blocks: &mut Blocks, mode: &Mode, replaces: bool) -> Result<(), Diagnostic> {
     let now = blocks.again(mode)?;
-    let project = &blocks.project;
-    for (was, mut is) in blocks.all.iter_mut().zip(now) {
+    still(&mut blocks.all, now, &blocks.project, replaces)
+}
+
+fn still(
+    all: &mut [Block],
+    now: Vec<Block>,
+    project: &Path,
+    replaces: bool,
+) -> Result<(), Diagnostic> {
+    for (was, mut is) in all.iter_mut().zip(now) {
         let why = [&is.data.refused, &is.data.half_restored]
             .into_iter()
             .find(|why| !why.is_empty())
@@ -138,7 +155,7 @@ pub(crate) fn into(
             Diagnostic::new(ids::DAEMON_REFUSED, format!("{what} was not copied: {why}"))
                 .note("no file was kept")
         }
-        _ if held.lost() => {
+        _ if !blocks.ask.raised() => {
             let why = "doze's daemon keeps it still no longer (it was stopped, or this command was for minutes): no file was kept";
             Diagnostic::new(ids::DAEMON_REFUSED, why).fix("run it again")
         }
@@ -189,8 +206,9 @@ pub(crate) fn into(
         blocks: done,
         left_out: blocks.left_out(),
     };
-    // The last look: up to here somebody may have begun to write.
-    if stop() {
+    // The last look: up to here somebody may have begun to write. A command that was stopped where it stands (Ctrl-Z) for
+    // minutes held nothing meanwhile, and may not have heard of it yet, so each daemon has to say that it still holds.
+    if blocks.ask.raised() || !held.holds() {
         return Err(failed("the data", &std::io::Error::other(STOPPED)));
     }
     to.finish(&manifest).map_err(|e| failed("the data", &e))?;
@@ -233,3 +251,7 @@ fn entry(b: &Block, before: bool) -> manifest::Block {
         first_start: first,
     }
 }
+
+#[cfg(test)]
+#[path = "copied_tests.rs"]
+mod tests;

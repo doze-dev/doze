@@ -13,7 +13,7 @@
 //! | once the project heard                     | none            | the new data           | nothing                     |
 //!
 //! The old data cannot always be put back: its file may be gone, or broken. The note then stays, and so does what it bars,
-//! until a person gives the data up, block by block ([`strike`]): with a reset, which leaves none, or with a restore of
+//! until a person gives the data up, block by block (`given_up.rs`): with a reset, which leaves none, or with a restore of
 //! another backup over it. That restore has no old data to keep, so its own note names none (`kept`), and cut short it waits
 //! for the next one.
 //!
@@ -25,8 +25,9 @@
 //! What lies in doze's home is written down by its place there, so that a home that was moved, or is reached by another
 //! path, has its notes with it.
 
+use crate::holder::{self, Doing, Holder};
 use crate::opened::Opened;
-use crate::{Engine, Place, Spot, replace, settled};
+use crate::{Engine, Place, Spot, given_up, replace, settled};
 use doze_order::Order;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -63,13 +64,21 @@ pub struct Held {
     path: PathBuf,
     lock: PathBuf,
     pub note: Note,
-    _held: doze_os::fs::Lock,
+    held: doze_os::fs::Lock,
+}
+
+/// What came of trying to hold a note.
+pub(crate) enum Taken {
+    Is(Box<Held>),
+    By(Holder),
+    /// It is placed, or gone.
+    Over,
 }
 
 /// Why nothing starts on a place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Barred {
-    /// Somebody replaces what is there right now.
+    /// Somebody replaces what is there right now, or was stopped in the middle of it (Ctrl-Z).
     Busy(String),
     /// A restore was cut short. Another over it, or a reset, is a way out.
     CutShort(String),
@@ -105,6 +114,8 @@ impl Held {
         };
         doze_os::fs::private_dir(&dir).map_err(failed)?;
         let held = doze_os::fs::lock(&lock).map_err(failed)?;
+        // Before anybody can find the note.
+        let _ = held.say(&Doing::Replaces.mine());
         if let Err(e) = put(home, &path, &note) {
             // It may be there all the same, with its folder not on the disk yet.
             let _ = std::fs::remove_file(&path);
@@ -116,7 +127,7 @@ impl Held {
             path,
             lock,
             note,
-            _held: held,
+            held,
         })
     }
 
@@ -147,10 +158,38 @@ impl Held {
     /// has to begin again.
     ///
     /// # Errors
-    /// Another is held by somebody, or cannot be written.
-    pub fn takes_over(&self) -> Result<(), String> {
+    /// Another is held by somebody, or cannot be written. The others are then as they were, and this one is gone: it would
+    /// say that there is no older data, where another still knows of some.
+    pub fn takes_over(self) -> Result<Held, String> {
         let its = |s: &Spot| self.note.spots.iter().any(|m| m.place.is(&s.place));
-        struck(&self.home, Some(&self.path), its)
+        let over = given_up::but(&self.home, Some(&self.path), its);
+        if let Err(why) = over.and_then(given_up::GivenUp::done) {
+            let gone = std::fs::remove_file(&self.path);
+            let _ = std::fs::remove_file(&self.lock);
+            return Err(match gone {
+                Ok(()) => why,
+                Err(e) => format!(
+                    "{why}; nothing was replaced, and {} says otherwise and cannot be removed ({e}): delete it",
+                    doze_os::fs::shown(&self.path)
+                ),
+            });
+        }
+        Ok(self)
+    }
+
+    /// The note on the disk is `note`; one about no place is none.
+    ///
+    /// # Errors
+    /// It cannot be written.
+    pub(crate) fn becomes(&self, note: &Note) -> Result<(), String> {
+        let done = if note.spots.is_empty() {
+            let gone = std::fs::remove_file(&self.path);
+            gone.and_then(|()| settled::folder(&folder(&self.home)))
+                .map(|()| drop(std::fs::remove_file(&self.lock)))
+        } else {
+            put(&self.home, &self.path, note)
+        };
+        done.map_err(|e| format!("{}: {e}", doze_os::fs::shown(&self.path)))
     }
 
     /// The old data back in its places, and the note gone, with the backup it came from.
@@ -251,12 +290,10 @@ pub fn barring(home: &Path, its: impl Fn(&Spot) -> bool) -> Option<Barred> {
             Ok(_) => continue,
             Err(why) => return Some(Barred::Unread(unread(&path, &why))),
         };
-        let lock = path.with_extension("lock");
-        if matches!(doze_os::fs::try_lock(&lock), Ok(None)) {
-            let now = "its data is being replaced by a `doze restore` right now";
-            return Some(Barred::Busy(now.into()));
-        }
-        return Some(Barred::CutShort(cut_short(&note)));
+        return Some(match holder::of(&path.with_extension("lock")) {
+            Some(who) => Barred::Busy(who.said(&note, false)),
+            None => Barred::CutShort(cut_short(&note)),
+        });
     }
     None
 }
@@ -286,6 +323,14 @@ fn cut_short(note: &Note) -> String {
     }
 }
 
+/// Old data that could not be put back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotBack {
+    pub note: Note,
+    /// For a person.
+    pub why: String,
+}
+
 /// Puts the old data back of each restore that was cut short and touches what is `mine`. What was put back, and why what
 /// was not, each for a person.
 pub fn finish(
@@ -293,15 +338,16 @@ pub fn finish(
     engine: &Engine,
     mine: impl Fn(&Note) -> bool,
     say: &mut dyn FnMut(String),
-) -> Vec<Result<Note, String>> {
+) -> Vec<Result<Note, NotBack>> {
     let mut done = Vec::new();
     for (path, note) in readable(home) {
         if note.placed || !mine(&note) {
             continue;
         }
-        let Some(held) = taken(home, &path) else {
+        let Taken::Is(held) = taken(home, &path) else {
             continue;
         };
+        let _ = held.held.say(&Doing::PutsBack.mine());
         let note = held.note.clone();
         let blocks = note.blocks().join(", ");
         if note.kept.is_some() {
@@ -309,69 +355,58 @@ pub fn finish(
                 "a restore of {blocks} was stopped halfway: putting its old data back"
             ));
         }
-        done.push(held.put_back(engine).map(|()| note.clone()).map_err(|why| {
-            format!(
-                "the old data of {blocks} could not be put back: {why}. Nothing starts on what is there now: {}",
-                cut_short(&note)
-            )
-        }));
+        done.push(match held.put_back(engine) {
+            Ok(()) => Ok(note),
+            Err(why) => Err(NotBack {
+                why: format!(
+                    "the old data of {blocks} could not be put back: {why}. Nothing starts on what is there now: {}",
+                    cut_short(&note)
+                ),
+                note,
+            }),
+        });
     }
     done
 }
 
+/// How often a note that nobody holds is tried again when somebody looks at it in that moment.
+const TRIES: u32 = 1000;
+
 /// The note at `path`, held by nobody else, as it is once it is held: it may have been placed, or put back, a moment ago.
-fn taken(home: &Path, path: &Path) -> Option<Held> {
+pub(crate) fn taken(home: &Path, path: &Path) -> Taken {
     let lock = path.with_extension("lock");
-    let held = doze_os::fs::try_lock(&lock).ok()??;
+    let mut tries = 0;
+    let held = loop {
+        // Whoever only looks is in the way for an instant, and is nobody who holds it.
+        match (doze_os::fs::try_lock(&lock), holder::of(&lock)) {
+            (Ok(Some(held)), _) => break held,
+            (_, Some(who)) => return Taken::By(who),
+            (_, None) if tries >= TRIES => return Taken::By(Holder::UNKNOWN),
+            (_, None) => {}
+        }
+        tries += 1;
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
     let Some(note) = read(home, path).ok().filter(|n| !n.placed) else {
         let _ = std::fs::remove_file(&lock);
-        return None;
+        return Taken::Over;
     };
-    Some(Held {
+    Taken::Is(Box::new(Held {
         home: home.to_owned(),
         path: path.to_owned(),
         lock,
         note,
-        _held: held,
-    })
+        held,
+    }))
 }
 
-/// The old data of each place that is `its` is given up: no note is about it any longer, so nothing puts it back. The
-/// backup it is in stays where it is.
-///
-/// # Errors
-/// A note is held by somebody, or cannot be written.
-pub fn strike(home: &Path, its: impl Fn(&Spot) -> bool) -> Result<(), String> {
-    struck(home, None, its)
-}
-
-fn struck(home: &Path, but: Option<&Path>, its: impl Fn(&Spot) -> bool) -> Result<(), String> {
-    for (path, note) in readable(home) {
-        if but == Some(&path) || note.placed || !note.spots.iter().any(&its) {
-            continue;
-        }
-        let Some(held) = taken(home, &path) else {
-            return Err("its data is being replaced by a `doze restore` right now".into());
-        };
-        let mut note = held.note.clone();
-        note.spots.retain(|s| !its(s));
-        let struck = if note.spots.is_empty() {
-            let gone = std::fs::remove_file(&path);
-            let _ = std::fs::remove_file(&held.lock);
-            gone.and_then(|()| settled::folder(&folder(home)))
-        } else {
-            put(home, &path, &note)
-        };
-        struck.map_err(|e| format!("{}: {e}", doze_os::fs::shown(&path)))?;
-    }
-    Ok(())
-}
-
-/// Somebody replaces, or puts back, what is `mine` right now.
-pub fn busy(home: &Path, mine: impl Fn(&Note) -> bool) -> bool {
-    let held = |p: &Path| matches!(doze_os::fs::try_lock(&p.with_extension("lock")), Ok(None));
+/// Who replaces, or puts back, what is `mine` right now, and each way on; `None`: nobody.
+#[must_use]
+pub fn busy(home: &Path, mine: impl Fn(&Note) -> bool) -> Option<String> {
     let all = readable(home);
-    all.iter().any(|(p, n)| !n.placed && mine(n) && held(p))
+    let its = all.iter().filter(|(_, n)| !n.placed && mine(n));
+    let mut held = its.filter_map(|(p, n)| Some((holder::of(&p.with_extension("lock"))?, n)));
+    held.next().map(|(who, n)| who.said(n, true))
 }
 
 /// Takes the notes of the project in `folder` that are placed: `hear` puts what they say of its tasks into its record.

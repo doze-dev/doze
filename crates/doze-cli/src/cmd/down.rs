@@ -134,6 +134,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
             stop(pid)?
         }
     };
+    if let Some(cfg) = &cfg {
+        let project = crate::cmd::backup::folder_of(cfg);
+        // It holds on to its data without a daemon too, and nothing says so any more.
+        if let Some(who) = doze_backup::note::busy(&ctx.home, |n| n.project == project) {
+            notices.add(who);
+        }
+    }
     let cleared = clear(&leftovers(&stack.key));
     if let Some(cfg) = &cfg {
         let_go(ctx, notices, &stack, cfg);

@@ -39,6 +39,11 @@ pub(crate) fn zombie(pid: u32) -> bool {
     }
 }
 
+/// Whether `pid` was stopped where it stands (Ctrl-Z) and has not been continued.
+pub(crate) fn stopped(pid: u32) -> bool {
+    info(pid).is_some_and(|bi| bi.pbi_status == libc::SSTOP)
+}
+
 /// The start the kernel recorded at the spawn, to the microsecond: no clock step moves it.
 pub(crate) fn mark(pid: u32) -> Option<String> {
     let bi = info(pid)?;
