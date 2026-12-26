@@ -45,6 +45,7 @@ mod made_for;
 #[cfg(unix)]
 mod main_port;
 #[cfg_attr(not(unix), allow(dead_code))]
+mod mounted;
 mod namesake;
 #[cfg(all(test, unix))]
 mod namesake_start_tests;
@@ -355,6 +356,7 @@ impl ContainerPlanner {
         if self.is_replaced() {
             return Err("its settings changed meanwhile".into());
         }
+        mounted::there(&self.want)?;
         if let Some(p) = self.made() {
             return Ok(p);
         }

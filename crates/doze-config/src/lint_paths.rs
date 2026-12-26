@@ -1,8 +1,8 @@
 //! Folders and files a block names that are not there: a command's `dir` and `env_file`, a container's `env_file` and what
 //! it mounts. It is a warning and not an error: a `setup` step or an earlier task may make the folder, and a stack is
 //! loaded far more often than it is started. Left alone, the first sign is the start's own failure, with no line to look
-//! at, and of a mounted folder an empty one in the container. Nothing is said of what a task lists in its `outputs`: the
-//! file says who makes it.
+//! at. Nothing is said of what a task lists in its `outputs`: the file says who makes it; nor of a mounted folder that
+//! the block says to make (`create`).
 
 use crate::error::At;
 use crate::host::Host;
@@ -35,7 +35,7 @@ pub(crate) fn warnings(cfg: &Config, host: &dyn Host, at: &BTreeMap<String, At>)
 }
 
 const MADE_BY_SETUP: &str = "; if a setup step or another block makes it, ignore this";
-const MOUNTED: &str = "; make it, or list it in the outputs of the task that makes it";
+const MOUNTED: &str = "; make it, or list it in the outputs of the task that makes it. For a folder that starts empty, write create = true in the mount";
 
 /// What the stack's tasks say they make.
 fn made_by_tasks(cfg: &Config, host: &dyn Host) -> Vec<PathBuf> {
@@ -91,7 +91,10 @@ fn in_container(
         out.push(("env_file", env_file.to_owned(), MADE_BY_SETUP));
     }
     // A file may be mounted as well as a folder.
-    for m in mounts.iter().filter(|m| !at(&m.source).exists()) {
+    for m in mounts
+        .iter()
+        .filter(|m| !m.create && !at(&m.source).exists())
+    {
         out.push(("mount source", m.source.clone(), MOUNTED));
     }
 }

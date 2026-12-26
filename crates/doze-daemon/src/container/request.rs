@@ -72,6 +72,8 @@ pub struct Want {
     pub request: ContainerRequest,
     /// The engine's volumes it mounts, by their full name (`volume_of`).
     pub volumes: Vec<String>,
+    /// The folders of this machine it mounts that are made when they are not there.
+    pub(super) creates: Vec<String>,
     pub ready: Option<Probe>,
     /// `None`: the engine's own default.
     pub ready_timeout: Option<Duration>,
@@ -141,6 +143,12 @@ impl Want {
         };
         Want {
             others: others(cfg, &stack, i),
+            creates: c
+                .mounts
+                .iter()
+                .filter(|m| m.create)
+                .map(|m| m.source.clone())
+                .collect(),
             stack,
             block: i.name.clone(),
             container,

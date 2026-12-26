@@ -148,6 +148,7 @@ impl ContainerPlanner {
 
     /// Refused for what [`Self::prepare`] refuses, before anything is pulled for it.
     fn there(&self) -> Result<There, String> {
+        super::mounted::there(&self.want)?;
         if let Some(p) = self.made() {
             return Ok(There::Made(p));
         }
