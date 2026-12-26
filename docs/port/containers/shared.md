@@ -59,6 +59,13 @@ name (`share/surroundings.rs`). It runs on for every project, so nothing that on
 | `data` | the id of the data in it |
 | `shut` | that data is new and nobody is let in yet; and which projects have answered |
 
+- **Going back to an older doze.** One from before `port` blocks does not know `ports` and `named_ports`, and refuses the
+  whole file: it then gives out no shared container, not even those without such a block. The file has them once a shared
+  container with a `port` block was used. Who may go back copies `shares.json` first, before the newer doze runs, and
+  then, with every project down (`doze down`) and doze's own daemon for shared containers ended (10 minutes after the last use),
+  puts the copy back before the older doze starts. The containers and their data stay as they are. What was shared or
+  moved since the copy was made is not in it: a project says it again at its next start, and an app may be told another
+  port on 127.0.0.1.
 - It is written whole, flushed and put in place before anything in it is given out. One that is there and cannot be read
   stops the sharing with a sentence and is never written over: an empty one would move ports that apps were told. It is
   read again at the next ask. Containers run on without it.

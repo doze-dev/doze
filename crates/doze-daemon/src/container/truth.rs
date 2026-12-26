@@ -65,6 +65,9 @@ pub struct Heard {
     pub late: Option<Late>,
     /// Of one awake: its TCP ports beside the main one that do not listen, by their number in the container.
     pub shut: Vec<u16>,
+    /// Of one awake: its main port, when that decides whether it is ready and does not listen as far as the engine says,
+    /// whose list can be old. It makes nothing late that was ready, and nothing ready that is late ([`Heard::after`]).
+    pub main_shut: Option<u16>,
 }
 
 impl From<Seen> for Heard {
@@ -92,6 +95,23 @@ impl Heard {
             seen,
             late,
             ..Self::default()
+        }
+    }
+
+    /// What is heard now, of one of which `held` was heard before. The engine calls one ready once any port of it listens,
+    /// so one that was late is late until its main port does.
+    #[must_use]
+    pub fn after(self, held: &Heard) -> Heard {
+        match (self.main_shut, &held.late) {
+            (Some(port), Some(late)) if self.seen == Seen::Awake => Heard {
+                seen: Seen::Late,
+                late: Some(Late {
+                    why: format!("port {port} does not listen"),
+                    setting_up: late.setting_up,
+                }),
+                ..Heard::default()
+            },
+            _ => self,
         }
     }
 }

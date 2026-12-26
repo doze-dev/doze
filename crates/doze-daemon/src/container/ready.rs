@@ -95,19 +95,48 @@ impl Readiness for ContainerPlanner {
     /// The engine looks at a late container now and then, and its events say when a look passes, and whether the
     /// container is still at work meanwhile (`truth_run.rs` follows them). An engine that says nothing of readiness has
     /// it awake, which is all there is to know.
+    ///
+    /// A port beside the main one makes nothing ready here either. Once the main one listens the engine is asked as the
+    /// block says again: it may still look for every port (`Wait::opened`), and would call the container late, and refuse
+    /// it its sleep, for as long as one of the others is shut.
     fn late_now(&self, known: Option<Late>) -> BoxFuture<'_, Option<Late>> {
         let mut said = self.seen.subscribe();
+        let main = matches!(Decides::of(&self.want), Decides::Port(_));
+        let (socket, name, judged) = (
+            self.socket.clone(),
+            self.want.container.clone(),
+            self.want.judged(),
+        );
         Box::pin(async move {
             let news = |h: &super::truth::Heard| {
-                h.seen == super::Seen::Awake || h.late.is_some() && h.late != known
+                let awake = h.seen == super::Seen::Awake && h.main_shut.is_none();
+                awake || h.late.is_some() && h.late != known
             };
             let now = said.wait_for(news).await.map(|h| h.late.clone());
             match now {
+                Ok(None) if main => {
+                    let ask = move || ask_again(&socket, name, judged);
+                    let _ = super::pulling::on_its_own("ready", ask).await;
+                    None
+                }
                 Ok(late) => late,
                 Err(_) => std::future::pending().await,
             }
         })
     }
+}
+
+/// Has the engine judge the container `name`, which is ready, by `judged` from here on.
+fn ask_again(socket: &std::path::Path, name: String, judged: ReadyAsk) -> Result<(), String> {
+    let ask = Op::ContainerReady {
+        container: name,
+        by: Some(judged),
+    };
+    let mut c = engine::connect(socket)?;
+    let asked = c.call(ask);
+    asked
+        .map(drop)
+        .map_err(|f| engine::said("waiting for it", &f))
 }
 
 impl Wait {
@@ -200,7 +229,8 @@ impl Wait {
     }
 
     /// Another port was first, and `port` decides: waits until it listens. Asked for every port, the engine looks at them
-    /// until all listen, and says which do; then it is asked as before, so that the others hold nothing up.
+    /// until all listen, and says which do; then it is asked as before, so that the others hold nothing up. When it is late it stays asked for every port, so that it
+    /// says what is missing, until the main one listens (`late_now`).
     fn opened(&self, port: u16) -> Result<Result<Readied, NotReady>, String> {
         let every = ReadyAsk {
             probe: Some(ReadyProbe::Port.label()),
@@ -208,9 +238,10 @@ impl Wait {
         };
         let waits = format!("waiting for port {port} to listen");
         while !self.over.load(Ordering::Relaxed) && Instant::now() < self.until {
+            let next = Instant::now() + LOOKS;
             let mut c = engine::connect(&self.socket)?;
             // It answers only when all of them listen, or none did in time.
-            c.give_up_at(Instant::now() + LOOKS);
+            c.give_up_at(next);
             let v = match c.call(self.op(&every)) {
                 Ok(Answer::Container(v)) => Some(*v),
                 _ => engine::inspect(&mut engine::connect(&self.socket)?, &self.name)?,
@@ -219,14 +250,14 @@ impl Wait {
                 return Err(waits);
             };
             if listens(&v, port) {
-                engine::connect(&self.socket)?
-                    .call(self.op(&self.judged))
-                    .map_err(|f| engine::said("waiting for it", &f))?;
+                ask_again(&self.socket, self.name.clone(), self.judged.clone())?;
                 return Ok(Ok(Readied::Checked));
             }
             if let Some(Err(late)) = said(&v) {
                 return Ok(Err(late));
             }
+            // An answer that settles nothing may come at once.
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
         }
         Err(waits)
     }

@@ -316,6 +316,22 @@ fn a_port_that_is_there_before_the_main_one_makes_nothing_ready() {
     assert!(matches!(a.got, Err(NotReady::Late(_))), "{:?}", a.got);
 }
 
+/// An answer that settles nothing comes at once here, and is not asked for again and again.
+#[test]
+fn an_engine_that_answers_at_once_is_not_asked_all_the_time() {
+    let mut lines = vec![(
+        "container.ready",
+        of_two("ready", "port 5672 or 15672", &[15672]),
+    )];
+    let all = of_two("ready", "ports 5672 and 15672", &[15672]);
+    lines.resize(200, ("container.ready", all));
+    let patience = (false, false, Duration::from_secs(1));
+    let a = decided("spin", Decides::Port(5672), patience, &lines);
+    assert!(a.got.is_err(), "{:?}", a.got);
+    let asked = a.ops.iter().filter(|op| *op == "container.ready").count();
+    assert!((2..=8).contains(&asked), "{asked} times in a second");
+}
+
 /// Nobody can tell of a UDP port, and no port beside it is waited for.
 #[test]
 fn a_container_whose_main_port_carries_udp_is_ready_as_it_runs() {

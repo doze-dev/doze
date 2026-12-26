@@ -31,6 +31,8 @@ pub mod for_modules;
 pub(crate) mod kept;
 #[cfg(all(test, unix))]
 mod kept_tests;
+#[cfg(all(test, unix))]
+mod late_main_port_tests;
 pub mod let_go;
 mod list;
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -303,6 +305,7 @@ impl ContainerPlanner {
     pub(crate) fn heard(&self, now: impl Into<truth::Heard>) -> bool {
         let now = now.into();
         let moved = self.seen.send_if_modified(|held| {
+            let now = now.after(held);
             let moved = *held != now;
             *held = now;
             moved

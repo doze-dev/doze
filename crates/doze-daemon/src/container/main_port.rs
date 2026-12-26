@@ -9,6 +9,7 @@
 use super::request::Want;
 use super::truth::{Heard, Seen};
 use doze_containers_proto::control::{ContainerPhase, ContainerView};
+use doze_containers_proto::guest::LISTENING_MOST;
 
 /// What decides when a container is ready.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,8 +53,12 @@ impl Decides {
     }
 }
 
+/// Whether `port` listens, as far as the engine says, whose list has the lowest [`LISTENING_MOST`] of them. Past the end of a full list nothing is known of it, and it counts as
+/// one that does, as it does to the engine.
 pub(super) fn listens(v: &ContainerView, port: u16) -> bool {
-    v.listening.as_ref().is_some_and(|l| l.contains(&port))
+    v.listening.as_ref().is_some_and(|l| {
+        l.contains(&port) || l.len() >= LISTENING_MOST && l.iter().all(|listed| *listed < port)
+    })
 }
 
 #[cfg(test)]

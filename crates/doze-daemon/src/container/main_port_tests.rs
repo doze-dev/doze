@@ -68,3 +68,34 @@ fn a_port_beside_it_that_does_not_listen_makes_no_container_late() {
     let gone = Decides::Running.heard(Heard::of_view(None), None);
     assert_eq!(gone.seen, Seen::Gone);
 }
+
+/// The engine's list ends at its 64th port, and nothing is known of a higher one.
+#[test]
+fn a_port_past_the_end_of_a_full_list_counts_as_listening() {
+    let list = |n: u16| json!((1000..1000 + n).collect::<Vec<_>>());
+    for (n, port, shut) in [
+        (64, 5672, None),
+        (63, 5672, Some(5672)),
+        (64, 900, Some(900)),
+        (64, 1010, None),
+    ] {
+        let v = view("ready", list(n));
+        assert_eq!(Decides::Port(port).shut(&v), shut, "{n} listed, {port}");
+    }
+}
+
+/// The engine calls it ready with any port. One that was late stays late for its main port, and one that was ready is not
+/// made late by a list that may be old.
+#[test]
+fn another_port_makes_a_late_one_not_ready_and_no_ready_one_late() {
+    let ready = |main_shut| Heard {
+        main_shut,
+        ..Heard::from(Seen::Awake)
+    };
+    let late = Heard::of_view(Some(&view("not-ready", json!([]))));
+    let still = ready(Some(5672)).after(&late);
+    assert_eq!(still.seen, Seen::Late);
+    assert_eq!(still.late.unwrap().why, "port 5672 does not listen");
+    assert_eq!(ready(None).after(&late).seen, Seen::Awake);
+    assert_eq!(ready(Some(5672)).after(&ready(None)).seen, Seen::Awake);
+}
