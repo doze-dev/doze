@@ -226,6 +226,7 @@ async fn not_off(d: &Daemon, name: &str) -> Result<(), Refused> {
     {
         drop(host.turn(name).await);
     }
+    while off() && crate::hold::over(d, name).await {}
     if !off() {
         return Ok(());
     }

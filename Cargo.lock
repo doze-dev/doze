@@ -1829,6 +1829,7 @@ dependencies = [
  "doze-display",
  "doze-doctor",
  "doze-names",
+ "doze-order",
  "doze-os",
  "doze-runspec",
  "hex",
@@ -1897,6 +1898,7 @@ dependencies = [
  "doze-control",
  "doze-display",
  "doze-module-proto",
+ "doze-order",
  "doze-os",
  "serde",
  "serde_json",
@@ -2008,6 +2010,7 @@ name = "doze-doctor"
 version = "0.0.0"
 dependencies = [
  "doze-names",
+ "doze-order",
  "doze-os",
  "serde",
  "serde_json",

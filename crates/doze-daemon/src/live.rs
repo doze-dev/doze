@@ -15,6 +15,7 @@ use doze_control::{Response, fault};
 use doze_engine::Cause;
 use doze_engine::modules::ModuleInstance;
 use doze_engine::stack::{Planner, Service};
+use doze_order::{Distinct, Order};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -155,7 +156,7 @@ fn prepare(
         extra_env: BTreeMap::new(),
         fetch: cat.service_downloads(),
     };
-    let names: BTreeSet<&str> = declared.iter().map(String::as_str).collect();
+    let names: BTreeSet<&str> = declared.iter().map(String::as_str).distinct();
     let service = doze_config::stack::service(&inst, &wiring, &names);
     Ok(Prepared {
         labels: entry::label(&inst, cat, grant.as_ref()),
@@ -299,7 +300,7 @@ async fn put(d: &Daemon, live: &Live, inst: Instance, run_as: Option<RunAs>) -> 
     // The engine's instances and the config's disabled ones (a name doze.hcl uses is taken either way).
     let mut declared: Vec<String> = stack.services.iter().map(|s| s.name.clone()).collect();
     declared.extend(d.labels().into_keys());
-    declared.sort();
+    declared.order();
     declared.dedup();
     let run_dir = stack.run_dir();
     let off = run_as.as_ref().is_some_and(|r| r.off);

@@ -12,6 +12,7 @@ use doze_backup::replace::replace;
 use doze_backup::{Engine, Place, Spot, shelf};
 use doze_control::{Op, Request};
 use doze_daemon::container::{FirstStart, VOLUME_LABEL, new_id};
+use doze_order::Order;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -229,7 +230,7 @@ fn on_new(mut rec: Value, b: &crate::cmd::backup::Block, new: &[Spot]) -> Value 
         ids.extend(its.map(|(_, id)| id).or(stays));
     }
     // As the shared container's daemon says it (`container::engine::data_of`).
-    ids.sort_unstable();
+    ids.order();
     data.insert(b.name.clone(), Value::String(ids.join("+")));
     rec
 }

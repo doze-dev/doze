@@ -11,6 +11,7 @@ use crate::error::Error;
 use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::{Now, Table};
 use crate::restart::Restart;
+use doze_order::Distinct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -136,7 +137,7 @@ impl Machine {
         idle: Option<Duration>,
     ) -> Machine {
         let mut table = Table::new();
-        let declared: BTreeSet<String> = names.into_iter().collect();
+        let declared: BTreeSet<String> = names.into_iter().distinct();
         for n in &declared {
             table.declare(n);
         }

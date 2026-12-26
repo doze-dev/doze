@@ -161,7 +161,7 @@ fn says(conn: Connection, word: String) -> std::io::Result<mpsc::Sender<()>> {
     Ok(ends)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl Held {
     /// One daemon's, by `word`, heard from by `stream`.
     pub(super) fn by(conn: Connection, stream: Stream, word: &str) -> Held {

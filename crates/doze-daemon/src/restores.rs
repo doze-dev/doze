@@ -69,7 +69,7 @@ impl Mine {
     fn is(&self, n: &Note) -> bool {
         // A shared container's place is another daemon's, and its block is the project's.
         let asked = |s: &Spot| self.only.as_ref().is_none_or(|all| all.contains(&s.block));
-        let own = n.project == self.project && n.spots.iter().any(asked);
+        let own = n.is_of(&self.project) && n.spots.iter().any(asked);
         own || n.spots.iter().any(|s| self.has(s))
     }
 
@@ -231,7 +231,9 @@ fn hear(e: &Blocks) -> Vec<String> {
     note::take_placed(&stack.home, &project_of(&stack), |n| {
         for (task, rec) in &n.tasks {
             // What does not read is as if it had never run: it then runs again.
-            let rec: Option<TaskRecord> = serde_json::from_value(rec.clone()).unwrap_or_default();
+            // From its text: the reader of a record from a file is there already.
+            let text = serde_json::to_vec(rec).unwrap_or_default();
+            let rec: Option<TaskRecord> = serde_json::from_slice(&text).unwrap_or_default();
             e.record_task(task, rec).map_err(|err| err.to_string())?;
         }
         Ok(())

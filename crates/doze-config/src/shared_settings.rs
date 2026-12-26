@@ -10,7 +10,7 @@ use crate::container_ports::{self, Main};
 use crate::model::{Container, ContainerPort, Instance, Kind, Mount, Spec, Transport, Volume};
 use doze_hcl::value::quote::go_quote;
 use doze_oci::Reference;
-use doze_order::{Keyed, Order};
+use doze_order::{Distinct, Keyed, Order};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -193,7 +193,7 @@ impl SharedSettings {
         out.extend(unlike(mounts, &o.mounts, |m: &Mount| {
             format!("{} at {}", w::MOUNT, m.path)
         }));
-        let names: BTreeSet<&String> = env.keys().chain(o.env.keys()).collect();
+        let names: BTreeSet<&String> = env.keys().chain(o.env.keys()).distinct();
         let changed = names.into_iter().filter(|n| env.get(*n) != o.env.get(*n));
         out.extend(changed.cloned());
         out
@@ -315,7 +315,7 @@ fn unlike<T: PartialEq>(mine: &[T], theirs: &[T], of: impl Fn(&T) -> String) -> 
         all.iter().enumerate().map(|(i, t)| (of(t), i)).keyed()
     };
     let (a, b) = (by_name(mine), by_name(theirs));
-    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+    let names: BTreeSet<&String> = a.keys().chain(b.keys()).distinct();
     names
         .into_iter()
         .filter(|n| {

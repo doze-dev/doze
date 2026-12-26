@@ -442,7 +442,7 @@ fn service<'a>(
     written: Option<&'a declared::Written>,
 ) -> Service<'a> {
     let mut deps: Vec<&str> = v.needs.iter().map(String::as_str).collect();
-    deps.sort_unstable();
+    deps.order();
     Service {
         name: &v.name,
         engine: &v.engine,

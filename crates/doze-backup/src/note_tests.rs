@@ -14,6 +14,11 @@ impl Drop for Home {
     }
 }
 
+/// A project's folder, which need not be there. With its drive on Windows, where `/p` is no whole path.
+fn project() -> PathBuf {
+    std::env::temp_dir().join("dz-note-project")
+}
+
 fn engine() -> Engine {
     Engine {
         socket: "/nonexistent".into(),
@@ -51,7 +56,7 @@ fn begun(name: &str) -> (Home, PathBuf, Note) {
     })
     .unwrap();
     let note = Note {
-        project: "/p".into(),
+        project: project(),
         stack: "shop".into(),
         kept: Some(kept),
         spots,
@@ -353,15 +358,34 @@ fn once_placed_the_new_data_stays_and_the_project_hears() {
     assert_eq!(barring(home, its), None);
     assert!(finish(home, &engine(), |_| true, &mut |_| {}).is_empty());
     assert_eq!(std::fs::read_to_string(data.join("f")).unwrap(), "new");
-    take_placed(home, Path::new("/other"), |_| panic!("not its"));
-    let not = take_placed(home, Path::new("/p"), |_| Err("the disk is full".into()));
+    take_placed(home, &project().join("other"), |_| panic!("not its"));
+    let not = take_placed(home, &project(), |_| Err("the disk is full".into()));
     assert!(not[0].contains("the disk is full"));
     let mut heard = Vec::new();
     for _ in 0..2 {
-        take_placed(home, Path::new("/p"), |n| {
+        take_placed(home, &project(), |n| {
             heard.push(n.tasks.clone());
             Ok(())
         });
     }
     assert_eq!(heard, [tasks]);
+}
+
+/// Its folder comes as the system has it, and doze's home as somebody wrote it.
+#[test]
+fn a_project_in_dozes_home_hears_too() {
+    let (home, _, mut note) = begun("within");
+    let home = &home.0;
+    let at = home.join("p");
+    std::fs::create_dir_all(&at).unwrap();
+    let at = std::fs::canonicalize(&at).unwrap();
+    note.project.clone_from(&at);
+    let mut held = Held::begin(home, "1", note).unwrap();
+    held.placed(BTreeMap::new()).unwrap();
+    let mut heard = 0;
+    take_placed(home, &at, |_| {
+        heard += 1;
+        Ok(())
+    });
+    assert_eq!(heard, 1);
 }

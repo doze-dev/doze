@@ -11,7 +11,7 @@ use doze_containers_proto::control::{
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_containers_view::problem::{Down, engine_down};
 use doze_containers_view::{Invocation, Os};
-use doze_order::Keyed;
+use doze_order::{Distinct, Keyed, Order};
 use doze_runspec::HostPort;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -229,7 +229,7 @@ pub(super) fn remove(
         .chain(want.volumes.iter().map(String::as_str))
         .filter(|n| all.iter().any(|v| v.name == *n && !v.anonymous))
         .chain(super::kept::named(&known))
-        .collect();
+        .distinct();
     Ok((ran, names.into_iter().map(str::to_owned).collect()))
 }
 
@@ -369,7 +369,7 @@ pub fn data_of(
         .filter(|vol| vol.used_by.contains(&v.id))
         .map(|mut vol| vol.labels.remove(VOLUME_LABEL).unwrap_or(vol.name))
         .collect();
-    data.sort();
+    data.order();
     let data = if data.is_empty() {
         v.id.clone()
     } else {

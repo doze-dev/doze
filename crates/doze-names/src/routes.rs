@@ -9,6 +9,7 @@
 use crate::Error;
 use crate::ca::write_atomic;
 use crate::domains::{route_domains, valid_domain, wildcard};
+use doze_order::Distinct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -110,7 +111,7 @@ impl Routes {
         let want: BTreeSet<String> = route_domains(domains)
             .into_iter()
             .filter(|d| valid_domain(d).is_ok())
-            .collect();
+            .distinct();
         let routed = self.routed.clone();
         self.update(|rs| {
             rs.retain(|d, dirs| {
@@ -172,7 +173,7 @@ impl Routes {
 
     /// Every route the machine should keep after a run: `mine`, plus what other projects still declare, minus `prune`.
     pub fn keep(&self, mine: &[String], prune: &[String]) -> Vec<String> {
-        let mut keep: BTreeSet<String> = mine.iter().cloned().collect();
+        let mut keep: BTreeSet<String> = mine.iter().cloned().distinct();
         keep.extend(
             self.read()
                 .into_iter()

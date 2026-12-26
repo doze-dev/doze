@@ -66,6 +66,7 @@
 
 use doze_backup::given_up::GivenUp;
 use doze_engine::Stack;
+use doze_order::Order;
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -220,7 +221,7 @@ impl Place {
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.extension().is_some_and(|x| x == "json"))
             .collect();
-        all.sort();
+        all.order();
         all.into_iter().map(Written::read).collect()
     }
 
@@ -391,7 +392,7 @@ impl Written {
 
 /// A record whole, or nothing: with a part of it missing, what was agreed to is not known.
 fn parse(text: &str) -> Option<(PathBuf, String, Owed)> {
-    let v: Value = serde_json::from_str(text).ok()?;
+    let v: Value = serde_json::from_slice(text.as_bytes()).ok()?;
     let names = |key: &str| -> Option<Vec<String>> {
         let all = v.get(key)?.as_array()?.iter();
         all.map(|n| n.as_str().map(str::to_owned)).collect()

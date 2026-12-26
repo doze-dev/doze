@@ -3,6 +3,7 @@
 use crate::pool::address_for;
 use crate::registry::{Entry, Registry};
 use crate::{Error, Name, Tier, label};
+use doze_order::Distinct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 
@@ -58,7 +59,7 @@ impl Registry {
                     && !(e.addr() == parked_at && (e.is_parked() || e.pid == pid))
             })
             .filter_map(|(_, e)| e.addr())
-            .collect();
+            .distinct();
         let Some(ip) = want else {
             let ip = match parked_at.filter(|ip| !taken.contains(ip)) {
                 Some(ip) => ip,

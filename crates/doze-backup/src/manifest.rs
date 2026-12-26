@@ -9,6 +9,13 @@ pub const NAME: &str = "manifest.json";
 /// The shape written here. One that is higher is a newer doze's.
 pub const FORMAT: u32 = 1;
 
+/// What every format says.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Made {
+    pub(crate) format: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Manifest {

@@ -4,6 +4,9 @@
 //! stream open and does nothing: one that copies and says nothing for [`SILENT_FOR`] loses its hold, and finds that out
 //! when it goes on. One that replaces keeps it, for its half of the new data is there; who it is is said to whoever looks.
 //!
+//! A client that is gone is seen a moment later than it goes, and then what it left is put right. Whoever wakes a block
+//! meanwhile, or wants to hold it, waits for that ([`over`]): only one that is there is named as what keeps it asleep.
+//!
 //! | Step                                                   | When it fails                                     |
 //! |--------------------------------------------------------|---------------------------------------------------|
 //! | each name is claimed, as for a reset                   | nothing was stopped: what holds it is said        |
@@ -23,6 +26,7 @@ use crate::work::Claim;
 use doze_backup::note::Barred;
 use doze_control::{Request, Response, fault};
 use doze_engine::{Cause, State};
+use doze_os::identity::{self, Presence};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,12 +35,16 @@ use tokio::sync::{oneshot, watch};
 /// How long who copies may say nothing. It says `holding` far more often.
 const SILENT_FOR: Duration = Duration::from_secs(120);
 
+/// How long a wake waits until what somebody left, who is gone, is put right. Old data may take longer to put back.
+const PUT_RIGHT: Duration = Duration::from_secs(20);
+
 /// How the holds of this daemon are ended, by their word.
 #[derive(Debug, Default)]
 pub(crate) struct Holds(Mutex<(u64, BTreeMap<String, Ending>)>);
 
 #[derive(Debug, Clone)]
 struct Ending {
+    who: Arc<Who>,
     /// Told `true`, it ends.
     go: Arc<watch::Sender<bool>>,
     /// Told whenever who has it says that it is there.
@@ -63,6 +71,43 @@ impl Holds {
     }
 }
 
+/// Who holds, as it says of itself: `doze backup, pid 123`.
+#[derive(Debug)]
+struct Who {
+    said: String,
+    pid: Option<u32>,
+    /// What tells its process from a later one that was given its number.
+    mark: Option<String>,
+}
+
+impl Who {
+    fn of(said: &str) -> Who {
+        let pid = said.rsplit_once(", pid ").and_then(|(_, n)| n.parse().ok());
+        Who {
+            said: said.to_owned(),
+            pid,
+            mark: pid.and_then(identity::mark),
+        }
+    }
+
+    /// Its process is there no longer. In doubt it is, and so where the system tells no process from another.
+    fn gone(&self) -> bool {
+        let (Some(pid), Some(was)) = (self.pid, &self.mark) else {
+            return false;
+        };
+        // Whoever reaches this daemon is this user, so another's process is a later one.
+        identity::presence(pid) != Presence::Here
+            || identity::mark(pid).is_some_and(|now| now != *was)
+    }
+}
+
+impl Ending {
+    /// It ends, or is about to: its client let go, or is gone.
+    fn begun(&self) -> bool {
+        *self.go.borrow() || self.who.gone()
+    }
+}
+
 /// Ends its hold when the stream does.
 struct WhileOpen(Arc<watch::Sender<bool>>);
 
@@ -82,7 +127,9 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
     let go = Arc::new(go);
     let (there, mut speaks) = watch::channel(());
     let mut over = done.clone();
+    let who = Arc::new(Who::of(&req.input));
     let word = d.inner.holds.add(Ending {
+        who: who.clone(),
         go: go.clone(),
         there: Arc::new(there),
         done,
@@ -90,18 +137,17 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
     let _open = WhileOpen(go);
     let (say, held) = oneshot::channel();
     let (owned, names, replaces, its) = (d.clone(), req.names.clone(), req.wipe, word.clone());
-    let who = req.input.clone();
     // A task of its own: a stream that ends is dropped where it stands, and what was stopped is to be woken.
     doze_os::task::spawn(async move {
         let _inside = inside;
-        match Held::take(&owned, &names, replaces, &who).await {
+        match Held::take(&owned, &names, replaces, (&who.said, &its)).await {
             Err(why) => drop(say.send(Err(why))),
             Ok(held) => {
                 let _ = say.send(Ok(held.awake.clone()));
                 tokio::select! {
                     _ = goes.wait_for(|go| *go) => {}
                     () = silent(&mut speaks), if !replaces => {
-                        crate::say::say(format_args!("{who} says nothing any more: what it held still goes on"));
+                        crate::say::say(format_args!("{} says nothing any more: what it held still goes on", who.said));
                     }
                 }
                 tell.send_replace(Some(held.put_back(&owned).await));
@@ -151,9 +197,31 @@ pub(crate) async fn release(d: &Daemon, word: &str) -> Response {
     said.unwrap_or_else(|| failed("what was held was not put back", ""))
 }
 
+/// `name` was found turned off, and is to be looked at once more: who held it is gone or lets go, and this waited until all
+/// was put right. Nothing is let go of here: that is the hold's own to do, once the data is whole. `false`: somebody is
+/// there who holds it, a person turned it off, or it takes too long.
+pub(crate) async fn over(d: &Daemon, name: &str) -> bool {
+    let Some(mut ending) = d.inner.holds.get(&d.kept_off().word(name)) else {
+        // It ended since.
+        return d.engine().get(name).is_some_and(|i| !i.off);
+    };
+    if !ending.begun() {
+        return false;
+    }
+    // Its end without an answer is one too.
+    let done = ending.done.wait_for(Option::is_some);
+    tokio::time::timeout(PUT_RIGHT, done).await.is_ok()
+}
+
 /// Why `name` does not wake, when somebody holds it.
 pub(crate) fn kept(d: &Daemon, name: &str) -> Option<String> {
     let who = Some(d.kept_off().by(name)).filter(|by| !by.is_empty())?;
+    let ending = d.inner.holds.get(&d.kept_off().word(name));
+    if ending.is_some_and(|e| e.begun()) {
+        return Some(format!(
+            "{name} is kept asleep until what {who} left is put right: try again in a moment"
+        ));
+    }
     let block = d.container(name);
     let its = block.as_ref().map(|p| p.want().container.as_str());
     // A restore that is at the data says more of itself.
@@ -162,7 +230,7 @@ pub(crate) fn kept(d: &Daemon, name: &str) -> Option<String> {
     }
     let pid = who.rsplit_once(", pid ").and_then(|(_, n)| n.parse().ok());
     Some(match pid {
-        Some(pid) if doze_os::identity::stopped(pid) => format!(
+        Some(pid) if identity::stopped(pid) => format!(
             "{name} is kept asleep by {who}, which is stopped (Ctrl-Z): `fg` in its terminal continues it, or `kill -9 {pid}` ends it"
         ),
         _ => format!("{name} is kept asleep by {who} until it is done"),
@@ -182,7 +250,17 @@ struct Held {
 
 impl Held {
     /// Nothing of `names` runs once this answers, and nothing that uses them.
-    async fn take(d: &Daemon, names: &[String], replaces: bool, who: &str) -> Result<Held, String> {
+    /// `by`: who asks, and the word of its hold.
+    async fn take(
+        d: &Daemon,
+        names: &[String],
+        replaces: bool,
+        by: (&str, &str),
+    ) -> Result<Held, String> {
+        // What another left who is gone, first.
+        for n in names {
+            let _ = over(d, n).await;
+        }
         let doing = if replaces { "restored" } else { "backed up" };
         let e = d.engine();
         // A shared container is held where it runs; here it is what uses it that stops.
@@ -207,7 +285,7 @@ impl Held {
         // What uses the data first: it may write its last on its way out.
         for n in held.awake.iter().chain(names) {
             let claim = d.claim(n, doing)?;
-            claim.is_by(who);
+            claim.is_by(by);
             held.claims.push(claim);
         }
         at_work(d, names)?;

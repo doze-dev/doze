@@ -1,10 +1,6 @@
 use super::super::blocks::merged;
 use super::*;
-use crate::Terminals;
-use crate::cmd::ask::Asker;
-use doze_control::fixture::{Answer, Entry, FixtureDaemon, Script, temp_socket};
-use doze_control::{DataView, Request, ShareProject, Subscription, Topic};
-use std::time::SystemTime;
+use doze_control::{DataView, ShareProject};
 
 fn folder(tag: &str) -> PathBuf {
     let at = std::env::temp_dir().join(format!("dz-copied-{tag}-{}", std::process::id()));
@@ -72,70 +68,81 @@ fn a_project_that_joins_once_it_is_held_is_not_overrun() {
     assert!(why.contains("the project post uses it now too"), "{why}");
 }
 
-/// A command that was stopped where it stands may go on before it hears that its hold is over: its connection is whole, and
-/// nothing has come on it yet.
-#[test]
-fn a_file_is_only_finished_when_the_daemon_says_that_it_still_holds() {
-    let dir = folder("held");
-    let data = dir.join("notes");
-    std::fs::create_dir_all(&data).unwrap();
-    std::fs::write(data.join("note"), "one").unwrap();
-    let copied = |holds: bool| {
-        let mut script = Script {
-            hold: true,
-            ..Script::default()
+/// Against a daemon, whose control socket Windows does not have yet.
+#[cfg(unix)]
+mod against_a_daemon {
+    use super::*;
+    use crate::Terminals;
+    use crate::cmd::ask::Asker;
+    use doze_control::fixture::{Answer, Entry, FixtureDaemon, Script, temp_socket};
+    use doze_control::{Request, Subscription, Topic};
+    use std::time::SystemTime;
+
+    /// A command that was stopped where it stands may go on before it hears that its hold is over: its connection is whole, and
+    /// nothing has come on it yet.
+    #[test]
+    fn a_file_is_only_finished_when_the_daemon_says_that_it_still_holds() {
+        let dir = folder("held");
+        let data = dir.join("notes");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("note"), "one").unwrap();
+        let copied = |holds: bool| {
+            let mut script = Script {
+                hold: true,
+                ..Script::default()
+            };
+            if holds {
+                let op = Request::holding("w").op;
+                script.add(Entry::Answer(Answer {
+                    op,
+                    ..Answer::default()
+                }));
+            }
+            let daemon = FixtureDaemon::start(&temp_socket("held"), script).unwrap();
+            let conn = daemon.client().dial().unwrap();
+            let stream = conn.subscribe(&Subscription::to(&[Topic::Stats])).unwrap();
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let mut ctx = Ctx {
+                host: &crate::process::Process,
+                out: &mut out,
+                err: &mut err,
+                term: Terminals::default(),
+                home: dir.clone(),
+                cwd: dir.clone(),
+                registry: crate::registry::Config {
+                    bases: Vec::new(),
+                    key: crate::registry::signed::builtin_key().unwrap(),
+                    budget: crate::registry::BUDGET,
+                },
+                now: SystemTime::now(),
+            };
+            let mode = Mode::fallback(&ctx, false);
+            let blocks = Blocks {
+                ask: Asker::unwatched(conn.clone(), &mode),
+                shared: None,
+                stack: "shop".into(),
+                project: dir.clone(),
+                all: app(&data),
+            };
+            let to = To::File(dir.join(format!("{holds}.tar")));
+            let copy = Copy { to, before: false };
+            let held = Held::by(conn, stream, "w");
+            let made = into(&mut ctx, &mode, &blocks, &held, &copy);
+            assert!(!held.lost(), "the stream says it, so this shows nothing");
+            made.map(|(_, file)| file)
         };
-        if holds {
-            let op = Request::holding("w").op;
-            script.add(Entry::Answer(Answer {
-                op,
-                ..Answer::default()
-            }));
-        }
-        let daemon = FixtureDaemon::start(&temp_socket("held"), script).unwrap();
-        let conn = daemon.client().dial().unwrap();
-        let stream = conn.subscribe(&Subscription::to(&[Topic::Stats])).unwrap();
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let mut ctx = Ctx {
-            host: &crate::process::Process,
-            out: &mut out,
-            err: &mut err,
-            term: Terminals::default(),
-            home: dir.clone(),
-            cwd: dir.clone(),
-            registry: crate::registry::Config {
-                bases: Vec::new(),
-                key: crate::registry::signed::builtin_key().unwrap(),
-                budget: crate::registry::BUDGET,
-            },
-            now: SystemTime::now(),
-        };
-        let mode = Mode::fallback(&ctx, false);
-        let blocks = Blocks {
-            ask: Asker::unwatched(conn.clone(), &mode),
-            shared: None,
-            stack: "shop".into(),
-            project: dir.clone(),
-            all: app(&data),
-        };
-        let to = To::File(dir.join(format!("{holds}.tar")));
-        let copy = Copy { to, before: false };
-        let held = Held::by(conn, stream, "w");
-        let made = into(&mut ctx, &mode, &blocks, &held, &copy);
-        assert!(!held.lost(), "the stream says it, so this shows nothing");
-        made.map(|(_, file)| file)
-    };
-    assert!(copied(true).unwrap().exists());
-    let not = copied(false).unwrap_err();
-    assert!(
-        not.message.contains("keeps it still no longer"),
-        "{}",
-        not.message
-    );
-    let left: Vec<_> = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(left.len(), 2, "{left:?}");
-    let _ = std::fs::remove_dir_all(&dir);
+        assert!(copied(true).unwrap().exists());
+        let not = copied(false).unwrap_err();
+        assert!(
+            not.message.contains("keeps it still no longer"),
+            "{}",
+            not.message
+        );
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

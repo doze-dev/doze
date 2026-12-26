@@ -4,7 +4,7 @@
 //! in the binary for it), and `doze up` and `doze sync`
 //! compare them with doze.lock as it is now, as they compare doze.hcl's blocks with `run/blocks.json`.
 
-use doze_order::Keyed;
+use doze_order::{Keyed, Order};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -89,7 +89,7 @@ pub fn moved(
             .filter(|(source, _)| !now.contains_key(*source))
             .map(|(source, v)| (source.clone(), v.clone(), none())),
     );
-    out.sort();
+    out.order();
     out
 }
 

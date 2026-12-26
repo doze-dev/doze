@@ -67,13 +67,15 @@ async fn what_is_held_sleeps_with_its_users_until_it_is_let_go() {
     assert_eq!((db.kind.as_str(), db.sleeps.len()), ("app", 2), "{db:?}");
     assert!(db.tasks.contains_key("migrate"));
 
-    let held = Held::take(&d, &names(&["db"]), false, WHO).await.unwrap();
+    let held = Held::take(&d, &names(&["db"]), false, (WHO, ""))
+        .await
+        .unwrap();
     assert_eq!(held.awake, ["web", "db"], "its user first");
     for n in ["web", "db"] {
         assert!(!e.get(n).unwrap().state.running(), "{n}");
         assert!(e.wake(n, Cause::Command).await.is_err(), "{n} woke");
     }
-    let second = Held::take(&d, &names(&["db"]), true, WHO).await;
+    let second = Held::take(&d, &names(&["db"]), true, (WHO, "")).await;
     assert!(second.is_err_and(|why| why.contains("is being backed up by doze backup, pid 7")));
     assert_eq!(d.kept_off().by("web"), WHO);
     let no = crate::unary::wake(&d, "web").await.unwrap_err().to_string();
@@ -87,7 +89,9 @@ async fn what_is_held_sleeps_with_its_users_until_it_is_let_go() {
     // What was off, or asleep, is so after.
     e.set_off("web", true).await.unwrap();
     e.stop("db", Cause::Command).await.unwrap();
-    let held = Held::take(&d, &names(&["db"]), false, WHO).await.unwrap();
+    let held = Held::take(&d, &names(&["db"]), false, (WHO, ""))
+        .await
+        .unwrap();
     assert!(held.awake.is_empty());
     assert!(held.put_back(&d).await.lines.is_empty());
     assert!(e.get("web").unwrap().off && !e.get("db").unwrap().off);
@@ -143,7 +147,9 @@ async fn a_restore_cut_short_is_undone_before_anything_starts() {
     assert!(woke.is_err(), "it started on half of the new data");
 
     // When the hold of the one who was killed ends; the start of a daemon does the same.
-    let held = Held::take(&d, &names(&["db"]), true, WHO).await.unwrap();
+    let held = Held::take(&d, &names(&["db"]), true, (WHO, ""))
+        .await
+        .unwrap();
     std::fs::write(data.join("rows"), "new, in half").unwrap();
     let back = held.put_back(&d).await;
     assert_eq!(back.result, "");
@@ -182,6 +188,56 @@ async fn a_restore_in_place_says_which_tasks_ran() {
     assert_eq!(e.task_record("migrate").unwrap().result, "done");
     tokio::time::sleep(Duration::from_millis(1)).await;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Killed, a restore is gone before the daemon sees that its connection closed. Whoever wakes the block in between is not
+/// told of a process that is gone, and gets the old data, whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wake_that_comes_before_the_end_of_a_killed_restore_is_seen_waits_for_it() {
+    let (d, e, dir) = stack("killed");
+    let data = e.stack().cluster_dir("db");
+    let rows = || std::fs::read_to_string(data.join("rows")).unwrap();
+    let mut restore = std::process::Command::new("/bin/sleep")
+        .arg("600")
+        .spawn()
+        .unwrap();
+    let who = format!("doze restore, pid {}", restore.id());
+    let (w, mut says) = crate::outbox::Writer::new(1 << 20);
+    let (theirs, ask) = (d.clone(), Request::hold(&names(&["db"]), true, &who));
+    // The connection, which is open until the test ends it.
+    let open = tokio::spawn(async move { hold(&theirs, &w, &ask).await });
+    says.recv().await.unwrap();
+    half_done(&e.stack().home, &data);
+    let no = crate::unary::wake(&d, "db").await.unwrap_err().to_string();
+    assert!(no.contains(&who), "it lives: {no}");
+
+    restore.kill().unwrap();
+    restore.wait().unwrap();
+    let theirs = d.clone();
+    let mut wakes = tokio::spawn(async move { crate::unary::wake(&theirs, "db").await });
+    let early = tokio::time::timeout(Duration::from_millis(300), &mut wakes).await;
+    assert!(early.is_err(), "{early:?}");
+    assert_eq!(rows(), "new, in half", "the hold is still there");
+    let why = kept(&d, "db").unwrap();
+    assert!(why.contains("left is put right"), "{why}");
+    open.abort();
+    let woke = tokio::time::timeout(Duration::from_secs(15), wakes).await;
+    woke.unwrap().unwrap().unwrap();
+    assert_eq!(rows(), "old");
+    assert!(e.get("db").unwrap().state.running());
+    e.stop("db", Cause::Command).await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_later_process_with_the_number_of_one_that_held_is_not_it() {
+    let mine = format!("doze restore, pid {}", std::process::id());
+    let mut who = Who::of(&mine);
+    assert!(who.mark.is_some() && !who.gone());
+    who.mark = Some("another".into());
+    assert!(who.gone());
+    // It says nothing to go by: it is taken to be there.
+    assert!(!Who::of("somebody").gone());
 }
 
 /// The old data cannot be put back: its file is on a disk that is not there. The person gives it up.
@@ -286,7 +342,9 @@ async fn a_hold_ends_beside_a_restore_of_something_else() {
     e.wake("web", Cause::Command).await.unwrap();
     for project in ["project", "elsewhere"] {
         let other = under_way(&e, project, "other");
-        let held = Held::take(&d, &names(&["db"]), false, WHO).await.unwrap();
+        let held = Held::take(&d, &names(&["db"]), false, (WHO, ""))
+            .await
+            .unwrap();
         let back = tokio::time::timeout(Duration::from_secs(10), held.put_back(&d));
         let back = back
             .await
@@ -297,7 +355,9 @@ async fn a_hold_ends_beside_a_restore_of_something_else() {
     }
     // One of what it held is waited for, and takes no place among what may block.
     let its = under_way(&e, "project", "db");
-    let held = Held::take(&d, &names(&["db"]), false, WHO).await.unwrap();
+    let held = Held::take(&d, &names(&["db"]), false, (WHO, ""))
+        .await
+        .unwrap();
     let (theirs, waits) = (d.clone(), Duration::from_millis(1500));
     let mut back = tokio::spawn(async move { held.put_back(&theirs).await });
     assert!(tokio::time::timeout(waits, &mut back).await.is_err());
@@ -431,7 +491,7 @@ async fn a_container_that_is_held_goes_and_its_volumes_stay() {
     let db = names(&["db"]);
     let v = crate::data::answer(&d, &db).await.data;
     assert!(v[0].volumes[0].there && v[0].refused.is_empty(), "{v:?}");
-    let held = Held::take(&d, &db, true, "doze restore, pid 7").await;
+    let held = Held::take(&d, &db, true, ("doze restore, pid 7", "")).await;
     let held = held.unwrap();
     assert!(fake.ops().iter().any(|o| o == "container.remove"));
     assert!(engine::removed(&fake).is_empty());
@@ -458,7 +518,7 @@ async fn a_shared_container_that_is_held_says_whose_it_is_and_who_holds_it() {
     let by: Vec<&str> = v[0].used_by.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(by, ["shop", "blog"]);
     assert_eq!(v[0].sleeps, ["db"]);
-    let held = Held::take(&s.d, &db, false, WHO).await.unwrap();
+    let held = Held::take(&s.d, &db, false, (WHO, "")).await.unwrap();
     assert!(!s.running("db"));
     assert_eq!(s.view("db").await.kept_asleep_by, WHO);
     let no = s.call(Op::ShareReady, s.ask("db", "shop")).await;

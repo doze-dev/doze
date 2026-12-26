@@ -250,11 +250,14 @@ pub(crate) async fn wake(d: &Daemon, name: &str) -> Result<(), Error> {
 
 /// `name` awake. One that a backup or a restore keeps off is not told to be turned on.
 async fn woken(d: &Daemon, name: &str) -> Result<(), Error> {
-    let woke = d.engine().wake(name, Cause::Command).await;
-    woke.map(|_| ()).map_err(|err| match &err {
-        Error::Off(_) => crate::hold::kept(d, name).map_or(err, Error::Failed),
-        _ => err,
-    })
+    loop {
+        return match d.engine().wake(name, Cause::Command).await {
+            Ok(_) => Ok(()),
+            Err(Error::Off(off)) if crate::hold::over(d, &off).await => continue,
+            Err(err @ Error::Off(_)) => Err(crate::hold::kept(d, name).map_or(err, Error::Failed)),
+            Err(err) => Err(err),
+        };
+    }
 }
 
 /// A container block's instance brought to the engine's phase, looked at now, before a verb decides anything on it:

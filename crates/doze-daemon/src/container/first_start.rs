@@ -103,7 +103,8 @@ impl FirstStart {
         let all = self.read();
         let of =
             |(copy, volume): &(&str, &str)| Some(((*copy).to_owned(), all.get(*volume)?.json()));
-        let said: serde_json::Map<_, _> = volumes.iter().filter_map(of).collect();
+        let mut said = serde_json::Map::new();
+        said.extend(volumes.iter().filter_map(of));
         if said.is_empty() {
             return serde_json::Value::Null;
         }

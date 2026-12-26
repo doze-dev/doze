@@ -3,6 +3,7 @@
 //! half-unpacked build is never mistaken for a whole one. The `tar` crate keeps every entry inside the folder (Go's
 //! check covered `..` names but would write through a symlink the archive made).
 
+use doze_order::Order;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -139,7 +140,7 @@ fn find_bin(root: &Path) -> Option<PathBuf> {
                 // A real folder only: a `bin` that is a link (to `/usr/bin`, say) is not the build's.
                 .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
                 .collect();
-            subdirs.sort();
+            subdirs.order();
             if let Some(b) = subdirs
                 .iter()
                 .find(|p| p.file_name().is_some_and(|n| n == "bin"))

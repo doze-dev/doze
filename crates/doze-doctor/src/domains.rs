@@ -11,6 +11,7 @@ use doze_names::Registry;
 use doze_names::ca::{Ca, ca_dir};
 use doze_names::routes::Routes;
 use doze_names::setup::trust::{TrustRequest, trust_status};
+use doze_order::Order;
 use std::path::Path;
 
 /// Where a stack's list of domains was read from.
@@ -168,7 +169,7 @@ pub fn every(home: &Path, also: Option<&Path>) -> Vec<StackDomains> {
         .flat_map(|d| routes.claimants(d))
         .collect();
     dirs.extend(also.map(key));
-    dirs.sort();
+    dirs.order();
     dirs.dedup();
     dirs.iter()
         .map(|d| StackDomains::recorded(home, Path::new(d)))

@@ -25,7 +25,7 @@ pub(super) fn finish_half_done(
     let cfg = stack.loader.shape(&stack.project)?;
     let project = folder_of(&cfg);
     // One of another folder that is about the same containers is the daemon's to undo, when it starts.
-    let its = |n: &note::Note| n.project == project;
+    let its = |n: &note::Note| n.is_of(&project);
     if a.dry.dry_run
         || !note::readable(&ctx.home)
             .iter()

@@ -10,6 +10,7 @@ use crate::wipe::Wipe;
 use doze_backup::note::Barred;
 use doze_control::{ActionView, ResetView, ResourceView, Response, fault};
 use doze_engine::modules::ModuleInstance;
+use doze_os::task::boxed;
 use std::sync::Arc;
 
 fn failed(error: String, code: &str) -> Response {
@@ -78,7 +79,7 @@ where
 {
     let held = d.claim(name, doing)?;
     let (d, owned) = (d.clone(), name.to_owned());
-    let job = tokio::spawn(async move {
+    let job = tokio::spawn(boxed(async move {
         let (held, name) = (held, owned);
         let e = d.engine().clone();
         let was_off = (rule.was_off)(&d, &name);
@@ -106,7 +107,7 @@ where
         };
         guard.owed = false;
         Ok(KeptOff { made, put_back })
-    });
+    }));
     job.await
         .map_err(|err| format!("the work on {name:?} ended before it was done: {err}"))?
 }
@@ -159,9 +160,9 @@ impl Drop for PutBack {
         }
         let (engine, name) = (self.engine.clone(), std::mem::take(&mut self.name));
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            rt.spawn(async move {
+            rt.spawn(boxed(async move {
                 let _ = engine.set_off(&name, false).await;
-            });
+            }));
         }
     }
 }

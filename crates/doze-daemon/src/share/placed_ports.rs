@@ -8,6 +8,7 @@ use doze_bind::Addressing;
 use doze_config::Instance;
 use doze_config::model::ContainerPort;
 use doze_fs::fs::Fs;
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 
 /// Where the ports of one listen, by name.
@@ -72,7 +73,7 @@ fn place(
         let its = all
             .iter()
             .filter_map(|(name, p)| Some((name.clone(), of(p)?)));
-        its.collect()
+        its.keyed()
     };
     if let Some(s) = users.get_mut(key) {
         s.ports = each(|p| p.record.0);

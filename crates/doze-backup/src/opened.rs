@@ -121,12 +121,12 @@ fn read<R: Read + Seek>(mut from: R) -> Result<(Vec<Entry>, Manifest), String> {
         .and_then(|_| from.take(m.size.min(MANIFEST_MOST)).read_to_end(&mut text))
         .map_err(|e| format!("cannot be read: {e}"))?;
     let bad = |e: serde_json::Error| format!("has a manifest.json that does not read: {e}");
-    let v: serde_json::Value = serde_json::from_slice(&text).map_err(bad)?;
-    let format = v.get("format").and_then(serde_json::Value::as_u64);
-    if format.is_some_and(|f| f > u64::from(FORMAT)) {
+    // Its number alone first: the rest of a newer one may not read here.
+    let made: manifest::Made = serde_json::from_slice(&text).map_err(bad)?;
+    if made.format > u64::from(FORMAT) {
         return Err("was made by a newer doze: `doze update`, then restore it".into());
     }
-    let manifest: Manifest = serde_json::from_value(v).map_err(bad)?;
+    let manifest: Manifest = serde_json::from_slice(&text).map_err(bad)?;
     if let Some(what) = manifest.twice() {
         return Err(format!("is damaged: its manifest.json has {what}"));
     }

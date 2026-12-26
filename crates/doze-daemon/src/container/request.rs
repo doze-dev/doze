@@ -4,7 +4,7 @@
 use doze_config::model::{Container, Probe, Transport};
 use doze_config::{Config, Instance};
 use doze_containers_proto::shared;
-use doze_order::Keyed;
+use doze_order::{Keyed, Order};
 use doze_runspec::{ContainerRequest, HostPort, Mount, PortMapping, Protocol};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -169,7 +169,7 @@ impl Want {
         }
         // And the ports beside the main one, for the same reason. In what order they are written is nothing to it.
         let mut beside: Vec<&Beside> = self.beside.iter().collect();
-        beside.sort_by_key(|b| (b.inside, b.protocol.word()));
+        beside.order_by_key(|b| (b.inside, b.protocol.word()));
         for b in beside {
             h.update(format!("\n{}/{}", b.inside, b.protocol.word()));
         }

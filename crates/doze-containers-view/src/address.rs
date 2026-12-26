@@ -8,6 +8,7 @@ use crate::Container;
 use crate::Here;
 use crate::container;
 use crate::names::{self, NO_FRONT_DOOR};
+use doze_order::Order;
 
 /// The ports that are the front door's at every name: http and https by name.
 pub(crate) const FRONT_DOOR: [u16; 2] = [80, 443];
@@ -62,7 +63,7 @@ pub fn own_ports(c: &Container) -> Vec<u16> {
         .chain(published)
         .filter(|p| !FRONT_DOOR.contains(p))
         .collect();
-    ports.sort_unstable();
+    ports.order();
     ports.dedup();
     ports
 }

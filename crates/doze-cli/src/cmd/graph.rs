@@ -6,6 +6,7 @@ use crate::cmd::status::{
 };
 use crate::paint::Paint;
 use doze_control::InstanceView;
+use doze_order::Order;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Report {
@@ -25,7 +26,7 @@ impl Report {
             .map(|v| v.name.as_str())
             .filter(|n| !needed.contains(n))
             .collect();
-        roots.sort_unstable();
+        roots.order();
         let mut out = String::new();
         if !self.running {
             if self.views.is_empty() {
@@ -86,7 +87,7 @@ impl Tree<'_> {
             Pos::Middle => format!("{prefix}│  "),
         };
         let mut deps = self.needs.get(name).cloned().unwrap_or_default();
-        deps.sort_unstable();
+        deps.order();
         let end = deps.len().saturating_sub(1);
         for (i, d) in deps.iter().enumerate() {
             let pos = if i == end { Pos::Last } else { Pos::Middle };

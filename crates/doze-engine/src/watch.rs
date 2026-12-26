@@ -9,6 +9,7 @@
 //! look a gap, and a folder they share is listed once.
 
 use crate::tasks::inputs;
+use doze_order::Order;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -63,7 +64,7 @@ fn changed(prev: &Snapshot, cur: &Snapshot) -> Vec<PathBuf> {
         .map(|(p, _)| p.clone())
         .collect();
     out.extend(prev.keys().filter(|p| !cur.contains_key(*p)).cloned());
-    out.sort();
+    out.order();
     out
 }
 

@@ -7,6 +7,7 @@ use crate::config::Loader;
 use crate::project::Project;
 use doze_config::Config;
 use doze_doctor::{Check, State};
+use doze_order::Order;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -27,7 +28,7 @@ pub(crate) fn checks(home: &Path) -> Vec<Check> {
         .map(|p| PathBuf::from(p.config))
         .filter(|c| c.is_file())
         .collect();
-    configs.sort();
+    configs.order();
     configs.dedup();
     if configs.is_empty() {
         return Vec::new();

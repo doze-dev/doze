@@ -65,7 +65,9 @@ pub(crate) fn main(
     let answer = rt.block_on(once(config, version));
     #[allow(clippy::print_stdout)]
     {
-        println!("{}", serde_json::to_string(&answer).unwrap_or_default());
+        // As a daemon's answer is written: this type has one writer in the binary.
+        let line = doze_control::codec::encode(&answer).unwrap_or_default();
+        println!("{}", String::from_utf8_lossy(&line).trim_end());
     }
     std::process::ExitCode::SUCCESS
 }

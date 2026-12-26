@@ -20,6 +20,8 @@ use super::{ContainerPlanner, Containers};
 use doze_containers_proto::control::EventKind;
 use doze_engine::State;
 use doze_engine::events::Cause;
+use doze_order::Distinct;
+use doze_os::task::boxed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -88,7 +90,7 @@ impl Added {
                 std::future::pending::<()>().await;
             }
             let all = self.changes.borrow_and_update().clone();
-            let now: BTreeSet<String> = all.iter().map(|p| p.want.container.clone()).collect();
+            let now: BTreeSet<String> = all.iter().map(|p| p.want.container.clone()).distinct();
             let new: Vec<String> = now.difference(&self.looked_at).cloned().collect();
             self.looked_at = now;
             if !new.is_empty() {
@@ -159,7 +161,7 @@ impl Bringing {
         let (e, q) = (engine.clone(), p.clone());
         let task = self
             .tasks
-            .spawn(async move { bring(&e, &q, q.seen()).await });
+            .spawn(boxed(async move { bring(&e, &q, q.seen()).await }));
         self.held.insert(task.id(), (p.clone(), false));
     }
 

@@ -9,7 +9,7 @@ use crate::model::{Command, Condition, Config, Defaults, Instance, Kind, Probe, 
 use doze_engine::stack::{Need, Planner, Service, Sleep as EngineSleep, Stack, When};
 use doze_engine::tasks::Node;
 use doze_engine::{Policy, Probe as EngineProbe, ProcessSpec, Restart, Step};
-use doze_order::Keyed;
+use doze_order::{Distinct, Keyed};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -66,7 +66,7 @@ pub fn to_stack(cfg: &Config, w: &Wiring<'_>) -> Stack {
         .iter()
         .filter_map(|i| Some(Service::outside(&i.name, (w.outside)(i)?)))
         .collect();
-    let mut names: BTreeSet<&str> = kept.iter().map(|i| i.name.as_str()).collect();
+    let mut names: BTreeSet<&str> = kept.iter().map(|i| i.name.as_str()).distinct();
     names.extend(
         services
             .iter()

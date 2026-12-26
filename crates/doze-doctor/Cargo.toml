@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doze-order = { path = "../doze-order" }
 doze-os = { path = "../doze-os" }
 # The zone's setup and trust: what is checked, and the scripts the repair is made of.
 doze-names = { path = "../doze-names", features = ["setup"] }

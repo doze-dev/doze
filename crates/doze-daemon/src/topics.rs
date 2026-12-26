@@ -5,6 +5,7 @@
 use crate::session::{Writer, reply, send};
 use crate::{Daemon, view};
 use doze_control::{Frame, InstanceView, JOURNAL_FROM_START, LogFrame, Op, Response, Timestamp};
+use doze_os::task::boxed;
 use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -88,14 +89,14 @@ async fn subscribe(d: &Daemon, w: &Writer, req: &doze_control::Request, gap: Dur
     for t in &req.topics {
         let (d, w, names) = (d.clone(), w.clone(), req.names.clone());
         let (since, backlog, id) = (req.since, req.backlog, req.id);
-        match t.as_str() {
-            "instances" => set.spawn(async move { instances(&d, &w, id).await }),
-            "stats" => set.spawn(async move { stats(&d, &w, id, gap).await }),
-            "journal" => set.spawn(async move { journal(&d, &w, id, since).await }),
-            "logs" => set.spawn(async move { logs_for(&d, &w, id, &names, backlog).await }),
+        let topic = match t.as_str() {
+            "instances" => boxed(async move { instances(&d, &w, id).await }),
+            "stats" => boxed(async move { stats(&d, &w, id, gap).await }),
+            "journal" => boxed(async move { journal(&d, &w, id, since).await }),
+            "logs" => boxed(async move { logs_for(&d, &w, id, &names, backlog).await }),
             "console" => {
                 let req = req.clone();
-                set.spawn(async move { crate::console::console(&d, &w, &req).await })
+                boxed(async move { crate::console::console(&d, &w, &req).await })
             }
             other => {
                 return Err(format!(
@@ -103,6 +104,7 @@ async fn subscribe(d: &Daemon, w: &Writer, req: &doze_control::Request, gap: Dur
                 ));
             }
         };
+        set.spawn(topic);
     }
     while let Some(r) = set.join_next().await {
         r.map_err(|e| e.to_string())??;
@@ -326,7 +328,9 @@ async fn logs_for(d: &Daemon, w: &Writer, id: u64, names: &[String], backlog: i6
     let mut set = tokio::task::JoinSet::new();
     for n in names {
         let (d, w) = (d.clone(), w.clone());
-        set.spawn(async move { follow_one(&d, &w, id, &n, backlog).await });
+        set.spawn(boxed(
+            async move { follow_one(&d, &w, id, &n, backlog).await },
+        ));
     }
     while let Some(r) = set.join_next().await {
         r.map_err(|e| e.to_string())??;

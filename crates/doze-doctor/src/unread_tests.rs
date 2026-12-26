@@ -106,7 +106,7 @@ fn says_only(m: &Machine, file: &Path) {
 fn with_the_list_of_homes_unread_no_certificate_is_a_leftover() {
     let s = Scene::new();
     assert!(https::orphan_checks(&s.machine()).is_empty(), "it is known");
-    let list = s.dir.path().join("person/homes");
+    let list = s.dir.path().join("person").join("homes");
     unreadable(&list);
     says_only(&s.machine(), &list);
 }
@@ -117,7 +117,7 @@ fn with_the_list_of_homes_unread_no_certificate_is_a_leftover() {
 fn what_cannot_be_read_at_the_second_look_is_not_offered_then() {
     let s = Scene::new();
     // Not written down, so it is a leftover as far as is known.
-    let list = s.dir.path().join("person/homes");
+    let list = s.dir.path().join("person").join("homes");
     std::fs::write(&list, "").unwrap();
     let before = s.machine();
     let lines = https::orphan_checks(&before);

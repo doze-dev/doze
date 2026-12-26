@@ -13,6 +13,7 @@
 use crate::model::{Config, Kind};
 use crate::modules::Modules;
 use crate::ports::loopback_port;
+use doze_order::{Distinct, Keyed};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where a port is written.
@@ -90,7 +91,7 @@ pub(crate) fn apart(
         .filter_map(|i| loopback_port(&i.listen));
     let mut taken: BTreeMap<u16, String> = listens
         .map(|p| (p, "a block's listen address".into()))
-        .collect();
+        .keyed();
     // A module's other listeners (a schema registry's) are at ports nobody can set.
     for i in cfg
         .instances
@@ -104,7 +105,7 @@ pub(crate) fn apart(
             }
         }
     }
-    let numbers: BTreeSet<u16> = all.iter().map(|w| w.port).collect();
+    let numbers: BTreeSet<u16> = all.iter().map(|w| w.port).distinct();
     let mut said = Vec::new();
     for turn in [Turn::Fixed, Turn::Main, Turn::Beside] {
         for w in all.iter().filter(|w| w.turn == turn) {

@@ -7,6 +7,7 @@
 use crate::error::At;
 use crate::host::Host;
 use crate::model::{Config, Instance, Mount, Spec};
+use doze_order::Order;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -29,7 +30,7 @@ pub(crate) fn warnings(cfg: &Config, host: &dyn Host, at: &BTreeMap<String, At>)
             }
         }
     }
-    out.sort();
+    out.order();
     out
 }
 

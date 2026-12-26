@@ -276,8 +276,9 @@ fn each_path(note: &mut Note, f: impl Fn(&Path) -> PathBuf) {
 
 /// `path` by its place in `home`, when it lies there.
 fn placed_in(home: &Path, path: &Path) -> PathBuf {
-    let real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_owned());
-    let its = path.strip_prefix(home).or_else(|_| path.strip_prefix(real));
+    let its = path
+        .strip_prefix(home)
+        .or_else(|_| path.strip_prefix(real(home)));
     its.unwrap_or(path).to_owned()
 }
 
@@ -418,7 +419,7 @@ pub fn take_placed(
 ) -> Vec<String> {
     let mut not = Vec::new();
     for (path, note) in readable(home) {
-        if !note.placed || note.project != folder {
+        if !note.placed || !note.is_of(folder) {
             continue;
         }
         let gone = |()| std::fs::remove_file(&path).map_err(|e| e.to_string());
@@ -432,6 +433,12 @@ pub fn take_placed(
 }
 
 impl Note {
+    /// The project in `folder` asked for it. One that lies in doze's home may be written here by another path.
+    #[must_use]
+    pub fn is_of(&self, folder: &Path) -> bool {
+        self.project == folder || real(&self.project) == real(folder)
+    }
+
     /// The blocks it is about, each once.
     #[must_use]
     pub fn blocks(&self) -> Vec<String> {
@@ -443,6 +450,11 @@ impl Note {
         }
         all
     }
+}
+
+/// `path` as the system has it, where it is there.
+fn real(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
 /// Whole or not at all, and there after a power cut.
