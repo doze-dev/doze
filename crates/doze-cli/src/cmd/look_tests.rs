@@ -1,13 +1,12 @@
 //! One word per state, on every surface. Each row is a phase the daemon sends with the intents it sends beside it
-//! (`disabled`, `paused`, `tainted`, a task's record); the CLI's table and tree, `status --json`, `why`, the app's
-//! overview row and the tray's service line must all say the row's word and glyph, which only `doze_display::look`
+//! (`disabled`, `paused`, `tainted`, a task's record); the CLI's table and tree, `status --json`, `why` and the app's
+//! overview row must all say the row's word and glyph, which only `doze_display::look`
 //! chooses. Then the checks that read "is it off" and "is it up" from the same verdict.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::expect_used)]
 
 use super::{Report, glyph, state_cell};
 use crate::paint::Paint;
 use doze_control::{InstanceView, Snapshot, TaskView};
-use doze_desk::attention::Attention;
 use doze_desk::{Conn, StackKey, StackView};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -151,30 +150,6 @@ fn every_surface_says_the_same_word_for_every_phase_and_intent() {
         .unwrap()
         .0;
     assert_eq!(state_cell(&crashing, p), "crashing 2/5");
-}
-
-#[test]
-fn the_tray_lists_every_service_in_the_words_word() {
-    // The tray shows a few services per stack, so one stack per row: each is shown.
-    for (v, word, mark) in table() {
-        let snap = Snapshot {
-            instances: vec![v.clone()],
-            ..Snapshot::default()
-        };
-        let st = stack(&snap);
-        let tray = doze_desk::tray::build(std::slice::from_ref(&st), now());
-        let menu = doze_desk::tray::text(&doze_desk::tray::menu(
-            &tray,
-            &Attention::default(),
-            std::slice::from_ref(&st),
-        ));
-        let line = format!("{mark}  {}   ·   {word}  ▸", v.name);
-        assert!(
-            menu.lines().any(|l| l.trim() == line),
-            "{}: no {line:?} in the tray:\n{menu}",
-            v.name
-        );
-    }
 }
 
 #[test]

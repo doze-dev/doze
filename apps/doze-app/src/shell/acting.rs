@@ -161,7 +161,7 @@ impl Root {
     }
 
     /// Open folder ⌘O (and New stack ⌘N): the system's folder picker, then that folder's stack or its empty page.
-    pub(super) fn pick_folder(&mut self, new: bool, cx: &mut Context<Self>) {
+    pub(crate) fn pick_folder(&mut self, new: bool, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -256,7 +256,6 @@ impl Root {
     }
 
     /// The hub the window reads.
-    #[cfg_attr(not(feature = "capture"), allow(dead_code))] // WHY: shots find stacks by name
     pub(crate) fn hub(&self) -> &doze_desk::Hub {
         &self.hub
     }

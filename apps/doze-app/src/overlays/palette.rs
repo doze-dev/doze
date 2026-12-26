@@ -96,6 +96,7 @@ impl Palette {
         })
         .detach();
         let hub_engine = hub.engine();
+        let starring = crate::favourites::palette_rows(&hub.stacks(), (&current, &inst), cx);
         input.update(cx, |i, cx| i.focus(window, cx));
         let mut p = Palette {
             input,
@@ -112,6 +113,7 @@ impl Palette {
             hint: String::new(),
             extra: table_rows()
                 .into_iter()
+                .chain(starring)
                 .chain(doze_desk::containers::palette::rows(&hub_engine))
                 .collect(),
             told,

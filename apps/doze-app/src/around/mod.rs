@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime};
 use doze_desk::Hub;
 use doze_desk::attention::{Attention, Item, Steady};
 use doze_desk::notify::{Native, Note, Rules};
+use doze_desk::tray::Bar;
 use gpui::{App, AsyncApp, Global};
 
 use crate::act::{Acts, ActsEvent};
@@ -79,7 +80,12 @@ pub(crate) fn start(cx: &mut App, hub: &Hub, mode: &crate::facts::Mode) {
         .detach();
     cx.observe(&acts, |acts, cx| notes::failures(&acts, cx))
         .detach();
-    let menu = Menu::install(&hub.stacks(), hub.now()).map(|(m, picks)| {
+    let bar = Bar {
+        stacks: &hub.stacks(),
+        favourites: crate::favourites::list(cx),
+        ..Bar::default()
+    };
+    let menu = Menu::install(&bar, hub.now()).map(|(m, picks)| {
         cx.spawn(async move |cx: &mut AsyncApp| {
             while let Ok(id) = picks.recv().await {
                 cx.update(|cx| picks::picked(cx, id));
@@ -259,15 +265,21 @@ pub(crate) fn window_open(cx: &App) -> bool {
 }
 
 /// The menu (rebuilt only when it would say something else) and the Dock's badge, from the list as it is.
-fn follow(cx: &mut App) {
+pub(crate) fn follow(cx: &mut App) {
+    let favourites = crate::favourites::list(cx).to_vec();
     let Some(a) = around(cx) else {
         return;
     };
     let (stacks, now) = (a.hub.stacks(), a.hub.now());
     let red = a.list.red;
     if let Some(m) = a.menu.as_mut() {
-        let containers = doze_desk::containers::tray::entries(&a.hub.engine(), a.hub.now_ms());
-        m.follow(&stacks, &a.list, now, containers);
+        let bar = Bar {
+            needs: Some(&a.list),
+            stacks: &stacks,
+            favourites: &favourites,
+            containers: doze_desk::containers::tray::outside(&a.hub.engine()),
+        };
+        m.follow(&bar, now);
     }
     if a.badge != Some(red) {
         a.badge = Some(red);
