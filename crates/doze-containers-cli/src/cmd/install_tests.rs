@@ -206,8 +206,18 @@ fn data_with_something_mounted_under_it_stays() {
     assert!(!ok && said.contains("cannot be told"), "{said}");
     assert!(root.join("data/layers").is_dir() && !ran.exists(), "{said}");
     std::fs::write(&at.mounts, "proc /proc proc rw 0 0\n").unwrap();
+    // Something is mounted while the programs go: the data is looked at once more.
+    let program = std::fs::read_to_string(&own).unwrap();
+    let mounts = r#"cat >> "$lib/../../../mounts" <<'E'"#;
+    let mounting = format!("{program}{mounts}\noverlay {real}/layers/1 overlay rw 0 0\nE\n");
+    std::fs::write(&own, mounting).unwrap();
     let (ok, said) = sh(&script);
-    assert!(ok && ran.exists(), "{said}");
+    assert!(!ok && said.contains("it stays"), "{said}");
+    assert!(root.join("data/layers").is_dir() && ran.exists(), "{said}");
+    std::fs::write(&own, program).unwrap();
+    std::fs::write(&at.mounts, "proc /proc proc rw 0 0\n").unwrap();
+    let (ok, said) = sh(&script);
+    assert!(ok, "{said}");
     assert!(!root.join("data").exists() && !Path::new("ran").exists());
     std::fs::remove_dir_all(&root).unwrap();
 }

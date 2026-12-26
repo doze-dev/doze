@@ -618,6 +618,37 @@ fn the_engines_own_uninstall_waits_for_a_copy() {
     }
 }
 
+/// One that begins while its password is waited for keeps the engine as well: a restore of a doze that does not know of the lock
+/// by which this one keeps the others out.
+#[test]
+fn the_engines_own_uninstall_stops_for_a_copy_that_begins_during_the_password() {
+    if MAC {
+        return; // no password there
+    }
+    let mut w = World::new("engine", &[Part::Engine]);
+    let (root, home) = (w.sb.root.clone(), w.sb.home());
+    let held = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let theirs = held.clone();
+    w.host.root = Some(Box::new(move |plan| {
+        *theirs.borrow_mut() = shelf::alone(&home, "shop").unwrap();
+        on_the_sandbox(&root, plan)
+    }));
+    let ran = w.doze(NONE, &["containers", "uninstall", "-y"]);
+    assert_ne!(ran.code, 0, "{}", ran.stdout);
+    assert!(
+        ran.stderr.contains("is in use: the engine stays"),
+        "{}",
+        ran.stderr
+    );
+    assert!(w.has(Part::Engine));
+    held.borrow_mut().take();
+    let root = w.sb.root.clone();
+    w.host.root = Some(Box::new(move |plan| on_the_sandbox(&root, plan)));
+    let ran = w.doze(NONE, &["containers", "uninstall", "-y"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!w.has(Part::Engine));
+}
+
 /// The disk is full or read-only, or the folder of the locks is closed: that is what is said, and not that a backup runs.
 #[test]
 fn locks_that_cannot_be_written_are_said_to_be_that() {

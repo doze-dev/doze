@@ -255,6 +255,16 @@ fn a_file_of_the_persons_own_is_never_dozes() {
     }
 }
 
+/// A record of the person's own by the name of one of doze's, which reads as one but for what is in it.
+#[test]
+fn a_record_that_reads_but_is_not_dozes_is_theirs() {
+    for name in RECORDS {
+        let h = Home::new("records");
+        h.file(name, r#"{"anna": {"street": "12 Oak Street"}}"#);
+        assert!(!h.is_doze(name), "{name}");
+    }
+}
+
 /// Doze notes the checksum of what it unpacked last of all: what comes after is not of it.
 #[cfg(unix)] // WHY: Windows does not say when a file was moved
 #[test]

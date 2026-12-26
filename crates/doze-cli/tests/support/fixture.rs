@@ -278,6 +278,10 @@ pub(crate) struct FakeHost {
     pub daemon_exe: Option<PathBuf>,
     /// This user's doze programs that run (never the machine's own).
     pub processes: Vec<doze_cli::ctx::Process>,
+    /// The processes cannot be listed.
+    pub unlisted: bool,
+    /// What happens on the computer when the host is asked for a variable, by its name, or for the `processes`.
+    pub at_asked: Option<Box<dyn Fn(&str)>>,
     /// The person's own doze home (`None`: none, never the real one).
     pub person_home: Option<PathBuf>,
     /// What the system's resolver listing (macOS `scutil --dns`) says after a script (`None`: it cannot be asked).
@@ -296,6 +300,9 @@ pub(crate) struct FakeHost {
 
 impl Host for FakeHost {
     fn var(&self, name: &str) -> Option<String> {
+        if let Some(happens) = &self.at_asked {
+            happens(name);
+        }
         self.env.get(name).cloned()
     }
     fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
@@ -445,6 +452,12 @@ impl Host for FakeHost {
         self.daemon_exe.clone()
     }
     fn processes(&self) -> std::io::Result<Vec<doze_cli::ctx::Process>> {
+        if let Some(happens) = &self.at_asked {
+            happens("processes");
+        }
+        if self.unlisted {
+            return Err(std::io::Error::other("no list"));
+        }
         let mut all = self.processes.clone();
         // A daemon that a test started may be gone by now.
         all.retain(|p| {
