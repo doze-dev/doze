@@ -53,6 +53,7 @@ pub(crate) mod task;
 mod trust;
 mod trust_hint;
 mod trust_settle;
+mod twin;
 mod up;
 pub(crate) mod update;
 pub(crate) mod upgrade;

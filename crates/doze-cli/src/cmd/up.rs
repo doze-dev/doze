@@ -17,7 +17,8 @@ use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, let_go, logs, moving, remember, reread, stub, verbs};
+use crate::cmd::{dry, let_go, logs, moving, remember, reread, stub, twin, verbs};
+use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
@@ -286,7 +287,11 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
-    moving::refuse(stack, &stack.loader.shape(&stack.project)?)?;
+    let cfg = stack.loader.shape(&stack.project)?;
+    moving::refuse(stack, &cfg)?;
+    twin::refuse(&ctx.home, stack, &cfg)?;
+    // What the daemon would refuse to start with is said at its line here, not from its log.
+    whole::starts(ctx, &stack.loader, &stack.project)?;
     let exe = ctx.host.daemon_exe().ok_or_else(|| {
         refused("could not find this doze program to start the daemon with".into())
     })?;

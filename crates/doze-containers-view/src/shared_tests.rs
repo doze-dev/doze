@@ -70,7 +70,7 @@ fn it_answers_to_its_name_its_address_and_its_name_in_the_engine() {
 }
 
 #[test]
-fn off_reset_and_rm_ask_and_say_whom_they_touch() {
+fn sleep_off_reset_and_rm_ask_and_say_whom_they_touch() {
     use SharedAct::{Delete, Off, On, Remove, Reset, Restart, Sleep};
     let (none, one, two) = (c(&[], 0), c(&["market"], 1), c(&["market", "shop"], 3));
     let asked = |act: SharedAct, c: &SharedContainer| {
@@ -79,10 +79,23 @@ fn off_reset_and_rm_ask_and_say_whom_they_touch() {
             format!("{} | {question}", said.join("\n"))
         })
     };
-    for act in [Sleep, Restart, On] {
+    for act in [Restart, On] {
         assert_eq!(asked(act, &two), None, "{act:?}");
     }
     let table = [
+        (Sleep, &none, None),
+        (
+            Sleep,
+            &one,
+            Some("market uses it, and its open connection is cut | Put postgres-18 to sleep?"),
+        ),
+        (
+            Sleep,
+            &two,
+            Some(
+                "market and shop use it, and its 3 open connections are cut | Put postgres-18 to sleep?",
+            ),
+        ),
         (Off, &none, None),
         (
             Off,

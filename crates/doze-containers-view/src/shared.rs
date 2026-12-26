@@ -145,7 +145,15 @@ impl SharedAct {
         let (name, who) = (&c.name, list(&c.projects));
         let used = !c.projects.is_empty();
         let (said, question) = match self {
-            SharedAct::Sleep | SharedAct::Restart | SharedAct::On => return None,
+            SharedAct::Restart | SharedAct::On => return None,
+            SharedAct::Sleep if c.connections == 0 || c.asleep => return None,
+            SharedAct::Sleep => (
+                match c.connections {
+                    1 => format!("{}, and its open connection is cut", c.used()),
+                    n => format!("{}, and its {n} open connections are cut", c.used()),
+                },
+                format!("Put {name} to sleep?"),
+            ),
             SharedAct::Off if !used => return None,
             SharedAct::Off => (
                 format!(

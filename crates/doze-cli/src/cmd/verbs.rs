@@ -107,7 +107,7 @@ pub(crate) fn timed(
     let mut ready = Ready::watch(stack);
     // `up` says each boot as it goes (Go `bootOne`); the others say only the result.
     let log = (verb == Verb::Up).then(|| (stack.run_dir().log_file(), ctx.term.stderr));
-    for name in targets {
+    for (at, name) in targets.iter().enumerate() {
         let start = Instant::now();
         let asked = match &log {
             Some(log) => {
@@ -124,6 +124,10 @@ pub(crate) fn timed(
         if let Err(stop) = asked {
             ready.stop();
             let d = r.stopped(name, &stop);
+            let d = match not_tried(targets.get(at + 1..).unwrap_or_default()) {
+                Some(rest) => d.note(rest),
+                None => d,
+            };
             return Ok(Done {
                 view: View::Verbs(r),
                 problem: Some(d),
@@ -135,6 +139,15 @@ pub(crate) fn timed(
     }
     ready.stop();
     Ok(Done::ok(View::Verbs(r)))
+}
+
+/// What a run that stopped at a failure did not get to: `gateway and web were not tried`.
+fn not_tried(rest: &[String]) -> Option<String> {
+    let (last, before) = rest.split_last()?;
+    Some(match before {
+        [] => format!("{last} was not tried"),
+        some => format!("{} and {last} were not tried", some.join(", ")),
+    })
 }
 
 /// `doze sleep [name…]`: with no name, everything awake; the daemon keeps running.
@@ -294,5 +307,19 @@ impl Looked {
             None => crate::cmd::up::start_for(ctx, mode, &self.stack, what)?,
         };
         Ok((self.stack, Asker::new(conn, ctx, mode)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_tried;
+
+    #[test]
+    fn a_run_that_stops_says_what_it_did_not_get_to() {
+        let names = |n: &[&str]| n.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(not_tried(&[]), None);
+        let said = |n: &[&str]| not_tried(&names(n)).unwrap_or_default();
+        assert_eq!(said(&["web"]), "web was not tried");
+        assert_eq!(said(&["a", "b", "c"]), "a, b and c were not tried");
     }
 }

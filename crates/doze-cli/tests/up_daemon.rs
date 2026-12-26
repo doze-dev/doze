@@ -515,3 +515,18 @@ fn with_no_network_a_module_that_is_not_here_is_not_blamed_on_the_file() {
         assert!(!said.contains(blame), "{blame}: {said}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn two_blocks_on_one_port_are_said_as_lint_says_them() {
+    if !setup::sockets() {
+        return;
+    }
+    let app = |n: &str| format!("app \"{n}\" {{\n  run = \"sleep 600\"\n  port = 23111\n}}\n");
+    let (_, said) = refused(&(app("a") + &app("b")), "http://127.0.0.1:9");
+    assert!(said.contains("error[DZ0301]: port conflict"), "{said}");
+    assert!(
+        !said.contains("doze bug") && !said.contains("daemon"),
+        "{said}"
+    );
+}

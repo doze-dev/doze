@@ -223,8 +223,10 @@ fn refusal(e: &Error, subject: Option<&str>, first: &str) -> Diagnostic {
     };
     match e.code() {
         Some(fault::NOT_FOUND) => Diagnostic::new(ids::NO_SUCH_SERVICE, words).fix("doze status"),
-        Some(fault::TIMEOUT) => Diagnostic::new(ids::TOO_SLOW, words)
-            .fix("doze logs <name> says why · --timeout gives it longer"),
+        Some(fault::TIMEOUT) => Diagnostic::new(ids::TOO_SLOW, words).fix(match subject {
+            Some(name) => format!("doze logs {name} says why · --timeout gives it longer"),
+            None => "doze status says what it waits for · --timeout gives it longer".to_owned(),
+        }),
         Some(fault::DAEMON_DOWN) => down(&what),
         Some(fault::NEEDS_CONFIRMATION) => Diagnostic::new(ids::NEEDS_YES, words).fix("-y"),
         _ => match e {
