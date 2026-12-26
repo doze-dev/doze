@@ -87,17 +87,6 @@ fn installed() -> Vec<Row> {
             Some("1 doze project"),
         ),
         (
-            "a project's domain",
-            Box::new(|r| {
-                let project = r.join("shop").display().to_string();
-                let domain = ["shop.test".to_owned()];
-                Routes::open(&r.join("home"))
-                    .record(&project, &domain)
-                    .unwrap();
-            }),
-            Some("1 domain of doze projects"),
-        ),
-        (
             "an empty projects folder",
             Box::new(|r| std::fs::create_dir_all(r.join("home/projects")).unwrap()),
             None,
@@ -118,6 +107,17 @@ fn serving() -> Vec<Row> {
         format!(r#"{{"x.shop.doze":{{"pid":{pid},"owner":"{owner}","ip":"198.19.9.9"}}}}"#)
     };
     vec![
+        (
+            "a project's domain",
+            Box::new(|r| {
+                let project = r.join("shop").display().to_string();
+                let domain = ["shop.test".to_owned()];
+                Routes::open(&r.join("home"))
+                    .record(&project, &domain)
+                    .unwrap();
+            }),
+            Some("1 domain of doze projects"),
+        ),
         (
             "a stack's name, its program alive",
             Box::new(move |r| write(&r.join("home/names.json"), &names("doze", me))),
