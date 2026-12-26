@@ -40,8 +40,12 @@ fn path() -> Option<PathBuf> {
 }
 
 fn load() -> Map<String, Value> {
-    path()
-        .and_then(|p| std::fs::read(p).ok())
+    path().map(|p| load_at(&p)).unwrap_or_default()
+}
+
+fn load_at(path: &Path) -> Map<String, Value> {
+    std::fs::read(path)
+        .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .and_then(|v| match v {
             Value::Object(m) => Some(m),
@@ -51,8 +55,13 @@ fn load() -> Map<String, Value> {
 }
 
 fn save(edit: impl FnOnce(&mut Map<String, Value>)) {
-    let Some(path) = path() else { return };
-    let mut m = load();
+    if let Some(path) = path() {
+        save_at(&path, edit);
+    }
+}
+
+fn save_at(path: &Path, edit: impl FnOnce(&mut Map<String, Value>)) {
+    let mut m = load_at(path);
     edit(&mut m);
     let Ok(mut text) = serde_json::to_string_pretty(&Value::Object(m)) else {
         return;
@@ -62,7 +71,7 @@ fn save(edit: impl FnOnce(&mut Map<String, Value>)) {
         let _ = std::fs::create_dir_all(dir);
     }
     let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+    if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
 }
@@ -252,8 +261,9 @@ mod chrono_free {
 
 #[cfg(test)]
 mod tests {
-    use super::{choice_of, frame_of};
+    use super::{choice_of, frame_of, load_at, recall, save_at};
     use crate::theme::Mode;
+    use doze_desk::favourites::Favourite;
     use serde_json::json;
 
     #[test]
@@ -277,6 +287,35 @@ mod tests {
         }
         let m = json!({"theme": 7});
         assert_eq!(choice_of(m.as_object().unwrap()).mode, Mode::System);
+    }
+
+    #[test]
+    fn favourites_are_kept_beside_the_rest_and_a_file_from_before_them_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("desk").join("prefs.json");
+        assert!(recall::list_in::<Favourite>(&load_at(&file), "favourites").is_empty());
+        save_at(&file, |m| {
+            m.insert("density".into(), json!("cosy"));
+        });
+        assert!(recall::list_in::<Favourite>(&load_at(&file), "favourites").is_empty());
+        let page = Favourite {
+            key: "/state/market".into(),
+            stack: "market".into(),
+            service: "storefront".into(),
+        };
+        let list = vec![page];
+        save_at(&file, |m| {
+            m.insert("favourites".into(), serde_json::to_value(&list).unwrap());
+        });
+        let m = load_at(&file);
+        assert_eq!(recall::list_in::<Favourite>(&m, "favourites"), list);
+        assert_eq!(m.get("density"), Some(&json!("cosy")));
+        // One that does not read is left out; the others stay.
+        let odd = json!({"favourites": [7, {"key": "/state/shop"}]});
+        assert_eq!(
+            recall::list_in::<Favourite>(odd.as_object().unwrap(), "favourites").len(),
+            1
+        );
     }
 
     #[test]
