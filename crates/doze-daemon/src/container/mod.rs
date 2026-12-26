@@ -11,6 +11,8 @@
 //! takes up (`truth.rs`), and every sleep and off is checked in the engine afterwards.
 
 #[cfg(unix)]
+mod awaited;
+#[cfg(unix)]
 mod create;
 #[cfg(all(test, unix))]
 mod data_tests;

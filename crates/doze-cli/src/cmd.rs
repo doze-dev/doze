@@ -50,6 +50,7 @@ pub(crate) mod task;
 mod trust;
 mod trust_hint;
 mod trust_settle;
+pub(crate) mod unopened;
 mod up;
 pub(crate) mod update;
 pub(crate) mod upgrade;

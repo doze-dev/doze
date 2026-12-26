@@ -60,6 +60,7 @@ impl Readiness for ContainerPlanner {
             over: over.clone(),
         };
         let (first, block) = (self.first.clone(), self.want.block.clone());
+        let slow = super::awaited::say(wait.socket.clone(), wait.name.clone(), block.clone());
         Box::pin(async move {
             let _over = Over(over);
             let run = move || {
@@ -71,9 +72,13 @@ impl Readiness for ContainerPlanner {
                 }
                 said
             };
-            super::pulling::on_its_own("wait", run)
-                .await
-                .unwrap_or_else(|e| Err(NotReady::Broken(e)))
+            let ends = super::pulling::on_its_own("wait", run);
+            tokio::pin!(ends);
+            let ended = tokio::select! {
+                ended = &mut ends => ended,
+                () = slow => ends.await,
+            };
+            ended.unwrap_or_else(|e| Err(NotReady::Broken(e)))
         })
     }
 

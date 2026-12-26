@@ -13,7 +13,7 @@ const EVERY: Duration = Duration::from_millis(250);
 /// When the elapsed seconds start to show.
 const TICK_FROM: Duration = Duration::from_secs(3);
 /// The daemon's own prefixes, stripped so a relayed line reads as the CLI's.
-const PREFIXES: [&str; 5] = ["doze: ", "› ", "→ ", "✓ ", "✗ "];
+const PREFIXES: [&str; 6] = ["doze daemon: ", "doze: ", "› ", "→ ", "✓ ", "✗ "];
 const CLEAR: &str = "\r\x1b[K";
 
 /// One boot's progress.
@@ -125,11 +125,18 @@ pub(crate) fn relayed(line: &str) -> Option<&str> {
     })
 }
 
-/// The log lines worth relaying during a boot (Go `bootProgressLine`): the slow parts, not the supervision chatter.
+/// The log lines worth relaying during a boot (Go `bootProgressLine`): the slow parts, and what a container that takes
+/// long is waiting for; not the supervision chatter.
 fn progress_line(line: &str) -> bool {
-    ["downloading", "verifying", "fetching", "extracting"]
-        .iter()
-        .any(|w| line.contains(w))
+    [
+        "downloading",
+        "verifying",
+        "fetching",
+        "extracting",
+        "is not ready yet: waiting for",
+    ]
+    .iter()
+    .any(|w| line.contains(w))
 }
 
 #[cfg(test)]

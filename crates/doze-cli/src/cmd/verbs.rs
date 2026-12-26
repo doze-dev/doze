@@ -120,7 +120,8 @@ pub(crate) fn timed(
         };
         if let Err(stop) = asked {
             ready.stop();
-            let d = r.stopped(name, &stop);
+            let cfg = stack.loader.shape(&stack.project).ok();
+            let d = crate::cmd::unopened::told(r.stopped(name, &stop), cfg.as_ref(), name);
             return Ok(Done {
                 view: View::Verbs(r),
                 problem: Some(d),
