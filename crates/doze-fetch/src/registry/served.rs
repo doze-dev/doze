@@ -5,7 +5,7 @@ use super::index::{self, Index, Unusable};
 use super::seen::Seen;
 use super::signed::Refused;
 use super::source::Source;
-use super::{Base, Config, FetchError};
+use super::{Config, FetchError, Wait};
 use std::path::{Path, PathBuf};
 
 /// An index with a good seal.
@@ -27,8 +27,10 @@ pub struct Older {
     pub from: String,
     pub serial: i64,
     pub seen: i64,
-    /// The file that remembers it, when the registry is a folder: somebody may mean to use an older copy.
-    memory: Option<PathBuf>,
+    /// The file that remembers it.
+    memory: PathBuf,
+    /// It came from a copy of the registry: somebody may mean to use an older one.
+    copy: bool,
 }
 
 /// Why there is no index to use.
@@ -40,7 +42,8 @@ pub enum Failure {
         from: String,
         why: String,
     },
-    /// Not sealed by the registry as it stands. `copy`: it came from a folder.
+    /// Not sealed by the registry as it stands. `copy`: it came from a copy of the registry, which its
+    /// keeper can make again.
     Refused {
         from: String,
         why: Refused,
@@ -56,10 +59,12 @@ pub enum Failure {
 
 impl Config {
     /// `src`'s index from the first base that answers, checked; `home` is where doze remembers the newest it has seen.
-    pub fn index(&self, home: &Path, src: &Source) -> Result<Served, Failure> {
-        let got = self.get(&src.file("index.yaml")).map_err(Failure::Fetch)?;
+    pub fn index(&self, home: &Path, src: &Source, wait: Wait) -> Result<Served, Failure> {
+        let got = self
+            .get_within(&src.file("index.yaml"), wait)
+            .map_err(Failure::Fetch)?;
         let from = got.from;
-        let copy = matches!(got.base, Base::Dir(_));
+        let copy = !got.base.official();
         let index = match index::open(&got.body, &self.key) {
             Ok(i) => i,
             Err(Unusable::Refused(why)) => return Err(Failure::Refused { from, why, copy }),
@@ -81,7 +86,8 @@ impl Config {
                 from: from.clone(),
                 serial: index.serial,
                 seen: newest,
-                memory: copy.then(|| seen.file()),
+                memory: seen.file(),
+                copy,
             });
         Ok(Served {
             index,
@@ -140,16 +146,41 @@ impl Failure {
                 "copy the registry there again, byte for byte".into()
             }
             Failure::Older(Older {
-                memory: Some(file), ..
+                memory, copy: true, ..
             }) => format!(
                 "copy the registry there again, or delete its line in {} if you mean to use the older copy",
-                file.display()
+                memory.display()
             ),
-            Failure::Older(_) => {
-                "try again in a few minutes; if it stays, report it with doze bug. A version that doze.lock names goes on working"
-                    .into()
-            }
+            Failure::Older(Older { memory, .. }) => format!(
+                "try again in a few minutes; if it stays, report it with doze bug. A version that doze.lock names goes on working. What this machine has seen is in {}",
+                memory.display()
+            ),
             _ => "do not work around this: report it with doze bug".into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The registry's own address, which no test can serve.
+    #[test]
+    fn an_older_index_at_the_registry_itself_names_the_file_that_remembers() {
+        let older = Failure::Older(Older {
+            from: "registry.doze-dev.com".into(),
+            serial: 20_261_226_000_001,
+            seen: 20_261_226_000_002,
+            memory: "/home/me/.doze/registry-seen".into(),
+            copy: false,
+        });
+        assert!(older.fix().contains("try again in a few minutes"));
+        assert!(older.fix().contains("/home/me/.doze/registry-seen"));
+        let unsealed = Failure::Refused {
+            from: "registry.doze-dev.com".into(),
+            why: Refused::Unsealed,
+            copy: false,
+        };
+        assert!(unsealed.fix().contains("report it with doze bug"));
     }
 }

@@ -101,7 +101,10 @@ fn index(sb: &Sandbox, arg: &str) {
         "older" => {
             let at = doze_cli::registry::Base::Dir(sb.registry()).address();
             let seen = doze_cli::registry::seen::Seen::new(&sb.home());
-            assert_eq!(seen.newer(&at, &format!("doze/{m}"), 5), None);
+            assert_eq!(
+                seen.newer(&at, &format!("doze/{m}"), 20_261_226_000_005),
+                None
+            );
             return;
         }
         other => panic!("unknown `@ index {other}`"),

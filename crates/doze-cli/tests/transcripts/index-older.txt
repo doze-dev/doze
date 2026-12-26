@@ -9,10 +9,10 @@ exit 1
 stdout:
 | registry key ed25519 642a…09 (built into this doze)
 | ✓ recorddb 0.2.5  sha256 edfb…e235 matches the signed index (not downloaded here)
-| ✗ viewdb   0.2.1  the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it
+| ✗ viewdb   0.2.1  the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it
 |   1 of 2 verified on {triple}
 stderr:
-| error[DZ0207]: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it
+| error[DZ0207]: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it
 |   from {sandbox}/registry; nothing from it was used
 |   fix: copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
 json exit 1
@@ -31,7 +31,7 @@ json:
 |         "version": "0.2.5"
 |       },
 |       {
-|         "detail": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it",
+|         "detail": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it",
 |         "module": "viewdb",
 |         "state": "mismatch",
 |         "version": "0.2.1"
@@ -41,7 +41,7 @@ json:
 |   },
 |   "error": {
 |     "code": "failed",
-|     "message": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it",
+|     "message": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it",
 |     "exit": 1,
 |     "id": "DZ0207",
 |     "notes": [
@@ -59,7 +59,7 @@ stdout:
 | recorddb  doze/recorddb  0.2.5   0.2.5     up to date
 stderr:
 | error[DZ0205]: 1 module(s) failed
-|   viewdb: module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
+|   viewdb: module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
 |   fix: doze modules verify checks every index again, once that is done
 json exit 1
 json:
@@ -72,7 +72,7 @@ json:
 |     "lock": "doze.lock",
 |     "modules": [
 |       {
-|         "error": "module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy",
+|         "error": "module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy",
 |         "module": "viewdb",
 |         "pinned": "0.2.1",
 |         "selected": "-",
@@ -94,7 +94,7 @@ json:
 |     "exit": 1,
 |     "id": "DZ0205",
 |     "notes": [
-|       "viewdb: module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy"
+|       "viewdb: module index for doze/viewdb from {sandbox}/registry is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it — copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy"
 |     ],
 |     "fix": "doze modules verify checks every index again, once that is done"
 |   }
@@ -103,7 +103,7 @@ json:
 $ doze modules docs viewdb
 exit 1
 stderr:
-| error[DZ0207]: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it
+| error[DZ0207]: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it
 |   from {sandbox}/registry; nothing from it was used
 |   fix: copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
 json exit 1
@@ -114,7 +114,7 @@ json:
 |   "ok": false,
 |   "error": {
 |     "code": "failed",
-|     "message": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 1, seen 5), so newer versions may be missing from it",
+|     "message": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it",
 |     "exit": 1,
 |     "id": "DZ0207",
 |     "notes": [

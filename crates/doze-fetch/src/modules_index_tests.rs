@@ -1,8 +1,9 @@
 //! Which index is believed: one sealed as a whole with the registry key, and no older than one this machine has seen
 //! at that address. What a host can do with what it serves, and what goes on working while it does.
 
-use super::tests::{modules, publish, registry, seal, viewdb};
+use super::tests::{DAY, modules, publish, registry, seal, viewdb};
 use super::*;
+use crate::registry::{Base, DEFAULT_BASE, PAGES_BASE};
 use std::path::Path;
 
 const V3: &[(&str, i64, &[&str])] = &[("0.3.0", 2, &["9"])];
@@ -58,6 +59,98 @@ fn an_index_without_a_seal_is_refused() {
     assert!(resolve(&m).unwrap_err().contains("it has no seal"));
 }
 
+/// aws's index has as good a seal as kafka's: served in its place, it would have aws run as kafka.
+#[test]
+fn another_modules_index_is_refused() {
+    let reg = registry("another", V3, "");
+    let served = read(&reg.root);
+    let (text, _) = served.split_once("seal: ").unwrap();
+    for (from, to, says) in [
+        ("module: viewdb", "module: recorddb", "doze/recorddb"),
+        ("namespace: doze", "namespace: other", "other/viewdb"),
+    ] {
+        let other = text.replacen(from, to, 1);
+        assert_ne!(other, text);
+        std::fs::write(index_file(&reg.root), seal(&other)).unwrap();
+        let err = resolve(&modules(&reg)).unwrap_err();
+        assert!(err.contains(&format!("it is the index of {says}")), "{err}");
+    }
+}
+
+/// What to do depends on whose the address is: the keeper of a copy can make it again, and for the registry's own
+/// there is nothing to do but to say so. Either way the file that remembers is named.
+#[test]
+fn a_copy_of_the_registry_is_told_to_be_made_again() {
+    for own in [DEFAULT_BASE, PAGES_BASE, "https://registry.doze-dev.com/"] {
+        assert!(Base::Http(own.into()).official(), "{own}");
+    }
+    let reg = registry("mirror", V3, "");
+    let mut m = modules(&reg);
+    let old = read(&reg.root);
+    let (unsealed, _) = old.split_once("seal: ").unwrap();
+    let serve = |text: &str| Base::Http(host(text.as_bytes().to_vec(), 0));
+    m.registry.bases = vec![serve(unsealed)];
+    let err = resolve(&m).unwrap_err();
+    assert!(
+        err.contains("it has no seal") && err.contains("copy the registry there again"),
+        "{err}"
+    );
+    let base = serve(&old);
+    crate::registry::seen::Seen::new(&reg.home).newer(&base.address(), "doze/viewdb", DAY + 9);
+    m.registry.bases = vec![base];
+    let err = resolve(&m).unwrap_err();
+    assert!(
+        err.contains("copy the registry there again, or delete its line in")
+            && err.contains("registry-seen"),
+        "{err}"
+    );
+}
+
+/// With no build here there is nothing to run but what the registry has, so its answer is waited for; with one, a slow
+/// registry does not hold it up.
+#[test]
+fn a_slow_registry_is_waited_for_when_there_is_no_build_here() {
+    let reg = registry("slow", V3, "");
+    let mut m = modules(&reg);
+    m.registry.budget = std::time::Duration::from_millis(300);
+    let index = read(&reg.root).into_bytes();
+    let slow = |m: &mut Modules| m.registry.bases = vec![Base::Http(host(index.clone(), 900))];
+    slow(&mut m);
+    // The index came; its archive is relative to a host that has none, which is as far as this goes.
+    let err = resolve(&m).unwrap_err();
+    assert!(!err.contains("fetching module index"), "{err}");
+    m.registry.bases = vec![Base::Dir(reg.root.clone())];
+    resolve(&m).unwrap();
+    slow(&mut m);
+    let r = resolve(&m).unwrap();
+    assert!(
+        r.notes[0].contains("no answer within 0.3s"),
+        "{:?}",
+        r.notes
+    );
+    slow(&mut m);
+    m.upgrade(&viewdb(), &[], &mut Lock::default()).unwrap();
+}
+
+/// A host that answers one request with `body`, after so many milliseconds; its address.
+fn host(body: Vec<u8>, after: u64) -> String {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut c, _) = l.accept().unwrap();
+        let _ = c.read(&mut [0u8; 2048]);
+        std::thread::sleep(std::time::Duration::from_millis(after));
+        let head = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = c.write_all(head.as_bytes());
+        let _ = c.write_all(&body);
+    });
+    at
+}
+
 /// A sealed index with no serial could be served for ever: the registry makes none, so it is refused.
 #[test]
 fn a_sealed_index_without_a_serial_is_refused() {
@@ -65,6 +158,13 @@ fn a_sealed_index_without_a_serial_is_refused() {
     let served = read(&reg.root);
     let (text, _) = served.split_once("serial: ").unwrap();
     std::fs::write(index_file(&reg.root), seal(text)).unwrap();
+    let err = resolve(&modules(&reg)).unwrap_err();
+    assert!(err.contains("serial"), "{err}");
+    std::fs::write(
+        index_file(&reg.root),
+        seal(&format!("{text}serial: {}\n", i64::MAX)),
+    )
+    .unwrap();
     let err = resolve(&modules(&reg)).unwrap_err();
     assert!(err.contains("serial"), "{err}");
 }
@@ -80,8 +180,8 @@ fn an_index_older_than_one_seen_is_refused() {
     let err = resolve(&m).unwrap_err();
     for says in [
         "older than one this machine has seen",
-        "serial 1,",
-        "seen 5",
+        &format!("serial {},", DAY + 1),
+        &format!("seen {}", DAY + 5),
         "newer versions may be missing from it",
         "registry-seen",
     ] {

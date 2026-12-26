@@ -7,6 +7,7 @@
 //! read here.
 
 use super::seal;
+use super::serial;
 use super::signed::Refused;
 use super::yaml::{self, YamlError, entries, scalar, sub, text, texts};
 use doze_order::Keyed;
@@ -61,8 +62,10 @@ pub enum Unusable {
 pub fn open(file: &[u8], key: &VerifyingKey) -> Result<Index, Unusable> {
     let text = seal::open(file, key).map_err(Unusable::Refused)?;
     let idx = parse(&String::from_utf8_lossy(text)).map_err(Unusable::Unreadable)?;
-    if idx.serial < 1 {
-        return Err(Unusable::Unreadable(YamlError::new("it has no serial")));
+    if serial::time(idx.serial).is_none() {
+        return Err(Unusable::Unreadable(YamlError::new(
+            "its serial is not the time it was signed",
+        )));
     }
     Ok(idx)
 }

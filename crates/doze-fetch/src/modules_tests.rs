@@ -8,9 +8,10 @@ use crate::registry::{Base, Config, seal, signed};
 use base64ct::{Base64, Encoding};
 use ed25519_dalek::{Signer, SigningKey};
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 pub(crate) const TRIPLE: &str = "test-triple";
+/// The serials here are seconds of this day.
+pub(crate) const DAY: i64 = 20_261_226_000_000;
 
 fn key() -> SigningKey {
     SigningKey::from_bytes(&[9u8; 32])
@@ -44,8 +45,8 @@ pub(crate) fn registry(tag: &str, releases: &[(&str, i64, &[&str])], extra: &str
     reg
 }
 
-/// Publishes these releases in `reg` in place of what is there, as the index with this serial.
-pub(crate) fn publish(reg: &Reg, releases: &[(&str, i64, &[&str])], extra: &str, serial: i64) {
+/// Publishes these releases in `reg` in place of what is there, as the index made `at` seconds into [`DAY`].
+pub(crate) fn publish(reg: &Reg, releases: &[(&str, i64, &[&str])], extra: &str, at: i64) {
     let dir = reg.root.join("doze/viewdb");
     std::fs::create_dir_all(&dir).unwrap();
     let mut idx = Index {
@@ -73,7 +74,7 @@ pub(crate) fn publish(reg: &Reg, releases: &[(&str, i64, &[&str])], extra: &str,
     }
     let head = releases.last().map(|r| r.0).unwrap_or_default();
     idx.channels = BTreeMap::from([("stable".to_string(), head.to_string())]);
-    idx.serial = serial;
+    idx.serial = DAY + at;
     std::fs::write(dir.join("index.yaml"), seal(&render(&idx, extra))).unwrap();
 }
 
@@ -110,11 +111,7 @@ fn render(idx: &Index, extra: &str) -> String {
 
 pub(crate) fn modules(reg: &Reg) -> Modules {
     Modules {
-        registry: Config {
-            bases: vec![Base::Dir(reg.root.clone())],
-            key: key().verifying_key(),
-            budget: Duration::from_secs(3),
-        },
+        registry: Config::new(vec![Base::Dir(reg.root.clone())], key().verifying_key()),
         home: reg.home.clone(),
         triple: TRIPLE.into(),
         protocol: 2,

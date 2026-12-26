@@ -17,7 +17,7 @@ use crate::registry::index::{Index, Release};
 use crate::registry::select::{self, Fit, Here};
 use crate::registry::served::{Failure, Served};
 use crate::registry::source::Source;
-use crate::registry::{self, FetchError};
+use crate::registry::{self, FetchError, Wait};
 use crate::verified::{self, Want};
 use doze_module_proto::version;
 use doze_order::{Keyed, Order};
@@ -111,7 +111,9 @@ impl Modules {
         let old = lock.modules.get(&key).map(|p| p.version.clone());
         // An upgrade needs the registry: no offline fallback to the cache, which would report a move it did not make
         // (Go's `Upgrade` returns the index error). The index is fetched once (F1 audit 3, minor 4).
-        let got = self.newest_index(src).map_err(|f| said(src, &f))?;
+        let got = self
+            .newest_index(src, Wait::Long)
+            .map_err(|f| said(src, &f))?;
         let mut fresh = Lock::default();
         let r = self.take_newest(src, majors, got, &mut fresh)?;
         if let Some(pin) = fresh.modules.remove(&key) {
@@ -151,7 +153,7 @@ impl Modules {
             let (bin, _) = verified::cached(&content, &what, expected)?;
             return self.ready(src, &pin.version, &bin, Vec::new());
         }
-        let got = self.served(src).map_err(|f| said(src, &f))?;
+        let got = self.served(src, Wait::Long).map_err(|f| said(src, &f))?;
         let Some(rel) = got.index.releases.get(&pin.version) else {
             return Err(match got.older {
                 Some(older) => said(src, &Failure::Older(older)),
@@ -168,12 +170,18 @@ impl Modules {
 
     fn fresh(&self, src: &Source, majors: &[String], lock: &mut Lock) -> Result<Resolved, String> {
         let key = src.to_string();
-        let got = match self.newest_index(src) {
+        let cached = self.newest_cached(src);
+        let wait = if cached.is_some() {
+            Wait::Short
+        } else {
+            Wait::Long
+        };
+        let got = match self.newest_index(src, wait) {
             Ok(got) => got,
             Err(f) if f.refused() => return Err(said(src, &f)),
             Err(f) => {
                 let err = said(src, &f);
-                let Some((v, bin)) = self.newest_cached(src) else {
+                let Some((v, bin)) = cached else {
                     return Err(err);
                 };
                 let note = format!(
@@ -260,32 +268,34 @@ impl Modules {
 
     /// The module's signed index, verified with the registry key.
     pub fn index(&self, src: &Source) -> Result<Index, String> {
-        self.newest_index(src)
+        self.newest_index(src, Wait::Long)
             .map(|got| got.index)
             .map_err(|f| said(src, &f))
     }
 
     /// The verified index and the registry base that served it (a relative artifact address is resolved there), an
     /// older one than this machine has seen included.
-    fn served(&self, src: &Source) -> Result<Served, Failure> {
-        self.registry.index(&self.home, src)
+    fn served(&self, src: &Source, wait: Wait) -> Result<Served, Failure> {
+        self.registry.index(&self.home, src, wait)
     }
 
     /// The same, for choosing a version from: an older one is refused.
-    fn newest_index(&self, src: &Source) -> Result<Served, Failure> {
-        self.served(src)?.newest()
+    fn newest_index(&self, src: &Source, wait: Wait) -> Result<Served, Failure> {
+        self.served(src, wait)?.newest()
     }
 
     /// Release `version` of `src` for this platform, from the verified index, downloaded and checked (against
-    /// `expected`, a lock's `sha256:<hex>`, when given) into the cache; its `bin/`. `modules verify` and the live
-    /// registry test use it.
+    /// `expected`, a lock's `sha256:<hex>`, when given) into the cache; its `bin/`. For tests, the live registry's among
+    /// them: a command goes through [`Modules::resolve`] or [`Modules::upgrade`].
     pub fn fetch(
         &self,
         src: &Source,
         version: &str,
         expected: Option<&str>,
     ) -> Result<PathBuf, String> {
-        let got = self.newest_index(src).map_err(|f| said(src, &f))?;
+        let got = self
+            .newest_index(src, Wait::Long)
+            .map_err(|f| said(src, &f))?;
         let rel = got
             .index
             .releases

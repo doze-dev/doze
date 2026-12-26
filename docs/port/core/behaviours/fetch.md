@@ -34,6 +34,19 @@ that never saw a newer one.
 | A refused index is an error. Only when no index can be had does the newest cached build stand in | `modules::index_tests::a_refused_index_is_not_passed_over_for_the_cache` |
 | Many doze processes at once lose no line of the file (a lock in `<home>/locks`). A home from a backup takes what it is served and remembers from there. A file that cannot be read or written stops nothing | `registry::seen::tests`, `modules::index_tests::a_home_from_a_backup_remembers_again` |
 | An older `latest.yaml` does not make doze forget the newer doze it was told of | `tests/registry.rs` in doze-cli |
+| An artifact's signature, over a bare checksum that a release states, passes neither for a seal nor for `latest.yaml` | `tests/registry.rs` in doze-cli, `registry::latest::tests` |
+| The index of another module or namespace is refused in this one's place | `modules::index_tests::another_modules_index_is_refused` |
+| A remembered serial that is no time, or more than a day ahead of both this machine's clock and what is served now, is passed over and replaced | `registry::seen::tests::a_serial_that_cannot_be_right_locks_nobody_out`, `registry::serial::tests` |
+| `registry-seen` is readable by its owner only, and no address is written or shown with a login in it | `registry::seen::tests::only_its_owner_reads_the_file`, `registry::tests::a_login_in_an_address_is_never_named` |
+| Whoever keeps a copy of the registry is told to copy it again; for the registry's own address, to report it | `modules::index_tests::a_copy_of_the_registry_is_told_to_be_made_again` |
+| `doze modules` and `modules docs` say when they go on from this machine's copy because the registry's index was refused | transcript `index-older-copy.txt` |
+
+## How long the registry is waited for (`doze_fetch::registry::Wait`)
+
+| Behaviour | Rust test |
+|---|---|
+| With a copy or a build here to go on with, 3 s and one try. Without one, and for `modules upgrade`, `modules verify` and `doze update`, 20 s in all: a try that hangs gives way to a second one half-way, and each address of a list gets its share. After 3 s doze says what it waits for | `registry::tests::a_long_wait_outlasts_a_slow_answer_and_says_what_it_waits_for`, `a_long_wait_tries_again_and_reaches_every_host` |
+| Once the registry did not answer, the same command does not wait as long again for the next module | `doze-cli`: `cmd/fetch.rs`, `cmd/upgrade.rs` |
 
 ## Archives (`doze_fetch::verified`, `archive`)
 

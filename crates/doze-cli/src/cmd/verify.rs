@@ -79,7 +79,7 @@ fn check(ctx: &mut Ctx<'_>, source: &str, pin: &Pin, refused: &mut Option<Diagno
             format!("`{source}` is not a module source"),
         );
     };
-    let m = match fetch::module(ctx, &src, false, Prefer::Network) {
+    let m = match fetch::module(ctx, &src, false, Prefer::Asked) {
         Ok(m) => m,
         Err(d) if d.id == ids::REGISTRY_UNREACHABLE => return out(State::NotChecked, d.message),
         Err(d) => {

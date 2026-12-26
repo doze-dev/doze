@@ -113,6 +113,41 @@ fn an_artifact_signature_is_no_seal() {
     );
 }
 
+/// This machine's copy is believed no more than what a host serves: somebody changed it, so neither command reads it.
+#[test]
+fn a_changed_copy_on_this_machine_is_not_read() {
+    let sb = fixture::Sandbox::new("changedcopy");
+    fixture::write_registry(&sb.registry());
+    let project = sb.project();
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("doze.hcl"), "").unwrap();
+    std::fs::write(project.join("doze.lock"), fixture::lock_text(false)).unwrap();
+    let run = |args: &[&str]| {
+        fixture::run(
+            &sb,
+            &fixture::FakeHost::default(),
+            doze_cli::Terminals::default(),
+            false,
+            args,
+        )
+    };
+    let held = sb.home().join("registry/doze/viewdb");
+    std::fs::create_dir_all(&held).unwrap();
+    for f in ["index.yaml", "meta.yaml"] {
+        std::fs::copy(sb.registry().join("doze/viewdb").join(f), held.join(f)).unwrap();
+    }
+    assert_eq!(run(&["modules", "docs", "viewdb"]).code, 0);
+    let said = run(&["modules"]);
+    assert!(!said.stderr.contains("viewdb"), "{}", said.stderr);
+    let good = std::fs::read_to_string(held.join("index.yaml")).unwrap();
+    let changed = good.replace("\"doze\":\"0.3.0\"", "\"doze\":\"9.9.9\"");
+    assert_ne!(changed, good);
+    std::fs::write(held.join("index.yaml"), changed).unwrap();
+    assert_eq!(run(&["modules", "docs", "viewdb"]).code, 10);
+    let said = run(&["modules"]);
+    assert!(said.stderr.contains("viewdb"), "{}", said.stderr);
+}
+
 /// An old release file has a good signature too. A host that goes back to one does not make doze forget the newer doze
 /// it was told of.
 #[test]

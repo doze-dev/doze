@@ -115,7 +115,7 @@ pub(crate) fn index_for(module: &str, releases: &[(&str, i64, &str)]) -> Index {
         namespace: "doze".into(),
         releases: BTreeMap::new(),
         channels: BTreeMap::from([("stable".into(), releases.last().unwrap().0.into())]),
-        serial: 1,
+        serial: 20_261_226_000_001,
     };
     for (v, protocol, doze) in releases {
         let artifacts = TRIPLES
@@ -208,7 +208,7 @@ pub(crate) fn write_registry(dir: &Path) {
         news: vec!["viewdb sleeps with a snapshot".into()],
         security: false,
     };
-    let sig = sign_hex(&key, &signed::sha256_hex(latest::payload(&l).as_bytes()));
+    let sig = sign_hex(&key, &latest::message(&l));
     write(
         &dir.join(latest::PATH),
         &format!(

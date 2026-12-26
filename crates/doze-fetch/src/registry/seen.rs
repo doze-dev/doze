@@ -4,10 +4,15 @@
 //! It is a memory and no more. A home without the file, or with one from a backup, takes the first index it is served
 //! and remembers from there; a file that cannot be written leaves doze as it was before the file, and stops nothing.
 //! The first index a machine ever sees can be an old one, and nothing here can tell.
+//!
+//! A line that says no time, or one of the far future ([`serial::believable`]), is passed over and written anew: it must
+//! not refuse every index for ever.
 
+use super::serial;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// The file, in the doze home.
 pub const FILE: &str = "registry-seen";
@@ -69,10 +74,12 @@ impl Seen {
     /// Takes note of an index with `serial`. The serial of a newer one that this machine has seen at `address`, if
     /// there is one.
     pub fn newer(&self, address: &str, module: &str, serial: i64) -> Option<i64> {
+        let now = SystemTime::now();
         let known = |lines: &[Line]| {
             lines
                 .iter()
                 .filter(|l| l.address == address && l.module == module)
+                .filter(|l| serial::believable(l.serial, serial, now))
                 .map(|l| l.serial)
                 .max()
         };
@@ -116,7 +123,7 @@ impl Seen {
         let out = change(&mut lines);
         if lines != was {
             let tmp = self.home.join(format!("{FILE}.tmp{}", std::process::id()));
-            if fs::write(&tmp, render(&lines))
+            if doze_os::fs::write_private(&tmp, render(&lines).as_bytes())
                 .and_then(|()| fs::rename(&tmp, self.file()))
                 .is_err()
             {
@@ -133,6 +140,8 @@ mod tests {
     use super::*;
 
     const AT: &str = "registry.doze-dev.com";
+    /// A serial is this and a number of seconds.
+    const DAY: i64 = 20_261_226_000_000;
 
     fn home(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("doze-seen-{tag}-{}", std::process::id()));
@@ -144,17 +153,19 @@ mod tests {
     fn the_newest_is_kept_by_module_and_address() {
         let home = home("kept");
         let seen = Seen::new(&home);
-        assert_eq!(seen.newer(AT, "doze/kafka", 5), None);
-        assert_eq!(seen.newer(AT, "doze/kafka", 5), None);
-        assert_eq!(seen.newer(AT, "doze/kafka", 4), Some(5));
-        assert_eq!(seen.newer(AT, "doze/aws", 4), None);
-        assert_eq!(seen.newer("/a copy/of it", "doze/kafka", 1), None);
-        assert_eq!(seen.newer(AT, "doze/kafka", 6), None);
-        assert_eq!(seen.newer(AT, "doze/kafka", 5), Some(6));
+        assert_eq!(seen.newer(AT, "doze/kafka", DAY + 5), None);
+        assert_eq!(seen.newer(AT, "doze/kafka", DAY + 5), None);
+        assert_eq!(seen.newer(AT, "doze/kafka", DAY + 4), Some(DAY + 5));
+        assert_eq!(seen.newer(AT, "doze/aws", DAY + 4), None);
+        assert_eq!(seen.newer("/a copy/of it", "doze/kafka", DAY + 1), None);
+        assert_eq!(seen.newer(AT, "doze/kafka", DAY + 6), None);
+        assert_eq!(seen.newer(AT, "doze/kafka", DAY + 5), Some(DAY + 6));
         let text = fs::read_to_string(seen.file()).unwrap();
         assert_eq!(
             text,
-            format!("{HEAD}4 doze/aws {AT}\n1 doze/kafka /a copy/of it\n6 doze/kafka {AT}\n")
+            format!(
+                "{HEAD}20261226000004 doze/aws {AT}\n20261226000001 doze/kafka /a copy/of it\n20261226000006 doze/kafka {AT}\n"
+            )
         );
         assert_eq!(render(&parse(&text)), text);
         let _ = fs::remove_dir_all(&home);
@@ -167,13 +178,44 @@ mod tests {
         std::thread::scope(|s| {
             for n in 1..=16 {
                 let seen = Seen::new(&home);
-                s.spawn(move || seen.newer(AT, &format!("doze/m{}", n % 4), n));
+                s.spawn(move || seen.newer(AT, &format!("doze/m{}", n % 4), DAY + n));
             }
         });
         let seen = Seen::new(&home);
         for (m, newest) in [(0, 16), (1, 13), (2, 14), (3, 15)] {
-            assert_eq!(seen.newer(AT, &format!("doze/m{m}"), 0), Some(newest));
+            assert_eq!(
+                seen.newer(AT, &format!("doze/m{m}"), DAY),
+                Some(DAY + newest)
+            );
         }
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// A line that is no time, and one from a clock that was years ahead: neither holds up what is served now, and the
+    /// next one is remembered in its place.
+    #[test]
+    fn a_serial_that_cannot_be_right_locks_nobody_out() {
+        let home = home("ahead");
+        let seen = Seen::new(&home);
+        fs::create_dir_all(&home).unwrap();
+        for wrong in [i64::MAX, 99_999_999_999_999, 20_990_101_000_000] {
+            fs::write(seen.file(), format!("{wrong} doze/kafka {AT}\n")).unwrap();
+            assert_eq!(seen.newer(AT, "doze/kafka", DAY + 5), None, "{wrong}");
+            assert_eq!(seen.newer(AT, "doze/kafka", DAY + 4), Some(DAY + 5));
+        }
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// The file names folders and hosts, which are nobody else's business.
+    #[cfg(unix)]
+    #[test]
+    fn only_its_owner_reads_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = home("mode");
+        let seen = Seen::new(&home);
+        seen.newer(AT, "doze/kafka", DAY);
+        let mode = fs::metadata(seen.file()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
         let _ = fs::remove_dir_all(&home);
     }
 
@@ -185,17 +227,17 @@ mod tests {
         let seen = Seen::new(&home);
         fs::write(
             seen.file(),
-            b"\xff\n12\nx doze/kafka here\n7 doze/aws here\n",
+            b"\xff\n12\nx doze/kafka here\n20261226000007 doze/aws here\n",
         )
         .unwrap();
-        assert_eq!(seen.newer("here", "doze/kafka", 3), None);
-        assert_eq!(seen.newer("here", "doze/aws", 3), Some(7));
+        assert_eq!(seen.newer("here", "doze/kafka", DAY + 3), None);
+        assert_eq!(seen.newer("here", "doze/aws", DAY + 3), Some(DAY + 7));
         fs::remove_file(seen.file()).unwrap();
         fs::create_dir(seen.file()).unwrap();
-        assert_eq!(seen.newer("here", "doze/kafka", 1), None);
+        assert_eq!(seen.newer("here", "doze/kafka", DAY + 1), None);
         let _ = fs::remove_dir_all(&home);
         fs::write(&home, "a file where the home should be").unwrap();
-        assert_eq!(seen.newer("here", "doze/kafka", 1), None);
+        assert_eq!(seen.newer("here", "doze/kafka", DAY + 1), None);
         let _ = fs::remove_file(&home);
     }
 }
