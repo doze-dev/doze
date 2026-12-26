@@ -283,3 +283,25 @@ async fn a_container_whose_image_cannot_be_looked_at_is_taken_back() {
     assert_eq!(asked(&fake, "container.create").len(), 1);
     assert_eq!(asked(&fake, "container.remove").len(), 1);
 }
+
+/// The engine makes no container for a platform from an image that names its system and no architecture. So that is said
+/// while the older container is still there. A block that says no platform runs on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_image_that_names_no_architecture_is_refused_before_anything_is_removed() {
+    let mut half = image(ARM, true);
+    half["platform"] = json!({"os": "linux", "architecture": ""});
+    let s = Scratch::new("half");
+    let older = made_from(ARM, &ours());
+    let fake = engine(&s, std::slice::from_ref(&half), Some(older), ARM);
+    fake.answer(&brings_this(half.clone())).unwrap();
+    let why = planner(&s.0, &db("arm64")).make_ready().await.unwrap_err();
+    assert!(why.contains("no image for linux/arm64"), "{why}");
+    assert!(asked(&fake, "container.create").is_empty());
+    assert!(asked(&fake, "container.remove").is_empty());
+    drop(fake);
+    let s = Scratch::new("halfany");
+    let fake = engine(&s, &[half], None, ARM);
+    planner(&s.0, DB).make_ready().await.unwrap();
+    assert!(pulled(&fake).is_empty());
+    assert_eq!(asked(&fake, "container.create").len(), 1);
+}

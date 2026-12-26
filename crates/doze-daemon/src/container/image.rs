@@ -71,7 +71,8 @@ fn does(want: &Want, i: &ImageView, any: &AnyDoes) -> bool {
 
 /// Whether an image for `platform` is one for this machine, which is what a pull that says no platform asks for.
 pub(super) fn is_this_machines(platform: &Platform) -> bool {
-    is_for(&Platform::host_linux(), platform)
+    // It may be, and the registry has no other: the engine asks no more of it for a block that says none.
+    platform.arch.is_empty() || is_for(&Platform::host_linux(), platform)
 }
 
 /// Whether the container `v` was made from an image that `want` runs on: the name may have been another one's then.
@@ -93,10 +94,11 @@ pub(super) fn fits(want: &Want, platform: &Platform) -> bool {
     asked.is_none_or(|p| is_for(p, platform))
 }
 
-/// Whether an image for `platform` runs as `asked`. One whose config leaves it out (made by hand, or by an old builder) is
-/// one for any, as it is to the engine (`doze-runspec`'s `check_platform`).
+/// Whether an image for `platform` runs as `asked`, by the engine's rule (`doze-runspec`'s `check_platform`), which refuses
+/// the container otherwise: one whose config names no system (made by hand, or by an old builder) is one for any. One that
+/// names its system and no architecture is not.
 fn is_for(asked: &Platform, platform: &Platform) -> bool {
-    platform.os.is_empty() || platform.arch.is_empty() || asked.accepts(platform)
+    platform.os.is_empty() || asked.accepts(platform)
 }
 
 /// Why the image that came for `want` is not used: a registry that has it for one platform alone sends that one.
