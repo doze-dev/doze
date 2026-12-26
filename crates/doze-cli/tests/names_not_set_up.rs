@@ -48,16 +48,25 @@ impl Project {
     }
 }
 
-/// A port with the next ones free as well, `all` in all.
+/// A port with the next ones free as well, `all` in all, and this test's until the process ends. They are from a range that
+/// neither the system nor doze gives anybody, and each has a file that is locked by whoever has the port: the same files as
+/// doze-daemon's tests use (`own_port`).
 fn free(all: u16) -> u16 {
-    loop {
-        let first = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = first.local_addr().unwrap().port();
-        let is_free = |n| TcpListener::bind(("127.0.0.1", port + n)).is_ok();
-        if port < u16::MAX - all && (1..all).all(is_free) {
-            return port;
+    static HELD: std::sync::Mutex<Vec<std::fs::File>> = std::sync::Mutex::new(Vec::new());
+    let locks = std::env::temp_dir().join("doze-test-ports");
+    std::fs::create_dir_all(&locks).unwrap();
+    let own = |port: u16| {
+        let lock = std::fs::File::create(locks.join(port.to_string())).unwrap();
+        let ours = lock.try_lock().is_ok() && TcpListener::bind(("127.0.0.1", port)).is_ok();
+        ours.then_some(lock)
+    };
+    for first in (14_000..19_000 - all).step_by(usize::from(all)) {
+        if let Some(locks) = (first..first + all).map(own).collect::<Option<Vec<_>>>() {
+            HELD.lock().unwrap().extend(locks);
+            return first;
         }
     }
+    panic!("no {all} ports in a row between 14000 and 19000");
 }
 
 fn block(name: &str, port: u16) -> String {
