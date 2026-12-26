@@ -311,8 +311,9 @@ impl Held {
             .iter()
             .filter(|n| !d.inner.uses.contains_key(n.as_str()))
         {
-            // Turned off already, it is left so.
+            // Turned off already, it is left so. Whoever did may have gone before it ended.
             if e.get(n).is_none_or(|i| i.off) {
+                e.ended(n).await;
                 continue;
             }
             if let Some(c) = self.claims.iter().find(|c| c.is_of(n)) {

@@ -22,6 +22,8 @@ mod console;
 pub mod container;
 pub mod ctl;
 mod data;
+#[cfg(all(test, unix))]
+mod data_while_stopping_tests;
 pub mod door;
 pub mod downloads;
 pub mod entry;

@@ -129,11 +129,12 @@ async fn what_is_to_be_off_is_stopped_while_it_is_still_put_to_sleep() {
         until(|| s.0.join("told").exists()).await;
         fake.hold("container.stop");
         let asked_for = tokio::spawn(asks(d.clone(), who));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::fs::write(s.0.join("go"), "").unwrap();
         until(|| !asked(&fake, "container.stop").is_empty() || asked_for.is_finished()).await;
         fake.answer(&always("container.inspect", &phase("exited")))
             .unwrap();
         fake.let_go("container.stop");
-        std::fs::write(s.0.join("go"), "").unwrap();
         assert_eq!(asked_for.await.unwrap(), Ok(()), "{who:?}");
         assert_eq!(asked(&fake, "container.stop").len(), 1, "{who:?}");
         sleeps.await.unwrap().unwrap();

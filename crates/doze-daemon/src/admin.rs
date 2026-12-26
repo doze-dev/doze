@@ -289,7 +289,7 @@ fn nothing_removed(name: &str, why: &str) -> String {
 /// is off is caught by `data_is_new`.
 async fn stop_its_tasks(e: &doze_engine::Engine, name: &str) {
     for task in e.tasks_needing(name) {
-        if let Err(err) = e.stop(&task, doze_engine::Cause::Command).await {
+        if let Err(err) = e.stop_whole(&task, doze_engine::Cause::Command).await {
             crate::say::say(format_args!(
                 "stopping {task} for the reset of {name}: {err}"
             ));
