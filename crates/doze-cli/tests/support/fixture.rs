@@ -237,6 +237,7 @@ pub(crate) fn lock_text(tamper: bool) -> String {
 
 pub(crate) type RootHere =
     Box<dyn Fn(&doze_names::setup::Plan) -> Result<(), doze_cli::ctx::Refused>>;
+pub(crate) type AtAsked = Box<dyn Fn(&str)>;
 pub(crate) type Programs = Box<dyn Fn(&str, &[String]) -> Option<(i32, String)>>;
 
 /// A host for in-process runs: the environment is a map, and nothing is started.
@@ -281,7 +282,7 @@ pub(crate) struct FakeHost {
     /// The processes cannot be listed.
     pub unlisted: bool,
     /// What happens on the computer when the host is asked for a variable, by its name, or for the `processes`.
-    pub at_asked: Option<Box<dyn Fn(&str)>>,
+    pub at_asked: Option<AtAsked>,
     /// The person's own doze home (`None`: none, never the real one).
     pub person_home: Option<PathBuf>,
     /// What the system's resolver listing (macOS `scutil --dns`) says after a script (`None`: it cannot be asked).

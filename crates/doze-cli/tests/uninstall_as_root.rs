@@ -274,7 +274,18 @@ struct Other {
     people: bool,
 }
 
-const OTHERS: [Other; 4] = [
+const OTHERS: [Other; 5] = [
+    // Nothing answers here as the engine, so the container does not start; its home is one that uses the engine all the same.
+    Other {
+        what: "another doze home with a container",
+        said: "the doze home ~/other",
+        come: "cd ~e2e && mkdir blog && printf 'container \"web\" {\n  image = \"nginx\"\n}\n' > blog/doze.hcl && chown -R e2e: blog
+            cd blog && sudo -u e2e -H env DOZE_HOME=~e2e/other timeout 60 ../.local/bin/doze up
+            sudo -u e2e -H env DOZE_HOME=~e2e/other ../.local/bin/doze down",
+        go: "rm -r ~e2e/other ~e2e/blog",
+        leaves: false,
+        people: false,
+    },
     Other {
         what: "in the group's list",
         said: "the user anna",
@@ -334,6 +345,7 @@ fn the_engine_stays_while_others_use_it() {
         std::fs::copy(&exe, &kept).unwrap();
         p.set_up();
         let came = sh(&other.come.replace("~e2e", &p.home.display().to_string()));
+        println!("{}", came.out);
         assert_eq!(came.code, 0, "{what}: {}", came.out);
         let anna = other.said.contains("anna");
         assert!(in_group(&p.name) && (!anna || in_group("anna")), "{what}");

@@ -50,7 +50,8 @@ question and never the second: data goes for `--delete-data`, or for the word `d
   own socket. The trust goes by the certificates alone (`ca_roots.rs`), so a broken key hides nothing; a certificate that
   cannot be read keeps `ca/`, and that is said.
 - A link goes as a link. What it leads to outside the home stays and is named.
-- The look wakes nothing: it asks the engine only while its daemon runs, told by its lock, never by a connection. A lock's
+- The look wakes nothing: it asks the engine only while its daemon runs, told by its lock, never by a connection. Only with
+  `--delete-data` on Linux it asks whose the volumes are, which may start the engine's daemon, and no container. A lock's
   file is opened so that a pipe there is not waited for.
 
 | # | Step | Whose it is | Why here |
