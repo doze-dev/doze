@@ -494,7 +494,14 @@ pub fn tail_log(run: &RunDir, n: usize) -> String {
 /// dies releases it too.
 #[derive(Debug)]
 pub struct StackLock {
-    _file: std::fs::File,
+    file: std::fs::File,
+}
+
+/// In so many words: a program that starts at this moment has a copy of the open file until it runs.
+impl Drop for StackLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 impl StackLock {
@@ -502,14 +509,14 @@ impl StackLock {
     pub fn take(run: &RunDir) -> io::Result<StackLock> {
         let file = StackLock::open(run)?;
         file.lock()?;
-        Ok(StackLock { _file: file })
+        Ok(StackLock { file })
     }
 
     /// Takes the lock if no one holds it; `None` if someone does.
     pub fn try_take(run: &RunDir) -> io::Result<Option<StackLock>> {
         let file = StackLock::open(run)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(StackLock { _file: file })),
+            Ok(()) => Ok(Some(StackLock { file })),
             Err(std::fs::TryLockError::WouldBlock) => Ok(None),
             Err(std::fs::TryLockError::Error(e)) => Err(e),
         }

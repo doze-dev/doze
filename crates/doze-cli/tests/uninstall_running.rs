@@ -468,7 +468,8 @@ fn an_engine_started_by_hand_is_seen_and_kept() {
         assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
     }
     assert!(image.is_file());
-    drop(lock);
+    // Closed alone, it is held on by any program that another test starts at this moment.
+    lock.unlock().unwrap();
     let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(!image.exists());

@@ -180,7 +180,8 @@ pub(crate) fn is_left(making: &Path) -> bool {
     let made = std::fs::metadata(making).and_then(|m| m.modified());
     let old = made.ok().and_then(|m| m.elapsed().ok());
     let file = File::options().write(true).open(making);
-    old.is_some_and(|o| o > BEING_MADE) && file.is_ok_and(|f| f.try_lock().is_ok())
+    old.is_some_and(|o| o > BEING_MADE)
+        && file.is_ok_and(|f| f.try_lock().is_ok() && f.unlock().is_ok())
 }
 
 /// It begins as this writes one, or is empty yet.

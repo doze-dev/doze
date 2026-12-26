@@ -29,8 +29,17 @@ mod windows;
 use windows as imp;
 
 /// An exclusive lock on a file, held until dropped (or the process exits, however it exits).
+///
+/// It is let go of in so many words, and not only closed: a program that another thread starts at that moment has a copy of
+/// every open file until it runs, and the lock would last as long as that copy.
 #[derive(Debug)]
-pub struct Lock(#[allow(dead_code)] File);
+pub struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 impl Lock {
     /// Writes `text` into the file, for who looks while it is held ([`held`]). On Windows nobody can read it then.
@@ -94,7 +103,8 @@ pub fn held(path: &Path) -> io::Result<bool> {
         f => f?,
     };
     match f.try_lock_shared() {
-        Ok(()) => Ok(false),
+        // As a [`Lock`] is let go of.
+        Ok(()) => f.unlock().map(|()| false),
         Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(e)) => Err(e),
     }
@@ -193,6 +203,26 @@ pub fn open_nofollow(path: &Path, append: bool, mode: u32) -> io::Result<File> {
     #[cfg(not(unix))]
     let _ = mode;
     o.open(path)
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    /// A program that starts has a copy of every open file until it runs, and a copy keeps a lock that is only closed.
+    #[test]
+    fn a_lock_that_is_let_go_is_free_whoever_has_a_copy_of_its_file() {
+        let at = std::env::temp_dir().join(format!("dz-let-go-{}", std::process::id()));
+        for take in [try_lock, try_lock_shared] {
+            let held = take(&at).unwrap().unwrap();
+            let copy = held.0.try_clone().unwrap();
+            assert!(try_lock(&at).unwrap().is_none());
+            drop(held);
+            assert!(try_lock(&at).unwrap().is_some());
+            drop(copy);
+        }
+        std::fs::remove_file(&at).unwrap();
+    }
 }
 
 #[cfg(all(test, unix))]

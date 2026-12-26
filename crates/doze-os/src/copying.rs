@@ -50,14 +50,23 @@ pub fn leave(home: &Path) -> io::Result<Option<Lock>> {
 /// Whether a backup or a restore is under way. What cannot be told may be. Nothing is written.
 #[must_use]
 pub fn under_way(home: &Path) -> bool {
-    // Those who copy hold it together: only somebody who wants it alone is in their way.
-    let free = || match std::fs::File::open(copies(home)).map(|f| f.try_lock()) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Some(())),
-        Err(e) | Ok(Err(TryLockError::Error(e))) => Err(e),
-        Ok(Err(TryLockError::WouldBlock)) => Ok(None),
-        Ok(Ok(())) => Ok(Some(())),
+    !matches!(is_free(home), Ok(true))
+}
+
+/// Whether nobody copies. Those who do hold the lock together: only somebody who wants it alone is in their way.
+fn is_free(home: &Path) -> io::Result<bool> {
+    let free = || {
+        let file = match std::fs::File::open(copies(home)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Some(())),
+            file => file?,
+        };
+        match file.try_lock() {
+            Ok(()) => file.unlock().map(Some),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e),
+        }
     };
-    !matches!(patient(free), Ok(Some(())))
+    patient(free).map(|free| free.is_some())
 }
 
 /// Whoever only looks is in the way for an instant.
