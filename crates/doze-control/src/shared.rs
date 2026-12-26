@@ -69,6 +69,7 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     (out.restart_count, out.restart_max) = (c.restart_count, c.restart_max);
     out.next_restart = c.next_restart.clone();
     out.checks.clone_from(&c.checks);
+    out.pulling.clone_from(&c.pulling);
     out.container.clone_from(&c.container);
     out.waits_for.clone_from(&c.waits_for);
     if !c.kept_asleep_by.is_empty() {

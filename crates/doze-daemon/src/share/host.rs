@@ -330,7 +330,7 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
     let container = made.container;
     shares.put(name, made.data);
     if let Some(c) = &container {
-        d.inner.containers.add(c.clone());
+        d.inner.containers.add(c.clone()).await;
     }
     let run_as = RunAs {
         planner: made.planner,
@@ -397,10 +397,10 @@ async fn change(
         off: d.engine().get(name).is_some_and(|i| i.off),
         localhost: BTreeMap::new(),
     };
-    let meanwhile = || {
+    let meanwhile = async {
         shares.put(name, made.data);
         if let Some(c) = &container {
-            d.inner.containers.add(c.clone());
+            d.inner.containers.add(c.clone()).await;
         }
     };
     crate::live::replace_planned(d, inst, run_as, meanwhile).await?;

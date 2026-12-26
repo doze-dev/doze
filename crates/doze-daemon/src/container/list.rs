@@ -38,17 +38,28 @@ impl Containers {
         all.iter().find(|p| p.want.container == name).cloned()
     }
 
-    /// One more, in the place of one of the same block.
-    pub fn add(&self, one: Arc<ContainerPlanner>) {
+    /// One more, in the place of one of the same block, which does no more to the container from here on. Comes back once
+    /// what that one was still doing is over, so before anything starts `one`.
+    pub(crate) async fn add(&self, one: Arc<ContainerPlanner>) {
+        let before = self.of_block(&one.want.block);
+        if let Some(before) = &before {
+            before.replace();
+        }
         self.0.send_modify(|all| {
             let mut next = without(all, &one.want.block);
             next.push(one);
             *all = Arc::new(next);
         });
+        if let Some(before) = before {
+            before.is_done().await;
+        }
     }
 
-    /// One fewer.
+    /// One fewer, which does no more to the container from here on.
     pub fn remove(&self, block: &str) {
+        if let Some(gone) = self.of_block(block) {
+            gone.replace();
+        }
         self.0
             .send_modify(|all| *all = Arc::new(without(all, block)));
     }

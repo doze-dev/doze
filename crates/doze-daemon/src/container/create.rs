@@ -47,6 +47,13 @@ pub(super) fn create(
     }
     let (kept, set_aside) = kept::taken(known, want);
     let v = create_once(c, want, &private, &kept)?;
+    if !super::image::made_right(c, want, &v)? {
+        take_back(c, &v)?;
+        return Err(format!(
+            "{} was pulled for another platform while the container was made; start again",
+            want.image
+        ));
+    }
     let lost = lost(c, want, &its, &kept).inspect_err(|_| {
         // Not looked at, it would be taken for a good one the next time.
         let _ = take_back(c, &v);

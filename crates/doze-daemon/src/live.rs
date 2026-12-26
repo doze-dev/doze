@@ -251,7 +251,7 @@ pub(crate) async fn add_planned(d: &Daemon, inst: Instance, run_as: RunAs) -> Re
 }
 
 /// Runs `inst` in the place of the one of its name, which is stopped; its front stays open, with the port it has. Between
-/// the two `meanwhile` is called.
+/// the two `meanwhile` is waited for.
 ///
 /// # Errors
 /// Why it was not: before the old one was stopped, and then nothing changed; or after, and then neither is there.
@@ -259,7 +259,7 @@ pub(crate) async fn replace_planned(
     d: &Daemon,
     inst: Instance,
     run_as: RunAs,
-    meanwhile: impl FnOnce(),
+    meanwhile: impl Future<Output = ()>,
 ) -> Result<(), String> {
     let e = d.engine();
     let (name, run_dir, off) = (inst.name.clone(), e.stack().run_dir(), run_as.off);
@@ -281,7 +281,7 @@ pub(crate) async fn replace_planned(
         held.keeps_off();
     }
     e.remove(&name).await.map_err(|e| e.to_string())?;
-    meanwhile();
+    meanwhile.await;
     if let Err(err) = e.add_declared(p.service, doze_config::stack::node(&p.inst)) {
         forget(d, &name);
         return Err(err.to_string());

@@ -112,7 +112,7 @@ pub(crate) fn timed(
         let asked = match &log {
             Some(log) => {
                 let mut boot = Boot::begin(ctx.err, mode.err(), log.clone(), name);
-                let asked = ask.verb_while(verb, name, &mut || boot.poll(ctx.err));
+                let asked = ask.verb_while(verb, name, &mut |image| boot.poll(ctx.err, image));
                 boot.end(ctx.err);
                 asked
             }

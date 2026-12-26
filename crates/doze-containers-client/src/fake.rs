@@ -43,6 +43,8 @@ struct Shared {
     open: Vec<Open>,
     /// Every connection, to hang up on when the engine goes.
     conns: Vec<UnixStream>,
+    /// The ops whose answers are kept back.
+    held: std::collections::BTreeSet<String>,
     gone: bool,
 }
 
@@ -238,6 +240,17 @@ impl FakeEngine {
         sent
     }
 
+    /// From now on every request for `op` (`hello`: every new connection) is taken and not answered, as by an engine that is busy with it, until
+    /// [`FakeEngine::let_go`]. Other connections are served meanwhile.
+    pub fn hold(&self, op: &str) {
+        lock(&self.shared).held.insert(op.to_owned());
+    }
+
+    /// The requests for `op` are answered again, those that wait too.
+    pub fn let_go(&self, op: &str) {
+        lock(&self.shared).held.remove(op);
+    }
+
     /// Hangs up on every connection there is, as an engine that restarts does; new ones are served.
     pub fn hang_up(&self) {
         let mut shared = lock(&self.shared);
@@ -301,7 +314,13 @@ fn serve(conn: UnixStream, shared: &Mutex<Shared>, hello: &str) {
     };
     let mut reader = BufReader::new(conn);
     let mut text = String::new();
-    if reader.read_line(&mut text).unwrap_or(0) == 0 || writeln!(out, "{hello}").is_err() {
+    if reader.read_line(&mut text).unwrap_or(0) == 0 {
+        return;
+    }
+    while waits(shared, "hello") {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    if writeln!(out, "{hello}").is_err() {
         return;
     }
     if let Some(bytes) = stream_bytes(shared, &text) {
@@ -328,6 +347,9 @@ fn serve(conn: UnixStream, shared: &Mutex<Shared>, hello: &str) {
             lock(shared).open.retain(|o| o.id != of);
             continue;
         }
+        while waits(shared, &op) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         let frames = answer(shared, &op, &req);
         // A stream begins with `ok`; it stays open unless its frames end it.
         let begins = frames.first().is_some_and(|f| f.get("ok").is_some());
@@ -347,6 +369,12 @@ fn serve(conn: UnixStream, shared: &Mutex<Shared>, hello: &str) {
             lock(shared).open.push(Open { op, id, out: kept });
         }
     }
+}
+
+/// Whether the answer to an `op` is kept back ([`FakeEngine::hold`]).
+fn waits(shared: &Mutex<Shared>, op: &str) -> bool {
+    let s = lock(shared);
+    !s.gone && s.held.contains(op)
 }
 
 /// What a stream connection carries, when its hello names a ticket a script line has bytes for:

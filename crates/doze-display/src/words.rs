@@ -41,6 +41,8 @@ pub fn what(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
             base = crate::streak::cause(&v.last_error).to_owned();
             extra = std::mem::replace(&mut base, crate::streak::tries(v));
         }
+    } else if let Some(image) = crate::pulling::pulling(v, now) {
+        extra = image;
     } else if v.state == State::Booting {
         if let Some(n) = first_unmet(v, snap) {
             base = format!("waiting on {n}");
@@ -91,6 +93,8 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
         who
     } else if v.shared.is_some() {
         crate::shared::because(v, snap, now)
+    } else if let Some(image) = crate::pulling::pulling(v, now) {
+        image
     } else if v.disabled {
         "turned off; nothing wakes it until it is switched on".to_owned()
     } else if v.kind == Kind::Task {

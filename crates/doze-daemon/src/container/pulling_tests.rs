@@ -2,10 +2,12 @@
 //! others from is counted here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use super::ends_tests::engine_with;
 use super::reset_after_start_tests::never_started;
 use super::reset_tests::*;
 use super::*;
 use doze_containers_client::fake::FakeEngine;
+use doze_control::{Op, Request};
 use doze_engine::Engine;
 use doze_engine::ready::Readiness;
 use serde_json::json;
@@ -222,4 +224,43 @@ fn containers_that_are_never_ready_keep_nobody_else_waiting() {
         );
         s.others_go_on().await;
     });
+}
+
+/// Without letting the paused clock go on.
+async fn at_once(what: impl Fn() -> bool) {
+    let from = std::time::Instant::now();
+    while !what() {
+        assert!(from.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(1));
+        tokio::task::yield_now().await;
+    }
+}
+
+/// An image that comes slowly is not one that is stuck: whoever waits for the start waits on, past every limit of a step.
+#[tokio::test(start_paused = true)]
+async fn a_start_waits_for_its_image_for_as_long_as_it_comes() {
+    let s = Scratch::new("slowimage");
+    let (d, e, _p) = daemon(&s.0, DB);
+    let fake = engine_with(&s.0, false);
+    let starts = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("db", doze_engine::Cause::Command).await })
+    };
+    at_once(|| fake.open("image.pull") == 1).await;
+    tokio::time::sleep(Duration::from_secs(2 * 3600)).await;
+    assert!(!starts.is_finished(), "{:?}", starts.await);
+    // Whoever looks sees what it waits for.
+    let pulls = async || {
+        let r = crate::unary::answer(&d, &Request::op(Op::Status)).await;
+        let db = r.instances.into_iter().find(|i| i.name == "db").unwrap();
+        db.pulling.map(|p| p.said)
+    };
+    let said = "pulling postgres:17 · finding it";
+    assert_eq!(pulls().await.as_deref(), Some(said));
+    // It ends as the pull does.
+    let no = fault("internal", "the registry went away");
+    fake.push("image.pull", &no);
+    let why = starts.await.unwrap().unwrap_err().to_string();
+    assert!(why.contains("the registry went away"), "{why}");
+    assert_eq!(pulls().await, None);
 }

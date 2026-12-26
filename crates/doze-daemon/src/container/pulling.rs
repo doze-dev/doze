@@ -5,7 +5,9 @@
 //! waits for nothing has none. Nobody waits for them when the daemon ends.
 
 use super::{ContainerPlanner, engine};
-use std::time::Instant;
+use doze_control::{PullingView, Timestamp};
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime};
 use tokio::sync::{OwnedMutexGuard, Semaphore};
 
 /// How many images are pulled at once; the next waits its turn without a thread.
@@ -49,6 +51,42 @@ pub(super) async fn on_its_own<T: Send + 'static>(
 /// The last pull that failed: when, and why.
 pub(super) type Failed = Option<(Instant, String)>;
 
+/// The image that is on its way for a container, from when it is asked for (it may wait for its place first) until it is
+/// there or cannot be had: what those who wait for the container are told, and why their time does not count.
+#[derive(Debug, Default)]
+pub(super) struct OnItsWay(Mutex<Option<PullingView>>);
+
+impl OnItsWay {
+    pub(super) fn now(&self) -> Option<PullingView> {
+        crate::lock(&self.0).clone()
+    }
+
+    /// It is this far.
+    pub(super) fn is(&self, said: String) {
+        if let Some(now) = crate::lock(&self.0).as_mut() {
+            now.said = said;
+        }
+    }
+
+    /// `image` is on its way until what this answers is dropped.
+    fn begins(self: &Arc<Self>, image: &str) -> Coming {
+        *crate::lock(&self.0) = Some(PullingView {
+            said: format!("pulling {image} · waiting for its turn"),
+            since: Timestamp::from_system_time(SystemTime::now()),
+        });
+        Coming(self.clone())
+    }
+}
+
+/// See [`OnItsWay::begins`].
+struct Coming(Arc<OnItsWay>);
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        *crate::lock(&self.0.0) = None;
+    }
+}
+
 /// What there is of a container before it is made ready.
 enum There {
     Made(engine::Prepared),
@@ -66,6 +104,7 @@ impl ContainerPlanner {
         if let Some(why) = self.half_reset() {
             return Err(why);
         }
+        self.no_end_under_way().await;
         let from = Instant::now();
         let turn = self.making.clone().lock_owned().await;
         if let Some((_, why)) = turn.as_ref().filter(|(at, _)| *at > from) {
@@ -77,7 +116,9 @@ impl ContainerPlanner {
             There::Image => turn,
             There::Nothing => {
                 let (me, mut turn) = (self.clone(), turn);
+                let coming = self.image.begins(&self.want.image);
                 let pulled = pulling(move || {
+                    let _coming = coming;
                     let done = me.provide();
                     *turn = done.clone().err().map(|why| (Instant::now(), why));
                     (done, turn)

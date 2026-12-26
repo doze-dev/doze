@@ -25,6 +25,7 @@ pub mod logs;
 pub mod machine;
 pub mod modules;
 pub mod outside;
+pub mod patience;
 pub mod pidfile;
 pub mod ports;
 pub mod porttrap;

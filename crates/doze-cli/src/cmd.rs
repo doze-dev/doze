@@ -24,6 +24,7 @@ pub(crate) mod format;
 mod graph;
 mod handover;
 mod heal;
+mod image;
 pub(crate) mod init;
 mod let_go;
 pub(crate) mod lint;

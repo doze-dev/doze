@@ -345,7 +345,7 @@ fn one_added_later_is_looked_at_and_starts_no_engine() {
                 added,
             ));
             let before = fake.ops().len();
-            listed.add(all[1].clone());
+            listed.add(all[1].clone()).await;
             until("the added one is heard", || all[1].seen() == Seen::Asleep).await;
             assert_eq!(fake.ops().len() - before, looks, "engine runs: {runs}");
             task.abort();

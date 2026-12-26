@@ -97,6 +97,8 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
         Err(why) => return failed(&words::not_gone(name, &why), ""),
     };
     let mut volumes = Vec::new();
+    // First: an image still on its way for it would make it again.
+    d.inner.containers.remove(name);
     if let Some(c) = container {
         match d.heavy(move || c.remove_there()).await {
             Ok(Ok(stay)) => volumes = stay,
@@ -104,7 +106,6 @@ pub(crate) async fn remove(d: &Daemon, req: &Request) -> Response {
             Ok(Err(why)) | Err(why) => return failed(&words::not_gone(name, &why), ""),
         }
     }
-    d.inner.containers.remove(name);
     shares.take(name);
     if let Err(why) = shares.drop_unused(name, &req.release).await {
         // On the record it still is, so it comes back.

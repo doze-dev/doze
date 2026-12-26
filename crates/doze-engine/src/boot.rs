@@ -8,6 +8,7 @@ use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::machine::{Cancel, Unit};
+use crate::patience::unless_it_comes;
 use crate::process::{ProcessSpec, idle_policy};
 use crate::stack::{Endpoint, Kind as SvcKind, PlanCtx, Planned, Service, When};
 use crate::steps::{self, Moment, StepEnv};
@@ -309,6 +310,9 @@ async fn fetched<'a>(
     Ok(std::borrow::Cow::Owned(s))
 }
 
+/// How often a plan that takes long is looked at.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// `setup` when this data folder needs it, then the plan, with doze's own variables in every process.
 async fn plan_for(
     e: &Engine,
@@ -356,10 +360,18 @@ async fn plan_for(
         }
         SvcKind::Planned(p) => {
             // Bounded like a step: a planner that never answers must not hold the start (and every waiter) forever.
+            // One that fetches something takes as long as that takes, and those who look see how far it is.
             let limit = crate::steps::STEP_LIMIT;
-            match tokio::time::timeout(limit, p.plan(ctx)).await {
-                Ok(planned) => planned.map_err(Error::Failed)?,
-                Err(_) => {
+            let fetches = || {
+                let fetches = p.fetches();
+                if fetches {
+                    e.nudge();
+                }
+                std::future::ready(fetches)
+            };
+            match unless_it_comes((limit, LOOK), p.plan(ctx), fetches).await {
+                Some(planned) => planned.map_err(Error::Failed)?,
+                None => {
                     return Err(Error::Failed(format!(
                         "planning \"{}\" did not finish within {}",
                         svc.name,

@@ -67,6 +67,9 @@ fn failed(v: &Instance) -> String {
 
 /// What stands beside the word. Connections are every stack's: doze cannot tell which one a connection is from.
 pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
+    if let Some(image) = crate::pulling::pulling(v, now) {
+        return image;
+    }
     match look(v) {
         Look::Paused => "enabled = false in doze.hcl".to_owned(),
         Look::Restarting => "doze is bringing it back".to_owned(),

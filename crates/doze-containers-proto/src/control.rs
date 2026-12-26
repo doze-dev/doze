@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use doze_oci::Platform;
+pub use doze_oci::Platform;
 use doze_runspec::ContainerRequest;
 use serde::{Deserialize, Serialize};
 

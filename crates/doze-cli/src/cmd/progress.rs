@@ -1,9 +1,10 @@
 //! `up`'s progress for each boot, on stderr (Go `bootOne` and `relayBootProgress`): "→ name waking…" as it is asked,
 //! the daemon log's slow-part lines (fetching, downloading, verifying, extracting) relayed as they are written, and on
 //! a terminal the elapsed seconds on the waking line from 3 s, the line cleared when the answer comes (the "awake" line
-//! that ends it is the result, on stdout). The log is read from where it ended when the boot was asked.
+//! that ends it is the result, on stdout). An image on its way is said there too, as far as it is; where there is no
+//! terminal, on a line of its own each time it got further. The log is read from where it ended when the boot was asked.
 
-use crate::paint::Paint;
+use crate::paint::{Paint, width};
 use std::io::{Read as _, Seek as _, SeekFrom, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -22,10 +23,14 @@ pub(crate) struct Boot {
     offset: u64,
     pending: Vec<u8>,
     status: String,
+    /// The columns `status` takes.
+    width: usize,
     tty: bool,
     paint: Paint,
     start: Instant,
     read: Instant,
+    /// What was said last of the image it waits for.
+    image: String,
 }
 
 impl Boot {
@@ -51,15 +56,18 @@ impl Boot {
             offset,
             pending: Vec::new(),
             status,
+            width: width(&format!("→ {name} waking…")),
             tty,
             paint,
             start: now,
             read: now,
+            image: String::new(),
         }
     }
 
-    /// Called while the answer is awaited: every 250 ms, the new progress lines, then the tick.
-    pub(crate) fn poll(&mut self, err: &mut dyn Write) {
+    /// Called while the answer is awaited: every 250 ms, the new progress lines, then the tick with how far the `image`
+    /// is that it waits for.
+    pub(crate) fn poll(&mut self, err: &mut dyn Write, image: Option<&str>) {
         if self.read.elapsed() < EVERY {
             return;
         }
@@ -75,10 +83,20 @@ impl Boot {
                 writeln!(err, "{msg}")
             };
         }
+        if let Some(image) = image.filter(|i| !self.tty && *i != self.image) {
+            image.clone_into(&mut self.image);
+            let _ = writeln!(err, "  {}", self.paint.dim(&format!("› {image}")));
+        }
         let elapsed = self.start.elapsed();
         if self.tty && elapsed >= TICK_FROM {
-            let secs = format!(" {}s", elapsed.as_secs());
-            let _ = write!(err, "{CLEAR}{}{}", self.status, self.paint.dim(&secs));
+            let mut tick = format!(" {}s", elapsed.as_secs());
+            if let Some(image) = image {
+                // The line is drawn over itself, which one that wraps cannot be.
+                let room = columns().saturating_sub(self.width + width(&tick) + 4);
+                tick.push_str(" · ");
+                tick.push_str(&cut(image, room));
+            }
+            let _ = write!(err, "{CLEAR}{}{}", self.status, self.paint.dim(&tick));
         }
         let _ = err.flush();
     }
@@ -114,6 +132,25 @@ impl Boot {
             .map(str::to_owned)
             .collect()
     }
+}
+
+/// How wide the terminal is.
+fn columns() -> usize {
+    #[cfg(unix)]
+    let size = doze_containers_cli::terminal::size();
+    #[cfg(not(unix))]
+    let size: Option<(u16, u16)> = None;
+    size.map_or(80, |(columns, _)| usize::from(columns))
+}
+
+/// `s`, with its end left out when it takes more than `room` columns.
+fn cut(s: &str, room: usize) -> std::borrow::Cow<'_, str> {
+    if width(s) <= room {
+        return s.into();
+    }
+    let mut out: String = s.chars().take(room.saturating_sub(1)).collect();
+    out.push('…');
+    out.into()
 }
 
 /// A daemon log line as `up` relays it, without the daemon's prefix; `None` for one it does not relay.
@@ -157,15 +194,15 @@ mod tests {
         f.write_all(b"doze: downloading viewdb 8.1\nsupervising db\n\xff verifying")
             .unwrap();
         b.read = Instant::now().checked_sub(EVERY).unwrap();
-        b.poll(&mut err);
+        b.poll(&mut err, Some("pulling viewdb:8 · 1 of 4 layers"));
         f.write_all(b" sha256\r\n").unwrap();
         b.read = Instant::now().checked_sub(EVERY).unwrap();
-        b.poll(&mut err);
+        b.poll(&mut err, Some("pulling viewdb:8 · 1 of 4 layers"));
         b.end(&mut err);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
             String::from_utf8(err).unwrap(),
-            "→ db waking…\n  › downloading viewdb 8.1\n  › \u{fffd} verifying sha256\n"
+            "→ db waking…\n  › downloading viewdb 8.1\n  › pulling viewdb:8 · 1 of 4 layers\n  › \u{fffd} verifying sha256\n"
         );
     }
 }

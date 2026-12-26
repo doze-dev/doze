@@ -118,7 +118,7 @@ mod against_a_daemon {
             };
             let mode = Mode::fallback(&ctx, false);
             let blocks = Blocks {
-                ask: Asker::unwatched(conn.clone(), &mode),
+                ask: Asker::unwatched(conn.clone(), std::path::Path::new(""), &mode),
                 shared: None,
                 stack: "shop".into(),
                 project: dir.clone(),

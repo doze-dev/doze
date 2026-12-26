@@ -93,7 +93,7 @@ fn create(x: &mut Run<'_, '_>, conn: &mut Conn, a: &RunArgs) -> Result<(Containe
                 let line = verbs::pulling_first(&a.image);
                 let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
             }
-            pull_image(x, conn, &a.image)?;
+            pull_image(x, conn, &a.image, None)?;
             pulled = true;
             conn.try_call(make())
         }

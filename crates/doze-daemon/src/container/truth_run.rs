@@ -368,12 +368,8 @@ pub(super) async fn apply(
     p: &ContainerPlanner,
     fix: Fix,
 ) -> Result<(), String> {
-    let (socket, name) = (p.socket.clone(), p.want.container.clone());
-    let there = |f: fn(&Path, &str) -> Result<(), String>| async move {
-        doze_os::task::blocking(move || f(&socket, &name))
-            .await
-            .map_err(|e| e.to_string())?
-    };
+    let block = &p.want.block;
+    let off = || engine.get(block).is_none_or(|i| i.off);
     match fix {
         // Only of the run that was looked at ([`sleep_here`]).
         Fix::Nothing | Fix::SleepHere => Ok(()),
@@ -385,19 +381,30 @@ pub(super) async fn apply(
                 if matches!(seen, Seen::Starting | Seen::Late | Seen::Unknown) {
                     return Err(format!("it is not ready ({e}); it is left to run"));
                 }
-                there(sleep_there).await?;
+                let idle = || !up(engine, block);
+                p.end(idle, sleep_there).await?;
                 Err(format!(
                     "the stack could not take it up ({e}); it was put to sleep in the engine"
                 ))
             }
         },
-        Fix::SleepThere => there(sleep_there).await,
-        Fix::StopThere => there(super::engine::stop_if_up).await,
+        Fix::SleepThere => p.end(|| !up(engine, block), sleep_there).await,
+        Fix::StopThere => p.end(off, stop_there).await,
     }
 }
 
-fn sleep_there(socket: &Path, name: &str) -> Result<(), String> {
-    super::run::sleep_it(socket, name)
+/// Whether the stack itself has `block` up, or is waking it.
+fn up(engine: &doze_engine::Engine, block: &str) -> bool {
+    let now = engine.get(block).map(|i| i.state);
+    now.is_some_and(|s| s.running() || s == State::Booting)
+}
+
+fn sleep_there(p: &ContainerPlanner) -> Result<(), String> {
+    super::run::sleep_it(&p.socket, &p.want.container)
+}
+
+fn stop_there(p: &ContainerPlanner) -> Result<(), String> {
+    super::engine::stop_if_up(&p.socket, &p.want.container)
 }
 
 /// Once the stack has done `asked` to `block`: the engine is looked at, told what it must still be (the container
@@ -416,12 +423,7 @@ pub async fn after_verb(
     if !doze_containers_client::daemon_runs(&p.socket) {
         return Ok(());
     }
-    let woken = || {
-        engine
-            .get(block)
-            .is_some_and(|i| i.state.running() || i.state == State::Booting)
-    };
-    after_look(p, asked, &woken).await
+    after_look(p, asked, &|| up(engine, block)).await
 }
 
 /// [`after_verb`] past its look at whether the engine runs (the tests' seam: the scripted engine holds no lock).
@@ -438,13 +440,10 @@ pub(super) async fn after_look(
     if fix == Fix::Nothing || asked == Asked::Sleep && woken() {
         return Ok(());
     }
-    let (socket, n) = (p.socket.clone(), name.clone());
-    let done = doze_os::task::blocking(move || match fix {
-        Fix::StopThere => super::engine::stop_if_up(&socket, &n),
-        _ => sleep_there(&socket, &n),
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let done = match fix {
+        Fix::StopThere => p.end(|| !woken(), stop_there).await,
+        _ => p.end(|| !woken(), sleep_there).await,
+    };
     let last = look(p).await?;
     let seen = last.seen;
     p.heard(last);

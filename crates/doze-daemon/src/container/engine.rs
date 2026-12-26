@@ -5,9 +5,7 @@ use super::first_start::{FirstStart, VOLUME_LABEL};
 use super::request::{Private, SPEC_LABEL, Want};
 use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
-use doze_containers_proto::control::{
-    Answer, ContainerPhase, ContainerView, Event, EventKind, Op, PullProgress, VolumeView,
-};
+use doze_containers_proto::control::{Answer, ContainerPhase, ContainerView, Op, VolumeView};
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_containers_view::problem::{Down, engine_down};
 use doze_containers_view::{Invocation, Os};
@@ -77,7 +75,7 @@ pub fn ensure(
         return Err(who.refusal("container", &v.name));
     }
     if let Some(v) = &old
-        && v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
+        && is_made_from(&mut c, want, v)?
     {
         super::kept::settle(first.folder(), v)?;
         return Ok(Prepared {
@@ -85,29 +83,47 @@ pub fn ensure(
             id: v.id.clone(),
         });
     }
-    has_or_pulls(&mut c, &want.image)?;
+    // It is there, unless somebody deleted it since `provide`.
+    has_or_pulls(&mut c, socket, want, drop)?;
     let (id, private) = super::create::create(&mut c, want, old, first, noted)?;
     Ok(Prepared { id, private })
 }
 
-fn has_or_pulls(c: &mut Client, image: &str) -> Result<(), String> {
-    if has_image(c, image)? {
+fn has_or_pulls(
+    c: &mut Client,
+    socket: &Path,
+    want: &Want,
+    says: impl FnMut(String),
+) -> Result<(), String> {
+    if super::image::is_there(c, want)? {
         return Ok(());
     }
-    pull(c, image)
+    super::pull::pull(c, socket, want, says)
 }
 
-/// The image of `want` in the engine, pulled when it is missing. It holds nothing, and two at once are no harm.
-pub fn provide(socket: &Path, want: &Want) -> Result<(), String> {
-    has_or_pulls(&mut connect(socket)?, &want.image)
+/// Whether the container `v` is of this block, as it is now.
+fn is_made_from(c: &mut Client, want: &Want, v: &ContainerView) -> Result<bool, String> {
+    Ok(
+        v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
+            && super::image::made_right(c, want, v)?,
+    )
+}
+
+/// The image of `want` in the engine, pulled when it is missing; `says` is told how far it is. It holds nothing, and two
+/// at once are no harm.
+pub fn provide(socket: &Path, want: &Want, says: impl FnMut(String)) -> Result<(), String> {
+    has_or_pulls(&mut connect(socket)?, socket, want, says)
 }
 
 /// Whether [`ensure`] would have to pull the image: it is missing, and so is a container made from this block.
 pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
     let mut c = connect(socket)?;
     let there = inspect(&mut c, &want.container)?;
-    let made = there.is_some_and(|v| v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()));
-    Ok(!made && !has_image(&mut c, &want.image)?)
+    let made = match &there {
+        Some(v) => is_made_from(&mut c, want, v)?,
+        None => false,
+    };
+    Ok(!made && !super::image::is_there(&mut c, want)?)
 }
 
 /// The volumes of `want` in the engine, made when missing, as [`ensure`] would.
@@ -264,43 +280,6 @@ fn published(v: &ContainerView, want: &Want) -> Private {
         beside: beside
             .filter_map(|b| Some((b.name.clone(), at(b.inside)?)))
             .keyed(),
-    }
-}
-
-/// Whether the engine has `image`, compared as Docker does (`alpine` is `docker.io/library/alpine:latest`).
-fn has_image(c: &mut Client, image: &str) -> Result<bool, String> {
-    let want: Option<doze_oci::Reference> = image.parse().ok();
-    let Answer::Images(all) = c
-        .call(Op::ImageList)
-        .map_err(|f| said("listing images", &f))?
-    else {
-        return Err("the engine answered image.list with something else".into());
-    };
-    Ok(all
-        .iter()
-        .flat_map(|i| &i.references)
-        .any(|r| r == image || (want.is_some() && r.parse::<doze_oci::Reference>().ok() == want)))
-}
-
-fn pull(c: &mut Client, image: &str) -> Result<(), String> {
-    let mut ready = false;
-    c.stream(
-        Op::ImagePull {
-            reference: image.to_owned(),
-            platform: None,
-        },
-        |e: Event| {
-            if let EventKind::Pull(PullProgress::Ready(_)) = e.kind {
-                ready = true;
-            }
-            true
-        },
-    )
-    .map_err(|f| said(&format!("pulling {image}"), &f))?;
-    if ready {
-        Ok(())
-    } else {
-        Err(format!("pulling {image} ended without the image"))
     }
 }
 

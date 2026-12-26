@@ -44,13 +44,13 @@ pub fn ensure(
 }
 
 /// Refused, as [`ensure`].
-pub fn provide(_socket: &Path, _want: &Want) -> Result<(), String> {
+pub fn provide(_socket: &Path, _want: &Want, _says: impl FnMut(String)) -> Result<(), String> {
     Err("containers run on macOS and Linux".into())
 }
 
 /// The same.
 pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
-    provide(socket, want).map(|()| false)
+    provide(socket, want, drop).map(|()| false)
 }
 
 /// Not known: no engine answers here.
@@ -83,7 +83,7 @@ pub(super) fn provide_volumes(
     _first: &FirstStart,
     _noted: &std::sync::Mutex<super::Volumes>,
 ) -> Result<(), String> {
-    provide(socket, want)
+    provide(socket, want, drop)
 }
 
 /// Not known: no engine answers here.

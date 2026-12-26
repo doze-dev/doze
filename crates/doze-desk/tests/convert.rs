@@ -96,6 +96,10 @@ fn wire_instance() -> wire::InstanceView {
         data: String::new(),
         unserved: false,
         kept_asleep_by: "doze backup, pid 7".into(),
+        pulling: Some(wire::PullingView {
+            said: "pulling redis:8 · 2 of 6 layers".into(),
+            since: ts(5),
+        }),
         waits_for: Vec::new(),
         last_error: "panic: boom".into(),
         tainted: true,
@@ -146,6 +150,7 @@ fn held_by() -> words::HeldBy {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // WHY: one literal that sets every field the words read
 fn an_instance_carries_every_field_the_words_read() {
     let want = words::Instance {
         name: "api".into(),
@@ -200,6 +205,10 @@ fn an_instance_carries_every_field_the_words_read() {
         next_restart: Some(t(4)),
         shared: Some("postgres-18".into()),
         kept_asleep_by: "doze backup, pid 7".into(),
+        pulling: Some(words::Pulling {
+            said: "pulling redis:8 · 2 of 6 layers".into(),
+            since: Some(t(5)),
+        }),
         waits_for: Vec::new(),
         unserved: false,
         absent: false,

@@ -25,6 +25,32 @@ pub(crate) struct Polled {
     limit: Option<Duration>,
     /// When a read that has had nothing gives up; `None`: never.
     pub(crate) until: Option<Instant>,
+    /// Asked now and then while a read has nothing.
+    pub(crate) still: Option<Still>,
+}
+
+/// What a wait that may last goes on for: asked every so often, it says why no more.
+pub(crate) struct Still {
+    pub(crate) every: Duration,
+    pub(crate) last: Instant,
+    pub(crate) ask: Box<dyn FnMut() -> Result<(), String> + Send>,
+}
+
+impl std::fmt::Debug for Still {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Still(every {:?})", self.every)
+    }
+}
+
+impl Still {
+    fn asked(&mut self) -> io::Result<()> {
+        if self.last.elapsed() < self.every {
+            return Ok(());
+        }
+        let said = (self.ask)();
+        self.last = Instant::now();
+        said.map_err(|why| io::Error::new(io::ErrorKind::TimedOut, why))
+    }
 }
 
 impl Polled {
@@ -33,6 +59,7 @@ impl Polled {
             stream,
             limit,
             until: None,
+            still: None,
         }
     }
 
@@ -64,7 +91,10 @@ impl Read for Polled {
             let bound = self.wait(from)?;
             let mut fds = [PollFd::new(&self.stream, PollFlags::IN)];
             match poll(&mut fds, Some(&bound)) {
-                Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+                Ok(0) | Err(rustix::io::Errno::INTR) => {
+                    self.still.as_mut().map_or(Ok(()), Still::asked)?;
+                    continue;
+                }
                 Ok(_) => {}
                 Err(e) => return Err(e.into()),
             }
