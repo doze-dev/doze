@@ -2,6 +2,7 @@
 //! only what the yes was given for.
 
 use super::files::{self, Files};
+use super::ours::REGISTRY;
 use super::run::{Run, Stop};
 use super::steps::{Step, Steps};
 use super::{app, found};
@@ -33,8 +34,10 @@ impl Run<'_, '_> {
         // Windows removes no folder with an open file in it.
         let app = app.ok().flatten().filter(|_| cfg!(unix));
         let mut now = found.files_now(&home, &self.agreed);
-        // Ours is held in there until the data is gone.
-        now.made.retain(|at| !at.ends_with("locks"));
+        // Ours is held in there until the data is gone, and the registry shows until then that doze made this home.
+        let last = ["locks", if self.delete_data { REGISTRY } else { "locks" }];
+        now.made
+            .retain(|at| !last.iter().any(|name| at.ends_with(name)));
         for (at, disk) in &now.disks {
             if !self.agreed.disks.iter().any(|(was, _)| was == at) {
                 let why = "a disk is mounted there since you were asked";

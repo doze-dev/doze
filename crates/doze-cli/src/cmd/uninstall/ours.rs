@@ -29,14 +29,15 @@ pub(crate) fn doubt(home: &Path, shown: bool) -> Option<String> {
 }
 
 /// Whether doze itself wrote something in `home`: a project's record, the registry of names, the engine's record, a
-/// certificate authority or a backup. Each is read, not taken by its name.
+/// certificate authority or a backup; or a removal of doze's was stopped halfway through a project. Each is read, not
+/// taken by its name.
 fn marked(home: &Path) -> bool {
     let json = |at: &Path| -> Option<serde_json::Value> {
         serde_json::from_slice(&std::fs::read(at).ok()?).ok()
     };
     let record = |dir: &Path| {
         let read = doze_projects::load(dir).ok().flatten();
-        read.is_some_and(|p| p.schema > 0 && !p.config.is_empty())
+        read.is_some_and(|p| p.schema > 0 && !p.config.is_empty()) || is_going(dir)
     };
     let registry = json(&home.join(REGISTRY));
     let engine = json(&home.join("containers").join("engine").join("state.json"));
@@ -49,6 +50,12 @@ fn marked(home: &Path) -> bool {
         })
         || Roots::of(home).current.is_some()
         || !super::backups::look(home).is_empty()
+}
+
+/// Whether `dir` has the name that a removal gives a project's folder, and the lock of its daemon.
+fn is_going(dir: &Path) -> bool {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    name.starts_with(GOING) && super::in_project::lock(dir).is_file()
 }
 
 #[cfg(test)]

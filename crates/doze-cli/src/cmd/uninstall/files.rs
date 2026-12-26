@@ -3,7 +3,7 @@
 //! and is named. Whether a folder somebody named as the home is doze's at all is `ours.rs`'s to say.
 
 use super::backups::{self, Backup};
-use super::{layout, ours};
+use super::{in_project, layout, ours};
 use doze_containers_cli::engine_data;
 use doze_order::Order;
 use doze_os::fs::{disks_in, no_disk_in, remove_whole};
@@ -394,7 +394,7 @@ fn remove_project(projects: &Path, dir: PathBuf, r: &mut Removed) {
         Ok(()) => going,
         Err(_) => dir,
     };
-    r.left.extend(remove([&from]));
+    r.left.extend(in_project::take_apart(&from));
     drop(held);
 }
 
