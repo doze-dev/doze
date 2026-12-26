@@ -146,7 +146,8 @@ pub(crate) fn wrong(
     })
 }
 
-/// `ports`, each checked after those before it.
+/// `ports` of a shared container, each checked after those before it. The daemon that runs it has names, whatever the
+/// project that asks has.
 pub(crate) fn check(main: Main, ports: &[ContainerPort]) -> Result<(), String> {
     for (n, p) in ports.iter().enumerate() {
         if p.inside == 0 || p.port == 0 {
@@ -159,7 +160,7 @@ pub(crate) fn check(main: Main, ports: &[ContainerPort]) -> Result<(), String> {
             ));
         }
         let before = ports.get(..n).unwrap_or_default();
-        if let Some((why, _)) = wrong(p, main, before, false) {
+        if let Some((why, _)) = wrong(p, main, before, true) {
             return Err(why);
         }
     }

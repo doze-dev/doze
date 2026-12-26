@@ -178,6 +178,50 @@ fn an_edit_to_a_port_is_an_edit_to_the_block_and_one_to_its_url_is_not() {
     assert!(was.runs_as(&url) && was.url != url.url);
 }
 
+/// It runs as it did. Which port is the page can follow from the order, and that is told as an edit to a `url` is.
+#[test]
+fn the_order_of_the_blocks_changes_nothing_that_runs() {
+    let w = World::new();
+    let print = |blocks: &str| {
+        let cfg = w.shape(&queue(blocks), &NoShares).unwrap();
+        cfg.block_fingerprints()["queue"].clone()
+    };
+    let (a, b) = (
+        "  port \"a\" { port = 1111 }\n",
+        "  port \"b\" { port = 2222 }\n",
+    );
+    let (one, other) = (print(&format!("{a}{b}")), print(&format!("{b}{a}")));
+    assert!(one.runs_as(&other) && one.url != other.url);
+    assert!(!one.runs_as(&print(a)));
+    let web = "  port \"web\" { port = 3333 }\n";
+    let (one, other) = (print(&format!("{a}{web}")), print(&format!("{web}{a}")));
+    assert_eq!(one, other);
+}
+
+/// The daemon that runs it has names on, so what a name cannot have is refused in every project.
+#[test]
+fn a_shared_one_is_judged_as_one_with_a_name() {
+    let w = World::new();
+    let own = queue("  port \"tls\" { port = 443 }\n");
+    let shared = own.replace("  port  = 5672", "  shared = true\n  port  = 5672");
+    assert!(w.load(&format!("{NO_NAMES}{own}"), &NoShares).is_ok());
+    for names in [NO_NAMES, NAMES] {
+        let why = said(&w.load(&format!("{names}{shared}"), &NoShares).unwrap_err());
+        assert!(why.contains("port \"tls\" cannot be at 443 here"), "{why}");
+    }
+    // One that came from an older doze is refused too.
+    let moved = shared.replace("port = 443", "port = 444");
+    let cfg = w.shape(&format!("{NO_NAMES}{moved}"), &NoShares).unwrap();
+    let settings = &cfg.instance("queue").unwrap().shared().unwrap().settings;
+    let mut sent = serde_json::to_value(settings).unwrap();
+    assert_eq!(settings.check(), Ok(()));
+    for number in ["port", "inside"] {
+        sent["ports"][0][number] = 443.into();
+    }
+    let sent: doze_config::SharedSettings = serde_json::from_value(sent).unwrap();
+    assert!(sent.check().unwrap_err().contains("cannot be at 443"));
+}
+
 /// It is there, at these addresses.
 struct There;
 

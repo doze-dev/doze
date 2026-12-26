@@ -53,7 +53,7 @@ impl<'a> Loader<'a, '_> {
     }
 
     /// A container block's declaration: its port inside, the host port it is reached on, and what the port carries. `named` is
-    /// whether the stack is to have names.
+    /// whether it is to have a name: the stack is to have names, or it is shared.
     pub(crate) fn container_decl(
         &mut self,
         body: &Body<'a>,

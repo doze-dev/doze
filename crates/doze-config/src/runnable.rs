@@ -139,7 +139,7 @@ impl<'a> Loader<'a, '_> {
                 ..TaskDecl::default()
             }),
             Kind::Container => {
-                let named = cfg.defaults.wants_names();
+                let named = cfg.defaults.wants_names() || run.shared.is_some();
                 let decl = self.container_decl(&run.body, run, name, named)?;
                 cfg.containers.push(decl);
             }

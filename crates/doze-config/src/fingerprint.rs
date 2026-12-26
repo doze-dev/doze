@@ -8,6 +8,7 @@
 //!
 //! Prints are only ever compared with prints from the same build, so they need not agree with Go's.
 
+use crate::container_ports::Page;
 use crate::model::{Config, ContainerPort, Instance, Kind, Spec};
 use doze_order::Keyed;
 use sha2::{Digest, Sha256};
@@ -48,12 +49,18 @@ fn print_of(text: impl AsRef<[u8]>) -> String {
 }
 
 impl Instance {
-    /// Its `url`, and that of each of its other ports; empty when none has one.
+    /// Its `url`, and that of each of its other ports; empty when none has one. Of several ports the order they are written
+    /// in can say which is the page, and nothing else.
     fn urls(&self) -> String {
-        let named = self.ports.iter().filter(|p| !p.url.is_empty());
-        named.fold(self.url.clone(), |all, p| {
+        let mut named: Vec<_> = self.ports.iter().filter(|p| !p.url.is_empty()).collect();
+        named.sort_by_key(|p| &p.name);
+        let urls = named.into_iter().fold(self.url.clone(), |all, p| {
             format!("{all}\n{} {}", p.name, p.url)
-        })
+        });
+        match self.page(false) {
+            Some(Page::Port(p)) if self.ports.len() > 1 => format!("{urls}\npage {}", p.name),
+            _ => urls,
+        }
     }
 
     /// What it is and what it runs with: every field but those named as left out below.
@@ -107,7 +114,8 @@ impl Instance {
             decoded => format!("{decoded:?}"),
         };
         let head = (self.kind().as_str(), ty, name, version, enabled);
-        let ports: Vec<ContainerPort> = ports.iter().map(without_url).collect();
+        let mut ports: Vec<ContainerPort> = ports.iter().map(without_url).collect();
+        ports.sort_by_key(|p| p.inside);
         let reached = (listen, port, protocol, ports, domains, cert, key);
         let around = (deps, after, refs, sleep, no_routes);
         print_of(format!("{head:?}\n{reached:?}\n{around:?}\n{spec}"))
