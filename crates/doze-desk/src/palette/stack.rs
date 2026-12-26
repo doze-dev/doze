@@ -59,7 +59,7 @@ fn folder_rows(st: &StackView, key: &str) -> Vec<Row> {
     let up = format!("cd {} && doze up", shell_dir(dir));
     vec![
         cmd("✎", format!("Edit {name}'s doze.hcl"), "config hcl", with_text(DoKind::Open, key, &format!("file://{dir}/doze.hcl"), "")),
-        Row { note: tilde.clone(), ..cmd("▤", format!("Show {name} in Finder"), "folder reveal", with_text(DoKind::Open, key, &format!("file://{dir}"), "")) },
+        Row { note: tilde.clone(), ..cmd("▤", format!(concat!("Show {} in ", crate::file_manager!()), name), "folder reveal", with_text(DoKind::Open, key, &format!("file://{dir}"), "")) },
         Row { note: tilde.clone(), ..cmd("›_", format!("Open a terminal in {name}"), "shell cd", with_text(DoKind::Terminal, key, dir, "")) },
         Row { note: format!("cd {tilde} && doze up"), ..cmd("⧉", format!("Copy the command to bring {name} up"), "cli", with_text(DoKind::Copy, key, &up, "")) },
     ]

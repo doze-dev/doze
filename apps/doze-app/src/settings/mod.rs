@@ -283,7 +283,11 @@ impl Render for SettingsView {
                     .child(crate::kit::keys_bar(
                         &t,
                         &keys,
-                        "from the menu bar, Home's Machine line, or ⌘,",
+                        concat!(
+                            "from the ",
+                            doze_desk::menu_bar!(),
+                            ", Home's Machine line, or ⌘,"
+                        ),
                     )),
             )
     }

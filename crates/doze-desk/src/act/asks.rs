@@ -61,9 +61,17 @@ pub fn stop_dialog(st: &StackView) -> Dialog {
 pub fn forget_dialog(st: &StackView) -> Dialog {
     let name = stack_name(st, "this stack");
     let what = if st.running {
-        "Its services stop, then doze stops listing it: on Home, as a tab and in the menu bar."
+        concat!(
+            "Its services stop, then doze stops listing it: on Home, as a tab and in the ",
+            crate::menu_bar!(),
+            "."
+        )
     } else {
-        "doze stops listing it: on Home, as a tab and in the menu bar."
+        concat!(
+            "doze stops listing it: on Home, as a tab and in the ",
+            crate::menu_bar!(),
+            "."
+        )
     };
     Dialog {
         kind: "remove".into(),
