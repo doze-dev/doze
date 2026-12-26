@@ -412,7 +412,7 @@ impl ContainerPlanner {
     /// # Errors
     /// Why the image cannot be had.
     pub fn provide(&self) -> Result<(), String> {
-        self.provide_saying(|said| self.image.is(said))
+        self.provide_saying(drop)
     }
 
     fn provide_saying(&self, says: impl FnMut(String)) -> Result<(), String> {

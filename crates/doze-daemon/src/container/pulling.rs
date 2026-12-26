@@ -6,6 +6,7 @@
 
 use super::{ContainerPlanner, engine};
 use doze_control::{PullingView, Timestamp};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{Notify, OwnedMutexGuard, Semaphore};
@@ -55,22 +56,17 @@ pub(super) type Failed = Option<(Instant, String)>;
 /// there or cannot be had: what those who wait for the container are told, and why their time does not count.
 #[derive(Debug, Default)]
 pub(super) struct OnItsWay {
-    now: Mutex<Option<PullingView>>,
+    /// Each pull under way, by its number. There can be two: a start's own, and one for the container that is to take its
+    /// place (`provide_in_place_of`).
+    now: Mutex<BTreeMap<u64, PullingView>>,
     /// Told each time that is something else.
     moved: OnceLock<Arc<Notify>>,
 }
 
 impl OnItsWay {
+    /// The one that began first, of those that go on.
     pub(super) fn now(&self) -> Option<PullingView> {
-        crate::lock(&self.now).clone()
-    }
-
-    /// It is this far.
-    pub(super) fn is(&self, said: String) {
-        if let Some(now) = crate::lock(&self.now).as_mut() {
-            now.said = said;
-        }
-        self.has_moved();
+        crate::lock(&self.now).values().next().cloned()
     }
 
     /// From now on `who` is told when it moves.
@@ -86,12 +82,21 @@ impl OnItsWay {
 
     /// `image` is on its way until what this answers is dropped.
     fn begins(self: &Arc<Self>, image: &str) -> Coming {
-        *crate::lock(&self.now) = Some(PullingView {
-            said: format!("pulling {image} · waiting for its turn"),
-            since: Timestamp::from_system_time(SystemTime::now()),
-        });
+        let mut now = crate::lock(&self.now);
+        let number = now.last_key_value().map_or(0, |(n, _)| n + 1);
+        now.insert(
+            number,
+            PullingView {
+                said: format!("pulling {image} · waiting for its turn"),
+                since: Timestamp::from_system_time(SystemTime::now()),
+            },
+        );
+        drop(now);
         self.has_moved();
-        Coming(self.clone())
+        Coming {
+            of: self.clone(),
+            number,
+        }
     }
 }
 
@@ -115,12 +120,25 @@ pub(crate) fn tell_of_images(
 }
 
 /// See [`OnItsWay::begins`].
-struct Coming(Arc<OnItsWay>);
+struct Coming {
+    of: Arc<OnItsWay>,
+    number: u64,
+}
+
+impl Coming {
+    /// It is this far.
+    fn is(&self, said: String) {
+        if let Some(now) = crate::lock(&self.of.now).get_mut(&self.number) {
+            now.said = said;
+        }
+        self.of.has_moved();
+    }
+}
 
 impl Drop for Coming {
     fn drop(&mut self) {
-        *crate::lock(&self.0.now) = None;
-        self.0.has_moved();
+        crate::lock(&self.of.now).remove(&self.number);
+        self.of.has_moved();
     }
 }
 
@@ -141,8 +159,9 @@ impl ContainerPlanner {
     pub(crate) fn provide_in_place_of(&self, of: &ContainerPlanner) -> Result<(), String> {
         let mut coming = None;
         self.provide_saying(|said| {
-            coming.get_or_insert_with(|| of.image.begins(&self.want.image));
-            of.image.is(said);
+            coming
+                .get_or_insert_with(|| of.image.begins(&self.want.image))
+                .is(said);
         })
     }
 
@@ -168,8 +187,8 @@ impl ContainerPlanner {
                 let (me, mut turn) = (self.clone(), turn);
                 let coming = self.image.begins(&self.want.image);
                 let pulled = pulling(move || {
-                    let _coming = coming;
-                    let done = me.provide();
+                    let done = me.provide_saying(|said| coming.is(said));
+                    drop(coming);
                     *turn = done.clone().err().map(|why| (Instant::now(), why));
                     (done, turn)
                 });

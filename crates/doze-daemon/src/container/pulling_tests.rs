@@ -294,3 +294,27 @@ fn who_looks_hears_of_an_image_that_no_start_waits_for() {
         tells.abort();
     });
 }
+
+/// Another project's change of the image is pulled beside a start's own pull: when it ends, the start still waits for its own,
+/// and that is what who waits is told.
+#[test]
+fn a_pull_beside_another_leaves_what_is_said_of_it() {
+    let s = scene("beside", 2);
+    let slow = s.slow.first().unwrap().clone();
+    on_the_daemons(async {
+        crate::container::prepare_all(&s.slow[..1]);
+        s.pulling(1).await;
+        let own = slow.pulls().unwrap();
+        s.fake
+            .answer(&on("image.pull", &fault("internal", "the line went away")))
+            .unwrap();
+        let (next, of) = (s.slow[1].clone(), slow.clone());
+        let ended = tokio::task::spawn_blocking(move || next.provide_in_place_of(&of));
+        assert!(ended.await.unwrap().is_err());
+        assert_eq!(s.pulls(), 2);
+        let now = slow
+            .pulls()
+            .expect("the first one goes on, and nobody says so");
+        assert_eq!(now.since, own.since);
+    });
+}
