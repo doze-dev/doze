@@ -249,6 +249,7 @@ async fn who_copies_and_says_nothing_is_not_waited_for() {
 }
 
 /// A container goes for as long as its volumes are replaced, and nothing makes it again meanwhile.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_container_that_is_held_goes_and_its_volumes_stay() {
     use crate::container::reset_tests as engine;
@@ -283,6 +284,7 @@ async fn a_container_that_is_held_goes_and_its_volumes_stay() {
 }
 
 /// Of a shared container the data is everybody's who uses it, and whoever asks for it meanwhile hears who has it.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shared_container_that_is_held_says_whose_it_is_and_who_holds_it() {
     use doze_control::Op;
