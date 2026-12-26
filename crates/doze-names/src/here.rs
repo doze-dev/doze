@@ -64,6 +64,8 @@ fn names_another(job: &str, home: &Path) -> bool {
 mod tests {
     use super::*;
 
+    /// The jobs are launchd's and systemd's, with paths as those systems write them.
+    #[cfg(unix)]
     #[test]
     fn a_job_for_another_homes_registry_does_not_lead_here() {
         let file = crate::registry::FILE_NAME;
