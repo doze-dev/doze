@@ -230,6 +230,18 @@ pub(crate) fn own_port() -> u16 {
     panic!("no port of its own between 14000 and 19000");
 }
 
+/// Closes `stranger`, and waits until its port is nobody's. On Linux a program that another test starts at that moment has
+/// a copy of every open socket until it is the new program, so the port stays taken a little longer.
+pub(crate) fn let_go(stranger: std::net::TcpListener) {
+    let at = stranger.local_addr().unwrap();
+    drop(stranger);
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while let Err(e) = std::net::TcpListener::bind(at) {
+        assert!(std::time::Instant::now() < end, "{at}: {e}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 pub(crate) async fn daemon(dir: &Path) -> Shared {
     daemon_with(dir, Addressing::Off).await
 }

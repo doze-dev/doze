@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
-use super::super::fake::{SECRET, Shared, daemon, daemon_with, echoes, folder};
+use super::super::fake::{SECRET, Shared, daemon, daemon_with, echoes, folder, let_go};
 use super::super::host::AGAIN;
 use doze_bind::Addressing;
 use doze_control::{Op, ShareAsk, fault};
@@ -61,7 +61,7 @@ async fn one_whose_port_is_held_is_seen_with_why_and_heals() {
     // The other is as ever.
     assert!(echoes(&other).await);
     assert_eq!(s.view("other").await.last_error, "");
-    drop(stranger);
+    let_go(stranger);
     heals(&s).await;
     assert_eq!(s.ready("db", "shop").await, at);
     assert_eq!(s.view("db").await.address, at);
@@ -76,7 +76,7 @@ async fn a_restart_tries_at_once() {
     let stranger = TcpListener::bind(&at).unwrap();
     let s = daemon(&dir).await;
     tokio::time::sleep(AGAIN + Duration::from_millis(500)).await;
-    drop(stranger);
+    let_go(stranger);
     let r = tokio::time::timeout(Duration::from_secs(3), s.act(Op::Restart, "db")).await;
     let r = r.unwrap();
     assert!(r.ok, "{}", r.error);
@@ -93,7 +93,7 @@ async fn off_is_kept_for_when_it_is_back() {
     assert!(s.act(Op::Off, "db").await.ok);
     let v = s.view("db").await;
     assert!(v.disabled && !v.last_error.is_empty());
-    drop(stranger);
+    let_go(stranger);
     heals(&s).await;
     assert!(s.view("db").await.disabled);
     assert!(!s.running("db"));
