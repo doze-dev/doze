@@ -109,7 +109,7 @@ pub(crate) fn unpack(tar: impl Read, into: &Path) -> io::Result<Vec<PathBuf>> {
 fn refused(path: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        format!("{} leads out of its folder", path.display()),
+        format!("{} leads out of its folder", doze_os::fs::shown(path)),
     )
 }
 

@@ -33,7 +33,10 @@ pub fn replace(
         match &s.place {
             Place::Folder(at) => {
                 let out = into_folder(from, part, at, stop)?;
-                left_out.extend(out.iter().map(|l| format!("{}: {}", s.block, l.display())));
+                left_out.extend(
+                    out.iter()
+                        .map(|l| format!("{}: {}", s.block, doze_os::fs::shown(l))),
+                );
             }
             Place::Volume {
                 name,
@@ -80,9 +83,10 @@ fn beside(at: &Path, word: &str) -> PathBuf {
 
 fn gone(at: &Path) -> io::Result<()> {
     match fs::remove_dir_all(at) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => {
-            Err(io::Error::new(e.kind(), format!("{}: {e}", at.display())))
-        }
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io::Error::new(
+            e.kind(),
+            format!("{}: {e}", doze_os::fs::shown(at)),
+        )),
         _ => Ok(()),
     }
 }

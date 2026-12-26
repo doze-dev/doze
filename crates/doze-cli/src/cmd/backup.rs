@@ -173,7 +173,7 @@ pub(crate) fn listed(names: &[String]) -> String {
 
 /// `path` with the person's own folder as `~`.
 pub(crate) fn shown(path: &Path) -> String {
-    let path = path.to_string_lossy();
+    let path = doze_os::fs::shown(path);
     doze_display::tilde(&path, doze_display::home().as_deref()).into_owned()
 }
 

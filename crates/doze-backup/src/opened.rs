@@ -31,7 +31,7 @@ impl Opened {
     /// # Errors
     /// Why it cannot be restored, for a person: it is no backup, it is cut short, a newer doze made it.
     pub fn at(path: &Path) -> Result<Opened, String> {
-        let shown = path.display();
+        let shown = doze_os::fs::shown(path);
         let file = File::open(path).map_err(|e| format!("{shown} cannot be read: {e}"))?;
         let (entries, manifest) =
             read(BufReader::new(file)).map_err(|why| format!("{shown} {why}"))?;
@@ -73,7 +73,7 @@ impl Opened {
     /// Why it cannot be restored, for a person.
     pub fn check(&self, part: &Part, stop: crate::Stop<'_>) -> Result<(), String> {
         let name = part.file.as_deref().unwrap_or_default();
-        let shown = self.path.display();
+        let shown = doze_os::fs::shown(&self.path);
         let hash = || {
             let mut from = crate::Until {
                 from: self.stored(part)?,

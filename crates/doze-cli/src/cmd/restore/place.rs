@@ -105,7 +105,7 @@ fn replaced(
         Ok(()) => Err(why.note("the old data is back, and nothing was changed")),
         Err(e) => Err(why
             .note(format!("the old data could not be put back: {e}"))
-            .note(format!("it is whole in {}", kept.to.display()))
+            .note(format!("it is whole in {}", doze_os::fs::shown(&kept.to)))
             .fix("doze restore --undo, once that is mended")),
     }
 }

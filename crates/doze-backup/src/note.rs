@@ -61,7 +61,12 @@ impl Held {
         let dir = folder(home);
         let path = dir.join(format!("{when}-{}.json", std::process::id()));
         let lock = path.with_extension("lock");
-        let failed = |e: io::Error| format!("{} could not be written first ({e})", path.display());
+        let failed = |e: io::Error| {
+            format!(
+                "{} could not be written first ({e})",
+                doze_os::fs::shown(&path)
+            )
+        };
         doze_os::fs::private_dir(&dir).map_err(failed)?;
         let held = doze_os::fs::lock(&lock).map_err(failed)?;
         put(&path, &note).map_err(failed)?;
@@ -84,7 +89,7 @@ impl Held {
             self.note.placed = false;
             return Err(format!(
                 "{} could not be written ({e})",
-                self.path.display()
+                doze_os::fs::shown(&self.path)
             ));
         }
         let _ = std::fs::remove_file(&self.lock);
@@ -99,7 +104,7 @@ impl Held {
         let from = Opened::at(&self.note.kept)?;
         replace::replace(engine, &from, &self.note.spots, &|| false).map_err(|e| e.to_string())?;
         let struck = std::fs::remove_file(&self.path);
-        struck.map_err(|e| format!("{}: {e}", self.path.display()))?;
+        struck.map_err(|e| format!("{}: {e}", doze_os::fs::shown(&self.path)))?;
         let _ = std::fs::remove_file(&self.lock);
         let _ = std::fs::remove_file(&self.note.kept);
         Ok(())
@@ -141,8 +146,8 @@ pub fn barring(home: &Path, its: impl Fn(&Spot) -> bool) -> Option<String> {
     }
     Some(format!(
         "a `doze restore` of it was stopped halfway, and its old data is not put back yet: `doze restore --undo` in {} does it. The old data is whole in {}",
-        note.project.display(),
-        note.kept.display()
+        doze_os::fs::shown(&note.project),
+        doze_os::fs::shown(&note.kept)
     ))
 }
 
@@ -181,7 +186,7 @@ pub fn finish(
             format!(
                 "the old data of {} could not be put back: {why}. It is whole in {}, and nothing starts on what is there now",
                 note.blocks().join(", "),
-                note.kept.display()
+                doze_os::fs::shown(&note.kept)
             )
         }));
     }
