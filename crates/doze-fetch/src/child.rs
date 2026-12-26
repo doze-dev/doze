@@ -62,6 +62,14 @@ impl Reply {
     }
 }
 
+/// Whether `why`, a failed request's reason, is that the registry or the file it points at was not to be had over the
+/// network: not that the module is unknown, or that what came is refused.
+pub fn unreached(why: &str) -> bool {
+    ["fetching module index ", "downloading http"]
+        .iter()
+        .any(|w| why.starts_with(w))
+}
+
 /// The environment variable that makes a child keep doze.lock as it is ([`Place::lock_writes`] off): the daemon a dry
 /// run starts has it, and its children inherit it.
 pub const READ_ONLY_LOCK: &str = "DOZE_LOCK_READ_ONLY";

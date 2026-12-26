@@ -30,6 +30,7 @@ use doze_config::model::COMMAND_ENGINE;
 use doze_control::{Connection, Snapshot, Subscription, Topic, Verb};
 use doze_daemon::container::let_go::Asked;
 use doze_daemon::ctl::{self, StackLock};
+use doze_daemon::not_loaded::NotLoaded;
 use doze_daemon::shares::Yes;
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
@@ -312,9 +313,32 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
             let _ = err.flush();
         }
     };
-    ctl::start_relaying(&run, &start, &mut say)
-        .map_err(|e| refused(format!("the doze daemon did not start: {e}")))?;
+    ctl::start_relaying(&run, &start, &mut say).map_err(|e| match NotLoaded::of(&e) {
+        Some(why) => not_loaded(why),
+        None => refused(format!("the doze daemon did not start: {e}")),
+    })?;
     Ok((stack.require(mode.timeout, "doze up")?, true))
+}
+
+/// A stack that did not load: nothing is wrong with doze, and there is nothing to report.
+fn not_loaded(why: NotLoaded) -> Diagnostic {
+    match why {
+        NotLoaded::Mistake(what) => {
+            let (first, rest) = what.split_once('\n').unwrap_or((&what, ""));
+            let first = first.strip_prefix("Error: ").unwrap_or(first);
+            let d = Diagnostic::new(ids::CONFIG_INVALID, first);
+            let d = rest.lines().fold(d, |d, l| d.note(l));
+            d.fix("put that right in doze.hcl, then doze up")
+        }
+        NotLoaded::Unreached { module, why } => Diagnostic::new(
+            ids::REGISTRY_UNREACHABLE,
+            format!("the {module} module could not be downloaded, so nothing was started"),
+        )
+        .note(why)
+        .note("doze.hcl is fine: a module is downloaded once, at the first start, and then starts with no network")
+        .note("until then, a stack without that module starts, if its images are on this machine")
+        .fix("check the network (doze doctor asks the registry), then doze up"),
+    }
 }
 
 /// The stack's daemon for a command that needs it running (`env`, `wake`, `reset`…): connected to, or started when

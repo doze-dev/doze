@@ -270,6 +270,9 @@ impl<'a> Loader<'a, '_> {
             return Ok(Some(m));
         }
         if let Some(e) = mods.lookup_error(&head.ty) {
+            if mods.unreached(&head.ty) {
+                return Err(Error::unreached(self.files, &block.def, &head.ty, &e));
+            }
             return Err(pos_err(self.files, &block.def, e, ""));
         }
         let names: Vec<String> = mods

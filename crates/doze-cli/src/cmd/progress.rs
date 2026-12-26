@@ -177,6 +177,10 @@ pub(crate) fn relayed(line: &str) -> Option<&str> {
 /// The log lines worth relaying during a boot (Go `bootProgressLine`): the slow parts, and what a container that takes
 /// long is waiting for, or has a port for in vain; not the supervision chatter.
 fn progress_line(line: &str) -> bool {
+    // The daemon's last line, which the error then says.
+    if line.contains(doze_config::error::UNREACHED) {
+        return false;
+    }
     [
         "downloading",
         "verifying",

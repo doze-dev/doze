@@ -124,7 +124,8 @@ pub async fn assemble(
     let (path, version) = (config.to_string_lossy().into_owned(), version.to_owned());
     let placed = doze_os::task::blocking(move || {
         let joins = crate::share::Joins::new(&env, this_doze()?, &version)?;
-        let cfg = load(&path, &version, catalog.as_ref(), env, &joins)?;
+        let cfg = load::load_or(&path, &version, catalog.as_ref(), env, &joins)
+            .map_err(|e| crate::not_loaded::said(&e))?;
         let supervised = supervised_of(&cfg, &catalog);
         let zone = Arc::new(Zone::for_config(&cfg)?);
         let tls = crate::tls::for_config(&cfg)?;
