@@ -150,7 +150,7 @@ fn chosen(
                             d.fix(format!("did you mean {near}? doze modules upgrade {near}"))
                         }
                         None if types.is_empty() => {
-                            d.fix("it declares no module at all: doze add kafka adds one")
+                            d.fix("it declares no module at all; one is a block like module kafka \"events\" { … } (doze modules docs kafka)")
                         }
                         None => d.fix(format!(
                             "the modules doze.hcl declares: {}",

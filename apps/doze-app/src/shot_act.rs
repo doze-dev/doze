@@ -212,7 +212,7 @@ fn start(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>
             window.focus_next(cx);
             window.focus_next(cx);
         }
-        "empty" | "add" => root.open_dir(&folder(false), None, window, cx),
+        "empty" => root.open_dir(&folder(false), None, window, cx),
         "empty-found" => root.open_dir(&folder(true), None, window, cx),
         _ => return others(root, act, cx),
     }
@@ -231,7 +231,6 @@ fn then(root: &mut Root, act: &str, window: &mut Window, cx: &mut Context<Root>)
     }
     match act {
         "recent" => root.acts.update(cx, |a, cx| a.toggle_recent(cx)),
-        "add" => window.dispatch_action(Box::new(crate::actions::Way2), cx),
         // ⏎ on the name or the card Tab reached: a card is selected by it.
         "tab-enter" => window.dispatch_action(Box::new(crate::actions::Confirm), cx),
         _ => {}

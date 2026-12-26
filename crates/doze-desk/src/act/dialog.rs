@@ -12,7 +12,7 @@ use crate::view::StackView;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dialog {
-    /// `sleep`, `off`, `restart`, `reset`, `down`, `remove`, `action`, `setup`.
+    /// `sleep`, `off`, `restart`, `reset`, `down`, `remove`, `action`.
     pub kind: String,
     pub needed: bool,
     pub title: String,
@@ -51,9 +51,6 @@ pub struct Dialog {
     /// The buttons run a stack action (down, remove) on the stack, not a verb on its services.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub stack: bool,
-    /// The folder the buttons set up (the verb is the way: `add`; the input is the name to add).
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub setup: String,
     pub buttons: Vec<Button>,
     /// The button ⏎ presses.
     pub default: usize,

@@ -116,8 +116,8 @@ The fields, and the default when a module leaves one out:
 | Field | What it is for | Default |
 |---|---|---|
 | `client` (`ClientCommand`) | the shell on an instance: program, argv template over `{host}` `{port}` `{url}` `{password}`, env template (secrets go here, never argv), fallbacks on `PATH`. Feeds `doze connect` and the app's "open shell" | no shell is offered (`connect` exits 1 and points at `doze url`) |
-| `detect` (`Detect`) | how `doze init`/`add` and the app's empty folder recognise a project that uses the engine: packages by ecosystem (`go`, `npm`, …), container images, env variables | the module is never guessed |
-| `default_version` | the `version` `doze add` writes | the newest engine the module's index entry supports |
+| `detect` (`Detect`) | how `doze init` and the app's empty folder recognise a project that uses the engine: packages by ecosystem (`go`, `npm`, …), container images, env variables | the module is never guessed |
+| `default_version` | the `version` `doze init` writes | the newest engine the module's index entry supports |
 | `example_label` | the label a new block gets (`module kafka "events"`) | the module's name |
 
 Only modules customise their page in the app, through their declared console spec, its extensions and the manifest
@@ -131,7 +131,7 @@ Keep it lean: doze is for debugging and performance. A new module-facing field i
 genuinely need it; the change that adds one carries one line saying which modules and why, for debugging or
 performance. A field that fits one tool belongs in that module (its console, its actions), not in the contract.
 
-Declared today: kafka and aws, in their own repositories. A database is not a module: `doze init`, `doze add` and the app
+Declared today: kafka and aws, in their own repositories. A database is not a module: `doze init` and the app
 know the usual images from doze-detect's own table (`recipes.rs`), and a known image wins over a module that names it.
 The app's empty-folder table (`doze-desk` `act/detect`) takes the union of the modules'
 `detect` and that table.
