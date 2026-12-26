@@ -64,7 +64,9 @@ impl Run<'_, '_> {
         self.not_deleted(left);
         if !self.delete_data || !found.own {
             let new = last.unknown.into_iter();
-            self.came = new.filter(|at| !self.agreed.unknown.contains(at)).collect();
+            // Of a project's folder what was said is what is still in it.
+            let said = |at: &PathBuf| self.agreed.unknown.iter().any(|p| p.starts_with(at));
+            self.came = new.filter(|at| !said(at)).collect();
         }
         files::remove_empty(&home);
         drop(app);
@@ -95,7 +97,10 @@ impl Run<'_, '_> {
         let mut any = false;
         if let Some(at) = &now.projects {
             any = true;
-            let r = files::remove_projects(at, &self.agreed.each_project);
+            // Of a folder somebody named as doze's home, what is not doze's is never doze's to delete.
+            let theirs = self.agreed.unknown.as_slice();
+            let theirs = if found.own { theirs } else { &[] };
+            let r = files::remove_projects(at, &self.agreed.each_project, theirs);
             if r.all() {
                 self.not_deleted(files::remove_made(home, &now.with_projects));
             }
@@ -113,7 +118,6 @@ impl Run<'_, '_> {
         }
         any |= self.backups(now, home);
         let agreed = [self.agreed.engine.as_slice(), &self.agreed.unknown].concat();
-        // Of a folder somebody named as doze's home, what is not doze's is never doze's to delete.
         let unknown = now.unknown.iter().filter(|_| found.own);
         // The engine's folder after what somebody else put in it.
         for at in unknown.chain(&now.engine) {

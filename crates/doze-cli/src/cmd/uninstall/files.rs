@@ -223,6 +223,8 @@ impl Files {
             self.made.push(at.to_path_buf());
         }
         self.unknown.extend(rest);
+        let of = projects.iter().flat_map(|p| in_project::theirs_in(p));
+        self.unknown.extend(of);
         self.each_project = projects;
     }
 
@@ -339,8 +341,9 @@ impl Removed {
 }
 
 /// Removes the projects' folder `at`, or the link that stands for it: each of `agreed` while its daemon's lock is held, so
-/// none that runs loses its files. One that is no longer or not among them stays, and so does what is no project's.
-pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf]) -> Removed {
+/// none that runs loses its files. One that is no longer or not among them stays, and so does what is no project's. What in one
+/// is not doze's goes only when it is one of `theirs`.
+pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf], theirs: &[PathBuf]) -> Removed {
     let mut r = Removed::default();
     if is_link(at) {
         r.left = remove([&at.to_path_buf()]);
@@ -361,7 +364,7 @@ pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf]) -> Removed {
         } else if is_link(&p) || !p.is_dir() {
             r.left.extend(remove([&p]));
         } else {
-            remove_project(at, p, &mut r);
+            remove_project(at, p, theirs, &mut r);
         }
     }
     if names_in(at).is_empty()
@@ -374,7 +377,7 @@ pub(crate) fn remove_projects(at: &Path, agreed: &[PathBuf]) -> Removed {
 
 /// One project's folder: out of its place first, with its lock held, so that a daemon which starts now begins with nothing
 /// and never has files taken from under it.
-fn remove_project(projects: &Path, dir: PathBuf, r: &mut Removed) {
+fn remove_project(projects: &Path, dir: PathBuf, theirs: &[PathBuf], r: &mut Removed) {
     // A disk goes with its folder when that is renamed.
     let ready = no_disk_in(&dir).and_then(|()| std::fs::create_dir_all(dir.join("run")));
     if let Err(e) = ready {
@@ -388,13 +391,20 @@ fn remove_project(projects: &Path, dir: PathBuf, r: &mut Removed) {
     };
     // Windows moves no folder with an open file in it.
     let held = cfg!(unix).then_some(held);
+    let mut stays = in_project::theirs_in(&dir);
+    stays.retain(|p| !theirs.contains(p));
+    if !stays.is_empty() {
+        // They keep the folder they are in, by its name.
+        r.left.extend(in_project::take_apart(&dir, &stays));
+        return;
+    }
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
     let going = projects.join(format!("{}{name}", ours::GOING));
     let from = match std::fs::rename(&dir, &going) {
         Ok(()) => going,
         Err(_) => dir,
     };
-    r.left.extend(in_project::take_apart(&from));
+    r.left.extend(in_project::take_apart(&from, &[]));
     drop(held);
 }
 

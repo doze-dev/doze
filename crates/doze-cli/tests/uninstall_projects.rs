@@ -47,3 +47,39 @@ fn a_run_that_stopped_halfway_through_a_project_is_finished_by_the_next() {
     assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
     assert!(!w.sb.home().exists(), "{}", ran.stdout);
 }
+
+/// A person's file right in a project's folder, or in its `run`, is named. In their own home it goes with the data they asked
+/// to delete; in a `DOZE_HOME` it stays.
+#[test]
+fn a_file_of_the_persons_in_a_projects_folder_is_named() {
+    for own in [true, false] {
+        let mut w = World::new("notes", &[Part::Files, Part::Data]);
+        if !own {
+            w.of_a_doze_home();
+        }
+        let theirs = ["my-notes.txt", "run/letter"].map(|f| w.at("home/projects/shop-1").join(f));
+        for at in &theirs {
+            write(at, "mine");
+        }
+        write(&w.at("home/projects/shop-1/run/doze.pid"), "1\n");
+        let dry = w.doze(NONE, &["uninstall", "--dry-run", "--delete-data"]);
+        let ran = w.doze(NONE, &DELETE);
+        assert_eq!(ran.code, 0, "{own}: {}{}", ran.stdout, ran.stderr);
+        for at in &theirs {
+            let (goes, stays) = dry
+                .stdout
+                .split_once("This stays")
+                .unwrap_or((&dry.stdout, ""));
+            let named = if own { goes } else { stays };
+            assert!(
+                named.contains(&at.display().to_string()),
+                "{own}: {}",
+                dry.stdout
+            );
+            assert_eq!(at.is_file(), !own, "{own}: {}", ran.stdout);
+        }
+        assert!(!w.has(Part::Data), "{own}: {}", ran.stdout);
+        assert!(!w.at("home/projects/shop-1/project.json").exists());
+        assert!(!w.at("home/projects/shop-1/run/doze.pid").exists());
+    }
+}

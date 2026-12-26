@@ -160,7 +160,7 @@ fn only_the_projects_a_yes_was_given_for_go_and_none_that_runs() {
         .unwrap();
     lock.lock().unwrap();
     let agreed = [at.join("gone-1"), at.join("runs-1")];
-    let r = remove_projects(&at, &agreed);
+    let r = remove_projects(&at, &agreed, &[]);
     assert!(r.left.is_empty() && !r.all(), "{r:?}");
     assert_eq!(h.names(&r.new), ["projects/late-1"]);
     assert_eq!(h.names(&r.in_use), ["projects/runs-1"]);
@@ -172,10 +172,10 @@ fn only_the_projects_a_yes_was_given_for_go_and_none_that_runs() {
     drop(lock);
     let f = Files::look(&h.0, Keep::default());
     assert_eq!(f.unknown, [at.join("novel")]);
-    assert!(remove_projects(&at, &f.each_project).all());
+    assert!(remove_projects(&at, &f.each_project, &[]).all());
     assert_eq!(names_in(&at), [at.join("novel")]);
     assert!(remove(&f.unknown).is_empty());
-    assert!(remove_projects(&at, &[]).all());
+    assert!(remove_projects(&at, &[], &[]).all());
     assert!(!at.exists());
 }
 
