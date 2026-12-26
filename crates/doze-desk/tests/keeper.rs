@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::Home;
+use common::{Home, daemon, shared_script, until};
 use doze_control::{Error, InstanceView, ShareProject};
 use doze_desk::shared::{self, SharedAct};
 use doze_desk::{Asked, Hub, Keeper, Recorded};
@@ -158,6 +158,56 @@ fn a_record_that_cannot_be_read_is_said() {
         hub.shared_unread().as_deref(),
         Some("shares.json: not JSON")
     );
+}
+
+/// A stack that runs keeps that daemon up. Without it each of its containers reads as the record says it ended: stopped, on
+/// its way back, or not known; and Start brings one back, through the stack when the record is gone.
+#[test]
+fn a_stack_that_runs_says_how_the_daemon_ended() {
+    let stopped = "stopped · starts with the app that needs it";
+    let restarting = "restarting · doze is bringing it back";
+    let none = || Some(Ok(Recorded::default()));
+    let table = [
+        (of(one("reaped", "asleep", ""), false), stopped, true),
+        (none(), stopped, false),
+        (of(one("reaped", "asleep", ""), true), restarting, true),
+        (Some(Err("not JSON".into())), "unknown · not JSON", false),
+        (None, restarting, false),
+    ];
+    for (says, want, known) in table {
+        let h = Home::new();
+        let Some(d) = daemon("kp-shop", shared_script("shop")) else {
+            return;
+        };
+        let shop = h.stack("shop-1", &d);
+        let fake = Arc::new(Fake {
+            says: Mutex::new(says),
+            ..Fake::default()
+        });
+        let mut o = h.options();
+        let keeper: Arc<dyn Keeper> = fake.clone();
+        o.keeper = Some(keeper);
+        let hub = Hub::start(o);
+        let reads = |s: &doze_desk::StackView| {
+            let snap = s.words();
+            let v = snap.find("db")?;
+            let why = doze_display::because(v, &snap, common::epoch());
+            Some(format!("{} · {why}", look(v).word()))
+        };
+        until(&hub, &shop, want, |s| reads(s).as_deref() == Some(want));
+        if want != stopped {
+            continue;
+        }
+        let start = |name: &str| {
+            let agreed = doze_containers_view::shared::Agreed::default();
+            hub.shared_act(name, SharedAct::Start, &agreed)
+        };
+        start("shared:postgres-18").unwrap();
+        let through_the_stack = d.requests().iter().any(|r| r.op == "wake");
+        assert_eq!(fake.asked.lock().unwrap().len(), usize::from(known));
+        assert_eq!(through_the_stack, !known);
+        assert!(start("shared:nobody-uses-this").is_err());
+    }
 }
 
 /// Nobody looks at a hidden window, so the disk is left alone.

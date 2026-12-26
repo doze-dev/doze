@@ -208,6 +208,20 @@ pub fn would_stop(run_dir: &Path) -> Vec<u32> {
     out
 }
 
+/// The pids that the records in `run_dir` name and that are not proven gone, those that cannot be proven ours too. It
+/// signals nothing and removes no record.
+pub fn still_there(run_dir: &Path) -> Vec<u32> {
+    let mut out = Vec::new();
+    for found in records_in(run_dir, false).0 {
+        match found.verdict() {
+            Verdict::Gone => {}
+            Verdict::Leader => out.push(found.rec.pid),
+            Verdict::Members(pids) | Verdict::Unproven(pids) => out.extend(pids),
+        }
+    }
+    out
+}
+
 /// The records under `run_dir`, and the per-instance folders to remove once empty. On a system that needs no sweep
 /// there are none. With `tidy`, a file that holds no record is removed.
 pub(crate) fn records_in(run_dir: &Path, tidy: bool) -> (Vec<Found>, Vec<PathBuf>) {

@@ -5,38 +5,47 @@
 //! Go also forgets the domain routes the stack claimed; that is the names daemon's, and waits for its Rust port: a
 //! route left behind shows in Settings › Machine as left behind, and `doze doctor` names it.
 
-use std::time::{Duration, Instant};
+use doze_daemon::state_folder::{self, Runs};
 
 use super::failure::Failure;
 use crate::StackKey;
 
-/// How long a daemon may take to stop (what `doze down` gives it: its whole shutdown, dependants first).
-pub const STOP_WAIT: Duration = Duration::from_secs(140);
-
-/// Removes the stack `key`, named `name`. Blocks while its daemon stops.
+/// Removes the stack `key`, named `name`. Blocks while its daemon stops: it is given what `doze down` gives it.
 pub fn remove(key: &StackKey, name: &str) -> Result<String, Failure> {
-    if let Some(d) = doze_projects::daemon_pid(key).filter(|d| d.alive) {
-        // The daemon stops its services as it exits.
-        let _ = doze_os::process::terminate(d.pid);
-        let start = Instant::now();
-        while doze_os::process::alive(d.pid) && start.elapsed() < STOP_WAIT {
-            std::thread::sleep(Duration::from_millis(100));
+    let failed = |line: String, problem: String| Failure {
+        what: format!("Removing {name} failed"),
+        lines: vec![line],
+        problem,
+        ..Failure::default()
+    };
+    if state_folder::shared_by_projects(key.dir()) {
+        let problem = "it runs the containers that projects share, and is no project's stack";
+        return Err(failed(problem.into(), problem.into()));
+    }
+    match state_folder::runs(key.dir()) {
+        Runs::Nothing => {}
+        Runs::Daemon { pid, mark } => {
+            // The daemon stops its services as it exits.
+            let left = state_folder::stop(key.dir(), (pid, &mark), &mut |_| {}).map_err(|why| {
+                let line = format!("its daemon did not stop ({why}); try doze down in its folder");
+                failed(line, format!("its daemon (pid {pid}) did not stop"))
+            })?;
+            if !left.is_empty() {
+                let pids: Vec<String> = left.iter().map(u32::to_string).collect();
+                let problem = format!(
+                    "its daemon stopped and left pid {} running",
+                    pids.join(", ")
+                );
+                return Err(failed(problem.clone(), problem));
+            }
         }
-        if doze_os::process::alive(d.pid) {
-            return Err(Failure {
-                what: format!("Removing {name} failed"),
-                lines: vec![format!(
-                    "its daemon (pid {}) did not stop; try doze down in its folder",
-                    d.pid
-                )],
-                problem: format!("its daemon (pid {}) did not stop", d.pid),
-                ..Failure::default()
-            });
+        Runs::Somebody => {
+            let problem = "its daemon could not be proven to be one doze started".to_owned();
+            let line = format!("{problem}, so nothing was stopped; try doze down in its folder");
+            return Err(failed(line, problem));
         }
     }
-    for f in [key.record(), key.socket(), key.pid_file()] {
-        let _ = std::fs::remove_file(f);
-    }
+    state_folder::forget(key.dir()).map_err(|why| failed(why.clone(), why))?;
     Ok(format!(
         "removed {name} from doze; its folder and data are still on disk, and opening the folder brings it back"
     ))
@@ -46,6 +55,37 @@ pub fn remove(key: &StackKey, name: &str) -> Result<String, Failure> {
 mod tests {
     use super::remove;
     use crate::StackKey;
+
+    /// "Its folder and data stay, and opening the folder brings it back" was said, and its data was offered for deletion a
+    /// moment later: an older doze had run it, and its lock did not say where the project is.
+    #[test]
+    fn the_data_of_a_removed_stack_is_not_left_behind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, work) = (tmp.path().join("home"), tmp.path().join("shared"));
+        std::fs::create_dir_all(&work).unwrap();
+        let config = work.join("doze.hcl");
+        std::fs::write(&config, "").unwrap();
+        let key = StackKey::for_config(&home, &config);
+        std::fs::create_dir_all(key.run_dir()).unwrap();
+        std::fs::write(key.dir().join("db"), "x").unwrap();
+        let record = serde_json::json!({"schema": 1, "config": config});
+        std::fs::write(key.record(), record.to_string()).unwrap();
+        remove(&key, "shop").unwrap();
+        let routes = doze_names::routes::Routes::with_resolver_dir(&home, &tmp.path().join("r"));
+        let m = crate::settings::leftovers::gather_with(&routes);
+        assert_eq!(m.dirs.len(), 1);
+        assert_eq!(crate::settings::leftovers::find(&m), []);
+    }
+
+    #[test]
+    fn the_containers_that_projects_share_are_no_stack_to_remove() {
+        let home = tempfile::tempdir().unwrap();
+        let key = doze_projects::shared::key(home.path());
+        std::fs::create_dir_all(key.run_dir()).unwrap();
+        std::fs::write(key.pid_file(), "999999999\n").unwrap();
+        assert!(remove(&key, "shared").is_err());
+        assert!(key.pid_file().exists());
+    }
 
     #[test]
     fn a_stopped_stack_loses_its_record_and_keeps_its_folder() {
