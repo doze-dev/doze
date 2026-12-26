@@ -13,8 +13,10 @@ use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use crate::project::Project;
 use doze_control::{Client, Connection, Error, InstanceView, Snapshot, fault};
+use doze_daemon::ctl::{RunDir, StackLock};
 use doze_projects::StackKey;
-use std::time::Duration;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 /// How long a read (status, logs) waits for the daemon's answer.
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -156,11 +158,7 @@ fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bool {
 /// The stack lock (D1's `run/doze.ctl.lock`), held while `up` starts or boots the stack, `run` starts it and `down`
 /// stops it, so none of them races another. Its folder is made when it is missing. Waiting for another holder is said
 /// on stderr.
-pub(crate) fn lock(
-    ctx: &mut Ctx<'_>,
-    stack: &Stack,
-) -> Result<doze_daemon::ctl::StackLock, Diagnostic> {
-    use doze_daemon::ctl::StackLock;
+pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagnostic> {
     let run = stack.run_dir();
     let failed = |e: std::io::Error| {
         Diagnostic::new(
@@ -180,6 +178,56 @@ pub(crate) fn lock(
         "waiting for another doze up, run or down on this stack…"
     );
     StackLock::take(&run).map_err(failed)
+}
+
+/// How long a daemon that hangs up is given to be gone.
+const ENDS_WITHIN: Duration = Duration::from_secs(5);
+
+/// The stack lock as `doze up` has it while the stack boots. An image can take half an hour to come, and nothing of the
+/// stack is half done meanwhile, so the lock is let go of for that long: a `doze down` elsewhere stops the stack at once.
+#[derive(Debug)]
+pub(crate) struct BootLock {
+    data: PathBuf,
+    run: RunDir,
+    held: Option<StackLock>,
+}
+
+impl BootLock {
+    pub(crate) fn of(stack: &Stack, held: StackLock) -> BootLock {
+        BootLock {
+            data: stack.key.dir().to_path_buf(),
+            run: stack.run_dir(),
+            held: Some(held),
+        }
+    }
+
+    /// Whether the boot only waits for an image. When that is over the lock is taken again, unless somebody has it: they
+    /// stop the stack, or start it as this does.
+    pub(crate) fn is_waiting(&mut self, for_an_image: bool) {
+        if for_an_image {
+            self.held = None;
+        } else if self.held.is_none() {
+            self.held = StackLock::try_take(&self.run).ok().flatten();
+        }
+    }
+
+    /// Whether the daemon, whose connection was cut, was told to stop: somebody has the lock for it, or it took its pid file
+    /// with it as it ended. One that crashed did neither.
+    pub(crate) fn was_stopped(&self) -> bool {
+        let from = Instant::now();
+        while from.elapsed() < ENDS_WITHIN {
+            let theirs = self.held.is_none() && matches!(StackLock::try_take(&self.run), Ok(None));
+            if theirs || !self.run.pid_file().exists() {
+                return true;
+            }
+            let gone = doze_daemon::lock_holder(&self.data) == doze_daemon::LockHolder::Nobody;
+            if gone && self.run.pid_file().exists() {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
+    }
 }
 
 /// The names in the order given, each once: a name typed twice is acted on once.
