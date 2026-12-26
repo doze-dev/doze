@@ -4,20 +4,23 @@
 //! Databases and other well-known images are `container` blocks, from doze-detect's table; the modules it can
 //! recognise are the ones that declare how (`detect` in their `meta.yaml`, through doze-fetch).
 //!
-//! Better than Go (proposal F6): it never invents. Finding nothing, it writes a commented starter that says how to add
-//! what is needed, where Go wrote a postgres block; the wizard has no default pick. With no module's declaration to be
-//! had (offline, nothing cached) it says so and exits 11: the file it wrote could not have any module in it.
+//! Better than Go (proposal F6): it never invents. Finding nothing, it writes a commented starter that shows what a
+//! block looks like, where Go wrote a postgres one; the wizard has no default pick. With no module's declaration to be had
+//! (offline, nothing cached) it says so and exits 11: the file it wrote could not have any module in it.
 
-use super::{add, decl};
+use super::decl;
 use crate::cli::setup::Init;
+use crate::config::Loader;
 use crate::ctx::{Ctx, VERSION};
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
 use crate::view::View;
+use doze_config::kinds::RECIPES as PAGES;
 use doze_detect::recipes::{RECIPES, Recipe};
 use doze_detect::{Container, Declared, Found};
 use serde::Serialize;
+use std::path::Path;
 
 /// What `init` wrote, or would write.
 #[derive(Debug, Default, Serialize)]
@@ -61,7 +64,7 @@ fn target(
     let path = ctx.cwd.join(
         mode.config
             .as_deref()
-            .unwrap_or(std::path::Path::new(crate::project::CONFIG)),
+            .unwrap_or(Path::new(crate::project::CONFIG)),
     );
     let shown = crate::project::shown(&path, &ctx.cwd);
     if path.is_dir() {
@@ -74,7 +77,7 @@ fn target(
     if path.exists() && !force {
         return Err(
             Diagnostic::new(ids::CONFIG_EXISTS, format!("{shown} already exists"))
-                .fix("doze init --force overwrites it · doze add <what> adds to it"),
+                .fix(format!("write in it what is missing ({PAGES} has blocks to copy) · doze init --force overwrites it")),
         );
     }
     Ok((path, shown))
@@ -108,10 +111,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
         done.starter = true;
         starter(&found.left_out)
     };
-    add::must_read(ctx, mode, &path, text.as_bytes(), &shown)?;
+    must_read(ctx, mode, &path, text.as_bytes(), &shown)?;
     if done.checked == LINT_ASKED {
         // What the wizard asked for: the file read as doze reads it, its blocks counted.
-        let n = crate::config::Loader::new(ctx, mode)
+        let n = Loader::new(ctx, mode)
             .parse_shape(&text, &path)
             .map_or(0, |c| c.instances.len());
         done.checked = format!("{shown} reads as a config — {n} service(s)");
@@ -127,14 +130,14 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     if a.dry.dry_run {
         done.text = text;
     } else {
-        add::write(&path, text.as_bytes(), &shown)?;
+        write(&path, text.as_bytes(), &shown)?;
         done.written = true;
     }
     // Rule 3: with no module's declaration to be had, no module could be guessed; the run says so and is partial.
     let problem = known.none.then(|| {
         Diagnostic::new(ids::NOT_ALL_CHECKED, known.missing.clone())
             .note("the file was written from what the project says, without modules")
-            .fix("check the network and run doze init --force again · doze add <what> adds one by hand")
+            .fix("check the network and run doze init --force again · or write its block by hand, such as module kafka \"events\" { … }")
     });
     if !known.none && !known.missing.is_empty() {
         done.notes.push(known.missing);
@@ -142,6 +145,37 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     Ok(Done {
         view: View::Inited(done),
         problem,
+    })
+}
+
+/// What would be written has to be a config doze reads, or nothing is.
+fn must_read(
+    ctx: &Ctx<'_>,
+    mode: &Mode,
+    path: &Path,
+    text: &[u8],
+    shown: &str,
+) -> Result<(), Diagnostic> {
+    Loader::new(ctx, mode)
+        .parse_shape(&String::from_utf8_lossy(text), path)
+        .map(drop)
+        .map_err(|d| {
+            Diagnostic::new(
+                ids::WOULD_NOT_READ,
+                format!("this would leave {shown} unreadable, so nothing was written"),
+            )
+            .note(d.message)
+            .fix("fix what is wrong in the file first: doze lint")
+        })
+}
+
+fn write(path: &Path, bytes: &[u8], shown: &str) -> Result<(), Diagnostic> {
+    std::fs::write(path, bytes).map_err(|e| {
+        Diagnostic::new(
+            ids::CONFIG_UNWRITABLE,
+            format!("{shown} can't be written: {e}"),
+        )
+        .fix("check the folder's permissions and the free space")
     })
 }
 
@@ -357,17 +391,28 @@ fn scaffold(picks: &[Offer<'_>], app: &str) -> String {
     String::from_utf8_lossy(&doze_hcl::fmt::format(b.as_bytes())).into_owned()
 }
 
-/// What `init` writes when it found nothing to run: never an invented block, but the way to add one, and what it read
-/// and could not use.
+/// What `init` writes when it found nothing to run: never an invented block, but a whole one to take the # from, which needs
+/// no network, and what it read and could not use.
 fn starter(left_out: &[String]) -> String {
-    let left_out: String = left_out.iter().map(|l| format!("# {l}\n")).collect();
+    let commented = |text: &str| -> String {
+        let line = |l: &str| format!("# {l}").trim_end().to_owned() + "\n";
+        text.lines().map(line).collect()
+    };
+    let example = doze_detect::recipes::recipe("postgres")
+        .map(|r| Container::fresh(r, r.label, r.image).render(true));
     format!(
         "{HEADER}{}{DEFAULTS}\n\
-         # doze found nothing it runs in this folder. Add what the project needs:\n\
-         #   doze add postgres    a well-known image, set up (valkey, mariadb, mongo, temporal, … too)\n\
-         #   doze add <image> --as container    any other image\n\
-         #   doze add <module>    a module (doze modules docs <module> describes one)\n{left_out}",
-        marker()
+         # doze found nothing it runs in this folder. Write a block for each thing the project needs. This one is a\n\
+         # PostgreSQL, when the # before each line is gone:\n#\n{}#\n\
+         # Blocks to copy for other tools: {PAGES}\n\
+         # Any image is a container, your own programs are app blocks: app \"api\" {{ run = \"...\" }}, and doze's own\n\
+         # programs are modules: module kafka \"events\" {{ ... }}, which `doze modules docs kafka` shows whole.\n{}",
+        marker(),
+        commented(&example.unwrap_or_default()),
+        left_out
+            .iter()
+            .map(|l| format!("# {l}\n"))
+            .collect::<String>()
     )
 }
 
@@ -418,7 +463,7 @@ impl Inited {
         }
         if self.starter {
             out.push_str(&format!(
-                "{} wrote {} · found nothing doze runs here, so it is a commented starter\n{} doze add <what> fills it\n",
+                "{} wrote {} · found nothing doze runs here, so it is a commented starter\n{} write in it what the project needs · blocks to copy: {PAGES}\n",
                 p.ok("✓"),
                 self.file,
                 p.dim("  next:")
@@ -428,7 +473,7 @@ impl Inited {
             }
         } else {
             out.push_str(&format!(
-                "{} wrote {}\n{} read it   ·   doze lint   ·   doze up   ·   doze add <what> for more\n",
+                "{} wrote {}\n{} read it   ·   doze lint   ·   doze up   ·   more blocks to copy: {PAGES}\n",
                 p.ok("✓"),
                 self.file,
                 p.dim("  next:")

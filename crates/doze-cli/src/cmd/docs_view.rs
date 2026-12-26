@@ -57,8 +57,7 @@ impl Page {
             out.push_str(&arguments(&b.arguments, "    ", p));
         }
         out.push_str(&format!(
-            "\n  next: {} · the whole page: {}\n",
-            p.cmd(&format!("doze add {name}")),
+            "\n  next: copy the block into doze.hcl · the whole page: {}\n",
             p.cmd(&format!("doze modules docs {name} --web"))
         ));
         out

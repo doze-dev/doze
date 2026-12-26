@@ -1,7 +1,6 @@
-//! `doze add` and `doze init` with a whole registry: its modules declare what doze-detect's
-//! `tests/fixtures/oracle/kinds.json` says, the database engines among them, plus kvrocks. `init` writes for each of
-//! doze-detect's projects what its `expected.json` holds; `add` writes every well-known image as a container, though a
-//! module of the same name is there, and what each writes is a file doze reads.
+//! `doze init` with a whole registry: its modules declare what doze-detect's `tests/fixtures/oracle/kinds.json` says, the
+//! database engines among them, plus kvrocks. It writes for each of doze-detect's projects what its `expected.json`
+//! holds, and its wizard writes every well-known image as a container, though a module of the same name is there.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -95,112 +94,54 @@ fn registry(sb: &fixture::Sandbox) {
     .unwrap();
 }
 
-/// Runs `doze add` with `args` over `initial` and gives the file.
-fn add(name: &str, initial: &str, online: bool, args: &[&str]) -> (fixture::Ran, String) {
-    let sb = fixture::Sandbox::new(&format!("add-{name}"));
-    registry(&sb);
-    let file = sb.project().join("doze.hcl");
-    if !initial.is_empty() {
-        std::fs::write(&file, initial).unwrap();
-    }
-    let host = fixture::FakeHost::default();
-    let words: Vec<&str> = std::iter::once("add").chain(args.iter().copied()).collect();
-    let ran = fixture::run(&sb, &host, Terminals::default(), online, &words);
-    if file.exists() {
-        let lint = fixture::run(&sb, &host, Terminals::default(), online, &["lint"]);
-        assert_eq!(lint.code, 0, "{args:?}: {}{}", lint.stdout, lint.stderr);
-    }
-    (ran, std::fs::read_to_string(&file).unwrap_or_default())
-}
-
 #[test]
-fn every_known_image_is_added_as_a_container_without_the_registry() {
-    for r in doze_detect::recipes::RECIPES {
-        let (ran, text) = add(r.name, "", false, &[r.name]);
-        if r.image.is_empty() {
-            assert_eq!((ran.code, text.as_str()), (1, ""), "{}", r.name);
-            continue;
-        }
-        assert_eq!(ran.code, 0, "{}: {}", r.name, ran.stderr);
+fn the_wizard_writes_every_known_image_as_a_container_that_doze_reads() {
+    let known = doze_detect::recipes::RECIPES.iter();
+    for r in known.filter(|r| !r.image.is_empty()) {
+        let sb = fixture::Sandbox::new(&format!("wizard-{}", r.name));
+        registry(&sb);
+        let host = fixture::FakeHost::default();
+        host.answers
+            .borrow_mut()
+            .extend([r.name, "", ""].map(String::from));
+        let tty = Terminals {
+            stdin: true,
+            stdout: true,
+            stderr: true,
+        };
+        let ran = fixture::run(&sb, &host, tty, false, &["init", "--wizard"]);
+        // 11: with no registry the modules are not known, and it says so.
+        assert_eq!(ran.code, 11, "{}: {}", r.name, ran.stderr);
+        let text = std::fs::read_to_string(sb.project().join("doze.hcl")).unwrap();
         let block = format!("container \"{}\" {{\n", r.label);
         assert!(text.contains(&block), "{}: {text}", r.name);
         assert!(!text.contains("module "), "{}: {text}", r.name);
+        let lint = fixture::run(&sb, &host, Terminals::default(), false, &["lint"]);
+        assert_eq!(lint.code, 0, "{}: {}{}", r.name, lint.stdout, lint.stderr);
     }
 }
 
+/// The block in the starter file is the whole of one: with the # before its lines gone, doze reads it.
 #[test]
-fn a_new_block_keeps_what_is_there() {
-    let mine = "# mine\nstack = \"shop\"\n\ndefaults {\n  names = false\n}\n\ncontainer \"db\" {\n  image = \"postgres:16\" # pinned\n  port  = 5432\n}\n\n# the api\napp \"api\" {\n  run  = \"go run .\"\n  port = 8080\n}\n";
-    let (ran, text) = add("keeps", mine, true, &["postgres", "--version", "17"]);
-    assert_eq!(ran.code, 0, "{}", ran.stderr);
-    let added = text
-        .strip_prefix(mine)
-        .expect("what was there is as it was");
-    assert_eq!(
-        added,
-        "\ncontainer \"db2\" {\n  image     = \"postgres:17\"\n  port      = 5432\n  host_port = 5433\n  \
-         ready     = exec(\"pg_isready -h 127.0.0.1 -U app\")\n  \
-         url       = \"postgres://app:app@$HOST:$PORT/app?sslmode=disable\"\n\n  env = {\n    \
-         POSTGRES_USER     = \"app\"\n    POSTGRES_PASSWORD = \"app\"\n    POSTGRES_DB       = \"app\"\n  }\n\n  \
-         volume \"data\" {\n    path = \"/var/lib/postgresql/data\"\n  }\n}\n"
-    );
-    // A file whose last line has no end, and a block on one line.
-    let open = "defaults { names = false }\nmodule kafka \"events\" { version = 4 }";
-    let (ran, text) = add("no-newline", open, true, &["kafka"]);
-    assert_eq!(ran.code, 0, "{}", ran.stderr);
-    assert!(text.starts_with(open), "{text}");
+fn the_block_in_the_starter_file_is_one_that_doze_reads() {
+    let sb = fixture::Sandbox::new("starter");
+    registry(&sb);
+    let host = fixture::FakeHost::default();
+    let run = |args: &[&str]| fixture::run(&sb, &host, Terminals::default(), true, args);
+    assert_eq!(run(&["init"]).code, 0);
+    let file = sb.project().join("doze.hcl");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let (before, rest) = text.split_once("# container \"db\" {").unwrap();
+    let (block, _) = rest.split_once("\n# }\n").unwrap();
+    let block = block.replace("\n# ", "\n").replace("\n#\n", "\n\n");
+    let taken = format!("{before}container \"db\" {{{block}\n}}\n");
+    std::fs::write(&file, &taken).unwrap();
+    let lint = run(&["--json", "lint"]);
+    assert_eq!(lint.code, 0, "{taken}{}{}", lint.stdout, lint.stderr);
     assert!(
-        text.contains("module kafka \"events2\"") && text.contains("port    = 9093"),
-        "the first has the module's usual 9092: {text}"
+        doze_hcl::fmt::format(taken.as_bytes()) == taken.as_bytes(),
+        "{taken}"
     );
-}
-
-#[test]
-fn what_is_not_a_known_image_is_a_module_or_what_as_says() {
-    for (args, want) in [
-        (
-            &["kafka", "bus", "--port", "9093", "--version", "4"][..],
-            "module kafka \"bus\" {\n  version = 4\n  port    = 9093\n}",
-        ),
-        (
-            &["localhost:5000/Shop:RC1", "--version", "RC2"],
-            "container \"shop\" {\n  image = \"localhost:5000/Shop:RC2\"\n}",
-        ),
-        (&["postgres:17"], "path = \"/var/lib/postgresql/data\""),
-        (&["aws"], "module aws \"cloud\" {\n  port = 4566\n}"),
-        (
-            &["pgvector/pgvector:pg17", "--as", "container"],
-            "image = \"pgvector/pgvector:pg17\"",
-        ),
-        (
-            &["ghcr.io/me/my_app:3", "--as", "container", "--port", "80"],
-            "container \"my-app\" {\n  image = \"ghcr.io/me/my_app:3\"\n  port  = 80\n}",
-        ),
-        (
-            &["nginx", "--as", "container"],
-            "container \"nginx\" {\n  image = \"nginx\"\n}",
-        ),
-        (&["nats", "--as", "download"], "service \"nats\" {"),
-        (&["my_thing"], "service \"my-thing\" {"),
-    ] {
-        let (ran, text) = add("other", "", true, args);
-        assert_eq!(ran.code, 0, "{args:?}: {}", ran.stderr);
-        assert!(text.contains(want), "{args:?}: {text}");
-        assert!(!text.contains("docker run"), "{text}");
-    }
-    for args in [
-        &["postgres", "--as", "installed"][..],
-        &["kafka", "--as", "container"],
-        &["minio", "--as", "container"],
-    ] {
-        let (ran, text) = add("no-way", "", true, args);
-        assert_eq!(
-            (ran.code, text.as_str()),
-            (1, ""),
-            "{args:?}: {}",
-            ran.stdout
-        );
-    }
 }
 
 /// A file as its blocks (split at blank lines at the top level), the module blocks sorted: `init` has them in the

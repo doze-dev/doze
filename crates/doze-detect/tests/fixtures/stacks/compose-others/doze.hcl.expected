@@ -65,12 +65,13 @@ container "search" {
 }
 
 # compose.yaml has a memcached service
-# it keeps everything in memory, so each sleep empties it: write sleep = "never" to keep it while the stack is up
+# it keeps everything in memory, so a sleep would empty it; without sleep = "never" it sleeps like the rest
 container "mem" {
   image = "memcached"
   port  = 11211
   ready = tcp()
   url   = "memcached://$HOST:$PORT"
+  sleep = "never"
 }
 
 # compose.yaml has a minio/minio service

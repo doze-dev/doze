@@ -13,7 +13,8 @@ fn none(what: &str) -> Error {
     Error::new(
         ErrorKind::Unsupported,
         format!(
-            "doze downloads no engines, so there is no {what}: databases run as containers now (`doze add`)"
+            "doze downloads no engines, so there is no {what}: databases run as containers now ({})",
+            doze_config::kinds::RECIPES
         ),
     )
 }

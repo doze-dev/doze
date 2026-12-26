@@ -78,7 +78,7 @@ pub(crate) struct Acts {
     pub(crate) doing: HashMap<(StackKey, String), doze_control::Verb>,
     /// The Recent popover is open.
     pub(crate) recent: bool,
-    /// A folder being set up, and the way (`init`, `add`, `empty`).
+    /// A folder being set up, and the way (`init`, `empty`).
     pub(crate) writing: Option<(PathBuf, String)>,
     expiry: Option<Task<()>>,
 }

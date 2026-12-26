@@ -1,5 +1,5 @@
-//! The menu-bar item, through `doze_os::ui`: the menu `doze_desk::tray` describes (Needs you, a line per stack with its
-//! submenu, the app's own lines), the bat with its alert mark while anything is red, the hover line. The menu is
+//! The menu-bar item, through `doze_os::ui`: the menu `doze_desk::tray` describes (Needs you, the favourites, what is
+//! running, the app's own lines), the bat with its alert mark while anything is red, the hover line. The menu is
 //! rebuilt only when its signature changes (a countdown in a detail does not count); the item follows the hub while
 //! the window is closed too (once a second, `source::HIDDEN`).
 //!
@@ -9,9 +9,7 @@
 use std::time::SystemTime;
 
 use async_channel::Receiver;
-use doze_desk::StackView;
-use doze_desk::attention::Attention;
-use doze_desk::tray::{self, Cmd, Entry};
+use doze_desk::tray::{self, Bar, Cmd, Entry};
 use doze_os::ui::{MenuEntry, Tray, TrayIcon};
 
 /// The item, what it shows, and what its lines ask for.
@@ -86,31 +84,24 @@ fn native(entries: &[Entry], generation: u16, cmds: &mut Vec<Cmd>) -> Vec<MenuEn
         .collect()
 }
 
-/// The menu as data, for the stacks and the list at `now`; with the alert mark and the hover line.
-/// `containers` is the Containers section (`doze_desk::containers::tray::entries`), spliced in after the stacks.
-pub(crate) fn model(
-    stacks: &[StackView],
-    list: &Attention,
-    now: SystemTime,
-    containers: Vec<Entry>,
-) -> (Vec<Entry>, TrayIcon, String) {
-    let mut m = tray::build(stacks, now);
+/// The menu as data, for what `bar` holds at `now`; with the alert mark and the hover line.
+pub(crate) fn model(bar: &Bar<'_>, now: SystemTime) -> (Vec<Entry>, TrayIcon, String) {
+    let mut m = tray::build(bar.stacks, now);
     // The mark is what is red and not put aside, as the bell counts it.
-    m.needs_you = list.red > 0;
+    m.needs_you = bar.needs.is_some_and(|a| a.red > 0);
     let icon = if m.needs_you {
         TrayIcon::Alert
     } else {
         TrayIcon::Calm
     };
-    let menu = doze_desk::containers::tray::splice(tray::menu(&m, list, stacks), containers);
-    (menu, icon, m.tooltip)
+    (tray::menu(&m, bar), icon, m.tooltip)
 }
 
 impl Menu {
     /// Puts the item in the menu bar. `None` where there is no menu-bar item (Linux, until its milestone).
-    pub(crate) fn install(stacks: &[StackView], now: SystemTime) -> Option<(Menu, Receiver<u32>)> {
+    pub(crate) fn install(bar: &Bar<'_>, now: SystemTime) -> Option<(Menu, Receiver<u32>)> {
         let (tx, rx) = async_channel::unbounded();
-        let (entries, icon, tooltip) = model(stacks, &Attention::default(), now, Vec::new());
+        let (entries, icon, tooltip) = model(bar, now);
         let mut picks = Picks::default();
         let mut cmds = Vec::new();
         let shown = native(&entries, picks.next(), &mut cmds);
@@ -138,14 +129,8 @@ impl Menu {
     }
 
     /// Follows the hub and Needs you: rebuilds the menu only if it would say something else.
-    pub(crate) fn follow(
-        &mut self,
-        stacks: &[StackView],
-        list: &Attention,
-        now: SystemTime,
-        containers: Vec<Entry>,
-    ) {
-        let (entries, icon, tooltip) = model(stacks, list, now, containers);
+    pub(crate) fn follow(&mut self, bar: &Bar<'_>, now: SystemTime) {
+        let (entries, icon, tooltip) = model(bar, now);
         let sig = tray::signature(&entries);
         if sig != self.signature {
             let mut cmds = Vec::new();
@@ -262,9 +247,9 @@ mod tests {
     fn ids_carry_the_generation_and_submenus_number_on() {
         let entries = vec![
             Entry::Item {
-                cmd: Cmd::OpenDoze,
-                title: "Open doze".into(),
-                key: "D".into(),
+                cmd: Cmd::Settings,
+                title: "Settings…".into(),
+                key: ",".into(),
             },
             Entry::Submenu {
                 title: "shop".into(),
@@ -277,10 +262,10 @@ mod tests {
         ];
         let mut cmds = Vec::new();
         let out = native(&entries, 3, &mut cmds);
-        assert_eq!(cmds, vec![Cmd::OpenDoze, Cmd::Quit]);
+        assert_eq!(cmds, vec![Cmd::Settings, Cmd::Quit]);
         assert_eq!(
             out.first(),
-            Some(&MenuEntry::item(id_of(3, 0), "Open doze", "D"))
+            Some(&MenuEntry::item(id_of(3, 0), "Settings…", ","))
         );
         let inner = match out.get(1) {
             Some(MenuEntry::Submenu { entries, .. }) => entries.first().cloned(),
@@ -289,28 +274,28 @@ mod tests {
         assert_eq!(inner, Some(MenuEntry::item(id_of(3, 1), "Quit", "")));
     }
 
-    /// Storyboard app-14 (left): the menu gains a Containers section in the stacks' shape, then the engine's line.
+    /// A key printed beside a line is the one the app binds to the same thing: none is printed that does nothing.
     #[test]
-    fn the_menu_has_a_containers_section_after_the_stacks() {
-        use doze_desk::containers::fixtures::{NOW, day};
-        let section = doze_desk::containers::tray::entries(&day(), NOW);
-        let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(NOW);
-        let (entries, _, _) = super::model(
-            &[],
-            &doze_desk::attention::Attention::default(),
-            at,
-            section,
-        );
-        let text = doze_desk::tray::text(&entries);
-        let (h, blog, engine) = (
-            text.find("Containers").unwrap_or(usize::MAX),
-            text.find("blog").unwrap_or(usize::MAX),
-            text.find("Engine awake").unwrap_or(usize::MAX),
-        );
-        assert!(h < blog && blog < engine && engine < usize::MAX, "{text}");
-        assert!(
-            text.find("Quit").unwrap_or(0) > engine,
-            "the menu's own commands stay last: {text}"
-        );
+    fn every_key_the_menu_prints_is_the_apps_own() {
+        let (entries, _, _) = super::model(&super::Bar::default(), std::time::UNIX_EPOCH);
+        let mut printed = 0;
+        for e in &entries {
+            let Entry::Item { title, key, .. } = e else {
+                continue;
+            };
+            if key.is_empty() {
+                continue;
+            }
+            printed += 1;
+            let bound = format!("cmd-{key}");
+            let row = crate::actions::all()
+                .find(|s| s.keys.contains(&bound.as_str()))
+                .map(|s| s.label);
+            assert!(
+                row.is_some_and(|label| title.starts_with(label)),
+                "{title}: the app binds {bound} to {row:?}"
+            );
+        }
+        assert_eq!(printed, 3);
     }
 }

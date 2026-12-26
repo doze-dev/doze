@@ -80,13 +80,13 @@ stdout:
 |   task      migrate        Makefile has a migrate target
 | 
 | ✓ wrote doze.hcl
-|   next: read it   ·   doze lint   ·   doze up   ·   doze add <what> for more
+|   next: read it   ·   doze lint   ·   doze up   ·   more blocks to copy: https://doze-dev.com/recipes/
 
 $ doze init
 exit 1
 stderr:
 | error[DZ0309]: doze.hcl already exists
-|   fix: doze init --force overwrites it · doze add <what> adds to it
+|   fix: write in it what is missing (https://doze-dev.com/recipes/ has blocks to copy) · doze init --force overwrites it
 
 $ doze lint
 exit 0
