@@ -2,19 +2,46 @@
 //! is about to replace.
 
 use super::blocks::{Block, Blocks, interrupted};
-use super::{Copied, Held, Line, hold, say, size};
+use super::{Copied, Held, Line, hold, is_there, say, size, stamp};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
 use doze_backup::manifest::{self, FORMAT, Manifest, Part};
 use doze_backup::written::Written;
-use doze_backup::{Engine, STOPPED, Spot};
+use doze_backup::{Engine, STOPPED, Spot, shelf};
 use doze_daemon::container::FirstStart;
 use std::path::{Path, PathBuf};
 
+/// Where it goes. The name in a folder is made once the blocks are held, from the time then.
+pub(crate) enum To {
+    File(PathBuf),
+    /// The project's shelf.
+    Shelf(PathBuf),
+    /// Another folder, and what the name begins with.
+    Folder(PathBuf, String),
+}
+
+impl To {
+    pub(crate) fn folder(&self) -> &Path {
+        match self {
+            To::File(at) => at.parent().unwrap_or(at),
+            To::Shelf(dir) | To::Folder(dir, _) => dir,
+        }
+    }
+
+    fn begin(&self, stamp: &str, before: bool) -> std::io::Result<Written> {
+        match self {
+            To::File(at) => Written::begin(at),
+            To::Shelf(dir) if before => shelf::begin_before(dir, stamp),
+            To::Shelf(dir) => shelf::begin(dir, "", stamp),
+            To::Folder(dir, first) => shelf::begin(dir, first, stamp),
+        }
+    }
+}
+
 /// Which file it goes into.
 pub(crate) struct Copy {
-    pub(crate) to: PathBuf,
+    pub(crate) to: To,
     /// It is what a restore replaces: a part that is not there is written down too, as nothing.
     pub(crate) before: bool,
 }
@@ -27,14 +54,15 @@ pub(crate) fn copy(
     copy: Copy,
 ) -> Result<Copied, Diagnostic> {
     let held = hold(&blocks, false)?;
-    let written = same(&mut blocks, mode).and_then(|()| into(ctx, mode, &blocks, &held, &copy));
+    let written = same(&mut blocks, mode, false);
+    let written = written.and_then(|()| into(ctx, mode, &blocks, &held, &copy));
     let back = held.release();
-    let manifest = written.map_err(|d| match back.trouble.is_empty() {
+    let (manifest, file) = written.map_err(|d| match back.trouble.is_empty() {
         true => d,
         false => d.note(back.trouble.clone()),
     })?;
     Ok(Copied {
-        stored: std::fs::metadata(&copy.to).map_or(0, |m| m.len()),
+        stored: std::fs::metadata(&file).map_or(0, |m| m.len()),
         bytes: manifest.bytes(),
         blocks: manifest
             .blocks
@@ -46,7 +74,7 @@ pub(crate) fn copy(
             })
             .collect(),
         left_out: manifest.left_out,
-        file: copy.to,
+        file,
         elsewhere: false,
         awake_again: back.awake,
         away_ms: u64::try_from(back.away.as_millis()).unwrap_or(u64::MAX),
@@ -54,22 +82,46 @@ pub(crate) fn copy(
     })
 }
 
-/// What is held is what was looked at before anybody was asked, with the tasks as they are now.
-pub(crate) fn same(blocks: &mut Blocks, mode: &Mode) -> Result<(), Diagnostic> {
+/// The blocks as they are now that they are held: nobody writes to them any more, and what was looked at before anybody was
+/// asked may have changed since. What is there now is refused when it is not what the person agreed to.
+pub(crate) fn same(blocks: &mut Blocks, mode: &Mode, replaces: bool) -> Result<(), Diagnostic> {
     let now = blocks.again(mode)?;
-    for (was, is) in blocks.all.iter_mut().zip(now) {
-        if was.which() != is.which() || !is.data.refused.is_empty() {
+    let project = &blocks.project;
+    for (was, mut is) in blocks.all.iter_mut().zip(now) {
+        let why = [&is.data.refused, &is.data.half_restored]
+            .into_iter()
+            .find(|why| !why.is_empty())
+            .cloned()
+            .or_else(|| changed(was, &is, project, replaces));
+        if let Some(why) = why {
             let what = format!("the data of {} changed hands a moment ago", was.name);
-            let d = Diagnostic::new(ids::DAEMON_REFUSED, what).note(is.data.refused);
+            let d = Diagnostic::new(ids::DAEMON_REFUSED, what).note(why);
             return Err(d.fix("run it again"));
         }
-        if was.is_folder() {
-            *was = is;
-        } else {
-            was.data.tasks = is.data.tasks;
+        // What only its container said, or only while it was awake.
+        if is.data.digest.is_empty() {
+            is.data.digest = std::mem::take(&mut was.data.digest);
         }
+        is.data.sleeps = std::mem::take(&mut was.data.sleeps);
+        *was = is;
     }
     Ok(())
+}
+
+/// What is not as the person was told.
+fn changed(was: &Block, is: &Block, project: &Path, replaces: bool) -> Option<String> {
+    if !is.is_still(was) {
+        return Some("it is another one, or something else runs on it".into());
+    }
+    let knows =
+        |dir: &str| Path::new(dir) == project || was.data.used_by.iter().any(|p| p.dir == dir);
+    if let Some(p) = is.data.used_by.iter().find(|p| !knows(&p.dir)) {
+        return Some(format!("the project {} uses it now too", p.name));
+    }
+    let was_there = |name: &str| was.parts().any(|(p, _)| p.name == name);
+    let mut there = is.parts().map(|(p, _)| p.name);
+    let new = there.find(|name| replaces && !was_there(name))?;
+    Some(format!("there is data in {new} now, and there was none"))
 }
 
 /// Writes the file.
@@ -79,7 +131,7 @@ pub(crate) fn into(
     blocks: &Blocks,
     held: &Held,
     copy: &Copy,
-) -> Result<Manifest, Diagnostic> {
+) -> Result<(Manifest, PathBuf), Diagnostic> {
     let engine = Engine::of(&ctx.home);
     let failed = |what: &str, e: &std::io::Error| match e.to_string() {
         why if why != STOPPED => {
@@ -94,7 +146,14 @@ pub(crate) fn into(
         _ => interrupted().note("no file was kept"),
     };
     let stop = || blocks.ask.raised() || held.lost();
-    let mut to = Written::begin(&copy.to).map_err(|e| failed("the data", &e))?;
+    let mut to =
+        copy.to
+            .begin(&stamp(ctx), copy.before)
+            .map_err(|e| match (&copy.to, e.kind()) {
+                (To::File(at), std::io::ErrorKind::AlreadyExists) => is_there(at),
+                _ => failed("the data", &e),
+            })?;
+    let file = to.path().to_owned();
     let mut done = Vec::new();
     for b in &blocks.all {
         let mut entry = entry(b, copy.before);
@@ -136,7 +195,7 @@ pub(crate) fn into(
         return Err(failed("the data", &std::io::Error::other(STOPPED)));
     }
     to.finish(&manifest).map_err(|e| failed("the data", &e))?;
-    Ok(manifest)
+    Ok((manifest, file))
 }
 
 /// What the manifest says of `b`; `before`: of what is not there too.

@@ -87,6 +87,8 @@ pub(crate) fn took(t: &TaskRecord, to: i64) -> String {
 pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     if v.paused {
         "enabled = false in doze.hcl".to_owned()
+    } else if !v.kept_asleep_by.is_empty() {
+        format!("kept asleep by {} until it is done", v.kept_asleep_by)
     } else if v.shared.is_some() {
         crate::shared::because(v, snap, now)
     } else if v.disabled {

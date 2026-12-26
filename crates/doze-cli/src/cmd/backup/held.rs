@@ -1,20 +1,33 @@
 //! Blocks kept still by the daemons that run them, for as long as this is there (the `hold` op): the project's first,
-//! whose apps use the shared containers.
+//! whose apps use the shared containers. A daemon hears now and then that this is still at it: it can see a program that has
+//! ended, and not one that is stopped where it stands (Ctrl-Z).
 
 use super::Blocks;
 use super::blocks::{interrupted, refused};
 use crate::diag::{Diagnostic, ids};
 use doze_control::{Connection, Request, Response, Stream, StreamEvent};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// Far more often than a daemon needs it (`hold.rs` there).
+const SAYS_EVERY: Duration = Duration::from_secs(10);
 const STEP: Duration = Duration::from_millis(100);
 /// What was stopped may take long to be ready again: a daemon gives each its own time, and this only ends a wait for a
 /// daemon that says nothing at all.
 const BACK_WITHIN: Duration = Duration::from_secs(900);
 
 pub(crate) struct Held {
-    all: Vec<(Connection, Stream, String)>,
+    all: Vec<One>,
     since: Instant,
+}
+
+/// What one daemon holds.
+struct One {
+    conn: Connection,
+    stream: Stream,
+    word: String,
+    /// Ends the thread that says that this is there.
+    _says: mpsc::Sender<()>,
 }
 
 /// How it is again after.
@@ -61,7 +74,9 @@ impl Held {
         names: &[String],
         replaces: bool,
     ) -> Result<(), Diagnostic> {
-        let stream = conn.stream(Request::hold(names, replaces));
+        let doing = if replaces { "restore" } else { "backup" };
+        let who = format!("doze {doing}, pid {}", std::process::id());
+        let stream = conn.stream(Request::hold(names, replaces, &who));
         let stream = stream.map_err(|e| refused(&e))?;
         loop {
             if blocks.ask.raised() {
@@ -71,7 +86,15 @@ impl Held {
                 None => {}
                 Some(StreamEvent::Frame(f)) => {
                     if let Some(r) = f.response {
-                        self.all.push((conn.clone(), stream, r.result));
+                        let says = says(conn.clone(), r.result.clone()).map_err(|e| {
+                            Diagnostic::new(ids::HOME_UNUSABLE, format!("no thread: {e}"))
+                        })?;
+                        self.all.push(One {
+                            conn: conn.clone(),
+                            stream,
+                            word: r.result,
+                            _says: says,
+                        });
                         return Ok(());
                     }
                 }
@@ -91,25 +114,41 @@ impl Held {
     pub(crate) fn lost(&self) -> bool {
         self.all
             .iter()
-            .any(|(_, s, _)| s.frames().is_closed() || !s.frames().is_empty())
+            .any(|o| o.stream.frames().is_closed() || !o.stream.frames().is_empty())
     }
 
     /// Ends it, the shared containers first, and waits until what was awake is again.
     pub(crate) fn release(self) -> Back {
         let mut back = Back::default();
         let mut trouble = Vec::new();
-        for (conn, stream, word) in self.all.into_iter().rev() {
-            match conn.call_with(Request::release(&word), Some(BACK_WITHIN)) {
+        for one in self.all.into_iter().rev() {
+            let end = Request::release(&one.word);
+            match one.conn.call_with(end, Some(BACK_WITHIN)) {
                 Ok(Response { lines, result, .. }) => {
                     back.awake.extend(lines);
                     trouble.extend(Some(result).filter(|r| !r.is_empty()));
                 }
                 Err(e) => trouble.push(e.to_string()),
             }
-            drop(stream);
+            drop(one);
         }
         back.trouble = trouble.join(". ");
         back.away = self.since.elapsed();
         back
     }
+}
+
+/// Says to the daemon of `conn` that who holds by `word` is there, until what this answers is dropped.
+fn says(conn: Connection, word: String) -> std::io::Result<mpsc::Sender<()>> {
+    let (ends, ended) = mpsc::channel::<()>();
+    let say = move || {
+        while ended.recv_timeout(SAYS_EVERY) == Err(mpsc::RecvTimeoutError::Timeout) {
+            // One that is not heard shows in the stream.
+            let _ = conn.call(Request::holding(&word));
+        }
+    };
+    std::thread::Builder::new()
+        .name("holding".into())
+        .spawn(say)?;
+    Ok(ends)
 }

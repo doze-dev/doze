@@ -2,6 +2,7 @@
 //! truth, and every way out before it puts all of it back.
 
 use super::{Restored, Wanted};
+use crate::cmd::ask::Stop;
 use crate::cmd::backup::{Copy, Held, copied, hold, interrupted, say, stamp};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -22,25 +23,33 @@ pub(super) fn place(
     kept: Copy,
 ) -> Result<Restored, Diagnostic> {
     let held = hold(&w.blocks, true)?;
-    let done = copied::same(&mut w.blocks, mode).and_then(|()| {
-        if w.blocks.bytes() > 0 {
-            say(ctx, mode, "what is there now is kept first:");
-        }
-        copied::into(ctx, mode, &w.blocks, &held, &kept)?;
+    let done = fresh(&mut w, mode).and_then(|()| {
+        let old = if w.lost {
+            None
+        } else {
+            if w.blocks.bytes() > 0 {
+                say(ctx, mode, "what is there now is kept first:");
+            }
+            Some(copied::into(ctx, mode, &w.blocks, &held, &kept)?.1)
+        };
         // When this fails, the old data is back, and the file it was in is gone; or the note says that it is needed.
-        replaced(ctx, mode, &mut w, &held, &kept)?;
-        shelf::drop_older(&ctx.home, &w.blocks.stack, &kept.to);
-        Ok(())
+        replaced(ctx, mode, &mut w, &held, old.as_deref())?;
+        if let Some(old) = &old {
+            shelf::drop_older(&ctx.home, &w.blocks.stack, &w.blocks.project, old);
+        }
+        Ok(old)
     });
     let back = held.release();
-    done.map_err(|d| match back.trouble.is_empty() {
+    let old = done.map_err(|d| match back.trouble.is_empty() {
         true => d,
         false => d.note(back.trouble.clone()),
     })?;
+    let of = w.elses().map(|of| format!("the backup is {of}"));
+    w.notes.extend(of);
     Ok(Restored {
         blocks: w.names(),
         from: w.from.path().to_owned(),
-        kept: kept.to,
+        kept: old.unwrap_or_default(),
         notes: w.notes,
         awake_again: back.awake,
         away_ms: u64::try_from(back.away.as_millis()).unwrap_or(u64::MAX),
@@ -49,12 +58,31 @@ pub(super) fn place(
     })
 }
 
+/// The blocks as they are now that they are held (`copied::same`). What is half replaced is that still, or a daemon has put
+/// the old data back meanwhile, and then it is not given up unasked.
+fn fresh(w: &mut Wanted, mode: &Mode) -> Result<(), Diagnostic> {
+    if !w.lost {
+        return copied::same(&mut w.blocks, mode, true);
+    }
+    let now = w.blocks.again(mode)?;
+    for (was, is) in w.blocks.all.iter_mut().zip(now) {
+        if is.data.half_restored.is_empty() || !is.is_still(was) {
+            let what = format!("the data of {} changed hands a moment ago", was.name);
+            return Err(Diagnostic::new(ids::DAEMON_REFUSED, what)
+                .note(is.data.refused)
+                .fix("run it again"));
+        }
+        *was = is;
+    }
+    Ok(())
+}
+
 fn replaced(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     w: &mut Wanted,
     held: &Held,
-    kept: &Copy,
+    kept: Option<&Path>,
 ) -> Result<(), Diagnostic> {
     let engine = Engine::of(&ctx.home);
     let old = spots(w);
@@ -62,7 +90,7 @@ fn replaced(
     let note = Note {
         project: w.blocks.project.clone(),
         stack: w.blocks.stack.clone(),
-        kept: kept.to.clone(),
+        kept: kept.map(Path::to_owned),
         spots: old,
         ..Note::default()
     };
@@ -70,9 +98,15 @@ fn replaced(
     let when = stamp(ctx);
     let mut begun = note::Held::begin(&ctx.home, &when, note).map_err(|why| {
         // Nothing was touched: the copy of what is there is of no use.
-        let _ = std::fs::remove_file(&kept.to);
+        if let Some(kept) = kept {
+            let _ = std::fs::remove_file(kept);
+        }
         refused(why)
     })?;
+    if w.lost {
+        // From here on the older note is not needed to say that this is half replaced.
+        begun.takes_over().map_err(refused)?;
+    }
     say(ctx, mode, "putting the backup's data in place…");
     let stop = || w.blocks.ask.raised() || held.lost();
     let put = replace(&engine, &w.from, &new, &stop).map_err(|e| {
@@ -88,24 +122,26 @@ fn replaced(
     let why = match put {
         Ok(links) => match begun.placed(tasks) {
             Ok(()) => {
-                w.notes.extend(
-                    links
-                        .iter()
-                        .map(|l| format!("a link that leads out of its folder was left out: {l}")),
-                );
-                after(ctx, w, &new);
+                let out = links.iter().map(|l| format!("left out: {l}"));
+                w.notes.extend(out);
+                after(w, &new);
                 return Ok(());
             }
             Err(why) => refused(why),
         },
         Err(why) => why,
     };
+    let Some(kept) = kept else {
+        return Err(why
+            .note("what is there now is half replaced, and there is no older data to go back to")
+            .fix("the same command again, once that is mended"));
+    };
     say(ctx, mode, "putting the old data back…");
     match begun.put_back(&engine) {
         Ok(()) => Err(why.note("the old data is back, and nothing was changed")),
         Err(e) => Err(why
             .note(format!("the old data could not be put back: {e}"))
-            .note(format!("it is whole in {}", doze_os::fs::shown(&kept.to)))
+            .note(format!("it is whole in {}", doze_os::fs::shown(kept)))
             .fix("doze restore --undo, once that is mended")),
     }
 }
@@ -196,7 +232,7 @@ fn on_new(mut rec: Value, b: &crate::cmd::backup::Block, new: &[Spot]) -> Value 
 }
 
 /// Once the new data is in place: what doze notes of it. None of it undoes the restore when it fails.
-fn after(ctx: &Ctx<'_>, w: &mut Wanted, new: &[Spot]) {
+fn after(w: &mut Wanted, new: &[Spot]) {
     for b in w.blocks.all.iter().filter(|b| !b.is_folder()) {
         let its = new.iter().filter(|s| s.block == b.name);
         let volumes: Vec<(&str, &str, &str)> = its
@@ -218,8 +254,9 @@ fn after(ctx: &Ctx<'_>, w: &mut Wanted, new: &[Spot]) {
         std::time::Duration::from_secs(60),
         &mut || {},
     );
-    if heard.is_err() {
-        // The daemon looks again when what is held is let go of, and when it starts.
-        let _ = ctx;
+    // The daemon looks again when what is held is let go of, and when it starts, and until then the tasks may run again.
+    match heard {
+        Err(Stop::Failed(e)) => w.notes.push(e.to_string()),
+        Err(Stop::Interrupted) | Ok(_) => {}
     }
 }

@@ -127,6 +127,9 @@ fn read<R: Read + Seek>(mut from: R) -> Result<(Vec<Entry>, Manifest), String> {
         return Err("was made by a newer doze: `doze update`, then restore it".into());
     }
     let manifest: Manifest = serde_json::from_value(v).map_err(bad)?;
+    if let Some(what) = manifest.twice() {
+        return Err(format!("is damaged: its manifest.json has {what}"));
+    }
     let named = manifest.blocks.iter().flat_map(|b| &b.parts);
     for file in named.filter_map(|p| p.file.as_ref()) {
         if !entries.iter().any(|e| e.name == *file) {

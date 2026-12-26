@@ -159,11 +159,12 @@ impl Request {
         }
     }
 
-    /// The `hold` op on `names`; `replaces`: their data is to be replaced.
-    pub fn hold(names: &[String], replaces: bool) -> Request {
+    /// The `hold` op on `names` for `who`; `replaces`: their data is to be replaced.
+    pub fn hold(names: &[String], replaces: bool, who: &str) -> Request {
         Request {
             names: names.to_vec(),
             wipe: replaces,
+            input: who.to_owned(),
             ..Request::op(Op::Hold)
         }
     }
@@ -173,6 +174,14 @@ impl Request {
         Request {
             input: word.to_owned(),
             ..Request::op(Op::Release)
+        }
+    }
+
+    /// Who holds by `word` is still at it.
+    pub fn holding(word: &str) -> Request {
+        Request {
+            input: word.to_owned(),
+            ..Request::op(Op::Holding)
         }
     }
 

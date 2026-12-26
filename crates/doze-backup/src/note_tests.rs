@@ -25,7 +25,7 @@ fn engine() -> Engine {
 fn begun(name: &str) -> (Home, PathBuf, Note) {
     let home = std::env::temp_dir().join(format!("dz-note-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
-    let data = home.join("clusters/app");
+    let data = home.join("clusters").join("app");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("f"), "old").unwrap();
     let spots = vec![Spot {
@@ -53,7 +53,7 @@ fn begun(name: &str) -> (Home, PathBuf, Note) {
     let note = Note {
         project: "/p".into(),
         stack: "shop".into(),
-        kept,
+        kept: Some(kept),
         spots,
         ..Note::default()
     };
@@ -70,7 +70,7 @@ fn one_cut_short_is_put_back_by_whoever_comes_first() {
     let home = &home.0;
     assert_eq!(barring(home, its), None);
     let held = Held::begin(home, "1", note.clone()).unwrap();
-    assert!(barring(home, its).unwrap().contains("right now"));
+    assert!(matches!(barring(home, its), Some(Barred::Busy(_))));
     assert!(barring(home, |s| s.block == "db").is_none());
     std::fs::write(data.join("f"), "half new").unwrap();
     // While the one who restores lives, nobody touches it.
@@ -78,14 +78,24 @@ fn one_cut_short_is_put_back_by_whoever_comes_first() {
     assert_eq!(std::fs::read_to_string(data.join("f")).unwrap(), "half new");
     // Killed: the lock goes, the note stays.
     drop(held);
-    assert!(barring(home, its).unwrap().contains("stopped halfway"));
+    let Some(Barred::CutShort(why)) = barring(home, its) else {
+        panic!("not barred")
+    };
+    for way in ["--undo", "--from <backup>", "doze reset app"] {
+        assert!(why.contains(way), "{way}: {why}");
+    }
     assert!(finish(home, &engine(), |_| false, &mut |_| {}).is_empty());
     let mut said = Vec::new();
     let done = finish(home, &engine(), |_| true, &mut |s| said.push(s));
-    assert_eq!(done, [Ok(note.clone())]);
+    let written = Note {
+        format: FORMAT,
+        ..note.clone()
+    };
+    assert_eq!(done, [Ok(written)]);
     assert_eq!(said.len(), 1);
     assert_eq!(std::fs::read_to_string(data.join("f")).unwrap(), "old");
-    assert_eq!((barring(home, its), note.kept.exists()), (None, false));
+    assert_eq!(barring(home, its), None);
+    assert!(!note.kept.unwrap().exists());
 }
 
 #[test]
@@ -93,7 +103,7 @@ fn what_cannot_be_put_back_stays_barred() {
     let (home, _, note) = begun("lost");
     let home = &home.0;
     drop(Held::begin(home, "1", note.clone()).unwrap());
-    std::fs::remove_file(&note.kept).unwrap();
+    std::fs::remove_file(note.kept.as_ref().unwrap()).unwrap();
     let done = finish(home, &engine(), |_| true, &mut |_| {});
     assert!(
         done[0]
@@ -102,6 +112,124 @@ fn what_cannot_be_put_back_stays_barred() {
             .contains("could not be put back")
     );
     assert!(barring(home, its).is_some());
+    // Until a person gives it up: then nothing is in the way, and nothing comes back later.
+    strike(home, |s| s.block == "db").unwrap();
+    assert!(barring(home, its).is_some(), "another block's");
+    strike(home, its).unwrap();
+    assert_eq!(barring(home, its), None);
+    assert!(all(home).is_empty());
+}
+
+#[test]
+fn what_is_given_up_is_no_longer_put_back_and_the_rest_is() {
+    let (home, data, mut note) = begun("strike");
+    let home = &home.0;
+    let other = home.join("clusters").join("other");
+    note.spots.push(Spot {
+        block: "other".into(),
+        part: "data".into(),
+        place: Place::Folder(other.clone()),
+    });
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("new"), "after a reset").unwrap();
+    let held = Held::begin(home, "1", note).unwrap();
+    assert!(
+        strike(home, |s| s.block == "other").is_err(),
+        "it is at work"
+    );
+    drop(held);
+    strike(home, |s| s.block == "other").unwrap();
+    std::fs::write(data.join("f"), "half").unwrap();
+    assert!(finish(home, &engine(), |_| true, &mut |_| {})[0].is_ok());
+    assert_eq!(std::fs::read_to_string(data.join("f")).unwrap(), "old");
+    assert!(other.join("new").exists());
+}
+
+#[test]
+fn one_with_no_old_data_waits_for_a_person() {
+    let (home, _, note) = begun("none");
+    let home = &home.0;
+    let note = Note { kept: None, ..note };
+    drop(Held::begin(home, "1", note).unwrap());
+    let done = finish(home, &engine(), |_| true, &mut |_| {});
+    assert!(done[0].as_ref().unwrap_err().contains("doze reset app"));
+    let Some(Barred::CutShort(why)) = barring(home, its) else {
+        panic!("not barred")
+    };
+    assert!(!why.contains("--undo"), "{why}");
+}
+
+/// Another backup over data whose old one is given up: one note says what is so, whenever it is cut short.
+#[test]
+fn a_restore_over_what_was_given_up_takes_its_place() {
+    let (home, _, note) = begun("over");
+    let home = &home.0;
+    drop(Held::begin(home, "1", note.clone()).unwrap());
+    let over = Held::begin(home, "2", Note { kept: None, ..note }).unwrap();
+    assert_eq!(all(home).len(), 2);
+    over.takes_over().unwrap();
+    assert_eq!(all(home).len(), 1);
+    assert!(matches!(barring(home, its), Some(Barred::Busy(_))));
+    drop(over);
+    assert!(matches!(barring(home, its), Some(Barred::CutShort(_))));
+}
+
+/// The home is where its notes are, by whatever path.
+#[test]
+fn a_home_that_was_moved_has_its_notes_with_it() {
+    let (home, _, note) = begun("moves");
+    drop(Held::begin(&home.0, "1", note.clone()).unwrap());
+    let to = Home(home.0.with_extension("to"));
+    let _ = std::fs::remove_dir_all(&to.0);
+    std::fs::rename(&home.0, &to.0).unwrap();
+    let data = to.0.join("clusters").join("app");
+    let there = |s: &Spot| s.place == Place::Folder(data.clone());
+    assert!(barring(&to.0, there).is_some());
+    std::fs::write(data.join("f"), "half").unwrap();
+    assert!(finish(&to.0, &engine(), |_| true, &mut |_| {})[0].is_ok());
+    assert_eq!(std::fs::read_to_string(data.join("f")).unwrap(), "old");
+}
+
+#[test]
+fn a_note_that_does_not_read_bars_everything_and_names_itself() {
+    let (home, _, _) = begun("unread");
+    let home = &home.0;
+    std::fs::create_dir_all(home.join("restores")).unwrap();
+    let at = home.join("restores").join("1.json");
+    for (text, why) in [("{", "EOF"), (r#"{"format": 2}"#, "newer doze")] {
+        std::fs::write(&at, text).unwrap();
+        let Some(Barred::Unread(said)) = barring(home, |_| false) else {
+            panic!("{text} counts as none")
+        };
+        assert!(said.contains(why) && said.contains("1.json"), "{said}");
+        assert!(kept(home).is_none());
+    }
+}
+
+/// What a note whose folder could not be flushed says: never that all is in place, unless it is.
+#[test]
+fn a_note_that_cannot_be_written_is_as_it_was_before() {
+    let (home, _, note) = begun("unwritten");
+    let home = &home.0;
+    let mut held = Held::begin(home, "1", note).unwrap();
+    // The place of the file it is written to first is taken.
+    let new = held.path.with_extension("new");
+    std::fs::create_dir_all(new.join("x")).unwrap();
+    assert!(held.placed(BTreeMap::new()).is_err());
+    assert!(!held.note.placed && matches!(barring(home, its), Some(Barred::Busy(_))));
+    std::fs::remove_dir_all(&new).unwrap();
+    held.placed(BTreeMap::new()).unwrap();
+    assert_eq!(barring(home, its), None);
+}
+
+#[test]
+fn a_restore_whose_note_cannot_be_written_leaves_none() {
+    let (home, _, note) = begun("unbegun");
+    let dir = home.0.join("restores");
+    let name = format!("1-{}.new", std::process::id());
+    std::fs::create_dir_all(dir.join(name).join("x")).unwrap();
+    assert!(Held::begin(&home.0, "1", note).is_err());
+    assert!(all(&home.0).is_empty() && barring(&home.0, its).is_none());
 }
 
 #[test]
@@ -116,12 +244,13 @@ fn once_placed_the_new_data_stays_and_the_project_hears() {
     assert!(finish(home, &engine(), |_| true, &mut |_| {}).is_empty());
     assert_eq!(std::fs::read_to_string(data.join("f")).unwrap(), "new");
     take_placed(home, Path::new("/other"), |_| panic!("not its"));
-    take_placed(home, Path::new("/p"), |_| false);
+    let not = take_placed(home, Path::new("/p"), |_| Err("the disk is full".into()));
+    assert!(not[0].contains("the disk is full"));
     let mut heard = Vec::new();
     for _ in 0..2 {
         take_placed(home, Path::new("/p"), |n| {
             heard.push(n.tasks.clone());
-            true
+            Ok(())
         });
     }
     assert_eq!(heard, [tasks]);

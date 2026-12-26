@@ -10,6 +10,7 @@
 pub mod copy;
 mod engine;
 mod folder;
+mod links;
 pub mod manifest;
 #[cfg(unix)]
 mod mounted;
@@ -21,8 +22,10 @@ pub mod opened;
 #[cfg(unix)]
 mod program;
 pub mod replace;
+mod settled;
 pub mod shelf;
 mod spot;
+mod walk;
 pub mod written;
 
 pub use engine::Engine;

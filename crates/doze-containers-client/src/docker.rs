@@ -54,6 +54,18 @@ impl Docker {
         answer(to)
     }
 
+    /// Asks how the container `name` ends, while it still runs: one that is removed as it ends says it to nobody after. The
+    /// engine has begun to wait once this answers; its end is waited for at most `within`.
+    ///
+    /// # Errors
+    /// The engine is not there, or has no such container.
+    pub fn ending(&self, name: &str, within: std::time::Duration) -> io::Result<Ending> {
+        let path = format!("/containers/{name}/wait?condition=not-running");
+        let mut to = self.open("POST", &path, "Content-Length: 0\r\n")?;
+        to.flush()?;
+        read_answer(BufReader::new(Polled::new(to, Some(within)))).map(Ending)
+    }
+
     /// `method path` with all of `body`; what the engine says when it is done is read and dropped.
     ///
     /// # Errors
@@ -87,6 +99,24 @@ impl Docker {
             "{method} /{VERSION}{path} HTTP/1.1\r\nHost: doze\r\nConnection: close\r\n{more}\r\n"
         )?;
         Ok(to)
+    }
+}
+
+/// The end of a container, asked for before it came.
+#[derive(Debug)]
+pub struct Ending(Body<BufReader<Polled>>);
+
+impl Ending {
+    /// Its exit code, once it has one.
+    ///
+    /// # Errors
+    /// The engine does not say.
+    pub fn code(self) -> io::Result<i64> {
+        let mut said = Vec::new();
+        self.0.take(HEAD_MOST).read_to_end(&mut said)?;
+        let said: serde_json::Value = serde_json::from_slice(&said).map_err(io::Error::other)?;
+        let code = said.get("StatusCode").and_then(serde_json::Value::as_i64);
+        code.ok_or_else(|| io::Error::other("the containers engine did not say how it ended"))
     }
 }
 

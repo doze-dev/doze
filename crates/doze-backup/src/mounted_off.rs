@@ -18,13 +18,19 @@ impl Mounted {
         Err(io::Error::other(NONE))
     }
 
-    pub(crate) fn write(&self, _: &mut dyn Read) -> io::Result<()> {
+    pub(crate) fn write(&mut self, _: &mut dyn Read) -> io::Result<()> {
         Err(io::Error::other(NONE))
     }
 
     pub(crate) fn close(self) -> io::Result<()> {
         Ok(())
     }
+}
+
+pub(crate) type Run = Option<()>;
+
+pub(crate) fn asleep(_: &Engine, _: &str) -> io::Result<Run> {
+    Err(io::Error::other(NONE))
 }
 
 pub(crate) fn emptied(

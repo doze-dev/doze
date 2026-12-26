@@ -298,10 +298,31 @@ impl Place {
     /// that is left of it, anything else only on its folder. It reads files, never the engine.
     /// A restore that is not done is in the way in the same manner (`crate::restores`).
     pub(crate) fn barred(&self, block: &str, container: Option<&str>) -> Option<String> {
+        self.half_reset(block, container).or_else(|| {
+            let restore = self.half_restored(block, container);
+            restore.map(doze_backup::note::Barred::why)
+        })
+    }
+
+    /// The part of [`Place::barred`] that is a reset's.
+    pub(crate) fn half_reset(&self, block: &str, container: Option<&str>) -> Option<String> {
         let owing = self.owing(block, container);
         self.in_the_way(&owing, block, container.is_some())
             .then(|| why(&owing, block))
-            .or_else(|| crate::restores::barred(&self.home, &self.data(block), container))
+    }
+
+    /// The part that is a restore's.
+    pub(crate) fn half_restored(
+        &self,
+        block: &str,
+        container: Option<&str>,
+    ) -> Option<doze_backup::note::Barred> {
+        crate::restores::barred(&self.home, &self.data(block), container)
+    }
+
+    /// See `crate::restores::given_up`.
+    pub(crate) fn gives_up(&self, block: &str, container: Option<&str>) -> Result<(), String> {
+        crate::restores::given_up(&self.home, &self.data(block), container)
     }
 
     /// `owing` is in the way of a start of `block`.

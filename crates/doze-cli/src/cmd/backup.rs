@@ -6,9 +6,11 @@ pub(crate) mod copied;
 mod held;
 mod list;
 
-pub(crate) use blocks::{Block, Blocks, FOLDER, gather, interrupted, refused};
-pub(crate) use copied::Copy;
+pub(crate) use blocks::{
+    Block, Blocks, FOLDER, folder_of, gather, half_restored, interrupted, refused,
+};
 use copied::copy;
+pub(crate) use copied::{Copy, To};
 pub(crate) use held::{Held, hold};
 pub(crate) use list::Listing;
 
@@ -34,6 +36,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
         return list::list(ctx, mode);
     }
     let blocks = gather(ctx, mode, &a.names, "doze backup")?;
+    if let Some(b) = blocks.all.iter().find(|b| !b.data.half_restored.is_empty()) {
+        return Err(half_restored(b).note("nothing was stopped or copied"));
+    }
     if let Some(b) = blocks.all.iter().find(|b| !b.data.refused.is_empty()) {
         return Err(Diagnostic::new(
             ids::DAEMON_REFUSED,
@@ -52,7 +57,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
         return Ok(Done::ok(View::Plan(plan(&blocks, a))));
     }
     let to = place(ctx, &blocks, a.to.as_deref())?;
-    room(&to, blocks.bytes(), "--to a file or folder on another disk")?;
+    room(
+        to.folder(),
+        blocks.bytes(),
+        "--to a file or folder on another disk",
+    )?;
     say(ctx, mode, &blocks.sleeps_said("copied"));
     let mut copied = copy(ctx, mode, blocks, Copy { to, before: false })?;
     copied.elsewhere = a.to.is_some();
@@ -88,31 +97,22 @@ fn plan(blocks: &Blocks, a: &Backup) -> Plan {
     plan
 }
 
-/// Where the file goes: a free name on the project's shelf, or in the folder or under the name given.
-fn place(ctx: &Ctx<'_>, blocks: &Blocks, to: Option<&Path>) -> Result<PathBuf, Diagnostic> {
-    let stamp = stamp(ctx);
+/// Where the file goes: on the project's shelf, or in the folder or under the name given.
+fn place(ctx: &Ctx<'_>, blocks: &Blocks, to: Option<&Path>) -> Result<To, Diagnostic> {
     let failed = |at: &Path, e: std::io::Error| {
         Diagnostic::new(ids::HOME_UNUSABLE, format!("{}: {e}", at.display()))
     };
     let Some(to) = to else {
         let dir = shelf::made(&ctx.home, &blocks.stack);
         let dir = dir.map_err(|e| failed(&shelf::folder(&ctx.home, &blocks.stack), e))?;
-        return Ok(shelf::name(&dir, &stamp, false));
+        return Ok(To::Shelf(dir));
     };
     let to = ctx.cwd.join(to);
     if to.is_dir() {
-        return Ok(shelf::name(
-            &to,
-            &format!("{}-{stamp}", blocks.stack),
-            false,
-        ));
+        return Ok(To::Folder(to, format!("{}-", blocks.stack)));
     }
     if to.exists() {
-        return Err(Diagnostic::new(
-            ids::CONFIG_EXISTS,
-            format!("{} is there already, and nothing was written", to.display()),
-        )
-        .fix("--to another name, or delete it first"));
+        return Err(is_there(&to));
     }
     if to.extension().is_none_or(|x| x != "tar") {
         let what = format!(
@@ -126,8 +126,16 @@ fn place(ctx: &Ctx<'_>, blocks: &Blocks, to: Option<&Path>) -> Result<PathBuf, D
             ids::HOME_UNUSABLE,
             format!("there is no folder {}", dir.display()),
         )),
-        _ => Ok(to),
+        _ => Ok(To::File(to)),
     }
+}
+
+pub(crate) fn is_there(to: &Path) -> Diagnostic {
+    Diagnostic::new(
+        ids::CONFIG_EXISTS,
+        format!("{} is there already, and nothing was written", shown(to)),
+    )
+    .fix("--to another name, or delete it first")
 }
 
 /// Now, as a file is named by it: in this machine's zone.
@@ -136,10 +144,10 @@ pub(crate) fn stamp(ctx: &Ctx<'_>) -> String {
     crate::clock::stamp(&now, &crate::clock::zone(ctx.host.var("TZ").as_deref()))
 }
 
-/// Refuses when the disk of `at` has less than `needs` bytes free. What it is a copy of is not known to shrink.
-pub(crate) fn room(at: &Path, needs: u64, way: &str) -> Result<(), Diagnostic> {
+/// Refuses when the disk of the folder `dir` has less than `needs` bytes free. What it is a copy of is not known to
+/// shrink.
+pub(crate) fn room(dir: &Path, needs: u64, way: &str) -> Result<(), Diagnostic> {
     use doze_fs::fs::Fs;
-    let dir = at.parent().unwrap_or(at);
     let Ok(Some(space)) = doze_fs::fs::RealFs.space(dir) else {
         return Ok(());
     };

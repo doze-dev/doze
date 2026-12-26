@@ -2,24 +2,26 @@
 
 use crate::folder;
 use crate::manifest::Block;
-use crate::mounted::Mounted;
+use crate::mounted::{Mounted, asleep};
 use crate::written::Written;
 use crate::{Engine, Place, Spot, Stop, Until};
 use std::io::{self, Write};
 
-/// The name of a block or a volume as part of an entry's: nothing in one may lead elsewhere.
-fn entry(block: &str, part: &str) -> String {
+/// The name of the entry `n`: the number tells it from every other, and the rest is for a person who lists the file. The
+/// manifest says which part it is. Nothing in one leads elsewhere, and a tar has room for any.
+fn entry(n: usize, block: &str, part: &str) -> String {
     let plain = |name: &str| -> String {
-        let ok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
-        name.chars().map(|c| if ok(c) { c } else { '-' }).collect()
+        let ok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+        let all = name.chars().map(|c| if ok(c) { c } else { '-' });
+        all.take(30).collect()
     };
-    format!("{}/{}.tar.gz", plain(block), plain(part))
+    format!("{n}-{}-{}.tar.gz", plain(block), plain(part))
 }
 
 /// The parts of `block` that have a spot in `spots`, into `to`. A part without one is said to have had nothing.
 ///
 /// # Errors
-/// The engine, a folder or the disk says no, or `stop` does.
+/// The engine, a folder or the disk says no, or `stop` does; its container ran meanwhile.
 pub fn block(
     engine: &Engine,
     to: &mut Written,
@@ -41,8 +43,10 @@ pub fn block(
             Place::Folder(_) => None,
         })
         .collect();
+    let mut ran = None;
     let mounted = match volumes.first() {
         Some((container, ..)) => {
+            ran = Some((*container, asleep(engine, container)?));
             let all: Vec<_> = volumes
                 .iter()
                 .map(|(_, part, name)| (*part, *name))
@@ -55,7 +59,7 @@ pub fn block(
         let Some(spot) = its(&part.name) else {
             continue;
         };
-        let named = entry(&block.name, &part.name);
+        let named = entry(to.parts() + 1, &block.name, &part.name);
         match (&spot.place, &mounted) {
             (Place::Folder(at), _) => {
                 to.part(&named, part, |w| {
@@ -71,7 +75,13 @@ pub fn block(
             (Place::Volume { .. }, None) => {}
         }
     }
-    mounted.map_or(Ok(()), Mounted::close)
+    mounted.map_or(Ok(()), Mounted::close)?;
+    match ran {
+        Some((container, before)) if asleep(engine, container)? != before => Err(io::Error::other(
+            format!("somebody started the container {container} while it was copied"),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Whether there is anything in the folder at `at`, and how many bytes its files have.
@@ -98,5 +108,27 @@ impl Write for Told<'_> {
 
     fn flush(&mut self) -> io::Result<()> {
         self.to.flush()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_part_has_an_entry_of_its_own_that_a_tar_has_room_for() {
+        let long = "v".repeat(200);
+        let of = [
+            (1, "a b", "c"),
+            (2, "a-b", "c"),
+            (3, "../x", "/etc"),
+            (4, "db", &long),
+        ];
+        let all: Vec<String> = of.iter().map(|(n, b, p)| entry(*n, b, p)).collect();
+        assert_eq!(all[0], "1-a-b-c.tar.gz");
+        assert_eq!(all[1], "2-a-b-c.tar.gz");
+        assert_eq!(all[2], "3----x--etc.tar.gz");
+        assert!(all[3].len() < 90);
     }
 }

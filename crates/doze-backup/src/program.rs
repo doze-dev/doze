@@ -15,8 +15,13 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use std::io;
 
-/// What the image is called while it is there.
-pub(crate) const IMAGE: &str = "doze-copies-a-volume:1";
+/// What the image is called while `container`'s volumes are copied. Each has its own, for the one who removes it when it is
+/// done is not to take it from another that is about to begin.
+pub(crate) fn name_for(container: &str) -> String {
+    let mut hash = hex::encode(Sha256::digest(container.as_bytes()));
+    hash.truncate(12);
+    format!("doze-copies-a-volume:{hash}")
+}
 /// Where the program is in it.
 const PATH: &str = "hold";
 
@@ -58,7 +63,7 @@ fn elf(code: &[u8], machine: u16) -> Vec<u8> {
 }
 
 /// The image as `docker load` takes it, for this machine's processor, which is also that of the engine's VM.
-pub(crate) fn image() -> io::Result<Vec<u8>> {
+pub(crate) fn image(name: &str) -> io::Result<Vec<u8>> {
     let (code, machine, arch) = match cfg!(target_arch = "x86_64") {
         true => (X86_64, 62, "amd64"),
         false => (ARM64, 183, "arm64"),
@@ -71,7 +76,7 @@ pub(crate) fn image() -> io::Result<Vec<u8>> {
         "config": {"Entrypoint": [format!("/{PATH}")]},
         "rootfs": {"type": "layers", "diff_ids": [id]},
     });
-    let index = json!([{"Config": "config.json", "RepoTags": [IMAGE], "Layers": ["layer.tar"]}]);
+    let index = json!([{"Config": "config.json", "RepoTags": [name], "Layers": ["layer.tar"]}]);
     tar_of(&[
         ("config.json", 0o644, config.to_string().as_bytes()),
         ("layer.tar", 0o644, &layer),

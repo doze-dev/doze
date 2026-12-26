@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The name of the entry.
 pub const NAME: &str = "manifest.json";
@@ -92,6 +92,25 @@ pub struct LeftOut {
 }
 
 impl Manifest {
+    /// Why it says nothing that could be gone by: two things in it have one name.
+    pub(crate) fn twice(&self) -> Option<String> {
+        let (mut seen, mut files) = (BTreeSet::new(), BTreeSet::new());
+        for b in &self.blocks {
+            if !seen.insert((&b.name, None)) {
+                return Some(format!("the block {} twice", b.name));
+            }
+            for p in &b.parts {
+                if !seen.insert((&b.name, Some(&p.name))) {
+                    return Some(format!("{} of {} twice", p.name, b.name));
+                }
+                if p.file.as_ref().is_some_and(|f| !files.insert(f)) {
+                    return Some("one entry as two parts".into());
+                }
+            }
+        }
+        None
+    }
+
     /// The word for the folder `at`.
     #[must_use]
     pub fn word_of(at: &std::path::Path) -> String {

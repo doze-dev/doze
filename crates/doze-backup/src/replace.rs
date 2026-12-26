@@ -7,15 +7,17 @@
 //! | a volume          | removed and made anew with the labels it is given, then filled (the engine renames none) |
 //! | one with nothing  | removed; doze makes it at the next start                                         |
 
+use crate::folder::{self, LeftOut};
 use crate::manifest::Part;
 use crate::mounted::{Mounted, emptied};
 use crate::opened::Opened;
-use crate::{Engine, Place, Spot, Stop, Until, folder};
+use crate::walk::Whole;
+use crate::{Engine, Place, Spot, Stop, Until, settled};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Each of `spots` as `from` has it; the links in folders that lead out of them, which were left out.
+/// Each of `spots` as `from` has it; the links in folders that were left out, each with why.
 ///
 /// # Errors
 /// The engine, the disk or the file says no, or `stop` does. Some of the spots may then hold the new data.
@@ -33,10 +35,10 @@ pub fn replace(
         match &s.place {
             Place::Folder(at) => {
                 let out = into_folder(from, part, at, stop)?;
-                left_out.extend(
-                    out.iter()
-                        .map(|l| format!("{}: {}", s.block, doze_os::fs::shown(l))),
-                );
+                let said = |(at, why): &(PathBuf, &str)| {
+                    format!("the link {} of {}: {why}", doze_os::fs::shown(at), s.block)
+                };
+                left_out.extend(out.iter().map(said));
             }
             Place::Volume {
                 name,
@@ -59,19 +61,15 @@ pub fn replace(
             .iter()
             .map(|(_, part, name, _)| (*part, *name))
             .collect();
-        let mounted = Mounted::of(engine, container, &names)?;
+        let mut mounted = Mounted::of(engine, container, &names)?;
         for (.., part) in its {
-            let mut tar = Until {
-                from: from.part(part)?,
-                stop,
-            };
-            mounted.write(&mut tar)?;
+            let from = from.part(part)?;
+            mounted.write(&mut Whole::of(Until { from, stop }))?;
         }
         mounted.close()?;
     }
-    // On the disk before anybody writes down that it is in place. A helper has seen to its volumes itself.
-    #[cfg(unix)]
-    rustix::fs::sync();
+    // All of it is given to the disk by now: a folder by `into_folder`, a volume by its helper, whose engine hands that on.
+    // Whoever writes down that it is in place has the disk write all it was given.
     Ok(left_out)
 }
 
@@ -91,22 +89,34 @@ fn gone(at: &Path) -> io::Result<()> {
     }
 }
 
+/// Where the links at `at` lead, when it is one, though nothing be there: a run that was killed may have moved it aside.
+fn where_it_is(at: &Path) -> PathBuf {
+    let mut at = at.to_owned();
+    for _ in 0..40 {
+        match (fs::read_link(&at), at.parent()) {
+            (Ok(to), Some(from)) => at = from.join(to),
+            _ => break,
+        }
+    }
+    at
+}
+
 fn into_folder(
     from: &Opened,
     part: Option<&Part>,
     at: &Path,
     stop: Stop<'_>,
-) -> io::Result<Vec<PathBuf>> {
+) -> io::Result<Vec<LeftOut>> {
+    // It may be a link to another disk: what it leads to is replaced, there.
+    let at = &where_it_is(at);
     let (new, old) = (beside(at, ".restoring"), beside(at, ".replaced"));
     gone(&new)?;
     let mut left_out = Vec::new();
     if let Some(part) = part {
         fs::create_dir_all(&new)?;
-        let tar = Until {
-            from: from.part(part)?,
-            stop,
-        };
-        left_out = folder::unpack(tar, &new)?;
+        let from = from.part(part)?;
+        left_out = folder::unpack(Whole::of(Until { from, stop }), &new)?;
+        settled::tree(&new)?;
     }
     // With one there already, the folder itself is what a run before this one half put in place.
     gone(&old)?;
@@ -116,6 +126,11 @@ fn into_folder(
     }
     if part.is_some() {
         fs::rename(new.join(folder::TOP), at)?;
+    }
+    // There is no such folder where nothing was and nothing comes.
+    match at.parent().map_or(Ok(()), settled::folder) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
     }
     gone(&new)?;
     gone(&old)?;

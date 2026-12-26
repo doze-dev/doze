@@ -184,6 +184,10 @@ pub struct InstanceView {
     /// that their apps are stopped (`share.quiet`). While there are any, no connection goes through to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits_for: Vec<super::share::ShareProject>,
+    /// Rust daemon, additive: who keeps it asleep while its data, or that of something it uses, is copied or replaced:
+    /// `doze backup, pid 123`. Nothing wakes it until that ends.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kept_asleep_by: String,
     /// Rust daemon, additive: for a shared container, no daemon runs it now, so nobody listens where it is reached: a
     /// connection is refused, and wakes nothing. Said from the record that the last daemon left.
     #[serde(default, skip_serializing_if = "is_false")]

@@ -8,7 +8,7 @@ mod place;
 
 use crate::cli::data::Restore;
 use crate::cmd::backup::{
-    self, Blocks, Copy, again, gather, listed, room, say, shown, size, stamp, taken_ago,
+    self, Blocks, Copy, To, again, gather, listed, room, say, shown, size, taken_ago,
 };
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -28,6 +28,9 @@ struct Wanted {
     blocks: Blocks,
     /// What is not done, each a sentence.
     notes: Vec<String>,
+    /// What the blocks have now is half replaced, by a restore that was stopped and cannot be undone: there is nothing to
+    /// keep of it, and no way back.
+    lost: bool,
 }
 
 impl Wanted {
@@ -37,6 +40,18 @@ impl Wanted {
 
     fn names(&self) -> Vec<String> {
         self.blocks.all.iter().map(|b| b.name.clone()).collect()
+    }
+
+    /// Whose the backup is, when it is not of this folder's project.
+    fn elses(&self) -> Option<String> {
+        let m = &self.from.manifest;
+        if m.project != self.blocks.stack {
+            Some(format!("of the project {}", m.project))
+        } else if m.folder != Manifest::word_of(&self.blocks.project) {
+            Some(format!("of a project {} in another folder", m.project))
+        } else {
+            None
+        }
     }
 
     /// The shared containers among them that other projects use, each with those.
@@ -52,7 +67,8 @@ impl Wanted {
     /// Bytes the blocks have now, and bytes they are to have.
     fn bytes(&self) -> (u64, u64) {
         let new = |b: &backup::Block| self.of(&b.name).map_or(0, manifest::Block::bytes);
-        (self.blocks.bytes(), self.blocks.all.iter().map(new).sum())
+        let old = if self.lost { 0 } else { self.blocks.bytes() };
+        (old, self.blocks.all.iter().map(new).sum())
     }
 }
 
@@ -67,24 +83,30 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore) -> Outcome {
         from,
         blocks,
         notes: names.1,
+        lost: false,
     };
     fits::check(&mut wanted, a)?;
+    wanted.lost = fits::lost(&wanted, a)?;
     if a.dry.dry_run {
         return Ok(Done::ok(View::Plan(plan(&wanted, a))));
     }
     fits::whole(&wanted)?;
     let (old, new) = wanted.bytes();
     // The old data is kept, and the new is unpacked beside a folder before the old one goes.
-    let shelf = shelf::made(&ctx.home, &wanted.blocks.stack);
-    let shelf = shelf.map_err(|e| {
-        Diagnostic::new(
-            ids::HOME_UNUSABLE,
-            format!("the folder of the backups: {e}"),
-        )
-    })?;
-    let kept = shelf::name(&shelf, &stamp(ctx), true);
+    let stack = &wanted.blocks.stack;
+    let unusable = |e: std::io::Error| {
+        let what = format!("the folder of the backups: {e}");
+        Diagnostic::new(ids::HOME_UNUSABLE, what)
+    };
+    let shelf = shelf::made(&ctx.home, stack).map_err(unusable)?;
+    let Some(_alone) = shelf::alone(&ctx.home, stack).map_err(unusable)? else {
+        let busy = format!("another `doze restore` of {stack} is under way");
+        return Err(Diagnostic::new(ids::DAEMON_REFUSED, busy)
+            .note("nothing was replaced")
+            .fix("try again when it is done"));
+    };
     room(
-        &kept,
+        &shelf,
         old.saturating_add(new),
         "make room on that disk, then doze restore",
     )?;
@@ -97,7 +119,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore) -> Outcome {
         mode,
         wanted,
         Copy {
-            to: kept,
+            to: To::Shelf(shelf),
             before: true,
         },
     )?;
@@ -113,6 +135,11 @@ fn replaces(w: &Wanted, b: &backup::Block) -> String {
     } else {
         size(new)
     };
+    if w.lost {
+        return format!(
+            "{new} in place of what the stopped restore left; its old data is given up"
+        );
+    }
     match there {
         true => format!("{new} in place of the {} it has now", size(b.bytes())),
         false => format!("{new}; it has no data now"),
@@ -161,13 +188,7 @@ fn plan(w: &Wanted, a: &Restore) -> Plan {
 /// The lines before the question.
 fn said(ctx: &Ctx<'_>, w: &Wanted) -> Vec<String> {
     let m: &Manifest = &w.from.manifest;
-    let of = if m.project != w.blocks.stack {
-        format!(", of the project {}", m.project)
-    } else if m.folder != Manifest::word_of(&w.blocks.project) {
-        format!(", of a project {} in another folder", m.project)
-    } else {
-        String::new()
-    };
+    let of = w.elses().map(|of| format!(", {of}")).unwrap_or_default();
     let mut out = vec![format!(
         "from {}, taken {}{of}",
         shown(w.from.path()),
@@ -191,7 +212,7 @@ fn said(ctx: &Ctx<'_>, w: &Wanted) -> Vec<String> {
 /// Asks on a terminal; refuses (exit 9) where nobody can answer. With nothing there to replace there is no question.
 fn agreed(ctx: &mut Ctx<'_>, mode: &Mode, w: &Wanted, a: &Restore) -> Result<bool, Diagnostic> {
     let others = w.of_others();
-    let empty = w.blocks.all.iter().all(|b| b.parts().next().is_none());
+    let empty = !w.lost && w.blocks.all.iter().all(|b| b.parts().next().is_none());
     if (mode.yes || empty) && (others.is_empty() || a.shared) {
         return Ok(true);
     }
@@ -200,10 +221,11 @@ fn agreed(ctx: &mut Ctx<'_>, mode: &Mode, w: &Wanted, a: &Restore) -> Result<boo
         for l in &lines {
             let _ = writeln!(ctx.err, "{l}");
         }
-        let _ = writeln!(
-            ctx.err,
-            "what is there now is kept: doze restore --undo brings it back"
-        );
+        let back = match w.lost {
+            true => "there is no way back to what was there before that restore",
+            false => "what is there now is kept: doze restore --undo brings it back",
+        };
+        let _ = writeln!(ctx.err, "{back}");
         let _ = write!(
             ctx.err,
             "Replace the data of {}? [y/N] ",
@@ -228,7 +250,7 @@ fn agreed(ctx: &mut Ctx<'_>, mode: &Mode, w: &Wanted, a: &Restore) -> Result<boo
 pub struct Restored {
     pub(crate) blocks: Vec<String>,
     pub(crate) from: PathBuf,
-    /// Where the data is that was there before; empty: it was undone, and there is no other.
+    /// Where the data is that was there before; empty: there is none.
     pub(crate) kept: PathBuf,
     /// What is not as the backup has it, each a sentence.
     pub(crate) notes: Vec<String>,
@@ -260,7 +282,9 @@ impl Restored {
             out.push_str(&format!("  {}\n", p.dim(n)));
         }
         out.push_str(&again(&self.awake_again, self.away_ms, &self.trouble, p));
-        out.push_str("  the way back: doze restore --undo\n");
+        if !self.kept.as_os_str().is_empty() {
+            out.push_str("  the way back: doze restore --undo\n");
+        }
         out
     }
 }

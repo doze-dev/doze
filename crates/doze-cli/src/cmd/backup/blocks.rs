@@ -10,7 +10,8 @@ use crate::shared;
 use crate::stack::{self, daemon_error};
 use doze_backup::manifest::LeftOut;
 use doze_backup::{Place, Spot};
-use doze_control::{Connection, DataView, Error, Request};
+use doze_control::{Connection, DataView, DataVolume, Error, Request};
+use doze_daemon::container::VOLUME_LABEL;
 use std::path::{Path, PathBuf};
 
 /// The part a folder is.
@@ -100,14 +101,21 @@ impl Block {
         })
     }
 
-    /// Which data it has, to see whether it is still the same later.
-    pub(crate) fn which(&self) -> Vec<(&str, Option<&String>)> {
-        let mut all = Vec::new();
-        for v in &self.data.volumes {
-            let id = v.labels.get(doze_daemon::container::VOLUME_LABEL);
-            all.push((v.volume.as_str(), id));
-        }
-        all
+    /// It has the same data that `was` had, there or not, and the same program reads it.
+    pub(crate) fn is_still(&self, was: &Block) -> bool {
+        let id = |v: &DataVolume| v.labels.get(VOLUME_LABEL).cloned();
+        let same = |(is, was): (&DataVolume, &DataVolume)| {
+            // One that was not there may have been made meanwhile, for the block's next start.
+            is.volume == was.volume && (id(was).is_none() || id(is) == id(was))
+        };
+        let (is, was) = (&self.data, &was.data);
+        let by = |d: &DataView| {
+            let all = [&d.kind, &d.image, &d.module, &d.version, &d.not_replaced];
+            all.map(String::clone)
+        };
+        by(is) == by(was)
+            && is.volumes.len() == was.volumes.len()
+            && is.volumes.iter().zip(&was.volumes).all(same)
     }
 
     /// What of the project, and it, is stopped for the copy.
@@ -227,12 +235,7 @@ pub(crate) fn gather(
     } else {
         names.clone()
     };
-    let state = cfg.state_file();
-    let project = state
-        .parent()
-        .and_then(Path::parent)
-        .unwrap_or(Path::new(""));
-    let project = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
+    let project = folder_of(&cfg);
     let stack = cfg.stack();
     let (_, ask) = looked.connect(ctx, mode, what)?;
     let own = own(&ask, mode, &wanted)?;
@@ -254,6 +257,20 @@ pub(crate) fn gather(
         project,
         all,
     })
+}
+
+/// The folder of the project, as its daemon names it.
+pub(crate) fn folder_of(cfg: &doze_config::Config) -> PathBuf {
+    let state = cfg.state_file();
+    let project = state.parent().and_then(Path::parent);
+    let project = project.unwrap_or(Path::new(""));
+    std::fs::canonicalize(project).unwrap_or_else(|_| project.to_owned())
+}
+
+/// What `b` has now is left from a restore that was stopped halfway.
+pub(crate) fn half_restored(b: &Block) -> Diagnostic {
+    let what = format!("the data of {} is half replaced", b.name);
+    Diagnostic::new(ids::DAEMON_REFUSED, what).note(b.data.half_restored.clone())
 }
 
 fn own(ask: &Asker, mode: &Mode, names: &[String]) -> Result<Vec<DataView>, Diagnostic> {

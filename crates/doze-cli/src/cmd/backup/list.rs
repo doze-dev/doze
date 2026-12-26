@@ -1,6 +1,6 @@
-//! `doze backup --list`: the backups of the project here, by its stack's name.
+//! `doze backup --list`: the backups of the project here, by its stack's name, which a project in another folder may have too.
 
-use super::{listed, shown, size, taken_ago};
+use super::{folder_of, listed, shown, size, taken_ago};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -28,6 +28,8 @@ pub(crate) struct One {
     stored: u64,
     /// It is what the last restore replaced.
     before_restore: bool,
+    /// It is of a project in another folder that has the same name.
+    of_another_folder: bool,
     blocks: Vec<String>,
     /// Why it cannot be restored.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -36,13 +38,15 @@ pub(crate) struct One {
 
 pub(crate) fn list(ctx: &Ctx<'_>, mode: &Mode) -> Outcome {
     let stack = Stack::find(ctx, mode)?;
-    let name = stack.loader.shape(&stack.project)?.stack();
+    let cfg = stack.loader.shape(&stack.project)?;
+    let (name, project) = (cfg.stack(), folder_of(&cfg));
     let folder = shelf::folder(&ctx.home, &name);
     let all = shelf::all(&ctx.home, &name);
     let all =
         all.map_err(|e| Diagnostic::new(ids::HOME_UNUSABLE, format!("{}: {e}", folder.display())))?;
-    let one = |f: shelf::Found| match f.opened {
-        Ok(o) => One {
+    let one = |f: shelf::Found| match (f.is_of(&project) == Some(false), f.opened) {
+        (of_another_folder, Ok(o)) => One {
+            of_another_folder,
             file: f.path,
             ago: taken_ago(ctx, &o.manifest),
             taken: o.manifest.taken,
@@ -51,7 +55,8 @@ pub(crate) fn list(ctx: &Ctx<'_>, mode: &Mode) -> Outcome {
             blocks: o.manifest.blocks.into_iter().map(|b| b.name).collect(),
             broken: String::new(),
         },
-        Err(why) => One {
+        (of_another_folder, Err(why)) => One {
+            of_another_folder,
             file: f.path,
             taken: String::new(),
             ago: String::new(),
@@ -76,11 +81,14 @@ impl Listing {
         let mut t = Table::new(&["file", "taken", "size", "blocks"]);
         for b in &self.backups {
             let name = b.file.file_name().unwrap_or_default().to_string_lossy();
-            let holds = match (b.broken.is_empty(), b.before_restore) {
+            let mut holds = match (b.broken.is_empty(), b.before_restore) {
                 (false, _) => "cannot be restored: see --json".to_owned(),
                 (true, true) => format!("{} (what the last restore replaced)", listed(&b.blocks)),
                 (true, false) => listed(&b.blocks),
             };
+            if b.of_another_folder {
+                holds.push_str(", of the project in another folder");
+            }
             t.row(vec![
                 name.into_owned(),
                 b.ago.clone(),

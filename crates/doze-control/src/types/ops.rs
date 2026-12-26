@@ -72,8 +72,11 @@ names! {
         /// Rust daemon, additive: `Request::names` and what uses them, stopped and kept so for as long as this stream is
         /// open, for who copies their data; with `wipe`, for who replaces it. A frame with a `Response` says that it is
         /// so: `lines` has what was awake, `result` a word for `release`. When the stream ends, whatever the reason,
-        /// what was awake is woken.
+        /// what was awake is woken. `Request::input` says who asks, for a person. Who copies says `holding` now and then:
+        /// one that is silent for long is stopped itself, and the daemon ends its stream.
         Hold = "hold",
+        /// Rust daemon, additive: who has the `hold` with the word `Request::input` is still at it.
+        Holding = "holding",
         /// Rust daemon, additive: the `hold` with the word `Request::input` ends; answered once what was awake is again
         /// (`Response::lines`), or cannot be (`Response::error`).
         Release = "release",

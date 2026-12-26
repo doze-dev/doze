@@ -75,6 +75,7 @@ impl Wipe<'_> {
                 ..found.owed.clone()
             };
             place.write(&path, self.name, &owed)?;
+            place.gives_up(self.name, Some(&p.want().container))?;
             match found.empty {
                 true => told.tell(self.engine, self.name, &path, earlier.is_none()),
                 false => Ok(()),
@@ -109,6 +110,7 @@ impl Wipe<'_> {
         let goes = self.asked_now || owing.mark.is_some();
         if goes {
             place.write_mark(self.name).map_err(NotReset::before)?;
+            place.gives_up(self.name, None).map_err(NotReset::before)?;
         }
         if let (Some(tasks), Some(r)) = (&tasks, was) {
             let (says, new) = match goes {

@@ -158,3 +158,42 @@ async fn a_client_that_names_nothing_is_told_to_update() {
     );
     assert!(fake.ops().is_empty() && !e.get("db").unwrap().off);
 }
+
+/// The volume that this daemon made is not one that nothing ran on any more, though its container is to be made again.
+#[test]
+fn after_a_copy_or_a_restore_its_data_is_there() {
+    let s = Scratch::new("held");
+    let full = || {
+        let mut v = data(&[]);
+        v["bytes"] = 5000.into();
+        v
+    };
+    for replaces in [false, true] {
+        let p = planner(&s.0, DB);
+        let made = [
+            always("volume.list", &volumes(&[])),
+            always("volume.create", &done()),
+        ];
+        let fake = start(&s.0, &made);
+        p.provide_volumes().unwrap();
+        drop(fake);
+        let fake = willing(&s.0, false, &[data(&[])], &[data(&[])]);
+        assert!(!p.data().volumes[0].there, "nothing ran on it yet");
+        drop(fake);
+        // It ran, and has rows.
+        let fake = willing(&s.0, true, &[full()], &[full()]);
+        assert!(p.data().volumes[0].there);
+        p.hold();
+        if replaces {
+            p.remove_there().unwrap();
+        }
+        drop(fake);
+        let fake = willing(&s.0, false, &[full()], &[full()]);
+        if replaces {
+            assert!(p.data().volumes[0].there, "while it is held");
+        }
+        p.let_go();
+        assert!(p.data().volumes[0].there);
+        drop(fake);
+    }
+}

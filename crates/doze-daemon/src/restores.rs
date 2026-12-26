@@ -3,7 +3,7 @@
 
 use crate::Daemon;
 use crate::reset_note::real;
-use doze_backup::note::{self, Note};
+use doze_backup::note::{self, Barred, Note};
 use doze_backup::{Engine, Place, Spot};
 use doze_control::Response;
 use doze_engine::applied::TaskRecord;
@@ -68,11 +68,24 @@ impl Mine {
 }
 
 /// Why nothing starts on the data in `folder`, or of `container`, under doze's home `home`: a restore is not done with it.
-pub(crate) fn barred(home: &Path, folder: &Path, container: Option<&str>) -> Option<String> {
-    note::barring(home, |s| match &s.place {
+pub(crate) fn barred(home: &Path, folder: &Path, container: Option<&str>) -> Option<Barred> {
+    note::barring(home, |s| is_in(s, folder, container))
+}
+
+fn is_in(s: &Spot, folder: &Path, container: Option<&str>) -> bool {
+    match &s.place {
         Place::Folder(at) => at == folder,
         Place::Volume { container: of, .. } => container == Some(of),
-    })
+    }
+}
+
+/// The same data is about to be deleted by a reset, which is written down already: no restore that was cut short puts the
+/// old back any more, over what comes to be there after.
+///
+/// # Errors
+/// A restore of it is under way, or its note cannot be written.
+pub(crate) fn given_up(home: &Path, folder: &Path, container: Option<&str>) -> Result<(), String> {
+    note::strike(home, |s| is_in(s, folder, container))
 }
 
 /// Before anything starts in a daemon: what was cut short is undone, for as long as the stack can wait, and then behind
@@ -88,7 +101,10 @@ pub(crate) async fn at_start(e: &Blocks, containers: &[Arc<crate::container::Con
         ));
     }
     let e = e.clone();
-    let _ = doze_os::task::blocking(move || hear(&e)).await;
+    let heard = doze_os::task::blocking(move || hear(&e)).await;
+    for why in heard.unwrap_or_default() {
+        crate::say::say(format_args!("{why}"));
+    }
 }
 
 /// The same while the daemon runs, once whoever restored is gone: why what was not undone was not.
@@ -96,8 +112,8 @@ pub(crate) async fn settle(d: &Daemon) -> Vec<String> {
     let mine = Mine::of(&d.engine().stack(), &d.inner.containers.now());
     let e = d.engine().clone();
     let settled = d.heavy(move || {
-        let not = mine.undo(&mut |line| crate::say::say(format_args!("{line}")));
-        hear(&e);
+        let mut not = mine.undo(&mut |line| crate::say::say(format_args!("{line}")));
+        not.extend(hear(&e));
         not
     });
     settled.await.unwrap_or_else(|why| vec![why])
@@ -120,14 +136,16 @@ fn project_of(stack: &Stack) -> PathBuf {
     real(project.unwrap_or(Path::new("")))
 }
 
-/// The project's record of its tasks is what each restore that is in place says of them.
-fn hear(e: &Blocks) {
+/// The project's record of its tasks is what each restore that is in place says of them. What could not be recorded is
+/// said, and its note stays until it can.
+fn hear(e: &Blocks) -> Vec<String> {
     let stack = e.stack();
     note::take_placed(&stack.home, &project_of(&stack), |n| {
         for (task, rec) in &n.tasks {
+            // What does not read is as if it had never run: it then runs again.
             let rec: Option<TaskRecord> = serde_json::from_value(rec.clone()).unwrap_or_default();
-            e.set_task_record(task, rec);
+            e.record_task(task, rec).map_err(|err| err.to_string())?;
         }
-        true
-    });
+        Ok(())
+    })
 }

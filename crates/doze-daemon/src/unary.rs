@@ -63,6 +63,7 @@ async fn act(d: &Daemon, op: Op, req: &doze_control::Request) -> Response {
         Op::Reset => return crate::admin::reset(d, &req.db, req.agreed.clone()).await,
         Op::ResetPlan => return crate::reset_plan::answer(d, &req.db).await,
         Op::Data => return crate::data::answer(d, &req.names).await,
+        Op::Holding => return crate::hold::holding(d, &req.input),
         Op::Release => return crate::hold::release(d, &req.input).await,
         Op::Restored => return crate::restores::restored(d).await,
         Op::Resources => return crate::admin::resources(d, &req.db).await,
@@ -127,6 +128,7 @@ fn reads(op: Op) -> bool {
             | Op::Logs
             | Op::Resources
             | Op::Data
+            | Op::Holding
             | Op::Release
             | Op::Plan
             | Op::Lint

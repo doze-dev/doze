@@ -3,6 +3,7 @@
 //! nothing and wakes nothing.
 
 use crate::Daemon;
+use doze_backup::note::Barred;
 use doze_control::{DataView, Response, fault};
 use doze_engine::State;
 
@@ -48,9 +49,7 @@ async fn of(d: &Daemon, name: &str) -> Option<DataView> {
     };
     v.name = name.to_owned();
     v.sleeps = awake(d, name);
-    if let Some(why) = crate::admin::half_reset(d, name) {
-        v.refused = why;
-    }
+    not_whole(d, &mut v);
     let e = d.engine().clone();
     let (tasks, its) = (e.tasks_needing(name), name.to_owned());
     // Each record is read from a file.
@@ -69,6 +68,22 @@ async fn of(d: &Daemon, name: &str) -> Option<DataView> {
         .map(|s| s.used_by(&its))
         .unwrap_or_default();
     Some(v)
+}
+
+/// Why its data is not to be copied or replaced now, when a reset or a restore is not done with it.
+fn not_whole(d: &Daemon, v: &mut DataView) {
+    let block = d.container(&v.name);
+    let its = block.as_ref().map(|p| p.want().container.as_str());
+    let place = crate::reset_note::Place::of(&d.engine().stack());
+    if let Some(why) = place.half_reset(&v.name, its) {
+        v.refused = why;
+        return;
+    }
+    match place.half_restored(&v.name, its) {
+        Some(Barred::CutShort(why)) => v.half_restored = why,
+        Some(why) => v.refused = why.why(),
+        None => {}
+    }
 }
 
 /// A block that keeps its data in a folder of doze's.

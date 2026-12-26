@@ -325,9 +325,19 @@ impl ContainerPlanner {
     /// that is being made ready, which would come after it otherwise.
     pub fn remove_there(&self) -> Result<Vec<String>, String> {
         let _held = crate::lock(&self.work);
-        let stay = engine::remove(&self.socket, &self.want, self.first.folder())?;
+        let (ran, stay) = engine::remove(&self.socket, &self.want, self.first.folder())?;
+        if ran.unwrap_or_else(|| self.prepared().is_some()) {
+            self.forget();
+        }
         *crate::lock(&self.ready) = None;
         Ok(stay)
+    }
+
+    /// Its container is to be made again, on volumes that somebody's data may be in: none of them is known to be empty any
+    /// longer, whoever made it (`reset::never_ran` goes by both).
+    pub(crate) fn forget(&self) {
+        *crate::lock(&self.ready) = None;
+        crate::lock(&self.volumes).made.clear();
     }
 
     /// Its image in the engine, pulled when it is missing (blocking, for minutes). It takes no turn, says at once that nothing

@@ -210,9 +210,16 @@ pub fn stop_if_up(socket: &Path, name: &str) -> Result<(), String> {
 
 /// The container of `want` gone from the engine; one that is not there is as good. Its volumes stay, and are answered by
 /// name. The unnamed ones are written down in `notes` first, for the next container of the name.
-pub(super) fn remove(socket: &Path, want: &Want, notes: &Path) -> Result<Vec<String>, String> {
+pub(super) fn remove(
+    socket: &Path,
+    want: &Want,
+    notes: &Path,
+) -> Result<(Option<bool>, Vec<String>), String> {
     let mut c = connect(socket)?;
     let old = inspect(&mut c, &want.container)?;
+    let ran = old
+        .as_ref()
+        .map(|v| v.phase != ContainerPhase::Created || v.started_ms.is_some());
     let all = all_volumes(&mut c)?;
     let known = super::kept::known(notes, old.as_ref(), &all)?;
     super::kept::write(notes, &known)?;
@@ -223,7 +230,7 @@ pub(super) fn remove(socket: &Path, want: &Want, notes: &Path) -> Result<Vec<Str
         .filter(|n| all.iter().any(|v| v.name == *n && !v.anonymous))
         .chain(super::kept::named(&known))
         .collect();
-    Ok(names.into_iter().map(str::to_owned).collect())
+    Ok((ran, names.into_iter().map(str::to_owned).collect()))
 }
 
 fn gone(c: &mut Client, name: &str) -> Result<(), String> {

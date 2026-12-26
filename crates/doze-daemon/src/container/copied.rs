@@ -120,8 +120,8 @@ impl ContainerPlanner {
     }
 
     pub(crate) fn let_go(&self) {
-        // Its volumes may be others now, and its container is made for those that were.
-        *crate::lock(&self.ready) = None;
+        // Its volumes may be others now, with data in them, and its container is made for those that were.
+        self.forget();
         self.held.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }

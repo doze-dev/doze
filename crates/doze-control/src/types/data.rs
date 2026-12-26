@@ -47,6 +47,10 @@ pub struct DataView {
     /// Why it can be neither copied nor replaced now.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub refused: String,
+    /// A restore of it was cut short and is not undone, so what is there is neither the old data nor the new: why, and the
+    /// ways on. It cannot be copied, and only be replaced by who gives the old up.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub half_restored: String,
     /// Why it can be copied and not replaced.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub not_replaced: String,

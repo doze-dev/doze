@@ -71,6 +71,9 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     out.checks.clone_from(&c.checks);
     out.container.clone_from(&c.container);
     out.waits_for.clone_from(&c.waits_for);
+    if !c.kept_asleep_by.is_empty() {
+        out.kept_asleep_by.clone_from(&c.kept_asleep_by);
+    }
     out.unserved = c.unserved;
     if out.address.is_empty() {
         out.address.clone_from(&c.address);

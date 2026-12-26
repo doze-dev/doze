@@ -8,10 +8,12 @@
 //! | has a volume that somebody else made, or uses     | refused                                                     |
 //! | has a volume more than the backup                 | it is left as it is, and that is said                       |
 //! | has a volume less                                 | that one is not put back, and that is said                  |
+//! | is half replaced, and cannot be put back          | only `--from` replaces it, and only what is so together      |
+//! | is on another kind of processor                   | that is said                                                |
 
 use super::Wanted;
 use crate::cli::data::Restore;
-use crate::cmd::backup::{Block, FOLDER, interrupted, listed};
+use crate::cmd::backup::{Block, FOLDER, half_restored, interrupted, listed, shown};
 use crate::diag::{Diagnostic, ids};
 use doze_backup::manifest;
 
@@ -35,8 +37,40 @@ pub(super) fn check(w: &mut Wanted, a: &Restore) -> Result<(), Diagnostic> {
         return Err(notes.into_iter().fold(none, Diagnostic::note));
     }
     w.blocks.all.retain(some);
+    let (was, is) = (cpu(&from.platform), crate::platform::os_arch());
+    if !was.is_empty() && was != cpu(&is) {
+        notes.push(format!(
+            "the data was written on another kind of processor ({was}): not every database reads that"
+        ));
+    }
     w.notes.extend(notes);
     Ok(())
+}
+
+/// `arm64` of `darwin/arm64`.
+fn cpu(platform: &str) -> &str {
+    platform.rsplit(['/', '-']).next().unwrap_or(platform)
+}
+
+/// What the blocks have is half replaced, and is given up for what `--from` names. Blocks that are whole do not go with
+/// them: their data is kept first, and one note cannot say both.
+pub(super) fn lost(w: &Wanted, a: &Restore) -> Result<bool, Diagnostic> {
+    let half = |b: &&Block| !b.data.half_restored.is_empty();
+    let Some(one) = w.blocks.all.iter().find(half) else {
+        return Ok(false);
+    };
+    let Some(from) = &a.from else {
+        return Err(half_restored(one));
+    };
+    if w.blocks.all.iter().all(|b| half(&b)) {
+        return Ok(true);
+    }
+    let names = w.blocks.all.iter().filter(half).map(|b| b.name.clone());
+    let names: Vec<String> = names.collect();
+    let fix = format!("doze restore --from {} {}", shown(from), names.join(" "));
+    Err(half_restored(one)
+        .note("nothing was replaced: the blocks whose data is whole are not restored with it")
+        .fix(format!("{fix}, and then the others")))
 }
 
 fn one(b: &Block, m: &manifest::Block, a: &Restore) -> Result<(), Diagnostic> {

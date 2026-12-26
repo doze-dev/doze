@@ -1,6 +1,8 @@
 //! Blocks held still while somebody copies their data, or replaces it (the `hold` op): stopped, with what uses them, and
 //! kept so for as long as the one who asked is there. The hold is a stream, so it ends with its client, killed or not;
-//! `release` ends it too, and answers when all is as it was.
+//! `release` ends it too, and answers when all is as it was. A client that is stopped where it stands (Ctrl-Z) keeps its
+//! stream open and does nothing: one that copies and says nothing for [`SILENT_FOR`] loses its hold, and finds that out
+//! when it goes on. One that replaces keeps it, for its half of the new data is there; who it is is said to whoever looks.
 //!
 //! | Step                                                   | When it fails                                     |
 //! |--------------------------------------------------------|---------------------------------------------------|
@@ -21,7 +23,11 @@ use doze_control::{Request, Response, fault};
 use doze_engine::{Cause, State};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::{oneshot, watch};
+
+/// How long who copies may say nothing. It says `holding` far more often.
+const SILENT_FOR: Duration = Duration::from_secs(120);
 
 /// How the holds of this daemon are ended, by their word.
 #[derive(Debug, Default)]
@@ -31,6 +37,8 @@ pub(crate) struct Holds(Mutex<(u64, BTreeMap<String, Ending>)>);
 struct Ending {
     /// Told `true`, it ends.
     go: Arc<watch::Sender<bool>>,
+    /// Told whenever who has it says that it is there.
+    there: Arc<watch::Sender<()>>,
     /// What was put back, once it is.
     done: watch::Receiver<Option<Response>>,
 }
@@ -70,21 +78,30 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
     let (go, mut goes) = watch::channel(false);
     let (tell, done) = watch::channel(None);
     let go = Arc::new(go);
+    let (there, mut speaks) = watch::channel(());
+    let mut over = done.clone();
     let word = d.inner.holds.add(Ending {
         go: go.clone(),
+        there: Arc::new(there),
         done,
     });
     let _open = WhileOpen(go);
     let (say, held) = oneshot::channel();
     let (owned, names, replaces, its) = (d.clone(), req.names.clone(), req.wipe, word.clone());
+    let who = req.input.clone();
     // A task of its own: a stream that ends is dropped where it stands, and what was stopped is to be woken.
     doze_os::task::spawn(async move {
         let _inside = inside;
-        match Held::take(&owned, &names, replaces).await {
+        match Held::take(&owned, &names, replaces, &who).await {
             Err(why) => drop(say.send(Err(why))),
             Ok(held) => {
                 let _ = say.send(Ok(held.awake.clone()));
-                let _ = goes.wait_for(|go| *go).await;
+                tokio::select! {
+                    _ = goes.wait_for(|go| *go) => {}
+                    () = silent(&mut speaks), if !replaces => {
+                        crate::say::say(format_args!("{who} says nothing any more: what it held still goes on"));
+                    }
+                }
                 tell.send_replace(Some(held.put_back(&owned).await));
             }
         }
@@ -99,7 +116,26 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
     };
     let sent = send(w, &reply(req.id, said)).await;
     sent.map_err(|e| e.to_string())?;
-    std::future::pending().await
+    // Its end is how the client learns that it holds nothing any longer.
+    let _ = over.wait_for(Option::is_some).await;
+    Ok(())
+}
+
+/// Ends once who holds has said nothing for long. The clock of a machine that sleeps stands still.
+async fn silent(speaks: &mut watch::Receiver<()>) {
+    while let Ok(Ok(())) = tokio::time::timeout(SILENT_FOR, speaks.changed()).await {}
+}
+
+/// The `holding` op.
+pub(crate) fn holding(d: &Daemon, word: &str) -> Response {
+    let Some(ending) = d.inner.holds.get(word) else {
+        return failed("nothing is held by that word", fault::NOT_FOUND);
+    };
+    ending.there.send_replace(());
+    Response {
+        ok: true,
+        ..Response::default()
+    }
 }
 
 /// The `release` op.
@@ -125,7 +161,7 @@ struct Held {
 
 impl Held {
     /// Nothing of `names` runs once this answers, and nothing that uses them.
-    async fn take(d: &Daemon, names: &[String], replaces: bool) -> Result<Held, String> {
+    async fn take(d: &Daemon, names: &[String], replaces: bool, who: &str) -> Result<Held, String> {
         let doing = if replaces { "restored" } else { "backed up" };
         let e = d.engine();
         // A shared container is held where it runs; here it is what uses it that stops.
@@ -148,7 +184,9 @@ impl Held {
         }
         // What uses the data first: it may write its last on its way out.
         for n in held.awake.iter().chain(names) {
-            held.claims.push(d.claim(n, doing)?);
+            let claim = d.claim(n, doing)?;
+            claim.is_by(who);
+            held.claims.push(claim);
         }
         at_work(d, names)?;
         let up = |n: &&String| crate::data::awake(d, n).contains(n);

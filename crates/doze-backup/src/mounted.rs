@@ -4,8 +4,9 @@
 
 use crate::Engine;
 use crate::program;
-use doze_containers_client::control::{Answer, Create, Op, Sleep};
-use doze_containers_client::docker::Docker;
+use crate::walk::Whole;
+use doze_containers_client::control::{Answer, ContainerPhase, Create, Op, Sleep};
+use doze_containers_client::docker::{Docker, Ending};
 use doze_containers_client::{Client, ErrorCode, Fault};
 
 use doze_runspec::{ContainerRequest, Mount, NetworkMode};
@@ -25,8 +26,10 @@ pub(crate) struct Mounted {
     client: Client,
     docker: Docker,
     name: String,
+    image: String,
     /// Its input: it ends with this.
     input: Option<UnixStream>,
+    written: bool,
 }
 
 fn said(doing: &str) -> impl Fn(Fault) -> io::Error {
@@ -70,14 +73,14 @@ impl Mounted {
     ) -> io::Result<Mounted> {
         let docker = Docker::at(engine.docker.clone());
         let mut client = connect(engine)?;
-        let image = program::image()?;
+        let name = helper(container);
+        unless_gone(&mut client, removed(&name), "removing an old helper")?;
+        let image = program::name_for(container);
         docker.send(
             ("POST", "/images/load?quiet=true"),
             "application/x-tar",
-            &mut image.as_slice(),
+            &mut program::image(&image)?.as_slice(),
         )?;
-        let name = helper(container);
-        unless_gone(&mut client, removed(&name), "removing an old helper")?;
         let mount = |(its, named): &(&str, &str)| Mount::Volume {
             name: Some((*named).to_owned()),
             target: format!("{UNDER}/{its}"),
@@ -93,7 +96,7 @@ impl Mounted {
         };
         let create = Op::ContainerCreate(Box::new(Create {
             name: Some(name.clone()),
-            image: program::IMAGE.into(),
+            image: image.clone(),
             request,
             sleep: Sleep::Never,
             stack: None,
@@ -104,7 +107,9 @@ impl Mounted {
             client,
             docker,
             name,
+            image,
             input: None,
+            written: false,
         };
         held.begin()?;
         Ok(held)
@@ -134,21 +139,32 @@ impl Mounted {
             .map_err(said("starting the helper that opens its volumes"))
     }
 
-    /// All of the volume `its` as a tar, whose entries are under `its/`.
+    /// All of the volume `its` as a tar, whose entries are under `its/`: one that ends before its end is an error.
     pub(crate) fn read(&self, its: &str) -> io::Result<impl Read + use<>> {
         let path = format!("/containers/{}/archive?path={UNDER}/{its}", self.name);
-        self.docker.get(&path)
+        self.docker.get(&path).map(Whole::of)
     }
 
     /// Such a tar put into the volumes. What is in them stays, but for what it names.
-    pub(crate) fn write(&self, tar: &mut dyn Read) -> io::Result<()> {
+    pub(crate) fn write(&mut self, tar: &mut dyn Read) -> io::Result<()> {
+        self.written = true;
         let path = format!("/containers/{}/archive?path={UNDER}", self.name);
         self.docker.send(("PUT", &path), "application/x-tar", tar)
     }
 
-    /// Lets the volumes go, once what was written is on the disk.
+    /// Lets the volumes go, once what was written is on the disk: the helper sees to that before it ends by itself, and one
+    /// that ended in any other way may not have. After a copy out of them there is nothing to see to.
     pub(crate) fn close(mut self) -> io::Result<()> {
+        let ending = match self.written {
+            true => Some(self.docker.ending(&self.name, LETS_GO_WITHIN)?),
+            false => None,
+        };
         self.input = None;
+        if let Some(code) = ending.map(Ending::code).transpose()?.filter(|c| *c != 0) {
+            return Err(io::Error::other(format!(
+                "what held the volumes open was ended ({code}) before all was on the disk"
+            )));
+        }
         let from = Instant::now();
         loop {
             let look = Op::ContainerInspect {
@@ -171,9 +187,36 @@ impl Drop for Mounted {
     fn drop(&mut self) {
         self.input = None;
         let _ = self.client.call(removed(&self.name));
-        let image = program::IMAGE.to_owned();
+        let image = std::mem::take(&mut self.image);
         let _ = self.client.call(Op::ImageRemove { image });
     }
+}
+
+/// Which run of a container it is, to see whether there was another since. `None`: there is no such container.
+pub(crate) type Run = Option<(String, Option<u64>)>;
+
+/// The last run of `container`, which is over.
+pub(crate) fn asleep(engine: &Engine, container: &str) -> io::Result<Run> {
+    let look = Op::ContainerInspect {
+        container: container.to_owned(),
+    };
+    let is = match connect(engine)?.call(look) {
+        Ok(Answer::Container(v)) => v,
+        Err(f) if f.code == ErrorCode::NotFound => return Ok(None),
+        Err(f) => return Err(said(&format!("looking at {container}"))(f)),
+        Ok(_) => {
+            return Err(io::Error::other(
+                "the engine answered container.inspect with something else",
+            ));
+        }
+    };
+    use ContainerPhase::{Dozing, Running, Waking};
+    if matches!(is.phase, Running | Waking | Dozing) {
+        return Err(io::Error::other(format!(
+            "somebody started the container {container} meanwhile, so its data may be half written"
+        )));
+    }
+    Ok(Some((is.id, is.started_ms)))
 }
 
 /// The volume `name` of `container` there and empty, saying `labels`, whatever was in it; no container but a helper that a

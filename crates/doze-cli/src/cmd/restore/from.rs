@@ -2,7 +2,7 @@
 
 use super::Restored;
 use crate::cli::data::Restore;
-use crate::cmd::backup::{listed, say, shown};
+use crate::cmd::backup::{folder_of, listed, say, shown};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode};
@@ -15,17 +15,19 @@ use doze_backup::shelf;
 use std::path::Path;
 
 /// A restore of this project that was stopped halfway, and that no daemon has undone yet, is undone before anything
-/// else; with `--undo` that is all.
+/// else; with `--undo` that is all. When it cannot be, only another backup named with `--from` goes over it.
 pub(super) fn finish_half_done(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     a: &Restore,
 ) -> Result<Option<Done>, Diagnostic> {
     let stack = Stack::find(ctx, mode)?;
-    let name = stack.loader.shape(&stack.project)?.stack();
-    let its = |n: &note::Note| n.stack == name;
+    let cfg = stack.loader.shape(&stack.project)?;
+    let project = folder_of(&cfg);
+    // One of another folder that is about the same containers is the daemon's to undo, when it starts.
+    let its = |n: &note::Note| n.project == project;
     if a.dry.dry_run
-        || !note::all(&ctx.home)
+        || !note::readable(&ctx.home)
             .iter()
             .any(|(_, n)| !n.placed && its(n))
     {
@@ -38,16 +40,19 @@ pub(super) fn finish_half_done(
     for l in lines {
         say(ctx, mode, &l);
     }
-    let mut blocks = Vec::new();
-    for one in done {
-        let n = one.map_err(|why| Diagnostic::new(ids::DAEMON_REFUSED, why))?;
-        blocks.extend(n.blocks());
-    }
-    if blocks.is_empty() {
+    if done.is_empty() {
         let busy = "another doze is restoring this project's data right now";
         return Err(Diagnostic::new(ids::DAEMON_REFUSED, busy).fix("try again when it is done"));
     }
-    Ok(a.undo.then(|| {
+    let mut blocks = Vec::new();
+    for one in done {
+        match one {
+            Ok(n) => blocks.extend(n.blocks()),
+            Err(why) if a.from.is_some() => say(ctx, mode, &why),
+            Err(why) => return Err(Diagnostic::new(ids::DAEMON_REFUSED, why)),
+        }
+    }
+    Ok((a.undo && !blocks.is_empty()).then(|| {
         Done::ok(View::Restored(Restored {
             blocks: unique(&blocks),
             half_done_undone: true,
@@ -56,28 +61,54 @@ pub(super) fn finish_half_done(
     }))
 }
 
-/// The file: the one named, what the last restore replaced, or the newest somebody asked for.
+/// The file: the one named, what the last restore in this folder replaced, or the newest somebody asked for. That one is of
+/// this folder's project when there is any; else of one of the same name in another folder, which a script has to name.
 pub(super) fn pick(ctx: &Ctx<'_>, mode: &Mode, a: &Restore) -> Result<Opened, Diagnostic> {
     let bad = |why: String| Diagnostic::new(ids::DAEMON_REFUSED, why).note("nothing was replaced");
     if let Some(from) = &a.from {
         return Opened::at(&ctx.cwd.join(from)).map_err(bad);
     }
     let stack = Stack::find(ctx, mode)?;
-    let name = stack.loader.shape(&stack.project)?.stack();
-    let all = shelf::all(&ctx.home, &name).map_err(|e| bad(e.to_string()))?;
-    let newest = all.into_iter().find(|f| f.before_restore == a.undo);
-    let Some(newest) = newest else {
-        return Err(if a.undo {
-            Diagnostic::new(ids::NOTHING_TO_DO, "no restore of this project to undo")
-                .fix("doze backup --list")
-        } else {
+    let cfg = stack.loader.shape(&stack.project)?;
+    let (name, project) = (cfg.stack(), folder_of(&cfg));
+    let mut all = shelf::all(&ctx.home, &name).map_err(|e| bad(e.to_string()))?;
+    all.retain(|f| f.before_restore == a.undo);
+    // One that does not read may be the one that is meant.
+    let its = all.iter().position(|f| f.is_of(&project) != Some(false));
+    if let Some(its) = its {
+        let list = "doze backup --list shows the others, and --from takes one";
+        return all
+            .swap_remove(its)
+            .opened
+            .map_err(|why| bad(why).fix(list));
+    }
+    let elses = all.into_iter().next();
+    let taken = elses.as_ref().map(|f| {
+        let at = shown(&f.path);
+        let whose = format!("{at} is of a project {name} in another folder");
+        (whose, format!("--from {at} takes it"))
+    });
+    match (elses, taken) {
+        (Some(f), Some((whose, way))) if !a.undo => match mode.yes && !a.dry.dry_run {
+            true => Err(Diagnostic::new(ids::NEEDS_YES, whose)
+                .note("nothing was replaced: there is no backup of the project in this folder")
+                .fix(way)),
+            false => f.opened.map_err(bad),
+        },
+        (_, taken) if a.undo => {
+            let none = "no restore of the project in this folder to undo";
+            let none = Diagnostic::new(ids::NOTHING_TO_DO, none);
+            Err(match taken {
+                Some((whose, way)) => none.note(whose).fix(way),
+                None => none.fix("doze backup --list"),
+            })
+        }
+        _ => {
             let none = format!("there is no backup of {name} on this machine");
-            Diagnostic::new(ids::NOTHING_TO_DO, none)
-                .fix("doze backup makes one · --from <file> takes one from somewhere else")
-        });
-    };
-    let list = "doze backup --list shows the others, and --from takes one";
-    newest.opened.map_err(|why| bad(why).fix(list))
+            Err(Diagnostic::new(ids::NOTHING_TO_DO, none)
+                .fix("doze backup makes one · --from <file> takes one from somewhere else"))
+        }
+    }
 }
 
 /// The blocks to put back, of those the project has; and what is said of the ones it has not.

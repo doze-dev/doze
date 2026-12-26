@@ -11,9 +11,22 @@
 //! | while the old is put back                  | not placed      | some old, some new     | puts all of the old back    |
 //! | once it is placed                          | placed          | the new data           | the project hears of its tasks |
 //! | once the project heard                     | none            | the new data           | nothing                     |
+//!
+//! The old data cannot always be put back: its file may be gone, or broken. The note then stays, and so does what it bars,
+//! until a person gives the data up, block by block ([`strike`]): with a reset, which leaves none, or with a restore of
+//! another backup over it. That restore has no old data to keep, so its own note names none (`kept`), and cut short it waits
+//! for the next one.
+//!
+//! | The note             | What starts                                                                    |
+//! |----------------------|--------------------------------------------------------------------------------|
+//! | reads                | all but what it names                                                          |
+//! | is a newer doze's, or does not read | nothing: it may be about anything                               |
+//!
+//! What lies in doze's home is written down by its place there, so that a home that was moved, or is reached by another
+//! path, has its notes with it.
 
 use crate::opened::Opened;
-use crate::{Engine, Spot, replace};
+use crate::{Engine, Place, Spot, replace, settled};
 use doze_order::Order;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,16 +35,20 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+/// The shape written here. One that is higher is a newer doze's.
+const FORMAT: u32 = 1;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Note {
+    pub format: u32,
     /// All of the new data is in its place.
     pub placed: bool,
     /// The project that asked: its folder and its stack.
     pub project: PathBuf,
     pub stack: String,
-    /// The backup of the old data.
-    pub kept: PathBuf,
+    /// The backup of the old data; `None`: it was given up before this began.
+    pub kept: Option<PathBuf>,
     /// The places, as they are to be when the old data is put back.
     pub spots: Vec<Spot>,
     /// How each task that works on the data last ran on it, for the project's record once it is placed; `null`: it did
@@ -42,10 +59,31 @@ pub struct Note {
 /// A note this process holds.
 #[derive(Debug)]
 pub struct Held {
+    home: PathBuf,
     path: PathBuf,
     lock: PathBuf,
     pub note: Note,
     _held: doze_os::fs::Lock,
+}
+
+/// Why nothing starts on a place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Barred {
+    /// Somebody replaces what is there right now.
+    Busy(String),
+    /// A restore was cut short. Another over it, or a reset, is a way out.
+    CutShort(String),
+    /// There is a note that this doze cannot read.
+    Unread(String),
+}
+
+impl Barred {
+    #[must_use]
+    pub fn why(self) -> String {
+        match self {
+            Barred::Busy(why) | Barred::CutShort(why) | Barred::Unread(why) => why,
+        }
+    }
 }
 
 fn folder(home: &Path) -> PathBuf {
@@ -56,21 +94,25 @@ impl Held {
     /// `note` written down, before anything is replaced. `when` names it, and orders it among others.
     ///
     /// # Errors
-    /// It cannot be written: nothing may be replaced.
+    /// It cannot be written: nothing may be replaced, and there is none.
     pub fn begin(home: &Path, when: &str, note: Note) -> Result<Held, String> {
         let dir = folder(home);
         let path = dir.join(format!("{when}-{}.json", std::process::id()));
         let lock = path.with_extension("lock");
         let failed = |e: io::Error| {
-            format!(
-                "{} could not be written first ({e})",
-                doze_os::fs::shown(&path)
-            )
+            let shown = doze_os::fs::shown(&path);
+            format!("{shown} could not be written first ({e})")
         };
         doze_os::fs::private_dir(&dir).map_err(failed)?;
         let held = doze_os::fs::lock(&lock).map_err(failed)?;
-        put(&path, &note).map_err(failed)?;
+        if let Err(e) = put(home, &path, &note) {
+            // It may be there all the same, with its folder not on the disk yet.
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&lock);
+            return Err(failed(e));
+        }
         Ok(Held {
+            home: home.to_owned(),
             path,
             lock,
             note,
@@ -83,17 +125,32 @@ impl Held {
     /// # Errors
     /// It cannot be written: the old data is still the truth, and is to be put back.
     pub fn placed(&mut self, tasks: BTreeMap<String, Value>) -> Result<(), String> {
+        let before = self.note.clone();
         self.note.placed = true;
         self.note.tasks = tasks;
-        if let Err(e) = put(&self.path, &self.note) {
-            self.note.placed = false;
-            return Err(format!(
-                "{} could not be written ({e})",
-                doze_os::fs::shown(&self.path)
-            ));
+        if let Err(e) = put(&self.home, &self.path, &self.note) {
+            // What is there may say either by now, and while the old data is put back it must not say that it is placed.
+            let says_not = put(&self.home, &self.path, &before).is_ok()
+                || read(&self.home, &self.path).is_ok_and(|n| !n.placed);
+            if says_not {
+                self.note = before;
+                let shown = doze_os::fs::shown(&self.path);
+                return Err(format!("{shown} could not be written ({e})"));
+            }
+            // It says so and cannot be made to say otherwise: all of the new data is there, so it is true.
         }
         let _ = std::fs::remove_file(&self.lock);
         Ok(())
+    }
+
+    /// The places of this one are in no other note: what those would put back there was given up for this restore, or this one
+    /// has to begin again.
+    ///
+    /// # Errors
+    /// Another is held by somebody, or cannot be written.
+    pub fn takes_over(&self) -> Result<(), String> {
+        let its = |s: &Spot| self.note.spots.iter().any(|m| m.place.is(&s.place));
+        struck(&self.home, Some(&self.path), its)
     }
 
     /// The old data back in its places, and the note gone, with the backup it came from.
@@ -101,54 +158,132 @@ impl Held {
     /// # Errors
     /// Why it is not, for a person. The note stays, and nothing starts on the data.
     pub fn put_back(self, engine: &Engine) -> Result<(), String> {
-        let from = Opened::at(&self.note.kept)?;
+        let Some(kept) = &self.note.kept else {
+            return Err("it was given up before that restore began".into());
+        };
+        let from = Opened::at(kept)?;
         replace::replace(engine, &from, &self.note.spots, &|| false).map_err(|e| e.to_string())?;
         let struck = std::fs::remove_file(&self.path);
         struck.map_err(|e| format!("{}: {e}", doze_os::fs::shown(&self.path)))?;
         let _ = std::fs::remove_file(&self.lock);
-        let _ = std::fs::remove_file(&self.note.kept);
+        let _ = std::fs::remove_file(kept);
         Ok(())
     }
 }
 
-/// Each note there is, the oldest first. One that does not read is none: each is written whole or not at all.
+/// Each note there is, the oldest first, or why one does not read.
 #[must_use]
-pub fn all(home: &Path) -> Vec<(PathBuf, Note)> {
-    let Ok(dir) = std::fs::read_dir(folder(home)) else {
-        return Vec::new();
+pub fn all(home: &Path) -> Vec<(PathBuf, Result<Note, String>)> {
+    let dir = match std::fs::read_dir(folder(home)) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => return vec![(folder(home), Err(e.to_string()))],
     };
-    let mut all: Vec<(PathBuf, Note)> = dir
+    let mut all: Vec<PathBuf> = dir
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .filter_map(|p| Some((p.clone(), read(&p)?)))
         .collect();
-    all.order_by(|a, b| a.0.cmp(&b.0));
-    all
+    all.order_by(Ord::cmp);
+    let mut out = Vec::new();
+    for p in all {
+        match read(home, &p) {
+            // It was struck out a moment ago.
+            Err(_) if !p.try_exists().unwrap_or(true) => {}
+            note => out.push((p, note)),
+        }
+    }
+    out
 }
 
-fn read(path: &Path) -> Option<Note> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+/// Those that read.
+#[must_use]
+pub fn readable(home: &Path) -> Vec<(PathBuf, Note)> {
+    let all = all(home).into_iter();
+    all.filter_map(|(p, n)| Some((p, n.ok()?))).collect()
+}
+
+/// The files that some restore may have to put back; `None`: a note does not read, so any may be one.
+pub(crate) fn kept(home: &Path) -> Option<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for (_, note) in all(home) {
+        out.extend(note.ok()?.kept);
+    }
+    Some(out)
+}
+
+fn read(home: &Path, path: &Path) -> Result<Note, String> {
+    let text = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut note: Note = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
+    if note.format > FORMAT {
+        return Err("a newer doze wrote it: `doze update`".into());
+    }
+    each_path(&mut note, |p| home.join(p));
+    Ok(note)
+}
+
+/// `f` of every path in it. One that is nothing stays so.
+fn each_path(note: &mut Note, f: impl Fn(&Path) -> PathBuf) {
+    let folders = note.spots.iter_mut().filter_map(|s| match &mut s.place {
+        Place::Folder(at) => Some(at),
+        Place::Volume { .. } => None,
+    });
+    for p in folders.chain(&mut note.kept).chain([&mut note.project]) {
+        if !p.as_os_str().is_empty() {
+            *p = f(p);
+        }
+    }
+}
+
+/// `path` by its place in `home`, when it lies there.
+fn placed_in(home: &Path, path: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_owned());
+    let its = path.strip_prefix(home).or_else(|_| path.strip_prefix(real));
+    its.unwrap_or(path).to_owned()
 }
 
 /// Why nothing starts on a place that is `its`; `None`: nobody is replacing it.
 #[must_use]
-pub fn barring(home: &Path, its: impl Fn(&Spot) -> bool) -> Option<String> {
-    let all = all(home);
-    let (path, note) = all
-        .iter()
-        .find(|(_, n)| !n.placed && n.spots.iter().any(&its))?;
-    if matches!(
-        doze_os::fs::try_lock(&path.with_extension("lock")),
-        Ok(None)
-    ) {
-        return Some("its data is being replaced by a `doze restore` right now".into());
+pub fn barring(home: &Path, its: impl Fn(&Spot) -> bool) -> Option<Barred> {
+    for (path, note) in all(home) {
+        let note = match note {
+            Ok(n) if !n.placed && n.spots.iter().any(&its) => n,
+            Ok(_) => continue,
+            Err(why) => return Some(Barred::Unread(unread(&path, &why))),
+        };
+        let lock = path.with_extension("lock");
+        if matches!(doze_os::fs::try_lock(&lock), Ok(None)) {
+            let now = "its data is being replaced by a `doze restore` right now";
+            return Some(Barred::Busy(now.into()));
+        }
+        return Some(Barred::CutShort(cut_short(&note)));
     }
-    Some(format!(
-        "a `doze restore` of it was stopped halfway, and its old data is not put back yet: `doze restore --undo` in {} does it. The old data is whole in {}",
-        doze_os::fs::shown(&note.project),
-        doze_os::fs::shown(&note.kept)
-    ))
+    None
+}
+
+fn unread(path: &Path, why: &str) -> String {
+    let shown = doze_os::fs::shown(path);
+    format!(
+        "{shown} says which data a `doze restore` was replacing, and it does not read ({why}), so nothing starts: any data may be half replaced. Once you know that yours is not, delete that file"
+    )
+}
+
+/// What is so, and each way on.
+fn cut_short(note: &Note) -> String {
+    let project = doze_os::fs::shown(&note.project);
+    let blocks = note.blocks().join(" ");
+    let give_up = format!(
+        "`doze restore --from <backup>` in {project} puts other data there, and `doze reset {blocks}` leaves none"
+    );
+    match &note.kept {
+        Some(kept) => format!(
+            "a `doze restore` of it was stopped halfway, and its old data is not put back yet: `doze restore --undo` in {project} does it. The old data is in {}. When it cannot be put back, {give_up}",
+            doze_os::fs::shown(kept)
+        ),
+        None => format!(
+            "a `doze restore` of it was stopped halfway, and there is no older data to go back to: {give_up}"
+        ),
+    }
 }
 
 /// Puts the old data back of each restore that was cut short and touches what is `mine`. What was put back, and why what
@@ -160,54 +295,105 @@ pub fn finish(
     say: &mut dyn FnMut(String),
 ) -> Vec<Result<Note, String>> {
     let mut done = Vec::new();
-    for (path, note) in all(home) {
+    for (path, note) in readable(home) {
         if note.placed || !mine(&note) {
             continue;
         }
-        let lock = path.with_extension("lock");
-        let Ok(Some(held)) = doze_os::fs::try_lock(&lock) else {
+        let Some(held) = taken(home, &path) else {
             continue;
         };
-        // Read again under the lock: it may have been placed, or put back, a moment ago.
-        let Some(note) = read(&path).filter(|n| !n.placed) else {
-            continue;
-        };
-        say(format!(
-            "a restore of {} was stopped halfway: putting its old data back",
-            note.blocks().join(", ")
-        ));
-        let held = Held {
-            path,
-            lock,
-            note: note.clone(),
-            _held: held,
-        };
+        let note = held.note.clone();
+        let blocks = note.blocks().join(", ");
+        if note.kept.is_some() {
+            say(format!(
+                "a restore of {blocks} was stopped halfway: putting its old data back"
+            ));
+        }
         done.push(held.put_back(engine).map(|()| note.clone()).map_err(|why| {
             format!(
-                "the old data of {} could not be put back: {why}. It is whole in {}, and nothing starts on what is there now",
-                note.blocks().join(", "),
-                doze_os::fs::shown(&note.kept)
+                "the old data of {blocks} could not be put back: {why}. Nothing starts on what is there now: {}",
+                cut_short(&note)
             )
         }));
     }
     done
 }
 
+/// The note at `path`, held by nobody else, as it is once it is held: it may have been placed, or put back, a moment ago.
+fn taken(home: &Path, path: &Path) -> Option<Held> {
+    let lock = path.with_extension("lock");
+    let held = doze_os::fs::try_lock(&lock).ok()??;
+    let Some(note) = read(home, path).ok().filter(|n| !n.placed) else {
+        let _ = std::fs::remove_file(&lock);
+        return None;
+    };
+    Some(Held {
+        home: home.to_owned(),
+        path: path.to_owned(),
+        lock,
+        note,
+        _held: held,
+    })
+}
+
+/// The old data of each place that is `its` is given up: no note is about it any longer, so nothing puts it back. The
+/// backup it is in stays where it is.
+///
+/// # Errors
+/// A note is held by somebody, or cannot be written.
+pub fn strike(home: &Path, its: impl Fn(&Spot) -> bool) -> Result<(), String> {
+    struck(home, None, its)
+}
+
+fn struck(home: &Path, but: Option<&Path>, its: impl Fn(&Spot) -> bool) -> Result<(), String> {
+    for (path, note) in readable(home) {
+        if but == Some(&path) || note.placed || !note.spots.iter().any(&its) {
+            continue;
+        }
+        let Some(held) = taken(home, &path) else {
+            return Err("its data is being replaced by a `doze restore` right now".into());
+        };
+        let mut note = held.note.clone();
+        note.spots.retain(|s| !its(s));
+        let struck = if note.spots.is_empty() {
+            let gone = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&held.lock);
+            gone.and_then(|()| settled::folder(&folder(home)))
+        } else {
+            put(home, &path, &note)
+        };
+        struck.map_err(|e| format!("{}: {e}", doze_os::fs::shown(&path)))?;
+    }
+    Ok(())
+}
+
 /// Somebody replaces, or puts back, what is `mine` right now.
 pub fn busy(home: &Path, mine: impl Fn(&Note) -> bool) -> bool {
     let held = |p: &Path| matches!(doze_os::fs::try_lock(&p.with_extension("lock")), Ok(None));
-    let all = all(home);
+    let all = readable(home);
     all.iter().any(|(p, n)| !n.placed && mine(n) && held(p))
 }
 
 /// Takes the notes of the project in `folder` that are placed: `hear` puts what they say of its tasks into its record.
-/// One it could not is left for the next time.
-pub fn take_placed(home: &Path, folder: &Path, mut hear: impl FnMut(&Note) -> bool) {
-    for (path, note) in all(home) {
-        if note.placed && note.project == folder && hear(&note) {
-            let _ = std::fs::remove_file(&path);
+/// One it could not is left for the next time; why, for a person.
+pub fn take_placed(
+    home: &Path,
+    folder: &Path,
+    mut hear: impl FnMut(&Note) -> Result<(), String>,
+) -> Vec<String> {
+    let mut not = Vec::new();
+    for (path, note) in readable(home) {
+        if !note.placed || note.project != folder {
+            continue;
+        }
+        let gone = |()| std::fs::remove_file(&path).map_err(|e| e.to_string());
+        if let Err(why) = hear(&note).and_then(gone) {
+            not.push(format!(
+                "which tasks ran on the restored data was not written down: {why}"
+            ));
         }
     }
+    not
 }
 
 impl Note {
@@ -225,19 +411,18 @@ impl Note {
 }
 
 /// Whole or not at all, and there after a power cut.
-fn put(path: &Path, note: &Note) -> io::Result<()> {
+fn put(home: &Path, path: &Path, note: &Note) -> io::Result<()> {
+    let mut note = note.clone();
+    note.format = FORMAT;
+    each_path(&mut note, |p| placed_in(home, p));
     let new = path.with_extension("new");
     doze_os::fs::write_private(&new, b"")?;
     let mut f = File::options().write(true).open(&new)?;
-    f.write_all(&serde_json::to_vec(note).map_err(io::Error::other)?)?;
+    f.write_all(&serde_json::to_vec(&note).map_err(io::Error::other)?)?;
     f.sync_all()?;
     drop(f);
     std::fs::rename(&new, path)?;
-    // Windows cannot open a folder to flush it; its file system journals what is in one.
-    match path.parent() {
-        Some(dir) if cfg!(unix) => File::open(dir)?.sync_all(),
-        _ => Ok(()),
-    }
+    path.parent().map_or(Ok(()), settled::folder)
 }
 
 #[cfg(test)]

@@ -27,6 +27,16 @@ pub enum Place {
 }
 
 impl Place {
+    /// It is the same one, whatever is written on it.
+    #[must_use]
+    pub fn is(&self, other: &Place) -> bool {
+        match (self, other) {
+            (Place::Folder(a), Place::Folder(b)) => a == b,
+            (Place::Volume { name: a, .. }, Place::Volume { name: b, .. }) => a == b,
+            _ => false,
+        }
+    }
+
     /// `volume` or `folder`, as the manifest says it.
     #[must_use]
     pub fn kind(&self) -> &'static str {

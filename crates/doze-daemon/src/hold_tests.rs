@@ -10,6 +10,8 @@ use doze_engine::{Engine, ProcessSpec, Service};
 use std::path::PathBuf;
 use std::time::Duration;
 
+const WHO: &str = "doze backup, pid 7";
+
 /// `web` uses `db`, and the task `migrate` works on it; both run a `sleep`.
 fn stack(tag: &str) -> (Daemon, Engine, PathBuf) {
     let dir = std::env::temp_dir().join(format!("dzd-hold-{tag}-{}", std::process::id()));
@@ -43,15 +45,17 @@ async fn what_is_held_sleeps_with_its_users_until_it_is_let_go() {
     assert_eq!((db.kind.as_str(), db.sleeps.len()), ("app", 2), "{db:?}");
     assert!(db.tasks.contains_key("migrate"));
 
-    let held = Held::take(&d, &names(&["db"]), false).await.unwrap();
+    let held = Held::take(&d, &names(&["db"]), false, WHO).await.unwrap();
     assert_eq!(held.awake, ["web", "db"], "its user first");
     for n in ["web", "db"] {
         assert!(!e.get(n).unwrap().state.running(), "{n}");
         assert!(e.wake(n, Cause::Command).await.is_err(), "{n} woke");
     }
-    let second = Held::take(&d, &names(&["db"]), true).await;
-    assert!(second.is_err_and(|why| why.contains("is being backed up")));
+    let second = Held::take(&d, &names(&["db"]), true, WHO).await;
+    assert!(second.is_err_and(|why| why.contains("is being backed up by doze backup, pid 7")));
+    assert_eq!(d.kept_off().by("web"), WHO);
     let back = held.put_back(&d).await;
+    assert_eq!(d.kept_off().by("web"), "");
     assert_eq!(back.lines, ["db", "web"]);
     assert_eq!(back.result, "");
     assert!(e.get("web").unwrap().state.running() && !e.get("db").unwrap().off);
@@ -59,7 +63,7 @@ async fn what_is_held_sleeps_with_its_users_until_it_is_let_go() {
     // What was off, or asleep, is so after.
     e.set_off("web", true).await.unwrap();
     e.stop("db", Cause::Command).await.unwrap();
-    let held = Held::take(&d, &names(&["db"]), false).await.unwrap();
+    let held = Held::take(&d, &names(&["db"]), false, WHO).await.unwrap();
     assert!(held.awake.is_empty());
     assert!(held.put_back(&d).await.lines.is_empty());
     assert!(e.get("web").unwrap().off && !e.get("db").unwrap().off);
@@ -95,7 +99,7 @@ fn half_done(home: &std::path::Path, data: &std::path::Path) {
     .unwrap();
     let note = Note {
         project: home.join("project"),
-        kept,
+        kept: Some(kept),
         spots,
         ..Note::default()
     };
@@ -115,7 +119,7 @@ async fn a_restore_cut_short_is_undone_before_anything_starts() {
     assert!(woke.is_err(), "it started on half of the new data");
 
     // When the hold of the one who was killed ends; the start of a daemon does the same.
-    let held = Held::take(&d, &names(&["db"]), true).await.unwrap();
+    let held = Held::take(&d, &names(&["db"]), true, WHO).await.unwrap();
     std::fs::write(data.join("rows"), "new, in half").unwrap();
     let back = held.put_back(&d).await;
     assert_eq!(back.result, "");
@@ -154,4 +158,90 @@ async fn a_restore_in_place_says_which_tasks_ran() {
     assert_eq!(e.task_record("migrate").unwrap().result, "done");
     tokio::time::sleep(Duration::from_millis(1)).await;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The old data cannot be put back: its file is on a disk that is not there. The person gives it up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reset_is_a_way_out_of_a_restore_cut_short() {
+    let (d, e, dir) = stack("reset");
+    let (home, data) = (e.stack().home.clone(), e.stack().cluster_dir("db"));
+    half_done(&home, &data);
+    let (kept, away) = (home.join("kept.tar"), dir.join("elsewhere"));
+    std::fs::rename(&kept, &away).unwrap();
+    let view = crate::data::answer(&d, &names(&["db"])).await.data;
+    let view = view.first().unwrap();
+    assert!(view.refused.is_empty() && view.half_restored.contains("doze reset db"));
+    let r = crate::admin::reset(&d, "db", None).await;
+    assert!(r.ok && !data.exists(), "{}", r.error);
+    assert_eq!(crate::admin::half_reset(&d, "db"), None);
+    e.wake("db", Cause::Command).await.unwrap();
+    // The disk is back: what was reset is not undone.
+    std::fs::rename(&away, &kept).unwrap();
+    crate::restores::at_start(&e, &[]).await;
+    assert!(!data.join("rows").exists());
+    e.stop("db", Cause::Command).await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_moved_home_is_put_right_at_its_next_start() {
+    let (_, e, dir) = stack("moves");
+    half_done(&e.stack().home, &e.stack().cluster_dir("db"));
+    let to = dir.with_extension("moved");
+    let _ = std::fs::remove_dir_all(&to);
+    std::fs::rename(&dir, &to).unwrap();
+    let moved = Engine::builder("t", &to)
+        .state_file(to.join("project/.doze/state.json"))
+        .build()
+        .unwrap();
+    let data = moved.stack().cluster_dir("db");
+    let barred = || crate::restores::barred(&to, &data, None);
+    assert!(barred().is_some());
+    crate::restores::at_start(&moved, &[]).await;
+    assert_eq!(std::fs::read_to_string(data.join("rows")).unwrap(), "old");
+    assert_eq!(barred(), None);
+    let _ = std::fs::remove_dir_all(&to);
+}
+
+/// The note is all there is of which tasks ran on the new data, so it stays until that is recorded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_that_cannot_be_written_is_said_and_kept_for_later() {
+    let (d, e, dir) = stack("unheard");
+    let home = e.stack().home.clone();
+    let note = Note {
+        project: dir.join("project"),
+        ..Note::default()
+    };
+    let mut held = note::Held::begin(&home, "3", note).unwrap();
+    let tasks = BTreeMap::from([("migrate".to_owned(), serde_json::Value::Null)]);
+    held.placed(tasks).unwrap();
+    // A folder where the project's state should be.
+    let state = e.stack().state_file.clone();
+    let _ = std::fs::remove_file(&state);
+    std::fs::create_dir_all(&state).unwrap();
+    let r = crate::restores::restored(&d).await;
+    assert!(!r.ok && r.error.contains("not written down"), "{}", r.error);
+    assert_eq!(note::all(&home).len(), 1);
+    std::fs::remove_dir(&state).unwrap();
+    assert!(crate::restores::restored(&d).await.ok);
+    assert!(note::all(&home).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_copies_and_says_nothing_is_not_waited_for() {
+    let (there, mut speaks) = watch::channel(());
+    let began = tokio::time::Instant::now();
+    let speaking = async {
+        for _ in 0..10 {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            there.send_replace(());
+        }
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        () = silent(&mut speaks) => {}
+        () = speaking => {}
+    }
+    assert_eq!(began.elapsed(), Duration::from_secs(600) + SILENT_FOR);
 }
