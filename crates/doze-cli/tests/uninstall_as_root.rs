@@ -304,6 +304,18 @@ const OTHERS: [Other; 4] = [
     },
 ];
 
+/// The engine's own uninstall: never their data, and not the engine for a plain yes.
+fn the_engines_own_uninstall_refuses(p: &Person, other: &Other) {
+    let asked = p.passwords();
+    for args in ["--delete-data -y --force", "-y"] {
+        let ran = p.doze(&format!("containers uninstall {args}"));
+        let who = other.said.trim_start_matches("the user ");
+        let refused = ran.code != 0 && ran.out.contains(who);
+        assert!(refused, "{}: {}", other.what, ran.out);
+    }
+    assert_eq!(p.passwords(), asked, "{}: root is not asked", other.what);
+}
+
 /// Finding 4 of the review: the engine is the whole machine's. While somebody else uses it, one person's uninstall leaves it,
 /// its data, its group and the others' place in that; once nobody does, it goes.
 #[test]
@@ -321,20 +333,10 @@ fn the_engine_stays_while_others_use_it() {
         let anna = other.said.contains("anna");
         assert!(in_group(&p.name) && (!anna || in_group("anna")), "{what}");
 
-        let asked = p.passwords();
-        // The engine's own uninstall: never their data, and not the engine for a plain yes.
-        for args in ["--delete-data -y --force", "-y"]
-            .iter()
-            .filter(|_| other.people)
-        {
-            let ran = p.doze(&format!("containers uninstall {args}"));
-            assert!(
-                ran.code != 0 && ran.out.contains(other.said.trim_start_matches("the user ")),
-                "{what}: {}",
-                ran.out
-            );
+        if other.people {
+            the_engines_own_uninstall_refuses(&p, &other);
         }
-        assert_eq!(p.passwords(), asked, "{what}: nothing asked of root");
+        let asked = p.passwords();
         let ran = p.doze("uninstall --yes --delete-data");
         assert_eq!(ran.code, 0, "{what}: {}", ran.out);
         assert!(ran.out.contains(other.said), "{what}: {}", ran.out);
