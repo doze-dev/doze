@@ -79,7 +79,7 @@ pub use series::{
     Meter, SAMPLE_EVERY, Share, cores, cores_unit, mem_unit, scale, share_cells, shares, span_word,
     squeeze, squeeze_timed, stats,
 };
-pub use shared::{REFUSED, SHARED_MARK, shared_as, shared_error};
+pub use shared::{REFUSED, SHARED_MARK, STOPPED, UNKNOWN, shared_as, shared_error};
 pub use stays::{RUNS_ON, Stays, stays_up};
 pub use streak::{STEADY_AFTER, cause, gave_up, in_streak, tries};
 pub use tabs::{

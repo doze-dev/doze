@@ -157,6 +157,7 @@ fn verb(t: &Tokens, key: &str, act: SharedAct, cx: &mut Context<ContainersView>)
     let id: &'static str = match act {
         SharedAct::Sleep => "ct-shared-sleep",
         SharedAct::Wake => "ct-shared-wake",
+        SharedAct::Start => "ct-shared-start",
         SharedAct::Restart => "ct-shared-restart",
         SharedAct::Off => "ct-shared-off",
         SharedAct::On => "ct-shared-on",
@@ -165,7 +166,7 @@ fn verb(t: &Tokens, key: &str, act: SharedAct, cx: &mut Context<ContainersView>)
     };
     let lead = (act == SharedAct::Sleep)
         .then(|| crate::widgets::icon("icons/moon.svg", 13., t.dim).into_any_element());
-    let kind = if matches!(act, SharedAct::Wake | SharedAct::On) {
+    let kind = if matches!(act, SharedAct::Wake | SharedAct::Start | SharedAct::On) {
         Btn::Primary
     } else {
         Btn::Plain
@@ -182,6 +183,7 @@ fn sub_of(a: SharedAct) -> &'static str {
     match a {
         SharedAct::Sleep => "until the next connection",
         SharedAct::Wake => "now, for whoever connects",
+        SharedAct::Start => "for every stack that uses it",
         SharedAct::Restart => "back in a few seconds; its data stays",
         SharedAct::Off => "nothing wakes it until it is turned on",
         SharedAct::On => "a connection wakes it again",

@@ -6,8 +6,7 @@ pub const OPEN_FOLDER: &str = "Open a project folder (⌘O)";
 /// The Library head's Settings (library.tsx).
 pub const SETTINGS: &str = "Mode, the machine, about (⌘,)";
 /// The machine line's "N left behind · Clean up…" (library.tsx Machine).
-pub const LEFT_BEHIND: &str =
-    "Processes, data and routes stacks left behind, out of step with doze";
+pub const LEFT_BEHIND: &str = "Daemons, data and routes stacks left behind, out of step with doze";
 /// The machine line's Set up (one password) (library.tsx Machine).
 pub const SET_UP: &str = "The same setup as doze doctor --fix, behind the system's password prompt";
 /// The machine line's Machine… (library.tsx Machine).
@@ -40,7 +39,7 @@ mod tests {
         assert_eq!(SETTINGS, "Mode, the machine, about (⌘,)");
         assert_eq!(
             LEFT_BEHIND,
-            "Processes, data and routes stacks left behind, out of step with doze"
+            "Daemons, data and routes stacks left behind, out of step with doze"
         );
         assert_eq!(
             SET_UP,

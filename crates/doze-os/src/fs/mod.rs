@@ -111,6 +111,13 @@ pub fn open_lock_to_look(path: &Path) -> io::Result<File> {
     }
 }
 
+/// Whether `file`, opened by the name `path`, is what has that name still: a lock on one whose folder got another name
+/// meanwhile, or was deleted, keeps nobody out. On Windows nothing with an open file in it can be renamed.
+#[must_use]
+pub fn still_at(file: &File, path: &Path) -> bool {
+    imp::still_at(file, path)
+}
+
 /// Whether somebody holds the lock at `path`. Any number may look at once without seeing each other, and a look makes no
 /// file. Who takes the lock in that moment with [`try_lock`] is refused, though nobody holds it.
 ///

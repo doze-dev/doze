@@ -78,9 +78,11 @@ fn every_published_module_verifies_and_unpacks() {
     let home = std::env::temp_dir().join(format!("doze-fetch-live-{}", std::process::id()));
     let m = Modules {
         registry: Config {
-            bases: vec![Base::Http(PAGES_BASE.into())],
-            key: signed::builtin_key().unwrap(),
             budget: Duration::from_secs(20),
+            ..Config::new(
+                vec![Base::Http(PAGES_BASE.into())],
+                signed::builtin_key().unwrap(),
+            )
         },
         home: home.clone(),
         triple: triple(),

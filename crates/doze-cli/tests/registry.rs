@@ -1,6 +1,5 @@
-//! The registry's signing scheme, checked against what the registry really publishes: the conformance fixture its JS
-//! signer made (a copy of doze-registry scripts/testdata/conformance/fixture.json, byte-identical to the doze-sdk
-//! twin at the time of copying), and the valkey index served on 2026-11-13, signed with the key built into doze.
+//! The registry's signing scheme, checked against what doze-registry's own signer makes: the conformance fixture, the
+//! same file byte for byte as its scripts/testdata/conformance/fixture.json. And the release file, which is signed too.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -11,59 +10,168 @@
 #[path = "support/fixture.rs"]
 mod fixture;
 
-use doze_cli::registry::{index, latest, signed};
-use ed25519_dalek::Signer;
+use doze_cli::registry::{index, latest, seal, signed};
+use index::Unusable;
+use serde_json::{Value, json};
+use signed::Refused;
 
 const CONFORMANCE: &str = include_str!("fixtures/conformance.json");
-const REAL_VALKEY: &str = include_str!("fixtures/real/doze/valkey/index.yaml");
 
-/// The JS signer's payload, byte for byte: re-signing it with the fixture's key gives the fixture's signature
-/// (ed25519 is deterministic), and the index and its artifact verify with the fixture's public key.
-#[test]
-fn the_payload_is_the_registry_signers_own() {
-    let fx: serde_json::Value = serde_json::from_str(CONFORMANCE).unwrap();
-    let idx = index::parse(&fx["index"].to_string()).unwrap();
+/// The fixture, its key, and the sealed index in it.
+fn conformance() -> (Value, ed25519_dalek::VerifyingKey, String) {
+    let fx: Value = serde_json::from_str(CONFORMANCE).unwrap();
     let key = signed::parse_key(fx["publicKey"].as_str().unwrap()).unwrap();
-    index::verify(&idx, &key).unwrap();
-    let resigned =
-        fixture::test_key().sign(signed::sha256_hex(index::payload(&idx).as_bytes()).as_bytes());
-    use base64ct::Encoding;
-    assert_eq!(
-        base64ct::Base64::encode_string(&resigned.to_bytes()),
-        idx.signature
-    );
-    let art = &idx.releases["0.1.0"].artifacts["aarch64-apple-darwin"];
-    signed::verify_hex(&key, &art.sha256, &art.sig).unwrap();
+    let text = fx["sealed"]["text"].as_str().unwrap().to_owned();
+    (fx, key, text)
 }
 
-/// The registry key retired on 2026-11-18. REAL_VALKEY is a real index the registry signed with it, so it still
-/// proves the signing scheme end to end.
-const RETIRED_KEY: &str = "Nu5y8mbjYv7XEtNFBXwPVl+C8SBteVApIROefBwGWjw=";
-
-/// A real index verifies with the key that signed it, and any change to what it says (a channel rolled back, a
-/// protocol, a hash) is refused. The key built in now is a different one, so it refuses this index.
+/// The JS signer's seal, over an index with every odd character it may hold: it is good here, sealing again with the
+/// fixture's key gives the same file (ed25519 is deterministic), and doze reads in it what the signer wrote.
 #[test]
-fn the_real_index_verifies_and_any_edit_is_refused() {
-    let key = signed::parse_key(RETIRED_KEY).unwrap();
-    let idx = index::parse(REAL_VALKEY).unwrap();
-    index::verify(&idx, &key).unwrap();
+fn an_index_sealed_by_the_registry_reads_as_it_was_written() {
+    let (fx, key, text) = conformance();
+    let body = seal::open(text.as_bytes(), &key).unwrap();
+    let again = fixture::sign_hex(&fixture::test_key(), &seal::message(body));
     assert_eq!(
-        index::verify(&idx, &signed::builtin_key().unwrap()),
-        Err(signed::Refused::WrongKey)
+        format!("{}seal: {again}\n", std::str::from_utf8(body).unwrap()),
+        text
     );
-    let edits = [
-        REAL_VALKEY.replace("stable: 0.2.1", "stable: 0.2.0"),
-        REAL_VALKEY.replacen("protocol: 1", "protocol: 2", 1),
-        REAL_VALKEY.replacen("4d4ccc27", "4d4ccc28", 1),
-        REAL_VALKEY.replacen("- \"9\"", "- \"10\"", 1),
-    ];
-    for edited in edits {
-        let idx = index::parse(&edited).unwrap();
-        assert_eq!(index::verify(&idx, &key), Err(signed::Refused::WrongKey));
+    let idx = index::open(text.as_bytes(), &key).unwrap();
+    let releases: serde_json::Map<String, Value> = idx
+        .releases
+        .iter()
+        .map(|(v, r)| {
+            let artifacts: serde_json::Map<String, Value> = r
+                .artifacts
+                .iter()
+                .map(|(t, a)| {
+                    signed::verify_hex(&key, &a.sha256, &a.sig).unwrap();
+                    (
+                        t.clone(),
+                        json!({"url": a.url, "sha256": a.sha256, "sig": a.sig}),
+                    )
+                })
+                .collect();
+            let r = json!({"protocol": r.protocol, "engines": r.engines, "doze": r.doze, "artifacts": artifacts});
+            (v.clone(), r)
+        })
+        .collect();
+    let read = json!({
+        "module": idx.module, "namespace": idx.namespace, "serial": idx.serial,
+        "channels": idx.channels, "releases": releases,
+    });
+    assert_eq!(read, fx["sealed"]["reads"]);
+}
+
+/// Whatever is changed in the file, it is refused: any byte, a field the first signature leaves out, one no doze
+/// knows, the line endings, something added at the end. So is one sealed with another key.
+#[test]
+fn a_sealed_index_with_any_change_is_refused() {
+    let (_, key, text) = conformance();
+    let why = |file: &[u8], key| match index::open(file, key) {
+        Err(Unusable::Refused(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    for at in (0..text.len()).step_by(11) {
+        let mut bytes = text.clone().into_bytes();
+        bytes[at] ^= 1;
+        why(&bytes, &key);
     }
-    // The fixture key is not the registry's.
-    let other = signed::parse_key("ZCqZ4rLRcedni6DmQ0/yGkZ+aUY9CFA8oXBtcw5+VAk=").unwrap();
-    assert!(index::verify(&idx, &other).is_err());
+    for (from, to) in [
+        ("doze: 0.3.0", "doze: 9.9.9"),
+        ("serial: 2", "serial: 3"),
+        ("stable: ", "stable:  "),
+        ("aFieldNoDozeKnows", "anotherField"),
+    ] {
+        assert!(text.contains(from), "{from}");
+        assert_eq!(
+            why(text.replacen(from, to, 1).as_bytes(), &key),
+            Refused::WrongKey,
+            "{from}"
+        );
+    }
+    let (body, _) = text.split_once("seal: 4").unwrap();
+    for file in [body, &format!("{text}serial: 1\n"), text.trim_end(), ""] {
+        assert_eq!(why(file.as_bytes(), &key), Refused::Unsealed);
+    }
+    why(text.replace('\n', "\r\n").as_bytes(), &key);
+    assert_eq!(
+        why(text.as_bytes(), &signed::builtin_key().unwrap()),
+        Refused::WrongKey
+    );
+}
+
+/// The signature over an artifact's checksum is no seal, though a module's release states that checksum.
+#[test]
+fn an_artifact_signature_is_no_seal() {
+    let (_, key, _) = conformance();
+    let text = "schema: 1\nmodule: example\nserial: 1\n";
+    let sig = fixture::sign_hex(&fixture::test_key(), &signed::sha256_hex(text.as_bytes()));
+    assert_eq!(
+        index::open(format!("{text}seal: {sig}\n").as_bytes(), &key),
+        Err(Unusable::Refused(Refused::WrongKey))
+    );
+}
+
+/// This machine's copy is believed no more than what a host serves: somebody changed it, so neither command reads it.
+#[test]
+fn a_changed_copy_on_this_machine_is_not_read() {
+    let sb = fixture::Sandbox::new("changedcopy");
+    fixture::write_registry(&sb.registry());
+    let project = sb.project();
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("doze.hcl"), "").unwrap();
+    std::fs::write(project.join("doze.lock"), fixture::lock_text(false)).unwrap();
+    let run = |args: &[&str]| {
+        fixture::run(
+            &sb,
+            &fixture::FakeHost::default(),
+            doze_cli::Terminals::default(),
+            false,
+            args,
+        )
+    };
+    let held = sb.home().join("registry/doze/viewdb");
+    std::fs::create_dir_all(&held).unwrap();
+    for f in ["index.yaml", "meta.yaml"] {
+        std::fs::copy(sb.registry().join("doze/viewdb").join(f), held.join(f)).unwrap();
+    }
+    assert_eq!(run(&["modules", "docs", "viewdb"]).code, 0);
+    let said = run(&["modules"]);
+    assert!(!said.stderr.contains("viewdb"), "{}", said.stderr);
+    let good = std::fs::read_to_string(held.join("index.yaml")).unwrap();
+    let changed = good.replace("\"doze\":\"0.3.0\"", "\"doze\":\"9.9.9\"");
+    assert_ne!(changed, good);
+    std::fs::write(held.join("index.yaml"), changed).unwrap();
+    assert_eq!(run(&["modules", "docs", "viewdb"]).code, 10);
+    let said = run(&["modules"]);
+    assert!(said.stderr.contains("viewdb"), "{}", said.stderr);
+}
+
+/// An old release file has a good signature too. A host that goes back to one does not make doze forget the newer doze
+/// it was told of.
+#[test]
+fn an_older_release_file_does_not_hide_a_newer_doze() {
+    let sb = fixture::Sandbox::new("oldlatest");
+    fixture::write_registry(&sb.registry());
+    let state = sb.home().join("update.json");
+    let told = |version: &str| {
+        let latest = json!({"version": version, "news": ["a fix"], "security": true});
+        std::fs::write(&state, json!({"latest": latest}).to_string()).unwrap();
+        let ran = fixture::run(
+            &sb,
+            &fixture::FakeHost::default(),
+            doze_cli::Terminals::default(),
+            true,
+            &["__refresh", "--latest"],
+        );
+        assert_eq!(ran.code, 0);
+        let now: Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+        assert!(now["checked_at"].as_u64().unwrap() > 0, "{now}");
+        now["latest"]["version"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(told("10.0.0"), "10.0.0");
+    assert_eq!(told("9.9.8"), "9.9.9");
 }
 
 /// The release file verifies as published and refuses an edit; more than two lines of news are kept to two.

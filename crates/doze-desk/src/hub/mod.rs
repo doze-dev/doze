@@ -277,7 +277,7 @@ impl Hub {
             .stacks
             .iter()
             .filter(|(key, _)| !inner.is_hidden(key))
-            .map(|(_, s)| shares::folded(running_view(s, &acting), owner.as_ref()))
+            .map(|(_, s)| shares::folded(running_view(s, &acting), &owner))
             .collect();
         out.extend(
             inner
@@ -296,6 +296,12 @@ impl Hub {
         out
     }
 
+    /// Whether the disk was looked at once: before, [`Hub::stacks`] is empty and says nothing.
+    #[must_use]
+    pub fn has_looked(&self) -> bool {
+        lock(&self.shared.inner).refreshed
+    }
+
     /// One stack, running or stopped.
     pub fn stack(&self, key: &StackKey) -> Option<StackView> {
         let inner = lock(&self.shared.inner);
@@ -303,7 +309,7 @@ impl Hub {
         if let Some(s) = inner.stacks.get(key) {
             return Some(shares::folded(
                 running_view(s, &acting),
-                inner.owner_for_stacks().as_ref(),
+                &inner.owner_for_stacks(),
             ));
         }
         inner

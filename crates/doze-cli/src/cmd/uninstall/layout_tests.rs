@@ -57,7 +57,7 @@ const INDEX: &str = "schema: 1\nmodule: kafka\nnamespace: doze\n";
 const SHA: &str = "sha256:9780ab30701678e69780ab30701678e69780ab30701678e69780ab30701678e6\n";
 
 /// What doze writes, as it writes it.
-const DOZE: [(&str, &str); 48] = [
+const DOZE: [(&str, &str); 51] = [
     ("locks/backup.lock", ""),
     (
         "names.json",
@@ -100,6 +100,12 @@ const DOZE: [(&str, &str); 48] = [
     ("bin/dzc", ""),
     ("reports/doze-bug-1795311937.md", "# doze bug report\n"),
     ("locks/lock-212e2ce395173265.lock", ""),
+    ("locks/registry-seen.lock", ""),
+    (
+        "registry-seen",
+        "# The newest index\n20261226143005 doze/kafka registry.doze-dev.com\n",
+    ),
+    ("registry-seen.tmp4711", "2026"),
     ("downloads/9780ab30701678e6.lock", ""),
     ("downloads/9780ab30701678e6/root/bin/mailpit", "a program"),
     ("downloads/9780ab30701678e6/.doze-archive-sha", SHA),
@@ -145,7 +151,8 @@ const DOZE: [(&str, &str); 48] = [
 ];
 
 /// A person's own, in the same places and with names like doze's.
-const THEIRS: [&str; 62] = [
+const THEIRS: [&str; 63] = [
+    "registry-seen",
     "locks/backup.lock",
     "letters/l",
     "letter.txt.tmp",

@@ -4,33 +4,73 @@
 
 use crate::{GoDuration, InstanceView, Snapshot};
 
-/// The daemon that runs the shared containers, as last read.
+/// How the daemon that runs the shared containers stands. Whoever read it says so, once; what each container reads as then
+/// is worked out here and nowhere else.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Stands {
+    /// It says what each does.
+    #[default]
+    Answers,
+    /// It does not run, and was stopped in an orderly way, or none ever ran: nothing starts it until an app needs it.
+    Stopped,
+    /// It does not run, and did not get to stop: the daemon of each stack that runs and uses one is starting it again.
+    Crashed,
+    /// It does not run, and its record cannot be read: why.
+    Unread(String),
+    /// It starts, stops, or does not answer now.
+    Away,
+}
+
+/// The daemon that runs the shared containers, as last read, or the record it left.
 #[derive(Debug, Clone, Copy)]
 pub struct Owner<'a> {
+    pub stands: &'a Stands,
     pub instances: &'a [InstanceView],
     /// How long a container of it sits idle before it sleeps, when the container does not say.
     pub idle_timeout: GoDuration,
 }
 
-impl<'a> From<&'a Snapshot> for Owner<'a> {
-    fn from(s: &'a Snapshot) -> Owner<'a> {
+impl<'a> Owner<'a> {
+    /// `said`: what it answered, or what its record has.
+    #[must_use]
+    pub fn new(stands: &'a Stands, said: &'a Snapshot) -> Owner<'a> {
         Owner {
-            instances: &s.instances,
-            idle_timeout: s.idle_timeout,
+            stands,
+            instances: &said.instances,
+            idle_timeout: said.idle_timeout,
+        }
+    }
+
+    /// The word, and why, in place of the container's own state. `runs`: the stack that asks does; `known`: the container is
+    /// among [`Owner::instances`]. `None`: its own state holds.
+    ///
+    /// A stack that runs keeps that daemon up, so one that was stopped all the same was stopped by somebody. With no such
+    /// stack it ended because nobody needs it: its containers sleep.
+    fn instead(&self, runs: bool, known: bool) -> Option<(&'static str, &'a str)> {
+        let away = (doze_display::SHARED_MARK, "");
+        let stopped = (doze_display::STOPPED, "");
+        match self.stands {
+            Stands::Answers => (!known).then_some(away),
+            Stands::Away => (runs || !known).then_some(away),
+            Stands::Crashed if runs => Some(away),
+            Stands::Stopped if runs => Some(stopped),
+            Stands::Crashed | Stands::Stopped => (!known).then_some(stopped),
+            Stands::Unread(why) => Some((doze_display::UNKNOWN, why)),
         }
     }
 }
 
 /// `view`, one stack's own, with what the owner says of the container: its state, its reason and every stack's
-/// connections. `owner` is `None` while its daemon is not running: the state stays the word `shared`, which reads
-/// "restarting". A view that is not of a shared container comes back as it was.
+/// connections. While its daemon does not answer, the state is a word for that (`Owner::instead`): `shared`, which reads
+/// "restarting", only while something does bring it back. `runs`: the stack does. A view that is not of a shared
+/// container comes back as it was.
 ///
 /// The stack's own error comes first: it says why this stack was started without the container, which its state, as good
 /// as it may be for the others, would hide. The state is then the word `refused`.
 ///
 /// Its memory and CPU are left out: they are not this stack's, and are shown once, in Containers.
 #[must_use]
-pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
+pub fn said(view: &InstanceView, runs: bool, owner: Owner<'_>) -> InstanceView {
     let mut out = view.clone();
     if view.shared.is_empty() {
         return out;
@@ -44,10 +84,19 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
         doze_display::REFUSED.clone_into(&mut out.state);
         return out;
     }
-    let Some((owner, c)) = owner.and_then(|o| Some((o, container(o.instances, &view.shared)?)))
-    else {
-        return out;
-    };
+    let c = container(owner.instances, &view.shared);
+    if let Some(c) = c {
+        take(&mut out, c, owner.idle_timeout);
+    }
+    if let Some((word, why)) = owner.instead(runs, c.is_some()) {
+        word.clone_into(&mut out.state);
+        why.clone_into(&mut out.last_error);
+    }
+    out
+}
+
+/// What the owner says of the container `c`, into a stack's view of it.
+fn take(out: &mut InstanceView, c: &InstanceView, idle_timeout: GoDuration) {
     out.state.clone_from(&c.state);
     out.disabled |= c.disabled;
     out.conns = c.conns;
@@ -61,7 +110,7 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     out.started_at = c.started_at.clone();
     out.idle_since = c.idle_since.clone();
     out.idle_after = if c.idle_after.is_zero() {
-        owner.idle_timeout
+        idle_timeout
     } else {
         c.idle_after
     };
@@ -82,7 +131,6 @@ pub fn said(view: &InstanceView, owner: Option<Owner<'_>>) -> InstanceView {
     if out.address.is_empty() {
         out.address.clone_from(&c.address);
     }
-    out
 }
 
 /// The shared container called `name`, among the owner's. The name is all that tells two apart: two of them may run

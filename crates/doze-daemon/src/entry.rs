@@ -451,17 +451,26 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
 pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
     const WAIT: std::time::Duration = std::time::Duration::from_millis(500);
     const BETWEEN: std::time::Duration = std::time::Duration::from_millis(5);
-    let held = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        // To read too, for a pipe by that name is waited for otherwise.
-        .read(true)
-        .write(true)
-        .open(run.path().join("doze.daemon.lock"))
-        .map_err(|e| e.to_string())?;
+    let path = run.path().join("doze.daemon.lock");
+    let open = || {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            // To read too, for a pipe by that name is waited for otherwise.
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|e| e.to_string())
+    };
+    let mut held = open()?;
     let until = std::time::Instant::now() + WAIT;
     loop {
         match held.try_lock() {
+            // The folder was deleted while this waited: the lock is another file's now.
+            Ok(()) if !doze_os::fs::still_at(&held, &path) => {
+                doze_os::fs::private_dir(run.path()).map_err(|e| e.to_string())?;
+                held = open()?;
+            }
             Ok(()) => {
                 // Whatever an earlier holder wrote of itself is no longer so.
                 let _ = held.set_len(0);
@@ -489,12 +498,15 @@ pub(crate) fn write_holder(mut held: &std::fs::File, said: &str) -> std::io::Res
     held.flush()
 }
 
-/// This process as the lock's holder: its pid, and the mark that tells it from any later process given that pid.
-fn name_holder(held: &std::fs::File) -> std::io::Result<()> {
+/// This process as the lock's holder: its pid, and the mark that tells it from any later process given that pid; then the
+/// folder of the project it serves, which nothing else in the state folder says when the project has no record there.
+fn name_holder(held: &std::fs::File, config: &Path) -> std::io::Result<()> {
     let pid = std::process::id();
+    let folder = crate::state_folder::project_of(config);
+    let serves = crate::state_folder::serves_line(folder.as_deref());
     match doze_os::identity::mark(pid) {
-        Some(mark) => write_holder(held, &format!("{pid} {mark}")),
-        None => write_holder(held, &pid.to_string()),
+        Some(mark) => write_holder(held, &format!("{pid} {mark}{serves}")),
+        None => write_holder(held, &format!("{pid}{serves}")),
     }
 }
 
@@ -516,7 +528,7 @@ pub(crate) fn no_daemon_yet(
     let held = daemon_lock(&run)?;
     // The holder says who it is, in the lock itself: whoever finds the lock held reads there which process is the
     // daemon, from its first moment (before any pid file), and needs no clock to tell it from another process.
-    name_holder(&held).map_err(|e| format!("writing the daemon lock: {e}"))?;
+    name_holder(&held, config).map_err(|e| format!("writing the daemon lock: {e}"))?;
     // Whoever starts it: data is not left behind in another place unless a person said yes to it.
     let moves = crate::places::moves(&run, &shape);
     if let Some(why) = crate::places::refusal(&moves) {
@@ -630,7 +642,11 @@ mod tests {
         assert!(held.is_ok(), "{held:?}");
         assert!(letting_go.join().is_ok());
         assert_eq!(crate::lock_holder(&dir), LockHolder::Unnamed);
-        assert!(held.as_ref().is_ok_and(|h| super::name_holder(h).is_ok()));
+        let config = dir.join("doze.hcl");
+        assert!(
+            held.as_ref()
+                .is_ok_and(|h| super::name_holder(h, &config).is_ok())
+        );
         let me = std::process::id();
         // Windows lets nobody else read a locked file, so what a holder says of itself is not known there.
         let read = |said| {

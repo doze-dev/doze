@@ -49,12 +49,6 @@ test = false
 doc = false
 
 [[bin]]
-name = "fuzz_ps"
-path = "fuzz_targets/fuzz_ps.rs"
-test = false
-doc = false
-
-[[bin]]
 name = "fuzz_routes"
 path = "fuzz_targets/fuzz_routes.rs"
 test = false

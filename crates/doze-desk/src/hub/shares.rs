@@ -7,7 +7,7 @@ use crate::changed::{Batch, Parts};
 use crate::stack::lock;
 use crate::view::StackView;
 use doze_control::GoDuration;
-use doze_control::shared::{Owner, said};
+use doze_control::shared::{Owner, Stands, said};
 use doze_projects::StackKey;
 use std::sync::Arc;
 
@@ -27,17 +27,22 @@ impl Inner {
     }
 }
 
-/// `view` with each container it shares said as the owner says it. `owner` is `None` while nobody
-/// knows its state: none is folded in, and it reads "restarting".
-pub(super) fn folded(mut view: StackView, owner: Option<&StackView>) -> StackView {
+/// `view` with each container it shares said as the owner says it, or as that one stands while it says nothing.
+pub(super) fn folded(
+    mut view: StackView,
+    (owner, stands): &(Option<StackView>, Stands),
+) -> StackView {
     if view.instances.iter().all(|v| v.shared.is_empty()) {
         return view;
     }
-    let owner = owner.map(|o| Owner {
-        instances: &o.instances,
-        idle_timeout: GoDuration::from_std(o.idle_timeout),
-    });
-    view.instances = Arc::new(view.instances.iter().map(|v| said(v, owner)).collect());
+    let idle_timeout = owner.as_ref().map(|o| o.idle_timeout);
+    let owner = Owner {
+        stands,
+        instances: owner.as_ref().map_or(&[], |o| &o.instances),
+        idle_timeout: GoDuration::from_std(idle_timeout.unwrap_or_default()),
+    };
+    let all = view.instances.iter();
+    view.instances = Arc::new(all.map(|v| said(v, view.running, owner)).collect());
     view
 }
 

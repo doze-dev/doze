@@ -507,18 +507,28 @@ impl Drop for StackLock {
 impl StackLock {
     /// Takes the lock, waiting for whoever holds it.
     pub fn take(run: &RunDir) -> io::Result<StackLock> {
-        let file = StackLock::open(run)?;
-        file.lock()?;
-        Ok(StackLock { file })
+        loop {
+            let file = StackLock::open(run)?;
+            file.lock()?;
+            // The folder may have been deleted while this waited: the lock is another file's now.
+            if doze_os::fs::still_at(&file, &run.lock_file()) {
+                return Ok(StackLock { file });
+            }
+        }
     }
 
     /// Takes the lock if no one holds it; `None` if someone does.
     pub fn try_take(run: &RunDir) -> io::Result<Option<StackLock>> {
-        let file = StackLock::open(run)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(StackLock { file })),
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(std::fs::TryLockError::Error(e)) => Err(e),
+        loop {
+            let file = StackLock::open(run)?;
+            match file.try_lock() {
+                Ok(()) if doze_os::fs::still_at(&file, &run.lock_file()) => {
+                    return Ok(Some(StackLock { file }));
+                }
+                Ok(()) => {}
+                Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+                Err(std::fs::TryLockError::Error(e)) => return Err(e),
+            }
         }
     }
 

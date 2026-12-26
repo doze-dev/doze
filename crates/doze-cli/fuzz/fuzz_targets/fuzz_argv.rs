@@ -39,7 +39,7 @@ fuzz_target!(|data: &[u8]| {
         term: Terminals::default(),
         home: nowhere.join("home"),
         cwd: nowhere.join("cwd"),
-        registry: registry::Config { bases: vec![registry::Base::Dir(nowhere.join("reg"))], key, budget: std::time::Duration::from_millis(10) },
+        registry: registry::Config::new(vec![registry::Base::Dir(nowhere.join("reg"))], key),
         now: std::time::SystemTime::UNIX_EPOCH,
     };
     let _ = doze_cli::run(argv, &mut ctx).code();

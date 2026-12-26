@@ -3,6 +3,7 @@
 
 use super::ours::GOING;
 use doze_containers_cli::leaving as engine;
+use doze_fetch::registry::seen;
 use doze_names::ca_files;
 use doze_os::fs::{Sorted, Whose};
 use serde_json::{Map, Value};
@@ -181,6 +182,10 @@ fn is_record(at: &Path, name: &str) -> bool {
             .lines()
             .filter(|l| !l.trim().is_empty())
             .all(|l| Path::new(l.trim()).is_absolute()),
+        seen::FILE => {
+            let mut lines = text.lines().filter(|l| !l.starts_with('#'));
+            lines.all(|l| !seen::parse(l).is_empty())
+        }
         "routes.json" => doze_names::routes::is_record(at),
         "fixed.json" => {
             serde_json::from_slice::<Vec<doze_names::fixed::Fixed>>(text.as_bytes()).is_ok()
@@ -190,7 +195,7 @@ fn is_record(at: &Path, name: &str) -> bool {
 }
 
 /// The files doze keeps right in its home.
-const RECORDS: [&str; 11] = [
+const RECORDS: [&str; 12] = [
     "names.json",
     "names.ports.json",
     "routes.json",
@@ -202,6 +207,7 @@ const RECORDS: [&str; 11] = [
     "netd.pid",
     "netd.resolver",
     "homes",
+    seen::FILE,
 ];
 
 /// Whether `all` is what doze keeps in its file `name`.
@@ -254,6 +260,7 @@ fn is_inner(at: &Path, top: &str, inner: &[&str]) -> bool {
         // One that is not placed stops the uninstall, long before this.
         ("restores", [name]) => doze_backup::note::is_over(at, name),
         ("locks", [name]) if doze_os::copying::LOCKS.contains(name) => is_empty(at),
+        ("locks", ["registry-seen.lock"]) => is_empty(at),
         ("locks", [name]) => {
             let key = name
                 .strip_prefix("lock-")
@@ -381,6 +388,7 @@ pub(super) fn is_project(at: &Path) -> bool {
     let run = at.join("run");
     let daemon = ["doze.pid", "doze.daemon.lock", "doze.ctl.lock"];
     name.starts_with(GOING)
+        || doze_projects::deleted::is_remnant(at) && at.is_dir()
         || recorded.is_some_and(|p| p.schema > 0)
         || object(&at.join("shares.json")).is_some_and(|all| is_shares(&all))
         || daemon.iter().any(|f| run.join(f).is_file())

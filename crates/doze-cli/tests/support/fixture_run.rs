@@ -164,11 +164,7 @@ fn run_to(
         term,
         home: sb.home(),
         cwd: cwd.to_path_buf(),
-        registry: registry::Config {
-            bases,
-            key,
-            budget: Duration::from_secs(3),
-        },
+        registry: registry::Config::new(bases, key),
         now: host.now(),
     };
     let argv = std::iter::once("doze")
@@ -250,11 +246,7 @@ fn dzc_door(
         term,
         home: sb.home(),
         cwd: sb.project(),
-        registry: registry::Config {
-            bases: vec![Base::Dir(sb.root.join("unreachable"))],
-            key,
-            budget: Duration::from_secs(3),
-        },
+        registry: registry::Config::new(vec![Base::Dir(sb.root.join("unreachable"))], key),
         now: host.now(),
     };
     let argv = std::iter::once("dzc")

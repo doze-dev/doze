@@ -192,7 +192,6 @@ version = "0.0.0"
 dependencies = [
  "doze-fetch",
  "libfuzzer-sys",
- "serde_json",
 ]
 
 [[package]]

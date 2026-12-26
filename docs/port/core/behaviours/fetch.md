@@ -19,6 +19,35 @@ test that holds the same behaviour, or why it is elsewhere.
 | `TestOfflineUsesTheCache` | registry unreachable, no pin: the newest cached build, unpinned, with a note | `modules::tests::offline_with_no_pin_the_newest_cached_build_will_do` |
 | `TestUseLocalPluginIsScopedAndSkipsSupportCheck` | a test's locally built module | not ported: Rust modules are tested through `doze-module-test`, which runs a module binary directly |
 
+## Which index is believed (`doze_fetch::registry::served`)
+
+The registry seals each index as a whole and gives it a serial that only grows. doze-registry's
+`docs/how-it-works.md` describes both, and what is still possible: a host that serves the same old index to a machine
+that never saw a newer one.
+
+| Behaviour | Rust test |
+|---|---|
+| The seal is over every byte before the last line, so any change is refused: a release's `doze`, a field this doze does not know, a line added after it. Only the sealed text is read | `tests/registry.rs` in doze-cli (the fixture that doze-registry has too), `modules::index_tests::a_changed_doze_field_is_refused` |
+| An index with no seal is refused, from a folder too: a host would only have to leave it out. The message for a folder says to copy the registry again | `modules::index_tests::an_index_without_a_seal_is_refused` |
+| The highest serial seen is kept in `<home>/registry-seen`, for each module and address. A lower one chooses no version | `modules::index_tests::an_index_older_than_one_seen_is_refused`, `another_address_is_not_held_to_what_this_one_served` |
+| A pinned version goes on working while an older index is served: a build that is here asks nothing, and one that is not is still found by it, since the lock has the checksum | `modules::index_tests::a_lock_goes_on_working_while_an_older_index_is_served` |
+| A refused index is an error. Only when no index can be had does the newest cached build stand in | `modules::index_tests::a_refused_index_is_not_passed_over_for_the_cache` |
+| Many doze processes at once lose no line of the file (a lock in `<home>/locks`). A home from a backup takes what it is served and remembers from there. A file that cannot be read or written stops nothing | `registry::seen::tests`, `modules::index_tests::a_home_from_a_backup_remembers_again` |
+| An older `latest.yaml` does not make doze forget the newer doze it was told of | `tests/registry.rs` in doze-cli |
+| An artifact's signature, over a bare checksum that a release states, passes neither for a seal nor for `latest.yaml` | `tests/registry.rs` in doze-cli, `registry::latest::tests` |
+| The index of another module or namespace is refused in this one's place | `modules::index_tests::another_modules_index_is_refused` |
+| A remembered serial that is no time, or more than a day ahead of both this machine's clock and what is served now, is passed over and replaced | `registry::seen::tests::a_serial_that_cannot_be_right_locks_nobody_out`, `registry::serial::tests` |
+| `registry-seen` is readable by its owner only, and no address is written or shown with a login in it | `registry::seen::tests::only_its_owner_reads_the_file`, `registry::tests::a_login_in_an_address_is_never_named` |
+| Whoever keeps a copy of the registry is told to copy it again; for the registry's own address, to report it | `modules::index_tests::a_copy_of_the_registry_is_told_to_be_made_again` |
+| `doze modules` and `modules docs` say when they go on from this machine's copy because the registry's index was refused | transcript `index-older-copy.txt` |
+
+## How long the registry is waited for (`doze_fetch::registry::Wait`)
+
+| Behaviour | Rust test |
+|---|---|
+| With a copy or a build here to go on with, 3 s and one try. Without one, and for `modules upgrade`, `modules verify` and `doze update`, 20 s in all: a try that hangs gives way to a second one half-way, and each address of a list gets its share. After 3 s doze says what it waits for | `registry::tests::a_long_wait_outlasts_a_slow_answer_and_says_what_it_waits_for`, `a_long_wait_tries_again_and_reaches_every_host` |
+| Once the registry did not answer, the same command does not wait as long again for the next module | `doze-cli`: `cmd/fetch.rs`, `cmd/upgrade.rs` |
+
 ## Archives (`doze_fetch::verified`, `archive`)
 
 doze fetched engine builds from the doze-binaries mirror (`DOZE_MIRROR`) until 2026-12-25. The engine modules went, no
@@ -74,16 +103,17 @@ module asks for one, and a module that does is told that there are none (`doze_d
 
 Open, for later phases: `doze.lock`'s writer lock is the child's; `modules upgrade` (C2) must take the same locked merge (to be made the one public writer), and the lock key should come from the canonical path. A pin that says protocol 2 for a release that is protocol 1 is caught by the module handshake, not here (as in Go). `Meta.client` comes from the unsigned meta.yaml and is for display (its doc says so): `connect` takes its client from the signed module's hello. `file:///C:/…` on Windows is not yet read as a drive path.
 
-Known limits, shared with Go (and one Go now meets): an offline Go doze, whose `newestCached` ignores protocol, may pick a protocol-2 build the Rust doze cached and fail its handshake. Also shared with Go: a release's `doze:` field and any release field this doze does not know are outside the
-signed payload (a host can strip the first and steer an older doze to a release it cannot run; a field the signer adds
-later would fail verification here until the payload learns it).
+A known limit, shared with Go (and one Go now meets): an offline Go doze, whose `newestCached` ignores protocol, may pick a protocol-2 build the Rust doze cached and fail its handshake.
 
 ## Live
 
 `tests/live_registry.rs` (CI `os` job, `DOZE_LIVE_REGISTRY=1`): every module at https://doze-registry.pages.dev
 (aws, kafka, and the engine modules for as long as the registry lists them) verifies with the built-in key, and each one's newest
 build for the runner downloads, matches its checksum and signature, and unpacks to a plugin (macOS and Linux; the
-registry publishes no Windows builds yet, so Windows checks the indexes). Checked locally on macOS 2026-11-14: 8 of 8 (the
+registry publishes no Windows builds yet, so Windows checks the indexes). It fails while the live indexes have no seal, which
+is what keeps a doze that asks for one from landing before the registry serves it. Until then
+`DOZE_LIVE_REGISTRY=0 cargo xtask mac-check` leaves it out of a run on a Mac, which then does not
+stamp that part for a push. Checked locally on macOS 2026-11-14: 8 of 8 (the
 engine modules were listed then).
 
 The same test resolves every module the way this doze will (`Modules::resolve`, protocol 2): it must take a protocol-2

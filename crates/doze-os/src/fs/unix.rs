@@ -9,6 +9,14 @@ pub(super) fn file_id(path: &Path) -> Option<u64> {
     std::fs::metadata(path).ok().map(|m| m.ino())
 }
 
+pub(super) fn still_at(file: &std::fs::File, path: &Path) -> bool {
+    let is = |m: std::fs::Metadata| (m.dev(), m.ino());
+    match (file.metadata(), std::fs::metadata(path)) {
+        (Ok(open), Ok(there)) => is(open) == is(there),
+        _ => false,
+    }
+}
+
 pub(super) fn mode(path: &Path) -> Option<u32> {
     std::fs::symlink_metadata(path)
         .ok()

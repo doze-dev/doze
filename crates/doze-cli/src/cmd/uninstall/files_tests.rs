@@ -221,3 +221,23 @@ fn a_link_is_not_followed() {
     assert!(!h.0.join("modules").exists());
     assert!(other.0.join("precious").is_file());
 }
+
+/// What a deletion of doze's that was cut short left of a project's folder goes with the projects.
+#[test]
+fn what_is_left_of_a_deleted_project_is_doze_s() {
+    let h = Home::new("remnant");
+    h.file(&[
+        "projects",
+        "shop-1a2b3c4d.deleted-1",
+        "clusters",
+        "db",
+        "data",
+    ]);
+    h.file(&["projects", "letters", "l"]);
+    let f = Files::look(&h.0, Keep::default());
+    assert_eq!(
+        h.names(&f.each_project),
+        ["projects/shop-1a2b3c4d.deleted-1"]
+    );
+    assert_eq!(h.names(&f.unknown), ["projects/letters"]);
+}

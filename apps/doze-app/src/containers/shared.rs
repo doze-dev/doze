@@ -37,6 +37,7 @@ impl Doing {
             _ if self.looking => "looking…",
             SharedAct::Sleep => "sleeping…",
             SharedAct::Wake | SharedAct::On => "waking…",
+            SharedAct::Start => "starting…",
             SharedAct::Restart => "restarting…",
             SharedAct::Off => "turning off…",
             SharedAct::Reset => "resetting…",
@@ -129,7 +130,7 @@ impl ContainersView {
             SharedAct::Sleep | SharedAct::Restart | SharedAct::Off => {
                 Some(shared::sleep_dialog(&s, act)).filter(|d| d.needed)
             }
-            SharedAct::Wake | SharedAct::On => None,
+            SharedAct::Wake | SharedAct::Start | SharedAct::On => None,
         };
         match ask {
             Some(d) => cx.emit(ContainersEvent::Ask(Box::new(d))),

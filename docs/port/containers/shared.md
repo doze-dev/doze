@@ -42,6 +42,18 @@ project needs a shared container again. With a project connected that is at once
 has the groups that its login had. When the daemon may not open the socket and the project that asks may, the daemon ends, and the
 project starts the next one, which has the new groups (`share/login.rs`). When neither may, the refusal says to log in again.
 
+**It is never left behind.** No project has its config, and Home does not list it, so whoever looks for daemons and folders
+that belong to nobody has to ask `doze_projects::shared`: `is_config` for a daemon, `is_state` for a folder, both by any
+spelling of the home. A folder with `shares.json` in it is never one to delete, whatever its name, and none named
+`shared-…` is, unless it is known to be a project's: with the record lost, nothing else may be left to say whose it is.
+
+What the app lists as left behind starts from this home's state folders, never from the system's processes
+(`doze_daemon::state_folder`). A daemon writes its pid, its mark and its project's folder in the lock it holds for life
+(`run/doze.daemon.lock`), so the lock alone says that a daemon runs there, which one, and whether its project was deleted. A
+stop asks it and waits, as `doze down` does, and never kills it. A deletion takes that lock and `doze up`'s first, looks at
+everything again, and gives the folder another name (`<slug>.deleted-1`) before it deletes it: a stack that starts meanwhile
+has a new folder, and what a deletion that was cut short left is known by that name.
+
 It has little of the environment of whoever started it: who and where the person is, the locale and doze's own variables, by
 name (`share/surroundings.rs`). It runs on for every project, so nothing that one of them exported lives in it.
 
@@ -362,6 +374,22 @@ stops nothing and runs nothing again, whatever else was restarted.
   that its start waits, or says that another program has the port. They are woken when it is where it was. At another
   address they stay stopped, and a start says to run `doze down`, then `doze up`. A project asks again after 2 seconds, then
   less often, down to once in 30, and at once when that daemon says that it has the container.
+
+### What each reads as then
+
+Whoever looks says once how that daemon stands (`doze_control::shared::Stands`), and `shared::said` makes the word of it, for
+the app and the CLI alike:
+
+| It | In a project that runs | In one that does not |
+|---|---|---|
+| answers | what it says | what it says |
+| crashed: its pid file is left | restarting | what its record says |
+| was stopped, or never ran | stopped, "starts with the app that needs it" | what its record says |
+| starts, stops or does not answer | restarting | what its record says |
+| has a record that cannot be read | unknown, with why | unknown, with why |
+
+A project that runs stays connected, which keeps that daemon up: one that was stopped all the same was stopped by somebody.
+The page of a stopped one in the app has **Start**, which starts the daemon and wakes the container.
 
 ### What this does not cover
 
