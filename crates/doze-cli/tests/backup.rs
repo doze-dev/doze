@@ -53,6 +53,12 @@ app "quiet" {{ run = "exec sleep 600" }}
         fixture::run(&self.sb, &self.host, Terminals::default(), false, args)
     }
 
+    /// No restore was ever done here.
+    fn nothing_to_undo(&self, step: &str) {
+        let undo = self.run(&["restore", "--undo", "-y"]);
+        assert_ne!(undo.code, 0, "{step}: undid what never happened");
+    }
+
     fn ok(&self, args: &[&str]) -> String {
         let r = self.run(args);
         assert_eq!(r.code, 0, "{args:?}: {}\n{}", r.stdout, r.stderr);
@@ -220,6 +226,7 @@ fn a_restore_that_is_killed_leaves_the_old_data_or_the_new_whole() {
             s.restores().iter().any(|n| n.contains("\"placed\":true"))
         }),
     ];
+    let mut any_done = false;
     for (n, (step, there)) in steps.iter().enumerate() {
         write("old");
         let mut child = s.child(&["restore", "-y"]);
@@ -242,6 +249,11 @@ fn a_restore_that_is_killed_leaves_the_old_data_or_the_new_whole() {
         s.ok(&["wake", "notes"]);
         let now = is();
         assert_eq!(now.0, now.1, "{step}: half of each");
+        any_done |= now.0 == "new";
+        if !any_done {
+            s.nothing_to_undo(step);
+            assert_eq!(is().0, "old", "{step}");
+        }
         // A step may be over before it is seen; one that was seen is not further than it says.
         match (n, done) {
             (0..=2, false) => assert_eq!(now.0, "old", "{step}"),

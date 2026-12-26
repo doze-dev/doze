@@ -9,7 +9,7 @@
 //! | before it is written                       | none            | the old data           | nothing                     |
 //! | while the data is replaced                 | not placed      | some old, some new     | puts all of the old back    |
 //! | while the old is put back                  | not placed      | some old, some new     | puts all of the old back    |
-//! | once it is placed                          | placed          | the new data           | the project hears of its tasks |
+//! | once it is placed                          | placed          | the new data           | the project hears of its tasks, and the copy of the old data is the way back (`shelf.rs`) |
 //! | once the project heard                     | none            | the new data           | nothing                     |
 //!
 //! The old data cannot always be put back: its file may be gone, or broken. The note then stays, and so does what it bars,
@@ -27,7 +27,7 @@
 
 use crate::holder::{self, Doing, Holder};
 use crate::opened::Opened;
-use crate::{Engine, Place, Spot, given_up, replace, settled};
+use crate::{Engine, Place, Spot, given_up, replace, settled, shelf};
 use doze_order::Order;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -149,6 +149,10 @@ impl Held {
                 return Err(format!("{shown} could not be written ({e})"));
             }
             // It says so and cannot be made to say otherwise: all of the new data is there, so it is true.
+        }
+        // Only now is the old data a way back. When this fails, whoever looks at the shelf next does it.
+        if let Some(kept) = &self.note.kept {
+            let _ = shelf::is_way_back(kept);
         }
         let _ = std::fs::remove_file(&self.lock);
         Ok(())
@@ -437,8 +441,13 @@ pub fn take_placed(
         if !note.placed || !note.is_of(folder) {
             continue;
         }
+        // Without its note nobody knows that the old data is a way back.
+        let back = |()| match &note.kept {
+            Some(kept) => shelf::is_way_back(kept).map_err(|e| e.to_string()),
+            None => Ok(()),
+        };
         let gone = |()| std::fs::remove_file(&path).map_err(|e| e.to_string());
-        if let Err(why) = hear(&note).and_then(gone) {
+        if let Err(why) = hear(&note).and_then(back).and_then(gone) {
             not.push(format!(
                 "which tasks ran on the restored data was not written down: {why}"
             ));

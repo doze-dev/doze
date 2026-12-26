@@ -20,6 +20,7 @@ use crate::stack::{Stack, unique};
 use crate::view::View;
 use doze_backup::Engine;
 use doze_backup::note::{self, Note};
+use doze_backup::shelf;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -134,16 +135,16 @@ fn unknown(found: &[(PathBuf, Note)]) -> Diagnostic {
     let what =
         "a restore that was under way has ended, and it is not known whether its old data is back";
     let no = Diagnostic::new(ids::DAEMON_REFUSED, what).note("nothing was replaced by this one");
-    let mut kept = found.iter().filter_map(|(_, n)| n.kept.as_ref());
-    match kept.find(|k| k.exists()) {
+    let kept = found.iter().filter_map(|(_, n)| n.kept.as_ref());
+    match kept.filter_map(|k| shelf::kept_at(k)).next() {
         Some(k) => no
-            .note(format!("the old data is in {}", shown(k)))
-            .fix(format!("doze restore --from {} puts it back", shown(k))),
+            .note(format!("the old data is in {}", shown(&k)))
+            .fix(format!("doze restore --from {} puts it back", shown(&k))),
         None => no,
     }
 }
 
 /// The old data of the note that was at `path` is back: only then does the backup it came from go with the note.
 fn is_back(path: &Path, n: &Note) -> bool {
-    !path.exists() && n.kept.as_ref().is_some_and(|k| !k.exists())
+    !path.exists() && n.kept.as_ref().is_some_and(|k| shelf::kept_at(k).is_none())
 }
