@@ -47,10 +47,15 @@ impl Asker {
     /// One that leaves Ctrl-C alone (it ends the run, as it always does), for a command that later hands Ctrl-C to a
     /// command of its own (`connect`).
     pub(crate) fn unwatched(conn: Connection, home: &Path, mode: &Mode) -> Asker {
+        Asker::within(conn, home, mode.timeout)
+    }
+
+    /// The same, for a verb that may take `timeout`.
+    pub(crate) fn within(conn: Connection, home: &Path, timeout: Duration) -> Asker {
         Asker {
             conn,
             interrupt: Interrupt::never(),
-            timeout: mode.timeout,
+            timeout,
             home: home.to_owned(),
         }
     }
@@ -68,6 +73,14 @@ impl Asker {
     /// image that it needs is on its way.
     pub(crate) fn verb(&self, verb: Verb, target: &str) -> Result<(), Stop> {
         self.verb_while(verb, target, &mut |_| {})
+    }
+
+    /// [`Asker::verb`] of one that no Ctrl-C ends.
+    pub(crate) fn verb_done(&self, verb: Verb, target: &str) -> Result<(), Error> {
+        self.verb(verb, target).map_err(|stop| match stop {
+            Stop::Failed(e) => e,
+            Stop::Interrupted => Error::Closed("interrupted".into()),
+        })
     }
 
     /// [`Asker::verb`], calling `meanwhile` between the steps of the wait (`up`'s progress) with how far that image is.
