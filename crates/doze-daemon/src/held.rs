@@ -9,7 +9,7 @@
 use crate::front::Front;
 use doze_control::{Client, HeldByView, InstanceView, PortView, Snapshot};
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -49,7 +49,7 @@ impl Said {
 pub(crate) fn explain(
     engine: &doze_engine::Engine,
     front: Arc<Front>,
-    stack: String,
+    (stack, folder): (String, PathBuf),
     said: Arc<Said>,
 ) {
     let home = doze_os::home::doze_home().ok();
@@ -63,10 +63,33 @@ pub(crate) fn explain(
         };
         let mut held = holder(port, own.as_deref(), &stack, pid.as_ref(), &others)?;
         held.address = addr;
-        let line = format!("{} is held by {}", held.address, words(&held));
+        let mut line = format!("{} is held by {}", held.address, words(&held));
+        if let Some(namesake) = namesake(&held, &stack, &folder, &others) {
+            line.push_str(&namesake);
+        }
         said.note(line.clone(), held);
         Some(line)
     }));
+}
+
+/// What is said of a holder whose project has the same stack name as this one, `stack` in `folder`: "tw's db" would
+/// be this project's own to whoever reads it. How this one gets another name goes with it for a git worktree.
+fn namesake(
+    held: &HeldByView,
+    stack: &str,
+    folder: &Path,
+    others: &[(Option<u32>, Snapshot)],
+) -> Option<String> {
+    if held.own || held.stack != stack {
+        return None;
+    }
+    let (_, its) = others.iter().find(|(_, s)| s.stack == stack)?;
+    let how = crate::worktree::own_name(stack, folder, Path::new(&its.dir));
+    let how = how.map(|h| format!(". {h}")).unwrap_or_default();
+    Some(format!(
+        " in {}, another project with this stack name{how}",
+        its.dir
+    ))
 }
 
 /// The address and port a bind failure names, in the words Go, Node, Python and Ruby use for it ("address already in
@@ -203,7 +226,7 @@ fn port_of(endpoint: &str) -> Option<u16> {
 }
 
 /// Every other running stack's daemon pid and what it runs (this daemon's own left out).
-fn stacks(home: &std::path::Path) -> Vec<(Option<u32>, Snapshot)> {
+fn stacks(home: &Path) -> Vec<(Option<u32>, Snapshot)> {
     let me = std::process::id();
     doze_projects::running(home)
         .into_iter()

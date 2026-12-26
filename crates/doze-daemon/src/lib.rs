@@ -60,6 +60,7 @@ pub mod view;
 mod wipe;
 mod wire;
 mod work;
+mod worktree;
 pub mod zone_peer;
 
 pub use view::Labels;
@@ -401,16 +402,18 @@ impl Daemon {
         front.set_targets(std::sync::Arc::new(wire::Targets::new(self, tls)));
     }
 
-    /// [`Daemon::answer_front`], and a failed start of `stack`'s then says who holds the port it could not have
+    /// [`Daemon::answer_front`], and a failed start of `stack`'s, whose doze.hcl is in `folder`, then says who holds the port it could not have
     /// (the `held` module).
     pub fn answer_front_of(
         &self,
         front: &Arc<front::Front>,
         tls: Option<tls::WireTls>,
         stack: String,
+        folder: std::path::PathBuf,
     ) {
         self.answer_front(front, tls);
-        held::explain(self.engine(), front.clone(), stack, self.inner.held.clone());
+        let whose = (stack, folder);
+        held::explain(self.engine(), front.clone(), whose, self.inner.held.clone());
     }
 
     /// What the config says of `name`.

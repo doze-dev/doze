@@ -385,7 +385,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
         .with_live(live)
         .sharing_if(&cfg, crate::entry::this_program());
     crate::resets_owed::hold(&daemon, resets);
-    daemon.answer_front_of(&front, tls, cfg.stack());
+    daemon.answer_front_of(&front, tls, cfg.stack(), PathBuf::from(&cfg.dir));
     let (meters, owned) = running::watch(&daemon);
     let shared = crate::share::begin(&daemon, hidden, told, &front).await;
     let (stack, socket) = (cfg.stack(), run.socket());

@@ -162,10 +162,9 @@ impl Zone {
             return Ok(Zone::new(reg, Addressing::Off, stack, home, project, None));
         }
         let lease = reg.claim_stack(&stack, &project).map_err(|e| match e {
-            doze_names::Error::StackTaken { dir, pid, .. } => format!(
-                "stack name {stack:?} is already in use by {dir} (daemon pid {pid}) — set a unique `stack = \"…\"` \
-                 in this project's doze.hcl"
-            ),
+            doze_names::Error::StackTaken { dir, pid, .. } => {
+                name_taken(&stack, &project, &dir, pid)
+            }
             e => e.to_string(),
         })?;
         let addressing = if doze_names::zone_usable(&home, reg.net()) {
@@ -577,6 +576,17 @@ fn backend_of(f: &Fronted, inst: &str, l: &ListenerPlan, run_dir: &Path) -> Addr
         Address::Unix(p)
     } else {
         any
+    }
+}
+
+/// That the project in `dir` runs under the stack name `stack`, and how the one in `here` gets its own.
+fn name_taken(stack: &str, here: &str, dir: &str, pid: u32) -> String {
+    let taken = format!("stack name {stack:?} is already in use by {dir} (daemon pid {pid})");
+    match crate::worktree::own_name(stack, Path::new(here), Path::new(dir)) {
+        Some(how) => format!("{taken}. {how}"),
+        None => {
+            format!("{taken} — set a unique `stack = \"…\"` in this project's doze.hcl")
+        }
     }
 }
 

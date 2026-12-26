@@ -40,6 +40,7 @@ use super::reset::Has;
 use super::{ContainerPlanner, Want, engine};
 use crate::reset_note;
 use crate::share::project;
+use crate::worktree;
 use doze_config::{Config, Kind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -393,11 +394,17 @@ impl ContainerPlanner {
             }
             false => "",
         };
+        let how = worktree::own_name(&self.want.stack, &self.dir, &o.folder).unwrap_or_else(|| {
+            let hcl = self.dir.join("doze.hcl");
+            format!(
+                "Give this project its own `stack = \"…\"` in {}",
+                hcl.display()
+            )
+        });
         format!(
-            "{} and the container {} and its data are its own. Give this project its own `stack = \"…\"` in {}: it then starts beside the other, empty{or}",
+            "{} and the container {} and its data are its own. {how}: it then starts beside the other, empty{or}",
             o.has(&self.want.stack),
-            self.want.container,
-            self.dir.join("doze.hcl").display()
+            self.want.container
         )
     }
 }
