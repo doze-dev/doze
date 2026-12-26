@@ -15,13 +15,16 @@ pub(crate) fn open(home: &Path) -> bool {
     lock.is_file() && matches!(doze_os::fs::try_lock(&lock), Ok(None))
 }
 
-/// The app's lock, held so that none opens on this home meanwhile; `None` inside where there never was one.
+/// The app's lock, held so that none opens on this home meanwhile; `None` inside where there never was one, and where its
+/// folder is a link: nothing is made in the folder that leads to.
 ///
 /// # Errors
 /// An app holds it, or it could not be taken.
 pub(crate) fn hold(home: &Path) -> std::io::Result<Option<doze_os::fs::Lock>> {
     let lock = app::lock(home);
-    if !lock.parent().is_some_and(Path::is_dir) {
+    let folder = lock.parent();
+    let outside = !lock.exists() && folder.is_some_and(super::files::is_link);
+    if outside || !folder.is_some_and(Path::is_dir) {
         return Ok(None);
     }
     match doze_os::fs::try_lock(&lock)? {

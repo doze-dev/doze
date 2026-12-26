@@ -9,7 +9,7 @@
 //! The system lets go of a lock when its program ends, however it ends, so one that was killed is in nobody's way. The files
 //! stay, and are empty.
 
-use crate::fs::{Lock, held, try_lock, try_lock_shared};
+use crate::fs::{Lock, held, open_lock_to_look, try_lock, try_lock_shared};
 use std::fs::TryLockError;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -60,7 +60,7 @@ pub fn under_way(home: &Path) -> bool {
 /// It cannot be told.
 pub fn is_free(home: &Path) -> io::Result<bool> {
     let free = || {
-        let file = match std::fs::File::open(copies(home)) {
+        let file = match open_lock_to_look(&copies(home)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Some(())),
             file => file?,
         };

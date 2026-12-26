@@ -121,6 +121,7 @@ impl Run<'_, '_> {
     pub(super) fn say(&mut self, line: &str) {
         if !self.mode.json && !self.mode.quiet {
             let mark = self.mode.err().ok("✓").into_owned();
+            let line = doze_os::fs::plain(line);
             let _ = writeln!(self.ctx.err, "{mark} {line}");
         }
     }

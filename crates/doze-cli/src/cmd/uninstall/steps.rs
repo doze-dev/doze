@@ -129,7 +129,7 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
             .push(format!("take the lines that run doze out of {}", shown(at)));
     }
     for at in &f.homes {
-        let at = shown(at);
+        let at = word(&shown(at));
         s.by_hand.push(format!(
             "DOZE_HOME={at} doze uninstall   (another doze home; before this one)"
         ));
@@ -152,6 +152,15 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
     }
     s.goes.order_by_key(|g| g.step);
     s
+}
+
+/// `text` as one word of a command that a person pastes: in quotes where a shell would read more in it.
+fn word(text: &str) -> String {
+    let safe = |c: char| c.is_alphanumeric() || "/._-+@".contains(c);
+    match !text.is_empty() && text.chars().all(safe) {
+        true => text.to_owned(),
+        false => quote(text),
+    }
 }
 
 fn projects(f: &Found, home: &Path, s: &mut Steps) {
@@ -349,7 +358,13 @@ fn files(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
         };
         let names: Vec<String> = go
             .iter()
-            .map(|p| shown(p.strip_prefix(home).unwrap_or(p)))
+            .map(|p| {
+                let name = shown(p.strip_prefix(home).unwrap_or(p));
+                match std::fs::read_link(p) {
+                    Ok(to) => format!("{name} (a link; {} stays)", shown(&to)),
+                    Err(_) => name,
+                }
+            })
             .collect();
         s.add(
             Step::Files,

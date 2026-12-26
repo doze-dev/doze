@@ -57,12 +57,12 @@ pub(crate) fn guard(homes: &[&Path]) -> String {
     format!(
         r#"in_use () {{ printf '%s\n' "$1 is in use: the engine stays" >&2; exit 3; }}
 command -v flock >/dev/null || {{ echo 'there is no flock here, so whether the engine is in use cannot be told: it stays' >&2; exit 3; }}
-free () {{ for l; do [ ! -e "$l" ] || flock -n "$l" true || in_use "$l"; done; }}
+free () {{ for l; do [ ! -e "$l" ] || {{ [ -f "$l" ] && flock -n "$l" true; }} || in_use "$l"; done; }}
 for home in {}; do
 free "$home/locks/backup.lock" "$home"/backups/*/restoring.lock "$home"/backups/*/*.tar.part
 for n in "$home"/restores/*.json; do
 case ${{n##*/}} in *[!0-9-]*.json) continue ;; esac
-[ ! -e "$n" ] || grep -q '"placed": *true' -- "$n" || in_use "$n"
+[ ! -e "$n" ] || {{ [ -f "$n" ] && grep -q '"placed": *true' -- "$n"; }} || in_use "$n"
 done
 done
 "#,

@@ -4,6 +4,7 @@ use super::daemons::Unplaced;
 use super::steps::{Goes, Stays, Step, Steps};
 use crate::diag::{Diagnostic, ids};
 use crate::paint::{Paint, pad, width};
+use doze_os::fs::plain;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -182,10 +183,11 @@ fn stays(all: &[Stays]) -> Vec<Row<'_>> {
 
 /// Two columns.
 fn rows(all: Vec<Row<'_>>, person: Option<&Path>) -> String {
+    let all: Vec<_> = all.into_iter().map(|(a, b)| (plain(a), b)).collect();
     let col = all.iter().map(|(a, _)| width(a)).max().unwrap_or(0) + 2;
     all.into_iter()
         .map(|(what, detail)| {
-            let line = format!("  {}{}", pad(what, col), tilde(detail, person));
+            let line = format!("  {}{}", pad(&what, col), tilde(detail, person));
             format!("{}\n", line.trim_end())
         })
         .collect()
@@ -202,14 +204,25 @@ fn hand(all: &[String], person: Option<&Path>, p: Paint) -> String {
     format!("\n{}\n{lines}", p.bold("Yours to do"))
 }
 
-/// `text` with the person's home folder written `~`, wherever a path in it starts there.
+/// `text` with the person's home folder written `~`, wherever a path in it starts there. Not in quotes, where a shell reads `~`
+/// as a name.
 fn tilde(text: &str, person: Option<&Path>) -> String {
+    let text = plain(text);
     match person.map(doze_os::fs::shown).filter(|h| h.len() > 1) {
         Some(home) => {
             let sep = std::path::MAIN_SEPARATOR;
-            text.replace(&format!("{home}{sep}"), &format!("~{sep}"))
+            let mut out = String::with_capacity(text.len());
+            for (n, part) in text.split(&format!("{home}{sep}")).enumerate() {
+                if n > 0 {
+                    let quoted = out.ends_with('\'');
+                    out.push_str(if quoted { &home } else { "~" });
+                    out.push(sep);
+                }
+                out.push_str(part);
+            }
+            out
         }
-        None => text.to_owned(),
+        None => text.into_owned(),
     }
 }
 
@@ -217,10 +230,10 @@ fn tilde(text: &str, person: Option<&Path>) -> String {
 pub(super) fn unplaced(u: &Unplaced) -> Diagnostic {
     Diagnostic::new(
         ids::NOT_ALL_REMOVED,
-        format!("{}: nothing was changed", u.who),
+        format!("{}: nothing was changed", plain(&u.who)),
     )
     .note("its files would be taken from under it")
-    .fix(format!("{}, then doze uninstall again", u.fix))
+    .fix(format!("{}, then doze uninstall again", plain(&u.fix)))
 }
 
 /// The locks in the doze home cannot be written, so no backup that begins now would be kept from it.
@@ -240,7 +253,7 @@ pub(super) fn started(who: &[String]) -> Diagnostic {
         ids::NOT_ALL_REMOVED,
         format!(
             "{} started since you were asked, and doze is still in use: nothing was changed",
-            who.join(", ")
+            plain(&who.join(", "))
         ),
     )
     .fix("run doze uninstall again: it shows what goes now")
@@ -301,7 +314,7 @@ pub(super) fn problem(failed: &[Failed]) -> Option<Diagnostic> {
         } else {
             format!(" ({})", f.fix)
         };
-        d = d.note(format!("{}{fix}", f.why));
+        d = d.note(plain(&format!("{}{fix}", f.why)).into_owned());
     }
     Some(d.fix("put that right, then run doze uninstall again: it takes away what is left"))
 }

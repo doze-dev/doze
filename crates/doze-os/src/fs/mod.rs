@@ -11,7 +11,7 @@ mod watch;
 mod watch_many;
 mod whose;
 pub use disks::{disks_in, no_disk_in, remove_whole};
-pub use shown::{shown, shown_text};
+pub use shown::{plain, shown, shown_text};
 pub use watch::Watch;
 pub use whose::{Sorted, Whose, remove, sort};
 
@@ -92,13 +92,32 @@ pub fn try_lock(path: &Path) -> io::Result<Option<Lock>> {
     }
 }
 
+/// The lock file at `path`, opened to look at who holds it. Only a file: a pipe by that name would be waited for without end.
+///
+/// # Errors
+/// It is not there, cannot be opened, or is no file.
+pub fn open_lock_to_look(path: &Path) -> io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        o.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = o.open(path)?;
+    match file.metadata()?.is_file() {
+        true => Ok(file),
+        false => Err(io::Error::other("it is not a file")),
+    }
+}
+
 /// Whether somebody holds the lock at `path`. Any number may look at once without seeing each other, and a look makes no
 /// file. Who takes the lock in that moment with [`try_lock`] is refused, though nobody holds it.
 ///
 /// # Errors
 /// The file cannot be looked at.
 pub fn held(path: &Path) -> io::Result<bool> {
-    let f = match File::open(path) {
+    let f = match open_lock_to_look(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         f => f?,
     };

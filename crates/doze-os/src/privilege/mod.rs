@@ -26,14 +26,14 @@ mod windows;
 pub const RELAUNCHED_ENV: &str = "DOZE_UNPRIVILEGED";
 
 /// `script` as it is given to root's shell: it names its programs (`launchctl`, `cp`, `security`) and finds them in the
-/// system's own folders first, whatever `PATH` the person has; on macOS nowhere else (sudo and the administrator
-/// prompt may pass the person's on). Elsewhere the folders vary with the system, so the rest of the `PATH` stays.
+/// system's own folders and nowhere else, whatever `PATH` the person has: sudo and the administrator prompt may pass it on.
 #[must_use]
 pub fn as_root(script: &str) -> String {
+    // NixOS has its programs in a folder of its own, which is root's too.
     let rest = if cfg!(target_os = "macos") {
         ""
     } else {
-        ":$PATH"
+        ":/run/current-system/sw/bin"
     };
     format!("PATH=/usr/bin:/bin:/usr/sbin:/sbin{rest}; export PATH\n{script}")
 }
