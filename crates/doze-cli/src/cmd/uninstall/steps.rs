@@ -584,8 +584,14 @@ fn unknown_is(at: &Path) -> &'static str {
 /// Whether the engine's data outside the home is root's to delete now: asked for, on Linux, and nobody else's.
 pub(crate) fn engine_data_goes(f: &Found, delete_data: bool) -> bool {
     let engine = f.engine.engine.as_ref();
-    let stays = engine.is_some_and(|e| e.stuck.is_some() || !e.volumes_of.is_empty())
-        || engine_stays(&f.engine);
+    engine_data_waits(f, delete_data) && !engine.is_some_and(|e| e.stuck.is_some())
+}
+
+/// Whether the engine's data outside the home was asked for, is one person's, and is there still. The projects' records say
+/// whose the volumes in it are, so they wait for it.
+pub(crate) fn engine_data_waits(f: &Found, delete_data: bool) -> bool {
+    let theirs = |e: &engine::Engine| !e.volumes_of.is_empty();
+    let stays = f.engine.engine.as_ref().is_some_and(theirs) || engine_stays(&f.engine);
     delete_data && f.engine_data.is_some() && !stays && !cfg!(target_os = "macos")
 }
 

@@ -291,7 +291,7 @@ fn a_step_that_fails_does_not_stop_the_others_and_is_said() {
         "still here, and doze with it",
         "doze containers default --undo",
         "doze dns-setup --uninstall",
-        "run doze uninstall again",
+        "run doze uninstall --delete-data again",
     ] {
         assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
     }

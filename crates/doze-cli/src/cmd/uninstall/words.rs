@@ -95,11 +95,7 @@ impl Report {
         let person = self.person.as_deref();
         match self.did {
             Ended::DryRun => {
-                let again = if self.delete_data {
-                    "doze uninstall --delete-data"
-                } else {
-                    "doze uninstall"
-                };
+                let again = command(self.delete_data);
                 if self.steps.goes.is_empty() {
                     return self.nothing_left(p);
                 }
@@ -226,6 +222,14 @@ fn tilde(text: &str, person: Option<&Path>) -> String {
     }
 }
 
+/// The command that was run: with the data when that was asked for, for the next run is asked anew.
+pub(super) fn command(delete_data: bool) -> &'static str {
+    match delete_data {
+        true => "doze uninstall --delete-data",
+        false => "doze uninstall",
+    }
+}
+
 /// What an uninstall that is stopped has done by then.
 pub(super) fn gone(all: &[String]) -> String {
     match all {
@@ -306,7 +310,7 @@ pub(super) fn by_hand(step: Step) -> &'static str {
 }
 
 /// The run's problem when something is left.
-pub(super) fn problem(failed: &[Failed]) -> Option<Diagnostic> {
+pub(super) fn problem(failed: &[Failed], delete_data: bool) -> Option<Diagnostic> {
     let count = match failed.len() {
         0 => return None,
         1 => "1 thing is".to_owned(),
@@ -324,5 +328,8 @@ pub(super) fn problem(failed: &[Failed]) -> Option<Diagnostic> {
         };
         d = d.note(plain(&format!("{}{fix}", f.why)).into_owned());
     }
-    Some(d.fix("put that right, then run doze uninstall again: it takes away what is left"))
+    let again = command(delete_data);
+    Some(d.fix(format!(
+        "put that right, then run {again} again: it takes away what is left"
+    )))
 }

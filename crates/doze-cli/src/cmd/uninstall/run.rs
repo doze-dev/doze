@@ -92,10 +92,13 @@ pub(crate) fn run(
         Some(Stop::Interrupted) => Some(
             Diagnostic::new(ids::INTERRUPTED, "stopped before the end")
                 .note(gone)
-                .fix("doze uninstall takes away what is left"),
+                .fix(format!(
+                    "{} takes away what is left",
+                    words::command(delete_data)
+                )),
         ),
         Some(Stop::Declined(d)) => Some(d.note(gone)),
-        None => words::problem(&report.failed),
+        None => words::problem(&report.failed, delete_data),
     };
     Ok(Done {
         view: View::Uninstalled(Box::new(report)),
@@ -230,9 +233,10 @@ impl Run<'_, '_> {
                 if trusted && !found.machine.setup.home_remains().1 {
                     self.say("this computer no longer trusts doze's certificate");
                 }
+                let again = words::command(self.delete_data);
                 let fix = match r {
-                    Refused::Unsupported => "run doze uninstall in a terminal",
-                    _ => "doze uninstall takes away what is left",
+                    Refused::Unsupported => format!("run {again} in a terminal"),
+                    _ => format!("{again} takes away what is left"),
                 };
                 return Err(Stop::Declined(machine::refused(&r, &plan).fix(fix)));
             }

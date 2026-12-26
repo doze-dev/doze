@@ -4,7 +4,7 @@
 use super::files::{self, Files};
 use super::ours::REGISTRY;
 use super::run::{Run, Stop};
-use super::steps::{Step, Steps};
+use super::steps::{Step, Steps, engine_data_waits};
 use super::{app, found};
 use doze_containers_cli::engine_data;
 use doze_doctor::others;
@@ -95,7 +95,11 @@ impl Run<'_, '_> {
         let before = self.failed.len();
         let elsewhere = now.elsewhere(home);
         let mut any = false;
-        if let Some(at) = &now.projects {
+        let waits = engine_data_waits(found, self.delete_data);
+        if let Some(at) = now.projects.as_ref().filter(|_| waits) {
+            let why = "stays until the engine's data is deleted, for it says which volumes in there are yours";
+            self.fail(Step::Data, format!("{}: {why}", shown(at)), "");
+        } else if let Some(at) = &now.projects {
             any = true;
             // Of a folder somebody named as doze's home, what is not doze's is never doze's to delete.
             let theirs = self.agreed.unknown.as_slice();

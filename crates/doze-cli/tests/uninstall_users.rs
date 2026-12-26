@@ -12,6 +12,7 @@
 #[path = "support/uninstall_world.rs"]
 mod world;
 
+use doze_cli::ctx::Refused;
 use world::{MAC, NONE, Part, TERMINAL, World, write};
 
 const ANNA: &str = "doze-containers:x:990:501,anna\n";
@@ -271,6 +272,57 @@ fn volumes_of_another_homes_project_stay() {
         assert_eq!(ran.code, 10, "{}{}", ran.stdout, ran.stderr);
         assert!(ran.stderr.contains(why), "{}", ran.stderr);
         assert!(has_layer(&w) && w.has(Part::Engine), "{}", ran.stderr);
+    }
+}
+
+/// Root's part fails, or the engine cannot be removed for now: its data is still there, and so are the projects' records, for
+/// they say whose the volumes are. The next run takes all of it.
+#[test]
+fn the_projects_wait_for_the_engines_data() {
+    if MAC {
+        return;
+    }
+    for stuck in [false, true] {
+        let mut w = linux(NOBODY, &[]);
+        let named = r#"{"schema": 1, "config": "/w/shop/doze.hcl", "name": "shop"}"#;
+        write(&w.sb.home().join("projects/shop-1/project.json"), named);
+        write(
+            &w.at("system/var/lib/doze-containers/state/volumes.json"),
+            r#"{"x":{"name":"x","labels":{"dev.doze.stack":"shop"}}}"#,
+        );
+        // An engine from a tarball, without the uninstaller that comes with it.
+        let loose = w.at("system/usr/local/lib/doze-containers");
+        let root = w.host.root.take();
+        if stuck {
+            std::fs::remove_file(w.at("system/package")).unwrap();
+            write(&loose.join("doze-containerd"), "");
+        } else {
+            w.host.root = Some(Box::new(|_| Err(Refused::Failed("apt is locked".into()))));
+        }
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 10, "{stuck}: {}{}", ran.stdout, ran.stderr);
+        assert!(
+            has_layer(&w) && w.has(Part::Data),
+            "{stuck}: {}",
+            ran.stderr
+        );
+        assert!(
+            ran.stderr
+                .contains("stays until the engine's data is deleted"),
+            "{stuck}: {}",
+            ran.stderr
+        );
+        if stuck {
+            std::fs::remove_dir_all(&loose).unwrap();
+        }
+        w.host.root = root;
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 0, "{stuck}: {}{}", ran.stdout, ran.stderr);
+        assert!(
+            !has_layer(&w) && w.left().is_empty(),
+            "{stuck}: {}",
+            ran.stdout
+        );
     }
 }
 
