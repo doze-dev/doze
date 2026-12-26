@@ -146,21 +146,7 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
     } else {
         Default::default()
     };
-    let mut stacks = stacks(&ctx.home);
-    let (more, mut unplaced) =
-        daemons::look(ctx, own, &homes, (&stacks, doubt.is_none() && !mixed));
-    stacks.extend(more);
-    stacks.order_by(|a, b| (a.shared, &a.name).cmp(&(b.shared, &b.name)));
-    if doubt.is_none() && !mixed {
-        unplaced.extend(backups::not_done(&ctx.home));
-    }
-    // The program and the engine that would finish it go with one's own home.
-    unplaced.extend(
-        homes
-            .iter()
-            .filter(|_| own)
-            .flat_map(|h| backups::not_done(h)),
-    );
+    let (stacks, unplaced) = running(ctx, (own, doubt.is_none() && !mixed), &homes);
     Found {
         app_open: app::open(&ctx.home),
         stacks,
@@ -168,11 +154,7 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
         other_link: other_link(&m, &programs).filter(|_| own && link.is_none()),
         link,
         login: own.then(|| login(ctx)).flatten(),
-        // A person's own is in their folder.
-        all_users: ctx.host.applications().into_iter().find(|d| {
-            let person = ctx.person();
-            !person.is_some_and(|p| d.starts_with(p))
-        }),
+        all_users: all_users(ctx),
         engine_data: engine.data.clone().filter(|d| !in_home(d)),
         homes: if own { homes } else { Vec::new() },
         old_roots,
@@ -198,6 +180,23 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
         files,
         mixed,
     }
+}
+
+/// The stacks that run, and what is under way and stops an uninstall. `of_doze`: the home is shown to be doze's.
+fn running(
+    ctx: &Ctx<'_>,
+    (own, of_doze): (bool, bool),
+    homes: &[PathBuf],
+) -> (Vec<Stack>, Vec<Unplaced>) {
+    let mut stacks = stacks(&ctx.home);
+    let (more, mut unplaced) = daemons::look(ctx, own, homes, (&stacks, of_doze));
+    stacks.extend(more);
+    stacks.order_by(|a, b| (a.shared, &a.name).cmp(&(b.shared, &b.name)));
+    let this = [&ctx.home].into_iter().filter(|_| of_doze);
+    // The program and the engine that would finish it go with one's own home.
+    let others = homes.iter().filter(|_| own);
+    unplaced.extend(this.chain(others).flat_map(|h| backups::not_done(h)));
+    (stacks, unplaced)
 }
 
 impl Found {
@@ -339,6 +338,13 @@ fn other_link(m: &Machine, programs: &[Program]) -> Option<Link> {
         .iter()
         .any(|p| std::fs::canonicalize(&p.at).ok() == real);
     (!said).then_some(Link { at, to })
+}
+
+/// The folder of applications that is not in the person's own.
+fn all_users(ctx: &Ctx<'_>) -> Option<PathBuf> {
+    let person = ctx.person();
+    let mut all = ctx.host.applications().into_iter();
+    all.find(|d| !person.as_ref().is_some_and(|p| d.starts_with(p)))
 }
 
 fn login(ctx: &Ctx<'_>) -> Option<PathBuf> {
