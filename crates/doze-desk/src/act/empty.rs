@@ -149,7 +149,7 @@ pub fn record(home: &Path, dir: &Path) -> std::io::Result<StackKey> {
         return Ok(key);
     }
     let name = stack_name(dir);
-    std::fs::create_dir_all(key.dir())?;
+    doze_os::fs::create_private(key.dir())?;
     let rec = serde_json::json!({ "schema": 1, "config": config, "name": name });
     std::fs::write(key.record(), rec.to_string())?;
     Ok(key)

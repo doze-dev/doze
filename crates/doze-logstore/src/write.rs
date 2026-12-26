@@ -46,7 +46,7 @@ impl Store {
         if let Some(old) = old {
             old.close();
         }
-        std::fs::create_dir_all(self.inner.dir.join(instance))?;
+        private(&self.inner.dir.join(instance))?;
         let segs = self.segments(instance)?;
         let id = segs.last().map_or(1, |s| s.run.saturating_add(1));
         let run = Run {
@@ -311,4 +311,35 @@ impl Write for LineWriter {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// Makes an instance's folder, and the parents it lacks, for this user alone: what a program prints is nobody else's. One
+/// an older doze made open is closed, if nothing but logs is in it: a stack's data folder may be a folder of the person's
+/// (`data_dir`), and theirs is left as it is.
+#[cfg(unix)]
+fn private(dir: &std::path::Path) -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    let meta = std::fs::symlink_metadata(dir)?;
+    let mode = meta.permissions().mode() & 0o7777;
+    if !meta.is_dir() || mode & 0o077 == 0 {
+        return Ok(());
+    }
+    let logs_alone = std::fs::read_dir(dir)?.filter_map(Result::ok).all(|e| {
+        let name = e.file_name();
+        name.to_str().and_then(crate::segment_name).is_some()
+    });
+    if logs_alone {
+        // Another user's folder that this one may write: it stays as they have it.
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode & 0o7700));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn private(dir: &std::path::Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)
 }

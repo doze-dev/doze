@@ -153,7 +153,7 @@ fn newer_or_same(bundled: &Path, me: &Path) -> bool {
 fn detach(home: &Path, args: &[String]) -> Result<(), String> {
     let exe = program().map_err(|e| e.to_string())?;
     let dir = home.join("desk");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    doze_os::fs::create_private(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = dir.join("app.log");
     let log = std::fs::OpenOptions::new()
         .create(true)

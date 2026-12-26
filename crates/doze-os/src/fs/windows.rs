@@ -43,6 +43,10 @@ pub(super) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     std::fs::write(path, bytes)
 }
 
+pub(super) fn create_private(path: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(path)
+}
+
 pub(super) fn make_private(path: &Path) -> io::Result<()> {
     let user = current_user()?;
     let system = system()?;

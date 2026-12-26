@@ -216,7 +216,7 @@ impl Cache {
     pub fn write(&self, path: &str, body: &[u8]) -> io::Result<()> {
         let file = self.root.join(path);
         if let Some(dir) = file.parent() {
-            fs::create_dir_all(dir)?;
+            doze_os::fs::create_private(dir)?;
         }
         let tmp = file.with_extension(format!("tmp{}", std::process::id()));
         fs::write(&tmp, body)?;

@@ -82,10 +82,18 @@ pub fn held(path: &Path) -> io::Result<bool> {
     }
 }
 
-/// Creates `path` (and its parents) and makes `path` itself open to this user only: mode 0700 on Unix; on Windows a
-/// protected ACL (nothing inherited) granting only this user and SYSTEM. An existing directory is narrowed too.
+/// Creates `path` and the parents it lacks, each open to this user only (mode 0700 on Unix; on Windows as the folder it
+/// is made in has it, and doze's home is in the person's own profile). A directory that exists stays as it is. What doze
+/// makes of its home and in it is made here: whichever program comes first, the home is private from its first moment.
+pub fn create_private(path: &Path) -> io::Result<()> {
+    imp::create_private(path)
+}
+
+/// Creates `path` (and its parents, as [`create_private`]) and makes `path` itself open to this user only: mode 0700 on
+/// Unix; on Windows a protected ACL (nothing inherited) granting only this user and SYSTEM. An existing directory is
+/// narrowed too.
 pub fn private_dir(path: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(path)?;
+    create_private(path)?;
     imp::make_private(path)
 }
 

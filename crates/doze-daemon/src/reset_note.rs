@@ -277,7 +277,8 @@ impl Place {
     /// copies of a project that is gone may both be its successor.
     pub(crate) fn alone(&self, container: &str) -> Result<doze_os::fs::Lock, String> {
         let path = self.records().join(format!("{container}.lock"));
-        let held = std::fs::create_dir_all(self.records()).and_then(|()| doze_os::fs::lock(&path));
+        let held =
+            doze_os::fs::create_private(&self.records()).and_then(|()| doze_os::fs::lock(&path));
         held.map_err(|err| format!("{} could not be locked first ({err})", path.display()))
     }
 
@@ -467,7 +468,7 @@ pub(crate) fn real(path: &Path) -> PathBuf {
 pub(crate) fn put(path: &Path, text: &[u8]) -> Result<(), String> {
     let write = || {
         let dir = path.parent().unwrap_or(Path::new("."));
-        std::fs::create_dir_all(dir)?;
+        doze_os::fs::create_private(dir)?;
         let mut new = path.as_os_str().to_owned();
         new.push(".new");
         let mut f = std::fs::File::create(&new)?;

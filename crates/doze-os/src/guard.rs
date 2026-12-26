@@ -136,23 +136,33 @@ fn canonical(p: &Path) -> PathBuf {
     }
 }
 
+/// The home `path` is in that this process must not write: it is under a test, and the home is the person's real one (or
+/// [`GUARDED_HOME`]).
+fn kept_home(path: &Path) -> Option<PathBuf> {
+    if !kept_from_the_machine() {
+        return None;
+    }
+    let path = canonical(path);
+    let mut homes = guarded_homes().into_iter();
+    homes.find(|h| path.starts_with(canonical(h)))
+}
+
+/// Whether `path` is in a home this process must leave alone, for what is done unasked at each start: it is left out there,
+/// where [`real_home_write`] stops the test.
+pub fn is_kept(path: &Path) -> bool {
+    kept_home(path).is_some()
+}
+
 /// Stops a test that is about to write under the person's real doze home (`what`: "make the certificate authority").
 ///
 /// # Panics
 /// Under a test, when `path` is in the real `~/.doze` (or [`GUARDED_HOME`]), unless `DOZE_REAL_MACHINE=1`.
 #[allow(clippy::panic)] // WHY: only a test gets here, and it must stop loudly before it writes the real home
 pub fn real_home_write(path: &Path, what: &str) {
-    if !under_test() || set(REAL_MACHINE) {
-        return;
-    }
-    let path = canonical(path);
-    if let Some(home) = guarded_homes()
-        .iter()
-        .find(|h| path.starts_with(canonical(h)))
-    {
+    if let Some(home) = kept_home(path) {
         panic!(
             "a test tried to {what} in the real doze home ({}, which is {}); give it a DOZE_HOME of its own",
-            path.display(),
+            canonical(path).display(),
             home.display()
         );
     }

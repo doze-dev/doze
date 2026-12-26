@@ -91,7 +91,7 @@ impl Routes {
 
     /// Runs `f` on the record under a lock, as the registry does, so two daemons starting together both land in it.
     fn update(&self, f: impl FnOnce(&mut Record)) -> Result<(), Error> {
-        std::fs::create_dir_all(&self.home)?;
+        doze_os::fs::create_private(&self.home)?;
         let lock = PathBuf::from(format!("{}.lock", self.path().display()));
         let _guard = doze_os::fs::lock(&lock)?;
         let mut rs = self.read();

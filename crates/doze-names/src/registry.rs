@@ -184,7 +184,7 @@ impl Registry {
         f: impl FnOnce(&mut BTreeMap<String, Entry>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
+            doze_os::fs::create_private(dir)?;
         }
         // On a sidecar, so the rename below cannot swap the file out from under the lock (Go: flock on .lock).
         let _lock = doze_os::fs::lock(&self.path.with_extension("json.lock"))?;
