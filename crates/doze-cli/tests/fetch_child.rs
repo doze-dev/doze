@@ -1,9 +1,10 @@
 //! `doze __fetch` as the daemon uses it: a child per request (`ChildDownloads`), one JSON line each way, against a
 //! registry and a file on disk; a failure comes back as words, not as a dead child.
 
-use doze_fetch::child::{ChildDownloads, Request};
+#[path = "support/program.rs"]
+mod program;
 
-const DOZE: &str = env!("CARGO_BIN_EXE_doze");
+use doze_fetch::child::{ChildDownloads, Request};
 
 struct Dir(std::path::PathBuf);
 
@@ -20,7 +21,7 @@ async fn a_child_fetches_a_download_and_says_why_a_module_failed() {
     let tool = d.0.join("tool");
     std::fs::write(&tool, "#!/bin/sh\n").unwrap();
     let child = ChildDownloads {
-        program: DOZE.into(),
+        program: program::wrapped(&d.0, &d.0.join("home")),
         args: vec![],
         env: vec![
             ("DOZE_HOME".into(), d.0.join("home").display().to_string()),
@@ -56,10 +57,9 @@ async fn a_child_fetches_a_download_and_says_why_a_module_failed() {
 #[allow(clippy::unwrap_used)]
 fn ask(dir: &std::path::Path, req: &str) -> (String, String) {
     use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new(DOZE)
+    use std::process::Stdio;
+    let mut child = program::doze(&dir.join("home"))
         .arg("__fetch")
-        .env("DOZE_HOME", dir.join("home"))
         .env("DOZE_REGISTRY", dir.join("no-registry"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

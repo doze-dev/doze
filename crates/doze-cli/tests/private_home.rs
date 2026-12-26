@@ -8,6 +8,9 @@
     clippy::panic
 )]
 
+#[path = "support/program.rs"]
+mod program;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -47,10 +50,9 @@ impl Person {
     }
 
     fn doze(&self, args: &[&str]) -> std::process::Output {
-        let mut doze = Command::new(env!("CARGO_BIN_EXE_doze"));
+        let mut doze = program::doze(&self.dir);
         doze.args(args)
             .current_dir(self.at("shop"))
-            .env("HOME", &self.dir)
             .env_remove("DOZE_HOME")
             .env("DOZE_ZONE", "off")
             .env("DOZE_NO_UPDATE_NOTIFIER", "1")
@@ -195,4 +197,34 @@ fn a_projects_data_in_the_projects_own_folder_is_private() {
         .filter(|p| p != "doze.lock")
         .collect();
     assert_eq!(open, ["", "doze.hcl", "logs", "logs/mine"]);
+}
+
+/// A test's doze leaves the person's own home alone, by whatever name it was started: through a link, macOS gives the
+/// link's path as the program's, which is in no target folder. A plain `cargo test` closed the real `~/.doze` so.
+#[test]
+fn a_test_does_not_close_the_persons_own_home_even_through_a_link() {
+    let person = Person::new();
+    let home = person.at(".doze");
+    std::fs::create_dir(&home).unwrap();
+    set(&home, 0o755);
+    person.stack("");
+    let link = person.at("bin/doze");
+    std::fs::create_dir(person.at("bin")).unwrap();
+    std::os::unix::fs::symlink(program::BUILT, &link).unwrap();
+    for started_as in [Path::new(program::BUILT), &link] {
+        let mut doze = Command::new(started_as);
+        // As a test that says nothing itself starts it: what is left is cargo's variable.
+        doze.args(["status"])
+            .current_dir(person.at("shop"))
+            .env("HOME", &person.dir)
+            .env("DOZE_ZONE", "off")
+            .env("DOZE_NO_UPDATE_NOTIFIER", "1")
+            .env(doze_os::guard::GUARDED_HOME, &home)
+            .env("CARGO_MANIFEST_DIR", env!("CARGO_MANIFEST_DIR"))
+            .env_remove("CARGO_TARGET_DIR")
+            .env_remove("DOZE_HOME")
+            .env_remove(doze_os::guard::UNDER_TEST);
+        doze.output().unwrap();
+        assert_eq!(mode(&home), 0o755, "started as {}", started_as.display());
+    }
 }

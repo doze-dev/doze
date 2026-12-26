@@ -24,7 +24,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const DOZE: &str = env!("CARGO_BIN_EXE_doze");
+const DOZE: &str = fixture::program::BUILT;
 
 /// Waits until `seen` says so, at most 20 seconds.
 fn until(what: &str, seen: impl Fn() -> bool) {
@@ -75,7 +75,7 @@ impl Top {
             &std::env::var("DOZE_TOP_BIN").unwrap_or_else(|_| DOZE.to_owned()),
         ])
         .current_dir(dir)
-        .env("DOZE_HOME", home)
+        .envs(fixture::program::own(home))
         .env("DOZE_NO_UPDATE_NOTIFIER", "1")
         .env("TERM", "xterm-256color")
         .env_remove("NO_COLOR")
@@ -390,10 +390,9 @@ fn top_draws_stored_state_wakes_only_on_w_and_gives_the_terminal_back() {
 #[test]
 fn top_in_a_pipe_refuses_and_names_status_w() {
     let sb = Sandbox::new("top-pipe");
-    let out = Command::new(DOZE)
+    let out = fixture::program::doze(&sb.home())
         .args(["containers", "top"])
         .current_dir(sb.project())
-        .env("DOZE_HOME", sb.home())
         .env("DOZE_NO_UPDATE_NOTIFIER", "1")
         .stdin(std::process::Stdio::null())
         .output()

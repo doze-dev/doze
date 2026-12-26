@@ -12,6 +12,9 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/program.rs"]
+mod program;
+
 use doze_daemon::ctl::{self, RunDir};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
@@ -61,10 +64,9 @@ impl Drop for Stack {
 impl Stack {
     /// `doze <args>`: its stdout and stderr.
     fn doze(&self, args: &[&str]) -> (String, String) {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = program::doze(&self.home)
             .args(args)
             .current_dir(&self.project)
-            .env("DOZE_HOME", &self.home)
             .env("NO_COLOR", "1")
             .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
             .env("DOZE_ZONE", "on")
@@ -199,10 +201,9 @@ fn start(
         .local_addr()
         .unwrap()
         .to_string();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+    let mut child = program::doze(&s.home)
         .args(["__daemon", "--config"])
         .arg(s.project.join("doze.hcl"))
-        .env("DOZE_HOME", &s.home)
         .env("DOZE_ZONE_RESOLVER", &dns)
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{}", free_tcp()))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", free_tcp()))

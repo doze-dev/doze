@@ -54,10 +54,9 @@ impl Home {
     }
 
     fn doze(&self, args: &[&str]) -> (Option<i32>, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = fixture::program::doze(&self.0.home())
             .args(args)
             .current_dir(self.0.project())
-            .env("DOZE_HOME", self.0.home())
             .env("DOZE_CONTAINERS_RUN", self.0.root.join("run"))
             .env("DOZE_ZONE", "off")
             .env("DOZE_NO_UPDATE_NOTIFIER", "1")

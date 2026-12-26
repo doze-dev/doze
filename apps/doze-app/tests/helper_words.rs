@@ -14,6 +14,9 @@ use std::process::Command;
 fn app(args: &[&str]) -> (String, Option<i32>) {
     let out = Command::new(env!("CARGO_BIN_EXE_doze-app"))
         .args(args)
+        .env("DOZE_UNDER_TEST", "1")
+        .env("HOME", std::env::temp_dir())
+        .env("DOZE_HOME", std::env::temp_dir().join("dz-helper-words"))
         .output()
         .unwrap();
     (
