@@ -68,7 +68,17 @@ pub(crate) fn env_var(name: &str) -> String {
 /// password is read from the URL when the client is rendered.
 fn client(url: &str) -> Option<ClientTemplate> {
     let client = Client::for_scheme(&doze_config::url::scheme(url)?)?;
-    let (user, database) = (crate::client::user(url), crate::client::database(url));
+    // What another client reads after a `;`, one of this kind reads in the query.
+    let url = &match client.database_option() {
+        Some(_) => crate::client::semicolons(url),
+        None => url.to_owned(),
+    };
+    let user = crate::client::user(url);
+    let database = client
+        .database_option()
+        .map(|name| crate::client::query(url, name))
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| crate::client::database(url));
     let (options, asked): (Vec<_>, Vec<_>) = client
         .query_options()
         .iter()
@@ -257,6 +267,32 @@ mod tests {
         ] {
             let c = crate::view::connect(&said("db", t, "127.0.0.1:1")).unwrap();
             assert_eq!(c.args.len(), 4, "{t}: {:?}", c.args);
+        }
+    }
+
+    /// SQL Server's drivers write the database in the query, and Prisma and JDBC all of it after semicolons.
+    #[test]
+    fn sql_server_is_signed_in_to_however_its_url_is_written() {
+        for (t, args) in [
+            (
+                "sqlserver://sa:p%40ss@$HOST:$PORT?database=shop&encrypt=true",
+                vec!["-U", "sa", "-d", "shop"],
+            ),
+            (
+                "sqlserver://$HOST:$PORT;database=shop;user=sa;password=p@ss;trustServerCertificate=true",
+                vec!["-U", "sa", "-d", "shop"],
+            ),
+            (
+                "mssql://sa:p%40ss@$HOST:$PORT/shop",
+                vec!["-U", "sa", "-d", "shop"],
+            ),
+            ("sqlserver://sa:p%40ss@$HOST:$PORT", vec!["-U", "sa"]),
+        ] {
+            let c = crate::view::connect(&said("db", t, "127.0.0.1:1433")).unwrap();
+            assert_eq!(c.program, "sqlcmd", "{t}");
+            assert_eq!(c.args[..3], ["-S", "127.0.0.1,1433", "-C"], "{t}");
+            assert_eq!(c.args[3..], args, "{t}");
+            assert_eq!(c.env["SQLCMDPASSWORD"], "p@ss", "{t}");
         }
     }
 

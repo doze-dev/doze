@@ -9,6 +9,7 @@ use doze_module_proto::msg::hints::ClientCommand;
 use doze_module_proto::msg::value::Value;
 use doze_order::Keyed;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 /// `cmd` for an instance whose connection URL is `url`, and whose module publishes `extras`: each text attribute is a
 /// placeholder too (aws: `{region}`). Its address is left for [`render`]: it is known only once the instance is bound
@@ -119,6 +120,30 @@ pub(crate) fn query(url: &str, name: &str) -> String {
         .unwrap_or_default()
 }
 
+/// SQL Server's other form (`sqlserver://host:1433;database=shop;user=sa;password=…`) as the usual one. A value there is
+/// written as it is, or in braces.
+pub(crate) fn semicolons(url: &str) -> String {
+    let Some((server, rest)) = url.split_once(';') else {
+        return url.to_owned();
+    };
+    let Some((scheme, at)) = server.split_once("://") else {
+        return url.to_owned();
+    };
+    let value = |names: &[&str]| {
+        let mut all = rest.split(';').filter_map(|p| p.split_once('='));
+        let (_, v) = all.find(|(k, _)| names.iter().any(|n| n.eq_ignore_ascii_case(k.trim())))?;
+        let bare = v.strip_prefix('{').and_then(|v| v.strip_suffix('}'));
+        Some(encoded(bare.unwrap_or(v)))
+    };
+    let signed_in = value(&["user", "username", "uid"]).map_or_else(String::new, |user| {
+        let password = value(&["password", "pwd"]).unwrap_or_default();
+        format!("{user}:{password}@")
+    });
+    let database = value(&["database", "databaseName", "initial catalog"]);
+    let database = database.map_or_else(String::new, |d| format!("?database={d}"));
+    format!("{scheme}://{signed_in}{at}{database}")
+}
+
 /// `s` with each `%41` as the byte it stands for; a `%` that starts none is text, and so is all of `s` when the bytes
 /// are not UTF-8.
 fn decoded(s: &str) -> String {
@@ -137,6 +162,19 @@ fn decoded(s: &str) -> String {
         };
     }
     String::from_utf8(out).unwrap_or_else(|_| s.to_owned())
+}
+
+/// `s` as it is written in a URL.
+fn encoded(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
 }
 
 fn hex_pair(hi: u8, lo: u8) -> Option<u8> {
