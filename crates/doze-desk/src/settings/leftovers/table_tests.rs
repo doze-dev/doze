@@ -30,9 +30,7 @@ fn the_shared_daemon_and_another_homes_make_an_empty_list() {
         std::fs::create_dir_all(&run).unwrap();
         let path = run.join("doze.daemon.lock");
         std::fs::write(&path, format!("201 1.0\nserves {}\n", project.display())).unwrap();
-        let lock = std::fs::File::options().append(true).open(path).unwrap();
-        lock.try_lock().unwrap();
-        held.push(lock);
+        held.push(doze_os::fs::try_lock(&path).unwrap().unwrap());
     }
     let m = gather_with(&routes_of(&home, &tmp.path().join("resolver")));
     assert_eq!(m.dirs.len(), 1, "another home's folder is not looked at");
