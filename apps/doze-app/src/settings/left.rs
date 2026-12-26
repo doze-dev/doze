@@ -11,6 +11,7 @@ use super::machine::{chk, row, sec_row};
 use crate::instance::ui::{copy_link, text};
 use crate::kit::{Btn, btn};
 use crate::theme::{Tokens, ty};
+use crate::widgets::dot;
 
 pub(super) fn section(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> AnyElement {
     let Some(items) = &v.left else {
@@ -81,13 +82,11 @@ fn kind_table(
         true,
     ));
     for l in of.iter().take(if whole { usize::MAX } else { SHOWN }) {
-        c = c.child(row(
-            t,
-            (if l.danger { t.bad } else { t.warn }, true),
-            &l.what,
-            if v.asking == l.id { &l.ask } else { &l.detail },
-            act(t, v, l, cx),
-        ));
+        let act = act(t, v, l, cx);
+        c = c.child(match v.asking == l.id {
+            true => asking(t, l, act),
+            false => row(t, (tone(t, l), true), &l.what, &l.detail, act),
+        });
     }
     if !whole && of.len() > SHOWN {
         c = c.child(
@@ -111,6 +110,35 @@ fn kind_table(
         );
     }
     c
+}
+
+fn tone(t: &Tokens, l: &Leftover) -> gpui::Hsla {
+    if l.danger { t.bad } else { t.warn }
+}
+
+/// A row that asks: what will end is said whole, on as many lines as it takes, over what it is.
+fn asking(t: &Tokens, l: &Leftover, act: AnyElement) -> gpui::Div {
+    let line = |colour, said: &str| div().text_color(colour).child(text(said));
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .px(px(14.))
+        .py(px(8.))
+        .border_t_1()
+        .border_color(t.line)
+        .child(div().w(px(22.)).flex_none().child(dot(tone(t, l))))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(line(t.bright, &l.ask).font_weight(ty::SEMIBOLD))
+                .child(line(t.dim, &l.detail).text_size(px(ty::SM))),
+        )
+        .child(div().flex_none().child(act))
 }
 
 /// A row's button: its action, or the ask before anything ends, or "…" while it (or Clean up) runs.

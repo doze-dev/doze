@@ -45,11 +45,11 @@ fn world() -> World {
     // A listed stack, an orphan folder with some data, and the authority.
     std::fs::create_dir_all(h.join("projects/shop")).unwrap();
     std::fs::write(h.join("projects/shop/project.json"), "{}").unwrap();
-    std::fs::create_dir_all(h.join("projects/old/data")).unwrap();
-    std::fs::write(h.join("projects/old/data/x"), vec![0_u8; 2048]).unwrap();
+    std::fs::create_dir_all(h.join("projects/p5-1a2b3c4d/data")).unwrap();
+    std::fs::write(h.join("projects/p5-1a2b3c4d/data/x"), vec![0_u8; 2048]).unwrap();
     std::fs::create_dir_all(h.join("ca")).unwrap();
     std::fs::write(h.join("ca/root.crt"), "x").unwrap();
-    let rec = serde_json::json!({"stale.test": ["/nowhere"], "elsewhere.test": ["/nowhere"]});
+    let rec = serde_json::json!({"stale.test": [h.join("nowhere")], "elsewhere.test": [h.join("nowhere")]});
     std::fs::write(h.join("routes.json"), rec.to_string()).unwrap();
     let resolver = tempfile::tempdir().unwrap();
     std::fs::write(resolver.path().join("stale.test"), ours()).unwrap();
@@ -105,15 +105,19 @@ fn finds_what_no_stack_holds() {
     assert_eq!(ids[0], id_of(101));
     assert_eq!(
         items[0].what,
-        "a stack's daemon, for a project folder that is gone"
+        "a stack's daemon, for a project folder that is gone or moved"
     );
     assert_eq!(items[0].detail, "pid 101 · /work/gone · up 3h");
     assert_eq!(ids[1], id_of(102));
     assert!(
         ids[2].starts_with("dir:")
-            && Path::new(ids[2].trim_start_matches("dir:")).ends_with("projects/old")
+            && Path::new(ids[2].trim_start_matches("dir:")).ends_with("projects/p5-1a2b3c4d")
     );
-    assert!(items[2].danger && items[2].detail.ends_with("· 2 KB · nothing says whose"));
+    let said = "2 KB · from a project called p5; an older doze did not note where. If you still have the project, keep this · ";
+    assert!(
+        items[2].danger && items[2].detail.starts_with(said),
+        "{items:?}"
+    );
     assert_eq!(ids[3], "route:stale.test");
     assert_eq!(items[3].action, "Remove (one password)");
     assert_eq!(counts(&items), (3, 1));
@@ -122,6 +126,52 @@ fn finds_what_no_stack_holds() {
         "4 things stacks left behind, out of step with doze"
     );
     assert_eq!(kinds(&items), ["daemon", "state", "route"]);
+}
+
+/// What a person needs to tell whether the data is still wanted.
+#[test]
+fn data_says_of_whom_it_is_and_when_it_was_used() {
+    let w = world();
+    let of = |d: StateDir| StateDir {
+        dir: w.home.join("projects/p5-1a2b3c4d"),
+        size: "2 KB".into(),
+        ..d
+    };
+    let gone = StateDir {
+        project: Some("/work/p5".into()),
+        gone: true,
+        ..StateDir::default()
+    };
+    let unplaced = StateDir {
+        name: "p5".into(),
+        used: "21d ago".into(),
+        ..StateDir::default()
+    };
+    let remnant = StateDir {
+        remnant: true,
+        ..unplaced.clone()
+    };
+    for (d, want) in [
+        (gone, "of /work/p5, which is gone or moved"),
+        (
+            unplaced,
+            "from a project called p5, last used 21d ago; an older doze",
+        ),
+        (remnant, "the rest of a folder whose deletion was cut short"),
+    ] {
+        let m = Machine {
+            dirs: vec![of(d)],
+            ..Machine::default()
+        };
+        let items = find(&m);
+        assert!(items[0].detail.contains(want), "{want}: {items:?}");
+    }
+    let run = w.home.join("projects/p5-1a2b3c4d/run");
+    std::fs::create_dir_all(&run).unwrap();
+    std::fs::write(run.join("doze.log"), "x").unwrap();
+    let m = gather_with(&routes_of(&w.home, w.resolver.path()));
+    let d = m.dirs.iter().find(|d| !d.listed).unwrap();
+    assert_eq!((d.name.as_str(), d.used.ends_with(" ago")), ("p5", true));
 }
 
 /// A row's button does nothing at once: what will end is said first. A route's opens the run sheet, which shows it.
@@ -137,9 +187,9 @@ fn a_stop_and_a_deletion_ask_first_and_say_what_ends() {
     assert_eq!(
         asks,
         [
-            "This stops the daemon and every service it runs (api, db). Data stays.",
-            "This stops the daemon and every service it runs (api, db). Data stays.",
-            "This stops the daemon and every service it runs. Data stays.",
+            "This stops the daemon of /work/gone and every service it runs (api, db). Data stays.",
+            "This stops the daemon of /work/gone too and every service it runs (api, db). Data stays.",
+            "This stops the daemon of /work/bare and every service it runs. Data stays.",
             "This deletes 2 KB of data for good.",
             "",
         ]

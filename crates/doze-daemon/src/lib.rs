@@ -89,7 +89,7 @@ pub fn stop_leftovers(
 ) -> Result<Option<String>, String> {
     let run = ctl::RunDir::of(data_dir);
     // The project it was last for stays on the record: a list of what is left behind asks for it.
-    let served = state_folder::serves_line(state_folder::serves(data_dir).as_deref());
+    let served = state_folder::serves_line(state_folder::said_to_serve(data_dir).as_deref());
     let held = entry::daemon_lock(&run)?;
     // Not a daemon: whoever looks at the lock meanwhile must not take the pid file's process for its holder.
     entry::write_holder(&held, &format!("down{served}"))

@@ -5,8 +5,9 @@
 //! mark in it, and by nothing else: no pid file, no list of the system's processes. A process list says neither which home
 //! a daemon is of, nor what a path in it means, nor that a daemon is starting.
 
-use crate::{LockHolder, ctl::RunDir, entry, lock_holder, stop_leftovers};
-use doze_projects::{StackKey, shared};
+use crate::ctl::{RunDir, StackLock};
+use crate::{LockHolder, entry, lock_holder, stop_leftovers};
+use doze_projects::{StackKey, deleted, shared};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -86,11 +87,20 @@ fn by_pid_file(dir: &Path) -> Option<u32> {
     (doze_os::process::leads_own_group(pid) && started_before).then_some(pid)
 }
 
-/// The project folder that the daemon of `dir` serves, or the last one served; `None` when none said (an older doze).
+/// The project folder that the daemon of `dir` serves, or the last one served; `None` when none said (an older doze), or
+/// when `dir` is not that project's folder.
 #[must_use]
 pub fn serves(dir: &Path) -> Option<PathBuf> {
+    said_to_serve(dir).filter(|p| StackKey::new(dir).is_for(p))
+}
+
+/// The folder that the lock in `dir` names. A line without its end was cut short, and names another one.
+pub(crate) fn said_to_serve(dir: &Path) -> Option<PathBuf> {
     let said = std::fs::read_to_string(dir.join("run/doze.daemon.lock")).ok()?;
-    let folder = said.lines().find_map(|l| l.strip_prefix(SERVES))?;
+    let mut whole = said
+        .split_inclusive('\n')
+        .filter_map(|l| l.strip_suffix('\n'));
+    let folder = whole.find_map(|l| l.strip_prefix(SERVES))?;
     Some(PathBuf::from(folder)).filter(|p| p.is_absolute())
 }
 
@@ -129,6 +139,11 @@ pub fn stop(
     (pid, mark): (u32, &str),
     say: &mut dyn FnMut(String),
 ) -> Result<Vec<u32>, String> {
+    if shared_by_projects(dir) {
+        return Err(format!(
+            "pid {pid} runs the containers that projects share; it was not stopped"
+        ));
+    }
     let there = || doze_os::identity::mark(pid).is_some_and(|now| now == mark);
     match runs(dir) {
         Runs::Daemon { pid: p, mark: m } if p == pid && m == mark => {
@@ -167,8 +182,16 @@ pub fn stop(
     Ok(recorded(dir))
 }
 
+/// [`may_be_shared`], for the home that `dir` is in.
+#[must_use]
+pub fn shared_by_projects(dir: &Path) -> bool {
+    let home = dir.parent().and_then(Path::parent);
+    home.is_some_and(|home| may_be_shared(home, dir))
+}
+
 /// Whether `dir` may be the folder of the daemon for the containers that projects share: known by its place and its record,
-/// or, once both are lost, by its name. One that only may be is not deleted.
+/// or, once both are lost, by its name, unless it is known to be a project's (whose folder is called `shared` too). One that
+/// only may be is not deleted.
 #[must_use]
 pub fn may_be_shared(home: &Path, dir: &Path) -> bool {
     let named = |n: &std::ffi::OsStr| {
@@ -176,9 +199,11 @@ pub fn may_be_shared(home: &Path, dir: &Path) -> bool {
         name.strip_prefix(shared::NAME)
             .is_some_and(|rest| rest.starts_with('-'))
     };
+    let its = |p: PathBuf| shared::is_config(home, &p.join("doze.hcl"));
+    let a_projects = || StackKey::new(dir).record().exists() || serves(dir).is_some();
     shared::is_state(home, dir)
-        || dir.file_name().is_some_and(named)
-        || serves(dir).is_some_and(|p| shared::is_config(home, &p.join("doze.hcl")))
+        || said_to_serve(dir).is_some_and(its)
+        || (dir.file_name().is_some_and(named) && !a_projects())
 }
 
 /// Why the state folder `dir` of the home `home` is not to be deleted, whatever a list said; `None` when nothing speaks
@@ -205,30 +230,115 @@ fn kept(home: &Path, dir: &Path) -> Option<String> {
     Some(format!("{} {why}; nothing was deleted", dir.display()))
 }
 
-/// Deletes the state folder `dir` of the home `home`, with everything in it. The locks that `doze up` and a daemon take are
-/// held meanwhile, and everything is looked at again under them, so neither a daemon that is starting nor a folder that
-/// became a stack's since a list showed it loses anything.
+/// The locks that `doze up` and a daemon take, both held: nothing starts in the folder meanwhile.
+struct Locks {
+    _starts: StackLock,
+    held: std::fs::File,
+    /// What the folder's lock said before: taking it wipes that.
+    served: Option<PathBuf>,
+}
+
+impl Locks {
+    fn take(dir: &Path) -> Result<Locks, String> {
+        let failed = |e: io::Error| format!("could not be locked: {e}");
+        let run = RunDir::of(dir);
+        let starts = StackLock::try_take(&run)
+            .map_err(failed)?
+            .ok_or("is in use: a doze up, run or down is at work on it")?;
+        let served = said_to_serve(dir);
+        let held = entry::daemon_lock(&run).map_err(|e| format!("is in use: {e}"))?;
+        let locks = Locks {
+            _starts: starts,
+            held,
+            served,
+        };
+        locks.say("down", locks.served.as_deref()).map_err(failed)?;
+        Ok(locks)
+    }
+
+    /// Writes in the daemon's lock who has it, and the project that the folder is for.
+    fn say(&self, who: &str, project: Option<&Path>) -> io::Result<()> {
+        entry::write_holder(&self.held, &format!("{who}{}", serves_line(project)))
+    }
+}
+
+/// Takes the stack of `dir` off doze's list, its data untouched: its record goes, and its stale control files. Where its
+/// project is stays written down in the lock, as an older doze did not: its data is nobody's otherwise, and is offered for
+/// deletion. No daemon may run there.
 ///
 /// # Errors
-/// It is not deleted, and why.
+/// It is still on the list, and why.
+pub fn forget(dir: &Path) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let locks = Locks::take(dir).map_err(|why| format!("{} {why}", dir.display()))?;
+    let recorded = || {
+        let record = doze_projects::load(dir).ok().flatten()?;
+        let folder = project_of(Path::new(&record.config)).filter(|_| !record.config.is_empty())?;
+        StackKey::new(dir).is_for(&folder).then_some(folder)
+    };
+    if let Some(project) = serves(dir).or_else(recorded) {
+        locks
+            .say("down", Some(&project))
+            .map_err(|e| format!("writing down where its project is: {e}"))?;
+    }
+    let key = StackKey::new(dir);
+    match std::fs::remove_file(key.record()) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            return Err(format!("removing {}: {e}", key.record().display()));
+        }
+        _ => {}
+    }
+    for stale in [key.socket(), key.pid_file()] {
+        let _ = std::fs::remove_file(stale);
+    }
+    Ok(())
+}
+
+/// Deletes the state folder `dir` of the home `home`, with everything in it. Under the locks that `doze up` and a daemon
+/// take everything is looked at again, and the folder gets a name that no stack's has ([`doze_projects::deleted`]); only then
+/// is it deleted. So neither a daemon that is starting nor a folder that became a stack's since a list showed it loses
+/// anything, and a stack that starts while the files go has a new folder. What a deletion that was cut short left is
+/// deleted as well.
+///
+/// # Errors
+/// It is not deleted, or not all of it, and why.
 pub fn delete(home: &Path, dir: &Path) -> Result<(), String> {
     // First, so that no lock file is made where doze has none.
     if let Some(why) = kept(home, dir) {
         return Err(why);
     }
-    let busy = |why: &str| format!("{} {why}; nothing was deleted", dir.display());
-    let failed = |e: io::Error| busy(&format!("could not be locked: {e}"));
-    let run = RunDir::of(dir);
-    doze_os::fs::private_dir(run.path()).map_err(failed)?;
-    let _starts = crate::ctl::StackLock::try_take(&run)
-        .map_err(failed)?
-        .ok_or_else(|| busy("is in use: a doze up, run or down is at work on it"))?;
-    let served = serves(dir);
-    let held = entry::daemon_lock(&run).map_err(|e| busy(&format!("is in use: {e}")))?;
-    let said = format!("deleting{}", serves_line(served.as_deref()));
-    entry::write_holder(&held, &said).map_err(failed)?;
+    let aside = match deleted::is_remnant(dir) {
+        true => dir.to_path_buf(),
+        false => set_aside(home, dir)?,
+    };
+    std::fs::remove_dir_all(&aside).map_err(|e| {
+        format!(
+            "deleting {}: {e}; what is left of it is in {}",
+            dir.display(),
+            aside.display()
+        )
+    })
+}
+
+/// Gives `dir` the name that no stack's folder has, under its locks; that name.
+fn set_aside(home: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let busy = |why: String| format!("{} {why}; nothing was deleted", dir.display());
+    let locks = Locks::take(dir).map_err(busy)?;
     if let Some(why) = kept(home, dir) {
         return Err(why);
     }
-    std::fs::remove_dir_all(dir).map_err(|e| format!("deleting {}: {e}", dir.display()))
+    let aside = deleted::name_for(dir).ok_or_else(|| busy("could not be renamed".into()))?;
+    // Windows renames no folder with an open file in it, so whoever takes the lock after this keeps the folder.
+    let locks = if cfg!(windows) {
+        drop(locks);
+        None
+    } else {
+        Some(locks)
+    };
+    std::fs::rename(dir, &aside).map_err(|e| busy(format!("could not be renamed: {e}")))?;
+    // Not before: until now a stack that starts would have had this folder.
+    drop(locks);
+    Ok(aside)
 }

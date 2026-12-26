@@ -115,7 +115,7 @@ pub fn plan(ids: &[String], m: &Machine) -> Vec<Planned> {
     let mut out = Vec::new();
     for l in chosen.iter().filter(|l| l.kind != "route") {
         let Some(d) = dir_of(l, m) else { continue };
-        let what = format!("{}. {}", l.what, l.ask);
+        let what = l.ask.clone();
         out.push(match d.runs {
             Runs::Daemon { pid, .. } => Planned::Stop { what, pid },
             _ => Planned::Delete {

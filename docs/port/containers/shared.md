@@ -45,13 +45,14 @@ project starts the next one, which has the new groups (`share/login.rs`). When n
 **It is never left behind.** No project has its config, and Home does not list it, so whoever looks for daemons and folders
 that belong to nobody has to ask `doze_projects::shared`: `is_config` for a daemon, `is_state` for a folder, both by any
 spelling of the home. A folder with `shares.json` in it is never one to delete, whatever its name, and none named
-`shared-…` is, whatever is in it: with the record lost, nothing else may be left to say whose it is.
+`shared-…` is, unless it is known to be a project's: with the record lost, nothing else may be left to say whose it is.
 
 What the app lists as left behind starts from this home's state folders, never from the system's processes
 (`doze_daemon::state_folder`). A daemon writes its pid, its mark and its project's folder in the lock it holds for life
 (`run/doze.daemon.lock`), so the lock alone says that a daemon runs there, which one, and whether its project was deleted. A
-stop asks it and waits, as `doze down` does, and never kills it. A deletion takes that lock first, and then looks at
-everything again.
+stop asks it and waits, as `doze down` does, and never kills it. A deletion takes that lock and `doze up`'s first, looks at
+everything again, and gives the folder another name (`<slug>.deleted-1`) before it deletes it: a stack that starts meanwhile
+has a new folder, and what a deletion that was cut short left is known by that name.
 
 It has little of the environment of whoever started it: who and where the person is, the locale and doze's own variables, by
 name (`share/surroundings.rs`). It runs on for every project, so nothing that one of them exported lives in it.

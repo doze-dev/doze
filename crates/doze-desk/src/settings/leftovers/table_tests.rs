@@ -1,6 +1,3 @@
-//! Every state a daemon, a state folder and a route can be in: a person is asked only about what is proven to be this
-//! home's, is not on its way up or down, and is no stack's.
-//!
 //! Every state a route can be in, against doze-names' verdict: Settings › Left behind offers
 //! exactly what doze-names calls doze's and unneeded, and doctor and `doze trust` (one request, doctor's) read the
 //! same. A temporary home and a resolver folder of its own; nothing touches the machine.
@@ -12,163 +9,6 @@ use doze_doctor::domains::{Source, StackDomains, request_with};
 
 use super::tests::{ours, routes_of};
 use super::{Leftover, find, found_twice, gather_with, summary};
-
-/// What the daemon's lock in a state folder says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Lock {
-    /// Nobody holds it.
-    Free,
-    /// Held by the process it names, with its mark.
-    Proven,
-    /// Held, and the process with the number is another one.
-    AnotherMark,
-    /// Held by one that has said nothing yet, or never does (an older doze).
-    Silent,
-}
-
-/// The project that the daemon serves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Project {
-    There,
-    /// Its folder is there without a doze.hcl: it is on another git branch.
-    NoFile,
-    /// On a disk that is not there now.
-    Unmounted,
-    Gone,
-    /// The lock does not say.
-    Unsaid,
-}
-
-/// What else is in the state folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kept {
-    Data,
-    /// The project's record as well: Home lists it.
-    Record,
-    /// The record of what projects share.
-    Shares,
-    /// The record of a process that runs still.
-    Running,
-    Nothing,
-}
-
-/// A process of this test's own that leads its group, as a daemon does. Nothing here signals anything but its end.
-struct Leader(std::process::Child);
-
-impl Leader {
-    fn new() -> Leader {
-        let mut sleep = std::process::Command::new("sleep");
-        sleep.arg("120");
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut sleep, 0);
-        Leader(sleep.spawn().unwrap())
-    }
-
-    fn mark(&self) -> String {
-        doze_os::identity::mark(self.0.id()).unwrap()
-    }
-}
-
-impl Drop for Leader {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-/// What the list says of a folder that is so.
-fn offered(leader: &Leader, lock: Lock, project: Project, kept: Kept) -> Vec<&'static str> {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    let dir = home.join("projects/work-1");
-    std::fs::create_dir_all(dir.join("run")).unwrap();
-    let work = match project {
-        Project::Unmounted => tmp.path().join("Volumes/ext/work"),
-        _ => tmp.path().join("work"),
-    };
-    if matches!(project, Project::There | Project::NoFile) {
-        std::fs::create_dir_all(&work).unwrap();
-    }
-    if project == Project::There {
-        std::fs::write(work.join("doze.hcl"), "").unwrap();
-    }
-    let (pid, mark) = (leader.0.id(), leader.mark());
-    if kept != Kept::Nothing {
-        std::fs::write(dir.join("db"), "x").unwrap();
-    }
-    match kept {
-        Kept::Data | Kept::Nothing => {}
-        Kept::Record => std::fs::write(dir.join("project.json"), "{}").unwrap(),
-        Kept::Shares => std::fs::write(dir.join("shares.json"), "{}").unwrap(),
-        Kept::Running => {
-            let record = format!("{pid}\n1\nterm 100\nmark {mark}\n");
-            std::fs::write(dir.join("run/backend-db.pid"), record).unwrap();
-        }
-    }
-    let first = match lock {
-        Lock::Free | Lock::Proven => format!("{pid} {mark}"),
-        Lock::AnotherMark => format!("{pid} 1.0"),
-        Lock::Silent => String::new(),
-    };
-    let said = match project {
-        Project::Unsaid => first,
-        _ => format!("{first}\nserves {}", work.display()),
-    };
-    // An empty folder has not even a lock.
-    let mut file = None;
-    if !(kept == Kept::Nothing && lock == Lock::Free) {
-        let path = dir.join("run/doze.daemon.lock");
-        std::fs::write(&path, said).unwrap();
-        file = Some(std::fs::File::options().append(true).open(path).unwrap());
-    }
-    if lock != Lock::Free {
-        file.as_ref().unwrap().try_lock().unwrap();
-    }
-    let routes = routes_of(&home, &tmp.path().join("resolver"));
-    find(&gather_with(&routes)).iter().map(|l| l.kind).collect()
-}
-
-/// A daemon is offered only when it is proven to run in this home's own folder and its project was deleted; data only when
-/// nothing runs there and its project was deleted or nothing says which it is.
-#[cfg(unix)]
-#[test]
-fn a_folder_and_its_daemon_in_every_state() {
-    let leader = Leader::new();
-    let projects = [
-        Project::There,
-        Project::NoFile,
-        Project::Unmounted,
-        Project::Gone,
-        Project::Unsaid,
-    ];
-    let all = [
-        Kept::Data,
-        Kept::Record,
-        Kept::Shares,
-        Kept::Running,
-        Kept::Nothing,
-    ];
-    for lock in [Lock::Free, Lock::Proven, Lock::AnotherMark, Lock::Silent] {
-        for project in projects {
-            for kept in all {
-                let somebodys = matches!(kept, Kept::Record | Kept::Shares);
-                let want: &[&str] = match (lock, project) {
-                    _ if somebodys => &[],
-                    (Lock::Proven, Project::Gone) => &["daemon"],
-                    (Lock::Free, Project::Gone | Project::Unsaid) if kept == Kept::Data => {
-                        &["state"]
-                    }
-                    _ => &[],
-                };
-                assert_eq!(
-                    offered(&leader, lock, project, kept),
-                    want,
-                    "{lock:?}, {project:?}, {kept:?}"
-                );
-            }
-        }
-    }
-}
 
 /// "Clean up 2" offered to stop doze's own daemon for shared containers, whose doze.hcl is never there, and the daemon of
 /// somebody's test in another home, whose doze.hcl was. Neither is left behind.
@@ -189,7 +29,7 @@ fn the_shared_daemon_and_another_homes_make_an_empty_list() {
         let run = home.join("projects").join(slug).join("run");
         std::fs::create_dir_all(&run).unwrap();
         let path = run.join("doze.daemon.lock");
-        std::fs::write(&path, format!("201 1.0\nserves {}", project.display())).unwrap();
+        std::fs::write(&path, format!("201 1.0\nserves {}\n", project.display())).unwrap();
         let lock = std::fs::File::options().append(true).open(path).unwrap();
         lock.try_lock().unwrap();
         held.push(lock);
@@ -199,20 +39,6 @@ fn the_shared_daemon_and_another_homes_make_an_empty_list() {
     let items = find(&m);
     assert_eq!(items, []);
     assert!(summary(&items).starts_with("nothing: "));
-}
-
-/// A link among the state folders is none, and what it leads to is not doze's.
-#[cfg(unix)]
-#[test]
-fn a_link_is_no_state_folder() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (home, work) = (tmp.path().join("home"), tmp.path().join("work"));
-    std::fs::create_dir_all(home.join("projects")).unwrap();
-    std::fs::create_dir_all(&work).unwrap();
-    std::fs::write(work.join("notes"), "x").unwrap();
-    std::os::unix::fs::symlink(&work, home.join("projects/work-1")).unwrap();
-    let m = gather_with(&routes_of(&home, &tmp.path().join("resolver")));
-    assert_eq!((m.dirs.len(), find(&m)), (0, Vec::new()));
 }
 
 /// One look is no proof: what starts or stops is out of step for a moment.
@@ -243,7 +69,9 @@ enum Folder {
     Unreadable,
     /// On a disk that is not mounted: the folder and its parent are missing.
     Unmounted,
-    /// Deleted: its parent is there, it is not.
+    /// The same, and the empty folder it is mounted on is there.
+    Mount,
+    /// Deleted: its parent is there, with something else in it.
     Gone,
 }
 
@@ -267,9 +95,11 @@ impl Folder {
     fn make(self, root: &Path) -> PathBuf {
         let dir = match self {
             Folder::Unmounted => root.join("Volumes/ext/acme"),
+            Folder::Mount => root.join("mount/acme"),
             _ => root.join("work/acme"),
         };
-        std::fs::create_dir_all(root.join("work")).unwrap();
+        std::fs::create_dir_all(root.join("work/other")).unwrap();
+        std::fs::create_dir_all(root.join("mount")).unwrap();
         match self {
             Folder::DozeHcl | Folder::Unreadable => {
                 std::fs::create_dir_all(&dir).unwrap();
@@ -279,7 +109,7 @@ impl Folder {
                 std::fs::create_dir_all(&dir).unwrap();
                 std::fs::write(dir.join("other.hcl"), "").unwrap();
             }
-            Folder::Unmounted | Folder::Gone => {}
+            Folder::Unmounted | Folder::Mount | Folder::Gone => {}
         }
         if self == Folder::Unreadable {
             lock(&dir, true);
@@ -367,6 +197,7 @@ fn left_behind_offers_what_doze_names_says_and_doctor_and_trust_agree() {
         Folder::DozeHcl,
         Folder::OtherHcl,
         Folder::Unmounted,
+        Folder::Mount,
         Folder::Gone,
     ];
     // An unreadable folder needs permissions to take away, and a reader they bind (root reads anything).

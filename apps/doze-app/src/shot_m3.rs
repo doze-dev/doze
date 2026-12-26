@@ -357,6 +357,14 @@ fn machine(many: bool) -> Machine {
     let more = if many { 9 } else { 1 };
     dirs.extend((0..more).map(|i| daemon(4190 + i, &format!("old-blog-{i}"))));
     dirs.push(StateDir {
+        size: "36 MB".into(),
+        name: "p5".into(),
+        used: "21d ago".into(),
+        project: None,
+        gone: false,
+        ..of("p5")
+    });
+    dirs.push(StateDir {
         size: "412 MB".into(),
         ..of("old-notes")
     });

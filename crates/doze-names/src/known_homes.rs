@@ -117,7 +117,7 @@ fn append(person: &Path, line: &[u8]) {
 /// Whether `home` was deleted, as far as can be told. What is there no more because its disk is not connected looks the
 /// same but for where the path ends: at the folder disks appear in, at an empty folder one is mounted on, at a link that
 /// leads nowhere, or, for a drive's letter or a share, nowhere at all. Those are kept, and so is what cannot be looked at.
-fn gone(home: &Path) -> bool {
+pub(crate) fn gone(home: &Path) -> bool {
     let missing =
         |p: &Path| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == ErrorKind::NotFound);
     if !home.is_absolute() || !missing(home) {

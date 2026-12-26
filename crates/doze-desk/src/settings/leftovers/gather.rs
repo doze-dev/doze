@@ -69,6 +69,9 @@ fn state_dir(home: &Path, dir: PathBuf) -> StateDir {
     let mut of = StateDir {
         project,
         gone,
+        name: doze_projects::StackKey::new(&dir).project_name(),
+        used: used(&dir),
+        remnant: doze_projects::deleted::is_remnant(&dir),
         recorded,
         ..StateDir::default()
     };
@@ -85,6 +88,15 @@ fn state_dir(home: &Path, dir: PathBuf) -> StateDir {
         };
     }
     StateDir { dir, runs, ..of }
+}
+
+/// "21d ago", by the newest log or run file; empty when there is none.
+fn used(dir: &Path) -> String {
+    let files = std::fs::read_dir(dir.join("run")).into_iter().flatten();
+    let written = |e: std::io::Result<std::fs::DirEntry>| e.ok()?.metadata().ok()?.modified().ok();
+    let age = files.filter_map(written).max();
+    let age = age.and_then(|at| SystemTime::now().duration_since(at).ok());
+    age.map_or_else(String::new, |a| format!("{} ago", doze_display::ago(a)))
 }
 
 /// "up 3h"; empty when the system does not say.

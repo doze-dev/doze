@@ -5,8 +5,8 @@
 //! The list starts from this home's state folders, and a process is on it only as the one that is proven to hold such a
 //! folder's lock ([`doze_daemon::state_folder`]). Everything else that runs on the machine, another home's daemon, a test's,
 //! another person's, is not looked at. The engines and apps that a killed daemon left running are not listed: doze has a
-//! record of each with what proves it, and the stack's next start or `doze down` stops them. While one of them runs, its
-//! folder is not offered either.
+//! record of each with what proves it, and the stack's next start or `doze down` stops them, as long as its doze.hcl is
+//! there; once it is not, nothing does. While one of them runs, its folder is not offered either.
 //!
 //! doze's own daemon for the containers that projects share is never offered, nor the folder with the record of them:
 //! no stack lists it, and it is no stack's (`doze_projects::shared` knows it).
@@ -74,8 +74,14 @@ pub struct StateDir {
     pub shares: bool,
     /// The project folder its daemon serves, or last served; `None`: nothing says.
     pub project: Option<PathBuf>,
-    /// That folder was deleted: not one on another git branch, nor on a disk that is not there now.
+    /// That folder was deleted or moved: not one on another git branch, nor on a disk that is not there now.
     pub gone: bool,
+    /// The name of the project's folder, as the state folder's own name has it; empty for one that has none.
+    pub name: String,
+    /// When something last ran there: "21d ago"; empty when nothing says.
+    pub used: String,
+    /// What a deletion that was cut short has left. A person said yes to it already.
+    pub remnant: bool,
     pub runs: Runs,
     /// How long its daemon has been up: "up 3h".
     pub up: String,
@@ -141,10 +147,13 @@ impl Machine {
         Some(Leftover {
             kind: "daemon",
             id: format!("pid:{pid}:{mark}"),
-            what: "a stack's daemon, for a project folder that is gone".into(),
+            what: "a stack's daemon, for a project folder that is gone or moved".into(),
             detail: said.join(" · "),
             action: "Stop…".into(),
-            ask: format!("This stops the daemon and {its}. Data stays."),
+            ask: format!(
+                "This stops the daemon of {} and {its}. Data stays.",
+                self.tilde(project)
+            ),
             ..Leftover::default()
         })
     }
@@ -153,22 +162,35 @@ impl Machine {
     /// empty one asks for no decision.
     fn data(&self, d: &StateDir) -> Option<Leftover> {
         let idle = d.runs == Runs::Nothing && d.recorded.is_empty();
-        let nobodys = !d.is_somebodys() && (d.gone || d.project.is_none());
+        let nobodys = !d.is_somebodys() && (d.gone || d.remnant || d.project.is_none());
         let whose = match &d.project {
-            Some(p) => format!("of {}, which is gone", self.tilde(p)),
-            None => "nothing says whose".to_owned(),
+            _ if d.remnant => "the rest of a folder whose deletion was cut short".to_owned(),
+            Some(p) => format!("of {}, which is gone or moved", self.tilde(p)),
+            None => unplaced(d),
         };
         (idle && nobodys && !d.size.is_empty()).then(|| Leftover {
             kind: "state",
             id: format!("dir:{}", d.dir.to_string_lossy()),
             what: "data of a stack doze no longer lists".into(),
-            detail: format!("{} · {} · {whose}", self.tilde(&d.dir), d.size),
+            detail: format!("{} · {whose} · {}", d.size, self.tilde(&d.dir)),
             action: "Delete…".into(),
             ask: format!("This deletes {} of data for good.", d.size),
             danger: true,
             ..Leftover::default()
         })
     }
+}
+
+/// Of whom the data in `d` is, as far as can be told, when nothing says where its project is.
+fn unplaced(d: &StateDir) -> String {
+    let mut said = match d.name.as_str() {
+        "" => "from a project nothing names".to_owned(),
+        name => format!("from a project called {name}"),
+    };
+    if !d.used.is_empty() {
+        said = format!("{said}, last used {}", d.used);
+    }
+    format!("{said}; an older doze did not note where. If you still have the project, keep this")
 }
 
 /// Routes: the machine's, so removing them takes the administrator's password, asked once for all of them.
@@ -242,6 +264,9 @@ pub fn size_words(n: u64) -> String {
     }
 }
 
+#[cfg(test)]
+#[cfg(unix)]
+mod folder_tests;
 #[cfg(test)]
 mod shared_tests;
 #[cfg(test)]

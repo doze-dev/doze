@@ -451,15 +451,24 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
 pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
     const WAIT: std::time::Duration = std::time::Duration::from_millis(500);
     const BETWEEN: std::time::Duration = std::time::Duration::from_millis(5);
-    let held = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(run.path().join("doze.daemon.lock"))
-        .map_err(|e| e.to_string())?;
+    let path = run.path().join("doze.daemon.lock");
+    let open = || {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|e| e.to_string())
+    };
+    let mut held = open()?;
     let until = std::time::Instant::now() + WAIT;
     loop {
         match held.try_lock() {
+            // The folder was deleted while this waited: the lock is another file's now.
+            Ok(()) if !doze_os::fs::still_at(&held, &path) => {
+                doze_os::fs::private_dir(run.path()).map_err(|e| e.to_string())?;
+                held = open()?;
+            }
             Ok(()) => {
                 // Whatever an earlier holder wrote of itself is no longer so.
                 let _ = held.set_len(0);

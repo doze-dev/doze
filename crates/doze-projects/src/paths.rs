@@ -39,6 +39,27 @@ impl StackKey {
             .unwrap_or_default()
     }
 
+    /// Whether this is the state folder of the project in `folder`: as spelled, or by its real path. One that was set aside
+    /// or is being deleted is that of the project it was.
+    #[must_use]
+    pub fn is_for(&self, folder: &Path) -> bool {
+        let its = self.slug();
+        let its = its.split('.').next().unwrap_or_default();
+        its == slug_of_root(folder) || its == slug(&folder.join("doze.hcl"))
+    }
+
+    /// The name of the project's folder, as far as the slug has it; empty for a folder with another name than a slug.
+    #[must_use]
+    pub fn project_name(&self) -> String {
+        let its = self.slug();
+        let its = its.split('.').next().unwrap_or_default();
+        let is_hash = |h: &str| h.len() == 8 && h.bytes().all(|b| b.is_ascii_hexdigit());
+        match its.rsplit_once('-') {
+            Some((name, hash)) if is_hash(hash) => name.to_owned(),
+            _ => String::new(),
+        }
+    }
+
     /// The runtime folder: sockets, pid file, log, journal.
     pub fn run_dir(&self) -> PathBuf {
         self.0.join("run")
@@ -156,7 +177,8 @@ fn sanitize(s: &str) -> String {
 pub(crate) const SET_ASIDE: &str = ".replaced-";
 
 /// Every folder under `<home>/projects`, in name order (Go's glob order). None when there is no such folder. A
-/// folder set aside by adoption ([`SET_ASIDE`]) is no project: listed only by [`crate::legacy::set_aside`].
+/// folder set aside by adoption ([`SET_ASIDE`]) is no project: listed only by [`crate::legacy::set_aside`]. Nor is one
+/// whose deletion was cut short ([`crate::deleted`]).
 pub(crate) fn project_dirs(home: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(home.join("projects")) else {
         return Vec::new();
@@ -164,6 +186,7 @@ pub(crate) fn project_dirs(home: &Path) -> Vec<PathBuf> {
     let mut names: Vec<_> = entries
         .filter_map(|e| e.ok().map(|e| e.file_name()))
         .filter(|n| !n.to_string_lossy().contains(SET_ASIDE))
+        .filter(|n| !crate::deleted::is_remnant(Path::new(n)))
         .collect();
     names.order();
     names

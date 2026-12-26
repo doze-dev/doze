@@ -4,7 +4,8 @@
 #![allow(clippy::unwrap_used)]
 
 use doze_daemon::ctl::{RunDir, StackLock};
-use doze_daemon::state_folder::{Runs, STOP_WAIT, delete, runs, serves, stop};
+use doze_daemon::state_folder::{Runs, STOP_WAIT, delete, forget, runs, serves, stop};
+use doze_projects::{StackKey, deleted};
 use std::fs::File;
 use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
@@ -46,6 +47,12 @@ impl World {
         std::fs::create_dir_all(dir.join("run")).unwrap();
         std::fs::write(dir.join("data"), "x").unwrap();
         dir
+    }
+
+    /// The one that doze gives the project in `project`.
+    fn folder_of(&self, project: &Path) -> PathBuf {
+        let key = StackKey::for_config(&self.home(), &project.join("doze.hcl"));
+        self.folder(&key.slug())
     }
 
     /// One that leads its own group, as a daemon does; its pid.
@@ -117,12 +124,47 @@ fn only_the_lock_says_what_runs() {
 #[test]
 fn the_project_stays_on_the_record_through_a_down() {
     let w = World::new();
-    let dir = w.folder("shop-1");
+    let dir = w.folder_of(Path::new("/wörk/my shop"));
     assert_eq!(serves(&dir), None);
     drop(held(&dir, "12 1.0\nserves /wörk/my shop\n"));
     assert_eq!(serves(&dir), Some("/wörk/my shop".into()));
     doze_daemon::stop_leftovers(&dir, &mut |_| {}).unwrap();
     assert_eq!(serves(&dir), Some("/wörk/my shop".into()));
+    // Cut short while it was written, or another project's: neither says whose the folder is.
+    for said in ["12 1.0\nserves /wörk/my shop", "12 1.0\nserves /wörk/my\n"] {
+        drop(held(&dir, said));
+        assert_eq!(serves(&dir), None, "{said:?}");
+    }
+}
+
+/// A doze from before the lock said it ran the stack: its record is all that knows the project, and Remove deletes that.
+#[test]
+fn a_stack_taken_off_the_list_leaves_word_of_its_project() {
+    let w = World::new();
+    let project = w.tmp.path().join("work/shop");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = std::fs::canonicalize(project).unwrap();
+    let config = project.join("doze.hcl");
+    for (config, want) in [
+        (config.as_path(), Some(&project)),
+        (Path::new("/other/doze.hcl"), None),
+    ] {
+        let dir = w.folder_of(&project);
+        drop(held(&dir, "down\n"));
+        let record = format!("{{\"schema\": 1, \"config\": {config:?}}}");
+        std::fs::write(dir.join("project.json"), record).unwrap();
+        let taken = StackLock::take(&RunDir::of(&dir)).unwrap();
+        assert!(forget(&dir).unwrap_err().contains("is in use"));
+        assert!(dir.join("project.json").exists());
+        drop(taken);
+        assert_eq!(forget(&dir), Ok(()));
+        assert!(!dir.join("project.json").exists() && dir.join("data").exists());
+        assert_eq!(serves(&dir).as_ref(), want);
+    }
+    // One whose folder is gone altogether is off the list, and gets no new folder.
+    let none = w.home().join("projects/none-1");
+    assert_eq!(forget(&none), Ok(()));
+    assert!(!none.exists());
 }
 
 /// Longer than the 5 s after which a daemon was once killed: its services had less than their own time to end.
@@ -174,6 +216,12 @@ fn one_that_is_not_proven_is_not_asked() {
     // Nobody holds the lock.
     let said = stop(&dir, (pid, &its), &mut |_| {}).unwrap_err();
     assert!(said.contains("could not be proven"), "{said}");
+    // Proven, and doze's own for the containers that projects share.
+    let shares = w.folder("odd-1");
+    std::fs::write(shares.join("shares.json"), "{}").unwrap();
+    let _lock = held(&shares, &format!("{pid} {its}\n"));
+    let said = stop(&shares, (pid, &its), &mut |_| {}).unwrap_err();
+    assert!(said.contains("projects share"), "{said}");
     // Another has the number by now: its daemon has stopped.
     assert_eq!(stop(&dir, (pid, "1.0"), &mut |_| {}), Ok(Vec::new()));
     assert!(doze_os::process::alive(pid));
@@ -244,4 +292,79 @@ fn one_that_nobody_has_is_deleted_whole() {
         assert_eq!(delete(&w.home(), &dir), Ok(()));
         assert!(!dir.exists());
     }
+}
+
+/// A `doze up` while the files go: the folder has its name no more, so the stack gets a new one, and loses nothing.
+#[test]
+fn a_stack_that_starts_during_a_deletion_has_a_folder_of_its_own() {
+    let w = World::new();
+    let (home, dir) = (w.home(), w.folder("old-1"));
+    for n in 0..4000 {
+        std::fs::write(dir.join(format!("run/{n}")), "x").unwrap();
+    }
+    let ends = {
+        let dir = dir.clone();
+        std::thread::spawn(move || delete(&home, &dir))
+    };
+    while dir.join("data").exists() {
+        std::thread::yield_now();
+    }
+    let lock = StackLock::take(&RunDir::of(&dir)).unwrap();
+    std::fs::write(dir.join("new"), "x").unwrap();
+    assert_eq!(ends.join().unwrap(), Ok(()));
+    assert!(dir.join("new").exists() && !dir.join("data").exists());
+    let none = StackLock::try_take(&RunDir::of(&dir)).unwrap();
+    assert!(none.is_none(), "the lock is not that of the folder");
+    drop(lock);
+    let names: Vec<_> = std::fs::read_dir(w.home().join("projects"))
+        .unwrap()
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+}
+
+/// One that waited for the lock of a folder that got another name meanwhile: the lock it gets keeps nobody out.
+#[test]
+fn who_waited_for_the_lock_of_a_deleted_folder_takes_the_new_ones() {
+    let w = World::new();
+    let dir = w.folder("old-1");
+    let first = StackLock::take(&RunDir::of(&dir)).unwrap();
+    let waits = {
+        let dir = dir.clone();
+        std::thread::spawn(move || StackLock::take(&RunDir::of(&dir)).unwrap())
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::rename(&dir, deleted::name_for(&dir).unwrap()).unwrap();
+    drop(first);
+    let _second = waits.join().unwrap();
+    let run = RunDir::of(&dir);
+    assert!(run.path().exists(), "it has the old folder's lock");
+    assert!(StackLock::try_take(&run).unwrap().is_none());
+}
+
+/// doze was killed after it gave the folder its other name.
+#[test]
+fn what_a_deletion_cut_short_left_is_no_stack_and_can_be_deleted() {
+    let w = World::new();
+    let dir = w.folder("old-1");
+    std::fs::write(
+        dir.join("run/doze.pid"),
+        format!("{}\n", std::process::id()),
+    )
+    .unwrap();
+    let left = deleted::name_for(&dir).unwrap();
+    assert!(deleted::is_remnant(&left) && !deleted::is_remnant(&dir));
+    std::fs::rename(&dir, &left).unwrap();
+    assert!(doze_projects::running(&w.home()).is_empty());
+    // The same stack again, deleted again: neither is in the way of the other.
+    let again = w.folder("old-1");
+    assert_eq!(delete(&w.home(), &again), Ok(()));
+    assert!(!again.exists() && left.exists());
+    std::fs::remove_file(left.join("run/doze.pid")).unwrap();
+    assert_eq!(delete(&w.home(), &left), Ok(()));
+    assert_eq!(
+        std::fs::read_dir(w.home().join("projects"))
+            .unwrap()
+            .count(),
+        0
+    );
 }

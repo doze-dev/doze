@@ -233,11 +233,11 @@ fn claims(dir: &str) -> bool {
 }
 
 /// Whether a recorded folder is gone for good, so [`Routes::record`] may drop it: it does not exist while the folder
-/// it was in does (a deleted project). A missing parent too reads as an unmounted volume or a checkout in progress,
-/// and the entry is kept.
+/// it was in does (a deleted project, or one that was moved: the two look the same). A missing parent too reads as an
+/// unmounted volume or a checkout in progress, and the entry is kept; so does whatever else may be a disk that is away
+/// ([`crate::known_homes`]): an empty parent, and a place where disks appear.
 pub fn gone(path: &Path) -> bool {
-    matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-        && path.parent().is_some_and(Path::is_dir)
+    path.parent().is_some_and(Path::is_dir) && crate::known_homes::gone(path)
 }
 
 /// Whether `p` is in the system's temporary folder (as named, and with links resolved: macOS's `/var/folders/…` is

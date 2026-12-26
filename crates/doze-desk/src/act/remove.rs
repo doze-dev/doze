@@ -18,6 +18,10 @@ pub fn remove(key: &StackKey, name: &str) -> Result<String, Failure> {
         problem,
         ..Failure::default()
     };
+    if state_folder::shared_by_projects(key.dir()) {
+        let problem = "it runs the containers that projects share, and is no project's stack";
+        return Err(failed(problem.into(), problem.into()));
+    }
     match state_folder::runs(key.dir()) {
         Runs::Nothing => {}
         Runs::Daemon { pid, mark } => {
@@ -41,9 +45,7 @@ pub fn remove(key: &StackKey, name: &str) -> Result<String, Failure> {
             return Err(failed(line, problem));
         }
     }
-    for f in [key.record(), key.socket(), key.pid_file()] {
-        let _ = std::fs::remove_file(f);
-    }
+    state_folder::forget(key.dir()).map_err(|why| failed(why.clone(), why))?;
     Ok(format!(
         "removed {name} from doze; its folder and data are still on disk, and opening the folder brings it back"
     ))
@@ -53,6 +55,37 @@ pub fn remove(key: &StackKey, name: &str) -> Result<String, Failure> {
 mod tests {
     use super::remove;
     use crate::StackKey;
+
+    /// "Its folder and data stay, and opening the folder brings it back" was said, and its data was offered for deletion a
+    /// moment later: an older doze had run it, and its lock did not say where the project is.
+    #[test]
+    fn the_data_of_a_removed_stack_is_not_left_behind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, work) = (tmp.path().join("home"), tmp.path().join("shared"));
+        std::fs::create_dir_all(&work).unwrap();
+        let config = work.join("doze.hcl");
+        std::fs::write(&config, "").unwrap();
+        let key = StackKey::for_config(&home, &config);
+        std::fs::create_dir_all(key.run_dir()).unwrap();
+        std::fs::write(key.dir().join("db"), "x").unwrap();
+        let record = serde_json::json!({"schema": 1, "config": config});
+        std::fs::write(key.record(), record.to_string()).unwrap();
+        remove(&key, "shop").unwrap();
+        let routes = doze_names::routes::Routes::with_resolver_dir(&home, &tmp.path().join("r"));
+        let m = crate::settings::leftovers::gather_with(&routes);
+        assert_eq!(m.dirs.len(), 1);
+        assert_eq!(crate::settings::leftovers::find(&m), []);
+    }
+
+    #[test]
+    fn the_containers_that_projects_share_are_no_stack_to_remove() {
+        let home = tempfile::tempdir().unwrap();
+        let key = doze_projects::shared::key(home.path());
+        std::fs::create_dir_all(key.run_dir()).unwrap();
+        std::fs::write(key.pid_file(), "999999999\n").unwrap();
+        assert!(remove(&key, "shared").is_err());
+        assert!(key.pid_file().exists());
+    }
 
     #[test]
     fn a_stopped_stack_loses_its_record_and_keeps_its_folder() {
