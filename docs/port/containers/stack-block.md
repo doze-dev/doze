@@ -512,11 +512,12 @@ follow-up: it needs an engine operation to freeze and thaw a container the stack
 engine's thaw, not a container start), Linux names, and adding a container to `market` or `shop` (a separate
 doze-examples PR, approved first).
 
-## 8. What `doze init` and `doze add` write
+## 8. What `doze init` writes
 
-Both write this block (`crates/doze-detect`): from a Compose file, from what the code uses, or from an image's name.
+It writes this block (`crates/doze-detect`) from a Compose file, from what the code uses, or for an image picked in
+`--wizard`. The website's recipes (https://doze-dev.com/recipes/) are blocks to copy for more tools.
 A table of well-known images there (`src/recipes.rs`) gives each its tag, port, data path, development login, probe
-and `url`; only `init`, `add`, detection and the warning of a changed first-start variable (§2) read it, and the daemon and the
+and `url`; only `init`, detection and the warning of a changed first-start variable (§2) read it, and the daemon and the
 app know no image.
 
 | In a Compose service | In the block |
@@ -551,7 +552,7 @@ accounts made with it (`--authentication-policy=mysql_native_password`). It is n
 with it in 8 is refused there (`Plugin 'mysql_native_password' is not loaded`), and its volume with it.
 
 An image nobody can pull any more (MinIO's: Docker Hub and Quay refuse it, 2026-12-24) gets a block that is off, and
-`doze add minio` says so instead of writing one.
+the wizard does not offer it.
 
 The path of a Postgres volume is moved only when the image's name says its version. A `url` is written only when the
 whole login is in the block. A Compose file that is not YAML, or is larger than 1 MiB, is named in the file and in the

@@ -269,7 +269,7 @@ fn load_with(path: &str, opts: &Options<'_>, shape: bool) -> Result<Config> {
     let mut cfg = build(&files, opts, shape, &primary, input)?;
     if !shape {
         validate::stack_name(&cfg)?;
-        validate::ports(&cfg, opts.modules)?;
+        crate::clash::ports(&cfg, opts.modules)?;
         validate::networks(&cfg, opts.modules)?;
     }
     validate::app_domains(&cfg)?;
@@ -451,7 +451,7 @@ impl<'a> Loader<'a, '_> {
             self.declare_runnable(cfg, b)?;
         }
         let known = declared(cfg);
-        let moved = self.apart(cfg);
+        let (contested, moved) = self.apart(cfg);
         self.join_shared(cfg, &known)?;
         self.publish_runnables(cfg);
         self.evaluate(cfg, &mut pending, &known)?;
@@ -462,7 +462,20 @@ impl<'a> Loader<'a, '_> {
             vars::evaluate_outputs(files, &c.outputs, ctx, &self.secrets)
         })?;
         (cfg.outputs, cfg.output_order) = (outs, order);
-        cfg.warnings = crate::lint::warnings(files, cfg, &c.variables, &self.runnables);
+        self.warn(cfg, &c.variables, contested, moved);
+        Ok(())
+    }
+
+    /// What `doze lint` finds, and what `doze up` says besides: ports two blocks ask for (`contested`) and the blocks
+    /// `moved` off theirs.
+    fn warn(
+        &self,
+        cfg: &mut Config,
+        variables: &[Block<'_>],
+        contested: Vec<String>,
+        moved: Vec<String>,
+    ) {
+        cfg.warnings = crate::lint::warnings(self.files, cfg, variables, &self.runnables);
         cfg.start_warnings = crate::container_vm::warnings(cfg);
         cfg.start_warnings.extend(crate::unset::warnings(
             cfg,
@@ -470,6 +483,7 @@ impl<'a> Loader<'a, '_> {
             self.env,
             &self.decl_ranges,
         ));
+        cfg.start_warnings.extend(contested);
         cfg.warnings.extend(cfg.start_warnings.iter().cloned());
         // Of this machine and not of the file, so nothing `doze lint` finds.
         cfg.start_warnings.extend(moved);
@@ -479,13 +493,13 @@ impl<'a> Loader<'a, '_> {
             self.opts.host,
             &self.decl_ranges,
         ));
-        Ok(())
     }
 
-    /// Where names are wanted and there are none, each block at a port of its own ([`crate::spread`]).
-    fn apart(&self, cfg: &mut Config) -> Vec<String> {
-        if cfg.defaults.unnamed.is_none() {
-            return Vec::new();
+    /// Where names are wanted: the 127.0.0.1 ports that two blocks ask for, and, where there are no names, each block at a
+    /// port of its own ([`crate::spread`]) and which moved.
+    fn apart(&self, cfg: &mut Config) -> (Vec<String>, Vec<String>) {
+        if !cfg.defaults.wants_names() {
+            return Default::default();
         }
         let of = self.runnables.iter();
         let shared = of.filter(|r| !r.enabled || r.shared.is_some());
@@ -494,7 +508,12 @@ impl<'a> Loader<'a, '_> {
             .map(|r| r.name.clone())
             .chain(off.map(|i| i.name.clone()))
             .collect();
-        crate::spread::apart(cfg, &skip, self.opts.modules)
+        let contested = crate::clash::on_localhost(&crate::spread::wanted(cfg, &skip));
+        let moved = match cfg.defaults.unnamed {
+            Some(_) => crate::spread::apart(cfg, &skip, self.opts.modules),
+            None => Vec::new(),
+        };
+        (contested, moved)
     }
 
     /// The secret variables' and locals' own values, for the messages of this load. Of a local only a text: an object

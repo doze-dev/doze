@@ -138,7 +138,7 @@ fn load_on(machine: &Machine, text: &str) -> Result<Config, String> {
     let modules = text.lines().any(|l| l.starts_with("module "));
     let cfg = doze_config::parse(text, "/work/doze.hcl", &opts, modules);
     let cfg = cfg.map_err(|e| e.to_string())?;
-    doze_config::validate::ports(&cfg, &Known).map_err(|e| e.to_string())?;
+    doze_config::clash::ports(&cfg, &Known).map_err(|e| e.to_string())?;
     Ok(cfg)
 }
 

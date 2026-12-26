@@ -1,5 +1,4 @@
-//! An image's name, taken apart: the one reading of it, for the Compose reader, the table of known images and
-//! `doze add`.
+//! An image's name, taken apart: the one reading of it, for the Compose reader and the table of known images.
 
 /// `registry:5000/team/app:1.2@sha256:…` as its parts; a part it does not have is empty.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

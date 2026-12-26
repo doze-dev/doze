@@ -203,7 +203,9 @@ async fn a_module_that_asks_for_an_engine_build_is_told_there_are_none() {
         .unwrap_err()
         .to_string();
     assert!(
-        err.contains("there is no echo 2: databases run as containers now (`doze add`)"),
+        err.contains(
+            "there is no echo 2: databases run as containers now (https://doze-dev.com/recipes/)"
+        ),
         "{err}"
     );
     assert_eq!(std::fs::read_to_string(&lock).unwrap(), before);

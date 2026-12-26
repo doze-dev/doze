@@ -347,3 +347,28 @@ fn a_stack_moves_onto_names_at_the_next_start_after_the_set_up() {
     let print = |c: &Config| c.block_fingerprints()["api"].fingerprint.clone();
     assert_ne!(print(&before), print(&after));
 }
+
+/// What the file says does not depend on the machine: a `host_port` that another block has is said with names and where
+/// they are not set up, by `doze lint` and by `doze up`.
+#[test]
+fn a_host_port_of_two_blocks_is_said_on_every_machine() {
+    let src = r#"
+container "mail" {
+  image     = "axllent/mailpit"
+  port      = 1025
+  host_port = 8025
+}
+
+container "queue" {
+  image     = "rabbitmq:4"
+  port      = 5672
+  host_port = 8025
+}
+"#;
+    let want = "mail and queue both ask for 127.0.0.1:8025, which only one of them can have: give queue another host_port, such as 8026, which no block has";
+    for machine in [SET_UP, NOT_SET_UP] {
+        let c = read("host-port", src, machine, true).unwrap();
+        assert!(c.warnings.iter().any(|w| w == want), "{:?}", c.warnings);
+        assert!(c.start_warnings.iter().any(|w| w == want));
+    }
+}

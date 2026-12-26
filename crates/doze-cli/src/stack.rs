@@ -242,8 +242,8 @@ pub(crate) fn snapshot(c: &Connection) -> Result<Snapshot, Diagnostic> {
     c.snapshot().map_err(|e| daemon_error(&e, None))
 }
 
-/// The instances the config declares, in the daemon's order. The daemon also reports instances added at run time
-/// (`declared: false`); the stack's own views (status, the name checks) are about what doze.hcl says, as Go's are.
+/// The instances the config declares, in the daemon's order. An older daemon also reports instances added at run
+/// time (`declared: false`); the stack's own views (status, the name checks) are about what doze.hcl says, as Go's are.
 pub(crate) fn declared(snap: &Snapshot) -> impl Iterator<Item = &InstanceView> {
     snap.instances.iter().filter(|v| v.declared)
 }
@@ -269,8 +269,7 @@ pub(crate) fn not_declared(snap: &Snapshot, name: &str) -> Diagnostic {
 }
 
 /// What to do about a stack that declares nothing.
-pub(crate) const ADD_ONE: &str =
-    "doze add postgres (or another image, or a module: doze add kafka)";
+pub(crate) const ADD_ONE: &str = "write one in doze.hcl, such as container \"db\" { image = \"postgres:18\" … }; whole ones, to copy, are at https://doze-dev.com/recipes/";
 
 /// "the stack has no service called …", with the ones it has (`owned`).
 pub(crate) fn not_in(owned: &[String], name: &str) -> Diagnostic {

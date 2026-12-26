@@ -74,6 +74,7 @@ pub(crate) use absent::bring_named;
 pub(crate) use answer::{answer, connected};
 #[cfg(test)]
 pub(crate) use fake::record;
+pub(crate) use gone::remove;
 pub(crate) use hidden::Hidden;
 pub use hidden::ask_daemon;
 pub(crate) use host::Host;
@@ -127,7 +128,6 @@ pub(crate) async fn of_its_own(d: &crate::Daemon, op: Op, req: &Request) -> Opti
     Some(match op {
         Op::Reset => gone::reset(d, &req.db, req.agreed.clone()).await,
         Op::ResetPlan => gone::reset_plan(d, &req.db).await,
-        Op::Remove => gone::remove(d, req).await,
         _ => return None,
     })
 }

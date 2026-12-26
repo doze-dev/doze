@@ -2,7 +2,7 @@
 //! it needs no machine setup and touches nothing of the machine's real zone: the stack's name is taken, an app it
 //! fronts is `<name>.<stack>.doze` in the shared registry and answered by the zone's DNS server, routed through the front
 //! door to doze's listener, given an address of its own where the machine can (Linux) and 127.0.0.1 where it cannot;
-//! an app added at run time gets its name and a removed one gives it back; a stopped daemon leaves no name behind.
+//! a stopped daemon leaves no name behind.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -88,7 +88,7 @@ fn a_stack_with_names_is_named_resolved_routed_and_gives_every_name_back() {
     let root = Temp(std::env::temp_dir().join(format!("dzn-{}", std::process::id())));
     let (project, data, home) = (root.0.join("p"), root.0.join("d"), root.0.join("h"));
     std::fs::create_dir_all(&project).unwrap();
-    let (port, late_port) = (free_tcp(), free_tcp());
+    let port = free_tcp();
     let hcl = format!(
         "stack = \"d2names\"\ndata_dir = \"{}\"\n\ndefaults {{\n  names = true\n}}\n\napp \"api\" {{\n  run  = \"exec sleep 600\"\n  port = {port}\n}}\n",
         data.display(),
@@ -135,7 +135,6 @@ fn a_stack_with_names_is_named_resolved_routed_and_gives_every_name_back() {
     wait("the zone answers", || lookup(&dns, host) == Some(ip));
 
     status_says_where(&run, host, &format!("{ip}:{port}"), front);
-    added_and_removed(&run, &reg, late_port);
 
     assert_eq!(ctl::stop(&run), Ok(true));
     let _ = reaped.join();
@@ -165,27 +164,4 @@ fn status_says_where(run: &RunDir, host: &str, endpoint: &str, front: u16) {
     assert_eq!(api["url"], format!("http://{host}:{front}"), "{api}");
     assert_eq!(api["open_url"], api["url"], "{api}");
     assert_eq!(api["endpoint"], endpoint, "{api}");
-}
-
-/// Added at run time: named at once; removed: the name goes with it.
-fn added_and_removed(run: &RunDir, reg: &doze_names::Registry, late_port: u16) {
-    let block = format!("app \"late\" {{\n  run  = \"exec sleep 600\"\n  port = {late_port}\n}}\n");
-    let line = format!(
-        "{{\"id\":2,\"op\":\"add\",\"block\":{}}}",
-        serde_json::Value::String(block)
-    );
-    let added = ask(&run.socket(), &line);
-    assert_eq!(added["response"]["ok"], true, "{added}");
-    assert_eq!(
-        added["response"]["instances"][0]["domain"], "late.d2names.doze",
-        "{added}"
-    );
-    assert!(reg.resolve("late.d2names.doze").is_some());
-    assert!(reg.front_target("late.d2names.doze").is_some());
-    let removed = ask(&run.socket(), r#"{"id":3,"op":"remove","db":"late"}"#);
-    assert!(removed.to_string().contains("\"ok\":true"), "{removed}");
-    assert!(
-        reg.lookup("late.d2names.doze").is_none(),
-        "a removed app's name is given back"
-    );
 }

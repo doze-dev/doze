@@ -1,0 +1,238 @@
+# add is gone: for one release its answer is what a block looks like, which needs no network, and the page that has the
+# whole of it, for each word a person typed here before.
+
+$ doze add postgres
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   such as container "db" { image = "postgres:18" … }
+|   fix: copy a whole block from https://doze-dev.com/recipes/postgres/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "such as container \"db\" { image = \"postgres:18\" … }"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/recipes/postgres/"
+|   }
+| }
+
+$ doze add mongo docs --version 7 --port 27018
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   such as container "mongo" { image = "mongo:8.0" … }
+|   fix: copy a whole block from https://doze-dev.com/recipes/mongo/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "such as container \"mongo\" { image = \"mongo:8.0\" … }"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/recipes/mongo/"
+|   }
+| }
+
+$ doze add pg --dry-run
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   such as container "pg" { image = "pg" }
+|   fix: copy a whole block from https://doze-dev.com/recipes/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "such as container \"pg\" { image = \"pg\" }"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/recipes/"
+|   }
+| }
+
+$ doze add postgres:17
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   such as container "db" { image = "postgres:17" … }
+|   fix: copy a whole block from https://doze-dev.com/recipes/postgres/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "such as container \"db\" { image = \"postgres:17\" … }"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/recipes/postgres/"
+|   }
+| }
+
+$ doze add ferret
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   such as container "mongo" { image = "mongo:8.0" … }
+|   fix: copy a whole block from https://doze-dev.com/recipes/mongo/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "such as container \"mongo\" { image = \"mongo:8.0\" … }"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/recipes/mongo/"
+|   }
+| }
+
+$ doze add kafka
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   such as module kafka "events" { … }, which `doze modules docs kafka` shows
+|   fix: copy a whole block from https://doze-dev.com/registry/doze/kafka/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "such as module kafka \"events\" { … }, which `doze modules docs kafka` shows"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/registry/doze/kafka/"
+|   }
+| }
+
+$ doze add aws
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   such as module aws "cloud" { … }, which `doze modules docs aws` shows
+|   fix: copy a whole block from https://doze-dev.com/registry/doze/aws/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "such as module aws \"cloud\" { … }, which `doze modules docs aws` shows"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/registry/doze/aws/"
+|   }
+| }
+
+$ doze add minio
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   nobody can pull minio/minio any more, from any registry; for S3 write another, such as module aws "cloud" { … }, which `doze modules docs aws` shows
+|   fix: copy a whole block from https://doze-dev.com/registry/doze/aws/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "nobody can pull minio/minio any more, from any registry; for S3 write another, such as module aws \"cloud\" { … }, which `doze modules docs aws` shows"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/registry/doze/aws/"
+|   }
+| }
+
+$ doze add nginx:1 --as container
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   such as container "nginx" { image = "nginx:1" }
+|   fix: copy a whole block from https://doze-dev.com/recipes/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "notes": [
+|       "such as container \"nginx\" { image = \"nginx:1\" }"
+|     ],
+|     "fix": "copy a whole block from https://doze-dev.com/recipes/"
+|   }
+| }
+
+$ doze add
+exit 2
+stderr:
+| error[DZ0107]: `doze add` is gone: write the block in doze.hcl yourself
+|   fix: copy a whole block from https://doze-dev.com/recipes/
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze add",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "`doze add` is gone: write the block in doze.hcl yourself",
+|     "exit": 2,
+|     "id": "DZ0107",
+|     "fix": "copy a whole block from https://doze-dev.com/recipes/"
+|   }
+| }

@@ -5,7 +5,7 @@
 doze runs local development infrastructure from one config file (`doze.hcl`) and puts what is not in use to sleep.
 This repository is the platform: the `doze` CLI and its stack daemon, the desktop app, `.doze` names, the doctor, and
 the SDK that modules are built against. It holds no module: doze's two, `kafka` and `aws`, are in repositories of their
-own, and a database runs as a `container` block (`doze add postgres`; the images are `doze-detect`'s `recipes.rs`).
+own, and a database runs as a `container` block (`doze init` writes one from `doze-detect`'s `recipes.rs`; the website's recipes are blocks to copy).
 It is a rewrite in Rust and not ready for use yet.
 
 | Repository | What |
