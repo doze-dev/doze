@@ -7,6 +7,7 @@ use crate::error::Error;
 use crate::events::Cause;
 use crate::exec::{Grace, Why};
 use crate::lifecycle::Now;
+use crate::state::State;
 use crate::steps::{self, Moment, STOP_PATIENCE};
 use crate::supervise::{Ended, Handle};
 use std::time::Duration;
@@ -32,7 +33,10 @@ impl Engine {
     /// it is gone. An intentional stop resets the restart budget, so nothing respawns behind it.
     pub async fn stop(&self, name: &str, cause: Cause) -> Result<(), Error> {
         self.ours(name)?;
-        let fx = self.update(|c| c.m.stop(name, cause))?;
+        let fx = self.update(|c| {
+            unwatch(c, name);
+            c.m.stop(name, cause)
+        })?;
         for w in self.run(fx) {
             let _ = w.await;
         }
@@ -70,7 +74,10 @@ impl Engine {
     /// [`Engine::stop`]: that start is left.
     pub async fn stop_all(&self, cause: Cause) {
         let deadline = tokio::time::Instant::now() + SHUTDOWN_LIMIT;
-        let (mark, fx) = self.update(|c| (c.m.mark(), c.m.stop_all(cause.clone())));
+        let (mark, fx) = self.update(|c| {
+            c.live.values_mut().for_each(|l| l.saves.end());
+            (c.m.mark(), c.m.stop_all(cause.clone()))
+        });
         for w in self.run(fx) {
             let _ = tokio::time::timeout_at(deadline, w).await;
         }
@@ -282,10 +289,10 @@ async fn stop_steps(e: &Engine, name: &str) -> Duration {
     }
 }
 
-/// Stops watching `name`'s files: it no longer runs (a restart watches again when it registers).
+/// Stops watching `name`'s files: it is not to run (a start watches again).
 fn unwatch(c: &mut crate::engine::Core, name: &str) {
     if let Some(l) = c.live.get_mut(name) {
-        l.watcher = None;
+        l.saves.end();
     }
 }
 
@@ -306,9 +313,12 @@ pub(crate) async fn watch(e: Engine, name: String, generation: u64, handle: Hand
     };
     let text = e.explained_exit(&name, success, text).await;
     let fx = e.update(|c| {
-        unwatch(c, &name);
         let fx =
             c.m.exited(&name, generation, success, &text, Now::current());
+        // One that failed is watched on: the next save may be what mends it.
+        if c.m.table().state(&name) == Some(State::Reaped) {
+            unwatch(c, &name);
+        }
         if !c.m.stopping(&name, generation) {
             c.handles.remove(&generation);
         }

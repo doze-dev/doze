@@ -60,8 +60,14 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
         } else {
             tokio::select! {
                 biased;
-                _ = cancel.wait_for(Option::is_some) => {
-                    let fx = e.update(|c| c.m.boot_cancelled(&name, boot, Now::current()));
+                why = async { cancel.wait_for(Option::is_some).await.ok().and_then(|c| *c) } => {
+                    let stopped = why == Some(Cancel::Stopped);
+                    let fx = e.update(|c| {
+                        if let Some(l) = c.live.get_mut(&name).filter(|_| stopped) {
+                            l.saves.end();
+                        }
+                        c.m.boot_cancelled(&name, boot, Now::current())
+                    });
                     e.run(fx);
                     Err(Error::Failed(String::new()))
                 }
@@ -117,6 +123,7 @@ fn plan_ctx(
 
 async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint, Error> {
     let svc = e.service(name)?.clone();
+    crate::saved::starts(e, &svc);
     tracing::info!("waking \"{name}\"…");
     let started = Instant::now();
     let budget = crate::restart::start_budget(match &svc.kind {
@@ -136,6 +143,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
             )
         });
         e.run(fx);
+        crate::saved::start_failed(e, name);
         err
     };
     let woken = wake_needs(e, &svc, boot).await.map_err(fail)?;
@@ -214,6 +222,10 @@ pub(crate) struct Woken {
 pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<Woken, Error> {
     let mut woken = Woken::default();
     let failed = |need: &str, err: &dyn std::fmt::Display| {
+        e.update(|c| {
+            let live = c.live.entry(svc.name.clone()).or_default();
+            live.saves.failed_on(need);
+        });
         Error::Failed(format!("booting dependency \"{need}\": {err}"))
     };
     let needs = svc.needs.iter().filter(|n| n.name != svc.name);
@@ -435,9 +447,7 @@ fn register(
         live.log = Some(log);
         live.supervised = p.supervised;
         live.health = p.plan.processes.first().and_then(|q| q.ready.clone());
-        // The previous start's watching ends as it drops.
-        live.watcher =
-            crate::watch::restarter(e, &svc.name, &crate::tasks::watch_sets(&e.stack(), svc));
+        crate::saved::runs(e, &mut live.saves, svc);
         r
     });
     if ok {
