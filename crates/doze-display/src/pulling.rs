@@ -19,14 +19,18 @@ pub struct Pulling {
 
 /// `pulling redis:8 · 2 of 6 layers · 4m`; `None` for one that has its image, runs on an older one, or is not to run, and for a start that failed.
 pub(crate) fn pulling(v: &Instance, now: SystemTime) -> Option<String> {
-    let p = v.pulling.as_ref()?;
-    if v.disabled || v.paused || awake_now(v) || troubled(v) {
-        return None;
-    }
+    let p = waited_for(v)?;
     Some(match p.since {
         Some(_) => format!("{} · {}", p.said, ago_nanos(gotime::since(now, p.since))),
         None => p.said.clone(),
     })
+}
+
+/// The image that `v` cannot run without: one that is awake runs on the image it has, and no start waits for one that is
+/// not to run.
+fn waited_for(v: &Instance) -> Option<&Pulling> {
+    let waits = !(v.disabled || v.paused || awake_now(v) || troubled(v));
+    v.pulling.as_ref().filter(|_| waits)
 }
 
 /// The image that a start of `name` waits for: its own, or that of something it needs. An empty `name` is all of them.
@@ -45,8 +49,8 @@ pub fn waits_for_image<'a>(snap: &'a Snapshot, name: &str) -> Option<&'a Pulling
         let Some(v) = snap.instances.iter().find(|v| v.name == name) else {
             continue;
         };
-        if v.pulling.is_some() {
-            return v.pulling.as_ref();
+        if let Some(p) = waited_for(v) {
+            return Some(p);
         }
         next.extend(v.needs.iter().map(String::as_str));
     }
@@ -116,6 +120,24 @@ mod tests {
             ("mail", false),
         ] {
             assert_eq!(waits_for_image(&snap, name).is_some(), waits, "{name}");
+        }
+    }
+
+    /// It runs on, and its next image comes: a start of what uses it is a start, and its time counts.
+    #[test]
+    fn no_start_waits_for_the_next_image_of_what_is_awake() {
+        let api = Instance {
+            name: "api".into(),
+            needs: vec!["db".into()],
+            state: State::parse("booting"),
+            ..Instance::default()
+        };
+        let snap = Snapshot {
+            instances: vec![api, db("active")],
+            ..Snapshot::default()
+        };
+        for name in ["", "api", "db"] {
+            assert_eq!(waits_for_image(&snap, name), None, "{name:?}");
         }
     }
 }
