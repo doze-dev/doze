@@ -53,6 +53,7 @@ name (`share/surroundings.rs`). It runs on for every project, so nothing that on
 |---|---|
 | `settings` | what the container is made with, resolved (`doze_config::SharedSettings`) |
 | `port`, `named` | the ports that projects were told, on 127.0.0.1 and with the name |
+| `ports` | the ports on 127.0.0.1 of its `port` blocks, by name (`share/placed_ports.rs`) |
 | `off` | it was turned off, and stays off for the next daemon |
 | `projects` | who uses it: the name, for people, and the folder, which tells one from another |
 | `data` | the id of the data in it |
@@ -155,6 +156,10 @@ has the same address. After a daemon was killed, which had no time to say that i
 **Ports 80 and 443** are the front door's, at every address, and a container with `port = 80` is reached there like any
 other web server ([addresses.md](../../containers/addresses.md), "A web server on port 80 or 443"). A project without names is told
 another port on 127.0.0.1, for that one is taken there.
+
+**Its `port` blocks** are settings like `image`. Each is reached at its own number with the name, and where a project is told
+127.0.0.1, at that number or a free one, which stays like the main one. A change to one that everybody agreed to counts at
+once, so a project that was told another is told to run `doze down`, then `doze up`.
 
 With names off there is one 127.0.0.1 for all: the first container of a port has that port, the next gets a free one.
 

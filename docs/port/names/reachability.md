@@ -347,8 +347,8 @@ own forwarder). doze can do better on the Mac's side, because netd already rewri
   DNS: one port, both protocols. `Granted` is unchanged: the address is `host:port` for either. An older host ignores
   the field, so a module that needs UDP checks the host's minor and says so.
 - **doze.hcl** (`doze-config`): `app`, `service` and `container` take `protocol = "udp" | "tcp" | "both"` beside
-  `port`, default `"tcp"`. The planned nested `listener "<name>" { port = …, protocol = … }`
-  (`stack-block.md:119-121`) takes it too. References (`.address`, `.port`) are unchanged. `.url` is empty for a UDP
+  `port`, default `"tcp"`. So does a container's `port "<name>" { … }`
+  (`docs/port/containers/stack-block.md`). References (`.address`, `.port`) are unchanged. `.url` is empty for a UDP
   port, as for any port that is not HTTP, unless a `service` or a `container` writes a `url` of its own
   (`docs/port/containers/stack-block.md`). Example, a metrics sink in a stack:
 
