@@ -1,0 +1,66 @@
+schema: 1
+module: example
+namespace: conformance
+releases:
+  "1.0":
+    protocol: 2
+    engines:
+      - "1.0"
+      - "007"
+      - vier – 4
+      - 😀
+    artifacts:
+      aarch64-apple-darwin:
+        url: https://registry.invalid/é/a%20b/😀?q="1"&r=\#x
+        sha256: 990cb8ebd0afb7150da453a213036a92f2c05e091df0d803e62d257ea7796c27
+        sig: /etuGZ5urtIHcNkBMbcQHMzV91aQFoIQXDJ2XhU2gMkOrkAbcubrGaMnI3Aro90X0tdQQDhHOT21zPuk5eIRBQ==
+    doze: "0.10"
+  0.2.1:
+    protocol: 2
+    artifacts:
+      x86_64-unknown-linux-gnu:
+        url: example-0.2.1.tar.gz
+        sha256: 990cb8ebd0afb7150da453a213036a92f2c05e091df0d803e62d257ea7796c27
+        sig: /etuGZ5urtIHcNkBMbcQHMzV91aQFoIQXDJ2XhU2gMkOrkAbcubrGaMnI3Aro90X0tdQQDhHOT21zPuk5eIRBQ==
+    doze: 0.3.0
+channels:
+  stable: "1.0"
+  näächster: 0.2.1
+aFieldNoDozeKnows:
+  odd:
+    - naïve – “quoted”
+    - a "b" \ c
+    - it's
+    - tab	here
+    - |-
+      two
+      lines
+    - "cr\rlf\r\n"
+    - "nul\0bell\adel"
+    - " lead and trail "
+    - "# not a comment"
+    - "key: value"
+    - "   "
+    - ﻿bom
+    - ￮
+    - 😀𝔸
+    - é é
+    - "null"
+    - "true"
+    - "1.0"
+    - "007"
+    - "0x1F"
+    - "1e3"
+    - "~"
+    - "-"
+    - ""
+    - "seal: x"
+  ключ 😀:
+    nested:
+      - 1
+      - 2.5
+      - false
+      - null
+signature: t859eAVpkemDQIMceniFdhYi76yYccTdRVTd/RaSNSsTd2nPfJcu9Elh7r2TeXK2V2P+YPh8bLaFo+TdDZCVBw==
+serial: 20261226143005
+seal: 4HGZXO0KjOaIyrGtUtk5bFYaBnXrkYr6fE1QhaoFUFyQoHhKguARawB4jQ68+wHGpdDvQ6pi5x0l7FMg1hx4Dg==

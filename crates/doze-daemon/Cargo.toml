@@ -53,6 +53,7 @@ tokio = { version = "1.54", features = ["rt", "rt-multi-thread", "time", "sync",
 tracing = "0.1"
 
 [dev-dependencies]
+tempfile = "3"
 doze-fs = { path = "../doze-fs", features = ["sim"] }
 doze-control = { path = "../doze-control", features = ["test-support"] }
 doze-containers-client = { path = "../doze-containers-client", features = ["test-support"] }

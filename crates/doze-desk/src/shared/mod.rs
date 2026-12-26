@@ -23,7 +23,7 @@ use doze_containers_view::Container;
 use doze_containers_view::Invocation;
 use doze_containers_view::verbs::stack_of;
 use doze_control::{InstanceView, ShareProject, words as wire};
-use doze_display::{self as words, Instance, SHARED_MARK, Snapshot};
+use doze_display::{self as words, Instance, REFUSED, SHARED_MARK, STOPPED, Snapshot, UNKNOWN};
 use doze_projects::StackKey;
 
 /// What the shared containers are read from.
@@ -187,8 +187,18 @@ impl Shared {
     }
 }
 
-/// Every shared container there is, by name: what doze's own daemon runs, then what a stack asks for and that daemon
-/// does not say (it is away, or was not asked yet), which reads "restarting".
+/// What a running stack among `stacks` says of the container `name` while its daemon does not answer: that it is on its way
+/// back, or was stopped (`doze_control::shared::said` worked it out).
+fn told_to_stacks<'a>(stacks: &'a [StackView], name: &str) -> Option<&'a str> {
+    let running = stacks.iter().filter(|s| s.running);
+    let mut views = running.flat_map(|s| s.instances.iter());
+    let word =
+        |v: &&InstanceView| v.shared == name && [SHARED_MARK, STOPPED].contains(&v.state.as_str());
+    views.find(word).map(|v| v.state.as_str())
+}
+
+/// Every shared container there is, by name: what doze's own daemon runs, or its record has, then what a stack asks for
+/// and neither says, in that stack's own word for it.
 #[must_use]
 pub fn all(seen: Seen<'_>) -> Vec<Shared> {
     // The record says what it knows too. A daemon that does not answer says nothing that still holds: the daemon of a
@@ -211,6 +221,11 @@ pub fn all(seen: Seen<'_>) -> Vec<Shared> {
             }
             if !o.running {
                 ended_by_itself(&mut v, seen.engine);
+                let rests = matches!(wire::look(&v), words::Look::Asleep | words::Look::Unknown);
+                if let Some(word) = told_to_stacks(seen.stacks, &v.name).filter(|_| rests) {
+                    word.clone_into(&mut v.state);
+                    v.last_error.clear();
+                }
             }
             if v.idle_after.is_zero() {
                 v.idle_after = doze_control::GoDuration::from_std(o.idle_timeout);
@@ -224,8 +239,12 @@ pub fn all(seen: Seen<'_>) -> Vec<Shared> {
                 name: st.name.clone(),
                 dir: st.dir.clone(),
             }];
+            let word = match v.state.as_str() {
+                its @ (STOPPED | REFUSED | UNKNOWN) => its,
+                _ => SHARED_MARK,
+            };
             let asked = InstanceView {
-                state: SHARED_MARK.to_owned(),
+                state: word.to_owned(),
                 // The stack's own URL is its own.
                 url: String::new(),
                 // So is its own name for it.

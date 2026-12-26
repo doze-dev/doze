@@ -108,8 +108,8 @@ mod tests {
             module: "viewdb".into(),
             namespace: "doze".into(),
             releases: rs.iter().map(|(v, r)| (v.to_string(), r.clone())).collect(),
-            channels: Some(BTreeMap::from([("stable".into(), stable.into())])),
-            signature: String::new(),
+            channels: BTreeMap::from([("stable".into(), stable.into())]),
+            serial: 1,
         }
     }
 

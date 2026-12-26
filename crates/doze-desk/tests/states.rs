@@ -49,12 +49,12 @@ fn states() -> StackView {
 }
 
 /// The states the fixture must hold, one each: if one goes missing from the fixture, the matrix has a hole.
-/// (Look::ALL without the four only a container shared with other stacks is in: `tests/shares.rs` has those.)
+/// (Look::ALL without the five only a container shared with other stacks is in: `tests/shares.rs` has those.)
 fn looks() -> impl Iterator<Item = Look> {
     Look::ALL.into_iter().filter(|l| {
         !matches!(
             l,
-            Look::Restarting | Look::Waiting | Look::Refused | Look::Unknown
+            Look::Restarting | Look::Waiting | Look::Refused | Look::Unknown | Look::Stopped
         )
     })
 }

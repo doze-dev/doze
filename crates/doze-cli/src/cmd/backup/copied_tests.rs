@@ -136,11 +136,10 @@ mod against_a_daemon {
                 term: Terminals::default(),
                 home: dir.clone(),
                 cwd: dir.clone(),
-                registry: crate::registry::Config {
-                    bases: Vec::new(),
-                    key: crate::registry::signed::builtin_key().unwrap(),
-                    budget: crate::registry::BUDGET,
-                },
+                registry: crate::registry::Config::new(
+                    Vec::new(),
+                    crate::registry::signed::builtin_key().unwrap(),
+                ),
                 now: SystemTime::now(),
             };
             let mode = Mode::fallback(&ctx, false);

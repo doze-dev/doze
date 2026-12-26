@@ -55,6 +55,7 @@ pub mod share;
 pub mod shares;
 pub mod spec_tree;
 pub mod started_pins;
+pub mod state_folder;
 pub mod tls;
 mod topics;
 mod unary;
@@ -89,9 +90,12 @@ pub fn stop_leftovers(
     say: &mut dyn FnMut(String),
 ) -> Result<Option<String>, String> {
     let run = ctl::RunDir::of(data_dir);
+    // The project it was last for stays on the record: a list of what is left behind asks for it.
+    let served = state_folder::serves_line(state_folder::said_to_serve(data_dir).as_deref());
     let held = entry::daemon_lock(&run)?;
     // Not a daemon: whoever looks at the lock meanwhile must not take the pid file's process for its holder.
-    entry::write_holder(&held, "down").map_err(|e| format!("writing the daemon lock: {e}"))?;
+    entry::write_holder(&held, &format!("down{served}"))
+        .map_err(|e| format!("writing the daemon lock: {e}"))?;
     let swept = doze_engine::leftovers::sweep(run.path(), say);
     Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
 }
@@ -144,9 +148,10 @@ pub(crate) fn look(data_dir: &Path) -> Result<Option<std::fs::File>, LockHolder>
     }
 }
 
-/// What a holder wrote of itself in the lock: `<pid> <mark>`, `<pid>`, or nothing.
+/// What a holder wrote of itself in the first line of the lock: `<pid> <mark>`, `<pid>`, or nothing.
 fn holder_said(said: &str) -> LockHolder {
-    let mut words = said.split_whitespace();
+    // The line after it is the project's (`state_folder::serves`).
+    let mut words = said.lines().next().unwrap_or_default().split_whitespace();
     let Some(first) = words.next() else {
         return LockHolder::Unnamed;
     };

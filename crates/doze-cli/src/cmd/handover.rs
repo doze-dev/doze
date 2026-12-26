@@ -50,11 +50,12 @@ enum Woke {
 /// Moves every running stack under `home` to the doze at `exe`. Nothing is stopped unless `exe` runs and is this
 /// doze (`doze --json version` answers with its envelope): a broken install must not take the stacks down, and an
 /// older doze (the Go one cannot answer `--json`) is never handed a stack. After a stack whose new daemon did not
-/// start, the rest are left on the old doze.
+/// start, the rest are left on the old doze. The daemon of shared containers is no stack: the next one that starts is the new
+/// doze's.
 pub(crate) fn all(home: &Path, exe: &Path) -> Vec<Moved> {
     let mut halted = refused(exe);
     let mut out = Vec::new();
-    for r in doze_projects::running(home) {
+    for r in doze_projects::shared::stacks_running(home) {
         let stack = doze_projects::load(r.key.dir())
             .ok()
             .flatten()

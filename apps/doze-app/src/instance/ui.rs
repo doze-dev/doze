@@ -291,7 +291,7 @@ pub(crate) fn state_mark(t: &Tokens, look: Option<Look>, trouble: bool, size: f3
         Some(Look::Waking | Look::Running | Look::Waiting | Look::Restarting) => {
             ring(t.cool).into_any_element()
         }
-        Some(Look::Off) => div()
+        Some(Look::Off | Look::Stopped) => div()
             .size(px(size))
             .flex_none()
             .rounded_full()

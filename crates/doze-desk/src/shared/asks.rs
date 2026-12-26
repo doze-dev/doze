@@ -14,6 +14,8 @@ use crate::view::StackView;
 pub enum SharedAct {
     Sleep,
     Wake,
+    /// doze's daemon for them was stopped: it is started, and the container woken.
+    Start,
     Restart,
     Off,
     On,
@@ -24,9 +26,10 @@ pub enum SharedAct {
 }
 
 impl SharedAct {
-    const ALL: [SharedAct; 7] = [
+    const ALL: [SharedAct; 8] = [
         SharedAct::Sleep,
         SharedAct::Wake,
+        SharedAct::Start,
         SharedAct::Restart,
         SharedAct::Off,
         SharedAct::On,
@@ -40,6 +43,7 @@ impl SharedAct {
         match self {
             SharedAct::Sleep => "Sleep",
             SharedAct::Wake => "Wake",
+            SharedAct::Start => "Start",
             SharedAct::Restart => "Restart",
             SharedAct::Off => "Turn off",
             SharedAct::On => "Turn on",
@@ -54,6 +58,7 @@ impl SharedAct {
         match self {
             SharedAct::Sleep => "sleep",
             SharedAct::Wake => "wake",
+            SharedAct::Start => "start",
             SharedAct::Restart => "restart",
             SharedAct::Off => "off",
             SharedAct::On => "on",

@@ -8,7 +8,52 @@ use std::path::{Path, PathBuf};
 use doze_doctor::domains::{Source, StackDomains, request_with};
 
 use super::tests::{ours, routes_of};
-use super::{find, gather_with};
+use super::{Leftover, find, found_twice, gather_with, summary};
+
+/// "Clean up 2" offered to stop doze's own daemon for shared containers, whose doze.hcl is never there, and the daemon of
+/// somebody's test in another home, whose doze.hcl was. Neither is left behind.
+#[test]
+fn the_shared_daemon_and_another_homes_make_an_empty_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("you/.doze");
+    let theirs = tmp.path().join("try/home");
+    let mut held = Vec::new();
+    for (home, slug, project) in [
+        (
+            &home,
+            doze_projects::shared::key(&home).slug(),
+            home.join("shared"),
+        ),
+        (&theirs, "stack-1".to_owned(), tmp.path().join("gone")),
+    ] {
+        let run = home.join("projects").join(slug).join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let path = run.join("doze.daemon.lock");
+        std::fs::write(&path, format!("201 1.0\nserves {}\n", project.display())).unwrap();
+        held.push(doze_os::fs::try_lock(&path).unwrap().unwrap());
+    }
+    let m = gather_with(&routes_of(&home, &tmp.path().join("resolver")));
+    assert_eq!(m.dirs.len(), 1, "another home's folder is not looked at");
+    let items = find(&m);
+    assert_eq!(items, []);
+    assert!(summary(&items).starts_with("nothing: "));
+}
+
+/// One look is no proof: what starts or stops is out of step for a moment.
+#[test]
+fn nothing_is_left_behind_by_one_look() {
+    let of = |id: &str| Leftover {
+        id: id.to_owned(),
+        ..Leftover::default()
+    };
+    let (a, b, reused) = (of("pid:7:1.0"), of("dir:/x"), of("pid:7:2.0"));
+    let both = [a.clone(), b];
+    assert_eq!(found_twice(&[], &both), [], "the first look");
+    let one = std::slice::from_ref(&a);
+    assert_eq!(found_twice(one, &both), one);
+    assert_eq!(found_twice(&both, &[]), [], "it is gone");
+    assert_eq!(found_twice(one, &[reused]), [], "another process");
+}
 
 const DOMAIN: &str = "dev.acme.test";
 
@@ -22,7 +67,9 @@ enum Folder {
     Unreadable,
     /// On a disk that is not mounted: the folder and its parent are missing.
     Unmounted,
-    /// Deleted: its parent is there, it is not.
+    /// The same, and the empty folder it is mounted on is there.
+    Mount,
+    /// Deleted: its parent is there, with something else in it.
     Gone,
 }
 
@@ -46,9 +93,11 @@ impl Folder {
     fn make(self, root: &Path) -> PathBuf {
         let dir = match self {
             Folder::Unmounted => root.join("Volumes/ext/acme"),
+            Folder::Mount => root.join("mount/acme"),
             _ => root.join("work/acme"),
         };
-        std::fs::create_dir_all(root.join("work")).unwrap();
+        std::fs::create_dir_all(root.join("work/other")).unwrap();
+        std::fs::create_dir_all(root.join("mount")).unwrap();
         match self {
             Folder::DozeHcl | Folder::Unreadable => {
                 std::fs::create_dir_all(&dir).unwrap();
@@ -58,7 +107,7 @@ impl Folder {
                 std::fs::create_dir_all(&dir).unwrap();
                 std::fs::write(dir.join("other.hcl"), "").unwrap();
             }
-            Folder::Unmounted | Folder::Gone => {}
+            Folder::Unmounted | Folder::Mount | Folder::Gone => {}
         }
         if self == Folder::Unreadable {
             lock(&dir, true);
@@ -110,7 +159,7 @@ fn row(folder: Folder, file: File) {
     assert_eq!(verdict.routes.len(), usize::from(stale), "{case}");
 
     // Left behind offers exactly that.
-    let items = find(&gather_with(&[], "", &routes));
+    let items = find(&gather_with(&routes));
     let offered: Vec<String> = items
         .iter()
         .filter_map(|l| l.id.strip_prefix("route:").map(str::to_owned))
@@ -146,6 +195,7 @@ fn left_behind_offers_what_doze_names_says_and_doctor_and_trust_agree() {
         Folder::DozeHcl,
         Folder::OtherHcl,
         Folder::Unmounted,
+        Folder::Mount,
         Folder::Gone,
     ];
     // An unreadable folder needs permissions to take away, and a reader they bind (root reads anything).

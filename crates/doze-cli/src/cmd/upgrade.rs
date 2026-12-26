@@ -78,13 +78,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, u: &Upgrade) -> Outcome {
     let lock_path = loaded.project.lock();
     let shown = crate::project::shown(&lock_path, &ctx.cwd);
     let lock = super::modules::read_lock(&loaded.project)?;
-    let modules = Modules {
-        registry: ctx.registry.clone(),
-        home: ctx.home.clone(),
-        triple: crate::platform::triple(),
-        protocol: i64::from(doze_module_proto::version::CURRENT.major),
-        doze: VERSION.into(),
-    };
+    let mut modules = builds(ctx);
     let look = u.check || u.dry.dry_run;
     let mut rows = Vec::new();
     for (ty, majors) in &wanted {
@@ -110,6 +104,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, u: &Upgrade) -> Outcome {
         } else {
             upgrade(ctx, &modules, &src, majors, from, &lock_path)
         });
+        // The registry had its time and did not answer: the next module does not wait as long again.
+        if rows
+            .last()
+            .is_some_and(|r| r.error.starts_with("fetching module index"))
+        {
+            modules.registry.patience = modules.registry.budget;
+        }
     }
     finish(
         Upgraded {
@@ -119,6 +120,17 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, u: &Upgrade) -> Outcome {
         },
         u,
     )
+}
+
+/// Where this command gets module builds.
+fn builds(ctx: &Ctx<'_>) -> Modules {
+    Modules {
+        registry: ctx.registry.clone(),
+        home: ctx.home.clone(),
+        triple: crate::platform::triple(),
+        protocol: i64::from(doze_module_proto::version::CURRENT.major),
+        doze: VERSION.into(),
+    }
 }
 
 /// The modules to move: the ones named (each must be declared), or every one declared, in doze.hcl's order.
@@ -278,7 +290,9 @@ fn problem(done: &Upgraded, u: &Upgrade) -> Option<Diagnostic> {
         ]
         .iter()
         .any(|w| first.error.contains(w));
-        let fix = if network {
+        let fix = if first.error.contains(" is refused: ") {
+            "doze modules verify checks every index again, once that is done".into()
+        } else if network {
             format!(
                 "check the network, then: doze modules upgrade {}",
                 first.module
