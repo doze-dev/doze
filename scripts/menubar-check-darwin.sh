@@ -93,16 +93,17 @@ cat <<EOF
 Ten clicks. Each says what you should see; note any that does not.
 
   1. The bat in the menu bar: about as tall as the icons beside it, crisp, a solid perch on top. Click it: the menu
-     opens (Stacks › shop, Open doze, Search or do…, Settings…, Check for Updates…, Quit doze).
-  2. Open doze: the window comes forward on Home.
-  3. shop › Services › web › Wake: a moment later the line says "web · awake" (open the menu again to see).
-  4. shop › Services › web › Logs: the window shows web's page on its Logs tab.
-  5. shop › Services › api › Sleep (with web awake, which needs api): the window asks "Sleep api?"; press Cancel.
-  6. $CRASH shop › Services › flaky › Wake (fixture: wait for web to crash): the bat gets its dot, and the menu
+     opens (Running › shop, All stacks…, Open doze, Search or do…, Settings…, Quit doze).
+  2. shop: a short submenu (Open in doze, Open its page, Sleep everything, Down). Open its page: the browser shows
+     the page; the app wakes for it if it was asleep.
+  3. shop › Open in doze: the window comes forward on shop. Press the star beside its name (or ⌘D).
+  4. The menu again: shop is under Favourites now, and no longer under Running.
+  5. In the window, open web and press its star. In the menu "shop web · opens the page" opens it in the browser.
+  6. All stacks…: the window shows Home, on its list of stacks.
+  7. $CRASH wake flaky in the window (fixture: wait for web to crash): the bat gets its dot, and the menu
      starts with "Needs you · 1".
-  7. $UNCRASH Needs you › the item › Restart: the item goes and the dot with it.
-  8. Search or do…: the window opens its palette.
-  9. Check for Updates…: Settings › About, saying which release is the newest (it only reads GitHub).
+  8. $UNCRASH Needs you › the item › Restart: the item goes and the dot with it.
+  9. Search or do…: the window opens its palette. Settings… › General lists both favourites; ✕ takes one away.
  10. Quit doze · stacks keep running: the app and the bat go; this script then says whether the daemon still runs.
 
 EOF

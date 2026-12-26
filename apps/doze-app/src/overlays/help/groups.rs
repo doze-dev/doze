@@ -40,6 +40,7 @@ pub(crate) const GROUPS: &[(Scope, &[Named])] = &[
                     "New stack…",
                     "Edit doze.hcl",
                     "Show setup",
+                    "Add or remove a favourite",
                     "Close",
                     "Close the window",
                     "Quit doze",
