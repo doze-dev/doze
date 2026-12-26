@@ -23,6 +23,12 @@ question and never the second: data goes for `--delete-data`, or for the word `d
   In one with something of a person's in it, a file that was doze's then goes as long as its text is as it was; a run killed
   there leaves the rest, named as files doze does not know.
 - A bug report is doze's while its date is the one in its name, which `doze bug` gives it. People are asked to add to it.
+- **A project's folder** is taken apart by `in_project.rs`: what the daemon writes at its top and in `run/` is known by name, and
+  the rest is named as the person's. `clusters/` and `logs/` go whole, for an engine's files cannot be told from others. The folder
+  is renamed `.going-<project>` first; its record and the daemon's lock go last, so a killed run leaves a mark that the home is
+  doze's (`ours.rs`). One with a file that stays keeps its name.
+- **A project's own folder in the home stays** (`own_folder.rs`): one with a `doze.hcl` anywhere in it, or a `data_dir`'s records
+  outside `projects/`. Doze did not choose that place.
 - **A backup is the person's data**, told by its manifest (`backups.rs`), in every home. Each is listed by project, goes only for
   `--delete-data`, and only when it was there at the yes. One that
   begins as a backup and does not read is named as such, with why. A link at `backups` or `backups/<stack>` is somebody's own,
@@ -44,7 +50,8 @@ question and never the second: data goes for `--delete-data`, or for the word `d
   own socket. The trust goes by the certificates alone (`ca_roots.rs`), so a broken key hides nothing; a certificate that
   cannot be read keeps `ca/`, and that is said.
 - A link goes as a link. What it leads to outside the home stays and is named.
-- The look wakes nothing: it asks the engine only while its daemon runs, told by its lock, never by a connection.
+- The look wakes nothing: it asks the engine only while its daemon runs, told by its lock, never by a connection. A lock's
+  file is opened so that a pipe there is not waited for.
 
 | # | Step | Whose it is | Why here |
 |---|---|---|---|
@@ -91,11 +98,19 @@ package put there, with its command; the names while `dzc`, doze-aws, doze-kafka
 context while docker uses it. "Yours to do" is printed on every ending. None of this is a failure.
 
 **The engine is one for all of a Linux machine.** The other members of the `doze-containers` group, and a `dzc` that is not the
-engine's own, are its other users. While there are any, the engine, its data and the group stay, whatever was asked; this
-person alone leaves the group, and their Docker context goes, unless their own `dzc` needs both. Members are read from the
+engine's own, are its other users. So is another doze home with
+projects: `~/.doze/homes` has each home that made names or prepared a container. While there are any, the engine, its data and the group stay, whatever was asked; this
+person alone leaves the group, and their Docker context goes, unless their own `dzc` or other home needs both. Members are read from the
 group's list and from everybody's primary group; a `getent` that fails or says nothing keeps all of it, with the reason. A
 directory service that does not list its users can still hide a primary group. Docker's default place is the machine's: it
-stays, with the command that gives it back. `doze containers uninstall` makes the same look (`users.rs`): it names the others,
+stays, with the command that gives it back. Root's script reads the group
+once more, and ends for a member who was not there at the look.
+
+**Whose volumes the engine has** is asked before its data goes (`volumes_of.rs`): each has its project's name in the label
+`dev.doze.stack`. The engine answers, or its own record does when it sleeps; where only root may read that, root's script looks. A
+volume of a project that this home does not have keeps all of the data, and so does a look that fails.
+
+`doze containers uninstall` makes the same look for users (`users.rs`): it names the others,
 wants `-y --force` where nothing is asked, and never deletes data that is not one person's. On a Mac each person has an engine, and the other user is a
 `dzc` that installed it too.
 
@@ -111,5 +126,6 @@ dns-setup --uninstall` now takes the `/usr/local/bin/doze` link away too.
 **Proof.** `tests/uninstall.rs` holds what is found times what is asked, a second run, a stop after every step and each
 failure, in a sandbox; `tests/uninstall_keeps.rs` what stays and is said (`layout_tests.rs` file by file); `tests/uninstall_users.rs` who else uses the engine, and looks that fail; `tests/uninstall_backups.rs` backups, restores and changed files, in both homes; `tests/uninstall_disks.rs` a disk of
 the test's own in each place; `tests/uninstall_running.rs` what runs, with real
-daemons. Every root script is run with paths a shell would act on (`hostile_tests.rs` in doze-names, and beside each). `tests/uninstall_as_root.rs` does it for real as root in a throwaway Linux container
+daemons; `tests/uninstall_meanwhile.rs` what starts at each moment after the yes; `tests/uninstall_projects.rs` a project's folder;
+`tests/uninstall_odd_names.rs` names and files that would steer a shell, a terminal or doze. Every root script is run with paths a shell would act on (`hostile_tests.rs` in doze-names, and beside each). `tests/uninstall_as_root.rs` does it for real as root in a throwaway Linux container
 with systemd, which `.github/ci/uninstall-as-root.sh` makes and CI's `check` runs.

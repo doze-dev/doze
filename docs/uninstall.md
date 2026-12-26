@@ -37,13 +37,18 @@ wherever its file goes (`doze backup --to`). One that you start while doze is be
 restore that was stopped halfway has your old data in one file, and only doze can put it back: run `doze restore --undo` in
 the project's folder, as the message says, or `doze reset` if you want none of it.
 
-So does data that is not in doze's folder: what a link in it leads to, and a folder that a project names as its own `home` or
-`data_dir`. A project like that is taken down when it runs, and the list says where its data is. Doze keeps no list of the
+**Data and source that are not in doze's own places stay**, also with `--delete-data`: what a link in `~/.doze` leads to, and a
+folder that a project names as its own `home` or `data_dir`. That holds inside `~/.doze` too: a folder that has a `doze.hcl` in
+it, or such data, stays whole. A project like that is taken down when it runs, and the list says where its data is. Doze keeps no list of the
 ones that are not running, so look for `data_dir` in your `doze.hcl` files.
 
 **A file that doze does not know stays**, wherever in `~/.doze` it is: a script of yours in `bin`, a PDF in `cache`, a key
 beside doze's in `ca`. Doze looks at each file just before it deletes it, and goes by what is in the file and not only by its
 name. A bug report that you added to is yours as well. What stays is named, before and after. In your own `~/.doze` these files count as data, so `--delete-data` takes them too.
+
+**In a project's folder** (`~/.doze/projects/<project>`) a file of yours beside doze's, or in its `run` folder, is named and
+treated the same. Not so in `clusters` and `logs`: those are the databases' own files and what they wrote, which doze cannot tell
+from others, so everything in them goes with the project.
 
 **A disk mounted in `~/.doze` is never emptied**, wherever in it and whatever you ask for. The project, backups or folder that
 has the disk in it stays whole, and the list says so before you answer. Unmount the disk and run it again if you want the
@@ -64,16 +69,20 @@ that docker uses now stays, and you are told how to change it.
 **A project of another doze home** that runs is taken down too when your own `~/.doze` goes, for it uses the same program.
 The list says which home it is of, and its data stays there.
 
-**On Linux there is one container engine for the whole computer.** While others are in the `doze-containers` group, or you
+**On Linux there is one container engine for the whole computer.** While another doze home of yours has projects, or others are in the `doze-containers` group, or you
 have a `dzc` of your own, the engine and all of its data stay, also with `--delete-data`, and the list says who uses it.
 When doze cannot find out who else uses it, that counts as somebody: all of it stays, and the list says what could not be
-read. Doze takes you alone out of the group, and your Docker context goes; with a `dzc` of your own both stay, as `dzc` needs
-them. Doze's place as Docker's default is the whole computer's, so it stays with the engine, and you are given the command
+read. Doze takes you alone out of the group, and your Docker context goes; with a `dzc` or another doze home of your own both stay,
+as they need them. Somebody who joins the group while the password waits counts too. Doze's place as Docker's default is the whole computer's, so it stays with the engine, and you are given the command
 that puts back what was there.
 
+With `--delete-data` doze also asks the engine whose volumes it has. When one belongs to a project that is not of this doze home,
+all of the engine's data stays, and the list names the project and the command that deletes the data once nobody needs it. The
+same goes when that cannot be told. Doze knows of a `DOZE_HOME` from the first time a project with a container ran in it.
+
 `doze containers uninstall` (and `dzc uninstall`) takes the engine itself away, for everybody. It names the other people
-first and asks; `-y` alone is not enough then, it takes `-y --force`. Their images and volumes it never deletes: with others on
-the computer, or when that cannot be told, `--delete-data` is refused. With `--force` nothing is asked, and it still names them.
+and doze homes first and asks; `-y` alone is not enough then, it takes `-y --force`. Their images and volumes it never deletes: with others on
+the computer, or when that cannot be told, `--delete-data` is refused; so it is with another doze home that has projects. With `--force` nothing is asked, and it still names them.
 It waits for a backup or a restore too, and removes nothing beside one.
 
 On a Mac `doze containers uninstall --delete-data` deletes what the engine wrote in its data folder and nothing else: a file of
@@ -87,6 +96,8 @@ removes nothing until you have unmounted it. Where that folder is a link, the li
 **If `~/.doze/containers/engine` is a link**, the engine stays, because doze deletes nothing through a link. You are given the
 command that moves the engine's files, and nothing else that is there, back in its place; after that `doze uninstall` takes them.
 
+**If the disk is full or read-only**, doze cannot keep a backup from starting meanwhile, so it changes nothing and says why.
+
 If something cannot be removed, the rest is done all the same, and the end says what is left and what to do (exit code
 10). The doze program stays then: run `doze uninstall` again and it finishes. With nothing left it says so.
 
@@ -96,7 +107,8 @@ shown.
 
 **With a `DOZE_HOME` of its own**, only that folder goes, with its projects and engine, and only when it is shown to be
 doze's by something that doze wrote in it. Otherwise all of it stays and you are told. A file in it that doze does not know
-stays too, also with `--delete-data`, and is named for you to look at.
+stays too, also with `--delete-data`, and is named for you to look at. That goes for a file in a project's folder as well. A run that was stopped halfway is finished by the
+next, as in your own `~/.doze`.
 
 **On Windows** the names, the
 certificate's trust and doze's files go. `doze down` does not stop a project there yet, so end those first, and delete

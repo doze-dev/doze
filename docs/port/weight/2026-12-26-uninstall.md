@@ -13,3 +13,6 @@ time for it: its sorts go through `doze-order`, its JSON through `from_slice`, a
 It is the look for mounted disks, the locks between a copy and an uninstall, the engine's side of both, the second look before
 the engine goes, and root's look in its script. Compared symbol by symbol it is some twenty new functions of 0.4 to 2 KB, none
 compiled a second time and no library new.
+
+**After the second review:** 12,564,920 B on `main` at `ac8b801ad`, 5,920 B over the line, which is not moved here either. New are the
+look at whose volumes the engine has, the person's files in a project's folder, and a project's own folder in the home.
