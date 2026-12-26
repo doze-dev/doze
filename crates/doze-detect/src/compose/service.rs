@@ -42,6 +42,24 @@ const READ: [&str; 25] = [
     "develop",
 ];
 
+/// The words of a service that becomes an app which are read, and those that mean nothing for one.
+const READ_FOR_AN_APP: [&str; 14] = [
+    "build",
+    "image",
+    "ports",
+    "expose",
+    "environment",
+    "env_file",
+    "command",
+    "healthcheck",
+    "depends_on",
+    "profiles",
+    "extends",
+    "pull_policy",
+    "platform",
+    "develop",
+];
+
 /// What a block waits for.
 #[derive(Debug, Default)]
 pub(super) struct After {
@@ -287,12 +305,16 @@ fn url(recipe: &Recipe, whole: bool, c: &Container) -> (Option<Expr>, Option<Str
 
 /// The words of the service nothing here reads.
 fn not_carried(p: &Planned<'_>, file: &File<'_>) -> Option<String> {
+    let read: &[&str] = match p.code {
+        Some(_) => &READ_FOR_AN_APP,
+        None => &READ,
+    };
     let words: Vec<&str> = p
         .node
         .entries()
         .into_iter()
         .map(|(k, _)| k)
-        .filter(|k| !READ.contains(k) && !k.starts_with("x-"))
+        .filter(|k| !read.contains(k) && !k.starts_with("x-"))
         .collect();
     (!words.is_empty())
         .then(|| format!("not carried over from {}: {}", file.name, words.join(", ")))

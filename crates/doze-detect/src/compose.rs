@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::rc::Rc;
 
+mod draft;
 mod interpolate;
 mod links;
 mod ports;
@@ -20,6 +21,8 @@ mod ready;
 mod service;
 mod volumes;
 
+use draft::Code;
+pub use draft::Draft;
 pub(crate) use ports::Taken;
 
 /// The names Compose looks for, in its order.
@@ -127,6 +130,8 @@ pub(crate) struct Read {
     pub(crate) containers: Vec<Container>,
     /// What is said of the file as a whole, and what in it has no block and why.
     pub(crate) left_out: Vec<String>,
+    /// The services that run this project's code, as apps to finish.
+    pub(crate) drafts: Vec<Draft>,
 }
 
 /// The module for an image (its block's name and port), noted with why it is here.
@@ -150,6 +155,8 @@ struct Planned<'n> {
     image: String,
     port: ports::Port,
     enabled: bool,
+    /// It runs this project's code, and becomes a draft.
+    code: Option<Code>,
 }
 
 /// One line, as a comment and a terminal need it.
@@ -207,7 +214,13 @@ fn blocks(file: &File<'_>, mut around: Around<'_>) -> Read {
     let mut read = Read::default();
     let mut links = Links::default();
     let mut planned = Vec::new();
+    let mut own = Vec::new();
     for (name, node) in file.services() {
+        if let Some(code) = own_code(name, node, around.apps) {
+            links.without.insert(name.to_owned());
+            own.push((name, node, code));
+            continue;
+        }
         match plan(
             file,
             name,
@@ -240,6 +253,10 @@ fn blocks(file: &File<'_>, mut around: Around<'_>) -> Read {
         read.containers
             .push(service::container(file, p, after, &mut links, &mut empty));
     }
+    // After the blocks that run, which have the ports first.
+    for service in own {
+        draft(file, service, &mut around, &mut links, &mut read);
+    }
     if !empty.is_empty() {
         let names: Vec<String> = empty.into_iter().collect();
         let said = format!(
@@ -250,25 +267,53 @@ fn blocks(file: &File<'_>, mut around: Around<'_>) -> Read {
         read.left_out.insert(0, said);
     }
     let remarks = read.containers.iter_mut().flat_map(|c| &mut c.remarks);
+    let remarks = remarks.chain(
+        read.drafts
+            .iter_mut()
+            .flat_map(|d| [&mut d.why, &mut d.said]),
+    );
     remarks.chain(&mut read.left_out).for_each(one_line);
     read
 }
 
+/// Whether the service runs this project's own code: the program found under its name, or one that the file builds.
+fn own_code(name: &str, node: &Node, apps: &[String]) -> Option<Code> {
+    if apps.contains(&slug(name)) {
+        return Some(Code::Found);
+    }
+    node.get("build").map(|_| Code::Built)
+}
+
+/// The service as a draft in `read`, or a line where the file sets nothing for it.
+fn draft(
+    file: &File<'_>,
+    (name, node, code): (&str, &Node, Code),
+    around: &mut Around<'_>,
+    links: &mut Links,
+    read: &mut Read,
+) {
+    let port = match code {
+        Code::Built => ports::of(node, None, &file.dotenv, around.taken),
+        // The app has a port of its own.
+        Code::Found => ports::of(node, None, &file.dotenv, &mut Taken::default()),
+    };
+    match draft::of(file, (name, node, code), port, links) {
+        Some(d) => {
+            if code == Code::Built {
+                around.names.hold(&slug(name));
+            }
+            read.drafts.push(d);
+        }
+        None => read.left_out.push(format!(
+            "{}'s {name} is the app {} below",
+            file.name,
+            slug(name)
+        )),
+    }
+}
+
 /// The image of a service that gets a block, as Compose would read it; `Err` says why it gets none.
-fn image(file: &File<'_>, name: &str, node: &Node, apps: &[String]) -> Result<String, String> {
-    let app = slug(name);
-    if apps.contains(&app) {
-        return Err(format!(
-            "{}'s {name} is the app {app} below: what the file sets for it is not copied",
-            file.name
-        ));
-    }
-    if node.get("build").is_some() {
-        return Err(format!(
-            "{} builds {name} from this project's code, and doze builds no image: write it as an app, with the command that runs it",
-            file.name
-        ));
-    }
+fn image(file: &File<'_>, name: &str, node: &Node) -> Result<String, String> {
     let written = node.get("image").and_then(Node::text).unwrap_or_default();
     Value::read(written)
         .resolve(&file.dotenv)
@@ -291,7 +336,7 @@ fn plan<'n>(
     links: &mut Links,
     left_out: &mut Vec<String>,
 ) -> Result<Option<Planned<'n>>, String> {
-    let image = image(file, name, node, around.apps)?;
+    let image = image(file, name, node)?;
     let recipe = recipes::for_image(&image);
     let named = Image::read(&image);
     let base = named.name;
@@ -342,5 +387,6 @@ fn plan<'n>(
         image,
         port,
         enabled,
+        code: None,
     }))
 }

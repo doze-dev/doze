@@ -130,6 +130,7 @@ pub fn scaffold(f: &Found) -> String {
             let _ = writeln!(b, "# {line}");
         }
     }
+    b.push_str(&drafts(f));
     for t in &f.tasks {
         let _ = write!(
             b,
@@ -148,6 +149,19 @@ pub fn scaffold(f: &Found) -> String {
     }
     apps(f, &mut b);
     String::from_utf8_lossy(&doze_hcl::fmt::format(b.as_bytes())).into_owned()
+}
+
+/// The apps to finish, as comments.
+pub fn drafts(f: &Found) -> String {
+    let mut b = String::new();
+    for d in &f.drafts {
+        let _ = writeln!(b, "\n# {}\n#", d.why);
+        for line in d.block.lines() {
+            let gap = if line.is_empty() { "" } else { " " };
+            let _ = writeln!(b, "#{gap}{line}");
+        }
+    }
+    b
 }
 
 /// The names of the tasks that change a database's tables, which an app that reads it waits for.

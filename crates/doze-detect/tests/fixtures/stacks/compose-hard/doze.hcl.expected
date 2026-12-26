@@ -85,4 +85,9 @@ container "click" {
 }
 
 # the volumes of compose.yaml start empty here (sqldata): doze keeps volumes of its own, and Compose's are not touched or copied
-# compose.yaml builds web from this project's code, and doze builds no image: write it as an app, with the command that runs it
+
+# compose.yaml builds web from this project's code, and doze builds no image. This is what the file says of it, as an app: write the command that starts it in `run`, and take the # away
+#
+# app "web" {
+#   run = "" # the command that starts it: what Dockerfile runs, without the image
+# }

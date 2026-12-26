@@ -534,7 +534,7 @@ app know no image.
 | `profiles` | `enabled = false` |
 | secrets and configs that are files of the project | a read-only `mount` where Compose puts them |
 | `tmpfs`, networks, limits, `restart` and the rest | a comment above the block, and a line of the output |
-| `build` | no block, as doze builds no image: a line at the foot of the file and in the output says to write an app |
+| `build` | doze builds no image: an `app` block in comments at the foot of the file, with the service's variables, port, folder, command and what it waits for, and a line in the output that says so |
 
 An OpenSearch block is ready when the cluster can serve (`/_cluster/health`), and by its port alone when its security
 plugin is on, as the engine's probe speaks no TLS and signs in nowhere.

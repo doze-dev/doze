@@ -91,7 +91,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     };
     let mut done = Inited {
         file: shown.clone(),
-        notes: found.left_out.clone(),
+        notes: found
+            .left_out
+            .iter()
+            .chain(found.drafts.iter().map(|d| &d.said))
+            .cloned()
+            .collect(),
         ..Inited::default()
     };
     // A person at a terminal is asked; never under -y, --json or a pipe (the envelope is the only stdout there).
@@ -106,7 +111,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
         }
     } else {
         done.starter = true;
-        starter(&found.left_out)
+        starter(&found)
     };
     add::must_read(ctx, mode, &path, text.as_bytes(), &shown)?;
     if done.checked == LINT_ASKED {
@@ -359,8 +364,9 @@ fn scaffold(picks: &[Offer<'_>], app: &str) -> String {
 
 /// What `init` writes when it found nothing to run: never an invented block, but the way to add one, and what it read
 /// and could not use.
-fn starter(left_out: &[String]) -> String {
-    let left_out: String = left_out.iter().map(|l| format!("# {l}\n")).collect();
+fn starter(found: &Found) -> String {
+    let mut left_out: String = found.left_out.iter().map(|l| format!("# {l}\n")).collect();
+    left_out.push_str(&doze_detect::drafts(found));
     format!(
         "{HEADER}{}{DEFAULTS}\n\
          # doze found nothing it runs in this folder. Add what the project needs:\n\

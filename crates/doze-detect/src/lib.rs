@@ -25,14 +25,14 @@ pub mod recipes;
 mod render;
 mod yaml;
 
-pub use compose::compose_blocks;
+pub use compose::{Draft, compose_blocks};
 pub use container::{Container, SidePort};
 pub use files::{make_targets, slug};
 pub use free::{free_name, free_port};
 pub use go::requires;
 pub use image::Image;
 pub use packages::{requirements, toml_dependencies};
-pub use render::{download_block, installed_block, quote, render_module, scaffold, wiring};
+pub use render::{download_block, drafts, installed_block, quote, render_module, scaffold, wiring};
 
 use compose::{Around, Names, Taken};
 use doze_module_proto::msg::hints::{Detect, ModuleHints};
@@ -91,6 +91,8 @@ pub struct Found {
     pub env_file: Option<String>,
     /// What a Compose file has that got no block, and why.
     pub left_out: Vec<String>,
+    /// Its services that run this project's code, as apps to finish.
+    pub drafts: Vec<Draft>,
     /// Things worth saying that no block carries.
     pub notes: Vec<String>,
 }
@@ -336,7 +338,7 @@ fn containers(s: &mut Scan<'_>, dir: &Path, found: &mut Found) {
         },
     );
     found.containers = read.containers;
-    found.left_out = read.left_out;
+    (found.left_out, found.drafts) = (read.left_out, read.drafts);
     name_the_database(s, dir, found);
     for r in RECIPES {
         let Some(why) = s.needs.remove(r.speaks) else {
