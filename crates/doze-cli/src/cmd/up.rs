@@ -148,8 +148,8 @@ fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
         notices.add(format!(
             "this stack last ran from {}, which is not there any more, so its apps, services and modules start with no \
              data here (containers keep theirs). The old data is still in {}",
-            old.config,
-            old.dir().display()
+            doze_os::fs::shown_text(&old.config),
+            doze_os::fs::shown(old.dir())
         ));
     }
     for (title, unseen) in doze_daemon::container::unseen_by(cfg) {

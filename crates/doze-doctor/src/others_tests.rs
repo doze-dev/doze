@@ -1,3 +1,7 @@
+//! Who else uses a Mac's names. The jobs are launchd's, with paths as a Mac writes them (Windows joins its own with a
+//! backslash).
+#![cfg(unix)]
+
 use super::*;
 use doze_names::setup::{By, Daemon, Os, Paths, Setup};
 

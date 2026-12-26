@@ -8,11 +8,14 @@ fn root(tag: &str) -> PathBuf {
     dir
 }
 
+/// The jobs are launchd's and systemd's, with paths as those systems write them: their tests are not Windows'.
+#[cfg(unix)]
 fn mac(home: &str) -> String {
     let file = crate::registry::FILE_NAME;
     format!("<array>\n<string>--netd</string>\n<string>{home}/{file}</string>\n</array>")
 }
 
+#[cfg(unix)]
 fn linux(home: &str) -> String {
     let file = crate::registry::FILE_NAME;
     format!("[Service]\nExecStart=/usr/local/libexec/doze-netd --netd {home}/{file}\nRestart=no\n")
@@ -67,6 +70,7 @@ fn a_tests_home_is_never_led_to() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_job_for_another_homes_registry_does_not_lead_here() {
     let home = Path::new("/Users/me/.doze");

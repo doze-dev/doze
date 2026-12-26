@@ -1,6 +1,7 @@
 //! Every way the installed network daemon can stand against this program's, and what setup then does: never an older one
 //! over a newer, never another program's of the same version swapped back and forth by `dzc`, and never the same work
-//! twice.
+//! twice. The jobs are launchd's, with paths as a Mac writes them (Windows joins its own with a backslash).
+#![cfg(unix)]
 
 use super::*;
 use crate::here::home_in;
