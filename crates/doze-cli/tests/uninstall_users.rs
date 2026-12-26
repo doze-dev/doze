@@ -274,6 +274,45 @@ fn volumes_of_another_homes_project_stay() {
     }
 }
 
+/// Somebody joins the group while the password is waited for: root's script reads the group once more, and the engine and its
+/// data stay. One that is there from before, and the person who asks, stop nothing.
+#[test]
+fn who_joins_while_the_password_waits_keeps_the_engine() {
+    if MAC {
+        return;
+    }
+    let rows = [
+        (ANNA, ROOT, "the user anna uses it now"),
+        (ALONE, BEN, "the user ben uses it now"),
+        (ALONE, "", ""),
+        (ALONE, ROOT, ""),
+    ];
+    for (group, people, said) in rows {
+        for args in [
+            &["--yes", "uninstall", "--delete-data"][..],
+            &["containers", "uninstall", "--delete-data", "-y", "--force"],
+        ] {
+            let mut w = linux(NOBODY, &[]);
+            let root = w.sb.root.clone();
+            w.host.root = Some(Box::new(move |plan| {
+                write(&root.join("system/getent-group"), group);
+                write(&root.join("system/getent-passwd"), people);
+                world::on_the_sandbox(&root, plan)
+            }));
+            let ran = w.doze(NONE, args);
+            assert_eq!(
+                ran.code == 0,
+                said.is_empty(),
+                "{group}{people}: {}",
+                ran.stderr
+            );
+            assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
+            assert_eq!(has_layer(&w), !said.is_empty(), "{group}{people}");
+            assert_eq!(w.has(Part::Engine), !said.is_empty(), "{group}{people}");
+        }
+    }
+}
+
 /// Whom a Linux machine's engine is shared with, or may be: what is said of them, by `getent` and by doze.
 fn shared_with() -> Vec<(&'static str, Says, [&'static str; 2])> {
     if MAC {

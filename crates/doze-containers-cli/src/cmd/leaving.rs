@@ -87,7 +87,8 @@ fn on_linux(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Option<Engine> {
         let own = volumes.filter(|_| volumes_of.is_empty());
         let data = x.io.host.system_file(DATA).display().to_string();
         let guard = own.map(|own| volumes_of::guard(&data, own));
-        Some(guard.unwrap_or_default() + &uninstall::script(x, &now, own.is_some()))
+        let joined = users::guard(me.as_deref());
+        Some(joined + &guard.unwrap_or_default() + &uninstall::script(x, &now, own.is_some()))
     } else {
         // Their own `dzc`, and another home of theirs, reach the engine as a member of the group. One whose own first group
         // it is cannot leave it.

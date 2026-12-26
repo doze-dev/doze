@@ -4,7 +4,7 @@
 
 use super::Run;
 use super::install;
-use super::install_plan::{self as plan, GROUP};
+use super::install_plan::{self as plan, GROUP, quote};
 use doze_names::known_homes;
 use std::path::{Path, PathBuf};
 
@@ -108,6 +108,28 @@ fn in_group(x: &Run<'_, '_>, me: Option<&str>) -> Users {
         by_list: false,
         listed: plan::members(&group).any(|who| Some(who) == me),
     }
+}
+
+/// Root's look, right before the engine goes: its script ends there when somebody uses the engine now who is none of `known`,
+/// or when that cannot be told. The password may have been waited for.
+pub(super) fn guard<'a>(known: impl IntoIterator<Item = &'a str>) -> String {
+    let known: String = known.into_iter().map(|who| quote(who) + "|").collect();
+    format!(
+        r#"set -f
+joined () {{ printf '%s\n' "$1: the engine stays" >&2; exit 3; }}
+said=0
+group=$(getent group {GROUP}) || said=$?
+case $said in 0|{NO_SUCH}) ;; *) joined 'who uses it cannot be told' ;; esac
+if [ $said = 0 ]; then
+people=$(getent passwd) || joined 'who uses it cannot be told'
+id=$(printf '%s\n' "$group" | cut -d: -f3)
+for who in $(printf '%s\n' "$group" | cut -d: -f4 | tr ',' ' ') $(printf '%s\n' "$people" | cut -d: -f1,4 | sed -n "s/:$id\$//p"); do
+case $who in {known}'') ;; *) joined "the user $who uses it now" ;; esac
+done
+fi
+set +f
+"#
+    )
 }
 
 /// What the machine's lists say; `None` when it has no such entry.

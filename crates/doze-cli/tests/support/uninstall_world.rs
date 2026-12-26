@@ -99,6 +99,10 @@ pub(crate) fn on_the_sandbox(root: &Path, plan: &Plan) -> Result<(), Refused> {
     ] {
         script.push_str(&format!("{} () {{ :; }}\n", name.replace('-', "_")));
     }
+    // As the machine's lists are now, where a test wrote them; else there is no such group.
+    script.push_str(&format!(
+        "getent () {{ [ -e '{system}/getent-'$1 ] || return 2; cat '{system}/getent-'$1; }}\n"
+    ));
     script.push_str(&format!("aptget () {{ rm -f '{system}/package'; }}\n"));
     script.push_str(&format!(
         "gpasswd () {{ : > '{system}/left-the-group'; }}\n"

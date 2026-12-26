@@ -46,7 +46,13 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     };
     let (awake, mut kept) = engine_now(x);
     kept.leads = leads(&x.io.host.system_file(DATA));
-    let script = crate::copies::guard(&homes.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+    let known = users.others.iter().map(String::as_str);
+    let me = super::install::person(x);
+    // Where the lists fail, the yes was given all the same.
+    let told = users.untold.is_none();
+    let joined = told.then(|| users::guard(known.chain(me.as_deref())));
+    let script = joined.unwrap_or_default()
+        + &crate::copies::guard(&homes.iter().map(PathBuf::as_path).collect::<Vec<_>>())
         + &script(x, &now, a.delete_data);
     let fields = |did: &str| {
         json!({"package": now.package.as_ref().map(|(pm, v)| json!({"manager": pm.name(), "version": v})),
