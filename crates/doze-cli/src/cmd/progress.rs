@@ -2,7 +2,7 @@
 //! the daemon log's slow-part lines (fetching, downloading, verifying, extracting) relayed as they are written, and on
 //! a terminal the elapsed seconds on the waking line from 3 s, the line cleared when the answer comes (the "awake" line
 //! that ends it is the result, on stdout). An image on its way is said there too, as far as it is; where there is no
-//! terminal, on a line of its own each time it got further. The log is read from where it ended when the boot was asked.
+//! terminal, on a line of its own each time it got further. A task that takes long says where its output is. The log is read from where it ended when the boot was asked.
 
 use crate::paint::{Paint, width};
 use std::io::{Read as _, Seek as _, SeekFrom, Write};
@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 const EVERY: Duration = Duration::from_millis(250);
 /// When the elapsed seconds start to show.
 const TICK_FROM: Duration = Duration::from_secs(3);
+/// When a task that still runs says where its output is.
+const OUTPUT_FROM: Duration = Duration::from_secs(10);
 /// The daemon's own prefixes, stripped so a relayed line reads as the CLI's.
 const PREFIXES: [&str; 6] = ["doze daemon: ", "doze: ", "› ", "→ ", "✓ ", "✗ "];
 const CLEAR: &str = "\r\x1b[K";
@@ -31,6 +33,8 @@ pub(crate) struct Boot {
     read: Instant,
     /// What was said last of the image it waits for.
     image: String,
+    /// Where a task's output is, until it is said.
+    output: Option<String>,
 }
 
 impl Boot {
@@ -62,7 +66,13 @@ impl Boot {
             start: now,
             read: now,
             image: String::new(),
+            output: None,
         }
+    }
+
+    /// It is the task `name`, whose work is its output.
+    pub(crate) fn is_task(&mut self, name: &str) {
+        self.output = Some(format!("still running; doze logs {name} shows its output"));
     }
 
     /// Called while the answer is awaited: every 250 ms, the new progress lines, then the tick with how far the `image`
@@ -72,10 +82,12 @@ impl Boot {
             return;
         }
         self.read = Instant::now();
-        for line in self.new_lines() {
-            let Some(line) = relayed(&line) else {
-                continue;
-            };
+        let lines = self.new_lines();
+        let mut lines: Vec<&str> = lines.iter().filter_map(|l| relayed(l)).collect();
+        let works = image.is_none() && self.start.elapsed() >= OUTPUT_FROM;
+        let output = if works { self.output.take() } else { None };
+        lines.extend(output.as_deref());
+        for line in lines {
             let msg = format!("  {}", self.paint.dim(&format!("› {line}")));
             let _ = if self.tty {
                 writeln!(err, "{CLEAR}{msg}")
@@ -199,6 +211,20 @@ mod tests {
         b.read = Instant::now().checked_sub(EVERY).unwrap();
         b.poll(&mut err, Some("pulling viewdb:8 · 1 of 4 layers"));
         b.end(&mut err);
+        let mut task = Boot::begin(&mut Vec::new(), Paint::new(false), (log, false), "build");
+        task.is_task("build");
+        let mut poll = |ago: Duration, image| {
+            let mut err = Vec::new();
+            task.start = Instant::now().checked_sub(ago).unwrap();
+            task.read = Instant::now().checked_sub(EVERY).unwrap();
+            task.poll(&mut err, image);
+            String::from_utf8(err).unwrap()
+        };
+        let output = "  › still running; doze logs build shows its output\n";
+        assert_eq!(poll(EVERY, None), "");
+        assert!(!poll(OUTPUT_FROM, Some("pulling go:1")).contains("output"));
+        assert_eq!(poll(OUTPUT_FROM, None), output);
+        assert_eq!(poll(OUTPUT_FROM, None), "", "said once");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
             String::from_utf8(err).unwrap(),
