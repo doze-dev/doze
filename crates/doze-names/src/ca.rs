@@ -355,6 +355,14 @@ pub(crate) fn previous_file(dir: &Path, fp: &str) -> PathBuf {
     dir.join(PREVIOUS_DIR).join(format!("{fp}.crt"))
 }
 
+/// Whether the list of rotated-out roots is there and cannot be read.
+pub(crate) fn previous_unread(dir: &Path) -> bool {
+    match std::fs::read(dir.join(PREVIOUS_FILE)) {
+        Ok(text) => serde_json::from_slice::<Vec<String>>(&text).is_err(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 pub(crate) fn read_previous(dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(dir.join(PREVIOUS_FILE)).unwrap_or_default();
     let fps: Vec<String> = serde_json::from_slice(text.as_bytes()).unwrap_or_default();

@@ -5,14 +5,14 @@
 
 use super::install::{done, done_lines, not_linux, present};
 use super::install_plan::{self as plan, DATA, GROUP, PACKAGE, PREFIX, Present};
-use super::{Run, default};
+use super::{Run, default, users};
 use crate::args::UninstallEngine;
 use crate::out::Outcome;
 use crate::place::{self, Conn};
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_view::install::{self as words, Kept};
 use doze_containers_view::problem::{Problem, codes};
-use doze_containers_view::{Os, container, disk};
+use doze_containers_view::{Line, Os, container, disk};
 use serde_json::json;
 
 pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
@@ -23,7 +23,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         return Err(not_linux(x, "uninstall"));
     }
     let now = present(x);
-    if now.none() {
+    if now.none() && now.untold.is_none() {
         return Err(Problem::new(
             codes::NOTHING_TO_DO,
             format!(
@@ -35,18 +35,39 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     if let Some(stuck) = stuck(&now) {
         return Err(stuck);
     }
+    // One engine serves everybody in its group.
+    let users = users::beside_me(x);
+    if a.delete_data && users.any() {
+        return Err(words::not_yours_alone(
+            &users.others,
+            users.untold.as_deref(),
+            x.inv,
+        ));
+    }
+    let shared = if users.any() {
+        words::others_use_it(&users.others, users.untold.as_deref())
+    } else {
+        Vec::new()
+    };
     let (awake, kept) = engine_now(x);
     let script = script(x, &now, a.delete_data);
     let fields = |did: &str| {
         json!({"package": now.package.as_ref().map(|(pm, v)| json!({"manager": pm.name(), "version": v})),
             "script": now.script.is_some(), "deleteData": a.delete_data, "stops": awake, "did": did,
-            "dryRun": a.dry_run, "rootScript": a.dry_run.then_some(script.as_str())})
+            "usedBy": users.others, "dryRun": a.dry_run, "rootScript": a.dry_run.then_some(script.as_str())})
     };
     if a.dry_run {
-        let lines = words::uninstall_preview(awake.len(), &kept, a.delete_data, Os::here(), x.inv);
+        let mut lines = shared;
+        lines.extend(words::uninstall_preview(
+            awake.len(),
+            &kept,
+            a.delete_data,
+            Os::here(),
+            x.inv,
+        ));
         return Ok(done_lines(lines, crate::out::object(fields("uninstall"))));
     }
-    agreed(x, a, &awake, DATA)?;
+    agreed(x, a, (&awake, &shared), DATA)?;
     x.io.host.privileged("remove Doze Containers", &script)?;
     let mut said = if a.delete_data {
         format!("removed Doze Containers; its data and the {GROUP} group are gone")
@@ -65,8 +86,17 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     Ok(done(said, None, crate::out::object(fields("removed"))))
 }
 
-/// Why doze cannot remove the engine that is here: it has no uninstaller beside it.
+/// Why doze cannot remove the engine that is here: it has no uninstaller beside it, or its package cannot be told.
 pub(super) fn stuck(now: &Present) -> Option<Problem> {
+    if let Some(why) = &now.untold {
+        return Some(
+            Problem::new(
+                codes::ENGINE_MACHINE,
+                format!("whether the engine's package is installed cannot be told: {why}"),
+            )
+            .fix("put that right, and run it again"),
+        );
+    }
     (now.script.is_some() && !now.uninstaller).then(|| {
         Problem::new(
             codes::ENGINE_MACHINE,
@@ -90,18 +120,25 @@ pub(super) fn script(x: &Run<'_, '_>, now: &Present, delete_data: bool) -> Strin
 }
 
 /// The two questions: stopping the containers that are awake, then deleting the data. `Ok` when both are answered
-/// yes (or not needed).
+/// yes (or not needed). `shared` says who else uses the engine.
 pub(super) fn agreed(
     x: &mut Run<'_, '_>,
     a: &UninstallEngine,
-    awake: &[String],
+    (awake, shared): (&[String], &[Line]),
     data: &str,
 ) -> Result<(), Problem> {
-    if !awake.is_empty() && !(a.force || x.mode.yes) {
-        let (lines, question) = words::stop_ask(awake);
+    // A plain yes is the person's word for their own containers, not for other people's.
+    if !shared.is_empty() && !a.force && x.mode.yes {
+        return Err(words::others_need_force(shared, x.inv));
+    }
+    if !(awake.is_empty() && shared.is_empty() || a.force || x.mode.yes) {
+        let (stops, question) = words::stop_ask(awake);
+        let mut lines = shared.to_vec();
+        lines.extend(stops.into_iter().filter(|_| !awake.is_empty()));
         match x.confirm(&lines, &question) {
             Some(true) => {}
             Some(false) => return Err(Problem::declined("nothing removed")),
+            None if !shared.is_empty() => return Err(words::others_need_force(shared, x.inv)),
             None => return Err(words::containers_awake(awake.len(), x.inv)),
         }
     }

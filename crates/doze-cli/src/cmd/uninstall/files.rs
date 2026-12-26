@@ -2,7 +2,7 @@
 //! a part that is still on the machine needs. A file doze does not know is taken for data. Whether a folder somebody named
 //! as the home is doze's at all is `ours.rs`'s to say.
 
-use super::ours;
+use super::{layout, ours};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -82,7 +82,14 @@ pub(super) fn names_in(dir: &Path) -> Vec<PathBuf> {
 }
 
 pub(super) fn has_files(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some())
+    match std::fs::read_dir(dir) {
+        Ok(mut d) => d.next().is_some(),
+        // One that cannot be read may have some.
+        Err(e) => !matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        ),
+    }
 }
 
 pub(super) fn is_link(at: &Path) -> bool {
@@ -103,7 +110,7 @@ impl Files {
         let mut f = Files::default();
         for at in names_in(home) {
             let name = at.file_name().unwrap_or_default().to_string_lossy();
-            let name = name.as_ref();
+            let name = layout::whole(name.as_ref());
             if NAMES.contains(&name) || name == CA {
                 if !(keep.names || name == CA && keep.ca) {
                     f.made.push(at);

@@ -22,15 +22,21 @@ pub(crate) struct Stack {
     pub(crate) key: StackKey,
     /// The daemon of the containers that projects share: a word of its own, and the last to go.
     pub(crate) shared: bool,
+    /// The doze home it is of, when that is another than the one that is leaving.
+    pub(crate) home: Option<PathBuf>,
 }
 
 impl Stack {
     /// It, for a person.
     pub(crate) fn said(&self) -> String {
-        if self.shared {
-            "the containers projects share".to_owned()
+        let name = if self.shared {
+            "the containers projects share"
         } else {
-            self.name.clone()
+            self.name.as_str()
+        };
+        match &self.home {
+            Some(home) => format!("{name} (of the doze home {})", doze_os::fs::shown(home)),
+            None => name.to_owned(),
         }
     }
 
@@ -121,7 +127,7 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
     let keep = Keep {
         names: matches!(names, Names::Kept(_)),
         ca: untold.is_some(),
-        engine: engine.engine.as_ref().is_some_and(|e| !e.others.is_empty()),
+        engine: engine_stays(&engine) && has_engine_files(&engine),
     };
     let files = if mixed || doubt.is_some() {
         Files::default()
@@ -186,13 +192,29 @@ impl Found {
         {
             return Files::default();
         }
-        let engine = self.engine.engine.is_some() || self.engine.socket.is_some();
+        let engine = has_engine_files(&self.engine);
         let keep = Keep {
             names: self.names != Names::Nothing,
             ca: self.untold.is_some(),
             engine,
         };
         Files::look(home, keep)
+    }
+
+    /// What of the names' set-up is here, for a person.
+    pub(crate) fn names_left(&self) -> String {
+        let (routes, trusted) = self.machine.setup.home_remains();
+        let mut parts = Vec::new();
+        if self.names == Names::All {
+            parts.push("the helpers and look-ups of the .doze names".to_owned());
+        }
+        if !routes.is_empty() {
+            parts.push(format!("the look-ups of {}", routes.join(", ")));
+        }
+        if trusted {
+            parts.push("this computer's trust in doze's certificate".to_owned());
+        }
+        parts.join(" and ")
     }
 
     /// What runs now, by name: nothing's files go while it does.
@@ -215,6 +237,17 @@ impl Found {
     pub(crate) fn names_go(&self) -> bool {
         self.names.goes()
     }
+}
+
+/// Whether the engine stays, for it is, or may be, somebody else's too.
+pub(crate) fn engine_stays(here: &engine::Here) -> bool {
+    here.engine.as_ref().is_some_and(|e| e.kept_for().is_some())
+}
+
+/// Whether what is here of the engine has files of its own in the home: a Mac's programs, and the record that gives
+/// Docker's place back. On Linux the engine is the machine's.
+fn has_engine_files(here: &engine::Here) -> bool {
+    here.socket.is_some() || cfg!(target_os = "macos") && here.engine.is_some()
 }
 
 /// Whether the home is the person's own: the one doze uses when nothing says otherwise. The user database says where that
@@ -316,6 +349,7 @@ fn stacks(home: &Path) -> Vec<Stack> {
         .map(|key| Stack {
             name: name(&key),
             shared: key == shared,
+            home: None,
             key,
         })
         .collect()

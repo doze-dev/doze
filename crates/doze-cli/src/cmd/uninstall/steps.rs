@@ -2,9 +2,10 @@
 //! somebody else's to remove. `--dry-run`, the question and the run read the same one.
 
 use super::files;
-use super::found::{Found, Names, taken};
+use super::found::{Found, Names, engine_stays, taken};
 use super::programs::{APP, Remover};
-use doze_names::setup::trust::untold_words;
+use doze_containers_cli::leaving as engine;
+use doze_names::setup::{shell_quote as quote, trust::untold_words};
 use doze_os::fs::shown;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -139,7 +140,7 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
 
 fn projects(f: &Found, home: &Path, s: &mut Steps) {
     let (shared, own): (Vec<_>, Vec<_>) = f.stacks.iter().partition(|p| p.shared);
-    let names: Vec<&str> = own.iter().map(|p| p.name.as_str()).collect();
+    let names: Vec<String> = own.iter().map(|p| p.said()).collect();
     if let [one] = names.as_slice() {
         s.add(
             Step::Projects,
@@ -153,17 +154,33 @@ fn projects(f: &Found, home: &Path, s: &mut Steps) {
             format!("{}: taken down first", names.join(", ")),
         );
     }
-    if !shared.is_empty() {
+    for p in shared {
+        let of = p
+            .home
+            .as_ref()
+            .map(|home| format!(" (of the doze home {})", shown(home)));
         s.add(
             Step::Projects,
-            "the containers they share",
+            format!("the containers they share{}", of.unwrap_or_default()),
             "stopped after them",
         );
     }
     for p in &f.stacks {
         if let Some(at) = p.outside(home) {
-            let detail = format!("{} ({}; its doze.hcl keeps it there)", shown(at), taken(at));
-            s.stay(format!("{}'s data", p.said()), detail, false);
+            let whose = match &p.home {
+                Some(home) => format!("of the doze home {}", shown(home)),
+                None => "its doze.hcl keeps it there".to_owned(),
+            };
+            let what = if p.shared {
+                "shared containers' data".to_owned()
+            } else {
+                format!("{}'s data", p.name)
+            };
+            s.stay(
+                what,
+                format!("{} ({}; {whose})", shown(at), taken(at)),
+                false,
+            );
         }
     }
 }
@@ -172,12 +189,8 @@ fn engine(f: &Found, s: &mut Steps) {
     let Some(e) = &f.engine.engine else {
         return docker(f, s);
     };
-    if !e.others.is_empty() {
-        s.stay(
-            "the container engine",
-            format!("used by {}", e.others.join(", ")),
-            false,
-        );
+    if let Some(why) = e.kept_for() {
+        s.stay("the container engine", why, false);
         if e.script.is_some() {
             s.add(
                 Step::Engine,
@@ -185,6 +198,7 @@ fn engine(f: &Found, s: &mut Steps) {
                 "you leave the doze-containers group",
             );
         }
+        docker_beside(f, e.still_yours, s);
         return;
     }
     docker(f, s);
@@ -201,6 +215,33 @@ fn engine(f: &Found, s: &mut Steps) {
     s.add(Step::Engine, "the container engine", detail);
 }
 
+/// Docker's side of an engine that stays. The place it has in Docker is the whole computer's, so it stays with it; the
+/// context is this person's, and goes unless a program of theirs still uses the engine.
+fn docker_beside(f: &Found, still_yours: bool, s: &mut Steps) {
+    if let Some(d) = &f.engine.socket {
+        s.stay(
+            "doze as Docker's default",
+            format!("{} leads to the engine that stays", d.path),
+            false,
+        );
+        let back = match &d.was {
+            Some(was) => format!("sudo ln -sfn {} {}", quote(was), quote(&d.path)),
+            None => format!("sudo rm {}", quote(&d.path)),
+        };
+        s.by_hand
+            .push(format!("{back}   (when Docker is not to use it any more)"));
+    }
+    if !still_yours {
+        context(f, s);
+    } else if f.engine.context.is_some() || f.engine.context_old.is_some() {
+        s.stay(
+            "the Docker context",
+            "named doze; it is the engine's that stays",
+            false,
+        );
+    }
+}
+
 fn docker(f: &Found, s: &mut Steps) {
     if let Some(d) = &f.engine.socket {
         let back = match &d.was {
@@ -214,6 +255,10 @@ fn docker(f: &Found, s: &mut Steps) {
             "look at {at}: it leads to {to}, and doze has a note that it made it, which cannot be right"
         ));
     }
+    context(f, s);
+}
+
+fn context(f: &Found, s: &mut Steps) {
     // One that docker uses would leave it pointing at nothing: it stays until docker uses another.
     let away = "docker context use default && docker context rm doze";
     let used = f.engine.context_in_use;
@@ -331,20 +376,16 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
 
 /// Whether the engine's data outside the home is root's to delete now: asked for, on Linux, and nobody else's.
 pub(crate) fn engine_data_goes(f: &Found, delete_data: bool) -> bool {
-    let others = f
-        .engine
-        .engine
-        .as_ref()
-        .is_some_and(|e| !e.others.is_empty());
-    delete_data && f.engine_data.is_some() && !others && !cfg!(target_os = "macos")
+    let stuck = f.engine.engine.as_ref().is_some_and(|e| e.stuck.is_some());
+    let stays = stuck || engine_stays(&f.engine);
+    delete_data && f.engine_data.is_some() && !stays && !cfg!(target_os = "macos")
 }
 
 /// The engine's data outside the home: root's on Linux, where a person told it to be on a Mac.
 fn engine_data(f: &Found, at: &Path, delete_data: bool, s: &mut Steps) {
     let engine = f.engine.engine.as_ref();
-    if let Some(e) = engine.filter(|e| !e.others.is_empty()) {
-        let detail = format!("{}, used by {}", shown(at), e.others.join(", "));
-        s.stay(IMAGES, detail, false);
+    if let Some(why) = engine.and_then(engine::Engine::kept_for) {
+        s.stay(IMAGES, format!("{}, {why}", shown(at)), false);
         return;
     }
     if cfg!(target_os = "macos") {

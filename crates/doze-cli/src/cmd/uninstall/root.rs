@@ -1,7 +1,7 @@
 //! The part that needs an administrator: one script, one password. What came of it is not read from the script: the
 //! machine is looked at again.
 
-use super::found::{Found, Names};
+use super::found::{self, Found, Names};
 use crate::ctx::{Ctx, Refused};
 use crate::machine;
 use doze_doctor::leaving;
@@ -31,7 +31,7 @@ pub(crate) fn plan(f: &Found, link: bool) -> Result<Option<Plan>, Error> {
     if let Some(e) = &f.engine.engine
         && let Some(script) = e.script.as_ref().filter(|_| e.stuck.is_none())
     {
-        let what = if !e.others.is_empty() {
+        let what = if engine_stays(f) {
             "take you out of the engine's group"
         } else if e.installed {
             "remove the container engine"
@@ -55,10 +55,7 @@ pub(crate) fn plan(f: &Found, link: bool) -> Result<Option<Plan>, Error> {
 
 /// Whether the engine is somebody else's too, and its place in Docker with it.
 pub(crate) fn engine_stays(f: &Found) -> bool {
-    f.engine
-        .engine
-        .as_ref()
-        .is_some_and(|e| !e.others.is_empty())
+    found::engine_stays(&f.engine)
 }
 
 /// Runs it behind one prompt.

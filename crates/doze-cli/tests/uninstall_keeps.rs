@@ -115,7 +115,7 @@ fn a_folder_that_is_not_shown_to_be_dozes_stays_whole() {
     for (theirs, why) in [
         (&everyday[..], "bin in it is not doze's"),
         (
-            &["modules/doze/kafka"][..],
+            &["modules/doze/kafka/0.2.1-aarch64-apple-darwin/bin/x"][..],
             "nothing in it shows that doze made it",
         ),
         (&beside[..], "letters in it is not doze's"),
@@ -347,9 +347,12 @@ fn a_broken_authority_does_not_stay_trusted_in_silence() {
             None => write(&dir.join(broken), "garbage"),
         }
         let crt = dir.join("root.crt").display().to_string();
-        let mut store = fake::Store::default();
-        store.admin.insert(fp.clone());
-        fake::install(store);
+        // The stand-in keychain is a Mac's. Linux's store is a file, and `uninstall_as_root.rs` proves it on a real one.
+        if MAC {
+            let mut store = fake::Store::default();
+            store.admin.insert(fp.clone());
+            fake::install(store);
+        }
         let ran = w.doze(NONE, &["--json", "uninstall", "--dry-run"]);
         let v: serde_json::Value = serde_json::from_str(&ran.stdout).unwrap();
         let script = v["data"]["root_script"].as_str().unwrap();
@@ -362,8 +365,12 @@ fn a_broken_authority_does_not_stay_trusted_in_silence() {
             let said = "whether this computer still trusts it cannot be told";
             assert_eq!(ran.stdout.contains(said), !told, "{broken}: {}", ran.stdout);
         }
-        let store = fake::take().unwrap();
-        assert!(!MAC || store.trusted(&fp) != told, "{broken}");
+        let store = fake::take();
+        assert_eq!(
+            store.map(|s| s.trusted(&fp)),
+            MAC.then_some(!told),
+            "{broken}"
+        );
     }
     // `doze dns-setup --uninstall` is the same step.
     let w = World::new("authority", &[Part::Names]);
@@ -630,4 +637,69 @@ fn a_look_connects_to_no_socket_of_the_engine() {
         ran.stdout
     );
     assert_eq!(count, 0, "a look connected to the engine's socket");
+}
+
+/// Folders with doze's names and the person's own files in them, beside a registry of names that doze did write: all of the
+/// home stays, whether the data was asked for or not.
+#[test]
+fn folders_of_the_persons_own_with_dozes_names_stay() {
+    let registry = r#"{"_format": {"ip": "", "format": 2}}"#;
+    let theirs = [
+        "modules/vpc/main.tf",
+        "modules/aws/vpc/main.tf",
+        "containers/web/Dockerfile",
+        "containers/engine/notes.txt",
+        "registry/people.json",
+        "registry/doze/kafka/people.yaml",
+        "desk/plan.txt",
+        "projects/novel/run/draft.txt",
+        "projects/novel/project.json",
+        "bin/tool",
+        "cache/x",
+    ];
+    for one in theirs {
+        for args in [
+            &["--yes", "uninstall"][..],
+            &["--yes", "uninstall", "--delete-data"],
+        ] {
+            let mut w = World::new("own-names", &[Part::Files]);
+            w.of_a_doze_home();
+            write(&w.sb.home().join("names.json"), registry);
+            write(&w.sb.home().join(one), "{}");
+            let ran = w.doze(NONE, args);
+            assert_eq!(ran.code, 0, "{one}: {}", ran.stderr);
+            assert!(w.sb.home().join(one).is_file(), "{one}: {}", ran.stdout);
+            assert!(w.has(Part::Files), "{one}: all of it stays");
+            let top = one.split('/').next().unwrap();
+            let why = format!("{top} in it is not doze's");
+            assert!(ran.stdout.contains(&why), "{one}: {}", ran.stdout);
+        }
+    }
+}
+
+/// `doze dns-setup --uninstall` says when the certificate authority's folder could not be deleted.
+#[test]
+fn an_authority_that_cannot_be_deleted_is_said() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = World::new("held", &[Part::Names]);
+    let dir = w.sb.home().join("ca");
+    doze_names::ca::Ca::load_or_create(&dir).unwrap();
+    let mode = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode));
+    mode(0o500).unwrap();
+    let ran = w.doze(NONE, &["--yes", "dns-setup", "--uninstall"]);
+    mode(0o700).unwrap();
+    let said = format!("{} is still there, its private key with it", dir.display());
+    assert!(World::says(&ran, &said), "{}{}", ran.stdout, ran.stderr);
+    assert!(dir.join("root.key").is_file());
+}
+
+/// What did not go is named, not "it".
+#[test]
+fn what_did_not_go_is_named() {
+    let mut w = World::new("named", &[Part::Names, Part::Files]);
+    w.host.root = Some(Box::new(|_| Ok(())));
+    let ran = w.doze(NONE, &["--yes", "uninstall"]);
+    assert_eq!(ran.code, 10, "{}", ran.stderr);
+    let said = "still here: the helpers and look-ups of the .doze names";
+    assert!(ran.stderr.contains(said), "{}", ran.stderr);
 }

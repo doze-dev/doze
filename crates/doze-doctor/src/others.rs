@@ -156,10 +156,9 @@ fn programs(m: &Machine, bins: &[PathBuf]) -> Vec<(String, PathBuf)> {
 
 /// After the setup was taken away: the files that were the person's own go too (the authority, whose trust went with
 /// it, and the routes record), and `why` is kept in the authority's history. Given back: what to say of an authority that
-/// stays, as its root cannot be told.
+/// is still there.
 pub fn forget_files(m: &Machine, why: &str) -> Option<String> {
-    use doze_names::setup::trust;
-    trust::cleanup_after(m.home(), why).map(|dir| trust::untold_words(&dir))
+    doze_names::setup::trust::cleanup_after(m.home(), why)
 }
 
 /// How many projects this home keeps state for; `None` for none.

@@ -106,6 +106,16 @@ pub(super) fn current_context(x: &Run<'_, '_>, config: Option<&Path>) -> Option<
     })
 }
 
+/// Whether docker's configuration is there and cannot be read, so which context it uses cannot be told.
+pub(super) fn unread(config: Option<&Path>) -> bool {
+    let read = config.map(|dir| std::fs::read(dir.join("config.json")));
+    match read {
+        Some(Ok(text)) => serde_json::from_slice::<serde_json::Value>(&text).is_err(),
+        Some(Err(e)) => e.kind() != std::io::ErrorKind::NotFound,
+        None => false,
+    }
+}
+
 /// Who holds the default socket at `path`, from what is there: a link names its owner by where it points; a socket
 /// that is not a link is a Docker Engine's on Linux and cannot be told on a Mac.
 pub(crate) fn holder(path: &Path, ours: &Path) -> DefaultSocket {

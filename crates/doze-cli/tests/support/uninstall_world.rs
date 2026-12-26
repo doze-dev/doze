@@ -55,6 +55,9 @@ pub(crate) const PARTS: [Part; 10] = [
     Part::Program,
 ];
 
+/// A module as doze unpacks it.
+pub(crate) const MODULE: &str = "modules/doze/kafka/0.2.10-aarch64-apple-darwin";
+
 pub(crate) struct World {
     pub(crate) sb: Sandbox,
     pub(crate) host: FakeHost,
@@ -93,6 +96,9 @@ pub(crate) fn on_the_sandbox(root: &Path, plan: &Plan) -> Result<(), Refused> {
         script.push_str(&format!("{} () {{ :; }}\n", name.replace('-', "_")));
     }
     script.push_str(&format!("aptget () {{ rm -f '{system}/package'; }}\n"));
+    script.push_str(&format!(
+        "gpasswd () {{ : > '{system}/left-the-group'; }}\n"
+    ));
     let body = plan
         .script
         .replace("/usr/sbin/scutil", "cat >/dev/null")
@@ -137,6 +143,7 @@ impl World {
         };
         write(&root.join("elsewhere/doze"), "");
         write(&root.join("system/etc/hosts"), "127.0.0.1 localhost\n");
+        write(&root.join("system/proc/mounts"), "proc /proc proc rw 0 0\n");
         for (k, v) in [
             ("HOME", "me"),
             ("TMPDIR", "tmp"),
@@ -152,6 +159,8 @@ impl World {
             match (program, first) {
                 ("id", _) => Some((0, "501\n".into())),
                 ("launchctl", _) => Some((113, String::new())),
+                ("getent", Some("group")) => Some((0, "doze-containers:x:990:\n".into())),
+                ("getent", Some("passwd")) => Some((0, "root:x:0:0::/root:/bin/sh\n".into())),
                 ("dpkg-query", Some("-W")) if system.join("package").is_file() => {
                     Some((0, "0.1.11".into()))
                 }
@@ -217,7 +226,7 @@ impl World {
                 let at = doze_os::autostart::path_in(&self.at("me"), None).unwrap();
                 write(&at, "");
             }
-            Part::Files => write(&home.join("modules/kafka/doze-kafka"), "x"),
+            Part::Files => write(&home.join(MODULE).join("bin/doze-kafka"), "x"),
             Part::Data => write(&home.join("projects/shop-1/clusters/db/base"), "precious"),
             Part::App => {
                 write(
@@ -247,6 +256,23 @@ impl World {
     /// The home is not the person's own from here on: theirs is in their folder.
     pub(crate) fn of_a_doze_home(&mut self) {
         self.host.person_home = Some(self.at("me/.doze"));
+    }
+
+    /// What `getent` answers from here on, by the list it is asked for; `None`: there is no such program. The person (501) is
+    /// in the group's list until they leave the group.
+    pub(crate) fn getent(&mut self, says: impl Fn(&str) -> Option<(i32, &'static str)> + 'static) {
+        let before = self.host.programs.take().unwrap();
+        let left = self.at("system/left-the-group");
+        self.host.programs = Some(Box::new(move |program, args| match program {
+            "getent" => says(args.first()?).map(|(code, out)| {
+                let out = match left.exists() {
+                    true => out.replace(":501,", ":").replace(":501\n", ":\n"),
+                    false => out.to_owned(),
+                };
+                (code, out)
+            }),
+            _ => before(program, args),
+        }));
     }
 
     /// A `dzc` of the person's own, on their `PATH`.

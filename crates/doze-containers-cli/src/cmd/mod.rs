@@ -34,6 +34,7 @@ mod status;
 mod stream;
 mod top;
 mod uninstall;
+mod users;
 mod verbs;
 mod wait;
 mod warm;

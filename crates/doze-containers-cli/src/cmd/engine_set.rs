@@ -368,6 +368,17 @@ impl State {
             .unwrap_or_default()
     }
 
+    /// Why the record under `engines` cannot be read, when there is one.
+    pub(crate) fn unread(engines: &Path) -> Option<String> {
+        let at = engines.join(STATE);
+        let why = match std::fs::read(&at) {
+            Ok(text) => serde_json::from_slice::<State>(&text).err()?.to_string(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) => e.to_string(),
+        };
+        Some(format!("{} cannot be read: {why}", at.display()))
+    }
+
     /// Written whole: to a name beside it, then renamed.
     pub(crate) fn write(&self, engines: &Path) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;

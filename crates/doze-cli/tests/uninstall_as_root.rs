@@ -131,6 +131,8 @@ impl Person {
         let ran = self.doze("dns-setup");
         assert_eq!(ran.code, 0, "{}", ran.out);
         assert_eq!(sh("systemctl is-active doze-netd.service").code, 0);
+        // dpkg takes an empty folder with the package that had a file in it.
+        std::fs::create_dir_all("/usr/local/bin").unwrap();
         std::os::unix::fs::symlink(self.home.join(".local/bin/doze"), LINK).unwrap();
         std::os::unix::fs::symlink(OURS, SOCKET).unwrap();
         self.file(
@@ -213,7 +215,8 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
     );
     assert_eq!(under.code, 0, "{}", under.out);
     assert!(!under.out.contains("still here"), "{}", under.out);
-    assert_eq!(p.passwords(), asked + 1);
+    // The `sudo` that was typed, and doze's one for all of root's work, which the first one's ticket answers.
+    assert_eq!(p.passwords(), asked + 2);
     let left = of_doze();
     assert!(
         left.iter().all(|l| l.starts_with(ENGINE_DATA)) && !left.is_empty(),
@@ -243,7 +246,8 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
 }
 
 fn is_group() -> bool {
-    sh(&format!("getent group {GROUP}")).code == 0
+    // By its own path: a test puts one that fails before it.
+    sh(&format!("/usr/bin/getent group {GROUP}")).code == 0
 }
 
 fn in_group(who: &str) -> bool {
@@ -257,17 +261,20 @@ struct Other {
     said: &'static str,
     come: &'static str,
     go: &'static str,
-    /// The person leaves the group: their own `dzc` would need it.
+    /// The person leaves the group: their own `dzc` would need it, and a list that fails does not say that they are in it.
     leaves: bool,
+    /// Other people use it, or may, so `doze containers uninstall` keeps the data too.
+    people: bool,
 }
 
-const OTHERS: [Other; 3] = [
+const OTHERS: [Other; 4] = [
     Other {
         what: "in the group's list",
         said: "the user anna",
         come: "useradd -m anna && usermod -aG doze-containers anna",
         go: "userdel -r anna",
         leaves: true,
+        people: true,
     },
     Other {
         what: "by their primary group",
@@ -275,6 +282,7 @@ const OTHERS: [Other; 3] = [
         come: "useradd -m -g doze-containers anna",
         go: "userdel -r anna",
         leaves: true,
+        people: true,
     },
     Other {
         what: "a dzc of the person's own",
@@ -282,6 +290,15 @@ const OTHERS: [Other; 3] = [
         come: "printf '#!/bin/sh\n' > ~e2e/.local/bin/dzc && chmod 755 ~e2e/.local/bin/dzc",
         go: "rm ~e2e/.local/bin/dzc",
         leaves: false,
+        people: false,
+    },
+    Other {
+        what: "a getent that fails",
+        said: "who else uses it cannot be told",
+        come: "printf '#!/bin/sh\\nexit 1\\n' > /usr/local/sbin/getent && chmod 755 /usr/local/sbin/getent",
+        go: "rm /usr/local/sbin/getent",
+        leaves: false,
+        people: true,
     },
 ];
 
@@ -303,6 +320,19 @@ fn the_engine_stays_while_others_use_it() {
         assert!(in_group(&p.name) && (!anna || in_group("anna")), "{what}");
 
         let asked = p.passwords();
+        // The engine's own uninstall: never their data, and not the engine for a plain yes.
+        for args in ["--delete-data -y --force", "-y"]
+            .iter()
+            .filter(|_| other.people)
+        {
+            let ran = p.doze(&format!("containers uninstall {args}"));
+            assert!(
+                ran.code != 0 && ran.out.contains(other.said.trim_start_matches("the user ")),
+                "{what}: {}",
+                ran.out
+            );
+        }
+        assert_eq!(p.passwords(), asked, "{what}: nothing asked of root");
         let ran = p.doze("uninstall --yes --delete-data");
         assert_eq!(ran.code, 0, "{what}: {}", ran.out);
         assert!(ran.out.contains(other.said), "{what}: {}", ran.out);
@@ -314,6 +344,17 @@ fn the_engine_stays_while_others_use_it() {
         assert!(is_group() && (!anna || in_group("anna")), "{what}");
         assert_eq!(in_group(&p.name), !other.leaves, "{what}");
         assert!(!p.home.join(".doze/projects").exists(), "{what}");
+        // Docker's place is the engine's, which stays, and the way back is said.
+        assert_eq!(
+            std::fs::read_link(SOCKET).unwrap(),
+            Path::new(OURS),
+            "{what}"
+        );
+        assert!(
+            ran.out.contains("sudo rm '/var/run/docker.sock'"),
+            "{what}: {}",
+            ran.out
+        );
 
         // Again, with nobody else: now it goes, and all that stayed for them.
         let gone = sh(&other.go.replace("~e2e", &p.home.display().to_string()));
@@ -325,6 +366,25 @@ fn the_engine_stays_while_others_use_it() {
         assert!(!is_group(), "{what}");
         std::fs::rename(&kept, &exe).unwrap();
     }
+}
+
+/// Finding 8 on Linux: a key that is broken does not keep the trust in the certificate, in the store that programs read.
+#[test]
+fn a_broken_key_does_not_keep_the_trust() {
+    let Some(p) = person() else { return };
+    let exe = p.home.join(".local/bin/doze");
+    let kept = p.home.join("doze-kept");
+    let store = || std::fs::read("/etc/ssl/certs/ca-certificates.crt").unwrap();
+    let before = store();
+    std::fs::copy(&exe, &kept).unwrap();
+    assert_eq!(p.doze("dns-setup").code, 0);
+    assert_ne!(store(), before, "it is trusted");
+    p.file(".doze/ca/root.key", "garbage");
+    let ran = p.doze("uninstall --yes");
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    assert_eq!(store(), before);
+    assert_eq!(of_doze(), Vec::<String>::new());
+    std::fs::rename(&kept, &exe).unwrap();
 }
 
 /// Finding 5: the record of Docker's default is the person's file, so any program of theirs may write it. Nothing of it runs as

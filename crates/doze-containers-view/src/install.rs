@@ -104,6 +104,47 @@ pub fn containers_awake(awake: usize, inv: &Invocation) -> Problem {
     .fix(inv.cmd("uninstall --force"))
 }
 
+/// Who else uses an engine that serves the whole computer, and what its removal does to them.
+#[must_use]
+pub fn others_use_it(who: &[String], untold: Option<&str>) -> Vec<Line> {
+    let mut out = Vec::new();
+    if !who.is_empty() {
+        out.push(Line::of(format!(
+            "This engine is the whole computer's: {} {} it too. Their containers stop, and they have no engine then.",
+            who.join(", "),
+            if who.len() == 1 { "uses" } else { "use" }
+        )));
+    }
+    if let Some(why) = untold {
+        out.push(Line::of(format!(
+            "This engine is the whole computer's, and who else uses it cannot be told: {why}. Their containers would stop."
+        )));
+    }
+    out
+}
+
+/// Taking an engine from other people without a question that names them: exit 9, naming the flag.
+#[must_use]
+pub fn others_need_force(shared: &[Line], inv: &Invocation) -> Problem {
+    let said: Vec<String> = shared.iter().map(Line::plain).collect();
+    Problem::new(codes::NEEDS_YES, said.join(" ")).fix(inv.cmd("uninstall -y --force"))
+}
+
+/// Deleting the data of an engine that others use, or may use: never, whatever was said.
+#[must_use]
+pub fn not_yours_alone(who: &[String], untold: Option<&str>, inv: &Invocation) -> Problem {
+    let why = match untold {
+        Some(why) if who.is_empty() => format!("who else uses it cannot be told: {why}"),
+        _ => format!("{} may have data in it too", who.join(", ")),
+    };
+    Problem::new(
+        codes::ENGINE_REFUSED,
+        format!("the engine's data is the whole computer's, and {why}: nothing removed"),
+    )
+    .note("it goes once nobody else is in the doze-containers group")
+    .fix(inv.cmd("uninstall"))
+}
+
 /// Before the data is deleted: what it is, and the word to type.
 #[must_use]
 pub fn delete_ask(data: &str) -> (Vec<Line>, Line) {

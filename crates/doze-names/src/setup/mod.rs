@@ -433,7 +433,7 @@ impl Setup {
         run::run(o, &plan)?;
         if !matches!(o.how, How::Print) {
             if let Some(kept) = trust::cleanup_after(&self.home, "setup uninstalled") {
-                writeln!(o.out, "! {}", trust::untold_words(&kept))?;
+                writeln!(o.out, "! {kept}")?;
             }
             writeln!(o.out, "✓ removed")?;
         }

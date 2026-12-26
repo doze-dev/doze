@@ -8,6 +8,7 @@ mod daemons;
 mod delete;
 mod files;
 mod found;
+mod layout;
 mod ours;
 mod programs;
 mod root;

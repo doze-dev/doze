@@ -54,6 +54,8 @@ pub(crate) struct Present {
     /// A script install keeps its `uninstall.sh` beside its programs (every release's does; a development install
     /// from before 2026-12-04 may not).
     pub uninstaller: bool,
+    /// Why it cannot be told whether its package is installed.
+    pub untold: Option<String>,
 }
 
 impl Present {
@@ -270,12 +272,17 @@ pub(crate) fn uninstall_script(present: &Present, delete_data: bool, at: &At) ->
     }
     if delete_data {
         s.push_str(&format!(
-            "if grep -qF -- {} {}; then {}; exit 3; fi\n\
+            "found=0; grep -qF -- {} {} || found=$?\n\
+             if [ $found = 0 ]; then {}; exit 3; fi\n\
+             if [ $found != 1 ]; then {}; exit 3; fi\n\
              rm -rf -- {}\ngroupdel {GROUP} 2>/dev/null || true\n",
             quote(&format!(" {data}/")),
             quote(&at.mounts),
             say(&format!(
                 "something is still mounted under {data}; it stays"
+            )),
+            say(&format!(
+                "whether something is mounted under {data} cannot be told; it stays"
             )),
             quote(data),
         ));

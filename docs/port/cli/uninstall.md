@@ -13,7 +13,12 @@ question and never the second: data goes for `--delete-data`, or for the word `d
 **The rule behind it:** delete only what doze can show it made, name it beforehand, and when in doubt keep it and say so.
 
 - A home that is not the person's `~/.doze` is judged by what doze wrote in it (`ours.rs`): a project's record, the registry
-  of names, the engine's record or a doze certificate, and no entry that doze does not make. Else all of it stays.
+  of names, the engine's record or a doze certificate, and no entry that doze does not make. An entry's name is not enough:
+  `layout.rs` knows what doze writes in each, down to where a folder of the person's own would differ, half-written files
+  (`.tmp`) with it. Else all of it stays.
+- **A look that fails is not an empty answer.** What decides that something is deleted has three answers: yes, no and cannot be
+  told, and the third one keeps. So for who is in the group (`getent`), what is installed (`dpkg-query`, `rpm`), what is mounted,
+  the engine's record, Docker's config, the certificates and their history, who uses the names, and what is in a folder.
 - A `Doze.app` is doze's by its bundle id. The record of Docker's default is believed only where it agrees with this engine's
   own socket. The trust goes by the certificates alone (`ca_roots.rs`), so a broken key hides nothing; a certificate that
   cannot be read keeps `ca/`, and that is said.
@@ -35,8 +40,9 @@ not read from the script: the machine is looked at again. The link is its last p
 
 **What runs.** The home's own projects are known by their folders. One whose doze.hcl has a `data_dir` or `home` of its own is
 found by its daemon: a process of this user's (`Host::processes`), its file read in its own environment, and proven by the lock
-in the folder that file names. One that holds a name in the registry counts too. If one cannot be told, uninstall refuses and
-names it. The look is made again after the yes, and just before the files go: whatever started meanwhile stops it, "still in
+in the folder that file names. One that holds a name in the registry counts too. If one cannot be told, uninstall refuses,
+names it with its pid, and says the two ways out: the doze.hcl as it was and `doze down`, or `kill`. A project of another home
+is said to be of it. The look is made again after the yes, and just before the files go: whatever started meanwhile stops it, "still in
 use". Of the data only what was there at the yes goes, each project while its daemon's lock is held.
 
 **A step that fails** is kept for the end, with what to do, and the exit code is 10. What a second run would need stays: the
@@ -48,7 +54,11 @@ context while docker uses it. "Yours to do" is printed on every ending. None of 
 
 **The engine is one for all of a Linux machine.** The other members of the `doze-containers` group, and a `dzc` that is not the
 engine's own, are its other users. While there are any, the engine, its data and the group stay, whatever was asked; this
-person alone leaves the group, unless their own `dzc` needs it. On a Mac each person has an engine, and the other user is a
+person alone leaves the group, and their Docker context goes, unless their own `dzc` needs both. Members are read from the
+group's list and from everybody's primary group; a `getent` that fails or says nothing keeps all of it, with the reason. A
+directory service that does not list its users can still hide a primary group. Docker's default place is the machine's: it
+stays, with the command that gives it back. `doze containers uninstall` makes the same look (`users.rs`): it names the others,
+wants `-y --force` where nothing is asked, and never deletes data that is not one person's. On a Mac each person has an engine, and the other user is a
 `dzc` that installed it too.
 
 **With a `DOZE_HOME` that is not the person's own `~/.doze`** only that home goes, with its projects, engine and names. The
@@ -61,5 +71,5 @@ delete itself: the names and the home go, and the rest is said.
 dns-setup --uninstall` now takes the `/usr/local/bin/doze` link away too.
 
 **Proof.** `tests/uninstall.rs` holds what is found times what is asked, a second run, a stop after every step and each
-failure, in a sandbox; `tests/uninstall_keeps.rs` what stays and is said; `tests/uninstall_running.rs` what runs, with real
+failure, in a sandbox; `tests/uninstall_keeps.rs` what stays and is said; `tests/uninstall_users.rs` who else uses the engine, and looks that fail; `tests/uninstall_running.rs` what runs, with real
 daemons. Every root script is run with paths a shell would act on (`hostile_tests.rs` in doze-names, and beside each). `tests/uninstall_as_root.rs` does it for real as root in a throwaway Linux container with systemd.

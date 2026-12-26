@@ -2,7 +2,7 @@
 //! (`default`, `env`, `mac`, `uninstall`).
 
 use super::install_plan::{self as plan, DATA};
-use super::{Run, default, docker, env, install, mac, uninstall};
+use super::{Run, default, docker, env, install, mac, uninstall, users};
 use crate::leaving::{Engine, Here, Socket};
 use crate::place;
 use doze_containers_view::Problem;
@@ -29,7 +29,8 @@ pub(crate) fn look(x: &Run<'_, '_>, delete_data: bool) -> Here {
         socket,
         socket_doubt,
         context_in_use: (context.is_some() || context_old.is_some())
-            && docker::current_context(x, config.as_deref()).as_deref() == Some(CONTEXT),
+            && (docker::current_context(x, config.as_deref()).as_deref() == Some(CONTEXT)
+                || docker::unread(config.as_deref())),
         context,
         context_old,
         engine,
@@ -66,7 +67,8 @@ fn asked(x: &Run<'_, '_>) -> Option<(Vec<String>, Option<u64>)> {
 fn on_linux(x: &Run<'_, '_>, delete_data: bool) -> Option<Engine> {
     let now = install::present(x);
     let left = delete_data && x.io.host.system_file(DATA).is_dir();
-    if now.none() && !left {
+    let unsure = now.untold.is_some() && x.io.host.system_file(DATA).is_dir();
+    if now.none() && !left && !unsure {
         return None;
     }
     let said = if now.none() { None } else { asked(x) };
@@ -74,24 +76,31 @@ fn on_linux(x: &Run<'_, '_>, delete_data: bool) -> Option<Engine> {
     let (awake, bytes) = said.unwrap_or_default();
     let me = install::person(x);
     let dzc = doze_names::users::standalone_dzc(&bins(x), &x.io.host.system_file("/usr"));
-    let group = install::ask(x, "getent", &["group", plan::GROUP]).unwrap_or_default();
-    let mut others = members(x, &group, me.as_deref());
-    let script = if others.is_empty() && dzc.is_none() {
+    let users = users::look(x, me.as_deref());
+    let script = if !users.any() && dzc.is_none() {
         Some(uninstall::script(x, &now, delete_data))
     } else {
         // Their own `dzc` reaches the engine as a member of the group. One whose own first group it is cannot leave it.
-        me.filter(|me| dzc.is_none() && plan::members(&group).any(|who| who == me))
+        me.filter(|_| dzc.is_none() && users.listed)
             .map(|me| plan::leave_script(&me))
     };
+    let still_yours = dzc.is_some();
+    let mut others: Vec<String> = users
+        .others
+        .iter()
+        .map(|who| format!("the user {who}"))
+        .collect();
     others.extend(dzc.map(|at| format!("dzc ({})", at.display())));
     Some(Engine {
-        installed: !now.none(),
+        installed: !now.none() || unsure,
         awake,
         asked,
         bytes,
         script,
-        stuck: uninstall::stuck(&now).filter(|_| others.is_empty()),
+        stuck: uninstall::stuck(&now).filter(|_| others.is_empty() && users.untold.is_none()),
         others,
+        untold: users.untold,
+        still_yours,
     })
 }
 
@@ -100,16 +109,6 @@ fn bins(x: &Run<'_, '_>) -> Vec<PathBuf> {
     let path = x.io.var("PATH").unwrap_or_default();
     let home = x.io.var("HOME").map(|h| Path::new(&h).join(".local/bin"));
     std::env::split_paths(&path).chain(home).collect()
-}
-
-/// The other people of this machine who may use the engine: its group's members.
-fn members(x: &Run<'_, '_>, group: &str, me: Option<&str>) -> Vec<String> {
-    let people = install::ask(x, "getent", &["passwd"]).unwrap_or_default();
-    plan::everybody(group, &people)
-        .into_iter()
-        .filter(|who| Some(*who) != me)
-        .map(|who| format!("the user {who}"))
-        .collect()
 }
 
 fn on_mac(x: &Run<'_, '_>) -> Option<Engine> {
@@ -132,6 +131,8 @@ fn on_mac(x: &Run<'_, '_>) -> Option<Engine> {
             p.fix(x.inv.cmd("engine stop"))
         }),
         others: here.others(x),
+        untold: here.untold(),
+        still_yours: !here.others(x).is_empty(),
         ..Engine::default()
     })
 }

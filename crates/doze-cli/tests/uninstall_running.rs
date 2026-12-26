@@ -145,14 +145,26 @@ fn a_running_project_is_taken_down_first() {
             w.host.processes.clear();
             // Linux ends a daemon's processes with it.
             assert!(!MAC || doze_os::process::alive(api));
+            let start = std::time::Instant::now();
+            while !MAC && doze_os::process::alive(api) {
+                assert!(
+                    start.elapsed().as_secs() < 20,
+                    "the app outlived its daemon"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
         }
         let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
-        let said = "1 running project";
-        assert!(
-            ran.stdout.contains(said) && ran.stdout.contains("shop: taken down first"),
-            "{}",
-            ran.stdout
-        );
+        // Linux ended the project with its daemon, so nothing of it runs.
+        let runs = !killed || MAC;
+        for said in ["1 running project", "shop: taken down first"] {
+            assert_eq!(
+                ran.stdout.contains(said),
+                runs,
+                "killed {killed}: {}",
+                ran.stdout
+            );
+        }
         assert!(
             (killed && !MAC) || doze_os::process::alive(api),
             "a dry run stops nothing"
@@ -189,8 +201,16 @@ fn a_running_project_with_its_own_data_dir_is_taken_down() {
         let Up { daemon, api, _reap } = up(&w, &data);
         w.host.processes = vec![process(daemon)];
         let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
+        let of = format!(
+            "shop (of the doze home {}): taken down",
+            w.at("home2").display()
+        );
         for said in [
-            "shop: taken down first",
+            if own_home {
+                &of
+            } else {
+                "shop: taken down first"
+            },
             "shop's data",
             &data.display().to_string(),
         ] {
@@ -228,17 +248,43 @@ fn a_daemon_that_cannot_be_told_stops_the_uninstall() {
         &config.display().to_string(),
         &format!("pid {daemon}"),
         "nothing was changed",
+        "back as it was when the project started and run doze down",
+        &format!("or end it: kill {daemon}"),
     ] {
         assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
     }
     assert_eq!(w.left(), [Part::Files, Part::Program]);
     assert!(doze_os::process::alive(daemon));
     let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
+    assert!(ran.stdout.contains("Yours to do\n  put "), "{}", ran.stdout);
+}
+
+/// A project of another doze home, where `DOZE_HOME` put it and not its doze.hcl, is said to be of that home.
+#[test]
+fn a_project_of_another_doze_home_is_said_to_be_of_it() {
+    let mut other = World::new("theirs", &[]);
+    other.with_the_daemon();
+    let config = shop(&other, "");
+    let key = doze_projects::StackKey::for_config(&other.sb.home(), &config);
+    let Up { daemon, _reap, .. } = up(&other, key.dir());
+    let mut w = World::new("mine", &[Part::Files]);
+    w.host.processes = vec![process(daemon)];
+    let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
+    let home = other.sb.home().display().to_string();
+    for said in [
+        &format!("shop (of the doze home {home}): taken down first"),
+        &format!("; of the doze home {home})"),
+    ] {
+        assert!(ran.stdout.contains(said), "{said}: {}", ran.stdout);
+    }
     assert!(
-        ran.stdout.contains("Yours to do\n  run doze down in"),
+        !ran.stdout.contains("its doze.hcl keeps it there"),
         "{}",
         ran.stdout
     );
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!doze_os::process::alive(daemon) && key.dir().is_dir());
 }
 
 /// Finding 3. What holds a name in the home's registry runs too, though no process was found for it.

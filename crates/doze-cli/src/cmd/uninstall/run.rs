@@ -131,11 +131,7 @@ impl Run<'_, '_> {
     fn projects(&mut self, found: &Found) -> Result<(), Stop> {
         for p in &found.stacks {
             self.go_on()?;
-            let who = if p.shared {
-                "the containers they share"
-            } else {
-                p.name.as_str()
-            };
+            let who = p.said();
             match self.down(p) {
                 Ok(()) => self.say(&format!("{who} is down")),
                 Err(why) => {
@@ -202,7 +198,7 @@ impl Run<'_, '_> {
         if found.names_go() && !still.has(Step::Names) {
             delete::forget(&now);
         }
-        self.came_of(steps, &still, (&found, &why));
+        self.came_of(steps, (&found, &now), (&still, &why));
         if engine_data_goes(&now, self.delete_data) {
             let why = if why.is_empty() {
                 "the engine's data is still there".to_owned()
@@ -215,12 +211,13 @@ impl Run<'_, '_> {
     }
 
     /// Says of each of root's steps whether it went, by what is `still` here; `why` is what root's script said.
-    fn came_of(&mut self, steps: &Steps, still: &Steps, (found, why): (&Found, &str)) {
-        let group = found
-            .engine
-            .engine
-            .as_ref()
-            .is_some_and(|e| !e.others.is_empty());
+    fn came_of(
+        &mut self,
+        steps: &Steps,
+        (found, now): (&Found, &Found),
+        (still, why): (&Steps, &str),
+    ) {
+        let group = root::engine_stays(found);
         let engine_gone = if group {
             "you are out of the doze-containers group"
         } else {
@@ -240,17 +237,23 @@ impl Run<'_, '_> {
             if !still.has(step) {
                 self.say(said);
             } else if step != Step::Link || self.failed.is_empty() {
-                let why = if why.is_empty() {
-                    "it is still there".to_owned()
-                } else {
-                    why.to_owned()
+                let what = match step {
+                    Step::Names => now.names_left(),
+                    Step::Engine if group => "your place in the doze-containers group".to_owned(),
+                    Step::Engine => "the container engine".to_owned(),
+                    Step::Socket => "doze as Docker's default".to_owned(),
+                    _ => "the link on your PATH".to_owned(),
                 };
+                let mut said = format!("still here: {what}");
+                if !why.is_empty() {
+                    said.push_str(&format!(" ({why})"));
+                }
                 let fix = if step == Step::Engine && group {
                     "sudo gpasswd -d $USER doze-containers"
                 } else {
                     words::by_hand(step)
                 };
-                self.fail(step, why, fix);
+                self.fail(step, said, fix);
             }
         }
     }
@@ -289,11 +292,12 @@ impl Run<'_, '_> {
     }
 
     fn context(&mut self, found: &Found) -> Result<(), Stop> {
+        let yours = found.engine.engine.as_ref().is_some_and(|e| e.still_yours);
         let Some(folder) = found
             .engine
             .context
             .as_ref()
-            .filter(|_| !found.engine.context_in_use && !root::engine_stays(found))
+            .filter(|_| !found.engine.context_in_use && !yours)
         else {
             return Ok(());
         };

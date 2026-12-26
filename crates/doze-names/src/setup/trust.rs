@@ -12,7 +12,7 @@ use super::trust_scripts as scripts;
 use super::{How, Options, Os, Plan, Shell, Step};
 use crate::Error;
 use crate::ca::{Ca, ca_dir};
-use crate::ca_roots::Roots;
+use crate::ca_roots::{self, Roots};
 use crate::domains::route_domains;
 use crate::routes::Routes;
 use crate::trust_store::{ca_trusted, domain_routed, fingerprint_trusted, route_foreign};
@@ -70,11 +70,8 @@ pub fn trust_status(req: &TrustRequest) -> Vec<Step> {
     if let Some(ca) = &req.ca {
         let (done, detail) = ca_trusted(ca);
         steps.push(Step::new("certificate authority", done, detail));
-        for fp in ca
-            .previous()
-            .iter()
-            .filter(|fp| fingerprint_trusted(Some(ca), fp))
-        {
+        let old = ca_roots::previous(ca.dir());
+        for fp in old.iter().filter(|fp| fingerprint_trusted(Some(ca), fp)) {
             let short = fp.get(..12).unwrap_or(fp);
             steps.push(Step::new(
                 &format!("old authority {short}"),
@@ -159,11 +156,9 @@ impl CaFacts {
                 && crate::trust_store::trusted_doze_roots()
                     .iter()
                     .any(|have| have.eq_ignore_ascii_case(&fp)),
-            old_trusted: ca
-                .previous()
-                .iter()
+            old_trusted: ca_roots::previous(ca.dir())
+                .into_iter()
                 .filter(|fp| fingerprint_trusted(Some(ca), fp))
-                .cloned()
                 .collect(),
         }
     }
@@ -338,7 +333,7 @@ pub fn untrust_plan(os: Os, req: &TrustRequest) -> Option<Plan> {
     }
     if let Some(ca) = &req.ca {
         lines.push(scripts::untrust(os, Some(ca)));
-        for fp in ca.previous() {
+        for fp in &ca_roots::previous(ca.dir()) {
             lines.push(scripts::untrust_fingerprint(os, Some(ca), fp));
         }
         what.push("stop trusting the doze certificate authority".into());
@@ -402,16 +397,24 @@ pub fn untold_words(dir: &Path) -> String {
 
 /// What the person owns, removed once the privileged part ran: the authority's files and the routes record. An authority
 /// whose root cannot be told ([`Roots::untold`]) stays: it may still be trusted, and its folder, which is given back, is
-/// all there is to tell it by.
-pub fn cleanup_after(home: &Path, why: &str) -> Option<std::path::PathBuf> {
+/// all there is to tell it by. Given back: what to say of what is still there.
+pub fn cleanup_after(home: &Path, why: &str) -> Option<String> {
     let roots = Roots::of(home);
     let doze_made = roots.current.is_some() || !roots.previous.is_empty();
-    let untold = roots.untold;
-    if untold.is_none() && doze_made {
-        let _ = crate::ca_history::remove_keeping_history(&ca_dir(home), why);
-    }
     Routes::open(home).remove_all();
-    untold
+    let dir = ca_dir(home);
+    match roots.untold {
+        Some(untold) => Some(untold_words(&untold)),
+        None if doze_made => crate::ca_history::remove_keeping_history(&dir, why)
+            .err()
+            .map(|e| {
+                format!(
+                    "{} is still there, its private key with it ({e}): delete the folder",
+                    doze_os::fs::shown(&dir)
+                )
+            }),
+        None => None,
+    }
 }
 
 #[cfg(test)]

@@ -404,7 +404,7 @@ impl Host for FakeHost {
         let name = program.file_name().unwrap_or_default().to_string_lossy();
         let said = self.programs.as_ref().and_then(|p| p(&name, args));
         said.map(|(code, out)| (code, out.into_bytes()))
-            .ok_or_else(|| std::io::Error::other("nothing is run here"))
+            .ok_or_else(|| std::io::ErrorKind::NotFound.into())
     }
     fn stopped(&self, interrupt: &doze_os::interrupt::Interrupt) -> bool {
         match self.stop_after.get() {

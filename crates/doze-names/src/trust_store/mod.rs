@@ -190,6 +190,22 @@ pub(crate) fn root_trusted(file: &std::path::Path, fp: &str) -> bool {
     matches!((bundle, std::fs::read(file)), (Ok(have), Ok(want)) if have == want)
 }
 
+/// Whether the machine's store holds a root with the fingerprint `fp` that doze made, trusted or not. Windows goes by the
+/// name; on Linux there is no store beside the one file, which is told by its bytes.
+pub(crate) fn holds_doze_made(fp: &str) -> bool {
+    if mac_store() {
+        return mac::doze_root_pems().iter().any(|pem| {
+            let cert =
+                <x509_cert::Certificate as x509_cert::der::DecodePem>::from_pem(pem.as_bytes());
+            pem_fingerprint(pem).is_some_and(|of| of.eq_ignore_ascii_case(fp))
+                && cert.is_ok_and(|c| doze_made(&c))
+        });
+    }
+    trusted_doze_roots()
+        .iter()
+        .any(|have| have.eq_ignore_ascii_case(fp))
+}
+
 /// The roots the machine trusts for TLS, as PEM, when the system has a way to say (macOS: Apple's curated file plus
 /// any authority an administrator trusted); empty where the distribution's bundle file is the answer.
 pub(crate) fn platform_roots_pem() -> String {

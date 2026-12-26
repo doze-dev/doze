@@ -35,16 +35,34 @@ pub(super) fn ask(x: &Run<'_, '_>, program: &str, args: &[&str]) -> Option<Strin
     }
 }
 
+/// What a package manager says of the engine's package; `None` when it does not have it, or is not on this machine.
+///
+/// # Errors
+/// It is here and could not say.
+fn asked(x: &Run<'_, '_>, program: &str, args: &[&str]) -> Result<Option<String>, String> {
+    let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    match x.io.host.output(Path::new(program), &args) {
+        Ok((0, out)) => {
+            let said = String::from_utf8_lossy(&out).trim().to_owned();
+            Ok(Some(said).filter(|v| !v.is_empty()))
+        }
+        Ok((1, _)) => Ok(None),
+        Ok((code, _)) => Err(format!("`{program}` failed: exit {code}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("`{program}` failed: {e}")),
+    }
+}
+
 /// The engine as it is on this machine: its package, a script install, the socket unit.
 pub(super) fn present(x: &Run<'_, '_>) -> Present {
-    let package = ask(x, "dpkg-query", &["-W", "-f", "${Version}", PACKAGE])
-        .filter(|v| !v.is_empty())
-        .map(|v| (Pm::Deb, v))
-        .or_else(|| {
-            ask(x, "rpm", &["-q", "--qf", "%{VERSION}", PACKAGE])
-                .filter(|v| !v.is_empty())
-                .map(|v| (Pm::Rpm, v))
-        });
+    let deb = asked(x, "dpkg-query", &["-W", "-f", "${Version}", PACKAGE]);
+    let rpm = match &deb {
+        Ok(Some(_)) => Ok(None),
+        _ => asked(x, "rpm", &["-q", "--qf", "%{VERSION}", PACKAGE]),
+    };
+    let untold = [&deb, &rpm].into_iter().find_map(|a| a.clone().err());
+    let deb = deb.ok().flatten().map(|v| (Pm::Deb, v));
+    let package = deb.or_else(|| rpm.ok().flatten().map(|v| (Pm::Rpm, v)));
     let lib = x.io.host.system_file(&plan::lib(PREFIX));
     let script = doze_containers_client::launchd::daemon_in(&lib)
         .exists()
@@ -55,6 +73,7 @@ pub(super) fn present(x: &Run<'_, '_>) -> Present {
         });
     let enabled = ask(x, "systemctl", &["is-enabled", "doze-containers.socket"]).is_some();
     Present {
+        untold: untold.filter(|_| package.is_none()),
         package,
         script,
         enabled,
@@ -94,11 +113,13 @@ fn owner(x: &Run<'_, '_>) -> Option<Pm> {
     }
 }
 
-/// The person to add to the group: the one who ran it under sudo, else this user; never root.
+/// The person to add to the group: this user, or the one who ran it under sudo; never root. The variable says who called
+/// sudo only for root: in a shell that root opened as somebody else it names root, or another person.
 pub(super) fn person(x: &Run<'_, '_>) -> Option<String> {
-    x.io.var("SUDO_USER")
-        .or_else(|| ask(x, "id", &["-un"]))
-        .filter(|u| !u.is_empty() && u != "root")
+    let is_person = |u: &String| !u.is_empty() && u != "root";
+    ask(x, "id", &["-un"])
+        .filter(is_person)
+        .or_else(|| x.io.var("SUDO_USER").filter(is_person))
 }
 
 pub(super) fn in_group(x: &Run<'_, '_>, user: &str) -> bool {

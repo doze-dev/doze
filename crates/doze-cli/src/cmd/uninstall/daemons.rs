@@ -51,7 +51,8 @@ pub(crate) fn look(
         match place(ctx, p, &config, homes) {
             Placed::At(stack, home) if own || same(&home, &ctx.home) => {
                 placed.push(p.pid);
-                found.push(stack);
+                let home = Some(home).filter(|home| !same(home, &ctx.home));
+                found.push(Stack { home, ..stack });
             }
             Placed::At(..) => placed.push(p.pid),
             Placed::Unknown if own || may_be_of(p, &config, &ctx.home) => {
@@ -63,12 +64,19 @@ pub(crate) fn look(
                         doze_os::fs::shown(&config),
                         p.pid
                     ),
-                    fix: format!("run doze down in {}", doze_os::fs::shown(dir)),
+                    // Without the file as it was, `doze down` does not find this daemon either.
+                    fix: format!(
+                        "put {} back as it was when the project started and run doze down in {}, or end it: kill {}",
+                        doze_os::fs::shown(&config),
+                        doze_os::fs::shown(dir),
+                        p.pid
+                    ),
                 });
             }
             Placed::Unknown => {}
         }
     }
+    unplaced.extend(unread_registry(&ctx.home));
     unplaced.extend(holders(&ctx.home, &placed));
     (found, unplaced)
 }
@@ -126,6 +134,7 @@ fn place(ctx: &Ctx<'_>, p: &Process, config: &Path, homes: &[PathBuf]) -> Placed
                 name,
                 key,
                 shared: is_shared,
+                home: None,
             };
             return Placed::At(stack, home);
         }
@@ -139,6 +148,19 @@ fn may_be_of(p: &Process, config: &Path, home: &Path) -> bool {
         .is_some_and(|h| same(Path::new(h), home))
         || std::fs::read_to_string(config)
             .is_ok_and(|text| text.contains(&home.display().to_string()))
+}
+
+/// The registry of names, when it is there and cannot be read: who holds a name cannot be told then.
+fn unread_registry(home: &Path) -> Option<Unplaced> {
+    let at = home.join(super::ours::REGISTRY);
+    let e = std::fs::read(&at).err()?;
+    (e.kind() != std::io::ErrorKind::NotFound).then(|| Unplaced {
+        who: format!(
+            "whether a project holds a name cannot be told: {} cannot be read ({e})",
+            doze_os::fs::shown(&at)
+        ),
+        fix: "put that right".to_owned(),
+    })
 }
 
 /// The projects that hold a name in the home's registry and are none of `placed`.
@@ -160,7 +182,7 @@ fn holders(home: &Path, placed: &[u32]) -> Vec<Unplaced> {
     out.into_iter()
         .map(|(pid, host)| Unplaced {
             who: format!("the project that serves {host} runs (pid {pid})"),
-            fix: "run doze down in its folder".to_owned(),
+            fix: format!("run doze down in its folder, or end it: kill {pid}"),
         })
         .collect()
 }

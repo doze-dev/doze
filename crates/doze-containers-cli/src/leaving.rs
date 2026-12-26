@@ -17,7 +17,7 @@ pub struct Here {
     pub socket: Option<Socket>,
     /// The folder of the `doze` Docker context, when it is this engine's.
     pub context: Option<PathBuf>,
-    /// Whether docker's configuration names that context, or [`Here::context_old`], as the one in use.
+    /// Whether docker's configuration names that context, or [`Here::context_old`], as the one in use, or cannot be read.
     pub context_in_use: bool,
     /// The folder of a `doze` context that doze wrote and that leads to another engine's socket than this one's.
     pub context_old: Option<PathBuf>,
@@ -61,6 +61,30 @@ pub struct Engine {
     /// Who else uses it: the other programs that installed it and are still here, a `dzc` of its own, and on Linux, where
     /// one engine serves the whole machine, the other members of its group.
     pub others: Vec<String>,
+    /// Why it cannot be told who else uses it. It is then as if somebody did.
+    pub untold: Option<String>,
+    /// One of the others is a program of the person's own: they go on using it themselves.
+    pub still_yours: bool,
+}
+
+impl Engine {
+    /// For whom it, its data and its group stay, in a few words; `None` when nobody else uses it.
+    #[must_use]
+    pub fn kept_for(&self) -> Option<String> {
+        let used = (!self.others.is_empty()).then(|| format!("used by {}", self.others.join(", ")));
+        let untold = self.untold.as_ref().map(|why| {
+            let who = if used.is_some() {
+                "who more"
+            } else {
+                "who else"
+            };
+            format!("{who} uses it cannot be told: {why}")
+        });
+        match (used, untold) {
+            (Some(used), Some(untold)) => Some(format!("{used}; {untold}")),
+            (used, untold) => used.or(untold),
+        }
+    }
 }
 
 /// Looks at the machine: nothing is changed. `home` is the Doze home, `version` the asking program's. With `delete_data`

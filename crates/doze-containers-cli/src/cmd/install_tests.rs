@@ -129,6 +129,7 @@ fn the_uninstall_script_removes_each_install_and_the_data_only_when_asked() {
         script: Some("0.4.0".into()),
         enabled: true,
         uninstaller: true,
+        untold: None,
     };
     let keep = uninstall_script(&both, false, &real());
     assert!(keep.contains("'/usr/local/lib/doze-containers'/uninstall.sh\n"));
@@ -171,6 +172,11 @@ fn data_with_something_mounted_under_it_stays() {
     .unwrap();
     let (ok, said) = sh(&script);
     assert!(!ok && said.contains("still mounted under"), "{said}");
+    assert!(root.join("data/layers").is_dir(), "{said}");
+    // The list of mounts cannot be read: that is not "nothing is mounted".
+    std::fs::remove_file(&at.mounts).unwrap();
+    let (ok, said) = sh(&script);
+    assert!(!ok && said.contains("cannot be told"), "{said}");
     assert!(root.join("data/layers").is_dir(), "{said}");
     std::fs::write(&at.mounts, "proc /proc proc rw 0 0\n").unwrap();
     let (ok, said) = sh(&script);

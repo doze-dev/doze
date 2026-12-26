@@ -33,16 +33,33 @@ window whether to stop trusting the certificate. Close either and it stops there
 one. The names stay while `dzc`, doze-cloud's or doze-broker's own program, or another doze home uses them. A Docker context
 that docker uses now stays, and you are told how to change it.
 
+**A project of another doze home** that runs is taken down too when your own `~/.doze` goes, for it uses the same program.
+The list says which home it is of, and its data stays there.
+
 **On Linux there is one container engine for the whole computer.** While others are in the `doze-containers` group, or you
 have a `dzc` of your own, the engine and all of its data stay, also with `--delete-data`, and the list says who uses it.
-Doze takes you alone out of the group; with a `dzc` of your own you stay in it, as `dzc` needs that.
+When doze cannot find out who else uses it, that counts as somebody: all of it stays, and the list says what could not be
+read. Doze takes you alone out of the group, and your Docker context goes; with a `dzc` of your own both stay, as `dzc` needs
+them. Doze's place as Docker's default is the whole computer's, so it stays with the engine, and you are given the command
+that puts back what was there.
+
+`doze containers uninstall` (and `dzc uninstall`) takes the engine itself away, for everybody. It names the other people
+first and asks; `-y` alone is not enough then, it takes `-y --force`. Their images and volumes it never deletes: with others on
+the computer, or when that cannot be told, `--delete-data` is refused.
 
 **In a script**, `doze uninstall --yes` asks nothing; without a terminal and without `--yes` it changes nothing.
 
 If something cannot be removed, the rest is done all the same, and the end says what is left and what to do (exit code
 10). The doze program stays then: run `doze uninstall` again and it finishes. With nothing left it says so.
 
+**A project that doze cannot take down** stops all of it before anything is changed. That happens when its `doze.hcl` was
+changed or deleted while it ran. Put the file back as it was and run `doze down`, or end it with the `kill` command you are
+shown.
+
 **With a `DOZE_HOME` of its own**, only that folder goes, with its projects and engine, and only when it is shown to be
-doze's: something in it was written by doze, and nothing in it is anybody else's. Otherwise all of it stays and you are told. **On Windows** the names, the
+doze's: something in it was written by doze, and nothing in it is anybody else's, also not inside folders with names that doze
+uses (your own `modules/vpc`, say). Otherwise all of it stays and you are told.
+
+**On Windows** the names, the
 certificate's trust and doze's files go. `doze down` does not stop a project there yet, so end those first, and delete
 `doze.exe` last.

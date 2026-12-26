@@ -1,7 +1,7 @@
 //! The roots a doze home's certificate authority stands for, told from their certificates alone. Taking the trust in them
 //! away needs no key, so an authority whose key is lost or broken, or that has expired, does not stay trusted for it.
 
-use crate::ca::{ROOT_CRT, ROOT_KEY, ca_dir, previous_file, read_previous};
+use crate::ca::{ROOT_CRT, ROOT_KEY, ca_dir, previous_file, previous_unread, read_previous};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use x509_cert::Certificate;
@@ -28,9 +28,11 @@ impl Roots {
         let current = fingerprint(&crt).map(|fp| (crt.clone(), fp));
         let is_there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
         Roots {
-            untold: (current.is_none() && (is_there(&crt) || is_there(&key))).then(|| dir.clone()),
+            untold: (current.is_none() && (is_there(&crt) || is_there(&key))
+                || previous_unread(&dir))
+            .then(|| dir.clone()),
             current,
-            previous: read_previous(&dir)
+            previous: previous(&dir)
                 .into_iter()
                 .map(|fp| (previous_file(&dir, &fp), fp))
                 .collect(),
@@ -54,6 +56,23 @@ impl Roots {
             .map(|(file, _)| file.clone())
             .collect()
     }
+}
+
+/// The rotated-out roots that the authority in `dir` remembers and that are doze's by their certificate: the file that was
+/// kept, or, where none was, the one the machine's store holds. The list is a file of the person's own, so a fingerprint in
+/// it alone says nothing: a root script that went by it could take away the trust in anybody's certificate.
+#[must_use]
+pub fn previous(dir: &Path) -> Vec<String> {
+    let mut all = read_previous(dir);
+    all.retain(|fp| {
+        let file = previous_file(dir, fp);
+        if file.exists() {
+            fingerprint(&file).is_some_and(|of| of == *fp)
+        } else {
+            crate::trust_store::holds_doze_made(fp)
+        }
+    });
+    all
 }
 
 /// The fingerprint of the doze root certificate at `file`. Another program's certificate has none here, wherever it lies:
@@ -99,6 +118,30 @@ mod tests {
         assert_eq!(Roots::of(&home).untold, Some(dir.clone()));
         std::fs::write(&crt, good).unwrap();
         assert_eq!(Roots::of(&home).untold, None);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A fingerprint that the list names and no doze certificate has is nobody's to untrust.
+    #[test]
+    fn a_fingerprint_without_a_doze_certificate_is_none_of_them() {
+        let home = crate::registry::tests::home();
+        let dir = ca_dir(&home);
+        let old = Ca::load_or_create(&dir).unwrap().fingerprint();
+        Ca::rotate(&dir).unwrap();
+        let theirs = "ab".repeat(32);
+        let list = serde_json::to_string(&[&old, &theirs]).unwrap();
+        std::fs::write(dir.join("previous.json"), list).unwrap();
+        crate::trust_store::fake::install(crate::trust_store::fake::Store::default());
+        assert_eq!(previous(&dir), std::slice::from_ref(&old), "no file of it");
+        std::fs::write(previous_file(&dir, &theirs), "another's").unwrap();
+        assert_eq!(previous(&dir), std::slice::from_ref(&old));
+        // Doze's own certificate under another's name does not lend it.
+        std::fs::copy(previous_file(&dir, &old), previous_file(&dir, &theirs)).unwrap();
+        assert_eq!(previous(&dir), [old]);
+        crate::trust_store::fake::take();
+        // A list that does not read may name one that is still trusted.
+        std::fs::write(dir.join("previous.json"), "garbage").unwrap();
+        assert_eq!(Roots::of(&home).untold, Some(dir));
         std::fs::remove_dir_all(&home).unwrap();
     }
 

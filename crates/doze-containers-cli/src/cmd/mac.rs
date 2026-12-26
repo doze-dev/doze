@@ -585,7 +585,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
             crate::out::object(fields("uninstall")),
         ));
     }
-    linux::agreed(x, a, &awake, &data)?;
+    linux::agreed(x, a, (&awake, &[]), &data)?;
     here.take_off(x)?;
     if a.delete_data {
         for dir in [&place.data, &x.io.home.join("containers").join("logs")] {
@@ -646,6 +646,11 @@ impl Installed {
     /// The other front doors that installed it and are still here.
     pub(super) fn others(&self, x: &Run<'_, '_>) -> Vec<String> {
         others(&self.state, x)
+    }
+
+    /// Why it cannot be told who else installed it: its record is there and does not read.
+    pub(super) fn untold(&self) -> Option<String> {
+        State::unread(&self.m.engines)
     }
 
     /// The engine off this Mac: its containers stopped, its job, files and copies gone, and the note left that it went on
