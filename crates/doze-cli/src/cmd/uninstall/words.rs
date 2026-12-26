@@ -271,26 +271,29 @@ pub(super) fn started(who: &[String]) -> Diagnostic {
     .fix("run doze uninstall again: it shows what goes now")
 }
 
+/// These go now, and the list did not say so.
+pub(super) fn not_shown(what: &[String], delete_data: bool) -> Diagnostic {
+    let what = plain(&what.join(", ")).into_owned();
+    let said = format!("{what}: that would go now, and was not in the list: nothing was changed");
+    let again = command(delete_data);
+    Diagnostic::new(ids::NOT_ALL_REMOVED, said)
+        .fix(format!("run {again} again: it shows what goes now"))
+}
+
 /// The question of the data, of its own.
 pub(super) fn data_question(s: &Steps, asked: bool, person: Option<&Path>, p: Paint) -> String {
     let word = p.bold(super::WORD);
-    if asked {
-        let data: Vec<Goes> = s
-            .goes
-            .iter()
-            .filter(|g| g.step == Step::Data)
-            .cloned()
-            .collect();
-        return format!(
-            "This deletes your data, and it cannot be undone:\n{}Type {word} to go on: ",
-            rows(goes(&data), person)
-        );
+    let data = s.goes.iter().filter(|g| g.step == Step::Data);
+    let data: Vec<Goes> = data.cloned().collect();
+    let rows = rows(goes(&data), person);
+    match asked {
+        true => format!(
+            "This deletes your data, and it cannot be undone:\n{rows}Type {word} to go on: "
+        ),
+        false => format!(
+            "Your data stays:\n{rows}Type {word} to delete it too, or press Enter to keep it: "
+        ),
     }
-    let data: Vec<Stays> = s.stays.iter().filter(|s| s.data).cloned().collect();
-    format!(
-        "Your data stays:\n{}Type {word} to delete it too, or press Enter to keep it: ",
-        rows(stays(&data), person)
-    )
 }
 
 pub(super) fn declined(p: Paint) -> String {

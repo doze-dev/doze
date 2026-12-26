@@ -3,7 +3,7 @@
 
 use super::daemons::same;
 use super::found::{Found, Names, engine_stays, size, taken};
-use super::programs::{APP, Remover};
+use super::programs::{APP, Program, Remover};
 use super::{backups, files};
 use doze_containers_cli::leaving as engine;
 use doze_names::setup::{shell_quote as quote, trust::untold_words};
@@ -69,6 +69,29 @@ impl Steps {
 
     pub(crate) fn has(&self, step: Step) -> bool {
         self.goes.iter().any(|g| g.step == step)
+    }
+
+    /// What goes here and not in `shown`, for a person. What runs is compared by itself (`Found::started_since`), and the
+    /// home's files one by one when they go.
+    pub(super) fn not_in(&self, shown: &Steps) -> Vec<String> {
+        let new = |g: &&Goes| {
+            let by_what = match g.step {
+                Step::QuitApp | Step::Projects | Step::Files => return false,
+                Step::Data if !g.what.ends_with(IMAGES) => return false,
+                // How much it is, and how much of it is awake, may differ.
+                Step::Data | Step::Engine => true,
+                _ => false,
+            };
+            let is = |s: &Goes| {
+                (s.step, &s.what) == (g.step, &g.what) && (by_what || s.detail == g.detail)
+            };
+            !shown.goes.iter().any(is)
+        };
+        self.goes
+            .iter()
+            .filter(new)
+            .map(|g| g.what.clone())
+            .collect()
     }
 
     fn add(&mut self, step: Step, what: impl Into<String>, detail: impl Into<String>) {
@@ -691,26 +714,30 @@ const OWN: &str = "they go with your own ~/.doze; this is another doze home";
 const ROOTS: &str = "root's, so it takes sudo";
 const IMAGES: &str = "images, volumes and containers";
 
+/// The app or the program `p`, as something that goes.
+pub(crate) fn program(f: &Found, p: &Program) -> Goes {
+    let mut detail = shown(&p.at);
+    // Not in the person's own Applications.
+    let every =
+        p.at.parent()
+            .is_some_and(|d| f.all_users.as_deref() == Some(d));
+    if p.what == APP && every {
+        detail.push_str(" (every user of this Mac has it)");
+    }
+    Goes {
+        step: match p.what == APP {
+            true => Step::App,
+            false => Step::Program,
+        },
+        what: p.what.into(),
+        detail,
+    }
+}
+
 fn programs(f: &Found, s: &mut Steps) {
     for p in &f.programs {
-        let step = if p.what == APP {
-            Step::App
-        } else {
-            Step::Program
-        };
         match &p.by {
-            Remover::Doze => {
-                let mut at = shown(&p.at);
-                // Not in the person's own Applications.
-                if p.what == APP
-                    && p.at
-                        .parent()
-                        .is_some_and(|d| f.all_users.as_deref() == Some(d))
-                {
-                    at.push_str(" (every user of this Mac has it)");
-                }
-                s.add(step, p.what, at);
-            }
+            Remover::Doze => s.goes.push(program(f, p)),
             Remover::Command(c) => s
                 .by_hand
                 .push(format!("{c}   ({}, {})", p.what, shown(&p.at))),

@@ -7,7 +7,7 @@ use super::files::{self, Files};
 use super::found::{self, Found, Stack};
 use super::programs::Remover;
 use super::root::{self, Went};
-use super::steps::{Step, Steps, engine_data_goes, steps};
+use super::steps::{Step, Steps, engine_data_goes, program, steps};
 use super::words::{Failed, Report};
 use super::{app, words};
 use crate::cmd::{containers, down};
@@ -120,10 +120,10 @@ impl Run<'_, '_> {
             return Ok(());
         }
         self.engine(&found, steps)?;
-        self.context(&found)?;
-        self.login(&found)?;
+        self.context(&found, steps)?;
+        self.login(&found, steps)?;
         self.files(steps)?;
-        self.programs()
+        self.programs(steps)
     }
 
     pub(super) fn say(&mut self, line: &str) {
@@ -340,14 +340,14 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    fn context(&mut self, found: &Found) -> Result<(), Stop> {
+    fn context(&mut self, found: &Found, steps: &Steps) -> Result<(), Stop> {
         let yours = found.engine.engine.as_ref().is_some_and(|e| e.still_yours);
         let Some(folder) = found
             .engine
             .context
             .as_ref()
             .filter(|_| !found.engine.context_in_use && found.engine.context_untold.is_none())
-            .filter(|_| !yours)
+            .filter(|_| !yours && steps.has(Step::Context))
         else {
             return Ok(());
         };
@@ -363,8 +363,8 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    fn login(&mut self, found: &Found) -> Result<(), Stop> {
-        let Some(item) = &found.login else {
+    fn login(&mut self, found: &Found, steps: &Steps) -> Result<(), Stop> {
+        let Some(item) = found.login.as_ref().filter(|_| steps.has(Step::Login)) else {
             return Ok(());
         };
         self.go_on()?;
@@ -380,7 +380,7 @@ impl Run<'_, '_> {
     }
 
     /// The app and the program, last: until all the rest is gone they are what finishes it.
-    fn programs(&mut self) -> Result<(), Stop> {
+    fn programs(&mut self, steps: &Steps) -> Result<(), Stop> {
         let found = found::look(self.ctx, self.delete_data);
         // Whatever is still here and nobody said why: doze stays to finish it.
         for g in steps_of(&found, self.ctx, self.delete_data).goes {
@@ -395,6 +395,11 @@ impl Run<'_, '_> {
             self.go_on()?;
             if !self.failed.is_empty() {
                 return Ok(());
+            }
+            if !steps.goes.contains(&program(&found, p)) {
+                let why = format!("{} is new since you were asked, and stays", shown(&p.at));
+                self.fail(Step::Program, why, "");
+                continue;
             }
             let left = files::remove([&p.at]);
             match left.into_iter().next() {

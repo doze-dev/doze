@@ -15,7 +15,7 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use world::{MAC, NONE, Part, World, on_the_sandbox, write};
+use world::{MAC, NONE, Part, TERMINAL, World, on_the_sandbox, write};
 
 const DELETE: [&str; 3] = ["--yes", "uninstall", "--delete-data"];
 
@@ -67,6 +67,103 @@ fn at(w: &mut World, (what, nth): (&'static str, usize), happens: impl Fn() + 's
             happens();
         }
     }));
+}
+
+/// What was not in the list, or was said to stay, and would go by the time of the yes: nothing at all is changed. The next run
+/// shows it, and takes it.
+#[test]
+fn what_the_list_did_not_show_stops_all_of_it() {
+    let engine = if MAC {
+        ".doze/containers/engine"
+    } else {
+        "system/package"
+    };
+    let names = if MAC { "system/Library" } else { "system/etc" };
+    let mut rows = vec![
+        ("system/var/run/docker.sock", "doze as Docker's default"),
+        (engine, "the container engine"),
+        ("me/.docker/contexts", "the Docker context"),
+        ("me/.docker/config.json", "the Docker context"),
+        ("Applications/Doze.app", "the Doze app"),
+        ("me/.local/bin/doze", "doze"),
+        ("login", "the start at login"),
+        (names, "the .doze names"),
+    ];
+    if !MAC {
+        rows.push((
+            "system/var/lib/doze-containers",
+            "images, volumes and containers",
+        ));
+    }
+    for (what, said) in rows {
+        let mut w = World::new("shown", &world::PARTS);
+        write(
+            &w.at("system/var/lib/doze-containers/images/layer"),
+            "image",
+        );
+        let at = match what {
+            "login" => doze_os::autostart::path_in(&w.at("me"), None).unwrap(),
+            engine if engine.starts_with(".doze/") => {
+                w.sb.root.join(engine.replace(".doze", "home"))
+            }
+            other => w.at(other),
+        };
+        let away = w.at("away");
+        // Docker uses the context: then it stays, until docker uses another.
+        let used = what.ends_with("config.json");
+        match used {
+            true => write(&at, r#"{"currentContext": "doze"}"#),
+            false => std::fs::rename(&at, &away).unwrap(),
+        }
+        // Of the data the second question shows it, so it comes while that waits.
+        let nth = Cell::new(if what.ends_with("lib/doze-containers") {
+            2
+        } else {
+            1
+        });
+        w.host.at_question = Some(Box::new(move || {
+            nth.set(nth.get() - 1);
+            match (nth.get(), used) {
+                (0, true) => write(&at, "{}"),
+                (0, false) => std::fs::rename(&away, &at).unwrap(),
+                _ => {}
+            }
+        }));
+        w.types(&["y", "delete"]);
+        let ran = w.doze(TERMINAL, &["uninstall"]);
+        assert_eq!(ran.code, 10, "{what}: {}", ran.stderr);
+        for said in [said, "was not in the list: nothing was changed"] {
+            assert!(ran.stderr.contains(said), "{what}: {said}: {}", ran.stderr);
+        }
+        assert_eq!(w.left(), world::PARTS, "{what}");
+        assert_eq!(w.prompts(), 0, "{what}");
+        w.host.at_question = None;
+        let ran = w.doze(NONE, &DELETE);
+        assert_eq!(ran.code, 0, "{what}: {}", ran.stderr);
+        assert_eq!(w.left(), [], "{what}");
+    }
+}
+
+/// A Doze.app and a program that come after the yes stay.
+#[test]
+fn a_program_that_comes_after_the_yes_stays() {
+    let new = || World::new("comes", &[Part::Files, Part::Program]);
+    let looks = times(new, "processes");
+    let mut w = new();
+    let app = w.at("Applications/Doze.app/Contents");
+    at(&mut w, ("processes", looks - 1), move || {
+        write(&app.join("MacOS/doze-app"), "");
+        let id = "<dict><key>CFBundleIdentifier</key><string>dev.doze.app</string></dict>";
+        write(&app.join("Info.plist"), id);
+    });
+    let ran = w.doze(NONE, &DELETE);
+    assert_eq!(ran.code, 10, "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("is new since you were asked"),
+        "{}",
+        ran.stderr
+    );
+    assert!(w.has(Part::App) && !w.has(Part::Files), "{}", ran.stderr);
 }
 
 /// Something starts after the last look that all of it waits for, and before the files go: they stay. The project's
