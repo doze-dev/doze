@@ -48,6 +48,7 @@ pub enum View {
     Upgraded(upgrade::Upgraded),
     Bug(bug::Report),
     Updated(update::Updated),
+    Uninstalled(Box<crate::cmd::uninstall::Report>),
     Stopped(down::Stopped),
     /// A module's web console, opened or (with no display) its address.
     Console(crate::cmd::console::Console),
@@ -87,6 +88,7 @@ impl View {
             View::Upgraded(u) => u.human(p),
             View::Bug(b) => b.human(p),
             View::Updated(u) => u.human(p),
+            View::Uninstalled(u) => u.human(p),
             View::Stopped(d) => d.human(p),
         }
     }
@@ -150,6 +152,7 @@ impl Serialize for View {
             View::Bug(b) => b.serialize(s),
             View::Updated(u) => u.serialize(s),
             View::Stopped(d) => d.serialize(s),
+            View::Uninstalled(u) => u.serialize(s),
         }
     }
 }

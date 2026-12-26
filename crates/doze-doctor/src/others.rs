@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 const PROGRAMS: [&str; 3] = [DOZE, "doze-aws", "doze-kafka"];
 /// The one of them that installs the network helper.
 const DOZE: &str = "doze";
+/// doze-containers' own command.
+const DZC: &str = "dzc";
 
 /// Where another user's program is looked for, beside where it said it was.
 #[derive(Debug, Clone, Default)]
@@ -51,6 +53,38 @@ pub fn using(m: &Machine, places: &Places) -> Vec<String> {
         }
     }
     out
+}
+
+/// Who uses the names beside doze, asked by a doze that is leaving (`doze uninstall`): its app, its programs, its projects
+/// and their domains go with it, so they keep nothing. doze-aws and doze-kafka on their own do, `dzc` does, and so does
+/// another home. A module's program under this home goes with the home.
+#[must_use]
+pub fn using_beside_doze(m: &Machine, places: &Places) -> Vec<String> {
+    let mut out: Vec<String> = programs(m, &places.bins)
+        .into_iter()
+        .filter(|(name, at)| name != DOZE && !at.starts_with(m.home()))
+        .map(|(name, at)| format!("{name} ({})", crate::shown(&at)))
+        .collect();
+    let dzc = places.bins.iter().map(|b| b.join(DZC));
+    let set_up = m.setup.set_up_by().filter(|s| s.by == By::Containers);
+    if let Some(at) = dzc
+        .chain(set_up.and_then(|s| s.program))
+        .find(|p| p.is_file())
+    {
+        out.push(format!("{DZC} ({})", crate::shown(&at)));
+    }
+    if let Some(home) = another_home(m) {
+        out.push(format!("the doze home {}", crate::shown(&home)));
+    }
+    out
+}
+
+/// The other home the network daemon here serves, a Mac's or Linux's.
+#[must_use]
+pub fn another_home(m: &Machine) -> Option<PathBuf> {
+    m.setup
+        .serves_another()
+        .or_else(|| doze_names::here::serves_another(&m.paths().netd_unit, m.home()))
 }
 
 /// The other users that are seen on this machine and under this home, whoever set the names up.

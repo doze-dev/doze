@@ -20,6 +20,7 @@ pub mod args;
 mod client;
 #[cfg(unix)]
 mod cmd;
+pub mod leaving;
 mod out;
 mod paint;
 #[cfg(unix)]

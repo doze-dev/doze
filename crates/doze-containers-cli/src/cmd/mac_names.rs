@@ -155,11 +155,7 @@ fn named_before(x: &Run<'_, '_>) -> bool {
 
 /// Whether anything of the setup is on this machine.
 fn present(m: &Machine) -> bool {
-    let p = m.paths();
-    [&p.launchd_job, &p.fixd_job, &p.helper]
-        .iter()
-        .any(|f| f.exists())
-        || doze_names::here::routed(&p.resolver_dir)
+    m.setup.remains()
 }
 
 /// What the repair would do, as the question says it; `None`: nothing.

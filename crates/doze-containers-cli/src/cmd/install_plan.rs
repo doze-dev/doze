@@ -224,7 +224,12 @@ pub(crate) fn group_script(user: &str) -> String {
 
 /// Root's script for `uninstall`: the package removed by its manager, a script install by its own uninstaller.
 /// `delete_data`: images, volumes and the group go too (refused while something is mounted under the data).
-pub(crate) fn uninstall_script(present: &Present, delete_data: bool, prefix: &str) -> String {
+/// `prefix` and `data` are where the engine is and its data ([`PREFIX`], [`DATA`], or both under a test's root).
+pub(crate) fn uninstall_script(
+    present: &Present,
+    delete_data: bool,
+    (prefix, data): (&str, &str),
+) -> String {
     let mut s = String::from("set -e\n");
     if present.script.is_some() {
         let purge = if delete_data { " --purge" } else { "" };
@@ -240,8 +245,8 @@ pub(crate) fn uninstall_script(present: &Present, delete_data: bool, prefix: &st
     }
     if delete_data {
         s.push_str(&format!(
-            "if grep -q ' {DATA}/' /proc/mounts; then echo 'something is still mounted under {DATA}; it stays' >&2; exit 3; fi\n\
-             rm -rf {DATA}\ngroupdel {GROUP} 2>/dev/null || true\n"
+            "if grep -q ' {data}/' /proc/mounts; then echo 'something is still mounted under {data}; it stays' >&2; exit 3; fi\n\
+             rm -rf {data}\ngroupdel {GROUP} 2>/dev/null || true\n"
         ));
     }
     s

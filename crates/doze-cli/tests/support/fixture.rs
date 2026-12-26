@@ -235,6 +235,10 @@ pub(crate) fn lock_text(tamper: bool) -> String {
     out
 }
 
+pub(crate) type RootHere =
+    Box<dyn Fn(&doze_names::setup::Plan) -> Result<(), doze_cli::ctx::Refused>>;
+pub(crate) type Programs = Box<dyn Fn(&str, &[String]) -> Option<(i32, String)>>;
+
 /// A host for in-process runs: the environment is a map, and nothing is started.
 #[derive(Default)]
 pub(crate) struct FakeHost {
@@ -260,6 +264,12 @@ pub(crate) struct FakeHost {
     pub answers: RefCell<std::collections::VecDeque<String>>,
     /// `@ privileged-runs`: root's scripts run by `/bin/sh` as this user (every path in them under the sandbox).
     pub run_scripts: bool,
+    /// Stands in for root: given each plan instead of `run_scripts`.
+    pub root: Option<RootHere>,
+    /// Answers for the programs doze asks (`launchctl`, `dpkg-query`); none: nothing is run.
+    pub programs: Option<Programs>,
+    /// The number of steps after which the person presses Ctrl-C.
+    pub stop_after: std::cell::Cell<Option<usize>>,
     /// What lives as long as the host (a scripted containers engine).
     pub keep: RefCell<Vec<Box<dyn std::any::Any>>>,
     /// The program `up` starts as the daemon (`None`: nothing is started).
@@ -365,6 +375,9 @@ impl Host for FakeHost {
         if let Some(r) = self.refuse.clone() {
             return Err(r);
         }
+        if let Some(root) = &self.root {
+            root(plan)?;
+        }
         if self.run_scripts {
             fixture_run::run_as_root_here(&plan.script)?;
         }
@@ -377,6 +390,26 @@ impl Host for FakeHost {
         match applied {
             Some(Err(why)) => Err(doze_cli::ctx::Refused::Failed(why)),
             _ => Ok(()),
+        }
+    }
+    fn output(
+        &self,
+        program: &std::path::Path,
+        args: &[String],
+    ) -> std::io::Result<(i32, Vec<u8>)> {
+        let name = program.file_name().unwrap_or_default().to_string_lossy();
+        let said = self.programs.as_ref().and_then(|p| p(&name, args));
+        said.map(|(code, out)| (code, out.into_bytes()))
+            .ok_or_else(|| std::io::Error::other("nothing is run here"))
+    }
+    fn stopped(&self, interrupt: &doze_os::interrupt::Interrupt) -> bool {
+        match self.stop_after.get() {
+            Some(0) => true,
+            Some(n) => {
+                self.stop_after.set(Some(n - 1));
+                false
+            }
+            None => interrupt.raised(),
         }
     }
     fn settle(&self) -> std::time::Duration {

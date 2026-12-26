@@ -7,6 +7,7 @@
 //! are the Go code's (`internal/projects`, `internal/config/paths.go`, `internal/daemon`, `internal/desk/hub`);
 //! tests/fixtures holds records the Go code wrote.
 
+pub mod app;
 mod discover;
 mod gojson;
 pub mod legacy;

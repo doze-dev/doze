@@ -1,0 +1,273 @@
+//! What `uninstall` says: the list before the question, and what came of it.
+
+use super::steps::{Goes, Stays, Step, Steps};
+use crate::diag::{Diagnostic, ids};
+use crate::paint::{Paint, pad, width};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// A step that did not go through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Failed {
+    pub(crate) step: Step,
+    pub(crate) why: String,
+    pub(crate) fix: String,
+}
+
+/// How the run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Ended {
+    DryRun,
+    /// There was nothing to take away.
+    Nothing,
+    Done,
+    /// Some of it is still there.
+    Left,
+}
+
+/// What `uninstall` found and did.
+#[derive(Debug, Serialize)]
+pub struct Report {
+    did: Ended,
+    #[serde(flatten)]
+    steps: Steps,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) failed: Vec<Failed>,
+    /// A dry run's: what would run as root.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    root_script: Option<String>,
+    #[serde(skip)]
+    delete_data: bool,
+    #[serde(skip)]
+    person: Option<PathBuf>,
+}
+
+impl Report {
+    fn new(did: Ended, steps: Steps, person: Option<PathBuf>) -> Report {
+        Report {
+            did,
+            steps,
+            failed: Vec::new(),
+            root_script: None,
+            delete_data: false,
+            person,
+        }
+    }
+
+    pub(super) fn dry(
+        steps: Steps,
+        root_script: Option<String>,
+        person: Option<PathBuf>,
+        delete_data: bool,
+    ) -> Report {
+        Report {
+            root_script,
+            delete_data,
+            ..Report::new(Ended::DryRun, steps, person)
+        }
+    }
+
+    pub(super) fn nothing(steps: Steps, person: Option<PathBuf>) -> Report {
+        Report::new(Ended::Nothing, steps, person)
+    }
+
+    pub(super) fn done(
+        steps: Steps,
+        failed: Vec<Failed>,
+        finished: bool,
+        person: Option<PathBuf>,
+    ) -> Report {
+        let did = if finished && failed.is_empty() {
+            Ended::Done
+        } else {
+            Ended::Left
+        };
+        Report {
+            failed,
+            ..Report::new(did, steps, person)
+        }
+    }
+
+    pub(crate) fn human(&self, p: Paint) -> String {
+        let person = self.person.as_deref();
+        match self.did {
+            Ended::DryRun => {
+                let again = if self.delete_data {
+                    "doze uninstall --delete-data"
+                } else {
+                    "doze uninstall"
+                };
+                if self.steps.goes.is_empty() {
+                    return self.nothing_left(p);
+                }
+                format!(
+                    "{}\n{} · {} does this\n",
+                    list(&self.steps, person, p),
+                    p.dim("dry run: nothing was changed"),
+                    p.cmd(again)
+                )
+            }
+            Ended::Nothing => self.nothing_left(p),
+            Ended::Done => format!(
+                "\n{}\n{}",
+                p.bold("Doze is off this computer."),
+                self.after(p, true)
+            ),
+            // The problem says what is left.
+            Ended::Left => String::new(),
+        }
+    }
+
+    fn nothing_left(&self, p: Paint) -> String {
+        format!(
+            "There is nothing of doze here to take away.\n{}",
+            self.after(p, false)
+        )
+    }
+
+    /// What stays, and what is left for the person.
+    fn after(&self, p: Paint, gone: bool) -> String {
+        let person = self.person.as_deref();
+        let mut out = String::new();
+        if !self.steps.stays.is_empty() {
+            out.push_str(&format!("\n{}\n", p.bold("Still here")));
+            out.push_str(&rows(stays(&self.steps.stays), person));
+        }
+        if self.steps.stays.iter().any(|s| s.data) {
+            let how = if gone {
+                "To delete your data later, delete those folders."
+            } else {
+                "doze uninstall --delete-data deletes your data too."
+            };
+            out.push_str(&format!("  {}\n", p.dim(how)));
+        }
+        if gone {
+            out.push_str(&format!("  {}\n", p.dim(PROJECTS_KEEP)));
+        }
+        out.push_str(&hand(&self.steps.by_hand, person, p));
+        out
+    }
+}
+
+const PROJECTS_KEEP: &str = "doze.hcl and .doze/ in your projects' folders stay as they are.";
+
+/// What goes, what stays, and what is another's to remove.
+pub(super) fn list(s: &Steps, person: Option<&Path>, p: Paint) -> String {
+    let mut out = format!("{}\n", p.bold("This goes"));
+    out.push_str(&rows(goes(&s.goes), person));
+    if !s.stays.is_empty() {
+        out.push_str(&format!("\n{}\n", p.bold("This stays")));
+        out.push_str(&rows(stays(&s.stays), person));
+    }
+    out.push_str(&format!("  {}\n", p.dim(PROJECTS_KEEP)));
+    out.push_str(&hand(&s.by_hand, person, p));
+    out
+}
+
+type Row<'a> = (&'a str, &'a str);
+
+fn goes(all: &[Goes]) -> Vec<Row<'_>> {
+    all.iter()
+        .map(|g| (g.what.as_str(), g.detail.as_str()))
+        .collect()
+}
+
+fn stays(all: &[Stays]) -> Vec<Row<'_>> {
+    all.iter()
+        .map(|s| (s.what.as_str(), s.detail.as_str()))
+        .collect()
+}
+
+/// Two columns.
+fn rows(all: Vec<Row<'_>>, person: Option<&Path>) -> String {
+    let col = all.iter().map(|(a, _)| width(a)).max().unwrap_or(0) + 2;
+    all.into_iter()
+        .map(|(what, detail)| {
+            let line = format!("  {}{}", pad(what, col), tilde(detail, person));
+            format!("{}\n", line.trim_end())
+        })
+        .collect()
+}
+
+fn hand(all: &[String], person: Option<&Path>, p: Paint) -> String {
+    if all.is_empty() {
+        return String::new();
+    }
+    let lines: String = all
+        .iter()
+        .map(|l| format!("  {}\n", tilde(l, person)))
+        .collect();
+    format!("\n{}\n{lines}", p.bold("Yours to do"))
+}
+
+/// `text` with the person's home folder written `~`, wherever a path in it starts there.
+fn tilde(text: &str, person: Option<&Path>) -> String {
+    match person.map(doze_os::fs::shown).filter(|h| h.len() > 1) {
+        Some(home) => {
+            let sep = std::path::MAIN_SEPARATOR;
+            text.replace(&format!("{home}{sep}"), &format!("~{sep}"))
+        }
+        None => text.to_owned(),
+    }
+}
+
+/// The question of the data, of its own.
+pub(super) fn data_question(s: &Steps, asked: bool, person: Option<&Path>, p: Paint) -> String {
+    let word = p.bold(super::WORD);
+    if asked {
+        let data: Vec<Goes> = s
+            .goes
+            .iter()
+            .filter(|g| g.step == Step::Data)
+            .cloned()
+            .collect();
+        return format!(
+            "This deletes your data, and it cannot be undone:\n{}Type {word} to go on: ",
+            rows(goes(&data), person)
+        );
+    }
+    let data: Vec<Stays> = s.stays.iter().filter(|s| s.data).cloned().collect();
+    format!(
+        "Your data stays:\n{}Type {word} to delete it too, or press Enter to keep it: ",
+        rows(stays(&data), person)
+    )
+}
+
+pub(super) fn declined(p: Paint) -> String {
+    p.dim("nothing was changed").into_owned()
+}
+
+/// What to do about a part that did not go.
+pub(super) fn by_hand(step: Step) -> &'static str {
+    match step {
+        Step::Socket => "doze containers default --undo",
+        Step::Engine => "doze containers uninstall",
+        Step::Context => "doze containers context --remove",
+        Step::Names => "doze dns-setup --uninstall",
+        Step::Link => "sudo rm /usr/local/bin/doze",
+        _ => "",
+    }
+}
+
+/// The run's problem when something is left.
+pub(super) fn problem(failed: &[Failed]) -> Option<Diagnostic> {
+    let count = match failed.len() {
+        0 => return None,
+        1 => "1 thing is".to_owned(),
+        n => format!("{n} things are"),
+    };
+    let mut d = Diagnostic::new(
+        ids::NOT_ALL_REMOVED,
+        format!("{count} still here, and doze with it"),
+    );
+    for f in failed {
+        let fix = if f.fix.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", f.fix)
+        };
+        d = d.note(format!("{}{fix}", f.why));
+    }
+    Some(d.fix("put that right, then run doze uninstall again: it takes away what is left"))
+}

@@ -12,6 +12,7 @@ mod env;
 mod install;
 mod install_plan;
 mod launchd_plan;
+pub(crate) mod leaving;
 mod list;
 mod live;
 mod logs;

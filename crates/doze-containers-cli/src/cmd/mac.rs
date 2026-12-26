@@ -540,14 +540,11 @@ pub(crate) fn dry_run(
 /// left holding only the note that it was uninstalled on purpose, so nothing sets it up again by itself (the app's
 /// start, `dzc`'s first run) until `install`. Twice is the same as once: the second says so and keeps the first's day.
 pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
-    let m = Mac::of(x)?;
-    let state = State::read(&m.engines);
-    let job = m.job(&m.in_use().map_or_else(|| m.engines.join("none"), |s| s.dir));
-    let now = observe(x, &m, &job);
-    let steps = plan::remove(&job, m.uid, &m.user_home, now);
+    let here = here(x)?;
+    let (state, steps) = (&here.state, &here.steps);
     #[cfg(target_os = "macos")]
     let names = super::mac_names::going(x);
-    if steps.is_empty() && !has_copies(&m.engines) {
+    if here.nothing() {
         #[cfg(target_os = "macos")]
         if let Some(done) = super::mac_names::alone(x, &names, a.dry_run) {
             return done;
@@ -559,7 +556,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     }
     let place = place::of(x.io);
     let data = place.data.display().to_string();
-    let (awake, mut kept) = if now.loaded {
+    let (awake, mut kept) = if here.loaded() {
         linux::engine_now(x)
     } else {
         (Vec::new(), Default::default())
@@ -589,18 +586,13 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         ));
     }
     linux::agreed(x, a, &awake, &data)?;
-    if now.loaded {
-        super::mac::stop_all(x);
-    }
-    apply(x, &steps)?;
-    let _ = std::fs::remove_dir_all(&m.engines);
-    leave_note(x, &m.engines)?;
+    here.take_off(x)?;
     if a.delete_data {
         for dir in [&place.data, &x.io.home.join("containers").join("logs")] {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
-    let said = removed(x, &data, a.delete_data, &state);
+    let said = removed(x, &data, a.delete_data, state);
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))] // WHY: names are a Mac's
     let mut lines = vec![Line::new().good("✓").text(format!("  {said}"))];
     #[cfg(target_os = "macos")]
@@ -609,6 +601,57 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         lines,
         crate::out::object(fields("removed")),
     ))
+}
+
+/// What of the engine is on this Mac, and the steps that take it off.
+pub(super) struct Installed {
+    m: Mac,
+    state: State,
+    now: Machine,
+    steps: Vec<Step>,
+}
+
+/// Looks at the engine's job, files and copies. Nothing is changed.
+pub(super) fn here(x: &Run<'_, '_>) -> Result<Installed, Problem> {
+    let m = Mac::of(x)?;
+    let state = State::read(&m.engines);
+    let job = m.job(&m.in_use().map_or_else(|| m.engines.join("none"), |s| s.dir));
+    let now = observe(x, &m, &job);
+    let steps = plan::remove(&job, m.uid, &m.user_home, now);
+    Ok(Installed {
+        m,
+        state,
+        now,
+        steps,
+    })
+}
+
+impl Installed {
+    /// Nothing of it is here (the note that it was uninstalled alone is nothing).
+    pub(super) fn nothing(&self) -> bool {
+        self.steps.is_empty() && !has_copies(&self.m.engines)
+    }
+
+    /// Whether launchd has its job, so the engine can be asked.
+    pub(super) fn loaded(&self) -> bool {
+        self.now.loaded
+    }
+
+    /// The other front doors that installed it and are still here.
+    pub(super) fn others(&self, x: &Run<'_, '_>) -> Vec<String> {
+        others(&self.state, x)
+    }
+
+    /// The engine off this Mac: its containers stopped, its job, files and copies gone, and the note left that it went on
+    /// purpose. Its data stays.
+    pub(super) fn take_off(&self, x: &Run<'_, '_>) -> Result<(), Problem> {
+        if self.now.loaded {
+            stop_all(x);
+        }
+        apply(x, &self.steps)?;
+        let _ = std::fs::remove_dir_all(&self.m.engines);
+        leave_note(x, &self.m.engines)
+    }
 }
 
 /// What `uninstall` says when it is done, with the machine's Docker socket when that still points here.

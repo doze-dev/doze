@@ -25,7 +25,7 @@ use crate::render::socket::Changed;
 use doze_containers_view::Problem;
 use doze_containers_view::context::unwritable;
 use doze_containers_view::default::{self as words, Decision, DefaultDid};
-use doze_containers_view::docker::{DEFAULT_SOCKET, Holder};
+use doze_containers_view::docker::{DEFAULT_SOCKET, DefaultSocket, Holder};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -49,6 +49,21 @@ pub(crate) struct Record {
 
 pub(crate) fn record_path(home: &Path) -> PathBuf {
     home.join("containers").join("default-socket.json")
+}
+
+/// What doze's take of the default socket left to give back, as its record says; none when it took nothing.
+pub(super) fn taken(home: &Path) -> Option<Record> {
+    let bytes = std::fs::read(record_path(home)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+impl Record {
+    /// What is at the socket now, and whether it is still doze's to give back.
+    pub(super) fn now(&self, socket: &Path) -> (DefaultSocket, bool) {
+        let now = docker::holder(socket, Path::new(&self.ours));
+        let ours = now.holder == Holder::Doze;
+        (now, ours)
+    }
 }
 
 fn quote(s: &str) -> String {
@@ -201,14 +216,11 @@ fn unit_holds(x: &Run<'_, '_>, socket: &str) -> Result<(), Problem> {
 
 fn undo(x: &mut Run<'_, '_>, a: &Args, socket: &Path, record: &Path) -> Outcome {
     let at = socket.display().to_string();
-    let Some(r) = std::fs::read(record)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Record>(&b).ok())
-    else {
+    let Some(r) = taken(&x.io.home) else {
         return Err(words::nothing_to_give_back(&at, x.inv));
     };
-    let now = docker::holder(socket, Path::new(&r.ours));
-    if now.holder != Holder::Doze {
+    let (now, ours) = r.now(socket);
+    if !ours {
         return Err(words::no_longer_ours(&now, &record.display().to_string()));
     }
     let script = undo_script(&r);

@@ -1,0 +1,114 @@
+//! What this library put on the machine, for a program that takes all of doze away (`doze uninstall`): what is there, as
+//! facts, root's scripts for what needs root, and the steps that need none. They are the ones `uninstall`, `default --undo`
+//! and `context --remove` run themselves. That program asks its own questions and runs root's scripts under its own one
+//! password. On Windows there is nothing of it.
+
+#[cfg(unix)]
+use crate::{Globals, Invocation, Io, Terminals, cmd, out};
+use crate::{Host, Problem};
+#[cfg(unix)]
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// What is on the machine now.
+#[derive(Debug, Clone, Default)]
+pub struct Here {
+    /// The machine's default Docker socket, when doze's take of it can be given back.
+    pub socket: Option<Socket>,
+    /// The folder of the `doze` Docker context, when it is this engine's.
+    pub context: Option<PathBuf>,
+    /// Whether docker's configuration names that context as the one in use.
+    pub context_in_use: bool,
+    /// The engine.
+    pub engine: Option<Engine>,
+    /// The folder of its images, containers and volumes, when it is there.
+    pub data: Option<PathBuf>,
+}
+
+/// The default Docker socket, taken for this engine.
+#[derive(Debug, Clone)]
+pub struct Socket {
+    /// Where it is.
+    pub path: String,
+    /// The link that was there before, and is put back.
+    pub was: Option<String>,
+    /// Root's script that gives it back: it looks again, and touches nothing that is no longer doze's.
+    pub script: String,
+}
+
+/// The installed engine.
+#[derive(Debug, Clone, Default)]
+pub struct Engine {
+    /// Whether it is installed. When it is not, only its data is left here.
+    pub installed: bool,
+    /// Its containers that are awake, by name: they stop with it.
+    pub awake: Vec<String>,
+    /// What its data takes, when it says.
+    pub bytes: Option<u64>,
+    /// Root's script that removes it (Linux); `None` where the person's own steps do ([`take_off`], a Mac).
+    pub script: Option<String>,
+    /// Why it cannot be removed from here.
+    pub stuck: Option<Problem>,
+    /// The other programs that installed it and are still here: it is theirs too.
+    pub others: Vec<String>,
+}
+
+/// Looks at the machine: nothing is changed. `home` is the Doze home, `version` the asking program's. With `delete_data`
+/// the engine's script takes its data too; on Linux there is then a script for data an earlier removal left.
+#[must_use]
+pub fn look(host: &dyn Host, home: &Path, version: &str, delete_data: bool) -> Here {
+    #[cfg(unix)]
+    return with(host, home, version, |x| cmd::leaving::look(x, delete_data));
+    #[cfg(not(unix))]
+    {
+        let _ = (host, home, version, delete_data);
+        Here::default()
+    }
+}
+
+/// Takes the `doze` Docker context away: `folder` is [`Here::context`].
+///
+/// # Errors
+/// The folder could not be removed.
+pub fn drop_context(folder: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir_all(folder)
+}
+
+/// Takes the engine off a Mac: its containers stopped, its launchd job and its copies gone. Its data stays.
+///
+/// # Errors
+/// The first step that failed.
+pub fn take_off(host: &dyn Host, home: &Path, version: &str) -> Result<(), Problem> {
+    #[cfg(unix)]
+    return with(host, home, version, cmd::leaving::take_off);
+    #[cfg(not(unix))]
+    {
+        let _ = (host, home, version);
+        Ok(())
+    }
+}
+
+/// A run of this library that prints nothing.
+#[cfg(unix)]
+fn with<T>(
+    host: &dyn Host,
+    home: &Path,
+    version: &str,
+    f: impl FnOnce(&cmd::Run<'_, '_>) -> T,
+) -> T {
+    let (mut out, mut err) = (io::sink(), io::sink());
+    let mut io = Io {
+        host,
+        out: &mut out,
+        err: &mut err,
+        term: Terminals::default(),
+        home: home.to_path_buf(),
+        version,
+    };
+    let mode = out::Mode::new(None, &Globals::default(), &io);
+    f(&cmd::Run {
+        io: &mut io,
+        mode: &mode,
+        inv: &Invocation::DOZE,
+    })
+}

@@ -31,8 +31,8 @@ pub(crate) enum Launch {
 }
 
 fn paths(home: &Path) -> (PathBuf, PathBuf) {
-    let dir = home.join("desk");
-    (dir.join("app.lock"), dir.join("app.sock"))
+    use doze_projects::app;
+    (app::lock(home), app::socket(home))
 }
 
 /// Takes the home, or hands `args` to the app that has it.

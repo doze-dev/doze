@@ -23,7 +23,17 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Containers", &["containers"]),
     ("The app", &["open"]),
     ("Modules and the lockfile", &["modules"]),
-    ("Other", &["version", "update", "bug", "completion", "help"]),
+    (
+        "Other",
+        &[
+            "version",
+            "update",
+            "bug",
+            "completion",
+            "uninstall",
+            "help",
+        ],
+    ),
 ];
 
 const INTRO: &str = "\

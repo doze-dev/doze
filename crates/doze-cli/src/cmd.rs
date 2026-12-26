@@ -50,6 +50,7 @@ pub(crate) mod task;
 mod trust;
 mod trust_hint;
 mod trust_settle;
+pub(crate) mod uninstall;
 mod up;
 pub(crate) mod update;
 pub(crate) mod upgrade;
@@ -91,6 +92,7 @@ pub(crate) fn dispatch(
         Cmd::DnsSetup(a) => setup::dns_setup(ctx, &a),
         Cmd::Trust(a) => trust::run_trust(ctx, mode, &a),
         Cmd::Update(u) => update::run(ctx, u.dry_run),
+        Cmd::Uninstall(u) => uninstall::run(ctx, mode, &u),
         Cmd::Refresh(r) => update::refresh(ctx, &r),
         Cmd::Status(s) => status::run(ctx, mode, &s, notices),
         Cmd::Wake(n) => verbs::wake(ctx, mode, &n),

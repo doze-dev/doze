@@ -1,0 +1,42 @@
+# `doze uninstall`
+
+One command that takes doze off a computer, and stops before anything that is somebody's data. What it takes away is what
+it finds: there is no record of an install to be wrong, so a run after an interrupted one finds the rest and finishes it.
+
+**Prior art.** `rustup self uninstall` says in one paragraph what goes, asks once, and removes its own program last.
+`colima delete` asks once for the machine and a second time for the data. Docker Desktop's uninstall deletes images and
+volumes with the app, which people write about afterwards. So: one list, one yes, the data asked for on its own, the
+program last.
+
+**Look, show, ask, do, say.** The look (`found.rs`) only reads. What goes, what stays and what is another tool's to remove
+is one pure function of it (`steps.rs`), which `--dry-run`, the question and the run all use. `--yes` answers the first
+question and never the second: data goes for `--delete-data`, or for the word `delete` typed in a terminal.
+
+| # | Step | Whose it is | Why here |
+|---|---|---|---|
+| 1 | The app is asked to quit | `app.rs` | It starts projects and the engine again |
+| 2 | Projects down, the shared containers' daemon last | `cmd/down.rs` | They use the engine and the names; the shared daemon serves the others |
+| 3 | One password: Docker's place given back, the engine's package (Linux), the names, helpers and trust, the link | doze-containers-cli `removal`, doze-doctor `leaving` | The undo needs records in `~/.doze`, so before it goes. A closed prompt is a no, and little has gone by then |
+| 4 | The Docker context, the engine's job and copies (Mac), the login item | doze-containers-cli `removal`, doze-os `autostart` | The person's own files; no password |
+| 5 | `~/.doze`, but the data | `home.rs` | Nothing uses it any more |
+| 6 | The data, when asked for | `home.rs` | As late as it can be |
+| 7 | The app, then doze itself | `program.rs` | Until here a second run needs them |
+
+**Root's script** runs each part in a subshell of its own, so one that fails does not stop the next. What came of each is
+not read from the script: the machine is looked at again. The link is its last part, and only when all before it is well.
+
+**A step that fails** is kept for the end, with what to do, and the exit code is 10. What a second run would need stays: the
+records of what was not undone, and the program. A closed password prompt or Ctrl-C stops there; run it again to go on.
+
+**What stays, and is said**: the data, with where and how much; `.doze/` and `doze.hcl` in the projects; what Homebrew or a
+package put there, with its command; the names while `dzc`, doze-aws, doze-kafka or another doze home uses them, and the
+engine while `dzc` does.
+
+**With a `DOZE_HOME` that is not the person's own `~/.doze`** only that home goes, with its projects, engine and names. The
+app, the link, the login item and the program belong to the own home.
+
+**On Windows** there is no engine, link or app to take away, a running daemon cannot be stopped yet and a program cannot
+delete itself: the names and the home go, and the rest is said.
+
+**Release note:** `doze uninstall` takes doze off your computer in one go, and asks before it touches your data. `doze
+dns-setup --uninstall` now takes the `/usr/local/bin/doze` link away too.

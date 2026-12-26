@@ -4,7 +4,7 @@
 //! what would go and what would stay (the script is in the document).
 
 use super::install::{done, done_lines, not_linux, present};
-use super::install_plan::{self as plan, DATA, GROUP, PACKAGE, PREFIX};
+use super::install_plan::{self as plan, DATA, GROUP, PACKAGE, PREFIX, Present};
 use super::{Run, default};
 use crate::args::UninstallEngine;
 use crate::out::Outcome;
@@ -32,19 +32,11 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
             ),
         ));
     }
-    if now.script.is_some() && !now.uninstaller {
-        return Err(Problem::new(
-            codes::ENGINE_MACHINE,
-            format!(
-                "the engine in {} was installed without its uninstaller (a development install)",
-                plan::lib(PREFIX)
-            ),
-        )
-        .note("an engine tarball's own doze-containers/uninstall.sh removes it")
-        .fix("sudo sh doze-containers/uninstall.sh   (from the tarball it came from, or any release's)"));
+    if let Some(stuck) = stuck(&now) {
+        return Err(stuck);
     }
     let (awake, kept) = engine_now(x);
-    let script = plan::uninstall_script(&now, a.delete_data, PREFIX);
+    let script = script(x, &now, a.delete_data);
     let fields = |did: &str| {
         json!({"package": now.package.as_ref().map(|(pm, v)| json!({"manager": pm.name(), "version": v})),
             "script": now.script.is_some(), "deleteData": a.delete_data, "stops": awake, "did": did,
@@ -71,6 +63,27 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
         ));
     }
     Ok(done(said, None, crate::out::object(fields("removed"))))
+}
+
+/// Why doze cannot remove the engine that is here: it has no uninstaller beside it.
+pub(super) fn stuck(now: &Present) -> Option<Problem> {
+    (now.script.is_some() && !now.uninstaller).then(|| {
+        Problem::new(
+            codes::ENGINE_MACHINE,
+            format!(
+                "the engine in {} was installed without its uninstaller (a development install)",
+                plan::lib(PREFIX)
+            ),
+        )
+        .note("an engine tarball's own doze-containers/uninstall.sh removes it")
+        .fix("sudo sh doze-containers/uninstall.sh   (from the tarball it came from, or any release's)")
+    })
+}
+
+/// Root's script that removes what is `now` here, and the data when asked.
+pub(super) fn script(x: &Run<'_, '_>, now: &Present, delete_data: bool) -> String {
+    let at = |path: &str| x.io.host.system_file(path).display().to_string();
+    plan::uninstall_script(now, delete_data, (&at(PREFIX), &at(DATA)))
 }
 
 /// The two questions: stopping the containers that are awake, then deleting the data. `Ok` when both are answered

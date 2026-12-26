@@ -319,10 +319,11 @@ pub(crate) fn run_then(
         })
 }
 
-/// `doze dns-setup --uninstall`: the zone's setup, every recorded route and every doze authority's trust, in one
-/// prompt; then the authority's files and the routes record, which are the person's own.
+/// `doze dns-setup --uninstall`: the zone's setup, every recorded route, every doze authority's trust and the link that
+/// put this doze on the PATH, in one prompt; then the authority's files and the routes record, which are the person's own.
 fn uninstall(ctx: &mut Ctx<'_>, m: &Machine, dry_run: bool) -> Outcome {
-    let plan = m.setup.uninstall_plan().map_err(|e| machine::failed(&e))?;
+    let own = ctx.host.exe();
+    let plan = doze_doctor::leaving::names(m, own.as_deref()).map_err(|e| machine::failed(&e))?;
     if dry_run {
         return Ok(Done::ok(View::Script(Script {
             applies_with: "doze dns-setup --uninstall".into(),

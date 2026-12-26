@@ -98,7 +98,7 @@ pub(crate) fn context_state(config: Option<&Path>, host: &str) -> ContextState {
 }
 
 /// The context docker uses now: `DOCKER_CONTEXT`, else its configuration's `currentContext` (read, never written).
-fn current_context(x: &Run<'_, '_>, config: Option<&Path>) -> Option<String> {
+pub(super) fn current_context(x: &Run<'_, '_>, config: Option<&Path>) -> Option<String> {
     x.io.var("DOCKER_CONTEXT").or_else(|| {
         let text = std::fs::read_to_string(config?.join("config.json")).ok()?;
         let v: serde_json::Value = serde_json::from_slice(text.as_bytes()).ok()?;

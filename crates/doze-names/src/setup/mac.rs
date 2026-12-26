@@ -393,7 +393,7 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Plan {
         "launchctl bootout system {job} 2>/dev/null || true
 launchctl bootout system {fixd_job} 2>/dev/null || true
 launchctl bootout system {old} 2>/dev/null || true
-rm -f {job} {fixd_job} {old} {helper} {socket} {state} {log} {log}.1
+rm -f {job} {fixd_job} {old} {helper} {netd_log} {netd_log}.1 {socket} {state} {log} {log}.1
 rm -f {}
 rm -f {etc}/.doze-resolver-*.tmp
 {}
@@ -405,6 +405,7 @@ rm -f {etc}/.doze-resolver-*.tmp
         socket = shell_quote(crate::fixd::SOCKET),
         state = shell_quote(crate::fixd::STATE),
         log = shell_quote(crate::fixd::LOG),
+        netd_log = q(&p.helper_log),
     );
     for line in cleanup {
         script.push_str(line);

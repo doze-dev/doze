@@ -65,6 +65,9 @@ pub const SETUP_FAILED: Id = id("DZ0406", Exit::Machine);
 /// The `.doze` zone is switched off, so there is nothing to set up.
 pub const NAMES_OFF: Id = id("DZ0407", Exit::Failed);
 
+/// `uninstall`: some of doze is still on the computer (the notes say what, and why).
+pub const NOT_ALL_REMOVED: Id = id("DZ0417", Exit::Machine);
+
 /// `doctor` found something wrong.
 pub const CHECKS_FAILED: Id = id("DZ0501", Exit::Failed);
 /// `modules verify` found a pin that does not match.

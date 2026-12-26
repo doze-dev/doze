@@ -21,7 +21,7 @@ pub fn found(m: &Machine, path_var: Option<&OsStr>) -> Option<PathBuf> {
 }
 
 /// The same program, wherever links lead.
-fn same(a: &Path, b: &Path) -> bool {
+pub(crate) fn same(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,
         _ => a == b,

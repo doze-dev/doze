@@ -129,7 +129,7 @@ fn the_uninstall_script_removes_each_install_and_the_data_only_when_asked() {
         enabled: true,
         uninstaller: true,
     };
-    let keep = uninstall_script(&both, false, "/usr/local");
+    let keep = uninstall_script(&both, false, (PREFIX, DATA));
     assert!(keep.contains("'/usr/local/lib/doze-containers'/uninstall.sh\n"));
     assert!(keep.contains("apt-get remove -y doze-containers"));
     assert!(!keep.contains("rm -rf /var/lib") && !keep.contains("groupdel"));
@@ -137,7 +137,7 @@ fn the_uninstall_script_removes_each_install_and_the_data_only_when_asked() {
         package: Some((Pm::Rpm, "0.4.0".into())),
         ..Present::default()
     };
-    let gone = uninstall_script(&rpm, true, "/usr/local");
+    let gone = uninstall_script(&rpm, true, (PREFIX, DATA));
     assert!(gone.contains("dnf remove -y doze-containers"));
     assert!(gone.contains("/proc/mounts") && gone.contains("rm -rf /var/lib/doze-containers"));
     assert!(gone.contains("groupdel doze-containers"));

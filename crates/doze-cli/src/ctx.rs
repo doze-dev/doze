@@ -56,6 +56,10 @@ pub trait Host {
     fn hands_terminal(&self) -> bool {
         false
     }
+    /// Asked between two steps of a command that stops cleanly there (`uninstall`): whether the person pressed Ctrl-C.
+    fn stopped(&self, interrupt: &Interrupt) -> bool {
+        interrupt.raised()
+    }
     /// Asks the person at the terminal a yes-or-no question (the question is already on stderr); `None` when there
     /// is no one to ask.
     fn ask(&self) -> Option<bool> {
@@ -198,6 +202,12 @@ impl Ctx<'_> {
     /// A variable that is set to something.
     pub fn var(&self, name: &str) -> Option<String> {
         self.host.var(name).filter(|v| !v.is_empty())
+    }
+
+    /// The person's own folder, from the environment.
+    pub(crate) fn person(&self) -> Option<PathBuf> {
+        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        self.var(var).map(PathBuf::from)
     }
 
     /// Whether a person is at a terminal: input and both outputs are one.

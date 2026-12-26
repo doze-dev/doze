@@ -183,6 +183,16 @@ pub struct Docs {
 }
 
 #[derive(Debug, Args)]
+pub struct Uninstall {
+    /// Delete your data too: databases, images, volumes (asks for a typed word; with --yes it does not)
+    #[arg(long)]
+    pub delete_data: bool,
+    /// Show what goes and what stays, changing nothing
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Args)]
 pub struct Completion {
     #[arg(value_name = "shell")]
     pub shell: Shell,
