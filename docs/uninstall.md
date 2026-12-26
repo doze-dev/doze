@@ -19,13 +19,26 @@ projects down and removes, of what is there:
 **Your data stays** unless you ask: with `--delete-data`, or by typing `delete` when it asks. `--yes` never answers for
 it. The end says where the data is and how much there is. `doze.hcl` and `.doze/` in your projects' folders always stay.
 
+**A backup is your data.** What `doze backup` made stays, and the list says how many there are of which project and where.
+With `--delete-data` they are a line of their own, for a backup may be the only copy of its data:
+
+```
+2 backups   2 of shop: ~/.doze/backups/shop (1.2 GB); a backup may be the only copy of its data
+```
+
+Copy the ones you want to keep to another folder first. Where `~/.doze/backups` is a link, the link goes and the backups stay.
+
+**A backup or a restore that is not done stops the uninstall**, before anything is changed. While one runs, wait for it. A
+restore that was stopped halfway has your old data in one file, and only doze can put it back: run `doze restore --undo` in
+the project's folder, as the message says, or `doze reset` if you want none of it.
+
 So does data that is not in doze's folder: what a link in it leads to, and a folder that a project names as its own `home` or
 `data_dir`. A project like that is taken down when it runs, and the list says where its data is. Doze keeps no list of the
 ones that are not running, so look for `data_dir` in your `doze.hcl` files.
 
 **A file that doze does not know stays**, wherever in `~/.doze` it is: a script of yours in `bin`, a PDF in `cache`, a key
 beside doze's in `ca`. Doze looks at each file just before it deletes it, and goes by what is in the file and not only by its
-name. What stays is named, before and after. In your own `~/.doze` these files count as data, so `--delete-data` takes them too.
+name. A bug report that you added to is yours as well. What stays is named, before and after. In your own `~/.doze` these files count as data, so `--delete-data` takes them too.
 
 **What runs keeps its files.** If the app or a project starts while the question or the password waits, doze stops, names it
 and leaves its files. A project that doze cannot take down is named too, and nothing is changed until you have.
@@ -56,6 +69,9 @@ A disk mounted at `/var/lib/doze-containers`, or under it, is never emptied: wit
 removes nothing until you have unmounted it. Where that folder is a link, the link goes, and you are told where the data is.
 
 **In a script**, `doze uninstall --yes` asks nothing; without a terminal and without `--yes` it changes nothing.
+
+**If `~/.doze/containers/engine` is a link**, the engine stays, because doze deletes nothing through a link. You are given the
+command that moves the engine's files back in its place; after that `doze uninstall` takes them.
 
 If something cannot be removed, the rest is done all the same, and the end says what is left and what to do (exit code
 10). The doze program stays then: run `doze uninstall` again and it finishes. With nothing left it says so.
