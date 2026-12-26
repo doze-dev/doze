@@ -12,6 +12,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use doze_daemon::state_folder;
+
 use super::cli::Cli;
 use super::repair::{CANCELLED_TEXT, Fail, Hands, doze_outcome};
 
@@ -287,31 +289,20 @@ impl Hands for SystemHands {
         super::as_you::outcome(ok, &text)
     }
 
-    fn terminate(&mut self, pid: u32) -> Result<(), Fail> {
-        self.say(Said::Run(format!("kill -TERM {pid}")));
-        doze_os::process::terminate(pid).map_err(|e| Fail::Failed(e.to_string()))
+    fn stop_daemon(&mut self, dir: &Path, its: (u32, &str)) -> Result<Vec<u32>, Fail> {
+        doze_os::guard::real_home_write(dir, "stop a daemon");
+        self.say(Said::Run(format!("kill -TERM {}", its.0)));
+        let mut say = |line| self.say(Said::Note(line));
+        state_folder::stop(dir, its, &mut say).map_err(Fail::Failed)
     }
 
-    fn kill(&mut self, pid: u32) -> Result<(), Fail> {
-        self.say(Said::Run(format!("kill -KILL {pid}")));
-        doze_os::process::kill(pid).map_err(|e| Fail::Failed(e.to_string()))
-    }
-
-    fn alive(&mut self, pid: u32) -> bool {
-        doze_os::process::alive(pid)
-    }
-
-    fn pause(&mut self) {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-
-    fn remove_dir(&mut self, dir: &Path) -> Result<(), Fail> {
+    fn delete_state(&mut self, home: &Path, dir: &Path) -> Result<(), Fail> {
         doze_os::guard::real_home_write(dir, "delete a folder");
         self.say(Said::Run(format!(
             "rm -r {}",
             super::quote(&dir.to_string_lossy())
         )));
-        std::fs::remove_dir_all(dir).map_err(|e| Fail::Failed(e.to_string()))
+        state_folder::delete(home, dir).map_err(Fail::Failed)
     }
 }
 

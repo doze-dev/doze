@@ -37,6 +37,9 @@ doze-containers-cli = { path = "../doze-containers-cli" }
 # the app through the commands' `top`).
 doze-containers-tui = { path = "../doze-containers-tui" }
 doze-projects = { path = "../doze-projects" }
+# Whose daemon runs in a state folder, that daemon stopped, the folder deleted (`settings::leftovers`, `act::remove`): the
+# daemon's lock is its own. In the app and the CLI already.
+doze-daemon = { path = "../doze-daemon" }
 # The Grid's rows read in the Map's order (`overview::grid`).
 doze-map = { path = "../doze-map" }
 # `pid` liveness of another doze program's names (`library::others`), read-only.

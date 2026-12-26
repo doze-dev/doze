@@ -70,6 +70,8 @@ pub enum Look {
     Asleep,
     /// Shared with other stacks, and doze's own process for it is on its way back.
     Restarting,
+    /// Shared with other stacks, and doze's own process for it was stopped: the next app that needs it starts it.
+    Stopped,
     /// Shared with other stacks, its data new: connections wait until each stack stopped the apps that used the old.
     Waiting,
     /// Shared with other stacks, and this one was started without it: others use it with other settings.
@@ -80,7 +82,7 @@ pub enum Look {
 
 impl Look {
     /// Every look, in the order the help sheet explains them.
-    pub const ALL: [Look; 16] = [
+    pub const ALL: [Look; 17] = [
         Self::Awake,
         Self::Dozing,
         Self::Waking,
@@ -94,12 +96,13 @@ impl Look {
         Self::Done,
         Self::NotRun,
         Self::Restarting,
+        Self::Stopped,
         Self::Waiting,
         Self::Refused,
         Self::Unknown,
     ];
 
-    /// The look whose word this is; `None` for any other word (a verb in flight, "stopped").
+    /// The look whose word this is; `None` for any other word (a verb in flight).
     #[must_use]
     pub fn of_word(word: &str) -> Option<Look> {
         Self::ALL.into_iter().find(|l| l.word() == word)
@@ -122,6 +125,7 @@ impl Look {
             Self::Tainted => "tainted",
             Self::Asleep => "asleep",
             Self::Restarting => "restarting",
+            Self::Stopped => "stopped",
             Self::Waiting => "waiting",
             Self::Refused => "refused",
             Self::Unknown => "unknown",
@@ -133,7 +137,7 @@ impl Look {
     pub const fn glyph(self) -> &'static str {
         match self {
             Self::Paused => "⊘",
-            Self::Off => "○",
+            Self::Off | Self::Stopped => "○",
             Self::Running | Self::Waking | Self::Restarting | Self::Waiting => "◌",
             Self::Failed | Self::Crashing | Self::Refused => "✗",
             Self::Done => "✓",
@@ -150,7 +154,7 @@ impl Look {
     #[must_use]
     pub fn tone(self) -> Tone {
         match self {
-            Self::Paused | Self::Off | Self::NotRun | Self::Asleep => Tone::Dim,
+            Self::Paused | Self::Off | Self::Stopped | Self::NotRun | Self::Asleep => Tone::Dim,
             Self::Running | Self::Waking | Self::Restarting | Self::Waiting => Tone::Cool,
             Self::Failed | Self::Crashing | Self::Tainted | Self::Refused => Tone::Bad,
             Self::Done | Self::Awake => Tone::Good,

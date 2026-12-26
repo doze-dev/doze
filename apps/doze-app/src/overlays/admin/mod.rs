@@ -154,15 +154,14 @@ impl AdminView {
             );
             return;
         };
-        let (job, home, stacks, fixture) = (
+        let (job, home, fixture) = (
             self.job.clone(),
             self.hub.home().to_path_buf(),
-            self.hub.stacks(),
             self.fixture,
         );
         let admin = fixture || doze_os::privilege::admin_supported();
         let work = cx.background_executor().spawn(async move {
-            let (planned, seen) = job.plan(&cli, &home, &stacks, admin);
+            let (planned, seen) = job.plan(&cli, &home, admin);
             let shown = planned
                 .into_iter()
                 .map(|step| {
@@ -234,16 +233,15 @@ impl AdminView {
             let _ = tx.send_blocking(s);
         }));
         hands.admin_runner = admin_runner();
-        let (job, home, stacks, seen) = (
+        let (job, home, seen) = (
             self.job.clone(),
             self.hub.home().to_path_buf(),
-            self.hub.stacks(),
             self.seen.clone(),
         );
         let admin = doze_os::privilege::admin_supported() || hands.admin_runner.is_some();
-        let work = cx.background_executor().spawn(async move {
-            plan::run(&job, &cli, &mut hands, (&home, &stacks, admin), &seen)
-        });
+        let work = cx
+            .background_executor()
+            .spawn(async move { plan::run(&job, &cli, &mut hands, (&home, admin), &seen) });
         cx.spawn(async move |this, cx| {
             while let Ok(line) = rx.recv().await {
                 crate::outward::note_line(&line);
@@ -324,7 +322,7 @@ pub(crate) fn stage(v: &mut AdminView, ran: bool, cx: &mut Context<AdminView>) {
     let home = v.hub.home().to_path_buf();
     v.steps = v
         .job
-        .plan(&cli, &home, &[], true)
+        .plan(&cli, &home, true)
         .0
         .into_iter()
         .map(|step| Shown {

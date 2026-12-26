@@ -135,6 +135,7 @@ fn step(t: &Tokens, i: usize, s: &Shown, v: &AdminView) -> AnyElement {
                 .gap(px(8.))
                 .child(
                     div()
+                        .min_w_0()
                         .font_weight(ty::SEMIBOLD)
                         .text_color(t.bright)
                         .child(SharedString::from(s.step.what().to_owned())),

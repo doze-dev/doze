@@ -2,8 +2,11 @@
 //! and Settings › Machine (the list, each with its way to clear it). Things are left behind when a stack goes down,
 //! so it looks again when the running stacks change (and once more shortly after, past whatever was still exiting),
 //! every few seconds only while the list is on screen, and otherwise seldom. The look is `doze_desk::settings::leftovers::{gather, find}`, run off the UI thread, and only reads:
-//! `ps`, the home's folders, the routes record, the keychain's word on the authority. Nothing here stops or deletes
-//! anything; clearing is Settings', one click at a time.
+//! the home's folders, the routes record. Nothing here stops or deletes anything; clearing is Settings', one click
+//! at a time.
+//!
+//! What starts or stops is out of step for a moment, so nothing is said to be left behind before two looks in a row found
+//! it, nor before the app has its first list of stacks.
 //!
 //! A fixture's stacks are made up, so this machine's processes are not theirs to judge: a fixture finds none (its
 //! Settings shows a staged machine instead).
@@ -32,7 +35,17 @@ pub(crate) struct Look {
     of: (u64, u64),
     /// The stacks had changed since the look before it, so one more follows soon.
     settling: bool,
+    /// All it found.
+    raw: Vec<Leftover>,
+    /// Those of them that the look before it had found too.
     found: Vec<Leftover>,
+}
+
+impl Look {
+    /// What there is to say; `None` while this look alone found something, which only the next one makes sure of.
+    fn said(&self) -> Option<Vec<Leftover>> {
+        (!self.found.is_empty() || self.raw.is_empty()).then(|| self.found.clone())
+    }
 }
 
 /// Which stacks run, as one number.
@@ -51,18 +64,20 @@ fn due(age: Duration, changed: bool, soon: bool) -> bool {
 }
 
 impl Facts {
-    /// What stacks left behind, as last found (`None` until the first look ends); looks again when that is due.
+    /// What stacks left behind, as last found (`None` while it is still looking); looks again when that is due.
+    /// `stacks`: those of a hub that has looked at the disk ([`doze_desk::Hub::has_looked`]), else `None`: no look is taken.
     /// `on_screen`: the list itself is showing.
     pub(crate) fn leftovers(
         &mut self,
         home: &Path,
-        stacks: &[StackView],
+        stacks: Option<&[StackView]>,
         on_screen: bool,
         cx: &mut Context<Self>,
     ) -> Option<Vec<Leftover>> {
         if matches!(self.mode, Mode::Fixture) {
             return Some(Vec::new());
         }
+        let stacks = stacks?;
         let of = (running(stacks), self.left_stale);
         let wanted = self
             .left
@@ -71,22 +86,26 @@ impl Facts {
         if wanted && !self.left_asked {
             self.left_asked = true;
             let home = PathBuf::from(home);
-            let stacks = stacks.to_vec();
             let admin = doze_os::privilege::admin_supported();
             let job = cx
                 .background_executor()
-                .spawn(async move { leftovers::find(&leftovers::gather(&home, &stacks, admin)) });
+                .spawn(async move { leftovers::find(&leftovers::gather(&home, admin)) });
             cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
-                let got = job.await;
+                let raw = job.await;
                 let _ = this.update(cx, |f, cx| {
                     f.left_asked = false;
-                    let changed = f.left.as_ref().is_none_or(|l| l.found != got);
-                    let settling = f.left.as_ref().is_none_or(|l| l.of != of);
+                    let before = f.left.as_ref().map_or(&[][..], |l| &l.raw);
+                    let found = leftovers::found_twice(before, &raw);
+                    let changed = f.left.as_ref().is_none_or(|l| l.found != found);
+                    // Another look soon settles what only this one found.
+                    let settling =
+                        f.left.as_ref().is_none_or(|l| l.of != of) || found.len() != raw.len();
                     f.left = Some(Look {
                         at: Instant::now(),
                         of,
                         settling,
-                        found: got,
+                        raw,
+                        found,
                     });
                     // A look Settings asked for ends its "looking…" even when nothing changed.
                     let wanted = std::mem::take(&mut f.left_wanted);
@@ -97,7 +116,7 @@ impl Facts {
             })
             .detach();
         }
-        self.left.as_ref().map(|l| l.found.clone())
+        self.left.as_ref().and_then(Look::said)
     }
 
     /// A look is under way.
@@ -115,6 +134,27 @@ impl Facts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Nothing" is said only when nothing was found: one look that found something is still looking.
+    #[test]
+    fn what_one_look_found_is_neither_said_nor_denied() {
+        let of = |id: &str| Leftover {
+            id: id.into(),
+            ..Leftover::default()
+        };
+        let look = |raw: &[Leftover], found: &[Leftover]| Look {
+            at: Instant::now(),
+            of: (0, 0),
+            settling: false,
+            raw: raw.to_vec(),
+            found: found.to_vec(),
+        };
+        let (a, b) = (of("dir:/a"), of("dir:/b"));
+        assert_eq!(look(&[], &[]).said(), Some(Vec::new()));
+        assert_eq!(look(std::slice::from_ref(&a), &[]).said(), None);
+        let one = std::slice::from_ref(&a);
+        assert_eq!(look(&[a.clone(), b], one).said(), Some(one.to_vec()));
+    }
 
     #[test]
     fn it_looks_on_a_change_soon_on_screen_and_seldom_otherwise() {
