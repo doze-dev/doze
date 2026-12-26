@@ -88,7 +88,7 @@ fn a_record_that_is_not_whole_is_none() {
 /// A program that has a port at `at`. On a Mac it does not listen there, which its firewall may ask the person about; the
 /// port is as much in use.
 fn holds(at: SocketAddr) -> std::io::Result<(Box<dyn std::any::Any>, u16)> {
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") && !at.ip().is_loopback() {
         let s = match at.is_ipv4() {
             true => tokio::net::TcpSocket::new_v4()?,
             false => tokio::net::TcpSocket::new_v6()?,
@@ -115,8 +115,12 @@ fn a_port_that_is_listened_at_is_someones() {
         let Ok((held, port)) = holds(at) else {
             continue;
         };
-        assert!(someone_has(port, Transport::Tcp), "{at}");
-        assert!(someone_has(port, Transport::Both), "{at}");
+        // One that does not listen answers nobody, so a list from before it was there does not do.
+        for protocol in [Transport::Tcp, Transport::Both] {
+            assert!(has(Listens::now(), port, protocol), "{at}");
+            let whole = !cfg!(target_os = "macos") || at.ip().is_loopback();
+            assert!(!whole || someone_has(port, protocol), "{at}");
+        }
         drop(held);
         free += u8::from(!someone_has(port, Transport::Tcp));
     }
@@ -130,8 +134,9 @@ fn a_port_that_is_listened_at_is_someones() {
 #[test]
 fn to_look_at_a_port_is_in_nobodys_way() {
     let _turn = crate::lock(&TURN);
-    let one: SocketAddr = (doze_bind::LOOPBACK, 0).into();
-    let port = TcpListener::bind(one).unwrap().local_addr().unwrap().port();
+    // None that the system gives to the other end of somebody's connection.
+    let free = |p: &u16| TcpListener::bind((doze_bind::LOOPBACK, *p)).is_ok();
+    let port = (20_000..30_000).find(free).unwrap();
     let looks = || (0..20).any(|_| someone_has(port, Transport::Tcp));
     let seen = std::thread::scope(|s| {
         let all: Vec<_> = (0..8).map(|_| s.spawn(looks)).collect();
@@ -141,7 +146,7 @@ fn to_look_at_a_port_is_in_nobodys_way() {
     });
     assert_eq!(seen, [false; 8], "they took each other for a program");
     if Listens::now().is_none() {
-        // This system does not say, so the looks have the port for some microseconds each.
+        // This system says nothing at all, so the looks have the port for some microseconds each.
         return;
     }
     let starts = std::thread::scope(|s| {

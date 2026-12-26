@@ -112,22 +112,34 @@ const BETWEEN: std::time::Duration = std::time::Duration::from_millis(30);
 /// twice: a program that only tries whether it could have the port is gone by the second look.
 #[must_use]
 pub fn someone_has(port: u16, protocol: Transport) -> bool {
-    has_now(port, protocol) && {
+    has(Listens::lately(), port, protocol) && {
         std::thread::sleep(BETWEEN);
-        has_now(port, protocol)
+        has(Listens::now(), port, protocol)
     }
 }
 
-fn has_now(port: u16, protocol: Transport) -> bool {
-    let Some(l) = Listens::now() else {
+fn has(listens: Option<Listens>, port: u16, protocol: Transport) -> bool {
+    let Some(l) = listens else {
         return tried(port, protocol);
     };
-    let (tcp, udp) = (l.tcp.contains(&port), l.udp.contains(&port));
+    let tcp = || l.tcp.contains(&port) || (l.own && answers(port));
+    let udp = || {
+        l.udp.contains(&port) || (l.own && in_use(&UdpSocket::bind((doze_bind::LOOPBACK, port))))
+    };
     match protocol {
-        Transport::Tcp => tcp,
-        Transport::Udp => udp,
-        Transport::Both => tcp || udp,
+        Transport::Tcp => tcp(),
+        Transport::Udp => udp(),
+        Transport::Both => tcp() || udp(),
     }
+}
+
+/// Another person's program, or the system's, takes connections there. One of this person's is not asked: it may be a
+/// front of doze's, and wake what is behind it.
+fn answers(port: u16) -> bool {
+    let at = (doze_bind::LOOPBACK, port).into();
+    let c = std::net::TcpStream::connect_timeout(&at, std::time::Duration::from_millis(200));
+    // The system may give this end that very port, and then it has reached itself.
+    c.is_ok_and(|c| c.local_addr().ok() != c.peer_addr().ok())
 }
 
 /// The same where the system does not say who listens. The port is bound for that, never listened at, and let go of at once.
