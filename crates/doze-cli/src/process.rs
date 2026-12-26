@@ -320,9 +320,13 @@ fn surroundings() -> Result<(PathBuf, PathBuf, registry::Config), Diagnostic> {
     })?;
     let key = test_registry_key().unwrap_or(key);
     let registry = registry::Config {
-        bases: registry::bases_from_env(),
-        key,
-        budget: registry::BUDGET,
+        waiting: |said| {
+            let mut err = io::stderr();
+            // In place of the progress line that is there on a terminal.
+            let clear = if err.is_terminal() { "\r\x1b[K" } else { "" };
+            let _ = writeln!(err, "{clear}{said}");
+        },
+        ..registry::Config::new(registry::bases_from_env(), key)
     };
     Ok((home, cwd, registry))
 }

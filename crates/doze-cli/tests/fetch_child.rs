@@ -56,11 +56,17 @@ async fn a_child_fetches_a_download_and_says_why_a_module_failed() {
 /// One request to a `__fetch` child with its home and registry under `dir`: its reply and its log (stderr).
 #[allow(clippy::unwrap_used)]
 fn ask(dir: &std::path::Path, req: &str) -> (String, String) {
+    ask_at(dir, dir.join("no-registry").as_os_str(), req)
+}
+
+/// [`ask`], with the registry at `registry`. A child that hangs is stopped after half a minute.
+#[allow(clippy::unwrap_used)]
+fn ask_at(dir: &std::path::Path, registry: &std::ffi::OsStr, req: &str) -> (String, String) {
     use std::io::Write;
     use std::process::Stdio;
     let mut child = program::doze(&dir.join("home"))
         .arg("__fetch")
-        .env("DOZE_REGISTRY", dir.join("no-registry"))
+        .env("DOZE_REGISTRY", registry)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -72,6 +78,13 @@ fn ask(dir: &std::path::Path, req: &str) -> (String, String) {
         .unwrap()
         .write_all(format!("{req}\n").as_bytes())
         .unwrap();
+    let from = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if from.elapsed().as_secs() > 30 {
+            child.kill().unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     let out = child.wait_with_output().unwrap();
     (
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -101,6 +114,31 @@ fn a_child_says_a_module_fetch_on_its_log() {
     assert!(end.starts_with("doze: download failed after "), "{log}");
     assert_eq!(doze_fetch::child::busy(start), Some(true));
     assert_eq!(doze_fetch::child::busy(end.trim_end()), Some(false));
+}
+
+/// A registry that takes longer than 3 s to answer: with no copy here it is waited for, and the log says so meanwhile.
+#[test]
+fn a_child_says_that_it_still_waits_for_the_registry() {
+    use std::io::{Read, Write};
+    let d = Dir(std::env::temp_dir().join(format!("doze-cli-fetch-wait-{}", std::process::id())));
+    std::fs::create_dir_all(&d.0).unwrap();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut c, _) = l.accept().unwrap();
+        let _ = c.read(&mut [0u8; 2048]);
+        std::thread::sleep(std::time::Duration::from_millis(3600));
+        let _ = c
+            .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+    });
+    let (reply, log) = ask_at(
+        &d.0,
+        format!("http://{at}").as_ref(),
+        r#"{"op":"module","source":"viewdb","majors":["9"],"lock":null,"persist":false}"#,
+    );
+    assert!(reply.contains("is not published"), "{reply}");
+    let waits = format!("doze: still waiting for {at}: doze/viewdb/index.yaml (for up to 20 s)");
+    assert_eq!(log.lines().nth(1), Some(waits.as_str()), "{log}");
 }
 
 /// The child says a download as it starts, on its stderr: the daemon's log, which `doze up` relays while a service
