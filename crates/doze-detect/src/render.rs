@@ -1,7 +1,7 @@
-//! The blocks `doze init` and `doze add` write, as Go's detector renders them, laid out by doze-hcl's formatter (Go
+//! The blocks `doze init` writes, as Go's detector renders them, laid out by doze-hcl's formatter (Go
 //! passes the scaffold through `hclwrite.Format`).
 
-use crate::recipes::{self, Attr};
+use crate::recipes::Attr;
 use crate::{Declared, Found};
 use doze_order::{Distinct, Order};
 use std::collections::BTreeSet;
@@ -55,40 +55,6 @@ pub fn render_module(module: &str, name: &str, version: &str, port: u16) -> Stri
     }
     if port > 0 {
         let _ = writeln!(b, "  port    = {port}");
-    }
-    b.push('}');
-    b
-}
-
-const DOWNLOAD_NOTE: &str =
-    "  # fetched once, pinned in doze.lock by its checksum, and run from the archive\n";
-
-/// A `service` block that runs the program of `kind`'s recipe from the PATH; `None` when doze knows no `run` line for
-/// it.
-pub fn installed_block(name: &str, kind: &str, port: u16) -> Option<String> {
-    let r = recipes::recipe(kind).filter(|r| !r.run.is_empty())?;
-    let mut b = format!("service {} {{\n  run  = {}\n", quote(name), quote(r.run));
-    if port > 0 {
-        let _ = writeln!(b, "  port = {port}");
-    }
-    b.push('}');
-    Some(b)
-}
-
-/// A `service` that is fetched, its address left for the person to fill in (Go's `DownloadBlock`).
-pub fn download_block(name: &str, kind: &str, port: u16) -> String {
-    let mut b = format!("service {} {{\n{DOWNLOAD_NOTE}", quote(name));
-    let _ = writeln!(
-        b,
-        "  download = \"https://example.com/{kind}-darwin-arm64.tar.gz\" # fill this in"
-    );
-    let _ = writeln!(
-        b,
-        "  run      = {}",
-        quote(&format!("./{kind} --port $PORT"))
-    );
-    if port > 0 {
-        let _ = writeln!(b, "  port     = {port}");
     }
     b.push('}');
     b

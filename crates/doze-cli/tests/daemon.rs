@@ -92,7 +92,7 @@ fn up_starts_the_daemon_and_down_stops_it() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(marker.exists(), "the app ran");
-    added_at_run_time(&run, &root.0);
+    nothing_is_added_or_removed(&run);
     a_second_daemon_refuses_before_any_module_starts(&exe, &config);
 
     let _held = StackLock::take(&run).unwrap();
@@ -110,37 +110,18 @@ fn up_starts_the_daemon_and_down_stops_it() {
     );
 }
 
-/// `add` and `remove` on the real daemon (its `run()` wires them): an app block without a port starts at once, and a
-/// remove stops it and leaves nothing behind.
-fn added_at_run_time(run: &RunDir, root: &Path) {
-    let marker = root.join("late.ran");
-    let block = format!(
-        "app \"late\" {{\n  run = \"echo late > {} && exec sleep 600\"\n}}\n",
-        marker.display()
-    );
-    let line = format!(
-        "{{\"id\":3,\"op\":\"add\",\"block\":{}}}",
-        serde_json::Value::String(block)
-    );
-    let added: serde_json::Value = serde_json::from_str(&ask(&run.socket(), &line)).unwrap();
-    let view = &added["response"]["instances"][0];
-    assert_eq!(view["name"], "late", "{added}");
-    let pid = u32::try_from(view["pid"].as_i64().unwrap_or_default()).unwrap_or_default();
-    assert!(pid > 0 && doze_os::process::alive(pid), "it runs: {added}");
-    let t = Instant::now();
-    while !marker.exists() && t.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(marker.exists(), "the added app ran");
-    let removed = ask(&run.socket(), r#"{"id":4,"op":"remove","db":"late"}"#);
-    assert!(removed.contains("\"ok\":true"), "{removed}");
-    let t = Instant::now();
-    while doze_os::process::alive(pid) && t.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(!doze_os::process::alive(pid), "removing it stopped it");
+/// What runs is what doze.hcl says: an `add` (an older doze knew one) is refused, and only a shared container is removed.
+fn nothing_is_added_or_removed(run: &RunDir) {
+    let add = r#"{"id":3,"op":"add","block":"app \"late\" {\n  run = \"true\"\n}\n"}"#;
+    let refused = ask(&run.socket(), add);
+    assert!(refused.contains("unknown op: add"), "{refused}");
+    let refused = ask(&run.socket(), r#"{"id":4,"op":"remove","db":"web"}"#);
+    assert!(refused.contains("this daemon shares nothing"), "{refused}");
     let status = ask(&run.socket(), r#"{"id":5,"op":"status"}"#);
-    assert!(!status.contains("\"late\""), "{status}");
+    assert!(
+        status.contains("\"web\"") && !status.contains("\"late\""),
+        "{status}"
+    );
 }
 
 /// A second `__daemon` for a stack already served refuses before its catalog looks for a single module: the config

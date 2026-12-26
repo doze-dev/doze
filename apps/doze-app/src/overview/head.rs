@@ -30,7 +30,11 @@ pub(super) fn head(
     } else {
         line_rest(h)
     };
-    let line = title_line(t, &h.stack, (&h.dir, &rest), mark);
+    let star = v.stack.as_ref().map(|st| {
+        let f = doze_desk::favourites::Favourite::of(st, "");
+        crate::favourites::star(t, &f, cx).into_any_element()
+    });
+    let line = title_line(t, (&h.stack, star), (&h.dir, &rest), mark);
     let busy = v.busy(cx).0;
     let switch = up(
         t,
@@ -309,11 +313,11 @@ fn line_of() -> gpui::Div {
     div().flex().items_center().gap(px(12.)).min_w_0()
 }
 
-/// The head's left: the stack's name, its folder, its status (an action under way, connecting) and the rest of the
+/// The head's left: the stack's name and its star, its folder, its status (an action under way, connecting) and the rest of the
 /// line (asleep, how long it is up, or stopped and when).
 fn title_line(
     t: &Tokens,
-    stack: &str,
+    (stack, star): (&str, Option<gpui::AnyElement>),
     (dir, rest): (&str, &str),
     status: Option<gpui::AnyElement>,
 ) -> gpui::Div {
@@ -324,9 +328,7 @@ fn title_line(
     };
     let path = path.as_str();
     let name = div()
-        .min_w(px(72.))
-        .max_w(relative(0.4))
-        .flex_shrink(1.)
+        .min_w_0()
         .text_size(px(ty::XL))
         .font_weight(ty::HEADING)
         .text_color(t.bright)
@@ -342,7 +344,17 @@ fn title_line(
         .text_ellipsis()
         .whitespace_nowrap();
     line_of()
-        .child(name)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w(px(100.))
+                .max_w(relative(0.4))
+                .flex_shrink(1.)
+                .child(name)
+                .children(star),
+        )
         .child(folder.text_color(t.dim).child(s(path)))
         .children(status)
         .child(div().flex_1())

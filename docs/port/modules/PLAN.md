@@ -9,7 +9,7 @@ longer kept up in the open). What this plan says of ferret (D6, step 10, the fer
 port as it was made; the crate, its acceptance in CI and its release are gone.
 
 Amended 2026-12-25: doze has no engine modules (the owner's decision of 2026-12-23). Postgres, Valkey, Kvrocks, MariaDB and
-Temporal run as `container` blocks, which `doze add` and `doze init` write; doze's own modules are `kafka` and `aws`. What this
+Temporal run as `container` blocks, which `doze init` writes; doze's own modules are `kafka` and `aws`. What this
 plan says of those five records the port as it was made; the crates, their acceptance in CI and their releases are gone.
 The SDK, the protocol and the host stay as they are.
 

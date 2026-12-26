@@ -20,14 +20,20 @@ const SERVES: &str = "FRONT_DOOR_PORT_SERVES";
 /// The app's own test, which the stack runs this program for.
 const APP: &str = "the_app";
 
-struct Stack {
+/// A doze home, with the ports of its zone, and the stacks that were started in it.
+struct Zone {
     root: PathBuf,
-    run: RunDir,
+    front: u16,
+    resolver: u16,
+    tls: u16,
+    stacks: Vec<RunDir>,
 }
 
-impl Drop for Stack {
+impl Drop for Zone {
     fn drop(&mut self) {
-        let _ = ctl::stop(&self.run);
+        for run in &self.stacks {
+            let _ = ctl::stop(run);
+        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -91,34 +97,52 @@ fn app(name: &str, port: u16) -> String {
     )
 }
 
-/// The daemon of a stack "door" whose app `web` has the port `front`, which is the front door's.
-fn up(front: u16) -> Stack {
-    let root = std::env::temp_dir().join(format!("dzf-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let project = root.join("p");
-    std::fs::create_dir_all(&project).unwrap();
-    let data = root.join("d");
-    let hcl = format!(
-        "stack = \"door\"\ndata_dir = \"{}\"\n\ndefaults {{\n  names = true\n}}\n\n{}",
-        data.display(),
-        app("web", front)
-    );
-    std::fs::write(project.join("doze.hcl"), hcl).unwrap();
-    let run = RunDir::of(&data);
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
-        .args(["__daemon", "--config"])
-        .arg(project.join("doze.hcl"))
-        .env("DOZE_HOME", root.join("h"))
-        .env("DOZE_ZONE_RESOLVER", format!("127.0.0.1:{}", free_tcp()))
-        .env("DOZE_ZONE_INGRESS", format!("0.0.0.0:{front}"))
-        .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", free_tcp()))
-        .env("DOZE_ZONE", "on")
-        .stderr(std::fs::File::create(root.join("daemon.log")).unwrap())
-        .spawn()
-        .unwrap();
-    // Reaped as it exits: an exited child not yet waited for still counts as alive.
-    std::thread::spawn(move || child.wait());
-    Stack { root, run }
+impl Zone {
+    fn new() -> Zone {
+        let root = std::env::temp_dir().join(format!("dzf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        Zone {
+            root,
+            front: free_tcp(),
+            resolver: free_tcp(),
+            tls: free_tcp(),
+            stacks: Vec::new(),
+        }
+    }
+
+    fn log(&self, stack: &str) -> PathBuf {
+        self.root.join(format!("{stack}.log"))
+    }
+
+    /// The daemon of `stack`, whose app `name` has the front door's port.
+    fn up(&mut self, stack: &str, name: &str) -> RunDir {
+        let project = self.root.join(stack);
+        std::fs::create_dir_all(&project).unwrap();
+        let data = self.root.join(format!("{stack}.d"));
+        let hcl = format!(
+            "stack = \"{stack}\"\ndata_dir = \"{}\"\n\ndefaults {{\n  names = true\n}}\n\n{}",
+            data.display(),
+            app(name, self.front)
+        );
+        std::fs::write(project.join("doze.hcl"), hcl).unwrap();
+        let run = RunDir::of(&data);
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+            .args(["__daemon", "--config"])
+            .arg(project.join("doze.hcl"))
+            .env("DOZE_HOME", self.root.join("h"))
+            .env("DOZE_ZONE_RESOLVER", format!("127.0.0.1:{}", self.resolver))
+            .env("DOZE_ZONE_INGRESS", format!("0.0.0.0:{}", self.front))
+            .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", self.tls))
+            .env("DOZE_ZONE", "on")
+            .stderr(std::fs::File::create(self.log(stack)).unwrap())
+            .spawn()
+            .unwrap();
+        // Reaped as it exits: an exited child not yet waited for still counts as alive.
+        std::thread::spawn(move || child.wait());
+        self.stacks.push(run.clone());
+        wait("the daemon serves", &self.log(stack), || ctl::running(&run));
+        run
+    }
 }
 
 fn wait(what: &str, log: &Path, mut ok: impl FnMut() -> bool) {
@@ -132,21 +156,18 @@ fn wait(what: &str, log: &Path, mut ok: impl FnMut() -> bool) {
 
 #[test]
 fn a_web_server_on_the_front_doors_port_is_reached_at_its_name() {
-    let front = free_tcp();
-    let s = up(front);
-    let log = s.root.join("daemon.log");
-    wait("the daemon serves", &log, || ctl::running(&s.run));
-    let reg = doze_names::Registry::open(&s.root.join("h"), "test");
-    wait("the front door has its port", &log, || {
+    let mut zone = Zone::new();
+    let front = zone.front;
+    // The first is bound before there is a front door; the other stack's while it is there.
+    let first = zone.up("door", "web");
+    let reg = doze_names::Registry::open(&zone.root.join("h"), "test");
+    wait("the front door has its port", &zone.log("door"), || {
         reg.ingress_holder().is_some()
     });
-    // The first was bound before there was a front door; this one while it is there.
-    let line = serde_json::json!({"id": 2, "op": "add", "block": app("late", front)});
-    let added = ask(&s.run, &line.to_string());
-    assert_eq!(added["response"]["ok"], true, "{added}");
-    let status = ask(&s.run, r#"{"id":1,"op":"status"}"#);
-    for name in ["web", "late"] {
-        let host = format!("{name}.door.doze");
+    let second = zone.up("yard", "late");
+    for (run, stack, name) in [(first, "door", "web"), (second, "yard", "late")] {
+        let status = ask(&run, r#"{"id":1,"op":"status"}"#);
+        let host = format!("{name}.{stack}.doze");
         let ip = reg.resolve(&host).expect("it has a name");
         // As a browser asks for it: the name's address, and the port.
         let said = get((ip, front).into(), &format!("{host}:{front}")).unwrap();

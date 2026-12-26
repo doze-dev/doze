@@ -111,7 +111,12 @@ fn the_menus_fix_restarts_the_crashing_service(cx: &mut TestAppContext) {
     let fix = cx.update(|cx| {
         let a = super::around(cx).unwrap();
         let (stacks, now) = (a.hub.stacks(), a.hub.now());
-        let (entries, _, _) = crate::tray::model(&stacks, &a.list, now, Vec::new());
+        let bar = doze_desk::tray::Bar {
+            needs: Some(&a.list),
+            stacks: &stacks,
+            ..Default::default()
+        };
+        let (entries, _, _) = crate::tray::model(&bar, now);
         fn find(e: &[doze_desk::tray::Entry]) -> Option<Cmd> {
             e.iter().find_map(|e| match e {
                 doze_desk::tray::Entry::Item {

@@ -260,12 +260,6 @@ pub const ALL: &[Action] = &[
         Local,
     ),
     row(
-        "add",
-        "add a database, any image, a module or a service to doze.hcl",
-        NoArg,
-        Local,
-    ),
-    row(
         "lint",
         "validate the config without touching anything",
         NoArg,

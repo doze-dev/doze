@@ -90,8 +90,8 @@ pub(crate) const VERBS: &[Spec] = &[
     row!("Anyway", "start as asked", GoAnyway, ["a"], Sheet, None, false),
     row!("Next way", "", MoveRight, ["right", "down"], Empty, None, false),
     row!("Way before", "", MoveLeft, ["left", "up"], Empty, None, false),
-    row!("Choose it", "write doze.hcl that way", Confirm, ["enter"], Empty, None, false),
+    row!("Choose it", "start that way", Confirm, ["enter"], Empty, None, false),
     row!("Set it up from this repo", "doze init", Way1, ["1"], Empty, None, false),
-    row!("Add one thing", "doze add", Way2, ["2"], Empty, None, false),
+    row!("Add one thing", "the recipes, in the browser", Way2, ["2"], Empty, None, false),
     row!("Start with an empty file", "a starter doze.hcl", Way3, ["3"], Empty, None, false),
 ];

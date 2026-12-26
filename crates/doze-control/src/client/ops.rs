@@ -4,8 +4,8 @@
 use super::connection::Connection;
 use super::stream::Stream;
 use crate::{
-    ActionView, Build, ChangeView, DiffersView, Error, InstanceView, LogFrame, LogQuery, Op,
-    Request, ResetView, ResourceView, Response, Snapshot, Verb,
+    ActionView, Build, ChangeView, DiffersView, Error, LogFrame, LogQuery, Op, Request, ResetView,
+    ResourceView, Snapshot, Verb,
 };
 
 /// The daemon of the shared containers and this doze do not know the same requests.
@@ -62,17 +62,7 @@ impl Connection {
             .map(|r| r.result)
     }
 
-    /// Wires a rendered HCL block into the running stack and returns the new instance (`add`).
-    pub fn add(&self, block: &str) -> Result<InstanceView, Error> {
-        let r: Response = self.call(Request::add(block))?;
-        r.instances
-            .into_iter()
-            .next()
-            .ok_or_else(|| Error::NoResponse("add".to_owned()))
-    }
-
-    /// Tears an instance down, and with `wipe` deletes a shared container's data (`remove`); what the daemon says of it, which is nothing but for a
-    /// shared container.
+    /// Deletes a shared container, and with `wipe` its data (`remove`); what the daemon says of it.
     pub fn remove(&self, name: &str, wipe: bool) -> Result<String, Error> {
         self.call(Request::remove(name, wipe)).map(|r| r.result)
     }
