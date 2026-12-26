@@ -2,6 +2,7 @@
 //! `doze up` reads it: a port that nothing in the image opens is known long before the start's time is over.
 
 use super::engine;
+use super::main_port::Decides;
 use doze_containers_proto::control::{ContainerView, ReadyState};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -10,7 +11,7 @@ use std::time::Duration;
 const AFTER: Duration = Duration::from_secs(10);
 
 /// Says what container `name` (block `block`) waits for, once, and never ends before it has. Dropped with the wait.
-pub(super) async fn say(socket: PathBuf, name: String, block: String) {
+pub(super) async fn say(socket: PathBuf, name: String, (block, decides): (String, Decides)) {
     loop {
         tokio::time::sleep(AFTER).await;
         let (socket, name) = (socket.clone(), name.clone());
@@ -20,7 +21,7 @@ pub(super) async fn say(socket: PathBuf, name: String, block: String) {
         };
         let view = super::pulling::on_its_own("look", look).await;
         if let Ok(Ok(Some(v))) = view
-            && let Some(what) = awaited(&v)
+            && let Some(what) = awaited(&v, decides)
         {
             crate::say::say(format_args!("{block} is not ready yet: waiting for {what}"));
             return;
@@ -28,12 +29,17 @@ pub(super) async fn say(socket: PathBuf, name: String, block: String) {
     }
 }
 
-/// What it waits for, while it is starting: of the ports that must all listen, those that do not.
-fn awaited(v: &ContainerView) -> Option<String> {
+/// What it waits for, while it is starting: the port that decides, or of the ports that must all listen, those that do not.
+fn awaited(v: &ContainerView, decides: Decides) -> Option<String> {
     let r = v
         .ready
         .as_ref()
         .filter(|r| r.state == ReadyState::Starting)?;
+    match decides {
+        Decides::Running => return None,
+        Decides::Port(port) => return Some(format!("port {port} to listen")),
+        Decides::Engine => {}
+    }
     if !r.probe.starts_with("port") {
         return Some(format!("its check to pass ({})", r.probe));
     }

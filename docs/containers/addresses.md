@@ -114,7 +114,9 @@ Every port is at the container's one name: `rabbitmq.shop.doze:5672`, `rabbitmq.
   the main port when it speaks http, else the first `port` block that does. A block does unless it carries UDP or its `url` says
   something else. A port 80 is the page whatever it is called, as `http://<name>` is port 80.
 - A connection to any of them wakes the container, and any open one keeps it awake.
-- It is ready when all its TCP ports listen; with a `ready` of its own, when that says so.
+- It is ready when its main port listens; with a `ready` of its own, when that says so. The others hold no start: a connection
+  to one waits until it listens. When one still does not 10 to 20 seconds after the container is up, doze's log says so once
+  and names it: take it out of doze.hcl, or use an image that opens it.
 - `doze status` has a line for each, `doze url rabbitmq.web` prints one, and in doze.hcl it is
   `container.rabbitmq.ports.web.url` (`.address`, `.host`, `.port`).
 - `host_port` in a `port` block means what it means on the container.

@@ -35,6 +35,8 @@ pub mod let_go;
 mod list;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod made_for;
+#[cfg(unix)]
+mod main_port;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod namesake;
 #[cfg(all(test, unix))]
@@ -96,6 +98,8 @@ pub mod truth;
 mod truth_run;
 #[cfg(all(test, unix))]
 mod truth_run_tests;
+#[cfg(unix)]
+mod unopened;
 #[cfg(unix)]
 mod unseen;
 #[cfg(all(test, unix))]
@@ -223,6 +227,9 @@ pub struct ContainerPlanner {
     uses_ended: Arc<watch::Sender<u64>>,
     /// What a person agreed to lose in a reset that is not done yet, by name (`reset_run.rs`).
     agreed: Arc<Mutex<Vec<String>>>,
+    /// Whether it was said that nothing opens one of its ports (`unopened.rs`).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    unopened: Arc<std::sync::atomic::AtomicBool>,
     /// How long the engine may say nothing to a reset ([`SAYS_WITHIN`]).
     #[cfg_attr(not(unix), allow(dead_code))]
     says_within: std::time::Duration,
@@ -247,6 +254,7 @@ impl ContainerPlanner {
             seen: Arc::new(watch::Sender::default()),
             uses_ended: Arc::new(watch::Sender::default()),
             agreed: Arc::default(),
+            unopened: Arc::default(),
             says_within: SAYS_WITHIN,
         })
     }

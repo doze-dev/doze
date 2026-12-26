@@ -1,7 +1,7 @@
 //! What a start that takes long is said to wait for, from what the engine says of the container.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use super::awaited;
+use super::{Decides, awaited};
 use serde_json::{Value, json};
 
 fn says(state: &str, probe: &str, listening: Value) -> Option<String> {
@@ -10,7 +10,7 @@ fn says(state: &str, probe: &str, listening: Value) -> Option<String> {
         "created_ms": 1, "request": {}, "sleep": {"rule": "never"},
         "ready": {"state": state, "probe": probe, "within_ms": 120_000}});
     v["listening"] = listening;
-    awaited(&serde_json::from_value(v).unwrap())
+    awaited(&serde_json::from_value(v).unwrap(), Decides::Engine)
 }
 
 #[test]
@@ -46,4 +46,25 @@ fn the_port_that_does_not_listen_is_named_and_the_others_are_not() {
         None,
         "its end says it"
     );
+}
+
+/// Of one whose main port decides, that port and no other.
+#[test]
+fn only_the_port_that_decides_is_waited_for() {
+    let v = |state: &str| {
+        serde_json::from_value(
+            json!({"id": "5ea7", "name": "shop-queue", "image": "rabbitmq:4",
+            "image_digest": format!("sha256:{}", "b".repeat(64)), "phase": "running",
+            "created_ms": 1, "request": {}, "sleep": {"rule": "never"}, "listening": [],
+            "ready": {"state": state, "probe": "port 5672 or 15672", "within_ms": 120_000}}),
+        )
+        .unwrap()
+    };
+    let port = Decides::Port(5672);
+    assert_eq!(
+        awaited(&v("starting"), port).unwrap(),
+        "port 5672 to listen"
+    );
+    assert_eq!(awaited(&v("ready"), port), None);
+    assert_eq!(awaited(&v("starting"), Decides::Running), None);
 }

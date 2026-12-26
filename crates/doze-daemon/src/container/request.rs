@@ -167,8 +167,10 @@ impl Want {
         if self.protocol.udp() {
             h.update(format!("\n{}", self.protocol.word()));
         }
-        // And the ports beside the main one, for the same reason.
-        for b in &self.beside {
+        // And the ports beside the main one, for the same reason. In what order they are written is nothing to it.
+        let mut beside: Vec<&Beside> = self.beside.iter().collect();
+        beside.sort_by_key(|b| (b.inside, b.protocol.word()));
+        for b in beside {
             h.update(format!("\n{}/{}", b.inside, b.protocol.word()));
         }
         hex::encode(h.finalize())
@@ -179,9 +181,12 @@ impl Want {
 
     /// How the containers engine, which owns whether it is ready, is to judge it: the block's `ready` and
     /// `ready_timeout`, said each time it is waited for (`ready.rs`) and never in what it is made from, so an edit of
-    /// either is heard at the next wake and makes nothing again. What the block leaves out is the engine's default.
+    /// either is heard at the next wake and makes nothing again. What the block leaves out is the engine's default. Of one
+    /// with `port` blocks the main port decides (`main_port.rs`), and `ready = tcp()` says no more than that.
     pub fn judged(&self) -> ReadyAsk {
-        let said = self.ready.as_ref().map(|p| match p.kind.as_str() {
+        let plain = |kind: &str| kind == "tcp" && !self.beside.is_empty();
+        let said = self.ready.as_ref().filter(|p| !plain(&p.kind));
+        let probe = said.map(|p| match p.kind.as_str() {
             "http" => ReadyProbe::Http {
                 // With one port the engine finds it.
                 port: self.port.filter(|_| !self.beside.is_empty()),
@@ -191,11 +196,6 @@ impl Want {
             "exec" => ReadyProbe::Exec(vec!["/bin/sh".into(), "-c".into(), p.arg.clone()]),
             _ => ReadyProbe::Port,
         });
-        // The engine's own default is content with one port that answers, and the page of a queue opens after its main
-        // one: every TCP port of a block that has several is waited for.
-        let tcp = || self.protocol.tcp() || self.beside.iter().any(|b| b.protocol.tcp());
-        let all = (!self.beside.is_empty() && tcp()).then_some(ReadyProbe::Port);
-        let probe = said.or(all);
         ReadyAsk {
             probe: probe.map(|p| p.label()),
             within_ms: self.ready_timeout.map(|t| {

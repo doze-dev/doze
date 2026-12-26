@@ -126,7 +126,7 @@ pub(crate) fn relayed(line: &str) -> Option<&str> {
 }
 
 /// The log lines worth relaying during a boot (Go `bootProgressLine`): the slow parts, and what a container that takes
-/// long is waiting for; not the supervision chatter.
+/// long is waiting for, or has a port for in vain; not the supervision chatter.
 fn progress_line(line: &str) -> bool {
     [
         "downloading",
@@ -134,6 +134,7 @@ fn progress_line(line: &str) -> bool {
         "fetching",
         "extracting",
         "is not ready yet: waiting for",
+        "but nothing listens on its port",
     ]
     .iter()
     .any(|w| line.contains(w))

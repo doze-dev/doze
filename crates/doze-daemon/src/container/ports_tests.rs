@@ -1,4 +1,4 @@
-//! A container with more ports than one: each is published by itself, read back from what was made, and waited for.
+//! A container with more ports than one: each is published by itself, read back from what was made.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::engine::ensure;
@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const HELLO: &str = r#"{"hello": {"proto": 1, "version": "0.1.10"}}"#;
-const PLAIN: &str = "  image = \"rabbitmq:4-management\"\n  port = 5672\n";
-const WEB: &str = "  port \"web\" { port = 15672 }\n  port \"dns\" {\n    port = 53\n    host_port = 5353\n    protocol = \"both\"\n  }\n";
+pub(super) const PLAIN: &str = "  image = \"rabbitmq:4-management\"\n  port = 5672\n";
+pub(super) const WEB: &str = "  port \"web\" { port = 15672 }\n  port \"dns\" {\n    port = 53\n    host_port = 5353\n    protocol = \"both\"\n  }\n";
 
-fn of(dir: &Path, body: &str) -> (Want, FirstStart) {
+pub(super) fn of(dir: &Path, body: &str) -> (Want, FirstStart) {
     let src = format!("stack = \"shop\"\ncontainer \"queue\" {{\n{body}}}\n");
     let path = dir.join("doze.hcl").to_string_lossy().into_owned();
     let env = BTreeMap::from([(
@@ -30,7 +30,7 @@ fn of(dir: &Path, body: &str) -> (Want, FirstStart) {
     )
 }
 
-fn folder(name: &str) -> PathBuf {
+pub(super) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("dzd-ports-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -84,13 +84,34 @@ fn a_port_more_makes_the_container_anew() {
     assert_eq!(moved.fingerprint(), with.fingerprint());
 }
 
-/// A page opens after the port that takes messages: somebody who opened it to wake the container would be turned away.
+/// The same blocks in another order are the same container.
 #[test]
-fn every_port_is_waited_for_unless_the_block_says_what_ready_is() {
+fn the_order_of_the_port_blocks_makes_nothing_anew() {
+    let dir = folder("order");
+    let (a, b) = (
+        "  port \"a\" { port = 1111 }\n",
+        "  port \"b\" { port = 2222 }\n",
+    );
+    let print = |body: String| of(&dir, &body).0.fingerprint();
+    assert_eq!(
+        print(format!("{PLAIN}{a}{b}")),
+        print(format!("{PLAIN}{b}{a}"))
+    );
+    assert_ne!(
+        print(format!("{PLAIN}{a}{b}")),
+        print(format!("{PLAIN}{a}"))
+    );
+}
+
+/// Which of its ports decides is not the engine's to know (`main_port.rs`): it is asked as of a container that has one.
+#[test]
+fn the_engine_is_asked_for_no_port_beside_the_main_one() {
     let dir = folder("ready");
     for (body, want) in [
         (PLAIN.to_owned(), None),
-        (format!("{PLAIN}{WEB}"), Some("Port")),
+        (format!("{PLAIN}{WEB}"), None),
+        (format!("{PLAIN}{WEB}  ready = tcp()\n"), None),
+        (format!("{PLAIN}  ready = tcp()\n"), Some("Port")),
         (
             format!("{PLAIN}{WEB}  ready = http(\"/up\")\n"),
             Some("Http { port: Some(5672), path: \"/up\" }"),

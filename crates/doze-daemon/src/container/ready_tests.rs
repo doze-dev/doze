@@ -46,6 +46,16 @@ fn asked_for(
     (exec, over, patience): (bool, bool, Duration),
     lines: &[(&str, Value)],
 ) -> Asked {
+    decided(tag, Decides::Engine, (exec, over, patience), lines)
+}
+
+/// [`asked_for`], of a container that `decides` makes ready.
+fn decided(
+    tag: &str,
+    decides: Decides,
+    (exec, over, patience): (bool, bool, Duration),
+    lines: &[(&str, Value)],
+) -> Asked {
     let dir = std::env::temp_dir().join(format!("dzr-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut script = vec![r#"{"hello": {"proto": 1, "version": "0.1.0"}}"#.to_owned()];
@@ -63,6 +73,7 @@ fn asked_for(
             probe: Some("log:up".into()),
             within_ms: None,
         },
+        decides,
         since_ms: 1000,
         until: Instant::now() + patience,
         over: Arc::new(AtomicBool::new(over)),
@@ -250,4 +261,70 @@ fn a_wait_that_is_over_asks_no_more() {
     );
     assert!(a.got.is_err());
     assert_eq!(a.ops, ["container.ready", "container.inspect"]);
+}
+
+fn of_two(state: &str, probe: &str, listening: &[u16]) -> Value {
+    let why = (state == "not-ready").then_some("ports 5672 and 15672 do not listen");
+    view(
+        "running",
+        &json!({"listening": listening,
+            "ready": {"state": state, "probe": probe, "within_ms": 60000, "why": why}}),
+    )
+}
+
+/// It is ready with its main port, and nothing more is asked, whatever the other does.
+#[test]
+fn a_container_is_ready_with_its_main_port() {
+    let main = Decides::Port(5672);
+    for (tag, open) in [("one", &[5672][..]), ("both", &[5672, 15672])] {
+        let answer = of_two("ready", "port 5672 or 15672", open);
+        let lines = [("container.ready", answer)];
+        let a = decided(tag, main, (false, false, Duration::from_secs(5)), &lines);
+        assert_eq!(a.got, Ok(Readied::Checked));
+        assert_eq!(a.ops, ["container.ready"]);
+    }
+}
+
+/// The other port is there first: the engine is asked to look at both until the main one listens, and then as before.
+#[test]
+fn a_port_that_is_there_before_the_main_one_makes_nothing_ready() {
+    let main = Decides::Port(5672);
+    let (either, both) = ("port 5672 or 15672", "ports 5672 and 15672");
+    let first = || ("container.ready", of_two("ready", either, &[15672]));
+    let silent = || ("container.ready", refused("internal", "nothing yet"));
+    let look = |open: &[u16]| ("container.inspect", of_two("starting", both, open));
+    let lines = [
+        first(),
+        silent(),
+        look(&[15672]),
+        silent(),
+        look(&[5672, 15672]),
+        ("container.ready", of_two("ready", either, &[5672, 15672])),
+    ];
+    let patience = (false, false, Duration::from_secs(10));
+    let a = decided("second", main, patience, &lines);
+    assert_eq!(a.got, Ok(Readied::Checked));
+    let by = |l: &String| l.contains(r#""by":{"probe":"port""#);
+    assert_eq!(a.sent.iter().filter(|l| by(l)).count(), 2, "{:?}", a.sent);
+    assert!(a.sent.last().unwrap().contains(r#""probe":"log:up""#));
+    // In the time it has, it never came.
+    let late = [
+        first(),
+        ("container.ready", of_two("not-ready", both, &[15672])),
+    ];
+    let a = decided("never", main, patience, &late);
+    assert!(matches!(a.got, Err(NotReady::Late(_))), "{:?}", a.got);
+}
+
+/// Nobody can tell of a UDP port, and no port beside it is waited for.
+#[test]
+fn a_container_whose_main_port_carries_udp_is_ready_as_it_runs() {
+    let lines = [
+        ("container.inspect", view("waking", &json!({}))),
+        ("container.inspect", of_two("starting", "port 8080", &[])),
+    ];
+    let patience = (false, false, Duration::from_secs(5));
+    let a = decided("udp", Decides::Running, patience, &lines);
+    assert_eq!(a.got, Ok(Readied::Running));
+    assert_eq!(a.ops, ["container.inspect", "container.inspect"]);
 }

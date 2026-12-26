@@ -14,6 +14,7 @@
 //! by a process this one cannot hear from without a kernel watch (`unsafe` here), so the look stays, and the phase is
 //! never the last one heard while it runs.
 
+use super::main_port::Decides;
 use super::truth::{self, Asked, Fix, Heard, Seen};
 use super::{ContainerPlanner, Containers};
 use doze_containers_proto::control::EventKind;
@@ -258,7 +259,8 @@ async fn look(p: &ContainerPlanner) -> Result<Heard, String> {
         }
         let there = super::engine::found(&p.socket, &p.want)?;
         let its = there.filter(|v| p.want.container_elses(&v.request.labels).is_none());
-        Ok(Heard::of_view(its.as_ref()))
+        let heard = Heard::of_view(its.as_ref());
+        Ok(Decides::of(&p.want).heard(heard, its.as_ref()))
     })
     .await
     .map_err(|e| e.to_string())?
