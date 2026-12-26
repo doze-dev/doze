@@ -238,7 +238,7 @@ pub(crate) fn kept(d: &Daemon, name: &str) -> Option<String> {
 }
 
 /// Blocks that are held.
-struct Held {
+pub(crate) struct Held {
     names: Vec<String>,
     /// What was awake, in the order it was stopped.
     awake: Vec<String>,
@@ -251,7 +251,7 @@ struct Held {
 impl Held {
     /// Nothing of `names` runs once this answers, and nothing that uses them.
     /// `by`: who asks, and the word of its hold.
-    async fn take(
+    pub(crate) async fn take(
         d: &Daemon,
         names: &[String],
         replaces: bool,
@@ -347,7 +347,7 @@ impl Held {
     }
 
     /// All of it as it was: what a restore left half done first. `lines`: what is awake; `result`: what is not, and why.
-    async fn put_back(self, d: &Daemon) -> Response {
+    pub(crate) async fn put_back(self, d: &Daemon) -> Response {
         let mut problems = crate::restores::settle(d, &self.names, &self.containers).await;
         for c in &self.containers {
             c.let_go();

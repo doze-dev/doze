@@ -51,6 +51,8 @@ mod namesake_start_tests;
 #[cfg(unix)]
 mod output;
 #[cfg(all(test, unix))]
+mod off_while_stopping_tests;
+#[cfg(all(test, unix))]
 mod output_tests;
 #[cfg(all(test, unix))]
 mod platform_tests;
