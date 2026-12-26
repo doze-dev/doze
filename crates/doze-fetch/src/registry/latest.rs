@@ -1,6 +1,6 @@
 //! The release file: what the newest doze is, two lines of what is new, and whether it fixes a security problem
 //! (compat.md rule 7: "a small signed file from the registry … instead of GitHub's API"). Served at
-//! `<registry>/latest.yaml` and signed like an index, with the same key:
+//! `<registry>/latest.yaml` and signed with the registry key:
 //!
 //! ```yaml
 //! schema: 1
@@ -8,7 +8,7 @@
 //! news:
 //!   - viewdb sleeps with a snapshot and wakes from it
 //! security: false
-//! signature: <base64 ed25519 over the hex SHA-256 of {"news":[…],"security":false,"version":"0.3.0"}>
+//! signature: <base64 ed25519 over "doze latest " and the hex SHA-256 of {"news":[…],"security":false,"version":"0.3.0"}>
 //! ```
 //!
 //! doze-registry writes it: its workflow `announce`, run by hand after a release with the version and the news
@@ -38,7 +38,16 @@ struct Payload<'a> {
     version: &'a str,
 }
 
-/// The bytes the signature covers.
+/// What is signed starts with these words, as an index's seal does with its own: an artifact's signature is over a bare
+/// SHA-256 that a module's release states, and must not pass for this file's.
+const WORDS: &str = "doze latest ";
+
+/// What the registry signs.
+pub fn message(l: &Latest) -> String {
+    format!("{WORDS}{}", signed::sha256_hex(payload(l).as_bytes()))
+}
+
+/// What the file says, as it is hashed.
 pub fn payload(l: &Latest) -> String {
     let p = Payload {
         news: &l.news,
@@ -68,7 +77,7 @@ pub fn parse(src: &str, key: &ed25519_dalek::VerifyingKey) -> Result<Latest, Yam
         news: texts(&h, "news"),
         ..latest.clone()
     };
-    signed::verify(key, &payload(&published), &text(&h, "signature"))
+    signed::verify_message(key, &message(&published), &text(&h, "signature"))
         .map_err(|e| YamlError::new(format!("the release file is refused: {e}")))?;
     Ok(latest)
 }
@@ -86,7 +95,7 @@ news:
   - "Names are on: http://web.shop.doze"
   - Containers — shared “as is”
 security: true
-signature: QNBTiIhyn/cD+YfL6o7EbkNeHKA+rTpT4d9TdOUerWfdVNxI6lbBbjpz7AyEXqwljVAlavLJm3luPyP/nbTBBQ==
+signature: rlhulntML8rtZqm/belYjkJhLrCDjkw5elvcllofJi86Ff4RkI3EjYaBS5OF8rN3h8OmASKjeE72/KG1wiAmBQ==
 "#;
 
     #[test]
@@ -111,5 +120,17 @@ signature: QNBTiIhyn/cD+YfL6o7EbkNeHKA+rTpT4d9TdOUerWfdVNxI6lbBbjpz7AyEXqwljVAla
             let e = parse(&WRITTEN.replace(from, to), &key).unwrap_err();
             assert!(format!("{e:?}").contains("refused"), "{to}: {e:?}");
         }
+    }
+
+    /// The same file with a signature over its bare SHA-256, which is what an artifact's is: a module's release states
+    /// that checksum, so whoever makes a release could have had this one made.
+    #[test]
+    fn an_artifacts_signature_does_not_pass_for_one() {
+        const ARTIFACTS: &str = "QNBTiIhyn/cD+YfL6o7EbkNeHKA+rTpT4d9TdOUerWfdVNxI6lbBbjpz7AyEXqwljVAlavLJm3luPyP/nbTBBQ==";
+        let key = signed::parse_key(KEY).unwrap();
+        let (head, _) = WRITTEN.split_once("signature: ").unwrap();
+        let read = |sig: &str| parse(&format!("{head}signature: {sig}\n"), &key);
+        assert!(format!("{:?}", read(ARTIFACTS).unwrap_err()).contains("refused"));
+        assert!(format!("{:?}", read("").unwrap_err()).contains("refused"));
     }
 }

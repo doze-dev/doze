@@ -51,11 +51,6 @@ fn registry(sb: &fixture::Sandbox) {
         for r in idx.releases.values_mut() {
             r.engines = engines.clone();
         }
-        let payload = doze_cli::registry::index::payload(&idx);
-        idx.signature = fixture::sign_hex(
-            &fixture::test_key(),
-            &doze_cli::registry::signed::sha256_hex(payload.as_bytes()),
-        );
         std::fs::write(dir.join("index.yaml"), fixture::index_text(&idx)).unwrap();
         let list_of = |key: &str| serde_json::to_string(&k[key]).unwrap();
         let env: Vec<String> = k["env"]

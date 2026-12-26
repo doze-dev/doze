@@ -36,11 +36,10 @@ fn connect(dir: PathBuf, home: PathBuf) -> (u8, String, Vec<Ran>) {
         term: doze_cli::Terminals::default(),
         home,
         cwd: dir,
-        registry: doze_cli::registry::Config {
-            bases: Vec::new(),
-            key: doze_cli::registry::signed::builtin_key().unwrap(),
-            budget: std::time::Duration::from_secs(1),
-        },
+        registry: doze_cli::registry::Config::new(
+            Vec::new(),
+            doze_cli::registry::signed::builtin_key().unwrap(),
+        ),
         now: std::time::SystemTime::now(),
     };
     let argv = ["doze", "connect", "e"].map(Into::into).to_vec();

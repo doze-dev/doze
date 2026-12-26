@@ -20,9 +20,9 @@ use crate::install::Install;
 use crate::output::{Done, Outcome};
 use crate::paint::Paint;
 use crate::plan::{Op, Plan};
-use crate::registry::FetchError;
 use crate::registry::latest::{self, Latest};
 use crate::registry::source::Source;
+use crate::registry::{FetchError, Wait};
 use crate::update::{self, newer};
 use crate::view::View;
 use serde::Serialize;
@@ -243,14 +243,20 @@ fn newest(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
     if let Some(l) = update::load(&ctx.home).fresh(ctx.unix_now()) {
         return Ok(l.clone());
     }
-    check(ctx)
+    check(ctx, Wait::Long)
 }
 
 /// The one update check, behind `doze update`, its daily line and the app's About: the registry's release file, read
 /// now. What it found, or why it found nothing, is kept in the state file, where the app reads it.
-fn check(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
-    let got = read(ctx);
+///
+/// An older release file has a good signature too, so a host could go back to one to keep a newer doze quiet. The
+/// registry never announces an older doze, so what this machine was told of stays the newest.
+fn check(ctx: &mut Ctx<'_>, wait: Wait) -> Result<Latest, Diagnostic> {
     let mut state = update::load(&ctx.home);
+    let got = read(ctx, wait).map(|l| match state.latest.take() {
+        Some(told) if update::newer(&told.version, &l.version) => told,
+        _ => l,
+    });
     state.attempted_at = ctx.unix_now();
     match &got {
         Ok(l) => {
@@ -264,21 +270,24 @@ fn check(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
     got
 }
 
-fn read(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
-    let got = ctx.registry.get(latest::PATH).map_err(|e| match e {
-        FetchError::Missing { from } => Diagnostic::new(
-            ids::LATEST_UNKNOWN,
-            "the newest doze is not known: the registry publishes no release file yet",
-        )
-        .note(format!("{from} has no {}", latest::PATH))
-        .fix(format!("see {}", crate::install::RELEASES)),
-        e => Diagnostic::new(
-            ids::LATEST_UNKNOWN,
-            "the newest doze is not known: the registry can't be reached",
-        )
-        .note(e.reasons())
-        .fix("check the network and run it again"),
-    })?;
+fn read(ctx: &mut Ctx<'_>, wait: Wait) -> Result<Latest, Diagnostic> {
+    let got = ctx
+        .registry
+        .get_within(latest::PATH, wait)
+        .map_err(|e| match e {
+            FetchError::Missing { from } => Diagnostic::new(
+                ids::LATEST_UNKNOWN,
+                "the newest doze is not known: the registry publishes no release file yet",
+            )
+            .note(format!("{from} has no {}", latest::PATH))
+            .fix(format!("see {}", crate::install::RELEASES)),
+            e => Diagnostic::new(
+                ids::LATEST_UNKNOWN,
+                "the newest doze is not known: the registry can't be reached",
+            )
+            .note(e.reasons())
+            .fix("check the network and run it again"),
+        })?;
     let l = latest::parse(&String::from_utf8_lossy(&got.body), &ctx.registry.key).map_err(|e| {
         Diagnostic::new(
             ids::REGISTRY_UNSIGNED,
@@ -292,7 +301,7 @@ fn read(ctx: &mut Ctx<'_>) -> Result<Latest, Diagnostic> {
 /// The detached check (and the app's Check now): silent, bounded by the budget, and only ever writes the doze home.
 pub(crate) fn refresh(ctx: &mut Ctx<'_>, r: &Refresh) -> Outcome {
     if r.latest {
-        let _ = check(ctx);
+        let _ = check(ctx, Wait::Short);
     }
     for m in &r.modules {
         if let Some(src) = Source::parse(m) {
