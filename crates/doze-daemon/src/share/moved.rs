@@ -5,23 +5,28 @@
 //! |------------------------------------|----------|
 //! | does not come back | stopped, and woken when it is back |
 //! | says it cannot have it there (another program has the port) | the same |
-//! | has it at another address | stopped, and stay so: a start is refused with what to do |
+//! | has it at another address, or with other settings than this project has | stopped, and stay so: a start is refused with what to do |
+//!
+//! What is to be woken stays so until it runs, or a person turns it off. A start that fails for want of the container is
+//! tried again when the next daemon is there, and else after a pause that grows: the daemon may be gone once more by then.
 
 use super::hidden::Left;
 use super::users::{stay_stopped, stop_users, stopped_until};
 use super::using::{Refused, Share};
 use crate::Daemon;
 use doze_control::InstanceView;
-use doze_engine::{Cause, State};
+use doze_engine::{Cause, Error, State};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 /// How long until one that cannot be had is asked for again, the first time and at most: it doubles. Its daemon says at once
 /// when it has it ([`Waiting::there`]), so this is for what that misses.
 const AGAIN: Duration = Duration::from_secs(2);
 const AT_MOST: Duration = Duration::from_secs(30);
+/// The longest pause before a start that failed is tried again: each may start the container, and fail as the last did.
+const RARELY: Duration = Duration::from_secs(5 * 60);
 
 /// What was stopped and is to be woken, by the block that names the shared container.
 #[derive(Debug, Default)]
@@ -31,6 +36,8 @@ pub(super) struct Waiting {
     unsettled: Mutex<BTreeSet<String>>,
     /// One of them can be, by now.
     there: Notify,
+    /// Raised each time the daemon that runs them is another one.
+    another: watch::Sender<()>,
 }
 
 /// Where a shared container is now.
@@ -56,6 +63,7 @@ impl Waiting {
     /// Asks again for each, now that the daemon that runs them is another one, until each is had or is somewhere else,
     /// or that daemon is gone too.
     pub(super) async fn settle(self: &Arc<Self>, d: &Daemon) {
+        self.another.send_replace(());
         let mut wait = AGAIN;
         loop {
             let mut unsettled = BTreeSet::new();
@@ -127,19 +135,60 @@ impl Waiting {
         if stopped.is_empty() {
             return;
         }
-        let share = d.inner.uses.get(block).cloned();
-        let (d, block) = (d.clone(), block.to_owned());
+        let Some(share) = d.inner.uses.get(block).cloned() else {
+            return;
+        };
+        let (d, another) = (d.clone(), self.another.subscribe());
         doze_os::task::spawn(async move {
-            if let Some(share) = share {
-                got_ready(&share, &stopped).await;
-            }
-            for name in stopped {
-                super::hidden::say(&match d.engine().wake(&name, Cause::Command).await {
-                    Ok(_) => format!("{block} is there again, and {name} runs again"),
-                    Err(why) => format!("{block} is there again, but {name}: {why}"),
-                });
-            }
+            got_ready(&share, &stopped).await;
+            run_again(&d, &share, stopped, another).await;
         });
+    }
+}
+
+/// Starts `stopped`, each until it runs or fails for a reason that is not the container's, or will not pass.
+async fn run_again(
+    d: &Daemon,
+    share: &Share,
+    mut stopped: BTreeSet<String>,
+    mut another: watch::Receiver<()>,
+) {
+    let block = share.block();
+    let mut wait = AGAIN;
+    let mut said = BTreeMap::new();
+    loop {
+        let mut left = BTreeSet::new();
+        another.mark_unchanged();
+        for name in stopped {
+            let why = match d.engine().wake(&name, Cause::Command).await {
+                Ok(_) => {
+                    super::hidden::say(&format!("{block} is there again, and {name} runs again"));
+                    continue;
+                }
+                Err(Error::ShuttingDown(_)) => return,
+                Err(why) => why,
+            };
+            // Whatever it says: a start that began under one daemon and ended under the next was no fair try.
+            let changed = another.has_changed().unwrap_or(false);
+            let again = (share.may_pass() || changed) && !matches!(why, Error::Off(_));
+            let why = why.to_string();
+            if said.get(&name) != Some(&why) {
+                let then = if again { ". It is tried again" } else { "" };
+                super::hidden::say(&format!("{block} is there again, but {name}: {why}{then}"));
+                said.insert(name.clone(), why);
+            }
+            if again {
+                left.insert(name);
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
+        stopped = left;
+        tokio::select! {
+            () = tokio::time::sleep(wait) => wait = (wait * 2).min(RARELY),
+            Ok(()) = another.changed() => wait = AGAIN,
+        }
     }
 }
 
@@ -168,6 +217,7 @@ async fn now(share: &Share) -> Now {
     match share.still().await {
         Ok(true) => Now::There,
         Ok(false) => Now::Moved(share.moved()),
+        Err(Refused::Lasting(why)) => Now::Moved(why),
         Err(Refused::Unreached(_)) if share.hidden.left() == Left::Running => Now::Unknown,
         Err(Refused::Unreached(_)) => Now::Gone,
         Err(Refused::Answered(why) | Refused::NotAUser(why) | Refused::NotYet(why)) => {

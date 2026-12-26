@@ -15,6 +15,7 @@ fn p(name: &str) -> ShareProject {
 
 fn wants(project: &str, image: &str) -> Wanted {
     Wanted {
+        recalled: Recalled::default(),
         name: NAME.into(),
         settings: Some(serde_json::from_value(settings(image, 5000)).unwrap()),
         project: p(project),

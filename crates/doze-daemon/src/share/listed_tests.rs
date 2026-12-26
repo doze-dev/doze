@@ -26,6 +26,7 @@ fn wants(name: &str, project: &str) -> Wanted {
         project: who(project),
         change: Agreed::No,
         unseen: Vec::new(),
+        recalled: crate::share::recalled::Recalled::default(),
     }
 }
 

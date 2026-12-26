@@ -96,6 +96,9 @@ name (`share/surroundings.rs`). It runs on for every project, so nothing that on
 - **Known limits.** An older doze does not read a record that a newer one wrote with something it does not know: nothing is
   shared then, and the sentence says why. And a project on a disk that is mounted anywhere but below the folders above counts as gone while
   the disk is not plugged in.
+- **The record is lost, and the volumes are there**: each project that needs a container brings it back by itself, with its data,
+  since a volume goes by its name. A project that runs says where it was told the container is (`share/recalled.rs`), so
+  its apps find it at the same port. That one was turned off, and who used one and has not asked since, is not known any more.
 - **A container that nobody uses stays**, with its data, until a person deletes it.
 
 ## What an ask gets
@@ -367,13 +370,18 @@ stops nothing and runs nothing again, whatever else was restarted.
 ### When the daemon that runs it is gone
 
 - After a crash (its pid file is left) every project's daemon starts it again at once, then after 1 s, doubling to 30 s.
-  Its lock lets one do it. After an orderly stop nobody does until a start needs it. The daemons of the other projects see
+  Its lock lets one do it. After an orderly stop a project does the same while an app of it that uses one is awake, for that
+  app only fails meanwhile. With none awake nobody does until a start needs it. The daemons of the other projects see
   that within a second, or within 30 when it was away for more than a minute, and wake what they had stopped.
 - Meanwhile nobody holds the ports of its containers, and an app that is awake dials the one it was given, whoever listens
   there. So the apps that use one are stopped when it is not back after 10 s, cannot be started, crashed again so soon
   that its start waits, or says that another program has the port. They are woken when it is where it was. At another
   address they stay stopped, and a start says to run `doze down`, then `doze up`. A project asks again after 2 seconds, then
   less often, down to once in 30, and at once when that daemon says that it has the container.
+- What was stopped that way is waited with until it runs, or a person turns it off. A start of it that fails for want of the
+  container, or while one daemon follows another, is tried again: at once when another daemon is there, else after 2 seconds,
+  then less often, down to once in 5 minutes. One that somebody has to change a file for first (other settings, another
+  address) is said once, and not tried again.
 
 ### What each reads as then
 
@@ -394,7 +402,8 @@ The page of a stopped one in the app has **Start**, which starts the daemon and 
 ### What this does not cover
 
 - **An app that outlived its killed daemon.** When a project's daemon is killed (SIGKILL) its apps run on, and nobody can
-  stop them until it starts again. If the data becomes new meanwhile, such an app is let in before the project's tasks ran.
+  stop them until it starts again, or doze's app is open: that stops them once two looks in a row found no daemon
+  (`facts/strays.rs`). If the data becomes new meanwhile, such an app is let in before the project's tasks ran.
 - **After 60 s the container opens anyway**, so that one stuck project does not keep all others out. An app that its
   project could not stop is let in to the new data. The journal names the project (`share.late`).
 - **The first 10 s after a crash**, with names off: an app that connects before the daemon is back can reach another

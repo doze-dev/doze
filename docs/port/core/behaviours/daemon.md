@@ -116,7 +116,8 @@ Both are filled from the module's own answer (`Catalog::published`). A container
   - `share.join`: the container `name` with `settings` is this project's to use from now on; it is added when nobody had it,
     and nothing is woken. Without `settings`: as it is now, for a project that uses it. `change`: a person agreed that it is changed
     for all. `check`: only what would be said. `no_names`: told an address on 127.0.0.1, as is
-    a project on a machine that does not lead `.doze` names there.
+    a project on a machine that does not lead `.doze` names there. `was` and `was_ports`: where the project was told it is
+    when it started. Used only for what the record does not say.
   - `share.ready`: the same, and it answers once the container is awake and lets connections through.
   - `share.keep`: `names` is every shared container the project has now; it uses no other any more.
   - `share.quiet`: what the project has that uses `name` is stopped, for its new `data`.

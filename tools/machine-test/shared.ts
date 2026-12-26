@@ -3,12 +3,13 @@
 // wrote, its task has run once in the data that is there, none of its apps was let in before that task, and no file of the
 // home and nothing doze printed holds a value of a container's environment.
 //
-//   just shared-proof --doze target/debug/doze --set DIR [--old DOZE] [--images DIR] [--random N] [--seed S] [--only a,b] [--keep] [--signals]
+//   just shared-proof --doze target/debug/doze --set DIR [--old DOZE] [--app DOZE-APP] [--images DIR] [--random N] [--seed S] [--only a,b] [--keep] [--signals]
 //
 //   --doze    the doze to test
 //   --old     an older one, for the upgrade steps, which are left out without it: both built with a release's number
 //             (`DOZE_VERSION=v0.9.0 cargo build -p doze-cli`, copied away, then v0.9.1), as two development builds are the
 //             same age
+//   --app     a doze-app built with `--features capture`, for what the step `reuse` does with it open
 //   --set     an engine set: the pinned release's (`cargo xtask engine-pin` fetches it and prints its folder)
 //   --images  an engine's data folder kept between runs, so that Postgres is pulled once; made when it is not there, and
 //             never run on: each run has a clone of it
@@ -73,7 +74,7 @@ const env: Record<string, string> = {
 };
 let signals: Signals | null = null;
 const engine = new Engine(home, resolve(args.set), env);
-const world = new World(resolve(args.doze), args.old && resolve(args.old), work, home, env, engine);
+const world = new World(resolve(args.doze), args.old && resolve(args.old), work, home, env, engine, args.app && resolve(args.app));
 
 async function images(): Promise<void> {
   const data = join(home, "containers", "data");

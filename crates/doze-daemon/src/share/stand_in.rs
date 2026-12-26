@@ -41,6 +41,8 @@ pub(super) struct State {
     pub refuses: String,
     /// The questions, `settings` said when they came with it.
     pub asked: Vec<String>,
+    /// Where the last one that asked with settings said it was told the container is.
+    pub was: String,
     pub quiet: Vec<String>,
     pub kept: Vec<Vec<String>>,
     /// Alive when the project said that it is quiet.
@@ -219,6 +221,9 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
         let check = if ask.check { " check" } else { "" };
         let mut s = state.lock().unwrap();
         s.asked.push(format!("{}{settings}{check}", op.as_str()));
+        if !settings.is_empty() {
+            s.was.clone_from(&ask.was);
+        }
         // Written as the real one writes it: a link to a folder is that folder.
         s.project = crate::share::project::who(&ask.project).unwrap();
     }

@@ -13,6 +13,7 @@
 //! - `absent.rs`: one of the record that cannot be here: seen all the same, and tried again.
 //! - `answer.rs`: the control socket's `share.` ops.
 //! - `reached.rs`: where a project is told to reach one: its name, or a port on 127.0.0.1.
+//! - `recalled.rs`: where a project that runs says it was told, for when the record is gone.
 //! - `unseen.rs`: which of its data one would lose sight of with other settings.
 //! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
@@ -57,6 +58,7 @@ mod placed_ports;
 mod planner;
 pub(crate) mod project;
 mod reached;
+mod recalled;
 mod renewed;
 mod shares;
 #[cfg(all(test, unix))]

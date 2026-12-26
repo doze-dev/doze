@@ -320,11 +320,12 @@ async fn the_same_data_again_stops_nothing() {
     w.wake("api").await.unwrap();
     let api = w.pid("api");
     let state = w.hidden().state.clone();
-    drop(w.hidden.take());
+    // The next one has the lock already: one that were gone would be started here, which this world cannot.
+    let next = w.goes_mute();
     tokio::time::sleep(Duration::from_millis(100)).await;
     let joins = |s: &StandIn| s.now().asked.iter().filter(|a| *a == "share.join").count();
     let before = state.lock().unwrap().asked.len();
-    w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    w.answers(&next);
     w.until("it was asked again", || {
         w.hidden().now().asked.len() > before
     })
@@ -396,6 +397,26 @@ async fn a_daemon_that_forgot_the_project_is_asked_as_at_a_start() {
         asked.contains(&"share.join settings".to_owned()),
         "{asked:?}"
     );
+    let told = w.hidden().now().address.clone();
+    assert_eq!(w.hidden().now().was, told, "and says where it was");
+    w.end().await;
+}
+
+/// The next daemon has no record of it and refuses it: that is said, and not that it is on its way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refusal_by_a_daemon_that_forgot_the_project_is_in_the_view() {
+    let w = world(45, |_| {});
+    let said = || w.d.inner.uses["db"].view(None, None).last_error;
+    {
+        let mut now = w.hidden().now();
+        (now.forgot, now.differs) = (true, true);
+    }
+    let waiting = Arc::new(Waiting::default());
+    waiting.settle(&w.d).await;
+    assert!(said().contains("blog"), "{}", said());
+    w.hidden().now().differs = false;
+    waiting.settle(&w.d).await;
+    assert_eq!(said(), "");
     w.end().await;
 }
 
@@ -430,6 +451,106 @@ async fn what_was_stopped_for_want_of_it_is_woken_when_it_is_there_again() {
     waiting.settle(&w.d).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!w.running("api"), "a person stopped it");
+    w.end().await;
+}
+
+/// `api` stopped for want of the container, and its start tried in the moment when the next daemon is gone too.
+async fn failed_in_the_gap(
+    n: u8,
+) -> (
+    World,
+    Arc<Waiting>,
+    Arc<Mutex<crate::share::stand_in::State>>,
+) {
+    let mut w = world(n, |_| {});
+    // Only this test wakes and stops anything.
+    w.watch.abort_all();
+    w.wake("api").await.unwrap();
+    let waiting = Arc::new(Waiting::default());
+    waiting.absent(&w.d, "it is gone").await;
+    let state = w.hidden().state.clone();
+    drop(w.hidden.take());
+    waiting.wake(&w.d, "db");
+    let share = w.d.inner.uses["db"].clone();
+    w.until("a start failed", || share.may_pass()).await;
+    assert!(!w.running("api"));
+    (w, waiting, state)
+}
+
+/// The daemon goes twice in a row, and the app's start falls between: the next daemon has it started all the same, at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_fell_between_two_daemons_is_tried_again() {
+    let (mut w, waiting, state) = failed_in_the_gap(46).await;
+    w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    waiting.settle(&w.d).await;
+    w.until("api runs", || w.running("api")).await;
+    w.end().await;
+}
+
+/// It cannot be started here, and by the time the apps are stopped another project has one there: it is only found, and they
+/// start again all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_is_found_after_a_failed_start_brings_the_apps_back() {
+    let mut w = world(50, |_| {});
+    w.wake("slow").await.unwrap();
+    let state = w.hidden().state.clone();
+    drop(w.hidden.take());
+    // The start fails at once, and what is stopped then takes two seconds to end.
+    let ending = || !w.running("slow");
+    w.until("it is being stopped", ending).await;
+    w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    w.until("slow runs again", || w.running("slow")).await;
+    w.end().await;
+}
+
+/// The same with nobody to say that the next one is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_failed_is_tried_again_after_a_pause() {
+    let (mut w, _waiting, state) = failed_in_the_gap(47).await;
+    w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    w.until("api runs", || w.running("api")).await;
+    w.end().await;
+}
+
+/// What a person turned off meanwhile stays so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_was_turned_off_is_not_started_again() {
+    let (mut w, waiting, state) = failed_in_the_gap(48).await;
+    w.d.engine().set_off("api", true).await.unwrap();
+    w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    waiting.settle(&w.d).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!w.running("api"));
+    w.end().await;
+}
+
+/// Other settings stay other settings until somebody changes a file: it is asked once, and at the next start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_refused_for_its_settings_is_not_tried_for_ever() {
+    let w = world(49, |_| {});
+    w.wake("api").await.unwrap();
+    let waiting = Arc::new(Waiting::default());
+    waiting.absent(&w.d, "it is gone").await;
+    {
+        let mut now = w.hidden().now();
+        (now.forgot, now.differs) = (true, true);
+        now.asked.clear();
+    }
+    waiting.wake(&w.d, "db");
+    let asked = || {
+        let now = w.hidden().now();
+        now.asked
+            .iter()
+            .filter(|a| *a == "share.join settings")
+            .count()
+    };
+    w.until("it was asked for", || asked() > 0).await;
+    // Longer than the first pause.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(asked(), 1);
+    assert!(!w.running("api"));
+    w.hidden().now().differs = false;
+    w.wake("api").await.unwrap();
     w.end().await;
 }
 

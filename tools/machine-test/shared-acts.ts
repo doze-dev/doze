@@ -1,6 +1,8 @@
 // What the steps of the shared-containers proof are made of: waiting, writing meanwhile, and a project that has another
 // database for a while.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Written } from "./shared-model";
 import { type Database, PAUSE, shareName } from "./shared-stacks";
 import type { Member, World } from "./shared-world";
@@ -10,6 +12,15 @@ export const both = (w: World): [Member, Member] => [w.get("alpha"), w.get("beta
 
 export function need(ok: boolean, why: string): void {
   if (!ok) throw new Error(why);
+}
+
+/** Until the last thing that each project's journal says is that its app went to sleep. */
+export async function asleep(w: World, names: string[]): Promise<void> {
+  const sleeps = (name: string) => {
+    const file = join(w.state(name) as string, "run", "journal.jsonl");
+    return readFileSync(file, "utf8").trimEnd().split("\n").at(-1)?.includes('"kind":"sleep"') === true;
+  };
+  await until(`the apps of ${names.join(" and ")} sleep`, 60, () => names.every(sleeps));
 }
 
 export async function until(what: string, seconds: number, ok: () => boolean | Promise<boolean>): Promise<void> {

@@ -3,6 +3,7 @@
 
 use crate::json::is_false;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// A project: its name, and the folder its doze.hcl is in, which is what tells two of one name apart.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -44,6 +45,12 @@ pub struct ShareAsk {
     /// The asking project has names off: it is told an address without one, if there is one.
     #[serde(skip_serializing_if = "is_false")]
     pub no_names: bool,
+    /// `share.join`: where the asking project was told that it is when it started, as `ShareView::address` and `ports` have
+    /// it. A daemon whose record does not say where the container is puts it there again: the project's apps go on asking there.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub was: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub was_ports: BTreeMap<String, String>,
     /// `share.join`, `share.ready`: the asker may open the containers engine's socket. A daemon that may not ends for it.
     #[serde(skip_serializing_if = "is_false")]
     pub opens_engine: bool,
@@ -64,6 +71,7 @@ impl std::fmt::Debug for ShareAsk {
             .field("check", &self.check)
             .field("names", &self.names)
             .field("data", &self.data)
+            .field("was", &self.was)
             .finish_non_exhaustive()
     }
 }

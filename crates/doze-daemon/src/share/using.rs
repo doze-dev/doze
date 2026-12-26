@@ -27,6 +27,7 @@ use doze_names::Registry;
 use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -98,6 +99,7 @@ impl Joins {
             told: said.told,
             own: said.own,
             refused: Mutex::new(said.refused),
+            may_pass: AtomicBool::new(false),
             known: Known::new(),
             news: watch::Sender::new(News::default()),
         });
@@ -270,6 +272,8 @@ pub(crate) struct Share {
     ports: BTreeMap<String, String>,
     /// Why it was not to be had when doze.hcl was read, until it is.
     refused: Mutex<String>,
+    /// The last start that asked for it did not have it, for a reason that may be gone by the next.
+    may_pass: AtomicBool,
     pub(super) known: Known,
     pub(super) news: watch::Sender<News>,
 }
@@ -278,15 +282,24 @@ impl Outside for Share {
     fn ready(&self) -> BoxFuture<'_, Result<Ready, String>> {
         Box::pin(async {
             let named = |why: String| format!("the shared {}: {why}", self.ask.name);
-            tokio::time::timeout(READY_LIMIT, self.readied())
-                .await
-                .map_err(|_| named(format!("not ready within {READY_LIMIT:?}")))?
+            let had = tokio::time::timeout(READY_LIMIT, self.readied()).await;
+            let may_pass = !matches!(had, Ok(Ok(_) | Err(Refused::Lasting(_))));
+            self.may_pass.store(may_pass, Ordering::Relaxed);
+            had.map_err(|_| named(format!("not ready within {READY_LIMIT:?}")))?
                 .map_err(|e| named(e.into()))
         })
     }
 
     fn data(&self) -> BoxFuture<'_, Result<String, String>> {
-        Box::pin(async { Ok(self.asked(Op::ShareJoin).await?.data) })
+        Box::pin(async {
+            let asked = self.asked(Op::ShareJoin).await;
+            // It was ready a moment ago, and its daemon may have gone since.
+            if let Err(why) = &asked {
+                let may_pass = !matches!(why, Refused::Lasting(_));
+                self.may_pass.store(may_pass, Ordering::Relaxed);
+            }
+            Ok(asked?.data)
+        })
     }
 
     fn endpoint(&self) -> Endpoint {
@@ -313,6 +326,11 @@ impl Share {
     /// Its name, which is the same in every project that uses it.
     pub(crate) fn name(&self) -> &str {
         &self.ask.name
+    }
+
+    /// Whether what failed for want of it may be started in a while.
+    pub(super) fn may_pass(&self) -> bool {
+        self.may_pass.load(Ordering::Relaxed)
     }
 
     pub(super) fn project(&self) -> &ShareProject {
@@ -378,7 +396,7 @@ impl Share {
             let told = self.asked(Op::ShareReady).await?;
             if at(&told) != self.told {
                 // An app wired with the old one would sign in where somebody else listens by now.
-                return Err(Refused::Answered(self.moved()));
+                return Err(Refused::Lasting(self.moved()));
             }
             if self.known.admits(&told.data) {
                 return Ok(Ready {
@@ -396,6 +414,11 @@ impl Share {
         if crate::lock(&self.refused).is_empty() {
             return Ok(());
         }
+        self.joined_anew().await
+    }
+
+    /// Asked for with its settings, and what comes of it kept for all to see.
+    async fn joined_anew(&self) -> Result<(), Refused> {
         let asked = self.joined().await;
         *crate::lock(&self.refused) = match &asked {
             Ok(()) => String::new(),
@@ -406,14 +429,19 @@ impl Share {
 
     /// Asked for as at the start of the project's daemon.
     async fn joined(&self) -> Result<(), Refused> {
-        let (hidden, ask) = (self.hidden.clone(), self.ask.clone());
+        let hidden = self.hidden.clone();
+        let ask = ShareAsk {
+            was: self.told.address.clone(),
+            was_ports: self.told.ports.clone(),
+            ..self.ask.clone()
+        };
         let stack = ask.project.name.clone();
         let answer = apart(move || hidden.join(&ask)).await;
         match answer.map_err(Refused::Answered)? {
             ShareAnswer::Given(v) if at(&v) == self.told => Ok(()),
-            ShareAnswer::Given(_) => Err(Refused::Answered(self.moved())),
+            ShareAnswer::Given(_) => Err(Refused::Lasting(self.moved())),
             ShareAnswer::Differs(d, _) => {
-                Err(Refused::Answered(differs_said(self.name(), &d, &stack)))
+                Err(Refused::Lasting(differs_said(self.name(), &d, &stack)))
             }
         }
     }
@@ -428,7 +456,7 @@ impl Share {
         match answer_of(&c, Op::ShareJoin, self.as_it_is()).await {
             Ok(told) => Ok(at(&told) == self.told),
             Err(e) => match Refused::of(&e) {
-                Refused::NotAUser(_) => self.joined().await.map(|()| true),
+                Refused::NotAUser(_) => self.joined_anew().await.map(|()| true),
                 other => Err(other),
             },
         }
@@ -483,7 +511,7 @@ impl Share {
             match Refused::of(&e) {
                 Refused::NotAUser(_) if !joined => {
                     joined = true;
-                    self.joined().await?;
+                    self.joined_anew().await?;
                 }
                 refused => return Err(refused),
             }
@@ -507,6 +535,9 @@ async fn answer_of(
 pub(super) enum Refused {
     /// The daemon that runs it said so.
     Answered(String),
+    /// Somebody has to change something first: it is reached another way than this project was told, or is asked for with
+    /// other settings than it has.
+    Lasting(String),
     /// It does not know that this project uses it.
     NotAUser(String),
     /// It is on its way, and asked again it answers.
@@ -529,6 +560,7 @@ impl Refused {
     fn said(&self) -> &str {
         match self {
             Refused::Answered(why)
+            | Refused::Lasting(why)
             | Refused::NotAUser(why)
             | Refused::NotYet(why)
             | Refused::Unreached(why) => why,

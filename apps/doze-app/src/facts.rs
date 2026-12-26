@@ -20,6 +20,7 @@ use gpui::{AsyncApp, Context, WeakEntity};
 mod left;
 mod names;
 mod skew;
+mod strays;
 
 /// Whether the window shows a page (the hub hears so from its visibility); without the app's state (a shot), it does.
 fn shown(cx: &gpui::App) -> bool {
