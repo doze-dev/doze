@@ -17,11 +17,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 const LINK: &str = "/usr/local/bin/doze";
 const SOCKET: &str = "/var/run/docker.sock";
 const OURS: &str = "/run/doze-containers/docker.sock";
 const ENGINE_DATA: &str = "/var/lib/doze-containers";
+const GROUP: &str = "doze-containers";
 /// What a set-up leaves on the machine, under these folders, in a file with doze in its name.
 const PLACES: [&str; 8] = [
     "/etc/systemd",
@@ -34,10 +36,15 @@ const PLACES: [&str; 8] = [
     "/usr/share/doc",
 ];
 
+/// The person, and the machine for this test alone: the tests alter the same one.
 struct Person {
     uid: u32,
+    name: String,
     home: PathBuf,
+    _alone: MutexGuard<'static, ()>,
 }
+
+static MACHINE: Mutex<()> = Mutex::new(());
 
 fn person() -> Option<Person> {
     let Some(uid) = std::env::var("DOZE_UNINSTALL_AS_ROOT_UID").ok() else {
@@ -53,7 +60,14 @@ fn person() -> Option<Person> {
         Path::new("/.dockerenv").exists() || std::env::var_os("container").is_some(),
         "never a real machine: this is no container"
     );
-    Some(Person { uid, home })
+    let name = sh(&format!("id -un {uid}")).out.trim().to_owned();
+    let _alone = MACHINE.lock().unwrap_or_else(PoisonError::into_inner);
+    Some(Person {
+        uid,
+        name,
+        home,
+        _alone,
+    })
 }
 
 struct Ran {
@@ -84,6 +98,15 @@ impl Person {
         ));
         println!("$ doze {args}\n{}[exit {}]\n", ran.out, ran.code);
         ran
+    }
+
+    /// How often this person became root so far.
+    fn passwords(&self) -> usize {
+        let log = sh("journalctl --sync; journalctl -q --no-pager -t sudo");
+        let own = format!(" {} : ", self.name);
+        let asked =
+            |l: &&str| l.contains(&own) && l.contains("USER=root") && l.contains("COMMAND=");
+        log.out.lines().filter(asked).count()
     }
 
     fn file(&self, at: &str, text: &str) {
@@ -128,6 +151,11 @@ impl Person {
              dpkg-deb --build $d/p $d/e.deb >/dev/null; dpkg -i $d/e.deb >/dev/null; mkdir -p /var/lib/doze-containers; echo image > /var/lib/doze-containers/layer",
         );
         assert_eq!(made.code, 0, "{}", made.out);
+        let group = sh(&format!(
+            "groupadd -r {GROUP} && usermod -aG {GROUP} {}",
+            self.name
+        ));
+        assert_eq!(group.code, 0, "{}", group.out);
         assert!(!of_doze().is_empty());
     }
 }
@@ -172,7 +200,8 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
     assert_eq!(p.doze("uninstall </dev/null").code, 9);
     assert_eq!(of_doze(), before);
 
-    // Under sudo too it is the person's run: nothing of root's under the home.
+    // Under sudo too it is the person's run: nothing of root's under the home, and no second password.
+    let asked = p.passwords();
     let under = sh(&format!(
         "cd / && sudo -u '#{}' -H sudo {} uninstall --yes",
         p.uid,
@@ -183,6 +212,8 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
         under.out, under.code
     );
     assert_eq!(under.code, 0, "{}", under.out);
+    assert!(!under.out.contains("still here"), "{}", under.out);
+    assert_eq!(p.passwords(), asked + 1);
     let left = of_doze();
     assert!(
         left.iter().all(|l| l.starts_with(ENGINE_DATA)) && !left.is_empty(),
@@ -202,10 +233,144 @@ fn everything_goes_and_the_data_waits_to_be_asked_for() {
     assert_eq!(p.doze("uninstall --yes --delete-data").code, 0);
     assert_eq!(of_doze(), Vec::<String>::new());
     assert!(!p.home.join(".doze").exists() && !exe.exists());
+    assert!(!is_group(), "the group goes with the engine");
     assert_eq!(std::fs::read_to_string("/etc/hosts").unwrap(), hosts);
     assert_eq!(
         std::fs::read("/etc/ssl/certs/ca-certificates.crt").unwrap(),
         roots
     );
     assert_ne!(sh("getent hosts api.shop.doze").code, 0);
+}
+
+fn is_group() -> bool {
+    sh(&format!("getent group {GROUP}")).code == 0
+}
+
+fn in_group(who: &str) -> bool {
+    let groups = sh(&format!("id -nG {who}")).out;
+    groups.split_whitespace().any(|g| g == GROUP)
+}
+
+/// Another user of the machine's one engine: `come` and `go` are what root does to make and end it.
+struct Other {
+    what: &'static str,
+    said: &'static str,
+    come: &'static str,
+    go: &'static str,
+    /// The person leaves the group: their own `dzc` would need it.
+    leaves: bool,
+}
+
+const OTHERS: [Other; 3] = [
+    Other {
+        what: "in the group's list",
+        said: "the user anna",
+        come: "useradd -m anna && usermod -aG doze-containers anna",
+        go: "userdel -r anna",
+        leaves: true,
+    },
+    Other {
+        what: "by their primary group",
+        said: "the user anna",
+        come: "useradd -m -g doze-containers anna",
+        go: "userdel -r anna",
+        leaves: true,
+    },
+    Other {
+        what: "a dzc of the person's own",
+        said: "dzc (",
+        come: "printf '#!/bin/sh\n' > ~e2e/.local/bin/dzc && chmod 755 ~e2e/.local/bin/dzc",
+        go: "rm ~e2e/.local/bin/dzc",
+        leaves: false,
+    },
+];
+
+/// Finding 4 of the review: the engine is the whole machine's. While somebody else uses it, one person's uninstall leaves it,
+/// its data, its group and the others' place in that; once nobody does, it goes.
+#[test]
+fn the_engine_stays_while_others_use_it() {
+    let Some(p) = person() else { return };
+    let exe = p.home.join(".local/bin/doze");
+    let kept = p.home.join("doze-kept");
+    for other in OTHERS {
+        println!("== {}", other.what);
+        let what = other.what;
+        std::fs::copy(&exe, &kept).unwrap();
+        p.set_up();
+        let came = sh(&other.come.replace("~e2e", &p.home.display().to_string()));
+        assert_eq!(came.code, 0, "{what}: {}", came.out);
+        let anna = other.said.contains("anna");
+        assert!(in_group(&p.name) && (!anna || in_group("anna")), "{what}");
+
+        let asked = p.passwords();
+        let ran = p.doze("uninstall --yes --delete-data");
+        assert_eq!(ran.code, 0, "{what}: {}", ran.out);
+        assert!(ran.out.contains(other.said), "{what}: {}", ran.out);
+        assert_eq!(p.passwords(), asked + 1, "{what}");
+        let engine = sh("dpkg-query -W -f '${Status}' doze-containers").out;
+        assert_eq!(engine, "install ok installed", "{what}");
+        let layer = std::fs::read_to_string(Path::new(ENGINE_DATA).join("layer"));
+        assert_eq!(layer.unwrap(), "image\n", "{what}");
+        assert!(is_group() && (!anna || in_group("anna")), "{what}");
+        assert_eq!(in_group(&p.name), !other.leaves, "{what}");
+        assert!(!p.home.join(".doze/projects").exists(), "{what}");
+
+        // Again, with nobody else: now it goes, and all that stayed for them.
+        let gone = sh(&other.go.replace("~e2e", &p.home.display().to_string()));
+        assert_eq!(gone.code, 0, "{what}: {}", gone.out);
+        std::fs::rename(&kept, &exe).unwrap();
+        std::fs::copy(&exe, &kept).unwrap();
+        assert_eq!(p.doze("uninstall --yes --delete-data").code, 0, "{what}");
+        assert_eq!(of_doze(), Vec::<String>::new(), "{what}");
+        assert!(!is_group(), "{what}");
+        std::fs::rename(&kept, &exe).unwrap();
+    }
+}
+
+/// Finding 5: the record of Docker's default is the person's file, so any program of theirs may write it. Nothing of it runs as
+/// root, neither in `doze uninstall` nor in `default --undo`.
+#[test]
+fn nothing_of_a_forged_record_runs_as_root() {
+    let Some(p) = person() else { return };
+    let exe = p.home.join(".local/bin/doze");
+    let kept = p.home.join("doze-kept");
+    let run = |n: u32| {
+        format!("$(touch /var/tmp/ran-{n})`touch /var/tmp/ran-{n}`'\"; touch /var/tmp/ran-{n}; #")
+    };
+    let clean = || sh("rm -f /var/tmp/ran-* /var/run/docker.sock").code;
+    // Both paths forged; the link as the record says; and only what was there before, with the rest true.
+    let forged = [
+        (run(1), Some(run(2)), run(3), OURS.to_owned()),
+        (run(1), None, run(3), run(3)),
+        (SOCKET.to_owned(), None, run(3), run(3)),
+        (
+            SOCKET.to_owned(),
+            Some(run(2)),
+            OURS.to_owned(),
+            OURS.to_owned(),
+        ),
+    ];
+    for (n, (socket, was, ours, link)) in forged.into_iter().enumerate() {
+        for args in ["containers default --undo --yes", "uninstall --yes"] {
+            println!("== forged {n}: {args}");
+            clean();
+            std::fs::copy(&exe, &kept).unwrap();
+            std::os::unix::fs::symlink(&link, SOCKET).unwrap();
+            let record = serde_json::json!({"socket": socket, "was": was, "ours": ours});
+            p.file(".doze/containers/default-socket.json", &record.to_string());
+            let ran = p.doze(args);
+            let ls = sh("ls /var/tmp/ran-* 2>/dev/null");
+            assert_eq!(ls.out, "", "forged {n}, {args}: {}", ran.out);
+            // Only a record that is true gives anything back, and then the very text.
+            let to = std::fs::read_link(SOCKET).unwrap();
+            let want = if n == 3 {
+                was.clone().unwrap()
+            } else {
+                link.clone()
+            };
+            assert_eq!(to, PathBuf::from(want), "forged {n}, {args}: {}", ran.out);
+            std::fs::rename(&kept, &exe).unwrap();
+        }
+    }
+    clean();
 }

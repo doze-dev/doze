@@ -228,6 +228,24 @@ pub(crate) fn members(line: &str) -> impl Iterator<Item = &str> {
     last.split(',').filter(|who| !who.is_empty())
 }
 
+/// Everybody in the group: whom its line names, and whose own first group it is, which only the machine's list of people
+/// (`getent passwd`) says.
+pub(crate) fn everybody<'a>(line: &'a str, people: &'a str) -> Vec<&'a str> {
+    let id = line.trim().split(':').nth(2).filter(|id| !id.is_empty());
+    let theirs = people.lines().filter_map(|person| {
+        let mut parts = person.split(':');
+        let name = parts.next().filter(|name| !name.is_empty())?;
+        (id.is_some() && parts.nth(2) == id).then_some(name)
+    });
+    let mut all: Vec<&str> = members(line).collect();
+    for name in theirs {
+        if !all.contains(&name) {
+            all.push(name);
+        }
+    }
+    all
+}
+
 /// The script that adds `user` to the group, when the engine is already in place.
 pub(crate) fn group_script(user: &str) -> String {
     format!("set -e\nusermod -aG {GROUP} {}\n", quote(user))

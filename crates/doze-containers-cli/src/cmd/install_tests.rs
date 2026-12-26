@@ -303,3 +303,16 @@ fn a_file_says_its_own_version() {
     let deb = version_in(deb, &Kind::Package(Pm::Deb), &file);
     assert_eq!(deb.as_deref(), Some("0.1.99"));
 }
+
+#[test]
+fn everybody_in_the_group_is_whom_it_names_and_whose_first_group_it_is() {
+    let people = "root:x:0:0::/root:/bin/sh\nann:x:1000:1000::/h/ann:/bin/sh\nben:x:1001:998::/h/ben:/bin/sh\n\n:x:9:998\n";
+    let of = |line| everybody(line, people);
+    assert_eq!(of("doze-containers:x:998:ann\n"), ["ann", "ben"]);
+    assert_eq!(of("doze-containers:x:998:ben,ann"), ["ben", "ann"]);
+    assert_eq!(of("doze-containers:x:997:"), Vec::<&str>::new());
+    // No group, or a line cut short, names nobody.
+    for line in ["", "doze-containers", "doze-containers:x:"] {
+        assert_eq!(of(line), Vec::<&str>::new(), "{line}");
+    }
+}

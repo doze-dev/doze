@@ -74,12 +74,13 @@ fn on_linux(x: &Run<'_, '_>, delete_data: bool) -> Option<Engine> {
     let (awake, bytes) = said.unwrap_or_default();
     let me = install::person(x);
     let dzc = doze_names::users::standalone_dzc(&bins(x), &x.io.host.system_file("/usr"));
-    let mut others = members(x, me.as_deref());
+    let group = install::ask(x, "getent", &["group", plan::GROUP]).unwrap_or_default();
+    let mut others = members(x, &group, me.as_deref());
     let script = if others.is_empty() && dzc.is_none() {
         Some(uninstall::script(x, &now, delete_data))
     } else {
-        // Their own `dzc` reaches the engine as a member of the group.
-        me.filter(|me| dzc.is_none() && install::in_group(x, me))
+        // Their own `dzc` reaches the engine as a member of the group. One whose own first group it is cannot leave it.
+        me.filter(|me| dzc.is_none() && plan::members(&group).any(|who| who == me))
             .map(|me| plan::leave_script(&me))
     };
     others.extend(dzc.map(|at| format!("dzc ({})", at.display())));
@@ -102,9 +103,10 @@ fn bins(x: &Run<'_, '_>) -> Vec<PathBuf> {
 }
 
 /// The other people of this machine who may use the engine: its group's members.
-fn members(x: &Run<'_, '_>, me: Option<&str>) -> Vec<String> {
-    let group = install::ask(x, "getent", &["group", plan::GROUP]).unwrap_or_default();
-    plan::members(&group)
+fn members(x: &Run<'_, '_>, group: &str, me: Option<&str>) -> Vec<String> {
+    let people = install::ask(x, "getent", &["passwd"]).unwrap_or_default();
+    plan::everybody(group, &people)
+        .into_iter()
         .filter(|who| Some(*who) != me)
         .map(|who| format!("the user {who}"))
         .collect()

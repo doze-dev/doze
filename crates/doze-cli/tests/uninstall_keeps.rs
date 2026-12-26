@@ -524,6 +524,11 @@ fn other_people_of_a_linux_machine_keep_the_engine() {
         let members = std::fs::read_to_string(system.join("group")).unwrap();
         match (program, args.first().map(String::as_str)) {
             ("getent", Some("group")) => Some((0, format!("doze-containers:x:990:{members}\n"))),
+            // Ben is in no list of the group's: it is their own first group.
+            ("getent", Some("passwd")) => {
+                let people = "root:x:0:0::/root:/bin/sh\nanna:x:1001:1001::/home/anna:/bin/sh\n";
+                Some((0, format!("{people}ben:x:1002:990::/home/ben:/bin/sh\n")))
+            }
             ("id", Some("-un")) => Some((0, "me\n".into())),
             ("id", Some("-nG")) if members.contains("me") => {
                 Some((0, "me doze-containers\n".into()))
@@ -544,7 +549,9 @@ fn other_people_of_a_linux_machine_keep_the_engine() {
     for prompts in [1, 1] {
         let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
         assert_eq!(ran.code, 0, "{}", ran.stderr);
-        assert!(ran.stdout.contains("the user anna"), "{}", ran.stdout);
+        for who in ["the user anna", "the user ben"] {
+            assert!(ran.stdout.contains(who), "{who}: {}", ran.stdout);
+        }
         assert_eq!(w.prompts(), prompts);
     }
     assert_eq!(w.left(), [Part::Engine]);
