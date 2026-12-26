@@ -42,8 +42,8 @@ impl Host for Machine {
     fn check_certificate(&self, cert: &Path, key: &Path, domain: &str) -> Result<(), String> {
         self.os.check_certificate(cert, key, domain)
     }
-    fn leads_names(&self, _home: &Path) -> bool {
-        self.set_up
+    fn unnamed(&self, _home: &Path, zone: Option<&str>) -> Option<Unnamed> {
+        support::unnamed(zone, self.set_up)
     }
 }
 

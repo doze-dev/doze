@@ -1,7 +1,8 @@
 //! A container's `.doze` name: the one it holds, and those a label asked for that it was refused. How the name is
 //! said with its port is [`crate::address`]'s.
 
-use crate::Container;
+use crate::invocation::Invocation;
+use crate::{Container, Here};
 
 /// The containers engine's zone: a container's own name is under it.
 pub const ZONE: &str = "containers.doze";
@@ -23,14 +24,59 @@ pub fn name_of(c: &Container) -> Option<&str> {
 }
 
 /// Said beside a web address that carries its port, or cannot, because nothing holds the front door.
-pub const NO_FRONT_DOOR: &str = "no doze program holds the front door here (the Doze app, or a stack that is up), so the name needs its port";
+pub const NO_FRONT_DOOR: &str = "no doze program holds the front door here (its network helper, the Doze app, or a stack that is up), so the name needs its port";
 
-/// Said when nothing on this machine reaches a container: it has no .doze name and publishes no port of its own.
+/// Said beside a `localhost` address of a container whose name reaches nothing on this machine.
+pub const NOT_HERE: &str = ".doze names do not work on this machine";
+
+/// The same of one whose name was given before names worked here ([`crate::Told::at_localhost`]).
+pub const STARTED_BEFORE: &str =
+    "started before names worked on this machine: its name works once it is started again";
+
+/// The command that says why names do not work here and puts it right, as this program's person types it.
 #[must_use]
-pub fn nothing_to_open(name: &str) -> String {
+pub fn turn_on(inv: &Invocation) -> &'static str {
+    if inv.standalone() {
+        "dzc doctor"
+    } else {
+        "doze doctor --fix"
+    }
+}
+
+/// Said once under a list of `localhost` addresses: why they are not names, and what turns names on.
+#[must_use]
+pub fn not_here(inv: &Invocation) -> String {
     format!(
-        "{name} has no .doze name and publishes no port: nothing on this machine reaches it (publish one with -p)"
+        "{NOT_HERE} yet, so localhost ports are shown: {} turns them on",
+        turn_on(inv)
     )
+}
+
+/// The name `c` is reached by from this machine: the one it holds, when names work here.
+#[must_use]
+pub fn usable(c: &Container, here: Here) -> Option<&str> {
+    name_of(c).filter(|_| here.named() && !c.told.at_localhost)
+}
+
+/// Said when nothing on this machine reaches a container: it has no .doze name that works here, and publishes no port
+/// of its own.
+#[must_use]
+pub fn nothing_to_open(c: &Container, here: Here, inv: &Invocation) -> String {
+    let name = &c.name;
+    match name_of(c) {
+        Some(host) if here.named() && c.told.at_localhost => format!(
+            "{name} publishes no port, and was started before names worked on this machine: {host} works once it is \
+             started again"
+        ),
+        Some(host) if !here.named() => format!(
+            "{name} publishes no port, and its name {host} does not work on this machine ({} turns names on; or \
+             publish a port with -p)",
+            turn_on(inv)
+        ),
+        _ => format!(
+            "{name} has no .doze name and publishes no port: nothing on this machine reaches it (publish one with -p)"
+        ),
+    }
 }
 
 /// Said when an address was put on the clipboard.
@@ -61,14 +107,14 @@ pub struct Listed {
 }
 
 /// Every address the containers answer at, a container's first address first, in the order the list shows them.
-/// A stopped container has none: nothing answers until it is started. `fronted`: a doze program holds the front
-/// door here.
+/// A stopped container has none: nothing answers until it is started. `here`: how far a name gets
+/// on this machine.
 #[must_use]
-pub fn listing(all: &[Container], fronted: bool) -> Vec<Listed> {
+pub fn listing(all: &[Container], here: Here) -> Vec<Listed> {
     use doze_containers_proto::control::ContainerPhase;
     all.iter()
         .filter(|c| !matches!(c.phase, ContainerPhase::Created | ContainerPhase::Exited))
-        .filter_map(|c| crate::address::of(c, fronted).map(|a| (c, a)))
+        .filter_map(|c| crate::address::of(c, here).map(|a| (c, a)))
         .flat_map(|(c, a)| {
             let asleep = matches!(c.phase, ContainerPhase::Asleep | ContainerPhase::Dozing);
             let state = (crate::container::state(c), crate::container::mark(c));
@@ -132,6 +178,15 @@ mod tests {
         ];
         assert_eq!(name_of(&c), Some("web.containers.doze"));
         assert_eq!(refused(&c).len(), 1);
-        assert!(nothing_to_open("web").contains("-p"));
+        assert!(
+            nothing_to_open(&c, Here::Fronted, &Invocation::dzc()).contains("has no .doze name")
+        );
+        let off = nothing_to_open(&c, Here::Off, &Invocation::dzc());
+        assert!(
+            off.contains("web.containers.doze does not work on this machine")
+                && off.contains("dzc doctor")
+                && off.contains("-p"),
+            "{off}"
+        );
     }
 }

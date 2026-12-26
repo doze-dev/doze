@@ -15,6 +15,7 @@ use crate::render::verbs::{Acted, Verbed};
 use doze_containers_client::ErrorCode;
 use doze_containers_client::control::{ContainerPhase, Op};
 use doze_containers_view::Container;
+use doze_containers_view::Here;
 use doze_containers_view::engine::StopVerb;
 use doze_containers_view::problem::{Problem, codes};
 use doze_containers_view::shared::SharedAct;
@@ -42,10 +43,10 @@ fn sleep_one(
     conn: &mut Conn,
     host: &dyn Host,
     asked: &str,
-    (fronted, inv): (bool, &Invocation),
+    (here, inv): (Here, &Invocation),
 ) -> Result<Slept, Problem> {
     let before = resolve(conn, asked, inv)?;
-    if let Some(p) = verbs::sleep_refusal(&before, fronted, inv) {
+    if let Some(p) = verbs::sleep_refusal(&before, here, inv) {
         return Err(p);
     }
     let acted = |view, did| Acted {
@@ -86,12 +87,12 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
     }
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
-    let fronted = super::open::front_door_held(x);
+    let here = super::open::here(x);
     let (mut acted, mut refused, mut first) = (Vec::new(), Vec::new(), None);
     let mut routed = Vec::new();
     let many = s.names.len() > 1;
     for asked in &s.names {
-        match sleep_one(&mut conn, x.io.host, asked, (fronted, x.inv)) {
+        match sleep_one(&mut conn, x.io.host, asked, (here, x.inv)) {
             Ok((mut a, r)) => {
                 super::tell(x, &mut a.view);
                 acted.push(a);
@@ -111,7 +112,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
         }
     }
     let Some(p) = first else {
-        return Ok(Done::ok(slept(acted, Vec::new(), fronted, &routed)));
+        return Ok(Done::ok(slept(acted, Vec::new(), here, &routed)));
     };
     if !many {
         return Err(p);
@@ -127,14 +128,14 @@ pub(crate) fn run(x: &mut Run<'_, '_>, s: &SleepArgs) -> Outcome {
         }
     };
     Ok(Done {
-        view: crate::out::View::of(slept(acted, refused, fronted, &routed)),
+        view: crate::out::View::of(slept(acted, refused, here, &routed)),
         problem: Some(problem),
     })
 }
 
 /// What was done, with a line for each stack whose daemon was asked, and the line that tells sleep from stop once
 /// something went to sleep.
-fn slept(acted: Vec<Acted>, refused: Vec<Value>, fronted: bool, routed: &[Routed]) -> Verbed {
+fn slept(acted: Vec<Acted>, refused: Vec<Value>, here: Here, routed: &[Routed]) -> Verbed {
     let mut notes: Vec<Line> = routed.iter().map(super::stacked::said).collect();
     if acted.iter().any(|a| a.did == Did::Slept) {
         notes.push(Line::new().dim("asleep is not off: a connection wakes it"));
@@ -142,7 +143,7 @@ fn slept(acted: Vec<Acted>, refused: Vec<Value>, fronted: bool, routed: &[Routed
     Verbed {
         acted,
         notes,
-        fronted,
+        here,
         refused,
     }
 }

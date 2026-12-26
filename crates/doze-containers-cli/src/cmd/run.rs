@@ -207,13 +207,13 @@ fn detached(
     } else {
         Vec::new()
     };
-    let fronted = super::open::front_door_held(x);
+    let here = super::open::here(x);
     // At a terminal, a card says how to reach it; anywhere else, one line says what to type next.
     let notes = x
         .mode
         .columns
         .filter(|_| x.mode.color_err)
-        .and_then(|width| card::ran_card(&view, fronted, x.inv, width))
+        .and_then(|width| card::ran_card(&view, here, x.inv, width))
         .unwrap_or_else(|| vec![verbs::ran_detached(&view, x.inv)]);
     let verbed = Verbed {
         acted: vec![Acted {
@@ -222,7 +222,7 @@ fn detached(
             took_ms,
         }],
         notes,
-        fronted,
+        here,
         refused: Vec::new(),
     };
     Ok(Done::ok(Ran { verbed, steps }))

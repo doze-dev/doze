@@ -1,6 +1,7 @@
 //! The live table's columns and one row of it: the list's row with what only a live view has.
 
 use crate::Container;
+use crate::Here;
 use crate::container::{GroupKind, Memory, Row};
 use crate::format::took;
 use crate::invocation::Invocation;
@@ -108,10 +109,10 @@ impl TopRow {
         all: &[Container],
         inv: &Invocation,
         now_ms: u64,
-        fronted: bool,
+        here: Here,
     ) -> TopRow {
-        let row = Row::of(c, now_ms, fronted);
-        let more = crate::address::of(c, fronted)
+        let row = Row::of(c, now_ms, here);
+        let more = crate::address::of(c, here)
             .map(|a| a.more.join(" "))
             .unwrap_or_default();
         let running = matches!(c.phase, ContainerPhase::Running | ContainerPhase::Dozing);

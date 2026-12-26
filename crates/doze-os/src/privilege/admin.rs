@@ -59,7 +59,7 @@ pub fn admin(what: &str, script: &str) -> Result<(), AdminError> {
     if !imp::supported() {
         return Err(AdminError::Unsupported);
     }
-    let out = imp::command(what, script)
+    let out = imp::command(what, &super::as_root(script))
         .output()
         .map_err(|e| AdminError::Failed(e.to_string()))?;
     if out.status.success() {
@@ -205,6 +205,24 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), script);
+    }
+
+    /// Root's script finds its programs in the system's folders, whatever the person put on their `PATH`.
+    #[cfg(unix)]
+    #[test]
+    fn roots_script_does_not_search_the_persons_path_first() {
+        let out = Command::new("/bin/sh")
+            .env("PATH", "/tmp/theirs:/usr/bin:/bin")
+            .args(["-c", &super::super::as_root("printf %s \"$PATH\"")])
+            .output()
+            .unwrap();
+        let path = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(path.starts_with("/usr/bin:/bin:/usr/sbin:/sbin"), "{path}");
+        assert_eq!(
+            path.contains("theirs"),
+            !cfg!(target_os = "macos"),
+            "{path}"
+        );
     }
 
     #[test]

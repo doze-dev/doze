@@ -106,7 +106,7 @@ fn a_container_that_cannot_sleep_is_refused_with_the_apps_words_and_a_fix() {
         (stack, None),
     ];
     for (c, want) in table {
-        let got = sleep_refusal(&c, true, &Invocation::DOZE);
+        let got = sleep_refusal(&c, crate::Here::Fronted, &Invocation::DOZE);
         let got = got
             .as_ref()
             .map(|p| (p.message.as_str(), p.fix.as_deref().unwrap_or("")));

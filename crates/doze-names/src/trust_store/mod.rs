@@ -289,7 +289,7 @@ pub(crate) use linux::ca_bundle_path as linux_ca_bundle_path;
 pub(crate) use mac::{
     FLUSH_CACHE as MAC_FLUSH_CACHE, POKE_CONFIGD as MAC_POKE_CONFIGD,
     RELOAD_RESOLVERS as MAC_RELOAD_RESOLVERS, RESOLVER_DIR as MAC_RESOLVER_DIR, SYSTEM_KEYCHAIN,
-    points_here as mac_points_here, resolver_port as mac_resolver_port, route_tmp as mac_route_tmp,
+    resolver_port as mac_resolver_port, route_tmp as mac_route_tmp,
 };
 #[cfg(feature = "setup")]
 pub(crate) use windows::{ROUTE_COMMENT, rules as machine_nrpt_rules};

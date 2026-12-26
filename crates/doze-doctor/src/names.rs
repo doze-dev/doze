@@ -1,8 +1,9 @@
 //! The `.doze` zone's machine setup, part by part (Go doctor's `names: …` lines), and which program answers for the
 //! zone. The setup is shared with doze-aws and doze-kafka: whichever of them set the machine up serves all three.
 
-use crate::{Check, FIX_NAMES, Machine, State};
+use crate::{Check, Machine, State};
 use doze_names::Registry;
+use doze_names::setup::By;
 use std::path::Path;
 
 /// The zone's checks: each part of the setup, then who holds the resolver and the front door.
@@ -17,7 +18,23 @@ pub fn checks(m: &Machine) -> Vec<Check> {
             ),
         )];
     }
-    let mut out: Vec<Check> = m.setup.check().steps.into_iter().map(step_check).collect();
+    let mut out: Vec<Check> = m
+        .setup
+        .check()
+        .steps
+        .into_iter()
+        .map(|s| step_check(s, m.setup.by))
+        .collect();
+    if m.setup.fixd_missing() {
+        out.push(
+            Check::new(
+                "names: repair helper",
+                State::Warn,
+                "not installed, so what doze repairs on its own without a password waits for you",
+            )
+            .fix(m.setup.by.fix_https()),
+        );
+    }
     out.extend(crate::https::check(m));
     out.extend(crate::https::orphan_checks(m));
     out.extend(holders(m));
@@ -26,7 +43,7 @@ pub fn checks(m: &Machine) -> Vec<Check> {
 
 /// A setup step as doctor says it: a step in place in plain words, what the system shows of it (the address block,
 /// the route file and where it points) under details; a missing one with what is missing, which is the point.
-fn step_check(s: doze_names::setup::Step) -> Check {
+fn step_check(s: doze_names::setup::Step, by: By) -> Check {
     let plain = match s.name.as_str() {
         "network" | "network daemon" => Some("the doze network daemon is running"),
         "resolver route" => Some(".doze names are sent to doze's resolver"),
@@ -37,7 +54,7 @@ fn step_check(s: doze_names::setup::Step) -> Check {
     let name = format!("names: {}", s.name);
     match plain.filter(|_| s.done) {
         Some(line) => Check::step(name, true, line).more(vec![s.detail]),
-        None => Check::step(name, s.done, s.detail).fix(FIX_NAMES),
+        None => Check::step(name, s.done, s.detail).fix(by.fix_names()),
     }
 }
 
@@ -55,7 +72,9 @@ fn holders(m: &Machine) -> Vec<Check> {
     if let Some(h) = zone.resolver_holder().filter(live) {
         out.push(resolver(m.home(), &h));
     }
-    if let Some(h) = zone.ingress_holder().filter(live) {
+    // A program's front door, or the network daemon's own while none has it.
+    let front = zone.ingress_holder().filter(live);
+    if let Some(h) = front.or_else(|| zone.netd_ingress_holder().filter(live)) {
         out.push(Check::new(
             "names: front door",
             State::Ok,

@@ -93,6 +93,9 @@ impl Registry {
         shared: bool,
     ) -> Result<Lease, Error> {
         let pid = i64::from(self.pid);
+        if let Some(home) = self.path().parent() {
+            crate::users::note(home, &self.owner);
+        }
         self.update(|m| {
             // A parked name is nobody's: whoever claims it takes it (the stack that parked it, coming back up, most
             // often).

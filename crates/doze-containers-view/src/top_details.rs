@@ -38,7 +38,7 @@ fn row(f: &Fact) -> (String, Line) {
 #[must_use]
 pub fn details(c: &Container, a: &About<'_>) -> Details {
     let p = page::page(c, a);
-    let age = Row::of(c, a.now_ms, a.fronted).age;
+    let age = Row::of(c, a.now_ms, a.here).age;
     Details {
         state: Line::new()
             .span(p.mark.tone, format!("{} {}", p.mark.glyph, p.state))
@@ -83,7 +83,7 @@ pub fn env(c: &Container) -> Vec<String> {
 
 /// The screen's keys: the log and a shell as the table offers them, then its own panes.
 #[must_use]
-pub fn legend(c: &Container, vm: Option<VmPhase>, pane: Pane) -> Vec<Key> {
+pub fn legend(c: &Container, vm: Option<VmPhase>, pane: Pane, here: crate::Here) -> Vec<Key> {
     let key = |key, does: &str| Key {
         key,
         does: does.to_owned(),
@@ -112,7 +112,7 @@ pub fn legend(c: &Container, vm: Option<VmPhase>, pane: Pane) -> Vec<Key> {
     } else {
         keys.push(key("⌫", "remove"));
     }
-    if crate::address::of(c, true).is_some() {
+    if crate::address::of(c, here).is_some() {
         keys.push(key("c", "copy address"));
     }
     keys.push(key("esc", "back"));

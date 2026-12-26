@@ -139,20 +139,28 @@ impl Hub {
         e
     }
 
-    /// Looks at who holds the front door (the names registry: a file read, and whether its holder lives) and keeps
+    /// Looks at how far a name gets here (files read, and whether what serves the names lives) and keeps
     /// the answer in the engine's state, for the list and a container's page alike; the change to say when it moved.
     /// Called on [`Hub::refresh`]'s interval, which already wakes: it adds no timer. A fixed state says it itself.
-    pub(super) fn look_front_door(&self) -> Option<crate::changed::Changed> {
+    pub(super) fn look_names(&self) -> Option<crate::changed::Changed> {
         if !matches!(self.shared.o.engine, EngineSource::Socket(_)) {
             return None;
         }
-        let held = doze_containers_client::front_door::held(&self.shared.o.home);
-        lock(&self.shared.engine)
-            .front_door(held)
-            .then_some(crate::changed::Changed {
-                key: None,
-                parts: crate::changed::Parts::ENGINE,
-            })
+        let here = self.shared.o.names_here;
+        let (here, names) = (
+            here(&self.shared.o.home),
+            doze_names::peek(&self.shared.o.home),
+        );
+        let mut engine = lock(&self.shared.engine);
+        // Both looked at, whichever moved.
+        let moved = [
+            engine.names_here(here),
+            engine.name_addresses(&names, doze_names::Net::native()),
+        ];
+        moved.contains(&true).then_some(crate::changed::Changed {
+            key: None,
+            parts: crate::changed::Parts::ENGINE,
+        })
     }
 
     /// The port of this machine that the stack of `c` serves it on, as its running daemon says; `None` with names on.

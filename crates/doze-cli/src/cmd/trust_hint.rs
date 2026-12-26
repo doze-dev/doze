@@ -9,8 +9,8 @@ use doze_config::{Config, Kind};
 use doze_names::ca::{Ca, ca_dir};
 use doze_names::domains::route_domains;
 use doze_names::routes::Routes;
-use doze_names::setup::Os;
 use doze_names::setup::trust::{TrustRequest, trust_status};
+use doze_names::setup::{By, Os};
 use std::path::{Path, PathBuf};
 
 /// Whether the stack has `.doze` web names: names on, and an app or service with a port (what the front door serves).
@@ -34,7 +34,7 @@ fn unnamed_line(cfg: &Config, p: Paint) -> Option<String> {
     Some(format!(
         "{} .doze names aren't set up on this machine, so everything is at 127.0.0.1 and its port. To use names: {}{}",
         p.dim("›"),
-        p.bold(doze_doctor::FIX_NAMES),
+        p.bold(By::Doze.fix_names()),
         p.dim(" (one password), then doze up")
     ))
 }

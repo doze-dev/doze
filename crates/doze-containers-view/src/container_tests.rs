@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 use super::*;
+use crate::Here;
 use crate::docker::tests::docker;
 use doze_containers_proto::control::{Sleep, WakeView};
 use doze_runspec::{ContainerRequest, PortMapping, Protocol};
@@ -174,7 +175,7 @@ fn the_list_rows_read_as_the_board_draws_them() {
     let rows: Vec<Vec<String>> = items
         .iter()
         .map(|c| {
-            Row::of(c, NOW, true)
+            Row::of(c, NOW, Here::Fronted)
                 .cells()
                 .iter()
                 .map(Line::plain)
@@ -217,12 +218,12 @@ fn the_list_rows_read_as_the_board_draws_them() {
         ]
     );
     // The marks and the state words take doze-display's tones, as a module's do.
-    let pg = Row::of(&items[1], NOW, true);
+    let pg = Row::of(&items[1], NOW, Here::Fronted);
     assert_eq!(
         (pg.mark.tone, pg.tone, pg.memory.tone()),
         (Tone::Dim, Tone::Dim, Tone::Dim)
     );
-    assert_eq!(Row::of(&items[0], NOW, true).tone, Tone::Good);
+    assert_eq!(Row::of(&items[0], NOW, Here::Fronted).tone, Tone::Good);
 }
 
 #[test]
@@ -244,7 +245,7 @@ fn every_phase_has_its_word_mark_and_dockers_word() {
     let mut failed = container("cron", ContainerPhase::Exited);
     failed.exit_code = Some(1);
     assert_eq!(mark(&failed), Mark::CROSS);
-    assert_eq!(Row::of(&failed, NOW, true).state, "exited (1)");
+    assert_eq!(Row::of(&failed, NOW, Here::Fronted).state, "exited (1)");
     assert!(is_awake(&container("d", ContainerPhase::Dozing)));
     assert!(!is_awake(&container("a", ContainerPhase::Asleep)));
 }
@@ -253,7 +254,7 @@ fn every_phase_has_its_word_mark_and_dockers_word() {
 /// published host port; never a mapping, never a port the engine picked.
 #[test]
 fn the_address_is_the_name_when_there_is_one_and_never_a_mapping() {
-    let address = |c: &Container| Row::of(c, NOW, true).address;
+    let address = |c: &Container| Row::of(c, NOW, Here::Fronted).address;
     let mut c = container("web", ContainerPhase::Running);
     assert_eq!(address(&c), "-");
     c.request.ports.push(PortMapping {
@@ -460,7 +461,7 @@ fn the_project_cell_tells_a_stack_from_a_compose_project() {
     crate::container::tests::compose(&mut blog, "blog");
     let mut mail = container("post-mail", ContainerPhase::Asleep);
     crate::container::tests::stack(&mut mail, "post");
-    let cell = |c: &Container| Row::of(c, NOW, true).cells()[7].plain();
+    let cell = |c: &Container| Row::of(c, NOW, Here::Fronted).cells()[7].plain();
     assert_eq!(cell(&own), "-");
     assert_eq!(cell(&blog), "blog · compose");
     assert_eq!(cell(&mail), "post · stack");

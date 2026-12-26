@@ -6,21 +6,22 @@ use crate::render::terminal_list;
 use crate::table::{self, Give};
 use doze_containers_client::control::{ContainerPhase, EngineView, Sleep};
 use doze_containers_view::Container;
+use doze_containers_view::Here;
 use doze_containers_view::container::{self, HEADER, Row, Under};
 use doze_containers_view::docker::Docker;
 use doze_containers_view::{Invocation, Os, address};
 use serde_json::{Value, json};
 
-/// One container as a `Container` document; `fronted`: a doze program holds the front door here. `address` is what
+/// One container as a `Container` document; `here`: how far a name gets on this machine. `address` is what
 /// the list shows (docs/containers/addresses.md), `url` the web address with its scheme, `addresses` every port at
 /// its name, `published` each published port with a fixed host side (a port the engine picked is left out).
-pub(crate) fn container_doc(c: &Container, fronted: bool) -> Value {
+pub(crate) fn container_doc(c: &Container, here: Here) -> Value {
     let published: Vec<Value> = container::ports(c)
         .iter()
         .filter(|p| p.host.is_some())
         .map(|p| object(json!({"host": p.host, "container": p.container, "proto": p.proto})))
         .collect();
-    let reached = address::of(c, fronted);
+    let reached = address::of(c, here);
     let addresses: Vec<String> = reached
         .iter()
         .flat_map(|a| std::iter::once(a.shown.clone()).chain(a.more.iter().cloned()))
@@ -100,8 +101,8 @@ pub(crate) struct Listing {
     /// The containers that projects share and nobody can use now, each with why.
     pub shared: Vec<doze_containers_view::Line>,
     pub inv: Invocation,
-    /// A doze program holds the front door here: a web container's name needs no port.
-    pub fronted: bool,
+    /// How far a name gets on this machine.
+    pub here: Here,
     /// Standard output is a colour terminal: the list is drawn for eyes (`terminal_list.rs`).
     pub styled: bool,
 }
@@ -112,12 +113,12 @@ impl Render for Listing {
             return String::new();
         }
         if self.styled {
-            return terminal_list::draw(&self.items, self.now_ms, self.fronted, p);
+            return terminal_list::draw(&self.items, self.now_ms, self.here, p);
         }
         let rows: Vec<_> = self
             .items
             .iter()
-            .map(|c| Row::of(c, self.now_ms, self.fronted).cells())
+            .map(|c| Row::of(c, self.now_ms, self.here).cells())
             .collect();
         format!("{}\n", table::draw(&HEADER, &rows, p, &GIVES))
     }
@@ -147,7 +148,7 @@ impl Render for Listing {
         list(
             self.items
                 .iter()
-                .map(|c| container_doc(c, self.fronted))
+                .map(|c| container_doc(c, self.here))
                 .collect(),
         )
     }

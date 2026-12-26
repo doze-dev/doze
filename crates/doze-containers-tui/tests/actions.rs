@@ -4,6 +4,7 @@ mod support;
 
 use doze_containers_client::control::{ContainerPhase, EngineView, EventKind};
 use doze_containers_tui::{Ask, Cmd, Msg};
+use doze_containers_view::Here;
 use doze_containers_view::stack::{Routed, StackVerb};
 use serde_json::json;
 use support::*;
@@ -415,7 +416,7 @@ fn a_named_container_opens_and_copies_by_its_name() {
     );
     db.image = "postgres:17".into();
     let mut run = Run::opened(awake(), vec![web.clone(), db.clone()]);
-    run.model.fronted = true;
+    run.model.here = Here::Fronted;
     run.asked.clear();
     run.keys("j");
     assert!(
@@ -423,12 +424,12 @@ fn a_named_container_opens_and_copies_by_its_name() {
         "{}",
         run.text(100, 8)
     );
-    let at = |c: &doze_containers_client::control::ContainerView, fronted| {
-        doze_containers_view::address::of(&c.clone().into(), fronted).unwrap()
+    let at = |c: &doze_containers_client::control::ContainerView, here| {
+        doze_containers_view::address::of(&c.clone().into(), here).unwrap()
     };
     let address = doze_containers_tui::Address {
         container: "web".into(),
-        at: at(&web, true),
+        at: at(&web, Here::Fronted),
         connect: None,
     };
     assert_eq!(address.at.copy, "http://web.containers.doze");
@@ -438,12 +439,12 @@ fn a_named_container_opens_and_copies_by_its_name() {
     run.keys("\n");
     assert_eq!(run.asked.last(), Some(&Cmd::Open(address)));
     // Nothing holds the front door: the name takes its published port.
-    run.model.fronted = false;
+    run.model.here = Here::Ports;
     run.keys("c");
     assert!(
         matches!(run.asked.last(), Some(Cmd::Copy(a)) if a.at.copy == "http://web.containers.doze:8080")
     );
-    run.model.fronted = true;
+    run.model.here = Here::Fronted;
     run.keys("k");
     let text = run.text(100, 8);
     assert!(
@@ -455,7 +456,7 @@ fn a_named_container_opens_and_copies_by_its_name() {
         run.asked.last(),
         Some(&Cmd::Open(doze_containers_tui::Address {
             container: "db".into(),
-            at: at(&db, true),
+            at: at(&db, Here::Fronted),
             connect: Some("psql -h db.containers.doze -p 5432 -U postgres".into()),
         }))
     );

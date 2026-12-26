@@ -26,8 +26,8 @@ impl Host for FuzzHost {
     fn route_domain(&self, host: &str) -> String {
         host.strip_prefix("*.").unwrap_or(host).to_owned()
     }
-    fn leads_names(&self, _home: &Path) -> bool {
-        false
+    fn unnamed(&self, _: &Path, _: Option<&str>) -> Option<doze_config::model::Unnamed> {
+        Some(doze_config::model::Unnamed::NotSetUp)
     }
     fn check_certificate(&self, _cert: &Path, _key: &Path, _domain: &str) -> Result<(), String> {
         Ok(())

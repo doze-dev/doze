@@ -9,12 +9,13 @@
 
 use super::hosts::{apex_block, block_installed, replace_block};
 use super::linux_units::{
-    NETD_UNIT_NAME, UNPRIVILEGED_PORT_START, ZONE_UNIT_NAME, dnsmasq_text, netd_serves, netd_stamp,
-    netd_unit, sysctl_text, zone_unit,
+    NETD_UNIT_NAME, UNPRIVILEGED_PORT_START, ZONE_UNIT_NAME, dnsmasq_text, netd_stamp, netd_unit,
+    sysctl_text, zone_unit,
 };
 use super::run::shell_quote;
 use super::who::job_outdated;
 use super::{Options, Plan, Setup, Shell, Status, Step};
+use crate::here::netd_serves;
 use crate::resolvconf::{Manager, can_route_domain, detect};
 use crate::{Error, RESOLVER_IP, RESOLVER_PORT, SUFFIX};
 use std::fmt::Write as _;

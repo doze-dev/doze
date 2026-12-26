@@ -1,8 +1,9 @@
-//! Who setup is for: the person running it, also when they ran it under sudo (root's HOME is not theirs, and a daemon
-//! pointed at /root/.doze answers the zone from an empty registry: found in the Lima VM, Go commit after 74b4a84).
+//! Who setup is for: the person running it, never root (a daemon pointed at /root/.doze answers the zone from an empty
+//! registry: found in the Lima VM, Go commit after 74b4a84). A program run under sudo becomes that person first
+//! (`doze_os::privilege::as_person`), so everything setup keeps under their home is made by them; its one script asks
+//! for root itself.
 
 use crate::Error;
-use std::path::PathBuf;
 
 /// The uid and gid the daemon serves: the person running setup, also under sudo (`SUDO_UID`, `SUDO_GID`).
 pub fn setup_user() -> Result<(u32, u32), Error> {
@@ -26,21 +27,6 @@ fn who(
         ));
     }
     Ok((uid, gid))
-}
-
-/// The names folder of the person running setup: `DOZE_HOME` when set, else their own home's `.doze` (under sudo, the
-/// home of `SUDO_UID` from the user database), else the shared home.
-pub fn setup_home() -> PathBuf {
-    if std::env::var_os(crate::ENV_HOME).is_some_and(|h| !h.is_empty()) {
-        return crate::home();
-    }
-    if let Some((0, _)) = doze_os::privilege::ids()
-        && let Some(uid) = std::env::var("SUDO_UID").ok().and_then(|v| v.parse().ok())
-        && let Some(home) = doze_os::privilege::home_of(uid)
-    {
-        return home.join(format!(".{}", crate::SUFFIX));
-    }
-    crate::home()
 }
 
 /// Whether the job at `path` starts a daemon older than this build's: it is there, and does not carry `stamp`, the

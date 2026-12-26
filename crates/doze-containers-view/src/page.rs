@@ -4,6 +4,7 @@
 //! `container.sleep`, offered only where something wakes it again.
 
 use crate::Container;
+use crate::Here;
 use crate::address;
 use crate::container::{self, Memory};
 use crate::format::{ago, bytes, count, held, seconds, span};
@@ -133,8 +134,8 @@ pub struct About<'a> {
     pub now_ms: u64,
     /// The system.
     pub os: Os,
-    /// A doze program holds the front door here (the Doze app, or a stack that is up): a name needs no port.
-    pub fronted: bool,
+    /// How far a name gets on this machine.
+    pub here: Here,
     /// The front door the commands it offers are typed through (`doze containers` in the app, `dzc` alone).
     pub inv: crate::invocation::Invocation,
     /// Its doze stack turned it off (its daemon says so; the engine keeps it asleep): `crate::stack::turned_off`.
@@ -146,7 +147,10 @@ pub struct About<'a> {
 /// container can: its sleep is asked of the stack's daemon, as `doze sleep <block>` asks it (`verbs::stack_of`),
 /// never of the engine behind the stack's back.
 #[must_use]
-pub fn sleep_refused(c: &Container, fronted: bool) -> Option<&'static str> {
+pub fn sleep_refused(c: &Container, here: Here) -> Option<&'static str> {
+    // Whether something wakes it is the engine's matter: a name it holds does, for other containers too, whether or not
+    // this machine finds names.
+    let here = if here.named() { here } else { Here::Ports };
     match c.phase {
         ContainerPhase::Asleep => Some("is asleep already"),
         ContainerPhase::Exited | ContainerPhase::Created => {
@@ -154,22 +158,22 @@ pub fn sleep_refused(c: &Container, fronted: bool) -> Option<&'static str> {
         }
         ContainerPhase::Waking => Some("is waking"),
         // A stack's is asked of its daemon, which holds its port whether or not it is known here.
-        ContainerPhase::Running | ContainerPhase::Dozing => (address::of(c, fronted).is_none()
-            && !address::unsaid(c, fronted))
+        ContainerPhase::Running | ContainerPhase::Dozing => (address::of(c, here).is_none()
+            && !address::unsaid(c, here))
         .then_some("has no address, so nothing would wake it again: Stop it instead"),
     }
 }
 
 /// Whether `c` can be put to sleep now ([`sleep_refused`] says why not).
 #[must_use]
-pub fn can_sleep(c: &Container, fronted: bool) -> bool {
-    sleep_refused(c, fronted).is_none()
+pub fn can_sleep(c: &Container, here: Here) -> bool {
+    sleep_refused(c, here).is_none()
 }
 
-fn verbs(c: &Container, fronted: bool) -> Vec<Verb> {
+fn verbs(c: &Container, here: Here) -> Vec<Verb> {
     match c.phase {
         ContainerPhase::Asleep => vec![Verb::Wake, Verb::Stop, Verb::Remove],
-        _ if can_sleep(c, fronted) => vec![Verb::Sleep, Verb::Stop, Verb::Remove],
+        _ if can_sleep(c, here) => vec![Verb::Sleep, Verb::Stop, Verb::Remove],
         ContainerPhase::Running | ContainerPhase::Dozing | ContainerPhase::Waking => {
             vec![Verb::Stop, Verb::Remove]
         }
@@ -196,13 +200,15 @@ fn sub(c: &Container, now_ms: u64) -> String {
 
 /// How it is reached (`docs/containers/addresses.md`): its address first, then its other ports at the name, its
 /// published ports as mappings, and how to connect to what is not a web server.
-fn addresses(c: &Container, fronted: bool) -> Vec<Fact> {
-    let Some(a) = address::of(c, fronted) else {
+fn addresses(c: &Container, here: Here) -> Vec<Fact> {
+    let Some(a) = address::of(c, here) else {
         return vec![fact(
             "Address",
             "-",
-            if address::unsaid(c, fronted) {
+            if address::unsaid(c, here) {
                 address::NAMES_OFF
+            } else if crate::names::name_of(c).is_some() {
+                "not published, and .doze names do not work on this machine"
             } else {
                 "no .doze name and no published port: nothing on this machine reaches it"
             },
@@ -229,8 +235,8 @@ fn addresses(c: &Container, fronted: bool) -> Vec<Fact> {
     out
 }
 
-fn reach(c: &Container, volumes: &[VolumeView], fronted: bool) -> Vec<Fact> {
-    let mut out = [addresses(c, fronted), crate::listening::facts(c, fronted)].concat();
+fn reach(c: &Container, volumes: &[VolumeView], here: Here) -> Vec<Fact> {
+    let mut out = [addresses(c, here), crate::listening::facts(c, here)].concat();
     if let NetworkMode::Named(network) = &c.request.network_mode {
         let host = c
             .request
@@ -291,7 +297,7 @@ fn sentence(c: &Container, a: &About<'_>) -> String {
                 ));
             }
             s.push('.');
-            if address::of(c, a.fronted).is_some() {
+            if address::of(c, a.here).is_some() {
                 s.push_str(&format!(" A connection to its address wakes it{}.", usually(a)));
             }
             s
@@ -426,8 +432,8 @@ fn shell(c: &Container, a: &About<'_>) -> Vec<Command> {
 /// The page of `c`.
 #[must_use]
 pub fn page(c: &Container, a: &About<'_>) -> Page {
-    let row = container::Row::of(c, a.now_ms, a.fronted);
-    let open = address::of(c, a.fronted).filter(|x| x.web).map(|x| x.copy);
+    let row = container::Row::of(c, a.now_ms, a.here);
+    let open = address::of(c, a.here).filter(|x| x.web).map(|x| x.copy);
     let card = match c.phase {
         ContainerPhase::Exited | ContainerPhase::Created => "Stopped".to_owned(),
         phase => capital(container::state_word(phase)),
@@ -437,8 +443,8 @@ pub fn page(c: &Container, a: &About<'_>) -> Page {
         mark: row.mark,
         state: row.state,
         sub: sub(c, a.now_ms),
-        verbs: crate::stack::page_verbs(c, a.stack_off, verbs(c, a.fronted)),
-        reach: reach(c, a.volumes, a.fronted),
+        verbs: crate::stack::page_verbs(c, a.stack_off, verbs(c, a.here)),
+        reach: reach(c, a.volumes, a.here),
         open,
         card,
         sentence: sentence(c, a),

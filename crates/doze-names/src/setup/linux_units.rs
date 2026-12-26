@@ -87,14 +87,6 @@ WantedBy=multi-user.target
     )
 }
 
-/// The registry an installed daemon unit serves: the last word of its ExecStart line.
-// fuzz:parser fuzz_setup
-pub fn netd_serves(unit: &str) -> Option<&str> {
-    unit.lines()
-        .find_map(|l| l.strip_prefix("ExecStart="))
-        .and_then(|exec| exec.split_whitespace().last())
-}
-
 pub(crate) fn sysctl_text() -> String {
     format!(
         "# doze: lets the shared front door bind :80 unprivileged\nnet.ipv4.ip_unprivileged_port_start={UNPRIVILEGED_PORT_START}\n"

@@ -4,13 +4,17 @@ A stack has `.doze` names unless its doze.hcl says `names = false`. The set-up o
 machine is without it: a first `doze up`, a CI runner, a system doze cannot set up. A stack starts there all the same, at
 127.0.0.1, and nobody is asked for anything.
 
-Three things decide, in this order (`doze-config/src/host.rs`, `unnamed`):
+Three things decide, in this order: what doze.hcl says, then doze-names' `Lead` (`doze-names/src/here.rs`):
 
 1. **doze.hcl.** `names = false` in `defaults` is no names, on every machine. `names = true` is the same as no line.
 2. **`DOZE_ZONE`.** `off` (`0`, `false`, `no`) is no names in this environment. `on` (`1`, `true`, `yes`) takes the machine as set
    up without a look: for a resolver doze does not recognise.
-3. **The machine** (`doze-names/src/here.rs`): the system sends `.doze` to doze, and the network daemon's job there is for this doze
+3. **The machine**: the system sends `.doze` to doze, and the network daemon's job there is for this doze
    home's registry. What stands on the machine is looked at, no name is asked for: none has been claimed yet.
+
+What shows an address asks the same file (`Here`: the app, the live view, the containers' lists). It starts from `Lead` and
+adds what only a list needs: whether the network daemon runs, and whether a name needs its port. So no list shows a name
+where a stack was told there are none (`here_tests.rs`, `a_stack_and_a_list_are_told_the_same`).
 
 ## The cases
 

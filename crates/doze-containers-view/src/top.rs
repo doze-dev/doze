@@ -6,6 +6,7 @@
 //! ([`shape`]) and never wraps.
 
 use crate::Container;
+use crate::Here;
 use crate::format::{bytes, seconds, span};
 use crate::invocation::{Invocation, Os};
 use crate::text::{Line, middle};
@@ -262,7 +263,7 @@ pub fn legend(
     selected: Option<&Container>,
     answering: bool,
     exited: usize,
-    fronted: bool,
+    here: Here,
 ) -> Vec<Key> {
     let mut keys = Vec::new();
     let vm = engine.map(|e| e.vm);
@@ -280,13 +281,11 @@ pub fn legend(
             }
             ContainerPhase::Exited | ContainerPhase::Created => keys.push(key("⏎", "start")),
             // A web server opens in the browser; anything else says how to connect to it.
-            ContainerPhase::Running | ContainerPhase::Dozing => {
-                match crate::address::of(c, fronted) {
-                    Some(a) if a.web => keys.push(key("⏎", format!("open {}", a.shown))),
-                    Some(_) => keys.push(key("⏎", "how to connect")),
-                    None => {}
-                }
-            }
+            ContainerPhase::Running | ContainerPhase::Dozing => match crate::address::of(c, here) {
+                Some(a) if a.web => keys.push(key("⏎", format!("open {}", a.shown))),
+                Some(_) => keys.push(key("⏎", "how to connect")),
+                None => {}
+            },
             _ => {}
         }
     }
@@ -299,7 +298,7 @@ pub fn legend(
         keys.push(key("d", "details"));
         match selected {
             Some(c) if actions::can_stop(c) => {
-                if awake(c) && crate::page::can_sleep(c, fronted) {
+                if awake(c) && crate::page::can_sleep(c, here) {
                     keys.push(key("z", "sleep"));
                 }
                 keys.push(key("x", actions::stop_word(c)));
@@ -308,7 +307,7 @@ pub fn legend(
             Some(_) => keys.push(key("⌫", "remove")),
             None => {}
         }
-        if selected.is_some_and(|c| crate::address::of(c, fronted).is_some()) {
+        if selected.is_some_and(|c| crate::address::of(c, here).is_some()) {
             keys.push(key("c", "copy address"));
         }
     }

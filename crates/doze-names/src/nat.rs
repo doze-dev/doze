@@ -7,7 +7,7 @@
 //! service answers V, which comes to the daemon again and is turned round the same way. So the client talks to
 //! V:5432 and the service to a peer called V, and both ends are the kernel's own TCP. Nothing is kept per
 //! connection: a packet is translated from the registered ports alone, so a daemon that restarts picks up where it
-//! was. A port nobody registered gets a reset at once (a closed port's answer, not a hang); a ping is answered.
+//! was (but for the connections the daemon answers itself, which end with it: `door_conns.rs`). A port nobody registered gets a reset at once (a closed port's answer, not a hang); a ping is answered.
 //!
 //! UDP goes the same way, and so do the ICMP errors about either protocol (`nat_udp.rs`).
 
@@ -28,6 +28,15 @@ pub trait Forwards {
     fn private(&self, v: [u8; 4], public: u16) -> Option<u16>;
     /// The public port one of `v`'s private ports stands for.
     fn public(&self, v: [u8; 4], private: u16) -> Option<u16>;
+    /// [`Forwards::private`] for a connection from the client port `client`: one that is open may be answered
+    /// elsewhere than a new one would be (`door_conns.rs`).
+    fn private_for(&self, v: [u8; 4], public: u16, _client: u16) -> Option<u16> {
+        self.private(v, public)
+    }
+    /// [`Forwards::public`] for the answer to the client port `client`.
+    fn public_for(&self, v: [u8; 4], private: u16, _client: u16) -> Option<u16> {
+        self.public(v, private)
+    }
     /// [`Forwards::private`] for a UDP port.
     fn private_udp(&self, _v: [u8; 4], _public: u16) -> Option<u16> {
         None
@@ -225,9 +234,9 @@ fn translate_inner(buf: &mut [u8], n: usize, gw: [u8; 4], f: &dyn Forwards) -> O
             let (sport, dport) = (u16_at(body, 0)?, u16_at(body, 2)?);
             // The service's answer is looked for first: its source port is one it listens on at this address, which
             // the kernel never gives a client, so the two cannot be confused.
-            if let Some(public) = f.public(dst, sport) {
+            if let Some(public) = f.public_for(dst, sport, dport) {
                 put(p, ihl, &public.to_be_bytes())?;
-            } else if let Some(private) = f.private(dst, dport) {
+            } else if let Some(private) = f.private_for(dst, dport, sport) {
                 put(p, ihl + 2, &private.to_be_bytes())?;
             } else {
                 return refuse(p, ihl, total);

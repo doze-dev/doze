@@ -24,6 +24,13 @@ fn main() -> ExitCode {
     let Some((cmd, rest)) = args.split_first() else {
         return usage();
     };
+    // Under sudo the rest is done as the person: what is kept under their home is theirs, never root's.
+    if cmd != HELPER_ARG
+        && let Err(e) = doze_os::privilege::as_person()
+    {
+        eprintln!("doze-names: {e}");
+        return ExitCode::FAILURE;
+    }
     let result = match cmd.as_str() {
         HELPER_ARG => daemon(rest),
         "check" => check(),
@@ -91,7 +98,7 @@ fn setup(cmd: &str, flags: &[String]) -> Result<ExitCode, Error> {
 }
 
 fn trust_cmd(cmd: &str, rest: &[String]) -> Result<ExitCode, Error> {
-    let home = doze_names::setup::setup_home();
+    let home = doze_names::home();
     let (flags, domains): (Vec<String>, Vec<String>) =
         rest.iter().cloned().partition(|a| a.starts_with("--"));
     let ca = if flags.iter().any(|f| f == "--ca") {

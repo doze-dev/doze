@@ -244,8 +244,8 @@ impl doze_config::Host for CliHost {
     fn home_dir(&self) -> Option<PathBuf> {
         self.home.clone()
     }
-    fn leads_names(&self, home: &Path) -> bool {
-        doze_names::here::names_lead_here(home)
+    fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<doze_config::model::Unnamed> {
+        doze_daemon::entry::unnamed(home, zone)
     }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         doze_names::domains::valid_domain(host)

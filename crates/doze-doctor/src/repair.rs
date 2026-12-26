@@ -16,6 +16,8 @@ use std::time::Duration;
 
 /// How the repair names the authority in what it cannot do.
 pub(crate) const AUTHORITY: &str = "the certificate authority";
+/// The same for the names.
+const NAMES: &str = "the .doze names";
 
 /// Which part of the machine a part of the repair sets up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,14 +82,14 @@ pub fn plan(m: &Machine, stack: Option<&StackDomains>) -> Repair {
 /// is in place. A part that cannot be planned does not stop the others.
 pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
     let (mut parts, mut cannot) = (Vec::new(), Vec::new());
-    if !m.zone_off && !names::set_up(m) {
+    if !m.zone_off && (!names::set_up(m) || m.setup.fixd_missing()) {
         match m.setup.install_plan() {
             Ok(Some(plan)) => parts.push(Part {
                 kind: Kind::Names,
                 plan,
             }),
             Ok(None) => {}
-            Err(e) => cannot.push(format!("the .doze names: {e}")),
+            Err(e) => cannot.push(format!("{NAMES}: {e}")),
         }
     }
     let crate::repair_parts::Domains { foreign, requests } =
@@ -100,7 +102,10 @@ pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
         && !cannot.iter().any(|c| c.starts_with(AUTHORITY))
         && let crate::https::Https::Broken(why) = crate::https::Https::probe(m)
     {
-        cannot.push(format!("{AUTHORITY}: {why} (doze trust --rotate)"));
+        cannot.push(format!(
+            "{AUTHORITY}: {why} ({})",
+            m.setup.by.fix_rotate(m.home())
+        ));
     }
     if !domains_trust && let Some((plan, make)) = crate::https::plan(m) {
         if make {
@@ -135,6 +140,25 @@ pub fn plan_with(m: &Machine, w: &With<'_>) -> Repair {
 }
 
 impl Repair {
+    /// Why https cannot be set up here (the authority is there and cannot be used), when that is so. Everything else
+    /// of the repair can still run.
+    #[must_use]
+    pub fn https_cannot(&self) -> Option<&str> {
+        self.cannot
+            .iter()
+            .map(String::as_str)
+            .find(|c| c.starts_with(AUTHORITY))
+    }
+
+    /// Why the `.doze` names cannot be set up here, when that is so.
+    #[must_use]
+    pub fn names_cannot(&self) -> Option<&str> {
+        self.cannot
+            .iter()
+            .map(String::as_str)
+            .find(|c| c.starts_with(NAMES))
+    }
+
     /// Whether there is nothing to do.
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
@@ -201,7 +225,11 @@ impl Repair {
                 wait.min(doze_names::setup::trust::TRUST_SETTLE),
             )
         {
-            missing.push(format!("{}: {}", crate::https::NAME, trust_not_taken(&ca)));
+            missing.push(format!(
+                "{}: {}",
+                crate::https::NAME,
+                trust_not_taken(&ca, m.setup.by.fix_https())
+            ));
         }
         for req in &mut self.requests {
             if let Some(home) = &req.home {
@@ -219,6 +247,11 @@ impl Repair {
         while names && !names::set_up(m) && start.elapsed() < wait {
             std::thread::sleep(Duration::from_millis(150));
         }
+        if names && m.setup.fixd_missing() {
+            missing.push(
+                "doze's repair helper is not in place: its launchd job is not there".to_owned(),
+            );
+        }
         if names && !names::set_up(m) {
             missing.push(format!(
                 "the .doze names are not in place: the network daemon did not come up (see {})",
@@ -231,11 +264,12 @@ impl Repair {
 
 /// What is said when the trust step ran as the person (macOS's dialog was answered, `security` said nothing was wrong)
 /// and macOS still does not trust the root.
-pub fn trust_not_taken(ca: &doze_names::ca::Ca) -> String {
+/// `fix`: the command that tries again.
+pub fn trust_not_taken(ca: &doze_names::ca::Ca, fix: &str) -> String {
     format!(
         "the trust step ran as you and macOS's dialog was answered, but macOS still does not trust {} ({}): \
          `security verify-cert -L -l -q -p basic -c {}` (the check doze makes) refuses it — open Keychain Access › System, find that certificate and set \
-         Trust to Always Trust, or run doze doctor --fix again",
+         Trust to Always Trust, or run {fix} again",
         ca.common_name(),
         ca.fingerprint().get(..12).unwrap_or_default(),
         crate::shown(&ca.root_path())
