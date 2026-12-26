@@ -97,6 +97,16 @@ fn run_parts(todo: &[String], have: &[String], tmp: &Path) -> (Vec<String>, Opti
         if !run_part(part, &words, &done, tmp) {
             return (ran, Some(part.job));
         }
+        // The live registry's test was left out by hand (os.sh): it passed, and is not all that the planner asks for.
+        if part.job == "macos-os"
+            && std::env::var_os("DOZE_LIVE_REGISTRY").is_some_and(|v| v == "0")
+        {
+            println!(
+                "mac-check: DOZE_LIVE_REGISTRY=0, so {} is not stamped",
+                part.job
+            );
+            continue;
+        }
         ran.extend(words);
     }
     (ran, None)

@@ -1,0 +1,152 @@
+# An index changed after it was sealed (here the oldest doze a release needs), and one with no seal.
+@ registry
+@ project pinned
+@ index changed viewdb
+@ index unsealed recorddb
+
+$ doze modules verify
+exit 1
+stdout:
+| registry key ed25519 642a…09 (built into this doze)
+| ✗ recorddb 0.2.5  the registry's index for recorddb is refused: it has no seal, the signature over the whole file that this doze asks for
+| ✗ viewdb   0.2.1  the registry's index for viewdb is refused: its signature does not match the registry key built into this doze
+|   0 of 2 verified on {triple}
+stderr:
+| error[DZ0202]: the registry's index for recorddb is refused: it has no seal, the signature over the whole file that this doze asks for
+|   from {sandbox}/registry; nothing from it was used
+|   fix: copy the registry there again, byte for byte
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules verify",
+|   "ok": false,
+|   "data": {
+|     "key": "642a…09",
+|     "modules": [
+|       {
+|         "detail": "the registry's index for recorddb is refused: it has no seal, the signature over the whole file that this doze asks for",
+|         "module": "recorddb",
+|         "state": "mismatch",
+|         "version": "0.2.5"
+|       },
+|       {
+|         "detail": "the registry's index for viewdb is refused: its signature does not match the registry key built into this doze",
+|         "module": "viewdb",
+|         "state": "mismatch",
+|         "version": "0.2.1"
+|       }
+|     ],
+|     "platform": "{triple}"
+|   },
+|   "error": {
+|     "code": "failed",
+|     "message": "the registry's index for recorddb is refused: it has no seal, the signature over the whole file that this doze asks for",
+|     "exit": 1,
+|     "id": "DZ0202",
+|     "notes": [
+|       "from {sandbox}/registry; nothing from it was used"
+|     ],
+|     "fix": "copy the registry there again, byte for byte"
+|   }
+| }
+
+$ doze modules upgrade --check
+exit 1
+stdout:
+| MODULE    SOURCE         PINNED  SELECTED  STATUS
+| viewdb    doze/viewdb    0.2.1   -         failed
+| recorddb  doze/recorddb  0.2.5   -         failed
+stderr:
+| error[DZ0205]: 2 module(s) failed
+|   viewdb: module index for doze/viewdb from {sandbox}/registry is refused: its signature does not match the registry key built into this doze — copy the registry there again, byte for byte
+|   recorddb: module index for doze/recorddb from {sandbox}/registry is refused: it has no seal, the signature over the whole file that this doze asks for — copy the registry there again, byte for byte
+|   fix: doze modules verify checks every index again, once that is done
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules upgrade",
+|   "ok": false,
+|   "data": {
+|     "check": true,
+|     "lock": "doze.lock",
+|     "modules": [
+|       {
+|         "error": "module index for doze/viewdb from {sandbox}/registry is refused: its signature does not match the registry key built into this doze — copy the registry there again, byte for byte",
+|         "module": "viewdb",
+|         "pinned": "0.2.1",
+|         "selected": "-",
+|         "source": "doze/viewdb",
+|         "status": "failed"
+|       },
+|       {
+|         "error": "module index for doze/recorddb from {sandbox}/registry is refused: it has no seal, the signature over the whole file that this doze asks for — copy the registry there again, byte for byte",
+|         "module": "recorddb",
+|         "pinned": "0.2.5",
+|         "selected": "-",
+|         "source": "doze/recorddb",
+|         "status": "failed"
+|       }
+|     ]
+|   },
+|   "error": {
+|     "code": "failed",
+|     "message": "2 module(s) failed",
+|     "exit": 1,
+|     "id": "DZ0205",
+|     "notes": [
+|       "viewdb: module index for doze/viewdb from {sandbox}/registry is refused: its signature does not match the registry key built into this doze — copy the registry there again, byte for byte",
+|       "recorddb: module index for doze/recorddb from {sandbox}/registry is refused: it has no seal, the signature over the whole file that this doze asks for — copy the registry there again, byte for byte"
+|     ],
+|     "fix": "doze modules verify checks every index again, once that is done"
+|   }
+| }
+
+$ doze modules docs viewdb
+exit 1
+stderr:
+| error[DZ0202]: the registry's index for viewdb is refused: its signature does not match the registry key built into this doze
+|   from {sandbox}/registry; nothing from it was used
+|   fix: copy the registry there again, byte for byte
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules docs",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "the registry's index for viewdb is refused: its signature does not match the registry key built into this doze",
+|     "exit": 1,
+|     "id": "DZ0202",
+|     "notes": [
+|       "from {sandbox}/registry; nothing from it was used"
+|     ],
+|     "fix": "copy the registry there again, byte for byte"
+|   }
+| }
+
+$ doze modules docs recorddb
+exit 1
+stderr:
+| error[DZ0202]: the registry's index for recorddb is refused: it has no seal, the signature over the whole file that this doze asks for
+|   from {sandbox}/registry; nothing from it was used
+|   fix: copy the registry there again, byte for byte
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules docs",
+|   "ok": false,
+|   "error": {
+|     "code": "failed",
+|     "message": "the registry's index for recorddb is refused: it has no seal, the signature over the whole file that this doze asks for",
+|     "exit": 1,
+|     "id": "DZ0202",
+|     "notes": [
+|       "from {sandbox}/registry; nothing from it was used"
+|     ],
+|     "fix": "copy the registry there again, byte for byte"
+|   }
+| }

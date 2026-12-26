@@ -1,0 +1,209 @@
+# The registry serves an older index, and this machine has a copy of the newer one: commands that go on from the copy
+# say so, until the registry serves a good one again.
+@ registry
+@ project pinned
+@ cached viewdb
+@ cached recorddb
+@ index older viewdb
+
+$ doze modules
+exit 0
+stdout:
+| module     pinned   newest that fits
+| recorddb   0.2.5    0.2.5
+| viewdb     0.2.1    0.3.0
+|   1 upgrade waiting · doze modules upgrade viewdb
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules",
+|   "ok": true,
+|   "data": {
+|     "lock": "{sandbox}/project/doze.lock",
+|     "modules": [
+|       {
+|         "module": "recorddb",
+|         "newest": "0.2.5",
+|         "pinned": "0.2.5"
+|       },
+|       {
+|         "module": "viewdb",
+|         "newest": "0.3.0",
+|         "pinned": "0.2.1"
+|       }
+|     ]
+|   }
+| }
+
+$ doze modules verify
+exit 1
+stdout:
+| registry key ed25519 642a…09 (built into this doze)
+| ✓ recorddb 0.2.5  sha256 edfb…e235 matches the signed index (not downloaded here)
+| ✗ viewdb   0.2.1  the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it
+|   1 of 2 verified on {triple}
+stderr:
+| error[DZ0207]: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it
+|   from {sandbox}/registry; nothing from it was used
+|   fix: copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
+json exit 1
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules verify",
+|   "ok": false,
+|   "data": {
+|     "key": "642a…09",
+|     "modules": [
+|       {
+|         "detail": "sha256 edfb…e235 matches the signed index (not downloaded here)",
+|         "module": "recorddb",
+|         "state": "verified",
+|         "version": "0.2.5"
+|       },
+|       {
+|         "detail": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it",
+|         "module": "viewdb",
+|         "state": "mismatch",
+|         "version": "0.2.1"
+|       }
+|     ],
+|     "platform": "{triple}"
+|   },
+|   "error": {
+|     "code": "failed",
+|     "message": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it",
+|     "exit": 1,
+|     "id": "DZ0207",
+|     "notes": [
+|       "from {sandbox}/registry; nothing from it was used"
+|     ],
+|     "fix": "copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy"
+|   }
+| }
+
+$ doze modules
+exit 11
+stdout:
+| module     pinned   newest that fits
+| recorddb   0.2.5    0.2.5
+| viewdb     0.2.1    0.3.0
+|   1 upgrade waiting · doze modules upgrade viewdb
+stderr:
+| ! the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it
+|   this list is from this machine's own copy
+|   fix: copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy
+spawned:
+| __refresh --module doze/viewdb
+json exit 11
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules",
+|   "ok": false,
+|   "data": {
+|     "lock": "{sandbox}/project/doze.lock",
+|     "modules": [
+|       {
+|         "module": "recorddb",
+|         "newest": "0.2.5",
+|         "pinned": "0.2.5"
+|       },
+|       {
+|         "module": "viewdb",
+|         "newest": "0.3.0",
+|         "pinned": "0.2.1"
+|       }
+|     ]
+|   },
+|   "error": {
+|     "code": "partial",
+|     "message": "the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it",
+|     "exit": 11,
+|     "id": "DZ0503",
+|     "notes": [
+|       "this list is from this machine's own copy"
+|     ],
+|     "fix": "copy the registry there again, or delete its line in {sandbox}/home/registry-seen if you mean to use the older copy"
+|   }
+| }
+
+$ doze modules docs viewdb
+exit 0
+stdout:
+| viewdb 0.2.1 (pinned) · In-memory cache, Redis-compatible.
+|   runs viewdb 8, 9 · port 6379
+|   A local Viewdb server, the open-source Redis fork. Any redis client works.
+| 
+|   module viewdb "cache" {
+|     version   = 9
+|     maxmemory = "256mb"
+|   }
+| 
+|   version            number  required            Engine major to run, 8 or 9.
+|   maxmemory_policy   string  default noeviction  Eviction policy.
+|   snapshot_on_sleep  bool    default false       Save before sleeping. (since 0.3.0)
+| 
+|   next: copy the block into doze.hcl · the whole page: doze modules docs viewdb --web
+stderr:
+| ! this is from this machine's own copy: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it
+| ! this doze would run viewdb 0.3.0
+spawned:
+| __refresh --module doze/viewdb
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze modules docs",
+|   "ok": true,
+|   "data": {
+|     "arguments": [
+|       {
+|         "desc": "Engine major to run, 8 or 9.",
+|         "name": "version",
+|         "required": true,
+|         "type": "number"
+|       },
+|       {
+|         "default": "noeviction",
+|         "desc": "Eviction policy.",
+|         "name": "maxmemory_policy",
+|         "required": false,
+|         "type": "string"
+|       },
+|       {
+|         "default": "false",
+|         "desc": "Save before sleeping.",
+|         "name": "snapshot_on_sleep",
+|         "required": false,
+|         "since": "0.3.0",
+|         "type": "bool"
+|       }
+|     ],
+|     "blocks": [],
+|     "cached_seconds_ago": {n},
+|     "category": "cache",
+|     "default_version": "9",
+|     "description": "A local Viewdb server, the open-source Redis fork. Any redis client works.",
+|     "engine": "viewdb",
+|     "engines": [
+|       "8",
+|       "9"
+|     ],
+|     "example": "module viewdb \"cache\" {\n  version   = 9\n  maxmemory = \"256mb\"\n}",
+|     "homepage": "",
+|     "label": "cache",
+|     "module": "doze/viewdb",
+|     "pinned": true,
+|     "port": 6379,
+|     "tagline": "In-memory cache, Redis-compatible.",
+|     "title": "Viewdb",
+|     "version": "0.2.1",
+|     "web": "https://doze-dev.com/registry/doze/viewdb/"
+|   },
+|   "warnings": [
+|     "this is from this machine's own copy: the registry's index for viewdb is refused: it is older than one this machine has seen (serial 20261226000001, seen 20261226000005), so newer versions may be missing from it",
+|     "this doze would run viewdb 0.3.0"
+|   ]
+| }
