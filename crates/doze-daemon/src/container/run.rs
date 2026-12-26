@@ -6,7 +6,8 @@
 //! knows: none is named here.
 //! When the container ends by itself it exits with the container's code, so the engine sees a crash as a crash. One
 //! stopped by someone (`docker stop`: the engine says who) did not crash: the process waits to be stopped, which the
-//! stack's daemon does as it follows the engine (`truth.rs`), and ends as a sleep does.
+//! stack's daemon does as it follows the engine (`truth.rs`), and ends as a sleep does. With no engine any more it ends by
+//! itself, as one whose container ran does: that daemon may be gone too.
 //!
 //! It holds its connections for its output (`follow.rs`) and asks for more only when that ends: idle, it waits in a read.
 
@@ -97,8 +98,10 @@ fn run(a: Args) -> Result<u8, String> {
     let output = Arc::clone(&follower);
     std::thread::spawn(move || {
         // One stopped by someone did not end by itself: no exit is said (the stack would read it as a crash), and the
-        // stop the stack's daemon sends ends the process, as a sleep's does.
-        if let Some(ended) = follower.follow().transpose() {
+        // stop the stack's daemon sends ends the process, as a sleep's does; or the engine's end, which that daemon follows.
+        let ended = follower.follow().transpose();
+        let ended = ended.or_else(|| follower.until_no_engine().map(Err));
+        if let Some(ended) = ended {
             let _ = tx.send(ended);
             let _ = (&poke).write_all(&[0]);
         }

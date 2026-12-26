@@ -98,7 +98,11 @@ name (`share/surroundings.rs`). It runs on for every project, so nothing that on
   the disk is not plugged in.
 - **The record is lost, and the volumes are there**: each project that needs a container brings it back by itself, with its data,
   since a volume goes by its name. A project that runs says where it was told the container is (`share/recalled.rs`), so
-  its apps find it at the same port. That one was turned off, and who used one and has not asked since, is not known any more.
+  its apps find it at the same port, or at the name, whichever it was. That one was turned off, and who used one and has not
+  asked since, is not known any more. **The first project to ask says what the container is**, as for a new one: when that
+  project is the one with older settings, the container is made again with its image and its volumes, and the others are
+  refused for other settings until one of them agrees to the change for all. Nothing is deleted by that: a volume stays by its
+  name. What the container was made with before is not looked up, as the engine keeps only a print of the settings.
 - **A container that nobody uses stays**, with its data, until a person deletes it.
 
 ## What an ask gets
@@ -370,18 +374,22 @@ stops nothing and runs nothing again, whatever else was restarted.
 ### When the daemon that runs it is gone
 
 - After a crash (its pid file is left) every project's daemon starts it again at once, then after 1 s, doubling to 30 s.
-  Its lock lets one do it. After an orderly stop a project does the same while an app of it that uses one is awake, for that
-  app only fails meanwhile. With none awake nobody does until a start needs it. The daemons of the other projects see
+  Its lock lets one do it. After an orderly stop a project does the same while an app of it that uses one is awake, or was
+  stopped until it is back: nothing else would start it. With none of these nobody does until a start needs it. The daemons of the other projects see
   that within a second, or within 30 when it was away for more than a minute, and wake what they had stopped.
 - Meanwhile nobody holds the ports of its containers, and an app that is awake dials the one it was given, whoever listens
   there. So the apps that use one are stopped when it is not back after 10 s, cannot be started, crashed again so soon
   that its start waits, or says that another program has the port. They are woken when it is where it was. At another
   address they stay stopped, and a start says to run `doze down`, then `doze up`. A project asks again after 2 seconds, then
   less often, down to once in 30, and at once when that daemon says that it has the container.
-- What was stopped that way is waited with until it runs, or a person turns it off. A start of it that fails for want of the
-  container, or while one daemon follows another, is tried again: at once when another daemon is there, else after 2 seconds,
-  then less often, down to once in 5 minutes. One that somebody has to change a file for first (other settings, another
-  address) is said once, and not tried again.
+- An app that was stopped that way is on a list (`share/brought_back.rs`) until it ran, whoever started it, or a person turns
+  it off. It is started when every shared container it uses is where it was. A start that fails for want of one, or while one
+  daemon follows another, is tried again: at once when another daemon is there, else after 2 seconds, then less often, down
+  to once in 5 minutes. **That does not end by itself**: for a container that can never start it goes on every 5 minutes for
+  as long as the project runs. Such a try asks first where each container is, which wakes nothing, and then for the one that
+  was missing last; it wakes nothing else, and starts no daemon. What nothing but a person changes is said once, and not
+  tried again: other settings, another address, or a shared container that a person turned off. The app then starts when
+  something needs it, or by hand.
 
 ### What each reads as then
 

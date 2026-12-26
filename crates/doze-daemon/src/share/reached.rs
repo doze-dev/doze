@@ -9,8 +9,10 @@
 
 use super::answer::Refused;
 use super::host::Host;
+use super::recalled::Recalled;
 use super::{Shares, words};
 use crate::{Daemon, Labels};
+use doze_bind::Addressing;
 use doze_control::{ShareAsk, ShareProject};
 use doze_module_proto::network::MAIN;
 use doze_order::Keyed;
@@ -83,6 +85,13 @@ pub(super) async fn would_be(
     })
 }
 
+/// What a project that runs says that it was told.
+pub(super) fn recalled(d: &Daemon, ask: &ShareAsk) -> Recalled {
+    let live = d.inner.live.as_ref();
+    let names = live.map_or(Addressing::Off, |l| l.front().zone().addressing());
+    Recalled::of(&ask.was, &ask.was_ports, names)
+}
+
 /// Whether `address` is at a `.doze` name.
 pub(super) fn is_name(address: &str) -> bool {
     doze_config::split_host_port(address).is_some_and(|(host, _)| doze_names::in_zone(&host))
@@ -126,6 +135,10 @@ async fn needs_port(
     if ask.settings.is_null() {
         // It runs, and asks for what it was told.
         return shares.told_port(&ask.name, &project.dir);
+    }
+    if let Some(by_port) = recalled(d, ask).by_port() {
+        // The same, and it is not on the record any more.
+        return by_port;
     }
     let Some(live) = d.inner.live.as_ref() else {
         return true;

@@ -33,6 +33,7 @@ type Say = Box<dyn FnMut(u8, &[u8]) + Send>;
 pub(super) struct Follower {
     socket: PathBuf,
     name: String,
+    patience: Duration,
     passed: Mutex<Passed>,
 }
 
@@ -63,6 +64,7 @@ impl Follower {
         Self {
             socket: socket.to_owned(),
             name: name.to_owned(),
+            patience: PATIENCE,
             passed: Mutex::new(Passed {
                 cursor: from,
                 say: Box::new(say),
@@ -80,7 +82,7 @@ impl Follower {
     pub(super) fn follow(&self) -> Result<Option<u8>, String> {
         let mut again = AGAIN;
         loop {
-            let mut c = patiently(&self.socket)?;
+            let mut c = patiently(&self.socket, self.patience)?;
             let before = self.passed().cursor.clone();
             match self.look(&mut c) {
                 Ok(Some(ended)) => return Ok(exit(&ended)),
@@ -93,6 +95,23 @@ impl Follower {
             }
             std::thread::sleep(again);
             again = (again * 2).min(AGAIN_MAX);
+        }
+    }
+
+    /// Waits, in a read, for as long as there is an engine: why there is none. For a container that someone stopped, whose
+    /// process the stack's daemon ends as it follows that engine: with both gone nobody would. `None`: that engine is there
+    /// and cannot be waited on.
+    pub(super) fn until_no_engine(&self) -> Option<String> {
+        loop {
+            let mut c = match patiently(&self.socket, self.patience) {
+                Ok(c) => c,
+                Err(why) => return Some(why),
+            };
+            let _ = c.events(None, |_| true);
+            if !c.is_lost() {
+                return None;
+            }
+            std::thread::sleep(AGAIN_MAX);
         }
     }
 
@@ -193,15 +212,22 @@ impl Follower {
     }
 }
 
+#[cfg(test)]
+impl Follower {
+    pub(super) fn with_patience(self, patience: Duration) -> Self {
+        Self { patience, ..self }
+    }
+}
+
 /// The exit code of one that has ended by itself.
 fn exit(v: &ContainerView) -> Option<u8> {
     let code = v.exit_code.and_then(|c| u8::try_from(c).ok()).unwrap_or(1);
     v.stopped_by.is_none().then_some(code)
 }
 
-/// A connection to the engine, waiting up to [`PATIENCE`] for one that went away to come back.
-fn patiently(socket: &Path) -> Result<Client, String> {
-    let until = Instant::now() + PATIENCE;
+/// A connection to the engine, waiting up to `patience` for one that went away to come back.
+fn patiently(socket: &Path, patience: Duration) -> Result<Client, String> {
+    let until = Instant::now() + patience;
     loop {
         match engine::connect(socket) {
             Ok(c) => return Ok(c),

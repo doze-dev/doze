@@ -212,9 +212,8 @@ pub(crate) struct Woken {
 /// not woken.
 pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<Woken, Error> {
     let mut woken = Woken::default();
-    let failed = |need: &str, err: &dyn std::fmt::Display| {
-        Error::Failed(format!("booting dependency \"{need}\": {err}"))
-    };
+    let failed =
+        |need: &str, err: &dyn std::fmt::Display| format!("booting dependency \"{need}\": {err}");
     let needs = svc.needs.iter().filter(|n| n.name != svc.name);
     let (lazy, waited): (Vec<_>, Vec<_>) = needs.partition(|n| n.when == When::Lazy);
     for need in lazy {
@@ -227,7 +226,8 @@ pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<W
         .iter()
         .filter_map(|n| Some((&n.name, outside(&n.name)?)))
     {
-        let ready = o.ready().await.map_err(|err| failed(name, &err))?;
+        let ready = o.ready().await;
+        let ready = ready.map_err(|e| e.fails(name, |why| failed(name, &why)))?;
         woken.at.insert(name.clone(), ready.endpoint);
         woken.data.insert(name.clone(), ready.data);
     }
@@ -235,7 +235,10 @@ pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<W
         let cause = Cause::Dependency(svc.name.clone());
         let at = Box::pin(e.wake_when(&need.name, cause, need.when))
             .await
-            .map_err(|err| failed(&need.name, &err))?;
+            .map_err(|err| {
+                let words = failed(&need.name, &err);
+                err.passed_on(words)
+            })?;
         e.update(|c| c.m.need_held(&svc.name, boot, &need.name));
         woken.at.insert(need.name.clone(), at);
     }

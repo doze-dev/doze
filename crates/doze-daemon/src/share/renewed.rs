@@ -162,7 +162,7 @@ async fn renew(
             Err((stopped, why)) => (stopped, Some(why)),
         };
         again.extend(stopped.iter().cloned());
-        waiting.keep(share.block(), stopped);
+        waiting.keep(d, stopped);
         if let Some(why) = failed {
             return Err(format!(
                 "the data in the shared {} is new, but {why}, so it still waits for this project",

@@ -5,7 +5,7 @@
 //! | Its lock | Its pid file | It | Then |
 //! |----------|--------------|-----|------|
 //! | held     | –            | is still stopping, or another stack starts it already | waited for, and what the apps here use is asked for again |
-//! | free     | gone         | was stopped, which is what removes the file, and an app here is awake that uses one | started again as after a crash: nothing else would, and the app only fails meanwhile |
+//! | free     | gone         | was stopped, which is what removes the file, and an app here is awake that uses one, or was stopped until it is back | started again as after a crash: nothing else would, and the app only fails meanwhile |
 //! | free     | gone         | was stopped, and no app here needs one | left alone; the next start that needs it starts it, and one started in its place is watched |
 //! | free     | there        | crashed | started again at once, then after 1 s, doubling to 30 s |
 //!
@@ -65,7 +65,7 @@ pub(super) trait Watched: Send + Sync {
     fn until_gone(&self) -> BoxFuture<'_, Option<Duration>>;
     /// What the one that is gone left behind.
     fn left(&self) -> Left;
-    /// Whether anything of this stack that uses a container of it is awake, or on its way there.
+    /// Whether anything of this stack that uses a container of it is awake, on its way there, or stopped until it is back.
     fn in_use(&self) -> bool;
     /// Until one that is stopping or starting has: it serves, or is gone.
     fn settled(&self) -> BoxFuture<'_, ()>;
@@ -235,6 +235,7 @@ impl Watched for Theirs {
     fn in_use(&self) -> bool {
         let mut blocks = self.stack.inner.uses.keys();
         blocks.any(|block| super::users::any_up(&self.stack, block))
+            || self.waiting.any(&self.stack)
     }
 
     fn settled(&self) -> BoxFuture<'_, ()> {

@@ -6,7 +6,7 @@ use super::*;
 use doze_control::{Op, ShareAsk};
 
 fn recalled(address: &str) -> Recalled {
-    Recalled::of(address, &BTreeMap::new())
+    Recalled::of(address, &BTreeMap::new(), Addressing::Own)
 }
 
 /// A port that is free now.
@@ -30,6 +30,7 @@ fn only_an_address_doze_tells_is_one() {
         "db.shared.doze:99999",
     ] {
         assert_eq!(recalled(nothing), Recalled::default(), "{nothing}");
+        assert_eq!(recalled(nothing).by_port(), None);
     }
 }
 
@@ -55,6 +56,43 @@ fn the_record_comes_first_and_no_port_is_taken_from_another() {
     assert_eq!(users["db"].port, Some(known), "the record's");
     at(known).fill(&mut users, "gone", true);
     assert!(!users.contains_key("gone"));
+}
+
+/// Where every name leads to 127.0.0.1 a port at a name is one there too, and is not taken from another either; where each
+/// container has an address of its own, two have the same one.
+#[test]
+fn a_port_at_a_name() {
+    let (theirs, beside, mine) = (free(), free(), free());
+    for (names, takes) in [(Addressing::Shared, false), (Addressing::Own, true)] {
+        let mut users = Users::from([
+            ("db".to_owned(), Shared::default()),
+            (
+                "other".to_owned(),
+                Shared {
+                    named: Some(theirs),
+                    named_ports: [("web".to_owned(), beside)].into(),
+                    ..Shared::default()
+                },
+            ),
+        ]);
+        let ports = |port| BTreeMap::from([("ui".to_owned(), format!("db.shared.doze:{port}"))]);
+        let of = |main, ui| Recalled::of(&format!("db.shared.doze:{main}"), &ports(ui), names);
+        of(theirs, beside).fill(&mut users, "db", true);
+        let db = &users["db"];
+        assert_eq!(db.named, takes.then_some(theirs), "{names:?}");
+        assert_eq!(db.named_ports.get("ui"), takes.then_some(&beside));
+        // One on 127.0.0.1 is in the way of a name only there.
+        let here = recalled(&format!("127.0.0.1:{theirs}"));
+        let here = Recalled {
+            one_address: !takes,
+            ..here
+        };
+        here.fill(&mut users, "db", true);
+        assert_eq!(users["db"].port, takes.then_some(theirs), "{names:?}");
+        users.insert("db".to_owned(), Shared::default());
+        of(mine, mine).fill(&mut users, "db", true);
+        assert_eq!(users["db"].named, Some(mine));
+    }
 }
 
 /// One made for this ask waits for its port, as after a crash; one that others use is not moved to a port a program has.

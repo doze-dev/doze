@@ -344,6 +344,11 @@ impl Engine {
         self.lock().m.table().get(name, Now::current())
     }
 
+    /// How many times `name` was ready after a start: when that is another number than before, it ran meanwhile.
+    pub fn times_ready(&self, name: &str) -> u64 {
+        self.lock().m.table().times_ready(name)
+    }
+
     /// Transitions as they happen (lossy: a slow reader misses some and should take a fresh [`Engine::snapshot`]).
     pub fn transitions(&self) -> broadcast::Receiver<Instance> {
         self.inner.transitions.subscribe()

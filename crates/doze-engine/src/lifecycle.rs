@@ -75,6 +75,8 @@ pub struct Exit<'a> {
 struct Slot {
     view: Instance,
     started: Option<Instant>,
+    /// How many times it was ready after a start.
+    ready: u64,
     idle_since: Option<Instant>,
     next_restart: Option<Instant>,
     /// Why it cannot be reached at all (a listener of its that could not be opened): it shows failed with this, and
@@ -139,6 +141,16 @@ impl Table {
     /// A copy of `name` as of `now`.
     pub fn get(&self, name: &str, now: Now) -> Option<Instance> {
         self.slots.get(name).map(|s| view_of(s, now))
+    }
+
+    /// How many times it was ready after a start.
+    pub fn times_ready(&self, name: &str) -> u64 {
+        self.slots.get(name).map_or(0, |s| s.ready)
+    }
+
+    /// It is, once more.
+    pub fn is_ready(&mut self, name: &str) {
+        self.slot(name).ready += 1;
     }
 
     /// Copies of every instance, sorted by name.

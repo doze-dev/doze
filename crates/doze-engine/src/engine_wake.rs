@@ -38,7 +38,7 @@ impl Engine {
                 .ready()
                 .await
                 .map(|r| r.endpoint)
-                .map_err(Error::Failed);
+                .map_err(|e| e.fails(name, |why| why.to_owned()));
         }
         let (rx, start) = self.decide_wake(name, cause).await;
         // The journal's `wake` goes out before the start can wake (and journal) its needs.

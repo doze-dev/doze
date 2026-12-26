@@ -29,12 +29,14 @@
 //! - `again.rs`: that daemon started again by the others after it crashed.
 //! - `renewed.rs`: what that stack does when the data in one is new.
 //! - `moved.rs`: what it does when one is not where it was.
+//! - `brought_back.rs`: the apps that were stopped for it, until each runs again.
 //! - `users.rs`: what of that stack uses one, stopped.
 //! - `told.rs`: which of them a stack uses, told to that daemon.
 
 mod absent;
 mod again;
 mod answer;
+mod brought_back;
 #[cfg(all(test, unix))]
 mod change_tests;
 // Its containers are `/bin/sh`, and no daemon runs on Windows yet: there only what it says of settings is used.

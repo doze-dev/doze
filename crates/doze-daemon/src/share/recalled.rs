@@ -5,6 +5,7 @@
 use super::listed::nobody_has;
 use super::reached::is_name;
 use super::store::{Shared, Users};
+use doze_bind::Addressing;
 use doze_config::split_host_port;
 use doze_order::Keyed;
 use std::collections::BTreeMap;
@@ -14,6 +15,8 @@ use std::collections::BTreeMap;
 pub(super) struct Recalled {
     here: Ports,
     named: Ports,
+    /// Every name leads to 127.0.0.1, so no two have one port, at whatever names.
+    one_address: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -25,7 +28,11 @@ struct Ports {
 impl Recalled {
     /// As a project says it: the address it was told, and those of the other ports by name. What is no address that this
     /// daemon could have told says nothing.
-    pub(super) fn of(address: &str, ports: &BTreeMap<String, String>) -> Recalled {
+    pub(super) fn of(
+        address: &str,
+        ports: &BTreeMap<String, String>,
+        names: Addressing,
+    ) -> Recalled {
         let on = |at: &str, wanted: fn(&str, &str) -> bool| {
             let (host, port) = split_host_port(at)?;
             wanted(at, &host).then_some(())?;
@@ -41,7 +48,14 @@ impl Recalled {
         Recalled {
             here: all(|_, host| host == doze_bind::LOOPBACK.to_string()),
             named: all(|at, _| is_name(at)),
+            one_address: names == Addressing::Shared,
         }
+    }
+
+    /// Whether that was at a port on 127.0.0.1, or at the name; `None`: it was told nothing.
+    pub(super) fn by_port(&self) -> Option<bool> {
+        let has = |p: &Ports| p.main.is_some() || !p.beside.is_empty();
+        (has(&self.here) || has(&self.named)).then(|| has(&self.here))
     }
 
     /// Fills in for the container `name` what the record does not say. A port of another container is not taken from it.
@@ -50,21 +64,26 @@ impl Recalled {
     pub(super) fn fill(&self, users: &mut Users, name: &str, made: bool) {
         let others = users.iter().filter(|(n, _)| *n != name);
         let taken: Vec<u16> = others
-            .flat_map(|(_, s)| s.on_loopback().chain(s.at_name()))
+            .flat_map(|(_, s)| {
+                let named = s.at_name().filter(|_| self.one_address);
+                s.on_loopback().chain(named)
+            })
             .collect();
         let Some(s) = users.get_mut(name) else {
             return;
         };
         let here = |p: &u16| !taken.contains(p) && (made || nobody_has(*p));
+        // At an address of its own no other has it.
+        let named = |p: &u16| !self.one_address || here(p);
         s.port = s.port.or(self.here.main.filter(here));
-        s.named = s.named.or(self.named.main);
+        s.named = s.named.or(self.named.main.filter(named));
         let Shared {
             ports, named_ports, ..
         } = s;
         for (p, port) in self.here.beside.iter().filter(|(_, port)| here(port)) {
             ports.entry(p.clone()).or_insert(*port);
         }
-        for (p, port) in &self.named.beside {
+        for (p, port) in self.named.beside.iter().filter(|(_, port)| named(port)) {
             named_ports.entry(p.clone()).or_insert(*port);
         }
     }

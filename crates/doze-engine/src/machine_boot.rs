@@ -234,6 +234,7 @@ impl Machine {
         if std::mem::take(&mut c.ready_pending) {
             self.table.mark_running(name, &backend, pid, now);
         }
+        self.table.is_ready(name);
         // Its idle time counts from now, not from when its processes came up.
         self.table.idle_from(name, now);
         (

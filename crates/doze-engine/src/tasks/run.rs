@@ -324,7 +324,8 @@ async fn decide(
             Err(err) => {
                 let fx = e.update(|c| c.m.task_skipped(name, boot, Now::current()));
                 e.run(fx);
-                return Err(Error::Failed(format!("task \"{name}\": {err}")));
+                let words = format!("task \"{name}\": {err}");
+                return Err(err.passed_on(words));
             }
         },
         why => why,
@@ -352,7 +353,7 @@ async fn new_data(
     e: &Engine,
     svc: &crate::stack::Service,
     last: Option<&TaskRecord>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Error> {
     let then = last.map(|r| &r.data).cloned().unwrap_or_default();
     let mut now = BTreeMap::new();
     let stack = e.stack();
@@ -361,7 +362,8 @@ async fn new_data(
         let data = if !known.is_empty() && then.get(name) == Some(&known) {
             known
         } else {
-            o.ready().await?.data
+            let ready = o.ready().await;
+            ready.map_err(|e| e.fails(name, |why| why.to_owned()))?.data
         };
         now.insert(name.to_owned(), data);
     }
@@ -379,7 +381,8 @@ async fn data_in_front(
     let stack = e.stack();
     for (name, o) in stack.outside_of(svc) {
         if !data.contains_key(name) {
-            let ready = o.ready().await.map_err(Error::Failed)?;
+            let ready = o.ready().await;
+            let ready = ready.map_err(|e| e.fails(name, |why| why.to_owned()))?;
             data.insert(name.to_owned(), ready.data);
         }
     }

@@ -125,6 +125,30 @@ async fn a_name_that_leads_nowhere_is_told_to_nobody() {
     }
 }
 
+/// The record is gone while a project runs, and names came or went since it started: it is told what it was, which its apps
+/// were wired with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_that_is_not_on_the_record_any_more_is_told_what_it_was() {
+    for by_name in [false, true] {
+        let seen = Arc::<Seen>::default();
+        seen.lost.store(!by_name, Ordering::SeqCst);
+        let s = with(&folder(&format!("told{by_name}")), Addressing::Own, &seen).await;
+        let was = told(&s, named(&s, "shop")).await;
+        assert_eq!(was.starts_with("127."), !by_name, "{was}");
+        let dir = s.stopped().await;
+        std::fs::remove_file(dir.join("shares.json")).unwrap();
+        seen.lost.store(by_name, Ordering::SeqCst);
+        let s = with(&dir, Addressing::Own, &seen).await;
+        let again = ShareAsk {
+            was: was.clone(),
+            ..named(&s, "shop")
+        };
+        assert_eq!(told(&s, again).await, was);
+        assert_eq!(told(&s, running(&s, "shop")).await, was);
+        s.end().await;
+    }
+}
+
 /// A check says what the ask would, and nothing listens or is written for it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_check_opens_no_port() {

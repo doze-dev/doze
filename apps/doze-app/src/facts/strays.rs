@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use doze_daemon::ctl::{RunDir, StackLock};
 use doze_daemon::state_folder::{Runs, runs};
 use doze_desk::settings::leftovers::Machine;
 
@@ -27,7 +28,17 @@ pub(super) fn sweep(m: &Machine, before: &Strays) -> Strays {
             new.push(of);
             continue;
         }
-        // Under that same lock, and nothing that it cannot prove.
+        // Somebody starts or stops it now, who then stops them. While they end here a start of the stack waits, and is not
+        // refused for a daemon that is none.
+        let _turn = match StackLock::try_take(&RunDir::of(dir)) {
+            Ok(Some(turn)) => turn,
+            Ok(None) => continue,
+            Err(why) => {
+                log::warn!("{}: {why}", dir.display());
+                continue;
+            }
+        };
+        // Under the lock of a daemon too, and nothing that it cannot prove.
         match doze_daemon::stop_leftovers(dir, &mut |said| log::info!("{said}")) {
             Ok(said) => log::info!("{}: {}", dir.display(), said.unwrap_or_default()),
             Err(why) => log::warn!("{}: {why}", dir.display()),
@@ -99,6 +110,15 @@ mod tests {
         assert!(sweep(&m, &first).is_empty());
         drop(lock);
         assert!(k.app.try_wait().unwrap().is_none(), "it is that daemon's");
+        let up = StackLock::try_take(&RunDir::of(k.dir.path()))
+            .unwrap()
+            .unwrap();
+        assert!(sweep(&m, &first).is_empty());
+        assert!(
+            k.app.try_wait().unwrap().is_none(),
+            "`doze up` has its turn"
+        );
+        drop(up);
         assert!(sweep(&m, &first).is_empty());
         assert!(k.app.wait().unwrap().code().is_none(), "asked to stop");
     }

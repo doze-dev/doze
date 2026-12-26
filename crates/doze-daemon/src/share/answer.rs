@@ -124,7 +124,7 @@ async fn asked(
         said => Some(settings(said).map_err(usage)?),
     };
     let wanted = Wanted {
-        recalled: Recalled::of(&ask.was, &ask.was_ports),
+        recalled: reached::recalled(d, ask),
         ..wanted(
             &project,
             &ask.name,
