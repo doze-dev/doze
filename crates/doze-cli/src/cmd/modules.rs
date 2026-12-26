@@ -6,6 +6,7 @@
 //! new enough for it, and it keeps every engine major the pin runs. The engine versions doze.hcl itself declares come
 //! with the core, and with them the "used by" column.
 
+use super::fetch;
 use crate::ctx::{Ctx, VERSION};
 use crate::diag::{Diagnostic, Span, ids};
 use crate::lock::{self, Lock};
@@ -50,6 +51,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
         doze: VERSION,
     };
     let (mut rows, mut refresh, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+    let mut refused = Vec::new();
     for (source, pin) in &lock.modules {
         // A key that is not a module source (a hand edit) names no file: it is listed as not known.
         let src = Source::parse(source);
@@ -57,15 +59,19 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
         let copy = src
             .as_ref()
             .and_then(|s| cache.read(&s.file("index.yaml"), ctx.now));
-        if copy
-            .as_ref()
-            .is_none_or(|(_, age)| *age > Duration::from_secs(86_400))
+        let copy = copy.and_then(|(text, age)| {
+            Some((index::open(text.as_bytes(), &ctx.registry.key).ok()?, age))
+        });
+        let why = src.as_ref().and_then(|s| fetch::refusal(ctx, s));
+        if why.is_some()
+            || copy
+                .as_ref()
+                .is_none_or(|(_, age)| *age > Duration::from_secs(86_400))
         {
             refresh.extend(src.as_ref().map(ToString::to_string));
         }
-        let idx = copy
-            .and_then(|(text, _)| index::parse(&text).ok())
-            .filter(|i| index::verify(i, &ctx.registry.key).is_ok());
+        refused.extend(why);
+        let idx = copy.map(|(idx, _)| idx);
         let (newest, note) = match idx.map(|i| newest_that_fits(&i, here, &pin.engines)) {
             Some(Fit::Release(v)) => (Some(v), String::new()),
             Some(Fit::NeedsDoze(need)) => (None, format!("newer ones need doze {need}")),
@@ -83,31 +89,47 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode) -> Outcome {
             note,
         });
     }
-    if !refresh.is_empty() {
-        let mut args = vec!["__refresh"];
-        for s in &refresh {
-            args.extend(["--module", s.as_str()]);
-        }
-        let _ = ctx.host.spawn_background(&args);
-    }
+    refresh_later(ctx, &refresh);
     let listing = Listing {
         lock: project.lock().display().to_string(),
         modules: rows,
     };
-    let problem = (!unknown.is_empty()).then(|| {
-        Diagnostic::new(
-            ids::NOT_ALL_CHECKED,
-            format!(
-                "the newest release of {} is not known: this machine has no copy of its index",
-                unknown.join(", ")
-            ),
-        )
-        .fix("it is being fetched in the background: run doze modules again in a moment")
+    let problem = refusals(refused).or_else(|| {
+        (!unknown.is_empty()).then(|| {
+            Diagnostic::new(
+                ids::NOT_ALL_CHECKED,
+                format!(
+                    "the newest release of {} is not known: this machine has no copy of its index",
+                    unknown.join(", ")
+                ),
+            )
+            .fix("it is being fetched in the background: run doze modules again in a moment")
+        })
     });
     Ok(Done {
         view: View::Modules(listing),
         problem,
     })
+}
+
+/// Starts fetching these modules' indexes apart from this command.
+fn refresh_later(ctx: &Ctx<'_>, refresh: &[String]) {
+    if !refresh.is_empty() {
+        let mut args = vec!["__refresh"];
+        for s in refresh {
+            args.extend(["--module", s.as_str()]);
+        }
+        let _ = ctx.host.spawn_background(&args);
+    }
+}
+
+/// The registry's indexes that were refused: what is listed is what this machine knew before.
+fn refusals(refused: Vec<fetch::Refusal>) -> Option<Diagnostic> {
+    let mut refused = refused.into_iter();
+    let first = refused.next()?;
+    let d = Diagnostic::new(ids::NOT_ALL_CHECKED, first.message)
+        .note("this list is from this machine's own copy");
+    Some(refused.fold(d, |d, r| d.note(r.message)).fix(first.fix))
 }
 
 /// The project, or "no doze.hcl" (exit 6).

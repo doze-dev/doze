@@ -32,6 +32,8 @@ pub const NO_JSON: Id = id("DZ0103", Exit::Usage);
 pub const REGISTRY_UNREACHABLE: Id = id("DZ0201", Exit::Machine);
 /// The registry answered with something its key did not sign.
 pub const REGISTRY_UNSIGNED: Id = id("DZ0202", Exit::Failed);
+/// The registry answered with an index older than one this machine has seen.
+pub const REGISTRY_OLDER: Id = id("DZ0207", Exit::Failed);
 /// The registry has no module by that name.
 pub const NO_SUCH_MODULE: Id = id("DZ0203", Exit::NotFound);
 /// The registry answered with a file doze cannot read.

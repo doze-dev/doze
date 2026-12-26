@@ -41,11 +41,10 @@ fn doze(dir: &Path, home: &Path, args: &[&str]) -> (u8, String, String) {
         term: doze_cli::Terminals::default(),
         home: home.to_path_buf(),
         cwd: dir.to_path_buf(),
-        registry: doze_cli::registry::Config {
-            bases: Vec::new(),
-            key: doze_cli::registry::signed::builtin_key().unwrap(),
-            budget: std::time::Duration::from_secs(1),
-        },
+        registry: doze_cli::registry::Config::new(
+            Vec::new(),
+            doze_cli::registry::signed::builtin_key().unwrap(),
+        ),
         now: std::time::SystemTime::now(),
     };
     let mut argv: Vec<std::ffi::OsString> = vec!["doze".into()];

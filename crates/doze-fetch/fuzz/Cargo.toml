@@ -10,7 +10,6 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 doze-fetch = { path = ".." }
-serde_json = "1"
 
 # Not part of the main workspace: fuzzing needs a nightly toolchain.
 [workspace]
@@ -36,5 +35,17 @@ doc = false
 [[bin]]
 name = "fuzz_lock"
 path = "fuzz_targets/fuzz_lock.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_seal"
+path = "fuzz_targets/fuzz_seal.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_seen"
+path = "fuzz_targets/fuzz_seen.rs"
 test = false
 doc = false
