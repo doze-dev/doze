@@ -261,8 +261,8 @@ fn a_bare_wake_leaves_a_task_run_by_hand_alone_too() {
     assert!(one.contains("seed"), "{one}");
 }
 
-/// What a moved project kept is under its old folder's name: a dry run says where, and that `up` asks (`moved_folder.rs` runs
-/// it).
+/// What a project of this name kept is under a folder that is gone: a dry run says where, and at a terminal that `up` asks
+/// (`moved_folder.rs` runs it).
 #[test]
 fn a_project_that_was_moved_is_told_where_its_old_data_is() {
     let (sb, host, _daemon) = setup::prepare(&["project bare".to_owned()]);
@@ -281,19 +281,23 @@ fn a_project_that_was_moved_is_told_where_its_old_data_is() {
         })
         .unwrap();
     };
-    let up = || {
-        let ran = fixture::run(
-            &sb,
-            &host,
-            Terminals::default(),
-            false,
-            &["up", "--dry-run"],
-        );
+    let up = |on: bool| {
+        let term = Terminals {
+            stdin: on,
+            stdout: on,
+            stderr: on,
+        };
+        let ran = fixture::run(&sb, &host, term, false, &["up", "--dry-run"]);
         [ran.stdout, ran.stderr].concat()
     };
     record(&from);
-    let said = up();
-    assert!(said.contains("ask which data to start with"), "{said}");
+    let asks = "ask which data to start with";
+    let said = up(true);
+    assert!(said.contains(asks), "{said}");
+    // Only the name says that it is this one: that stops no script.
+    let said = up(false);
+    assert!(!said.contains(asks), "{said}");
+    assert!(said.contains("--take-data"), "{said}");
     assert!(said.contains(&doze_os::fs::shown(&old)), "{said}");
     assert!(
         !said.contains(r"\\?\"),
@@ -301,7 +305,7 @@ fn a_project_that_was_moved_is_told_where_its_old_data_is() {
     );
     // Another project of that name, which is where it was: nothing of this one's.
     std::fs::create_dir_all(sb.home().join("gone")).unwrap();
-    assert!(!up().contains("ask which data"));
+    assert!(!up(true).contains(asks));
 }
 
 /// A task that is run by hand is not run by `up`, so `up` does not say that it was: nothing of it when it was not asked for,
