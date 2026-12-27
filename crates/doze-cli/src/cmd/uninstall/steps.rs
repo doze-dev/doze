@@ -123,7 +123,7 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
     }
     projects(f, home, &mut s);
     engine(f, &mut s);
-    names(f, &mut s);
+    names(f, home, &mut s);
     if let Some(l) = &f.link {
         s.add(
             Step::Link,
@@ -350,7 +350,7 @@ fn context(f: &Found, s: &mut Steps) {
     }
 }
 
-fn names(f: &Found, s: &mut Steps) {
+fn names(f: &Found, home: &Path, s: &mut Steps) {
     match &f.names {
         Names::Nothing => {}
         Names::All => s.add(
@@ -365,7 +365,8 @@ fn names(f: &Found, s: &mut Steps) {
         ),
         Names::Kept(_) => {}
     }
-    if !f.users.is_empty() && f.machine.setup.remains() {
+    let files = matches!(f.names, Names::Kept(_)) && files::has_names(home);
+    if !f.users.is_empty() && (f.machine.setup.remains() || files) {
         let who = f.users.join(", ");
         s.stay("the .doze names", format!("used by {who}"), false);
     }

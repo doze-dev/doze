@@ -98,6 +98,16 @@ fn is_finders(at: &Path) -> bool {
     at.ends_with(doze_os::fs::FINDER) && at.is_file()
 }
 
+/// Whether something of the `.doze` names is in `home`.
+pub(super) fn has_names(home: &Path) -> bool {
+    names_in(home).iter().any(|at| is_of_names(at))
+}
+
+fn is_of_names(at: &Path) -> bool {
+    let name = at.file_name().unwrap_or_default().to_string_lossy();
+    name == CA || layout::is_one_of(&name, &NAMES)
+}
+
 pub(super) fn is_link(at: &Path) -> bool {
     std::fs::symlink_metadata(at).is_ok_and(|m| m.is_symlink())
 }
@@ -112,8 +122,7 @@ impl Files {
         for at in names_in(home) {
             let name = at.file_name().unwrap_or_default().to_string_lossy();
             let name = name.as_ref();
-            let of_names = name == CA || layout::is_one_of(name, &NAMES);
-            if keep.names && of_names
+            if keep.names && is_of_names(&at)
                 || keep.ca && name == CA
                 || keep.homes && layout::is_one_of(name, &[HOMES])
             {

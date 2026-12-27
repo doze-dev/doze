@@ -57,7 +57,7 @@ pub(crate) enum Names {
     All,
     /// It is another doze home's, or not here; this home's routes and trust are, and go.
     Home,
-    /// Somebody else uses it.
+    /// Somebody else uses it, or this home's names without it.
     Kept(Vec<String>),
 }
 
@@ -298,16 +298,11 @@ fn holds_the_person(ctx: &Ctx<'_>) -> bool {
 
 fn names(m: &Machine, users: &[String]) -> Names {
     let another = others::another_home(m).is_some();
-    let here = m.setup.remains();
-    // Somebody else at this home uses its certificate authority too.
+    // Somebody else at this home uses its names, routes and certificate authority too, with the machine's set-up or without.
     if users.len() > usize::from(another) {
-        return if here {
-            Names::Kept(users.to_vec())
-        } else {
-            Names::Nothing
-        };
+        return Names::Kept(users.to_vec());
     }
-    if here && !another {
+    if m.setup.remains() && !another {
         return Names::All;
     }
     let (routes, trusted) = m.setup.home_remains();
