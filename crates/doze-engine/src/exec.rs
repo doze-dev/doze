@@ -165,27 +165,48 @@ pub async fn start(
     budget: Duration,
     pids: Option<&Pids>,
 ) -> Result<Unit, StartError> {
-    start_granted(plan, log, budget, pids, None, None, None)
+    start_granted(plan, log, budget, pids, Of::default())
         .await
         .map(Starting::ready)
 }
 
-/// [`start`], told the loopback port the engine granted the plan (its endpoint's `127.0.0.1:N`): with `$PORT`, the
-/// only port whose loss makes [`StartError::lost_port`]. Ports the process's arguments merely name (a dependency's
-/// `--db 127.0.0.1:5432`) are not the engine's grant and are never "lost" (#190).
-/// `owner` says when its process is ready in place of its check, for a plan of one whose readiness something else owns:
-/// one that is late then is not stopped, and the unit says so ([`Unit::late`]).
-///
-/// Dropped halfway, it leaves what it had started in `left`; without that it is killed.
+/// What the engine's own starts say beside the plan ([`start_granted`]).
+#[derive(Default, Clone, Copy)]
+pub struct Of<'o, 'a> {
+    /// The loopback port the engine granted the plan (its endpoint's `127.0.0.1:N`): with `$PORT`, the only port whose
+    /// loss makes [`StartError::lost_port`]. Ports the process's arguments merely name (a dependency's
+    /// `--db 127.0.0.1:5432`) are not the engine's grant and are never "lost" (#190).
+    pub granted: Option<u16>,
+    /// Who says when its process is ready in place of its check, for a plan of one whose readiness something else owns:
+    /// one that is late then is not stopped, and the unit says so ([`Unit::late`]).
+    pub owner: Option<&'o dyn Readiness>,
+    /// Where a start that is dropped halfway leaves what it had started; without it that is killed.
+    pub left: Option<&'a GivenUp>,
+}
+
+impl std::fmt::Debug for Of<'_, '_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Of")
+            .field("granted", &self.granted)
+            .field("owned", &self.owner.is_some())
+            .field("left", &self.left)
+            .finish()
+    }
+}
+
+/// [`start`], with what the engine knows `of` it.
 pub async fn start_granted<'a>(
     plan: &Plan,
     log: &RunLog,
     budget: Duration,
     pids: Option<&Pids>,
-    granted: Option<u16>,
-    owner: Option<&dyn Readiness>,
-    left: Option<&'a GivenUp>,
+    of: Of<'_, 'a>,
 ) -> Result<Starting<'a>, StartError> {
+    let Of {
+        granted,
+        owner,
+        left,
+    } = of;
     let ordered = order(plan)?;
     if ordered.is_empty() {
         return Err(StartError::from("spawn plan has no specs".to_string()));

@@ -4,7 +4,7 @@
 use super::prepare;
 use crate::engine::Engine;
 use crate::error::Error;
-use crate::exec::{GivenUp, Starting, Unit};
+use crate::exec::{GivenUp, Of, Starting, Unit};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::stack::{Kind, PlanCtx, Planned, Service};
@@ -124,9 +124,11 @@ pub(super) async fn launch<'a>(
             &log,
             planned.ready_within,
             Some(&pids),
-            granted,
-            owner,
-            Some(&left.unit),
+            Of {
+                granted,
+                owner,
+                left: Some(&left.unit),
+            },
         );
         match started.await {
             Ok(u) => return Ok((planned, log, pids, u)),
