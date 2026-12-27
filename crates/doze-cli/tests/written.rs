@@ -4,9 +4,11 @@
 //! this CLI prints for the same files.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "support/program.rs"]
+mod program;
+
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// A folder removed when dropped.
 struct Temp(PathBuf);
@@ -44,10 +46,9 @@ fn the_apps_fixtures_are_what_the_cli_prints() {
             project.join("doze.hcl"),
         )
         .unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = program::doze(&home)
             .args(["--json", "status"])
             .current_dir(&project)
-            .env("DOZE_HOME", &home)
             .env("DOZE_ZONE", "on")
             .output()
             .unwrap();

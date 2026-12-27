@@ -303,6 +303,16 @@ pub fn wake_failed(why: &str) -> Check {
     Check::new("wake", State::Fail, why)
 }
 
+/// Real tests that were not made, and why: a list that ends early must not read as one that passed.
+#[must_use]
+pub fn not_tested(why: &str) -> Check {
+    Check::new(
+        "real tests",
+        State::Warn,
+        format!("the tests with a container were not made: {why}"),
+    )
+}
+
 /// The pull: `busybox:1.37 from Docker Hub in 1.3 s`.
 #[must_use]
 pub fn pull(image: &str, outcome: Result<u64, &str>) -> Check {

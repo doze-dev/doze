@@ -201,7 +201,7 @@ impl FirstStart {
         json.extend(all.iter().map(|(k, f)| (k.clone(), f.json())));
         let put = || -> std::io::Result<()> {
             if let Some(dir) = self.0.parent() {
-                std::fs::create_dir_all(dir)?;
+                doze_os::fs::create_private(dir)?;
             }
             let tmp = self.0.with_extension("json.tmp");
             let mut to = std::fs::OpenOptions::new();

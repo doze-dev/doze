@@ -198,7 +198,7 @@ impl Lock {
             self.doze = v.into();
         }
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir)?;
+            doze_os::fs::create_private(dir)?;
         }
         let tmp = path.with_extension(format!("lock.tmp{}", std::process::id()));
         std::fs::write(&tmp, render(self))?;
@@ -245,7 +245,7 @@ pub fn update<T>(
     change: impl FnOnce(&mut Lock) -> Result<T, String>,
 ) -> Result<T, String> {
     let locks = home.join("locks");
-    std::fs::create_dir_all(&locks)
+    doze_os::fs::create_private(&locks)
         .map_err(|e| format!("taking the doze.lock lock in {}: {e}", locks.display()))?;
     // The real file: keyed by it, and written through a link rather than over it (Go's os.WriteFile follows links).
     let path = &canonical(path);

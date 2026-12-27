@@ -75,7 +75,7 @@ fn unpack_via(
     std::fs::write(tmp.join(SHA_FILE), format!("{digest}\n")).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(content_dir);
     if let Some(parent) = content_dir.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        doze_os::fs::create_private(parent).map_err(|e| e.to_string())?;
     }
     std::fs::rename(&tmp, content_dir).map_err(|e| e.to_string())?;
     let bin = content_dir.join("bin");
@@ -113,7 +113,7 @@ pub fn untar_into(archive: &[u8], dest: &Path) -> io::Result<()> {
 }
 
 fn untar(archive: &[u8], dest: &Path, cap: u64) -> io::Result<()> {
-    std::fs::create_dir_all(dest)?;
+    doze_os::fs::create_private(dest)?;
     let gz = Capped {
         inner: flate2::read::GzDecoder::new(archive),
         left: cap,

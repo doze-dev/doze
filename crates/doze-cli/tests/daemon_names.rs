@@ -10,6 +10,9 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/program.rs"]
+mod program;
+
 use doze_daemon::ctl::{self, RunDir};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, UdpSocket};
@@ -96,11 +99,9 @@ fn a_stack_with_names_is_named_resolved_routed_and_gives_every_name_back() {
     std::fs::write(project.join("doze.hcl"), hcl).unwrap();
     let dns = free_udp();
     let (front, front_tls) = (free_tcp(), free_tcp());
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_doze"));
-    let mut child = std::process::Command::new(&exe)
+    let mut child = program::doze(&home)
         .args(["__daemon", "--config"])
         .arg(project.join("doze.hcl"))
-        .env("DOZE_HOME", &home)
         .env("DOZE_ZONE_RESOLVER", &dns)
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{front}"))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{front_tls}"))

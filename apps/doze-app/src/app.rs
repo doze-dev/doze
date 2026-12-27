@@ -268,6 +268,12 @@ pub(crate) fn run(mut a: cli::App) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Err(e) = doze_os::home::close(&home) {
+        eprintln!(
+            "doze-app: {} stays open to other accounts: {e}",
+            home.display()
+        );
+    }
     let first = match single::claim(&home, &a.forward) {
         Ok(Launch::Forwarded) => return ExitCode::SUCCESS,
         Ok(Launch::First(f)) => f,

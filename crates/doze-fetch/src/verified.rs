@@ -117,7 +117,7 @@ pub(crate) fn download(
 pub(crate) fn lock_build(content: &Path) -> Result<doze_os::fs::Lock, String> {
     let path = lock_path(content);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
+        doze_os::fs::create_private(parent)
             .map_err(|e| format!("creating {}: {e}", parent.display()))?;
     }
     doze_os::fs::lock(&path).map_err(|e| format!("locking {}: {e}", path.display()))

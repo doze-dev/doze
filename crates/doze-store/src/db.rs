@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use doze_fs::fs::{Fs, RealFs};
+use doze_fs::fs::RealFs;
 use redb::{ReadTransaction, ReadableDatabase, TableDefinition};
 
 use crate::pending::{Change, Overlaid, Pending, Span, View};
@@ -71,7 +71,7 @@ impl Db {
     /// A file system or database failure.
     pub fn open(dir: &Path, file: &str, tables: &[&'static str]) -> Result<Self, StoreError> {
         let fs = RealFs;
-        fs.create_dir_all(dir)?;
+        doze_runtime::private_dir(dir)?;
         let store = Store::open(&fs, dir, file, CACHE_BYTES, |txn| {
             for name in tables {
                 txn.open_table(TableDefinition::<&str, &[u8]>::new(name))?;
