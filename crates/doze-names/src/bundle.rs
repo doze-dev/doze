@@ -4,8 +4,9 @@
 //! every public https host; the bundle keeps them whole.
 
 use crate::Error;
-use crate::ca::{Ca, ca_err, write_atomic};
+use crate::ca::{Ca, ca_err};
 use crate::trust_store::{CA_COMMON_NAME, platform_roots_pem};
+use crate::write_atomic::write_atomic;
 use std::path::PathBuf;
 use x509_cert::Certificate;
 use x509_cert::der::DecodePem;

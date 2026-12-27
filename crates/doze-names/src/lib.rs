@@ -62,7 +62,6 @@ pub mod helper_build;
 pub mod here;
 #[cfg(feature = "serve")]
 mod index;
-#[cfg(feature = "serve")]
 pub mod known_homes;
 pub mod labels;
 #[cfg(feature = "serve")]
@@ -99,12 +98,12 @@ pub mod table;
 mod tls_unchecked;
 #[cfg(feature = "serve")]
 pub mod trust_store;
-#[cfg(feature = "serve")]
 pub mod unread;
 #[cfg(feature = "serve")]
 pub mod upstream;
 pub mod users;
 pub(crate) mod wire;
+mod write_atomic;
 
 pub use claims::{Lease, StackLease};
 pub use error::Error;

@@ -7,8 +7,8 @@
 //! machine: same name, same shape, same lock.
 
 use crate::Error;
-use crate::ca::write_atomic;
 use crate::domains::{route_domains, valid_domain, wildcard};
+use crate::write_atomic::write_atomic;
 use doze_order::Distinct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

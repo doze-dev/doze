@@ -99,7 +99,7 @@ pub fn remember_in(person: &Path, home: &Path) {
         .chain(add)
         .flat_map(|l| l.into_iter().chain(*b"\n"))
         .collect();
-    let _ = crate::ca::write_atomic(&person.join(HOMES), &text, false);
+    let _ = crate::write_atomic::write_atomic(&person.join(HOMES), &text, false);
 }
 
 /// Whether `home` is one for `person`'s file: another than their own, and no passing one, unless the person is a test's,
