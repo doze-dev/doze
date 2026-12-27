@@ -29,7 +29,7 @@ impl World {
     }
 
     fn said(&self, src: &str) -> Vec<String> {
-        let moves = moves(&self.run(), &self.cfg(src));
+        let moves = moves(&self.run(), &self.cfg(src)).unwrap();
         moves.iter().map(Move::said).collect()
     }
 }
@@ -115,4 +115,20 @@ fn nothing_is_left_behind_in_a_shared_container_that_never_was() {
     assert!(w.said(&shared("analytics")).is_empty());
     crate::share::record(&w.0.join("home"), "postgres-18");
     assert_eq!(w.said(OWN).len(), 1);
+}
+
+/// A file that is there and does not read is not a stack that never ran: what would be left behind is not known.
+#[test]
+fn a_damaged_note_is_no_missing_one() {
+    let w = World::new("damaged");
+    let file = w.0.join("run/places.json");
+    for damaged in ["", "{\"db\": \"ow", "[]", "{\"db\": 1}"] {
+        std::fs::write(&file, damaged).unwrap();
+        let why = moves(&w.run(), &w.cfg(&shared("postgres-18"))).unwrap_err();
+        assert!(why.contains("places.json"), "{why}");
+        assert!(accept(&w.run(), &w.cfg(OWN)).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), damaged);
+    }
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(moves(&w.run(), &w.cfg(OWN)), Ok(Vec::new()));
 }

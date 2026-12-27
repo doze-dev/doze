@@ -22,7 +22,7 @@ pub(crate) fn ask(
     mode: &Mode,
     (stack, cfg): (&Stack, &Config),
 ) -> Result<Option<Done>, Diagnostic> {
-    let moves = places::moves(&stack.run_dir(), cfg);
+    let moves = moves(stack, cfg)?;
     if moves.is_empty() {
         return Ok(None);
     }
@@ -69,7 +69,7 @@ fn needs_yes(moves: &[Move]) -> Diagnostic {
 
 /// Refuses for any command but `doze up`.
 pub(crate) fn refuse(stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
-    let moves = places::moves(&stack.run_dir(), cfg);
+    let moves = moves(stack, cfg)?;
     match places::refusal(&moves) {
         Some(why) => Err(Diagnostic::new(ids::NEEDS_YES, why)
             .note(KEPT)
@@ -79,9 +79,19 @@ pub(crate) fn refuse(stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
 }
 
 /// `--dry-run`: a step for each.
-pub(crate) fn steps(plan: &mut Plan, stack: &Stack, cfg: &Config) {
-    for m in places::moves(&stack.run_dir(), cfg).iter().rev() {
+///
+/// # Errors
+/// As a start's.
+pub(crate) fn steps(plan: &mut Plan, stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
+    for m in moves(stack, cfg)?.iter().rev() {
         let what = "ask before its data is left behind";
         plan.step_first(&m.block, Op::Do, what, m.said());
     }
+    Ok(())
+}
+
+fn moves(stack: &Stack, cfg: &Config) -> Result<Vec<Move>, Diagnostic> {
+    places::moves(&stack.run_dir(), cfg).map_err(|why| {
+        Diagnostic::new(ids::HOME_UNUSABLE, why).note("nothing was stopped or started")
+    })
 }

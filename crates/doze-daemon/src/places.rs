@@ -67,14 +67,16 @@ impl Move {
 
 /// The blocks of `cfg` whose data is not where it was when the stack last ran. A shared container that is not there holds
 /// nothing: the stack was refused it, or a person deleted it since.
-#[must_use]
-pub fn moves(run: &RunDir, cfg: &Config) -> Vec<Move> {
-    let mut all = between(&then(run), now(cfg));
+///
+/// # Errors
+/// What is written down does not read, so it is not known.
+pub fn moves(run: &RunDir, cfg: &Config) -> Result<Vec<Move>, String> {
+    let mut all = between(&then(run)?, now(cfg));
     all.retain(|m| match &m.from {
         Place::Own => true,
         Place::Shared(name) => crate::share::on_record(Path::new(&cfg.home), name),
     });
-    all
+    Ok(all)
 }
 
 /// Why a daemon does not start with `moves`; `None` when there are none.
@@ -87,9 +89,9 @@ pub fn refusal(moves: &[Move]) -> Option<String> {
 /// The places of `cfg` are the stack's from now on. A block that is not in it keeps the place it had: its data is there.
 ///
 /// # Errors
-/// They could not be written down.
+/// They could not be written down, or what is there does not read.
 pub fn accept(run: &RunDir, cfg: &Config) -> io::Result<()> {
-    let mut all = then(run);
+    let mut all = then(run).map_err(io::Error::other)?;
     all.extend(now(cfg));
     let words: BTreeMap<&str, &str> = all.iter().map(|(b, p)| (b.as_str(), p.word())).keyed();
     let text = serde_json::to_vec_pretty(&words)?;
@@ -116,16 +118,32 @@ fn now(cfg: &Config) -> Places {
 }
 
 /// As written down; a container block of a stack that last ran with a doze from before that was its own.
-fn then(run: &RunDir) -> Places {
+///
+/// # Errors
+/// It is there and does not read. That is not a stack that never ran: its data may be left behind, and that is to be asked.
+fn then(run: &RunDir) -> Result<Places, String> {
     let blocks = ctl::blocks(run).unwrap_or_default();
     let own = blocks
         .into_iter()
         .filter(|(_, b)| b.kind == Kind::Container);
     let mut all: Places = own.map(|(name, _)| (name, Place::Own)).keyed();
-    let text = std::fs::read(file(run)).unwrap_or_default();
-    let words: BTreeMap<String, String> = serde_json::from_slice(&text).unwrap_or_default();
+    let words = written(&file(run))?;
     all.extend(words.into_iter().map(|(b, w)| (b, Place::read(&w))));
-    all
+    Ok(all)
+}
+
+fn written(file: &Path) -> Result<BTreeMap<String, String>, String> {
+    let read = match std::fs::read(file) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        read => read.map_err(|e| e.to_string()),
+    };
+    read.and_then(|text| serde_json::from_slice(&text).map_err(|e| e.to_string()))
+        .map_err(|e| {
+            format!(
+                "{} does not read ({e}). It says where each block of the stack keeps its data, so doze does not know whether a start would leave data behind. If no container changed its name, the stack's name or `shared` since the stack last ran, delete that file and start again",
+                file.display()
+            )
+        })
 }
 
 fn between(then: &Places, now: Places) -> Vec<Move> {

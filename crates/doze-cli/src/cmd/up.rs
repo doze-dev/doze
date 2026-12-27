@@ -216,7 +216,7 @@ fn planned(
 ) -> Outcome {
     reread_step(&mut plan, drift);
     shares::steps(ctx, &mut plan, notices, cfg, given)?;
-    moving::steps(&mut plan, stack, cfg);
+    moving::steps(&mut plan, stack, cfg)?;
     let_go::steps(&mut plan, cfg, closure);
     Ok(Done::ok(View::Plan(plan)))
 }

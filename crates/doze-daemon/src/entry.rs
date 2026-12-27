@@ -539,7 +539,7 @@ pub(crate) fn no_daemon_yet(
     // daemon, from its first moment (before any pid file), and needs no clock to tell it from another process.
     name_holder(&held, config).map_err(|e| format!("writing the daemon lock: {e}"))?;
     // Whoever starts it: data is not left behind in another place unless a person said yes to it.
-    let moves = crate::places::moves(&run, &shape);
+    let moves = crate::places::moves(&run, &shape)?;
     if let Some(why) = crate::places::refusal(&moves) {
         return Err(format!("{why}. Run doze up, which asks"));
     }
