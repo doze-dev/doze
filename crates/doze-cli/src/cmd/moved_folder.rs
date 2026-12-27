@@ -278,6 +278,7 @@ pub(crate) fn notice(ctx: &Ctx<'_>, cfg: &Config) -> Option<String> {
 pub(crate) fn steps(ctx: &Ctx<'_>, plan: &mut Plan, cfg: &Config) {
     if let Some((old, how)) = open(ctx, cfg) {
         let what = "ask which data to start with";
-        plan.step_first(&cfg.stack(), Op::Do, what, said(&old, how));
+        let said = format!("{} (in {})", said(&old, how), doze_os::fs::shown(old.dir()));
+        plan.step_first(&cfg.stack(), Op::Do, what, said);
     }
 }
