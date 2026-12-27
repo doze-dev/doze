@@ -7,12 +7,12 @@ use super::Failure;
 pub struct Left {
     /// It did not work.
     pub failed: Option<Failure>,
-    /// The data that its containers start without since, a sentence each, with how to have it back.
+    /// What its last start said of data, a sentence each: what it does without, and how to have it back.
     pub without: Vec<String>,
 }
 
 /// The headline over [`Left::without`]; true whether the stack came up or not.
 #[must_use]
 pub fn unused_data(stack: &str) -> String {
-    format!("Some of {stack}’s data is not used any more")
+    format!("Something to know about {stack}’s data")
 }

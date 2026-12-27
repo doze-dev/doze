@@ -621,6 +621,21 @@ pub fn without_volume(cfg: &Config) -> Vec<String> {
     .collect()
 }
 
+/// The blocks of `cfg` whose first start here goes on with the container of a project that is gone, each with that
+/// project's folder. The engine is asked, for a moment.
+#[must_use]
+pub fn inherited_by(cfg: &Config) -> Vec<(String, PathBuf)> {
+    let own = cfg
+        .instances
+        .iter()
+        .filter(|i| i.enabled && i.shared().is_none());
+    own.filter_map(|i| {
+        let from = ContainerPlanner::new(cfg, i, PathBuf::new())?.inherits()?;
+        Some((i.name.clone(), from))
+    })
+    .collect()
+}
+
 /// The containers of `cfg` that lose something when they are made again as doze.hcl has them now, each as a person
 /// names it. The engine is asked, for a moment; one that does not answer says nothing. The shared ones are another daemon's.
 #[must_use]

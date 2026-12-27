@@ -4,6 +4,8 @@
 //! [`look`] changes nothing. [`change`] is for the settings of a container that other projects use too, once a person
 //! agreed to change it for all of them, as they were shown it.
 
+/// Whether a project's folder is gone, and not only away with its disk.
+pub use crate::share::project::gone as folder_is_gone;
 use crate::share::{Hidden, asks, in_words, unseen_in_words};
 use doze_config::Config;
 use doze_control::{DiffersView, ShareAnswer, ShareAsk, ShareDiffers, ShareProject, UnseenVolume};

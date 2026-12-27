@@ -291,7 +291,7 @@ pub(super) fn written_out(r: &ContainerRequest) -> String {
     format!(
         "ContainerRequest {{ command: {:?}, entrypoint: {:?}, env: {:?}, user: {:?}, group_add: [], working_dir: {:?}, \
          hostname: None, domainname: None, tty: false, open_stdin: false, labels: {:?}, stop_signal: None, \
-         stop_timeout: None, init: {:?}, privileged: false, read_only_rootfs: false, cap_add: [], cap_drop: [], \
+         stop_timeout: {:?}, init: {:?}, privileged: false, read_only_rootfs: false, cap_add: [], cap_drop: [], \
          security_opts: [], sysctls: {{}}, ulimits: [], resources: Resources {{ memory: 0, memory_swap: 0, \
          memory_reservation: 0, nano_cpus: 0, cpu_shares: 0, cpuset_cpus: \"\", pids_limit: None, shm_size: None, \
          oom_score_adj: 0, oom_kill_disable: false }}, mounts: [{}], tmpfs: {{}}, devices: [], extra_hosts: [], dns: [], \
@@ -304,6 +304,7 @@ pub(super) fn written_out(r: &ContainerRequest) -> String {
         r.user,
         r.working_dir,
         r.labels,
+        r.stop_timeout,
         r.init,
         mounts.join(", ")
     )

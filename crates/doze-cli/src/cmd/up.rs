@@ -176,11 +176,25 @@ fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
     let home = std::path::Path::new(&cfg.home);
     let state = std::path::Path::new(&cfg.data_dir);
     if let Some(old) = doze_projects::moved::left_behind(home, state, &cfg.stack()) {
+        let folder = std::path::Path::new(&old.config).parent();
+        let gone = match folder
+            .is_some_and(|f| doze_daemon::shares::folder_is_gone(&f.to_string_lossy()))
+        {
+            true => "which is not there any more",
+            false => "which cannot be reached now (is its disk connected?)",
+        };
         notices.add_data(format!(
-            "this stack last ran from {}, which is not there any more, so its apps, services and modules start with no \
+            "this stack last ran from {}, {gone}, so its apps, services and modules start with no \
              data here (containers keep theirs). The old data is still in {}",
             doze_os::fs::shown_text(&old.config),
             doze_os::fs::shown(old.dir())
+        ));
+    }
+    for (name, from) in doze_daemon::container::inherited_by(cfg) {
+        notices.add_data(format!(
+            "{name} goes on with the container and the data of the project that was in {} and had the same stack name, {}. If this is another project, give it a `stack` name of its own: it then starts beside that data, empty. A reset of {name} here deletes it",
+            doze_os::fs::shown(&from),
+            cfg.stack()
         ));
     }
     for (title, lost) in doze_daemon::container::unseen_by(cfg) {
