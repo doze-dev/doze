@@ -39,16 +39,26 @@ pub(crate) fn wrapped(dir: &Path, home: &Path) -> PathBuf {
         .map(|(name, value)| format!("export {name}='{}'\n", value.display()))
         .collect();
     std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(
+    runnable(
         &script,
-        format!("#!/bin/sh\n{exports}exec '{BUILT}' \"$@\"\n"),
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let runs = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(&script, runs).unwrap();
-    }
+        &format!("#!/bin/sh\n{exports}exec '{BUILT}' \"$@\"\n"),
+    );
     script
+}
+
+/// Writes the script `text` to `path`, to be started at once. A child writes it, not this process: a program that another
+/// test starts while this process has the file open for writing has it open too for a moment, and Linux then refuses to
+/// run the script ("Text file busy", CI run 52043400774).
+pub(crate) fn runnable(path: &Path, text: &str) {
+    use std::io::Write as _;
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = child.stdin.take().unwrap();
+    to.write_all(text.as_bytes()).unwrap();
+    drop(to);
+    assert!(child.wait().unwrap().success(), "{}", path.display());
 }
