@@ -40,6 +40,7 @@ mod kept_tests;
 pub(crate) mod last;
 #[cfg(all(test, unix))]
 mod late_main_port_tests;
+pub mod latest;
 pub mod let_go;
 mod list;
 #[cfg_attr(not(unix), allow(dead_code))]

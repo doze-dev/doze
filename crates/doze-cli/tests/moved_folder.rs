@@ -164,6 +164,12 @@ fn started_empty_the_old_data_is_told_of_until_it_is_taken() {
     assert_eq!(again.code, 0, "{}", again.stderr);
     assert!(again.stderr.contains("--take-data"), "{}", again.stderr);
     std::fs::write(data(&m.new).join("since"), "too").unwrap();
+    // A container of the stack was made again here: the note of the old folder speaks of the one before.
+    for (of, id) in [(&m.old, "before"), (&m.new, "now")] {
+        let last = format!("{{\"id\": \"{id}\", \"container\": \"shop-notes\"}}");
+        std::fs::write(data(of).join("last-container.json"), last).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     let runs = m.run(Terminals::default(), &["up", "--take-data"]);
     assert_ne!(runs.code, 0, "{}", runs.stdout);
     assert!(runs.stderr.contains("doze down"), "{}", runs.stderr);
@@ -171,6 +177,8 @@ fn started_empty_the_old_data_is_told_of_until_it_is_taken() {
     let take = m.run(Terminals::default(), &["up", "--take-data"]);
     assert_eq!(take.code, 0, "{}", take.stderr);
     assert!(data(&m.new).join("mine").exists());
+    let last = std::fs::read_to_string(data(&m.new).join("last-container.json")).unwrap();
+    assert!(last.contains("now"), "{last}");
     let aside = doze_projects::legacy::set_aside(&m.sb.home());
     assert_eq!(aside.len(), 1, "{aside:?}");
     assert!(aside[0].dir.join("clusters/notes/since").exists());

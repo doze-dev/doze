@@ -103,6 +103,7 @@ fn take_over(
         new_ctl_held: true,
         ..Opts::default()
     };
+    later_notes(cfg, &old.name, from.dir()).map_err(&refused)?;
     let (aside, _held) = legacy::take_over(&from, &to, opts).map_err(|e| refused(e.line()))?;
     // The record says where the project is now, whatever comes next, and what the containers it has are called after.
     note(ctx, cfg, |p| {
@@ -135,6 +136,10 @@ fn give_back(
         legacy_ctl_held: true,
         ..Opts::default()
     };
+    if let Some(aside) = taken.aside.as_deref().filter(|a| a.is_dir()) {
+        let was = doze_projects::load(aside).ok().flatten();
+        later_notes(cfg, &was.unwrap_or_default().name, aside).map_err(&refused)?;
+    }
     let (_, _held) = legacy::take_over(&here, &there, opts).map_err(|e| refused(e.line()))?;
     doze_projects::update(there.dir(), |p| taken.undo(p)).map_err(unwritten)?;
     let mut had = "nothing: there was no data here before".to_owned();
@@ -150,6 +155,17 @@ fn give_back(
         doze_os::fs::shown(there.dir())
     );
     Ok(())
+}
+
+/// The state folder `of`, of a stack called `stack`, takes the place of this project's: what is noted here of the same
+/// containers, by a later run, goes with it.
+fn later_notes(cfg: &Config, stack: &str, of: &Path) -> Result<(), String> {
+    let here = Path::new(&cfg.data_dir);
+    let ran_as = doze_projects::load(here).ok().flatten().map(|p| p.name);
+    match ran_as.is_some_and(|name| name == stack) {
+        true => doze_daemon::container::latest::keep(here, of),
+        false => Ok(()),
+    }
 }
 
 /// Where doze.hcl is.

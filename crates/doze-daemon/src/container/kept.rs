@@ -187,6 +187,25 @@ pub(super) fn add(dir: &Path, container: &str, mounts: &[Mount]) -> Result<(), S
     }
 }
 
+/// Writes what is noted in `other` down in `dir` too, each as it is there.
+pub(super) fn join(dir: &Path, other: &Path) -> Result<(), String> {
+    let mut all = written(dir)?;
+    let had = all.len();
+    for n in written(other)? {
+        if !all
+            .iter()
+            .any(|o| mounted(&n.mount, std::slice::from_ref(&o.mount)))
+        {
+            all.push(n);
+        }
+    }
+    if all.len() == had {
+        Ok(())
+    } else {
+        put(dir, &all)
+    }
+}
+
 fn put(dir: &Path, all: &[Noted]) -> Result<(), String> {
     if all.is_empty() {
         return forget(dir);
