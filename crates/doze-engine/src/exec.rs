@@ -207,7 +207,11 @@ pub async fn start_granted(
         };
         unit.procs.push((p.clone(), tree));
         if let Some(rec) = pids {
-            rec.write_records(&unit.records());
+            // One that a later daemon could not find would run on, and a second be started on its data.
+            if let Err(why) = rec.write_records(&unit.records()) {
+                unit.stop(Grace::Declared).await;
+                return Err(why.into());
+            }
         }
         match gate(&mut unit, p, log, budget, pids, owner).await {
             Ok(()) => {}
