@@ -256,7 +256,7 @@ impl Machine {
             return (Decision::Refuse(Error::Failed(why.into())), Vec::new());
         }
         if let Some(why) = self.brakes(name, &cause, now) {
-            return (Decision::Refuse(Error::Failed(why)), Vec::new());
+            return (Decision::Refuse(why), Vec::new());
         }
         let boot = self.id();
         let c = self.ctl(name);
@@ -292,7 +292,7 @@ impl Machine {
 impl Machine {
     /// A person's wake (a command, a watched file) lets go of a failure streak's brake and backoff; an automatic one
     /// (a connection, a dependant) gets why it is refused while either holds. A crash's own restart is never held.
-    fn brakes(&mut self, name: &str, cause: &Cause, now: Now) -> Option<String> {
+    fn brakes(&mut self, name: &str, cause: &Cause, now: Now) -> Option<Error> {
         if matches!(cause, Cause::Command | Cause::Watch(_)) {
             self.table.let_go(name);
             return None;

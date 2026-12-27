@@ -14,6 +14,7 @@
 //! | settings nobody can read | any | yes, or none said | [`Not::Read`] |
 
 use super::kept::Kept;
+use super::recalled::Recalled;
 use super::store::{Shared, Shut, Users};
 use super::words;
 use doze_config::SharedSettings;
@@ -31,6 +32,8 @@ pub(super) struct Wanted {
     pub change: Agreed,
     /// The volumes it has now and would not have with these settings (`unseen.rs`).
     pub unseen: Vec<UnseenVolume>,
+    /// Where the project was told it is, when it runs already.
+    pub recalled: Recalled,
 }
 
 /// What a person agreed to, of a change that others are affected by.
@@ -119,6 +122,7 @@ pub(super) fn judge(
             ..Shared::default()
         };
         users.insert(w.name.clone(), shared);
+        w.recalled.fill(users, &w.name, true);
         return Ok(Verdict::New);
     };
     let others = shared.projects.iter().filter(|p| p.dir != w.project.dir);
@@ -142,6 +146,7 @@ pub(super) fn judge(
     }
     let joined = join(shared, &w.project);
     if differs.is_empty() {
+        w.recalled.fill(users, &w.name, false);
         return Ok(Verdict::Same { joined });
     }
     let had = shared.settings.read().ok().cloned();

@@ -5,7 +5,8 @@
 //! | Its lock | Its pid file | It | Then |
 //! |----------|--------------|-----|------|
 //! | held     | –            | is still stopping, or another stack starts it already | waited for, and what the apps here use is asked for again |
-//! | free     | gone         | was stopped on purpose, which is what removes the file | left alone; the next start that needs it starts it, and one started in its place is watched |
+//! | free     | gone         | was stopped, which is what removes the file, and an app here is awake that uses one, or was stopped until it is back | started again as after a crash: nothing else would, and the app only fails meanwhile |
+//! | free     | gone         | was stopped, and no app here needs one | left alone; the next start that needs it starts it, and one started in its place is watched |
 //! | free     | there        | crashed | started again at once, then after 1 s, doubling to 30 s |
 //!
 //! Several stacks see the same crash. Each asks for it to be there, under its stack lock: the first starts it, the others
@@ -22,6 +23,7 @@ use crate::Daemon;
 use doze_engine::stack::BoxFuture;
 use doze_os::task::boxed;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
@@ -63,6 +65,8 @@ pub(super) trait Watched: Send + Sync {
     fn until_gone(&self) -> BoxFuture<'_, Option<Duration>>;
     /// What the one that is gone left behind.
     fn left(&self) -> Left;
+    /// Whether anything of this stack that uses a container of it is awake, on its way there, or stopped until it is back.
+    fn in_use(&self) -> bool;
     /// Until one that is stopping or starting has: it serves, or is gone.
     fn settled(&self) -> BoxFuture<'_, ()>;
     /// Whether one is there before `wait` is over; it answers as soon as one is.
@@ -90,14 +94,18 @@ async fn keep(it: &impl Watched) {
                 in_time(it, it.settled(), "the daemon that runs them is not back").await;
                 it.back().await;
             }
-            Left::Stopped => {
+            Left::Stopped if !it.in_use() => {
                 in_time(it, it.needed(), "the daemon that runs them was stopped").await;
                 it.back().await;
             }
-            Left::Crashed => {
+            left @ (Left::Crashed | Left::Stopped) => {
                 let wait = backoff.next();
                 if wait.is_zero() {
-                    it.say("the daemon that runs them is gone; starting it again");
+                    it.say(if left == Left::Stopped {
+                        "the daemon that runs them was stopped while apps here use them; starting it again"
+                    } else {
+                        "the daemon that runs them is gone; starting it again"
+                    });
                 } else {
                     let why = format!(
                         "the daemon that runs them is gone again; starting it in {}s",
@@ -143,7 +151,7 @@ pub(super) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> (JoinSet<()>, Con
     }
     let tried = watch::Sender::new(false);
     let connects = Connects(tried.subscribe());
-    let waiting = Arc::new(Waiting::default());
+    let waiting = d.inner.waiting.clone();
     for one in super::renewed::by_name(d.inner.uses.values()) {
         tasks.spawn(boxed(super::renewed::keep_up(
             d.clone(),
@@ -165,6 +173,7 @@ pub(super) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> (JoinSet<()>, Con
         waiting,
         told,
         back,
+        was_absent: AtomicBool::new(false),
         tried,
     };
     tasks.spawn(boxed(async move { keep(&it).await }));
@@ -179,8 +188,20 @@ struct Theirs {
     told: Told,
     /// Another one is there: where the containers are is asked again, beside what else it has to say.
     back: Arc<Notify>,
+    /// There was none, and the apps were told so. Whichever is there next is another one, by whoever started it: also one
+    /// that is simply found there.
+    was_absent: AtomicBool,
     /// It had this project connected once, or was not there.
     tried: watch::Sender<bool>,
+}
+
+impl Theirs {
+    /// Another one is there. Where the containers are may still be asked of the one before, for as long as one of them is
+    /// not to be had: what waits is not left to the end of that.
+    fn another(&self) {
+        self.waiting.another();
+        self.back.notify_one();
+    }
 }
 
 /// What `back` answers, with the apps told `why` when that takes longer than they may wait.
@@ -204,6 +225,9 @@ impl Watched for Theirs {
                 // It says how they are once it counts this project among the connected ones.
                 self.tried.send_replace(true);
                 super::renewed::hear(uses.values(), said);
+                if self.was_absent.swap(false, Ordering::SeqCst) {
+                    self.another();
+                }
                 self.waiting.there(said);
             });
             let (stream, _) = tokio::join!(stream, self.told.tell(&self.hidden));
@@ -215,6 +239,12 @@ impl Watched for Theirs {
 
     fn left(&self) -> Left {
         self.hidden.left()
+    }
+
+    fn in_use(&self) -> bool {
+        let mut blocks = self.stack.inner.uses.keys();
+        blocks.any(|block| super::users::any_up(&self.stack, block))
+            || self.waiting.any(&self.stack)
     }
 
     fn settled(&self) -> BoxFuture<'_, ()> {
@@ -258,10 +288,14 @@ impl Watched for Theirs {
     }
 
     fn back(&self) -> BoxFuture<'_, ()> {
-        Box::pin(async { self.back.notify_one() })
+        Box::pin(async {
+            self.was_absent.store(false, Ordering::SeqCst);
+            self.another();
+        })
     }
 
     fn absent<'a>(&'a self, why: &'a str) -> BoxFuture<'a, ()> {
+        self.was_absent.store(true, Ordering::SeqCst);
         Box::pin(self.waiting.absent(&self.stack, why))
     }
 

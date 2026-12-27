@@ -17,6 +17,10 @@ use std::time::Duration;
 
 const WHY: &str = "the containers engine is uninstalled (removed on 2026-12-11): `doze containers install` puts it back";
 
+fn why() -> Error {
+    Error::Failed(WHY.into())
+}
+
 fn machine() -> Machine {
     let mut m = Machine::new(["search".to_string()], "doze.hcl", None);
     m.set_start_budget("search", Restart::default());
@@ -27,7 +31,7 @@ fn machine() -> Machine {
 fn block_once(m: &mut Machine, cause: Cause, now: Now) -> (Decision, Vec<Effect>) {
     let (d, _) = m.wake_at("search", cause, now);
     let fx = match d {
-        Decision::Start(boot) => m.boot_blocked("search", boot, WHY, now),
+        Decision::Start(boot) => m.boot_blocked("search", boot, &why(), now),
         _ => Vec::new(),
     };
     (d, fx)
@@ -76,7 +80,7 @@ fn inside_the_recheck_an_automatic_wake_hears_why_and_a_person_looks_again() {
         let d = m.wake_at("search", cause.clone(), soon).0;
         match (&d, deliberate) {
             (Decision::Start(boot), true) => {
-                let _ = m.boot_blocked("search", *boot, WHY, soon);
+                let _ = m.boot_blocked("search", *boot, &why(), soon);
             }
             (Decision::Refuse(Error::Failed(why)), false) => {
                 assert!(why.contains(WHY), "{cause:?}: {why}");
@@ -136,9 +140,9 @@ fn asking_twice_changes_nothing_more() {
     let Decision::Start(boot) = d else {
         panic!("{d:?}")
     };
-    let first = m.boot_blocked("search", boot, WHY, now);
+    let first = m.boot_blocked("search", boot, &why(), now);
     let before = m.table().get("search", now);
-    let again = m.boot_blocked("search", boot, WHY, now);
+    let again = m.boot_blocked("search", boot, &why(), now);
     assert_eq!(journalled_failures(&first), 1);
     assert!(
         again.is_empty(),

@@ -61,6 +61,7 @@ impl Table {
         }
         let s = self.slot(name);
         s.late = None;
+        s.ready += 1;
         s.view.last_error.clear();
         if s.view.state == State::Idle {
             s.idle_since = Some(now.mono);

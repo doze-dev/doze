@@ -3,7 +3,7 @@
 
 use crate::Endpoint;
 use crate::engine::Engine;
-use crate::error::Error;
+use crate::error::{Error, Wanting};
 use crate::stack::{BoxFuture, Kind, Service, Stack, When};
 use crate::tasks::needing;
 use std::fmt::Debug;
@@ -17,11 +17,30 @@ pub struct Ready {
     pub data: String,
 }
 
+/// Why it is not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unready {
+    pub why: String,
+    /// As in [`Wanting::lasts`].
+    pub lasts: bool,
+}
+
+impl Unready {
+    /// As the failure of a start that needs `need`, said in `words`.
+    pub(crate) fn fails(self, need: &str, words: impl FnOnce(&str) -> String) -> Error {
+        Error::Outside(Wanting {
+            need: need.to_owned(),
+            why: words(&self.why),
+            lasts: self.lasts,
+        })
+    }
+}
+
 /// Something a stack uses and does not run.
 pub trait Outside: Send + Sync + Debug {
     /// It is there and awake: where it is reached, and which data it has. Asked before each start of what needs it, and
     /// dropped when that start is cancelled. It bounds itself; its failure is the start's.
-    fn ready(&self) -> BoxFuture<'_, Result<Ready, String>>;
+    fn ready(&self) -> BoxFuture<'_, Result<Ready, Unready>>;
 
     /// Which data this stack has in it, as far as is known without waking it: empty when it is not known, and another
     /// word than before once the data was deleted. A task that ran against other data runs again.
@@ -66,6 +85,30 @@ impl Stack {
         all.filter_map(|s| Some((s.name.as_str(), s.as_outside()?)))
             .filter(|(n, _)| needing(&self.nodes, n).contains(&task.name) && !lazy(n))
             .collect()
+    }
+
+    /// What a start of `name` waits for, itself or through others, each after what it needs itself; and what it needs of
+    /// what this stack does not run without waiting for it.
+    pub fn leans_on(&self, name: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        self.lean(name, &mut std::collections::BTreeSet::new(), &mut found);
+        found
+    }
+
+    fn lean(
+        &self,
+        name: &str,
+        seen: &mut std::collections::BTreeSet<String>,
+        found: &mut Vec<String>,
+    ) {
+        for need in self.service(name).iter().flat_map(|s| &s.needs) {
+            let outside = |s: &Service| s.as_outside().is_some();
+            let waited = need.when != When::Lazy || self.service(&need.name).is_some_and(outside);
+            if waited && need.name != name && seen.insert(need.name.clone()) {
+                self.lean(&need.name, seen, found);
+                found.push(need.name.clone());
+            }
+        }
     }
 
     /// What works on the data of `name`: what needs it, and what needs a task that does. In declaration order.

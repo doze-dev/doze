@@ -15,6 +15,7 @@ struct Fake {
     started: Mutex<Vec<u64>>,
     fails: AtomicUsize,
     needed: Notify,
+    in_use: bool,
     /// When the apps were told that there is none.
     absent: Mutex<Vec<u64>>,
     /// When it was asked again for what the apps use.
@@ -35,6 +36,7 @@ impl Fake {
             started: Mutex::default(),
             fails: AtomicUsize::new(0),
             needed: Notify::new(),
+            in_use: false,
             absent: Mutex::default(),
             back: Mutex::default(),
             others_start: Duration::ZERO,
@@ -66,6 +68,9 @@ impl Watched for Fake {
     }
     fn left(&self) -> Left {
         self.now().1
+    }
+    fn in_use(&self) -> bool {
+        self.in_use
     }
     fn settled(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {
@@ -187,6 +192,21 @@ async fn one_that_was_stopped_is_not_started() {
         [15],
         "10 s after it was stopped"
     );
+}
+
+/// Stopped while an app here is awake that uses one of its containers: nothing would start it, and the app would only fail. It
+/// is started again as after a crash, and not over and over when somebody goes on stopping it.
+#[tokio::test(start_paused = true)]
+async fn one_that_was_stopped_under_an_app_is_started_again() {
+    let mut it = Fake::new(vec![
+        (Duration::from_secs(100), Left::Stopped),
+        (Duration::from_secs(5), Left::Stopped),
+        (Duration::from_secs(9000), Left::Crashed),
+    ]);
+    it.in_use = true;
+    watched(&it, 600).await;
+    assert_eq!(it.started(), [100, 106]);
+    assert_eq!(*it.back.lock().unwrap(), [100, 106]);
 }
 
 /// Another stack's daemon was first to see the crash, and has the lock already when this one looks. What the apps here use

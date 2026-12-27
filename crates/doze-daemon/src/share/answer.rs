@@ -3,6 +3,7 @@
 use super::host::{Host, No, joined, would_join};
 use super::judge::{Agreed, Wanted};
 use super::reached::At;
+use super::recalled::Recalled;
 use super::shares::Connected;
 use super::{Shares, login, project, reached, words};
 use crate::Daemon;
@@ -122,12 +123,15 @@ async fn asked(
         serde_json::Value::Null => None,
         said => Some(settings(said).map_err(usage)?),
     };
-    let wanted = wanted(
-        &project,
-        &ask.name,
-        settings,
-        Agreed::of(ask.change, ask.agreed.as_ref()),
-    )?;
+    let wanted = Wanted {
+        recalled: reached::recalled(d, ask),
+        ..wanted(
+            &project,
+            &ask.name,
+            settings,
+            Agreed::of(ask.change, ask.agreed.as_ref()),
+        )?
+    };
     if !ask.check && login::makes_room(d, ask.opens_engine) {
         return Err(Refused::new(super::LEAVING, fault::LEAVING));
     }
@@ -182,6 +186,7 @@ pub(super) fn wanted(
         project: project::who(project).map_err(usage)?,
         change,
         unseen: Vec::new(),
+        recalled: Recalled::default(),
     })
 }
 

@@ -5,6 +5,7 @@
 //! dependant is refused with why, and only a person lets it go (a command, a watched file, a stop).
 
 use super::{AfterExit, Exit, Now, Slot, Table};
+use crate::error::Error;
 use crate::restart::{Restart, STABILITY_WINDOW, STREAK_GAP, backoff_for};
 use crate::spoken;
 use crate::state::State;
@@ -96,6 +97,7 @@ impl Table {
     /// A start failed before it was ready (`msg` says why): failed, one more in the streak. Under `budget`'s limit an
     /// automatic wake waits out its backoff; past it the instance is braked.
     pub fn start_failed(&mut self, name: &str, msg: &str, budget: Restart, now: Now) -> AfterFail {
+        self.slot(name).blocked = None;
         let attempt = count_failure(self.slot(name), None, now);
         let max = budget.max_retries;
         if attempt > max {
@@ -116,27 +118,28 @@ impl Table {
         }
     }
 
-    /// A start that could not begin: something outside doze it needs is missing (`msg` says what, and the fix). It is
-    /// failed with `msg`, but nothing ran, so nothing is looping: it is not one more in the streak (no count, no brake),
+    /// A start that could not begin: something outside doze it needs is missing (`why` says what, and the fix). It is
+    /// failed with that, but nothing ran, so nothing is looping: it is not one more in the streak (no count, no brake),
     /// and an automatic wake within [`BLOCKED_RECHECK`] is answered with the reason before the next one looks again.
     /// Whether the words are new since it last ran (the journal says them once).
-    pub fn blocked(&mut self, name: &str, msg: &str, now: Now) -> bool {
-        self.mark_failed(name, msg);
+    pub fn blocked(&mut self, name: &str, why: &Error, now: Now) -> bool {
+        self.mark_failed(name, &why.to_string());
         let s = self.slot(name);
         s.retry_after = Some(now.mono + BLOCKED_RECHECK);
-        let new = s.blocked.as_deref() != Some(msg);
-        s.blocked = Some(msg.to_owned());
+        let new = s.blocked.as_ref() != Some(why);
+        s.blocked = Some(why.clone());
         new
     }
 
     /// Why an automatic wake of `name` is refused now, if it is: braked, or still waiting out a failed start's backoff.
-    pub fn held_back(&self, name: &str, now: Now) -> Option<String> {
+    /// After one that was blocked it is the same kind of failure: whoever needs it is blocked too, and has not failed.
+    pub fn held_back(&self, name: &str, now: Now) -> Option<Error> {
         let s = self.slots.get(name)?;
         let first = s.view.last_error.split('\n').next().unwrap_or_default();
         if s.braked {
-            return Some(format!(
+            return Some(Error::Failed(format!(
                 "{name} is not started again by itself: {first}. `doze restart {name}` tries again"
-            ));
+            )));
         }
         let wait = s
             .retry_after?
@@ -146,10 +149,14 @@ impl Table {
             0 | 1 => "failed".to_owned(),
             n => format!("failed {n} times in a row"),
         };
-        Some(format!(
+        let words = format!(
             "{name} {failed}; the next try is in {} (`doze restart {name}` tries now): {first}",
             spoken::duration(round_up(wait))
-        ))
+        );
+        Some(match &s.blocked {
+            Some(why) => why.clone().passed_on(words),
+            None => Error::Failed(words),
+        })
     }
 
     /// A person asked for it (a command, a watched file changed): the brake and the backoff are let go. The count

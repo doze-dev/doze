@@ -5,28 +5,31 @@
 //! |------------------------------------|----------|
 //! | does not come back | stopped, and woken when it is back |
 //! | says it cannot have it there (another program has the port) | the same |
-//! | has it at another address | stopped, and stay so: a start is refused with what to do |
+//! | has it at another address, or with other settings than this project has | stopped, and stay so: a start is refused with what to do |
+//!
+//! How they are woken: [`super::brought_back`].
 
+use super::brought_back::BroughtBack;
 use super::hidden::Left;
 use super::users::{stay_stopped, stop_users, stopped_until};
 use super::using::{Refused, Share};
 use crate::Daemon;
 use doze_control::InstanceView;
-use doze_engine::{Cause, State};
-use std::collections::{BTreeMap, BTreeSet};
+use doze_engine::State;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
 
 /// How long until one that cannot be had is asked for again, the first time and at most: it doubles. Its daemon says at once
 /// when it has it ([`Waiting::there`]), so this is for what that misses.
-const AGAIN: Duration = Duration::from_secs(2);
-const AT_MOST: Duration = Duration::from_secs(30);
+pub(super) const AGAIN: Duration = Duration::from_secs(2);
+pub(super) const AT_MOST: Duration = Duration::from_secs(30);
 
-/// What was stopped and is to be woken, by the block that names the shared container.
+/// What was stopped and is to be woken, and which of the shared containers that waits for.
 #[derive(Debug, Default)]
-pub(super) struct Waiting {
-    stopped: Mutex<BTreeMap<String, BTreeSet<String>>>,
+pub(crate) struct Waiting {
+    pub(super) stopped: Arc<BroughtBack>,
     /// Those that cannot be had, or that nobody could be asked about, by their own names.
     unsettled: Mutex<BTreeSet<String>>,
     /// One of them can be, by now.
@@ -49,26 +52,40 @@ impl Waiting {
     /// The daemon that runs them does not come back, for now: `why`.
     pub(super) async fn absent(&self, d: &Daemon, why: &str) {
         for share in d.inner.uses.values() {
-            self.stop(d, share, why, stopped_until).await;
+            self.stop(d, share, why).await;
         }
+    }
+
+    /// The daemon that runs them is another one: what failed is tried again now, and what is asked again is asked now.
+    pub(super) fn another(&self) {
+        self.stopped.at_once();
+        self.there.notify_one();
     }
 
     /// Asks again for each, now that the daemon that runs them is another one, until each is had or is somewhere else,
     /// or that daemon is gone too.
-    pub(super) async fn settle(self: &Arc<Self>, d: &Daemon) {
+    pub(super) async fn settle(&self, d: &Daemon) {
         let mut wait = AGAIN;
         loop {
+            let before = crate::lock(&self.unsettled).clone();
             let mut unsettled = BTreeSet::new();
             for share in d.inner.uses.values() {
                 match now(share).await {
-                    Now::There => self.wake(d, share.block()),
+                    Now::There => {
+                        if before.contains(share.name()) {
+                            self.stopped.at_once();
+                        }
+                        self.wake(d, share.block());
+                    }
                     Now::Moved(why) => {
-                        self.stop(d, share, &why, stay_stopped).await;
-                        crate::lock(&self.stopped).remove(share.block());
+                        let said = self.gives_up(d, share, &why).await;
+                        if !said.is_empty() {
+                            super::hidden::say(&said);
+                        }
                     }
                     Now::Refused(why) => {
                         unsettled.insert(share.name().to_owned());
-                        self.stop(d, share, &why, stopped_until).await;
+                        self.stop(d, share, &why).await;
                     }
                     Now::Unknown => {
                         unsettled.insert(share.name().to_owned());
@@ -100,67 +117,58 @@ impl Waiting {
         }
     }
 
-    async fn stop(&self, d: &Daemon, share: &Share, why: &str, said: fn(&[String]) -> String) {
-        let (stopped, failed) = match stop_users(d, share.block()).await {
+    async fn stop(&self, d: &Daemon, share: &Share, why: &str) {
+        let (stopped, failed) = match self.stop_users(d, share.block()).await {
             Ok(stopped) => (stopped, String::new()),
             Err((stopped, why)) => (stopped, format!(". {why}")),
         };
         if !stopped.is_empty() || !failed.is_empty() {
-            super::hidden::say(&format!("{why}{}{failed}", said(&stopped)));
-        }
-        self.keep(share.block(), stopped);
-    }
-
-    /// `stopped` are to be woken once `block` is there.
-    pub(super) fn keep(&self, block: &str, stopped: Vec<String>) {
-        if !stopped.is_empty() {
-            let mut waiting = crate::lock(&self.stopped);
-            waiting.entry(block.to_owned()).or_default().extend(stopped);
+            super::hidden::say(&format!("{why}{}{failed}", stopped_until(&stopped)));
         }
     }
 
-    /// Wakes what was stopped for `block`, and does not wait for it: a start may have to wait for what the caller does
-    /// next. While the container is still getting ready nothing here could start, and nothing would try again: so it is
-    /// waited for.
+    /// `share` is not to be had again before somebody changes something: what uses it is stopped and waits no more. What to
+    /// say, also of what was stopped before, which was said to be so until the container is back; empty: nothing was.
+    pub(super) async fn gives_up(&self, d: &Daemon, share: &Share, why: &str) -> String {
+        let stopped = self.stop_users(d, share.block()).await;
+        let failed = stopped.err().map(|(_, why)| format!(". {why}"));
+        let waited = self.stopped.forget(d, share.block());
+        if waited.is_empty() && failed.is_none() {
+            return String::new();
+        }
+        let failed = failed.unwrap_or_default();
+        format!("{why}{}{failed}", stay_stopped(&waited))
+    }
+
+    /// What uses `block`, stopped, to be woken once what it uses is there. Those; on a failure also why. One that a person
+    /// put to sleep meanwhile is not among them.
+    pub(super) async fn stop_users(
+        &self,
+        d: &Daemon,
+        block: &str,
+    ) -> Result<Vec<String>, (Vec<String>, String)> {
+        let since = self.stopped.moment();
+        match stop_users(d, block).await {
+            Ok(stopped) => Ok(self.stopped.keep(d, since, stopped)),
+            Err((stopped, why)) => Err((self.stopped.keep(d, since, stopped), why)),
+        }
+    }
+
+    /// A person puts `name` to sleep, or all when it is empty: it waits for nothing. Said before it is stopped, which then
+    /// ends a start that was under way, and after, for what was stopped at the same time for want of a container.
+    pub(crate) async fn put_to_sleep(&self, name: &str) {
+        self.stopped.put_to_sleep(name).await;
+    }
+
+    /// Whether anything is.
+    pub(super) fn any(&self, d: &Daemon) -> bool {
+        self.stopped.any(d)
+    }
+
+    /// Wakes what was stopped and uses `block`, which is there, and does not wait for it: a start may have to wait for what
+    /// the caller does next.
     pub(super) fn wake(&self, d: &Daemon, block: &str) {
-        let stopped = crate::lock(&self.stopped).remove(block).unwrap_or_default();
-        if stopped.is_empty() {
-            return;
-        }
-        let share = d.inner.uses.get(block).cloned();
-        let (d, block) = (d.clone(), block.to_owned());
-        doze_os::task::spawn(async move {
-            if let Some(share) = share {
-                got_ready(&share, &stopped).await;
-            }
-            for name in stopped {
-                super::hidden::say(&match d.engine().wake(&name, Cause::Command).await {
-                    Ok(_) => format!("{block} is there again, and {name} runs again"),
-                    Err(why) => format!("{block} is there again, but {name}: {why}"),
-                });
-            }
-        });
-    }
-}
-
-/// Until the container of `share` is not on its way any more: it is ready, or cannot be had, which each start says itself.
-/// `stopped` waits for it.
-async fn got_ready(share: &Share, stopped: &BTreeSet<String>) {
-    let mut wait = AGAIN;
-    let mut said = false;
-    loop {
-        let why = match share.had_ready().await {
-            Err(Refused::NotYet(why)) => why,
-            // Its daemon went meanwhile. The next one has it.
-            Err(Refused::Unreached(why)) if said => why,
-            _ => return,
-        };
-        if !std::mem::replace(&mut said, true) {
-            let names: Vec<&str> = stopped.iter().map(String::as_str).collect();
-            super::hidden::say(&format!("{why}. {} waits for it", names.join(", ")));
-        }
-        tokio::time::sleep(wait).await;
-        wait = (wait * 2).min(AT_MOST);
+        self.stopped.start(d, block);
     }
 }
 
@@ -168,6 +176,7 @@ async fn now(share: &Share) -> Now {
     match share.still().await {
         Ok(true) => Now::There,
         Ok(false) => Now::Moved(share.moved()),
+        Err(Refused::Lasting(why)) => Now::Moved(why),
         Err(Refused::Unreached(_)) if share.hidden.left() == Left::Running => Now::Unknown,
         Err(Refused::Unreached(_)) => Now::Gone,
         Err(Refused::Answered(why) | Refused::NotAUser(why) | Refused::NotYet(why)) => {

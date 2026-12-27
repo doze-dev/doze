@@ -7,6 +7,7 @@ use doze_control::{
     ShareView, codec, fault,
 };
 use doze_os::local_async::{Listener, ReadHalf, WriteHalf};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -41,8 +42,16 @@ pub(super) struct State {
     pub late: bool,
     /// Why the container cannot be had.
     pub refuses: String,
+    /// That is so of this one alone.
+    pub only: Option<String>,
+    /// Those that are where they were and do not get ready, by their names: the kind of the refusal, and why.
+    pub unready: BTreeMap<String, (&'static str, String)>,
+    /// Which were to be ready, in order.
+    pub readied: Vec<String>,
     /// The questions, `settings` said when they came with it.
     pub asked: Vec<String>,
+    /// Where the last one that asked with settings said it was told the container is.
+    pub was: String,
     pub quiet: Vec<String>,
     pub kept: Vec<Vec<String>>,
     /// Alive when the project said that it is quiet.
@@ -212,6 +221,35 @@ fn blog_differs() -> ShareDiffers {
     }
 }
 
+/// Notes what is asked.
+fn note(state: &Mutex<State>, op: Op, ask: &ShareAsk, settings: &str) {
+    let check = if ask.check { " check" } else { "" };
+    let mut s = state.lock().unwrap();
+    s.asked.push(format!("{}{settings}{check}", op.as_str()));
+    if op == Op::ShareReady {
+        s.readied.push(ask.name.clone());
+    }
+    if !settings.is_empty() {
+        s.was.clone_from(&ask.was);
+    }
+    // Written as the real one writes it: a link to a folder is that folder.
+    s.project = crate::share::project::who(&ask.project).unwrap();
+}
+
+/// Where the container is.
+fn reached(s: &State) -> Response {
+    Response {
+        ok: true,
+        share: Some(ShareView {
+            address: s.address.clone(),
+            second: s.second,
+            data: s.data.clone(),
+            ..ShareView::default()
+        }),
+        ..Response::default()
+    }
+}
+
 async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
     if op == Op::Status {
         return Response {
@@ -225,13 +263,7 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
     } else {
         " settings"
     };
-    {
-        let check = if ask.check { " check" } else { "" };
-        let mut s = state.lock().unwrap();
-        s.asked.push(format!("{}{settings}{check}", op.as_str()));
-        // Written as the real one writes it: a link to a folder is that folder.
-        s.project = crate::share::project::who(&ask.project).unwrap();
-    }
+    note(state, op, &ask, settings);
     takes_its_time(state, op).await;
     let mut s = state.lock().unwrap();
     let refused = |code: &str, error: String| Response {
@@ -251,7 +283,13 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
         Op::ShareReady if s.late => {
             return refused(fault::STARTING, "postgres-18 is not ready yet".into());
         }
-        _ if !s.refuses.is_empty() => return refused("", s.refuses.clone()),
+        Op::ShareReady if s.unready.contains_key(&ask.name) => {
+            let (code, why) = s.unready[&ask.name].clone();
+            return refused(code, why);
+        }
+        _ if !s.refuses.is_empty() && s.only.as_ref().is_none_or(|n| *n == ask.name) => {
+            return refused("", s.refuses.clone());
+        }
         _ if s.forgot && settings.is_empty() => {
             return refused(fault::NOT_A_USER, "shop does not use postgres-18".into());
         }
@@ -266,16 +304,7 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
         }
         _ => {
             s.forgot = false;
-            return Response {
-                ok: true,
-                share: Some(ShareView {
-                    address: s.address.clone(),
-                    second: s.second,
-                    data: s.data.clone(),
-                    ..ShareView::default()
-                }),
-                ..Response::default()
-            };
+            return reached(&s);
         }
     }
     Response {

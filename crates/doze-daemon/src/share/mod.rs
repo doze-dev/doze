@@ -13,6 +13,7 @@
 //! - `absent.rs`: one of the record that cannot be here: seen all the same, and tried again.
 //! - `answer.rs`: the control socket's `share.` ops.
 //! - `reached.rs`: where a project is told to reach one: its name, or a port on 127.0.0.1.
+//! - `recalled.rs`: where a project that runs says it was told, for when the record is gone.
 //! - `unseen.rs`: which of its data one would lose sight of with other settings.
 //! - `on_disk.rs`: what an ask would get, and which there are, while nobody runs them.
 //! - `gone.rs`: one deleted, and one emptied.
@@ -28,12 +29,14 @@
 //! - `again.rs`: that daemon started again by the others after it crashed.
 //! - `renewed.rs`: what that stack does when the data in one is new.
 //! - `moved.rs`: what it does when one is not where it was.
+//! - `brought_back.rs`: the apps that were stopped for it, until each runs again.
 //! - `users.rs`: what of that stack uses one, stopped.
 //! - `told.rs`: which of them a stack uses, told to that daemon.
 
 mod absent;
 mod again;
 mod answer;
+mod brought_back;
 #[cfg(all(test, unix))]
 mod change_tests;
 // Its containers are `/bin/sh`, and no daemon runs on Windows yet: there only what it says of settings is used.
@@ -57,6 +60,7 @@ mod placed_ports;
 mod planner;
 pub(crate) mod project;
 mod reached;
+mod recalled;
 mod renewed;
 mod shares;
 #[cfg(all(test, unix))]
@@ -81,6 +85,7 @@ pub(crate) use host::Host;
 pub(crate) use leave::{LEAVING, stop};
 pub(crate) use on_disk::on_record;
 
+pub(crate) use moved::Waiting;
 pub use on_disk::{OnDisk, events_on_disk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};

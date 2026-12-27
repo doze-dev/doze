@@ -22,7 +22,7 @@ use std::path::Path;
 
 const SECRET: &str = "s3cret-of-the-shop";
 
-fn hcl(shared: bool) -> String {
+pub(in crate::share) fn hcl(shared: bool) -> String {
     let shared = if shared { "  shared = true\n" } else { "" };
     format!(
         "stack = \"shop\"\ndefaults {{\n  names = false\n}}\ncontainer \"db\" {{\n  image = \"postgres:18\"\n  port = 5432\n{shared}  env = {{ POSTGRES_PASSWORD = \"{SECRET}\" }}\n}}\n"
@@ -31,11 +31,11 @@ fn hcl(shared: bool) -> String {
 
 /// The daemon for shared containers of a doze home, and the project `shop` that uses its `postgres-18`: `migrate` writes a
 /// line in `ran` each time and needs `db`, `api` needs both, `web` needs nothing.
-struct World {
-    hidden: Option<StandIn>,
-    dir: PathBuf,
-    d: Daemon,
-    watch: tokio::task::JoinSet<()>,
+pub(in crate::share) struct World {
+    pub(in crate::share) hidden: Option<StandIn>,
+    pub(in crate::share) dir: PathBuf,
+    pub(in crate::share) d: Daemon,
+    pub(in crate::share) watch: tokio::task::JoinSet<()>,
 }
 
 impl Drop for World {
@@ -52,12 +52,12 @@ fn env(dir: &Path) -> BTreeMap<String, String> {
     ])
 }
 
-fn socket(dir: &Path) -> PathBuf {
+pub(in crate::share) fn socket(dir: &Path) -> PathBuf {
     crate::ctl::RunDir::of(doze_projects::shared::key(dir).dir()).socket()
 }
 
 /// Nothing here may start a daemon: it is there already, or is not to be.
-fn joins(dir: &Path) -> Joins {
+pub(in crate::share) fn joins(dir: &Path) -> Joins {
     Joins::new(&env(dir), dir.join("no-such-doze"), "dev").unwrap()
 }
 
@@ -66,7 +66,7 @@ fn read(dir: &Path, joins: &Joins) -> Config {
     read_as(dir, joins, &hcl(true))
 }
 
-fn read_as(dir: &Path, joins: &Joins, src: &str) -> Config {
+pub(in crate::share) fn read_as(dir: &Path, joins: &Joins, src: &str) -> Config {
     let path = dir.join("doze.hcl");
     std::fs::write(&path, src).unwrap();
     let path = path.to_string_lossy();
@@ -74,19 +74,19 @@ fn read_as(dir: &Path, joins: &Joins, src: &str) -> Config {
 }
 
 /// An app that takes two seconds to end.
-fn slow(dir: &Path) -> ProcessSpec {
+pub(in crate::share) fn slow(dir: &Path) -> ProcessSpec {
     let run = "trap 'sleep 2; exit 0' TERM; : > slow-is-up; while :; do sleep 0.1; done";
     ProcessSpec::new(["/bin/sh", "-c", run], dir)
 }
 
-fn told(dir: &Path, cfg: &Config) -> Told {
+pub(in crate::share) fn told(dir: &Path, cfg: &Config) -> Told {
     let run = crate::ctl::RunDir::of(&dir.join("state"));
     std::fs::create_dir_all(run.path()).unwrap();
     Told::of(&run, cfg).unwrap()
 }
 
 /// Another block that shares the same container.
-fn block(name: &str) -> String {
+pub(in crate::share) fn block(name: &str) -> String {
     format!(
         "container \"{name}\" {{\n  image = \"postgres:18\"\n  port = 5432\n  shared = true\n  env = {{ POSTGRES_PASSWORD = \"{SECRET}\" }}\n}}\n"
     )
@@ -124,20 +124,24 @@ fn shop(dir: &Path) -> (Daemon, Hidden, Told) {
     (d, hidden, told)
 }
 
-fn watched(d: &Daemon, hidden: Hidden, told: Told) -> tokio::task::JoinSet<()> {
+pub(in crate::share) fn watched(
+    d: &Daemon,
+    hidden: Hidden,
+    told: Told,
+) -> tokio::task::JoinSet<()> {
     crate::share::again::watch(d, hidden, told).0
 }
 
 /// The test's own `n` is all its folder is called: a socket's path has to fit in 103 bytes, and a Mac's temporary folder
 /// takes half of them.
-fn folder(n: u8) -> PathBuf {
+pub(in crate::share) fn folder(n: u8) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("{n}{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
+pub(in crate::share) fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
     let dir = folder(n);
     let hidden = StandIn::at(&socket(&dir));
     set(&hidden);
@@ -150,18 +154,18 @@ fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
     }
 }
 
-struct Mute {
-    state: Arc<Mutex<crate::share::stand_in::State>>,
+pub(in crate::share) struct Mute {
+    pub(in crate::share) state: Arc<Mutex<crate::share::stand_in::State>>,
     _lock: std::fs::File,
 }
 
 impl World {
-    fn hidden(&self) -> &StandIn {
+    pub(in crate::share) fn hidden(&self) -> &StandIn {
         self.hidden.as_ref().unwrap()
     }
 
     /// The daemon for shared containers is there, for it has its lock, and answers nobody until [`World::answers`].
-    fn goes_mute(&mut self) -> Mute {
+    pub(in crate::share) fn goes_mute(&mut self) -> Mute {
         let hidden = self.hidden.take().unwrap();
         let run = crate::ctl::RunDir::of(doze_projects::shared::key(&self.dir).dir());
         Mute {
@@ -170,11 +174,11 @@ impl World {
         }
     }
 
-    fn answers(&mut self, mute: &Mute) {
+    pub(in crate::share) fn answers(&mut self, mute: &Mute) {
         self.hidden = Some(StandIn::with(&socket(&self.dir), mute.state.clone()));
     }
 
-    fn running(&self, name: &str) -> bool {
+    pub(in crate::share) fn running(&self, name: &str) -> bool {
         self.d.engine().get(name).unwrap().state.running()
     }
 
@@ -187,12 +191,18 @@ impl World {
         ran.lines().count()
     }
 
-    async fn wake(&self, name: &str) -> Result<(), String> {
+    /// How often the journal says something that begins with `words`.
+    fn journalled(&self, words: &str) -> usize {
+        let all = doze_journal::read(&self.d.engine().stack().journal_path()).unwrap();
+        all.iter().filter(|e| e.detail.starts_with(words)).count()
+    }
+
+    pub(in crate::share) async fn wake(&self, name: &str) -> Result<(), String> {
         let woken = self.d.engine().wake(name, Cause::Command).await;
         woken.map(drop).map_err(|e| e.to_string())
     }
 
-    async fn until(&self, what: &str, ok: impl Fn() -> bool) {
+    pub(in crate::share) async fn until(&self, what: &str, ok: impl Fn() -> bool) {
         for _ in 0..600 {
             if ok() {
                 return;
@@ -202,7 +212,7 @@ impl World {
         panic!("{what}");
     }
 
-    async fn end(self) {
+    pub(in crate::share) async fn end(self) {
         self.d.engine().shutdown().await;
     }
 }
@@ -320,11 +330,12 @@ async fn the_same_data_again_stops_nothing() {
     w.wake("api").await.unwrap();
     let api = w.pid("api");
     let state = w.hidden().state.clone();
-    drop(w.hidden.take());
+    // The next one has the lock already: one that were gone would be started here, which this world cannot.
+    let next = w.goes_mute();
     tokio::time::sleep(Duration::from_millis(100)).await;
     let joins = |s: &StandIn| s.now().asked.iter().filter(|a| *a == "share.join").count();
     let before = state.lock().unwrap().asked.len();
-    w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    w.answers(&next);
     w.until("it was asked again", || {
         w.hidden().now().asked.len() > before
     })
@@ -353,7 +364,14 @@ async fn it_is_quiet_again_for_the_next_daemon() {
     w.hidden = Some(StandIn::with(&socket(&w.dir), state));
     w.hidden().quiet(told + 1).await;
     w.until("api runs", || w.running("api")).await;
-    assert_eq!(w.migrated(), 2, "once for each data");
+    // Once for each data; and again only when it was at work as the apps were stopped for want of a daemon, which cut it
+    // short: before it wrote its line, or after.
+    let cut = w.journalled("task \"migrate\" was stopped");
+    assert!(
+        (2..=2 + cut).contains(&w.migrated()),
+        "{}, {cut} cut short",
+        w.migrated()
+    );
     w.end().await;
 }
 
@@ -381,6 +399,12 @@ async fn one_that_is_refused_keeps_nothing_else_down() {
     w.hidden().now().differs = false;
     w.wake("api").await.unwrap();
     assert_eq!(w.migrated(), 1);
+    let said = w.hidden().now().was.clone();
+    assert_eq!(said, "", "nobody had told it where that is");
+    w.d.engine().stop("api", Cause::Command).await.unwrap();
+    w.hidden().now().forgot = true;
+    w.wake("api").await.unwrap();
+    assert_eq!(w.hidden().now().was, "127.0.0.1:5432", "now it was told");
     w.end().await;
 }
 
@@ -396,6 +420,26 @@ async fn a_daemon_that_forgot_the_project_is_asked_as_at_a_start() {
         asked.contains(&"share.join settings".to_owned()),
         "{asked:?}"
     );
+    let told = w.hidden().now().address.clone();
+    assert_eq!(w.hidden().now().was, told, "and says where it was");
+    w.end().await;
+}
+
+/// The next daemon has no record of it and refuses it: that is said, and not that it is on its way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refusal_by_a_daemon_that_forgot_the_project_is_in_the_view() {
+    let w = world(45, |_| {});
+    let said = || w.d.inner.uses["db"].view(None, None).last_error;
+    {
+        let mut now = w.hidden().now();
+        (now.forgot, now.differs) = (true, true);
+    }
+    let waiting = Arc::new(Waiting::default());
+    waiting.settle(&w.d).await;
+    assert!(said().contains("blog"), "{}", said());
+    w.hidden().now().differs = false;
+    waiting.settle(&w.d).await;
+    assert_eq!(said(), "");
     w.end().await;
 }
 

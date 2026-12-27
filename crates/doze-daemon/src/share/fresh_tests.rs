@@ -455,6 +455,7 @@ fn begun() -> (SimFs, Arc<Says>) {
             project: p(project),
             change: Agreed::No,
             unseen: Vec::new(),
+            recalled: crate::share::recalled::Recalled::default(),
         };
         // Their folders are not there, which is another test's business.
         let of = w.clone();

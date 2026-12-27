@@ -46,7 +46,13 @@ pub(super) fn task_step(m: &mut Machine, s: &mut Shell, now: Now, i: &In) {
                 s.boots.remove(&b);
                 let fx = match how {
                     0 => m.task_done(TASK, b, Duration::ZERO, now),
-                    1 => m.task_failed(TASK, b, "exit 1", Duration::ZERO, now),
+                    1 => m.task_failed(
+                        TASK,
+                        b,
+                        &doze_engine::Error::Failed("exit 1".into()),
+                        Duration::ZERO,
+                        now,
+                    ),
                     2 => m.task_skipped(TASK, b, now),
                     _ => m.task_stopped(TASK, b, "was stopped", Duration::ZERO, now),
                 };

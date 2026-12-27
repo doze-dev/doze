@@ -2,8 +2,8 @@
 //! and Settings › Machine (the list, each with its way to clear it). Things are left behind when a stack goes down,
 //! so it looks again when the running stacks change (and once more shortly after, past whatever was still exiting),
 //! every few seconds only while the list is on screen, and otherwise seldom. The look is `doze_desk::settings::leftovers::{gather, find}`, run off the UI thread, and only reads:
-//! the home's folders, the routes record. Nothing here stops or deletes anything; clearing is Settings', one click
-//! at a time.
+//! the home's folders, the routes record. What a person is asked about is cleared by Settings alone, one click at a time;
+//! what needs no asking is `strays`'.
 //!
 //! What starts or stops is out of step for a moment, so nothing is said to be left behind before two looks in a row found
 //! it, nor before the app has its first list of stacks.
@@ -20,6 +20,7 @@ use doze_desk::settings::Leftover;
 use doze_desk::settings::leftovers;
 use gpui::{AsyncApp, Context, WeakEntity};
 
+use super::strays::{self, Strays};
 use super::{Facts, Mode};
 
 /// How soon the machine is looked at again while the list shows, and after the stacks changed.
@@ -39,6 +40,8 @@ pub(crate) struct Look {
     raw: Vec<Leftover>,
     /// Those of them that the look before it had found too.
     found: Vec<Leftover>,
+    /// What killed daemons left running, seen for the first time.
+    strays: Strays,
 }
 
 impl Look {
@@ -87,25 +90,30 @@ impl Facts {
             self.left_asked = true;
             let home = PathBuf::from(home);
             let admin = doze_os::privilege::admin_supported();
-            let job = cx
-                .background_executor()
-                .spawn(async move { leftovers::find(&leftovers::gather(&home, admin)) });
+            let before = self.left.as_ref().map(|l| l.strays.clone());
+            let job = cx.background_executor().spawn(async move {
+                let m = leftovers::gather(&home, admin);
+                let strays = strays::sweep(&m, &before.unwrap_or_default());
+                (leftovers::find(&m), strays)
+            });
             cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
-                let raw = job.await;
+                let (raw, strays) = job.await;
                 let _ = this.update(cx, |f, cx| {
                     f.left_asked = false;
                     let before = f.left.as_ref().map_or(&[][..], |l| &l.raw);
                     let found = leftovers::found_twice(before, &raw);
                     let changed = f.left.as_ref().is_none_or(|l| l.found != found);
                     // Another look soon settles what only this one found.
-                    let settling =
-                        f.left.as_ref().is_none_or(|l| l.of != of) || found.len() != raw.len();
+                    let settling = f.left.as_ref().is_none_or(|l| l.of != of)
+                        || found.len() != raw.len()
+                        || !strays.is_empty();
                     f.left = Some(Look {
                         at: Instant::now(),
                         of,
                         settling,
                         raw,
                         found,
+                        strays,
                     });
                     // A look Settings asked for ends its "looking…" even when nothing changed.
                     let wanted = std::mem::take(&mut f.left_wanted);
@@ -148,6 +156,7 @@ mod tests {
             settling: false,
             raw: raw.to_vec(),
             found: found.to_vec(),
+            strays: Vec::new(),
         };
         let (a, b) = (of("dir:/a"), of("dir:/b"));
         assert_eq!(look(&[], &[]).said(), Some(Vec::new()));

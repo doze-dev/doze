@@ -5,6 +5,7 @@
 //! The async shell ([`crate::Engine`]) holds a [`Table`] under a short lock, never across an await, and does what the
 //! table decides.
 
+use crate::error::Error;
 use crate::restart::Restart;
 use crate::state::{Instance, State};
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,6 +76,8 @@ pub struct Exit<'a> {
 struct Slot {
     view: Instance,
     started: Option<Instant>,
+    /// How many times it was ready after a start.
+    ready: u64,
     idle_since: Option<Instant>,
     next_restart: Option<Instant>,
     /// Why it cannot be reached at all (a listener of its that could not be opened): it shows failed with this, and
@@ -87,9 +90,9 @@ struct Slot {
     /// Too many failures in a row: it stays failed, and only a person (a command, a file it watches changing, a stop)
     /// lets it start again.
     braked: bool,
-    /// The words of its last start that was blocked (something outside doze it needs is missing), until it runs:
-    /// the journal says them once.
-    blocked: Option<String>,
+    /// Why its last start was blocked (something outside doze it needs is missing), until it runs or fails otherwise:
+    /// the journal says it once, and who is refused meanwhile is refused for that.
+    blocked: Option<Error>,
     /// It runs, but was not ready in its time ([`Table::mark_late`]): what was missing, and whether it may sleep.
     late: Option<crate::ready::Late>,
     /// What uses it that this engine does not see ([`Table::mark_used`]).
@@ -139,6 +142,16 @@ impl Table {
     /// A copy of `name` as of `now`.
     pub fn get(&self, name: &str, now: Now) -> Option<Instance> {
         self.slots.get(name).map(|s| view_of(s, now))
+    }
+
+    /// How many times it was ready after a start.
+    pub fn times_ready(&self, name: &str) -> u64 {
+        self.slots.get(name).map_or(0, |s| s.ready)
+    }
+
+    /// It is, once more.
+    pub fn is_ready(&mut self, name: &str) {
+        self.slot(name).ready += 1;
     }
 
     /// Copies of every instance, sorted by name.
