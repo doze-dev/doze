@@ -325,6 +325,8 @@ impl Plan {
     /// What stood in the way, and whether anything is elsewhere now.
     pub fn run(&self, disk: &dyn Disk, ctl: &[&Path]) -> Result<Held, Stopped> {
         let held = self.hold(ctl).map_err(|why| self.stopped(why))?;
+        // Windows renames no folder with an open file in it.
+        let held = if cfg!(windows) { Held::default() } else { held };
         if !self.has_moved() {
             if let Some(m) = self.moves.iter().find(|m| !m.from.is_dir()) {
                 let (from, file) = (doze_os::fs::shown(&m.from), file(&self.here));
