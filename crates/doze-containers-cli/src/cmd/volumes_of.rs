@@ -7,9 +7,8 @@ use super::Run;
 use super::install_plan::quote;
 use crate::place::{self, Conn};
 use doze_containers_client::control::{Answer, Op, VolumeView};
-use doze_containers_client::labels::{STACK, is_managed};
+use doze_containers_client::labels::{MANAGED, STACK};
 use doze_order::Order as _;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The engine's record of its volumes, in its data.
@@ -21,17 +20,16 @@ pub(super) struct Volumes(Vec<Volume>);
 struct Volume {
     name: String,
     anonymous: bool,
-    labels: BTreeMap<String, String>,
+    /// The project that made it.
+    project: Option<String>,
+    /// It is the engine's own.
+    managed: bool,
 }
 
 impl Volumes {
     /// The projects that have volumes and are none of `own`.
     pub(super) fn others(&self, own: &[String]) -> Vec<String> {
-        let mut all: Vec<String> = self
-            .0
-            .iter()
-            .filter_map(|v| v.labels.get(STACK).cloned())
-            .collect();
+        let mut all: Vec<String> = self.0.iter().filter_map(|v| v.project.clone()).collect();
         all.retain(|name| !own.contains(name));
         all.order();
         all.dedup();
@@ -40,9 +38,7 @@ impl Volumes {
 
     /// The names of those that no project of `own` made, the ones that somebody named first.
     pub(super) fn foreign(self, own: &[String]) -> Vec<String> {
-        let ours = |v: &Volume| {
-            is_managed(&v.labels) || v.labels.get(STACK).is_some_and(|name| own.contains(name))
-        };
+        let ours = |v: &Volume| v.managed || v.project.as_ref().is_some_and(|p| own.contains(p));
         let mut all: Vec<Volume> = self.0.into_iter().filter(|v| !ours(v)).collect();
         all.order_by(|a, b| (a.anonymous, &a.name).cmp(&(b.anonymous, &b.name)));
         let name = |v: Volume| match v.anonymous {
@@ -66,10 +62,11 @@ fn asked(x: &Run<'_, '_>) -> Option<Vec<Volume>> {
     let Ok(Answer::Volumes(all)) = conn.try_call(Op::VolumeList) else {
         return None;
     };
-    let one = |v: VolumeView| Volume {
-        name: v.name,
+    let one = |mut v: VolumeView| Volume {
+        managed: v.labels.contains_key(MANAGED),
+        project: v.labels.remove(STACK),
         anonymous: v.anonymous,
-        labels: v.labels,
+        name: v.name,
     };
     Some(all.into_iter().map(one).collect())
 }
@@ -77,23 +74,16 @@ fn asked(x: &Run<'_, '_>) -> Option<Vec<Volume>> {
 fn recorded(data: &Path) -> Option<Vec<Volume>> {
     let text = std::fs::read(data.join(RECORD)).ok()?;
     let all: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&text).ok()?;
-    let one = |(name, v): (String, serde_json::Value)| {
-        let labels = v
-            .get("labels")
-            .and_then(|l| l.as_object())
-            .into_iter()
-            .flatten();
-        let labels = labels.filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())));
+    let one = |(name, v): (&String, &serde_json::Value)| {
+        let label = |name| v.get("labels").and_then(|l| l.get(name));
         Volume {
-            anonymous: v
-                .get("anonymous")
-                .and_then(|a| a.as_bool())
-                .unwrap_or_default(),
-            labels: labels.collect(),
-            name,
+            name: name.clone(),
+            anonymous: v.get("anonymous").and_then(|a| a.as_bool()) == Some(true),
+            project: label(STACK).and_then(|p| p.as_str()).map(str::to_owned),
+            managed: label(MANAGED).is_some(),
         }
     };
-    Some(all.into_iter().map(one).collect())
+    Some(all.iter().map(one).collect())
 }
 
 /// Root's look: the script ends there when a volume names a project that is none of `own`, or when that cannot be told. A

@@ -19,4 +19,7 @@
 # of it: the look at what is there, its steps and their run, root's script, and the looks that keep other people's data.
 # Nothing in it is compiled a second time and no library is new, so the line moves to 12,575,000 B
 # (weight/2026-12-26-uninstall.md).
-doze-cli 12575000 240 0
+# 2026-12-27, its third review, on main with what that keeps of deleted state folders: 12,595,064 B. Joined with main it was
+# 12,579,384 B; the rest is whether root's part began, whose volumes go, and that nothing goes that was not shown. The line
+# moves to 12,605,000 B (weight/2026-12-26-uninstall.md).
+doze-cli 12605000 240 0

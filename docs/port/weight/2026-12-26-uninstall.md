@@ -1,7 +1,7 @@
 # Uninstall (2026-12-26)
 
 `doze uninstall` brings `doze` on x86_64 Linux from 12,318,760 to 12,542,536 B, +223,776 B. With what its two reviews
-added it is 12,564,920 B, and the line moves from 12,559,000 to 12,575,000 B. No library is new.
+added it is 12,564,920 B, and the line moved from 12,559,000 to 12,575,000 B; the third review's is at the end. No library is new.
 
 Both measured with the zig cross build on a Mac, `release-doze`; `main` is `94c84e6e6`.
 
@@ -17,5 +17,10 @@ compiled a second time and no library new.
 **After the second review:** 12,564,920 B on `main` at `ac8b801ad`, 5,920 B over the old line. New are the
 look at whose volumes the engine has, the person's files in a project's folder, and a project's own folder in the home.
 
-**The line:** 12,575,000 B, which leaves 10,080 B. It is close on purpose: the rise is this one command, it is explained above, and
+**After the third review:** 12,595,064 B on `main` at `e99089e06` (12,297,640 B by itself). 14,464 B of the rise came with that
+`main` and what uninstall has to know of its new files. 15,680 B is the review's: the look at whether root's part began, in the one
+place that runs it, the names of the volumes that no project made, the second look compared with the first, and what is gone when it
+stops. A sort of pairs of words that only the volumes' labels needed was taken out again (3,968 B).
+
+**The line:** 12,605,000 B, which leaves 9,936 B. It is close on purpose: the rise is this one command, it is explained above, and
 the next one has to explain itself.
