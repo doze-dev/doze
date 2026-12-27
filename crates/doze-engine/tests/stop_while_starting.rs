@@ -1,6 +1,7 @@
 //! A stop that comes while an instance is starting: what runs already is asked to stop and has its grace, as one that is
 //! ready has. It may have data open from its first moment.
 #![cfg(unix)]
+#![allow(clippy::unwrap_used)] // test code
 
 mod common;
 

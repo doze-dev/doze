@@ -15,7 +15,19 @@ fn what_a_reset_relies_on_is_on_the_disk() {
     let path = t.path().join(".doze/state.json");
     Applied::default().save_kept(&path).unwrap();
     let flushed = KEPT.with_borrow_mut(std::mem::take);
-    assert_eq!(flushed, [path, t.path().join(".doze")]);
+    let beside = t.path().join(".doze/state.json.tmp");
+    assert_eq!(flushed, [beside, path, t.path().join(".doze")]);
+}
+
+/// A record that is renamed into place before its text is on the disk can be empty after a power cut.
+#[test]
+fn the_text_is_on_the_disk_before_it_takes_the_old_ones_place() {
+    let t = tempfile::tempdir().unwrap();
+    Applied::default()
+        .save(&t.path().join("state.json"))
+        .unwrap();
+    let flushed = KEPT.with_borrow_mut(std::mem::take);
+    assert_eq!(flushed, [t.path().join("state.json.tmp")]);
 }
 
 fn obj(kind: &str, name: &str, hash: &str) -> Object {

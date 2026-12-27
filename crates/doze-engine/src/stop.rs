@@ -226,8 +226,7 @@ pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandl
         let mut killed = Vec::new();
         if let Some(h) = handle {
             tracing::info!("reaping \"{name}\"…");
-            // In a hurry: no stop steps, no patience, a short
-            // grace, so a hurried stop ends within what the hurry waits for it.
+            // In a hurry: no stop steps, no patience, a short grace.
             killed = if e.update(|c| c.m.hurrying()) {
                 h.stop(Duration::ZERO, Grace::Exactly(HURRY_GRACE)).await
             } else {
@@ -235,14 +234,18 @@ pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandl
                 h.stop(patience, Grace::Declared).await
             };
         }
+        let words: Vec<String> = killed.iter().map(crate::exec::Killed::words).collect();
+        let words = words.join("; ");
         let mut fx = e.update(|c| {
+            if let Some(l) = c.live.get_mut(&name) {
+                l.killed = Some(words.clone()).filter(|w| !w.is_empty());
+            }
             c.handles.remove(&generation);
             c.m.unit_gone(&name, generation, Now::current())
         });
         if !killed.is_empty() {
             // The journal says so: a sleep that ended in a kill is not the clean stop it would otherwise look like.
-            let words: Vec<String> = killed.iter().map(crate::exec::Killed::words).collect();
-            let how = format!("killed: {}", words.join("; "));
+            let how = format!("killed: {words}");
             for f in &mut fx {
                 if let crate::machine::Effect::Journal(ev) = f
                     && ev.kind == crate::events::Kind::Sleep

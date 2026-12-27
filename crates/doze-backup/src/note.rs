@@ -206,6 +206,14 @@ impl Held {
             return Err("it was given up before that restore began".into());
         };
         let from = Opened::at(kept)?;
+        // All of it is what was written, before any place is emptied for it.
+        for s in &self.note.spots {
+            let block = from.manifest.block(&s.block);
+            let part = block.and_then(|b| b.part(&s.part));
+            if let Some(part) = part.filter(|p| p.file.is_some()) {
+                from.check(part, &|| false)?;
+            }
+        }
         replace::replace(engine, &from, &self.note.spots, &|| false).map_err(|e| e.to_string())?;
         // A later restore that was to go over this one, killed before it struck this out, knows of no older data.
         given_up::has_older_data(&self.home, &self.path, &self.note.spots)?;

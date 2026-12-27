@@ -11,6 +11,8 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/ended.rs"]
+mod ended;
 #[path = "support/program.rs"]
 mod program;
 
@@ -281,7 +283,7 @@ fn every_surface_says_the_same_address_through_up_crash_off_a_taken_front_door_a
     s.agree("api", &api_at, &want, "off");
 
     // Down: `doze status` says what the next up will, by the daemon's own rules, with nobody on the front door.
-    assert_eq!(ctl::stop(&s.run), Ok(true));
+    assert_eq!(ended::stop(&s.run), Ok(true));
     let _ = reaped.join();
     let j = s.json("api");
     let got = (j["address"].as_str(), j["openUrl"].as_str());

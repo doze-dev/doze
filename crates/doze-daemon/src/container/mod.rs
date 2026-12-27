@@ -402,6 +402,14 @@ impl ContainerPlanner {
         Ok(stay)
     }
 
+    /// Whether its container is there, and its last run ended in a kill (blocking, for a moment). An engine that does not run is
+    /// not started for it.
+    pub(crate) fn was_killed(&self) -> bool {
+        const KILLED: i32 = 128 + 9;
+        doze_containers_client::daemon_runs(&self.socket)
+            && matches!(engine::found(&self.socket, &self.want), Ok(Some(v)) if v.exit_code == Some(KILLED))
+    }
+
     /// Its container is to be made again, on volumes that somebody's data may be in: none of them is known to be empty any
     /// longer, whoever made it (`reset::never_ran` goes by both).
     pub(crate) fn forget(&self) {

@@ -31,10 +31,6 @@ const DOWNLOAD_WAIT: Duration = doze_fetch::child::CHILD_LIMIT;
 /// The longest a start waits in all, however busy the daemon says it is.
 const START_CEILING: Duration = Duration::from_secs(30 * 60);
 
-/// How long a stop waits for the daemon to go, as `doze down` waits: past its whole stop (every wave under one 120 s
-/// deadline, at most 5 s for what it kills or hurries then, its runtime's 5 s).
-const STOP_WAIT: Duration = Duration::from_secs(140);
-
 /// A stack's run folder and the files in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunDir(PathBuf);
@@ -453,29 +449,6 @@ impl LogLines {
         }
         lines
     }
-}
-
-/// Asks the daemon to stop and waits for it to go (Go's `Stop`): `Ok(false)` when none was running, `Ok(true)` once it
-/// has gone. Where it cannot be asked (Windows), it is ended; its Job objects end its engines.
-pub fn stop(run: &RunDir) -> Result<bool, String> {
-    let Some(pid) = pid(run) else {
-        return Ok(false);
-    };
-    match doze_os::process::ask_to_stop(pid) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
-            doze_os::process::kill_recorded(pid).map_err(|e| format!("ending daemon: {e}"))?;
-        }
-        Err(e) => return Err(format!("signalling daemon: {e}")),
-    }
-    let t = Instant::now();
-    while t.elapsed() < STOP_WAIT {
-        if !doze_os::process::alive(pid) {
-            return Ok(true);
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    Err(format!("daemon (pid {pid}) did not stop"))
 }
 
 /// The last `n` lines of the daemon's log (Go's `TailLog`).

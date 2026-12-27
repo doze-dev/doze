@@ -53,11 +53,23 @@ pub fn save(dir: &Path, p: &Project) -> io::Result<()> {
         SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let written = doze_os::fs::write_private(&tmp, &bytes)
-        .and_then(|()| std::fs::rename(&tmp, dir.join(FILE_NAME)));
+        // On the disk before it takes the old one's place: a power cut must not leave an empty record.
+        .and_then(|()| flushed(&tmp))
+        .and_then(|()| std::fs::rename(&tmp, dir.join(FILE_NAME)))
+        // Windows cannot open a folder to flush it; its file system journals what is in one.
+        .and_then(|()| if cfg!(unix) { flushed(dir) } else { Ok(()) });
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     written
+}
+
+/// What the file or folder at `path` holds is on the disk.
+fn flushed(path: &Path) -> io::Result<()> {
+    // Windows flushes only what is open for writing; elsewhere a folder cannot be opened so.
+    let mut how = std::fs::OpenOptions::new();
+    how.read(true).write(cfg!(windows));
+    how.open(path)?.sync_all()
 }
 
 /// The record's bytes as Go's `json.Marshal` gives them (no newline). Fails only for a time Go cannot write either (a

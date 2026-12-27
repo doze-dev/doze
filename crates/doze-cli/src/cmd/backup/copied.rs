@@ -60,9 +60,9 @@ pub(crate) fn copy(
     let written = same(&mut blocks, mode, false);
     let written = written.and_then(|()| into(ctx, mode, &blocks, &held, &copy));
     interrupted_said(ctx, mode, &blocks);
+    let mut notes = held.notes.clone();
     let back = held.release();
-    let notes = blocks.all.iter().filter_map(Block::unknown_writer);
-    let notes = notes.collect();
+    notes.extend(blocks.all.iter().filter_map(Block::unknown_writer));
     let (manifest, file) = written.map_err(|d| match back.trouble.is_empty() {
         true => d,
         false => d.note(back.trouble.clone()),

@@ -349,3 +349,18 @@ fn a_note_that_does_not_read_stops_it() {
     let why = made(&fake, &want).unwrap_err();
     assert!(why.contains(FILE), "{why}");
 }
+
+/// The note is the only word on which volumes hold data: one that does not read is set aside for a person, not deleted.
+#[test]
+fn a_note_that_does_not_read_is_set_aside() {
+    let s = Stack::new("bad");
+    let want = s.want("");
+    let dir = want.1.folder();
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(FILE), "[{\"typ").unwrap();
+    let v: ContainerView = serde_json::from_value(container(&id("01d0"), json!({}))).unwrap();
+    super::kept::settle(dir, &v).unwrap();
+    assert!(!dir.join(FILE).exists());
+    let aside = std::fs::read_to_string(dir.join(format!("{FILE}.bad"))).unwrap();
+    assert_eq!(aside, "[{\"typ");
+}

@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::manifest::FORMAT;
-use crate::note::{Held, Note};
 
 struct Home(PathBuf);
 

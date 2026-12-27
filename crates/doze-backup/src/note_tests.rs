@@ -414,3 +414,49 @@ fn a_project_in_dozes_home_hears_too() {
     });
     assert_eq!(heard, 1);
 }
+
+/// The old data has to be whole before anything of what is there now goes: a place that is emptied for it cannot be had back.
+#[test]
+fn old_data_that_was_damaged_replaces_nothing() {
+    let (home, data, mut note) = begun("damaged");
+    let home = &home.0;
+    let two = home.join("clusters").join("two");
+    std::fs::create_dir_all(&two).unwrap();
+    std::fs::write(two.join("f"), "old").unwrap();
+    note.spots.push(Spot {
+        block: "app".into(),
+        part: "two".into(),
+        place: Place::Folder(two.clone()),
+    });
+    let kept = home.join("both.tar");
+    let mut w = Written::begin(&kept).unwrap();
+    let part = |name: &str| Part {
+        name: name.into(),
+        ..Part::default()
+    };
+    let mut block = Block {
+        name: "app".into(),
+        parts: vec![part("data"), part("two")],
+        ..Block::default()
+    };
+    copy::block(&engine(), &mut w, &mut block, &note.spots, &|| false).unwrap();
+    // What is on the disk is no longer what was written.
+    block.parts[1].sha256 = "0".repeat(64);
+    w.finish(&Manifest {
+        format: FORMAT,
+        blocks: vec![block],
+        ..Manifest::default()
+    })
+    .unwrap();
+    note.kept = Some(kept.clone());
+    drop(Held::begin(home, "1", note).unwrap());
+    for at in [&data, &two] {
+        std::fs::write(at.join("f"), "half new").unwrap();
+    }
+    let done = finish(home, &engine(), |_| true, &mut |_| {});
+    assert!(done[0].is_err());
+    for at in [&data, &two] {
+        assert_eq!(std::fs::read_to_string(at.join("f")).unwrap(), "half new");
+    }
+    assert!(kept.exists() && barring(home, its).is_some());
+}

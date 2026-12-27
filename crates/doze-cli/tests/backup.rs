@@ -632,3 +632,26 @@ fn data_that_is_written_while_it_is_stopped_is_not_replaced_unasked() {
     let late = std::fs::read_to_string(data.join("late")).unwrap();
     assert_eq!(late, "mine\n");
 }
+
+/// A copy of what a killed program left is what a power cut would have left: the backup says so.
+#[test]
+fn a_backup_of_what_had_to_be_killed_says_so() {
+    let Some(s) = Stack::up() else { return };
+    let hcl = s.sb.project().join("doze.hcl");
+    let text = std::fs::read_to_string(&hcl).unwrap().replace(
+        "app \"quiet\" { run = \"exec sleep 600\" }",
+        "app \"quiet\" {\n  run = \"trap '' TERM; touch $DATA/set; while :; do sleep 0.1; done\"\n  stop_timeout = \"1s\"\n}",
+    );
+    assert!(text.contains("trap"));
+    std::fs::write(&hcl, text).unwrap();
+    s.ok(&["up"]);
+    let set = s.data().with_file_name("quiet").join("set");
+    wait_for(&set);
+    let made: serde_json::Value = serde_json::from_str(&s.ok(&["--json", "backup"])).unwrap();
+    let notes = made["data"]["notes"].to_string();
+    assert!(
+        notes.contains("quiet") && notes.contains("killed"),
+        "{made}"
+    );
+    assert!(!notes.contains("notes did not"), "{made}");
+}

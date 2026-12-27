@@ -10,6 +10,8 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/ended.rs"]
+mod ended;
 #[path = "support/program.rs"]
 mod program;
 
@@ -137,7 +139,7 @@ fn a_stack_with_names_is_named_resolved_routed_and_gives_every_name_back() {
 
     status_says_where(&run, host, &format!("{ip}:{port}"), front);
 
-    assert_eq!(ctl::stop(&run), Ok(true));
+    assert_eq!(ended::stop(&run), Ok(true));
     let _ = reaped.join();
     let left: Vec<String> = reg
         .snapshot()
