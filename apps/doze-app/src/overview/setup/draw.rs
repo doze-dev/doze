@@ -87,7 +87,7 @@ fn bar(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl Int
     let reveal = btn(
         t,
         "setup-reveal",
-        "Reveal in Finder",
+        concat!("Reveal in ", doze_desk::file_manager!()),
         "",
         Btn::Plain,
         Some(Box::new(cx.listener(|v, _, _, cx| v.reveal_setup(0, cx)))),

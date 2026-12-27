@@ -12,6 +12,7 @@
 
 pub(crate) mod notes;
 mod picks;
+pub(crate) mod presence;
 #[cfg(all(test, feature = "capture"))]
 mod tests;
 
@@ -124,6 +125,7 @@ pub(crate) fn start(cx: &mut App, hub: &Hub, mode: &crate::facts::Mode) {
         outside_until: None,
         said_up_to: 0,
     });
+    presence::start(cx);
     on_batch(cx);
     open_later(cx);
 }

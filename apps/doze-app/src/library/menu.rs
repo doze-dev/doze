@@ -217,7 +217,11 @@ fn items(st: &LibStack, dir: &str, busy: bool) -> Vec<Option<Item>> {
     let folder_there = !dir.is_empty() && st.missing != "the folder is gone";
     out.push(Some(Item {
         on: folder_there,
-        ..Item::new("Show in Finder", st.dir.clone(), Do::Reveal)
+        ..Item::new(
+            concat!("Show in ", doze_desk::file_manager!()),
+            st.dir.clone(),
+            Do::Reveal,
+        )
     }));
     out.push(None);
     let what = if st.running {

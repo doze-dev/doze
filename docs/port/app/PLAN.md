@@ -329,7 +329,7 @@ The "Needs" column says what the feature depends on:
 | 3 | Stack submenu: Open in doze, Open <url>, Sleep everything, Restart, Down; stopped: Up as last time, Up everything with preflight (`a/tray.go`) | the same, sent over a channel to the app | — | G+C | — |
 | 4 | Needs-you section: header, up to 3 red items each with Detail, fix and Show, and the "N worth doing" line (`tray/needs.go`) | the same, from the `Attention` model | — | G+L | — |
 | 5 | Open doze ⌘⇧D, Settings… ⌘,, Check for Updates…, Quit "stacks keep running" (`a/tray.go`) | the same | — | L | partial (Open, Quit) |
-| 6 | Linux: a primary click opens the window | a StatusNotifierItem via `ksni` on Linux (that crate's own D-Bus code, no `unsafe` of ours) | ksni | L | — |
+| 6 | Linux: a primary click opens the window | a StatusNotifierItem on Linux, by zbus, which GPUI links already (`doze_os::ui`, no `unsafe`; `linux.md`) | zbus | L | built |
 | 7 | Native app menu: doze/File/Edit/Go/View/Window/Help with 10 accelerators (`a/menu.go`) | `cx.set_menus` generated from the same action table as ⌘K and the keymap | gpui menus | L | — |
 | 8 | Activation policy Accessory ↔ Regular when the window opens and closes (`a/activate_darwin.go`) | `cx.set_activation_policy` (built into gpui) | gpui | L | built |
 | 9 | One window, created on demand and **destroyed on close**; streams stop (`a/window.go`) | the same: drop the root view and the subscriptions on close (`QuitMode::Explicit`) | gpui | L | built |
@@ -669,7 +669,7 @@ The ★ items are 1, 4, 5, 9, 13, 14, 16, 18, 20 and 23. In order of importance:
 | `doze-map` | Map layout (port of `v/flow.go` + `geometry.go`), `next_card`. **Being built by another agent on the `map` branch**; this plan consumes it (§5.4) | doze-display | no |
 | `doze-desk` | The app's brain, GPUI-free: the hub (state per stack, rings, series, journal, console frames, watch ref-counts, Connecting/Live/Down); view models (library, home, stopped, grid, instance, logs, console, dialog, palette + commands, attention, preflight, away, activity (removed 2026-11-28), empty, tray, notify rules); prefs; link; autostart; ports (lsof/ss); leftovers; update check; stack actions via the CLI subprocess | the five above | no |
 | `doze-app` | The GPUI binary: shell, screens, widgets, theme, the action table and keymap, overlays, the tray glue, notifications, `shot` and `bench` subcommands. Feature `capture` = gpui `test-support` | gpui-pre, gpui-pre-platform, gpui-component, doze-desk | yes |
-| `doze-os` (existing), new module `ui` behind feature `ui` | The only `unsafe`: `NSStatusItem` + `NSMenu` (custom views), Dock badge, URL-open events, activation, a native folder picker if gpui's is not enough; `ksni` on Linux; Windows later | objc2, objc2-app-kit | no |
+| `doze-os` (existing), new module `ui` behind feature `ui` | The only `unsafe`: `NSStatusItem` + `NSMenu` (custom views), Dock badge, URL-open events, activation, a native folder picker if gpui's is not enough; zbus on Linux; Windows later | objc2, objc2-app-kit | no |
 
 **Splitting `doze-app` into modules** (each file within the 450-line limit; the spike's `page.rs` is 632 lines and is split):
 - `shell/`: titlebar, tabs, sidebar, keys bar, banners, nav
@@ -883,7 +883,7 @@ These are working days for one builder agent with independent audits, and honest
 | 5.1 | Board-by-board fidelity sweep with the owner (every board × themes × sizes) | — | 5 |
 | 5.2 | Final independent audit + fixes | — | 5 |
 | 5.3 | Docs (app pages on the website) | — | 2 |
-| **Linux** (after M5) | StatusNotifier tray (ksni), Wayland/X11 by eye on the Lima VMs, notifications, autostart, packages | — | 8–10 |
+| **Linux** (after M5) | StatusNotifier tray (built, `linux.md`), Wayland/X11 by eye on the Lima VMs, notifications, autostart, packages | — | 8–10 |
 
 **Total, macOS: 171 working days.** The honest range is **150–195 days**.
 

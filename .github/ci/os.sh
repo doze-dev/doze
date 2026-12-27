@@ -41,6 +41,12 @@ if [ "${CI_OS_PLAIN:-true}" = true ]; then
 elif [[ "$want" == *" doze-fetch "* ]]; then
   step cargo test -p doze-fetch --no-fail-fast -- --nocapture
 fi
+if [[ "$want" == *" doze-os "* ]] && [ "$(uname -s)" = Linux ]; then
+  # The app's tray (doze-os's `ui`), against a bus of its own: the desktop app itself is not built in CI. dbus-daemon is in
+  # Ubuntu's images; a machine without it fails here rather than skipping.
+  step cargo clippy -p doze-os --features ui --all-targets -- -D warnings
+  step cargo test -p doze-os --features ui --lib ui::
+fi
 if [ "$names" = true ]; then
   # doze-names with the network daemon (tun-rs; the root end-to-end test skips itself here).
   step cargo clippy -p doze-names --features netd --all-targets -- -D warnings

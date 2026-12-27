@@ -25,6 +25,7 @@ mod console;
 pub mod containers;
 pub mod convert;
 pub mod copied;
+mod desktop_words;
 mod error;
 mod events;
 pub mod favourites;

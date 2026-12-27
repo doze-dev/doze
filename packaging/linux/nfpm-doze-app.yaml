@@ -4,7 +4,7 @@
 # nfpm-doze.yaml.
 #
 # GATED: built only when the release workflow's `linux_app` input (or the repository variable DOZE_LINUX_APP) is true,
-# because the app does not run on Linux yet (another builder is making it; docs/port/core/RELEASE.md). The runtime
+# because the app is not ready for a release on Linux (docs/port/app/linux.md says what is left). The runtime
 # dependencies below are GPUI's on Linux (X11 and Wayland through xkbcommon, Vulkan through blade, fonts through
 # fontconfig and freetype). The workflow prints `ldd doze-app` beside the package: check this list against it the
 # first time the gate is on.
