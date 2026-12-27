@@ -2195,6 +2195,7 @@ version = "0.0.0"
 dependencies = [
  "doze-fs",
  "doze-fs-space",
+ "nix",
  "rustix",
 ]
 

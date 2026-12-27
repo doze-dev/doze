@@ -149,19 +149,19 @@ fn the_real_file_system_keeps_the_contract() {
     contract(&RealFs, &scratch.0);
 }
 
-/// With the full flush off (doze-kafka's setting) every flush still succeeds, of files and of directories: on macOS it is
-/// `fsync(2)` instead of `F_FULLFSYNC`, elsewhere nothing changes. (Other tests running meanwhile may see either setting;
-/// both keep the contract.)
+/// However far a flush is asked to go, it succeeds, of files and of directories. (Other tests running meanwhile may see any
+/// of the settings; all keep the contract.)
 #[test]
-fn the_real_file_system_keeps_the_contract_with_the_full_flush_off() {
-    let scratch = Scratch::new();
-    full_flush(false);
-    contract(&RealFs, &scratch.0);
-    let (file, _) = RealFs.open_or_create(&scratch.0.join("flushed")).unwrap();
-    file.write_all_at(b"kept", 0).unwrap();
-    file.sync_data().unwrap();
-    RealFs.sync_dir(&scratch.0).unwrap();
-    full_flush(true);
+fn the_real_file_system_keeps_the_contract_with_every_flush() {
+    for how in [Flush::Handed, Flush::Ordered, Flush::Full] {
+        let scratch = Scratch::new();
+        flush_as(how);
+        contract(&RealFs, &scratch.0);
+        let (file, _) = RealFs.open_or_create(&scratch.0.join("flushed")).unwrap();
+        file.write_all_at(b"kept", 0).unwrap();
+        file.sync_data().unwrap();
+        RealFs.sync_dir(&scratch.0).unwrap();
+    }
 }
 
 #[test]
