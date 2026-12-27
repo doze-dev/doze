@@ -66,6 +66,9 @@ impl doze_containers_cli::Host for Machine<'_> {
     fn var(&self, name: &str) -> Option<String> {
         self.host.var(name)
     }
+    fn person_home(&self) -> Option<PathBuf> {
+        self.host.person_home()
+    }
     fn now(&self) -> std::time::SystemTime {
         self.host.now()
     }
@@ -188,7 +191,14 @@ fn own_steps<'a>(ctx: &Ctx<'a>) -> Machine<'a> {
 
 /// What of the container engine is here, for `doze uninstall`.
 pub(crate) fn leaving(ctx: &Ctx<'_>, delete_data: bool) -> doze_containers_cli::leaving::Here {
-    doze_containers_cli::leaving::look(&own_steps(ctx), &ctx.home, crate::ctx::VERSION, delete_data)
+    let projects = doze_projects::list(&ctx.home).into_iter().map(|p| p.name);
+    let shared = doze_projects::shared::key(&ctx.home).dir().is_dir();
+    let own: Vec<String> = projects
+        .filter(|name| !name.is_empty())
+        .chain(shared.then(|| doze_projects::shared::NAME.to_owned()))
+        .collect();
+    let data = delete_data.then_some(own.as_slice());
+    doze_containers_cli::leaving::look(&own_steps(ctx), &ctx.home, crate::ctx::VERSION, data)
 }
 
 /// Takes the engine off a Mac, for `doze uninstall`.

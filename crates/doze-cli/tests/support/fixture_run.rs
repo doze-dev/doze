@@ -128,7 +128,7 @@ fn kept_from_the_person(sb: &Sandbox, host: &FakeHost, cwd: &Path) {
             );
         }
     }
-    let starts = host.daemon_exe.as_deref() == Some(Path::new(env!("CARGO_BIN_EXE_doze")));
+    let starts = host.daemon_exe.as_deref() == Some(Path::new(super::program::BUILT));
     let stack = std::fs::read_to_string(cwd.join("doze.hcl")).unwrap_or_default();
     let told = stack.lines().any(|l| l.starts_with("home"));
     assert!(

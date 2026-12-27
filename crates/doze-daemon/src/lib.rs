@@ -136,7 +136,7 @@ pub fn lock_holder(data_dir: &Path) -> LockHolder {
 /// Who holds it.
 pub(crate) fn look(data_dir: &Path) -> Result<Option<std::fs::File>, LockHolder> {
     let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
-    let lock = match std::fs::OpenOptions::new().read(true).open(&file) {
+    let lock = match doze_os::fs::open_lock_to_look(&file) {
         Ok(lock) => lock,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(LockHolder::Unknown),

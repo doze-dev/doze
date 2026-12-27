@@ -109,6 +109,18 @@ pub fn is_left(path: &Path) -> bool {
         && written::is_left(path)
 }
 
+/// Why `path`, which begins as a backup does, does not read as one; `None`: it reads, or is something else. It may be the
+/// only copy of its data all the same, for a newer doze or a repair.
+#[must_use]
+pub fn unread(path: &Path) -> Option<String> {
+    let why = Opened::at(path).err()?;
+    let there = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
+    // One that may not be opened does not say what it is.
+    let its = written::is_ours(path) || std::fs::File::open(path).is_err();
+    let shown = format!("{} ", doze_os::fs::shown(path));
+    (there && its).then(|| why.trim_start_matches(&shown).to_owned())
+}
+
 /// The stacks of which a backup is being written, or a project restored, right now.
 #[must_use]
 pub fn at_work(home: &Path) -> Vec<String> {

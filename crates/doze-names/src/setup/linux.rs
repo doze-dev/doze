@@ -188,6 +188,26 @@ fn write_line(b: &mut String, text: &str, path: &Path) {
     let _ = writeln!(b, "printf '%s' {} > {}", shell_quote(text), q(path));
 }
 
+/// Writes `text` to the hosts file, which was read as `before`: whoever wrote to it while the password was waited for keeps
+/// their lines, and the script ends there.
+fn write_hosts(b: &mut String, (before, text): (&str, &str), path: &Path) {
+    use sha2::Digest as _;
+    if before == text {
+        return;
+    }
+    let was = hex::encode(sha2::Sha256::digest(before));
+    let hosts = path.display();
+    let _ = writeln!(
+        b,
+        "[ \"$(sha256sum < {})\" = '{was}  -' ] || {{ printf '%s\\n' {} >&2; exit 3; }}",
+        q(path),
+        shell_quote(&format!(
+            "{hosts} changed since it was read, and stays as it is: run it again"
+        )),
+    );
+    write_line(b, text, path);
+}
+
 pub(crate) fn install_plan(s: &Setup, f: &Facts) -> Result<Plan, Error> {
     let hosts = f
         .hosts
@@ -209,7 +229,8 @@ pub(crate) fn install_plan(s: &Setup, f: &Facts) -> Result<Plan, Error> {
     // hosts block was written. This key is the one optional step: it lets an unprivileged process bind :80, a container
     // runs as root anyway, and everything downstream copes when it is not set.
     let _ = writeln!(b, "sysctl -q -p {} || true", q(&p.sysctl));
-    write_line(&mut b, &replace_block(hosts, &apex_block()), &p.hosts);
+    let text = replace_block(hosts, &apex_block());
+    write_hosts(&mut b, (hosts, &text), &p.hosts);
     if f.routable() {
         route_lines(s, f, &mut b)?;
     }
@@ -280,6 +301,8 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Result<Plan, Erro
     let hosts = std::fs::read_to_string(&p.hosts)
         .map_err(|e| Error::Setup(format!("read {}: {e}", p.hosts.display())))?;
     let mut b = String::from("set -e\n");
+    // First: when it is not as it was read, nothing else is done either.
+    write_hosts(&mut b, (&hosts, &replace_block(&hosts, "")), &p.hosts);
     let _ = writeln!(
         b,
         "systemctl disable --now {NETD_UNIT_NAME} 2>/dev/null || true"
@@ -303,7 +326,6 @@ pub(crate) fn uninstall_plan(s: &Setup, cleanup: &[String]) -> Result<Plan, Erro
     let files: Vec<String> = files.iter().map(|f| q(f)).collect();
     let _ = writeln!(b, "rm -f {}", files.join(" "));
     b.push_str("systemctl daemon-reload 2>/dev/null || true\n");
-    write_line(&mut b, &replace_block(&hosts, ""), &p.hosts);
     b.push_str("sysctl -q --system 2>/dev/null || true\n");
     // Restart both: the uninstall removes whichever drop-in was written, and the daemon keeps serving the old config
     // until it re-reads it. dnsmasq pointing .doze at a resolver that is gone is worse than never configured.

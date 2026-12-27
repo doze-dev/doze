@@ -20,6 +20,9 @@ pub mod args;
 mod client;
 #[cfg(unix)]
 mod cmd;
+#[cfg(unix)]
+mod copies;
+pub mod engine_data;
 pub mod leaving;
 mod out;
 mod paint;
@@ -48,6 +51,10 @@ pub use system::{RELEASES, System, home, process};
 pub trait Host {
     /// An environment variable (unset and empty are the same to the commands).
     fn var(&self, name: &str) -> Option<String>;
+    /// The person's own doze home, `~/.doze`, whatever `DOZE_HOME` says: it has the list of their others.
+    fn person_home(&self) -> Option<PathBuf> {
+        doze_names::known_homes::person_home()
+    }
     /// The time now. A test's clock stands still.
     fn now(&self) -> SystemTime {
         SystemTime::now()

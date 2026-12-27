@@ -457,6 +457,8 @@ pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
         std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
+            // To read too, for a pipe by that name is waited for otherwise.
+            .read(true)
             .write(true)
             .open(&path)
             .map_err(|e| e.to_string())

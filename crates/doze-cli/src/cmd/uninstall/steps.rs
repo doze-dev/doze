@@ -1,8 +1,9 @@
 //! What an uninstall does with what was found, as data and in the order it is done: what goes, what stays, what is
 //! somebody else's to remove. `--dry-run`, the question and the run read the same one.
 
+use super::daemons::same;
 use super::found::{Found, Names, engine_stays, size, taken};
-use super::programs::{APP, Remover};
+use super::programs::{APP, Program, Remover};
 use super::{backups, files};
 use doze_containers_cli::leaving as engine;
 use doze_names::setup::{shell_quote as quote, trust::untold_words};
@@ -54,6 +55,9 @@ pub(crate) struct Steps {
     pub(crate) stays: Vec<Stays>,
     /// What the person does, with another tool or by hand.
     pub(crate) by_hand: Vec<String>,
+    /// The volumes that go and no project made: all of them, where a row names the first.
+    #[serde(skip)]
+    pub(super) volumes: Option<Vec<String>>,
 }
 
 impl Steps {
@@ -68,6 +72,30 @@ impl Steps {
 
     pub(crate) fn has(&self, step: Step) -> bool {
         self.goes.iter().any(|g| g.step == step)
+    }
+
+    /// What goes here and not in `shown`, for a person. What runs is compared by itself (`Found::started_since`), and the
+    /// home's files one by one when they go.
+    pub(super) fn not_in(&self, shown: &Steps) -> Vec<String> {
+        let new = |g: &&Goes| {
+            let by_what = match g.step {
+                Step::QuitApp | Step::Projects | Step::Files => return false,
+                Step::Data if !g.what.ends_with(IMAGES) => return false,
+                // How much it is, and how much of it is awake, may differ.
+                Step::Data | Step::Engine => true,
+                _ => false,
+            };
+            let is = |s: &Goes| {
+                (s.step, &s.what) == (g.step, &g.what) && (by_what || s.detail == g.detail)
+            };
+            !shown.goes.iter().any(is)
+        };
+        let rows = self.goes.iter().filter(new).map(|g| g.what.clone());
+        // Where nobody could tell them it was said that there may be some.
+        let volumes = self.volumes.iter().zip(&shown.volumes);
+        let volumes = volumes.flat_map(|(now, then)| now.iter().filter(|v| !then.contains(v)));
+        rows.chain(volumes.map(|v| format!("the volume {v}")))
+            .collect()
     }
 
     fn add(&mut self, step: Step, what: impl Into<String>, detail: impl Into<String>) {
@@ -128,7 +156,7 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
             .push(format!("take the lines that run doze out of {}", shown(at)));
     }
     for at in &f.homes {
-        let at = shown(at);
+        let at = word(&shown(at));
         s.by_hand.push(format!(
             "DOZE_HOME={at} doze uninstall   (another doze home; before this one)"
         ));
@@ -151,6 +179,15 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
     }
     s.goes.order_by_key(|g| g.step);
     s
+}
+
+/// `text` as one word of a command that a person pastes: in quotes where a shell would read more in it.
+fn word(text: &str) -> String {
+    let safe = |c: char| c.is_alphanumeric() || "/._-+@".contains(c);
+    match !text.is_empty() && text.chars().all(safe) {
+        true => text.to_owned(),
+        false => quote(text),
+    }
 }
 
 fn projects(f: &Found, home: &Path, s: &mut Steps) {
@@ -341,14 +378,20 @@ fn files(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
         go.extend(&f.files.with_projects);
     }
     if !go.is_empty() {
-        let what = if f.files.no_data() || delete_data {
+        let what = if f.files.disks.is_empty() && (f.files.no_data() || delete_data) {
             "doze's folder"
         } else {
             "doze's own files"
         };
         let names: Vec<String> = go
             .iter()
-            .map(|p| shown(p.strip_prefix(home).unwrap_or(p)))
+            .map(|p| {
+                let name = shown(p.strip_prefix(home).unwrap_or(p));
+                match std::fs::read_link(p) {
+                    Ok(to) => format!("{name} (a link; {} stays)", shown(&to)),
+                    Err(_) => name,
+                }
+            })
             .collect();
         s.add(
             Step::Files,
@@ -367,6 +410,9 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     all.extend(f.files.projects.iter().map(|at| (PROJECTS, at)));
     all.extend(f.files.engine.iter().map(|at| (IMAGES, at)));
     shelf(f, home, &elsewhere, delete_data, s);
+    unread(f, delete_data, s);
+    disks(f, s);
+    own_folders(f, home, s);
     let (few, many) = unknown(f, home);
     for (at, all) in many {
         let folders = all.iter().any(|p| p.is_dir());
@@ -403,21 +449,7 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     }
     for (what, at) in all {
         let leads = elsewhere.iter().find(|(link, _)| link == at);
-        match (leads, delete_data) {
-            (None, true) => s.add(Step::Data, what, format!("{} ({})", shown(at), taken(at))),
-            (None, false) => s.stay(what, format!("{} ({})", shown(at), taken(at)), true),
-            // A link goes as a link.
-            (Some(_), true) => s.add(
-                Step::Data,
-                format!("the link to {what}"),
-                format!("{}; what it leads to stays", shown(at)),
-            ),
-            (Some((_, to)), false) => s.stay(
-                what,
-                format!("{} ({}, in {})", shown(at), taken(at), shown(to)),
-                true,
-            ),
-        }
+        one(what, at, leads.map(|(_, to)| to), delete_data, s);
     }
     if delete_data {
         for (link, to) in elsewhere.iter().take(MOST_LINKS) {
@@ -431,6 +463,105 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     }
     if let Some(at) = &f.engine_data {
         engine_data(f, at, delete_data, s);
+    }
+    if delete_data
+        && s.goes
+            .iter()
+            .any(|g| g.step == Step::Data && g.what == IMAGES)
+    {
+        foreign(f, s);
+    }
+}
+
+/// The volumes that no project made and that go with the engine's data: a person may not think of them.
+fn foreign(f: &Found, s: &mut Steps) {
+    let Some(all) = &f.engine.foreign else {
+        let why = "the engine could not be asked; those that docker or compose made go too";
+        return s.add(
+            Step::Data,
+            "volumes of no doze project, if there are any",
+            why,
+        );
+    };
+    let mut names = all
+        .iter()
+        .take(MOST_VOLUMES)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if all.len() > MOST_VOLUMES {
+        names.push_str(&format!(" and {} more", all.len() - MOST_VOLUMES));
+    }
+    match all.len() {
+        0 => {}
+        1 => s.add(Step::Data, "1 volume that no doze project made", names),
+        n => s.add(
+            Step::Data,
+            format!("{n} volumes that no doze project made"),
+            names,
+        ),
+    }
+    s.volumes = Some(all.clone());
+}
+
+/// What stays for the disk that is mounted in it.
+fn disks(f: &Found, s: &mut Steps) {
+    for (at, disk) in &f.files.disks {
+        let (what, why) = match at == disk {
+            true => ("a mounted disk", "nothing on it is touched".to_owned()),
+            false => (
+                "a folder with a disk in it",
+                format!("a disk is mounted at {}, so all of it stays", shown(disk)),
+            ),
+        };
+        s.stay(what, format!("{}: {why}", shown(at)), false);
+    }
+}
+
+/// The projects' own folders in the home. One that runs is said already.
+fn own_folders(f: &Found, home: &Path, s: &mut Steps) {
+    let said = |at: &Path| {
+        let mut of = f.stacks.iter().filter_map(|p| p.outside(home));
+        of.any(|dir| same(dir, at))
+    };
+    for at in f.files.own.iter().filter(|at| !said(at)) {
+        let detail = format!("{} ({})", shown(at), taken(at));
+        let what = match at.is_dir() {
+            true => "a project's own folder",
+            false => "a project's own file",
+        };
+        s.stay(what, detail, false);
+    }
+}
+
+/// One entry of the data at `at`; `leads`: the folder outside the home that it is a link to.
+fn one(what: &str, at: &Path, leads: Option<&PathBuf>, delete_data: bool, s: &mut Steps) {
+    match (leads, delete_data) {
+        // One that leads nowhere, or to a place in the home.
+        (None, _) if files::is_link(at) => {
+            let to = std::fs::read_link(at).unwrap_or_default();
+            let detail = format!("{} → {}", shown(at), shown(&to));
+            match delete_data {
+                true => s.add(Step::Data, what, detail),
+                false => s.stay(what, detail, true),
+            }
+        }
+        (None, true) => s.add(Step::Data, what, format!("{} ({})", shown(at), taken(at))),
+        (None, false) => s.stay(what, format!("{} ({})", shown(at), taken(at)), true),
+        // A link goes as a link.
+        (Some(_), true) => s.add(
+            Step::Data,
+            match what == LINK {
+                true => LINK.to_owned(),
+                false => format!("the link to {what}"),
+            },
+            format!("{}; what it leads to stays", shown(at)),
+        ),
+        (Some(to), false) => s.stay(
+            what,
+            format!("{} ({}, in {})", shown(at), taken(at), shown(to)),
+            true,
+        ),
     }
 }
 
@@ -474,17 +605,36 @@ fn shelf(
     }
 }
 
-/// What is not shown to be doze's: each by its name, and an entry of the home with many of them in it as one.
-fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, &'a [PathBuf])>) {
+/// The backups that this doze cannot read: each may be all that is left of its data.
+fn unread(f: &Found, delete_data: bool, s: &mut Steps) {
+    for (at, why) in &f.files.unread {
+        let what = "a backup doze cannot read";
+        let detail = format!(
+            "{} ({}): it {why}; it may be the only copy of its data",
+            shown(at),
+            taken(at)
+        );
+        if delete_data && f.own {
+            s.add(Step::Data, what, detail);
+        } else {
+            s.stay(what, detail, f.own);
+        }
+    }
+}
+
+/// What else is not shown to be doze's: each by its name, and an entry of the home with many of them in it as one.
+fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, Vec<&'a PathBuf>)>) {
     let entry = |at: &Path| {
         let entry = at.strip_prefix(home).ok().and_then(|rel| rel.iter().next());
         entry.map_or_else(|| at.to_path_buf(), |entry| home.join(entry))
     };
     let (mut few, mut many) = (Vec::new(), Vec::new());
     // Those of one entry are beside each other.
-    for all in f.files.unknown.chunk_by(|a, b| entry(a) == entry(b)) {
+    let unread = |p: &&PathBuf| f.files.unread.iter().any(|(at, _)| at == *p);
+    let all: Vec<&PathBuf> = f.files.unknown.iter().filter(|p| !unread(p)).collect();
+    for all in all.chunk_by(|a, b| entry(a) == entry(b)) {
         match all.first() {
-            Some(first) if all.len() > MOST_FILES => many.push((entry(first), all)),
+            Some(first) if all.len() > MOST_FILES => many.push((entry(first), all.to_vec())),
             _ => few.extend(all),
         }
     }
@@ -495,15 +645,22 @@ fn unknown<'a>(f: &'a Found, home: &Path) -> (Vec<&'a PathBuf>, Vec<(PathBuf, &'
 fn unknown_is(at: &Path) -> &'static str {
     match std::fs::symlink_metadata(at) {
         Ok(m) if m.is_dir() => "a folder doze does not know",
-        Ok(m) if m.is_symlink() => "a link doze does not know",
+        Ok(m) if m.is_symlink() => LINK,
         _ => "a file doze does not know",
     }
 }
 
 /// Whether the engine's data outside the home is root's to delete now: asked for, on Linux, and nobody else's.
 pub(crate) fn engine_data_goes(f: &Found, delete_data: bool) -> bool {
-    let stuck = f.engine.engine.as_ref().is_some_and(|e| e.stuck.is_some());
-    let stays = stuck || engine_stays(&f.engine);
+    let engine = f.engine.engine.as_ref();
+    engine_data_waits(f, delete_data) && !engine.is_some_and(|e| e.stuck.is_some())
+}
+
+/// Whether the engine's data outside the home was asked for, is one person's, and is there still. The projects' records say
+/// whose the volumes in it are, so they wait for it.
+pub(crate) fn engine_data_waits(f: &Found, delete_data: bool) -> bool {
+    let theirs = |e: &engine::Engine| !e.volumes_of.is_empty();
+    let stays = f.engine.engine.as_ref().is_some_and(theirs) || engine_stays(&f.engine);
     delete_data && f.engine_data.is_some() && !stays && !cfg!(target_os = "macos")
 }
 
@@ -512,6 +669,15 @@ fn engine_data(f: &Found, at: &Path, delete_data: bool, s: &mut Steps) {
     let engine = f.engine.engine.as_ref();
     if let Some(why) = engine.and_then(engine::Engine::kept_for) {
         s.stay(IMAGES, format!("{}, {why}", shown(at)), false);
+        return;
+    }
+    let theirs = engine.map(|e| e.volumes_of.join(", "));
+    if let Some(theirs) = theirs.filter(|t| !t.is_empty()) {
+        let why = format!("volumes of {theirs}, no project of this doze home, are in it");
+        s.stay(IMAGES, format!("{}: {why}", shown(at)), false);
+        let command = format!("sudo rm -rf {}", quote(&at.display().to_string()));
+        s.by_hand
+            .push(format!("{command}   (once nobody needs those volumes)"));
         return;
     }
     if cfg!(target_os = "macos") {
@@ -559,6 +725,10 @@ fn kept(f: &Found, home: &Path, s: &mut Steps) {
             shown(home)
         ));
     }
+    if f.homes_stay() {
+        let at = shown(&home.join(files::HOMES));
+        s.stay("the list of your doze homes", at, false);
+    }
     if let Some(dir) = &f.untold {
         s.stay("doze's certificate", shown(dir), false);
         s.by_hand.push(untold_words(dir));
@@ -580,35 +750,42 @@ fn kept(f: &Found, home: &Path, s: &mut Steps) {
 
 /// How many files doze does not know are said one by one in an entry of the home.
 const MOST_FILES: usize = 20;
+/// How many volumes are named.
+const MOST_VOLUMES: usize = 10;
 /// How many links that lead out of the home are said one by one.
 const MOST_LINKS: usize = 5;
 const PROJECTS: &str = "your projects' data";
+const LINK: &str = "a link doze does not know";
 /// Said when the home is a `DOZE_HOME` of its own.
 const OWN: &str = "they go with your own ~/.doze; this is another doze home";
 /// Beside the size of a folder only root may delete.
 const ROOTS: &str = "root's, so it takes sudo";
 const IMAGES: &str = "images, volumes and containers";
 
+/// The app or the program `p`, as something that goes.
+pub(crate) fn program(f: &Found, p: &Program) -> Goes {
+    let mut detail = shown(&p.at);
+    // Not in the person's own Applications.
+    let every =
+        p.at.parent()
+            .is_some_and(|d| f.all_users.as_deref() == Some(d));
+    if p.what == APP && every {
+        detail.push_str(" (every user of this Mac has it)");
+    }
+    Goes {
+        step: match p.what == APP {
+            true => Step::App,
+            false => Step::Program,
+        },
+        what: p.what.into(),
+        detail,
+    }
+}
+
 fn programs(f: &Found, s: &mut Steps) {
     for p in &f.programs {
-        let step = if p.what == APP {
-            Step::App
-        } else {
-            Step::Program
-        };
         match &p.by {
-            Remover::Doze => {
-                let mut at = shown(&p.at);
-                // Not in the person's own Applications.
-                if p.what == APP
-                    && p.at
-                        .parent()
-                        .is_some_and(|d| f.all_users.as_deref() == Some(d))
-                {
-                    at.push_str(" (every user of this Mac has it)");
-                }
-                s.add(step, p.what, at);
-            }
+            Remover::Doze => s.goes.push(program(f, p)),
             Remover::Command(c) => s
                 .by_hand
                 .push(format!("{c}   ({}, {})", p.what, shown(&p.at))),

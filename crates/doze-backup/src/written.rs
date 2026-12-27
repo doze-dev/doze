@@ -179,14 +179,17 @@ fn taken(path: &Path) -> io::Error {
 pub(crate) fn is_left(making: &Path) -> bool {
     let made = std::fs::metadata(making).and_then(|m| m.modified());
     let old = made.ok().and_then(|m| m.elapsed().ok());
-    let file = File::options().write(true).open(making);
-    old.is_some_and(|o| o > BEING_MADE) && file.is_ok_and(|f| f.try_lock().is_ok())
+    // To read too, for a pipe by that name is waited for otherwise.
+    let file = File::options().read(true).write(true).open(making);
+    old.is_some_and(|o| o > BEING_MADE)
+        && file.is_ok_and(|f| f.try_lock().is_ok() && f.unlock().is_ok())
 }
 
 /// It begins as this writes one, or is empty yet.
 pub(crate) fn is_ours(making: &Path) -> bool {
     let mut head = Vec::new();
-    let read = File::open(making).and_then(|f| f.take(BLOCK).read_to_end(&mut head));
+    let read =
+        doze_os::fs::open_lock_to_look(making).and_then(|f| f.take(BLOCK).read_to_end(&mut head));
     read.is_ok() && (head.is_empty() || head.starts_with(b"README.txt\0"))
 }
 

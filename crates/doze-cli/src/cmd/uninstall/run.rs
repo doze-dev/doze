@@ -1,22 +1,24 @@
 //! The steps, done. One that fails does not stop the others: it is kept for the end. Nothing a second run would need goes
 //! while something is left: the records of what was not undone, and the program itself.
 
+use super::daemons::Unplaced;
 use super::delete;
 use super::files::{self, Files};
 use super::found::{self, Found, Stack};
 use super::programs::Remover;
 use super::root::{self, Went};
-use super::steps::{Step, Steps, engine_data_goes, steps};
+use super::steps::{Step, Steps, engine_data_goes, program, steps};
 use super::words::{Failed, Report};
 use super::{app, words};
 use crate::cmd::{containers, down};
-use crate::ctx::Ctx;
+use crate::ctx::{Ctx, Refused};
 use crate::diag::{Diagnostic, ids};
 use crate::machine;
 use crate::output::{Done, Mode, Outcome};
 use crate::view::View;
 use doze_containers_cli::leaving as engine;
-use doze_os::fs::shown;
+use doze_os::copying;
+use doze_os::fs::{Lock, shown};
 use doze_os::interrupt::Interrupt;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -25,7 +27,7 @@ use std::time::Instant;
 pub(super) enum Stop {
     /// Ctrl-C.
     Interrupted,
-    /// The password prompt was closed.
+    /// The password was not given: nothing was done as root.
     Declined(Diagnostic),
 }
 
@@ -37,10 +39,14 @@ pub(super) struct Run<'r, 'c> {
     pub(super) agreed: Files,
     interrupt: Interrupt,
     pub(super) failed: Vec<Failed>,
+    /// No backup and no restore begins while it is held.
+    pub(super) alone: Option<Lock>,
     /// Something of doze's still runs: what it uses stays.
     pub(super) running: bool,
     /// What is not doze's in the home and was not there when the yes was given: it stays, and is said.
     pub(super) came: Vec<PathBuf>,
+    /// What is gone by now, for one that is stopped here.
+    gone: Vec<String>,
 }
 
 pub(crate) fn run(
@@ -50,6 +56,18 @@ pub(crate) fn run(
     mut steps: Steps,
     delete_data: bool,
 ) -> Outcome {
+    // A home with nothing of doze's in it is not written to.
+    let alone = match agreed == Files::default() {
+        true => None,
+        false => {
+            let held = copying::leave(&ctx.home).map_err(|e| words::unwritable(&ctx.home, &e))?;
+            Some(held.ok_or_else(|| {
+                let who = "a backup, a restore or another uninstall is under way".to_owned();
+                let fix = "wait until it is done".to_owned();
+                words::unplaced(&Unplaced { who, fix })
+            })?)
+        }
+    };
     let interrupt = ctx.host.watch_interrupt();
     let mut r = Run {
         ctx,
@@ -57,12 +75,15 @@ pub(crate) fn run(
         delete_data,
         agreed,
         interrupt,
+        alone,
         failed: Vec::new(),
         running: false,
         came: Vec::new(),
+        gone: Vec::new(),
     };
     let stopped = r.all(found, &steps).err();
     let failed = std::mem::take(&mut r.failed);
+    let gone = words::gone(&r.gone);
     for at in std::mem::take(&mut r.came) {
         steps.came(&at);
     }
@@ -70,10 +91,14 @@ pub(crate) fn run(
     let problem = match stopped {
         Some(Stop::Interrupted) => Some(
             Diagnostic::new(ids::INTERRUPTED, "stopped before the end")
-                .fix("doze uninstall takes away what is left"),
+                .note(gone)
+                .fix(format!(
+                    "{} takes away what is left",
+                    words::command(delete_data)
+                )),
         ),
-        Some(Stop::Declined(d)) => Some(d),
-        None => words::problem(&report.failed),
+        Some(Stop::Declined(d)) => Some(d.note(gone)),
+        None => words::problem(&report.failed, delete_data),
     };
     Ok(Done {
         view: View::Uninstalled(Box::new(report)),
@@ -86,17 +111,26 @@ impl Run<'_, '_> {
     fn all(&mut self, found: Found, steps: &Steps) -> Result<(), Stop> {
         self.quit(steps)?;
         self.projects(&found)?;
-        let found = self.rooted(found, steps)?;
+        // What began while the password was waited for uses the engine too: nothing more goes.
+        let found = match self.rooted(found, steps)? {
+            Some(now) => now,
+            None => found::look(self.ctx, self.delete_data),
+        };
+        if self.in_use(&found.running()) {
+            return Ok(());
+        }
         self.engine(&found, steps)?;
-        self.context(&found)?;
-        self.login(&found)?;
+        self.context(&found, steps)?;
+        self.login(&found, steps)?;
         self.files(steps)?;
-        self.programs()
+        self.programs(steps)
     }
 
     pub(super) fn say(&mut self, line: &str) {
+        self.gone.push(line.to_owned());
         if !self.mode.json && !self.mode.quiet {
             let mark = self.mode.err().ok("✓").into_owned();
+            let line = doze_os::fs::plain(line);
             let _ = writeln!(self.ctx.err, "{mark} {line}");
         }
     }
@@ -174,9 +208,9 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    /// What needs the password, then the machine looked at again: what is still there did not go.
-    fn rooted(&mut self, found: Found, steps: &Steps) -> Result<Found, Stop> {
-        let plan = match root::plan(&found, self.failed.is_empty()) {
+    /// What needs the password, then the machine looked at again: what is still there did not go. `None`: nothing did.
+    fn rooted(&mut self, found: Found, steps: &Steps) -> Result<Option<Found>, Stop> {
+        let plan = match root::plan(self.ctx, &found, self.failed.is_empty(), !self.running) {
             Ok(plan) => plan,
             Err(e) => {
                 self.fail(Step::Names, e.to_string(), "doze dns-setup --uninstall");
@@ -188,15 +222,23 @@ impl Run<'_, '_> {
             self.fail(Step::Engine, stuck.message.clone(), fix);
         }
         let Some(plan) = plan else {
-            return Ok(found);
+            return Ok(None);
         };
         self.go_on()?;
+        // On a Mac the person's part, which ends the trust, comes before root's.
+        let trusted = !plan.as_user_before.is_empty() && found.machine.setup.home_remains().1;
         let why = match root::run(self.ctx, &plan) {
             Went::Well => String::new(),
             Went::Declined(r) => {
-                return Err(Stop::Declined(
-                    machine::refused(&r, &plan).fix("doze uninstall takes away what is left"),
-                ));
+                if trusted && !found.machine.setup.home_remains().1 {
+                    self.say("this computer no longer trusts doze's certificate");
+                }
+                let again = words::command(self.delete_data);
+                let fix = match r {
+                    Refused::Unsupported => format!("run {again} in a terminal"),
+                    _ => format!("{again} takes away what is left"),
+                };
+                return Err(Stop::Declined(machine::refused(&r, &plan).fix(fix)));
             }
             Went::Badly(why) => why,
         };
@@ -214,7 +256,7 @@ impl Run<'_, '_> {
             };
             self.fail(Step::Data, why, "");
         }
-        Ok(now)
+        Ok(Some(now))
     }
 
     /// Says of each of root's steps whether it went, by what is `still` here; `why` is what root's script said.
@@ -298,14 +340,14 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    fn context(&mut self, found: &Found) -> Result<(), Stop> {
+    fn context(&mut self, found: &Found, steps: &Steps) -> Result<(), Stop> {
         let yours = found.engine.engine.as_ref().is_some_and(|e| e.still_yours);
         let Some(folder) = found
             .engine
             .context
             .as_ref()
             .filter(|_| !found.engine.context_in_use && found.engine.context_untold.is_none())
-            .filter(|_| !yours)
+            .filter(|_| !yours && steps.has(Step::Context))
         else {
             return Ok(());
         };
@@ -321,8 +363,8 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    fn login(&mut self, found: &Found) -> Result<(), Stop> {
-        let Some(item) = &found.login else {
+    fn login(&mut self, found: &Found, steps: &Steps) -> Result<(), Stop> {
+        let Some(item) = found.login.as_ref().filter(|_| steps.has(Step::Login)) else {
             return Ok(());
         };
         self.go_on()?;
@@ -338,7 +380,7 @@ impl Run<'_, '_> {
     }
 
     /// The app and the program, last: until all the rest is gone they are what finishes it.
-    fn programs(&mut self) -> Result<(), Stop> {
+    fn programs(&mut self, steps: &Steps) -> Result<(), Stop> {
         let found = found::look(self.ctx, self.delete_data);
         // Whatever is still here and nobody said why: doze stays to finish it.
         for g in steps_of(&found, self.ctx, self.delete_data).goes {
@@ -353,6 +395,11 @@ impl Run<'_, '_> {
             self.go_on()?;
             if !self.failed.is_empty() {
                 return Ok(());
+            }
+            if !steps.goes.contains(&program(&found, p)) {
+                let why = format!("{} is new since you were asked, and stays", shown(&p.at));
+                self.fail(Step::Program, why, "");
+                continue;
             }
             let left = files::remove([&p.at]);
             match left.into_iter().next() {

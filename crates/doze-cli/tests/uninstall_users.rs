@@ -12,6 +12,7 @@
 #[path = "support/uninstall_world.rs"]
 mod world;
 
+use doze_cli::ctx::Refused;
 use world::{MAC, NONE, Part, TERMINAL, World, write};
 
 const ANNA: &str = "doze-containers:x:990:501,anna\n";
@@ -159,6 +160,216 @@ fn a_macs_record_that_does_not_read_is_not_nobody() {
         "{}",
         ran.stdout
     );
+}
+
+const NOBODY: Says = |list| {
+    Some(if list == "group" {
+        (0, ALONE)
+    } else {
+        (0, ROOT)
+    })
+};
+
+/// Another doze home of the same person has a project that sleeps: its volumes are in the one engine there is.
+#[test]
+fn another_doze_home_with_a_project_uses_the_engine() {
+    if MAC {
+        return;
+    }
+    for (args, code) in [
+        (&["--yes", "uninstall", "--delete-data"][..], 0),
+        (
+            &["containers", "uninstall", "--delete-data", "-y", "--force"],
+            1,
+        ),
+    ] {
+        let w = linux(NOBODY, &[]);
+        let other = w.another_home();
+        let ran = w.doze(NONE, args);
+        assert_eq!(ran.code, code, "{args:?}: {}{}", ran.stdout, ran.stderr);
+        assert!(has_layer(&w) && w.has(Part::Engine), "{args:?}");
+        let said = format!("the doze home {}", other.display());
+        assert!(World::says(&ran, &said), "{args:?}: {}", ran.stdout);
+        assert!(!w.at("system/left-the-group").exists());
+        assert!(other.join("projects/blog-1/project.json").is_file());
+        // The list that has it stays with the engine.
+        assert!(w.sb.home().join("homes").is_file(), "{args:?}");
+    }
+    // One on a disk that is not connected may have some, and so may each in a list that cannot be read. The list stays, and
+    // the next run says the same.
+    let list = |w: &World| w.sb.home().join("homes");
+    for unread in [false, true] {
+        let w = linux(NOBODY, &[]);
+        write(&list(&w), "/mnt/not-connected/doze\n");
+        if unread {
+            std::fs::remove_file(list(&w)).unwrap();
+            std::fs::create_dir(list(&w)).unwrap();
+        }
+        for _ in 0..2 {
+            let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+            assert_eq!(ran.code, 0, "{unread}: {}{}", ran.stdout, ran.stderr);
+            assert!(has_layer(&w) && w.has(Part::Engine), "{}", ran.stdout);
+            assert!(list(&w).exists(), "{unread}: {}", ran.stdout);
+        }
+    }
+    // One with no project in it uses nothing.
+    let w = linux(NOBODY, &[]);
+    let other = w.another_home();
+    std::fs::remove_dir_all(other.join("projects/blog-1")).unwrap();
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!has_layer(&w) && !w.has(Part::Engine), "{}", ran.stdout);
+}
+
+/// A volume in the engine names a project that this home does not have: the data stays, and whose it is is said. The engine
+/// says it, or its own record of its volumes where none answers.
+#[test]
+fn volumes_of_another_homes_project_stay() {
+    if MAC {
+        return;
+    }
+    let record = "system/var/lib/doze-containers/state/volumes.json";
+    let volumes =
+        |of: &str| format!(r#"{{"x":{{"name":"x","labels":{{"dev.doze.stack":"{of}"}}}}}}"#);
+    for asleep in [false, true] {
+        for (of, stays) in [("blog", true), ("shop", false)] {
+            let w = linux(NOBODY, &[]);
+            let named = r#"{"schema": 1, "config": "/w/shop/doze.hcl", "name": "shop"}"#;
+            write(&w.sb.home().join("projects/shop-1/project.json"), named);
+            write(&w.at(record), &volumes(of));
+            let engine = (!asleep).then(|| w.engine_with_volumes_of(&[of]));
+            let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+            drop(engine);
+            assert_eq!(ran.code, 0, "{of} {asleep}: {}{}", ran.stdout, ran.stderr);
+            assert_eq!(has_layer(&w), stays, "{of} {asleep}: {}", ran.stdout);
+            assert!(!w.has(Part::Engine), "{of} {asleep}: {}", ran.stdout);
+            assert_eq!(ran.stdout.contains("volumes of blog"), stays);
+            assert_eq!(ran.stdout.contains("sudo rm -rf '"), stays);
+        }
+    }
+    // Only root can read whose they are, or nobody: nothing of the engine goes, and it says why.
+    for (text, why) in [
+        ("{ garbage", "cannot be told"),
+        (&volumes("blog"), "(blog)"),
+    ] {
+        let mut w = linux(NOBODY, &[]);
+        write(&w.at(record), text);
+        let root = w.sb.root.clone();
+        let mode = move |m| {
+            use std::os::unix::fs::PermissionsExt as _;
+            let m = std::fs::Permissions::from_mode(m);
+            std::fs::set_permissions(root.join(record), m).unwrap();
+        };
+        mode(0o0);
+        let root = w.sb.root.clone();
+        w.host.root = Some(Box::new(move |plan| {
+            mode(0o600);
+            let went = world::on_the_sandbox(&root, plan);
+            mode(0o0);
+            went
+        }));
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 10, "{}{}", ran.stdout, ran.stderr);
+        assert!(ran.stderr.contains(why), "{}", ran.stderr);
+        assert!(has_layer(&w) && w.has(Part::Engine), "{}", ran.stderr);
+    }
+}
+
+/// Root's part fails, or the engine cannot be removed for now: its data is still there, and so are the projects' records, for
+/// they say whose the volumes are. The next run takes all of it.
+#[test]
+fn the_projects_wait_for_the_engines_data() {
+    if MAC {
+        return;
+    }
+    for stuck in [false, true] {
+        let mut w = linux(NOBODY, &[]);
+        let named = r#"{"schema": 1, "config": "/w/shop/doze.hcl", "name": "shop"}"#;
+        write(&w.sb.home().join("projects/shop-1/project.json"), named);
+        write(
+            &w.at("system/var/lib/doze-containers/state/volumes.json"),
+            r#"{"x":{"name":"x","labels":{"dev.doze.stack":"shop"}}}"#,
+        );
+        // An engine from a tarball, without the uninstaller that comes with it.
+        let loose = w.at("system/usr/local/lib/doze-containers");
+        let root = w.host.root.take();
+        if stuck {
+            std::fs::remove_file(w.at("system/package")).unwrap();
+            write(&loose.join("doze-containerd"), "");
+        } else {
+            w.host.root = Some(Box::new(|_| Err(Refused::Failed("apt is locked".into()))));
+        }
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 10, "{stuck}: {}{}", ran.stdout, ran.stderr);
+        assert!(
+            has_layer(&w) && w.has(Part::Data),
+            "{stuck}: {}",
+            ran.stderr
+        );
+        assert!(
+            ran.stderr
+                .contains("stays until the engine's data is deleted"),
+            "{stuck}: {}",
+            ran.stderr
+        );
+        if stuck {
+            std::fs::remove_dir_all(&loose).unwrap();
+        }
+        w.host.root = root;
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 0, "{stuck}: {}{}", ran.stdout, ran.stderr);
+        assert!(
+            !has_layer(&w) && w.left().is_empty(),
+            "{stuck}: {}",
+            ran.stdout
+        );
+    }
+}
+
+/// Somebody joins the group while the password is waited for: root's script reads the group once more, and the engine and its
+/// data stay. One that is there from before, and the person who asks, stop nothing.
+#[test]
+fn who_joins_while_the_password_waits_keeps_the_engine() {
+    if MAC {
+        return;
+    }
+    let rows = [
+        (ANNA, ROOT, "the user anna uses it now"),
+        (ALONE, BEN, "the user ben uses it now"),
+        (ALONE, "", ""),
+        (ALONE, ROOT, ""),
+    ];
+    for (group, people, said) in rows {
+        for args in [
+            &["--yes", "uninstall", "--delete-data"][..],
+            &["containers", "uninstall", "--delete-data", "-y", "--force"],
+        ] {
+            let mut w = linux(NOBODY, &[Part::Socket]);
+            let root = w.sb.root.clone();
+            w.host.root = Some(Box::new(move |plan| {
+                write(&root.join("system/getent-group"), group);
+                write(&root.join("system/getent-passwd"), people);
+                world::on_the_sandbox(&root, plan)
+            }));
+            let ran = w.doze(NONE, args);
+            assert_eq!(
+                ran.code == 0,
+                said.is_empty(),
+                "{group}{people}: {}",
+                ran.stderr
+            );
+            assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
+            let to = std::fs::read_link(w.at("system/var/run/docker.sock")).unwrap();
+            let back = to == std::path::Path::new("/other/docker.sock");
+            // Docker's place leads to the engine for as long as that is there.
+            assert!(
+                back == said.is_empty() || args[0] == "containers",
+                "{group}{people}"
+            );
+            assert_eq!(has_layer(&w), !said.is_empty(), "{group}{people}");
+            assert_eq!(w.has(Part::Engine), !said.is_empty(), "{group}{people}");
+        }
+    }
 }
 
 /// Whom a Linux machine's engine is shared with, or may be: what is said of them, by `getent` and by doze.

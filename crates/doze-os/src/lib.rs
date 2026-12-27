@@ -15,6 +15,7 @@
 //! - [`which`]: find a program on `PATH` without a shell.
 //! - [`shell_env`]: the person's `PATH` from their login shell, when doze was started without it (at login).
 //! - [`fs`]: locks between processes, owner-only directories, cloning a data directory.
+//! - [`copying`]: a backup or a restore in a doze home, against an uninstall of it.
 //! - [`home`]: where doze keeps its state.
 //! - [`net`]: dial an engine's backend, a Unix socket or loopback TCP, as one stream type.
 //! - [`detach`]: start the daemon so it outlives its starter (and can still stop engines gently).
@@ -33,6 +34,7 @@ pub mod answer;
 pub mod autostart;
 pub mod browse;
 pub mod channel;
+pub mod copying;
 pub mod detach;
 pub mod dotenv;
 pub mod foreground;

@@ -286,6 +286,9 @@ pub(crate) fn uninstall_script(present: &Present, delete_data: bool, at: &At) ->
     s
 }
 
+/// `$at` as the list of mounts writes it: a space, a tab, a new line and a backslash are `\` and three digits there.
+const LISTED: &str = r#"listed=$(printf '%s\n' "$at" | LC_ALL=C sed -e ':a' -e '$!{' -e N -e ba -e '}' -e 's/\\/\\134/g' -e 's/ /\\040/g' -e "s/$(printf '\t')/\\\\011/g" -e 's/\n/\\012/g')"#;
+
 /// The shell function that ends the script when a disk is mounted at `data` or under it, or when the list of `mounts` does
 /// not say; its argument is what comes of that. The list has the place itself, wherever a link above it leads. A `data`
 /// that is a link goes as a link, whatever is mounted where it leads.
@@ -295,7 +298,8 @@ fn nothing_mounted(data: &str, mounts: &str) -> String {
         "nothing_mounted () {{\n\
          up=$(cd -P -- \"$(dirname -- {data})\" && pwd) || up=$(dirname -- {data})\n\
          at=$up/$(basename -- {data})\n\
-         found=0; grep -qF -e \" $at/\" -e \" $at \" -- {mounts} || found=$?\n\
+         {LISTED}\n\
+         found=0; grep -qF -e \" $listed/\" -e \" $listed \" -- {mounts} || found=$?\n\
          if [ $found = 0 ]; then printf '%s\\n' \"something is mounted at $at or under it: $1\" >&2; exit 3; fi\n\
          if [ $found != 1 ]; then printf '%s\\n' \"whether something is mounted under $at cannot be told: $1\" >&2; exit 3; fi\n\
          }}\n"

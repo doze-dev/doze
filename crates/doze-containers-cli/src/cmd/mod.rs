@@ -40,8 +40,11 @@ mod uninstall;
 mod users;
 mod verbs;
 mod volumes;
+mod volumes_of;
 mod wait;
 mod warm;
+
+pub(crate) use install_plan::quote;
 
 use crate::Io;
 use crate::Teller;

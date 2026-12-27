@@ -1,7 +1,8 @@
 //! Taking a folder of doze's apart without touching what is not doze's in it: each file is judged by itself, by what it is
-//! and not by a list of names alone, and right before it goes. A folder goes only when nothing is left in it.
+//! and not by a list of names alone, and right before it goes. A folder goes only when nothing is left in it. A disk that is
+//! mounted in it is nobody's to go through, whatever its name is.
 
-use super::FINDER;
+use super::{FINDER, disks_in};
 use doze_order::Order as _;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,16 +31,32 @@ pub struct Sorted {
 
 /// Tells whose each thing at `at` and in it is, by `judge`. Nothing is changed.
 pub fn sort(at: &Path, judge: &dyn Fn(&Path) -> Whose) -> Sorted {
-    let mut out = Sorted::default();
-    walk(at, judge, false, &mut out);
-    out
+    all(at, judge, false)
 }
 
 /// Removes what is doze's of `at`, each file judged once more right before it goes. What proves the others goes last: a
 /// name from the end of the alphabet first, a build's `.doze…` record and its `manifest.json` after all else.
 pub fn remove(at: &Path, judge: &dyn Fn(&Path) -> Whose) -> Sorted {
+    all(at, judge, true)
+}
+
+fn all(at: &Path, judge: &dyn Fn(&Path) -> Whose, remove: bool) -> Sorted {
     let mut out = Sorted::default();
-    walk(at, judge, true, &mut out);
+    // A link goes as a link.
+    let link = std::fs::symlink_metadata(at).is_ok_and(|m| m.is_symlink());
+    let disks = if link { Ok(Vec::new()) } else { disks_in(at) };
+    match disks {
+        Ok(disks) if disks.is_empty() => walk(at, judge, remove, &mut out),
+        Ok(disks) => {
+            let judge = |at: &Path| match disks.iter().any(|d| d == at) {
+                true => Whose::Theirs,
+                false => judge(at),
+            };
+            walk(at, &judge, remove, &mut out);
+        }
+        // Then it may be on one.
+        Err(_) => out.theirs.push(at.to_path_buf()),
+    }
     out
 }
 

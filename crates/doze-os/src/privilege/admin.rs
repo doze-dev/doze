@@ -15,6 +15,8 @@ pub enum AdminError {
     Cancelled,
     /// This system has no prompt doze can use.
     Unsupported,
+    /// It could not be asked for, or no administrator's password was given: nothing was run.
+    NotBegun(String),
     /// It ran and failed; the words are what the script or the prompt said.
     Failed(String),
 }
@@ -26,7 +28,7 @@ impl std::fmt::Display for AdminError {
             AdminError::Unsupported => {
                 f.write_str("no administrator prompt on this system: run the command in a terminal")
             }
-            AdminError::Failed(why) => f.write_str(why),
+            AdminError::NotBegun(why) | AdminError::Failed(why) => f.write_str(why),
         }
     }
 }
@@ -59,14 +61,16 @@ pub fn admin(what: &str, script: &str) -> Result<(), AdminError> {
     if !imp::supported() {
         return Err(AdminError::Unsupported);
     }
-    let out = imp::command(what, &super::as_root(script))
+    let script = format!("echo {}\n{}", super::begun::BEGAN, super::as_root(script));
+    let out = imp::command(what, &script)
         .output()
-        .map_err(|e| AdminError::Failed(e.to_string()))?;
+        .map_err(|e| AdminError::NotBegun(e.to_string()))?;
     if out.status.success() {
         return Ok(());
     }
+    let began = super::begun::has_begun(&out.stdout);
     Err(imp::classify(
-        out.status.code(),
+        out.status.code().filter(|_| !began),
         &String::from_utf8_lossy(&out.stderr),
     ))
 }
@@ -89,36 +93,45 @@ fn osascript(what: &str, script: &str) -> Command {
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // WHY: the macOS prompt's words
-/// osascript's failure as words: "<pos>: execution error: <message> (<code>)", where -128 is "User canceled."
+/// osascript's failure as words: "<pos>: execution error: <message> (<code>)", where -128 is "User canceled.". The code of a
+/// script that ran is its exit, and one of the system's own is below zero.
 fn classify_osascript(stderr: &str) -> AdminError {
     let msg = stderr.trim();
     if msg.contains("(-128)") {
         return AdminError::Cancelled;
     }
+    let code = msg
+        .rsplit_once(" (")
+        .and_then(|(_, code)| code.strip_suffix(')'));
+    let code: Option<i32> = code.and_then(|code| code.parse().ok());
+    let began = code.is_some_and(|code| code >= 0);
     let msg = msg.split_once("execution error: ").map_or(msg, |(_, m)| m);
     let msg = match msg.rfind(" (") {
         Some(i) if i > 0 && msg.ends_with(')') => msg.get(..i).unwrap_or(msg),
         _ => msg,
     };
-    if msg.is_empty() {
-        AdminError::Failed("the administrator prompt failed".into())
-    } else {
-        AdminError::Failed(msg.to_owned())
+    match (msg, began) {
+        ("", _) => AdminError::NotBegun("the administrator prompt failed".into()),
+        (msg, true) => AdminError::Failed(msg.to_owned()),
+        (msg, false) => AdminError::NotBegun(msg.to_owned()),
     }
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // WHY: the Linux prompt's words
-/// pkexec's failure: it exits 126 when the dialog was dismissed and 127 when authorisation failed.
-fn classify_pkexec(code: Option<i32>, stderr: &str) -> AdminError {
-    if matches!(code, Some(126 | 127)) && !stderr.contains("not found") {
+/// pkexec's failure. `refused` is what it exited with, when the script did not begin: 126 when the dialog was dismissed and
+/// 127 when authorisation failed.
+fn classify_pkexec(refused: Option<i32>, stderr: &str) -> AdminError {
+    if matches!(refused, Some(126 | 127)) && !stderr.contains("not found") {
         return AdminError::Cancelled;
     }
-    let msg = stderr.trim();
-    AdminError::Failed(if msg.is_empty() {
-        "the administrator prompt failed".into()
-    } else {
-        msg.to_owned()
-    })
+    let msg = match stderr.trim() {
+        "" => "the administrator prompt failed".to_owned(),
+        msg => msg.to_owned(),
+    };
+    match refused {
+        Some(_) => AdminError::NotBegun(msg),
+        None => AdminError::Failed(msg),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -155,8 +168,8 @@ mod imp {
         c
     }
 
-    pub(super) fn classify(code: Option<i32>, stderr: &str) -> AdminError {
-        super::classify_pkexec(code, stderr)
+    pub(super) fn classify(refused: Option<i32>, stderr: &str) -> AdminError {
+        super::classify_pkexec(refused, stderr)
     }
 }
 
@@ -207,10 +220,10 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&out.stdout), script);
     }
 
-    /// Root's script finds its programs in the system's folders, whatever the person put on their `PATH`.
+    /// Root's script finds its programs in the system's folders alone, whatever the person put on their `PATH`.
     #[cfg(unix)]
     #[test]
-    fn roots_script_does_not_search_the_persons_path_first() {
+    fn roots_script_does_not_search_the_persons_path() {
         let out = Command::new("/bin/sh")
             .env("PATH", "/tmp/theirs:/usr/bin:/bin")
             .args(["-c", &super::super::as_root("printf %s \"$PATH\"")])
@@ -218,11 +231,7 @@ mod tests {
             .unwrap();
         let path = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(path.starts_with("/usr/bin:/bin:/usr/sbin:/sbin"), "{path}");
-        assert_eq!(
-            path.contains("theirs"),
-            !cfg!(target_os = "macos"),
-            "{path}"
-        );
+        assert!(!path.contains("theirs"), "{path}");
     }
 
     #[test]
@@ -235,10 +244,20 @@ mod tests {
             classify_osascript("0:149: execution error: launchctl: no such file (5)\n"),
             AdminError::Failed("launchctl: no such file".into())
         );
+        let refused = "0:149: execution error: The administrator user name or password was incorrect. (-60007)\n";
+        assert!(matches!(
+            classify_osascript(refused),
+            AdminError::NotBegun(_)
+        ));
         assert_eq!(classify_pkexec(Some(126), ""), AdminError::Cancelled);
         assert_eq!(
             classify_pkexec(Some(127), "pkexec: sh: not found"),
-            AdminError::Failed("pkexec: sh: not found".into())
+            AdminError::NotBegun("pkexec: sh: not found".into())
+        );
+        // A script that began, whatever it ended with.
+        assert_eq!(
+            classify_pkexec(None, "no such unit"),
+            AdminError::Failed("no such unit".into())
         );
         assert_eq!(
             prompt("route .doze to its resolver."),

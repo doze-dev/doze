@@ -243,6 +243,7 @@ pub(crate) fn lock_text(tamper: bool) -> String {
 
 pub(crate) type RootHere =
     Box<dyn Fn(&doze_names::setup::Plan) -> Result<(), doze_cli::ctx::Refused>>;
+pub(crate) type AtAsked = Box<dyn Fn(&str)>;
 pub(crate) type Programs = Box<dyn Fn(&str, &[String]) -> Option<(i32, String)>>;
 
 /// A host for in-process runs: the environment is a map, and nothing is started.
@@ -284,6 +285,10 @@ pub(crate) struct FakeHost {
     pub daemon_exe: Option<PathBuf>,
     /// This user's doze programs that run (never the machine's own).
     pub processes: Vec<doze_cli::ctx::Process>,
+    /// The processes cannot be listed.
+    pub unlisted: bool,
+    /// What happens on the computer when the host is asked for a variable, by its name, or for the `processes`.
+    pub at_asked: Option<AtAsked>,
     /// The person's own doze home (`None`: none, never the real one).
     pub person_home: Option<PathBuf>,
     /// What the system's resolver listing (macOS `scutil --dns`) says after a script (`None`: it cannot be asked).
@@ -302,6 +307,9 @@ pub(crate) struct FakeHost {
 
 impl Host for FakeHost {
     fn var(&self, name: &str) -> Option<String> {
+        if let Some(happens) = &self.at_asked {
+            happens(name);
+        }
         self.env.get(name).cloned()
     }
     fn env_lookup(&self) -> doze_hcl::funcs::EnvLookup {
@@ -339,18 +347,6 @@ impl Host for FakeHost {
         line.extend(args.iter().cloned());
         self.spawned.borrow_mut().push(line);
         Ok(0)
-    }
-    /// A page that a tool of the system is to open is opened here; no other program is there.
-    fn output(
-        &self,
-        program: &std::path::Path,
-        args: &[String],
-    ) -> std::io::Result<(i32, Vec<u8>)> {
-        if !matches!(program.to_str(), Some("open" | "xdg-open")) {
-            return Err(std::io::ErrorKind::Unsupported.into());
-        }
-        self.opened.borrow_mut().extend(args.iter().cloned());
-        Ok((0, Vec::new()))
     }
     fn applications(&self) -> Vec<PathBuf> {
         self.apps.clone()
@@ -414,11 +410,16 @@ impl Host for FakeHost {
             _ => Ok(()),
         }
     }
+    /// A page that a tool of the system is to open is opened here; of the others only the test's own are there.
     fn output(
         &self,
         program: &std::path::Path,
         args: &[String],
     ) -> std::io::Result<(i32, Vec<u8>)> {
+        if matches!(program.to_str(), Some("open" | "xdg-open")) {
+            self.opened.borrow_mut().extend(args.iter().cloned());
+            return Ok((0, Vec::new()));
+        }
         let name = program.file_name().unwrap_or_default().to_string_lossy();
         let said = self.programs.as_ref().and_then(|p| p(&name, args));
         said.map(|(code, out)| (code, out.into_bytes()))
@@ -463,6 +464,12 @@ impl Host for FakeHost {
         self.daemon_exe.clone()
     }
     fn processes(&self) -> std::io::Result<Vec<doze_cli::ctx::Process>> {
+        if let Some(happens) = &self.at_asked {
+            happens("processes");
+        }
+        if self.unlisted {
+            return Err(std::io::Error::other("no list"));
+        }
         let mut all = self.processes.clone();
         // A daemon that a test started may be gone by now.
         all.retain(|p| {

@@ -96,7 +96,9 @@ pub fn serves(dir: &Path) -> Option<PathBuf> {
 
 /// The folder that the lock in `dir` names. A line without its end was cut short, and names another one.
 pub(crate) fn said_to_serve(dir: &Path) -> Option<PathBuf> {
-    let said = std::fs::read_to_string(dir.join("run/doze.daemon.lock")).ok()?;
+    // Only of a file: a pipe by that name would be waited for.
+    let lock = doze_os::fs::open_lock_to_look(&dir.join("run/doze.daemon.lock")).ok()?;
+    let said = io::read_to_string(lock).ok()?;
     let mut whole = said
         .split_inclusive('\n')
         .filter_map(|l| l.strip_suffix('\n'));
@@ -313,7 +315,7 @@ pub fn delete(home: &Path, dir: &Path) -> Result<(), String> {
         true => dir.to_path_buf(),
         false => set_aside(home, dir)?,
     };
-    std::fs::remove_dir_all(&aside).map_err(|e| {
+    doze_os::fs::remove_whole(&aside).map_err(|e| {
         format!(
             "deleting {}: {e}; what is left of it is in {}",
             dir.display(),

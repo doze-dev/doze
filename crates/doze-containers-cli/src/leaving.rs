@@ -30,6 +30,9 @@ pub struct Here {
     pub engine: Option<Engine>,
     /// The folder of its images, containers and volumes, when it is there.
     pub data: Option<PathBuf>,
+    /// The volumes in it that no project of this doze home made (docker's, compose's), by name; `None` when neither the
+    /// engine nor its record told. Known only when its data was asked for.
+    pub foreign: Option<Vec<String>>,
 }
 
 /// The default Docker socket, taken for this engine.
@@ -56,17 +59,22 @@ pub struct Engine {
     pub bytes: Option<u64>,
     /// Root's script that removes it (Linux); `None` where the person's own steps do ([`take_off`], a Mac). While there are
     /// [`Engine::others`] it removes nothing: it takes the person out of the group whose members use the engine, and is
-    /// `None` when they are not in it, or need it for a `dzc` of their own.
+    /// `None` when they are not in it, or need it for a `dzc` or another doze home of their own.
     pub script: Option<String>,
     /// Why it cannot be removed from here.
     pub stuck: Option<Problem>,
     /// Who else uses it: the other programs that installed it and are still here, a `dzc` of its own, and on Linux, where
-    /// one engine serves the whole machine, the other members of its group.
+    /// one engine serves the whole machine, the other members of its group and the person's other doze homes with projects.
     pub others: Vec<String>,
     /// Why it cannot be told who else uses it. It is then as if somebody did.
     pub untold: Option<String>,
-    /// One of the others is a program of the person's own: they go on using it themselves.
+    /// One of the others is a program or a doze home of the person's own: they go on using it themselves.
     pub still_yours: bool,
+    /// The list of the person's doze homes is what keeps it, so that stays too: without it the next look would say "nobody".
+    pub by_list: bool,
+    /// Whose volumes its data has besides those of this doze home, by project: the data stays then, and only the engine goes.
+    /// Known only when its data was asked for.
+    pub volumes_of: Vec<String>,
 }
 
 impl Engine {
@@ -89,10 +97,11 @@ impl Engine {
     }
 }
 
-/// Looks at the machine: nothing is changed. `home` is the Doze home, `version` the asking program's. With `delete_data`
-/// the engine's script takes its data too; on Linux there is then a script for data an earlier removal left.
+/// Looks at the machine: nothing is changed. `home` is the Doze home, `version` the asking program's. With `delete_data`,
+/// the names of this home's projects, the engine's script takes its data too, unless other projects have volumes in it; on Linux
+/// there is then a script for data an earlier removal left.
 #[must_use]
-pub fn look(host: &dyn Host, home: &Path, version: &str, delete_data: bool) -> Here {
+pub fn look(host: &dyn Host, home: &Path, version: &str, delete_data: Option<&[String]>) -> Here {
     #[cfg(unix)]
     return with(host, home, version, |x| cmd::leaving::look(x, delete_data));
     #[cfg(not(unix))]
@@ -142,12 +151,25 @@ pub fn whose_log(logs: &Path, at: &Path) -> doze_os::fs::Whose {
     }
 }
 
+/// The beginning of root's script that keeps the engine while a backup or a restore of one of the doze homes `homes` is not
+/// done (Linux). It leaves `free <lock>…`, `in_use <what>`, `untold <what>` and `looks <folder>…` for what comes after.
+#[must_use]
+pub fn unless_copied(homes: &[&Path]) -> String {
+    #[cfg(unix)]
+    return crate::copies::guard(homes);
+    #[cfg(not(unix))]
+    {
+        let _ = homes;
+        String::new()
+    }
+}
+
 /// Takes the `doze` Docker context away: `folder` is [`Here::context`].
 ///
 /// # Errors
 /// The folder could not be removed.
 pub fn drop_context(folder: &Path) -> std::io::Result<()> {
-    std::fs::remove_dir_all(folder)
+    doze_os::fs::remove_whole(folder)
 }
 
 /// Takes the engine off a Mac: its containers stopped, its launchd job and its copies gone. Its data stays.

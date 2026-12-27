@@ -125,10 +125,12 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
     let names = names(&m, &users);
     let programs = if own { programs::look(ctx) } else { Vec::new() };
     let untold = Roots::of(&ctx.home).untold;
+    let (homes, homes_unread) = homes(ctx);
     let keep = Keep {
         names: matches!(names, Names::Kept(_)),
         ca: untold.is_some(),
         engine: engine_stays(&engine) && has_engine_files(&engine),
+        homes: homes_stay(&engine),
     };
     let files = if mixed || doubt.is_some() {
         Files::default()
@@ -140,13 +142,12 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
         let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         d.starts_with(&ctx.home) || real(d).starts_with(real(&ctx.home))
     };
-    let (homes, homes_unread) = homes(ctx);
     let (old_roots, roots_unread) = if own {
         old_roots(&m)
     } else {
         Default::default()
     };
-    let (stacks, unplaced) = running(ctx, (own, doubt.is_none() && !mixed), &homes);
+    let (stacks, unplaced) = running(ctx, (own, doubt.is_none(), mixed), &homes);
     Found {
         app_open: app::open(&ctx.home),
         stacks,
@@ -182,14 +183,15 @@ pub(crate) fn look(ctx: &Ctx<'_>, delete_data: bool) -> Found {
     }
 }
 
-/// The stacks that run, and what is under way and stops an uninstall. `of_doze`: the home is shown to be doze's.
+/// The stacks that run, and what is under way and stops an uninstall. `of_doze`: the home is shown to be doze's, or
+/// is `mixed`: then doze was told to use it all the same, and its data is in it.
 fn running(
     ctx: &Ctx<'_>,
-    (own, of_doze): (bool, bool),
+    (own, of_doze, mixed): (bool, bool, bool),
     homes: &[PathBuf],
 ) -> (Vec<Stack>, Vec<Unplaced>) {
     let mut stacks = stacks(&ctx.home);
-    let (more, mut unplaced) = daemons::look(ctx, own, homes, (&stacks, of_doze));
+    let (more, mut unplaced) = daemons::look(ctx, own, homes, (&stacks, of_doze && !mixed));
     stacks.extend(more);
     stacks.order_by(|a, b| (a.shared, &a.name).cmp(&(b.shared, &b.name)));
     let this = [&ctx.home].into_iter().filter(|_| of_doze);
@@ -211,6 +213,7 @@ impl Found {
             names: self.names != Names::Nothing,
             ca: self.untold.is_some(),
             engine,
+            homes: self.homes_stay(),
         };
         Files::look(home, keep)
     }
@@ -247,6 +250,11 @@ impl Found {
         app.into_iter().chain(stacks).collect()
     }
 
+    /// Whether the list of the other doze homes stays, for one of them uses the engine that does.
+    pub(crate) fn homes_stay(&self) -> bool {
+        homes_stay(&self.engine)
+    }
+
     /// Whether the names' set-up, or this home's part of it, is to go.
     pub(crate) fn names_go(&self) -> bool {
         self.names.goes()
@@ -256,6 +264,10 @@ impl Found {
 /// Whether the engine stays, for it is, or may be, somebody else's too.
 pub(crate) fn engine_stays(here: &engine::Here) -> bool {
     here.engine.as_ref().is_some_and(|e| e.kept_for().is_some())
+}
+
+fn homes_stay(engine: &engine::Here) -> bool {
+    engine.engine.as_ref().is_some_and(|e| e.by_list)
 }
 
 /// Whether what is here of the engine has files of its own in the home: a Mac's programs, and the record that gives

@@ -64,7 +64,7 @@ pub fn record(home: &Path, f: Fixed) -> Result<(), Error> {
     all.drain(..drop);
     let text = serde_json::to_vec_pretty(&all).map_err(|e| Error::Io(std::io::Error::other(e)))?;
     doze_os::fs::create_private(home)?;
-    crate::ca::write_atomic(&path(home), &text, false)
+    crate::write_atomic::write_atomic(&path(home), &text, false)
 }
 
 #[cfg(test)]

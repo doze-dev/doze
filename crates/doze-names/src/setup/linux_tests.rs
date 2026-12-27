@@ -187,6 +187,32 @@ fn the_script_installs_the_daemon_where_the_zone_is_routed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Somebody writes to the hosts file while the password is waited for: their line stays, and nothing else is done.
+#[test]
+fn a_hosts_file_that_changed_meanwhile_stays_as_it_is() {
+    let dir = std::env::temp_dir().join(format!("doze-names-late-{}", std::process::id()));
+    let s = machine(&dir);
+    std::fs::create_dir_all(dir.join("etc")).unwrap();
+    let before = replace_block(HOSTS, &apex_block());
+    std::fs::write(&s.paths.hosts, &before).unwrap();
+    let un = uninstall_plan(&s, &[]).unwrap().script;
+    // Up to the first of what is the machine's.
+    let un = un.split("systemctl").next().unwrap().to_owned() + "echo went on";
+    let run = || Command::new("/bin/sh").args(["-c", &un]).output().unwrap();
+    let theirs = format!("{before}10.0.0.9 theirs\n");
+    std::fs::write(&s.paths.hosts, &theirs).unwrap();
+    let out = run();
+    assert!(
+        out.status.code() == Some(3) && out.stdout.is_empty(),
+        "{out:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&s.paths.hosts).unwrap(), theirs);
+    std::fs::write(&s.paths.hosts, &before).unwrap();
+    assert!(run().status.success());
+    assert_eq!(std::fs::read_to_string(&s.paths.hosts).unwrap(), HOSTS);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A hosts file with a `%` or a backslash in it is written as it was (Go's printf took the text as its format).
 #[test]
 fn the_hosts_text_is_never_read_as_a_format() {

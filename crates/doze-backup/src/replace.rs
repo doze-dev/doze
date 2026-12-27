@@ -81,7 +81,7 @@ fn beside(at: &Path, word: &str) -> PathBuf {
 }
 
 fn gone(at: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(at) {
+    match doze_os::fs::remove_whole(at) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io::Error::new(
             e.kind(),
             format!("{}: {e}", doze_os::fs::shown(at)),

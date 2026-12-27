@@ -37,7 +37,9 @@ mod polled;
 
 #[cfg(unix)]
 pub use client::Client;
-pub use doze_containers_proto::{CONTROL_PROTO, ErrorCode, Fault, StreamTicket, control, wire};
+pub use doze_containers_proto::{
+    CONTROL_PROTO, ErrorCode, Fault, StreamTicket, control, labels, wire,
+};
 #[cfg(unix)]
 pub use doze_local::LocalStream;
 pub use error::ConnectError;

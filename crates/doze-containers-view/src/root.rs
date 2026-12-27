@@ -33,8 +33,16 @@ pub fn no_sudo(what: &str, why: &str) -> Problem {
     .note("the step runs as root, and this program asks for root through sudo only")
 }
 
-/// The step as root ended with `code` (`None`: by a signal). sudo's own refusal (a wrong password three times, a
-/// person not in sudoers) ends here too, after sudo has said why.
+/// sudo refused (a wrong password three times, a person not in sudoers), after it has said why.
+#[must_use]
+pub fn refused(what: &str) -> Problem {
+    Problem::new(
+        codes::ENGINE_MACHINE,
+        format!("could not {what}: sudo did not run it, so nothing was changed as root"),
+    )
+}
+
+/// The step as root ended with `code` (`None`: by a signal).
 #[must_use]
 pub fn failed(what: &str, code: Option<i32>) -> Problem {
     let how = code.map_or_else(
@@ -45,7 +53,7 @@ pub fn failed(what: &str, code: Option<i32>) -> Problem {
         codes::ENGINE_MACHINE,
         format!("could not {what}: the step as root {how}"),
     )
-    .note("what it said, and sudo's own refusal if it refused, is above")
+    .note("what it said is above")
 }
 
 /// Run under sudo, and it could not go on as the person who ran it.

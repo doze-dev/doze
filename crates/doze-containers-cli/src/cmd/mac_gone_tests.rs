@@ -215,3 +215,54 @@ fn the_record_keeps_only_the_note_and_doctor_reads_it_as_no_job() {
         "{out}{err}"
     );
 }
+
+/// A disk that somebody mounted in the data is seen before anything is asked, and what is theirs beside the engine's stays.
+#[test]
+fn the_data_goes_without_what_is_somebody_elses() {
+    let mac = at(Place::Installed);
+    let data = mac.home.join("containers/data");
+    std::fs::create_dir_all(data.join("layers/x")).unwrap();
+    std::fs::write(data.join("FORMAT"), "2").unwrap();
+    std::fs::write(data.join("photo.jpg"), "mine").unwrap();
+    let on = data.join("layers/x");
+    let image = mac.home.join("disk.dmg");
+    let hdiutil = |args: &[&str], at: &Path| {
+        let ran = std::process::Command::new("/usr/bin/hdiutil")
+            .args(args)
+            .arg(at)
+            .output();
+        ran.unwrap().status.success()
+    };
+    assert!(hdiutil(
+        &["create", "-size", "4m", "-fs", "HFS+", "-volname", "dz"],
+        &image
+    ));
+    let there = on.display().to_string();
+    assert!(hdiutil(
+        &["attach", "-nobrowse", "-mountpoint", &there],
+        &image
+    ));
+    std::fs::write(on.join("film"), "mine").unwrap();
+    let asks = ["-y", "uninstall", "--delete-data", "--force"];
+    let refused = [&["--dry-run"][..], &[]].map(|more| mac.dzc(&[&asks[..], more].concat()));
+    let film = on.join("film").is_file();
+    // Whoever indexes a new disk is in the way for a moment.
+    let ended = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        hdiutil(&["detach", "-quiet"], &on)
+    });
+    assert!(ended && film, "{refused:?}");
+    for (code, out, err) in refused {
+        assert_ne!(code, 0, "{out}");
+        for said in ["nothing was removed", "a disk is mounted at", "unmount it"] {
+            assert!(err.contains(said), "{said}: {err}");
+        }
+    }
+    assert!(mac.plist().is_some(), "the engine is as it was");
+    let (code, out, err) = mac.dzc(&asks);
+    assert_eq!(code, 0, "{out}{err}");
+    let photo = data.join("photo.jpg");
+    assert!(photo.is_file() && !data.join("layers").exists());
+    let said = format!("{} stays: doze did not write it", photo.display());
+    assert!(out.contains(&said), "{out}");
+}

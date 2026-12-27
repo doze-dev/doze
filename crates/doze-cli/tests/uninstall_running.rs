@@ -233,6 +233,26 @@ fn a_running_project_with_its_own_data_dir_is_taken_down() {
     }
 }
 
+/// One that keeps its data inside doze's own folder is taken down, and the data stays all the same: it is said once.
+#[test]
+fn a_running_project_with_its_data_in_dozes_folder_keeps_it() {
+    let mut w = World::new("in", &[Part::Files, Part::Program]);
+    w.with_the_daemon();
+    let data = w.at("home/kept");
+    shop(&w, "data_dir = \"../home/kept\"\n");
+    let Up { daemon, _reap, .. } = up(&w, &data);
+    w.host.processes = vec![process(daemon)];
+    let line = format!("{} (", data.display());
+    let dry = w.doze(NONE, &["uninstall", "--dry-run", "--delete-data"]);
+    assert_eq!(dry.stdout.matches(&line).count(), 1, "{}", dry.stdout);
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!doze_os::process::alive(daemon));
+    assert!(data.join("project.json").is_file(), "{}", ran.stdout);
+    assert!(ran.stdout.contains(&line), "{}", ran.stdout);
+    assert_eq!(w.left(), []);
+}
+
 /// Finding 3. A daemon that cannot be told, for its file changed since it started, is named, and nothing is done beside it.
 #[test]
 fn a_daemon_that_cannot_be_told_stops_the_uninstall() {
@@ -347,7 +367,13 @@ fn what_starts_while_the_password_waits_keeps_its_files() {
     for app in [false, true] {
         let mut w = World::new(
             "late",
-            &[Part::Names, Part::Files, Part::Data, Part::Program],
+            &[
+                Part::Engine,
+                Part::Names,
+                Part::Files,
+                Part::Data,
+                Part::Program,
+            ],
         );
         let (root, home) = (w.sb.root.clone(), w.sb.home());
         let held = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Box<dyn std::any::Any>>::new()));
@@ -367,11 +393,14 @@ fn what_starts_while_the_password_waits_keeps_its_files() {
         let who = if app { "the Doze app" } else { "late-1" };
         let said = format!("is still in use: {who}");
         assert!(ran.stderr.contains(&said), "{}", ran.stderr);
-        assert_eq!(w.left(), [Part::Files, Part::Data, Part::Program]);
+        // The project's containers run in the engine.
+        let kept = [Part::Engine, Part::Files, Part::Data, Part::Program];
+        assert_eq!(w.left(), kept, "{}", ran.stderr);
         let live = w.sb.home().join("projects/late-1/clusters/db/base");
         assert_eq!(live.is_file(), !app);
         held.borrow_mut().clear();
-        w.host.root = None;
+        let root = w.sb.root.clone();
+        w.host.root = Some(Box::new(move |plan| on_the_sandbox(&root, plan)));
         let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
         assert_eq!(ran.code, 0, "{}", ran.stderr);
         assert_eq!(w.left(), []);
@@ -439,7 +468,8 @@ fn an_engine_started_by_hand_is_seen_and_kept() {
         assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
     }
     assert!(image.is_file());
-    drop(lock);
+    // Closed alone, it is held on by any program that another test starts at this moment.
+    lock.unlock().unwrap();
     let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(!image.exists());

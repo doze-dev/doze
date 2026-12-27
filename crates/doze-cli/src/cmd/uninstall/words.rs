@@ -4,6 +4,7 @@ use super::daemons::Unplaced;
 use super::steps::{Goes, Stays, Step, Steps};
 use crate::diag::{Diagnostic, ids};
 use crate::paint::{Paint, pad, width};
+use doze_os::fs::plain;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -94,11 +95,7 @@ impl Report {
         let person = self.person.as_deref();
         match self.did {
             Ended::DryRun => {
-                let again = if self.delete_data {
-                    "doze uninstall --delete-data"
-                } else {
-                    "doze uninstall"
-                };
+                let again = command(self.delete_data);
                 if self.steps.goes.is_empty() {
                     return self.nothing_left(p);
                 }
@@ -182,10 +179,11 @@ fn stays(all: &[Stays]) -> Vec<Row<'_>> {
 
 /// Two columns.
 fn rows(all: Vec<Row<'_>>, person: Option<&Path>) -> String {
+    let all: Vec<_> = all.into_iter().map(|(a, b)| (plain(a), b)).collect();
     let col = all.iter().map(|(a, _)| width(a)).max().unwrap_or(0) + 2;
     all.into_iter()
         .map(|(what, detail)| {
-            let line = format!("  {}{}", pad(what, col), tilde(detail, person));
+            let line = format!("  {}{}", pad(&what, col), tilde(detail, person));
             format!("{}\n", line.trim_end())
         })
         .collect()
@@ -202,14 +200,42 @@ fn hand(all: &[String], person: Option<&Path>, p: Paint) -> String {
     format!("\n{}\n{lines}", p.bold("Yours to do"))
 }
 
-/// `text` with the person's home folder written `~`, wherever a path in it starts there.
+/// `text` with the person's home folder written `~`, wherever a path in it starts there. Not in quotes, where a shell reads `~`
+/// as a name.
 fn tilde(text: &str, person: Option<&Path>) -> String {
+    let text = plain(text);
     match person.map(doze_os::fs::shown).filter(|h| h.len() > 1) {
         Some(home) => {
             let sep = std::path::MAIN_SEPARATOR;
-            text.replace(&format!("{home}{sep}"), &format!("~{sep}"))
+            let mut out = String::with_capacity(text.len());
+            for (n, part) in text.split(&format!("{home}{sep}")).enumerate() {
+                if n > 0 {
+                    // Not in the middle of another path (`/Volumes/old/Users/me/`).
+                    let starts = out.is_empty() || out.ends_with([' ', '\n', '(', '=']);
+                    out.push_str(if starts { "~" } else { &home });
+                    out.push(sep);
+                }
+                out.push_str(part);
+            }
+            out
         }
-        None => text.to_owned(),
+        None => text.into_owned(),
+    }
+}
+
+/// The command that was run: with the data when that was asked for, for the next run is asked anew.
+pub(super) fn command(delete_data: bool) -> &'static str {
+    match delete_data {
+        true => "doze uninstall --delete-data",
+        false => "doze uninstall",
+    }
+}
+
+/// What an uninstall that is stopped has done by then.
+pub(super) fn gone(all: &[String]) -> String {
+    match all {
+        [] => "nothing was changed".to_owned(),
+        all => format!("done before that: {}", plain(&all.join("; "))),
     }
 }
 
@@ -217,10 +243,21 @@ fn tilde(text: &str, person: Option<&Path>) -> String {
 pub(super) fn unplaced(u: &Unplaced) -> Diagnostic {
     Diagnostic::new(
         ids::NOT_ALL_REMOVED,
-        format!("{}: nothing was changed", u.who),
+        format!("{}: nothing was changed", plain(&u.who)),
     )
     .note("its files would be taken from under it")
-    .fix(format!("{}, then doze uninstall again", u.fix))
+    .fix(format!("{}, then doze uninstall again", plain(&u.fix)))
+}
+
+/// The locks in the doze home cannot be written, so no backup that begins now would be kept from it.
+pub(super) fn unwritable(home: &Path, why: &std::io::Error) -> Diagnostic {
+    let at = doze_os::fs::shown(&home.join("locks"));
+    Diagnostic::new(
+        ids::NOT_ALL_REMOVED,
+        format!("{at} cannot be written to: nothing was changed"),
+    )
+    .note(why.to_string())
+    .fix("free some space on that disk, or make the folder writable, then doze uninstall again")
 }
 
 /// These started after the list was shown.
@@ -229,32 +266,35 @@ pub(super) fn started(who: &[String]) -> Diagnostic {
         ids::NOT_ALL_REMOVED,
         format!(
             "{} started since you were asked, and doze is still in use: nothing was changed",
-            who.join(", ")
+            plain(&who.join(", "))
         ),
     )
     .fix("run doze uninstall again: it shows what goes now")
 }
 
+/// These go now, and the list did not say so.
+pub(super) fn not_shown(what: &[String], delete_data: bool) -> Diagnostic {
+    let what = plain(&what.join(", ")).into_owned();
+    let said = format!("{what}: that would go now, and was not in the list: nothing was changed");
+    let again = command(delete_data);
+    Diagnostic::new(ids::NOT_ALL_REMOVED, said)
+        .fix(format!("run {again} again: it shows what goes now"))
+}
+
 /// The question of the data, of its own.
 pub(super) fn data_question(s: &Steps, asked: bool, person: Option<&Path>, p: Paint) -> String {
     let word = p.bold(super::WORD);
-    if asked {
-        let data: Vec<Goes> = s
-            .goes
-            .iter()
-            .filter(|g| g.step == Step::Data)
-            .cloned()
-            .collect();
-        return format!(
-            "This deletes your data, and it cannot be undone:\n{}Type {word} to go on: ",
-            rows(goes(&data), person)
-        );
+    let data = s.goes.iter().filter(|g| g.step == Step::Data);
+    let data: Vec<Goes> = data.cloned().collect();
+    let rows = rows(goes(&data), person);
+    match asked {
+        true => format!(
+            "This deletes your data, and it cannot be undone:\n{rows}Type {word} to go on: "
+        ),
+        false => format!(
+            "Your data stays:\n{rows}Type {word} to delete it too, or press Enter to keep it: "
+        ),
     }
-    let data: Vec<Stays> = s.stays.iter().filter(|s| s.data).cloned().collect();
-    format!(
-        "Your data stays:\n{}Type {word} to delete it too, or press Enter to keep it: ",
-        rows(stays(&data), person)
-    )
 }
 
 pub(super) fn declined(p: Paint) -> String {
@@ -274,7 +314,7 @@ pub(super) fn by_hand(step: Step) -> &'static str {
 }
 
 /// The run's problem when something is left.
-pub(super) fn problem(failed: &[Failed]) -> Option<Diagnostic> {
+pub(super) fn problem(failed: &[Failed], delete_data: bool) -> Option<Diagnostic> {
     let count = match failed.len() {
         0 => return None,
         1 => "1 thing is".to_owned(),
@@ -290,7 +330,37 @@ pub(super) fn problem(failed: &[Failed]) -> Option<Diagnostic> {
         } else {
             format!(" ({})", f.fix)
         };
-        d = d.note(format!("{}{fix}", f.why));
+        d = d.note(plain(&format!("{}{fix}", f.why)).into_owned());
     }
-    Some(d.fix("put that right, then run doze uninstall again: it takes away what is left"))
+    let again = command(delete_data);
+    Some(d.fix(format!(
+        "put that right, then run {again} again: it takes away what is left"
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_home_is_shortened_only_where_a_path_starts() {
+        let sep = std::path::MAIN_SEPARATOR;
+        let home = format!("{sep}Users{sep}me");
+        let at = format!("{home}{sep}x");
+        for (before, short) in [
+            ("", true),
+            ("a file: ", true),
+            ("DOZE_AT=", true),
+            ("doze (", true),
+            ("/Volumes/old", false),
+            ("rm '", false),
+        ] {
+            let want = match short {
+                true => format!("{before}~{sep}x"),
+                false => format!("{before}{at}"),
+            };
+            let said = tilde(&format!("{before}{at}"), Some(Path::new(&home)));
+            assert_eq!(said, want);
+        }
+    }
 }

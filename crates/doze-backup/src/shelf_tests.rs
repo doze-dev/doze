@@ -109,6 +109,22 @@ fn an_unfinished_one_goes_when_nobody_writes_it() {
     assert!(!at_works.exists());
 }
 
+/// A lock that cannot be looked at may be held by a restore.
+#[cfg(unix)] // WHY: the mode that keeps it from being opened
+#[test]
+fn a_lock_that_cannot_be_looked_at_is_at_work() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = Home::new("unlooked");
+    drop(alone(&home.0, "shop").unwrap());
+    assert!(at_work(&home.0).is_empty());
+    let lock = folder(&home.0, "shop").join("restoring.lock");
+    std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o0)).unwrap();
+    // Root may open anything.
+    if std::fs::File::open(&lock).is_err() {
+        assert_eq!(at_work(&home.0), ["shop"]);
+    }
+}
+
 #[test]
 fn one_restore_of_a_stack_at_a_time() {
     let home = Home::new("alone");

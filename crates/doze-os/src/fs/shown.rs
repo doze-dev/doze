@@ -4,9 +4,25 @@
 
 use std::path::Path;
 
-/// `p` as a person reads it: without a verbatim prefix (`\\?\UNC\` becomes `\\`); any other path as it is.
+/// `p` as a person reads it: without a verbatim prefix (`\\?\UNC\` becomes `\\`), and [`plain`]; any other path as it is.
 pub fn shown(p: &Path) -> String {
-    shown_text(&p.display().to_string())
+    plain(&shown_text(&p.display().to_string())).into_owned()
+}
+
+/// `text` in one line of a terminal that it cannot steer: each control character as it is written in a program (`\n`,
+/// `\u{1b}`). A file may have any name.
+pub fn plain(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains(char::is_control) {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c.is_control() {
+            true => out.extend(c.escape_default()),
+            false => out.push(c),
+        }
+    }
+    out.into()
 }
 
 /// `text` with every verbatim prefix taken out of the paths in it, wherever they are in the text (a line that quotes a
@@ -32,5 +48,6 @@ mod tests {
         );
         assert_eq!(shown_text("/Users/me/.doze"), "/Users/me/.doze");
         assert_eq!(shown(Path::new("/tmp/x")), "/tmp/x");
+        assert_eq!(shown(Path::new("/a\n\u{1b}[2Jé")), r"/a\n\u{1b}[2Jé");
     }
 }

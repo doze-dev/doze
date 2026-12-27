@@ -16,7 +16,8 @@ use doze_backup::note::{Held, Note};
 use doze_backup::written::Written;
 use doze_backup::{Place, Spot, shelf};
 use std::path::{Path, PathBuf};
-use world::{MAC, NONE, Part, TERMINAL, World, is_there, link, write};
+use std::process::Command;
+use world::{MAC, NONE, Part, TERMINAL, World, is_there, link, on_the_sandbox, write};
 
 /// A computer whose doze home is the person's own, or another one that doze made.
 fn world(own: bool, parts: &[Part]) -> World {
@@ -380,11 +381,15 @@ fn an_engine_behind_a_link_says_what_to_do() {
     ] {
         let w = world(true, &[Part::Engine, Part::Files]);
         let at = w.sb.home().join("containers/engine");
-        let to = w.at("disk");
+        let to = w.at("it's a disk");
         std::fs::rename(&at, &to).unwrap();
         link(&at, &to);
         let said = format!("{} is a link to {}", at.display(), to.display());
-        let fix = format!("rm '{}' && mv '{}' '{0}'", at.display(), to.display());
+        // Somebody's own beside it is not moved.
+        write(&to.join("photos/one.jpg"), "mine");
+        let quoted = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', r"'\''"));
+        let (link, copy) = (quoted(&at), quoted(&to.join("0.1.11-abc")));
+        let fix = format!("rm {link} && mkdir {link} && mv {copy} {link}");
         if args[0] == "--yes" {
             let ran = w.doze(NONE, &["uninstall", "--dry-run"]);
             assert!(ran.stdout.contains(&fix), "{}", ran.stdout);
@@ -395,10 +400,275 @@ fn an_engine_behind_a_link_says_what_to_do() {
             assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
         }
         assert!(to.join("0.1.11-abc/doze-containerd").is_file());
-        std::fs::remove_file(&at).unwrap();
-        std::fs::rename(&to, &at).unwrap();
+        let does = Command::new("/bin/sh").args(["-c", &fix]).status();
+        assert!(does.unwrap().success(), "{fix}");
+        assert!(to.join("photos/one.jpg").is_file());
         let ran = w.doze(NONE, args);
         assert_eq!(ran.code, 0, "{}", ran.stderr);
         assert!(!w.has(Part::Engine));
+    }
+}
+
+/// A backup whose file goes elsewhere (`--to`), or that has not begun its file yet, has nothing on the shelf. One that was
+/// killed is in nobody's way.
+#[test]
+fn a_backup_that_goes_elsewhere_stops_the_uninstall() {
+    for own in [true, false] {
+        let w = world(own, &[Part::Files, Part::Data]);
+        let home = w.sb.home();
+        let copies = doze_os::copying::begin(&home).unwrap().unwrap();
+        refused(&w, &["a backup or a restore is under way", "wait until"]);
+        drop(copies);
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 0, "{own}: {}", ran.stderr);
+        assert!(!home.exists(), "{own}: {}", ran.stdout);
+    }
+}
+
+/// What a backup or a restore that is under way holds.
+type Holds = fn(&Path) -> Box<dyn std::any::Any>;
+
+const UNDER_WAY: [(&str, Holds); 3] = [
+    ("a restore that begins", |home| {
+        Box::new(shelf::alone(home, "shop").unwrap().unwrap())
+    }),
+    ("a restore that replaces", |home| {
+        Box::new(restore(home, Path::new("/w/shop"), None))
+    }),
+    ("a backup", |home| {
+        let dir = shelf::made(home, "shop").unwrap();
+        Box::new(shelf::begin(&dir, "", "2026-01-01-000000").unwrap())
+    }),
+];
+
+const ALL: [Part; 5] = [
+    Part::Engine,
+    Part::Names,
+    Part::Files,
+    Part::Data,
+    Part::Program,
+];
+
+/// One that begins while the question waits: nothing at all is changed.
+#[test]
+fn a_copy_that_begins_during_the_question_stops_all_of_it() {
+    for (what, begins) in UNDER_WAY {
+        let mut w = World::new("asked", &ALL);
+        let home = w.sb.home();
+        let held = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let theirs = held.clone();
+        w.host.at_question = Some(Box::new(move || {
+            theirs.borrow_mut().get_or_insert_with(|| begins(&home));
+        }));
+        w.types(&["y", "delete"]);
+        let ran = w.doze(TERMINAL, &["uninstall"]);
+        assert_eq!(ran.code, 10, "{what}: {}", ran.stderr);
+        assert!(ran.stderr.contains("nothing was changed"), "{what}");
+        assert_eq!(w.left(), ALL, "{what}");
+        assert_eq!(w.prompts(), 0, "{what}");
+    }
+}
+
+/// One that begins while the password waits needs the engine and its volumes: those stay, with the files, and it is named.
+#[test]
+fn a_copy_that_begins_during_the_password_keeps_the_engine() {
+    for data in [&[][..], &["--delete-data"]] {
+        for (what, begins) in UNDER_WAY {
+            let mut w = World::new("late", &ALL);
+            write(&w.at("system/var/lib/doze-containers/volumes/db"), "volume");
+            let (root, home) = (w.sb.root.clone(), w.sb.home());
+            let held = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let theirs = held.clone();
+            w.host.root = Some(Box::new(move |plan| {
+                *theirs.borrow_mut() = Some(begins(&home));
+                on_the_sandbox(&root, plan)
+            }));
+            let ran = w.doze(NONE, &[&["--yes", "uninstall"], data].concat());
+            assert_eq!(ran.code, 10, "{what}: {}", ran.stderr);
+            assert!(ran.stderr.contains("is still in use: a "), "{}", ran.stderr);
+            let kept = [Part::Engine, Part::Files, Part::Data, Part::Program];
+            assert_eq!(w.left(), kept, "{what}: {}", ran.stderr);
+            assert!(w.at("system/var/lib/doze-containers/volumes/db").is_file());
+        }
+    }
+}
+
+/// A real `doze backup` or `doze restore` that is started meanwhile is refused, before it stops anything.
+#[test]
+fn no_copy_begins_while_doze_goes() {
+    let mut w = World::new("refuses", &ALL);
+    let (root, home) = (w.sb.root.clone(), w.sb.home());
+    w.host.root = Some(Box::new(move |plan| {
+        assert!(doze_os::copying::begin(&home).unwrap().is_none());
+        on_the_sandbox(&root, plan)
+    }));
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!w.sb.home().exists() && w.left().is_empty());
+}
+
+/// `DOZE_HOME` is a folder with the person's own home in it: nothing is deleted there, and the engine would go.
+#[test]
+fn a_restore_that_is_not_done_in_a_mixed_home_stops_the_uninstall() {
+    let mut w = World::new("mixed", &[Part::Engine]);
+    let home = w.sb.home();
+    let person = home.join("me").display().to_string();
+    w.host.env.insert("HOME".into(), person);
+    // A person's own, which is no note.
+    write(&home.join("restores/people.json"), "mine");
+    drop(restore(&home, &w.at("shop"), None));
+    let ran = w.doze(NONE, &["--yes", "uninstall"]);
+    assert_eq!(ran.code, 10, "{}{}", ran.stdout, ran.stderr);
+    let said = "was stopped halfway, and its data is half replaced";
+    assert!(ran.stderr.contains(said), "{}", ran.stderr);
+    assert!(w.has(Part::Engine));
+}
+
+/// A link that somebody made to where their backups are, when nothing there reads as one: it is the only word of the place.
+#[test]
+fn a_link_to_backups_that_do_not_read_stays() {
+    for (at, real) in [
+        ("backups", true),
+        ("backups/shop", true),
+        ("backups", false),
+    ] {
+        let w = World::new("linked", &[Part::Files]);
+        let home = w.sb.home();
+        let disk = w.at("disk");
+        if real {
+            write(&disk.join("shop/2026-01-01-000000.tar"), "mine");
+        }
+        if at == "backups/shop" {
+            backup(&home, "blog", "2026-01-01-000000");
+        }
+        link(&home.join(at), &disk);
+        let ran = w.doze(NONE, &["--yes", "uninstall"]);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        assert!(is_there(&home.join(at)), "{at}: {}", ran.stdout);
+        let leads = disk.display().to_string();
+        assert!(
+            line(&ran.stdout, "a link").contains(&leads),
+            "{at}: {}",
+            ran.stdout
+        );
+        let ran = w.doze(NONE, &["uninstall", "--delete-data", "--dry-run"]);
+        assert!(ran.stdout.contains(&leads), "{at}: {}", ran.stdout);
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        assert!(!is_there(&home), "{at}: {}", ran.stdout);
+        assert_eq!(ran.stdout.contains(&leads), real, "{at}: {}", ran.stdout);
+        assert_eq!(disk.join("shop/2026-01-01-000000.tar").is_file(), real);
+    }
+}
+
+/// A backup of a newer doze, or one that is damaged, is a backup all the same.
+#[test]
+fn a_backup_this_doze_cannot_read_is_said_to_be_one() {
+    for own in [true, false] {
+        let w = world(own, &[Part::Files]);
+        let home = w.sb.home();
+        let dir = shelf::made(&home, "shop").unwrap();
+        let newer = shelf::begin(&dir, "", "2026-01-01-000000").unwrap();
+        let newer_at = newer.path().to_owned();
+        let manifest = Manifest {
+            format: FORMAT + 1,
+            ..Manifest::default()
+        };
+        newer.finish(&manifest).unwrap();
+        let cut = backup(&home, "shop", "2026-01-02-000000");
+        let half = std::fs::read(&cut).unwrap();
+        std::fs::write(&cut, &half[..700]).unwrap();
+        write(&dir.join("photos.tar"), "mine");
+        let ran = w.doze(NONE, &["uninstall", "--delete-data", "--dry-run"]);
+        for (at, why) in [(&newer_at, "made by a newer doze"), (&cut, "")] {
+            let name = at.file_name().unwrap().to_str().unwrap();
+            let said = line(&ran.stdout, name);
+            for word in [
+                "a backup doze cannot read",
+                why,
+                "the only copy of its data",
+            ] {
+                assert!(said.contains(word), "{word}: {said}");
+            }
+        }
+        let photos = line(&ran.stdout, "photos.tar");
+        assert!(photos.contains("a file doze does not know"), "{photos}");
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        assert_eq!(newer_at.is_file(), !own, "{}", ran.stdout);
+    }
+}
+
+/// The engine is what copies volumes: `doze containers uninstall` looks for a copy too.
+#[test]
+fn the_engines_own_uninstall_waits_for_a_copy() {
+    for (what, begins) in UNDER_WAY {
+        let w = World::new("engine", &[Part::Engine]);
+        let home = w.sb.home();
+        // As `doze restore` does before all else.
+        let copies = doze_os::copying::begin(&home).unwrap();
+        let held = begins(&home);
+        for more in [&[][..], &["--delete-data", "--force"], &["--dry-run"]] {
+            let ran = w.doze(NONE, &[&["containers", "uninstall", "-y"], more].concat());
+            assert_ne!(ran.code, 0, "{what}: {}", ran.stdout);
+            assert!(ran.stderr.contains("nothing was removed"), "{}", ran.stderr);
+            assert!(w.has(Part::Engine), "{what}");
+        }
+        drop((held, copies));
+    }
+}
+
+/// One that begins while its password is waited for keeps the engine as well: a restore of a doze that does not know of the lock
+/// by which this one keeps the others out.
+#[test]
+fn the_engines_own_uninstall_stops_for_a_copy_that_begins_during_the_password() {
+    if MAC {
+        return; // no password there
+    }
+    let mut w = World::new("engine", &[Part::Engine]);
+    let (root, home) = (w.sb.root.clone(), w.sb.home());
+    let held = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let theirs = held.clone();
+    w.host.root = Some(Box::new(move |plan| {
+        *theirs.borrow_mut() = shelf::alone(&home, "shop").unwrap();
+        on_the_sandbox(&root, plan)
+    }));
+    let ran = w.doze(NONE, &["containers", "uninstall", "-y"]);
+    assert_ne!(ran.code, 0, "{}", ran.stdout);
+    assert!(
+        ran.stderr.contains("is in use: the engine stays"),
+        "{}",
+        ran.stderr
+    );
+    assert!(w.has(Part::Engine));
+    held.borrow_mut().take();
+    let root = w.sb.root.clone();
+    w.host.root = Some(Box::new(move |plan| on_the_sandbox(&root, plan)));
+    let ran = w.doze(NONE, &["containers", "uninstall", "-y"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!w.has(Part::Engine));
+}
+
+/// The disk is full or read-only, or the folder of the locks is closed: that is what is said, and not that a backup runs.
+#[test]
+fn locks_that_cannot_be_written_are_said_to_be_that() {
+    use std::os::unix::fs::PermissionsExt;
+    for (mode, said) in [
+        (0o500, "locks cannot be written to: nothing was changed"),
+        (0o000, "whether a backup is under way cannot be told from "),
+    ] {
+        let w = world(true, &[Part::Files, Part::Data]);
+        let locks = w.sb.home().join("locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        let set = |mode| std::fs::set_permissions(&locks, PermissionsExt::from_mode(mode)).unwrap();
+        set(mode);
+        let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+        set(0o700);
+        assert_eq!(ran.code, 10, "{}", ran.stderr);
+        for said in [said, "ermission denied"] {
+            assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
+        }
+        assert!(!ran.stderr.contains("is under way:"), "{}", ran.stderr);
+        assert!(w.has(Part::Files) && w.has(Part::Data));
     }
 }

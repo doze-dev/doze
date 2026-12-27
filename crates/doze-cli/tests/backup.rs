@@ -192,6 +192,56 @@ fn noise() -> Vec<u8> {
         .collect()
 }
 
+/// One whose file goes elsewhere too; and beside an uninstall none begins.
+#[test]
+fn a_backup_says_that_it_is_under_way_wherever_it_goes() {
+    use doze_os::copying;
+    let Some(s) = Stack::up() else { return };
+    let home = s.sb.home();
+    let to = s.sb.root.join("copy.tar");
+    let named = to.display().to_string();
+    for n in 0..4 {
+        std::fs::write(s.data().join(format!("noise-{n}")), noise()).unwrap();
+    }
+    // While doze is taken away none begins, and nothing is stopped for it.
+    wait_for(&s.data().join("starts"));
+    let leaves = copying::leave(&home).unwrap().unwrap();
+    let starts = std::fs::read_to_string(s.data().join("starts")).unwrap();
+    for args in [&["backup", "--to", &named][..], &["backup"]] {
+        let ran = s.run(args);
+        assert_ne!(ran.code, 0, "{args:?}");
+        assert!(
+            ran.stderr.contains("is being uninstalled"),
+            "{}",
+            ran.stderr
+        );
+    }
+    assert!(!to.exists() && s.files().is_empty());
+    let now = std::fs::read_to_string(s.data().join("starts")).unwrap();
+    assert_eq!(now, starts);
+    drop(leaves);
+    // Killed as soon as it is seen: from then on it is in nobody's way.
+    let mut child = s.child(&["backup", "--to", &named]);
+    let seen = loop {
+        if copying::under_way(&home) {
+            break true;
+        }
+        if child.try_wait().unwrap().is_some() {
+            break false;
+        }
+    };
+    let _ = child.kill();
+    child.wait().unwrap();
+    assert!(seen && !to.exists());
+    assert!(!copying::under_way(&home));
+    s.ok(&["backup"]);
+    let leaves = copying::leave(&home).unwrap().unwrap();
+    let ran = s.run(&["restore", "--yes"]);
+    assert!(ran.code != 0 && ran.stderr.contains("is being uninstalled"));
+    drop(leaves);
+    s.ok(&["restore", "--yes"]);
+}
+
 /// Killed outright at each of its steps, a restore leaves all of the old data or all of the new, and what uses it runs.
 #[test]
 fn a_restore_that_is_killed_leaves_the_old_data_or_the_new_whole() {

@@ -49,6 +49,12 @@ pub(super) fn look(home: &Path) -> Vec<Backup> {
     all
 }
 
+/// Whether `at` is where a backup is: `backups/<stack>/<name>.tar`.
+pub(super) fn is_file_of_one(home: &Path, at: &Path) -> bool {
+    let shelf = at.ancestors().nth(2);
+    shelf == Some(&home.join(FOLDER)) && at.extension().is_some_and(|x| x == "tar")
+}
+
 /// How many of which projects: `2 of shop, 1 of blog`.
 pub(super) fn counted(all: &[Backup]) -> String {
     let of: Vec<String> = all
@@ -73,6 +79,8 @@ pub(super) fn not_done(home: &Path) -> Vec<Unplaced> {
         match read {
             Ok(n) if n.placed => {}
             Ok(n) => out.push(restore(home, &at, &n)),
+            // A file of somebody's own, by its name.
+            Err(_) if at.extension().is_some() && !note::is_name(&at) => {}
             Err(why) => out.push(Unplaced {
                 who: format!(
                     "{} says which data a restore was replacing, and it does not read ({why})",
@@ -84,8 +92,22 @@ pub(super) fn not_done(home: &Path) -> Vec<Unplaced> {
         }
     }
     if out.is_empty() {
-        out.extend(shelf::at_work(home).into_iter().map(|stack| Unplaced {
-            who: format!("a backup or a restore of {stack} is under way"),
+        let mut of: Vec<String> = shelf::at_work(home);
+        of.iter_mut().for_each(|stack| stack.insert_str(0, " of "));
+        // One whose file goes elsewhere (`--to`), or is not begun yet.
+        match doze_os::copying::is_free(home) {
+            Ok(false) if of.is_empty() => of.push(String::new()),
+            Err(e) => out.push(Unplaced {
+                who: format!(
+                    "whether a backup is under way cannot be told from {}: {e}",
+                    shown(&home.join("locks"))
+                ),
+                fix: "put that right".to_owned(),
+            }),
+            Ok(_) => {}
+        }
+        out.extend(of.into_iter().map(|of| Unplaced {
+            who: format!("a backup or a restore{of} is under way"),
             fix: "wait until it is done".to_owned(),
         }));
     }

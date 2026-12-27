@@ -99,6 +99,8 @@ impl Hostile {
                 "{name} () {{ printf '%s\\0' \"$@\" >> \"$LOG\"{code}; }}\n"
             ));
         }
+        // It only reads, and what it says decides whether the script goes on.
+        all.push_str("sha256sum () { /usr/bin/env PATH=/usr/bin:/bin:/sbin sha256sum; }\n");
         // The one program that is named by its folder, and the ones no function can be named after.
         all.push_str(
             &script
@@ -187,7 +189,8 @@ fn linuxs_scripts_run_nothing_of_a_folders_name() {
         let facts = linux::Facts {
             manager,
             dnsmasq: true,
-            hosts: Some("127.0.0.1 localhost\n".into()),
+            // As the run before left it: the script goes by that.
+            hosts: std::fs::read_to_string(&s.paths.hosts).ok(),
         };
         let given = h.run(&linux::install_plan(&s, &facts).unwrap().script);
         assert!(given.contains(&text(&s.paths.netd_program)), "{given:?}");

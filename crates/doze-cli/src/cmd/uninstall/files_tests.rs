@@ -160,7 +160,7 @@ fn only_the_projects_a_yes_was_given_for_go_and_none_that_runs() {
         .unwrap();
     lock.lock().unwrap();
     let agreed = [at.join("gone-1"), at.join("runs-1")];
-    let r = remove_projects(&at, &agreed);
+    let r = remove_projects(&at, &agreed, &[]);
     assert!(r.left.is_empty() && !r.all(), "{r:?}");
     assert_eq!(h.names(&r.new), ["projects/late-1"]);
     assert_eq!(h.names(&r.in_use), ["projects/runs-1"]);
@@ -172,10 +172,10 @@ fn only_the_projects_a_yes_was_given_for_go_and_none_that_runs() {
     drop(lock);
     let f = Files::look(&h.0, Keep::default());
     assert_eq!(f.unknown, [at.join("novel")]);
-    assert!(remove_projects(&at, &f.each_project).all());
+    assert!(remove_projects(&at, &f.each_project, &[]).all());
     assert_eq!(names_in(&at), [at.join("novel")]);
     assert!(remove(&f.unknown).is_empty());
-    assert!(remove_projects(&at, &[]).all());
+    assert!(remove_projects(&at, &[], &[]).all());
     assert!(!at.exists());
 }
 
@@ -220,4 +220,24 @@ fn a_link_is_not_followed() {
     assert!(remove_made(&h.0, &f.made).is_empty());
     assert!(!h.0.join("modules").exists());
     assert!(other.0.join("precious").is_file());
+}
+
+/// What a deletion of doze's that was cut short left of a project's folder goes with the projects.
+#[test]
+fn what_is_left_of_a_deleted_project_is_doze_s() {
+    let h = Home::new("remnant");
+    h.file(&[
+        "projects",
+        "shop-1a2b3c4d.deleted-1",
+        "clusters",
+        "db",
+        "data",
+    ]);
+    h.file(&["projects", "letters", "l"]);
+    let f = Files::look(&h.0, Keep::default());
+    assert_eq!(
+        h.names(&f.each_project),
+        ["projects/shop-1a2b3c4d.deleted-1"]
+    );
+    assert_eq!(h.names(&f.unknown), ["projects/letters"]);
 }

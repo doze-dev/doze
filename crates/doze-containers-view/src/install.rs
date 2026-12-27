@@ -175,7 +175,7 @@ pub fn not_yours_alone(who: &[String], untold: Option<&str>, inv: &Invocation) -
         codes::ENGINE_REFUSED,
         format!("the engine's data is the whole computer's, and {why}: nothing removed"),
     )
-    .note("it goes once nobody else is in the doze-containers group")
+    .note("it goes once nobody else is in the doze-containers group, and no other doze home has projects")
     .fix(inv.cmd("uninstall"))
 }
 
