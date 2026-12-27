@@ -6,7 +6,7 @@ leave out upstream's `docs/`, `examples/`, `benches/`, `tests/` and `test_fonts/
 `[[test]]` targets. Only the desktop app (`apps/doze-app`) links them. The root `Cargo.toml` points `[patch.crates-io]`
 here (and at `vendor/gpui-pre-macos`). `vendor/gpui-pre-apple` carries the same manifest change (its PATCHES.md §5).
 
-gpui-pre-macos has no change of its own beyond the manifest; it is vendored only for §1.
+gpui-pre-macos has the manifest change (§1) and the answer to a Mac that powers off (§6).
 
 ## History
 
@@ -97,3 +97,21 @@ With `svg-text` on, the code is upstream's: `cargo check -p doze-app --features 
 **Upgrading gpui-pre**: re-apply the manifest change and the attributes (`rg "svg-text" src/svg_renderer.rs` lists
 them), and check that the app's SVGs still have no text and that gpui-component still measures labels with GPUI's text
 system.
+
+## 6. A Mac that powers off waits for the app (gpui-pre-macos `src/power_off.rs`, `src/platform.rs`; gpui-pre `src/platform.rs`, `src/app.rs`, 2026-12-28)
+
+Upstream's app delegate has no `applicationShouldTerminate:`, so an app that is asked to quit by a shutdown, a restart or a
+logout is gone at once, and has no way to finish something first. The patch adds:
+- `App::on_power_off(callback)` and `App::let_power_off()`, over two `Platform` methods that do nothing by default, so the
+  other platforms are unchanged;
+- on macOS, `applicationShouldTerminate:`: a quit event with a reason (`why?`) other than "quit all", or one without a reason
+  within 60 s of `NSWorkspaceWillPowerOffNotification`, is answered `NSTerminateLater`, and the callback is told. Any other
+  quit, and any quit while nobody listens, is answered `NSTerminateNow`, which is what AppKit does without the method;
+- the answer that follows is always yes: when the app says so, 43 s after the question at the latest, or 3 s after it when
+  the main queue is not served and the app could not be told. The two limits are run loop timers for that reason.
+
+**Checked** (2026-12-28, Darwin 27, debug build): the app sent itself the event with `shut`, `rlgo` (as an attribute and as a
+parameter), none after the notice, `quia`, none, and from a block of the main queue. A real shutdown was not tried.
+
+**Upgrading gpui-pre**: `rg "PATCH.*(§6|power_off)"` finds the places; drop it if upstream answers
+`applicationShouldTerminate:` itself.

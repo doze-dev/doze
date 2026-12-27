@@ -94,6 +94,15 @@ unsafe fn build_classes() {
                 sel!(applicationWillTerminate:),
                 will_terminate as extern "C-unwind" fn(_, Sel, *mut AnyObject),
             );
+            // PATCH: see power_off.rs.
+            decl.add_method(
+                sel!(applicationShouldTerminate:),
+                crate::power_off::should_terminate as extern "C-unwind" fn(_, Sel, *mut AnyObject) -> _,
+            );
+            decl.add_method(
+                sel!(onPowerOff:),
+                crate::power_off::on_notice as extern "C-unwind" fn(_, Sel, *mut AnyObject),
+            );
             decl.add_method(
                 sel!(handleGPUIMenuItem:),
                 handle_menu_item as extern "C-unwind" fn(_, Sel, *mut AnyObject),
@@ -184,6 +193,8 @@ pub(crate) struct MacPlatformState {
     on_system_sleep: Option<Box<dyn FnMut()>>,
     on_system_wake: Option<Box<dyn FnMut()>>,
     system_power_observers_registered: bool,
+    /// PATCH: see power_off.rs.
+    on_power_off: Option<Box<dyn FnMut()>>,
     quit: Option<Box<dyn FnMut() -> bool>>,
     menu_command: Option<Box<dyn FnMut(&dyn Action)>>,
     validate_menu_command: Option<Box<dyn FnMut(&dyn Action) -> bool>>,
@@ -261,6 +272,7 @@ impl MacPlatform {
             on_displays_changed: None,
             on_system_sleep: None,
             on_system_wake: None,
+            on_power_off: None,
             system_power_observers_registered: false,
             menus: None,
             keyboard_mapper,
@@ -1084,6 +1096,25 @@ impl Platform for MacPlatform {
         self.ensure_system_power_observers();
     }
 
+    // PATCH: see power_off.rs.
+    fn on_power_off(&self, callback: Box<dyn FnMut()>) {
+        if self.0.lock().on_power_off.replace(callback).is_some() {
+            return;
+        }
+        // SAFETY: as in `ensure_system_power_observers`.
+        let delegate: *mut AnyObject = unsafe {
+            let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+            msg_send![app, delegate]
+        };
+        if !delegate.is_null() {
+            crate::power_off::listen(delegate);
+        }
+    }
+
+    fn let_power_off(&self) {
+        crate::power_off::go_on();
+    }
+
     fn debug_state(&self) -> serde_json::Value {
         let app = NSApplication::sharedApplication(self.1);
         let key_window: *mut AnyObject = unsafe { msg_send![&*app, keyWindow] };
@@ -1316,7 +1347,7 @@ unsafe fn path_from_objc(path: *mut AnyObject) -> PathBuf {
     PathBuf::from(path)
 }
 
-unsafe fn get_mac_platform(object: &AnyObject) -> &MacPlatform {
+pub(crate) unsafe fn get_mac_platform(object: &AnyObject) -> &MacPlatform {
     unsafe {
         let platform_ptr = *mac_platform_ivar(object).load::<*mut c_void>(object);
         assert!(!platform_ptr.is_null());
@@ -1392,6 +1423,21 @@ extern "C-unwind" fn did_finish_launching(this: &AnyObject, _: Sel, _: *mut AnyO
         };
         if let Some(callback) = callback {
             callback();
+        }
+    }
+}
+
+// PATCH: see power_off.rs.
+impl MacPlatform {
+    pub(crate) fn hears_power_off(&self) -> bool {
+        self.0.lock().on_power_off.is_some()
+    }
+
+    pub(crate) fn tell_power_off(&self) {
+        let callback = self.0.lock().on_power_off.take();
+        if let Some(mut callback) = callback {
+            callback();
+            self.0.lock().on_power_off.get_or_insert(callback);
         }
     }
 }
