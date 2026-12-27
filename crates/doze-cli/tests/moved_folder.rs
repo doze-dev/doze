@@ -338,3 +338,34 @@ fn the_data_of_a_project_whose_disk_is_away_is_not_offered() {
     assert_eq!(up.code, 0, "{}", up.stderr);
     assert!(!data(&m.new).join("mine").exists() && data(&m.old).join("mine").exists());
 }
+
+/// There is one way back only.
+#[test]
+fn a_second_take_from_another_folder_says_that_the_first_is_given_back_first() {
+    let Some(m) = moved(true, renamed) else {
+        return;
+    };
+    let none = Terminals::default();
+    let take = m.run(none, &["up", "--take-data"]);
+    assert_eq!(take.code, 0, "{}", take.stderr);
+    assert_eq!(m.run(none, &["down"]).code, 0);
+    let again = m.run(none, &["up", "--take-data"]);
+    assert_eq!(again.code, 0, "nothing more is there: {}", again.stderr);
+    assert_eq!(m.run(none, &["down"]).code, 0);
+    let third = StackKey::new(m.old.dir().with_file_name("shop-third"));
+    std::fs::create_dir_all(data(&third)).unwrap();
+    std::fs::write(data(&third).join("mine"), "third").unwrap();
+    doze_projects::update(third.dir(), |p| {
+        p.config =
+            m.sb.root
+                .join("gone/doze.hcl")
+                .to_string_lossy()
+                .into_owned();
+        p.name = "shop".into();
+    })
+    .unwrap();
+    let more = m.run(none, &["up", "--take-data"]);
+    assert_ne!(more.code, 0, "{}", more.stderr);
+    assert!(more.stderr.contains("--give-data-back"), "{}", more.stderr);
+    assert!(third.dir().exists() && data(&m.new).join("mine").exists());
+}

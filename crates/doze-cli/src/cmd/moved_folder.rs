@@ -119,12 +119,22 @@ pub(crate) fn ask(
 
 /// Asked for by name it goes over what the stack has here by now.
 fn to_take(ctx: &Ctx<'_>, cfg: &Config) -> Result<Decided, Diagnostic> {
-    // Said again, after a question that came later: it was done.
-    if moved::taken(Path::new(&cfg.data_dir)).is_some_and(|t| !t.state.exists()) {
-        return Ok(Decided::Nothing);
-    }
-    match before(ctx, cfg) {
-        Some((old, how)) if how != How::Copied => Ok(Decided::Take(Box::new(old))),
+    let taken = moved::taken(Path::new(&cfg.data_dir));
+    match (before(ctx, cfg).filter(|(_, how)| *how != How::Copied), taken) {
+        (Some((old, _)), None) => Ok(Decided::Take(Box::new(old))),
+        // What was here before that is kept for one way back only.
+        (Some((old, _)), Some(first)) => Err(Diagnostic::new(
+            ids::FLAGS_DISAGREE,
+            format!(
+                "there is data in {}, and this project took over other data already, from {}: that is given back first",
+                doze_os::fs::shown(old.dir()),
+                doze_os::fs::shown(&first.state)
+            ),
+        )
+        .note("nothing was moved, and nothing was started")
+        .fix("doze up --give-data-back, then doze down and doze up --take-data")),
+        // Said again, after a question that came later: it was done.
+        (None, Some(first)) if !first.state.exists() => Ok(Decided::Nothing),
         _ => Err(Diagnostic::new(
             ids::FLAGS_DISAGREE,
             "no data of this stack was found under an older name of its folder",
