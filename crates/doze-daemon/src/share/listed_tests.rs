@@ -220,9 +220,16 @@ async fn a_project_whose_folder_is_gone_is_on_no_list_of_users() {
     };
     let away = ShareProject {
         name: "away".into(),
-        dir: match cfg!(target_os = "macos") {
-            true => "/Volumes/dzd-no-such-disk/away".into(),
-            false => "/mnt/dzd-no-such-disk/away".into(),
+        dir: match std::env::consts::OS {
+            "macos" => "/Volumes/dzd-no-such-disk/away".into(),
+            "windows" => {
+                let drive = ('D'..='Z').rev().map(|d| format!("{d}:\\"));
+                let no_disk = drive
+                    .into_iter()
+                    .find(|d| !std::path::Path::new(d).exists());
+                no_disk.unwrap() + "away"
+            }
+            _ => "/mnt/dzd-no-such-disk/away".into(),
         },
     };
     let fs = disk();
