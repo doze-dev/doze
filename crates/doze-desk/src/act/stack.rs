@@ -12,6 +12,7 @@ use doze_control::DiffersView;
 use serde::Deserialize;
 
 use super::failure::{Advice, Failure, failure_of};
+use super::old_folder::OldFolder;
 
 /// What to do to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +32,8 @@ pub enum StackAction {
     /// This one (an up or a restart), though it does what these sentences say to data that is there (it stays behind in
     /// another container, or another major version starts on it): the person was asked. Within a change of a shared container, not around it.
     LeaveData(Box<StackAction>, Vec<String>),
+    /// This one, with the data that the project had where its folder was before (`true`), or without it: the person was asked.
+    OldData(Box<StackAction>, bool),
     /// Stop it, and stop listing it; every file stays.
     Remove,
 }
@@ -93,6 +96,18 @@ impl Busy {
 }
 
 impl StackAction {
+    /// This one, after `doze up` did what was said of the data in the old folder, which it does before it asks anything else.
+    pub(super) fn answered(self) -> StackAction {
+        match self {
+            StackAction::OldData(a, _) => a.answered(),
+            StackAction::ChangeShared(a, shown) => {
+                StackAction::ChangeShared(Box::new(a.answered()), shown)
+            }
+            StackAction::LeaveData(a, left) => StackAction::LeaveData(Box::new(a.answered()), left),
+            a => a,
+        }
+    }
+
     /// The action Go's pages name (`up-last`, `up-all`, `up` with `chosen`, `down`, `restart`, `remove`/`forget`).
     pub fn parse(action: &str, chosen: &[String]) -> Option<StackAction> {
         if let Some(inner) = action.strip_prefix("change-shared ") {
@@ -103,6 +118,12 @@ impl StackAction {
         if let Some(inner) = action.strip_prefix("leave-data ") {
             return StackAction::parse(inner, chosen)
                 .map(|a| StackAction::LeaveData(Box::new(a), Vec::new()));
+        }
+        for (word, take) in [("take-data ", true), ("start-empty ", false)] {
+            if let Some(inner) = action.strip_prefix(word) {
+                return StackAction::parse(inner, chosen)
+                    .map(|a| StackAction::OldData(Box::new(a), take));
+            }
         }
         Some(match action {
             "up-last" => StackAction::UpLast,
@@ -124,6 +145,9 @@ impl StackAction {
                 StackAction::ChangeShared(a, shown.to_vec())
             }
             StackAction::LeaveData(a, _) => StackAction::LeaveData(a, left.to_vec()),
+            StackAction::OldData(a, take) => {
+                StackAction::OldData(Box::new(a.having_shown(shown, left)), take)
+            }
             a => a,
         }
     }
@@ -144,6 +168,7 @@ impl StackAction {
     pub(crate) fn changes(&self) -> &[DiffersView] {
         match self {
             StackAction::ChangeShared(_, shown) => shown,
+            StackAction::OldData(a, _) => a.changes(),
             _ => &[],
         }
     }
@@ -151,7 +176,7 @@ impl StackAction {
     /// The data that was agreed to be left.
     pub(crate) fn leaves(&self) -> &[String] {
         match self {
-            StackAction::ChangeShared(a, _) => a.leaves(),
+            StackAction::ChangeShared(a, _) | StackAction::OldData(a, _) => a.leaves(),
             StackAction::LeaveData(_, left) => left,
             _ => &[],
         }
@@ -168,6 +193,8 @@ impl StackAction {
             StackAction::Remove => "remove",
             StackAction::ChangeShared(a, _) => return format!("change-shared {}", a.name()),
             StackAction::LeaveData(a, _) => return format!("leave-data {}", a.name()),
+            StackAction::OldData(a, true) => return format!("take-data {}", a.name()),
+            StackAction::OldData(a, false) => return format!("start-empty {}", a.name()),
         };
         word.to_owned()
     }
@@ -176,7 +203,9 @@ impl StackAction {
     pub fn chosen(&self) -> Vec<String> {
         match self {
             StackAction::Up(names) => names.clone(),
-            StackAction::ChangeShared(a, _) | StackAction::LeaveData(a, _) => a.chosen(),
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => a.chosen(),
             _ => Vec::new(),
         }
     }
@@ -188,7 +217,9 @@ impl StackAction {
             StackAction::Down => Busy::Stopping,
             StackAction::Restart => Busy::Restarting,
             StackAction::Remove => Busy::Removing,
-            StackAction::ChangeShared(a, _) | StackAction::LeaveData(a, _) => a.busy(),
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => a.busy(),
         }
     }
 
@@ -201,7 +232,9 @@ impl StackAction {
             StackAction::Down => format!("stopping {stack}…"),
             StackAction::Restart => format!("restarting {stack} on the new doze.hcl…"),
             StackAction::Remove => format!("removing {stack} from doze…"),
-            StackAction::ChangeShared(a, _) | StackAction::LeaveData(a, _) => a.said(stack),
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => a.said(stack),
         }
     }
 
@@ -221,9 +254,14 @@ impl StackAction {
     pub fn question(&self) -> Option<Vec<String>> {
         match self {
             StackAction::Restart => Some(line(&["lint", "--to-start"])),
-            StackAction::ChangeShared(a, _) | StackAction::LeaveData(a, _) => {
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => {
                 let mut l = a.question()?;
-                l.extend(self.agreed());
+                // `doze lint` has no such flag: a stack that runs here is not asked it.
+                if !matches!(self, StackAction::OldData(..)) {
+                    l.extend(self.agreed());
+                }
                 Some(l)
             }
             _ => None,
@@ -243,7 +281,9 @@ impl StackAction {
             StackAction::Down => vec![line(&["down"])],
             StackAction::Restart => vec![line(&["down"]), line(&["up", "--last"])],
             StackAction::Remove => Vec::new(),
-            StackAction::ChangeShared(a, _) | StackAction::LeaveData(a, _) => {
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => {
                 let mut runs = a.runs();
                 for l in runs.iter_mut().filter(|l| l.iter().any(|w| w == "up")) {
                     l.extend(self.agreed());
@@ -259,6 +299,8 @@ impl StackAction {
         let (flag, shown) = match self {
             StackAction::ChangeShared(_, shown) => (CHANGE_AS, serde_json::to_string(shown)),
             StackAction::LeaveData(_, left) => (LEAVE_AS, serde_json::to_string(left)),
+            StackAction::OldData(_, true) => return vec!["--take-data".to_owned()],
+            StackAction::OldData(_, false) => return vec!["--start-empty".to_owned()],
             _ => return Vec::new(),
         };
         vec![flag.to_owned(), shown.unwrap_or_else(|_| "[]".to_owned())]
@@ -299,6 +341,8 @@ pub struct Ran {
     pub differs: Vec<DiffersView>,
     /// What it would do to data that is there, which it was refused for, a sentence each.
     pub leaves: Vec<String>,
+    /// The data that the project had in another folder, which it was refused for.
+    pub old_folder: Option<OldFolder>,
     /// The data its containers start without now, a sentence each.
     pub without: Vec<String>,
 }
@@ -328,6 +372,8 @@ struct EnvelopeError {
     differs: Vec<DiffersView>,
     #[serde(default)]
     data_asks: Vec<String>,
+    #[serde(default)]
+    old_folder: Option<OldFolder>,
     /// Where in doze.hcl, when it is a mistake there.
     #[serde(default)]
     span: Option<Place>,
@@ -382,6 +428,10 @@ impl Cli {
                 return Ok(());
             }
             let f = failure_of(&action.failed(stack), dir, &ran.printed).beside(ran.advice);
+            if let Some(old) = ran.old_folder {
+                return Err(f.moved(old, action));
+            }
+            let action = &action.clone().answered();
             if !ran.leaves.is_empty() {
                 return Err(f.leaving(ran.leaves, action));
             }
@@ -447,6 +497,7 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
         without,
         differs: error.differs,
         leaves: error.data_asks,
+        old_folder: error.old_folder,
         advice: Advice {
             notes: error.notes,
             fix: error.fix,

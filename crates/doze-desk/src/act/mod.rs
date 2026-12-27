@@ -12,6 +12,7 @@ mod failure;
 mod leaves;
 mod left;
 mod notice;
+mod old_folder;
 mod preflight;
 mod remove;
 mod stack;
@@ -29,6 +30,7 @@ pub use failure::{Advice, Failure, LINES_KEPT, failure_of};
 pub use leaves::leaves_dialog;
 pub use left::{Left, unused_data};
 pub use notice::{BAD_FOR, GOOD_FOR, NOTICES_KEPT, Notice, Notices, TOASTS_SHOWN, Toast};
+pub use old_folder::{OldFolder, old_folder_dialog};
 pub use preflight::{
     Fix, FixKind, Looked, PreCheck, Preflight, Tone, bindable, listening, missing_files,
     parse_lsof_all, parse_ss_all, preflight, preflight_instance,

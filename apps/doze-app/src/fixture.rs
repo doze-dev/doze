@@ -350,6 +350,8 @@ case "$*" in
   *down*) echo '{"schema":"doze/v1","command":"doze down","ok":true}'; exit 0;;
 esac
 case "$name $*" in
+  blog*up\ seed*--take-data*) echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0;;
+  blog*up\ seed*) echo '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"needs_confirmation","message":"this project was in /code/blog-old before","exit":9,"old_folder":{"folder":"/code/blog-old","stack":"blog","state":"/home/projects/blog-old","blocks":["store"],"sure":true}}}'; exit 9;;
   blog*--all*--data-agreed-as*"db moves"*) echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0;;
   blog*--all*) echo '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"needs_confirmation","message":"db would leave data behind, and doze will not guess","exit":9,"data_asks":["db moves to the shared container postgres-18"]}}'; exit 9;;
 esac

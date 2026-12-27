@@ -405,7 +405,7 @@ fn a_start_refused_for_settings_asks_whether_to_change_it_for_all(cx: &mut TestA
 
 /// `-y` is in every command the app runs, so what doze refuses for the data it would leave behind is a person's to answer.
 #[gpui::test]
-fn a_start_that_would_data_agreed_behind_asks_first(cx: &mut TestAppContext) {
+fn a_start_that_would_leave_data_behind_asks_first(cx: &mut TestAppContext) {
     let (src, root, vcx) = opened(cx);
     let blog = stack(&src, "blog");
     let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
@@ -519,4 +519,24 @@ fn what_a_script_writes_is_what_the_button_does() {
         assert!(up.change_shared);
         assert_eq!(up.services, names);
     }
+}
+
+/// blog's folder was moved, and its data is under the old one: the first button starts it with that.
+#[gpui::test]
+fn a_start_after_the_folder_was_moved_asks_which_data(cx: &mut TestAppContext) {
+    let (src, root, vcx) = opened(cx);
+    let blog = stack(&src, "blog");
+    let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
+    let up = StackAction::Up(vec!["seed".into()]);
+    vcx.update(|_, cx| acts.update(cx, |a, cx| a.stack(&blog, up, cx)));
+    until(vcx, "the question", |vcx| over(&root, vcx) == "dialog");
+    assert_eq!(
+        title(&root, vcx),
+        "blog was in another folder before · use the data it had there?"
+    );
+    let failed =
+        |vcx: &mut VisualTestContext| vcx.update(|_, cx| acts.read(cx).failed.contains_key(&blog));
+    assert!(failed(vcx));
+    vcx.simulate_keystrokes("left left enter");
+    until(vcx, "it started", |vcx| !failed(vcx));
 }

@@ -84,7 +84,10 @@ impl Starts {
         let Err(f) = cli.stack(&action, (name, dir), &mut without) else {
             return Ok(json!({ "without": without }));
         };
-        let d = if let Some(leaves) = f.leaves {
+        let d = if let Some(old) = f.old_folder {
+            let (old, action) = *old;
+            doze_desk::act::old_folder_dialog(name, &old, &action)
+        } else if let Some(leaves) = f.leaves {
             let (leaves, action) = *leaves;
             doze_desk::act::leaves_dialog(name, &leaves, &action)
         } else {

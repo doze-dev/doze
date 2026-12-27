@@ -1,0 +1,130 @@
+//! A project whose folder was moved: `doze up` refuses to start it without the data it had until a person says which data it
+//! starts with. The question; each answer is the same action with that said.
+
+use super::{Button, Dialog, Fact, Span, StackAction};
+use serde::Deserialize;
+
+/// `error.old_folder`: the data that the project had where its folder was.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct OldFolder {
+    /// Where the project was.
+    pub folder: String,
+    /// The name its stack had there.
+    pub stack: String,
+    /// Where its data is.
+    pub state: String,
+    /// The blocks that keep something there.
+    pub blocks: Vec<String>,
+    /// `false`: it may be another project's.
+    pub sure: bool,
+}
+
+impl OldFolder {
+    /// What the banner says over the way to answer.
+    #[must_use]
+    pub fn problem(&self) -> String {
+        format!(
+            "{} in {} before, and what it kept there ({}) is there still. Nothing was started.",
+            if self.sure {
+                "It was"
+            } else {
+                "It may have been"
+            },
+            self.folder,
+            self.blocks.join(", ")
+        )
+    }
+}
+
+/// The question that `action` on `stack` was refused with.
+#[must_use]
+pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> Dialog {
+    let says = |k: &str, text: &str| Fact {
+        k: k.to_owned(),
+        spans: vec![Span::plain(text)],
+        tone: "text".to_owned(),
+    };
+    let was = if old.sure { "was" } else { "may have been" };
+    let mut facts = vec![says("it was in", &old.folder)];
+    if old.stack != stack && !old.stack.is_empty() {
+        facts.push(says("called", &old.stack));
+    }
+    facts.extend([
+        says("its data", &old.blocks.join(", ")),
+        says("kept in", &old.state),
+        says(
+            "or",
+            "start empty: that data stays where it is, and each start says how to have it back",
+        ),
+    ]);
+    let chosen = action.chosen();
+    let chosen: Vec<&str> = chosen.iter().map(String::as_str).collect();
+    let answer = |take| StackAction::OldData(Box::new(action.clone()), take).name();
+    Dialog {
+        kind: "old-folder".into(),
+        needed: true,
+        title: format!("{stack} {was} in another folder before · use the data it had there?"),
+        facts,
+        shown: action.changes().to_vec(),
+        left: action.leaves().to_vec(),
+        stack: true,
+        buttons: vec![
+            Button::run("Use the old data", &answer(true), &chosen),
+            Button::run("Start empty", &answer(false), &chosen),
+            Button::cancel(),
+        ],
+        default: 2,
+        foot: vec!["From a script: doze up --take-data, or doze up --start-empty".to_owned()],
+        ..Dialog::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::act::read_ran;
+
+    #[test]
+    fn each_answer_is_the_same_start_with_it_said() {
+        let refused = r#"{"ok":false,"error":{"code":"needs_confirmation","message":"m","old_folder":{"folder":"/code/shop","stack":"shop","state":"/h/projects/shop-1","blocks":["db","web"],"sure":true}}}"#;
+        let old = read_ran(false, refused, "").old_folder.unwrap_or_default();
+        assert_eq!((old.folder.as_str(), old.sure), ("/code/shop", true));
+        let up = StackAction::Up(vec!["web".into()]);
+        let d = old_folder_dialog("shop-two", &old, &up);
+        assert_eq!(
+            d.title,
+            "shop-two was in another folder before · use the data it had there?"
+        );
+        let runs = |d: &Dialog, n: usize| {
+            let b = d.buttons.get(n)?;
+            let a = StackAction::parse(&b.verb, &b.targets)?;
+            Some(a.having_shown(&d.shown, &d.left).runs().concat().join(" "))
+        };
+        assert_eq!(runs(&d, 0).as_deref(), Some("--json -y up web --take-data"));
+        assert_eq!(
+            runs(&d, 1).as_deref(),
+            Some("--json -y up web --start-empty")
+        );
+        assert!(d.buttons.get(2).is_some_and(|b| b.cancel) && d.default == 2);
+        // A yes that was given before goes along.
+        let agreed = up.leaving(&["db moves".to_owned()]);
+        let d = old_folder_dialog("shop", &old, &agreed);
+        assert_eq!(
+            runs(&d, 0).as_deref(),
+            Some("--json -y up web --data-agreed-as [\"db moves\"] --take-data")
+        );
+    }
+
+    /// `doze up` takes the data over before it asks anything else: said again, there would be none to take.
+    #[test]
+    fn once_answered_it_is_not_said_again() {
+        let up = StackAction::OldData(Box::new(StackAction::UpLast), true);
+        assert_eq!(up.clone().answered(), StackAction::UpLast);
+        let more = StackAction::ChangeShared(Box::new(up), Vec::new());
+        assert_eq!(
+            more.answered(),
+            StackAction::ChangeShared(Box::new(StackAction::UpLast), Vec::new())
+        );
+    }
+}

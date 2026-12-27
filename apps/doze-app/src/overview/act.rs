@@ -456,11 +456,12 @@ fn failure_acts(
             Some(open),
         ));
     }
-    if f.differs.is_some() || f.leaves.is_some() {
+    if f.differs.is_some() || f.leaves.is_some() || f.old_folder.is_some() {
         let change = Box::new(cx.listener(|this, _, _, cx| this.change_shared(cx)));
-        let label = match f.leaves {
-            Some(_) => "Start anyway…",
-            None => "Change it for all…",
+        let label = match (&f.old_folder, &f.leaves) {
+            (Some(_), _) => "Choose the data…",
+            (None, Some(_)) => "Start anyway…",
+            (None, None) => "Change it for all…",
         };
         acts = acts.child(btn(t, "fail-change", label, "", Btn::Plain, Some(change)));
     }
