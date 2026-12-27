@@ -189,7 +189,8 @@ fn linuxs_scripts_run_nothing_of_a_folders_name() {
         let facts = linux::Facts {
             manager,
             dnsmasq: true,
-            hosts: Some("127.0.0.1 localhost\n".into()),
+            // As the run before left it: the script goes by that.
+            hosts: std::fs::read_to_string(&s.paths.hosts).ok(),
         };
         let given = h.run(&linux::install_plan(&s, &facts).unwrap().script);
         assert!(given.contains(&text(&s.paths.netd_program)), "{given:?}");
