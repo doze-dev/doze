@@ -111,12 +111,14 @@ fn agreed(ctx: &mut Ctx<'_>, mode: &Mode, shown: &mut Shown) -> Result<bool, Dia
         }
         // The data is looked at anew, as it is deleted: whose the engine's volumes are is asked for that alone.
         let data = found::look(ctx, true);
-        let mut goes = steps::steps(&data, &ctx.home, true).goes;
+        let all = steps::steps(&data, &ctx.home, true);
+        let mut goes = all.goes;
         goes.retain(|g| g.step == Step::Data);
         if goes.is_empty() {
             return Ok(true);
         }
         shown.steps.goes.extend(goes);
+        shown.steps.volumes = all.volumes;
         shown.files = data.files;
     }
     let ask = words::data_question(&shown.steps, asked_for, person.as_deref(), mode.err());

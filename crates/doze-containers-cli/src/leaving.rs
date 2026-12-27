@@ -30,6 +30,9 @@ pub struct Here {
     pub engine: Option<Engine>,
     /// The folder of its images, containers and volumes, when it is there.
     pub data: Option<PathBuf>,
+    /// The volumes in it that no project of this doze home made (docker's, compose's), by name; `None` when neither the
+    /// engine nor its record told. Known only when its data was asked for.
+    pub foreign: Option<Vec<String>>,
 }
 
 /// The default Docker socket, taken for this engine.

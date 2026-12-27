@@ -1,46 +1,99 @@
-//! Whose the volumes in the engine of a Linux machine are, by the project each names. One engine serves every doze home there
+//! Whose the volumes in the engine are, by the project each names. A Linux machine's one engine serves every doze home there
 //! is, so its data goes with one of them only while no volume names another home's project. Told beforehand by the engine, or
-//! by its own record where none answers; and once more by root's script, right before anything goes.
+//! by its own record where none answers; and there once more by root's script, right before anything goes. A volume that names
+//! no project is docker's or compose's: it goes with the data, and is named before.
 
 use super::Run;
-use super::install_plan::{DATA, quote};
+use super::install_plan::quote;
 use crate::place::{self, Conn};
-use doze_containers_client::control::{Answer, Op};
-use doze_containers_client::labels::STACK;
+use doze_containers_client::control::{Answer, Op, VolumeView};
+use doze_containers_client::labels::{STACK, is_managed};
 use doze_order::Order as _;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The engine's record of its volumes, in its data.
 const RECORD: &str = "state/volumes.json";
 
-/// The projects that have volumes there and are none of `own`; `None` when only root can tell. This starts the engine's daemon
-/// when it sleeps, and never a container.
-pub(super) fn others(x: &Run<'_, '_>, own: &[String], installed: bool) -> Option<Vec<String>> {
-    let said = installed.then(|| asked(x)).flatten();
-    let mut all = said.or_else(|| recorded(&x.io.host.system_file(DATA)))?;
-    all.retain(|name| !own.contains(name));
-    all.order();
-    all.dedup();
-    Some(all)
+/// The volumes there are.
+pub(super) struct Volumes(Vec<Volume>);
+
+struct Volume {
+    name: String,
+    anonymous: bool,
+    labels: BTreeMap<String, String>,
 }
 
-fn asked(x: &Run<'_, '_>) -> Option<Vec<String>> {
-    let mut conn = Conn::open(x, &place::of(x.io)).ok()?;
-    match conn.try_call(Op::VolumeList) {
-        Ok(Answer::Volumes(all)) => Some(
-            all.into_iter()
-                .filter_map(|mut v| v.labels.remove(STACK))
-                .collect(),
-        ),
-        _ => None,
+impl Volumes {
+    /// The projects that have volumes and are none of `own`.
+    pub(super) fn others(&self, own: &[String]) -> Vec<String> {
+        let mut all: Vec<String> = self
+            .0
+            .iter()
+            .filter_map(|v| v.labels.get(STACK).cloned())
+            .collect();
+        all.retain(|name| !own.contains(name));
+        all.order();
+        all.dedup();
+        all
+    }
+
+    /// The names of those that no project of `own` made, the ones that somebody named first.
+    pub(super) fn foreign(self, own: &[String]) -> Vec<String> {
+        let ours = |v: &Volume| {
+            is_managed(&v.labels) || v.labels.get(STACK).is_some_and(|name| own.contains(name))
+        };
+        let mut all: Vec<Volume> = self.0.into_iter().filter(|v| !ours(v)).collect();
+        all.order_by(|a, b| (a.anonymous, &a.name).cmp(&(b.anonymous, &b.name)));
+        let name = |v: Volume| match v.anonymous {
+            // As docker shortens an id.
+            true => v.name.chars().take(12).collect(),
+            false => v.name,
+        };
+        all.into_iter().map(name).collect()
     }
 }
 
-fn recorded(data: &Path) -> Option<Vec<String>> {
+/// By the engine that is there (`asks`), or by its record in `data`; `None` when only root can tell. Asked, a daemon that
+/// sleeps starts, and never a container.
+pub(super) fn all(x: &Run<'_, '_>, asks: bool, data: &Path) -> Option<Volumes> {
+    let said = asks.then(|| asked(x)).flatten();
+    said.or_else(|| recorded(data)).map(Volumes)
+}
+
+fn asked(x: &Run<'_, '_>) -> Option<Vec<Volume>> {
+    let mut conn = Conn::open(x, &place::of(x.io)).ok()?;
+    let Ok(Answer::Volumes(all)) = conn.try_call(Op::VolumeList) else {
+        return None;
+    };
+    let one = |v: VolumeView| Volume {
+        name: v.name,
+        anonymous: v.anonymous,
+        labels: v.labels,
+    };
+    Some(all.into_iter().map(one).collect())
+}
+
+fn recorded(data: &Path) -> Option<Vec<Volume>> {
     let text = std::fs::read(data.join(RECORD)).ok()?;
     let all: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&text).ok()?;
-    let stack = |v: &serde_json::Value| Some(v.get("labels")?.get(STACK)?.as_str()?.to_owned());
-    Some(all.values().filter_map(stack).collect())
+    let one = |(name, v): (String, serde_json::Value)| {
+        let labels = v
+            .get("labels")
+            .and_then(|l| l.as_object())
+            .into_iter()
+            .flatten();
+        let labels = labels.filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())));
+        Volume {
+            anonymous: v
+                .get("anonymous")
+                .and_then(|a| a.as_bool())
+                .unwrap_or_default(),
+            labels: labels.collect(),
+            name,
+        }
+    };
+    Some(all.into_iter().map(one).collect())
 }
 
 /// Root's look: the script ends there when a volume names a project that is none of `own`, or when that cannot be told. A

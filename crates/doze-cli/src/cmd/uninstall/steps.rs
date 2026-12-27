@@ -55,6 +55,9 @@ pub(crate) struct Steps {
     pub(crate) stays: Vec<Stays>,
     /// What the person does, with another tool or by hand.
     pub(crate) by_hand: Vec<String>,
+    /// The volumes that go and no project made: all of them, where a row names the first.
+    #[serde(skip)]
+    pub(super) volumes: Option<Vec<String>>,
 }
 
 impl Steps {
@@ -87,10 +90,11 @@ impl Steps {
             };
             !shown.goes.iter().any(is)
         };
-        self.goes
-            .iter()
-            .filter(new)
-            .map(|g| g.what.clone())
+        let rows = self.goes.iter().filter(new).map(|g| g.what.clone());
+        // Where nobody could tell them it was said that there may be some.
+        let volumes = self.volumes.iter().zip(&shown.volumes);
+        let volumes = volumes.flat_map(|(now, then)| now.iter().filter(|v| !then.contains(v)));
+        rows.chain(volumes.map(|v| format!("the volume {v}")))
             .collect()
     }
 
@@ -460,6 +464,44 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
     if let Some(at) = &f.engine_data {
         engine_data(f, at, delete_data, s);
     }
+    if delete_data
+        && s.goes
+            .iter()
+            .any(|g| g.step == Step::Data && g.what == IMAGES)
+    {
+        foreign(f, s);
+    }
+}
+
+/// The volumes that no project made and that go with the engine's data: a person may not think of them.
+fn foreign(f: &Found, s: &mut Steps) {
+    let Some(all) = &f.engine.foreign else {
+        let why = "the engine could not be asked; those that docker or compose made go too";
+        return s.add(
+            Step::Data,
+            "volumes of no doze project, if there are any",
+            why,
+        );
+    };
+    let mut names = all
+        .iter()
+        .take(MOST_VOLUMES)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if all.len() > MOST_VOLUMES {
+        names.push_str(&format!(" and {} more", all.len() - MOST_VOLUMES));
+    }
+    match all.len() {
+        0 => {}
+        1 => s.add(Step::Data, "1 volume that no doze project made", names),
+        n => s.add(
+            Step::Data,
+            format!("{n} volumes that no doze project made"),
+            names,
+        ),
+    }
+    s.volumes = Some(all.clone());
 }
 
 /// What stays for the disk that is mounted in it.
@@ -704,6 +746,8 @@ fn kept(f: &Found, home: &Path, s: &mut Steps) {
 
 /// How many files doze does not know are said one by one in an entry of the home.
 const MOST_FILES: usize = 20;
+/// How many volumes are named.
+const MOST_VOLUMES: usize = 10;
 /// How many links that lead out of the home are said one by one.
 const MOST_LINKS: usize = 5;
 const PROJECTS: &str = "your projects' data";

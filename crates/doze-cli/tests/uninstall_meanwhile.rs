@@ -166,6 +166,120 @@ fn a_program_that_comes_after_the_yes_stays() {
     assert!(w.has(Part::App) && !w.has(Part::Files), "{}", ran.stderr);
 }
 
+/// A volume that docker or compose made goes with the engine's data, and is named before the question. One that is made while
+/// the question waits ends it; and where the engine cannot say, that is said.
+#[test]
+fn volumes_of_no_project_are_named_before_they_go() {
+    for typed in [true, false] {
+        let mut w = World::new("volumes", &[Part::Engine, Part::Files, Part::Data]);
+        let data = if MAC {
+            w.sb.home().join("containers/data")
+        } else {
+            w.at("system/var/lib/doze-containers")
+        };
+        write(&data.join("FORMAT"), "1");
+        let args = if typed {
+            &["uninstall"][..]
+        } else {
+            &["uninstall", "--delete-data"]
+        };
+        // Neither the engine nor its record says.
+        w.types(&["y", "no"]);
+        let ran = w.doze(TERMINAL, args);
+        let not_asked = "the engine could not be asked; those that docker or compose made go too";
+        assert!(ran.stderr.contains(not_asked), "{}", ran.stderr);
+        assert_eq!(w.left().len(), if typed { 1 } else { 3 }, "{}", ran.stderr);
+        for p in [Part::Engine, Part::Files, Part::Data] {
+            if !w.has(p) {
+                w.put(p);
+            }
+        }
+        let record = |n: usize| {
+            let mut all = serde_json::json!({
+                "shop-db": {"labels": {"dev.doze.stack": "doze"}},
+                "builder": {"labels": {"dev.doze.managed": "builder"}},
+                "f00dfeedf00dfeed": {"anonymous": true, "labels": {}},
+            });
+            for i in 0..n {
+                all[format!("compose_{i:02}")] = serde_json::json!({"labels": {}});
+            }
+            all.to_string()
+        };
+        let own = r#"{"schema": 1, "config": "/w/shop/doze.hcl", "name": "doze"}"#;
+        write(&w.sb.home().join("projects/shop-1/project.json"), own);
+        let at = data.join("state/volumes.json");
+        write(&at, &record(11));
+        w.types(&["y", "no"]);
+        let ran = w.doze(TERMINAL, args);
+        let asked = ran.stderr.split("[y/N]").nth(1).unwrap();
+        for said in [
+            "12 volumes that no doze project made",
+            "compose_00, compose_01",
+            "compose_09 and 2 more",
+        ] {
+            assert!(asked.contains(said), "{said}: {asked}");
+        }
+        for not in ["shop-db", "builder", "f00d"] {
+            assert!(!asked.contains(not), "{not}: {asked}");
+        }
+        for p in [Part::Engine, Part::Files] {
+            if !w.has(p) {
+                w.put(p);
+            }
+        }
+        write(&at, &record(1));
+        let nth = Cell::new(0);
+        let made = (at.clone(), record(2));
+        w.host.at_question = Some(Box::new(move || {
+            nth.set(nth.get() + 1);
+            if nth.get() == 2 {
+                write(&made.0, &made.1);
+            }
+        }));
+        w.types(&["y", "delete"]);
+        let ran = w.doze(TERMINAL, args);
+        assert!(
+            ran.stderr.contains("compose_00, f00dfeedf00d"),
+            "{}",
+            ran.stderr
+        );
+        assert!(
+            ran.stderr
+                .contains("the volume compose_01: that would go now"),
+            "{}",
+            ran.stderr
+        );
+        assert!(at.is_file() && w.has(Part::Engine) && w.has(Part::Data));
+        w.host.at_question = None;
+        let ran = w.doze(NONE, &["--json", "uninstall", "--delete-data", "--dry-run"]);
+        assert!(
+            ran.stdout.contains("compose_00, compose_01, f00dfeedf00d"),
+            "{}",
+            ran.stdout
+        );
+        assert_eq!(w.doze(NONE, &DELETE).code, 0);
+        assert!(!data.exists());
+    }
+}
+
+/// The engine that runs is asked, and not its record. A dry run of the first list says it too.
+#[test]
+fn an_engine_that_runs_names_its_volumes() {
+    let w = World::new("asked", &[Part::Engine, Part::Files, Part::Data]);
+    let data = if MAC {
+        w.sb.home().join("containers/data")
+    } else {
+        w.at("system/var/lib/doze-containers")
+    };
+    write(&data.join("FORMAT"), "1");
+    write(&data.join("state/volumes.json"), "{}");
+    let engine = w.engine_with(&[("pgdata".into(), None)]);
+    let ran = w.doze(NONE, &["uninstall", "--delete-data", "--dry-run"]);
+    let said = "1 volume that no doze project made  pgdata";
+    assert!(ran.stdout.contains(said), "{}", ran.stdout);
+    drop(engine);
+}
+
 /// Something starts after the last look that all of it waits for, and before the files go: they stay. The project's
 /// containers may run by then, so only its lock tells.
 #[test]

@@ -266,8 +266,18 @@ impl World {
 
     /// The engine answers, and has a volume of each project in `stacks`, until what this gives back is dropped.
     pub(crate) fn engine_with_volumes_of(&self, stacks: &[&str]) -> FakeEngine {
-        let volume = |s: &&str| serde_json::json!({"name": format!("{s}-db-data"), "bytes": 7, "used_by": [], "anonymous": false, "labels": {"dev.doze.stack": s}});
-        let volumes: Vec<_> = stacks.iter().map(volume).collect();
+        let volumes = stacks.iter().map(|s| (format!("{s}-db-data"), Some(*s)));
+        self.engine_with(&volumes.collect::<Vec<_>>())
+    }
+
+    /// The same with these volumes: the name of each, and the project that made it.
+    pub(crate) fn engine_with(&self, volumes: &[(String, Option<&str>)]) -> FakeEngine {
+        let volume = |(name, of): &(String, Option<&str>)| {
+            let labels: std::collections::BTreeMap<_, _> =
+                of.iter().map(|s| ("dev.doze.stack", s)).collect();
+            serde_json::json!({"name": name, "bytes": 7, "used_by": [], "anonymous": false, "labels": labels})
+        };
+        let volumes: Vec<_> = volumes.iter().map(volume).collect();
         let answer = serde_json::json!({"on": "volume.list", "repeat": true, "frames": [{"ok": {"volumes": volumes}}]});
         let script = format!(
             "{}\n{{\"on\": \"container.list\", \"repeat\": true, \"frames\": [{{\"ok\": {{\"containers\": []}}}}]}}\n{answer}",

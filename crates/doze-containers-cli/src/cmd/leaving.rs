@@ -21,10 +21,16 @@ pub(crate) fn look(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Here {
     let (context, context_old) = (of_doze(ContextState::Present), of_doze(ContextState::Stale));
     let named = context.is_some() || context_old.is_some();
     let in_use = docker::current_context(x, config.as_deref()).as_deref() == Some(CONTEXT);
-    let (engine, data) = if cfg!(target_os = "macos") {
-        (on_mac(x), place.data.clone())
+    let (engine, data, foreign) = if cfg!(target_os = "macos") {
+        let engine = on_mac(x);
+        // One that sleeps is not woken to be asked: its record is the person's to read.
+        let asks = engine.as_ref().is_some_and(|e| e.asked);
+        let all = delete_data.and_then(|own| Some((volumes_of::all(x, asks, &place.data)?, own)));
+        let foreign = all.map(|(all, own)| all.foreign(own));
+        (engine, place.data.clone(), foreign)
     } else {
-        (on_linux(x, delete_data), x.io.host.system_file(DATA))
+        let (engine, foreign) = on_linux(x, delete_data).unzip();
+        (engine, x.io.host.system_file(DATA), foreign.flatten())
     };
     let (socket, socket_doubt) = socket(x, &place.docker_socket());
     Here {
@@ -35,6 +41,7 @@ pub(crate) fn look(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Here {
         context,
         context_old,
         engine,
+        foreign,
         data: data.is_dir().then_some(data),
     }
 }
@@ -65,7 +72,11 @@ fn asked(x: &Run<'_, '_>) -> Option<(Vec<String>, Option<u64>)> {
     })
 }
 
-fn on_linux(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Option<Engine> {
+/// The engine, and the volumes in it that no project made ([`Here::foreign`]).
+fn on_linux(
+    x: &Run<'_, '_>,
+    delete_data: Option<&[String]>,
+) -> Option<(Engine, Option<Vec<String>>)> {
     let now = install::present(x);
     let left = delete_data.is_some() && x.io.host.system_file(DATA).is_dir();
     let unsure = now.untold.is_some() && x.io.host.system_file(DATA).is_dir();
@@ -81,11 +92,15 @@ fn on_linux(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Option<Engine> {
     let still_yours = dzc.is_some() || !users.homes.is_empty();
     let alone = !users.any() && !still_yours;
     let volumes = delete_data.filter(|_| alone);
-    let volumes_of = volumes.and_then(|own| volumes_of::others(x, own, !now.none()));
+    let data = x.io.host.system_file(DATA);
+    let all = volumes.and_then(|own| Some((volumes_of::all(x, !now.none(), &data)?, own)));
+    let (volumes_of, foreign) = all
+        .map(|(all, own)| (all.others(own), all.foreign(own)))
+        .unzip();
     let volumes_of = volumes_of.unwrap_or_default();
     let script = if alone {
         let own = volumes.filter(|_| volumes_of.is_empty());
-        let data = x.io.host.system_file(DATA).display().to_string();
+        let data = data.display().to_string();
         let guard = own.map(|own| volumes_of::guard(&data, own));
         let joined = users::guard(me.as_deref());
         Some(joined + &guard.unwrap_or_default() + &uninstall::script(x, &now, own.is_some()))
@@ -102,7 +117,7 @@ fn on_linux(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Option<Engine> {
         .collect();
     others.extend(users.homes_said());
     others.extend(dzc.map(|at| format!("dzc ({})", at.display())));
-    Some(Engine {
+    let engine = Engine {
         installed: !now.none() || unsure,
         awake,
         asked,
@@ -114,7 +129,8 @@ fn on_linux(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Option<Engine> {
         still_yours,
         by_list: users.by_list,
         volumes_of,
-    })
+    };
+    Some((engine, foreign))
 }
 
 /// Where a `dzc` of the person's own may be.
