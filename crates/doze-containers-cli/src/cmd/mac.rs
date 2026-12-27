@@ -574,9 +574,10 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     // A record that does not read is not "nobody".
     let (others, untold) = (here.others(x), here.untold());
     let shared = untold.as_deref().map(leaving::users_untold);
-    let shared = shared.unwrap_or_default();
+    let mut shared = shared.unwrap_or_default();
     if a.delete_data {
-        may_delete(&others, untold.as_deref(), x)?;
+        here.may_delete(&others, untold.as_deref(), x)?;
+        shared.extend(linux::projects_left(x));
     }
     let fields = |did: &str| {
         json!({"deleteData": a.delete_data, "stops": awake, "did": did, "dryRun": a.dry_run,
@@ -627,18 +628,6 @@ fn go(x: &Run<'_, '_>, here: &Installed, data: Option<&Path>) -> Result<Vec<Path
         theirs.extend(delete_data(x, data)?);
     }
     Ok(theirs)
-}
-
-/// The images and volumes are those of a `dzc` of the person's too. The engine is that program's own, so `dzc uninstall` may
-/// delete them whoever else uses it, and names who that was.
-fn may_delete(others: &[String], untold: Option<&str>, x: &Run<'_, '_>) -> Result<(), Problem> {
-    match untold {
-        Some(why) => Err(leaving::data_untold(why, x.inv)),
-        None if !x.inv.standalone() && !others.is_empty() => {
-            Err(leaving::data_of_others(others, x.inv))
-        }
-        None => Ok(()),
-    }
 }
 
 /// Of a link only the link goes, whatever is mounted where it leads.
@@ -737,6 +726,27 @@ impl Installed {
     /// Whether launchd has its job, so the engine can be asked.
     pub(super) fn loaded(&self) -> bool {
         self.now.loaded
+    }
+
+    /// The images and volumes are those of doze and of a `dzc` alike: neither deletes them while the other is there.
+    fn may_delete(
+        &self,
+        others: &[String],
+        untold: Option<&str>,
+        x: &Run<'_, '_>,
+    ) -> Result<(), Problem> {
+        if let Some(why) = untold {
+            return Err(leaving::data_untold(why, x.inv));
+        }
+        if x.inv.standalone() {
+            let doze = self.state.doors.iter().find(|d| d.program == "doze");
+            let set = doze.map(|d| &*d.set);
+            return linux::not_of_doze(x, set.filter(|set| set.join(set::MANIFEST).is_file()));
+        }
+        match others {
+            [] => Ok(()),
+            _ => Err(leaving::data_of_others(others, x.inv)),
+        }
     }
 
     /// The other programs that use it: they are left without it too. `dzc` is looked for itself, for the record names it

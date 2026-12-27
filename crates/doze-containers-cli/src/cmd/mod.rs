@@ -24,6 +24,7 @@ mod mac_first;
 mod mac_names;
 mod names;
 mod networks;
+mod of_doze;
 mod open;
 mod pin;
 mod power;

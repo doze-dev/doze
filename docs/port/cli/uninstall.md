@@ -149,7 +149,11 @@ it judges by: one that does not open, and is not shown to be gone, keeps the eng
 `doze containers uninstall` makes the same look for users (`users.rs`): it names the others,
 wants `-y --force` where nothing is asked, and never deletes data that is not one person's. On a Mac each person has an engine, and
 the other user is a `dzc` of theirs. It is looked for on the computer (`leaving.rs`, `own_dzc`): the engine's record names it only when it
-set an engine up, and with a folder that goes at a `brew upgrade`. `dzc uninstall --delete-data` still deletes the data with Doze here.
+set an engine up, and with a folder that goes at a `brew upgrade`. The other way round `dzc uninstall --delete-data` refuses while Doze uses
+the home, on both systems (`of_doze.rs`): Doze runs in it, or is on the computer and the home is `~/.doze` or has projects or the
+app's folder in it. Doze is looked for where a terminal, its installers and packages put it, where the engine's record says it
+installed from, and where it last used the names. Records of a place where it is gone count for nothing. With no Doze found, projects
+that are left are named before the question.
 
 **On a Mac Docker's place is given back before the engine goes**, and on Linux after. The engine of a Mac goes as the person, after
 root's one password, so a refused password leaves both. Given back last, the place would need a second password. When the engine then

@@ -5,7 +5,7 @@
 
 use super::install::{done, done_lines, not_linux, present};
 use super::install_plan::{self as plan, DATA, GROUP, PACKAGE, PREFIX, Present};
-use super::{Run, default, users};
+use super::{Run, default, of_doze, users};
 use crate::args::UninstallEngine;
 use crate::out::Outcome;
 use crate::place::{self, Conn};
@@ -39,11 +39,14 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     // One engine serves everybody in its group, and each of their homes.
     let users = users::beside_me(x);
     let homes = may_go(x, &users, a.delete_data)?;
-    let shared = if !users.others.is_empty() || users.untold.is_some() {
+    let mut shared = if !users.others.is_empty() || users.untold.is_some() {
         words::others_use_it(&users.others, users.untold.as_deref())
     } else {
         Vec::new()
     };
+    if a.delete_data {
+        shared.extend(projects_left(x));
+    }
     let (awake, mut kept) = engine_now(x);
     kept.leads = leads(&x.io.host.system_file(DATA));
     let known = users.others.iter().map(String::as_str);
@@ -103,7 +106,30 @@ fn may_go(
         let why = users.untold.as_deref();
         return Err(words::not_yours_alone(&all, why, x.inv));
     }
+    if delete_data {
+        not_of_doze(x, None)?;
+    }
     Ok(homes)
+}
+
+/// `dzc` deletes no data that Doze uses. `door` is as [`of_doze::uses`] takes it.
+pub(super) fn not_of_doze(x: &Run<'_, '_>, door: Option<&Path>) -> Result<(), Problem> {
+    if !x.inv.standalone() {
+        return Ok(());
+    }
+    let Some(who) = of_doze::uses(x, door) else {
+        return Ok(());
+    };
+    let other = (!of_doze::own_home(x)).then(|| doze_os::fs::shown(&x.io.home));
+    Err(words::data_of_doze(&who, other.as_deref(), x.inv))
+}
+
+/// What `dzc` says before it deletes the data of projects whose Doze is not here any more.
+pub(super) fn projects_left(x: &Run<'_, '_>) -> Vec<Line> {
+    let left = x.inv.standalone() && users::may_have_projects(&x.io.home);
+    left.then(|| words::projects_left(&doze_os::fs::shown(&x.io.home)))
+        .into_iter()
+        .collect()
 }
 
 /// What went, and where the data is that stays.

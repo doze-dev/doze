@@ -70,7 +70,7 @@ fn homes(x: &Run<'_, '_>) -> Result<Vec<PathBuf>, String> {
 }
 
 /// Whether there is a project in `home`. One on a disk that is not connected may have some.
-fn may_have_projects(home: &Path) -> bool {
+pub(super) fn may_have_projects(home: &Path) -> bool {
     match std::fs::read_dir(home.join("projects")) {
         Ok(all) => all.flatten().any(|e| e.path().is_dir()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

@@ -71,7 +71,8 @@ nothing more is deleted, and it says what was done before that. Often that is on
 **What another tool installed** is that tool's to remove, and you are told the command: `brew uninstall --cask doze`, for
 one. The names stay while `dzc`, doze-cloud's or doze-broker's own program, or another doze home uses them; so do their files in
 `~/.doze`, the certificate among them. A Docker context that docker uses now stays, and you are told how to change it. That is the
-one in docker's configuration, which every shell uses, and the one in this shell's `DOCKER_CONTEXT`.
+one in docker's configuration, which every shell uses, and the one in this shell's `DOCKER_CONTEXT`. Docker does not remove a context
+that `DOCKER_CONTEXT` names, so unset that first.
 
 **A project of another doze home** that runs is taken down too when your own `~/.doze` goes, for it uses the same program.
 The list says which home it is of, and its data stays there.
@@ -98,7 +99,9 @@ same goes when that cannot be told. Doze knows of a `DOZE_HOME` from the first t
 `doze containers uninstall` (and `dzc uninstall`) takes the engine itself away, for everybody. It names the other people
 and doze homes first and asks; `-y` alone is not enough then, it takes `-y --force`. Their images and volumes it never deletes: with others on
 the computer, or when that cannot be told, `--delete-data` is refused; so it is with another doze home that has projects, and for
-`doze containers uninstall` with a `dzc` of your own, on a Mac too. With `--force` nothing is asked, and it still names them.
+`doze containers uninstall` with a `dzc` of your own, on a Mac too. `dzc uninstall --delete-data` is refused while Doze uses that
+doze home, for your projects' data is in the engine: run `doze uninstall` first. If no Doze is found and projects of it are still
+there, they are named before anything goes. With `--force` nothing is asked, and it still names them.
 It waits for a backup or a restore too, and removes nothing beside one.
 
 On a Mac `doze containers uninstall --delete-data` deletes what the engine wrote in its data folder and nothing else: a file of

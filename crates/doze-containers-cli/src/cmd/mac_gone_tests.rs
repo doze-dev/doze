@@ -34,8 +34,11 @@ fn at(place: Place) -> Mac {
         let (code, out, err) = mac.typed(inv, args);
         assert_eq!(code, 0, "{place:?} {args:?}: {out}{err}");
     };
-    if place != Place::Fresh {
-        run(&Invocation::doze(), &["install"]);
+    match place {
+        Place::Fresh => {}
+        // `dzc` deletes the data where doze did not install the engine.
+        Place::DeletedData => run(&Invocation::dzc(), &["install"]),
+        _ => run(&Invocation::doze(), &["install"]),
     }
     match place {
         Place::Uninstalled => run(&Invocation::doze(), &["uninstall"]),
@@ -167,10 +170,19 @@ fn a_record_that_does_not_read_is_not_nobody() {
     }
 }
 
+/// The engine installed by `dzc` alone, whose data is its to delete.
+fn of_dzc_alone(tag: &str) -> Mac {
+    let mac = Mac::new(tag);
+    let set = mac.set("0.3.0", "aaaaaaaaaaaaaaaa");
+    let (code, out, err) = mac.install(&set);
+    assert_eq!(code, 0, "{out}{err}");
+    mac
+}
+
 /// What somebody put beside the engine's files stays with every removal, and is said.
 #[test]
 fn a_file_of_somebody_elses_beside_the_engine_stays() {
-    let mac = at(Place::Installed);
+    let mac = of_dzc_alone("gone-beside");
     let containers = mac.home.join("containers");
     let copy = containers.join("engine").join(mac.copies().remove(0));
     let theirs = [
@@ -219,7 +231,7 @@ fn the_record_keeps_only_the_note_and_doctor_reads_it_as_no_job() {
 /// A disk that somebody mounted in the data is seen before anything is asked, and what is theirs beside the engine's stays.
 #[test]
 fn the_data_goes_without_what_is_somebody_elses() {
-    let mac = at(Place::Installed);
+    let mac = of_dzc_alone("gone-data");
     let data = mac.home.join("containers/data");
     std::fs::create_dir_all(data.join("layers/x")).unwrap();
     std::fs::write(data.join("FORMAT"), "2").unwrap();

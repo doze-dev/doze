@@ -169,6 +169,33 @@ pub fn data_of_others(who: &[String], inv: &Invocation) -> Problem {
     .fix(inv.cmd("uninstall"))
 }
 
+/// Deleting it with `dzc` while Doze uses the engine. `home` is the doze home when that is not the person's own.
+#[must_use]
+pub fn data_of_doze(who: &str, home: Option<&str>, inv: &Invocation) -> Problem {
+    let first = match home {
+        None => "doze uninstall takes Doze off first".to_owned(),
+        Some(home) => format!(
+            "with DOZE_HOME={home}, doze uninstall --delete-data takes Doze's part of it away first"
+        ),
+    };
+    Problem::new(
+        codes::ENGINE_REFUSED,
+        format!("{who} uses this engine, and its projects' data may be in it: nothing removed"),
+    )
+    .note(format!(
+        "{first}; without --delete-data the engine goes and its data stays"
+    ))
+    .fix(inv.cmd("uninstall"))
+}
+
+/// Before that data is deleted with no Doze found: its projects are here, and what they kept in the engine goes.
+#[must_use]
+pub fn projects_left(home: &str) -> Line {
+    Line::of(format!(
+        "No Doze is found on this computer, but projects of it are in {home}: what they keep in this engine goes too."
+    ))
+}
+
 /// Taking an engine from other people without a question that names them: exit 9, naming the flag.
 #[must_use]
 pub fn others_need_force(shared: &[Line], inv: &Invocation) -> Problem {

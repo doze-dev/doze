@@ -596,3 +596,169 @@ fn names_that_dzc_uses_stay_without_the_set_up() {
         }
     }
 }
+
+/// `dzc uninstall --delete-data` with `more` in front, by a `dzc` that is not doze's.
+fn dzc(w: &World, term: doze_cli::Terminals, args: &[&str]) -> world::fixture::Ran {
+    world::fixture::run_dzc_alone(&w.sb, &w.host, term, args)
+}
+
+/// An engine with an image in its data; where that is.
+fn with_an_image(tag: &str, parts: &[Part]) -> (World, std::path::PathBuf) {
+    let w = World::new(tag, &[&[Part::Engine, Part::Files][..], parts].concat());
+    let at = match MAC {
+        true => w.sb.home().join("containers/data/FORMAT"),
+        false => w.at("system/var/lib/doze-containers/layer"),
+    };
+    write(&at, "image");
+    (w, at)
+}
+
+const DELETE: [&str; 4] = ["-y", "uninstall", "--delete-data", "--force"];
+
+/// The projects' databases are in the engine: `dzc` keeps them for the Doze that is there, however that is found.
+#[test]
+fn dzc_deletes_no_data_that_doze_uses() {
+    type Stage = fn(&World);
+    let mut rows: Vec<(&str, Stage, &str)> = vec![
+        (
+            "app",
+            |w| std::fs::create_dir_all(w.at("system/Applications/Doze.app")).unwrap(),
+            "Doze.app)",
+        ),
+        (
+            "local",
+            |w| write(&w.at("me/.local/bin/doze"), ""),
+            "/doze)",
+        ),
+        (
+            "brew",
+            |w| write(&w.at("system/opt/homebrew/bin/doze"), ""),
+            "/doze)",
+        ),
+        ("deb", |w| write(&w.at("system/usr/bin/doze"), ""), "/doze)"),
+        (
+            "names",
+            |w| {
+                let odd = w.at("odd/place/doze");
+                write(&odd, "");
+                write(
+                    &w.sb.home().join("names-users/doze"),
+                    &odd.display().to_string(),
+                );
+            },
+            "odd/place/doze)",
+        ),
+    ];
+    if MAC {
+        let door: Stage = |w| {
+            write(&w.at("set/manifest.json"), "{}");
+            doze_door(w, "set");
+        };
+        rows.push(("door", door, "/set)"));
+    }
+    for (tag, stage, said) in rows {
+        let (w, data) = with_an_image(tag, &[]);
+        stage(&w);
+        for args in [&DELETE[..], &["uninstall", "--delete-data", "--dry-run"]] {
+            let ran = dzc(&w, NONE, args);
+            assert_eq!(ran.code, 1, "{tag}: {}{}", ran.stdout, ran.stderr);
+            for said in [
+                said,
+                "nothing removed",
+                "doze uninstall takes Doze off first",
+            ] {
+                assert!(ran.stderr.contains(said), "{tag} {said}: {}", ran.stderr);
+            }
+            assert!(w.has(Part::Engine) && data.is_file(), "{tag}");
+            assert_eq!(w.prompts(), 0, "{tag}");
+        }
+        // Without the data it goes as before.
+        let ran = dzc(&w, NONE, &["-y", "uninstall"]);
+        assert_eq!(ran.code, 0, "{tag}: {}", ran.stderr);
+        assert!(!w.has(Part::Engine) && data.is_file(), "{tag}");
+    }
+}
+
+/// The engine's record: doze installed it from the folder `set` of the sandbox.
+fn doze_door(w: &World, set: &str) {
+    let doors = serde_json::json!({"doors": [{"program": "doze", "set": w.at(set)}]});
+    let at = w.sb.home().join("containers/engine/state.json");
+    write(&at, &doors.to_string());
+}
+
+/// The app that runs is there, wherever it is.
+#[test]
+fn dzc_deletes_no_data_while_doze_runs() {
+    let (w, data) = with_an_image("runs", &[]);
+    let lock = w.sb.home().join("desk/app.lock");
+    write(&lock, "");
+    let held = doze_os::fs::try_lock(&lock).unwrap().unwrap();
+    let ran = dzc(&w, NONE, &DELETE);
+    assert_eq!(ran.code, 1, "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("Doze, which runs now"),
+        "{}",
+        ran.stderr
+    );
+    assert!(w.has(Part::Engine) && data.is_file());
+    drop(held);
+    assert_eq!(dzc(&w, NONE, &DELETE).code, 0);
+    assert!(!data.exists());
+}
+
+/// No Doze, or only what one that is gone wrote down: the data is `dzc`'s to delete. Projects that were left are named first.
+#[test]
+fn dzc_deletes_the_data_once_doze_is_gone() {
+    for (tag, stale, projects) in [
+        ("never", false, false),
+        ("stale", true, false),
+        ("left", false, true),
+        ("both", true, true),
+    ] {
+        let parts: &[Part] = if projects { &[Part::Data] } else { &[] };
+        let (w, data) = with_an_image(tag, parts);
+        if stale {
+            write(&w.sb.home().join("names-users/doze"), "/nowhere/doze");
+            world::link(&w.at("me/.local/bin/doze"), &w.at("nowhere/doze"));
+            if MAC {
+                doze_door(&w, "gone");
+            }
+        }
+        let named = "No Doze is found on this computer";
+        if projects {
+            let ran = dzc(&w, NONE, &DELETE[..3]);
+            assert_eq!(ran.code, 9, "{tag}: {}", ran.stderr);
+            assert!(ran.stderr.contains(named) && data.is_file(), "{tag}");
+            w.types(&["n"]);
+            let ran = dzc(&w, TERMINAL, &["uninstall", "--delete-data"]);
+            assert!(ran.stderr.contains(named) && data.is_file(), "{tag}");
+        }
+        let ran = dzc(&w, NONE, &DELETE);
+        assert_eq!(ran.code, 0, "{tag}: {}", ran.stderr);
+        assert_eq!(
+            ran.stderr.contains(named),
+            projects,
+            "{tag}: {}",
+            ran.stderr
+        );
+        assert!(!w.has(Part::Engine) && !data.exists(), "{tag}");
+    }
+}
+
+/// Doze is on the computer, and the home is a `DOZE_HOME`: Doze uses it when something of its is in there.
+#[test]
+fn in_a_doze_home_dzc_goes_by_what_doze_has_there() {
+    for (tag, parts, goes) in [("empty", &[][..], true), ("project", &[Part::Data], false)] {
+        let (mut w, data) = with_an_image(tag, parts);
+        write(&w.at("me/.local/bin/doze"), "");
+        w.of_a_doze_home();
+        let ran = dzc(&w, NONE, &DELETE);
+        assert_eq!(ran.code == 0, goes, "{tag}: {}", ran.stderr);
+        assert_eq!(data.exists(), !goes, "{tag}");
+        let way = format!(
+            "with DOZE_HOME={}, doze uninstall --delete-data",
+            w.sb.home().display()
+        );
+        assert_eq!(ran.stderr.contains(&way), !goes, "{tag}: {}", ran.stderr);
+    }
+}
