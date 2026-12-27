@@ -7,12 +7,11 @@ use crate::walk::Whole;
 use crate::{Engine, STOPPED, Stop};
 use doze_containers_client::control::{Answer, ContainerPhase, Create, Op, Sleep};
 use doze_containers_client::docker::{Docker, Ending, Ends};
-use doze_containers_client::{Client, ErrorCode, Fault};
+use doze_containers_client::{Client, ErrorCode, Fault, LocalStream};
 
 use doze_runspec::{ContainerRequest, Mount, NetworkMode};
 use std::collections::BTreeMap;
 use std::io::{self, Read};
-use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 /// The folder the volumes are under.
@@ -32,7 +31,7 @@ pub(crate) struct Mounted {
     name: String,
     image: String,
     /// Its input: it ends with this.
-    input: Option<UnixStream>,
+    input: Option<LocalStream>,
     written: bool,
 }
 

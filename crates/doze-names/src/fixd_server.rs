@@ -8,6 +8,7 @@ mod imp {
         Config, Existing, Files, IDLE, LOG, Machine, Memory, SOCKET_NAME, STATE, Waited, farewell,
         handle, one_line, run::Running,
     };
+    use doze_os::local::LocalStream;
     use std::cell::RefCell;
     use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -164,16 +165,17 @@ mod imp {
     const READ_DEADLINE: Duration = Duration::from_secs(2);
 
     /// One connection: its peer, its one line (read within [`READ_DEADLINE`] in all), the answer.
-    fn one(mut stream: UnixStream, cfg: &Config, (root, keep): (&Root, &Files), mem: &mut Memory) {
+    fn one(stream: UnixStream, cfg: &Config, (root, keep): (&Root, &Files), mem: &mut Memory) {
         let peer = (
             doze_os::launchd::peer_uid(&stream).ok(),
             doze_os::launchd::peer_pid(&stream).ok(),
         );
         let _ = stream.set_nonblocking(false);
         let _ = stream.set_write_timeout(Some(READ_DEADLINE));
+        let mut stream = LocalStream::from(stream);
         // A peer that may not ask is answered without its request being read.
         let line = if peer.0 == Some(cfg.uid) {
-            super::read_request(&mut stream, Instant::now() + READ_DEADLINE)
+            super::read_request(&stream, Instant::now() + READ_DEADLINE)
         } else {
             Vec::new()
         };
@@ -198,15 +200,13 @@ fn close_waiting(listener: &std::os::unix::net::UnixListener) {
 /// is read all the same: its bytes are in the socket. macOS refuses socket options on a socket whose peer has closed
 /// (`setsockopt` gives `EINVAL` once it can neither send nor receive more), so `set_read_timeout` fails there; fixd
 /// used to stop reading at that and answer "malformed" to a request it never read (the owner's Mac, 2026-11-29, logged
-/// with `pid=?`: the gone peer's pid cannot be asked for either). Now the buffered bytes are drained without a
-/// timeout, which cannot wait: the peer is gone, so a read returns what is there, then the end.
+/// with `pid=?`: the gone peer's pid cannot be asked for either). So no option is set: the read itself has the limit.
 // fixd serves on macOS only (Linux's helper comes later); the tests run it on every Unix, so it is built for those two.
 #[cfg(any(target_os = "macos", all(test, unix)))]
 pub(super) fn read_request(
-    stream: &mut std::os::unix::net::UnixStream,
+    stream: &doze_os::local::LocalStream,
     deadline: std::time::Instant,
 ) -> Vec<u8> {
-    use std::io::Read;
     let mut line = Vec::new();
     let mut buf = [0u8; 64];
     while !line.contains(&b'\n') && line.len() <= super::MAX_REQUEST {
@@ -214,11 +214,7 @@ pub(super) fn read_request(
         if left.is_zero() {
             break;
         }
-        // A refused timeout means the peer has closed: never block on that socket, just take what it left.
-        if stream.set_read_timeout(Some(left)).is_err() && stream.set_nonblocking(true).is_err() {
-            break;
-        }
-        match stream.read(&mut buf) {
+        match stream.read_within(&mut buf, Some(left)) {
             Ok(0) | Err(_) => break,
             Ok(n) => line.extend_from_slice(buf.get(..n).unwrap_or_default()),
         }
@@ -241,6 +237,7 @@ mod imp {
 #[allow(clippy::unwrap_used)] // WHY: test setup
 mod tests {
     use super::{close_waiting, read_request};
+    use doze_os::local::LocalStream;
     use std::io::{Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::time::{Duration, Instant};
@@ -261,8 +258,8 @@ mod tests {
         let mut c = UnixStream::connect(dir.join("s")).unwrap();
         c.write_all(b"{\"verb\":\"reload\"}\n").unwrap();
         drop(c);
-        let (mut s, _) = l.accept().unwrap();
-        let got = read_request(&mut s, Instant::now() + Duration::from_secs(2));
+        let s = LocalStream::from(l.accept().unwrap().0);
+        let got = read_request(&s, Instant::now() + Duration::from_secs(2));
         assert_eq!(
             got,
             b"{\"verb\":\"reload\"}\n",
@@ -312,11 +309,31 @@ mod tests {
     fn a_connection_that_sends_nothing_reads_empty_at_once() {
         let (l, dir) = listener("empty");
         drop(UnixStream::connect(dir.join("s")).unwrap());
-        let (mut s, _) = l.accept().unwrap();
+        let s = LocalStream::from(l.accept().unwrap().0);
         let start = Instant::now();
-        assert!(read_request(&mut s, Instant::now() + Duration::from_secs(2)).is_empty());
+        assert!(read_request(&s, Instant::now() + Duration::from_secs(2)).is_empty());
         assert!(start.elapsed() < Duration::from_secs(1));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The rest of a line, or its end, is not waited for in a read, where macOS can lose the end: a socket set not to block
+    /// fails a plain read that finds nothing.
+    #[test]
+    fn a_line_in_two_halves_is_waited_for_but_never_in_the_read() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        let writer = std::thread::spawn(move || {
+            theirs.write_all(b"{\"verb\":").unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+            theirs.write_all(b"\"reload\"}").unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+            theirs.shutdown(std::net::Shutdown::Write).unwrap();
+            theirs
+        });
+        let ours = LocalStream::from(ours);
+        let got = read_request(&ours, Instant::now() + Duration::from_secs(20));
+        assert_eq!(got, b"{\"verb\":\"reload\"}");
+        drop(writer.join().unwrap());
     }
 
     /// A peer that sends half a line and stays: the whole read ends at the one deadline.
@@ -325,9 +342,9 @@ mod tests {
         let (l, dir) = listener("half");
         let mut c = UnixStream::connect(dir.join("s")).unwrap();
         c.write_all(b"{\"verb\"").unwrap();
-        let (mut s, _) = l.accept().unwrap();
+        let s = LocalStream::from(l.accept().unwrap().0);
         let start = Instant::now();
-        let got = read_request(&mut s, Instant::now() + Duration::from_millis(300));
+        let got = read_request(&s, Instant::now() + Duration::from_millis(300));
         assert_eq!(got, b"{\"verb\"");
         assert!(
             start.elapsed() >= Duration::from_millis(250)

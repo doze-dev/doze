@@ -91,8 +91,8 @@ pub fn ask_command(args: &[String]) -> (String, u8) {
 #[cfg(unix)]
 mod imp {
     use super::{Asked, Reply};
+    use doze_os::local::LocalStream;
     use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-    use std::os::unix::net::UnixStream;
     use std::path::Path;
     use std::time::Duration;
 
@@ -100,7 +100,7 @@ mod imp {
     const MAX_REPLY: u64 = 4096;
 
     pub(super) fn ask_line_at(socket: &Path, request: &str, timeout: Duration) -> Asked {
-        let mut s = match UnixStream::connect(socket) {
+        let mut s = match LocalStream::connect(socket) {
             Ok(s) => s,
             Err(e)
                 if matches!(

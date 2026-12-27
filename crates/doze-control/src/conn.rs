@@ -29,7 +29,7 @@ impl Conn for LocalStream {
     }
 
     fn shutdown(&self) -> io::Result<()> {
-        LocalStream::shutdown(self)
+        LocalStream::shutdown(self, std::net::Shutdown::Both)
     }
 
     fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {

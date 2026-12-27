@@ -6,35 +6,34 @@
 use super::engine::Reach;
 use crate::logs::Feed;
 use crate::msg::Msg;
+use doze_containers_client::LocalStream;
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_view::logs as words;
 use doze_containers_view::top::actions;
 use std::fs::File;
 use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-/// How long one read waits before it looks whether it should stop (and so never waits for ever on a close it was
-/// not told of).
+/// How long one read of a log that is kept whole waits for more of it.
 const BOUND: Duration = Duration::from_secs(1);
 
 /// The logs being read, if any are.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Reading {
     round: Arc<AtomicU64>,
-    streams: Arc<Mutex<Vec<UnixStream>>>,
+    streams: Arc<Mutex<Vec<LocalStream>>>,
 }
 
 impl Reading {
     /// Closes the streams that are open; their threads end without a word.
     pub(super) fn stop(&self) {
         self.round.fetch_add(1, Ordering::Relaxed);
-        let open = self.streams.lock().map(|mut s| std::mem::take(&mut *s));
-        for stream in open.unwrap_or_default() {
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        for stream in streams.drain(..) {
             let _ = stream.shutdown(Shutdown::Both);
         }
     }
@@ -79,32 +78,36 @@ impl Reading {
         let Answer::Stream(ticket) = client.call(op).map_err(|f| f.message)? else {
             return Err("container.logs answered something else".into());
         };
-        let mut stream = client.open(&ticket).map_err(|e| e.to_string())?;
-        stream
-            .set_read_timeout(Some(BOUND))
-            .map_err(|e| e.to_string())?;
-        if let (Ok(mut held), Ok(copy)) = (self.streams.lock(), stream.try_clone()) {
-            held.push(copy);
-        }
+        let stream = client.open(&ticket).map_err(|e| e.to_string())?;
+        self.pass_on(stream, framed, round, |lines| {
+            let id = id.to_owned();
+            reach.tx.send(Msg::LogLines { id, lines }).is_ok()
+        })
+    }
+
+    /// Gives each line of `stream` to `each` until it ends, `each` takes no more, or what is read is something else.
+    fn pass_on(
+        &self,
+        mut stream: LocalStream,
+        framed: bool,
+        round: u64,
+        mut each: impl FnMut(Vec<String>) -> bool,
+    ) -> Result<(), String> {
+        // What ends the reads below, which wait for as long as the container says nothing.
+        let copy = stream.try_clone().map_err(|e| e.to_string())?;
+        self.streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(copy);
         let mut feed = Feed::new(framed);
         let mut buf = vec![0u8; 16 << 10];
         while self.round.load(Ordering::Relaxed) == round {
             let n = match stream.read(&mut buf) {
-                Ok(0) => break,
+                Ok(0) | Err(_) => break,
                 Ok(n) => n,
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
-                    ) =>
-                {
-                    continue;
-                }
-                Err(_) => break,
             };
             let lines = feed.push(buf.get(..n).unwrap_or_default());
-            let id = id.to_owned();
-            if !lines.is_empty() && reach.tx.send(Msg::LogLines { id, lines }).is_err() {
+            if !lines.is_empty() && !each(lines) {
                 break;
             }
         }

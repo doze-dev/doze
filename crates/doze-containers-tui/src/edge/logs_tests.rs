@@ -1,4 +1,28 @@
 use super::*;
+use std::os::unix::net::UnixStream;
+
+/// A quiet log is waited for with no look now and then, and leaving its screen ends that wait at once. macOS sleeps through
+/// an end only in a read, and a socket set not to block fails a plain read that finds nothing: the wait is elsewhere.
+#[test]
+fn a_quiet_log_is_waited_for_until_its_screen_is_left() {
+    let (ours, mut engine) = UnixStream::pair().unwrap();
+    ours.set_nonblocking(true).unwrap();
+    let (reading, (tx, rx)) = (Reading::default(), std::sync::mpsc::channel());
+    let me = reading.clone();
+    let reader = std::thread::spawn(move || {
+        me.pass_on(ours.into(), false, 0, |lines| tx.send(lines).is_ok())
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    engine.write_all(b"one\n").unwrap();
+    assert_eq!(rx.recv().unwrap(), ["one"]);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!reader.is_finished());
+    // The engine's side stays open and says nothing: only the reader's own end can wake it.
+    let left = std::time::Instant::now();
+    reading.stop();
+    reader.join().unwrap().unwrap();
+    assert!(left.elapsed() < Duration::from_secs(1));
+}
 
 #[test]
 fn saving_a_log_again_leaves_the_first_one_alone() {

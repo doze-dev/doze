@@ -1,26 +1,16 @@
-//! A Unix socket's reading side that waits in `poll` before each read.
-//!
-//! macOS 27 now and then does not wake a blocking `read` on a Unix socket for a half-close that follows a write
-//! (79 lost in 696,000; none in 3.27 million with `poll`: `spikes/e0-containers/eofwake/`). A client blocked in
-//! such a read would wait for ever for an engine that has gone; waiting in `poll` sees it.
+//! The reading side of a connection to the engine: a read with an end of its own, when the caller must not wait for
+//! ever, and with a question asked now and then while it has nothing. One with neither sleeps until the engine says
+//! something or goes: a local socket's read needs no second look ([`LocalStream`]).
 
 use std::io::{self, Read};
-use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
-
-/// How long one `poll` waits before it is asked again. Not a timeout of the read: it only bounds a wait that
-/// might have missed its wake-up.
-const BOUND: Timespec = Timespec {
-    tv_sec: 1,
-    tv_nsec: 0,
-};
+use doze_local::LocalStream;
 
 /// See the module documentation.
 #[derive(Debug)]
 pub(crate) struct Polled {
-    stream: UnixStream,
+    stream: LocalStream,
     /// How long one read waits for a byte before it fails; `None`: for as long as the peer is there.
     limit: Option<Duration>,
     /// When a read that has had nothing gives up; `None`: never.
@@ -43,8 +33,13 @@ impl std::fmt::Debug for Still {
 }
 
 impl Still {
-    fn asked(&mut self) -> io::Result<()> {
-        if self.last.elapsed() < self.every {
+    /// How long until it is asked in a read that has had nothing since `from`.
+    fn due(&self, from: Instant) -> Duration {
+        self.every.saturating_sub(self.last.max(from).elapsed())
+    }
+
+    fn asked(&mut self, from: Instant) -> io::Result<()> {
+        if !self.due(from).is_zero() {
             return Ok(());
         }
         let said = (self.ask)();
@@ -54,7 +49,7 @@ impl Still {
 }
 
 impl Polled {
-    pub(crate) fn new(stream: UnixStream, limit: Option<Duration>) -> Self {
+    pub(crate) fn new(stream: LocalStream, limit: Option<Duration>) -> Self {
         Self {
             stream,
             limit,
@@ -63,8 +58,9 @@ impl Polled {
         }
     }
 
-    /// How long the next `poll` of a read begun at `from` waits; an error once its limit or `until` has passed.
-    fn wait(&self, from: Instant) -> io::Result<Timespec> {
+    /// How long a read begun at `from` may sleep now, `None` for as long as nothing comes; an error once its limit or
+    /// `until` has passed.
+    fn sleeps(&self, from: Instant) -> io::Result<Option<Duration>> {
         let late = |why: String| Err(io::Error::new(io::ErrorKind::TimedOut, why));
         let limit = self.limit.map(|l| l.saturating_sub(from.elapsed()));
         if let (Some(limit), Some(Duration::ZERO)) = (self.limit, limit) {
@@ -75,12 +71,8 @@ impl Polled {
         if until == Some(Duration::ZERO) {
             return late("no answer in time".into());
         }
-        let left = limit.into_iter().chain(until).min();
-        let left = left.filter(|l| l.as_secs() < 1);
-        Ok(left.map_or(BOUND, |l| Timespec {
-            tv_sec: 0,
-            tv_nsec: l.subsec_nanos().into(),
-        }))
+        let still = self.still.as_ref().map(|s| s.due(from));
+        Ok([limit, until, still].into_iter().flatten().min())
     }
 }
 
@@ -88,24 +80,52 @@ impl Read for Polled {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let from = Instant::now();
         loop {
-            let bound = self.wait(from)?;
-            let mut fds = [PollFd::new(&self.stream, PollFlags::IN)];
-            match poll(&mut fds, Some(&bound)) {
-                Ok(0) | Err(rustix::io::Errno::INTR) => {
-                    self.still.as_mut().map_or(Ok(()), Still::asked)?;
-                    continue;
+            let sleeps = self.sleeps(from)?;
+            match self.stream.read_within(buf, sleeps) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    self.still.as_mut().map_or(Ok(()), |s| s.asked(from))?;
                 }
-                Ok(_) => {}
-                Err(e) => return Err(e.into()),
-            }
-            match self.stream.read(buf) {
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                    ) => {}
-                other => return other,
+                done => return done,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// A connection nobody says anything on wakes nobody: a read without a limit sleeps without one.
+    #[test]
+    fn only_what_the_caller_asked_for_wakes_a_read() {
+        let (ours, _theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut idle = Polled::new(ours.into(), None);
+        assert_eq!(idle.sleeps(Instant::now()).unwrap(), None);
+        idle.until = Some(Instant::now() + Duration::from_secs(60));
+        let sleeps = idle.sleeps(Instant::now()).unwrap().unwrap();
+        assert!(sleeps > Duration::from_secs(50), "{sleeps:?}");
+    }
+
+    #[test]
+    fn a_silent_read_asks_now_and_then_and_ends_with_what_is_said_against_it() {
+        let (ours, _theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut silent = Polled::new(ours.into(), None);
+        let asked = Arc::new(AtomicU32::new(0));
+        let count = Arc::clone(&asked);
+        silent.still = Some(Still {
+            every: Duration::from_millis(20),
+            last: Instant::now(),
+            ask: Box::new(move || match count.fetch_add(1, Ordering::SeqCst) {
+                0 | 1 => Ok(()),
+                _ => Err("it is gone".to_owned()),
+            }),
+        });
+        let from = Instant::now();
+        let e = silent.read(&mut [0; 8]).unwrap_err();
+        assert_eq!(e.to_string(), "it is gone");
+        assert_eq!(asked.load(Ordering::SeqCst), 3);
+        assert!(from.elapsed() >= Duration::from_millis(60));
     }
 }

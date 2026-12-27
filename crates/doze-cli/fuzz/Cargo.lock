@@ -625,6 +625,7 @@ name = "doze-containers-client"
 version = "0.0.0"
 dependencies = [
  "doze-containers-proto",
+ "doze-os",
  "rustix",
  "serde_json",
  "thiserror",
