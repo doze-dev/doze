@@ -15,7 +15,6 @@ mod fixture;
 mod setup;
 
 use doze_cli::Terminals;
-use std::os::unix::fs::PermissionsExt;
 
 /// Stops a daemon the test started (by its exact pid, while it lives) however the test ends.
 struct Reap(Vec<u32>);
@@ -43,8 +42,7 @@ fn update_moves_a_running_stack_to_the_new_doze_and_wakes_what_was_awake() {
     host.daemon_exe = Some(built.clone());
     let bin = sb.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("brew"), "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(bin.join("brew"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    doze_os::fs::write_script(&bin.join("brew"), "#!/bin/sh\n").unwrap();
     std::os::unix::fs::symlink(&built, bin.join("doze")).unwrap();
     host.env.insert("PATH".into(), bin.display().to_string());
     let hcl = format!(
@@ -97,8 +95,7 @@ fn a_stack_that_cannot_be_moved_is_named_and_the_update_is_partial() {
     ]);
     let bin = sb.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("brew"), "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(bin.join("brew"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    doze_os::fs::write_script(&bin.join("brew"), "#!/bin/sh\n").unwrap();
     host.env.insert("PATH".into(), bin.display().to_string());
     host.daemon_exe = Some(sb.program());
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
@@ -134,8 +131,7 @@ fn a_new_doze_that_does_not_run_stops_nothing() {
     let bin = sb.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     for (name, body) in [("brew", "#!/bin/sh\n"), ("doze", "#!/bin/sh\nexit 1\n")] {
-        std::fs::write(bin.join(name), body).unwrap();
-        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        doze_os::fs::write_script(&bin.join(name), body).unwrap();
     }
     host.env.insert("PATH".into(), bin.display().to_string());
     let hcl = format!(
@@ -182,8 +178,7 @@ fn an_older_doze_on_the_path_is_never_handed_a_stack() {
             "#!/bin/sh\n[ \"$1\" = --json ] && { echo 'Error: unknown flag: --json' >&2; exit 1; }\necho 'doze 0.1.1'\n",
         ),
     ] {
-        std::fs::write(bin.join(name), body).unwrap();
-        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        doze_os::fs::write_script(&bin.join(name), body).unwrap();
     }
     host.env.insert("PATH".into(), bin.display().to_string());
     let hcl = format!(
@@ -350,8 +345,7 @@ fn new_doze_on_path(sb: &fixture::Sandbox, host: &mut fixture::FakeHost) {
     host.daemon_exe = Some(built.clone());
     let bin = sb.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("brew"), "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(bin.join("brew"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    doze_os::fs::write_script(&bin.join("brew"), "#!/bin/sh\n").unwrap();
     std::os::unix::fs::symlink(&built, bin.join("doze")).unwrap();
     host.env.insert("PATH".into(), bin.display().to_string());
 }

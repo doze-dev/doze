@@ -165,6 +165,32 @@ pub fn write_executable(path: &Path, bytes: &[u8]) -> io::Result<()> {
     imp::make_executable(path)
 }
 
+/// Writes the script `text` to `path` as a program that is started at once, by a process with threads that start others. A
+/// child writes it: while this process has the file open for writing, so has, for a moment, a child that another thread
+/// starts, and Linux then refuses to run the file ("Text file busy", CI runs 44817619661 and 52043400774).
+pub fn write_script(path: &Path, text: &str) -> io::Result<()> {
+    use io::Write as _;
+    if cfg!(windows) {
+        return write_executable(path, text.as_bytes());
+    }
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    let wrote = child
+        .stdin
+        .take()
+        .map(|mut to| to.write_all(text.as_bytes()));
+    if !child.wait()?.success() {
+        return Err(io::Error::other(format!(
+            "{} was not written",
+            path.display()
+        )));
+    }
+    wrote.unwrap_or(Ok(()))
+}
+
 /// Makes `dst` a copy of the directory `src`: copy-on-write where the filesystem supports it (APFS clonefile, btrfs
 /// and XFS reflinks), a plain copy otherwise. `dst` must not exist; its parent must.
 pub fn clone_dir(src: &Path, dst: &Path) -> io::Result<()> {

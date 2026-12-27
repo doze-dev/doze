@@ -96,9 +96,9 @@ fn a_module_action_asks_for_its_input_as_go_does() {
 /// A stand-in `doze` that fails `up` as the CLI does (its progress on stderr, one envelope on stdout) and does `down` and `lint`.
 fn fake_doze(dir: &Path) -> std::path::PathBuf {
     let p = dir.join("doze");
-    doze_os::fs::write_executable(
+    doze_os::fs::write_script(
         &p,
-        "#!/bin/sh\necho \"$*\" >> \"$DOZE_HOME/calls\"\ncase \"$*\" in\n  *down*|*lint*) echo '{\"ok\":true}'; exit 0;;\nesac\necho 'starting db…' >&2\necho '{\"schema\":\"doze/v1\",\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"port 5432 is taken\",\"exit\":1}}'\nexit 1\n".as_bytes(),
+        "#!/bin/sh\necho \"$*\" >> \"$DOZE_HOME/calls\"\ncase \"$*\" in\n  *down*|*lint*) echo '{\"ok\":true}'; exit 0;;\nesac\necho 'starting db…' >&2\necho '{\"schema\":\"doze/v1\",\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"port 5432 is taken\",\"exit\":1}}'\nexit 1\n",
     )
     .unwrap();
     p
@@ -218,7 +218,7 @@ fn a_restart_of_a_stack_that_would_not_start_stops_nothing() {
         let script = format!(
             "#!/bin/sh\necho \"$*\" >> \"$DOZE_HOME/calls\"\ncase \"$*\" in\n  *lint*) cat <<'E'\n{{\"ok\":false,\"error\":{error}}}\nE\n  exit 5;;\nesac\necho '{{\"ok\":true}}'\n"
         );
-        doze_os::fs::write_executable(&program, script.as_bytes()).unwrap();
+        doze_os::fs::write_script(&program, &script).unwrap();
         let cli = Cli {
             program,
             home: home.path().to_path_buf(),

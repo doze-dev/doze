@@ -126,12 +126,13 @@ fn next(r: &mut BufReader<doze_os::local::LocalStream>) -> Value {
 
 /// A program on the stack's `PATH` that prints its name, its arguments and the password variables it was given.
 fn stand_in(bin: &Path, name: &str) {
-    program::runnable(
+    doze_os::fs::write_script(
         &bin.join(name),
         &format!(
             "#!/bin/sh\necho \"{name} $* PGPASSWORD=$PGPASSWORD REDISCLI_AUTH=$REDISCLI_AUTH\"\n"
         ),
-    );
+    )
+    .unwrap();
 }
 
 /// The stack's doze.hcl: a service with a database's url, one with a cache's, one whose url speaks something doze

@@ -95,17 +95,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("doze-accepts-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("doze");
-        // Written by a child: while this process has it open for writing, so has a program that another test starts, and
-        // Linux then refuses to run it ("Text file busy").
-        let wrote = std::process::Command::new("/bin/sh")
-            .args([
-                "-c",
-                "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$0\" && chmod 755 \"$0\"",
-            ])
-            .args([exe.as_os_str(), std::ffi::OsStr::new(body)])
-            .status()
-            .unwrap();
-        assert!(wrote.success());
+        doze_os::fs::write_script(&exe, &format!("#!/bin/sh\n{body}\n")).unwrap();
         let said = ask(&exe, &dir, &dir.join("doze.hcl"), limit);
         let _ = std::fs::remove_dir_all(&dir);
         said

@@ -19,12 +19,10 @@ fn scratch(name: &str) -> PathBuf {
 fn write_script(dir: &std::path::Path, executable: bool) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let p = dir.join("hello");
-    std::fs::write(&p, "#!/bin/sh\necho \"[$1] [$2]\"\n").unwrap();
-    std::fs::set_permissions(
-        &p,
-        std::fs::Permissions::from_mode(if executable { 0o755 } else { 0o644 }),
-    )
-    .unwrap();
+    doze_os::fs::write_script(&p, "#!/bin/sh\necho \"[$1] [$2]\"\n").unwrap();
+    if !executable {
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
     p
 }
 

@@ -235,7 +235,6 @@ fn each_shell_is_asked_as_a_login_shell() {
 mod real {
     use super::super::Why;
     use super::super::ask;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
@@ -244,8 +243,7 @@ mod real {
         let p = dir.join(name);
         let body =
             format!("#!/bin/sh\n{before}\nfor last; do :; done\nexec /bin/sh -c \"$last\"\n");
-        std::fs::write(&p, body).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::fs::write_script(&p, &body).unwrap();
         p
     }
 
