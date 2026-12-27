@@ -101,8 +101,9 @@ name (`share/surroundings.rs`). It runs on for every project, so nothing that on
   its apps find it at the same port, or at the name, whichever it was. That one was turned off, and who used one and has not
   asked since, is not known any more. **The first project to ask says what the container is**, as for a new one: when that
   project is the one with older settings, the container is made again with its image and its volumes, and the others are
-  refused for other settings until one of them agrees to the change for all. Nothing is deleted by that: a volume stays by its
-  name. What the container was made with before is not looked up, as the engine keeps only a print of the settings.
+  refused for other settings until one of them agrees to the change for all. A volume stays, whatever
+  the settings name; what was only in the container itself goes, as at every change. What the container was made with before
+  is not looked up: the engine has a print of the settings on it, which says that they are others and not which are newer.
 - **A container that nobody uses stays**, with its data, until a person deletes it.
 
 ## What an ask gets
@@ -375,8 +376,8 @@ stops nothing and runs nothing again, whatever else was restarted.
 
 - After a crash (its pid file is left) every project's daemon starts it again at once, then after 1 s, doubling to 30 s.
   Its lock lets one do it. After an orderly stop a project does the same while an app of it that uses one is awake, or was
-  stopped until it is back: nothing else would start it. With none of these nobody does until a start needs it. The daemons of the other projects see
-  that within a second, or within 30 when it was away for more than a minute, and wake what they had stopped.
+  stopped until it is back: nothing else would start it. With none of these nobody does until a start needs it. The daemons
+  of the other projects see that within a second, or within 30 when it was away for more than a minute, and wake what they had stopped.
 - Meanwhile nobody holds the ports of its containers, and an app that is awake dials the one it was given, whoever listens
   there. So the apps that use one are stopped when it is not back after 10 s, cannot be started, crashed again so soon
   that its start waits, or says that another program has the port. They are woken when it is where it was. At another
