@@ -207,3 +207,39 @@ fn a_copy_starts_with_its_own_and_says_so_once() {
         again.stderr
     );
 }
+
+/// A script checks the project out into a new folder each time, and deletes it after: only the name says that it may be the
+/// same one. It starts, and says at every `up` where the old data is.
+#[test]
+fn a_guess_by_name_stops_no_script() {
+    let fresh = |from: &Path, to: &Path| {
+        let hcl = std::fs::read(from.join("doze.hcl")).unwrap();
+        std::fs::remove_dir_all(from).unwrap();
+        std::fs::create_dir(to).unwrap();
+        std::fs::write(to.join("doze.hcl"), hcl).unwrap();
+    };
+    for first in [&["--json", "-y", "up"][..], &["up"], &["run", "--", "true"]] {
+        let Some(m) = moved(true, fresh) else {
+            return;
+        };
+        let old = doze_os::fs::shown(m.old.dir()).to_string();
+        let ran = m.run(Terminals::default(), first);
+        assert_eq!(ran.code, 0, "{first:?}: {}\n{}", ran.stdout, ran.stderr);
+        assert!(!data(&m.new).join("mine").exists());
+        let said = format!("{}{}", ran.stdout, ran.stderr);
+        assert!(said.contains(&old), "{first:?}: {said}");
+        let again = m.run(Terminals::default(), &["--json", "-y", "up"]);
+        assert_eq!(again.code, 0, "{}", again.stderr);
+        let v: serde_json::Value = serde_json::from_str(&again.stdout).unwrap();
+        let line = v["data_warnings"][0].as_str().unwrap_or_default();
+        assert!(line.contains(&old) && line.contains("--take-data"), "{v}");
+    }
+    // Who can be asked is.
+    let Some(m) = moved(true, fresh) else {
+        return;
+    };
+    m.answers("1");
+    let up = m.run(PERSON, &["up"]);
+    assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+    assert!(data(&m.new).join("mine").exists(), "{}", up.stderr);
+}

@@ -54,7 +54,7 @@ fn a_folder_is_known_by_its_name_or_its_blocks_where_its_number_was_never_noted(
     );
     let dir = ran(&home, &a, "a", "db", true);
     std::fs::rename(&a, &b).unwrap();
-    assert_eq!(look(&home, &b, "a", &[]), Some((dir.clone(), How::Moved)));
+    assert_eq!(look(&home, &b, "a", &[]), Some((dir.clone(), How::Named)));
     assert_eq!(
         look(&home, &b, "b", &["db", "web"]),
         Some((dir.clone(), How::Perhaps))

@@ -65,7 +65,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    warn(ctx, notices, &cfg, &asked);
+    warn((ctx, mode), notices, &cfg, &asked);
     let (given, leaves) = given(a)?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
@@ -170,7 +170,7 @@ fn data(
 
 /// A container that starts without what it needs is said before anything starts (doze lint says it too), and one that
 /// starts without the data it has now.
-fn warn(ctx: &Ctx<'_>, notices: &mut Notices, cfg: &Config, asked: &[String]) {
+fn warn((ctx, mode): (&Ctx<'_>, &Mode), notices: &mut Notices, cfg: &Config, asked: &[String]) {
     for name in asked.iter().filter(|n| by_hand(cfg, n)) {
         notices.add(format!("{name} runs by hand: doze task {name}"));
     }
@@ -178,7 +178,7 @@ fn warn(ctx: &Ctx<'_>, notices: &mut Notices, cfg: &Config, asked: &[String]) {
     for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
         notices.add(w);
     }
-    if let Some(line) = moved_folder::notice(ctx, cfg) {
+    if let Some(line) = moved_folder::notice(ctx, mode, cfg) {
         notices.add_data(line);
     }
     for (name, from) in doze_daemon::container::inherited_by(cfg) {
@@ -334,7 +334,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     }
     let cfg = stack.loader.shape(&stack.project)?;
     moving::refuse(stack, &cfg, None)?;
-    moved_folder::refuse(ctx, &cfg)?;
+    moved_folder::refuse(ctx, mode, &cfg)?;
     twin::refuse(&ctx.home, stack, &cfg)?;
     // What the daemon would refuse to start with is said at its line here, not from its log.
     whole::starts(ctx, &stack.loader, &stack.project)?;

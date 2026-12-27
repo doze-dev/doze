@@ -2,6 +2,9 @@
 //! ([`doze_projects::moved`]): `doze up` asks whether to take it over, before anything starts. Whatever else would start the
 //! stack refuses and names `doze up`; without a terminal, or with `--json`, so does `up`, and names both flags. A `-y` is no
 //! answer: it is not a question of yes or no.
+//!
+//! Without a person there, what is only a guess ([`How::sure`]) stops nothing: a script that checks out into a new folder each
+//! time would never start again. It is said then, by `up` each time, where the other data is.
 
 use crate::cli::args::Up;
 use crate::cmd::backup::listed;
@@ -101,7 +104,11 @@ pub(crate) fn ask(
         }
         Said::Take => true,
         Said::Empty => false,
-        Said::Nothing if mode.json || mode.yes || !ctx.interactive() => {
+        Said::Nothing if !attended(ctx, mode) && !how.sure() => {
+            note(ctx, cfg, |p| moved::note_found(p, old.dir()))?;
+            return Ok(None);
+        }
+        Said::Nothing if !attended(ctx, mode) => {
             return Err(needs_an_answer(&old, how, "doze up --take-data"));
         }
         Said::Nothing => match choose(ctx, &old, how) {
@@ -120,14 +127,28 @@ pub(crate) fn ask(
     Ok(None)
 }
 
+/// A person is there to answer.
+fn attended(ctx: &Ctx<'_>, mode: &Mode) -> bool {
+    ctx.interactive() && !mode.json && !mode.yes
+}
+
 /// What is said of the old one.
 fn said(old: &Project, how: How) -> String {
     let folder = doze_os::fs::shown_text(&folder_of(old));
     let blocks = listed(&moved::blocks_with_data(old.dir()));
+    let gone = match doze_daemon::shares::folder_is_gone(&folder_of(old)) {
+        true => "which is not there any more",
+        false => "which cannot be reached now (is its disk connected?)",
+    };
     match how {
         How::Perhaps => format!(
-            "a stack called {} with the same blocks ran from {folder}, which is not there any more: it seems to be this \
-             one under its old name. What it kept ({blocks}) is there still",
+            "a stack called {} with the same blocks ran from {folder}, {gone}: it may be this one under its old name. What \
+             it kept ({blocks}) is there still, and is not used here",
+            old.name
+        ),
+        How::Named => format!(
+            "a stack called {} ran from {folder}, {gone}: it may be this one. What it kept ({blocks}) is there still, and is \
+             not used here",
             old.name
         ),
         _ => format!(
@@ -172,7 +193,7 @@ fn needs_an_answer(old: &Project, how: How, fix: &str) -> Diagnostic {
             stack: old.name.clone(),
             state: old.dir().to_string_lossy().into_owned(),
             blocks: moved::blocks_with_data(old.dir()),
-            sure: how == How::Moved,
+            sure: how.sure(),
         }),
         ..More::default()
     }));
@@ -240,9 +261,16 @@ fn note(ctx: &Ctx<'_>, cfg: &Config, change: impl FnOnce(&mut Project)) -> Resul
     })
 }
 
-/// Refuses for any command but `doze up`.
-pub(crate) fn refuse(ctx: &Ctx<'_>, cfg: &Config) -> Result<(), Diagnostic> {
+/// Refuses for any command but `doze up`. A guess that nobody is there for is said, once, unless `up` did.
+pub(crate) fn refuse(ctx: &mut Ctx<'_>, mode: &Mode, cfg: &Config) -> Result<(), Diagnostic> {
     match open(ctx, cfg) {
+        Some((old, how)) if !attended(ctx, mode) && !how.sure() => {
+            if !moved::found(Path::new(&cfg.data_dir), old.dir()) {
+                note(ctx, cfg, |p| moved::note_found(p, old.dir()))?;
+                let _ = writeln!(ctx.err, "{}", beside(&old, how));
+            }
+            Ok(())
+        }
         Some((old, how)) => Err(needs_an_answer(&old, how, "doze up, which asks")),
         None => Ok(()),
     }
@@ -250,11 +278,14 @@ pub(crate) fn refuse(ctx: &Ctx<'_>, cfg: &Config) -> Result<(), Diagnostic> {
 
 /// What a start says of data that is under another folder's name: of the old one for as long as it is there, of the one that
 /// this folder is a copy of at the first start.
-pub(crate) fn notice(ctx: &Ctx<'_>, cfg: &Config) -> Option<String> {
+pub(crate) fn notice(ctx: &Ctx<'_>, mode: &Mode, cfg: &Config) -> Option<String> {
     let dir = Path::new(&cfg.data_dir);
     let (old, how) = before(ctx, cfg)?;
-    let state = doze_os::fs::shown(old.dir()).to_string();
     let ran = moved::ran_here(dir);
+    let answered = moved::left(dir, old.dir());
+    // Asked of, or refused, then.
+    let asks = !ran && !answered && (how.sure() || attended(ctx, mode));
+    let unasked = !ran || moved::found(dir, old.dir());
     match how {
         How::Copied => (!ran).then(|| {
             format!(
@@ -264,19 +295,26 @@ pub(crate) fn notice(ctx: &Ctx<'_>, cfg: &Config) -> Option<String> {
                 old.name
             )
         }),
-        How::Perhaps if !moved::left(dir, old.dir()) => None,
-        // Asked of, then.
-        How::Moved if !ran && !moved::left(dir, old.dir()) => None,
-        How::Moved | How::Perhaps => Some(format!(
-            "{} (in {state}). To have it back: doze down, then doze up --take-data, which keeps what is here now beside it",
-            said(&old, how)
-        )),
+        _ if asks => None,
+        // A home of an older doze, where nobody was asked: too weak a guess to repeat for ever.
+        How::Perhaps if !answered && !unasked => None,
+        How::Moved | How::Named | How::Perhaps => Some(beside(&old, how)),
     }
+}
+
+/// Where the data is that the stack starts beside.
+fn beside(old: &Project, how: How) -> String {
+    format!(
+        "{} (in {}). To have it back: doze down, then doze up --take-data, which keeps what is here now beside it",
+        said(old, how),
+        doze_os::fs::shown(old.dir())
+    )
 }
 
 /// `--dry-run`: a step for the question.
 pub(crate) fn steps(ctx: &Ctx<'_>, plan: &mut Plan, cfg: &Config) {
-    if let Some((old, how)) = open(ctx, cfg) {
+    let asks = |(_, how): &(Project, How)| how.sure() || ctx.interactive();
+    if let Some((old, how)) = open(ctx, cfg).filter(asks) {
         let what = "ask which data to start with";
         let said = format!("{} (in {})", said(&old, how), doze_os::fs::shown(old.dir()));
         plan.step_first(&cfg.stack(), Op::Do, what, said);

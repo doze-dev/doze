@@ -6,11 +6,12 @@
 //! | What is found under the doze home                                                | It is        |
 //! |----------------------------------------------------------------------------------|--------------|
 //! | a record of this very folder, under another path (its number on the disk says so) | [`How::Moved`] |
-//! | a record of a stack of this name, whose folder is gone                           | [`How::Moved`] |
+//! | a record of a stack of this name, whose folder is gone                           | [`How::Named`] |
 //! | a record from before folders had their number in it, whose folder is gone, with the same blocks: folder and stack were renamed together | [`How::Perhaps`] |
 //! | a record of a stack of this name, whose folder is there                          | [`How::Copied`] |
 //!
-//! One without any data is not found: nothing is at stake.
+//! One without any data is not found: nothing is at stake. Only the first is sure. A script that checks a project out into a
+//! new folder each time, and deletes it after, looks as the second or the third.
 
 use crate::paths::{config_root, real};
 use crate::record::Raw;
@@ -21,6 +22,8 @@ use std::path::{Path, PathBuf};
 const FOLDER: &str = "folder_id";
 /// The record's field with the state folder that a person left, to start empty.
 const LEFT: &str = "left_data";
+/// The record's field with the state folder that may be this project's, when it started with nobody there to ask.
+const FOUND: &str = "found_data";
 
 /// The project that starts.
 #[derive(Debug, Clone, Copy)]
@@ -39,8 +42,17 @@ pub struct Here<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum How {
     Moved,
+    Named,
     Perhaps,
     Copied,
+}
+
+impl How {
+    /// It is this project: it does not start beside its data unasked, whoever starts it.
+    #[must_use]
+    pub fn sure(self) -> bool {
+        self == How::Moved
+    }
 }
 
 /// The project of `home` whose data `here` may be missing, the surest first, then the one used last.
@@ -76,7 +88,7 @@ fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option
     }
     let named = !here.stack.is_empty() && p.name == here.stack;
     if named && gone(&p.config) {
-        return Some((How::Moved, 3));
+        return Some((How::Named, 3));
     }
     if its.is_none() && gone(&p.config) {
         let had = blocks_with_data(p.dir());
@@ -105,8 +117,22 @@ pub fn note_left(p: &mut Project, old: &Path) {
 
 /// Whether a person let the project of the state folder `dir` start without what is in `old`.
 pub fn left(dir: &Path, old: &Path) -> bool {
+    says(dir, LEFT, old)
+}
+
+fn says(dir: &Path, key: &str, old: &Path) -> bool {
     let record = crate::load(dir).ok().flatten();
-    record.and_then(|p| text(&p, LEFT)).as_deref() == Some(&*old.to_string_lossy())
+    record.and_then(|p| text(&p, key)).as_deref() == Some(&*old.to_string_lossy())
+}
+
+/// Notes in the record `p` that it started without what is in the state folder `old`, which may be its own, unasked.
+pub fn note_found(p: &mut Project, old: &Path) {
+    put(p, FOUND, &old.to_string_lossy());
+}
+
+/// Whether the project of the state folder `dir` started unasked without what is in `old`.
+pub fn found(dir: &Path, old: &Path) -> bool {
+    says(dir, FOUND, old)
 }
 
 fn put(p: &mut Project, key: &str, value: &str) {
