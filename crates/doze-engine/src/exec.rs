@@ -15,7 +15,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 /// The running processes of one plan, in start order.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Unit {
     procs: Vec<(Process, Tree)>,
     /// Where its processes print; closed once they are all stopped.
@@ -165,7 +165,9 @@ pub async fn start(
     budget: Duration,
     pids: Option<&Pids>,
 ) -> Result<Unit, StartError> {
-    start_granted(plan, log, budget, pids, None, None).await
+    start_granted(plan, log, budget, pids, None, None, None)
+        .await
+        .map(Starting::ready)
 }
 
 /// [`start`], told the loopback port the engine granted the plan (its endpoint's `127.0.0.1:N`): with `$PORT`, the
@@ -173,26 +175,27 @@ pub async fn start(
 /// `--db 127.0.0.1:5432`) are not the engine's grant and are never "lost" (#190).
 /// `owner` says when its process is ready in place of its check, for a plan of one whose readiness something else owns:
 /// one that is late then is not stopped, and the unit says so ([`Unit::late`]).
-pub async fn start_granted(
+///
+/// Dropped halfway, it leaves what it had started in `left`; without that it is killed.
+pub async fn start_granted<'a>(
     plan: &Plan,
     log: &RunLog,
     budget: Duration,
     pids: Option<&Pids>,
     granted: Option<u16>,
     owner: Option<&dyn Readiness>,
-) -> Result<Unit, StartError> {
+    left: Option<&'a GivenUp>,
+) -> Result<Starting<'a>, StartError> {
     let ordered = order(plan)?;
     if ordered.is_empty() {
         return Err(StartError::from("spawn plan has no specs".to_string()));
     }
-    let mut unit = Unit {
-        procs: Vec::new(),
+    let unit = Unit {
         log: Some(log.clone()),
         pids: pids.cloned(),
-        killed: Vec::new(),
-        notify: Vec::new(),
-        late: None,
+        ..Unit::default()
     };
+    let mut unit = Starting::new(unit, left);
     let several = ordered.len() > 1;
     for p in ordered {
         let tree = match spawn_one(p, log, several) {
@@ -333,6 +336,9 @@ fn given_ports(p: &Process, granted: Option<u16>) -> impl Iterator<Item = u16> {
     env.into_iter().chain(granted)
 }
 
+#[path = "exec_given_up.rs"]
+mod given_up;
+pub use given_up::{GivenUp, Starting};
 #[path = "exec_stop.rs"]
 mod stopping;
 pub use stopping::{Grace, Killed, MAX_STOP_GRACE, STOP_GRACE, Why};
