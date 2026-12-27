@@ -177,7 +177,7 @@ fn away_head(t: &Tokens, a: &Away, cx: &mut Context<Root>) -> gpui::Div {
                 .child("While the window was closed"),
         )
         .child(div().text_color(t.dim).child(SharedString::from(format!(
-            "{} · the stacks ran on in the menu bar",
+            concat!("{} · the stacks ran on in the ", doze_desk::menu_bar!()),
             a.r#for
         ))))
         .child(div().flex_1())

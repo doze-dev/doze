@@ -98,7 +98,7 @@ pub(crate) fn star(t: &Tokens, f: &Favourite, cx: &App) -> impl IntoElement + us
         (
             "icons/star.svg",
             t.dim,
-            "Add to favourites, in the menu bar",
+            concat!("Add to favourites, in the ", doze_desk::menu_bar!()),
         )
     };
     let key = crate::actions::all()
@@ -162,7 +162,13 @@ pub(crate) fn palette_rows(stacks: &[StackView], (key, inst): (&str, &str), cx: 
     };
     let adds = new.map(|f| {
         let label = format!("Add {} to favourites", f.name(stacks));
-        row(&f, ADD, label, "☆", "in the menu bar")
+        row(
+            &f,
+            ADD,
+            label,
+            "☆",
+            concat!("in the ", doze_desk::menu_bar!()),
+        )
     });
     let removes = kept.iter().map(|f| {
         let label = format!("Remove {} from favourites", f.name(stacks));
