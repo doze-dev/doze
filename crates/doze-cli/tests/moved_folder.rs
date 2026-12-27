@@ -221,6 +221,9 @@ fn one_that_only_ran_a_command_is_found_after_a_move_too() {
     let none = Terminals::default();
     let ran = fixture::run(&sb, &host, none, false, &["run", "--", "true"]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
+    // Now, as `down` writes it too, and one that is killed never sees a `down`.
+    let record = doze_projects::load(old.dir()).unwrap().unwrap();
+    assert!(record.extra.contains_key("folder_id"), "{record:?}");
     let down = fixture::run(&sb, &host, none, false, &["down"]);
     assert_eq!(down.code, 0, "{}", down.stderr);
     std::fs::create_dir_all(data(&old)).unwrap();
