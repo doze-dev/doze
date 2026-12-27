@@ -344,7 +344,7 @@ fn who_joins_while_the_password_waits_keeps_the_engine() {
             &["--yes", "uninstall", "--delete-data"][..],
             &["containers", "uninstall", "--delete-data", "-y", "--force"],
         ] {
-            let mut w = linux(NOBODY, &[]);
+            let mut w = linux(NOBODY, &[Part::Socket]);
             let root = w.sb.root.clone();
             w.host.root = Some(Box::new(move |plan| {
                 write(&root.join("system/getent-group"), group);
@@ -359,6 +359,13 @@ fn who_joins_while_the_password_waits_keeps_the_engine() {
                 ran.stderr
             );
             assert!(ran.stderr.contains(said), "{said}: {}", ran.stderr);
+            let to = std::fs::read_link(w.at("system/var/run/docker.sock")).unwrap();
+            let back = to == std::path::Path::new("/other/docker.sock");
+            // Docker's place leads to the engine for as long as that is there.
+            assert!(
+                back == said.is_empty() || args[0] == "containers",
+                "{group}{people}"
+            );
             assert_eq!(has_layer(&w), !said.is_empty(), "{group}{people}");
             assert_eq!(w.has(Part::Engine), !said.is_empty(), "{group}{people}");
         }

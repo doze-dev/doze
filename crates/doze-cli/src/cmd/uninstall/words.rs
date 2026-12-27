@@ -210,8 +210,9 @@ fn tilde(text: &str, person: Option<&Path>) -> String {
             let mut out = String::with_capacity(text.len());
             for (n, part) in text.split(&format!("{home}{sep}")).enumerate() {
                 if n > 0 {
-                    let quoted = out.ends_with('\'');
-                    out.push_str(if quoted { &home } else { "~" });
+                    // Not in the middle of another path (`/Volumes/old/Users/me/`).
+                    let starts = out.is_empty() || out.ends_with([' ', '\n', '(', '=']);
+                    out.push_str(if starts { "~" } else { &home });
                     out.push(sep);
                 }
                 out.push_str(part);
@@ -335,4 +336,31 @@ pub(super) fn problem(failed: &[Failed], delete_data: bool) -> Option<Diagnostic
     Some(d.fix(format!(
         "put that right, then run {again} again: it takes away what is left"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_home_is_shortened_only_where_a_path_starts() {
+        let sep = std::path::MAIN_SEPARATOR;
+        let home = format!("{sep}Users{sep}me");
+        let at = format!("{home}{sep}x");
+        for (before, short) in [
+            ("", true),
+            ("a file: ", true),
+            ("DOZE_AT=", true),
+            ("doze (", true),
+            ("/Volumes/old", false),
+            ("rm '", false),
+        ] {
+            let want = match short {
+                true => format!("{before}~{sep}x"),
+                false => format!("{before}{at}"),
+            };
+            let said = tilde(&format!("{before}{at}"), Some(Path::new(&home)));
+            assert_eq!(said, want);
+        }
+    }
 }

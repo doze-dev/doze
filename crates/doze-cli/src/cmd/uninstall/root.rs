@@ -30,13 +30,9 @@ pub(crate) fn plan(
     engine: bool,
 ) -> Result<Option<Plan>, Error> {
     let mut parts = Vec::new();
-    if let Some(s) = &f.engine.socket
-        && !engine_stays(f)
-        && engine
-    {
-        let what = format!("give {} back", s.path);
-        parts.push(Plan::root(what, Shell::Sh, &s.script));
-    }
+    let stuck = f.engine.engine.as_ref().is_some_and(|e| e.stuck.is_some());
+    let mut socket = f.engine.socket.as_ref();
+    socket = socket.filter(|_| engine && !stuck && !engine_stays(f));
     if let Some(e) = &f.engine.engine
         && let Some(script) = e.script.as_ref().filter(|_| e.stuck.is_none() && engine)
     {
@@ -50,9 +46,17 @@ pub(crate) fn plan(
         // Whoever stays in the group's place takes nothing away.
         let script = match engine_stays(f) {
             true => script.clone(),
-            false => unless_used(ctx, f) + script,
+            false => {
+                // Docker's place leads to the engine for as long as that is there: it is given back once the engine went.
+                let back = socket.take().map(|s| s.script.as_str());
+                unless_used(ctx, f) + script + "\n" + back.unwrap_or_default()
+            }
         };
         parts.push(Plan::root(what, Shell::Sh, &script));
+    }
+    if let Some(s) = socket {
+        let what = format!("give {} back", s.path);
+        parts.insert(0, Plan::root(what, Shell::Sh, &s.script));
     }
     match f.names {
         Names::All => parts.push(f.machine.setup.uninstall_plan()?),

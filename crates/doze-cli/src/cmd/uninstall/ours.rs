@@ -11,6 +11,10 @@ pub(super) const REGISTRY: &str = "names.json";
 /// Before the name of a project's folder that is being removed.
 pub(super) const GOING: &str = ".going-";
 
+/// A run that was stopped may have taken the marks before the rest.
+pub(crate) const UNMARKED: &str =
+    "nothing in it shows that doze made it, or an uninstall that was stopped took that away";
+
 /// Why all of `home` stays; `None` when what is doze's in it is doze's to remove. `shown` is whether that doze made it is
 /// known: it is the person's own, or was seen before in this run, for the steps before the files take some marks away.
 pub(crate) fn doubt(home: &Path, shown: bool) -> Option<String> {
@@ -23,7 +27,7 @@ pub(crate) fn doubt(home: &Path, shown: bool) -> Option<String> {
         return Some(format!("which disks are mounted in it cannot be told: {e}"));
     }
     if !shown && !names_in(home).is_empty() && !marked(home) {
-        return Some("nothing in it shows that doze made it".to_owned());
+        return Some(UNMARKED.to_owned());
     }
     None
 }
