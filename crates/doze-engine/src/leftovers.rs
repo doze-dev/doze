@@ -230,6 +230,22 @@ pub fn still_there(run_dir: &Path) -> Vec<u32> {
     out
 }
 
+/// Why nothing of `instance` may start: a record of what a stopped daemon ran of it does not read. Which process that is
+/// cannot be told, so the sweep stopped none, and a second one on the same data is what ruins it.
+pub(crate) fn unknown(run_dir: &Path, instance: &str) -> Option<String> {
+    if !doze_os::process::sweep_needed() {
+        return None;
+    }
+    let unread = records_in(run_dir).unread;
+    let of = |(file, of): &(PathBuf, String)| of == instance && !before_boot(file);
+    let file = unread.into_iter().find(of)?.0;
+    Some(format!(
+        "what a stopped daemon ran of it may still run on the same data: {0} should say which process that is, and does not \
+         read. Look with `ps -ax`, stop it if it is there, then delete {0}",
+        file.display()
+    ))
+}
+
 /// What is under a run folder.
 #[derive(Debug, Default)]
 pub(crate) struct Records {

@@ -310,3 +310,39 @@ async fn what_cannot_be_recorded_does_not_start() {
     assert_eq!(pid_of(&e, "app"), 0);
     e.shutdown().await;
 }
+
+/// Which process it was is not known, so it may run on: no second one starts on its data, until a person looked.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_whose_record_does_not_read_does_not_start_a_second_time() {
+    if !doze_os::process::sweep_needed() {
+        return;
+    }
+    let d = Dir::new("unread");
+    let sleeps =
+        || doze_engine::ProcessSpec::new(["/bin/sleep", "60"].map(String::from).to_vec(), d.path());
+    let e = doze_engine::Engine::builder("t", d.path())
+        .service(svc("db", sleeps()))
+        .service(svc("app", sleeps()))
+        .build()
+        .unwrap();
+    let run_dir = e.stack().run_dir();
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let record = run_dir.join("backend-db.pid");
+    std::fs::write(&record, "").unwrap();
+    let (say, said) = std::sync::mpsc::channel();
+    e.reconcile(move |line| say.send(line).unwrap())
+        .await
+        .unwrap();
+    let said: String = said.iter().collect();
+    assert!(said.contains("Until then it does not start"), "{said:?}");
+    let why = e.wake("db", doze_engine::Cause::Command).await.unwrap_err();
+    let why = why.to_string();
+    assert!(
+        why.contains("may still run") && why.contains("then delete"),
+        "{why}"
+    );
+    e.wake("app", doze_engine::Cause::Command).await.unwrap();
+    std::fs::remove_file(&record).unwrap();
+    e.wake("db", doze_engine::Cause::Command).await.unwrap();
+    e.shutdown().await;
+}

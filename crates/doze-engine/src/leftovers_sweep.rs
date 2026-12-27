@@ -173,7 +173,7 @@ pub fn sweep(run_dir: &Path, say: &mut dyn FnMut(String)) -> Vec<Swept> {
     for (file, instance) in unread {
         notes.failed.push(format!(
             "what a stopped daemon of this stack ran as {instance:?} may still be running: {0} should say which process \
-             that is, and does not read. Look with `ps -ax`, stop it if it is there, then delete {0}",
+             that is, and does not read. Look with `ps -ax`, stop it if it is there, then delete {0}. Until then it does not start",
             file.display()
         ));
     }

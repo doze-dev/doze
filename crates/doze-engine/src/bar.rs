@@ -1,5 +1,6 @@
-//! Why an instance may not start now, for something only the engine's host knows (its data is half deleted, say). The one
-//! place every start goes through, whatever its kind and whatever asked for it.
+//! Why an instance may not start now: something only the engine's host knows (its data is half deleted, say), or a process
+//! that a stopped daemon may have left on its data. The one place every start goes through, whatever its kind and whatever
+//! asked for it.
 
 use crate::engine::Engine;
 use crate::stack::Stack;
@@ -31,6 +32,9 @@ impl Engine {
     }
 
     pub(crate) fn barred(&self, name: &str) -> Option<String> {
-        self.inner.bar.0.get()?(&self.stack(), name)
+        let stack = self.stack();
+        // Looked at for each start: the way out is to delete the record, and the daemon goes on.
+        crate::leftovers::unknown(&stack.run_dir(), name)
+            .or_else(|| self.inner.bar.0.get()?(&stack, name))
     }
 }
