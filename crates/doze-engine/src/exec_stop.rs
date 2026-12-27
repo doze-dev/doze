@@ -106,6 +106,7 @@ async fn stop_one(
                 dir: None,
                 out: log.map(|l| (l, stream.as_str())),
                 capture: Some(&said),
+                cut: None,
             };
             let asked = crate::short::run(short, grace.saturating_sub(SIGNAL_RESERVE), pids).await;
             let left = grace.saturating_sub(started.elapsed());

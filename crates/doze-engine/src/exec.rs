@@ -121,6 +121,7 @@ async fn run_hook(
         dir: p.dir.as_deref().map(std::path::Path::new),
         out: Some((log, &stream)),
         capture: Some(&capture),
+        cut: None,
     };
     let ran = crate::short::run(short, crate::steps::STEP_LIMIT, pids).await;
     ran.map_err(|e| {

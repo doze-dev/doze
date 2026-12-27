@@ -219,10 +219,15 @@ impl Engine {
 pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandle<()> {
     let e = e.clone();
     doze_os::task::spawn(async move {
-        let handle = e.update(|c| {
+        let (handle, step) = e.update(|c| {
             unwatch(c, &name);
-            c.handles.get(&generation).cloned()
+            let step = c.live.get(&name).map(|l| l.cut.clone());
+            (c.handles.get(&generation).cloned(), step)
         });
+        // Its `on_ready` may be at work on what is stopped here: that ends first.
+        if let Some(step) = step {
+            step.quiet(&e).await;
+        }
         let mut killed = Vec::new();
         if let Some(h) = handle {
             tracing::info!("reaping \"{name}\"…");

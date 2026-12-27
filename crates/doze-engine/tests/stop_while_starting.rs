@@ -133,3 +133,76 @@ async fn a_shutdown_lets_one_save_that_is_being_provisioned() {
     assert!(d.file("saved").exists(), "it was killed unasked");
     wake.await.unwrap();
 }
+
+/// A migration that a stop finds halfway: it finishes what it is at, the app that it works on is stopped after it, and
+/// until then the instance is not asleep.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_ends_before_the_instance_is_asleep() {
+    for setup in [true, false] {
+        let d = Dir::new(if setup { "step-setup" } else { "step-ready" });
+        let at = d.path().display();
+        let step = doze_engine::Step::argv(saver(&d));
+        let main = format!(
+            "trap 'test -f {at}/saved && echo after > {at}/order; exit 0' TERM; while :; do sleep 0.05; done"
+        );
+        let mut spec = ProcessSpec::new(sh(&main), d.path());
+        match setup {
+            true => spec.setup = vec![step],
+            false => spec.on_ready = vec![step],
+        }
+        let e = Engine::builder("t", d.path())
+            .service(svc("app", spec))
+            .build()
+            .unwrap();
+        let wake = begun(&e, &d).await;
+        let stopping = tokio::spawn({
+            let e = e.clone();
+            async move { e.stop("app", Cause::Command).await }
+        });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let shown = e.get("app").unwrap().state;
+        assert_ne!(shown, doze_engine::State::Reaped, "setup {setup}");
+        stopping.await.unwrap().unwrap();
+        assert!(d.file("saved").exists(), "setup {setup}: killed unasked");
+        assert_eq!(d.file("order").exists(), !setup, "the app goes last");
+        assert_eq!(e.get("app").unwrap().state, doze_engine::State::Reaped);
+        wake.await.unwrap();
+        e.shutdown().await;
+    }
+}
+
+/// `doze down --now` does not wait for one that takes its time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hurry_cuts_a_step_short() {
+    let d = Dir::new("step-hurry");
+    let line = format!(
+        "trap '' TERM; echo $$ > {}/up; while :; do sleep 0.05; done",
+        d.path().display()
+    );
+    let mut spec = ProcessSpec::new(sh("sleep 60"), d.path());
+    spec.on_ready = vec![doze_engine::Step::argv(sh(&line))];
+    let e = Engine::builder("t", d.path())
+        .service(svc("app", spec))
+        .build()
+        .unwrap();
+    let wake = begun(&e, &d).await;
+    let began = std::time::Instant::now();
+    let down = tokio::spawn({
+        let e = e.clone();
+        async move { e.shutdown().await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    e.hurry();
+    down.await.unwrap();
+    assert!(
+        began.elapsed() < Duration::from_secs(6),
+        "{:?}",
+        began.elapsed()
+    );
+    assert!(all_gone(&[pid_in(&d.file("up"))]).await);
+    wake.await.unwrap();
+}
+
+fn sh(line: &str) -> Vec<String> {
+    vec!["/bin/sh".into(), "-c".into(), line.into()]
+}

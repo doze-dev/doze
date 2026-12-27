@@ -46,11 +46,13 @@ pub mod watch;
 
 mod boot;
 mod converge;
+mod cut_short;
 mod engine;
 mod saved;
 mod short;
 mod stop;
 
+pub use cut_short::CutShort;
 pub use engine::{Builder, Engine, Hold};
 pub use error::{BuildError, Error};
 pub use events::{Cause, Event};

@@ -51,8 +51,8 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
                 start(&e, &name, boot, when, &left).await
             }
         };
-        // A cancel drops the start where it is: a step it ran is killed, and its record goes with its guard. A process
-        // it started is stopped as a running one is, with its grace. Then the instance is asleep. A task watches its cancel itself: its
+        // A cancel drops the start where it is: a step it ran is asked to stop, then a process it started is stopped as a
+        // running one is, each with its grace. Then the instance is asleep. A task watches its cancel itself: its
         // command is asked to stop, and its end journalled (Go's "was stopped").
         let res = if !rerun && let Some(err) = barred(&e, &name, boot) {
             Err(err)
@@ -62,6 +62,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
             tokio::select! {
                 biased;
                 why = async { cancel.wait_for(Option::is_some).await.ok().and_then(|c| *c) } => {
+                    stop_step(&e, &name, why).await;
                     stop_left(&e, &name, boot, &left).await;
                     let stopped = why == Some(Cancel::Stopped);
                     let fx = e.update(|c| {
@@ -94,6 +95,24 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
             Err(err) => Phase::Failed(err),
         });
     });
+}
+
+fn step_of(e: &Engine, name: &str) -> std::sync::Arc<crate::cut_short::CutShort> {
+    e.update(|c| c.live.entry(name.to_owned()).or_default().cut.clone())
+}
+
+/// Stops the step that a cancelled start of `name` ran, and comes back once it is gone.
+async fn stop_step(e: &Engine, name: &str, why: Option<Cancel>) {
+    let step = step_of(e, name);
+    if why == Some(Cancel::Exited) {
+        return step.kill();
+    }
+    let grace = match e.service(name).map(|s| s.kind.clone()) {
+        Ok(SvcKind::Process(p)) => p.stop_timeout,
+        _ => crate::exec::STOP_GRACE,
+    };
+    step.stop(e, name, grace.min(crate::exec::MAX_STOP_GRACE))
+        .await;
 }
 
 /// Stops what start `boot` of `name` had started when it was cancelled, and comes back once it is gone.
@@ -379,6 +398,7 @@ async fn plan_for(
                     env
                 },
                 pids: Some(e.pids(&svc.name)),
+                cut: Some(step_of(e, &svc.name)),
             };
             if steps::setup_needed(&ctx.data_dir, &spec.setup) {
                 let ran = steps::run(Moment::Setup, &spec.setup, &at, log, |r| {
