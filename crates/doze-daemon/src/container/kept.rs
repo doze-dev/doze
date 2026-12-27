@@ -57,7 +57,7 @@ pub(super) fn taken(known: Vec<Mount>, want: &Want) -> (Vec<Mount>, Vec<Mount>) 
 /// is set aside, and said.
 pub(super) fn settle(dir: &Path, v: &ContainerView) -> Result<(), String> {
     let Ok(mut noted) = written(dir) else {
-        return set_aside(dir);
+        return set_aside(&dir.join(FILE));
     };
     let had = noted.len();
     noted.retain(|m| !mounted(m, &v.request.mounts));
@@ -67,15 +67,16 @@ pub(super) fn settle(dir: &Path, v: &ContainerView) -> Result<(), String> {
     write(dir, &noted)
 }
 
-fn set_aside(dir: &Path) -> Result<(), String> {
-    let file = dir.join(FILE);
+/// Moves the note `file`, which does not read, out of the way of the next one, for a person to look at.
+pub(super) fn set_aside(file: &Path) -> Result<(), String> {
+    let note = file.file_name().unwrap_or_default().to_string_lossy();
     let name = |n: u32| match n {
-        1 => dir.join(format!("{FILE}.bad")),
-        n => dir.join(format!("{FILE}.bad-{n}")),
+        1 => file.with_file_name(format!("{note}.bad")),
+        n => file.with_file_name(format!("{note}.bad-{n}")),
     };
     let free = (1..=99).map(name).find(|to| !to.exists());
     let to = free.unwrap_or_else(|| name(100));
-    std::fs::rename(&file, &to).map_err(|e| format!("{}: {e}", file.display()))?;
+    std::fs::rename(file, &to).map_err(|e| format!("{}: {e}", file.display()))?;
     crate::say::say(format_args!(
         "{} does not read, and may name volumes with data in them: it is kept as {}",
         file.display(),

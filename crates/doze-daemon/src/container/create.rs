@@ -246,7 +246,7 @@ pub(super) fn volumes(
             }
         }
     }
-    let gone: Vec<String> = missing.keys().filter(|n| first.held(n)).cloned().collect();
+    let gone = first.held(want, missing.keys())?;
     if !gone.is_empty() {
         return Err(last::missing(want, &gone));
     }

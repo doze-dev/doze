@@ -151,7 +151,7 @@ impl FirstStart {
         volumes: &[(&str, &str, &str)],
         copies: &serde_json::Value,
     ) -> Result<(), String> {
-        let mut all = self.read();
+        let mut all = self.to_change()?;
         let before = all.clone();
         for (copy, volume, id) in volumes {
             all.remove(*volume);
@@ -168,7 +168,7 @@ impl FirstStart {
 
     /// The container is made from `want`; `made` are the volumes made for it just now, with their ids.
     pub(super) fn begin(&self, want: &Want, made: &BTreeMap<String, String>) -> Result<(), String> {
-        let mut all = self.read();
+        let mut all = self.to_change()?;
         let before = all.clone();
         for (name, id) in made {
             let filled = Filled {
@@ -188,7 +188,7 @@ impl FirstStart {
     /// the engine does not say which that is.
     pub(super) fn settle(&self, want: &Want, ran: Option<&Ran>) -> Result<(), String> {
         super::last::ran(self.folder(), want);
-        let mut all = self.read();
+        let mut all = self.to_change()?;
         let before = all.clone();
         all.values_mut().for_each(|f| f.settled = true);
         for name in &want.volumes {
@@ -220,9 +220,28 @@ impl FirstStart {
         all.find(|f| !f.image.is_empty()).map(|f| f.image)
     }
 
-    /// A container was ready on the volume `name`: it held data.
-    pub(super) fn held(&self, name: &str) -> bool {
-        self.read().get(name).is_some_and(|f| f.settled)
+    /// Of the volumes `names` of `want`, which are not there, those that a container was ready on: they held data.
+    ///
+    /// # Errors
+    /// The record does not read: any of them may have.
+    pub(super) fn held<'a>(
+        &self,
+        want: &Want,
+        names: impl Iterator<Item = &'a String>,
+    ) -> Result<Vec<String>, String> {
+        let names: Vec<String> = names.cloned().collect();
+        if names.is_empty() {
+            return Ok(names);
+        }
+        let all = self.known().map_err(|why| {
+            let (file, block) = (self.0.display(), &want.block);
+            let missing = names.join(", ");
+            format!(
+                "{file} does not read ({why}). It says which volumes held data of {block}, and {missing} is not in the containers engine: doze does not know whether it did. Nothing was started. If {block} had no data, or may start empty, delete that file and start again; else put the volume back first (the engine's data may have been moved or restored, or `doze restore` has a backup)"
+            )
+        })?;
+        let held = |n: &String| all.get(n).is_some_and(|f| f.settled);
+        Ok(names.into_iter().filter(held).collect())
     }
 
     /// Nothing is known of the volumes `names` any more.
@@ -230,7 +249,7 @@ impl FirstStart {
         &self,
         names: impl IntoIterator<Item = &'a String>,
     ) -> Result<(), String> {
-        let mut all = self.read();
+        let mut all = self.to_change()?;
         let before = all.clone();
         for name in names {
             all.remove(name);
@@ -273,16 +292,39 @@ impl FirstStart {
         (!changed.is_empty()).then_some((filled.id, changed))
     }
 
-    /// One that cannot be read is none: it only ever adds a warning.
+    /// For what only adds a warning: one that does not read is none.
     fn read(&self) -> Record {
-        let read = || -> Option<Record> {
-            let v: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&self.0).ok()?).ok()?;
-            let each = v.as_object()?.iter();
-            let one = |(k, f): (&String, _)| Some((k.clone(), Filled::read(f)?));
-            Some(each.filter_map(one).keyed())
+        self.known().unwrap_or_default()
+    }
+
+    /// What it says; empty when there is none.
+    ///
+    /// # Errors
+    /// It is there and does not read, whole.
+    fn known(&self) -> Result<Record, String> {
+        let text = match std::fs::read(&self.0) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Record::new()),
+            text => text.map_err(|e| e.to_string())?,
         };
-        read().unwrap_or_default()
+        let v: serde_json::Value = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
+        let each = v.as_object().ok_or("it is no list of volumes")?.iter();
+        let one = |(k, f): (&String, _)| {
+            let filled = Filled::read(f).ok_or_else(|| format!("what it says of {k}"))?;
+            Ok::<_, String>((k.clone(), filled))
+        };
+        Ok(each
+            .map(one)
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .keyed())
+    }
+
+    /// What it says, to be written again; one that does not read is kept beside, for a person.
+    fn to_change(&self) -> Result<Record, String> {
+        self.known().or_else(|_| {
+            super::kept::set_aside(&self.0)?;
+            Ok(Record::new())
+        })
     }
 
     /// Written beside and renamed into place, readable by its owner only.

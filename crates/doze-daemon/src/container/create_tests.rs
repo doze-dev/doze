@@ -201,6 +201,46 @@ fn a_volume_that_held_data_and_is_gone_is_not_made_again_unasked() {
     assert_eq!(a.ensure().unwrap().id, me);
 }
 
+/// Which volumes held data is not known then: one that is not there may have.
+#[test]
+fn a_record_that_does_not_read_lets_no_missing_volume_be_made() {
+    for damaged in ["{\"shop-db-da", r#"{"shop-db-data": {"id": 7}}"#, ""] {
+        let a = asked("damaged", &[list(&[]), list(&[])]);
+        let (_, first) = want(&a.dir);
+        std::fs::create_dir_all(first.folder()).unwrap();
+        let file = first.folder().join("first-start.json");
+        std::fs::write(&file, damaged).unwrap();
+        let why = a.ensure().unwrap_err();
+        for said in [&*file.to_string_lossy(), VOLUME, "delete that file"] {
+            assert!(why.contains(said), "{why}");
+        }
+        assert_eq!(a.times("volume.create"), 0);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), damaged);
+    }
+}
+
+/// Nothing is at stake with its volumes there: the record is kept for a person, and begun again.
+#[test]
+fn a_record_that_does_not_read_keeps_no_volume_from_its_container() {
+    let me = id("a1");
+    let a = asked(
+        "aside",
+        &[
+            list(&[volume(true, &[])]),
+            list(&[volume(true, &[])]),
+            created(&me),
+            list(&[volume(true, std::slice::from_ref(&me))]),
+        ],
+    );
+    let (_, first) = want(&a.dir);
+    std::fs::create_dir_all(first.folder()).unwrap();
+    let file = first.folder().join("first-start.json");
+    std::fs::write(&file, "{").unwrap();
+    assert_eq!(a.ensure().unwrap().id, me);
+    let aside = file.with_file_name("first-start.json.bad");
+    assert_eq!(std::fs::read_to_string(aside).unwrap(), "{");
+}
+
 /// Deleted by whoever is asked to, it is made again with its word on whose it is.
 #[test]
 fn once_that_volume_is_gone_the_container_is_made_on_a_new_one() {
