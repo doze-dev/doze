@@ -336,10 +336,10 @@ impl World {
     pub(crate) fn with_the_daemon(&mut self) {
         let at = self.at("daemon/doze");
         let text = format!(
-            "#!/bin/sh\nexec /usr/bin/env HOME='{}' DOZE_HOME='{}' DOZE_ZONE=off '{}' \"$@\"\n",
+            "#!/bin/sh\nexec /usr/bin/env DOZE_UNDER_TEST=1 HOME='{}' DOZE_HOME='{}' DOZE_ZONE=off '{}' \"$@\"\n",
             self.at("me").display(),
             self.sb.home().display(),
-            env!("CARGO_BIN_EXE_doze")
+            fixture::program::BUILT
         );
         write(&at, &text);
         std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();

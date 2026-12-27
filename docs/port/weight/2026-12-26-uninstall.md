@@ -22,5 +22,7 @@ look at whose volumes the engine has, the person's files in a project's folder, 
 place that runs it, the names of the volumes that no project made, the second look compared with the first, and what is gone when it
 stops. A sort of pairs of words that only the volumes' labels needed was taken out again (3,968 B).
 
-**The line:** 12,605,000 B, which leaves 9,936 B. It is close on purpose: the rise is this one command, it is explained above, and
+On `main` at `193d484e8` it is 12,597,752 B.
+
+**The line:** 12,605,000 B, which leaves 7,248 B. It is close on purpose: the rise is this one command, it is explained above, and
 the next one has to explain itself.

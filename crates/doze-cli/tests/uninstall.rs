@@ -474,7 +474,7 @@ fn no_test_runs_in_the_persons_own_home() {
         assert!(std::panic::catch_unwind(run).is_err(), "{name}");
     }
     let mut w = World::new("real", &[]);
-    w.host.daemon_exe = Some(env!("CARGO_BIN_EXE_doze").into());
+    w.host.daemon_exe = Some(world::fixture::program::BUILT.into());
     write(&w.sb.project().join("doze.hcl"), "stack = \"shop\"\n");
     let run = std::panic::AssertUnwindSafe(|| w.doze(NONE, &["--version"]));
     assert!(
