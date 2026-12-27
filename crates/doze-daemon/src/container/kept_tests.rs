@@ -69,7 +69,10 @@ impl Drop for Stack {
 
 impl Stack {
     pub(super) fn new(tag: &str) -> Stack {
-        let dir = std::env::temp_dir().join(format!("dzkp-{tag}-{}", std::process::id()));
+        // Its own whatever the tag: tests run at once, and two that share a folder write over each other's notes.
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("dzkp-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // There from the start: the state folder's name is made of its path, as it is on the disk.
         std::fs::create_dir_all(&dir).unwrap();
