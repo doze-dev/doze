@@ -165,13 +165,13 @@ fn minus_y_of_a_program_does_not_answer_it() {
     let r = m.doze(None, &["--json", "-y", "up"]);
     assert_eq!(r.code, 9, "{}{}", r.stdout, r.stderr);
     let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
-    assert_eq!(v["error"]["leaves"], serde_json::json!([KEPT]));
+    assert_eq!(v["error"]["data_asks"], serde_json::json!([KEPT]));
     assert!(m.asks());
-    let shown = v["error"]["leaves"].to_string();
+    let shown = v["error"]["data_asks"].to_string();
     let started = |args: &[&str]| m.doze(None, args).code != 9;
-    let as_shown = ["--json", "-y", "up", "--leave-data-as"];
+    let as_shown = ["--json", "-y", "up", "--data-agreed-as"];
     assert!(!started(&[&as_shown[..], &["[\"another\"]"]].concat()));
-    let lint = ["--json", "lint", "--to-start", "--leave-data-as", &shown];
+    let lint = ["--json", "lint", "--to-start", "--data-agreed-as", &shown];
     assert_eq!(m.doze(None, &lint).code, 0);
     assert!(m.asks(), "lint writes nothing down");
     assert!(started(&[&as_shown[..], &[&shown]].concat()));
@@ -182,7 +182,7 @@ fn minus_y_of_a_program_does_not_answer_it() {
 fn a_script_says_it_by_name() {
     let m = Moved::new();
     assert_ne!(
-        m.doze(None, &["--json", "-y", "up", "--leave-data"]).code,
+        m.doze(None, &["--json", "-y", "up", "--data-agreed"]).code,
         9
     );
     assert!(!m.asks());

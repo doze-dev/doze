@@ -28,7 +28,8 @@ const OFFICIAL: [&str; 5] = [
 
 /// The program of `is` reads what that of `was` wrote: it is the same image in the same release series and no older, or by
 /// the very same tag.
-pub(super) fn reads(was: &str, is: &str) -> bool {
+#[must_use]
+pub fn reads(was: &str, is: &str) -> bool {
     let ((name, tag), (other, now)) = (split(was), split(is));
     if short(name) != short(other) {
         return false;
@@ -39,8 +40,43 @@ pub(super) fn reads(was: &str, is: &str) -> bool {
 }
 
 /// They are of one series, whichever of them is the newer.
-pub(super) fn same(a: &str, b: &str) -> bool {
+#[must_use]
+pub fn same(a: &str, b: &str) -> bool {
     reads(a, b) || reads(b, a)
+}
+
+/// Databases, by a word in the image's name: the ones that may refuse the data of another release, or change it for good.
+const DATABASES: [&str; 19] = [
+    "postgres",
+    "postgis",
+    "pgvector",
+    "timescaledb",
+    "mysql",
+    "mariadb",
+    "percona",
+    "mongo",
+    "redis",
+    "valkey",
+    "clickhouse",
+    "cassandra",
+    "elasticsearch",
+    "opensearch",
+    "neo4j",
+    "influxdb",
+    "couchdb",
+    "meilisearch",
+    "rabbitmq",
+];
+
+/// `is` is the same database as `was` in another release, one that may not read what `was` wrote. Of an image that does not
+/// say its release, or is no database that is known here, nothing is said.
+#[must_use]
+pub fn crosses(was: &str, is: &str) -> bool {
+    let ((name, tag), (other, now)) = (split(was), split(is));
+    let known = DATABASES.iter().any(|d| program(name).contains(d))
+        && series(name, tag).is_some()
+        && series(other, now).is_some();
+    known && short(name) == short(other) && !reads(was, is)
 }
 
 /// `now` is an older release than `tag`, of a program for which that counts. Where one of them does not say its second
@@ -107,7 +143,24 @@ fn numbers(t: &str, by_two: bool) -> Option<Vec<u64>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{reads, same};
+    use super::{crosses, reads, same};
+
+    /// Only what is known: another program, a tag without a number and a program of one's own say nothing.
+    #[test]
+    fn another_release_is_said_of_a_database_that_names_both() {
+        for (was, is, said) in [
+            ("postgres:17", "postgres:18-alpine", true),
+            ("postgres:18", "docker.io/library/postgres:17", true),
+            ("postgres:17.2", "postgres:17.5", false),
+            ("mysql:8.0", "mysql:8.4", true),
+            ("redis:7.4", "redis:7.2", true),
+            ("postgres:17", "postgres:latest", false),
+            ("postgres:17", "mysql:8", false),
+            ("me/shop:41", "me/shop:42", false),
+        ] {
+            assert_eq!(crosses(was, is), said, "{was} to {is}");
+        }
+    }
 
     /// What the data is of, and what is to read it.
     #[test]

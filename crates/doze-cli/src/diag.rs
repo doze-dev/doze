@@ -30,8 +30,8 @@ pub struct More {
     pub problems: Vec<Diagnostic>,
     /// The shared containers that other projects use with other settings (`--json`: what a program asks about).
     pub differs: Vec<doze_control::DiffersView>,
-    /// The data that a start would leave behind, a sentence each (the same).
-    pub leaves: Vec<String>,
+    /// What a start would do to data that a person has to agree to, a sentence each (the same).
+    pub data_asks: Vec<String>,
 }
 
 impl Diagnostic {
@@ -114,7 +114,7 @@ impl Diagnostic {
                 .map(Diagnostic::json)
                 .collect(),
             differs: self.more.as_ref().map_or(&[], |m| &m.differs),
-            leaves: self.more.as_ref().map_or(&[], |m| &m.leaves),
+            data_asks: self.more.as_ref().map_or(&[], |m| &m.data_asks),
         }
     }
 }
@@ -138,5 +138,5 @@ pub(crate) struct ErrorBody<'a> {
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     differs: &'a [doze_control::DiffersView],
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    leaves: &'a [String],
+    data_asks: &'a [String],
 }

@@ -42,7 +42,7 @@ struct Known {
     place: Place,
     /// Every name the stack had while the block ran in a container of its own: under each there is one, with its data.
     stacks: Vec<String>,
-    /// Its image, without a version; empty: not known.
+    /// The image that it was last let start with; empty: not known.
     image: String,
 }
 
@@ -59,6 +59,8 @@ enum Change {
         is: String,
         blocks: Vec<String>,
     },
+    /// Its data was written by another major version of the database.
+    Version { was: String, is: String },
     /// The block is new, and one that is gone was of the same image.
     Block {
         was: String,
@@ -104,11 +106,22 @@ impl Move {
                     old.join(", ")
                 )
             }
+            Change::Version { was, is } => format!(
+                "the data of {block} was last used by {was}, and doze.hcl has {is}: a database often does not start on the data of another major version, or changes it so that the old one cannot read it any more. To have a way back, put {was} back, run `doze backup {block}`, and then change it"
+            ),
             Change::Block { was, stack, image } => format!(
                 "{block} is new and starts empty, and {was}, of the same image ({image}), is not in doze.hcl any more. If {block} is {was} with another name: its data is kept, in the container {}, and to go on with it, call the block {was} again",
                 container_of(stack, was)
             ),
         }
+    }
+}
+
+impl Move {
+    /// Data stays behind; else it is used, by another version.
+    #[must_use]
+    pub fn leaves(&self) -> bool {
+        !matches!(self.change, Change::Version { .. })
     }
 }
 
@@ -131,11 +144,11 @@ pub fn moves(run: &RunDir, cfg: &Config) -> Result<Vec<Move>, String> {
         } => crate::share::on_record(Path::new(&cfg.home), name),
         _ => true,
     });
-    let holds = |block: &str| {
-        crate::container::last::held_data(&Path::new(&cfg.data_dir).join("clusters").join(block))
-    };
+    let clusters = Path::new(&cfg.data_dir).join("clusters");
+    let holds = |block: &str| crate::container::last::held_data(&clusters.join(block));
     all.extend(stack_renamed(&then, &now, &cfg.stack(), holds));
     all.extend(blocks_renamed(&then, &now, cfg, holds));
+    all.extend(versions(&then, &now, cfg));
     Ok(all)
 }
 
@@ -205,9 +218,7 @@ fn now(cfg: &Config) -> Places {
                     Place::Own => vec![cfg.stack()],
                     Place::Shared(_) => Vec::new(),
                 },
-                image: i
-                    .container()
-                    .map_or_else(String::new, |c| unversioned(&c.image)),
+                image: i.container().map_or_else(String::new, |c| c.image.clone()),
                 place,
             };
             Some((i.name.clone(), known))
@@ -321,7 +332,7 @@ fn blocks_renamed(
         let of_it = |(b, k): &(&String, &Known)| {
             k.place == Place::Own
                 && !k.image.is_empty()
-                && k.image == new.image
+                && unversioned(&k.image) == unversioned(&new.image)
                 && gone(b)
                 && holds(b)
         };
@@ -333,11 +344,40 @@ fn blocks_renamed(
             change: Change::Block {
                 was: was.clone(),
                 stack: known.stacks.last().cloned().unwrap_or_else(|| cfg.stack()),
-                image: known.image.clone(),
+                image: unversioned(&known.image),
             },
         });
     }
     found
+}
+
+/// The blocks that stay where they are, with another major version of their database than was last ready on their data. A
+/// yes is remembered by the image it was to.
+fn versions(then: &Places, now: &Places, cfg: &Config) -> Vec<Move> {
+    let of = |(block, new): (&String, &Known)| {
+        let known = then.get(block)?;
+        let stays = known.place == new.place
+            && (new.place != Place::Own || known.stacks.contains(&cfg.stack()));
+        if !stays || known.image == new.image {
+            return None;
+        }
+        let (state, name) = match &new.place {
+            Place::Own => (Path::new(&cfg.data_dir).to_path_buf(), block),
+            Place::Shared(name) => {
+                let key = doze_projects::shared::key(Path::new(&cfg.home));
+                (key.dir().to_path_buf(), name)
+            }
+        };
+        let was = crate::container::last::wrote(&state.join("clusters").join(name))?;
+        crate::container::series::crosses(&was, &new.image).then(|| Move {
+            block: block.clone(),
+            change: Change::Version {
+                was,
+                is: new.image.clone(),
+            },
+        })
+    };
+    now.iter().filter_map(of).collect()
 }
 
 /// `image` without its tag and its digest.

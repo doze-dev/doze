@@ -38,12 +38,12 @@ pub struct Up {
         conflicts_with = "change_shared"
     )]
     pub change_shared_as: Option<String>,
-    /// Start though data stays behind in another container (another `shared`, or a new name), without asking
+    /// Start though data stays behind in another container, or another major version starts on it, without asking
     #[arg(long)]
-    pub leave_data: bool,
-    /// The same, for what this list says and no more: the "leaves" of a refusal, as a person was shown it
-    #[arg(long, value_name = "JSON", hide = true, conflicts_with = "leave_data")]
-    pub leave_data_as: Option<String>,
+    pub data_agreed: bool,
+    /// The same, for what this list says and no more: the "data_asks" of a refusal, as a person was shown it
+    #[arg(long, value_name = "JSON", hide = true, conflicts_with = "data_agreed")]
+    pub data_agreed_as: Option<String>,
     #[command(flatten)]
     pub dry: DryRun,
 }

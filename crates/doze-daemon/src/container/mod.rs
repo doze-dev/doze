@@ -71,6 +71,7 @@ mod ready;
 #[cfg(all(test, unix))]
 mod ready_by_hand;
 mod request;
+pub mod series;
 // The rule and its tests are for every platform; where the engine's client does not build, only the tests call it.
 #[cfg(unix)]
 mod copied;

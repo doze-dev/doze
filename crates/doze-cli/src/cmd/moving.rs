@@ -1,9 +1,9 @@
 //! The question before a stack's data is left behind in another place: `shared` turned on or off for a container,
 //! another name for a shared one, for the stack or for a block ([`doze_daemon::places`]). `doze up` asks it before it
-//! stops anything. Every other command that would start the stack's daemon on such a doze.hcl refuses, and names `doze up`.
+//! stops anything, and so it asks before another major version of a database starts on data that is there. Every other command that would start the stack's daemon on such a doze.hcl refuses, and names `doze up`.
 //!
-//! `--leave-data` is the yes from a script, and so is a `-y` that a person types. `-y` with `--json` is not: a program
-//! passes both to every command, and shows the question itself, handing over what it showed (`--leave-data-as`).
+//! `--data-agreed` is the yes from a script, and so is a `-y` that a person types. `-y` with `--json` is not: a program
+//! passes both to every command, and shows the question itself, handing over what it showed (`--data-agreed-as`).
 
 use crate::cmd::report::Report;
 use crate::ctx::Ctx;
@@ -34,7 +34,7 @@ impl Yes {
     }
 }
 
-/// `--leave-data`, or `--leave-data-as` with what the app showed.
+/// `--data-agreed`, or `--data-agreed-as` with what the app showed.
 pub(crate) fn given(leave: bool, shown: Option<&str>) -> Result<Option<Yes>, Diagnostic> {
     let Some(shown) = shown else {
         return Ok(leave.then_some(Yes::Whatever));
@@ -43,7 +43,7 @@ pub(crate) fn given(leave: bool, shown: Option<&str>) -> Result<Option<Yes>, Dia
         Ok(all) => Ok(Some(Yes::To(all))),
         Err(e) => Err(Diagnostic::new(
             ids::FLAGS_DISAGREE,
-            format!("--leave-data-as is not the \"leaves\" of a refusal: {e}"),
+            format!("--data-agreed-as is not the \"data_asks\" of a refusal: {e}"),
         )),
     }
 }
@@ -63,7 +63,7 @@ pub(crate) fn ask(
     }
     let agreed = given.is_some_and(|yes| yes.covers(&moves)) || (mode.yes && !mode.json);
     if !agreed && mode.json {
-        return Err(needs_yes(&moves, "doze up --leave-data"));
+        return Err(needs_yes(&moves, "doze up --data-agreed"));
     }
     for m in &moves {
         let _ = writeln!(ctx.err, "{}.", m.said());
@@ -95,21 +95,32 @@ pub(crate) fn ask(
 
 fn needs_yes(moves: &[Move], fix: &str) -> Diagnostic {
     let blocks: Vec<&str> = moves.iter().map(|m| m.block.as_str()).collect();
+    let what = match moves.iter().any(Move::leaves) {
+        true => "leave data behind",
+        false => "start another version on data that is there",
+    };
     let what = format!(
-        "{} would leave data behind, and doze will not guess",
+        "{} would {what}, and doze will not guess",
         blocks.join(", ")
     );
-    let d = Diagnostic::new(ids::NEEDS_YES, what)
-        .note(KEPT)
+    let d = kept(Diagnostic::new(ids::NEEDS_YES, what), moves)
         .note("nothing was stopped or started")
         .fix(fix);
     leaves(d, moves)
 }
 
+/// `d`, with what becomes of data that is left behind, if any is.
+fn kept(d: Diagnostic, moves: &[Move]) -> Diagnostic {
+    match moves.iter().any(Move::leaves) {
+        true => d.note(KEPT),
+        false => d,
+    }
+}
+
 /// `d`, with what a program asks about.
 fn leaves(mut d: Diagnostic, moves: &[Move]) -> Diagnostic {
     d.more = Some(Box::new(More {
-        leaves: moves.iter().map(Move::said).collect(),
+        data_asks: moves.iter().map(Move::said).collect(),
         ..More::default()
     }));
     d
@@ -120,7 +131,7 @@ pub(crate) fn refuse(stack: &Stack, cfg: &Config, given: Option<&Yes>) -> Result
     let moves = moves(stack, cfg)?;
     match places::refusal(&moves) {
         Some(why) if !given.is_some_and(|yes| yes.covers(&moves)) => {
-            let d = Diagnostic::new(ids::NEEDS_YES, why).note(KEPT);
+            let d = kept(Diagnostic::new(ids::NEEDS_YES, why), &moves);
             Err(leaves(d.fix("doze up, which asks"), &moves))
         }
         _ => Ok(()),
@@ -133,7 +144,10 @@ pub(crate) fn refuse(stack: &Stack, cfg: &Config, given: Option<&Yes>) -> Result
 /// As a start's.
 pub(crate) fn steps(plan: &mut Plan, stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
     for m in moves(stack, cfg)?.iter().rev() {
-        let what = "ask before its data is left behind";
+        let what = match m.leaves() {
+            true => "ask before its data is left behind",
+            false => "ask before another version uses its data",
+        };
         plan.step_first(&m.block, Op::Do, what, m.said());
     }
     Ok(())

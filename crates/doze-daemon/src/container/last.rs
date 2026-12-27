@@ -35,6 +35,9 @@ pub(super) struct Last {
     /// The volumes that doze.hcl does not name.
     #[serde(default)]
     pub(super) mounts: Vec<Mount>,
+    /// The image that was last ready on the block's data, in this container or one before it; empty: not known.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) image: String,
 }
 
 /// What is noted in `dir`; `None`: nothing.
@@ -69,18 +72,26 @@ pub(super) fn note(dir: &Path, want: &Want, v: &ContainerView, also: &[Mount]) {
             || !also.is_empty()
             || (was.ran && (was.id == v.id || mounts.iter().any(|m| was.mounts.contains(m)))),
         mounts,
+        image: was.image.clone(),
     };
     if was != now {
         put(dir, want, &now);
     }
 }
 
-/// The container that is noted has run.
+/// The container that is noted was ready: what is in the volumes is what its image writes.
 pub(super) fn ran(dir: &Path, want: &Want) {
-    if let Ok(Some(last)) = read(dir)
-        && !last.ran
-    {
-        put(dir, want, &Last { ran: true, ..last });
+    let Ok(Some(last)) = read(dir) else {
+        return;
+    };
+    if !last.ran || last.image != want.image {
+        let image = want.image.clone();
+        let now = Last {
+            ran: true,
+            image,
+            ..last
+        };
+        put(dir, want, &now);
     }
 }
 
@@ -114,6 +125,16 @@ pub(crate) fn held_data(dir: &Path) -> bool {
     }
     let named = dir.join(super::first_start::FILE).exists();
     named || !matches!(read(dir), Ok(Some(last)) if last.mounts.is_empty())
+}
+
+/// The image that was last ready on the data of the block with the state folder `dir`; `None`: not known.
+pub(crate) fn wrote(dir: &Path) -> Option<String> {
+    if !held_data(dir) {
+        return None;
+    }
+    let last = read(dir).ok().flatten().unwrap_or_default();
+    let image = Some(last.image).filter(|i| !i.is_empty());
+    image.or_else(|| FirstStart::in_folder(dir).image())
 }
 
 /// The last container is noted, and mounts no volume.

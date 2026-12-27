@@ -459,7 +459,7 @@ fn failure_acts(
     if f.differs.is_some() || f.leaves.is_some() {
         let change = Box::new(cx.listener(|this, _, _, cx| this.change_shared(cx)));
         let label = match f.leaves {
-            Some(_) => "Start without it…",
+            Some(_) => "Start anyway…",
             None => "Change it for all…",
         };
         acts = acts.child(btn(t, "fail-change", label, "", Btn::Plain, Some(change)));

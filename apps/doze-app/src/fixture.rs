@@ -350,8 +350,8 @@ case "$*" in
   *down*) echo '{"schema":"doze/v1","command":"doze down","ok":true}'; exit 0;;
 esac
 case "$name $*" in
-  blog*--all*--leave-data-as*"db moves"*) echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0;;
-  blog*--all*) echo '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"needs_confirmation","message":"db would leave data behind, and doze will not guess","exit":9,"leaves":["db moves to the shared container postgres-18"]}}'; exit 9;;
+  blog*--all*--data-agreed-as*"db moves"*) echo '{"schema":"doze/v1","command":"doze up","ok":true}'; exit 0;;
+  blog*--all*) echo '{"schema":"doze/v1","command":"doze up","ok":false,"error":{"code":"needs_confirmation","message":"db would leave data behind, and doze will not guess","exit":9,"data_asks":["db moves to the shared container postgres-18"]}}'; exit 9;;
 esac
 case "$name $*" in
   blog*--change-shared*rac*) printf '%s\n' '{"schema":"doze/v1","command":"doze up","ok":true,"warnings":["container \"store\" starts without what is in volume \"data\", which stays and is not used; to have it back, write volume \"data\" { path = \"/var/lib/mysql\" }"]}'; exit 0;;

@@ -1,6 +1,6 @@
 //! A start that would leave data behind in another container (`shared` turned on or off, or a new name for the stack, a
-//! block or the shared container), which `doze up` refuses until a person agrees: the question, whose yes is the same
-//! action with this data left, as far as it was shown.
+//! block or the shared container), or start another major version on it, which `doze up` refuses until a person agrees: the
+//! question, whose yes is the same action, with this agreed to as far as it was shown.
 
 use super::{Button, Dialog, Fact, Span, StackAction};
 
@@ -16,24 +16,21 @@ pub fn leaves_dialog(stack: &str, leaves: &[String], action: &StackAction) -> Di
         tone: "text".to_owned(),
     };
     let mut facts: Vec<Fact> = leaves.iter().map(|l| says("data", l)).collect();
-    facts.push(says(
-        "way back",
-        "doze deletes nothing here: the data left behind stays until you reset it",
-    ));
+    facts.push(says("or", "cancel: nothing is started and nothing changes"));
     Dialog {
         kind: "leaves".into(),
         needed: !leaves.is_empty(),
-        title: format!("{stack} would start without data it has · go on?"),
+        title: format!("Starting {stack} is not without risk to its data · start anyway?"),
         facts,
         shown: agreed.changes().to_vec(),
         left: leaves.to_vec(),
         stack: true,
         buttons: vec![
-            Button::run("Start without it", &agreed.name(), &chosen),
+            Button::run("Start anyway", &agreed.name(), &chosen),
             Button::cancel(),
         ],
         default: 1,
-        foot: vec!["From a script: doze up --leave-data".to_owned()],
+        foot: vec!["From a script: doze up --data-agreed".to_owned()],
         ..Dialog::default()
     }
 }
@@ -48,7 +45,10 @@ mod tests {
         let leaves = ["db moves".to_owned()];
         let up = StackAction::Up(vec!["web".into()]);
         let d = leaves_dialog("shop", &leaves, &up);
-        assert_eq!(d.title, "shop would start without data it has · go on?");
+        assert_eq!(
+            d.title,
+            "Starting shop is not without risk to its data · start anyway?"
+        );
         assert!(d.needed && d.stack && d.default == 1);
         let yes = |d: &Dialog| {
             let b = d.buttons.first()?;
@@ -65,7 +65,7 @@ mod tests {
                     "-y",
                     "up",
                     "web",
-                    "--leave-data-as",
+                    "--data-agreed-as",
                     r#"["db moves"]"#
                 ]
                 .map(String::from)
@@ -86,7 +86,7 @@ mod tests {
         let asks = both.question().unwrap_or_default().join(" ");
         assert!(
             asks.contains("lint --to-start")
-                && asks.contains("--leave-data-as [\"db moves\"]")
+                && asks.contains("--data-agreed-as [\"db moves\"]")
                 && asks.contains("--change-shared-as"),
             "{asks}"
         );

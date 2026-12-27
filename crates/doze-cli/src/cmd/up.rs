@@ -67,7 +67,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     }
     warn(notices, &cfg, &asked);
     let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
-    let leaves = moving::given(a.leave_data, a.leave_data_as.as_deref())?;
+    let leaves = moving::given(a.data_agreed, a.data_agreed_as.as_deref())?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
     let targets = match asked.as_slice() {

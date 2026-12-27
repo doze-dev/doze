@@ -77,7 +77,7 @@ fn script(action: &StackAction) -> String {
         let words = (run.iter().take_while(|w| *w != CHANGE_AS && *w != LEAVE_AS))
             .filter(|w| !matches!(w.as_str(), "--json" | "-y"));
         let line = words.fold("doze".to_owned(), |line, w| format!("{line} {w}"));
-        let line = line + if leaves { " --leave-data" } else { "" };
+        let line = line + if leaves { " --data-agreed" } else { "" };
         line + if changes { " --change-shared" } else { "" }
     };
     action

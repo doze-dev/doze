@@ -143,6 +143,7 @@ fn nothing_starts_empty_where_an_unnamed_volume_held_data() {
         id: id("01d0"),
         ran: true,
         mounts: vec![mount(&data(), DATA)],
+        ..Last::default()
     };
     put(first.folder(), &want, &last);
     let (made, fake) = start(&s, &[not_there(), volumes(&[])]);
@@ -169,7 +170,7 @@ fn a_container_without_a_volume_is_known_by_the_last_one() {
     let last = Last {
         id: id("01d0"),
         ran: true,
-        mounts: Vec::new(),
+        ..Last::default()
     };
     put(first.folder(), &want, &last);
     assert_eq!(none(""), ["db"]);

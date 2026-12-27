@@ -52,9 +52,9 @@ pub struct Lint {
         conflicts_with = "change_shared"
     )]
     pub change_shared_as: Option<String>,
-    /// With --to-start: as after `doze up` was told to leave this data behind, and no more
+    /// With --to-start: as after a yes to this, the "data_asks" of a refusal, and no more
     #[arg(long, value_name = "JSON", hide = true, requires = "to_start")]
-    pub leave_data_as: Option<String>,
+    pub data_agreed_as: Option<String>,
 }
 
 #[derive(Debug, Args)]

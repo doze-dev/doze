@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
 
@@ -199,6 +199,31 @@ fn a_block_with_a_new_name_is_known_by_its_image() {
     assert!(w.said(&both).is_empty());
     accept(&w.run(), &w.cfg(&new)).unwrap();
     assert!(w.said(&new).is_empty());
+}
+
+/// What was last ready on the data decides, not what doze.hcl said: a version that never came up wrote nothing.
+#[test]
+fn another_major_version_on_data_is_asked_about_once() {
+    let w = World::new("version");
+    let of = |tag: &str| named("shop", "db", &format!("postgres:{tag}"));
+    accept(&w.run(), &w.cfg(&of("17"))).unwrap();
+    assert!(w.said(&of("18")).is_empty(), "it has no data");
+    w.ran("db");
+    let dir = Path::new(&w.cfg(NONE).data_dir).join("clusters/db");
+    let last = r#"{"id": "a", "ran": true, "image": "postgres:17", "mounts": [{"Volume": {"name": "v", "target": "/d", "read_only": false, "nocopy": false, "subpath": null}}]}"#;
+    std::fs::write(dir.join("last-container.json"), last).unwrap();
+    let said = w.said(&of("18"));
+    assert!(
+        said.len() == 1
+            && said[0].contains("last used by postgres:17")
+            && said[0].contains("doze backup db"),
+        "{said:?}"
+    );
+    assert!(w.said(&of("17.5")).is_empty() && w.said(&of("latest")).is_empty());
+    accept(&w.run(), &w.cfg(&of("18"))).unwrap();
+    assert!(w.said(&of("18")).is_empty(), "it was answered");
+    // It did not come up, and the old one is back.
+    assert!(w.said(&of("17")).is_empty());
 }
 
 #[test]

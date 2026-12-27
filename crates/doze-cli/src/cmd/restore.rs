@@ -6,7 +6,6 @@ mod fits;
 mod from;
 mod half_done;
 mod place;
-mod series;
 mod shared_settings;
 mod steps;
 
@@ -25,6 +24,7 @@ use doze_backup::manifest::{self, Manifest};
 use doze_backup::opened::Opened;
 use doze_backup::shelf;
 use doze_config::Config;
+use doze_daemon::container::series;
 use serde::Serialize;
 use std::path::PathBuf;
 

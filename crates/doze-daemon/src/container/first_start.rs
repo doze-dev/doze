@@ -215,6 +215,12 @@ impl FirstStart {
         self.write(&before, &all)
     }
 
+    /// The image that was last ready on one of its volumes.
+    pub(super) fn image(&self) -> Option<String> {
+        let mut all = self.read().into_values().filter(|f| f.settled);
+        all.find(|f| !f.image.is_empty()).map(|f| f.image)
+    }
+
     /// A container was ready on the volume `name`: it held data.
     pub(super) fn held(&self, name: &str) -> bool {
         self.read().get(name).is_some_and(|f| f.settled)

@@ -28,8 +28,8 @@ pub enum StackAction {
     /// This one (an up or a restart), and what it changes of a shared container is changed for every stack that uses
     /// it: the person was asked, and agreed to what they were shown.
     ChangeShared(Box<StackAction>, Vec<DiffersView>),
-    /// This one (an up or a restart), though the data that these sentences name stays behind in another container: the
-    /// person was asked. Within a change of a shared container, not around it.
+    /// This one (an up or a restart), though it does what these sentences say to data that is there (it stays behind in
+    /// another container, or another major version starts on it): the person was asked. Within a change of a shared container, not around it.
     LeaveData(Box<StackAction>, Vec<String>),
     /// Stop it, and stop listing it; every file stays.
     Remove,
@@ -267,7 +267,7 @@ impl StackAction {
 
 /// The flags for what was agreed to: the value of each is what was shown.
 pub(crate) const CHANGE_AS: &str = "--change-shared-as";
-pub(crate) const LEAVE_AS: &str = "--leave-data-as";
+pub(crate) const LEAVE_AS: &str = "--data-agreed-as";
 
 /// The command line `a`, for a program to read: one envelope, no questions.
 fn line(a: &[&str]) -> Vec<String> {
@@ -297,7 +297,7 @@ pub struct Ran {
     pub advice: Advice,
     /// The shared containers it was refused for.
     pub differs: Vec<DiffersView>,
-    /// The data it was refused for leaving behind, a sentence each.
+    /// What it would do to data that is there, which it was refused for, a sentence each.
     pub leaves: Vec<String>,
     /// The data its containers start without now, a sentence each.
     pub without: Vec<String>,
@@ -327,7 +327,7 @@ struct EnvelopeError {
     #[serde(default)]
     differs: Vec<DiffersView>,
     #[serde(default)]
-    leaves: Vec<String>,
+    data_asks: Vec<String>,
     /// Where in doze.hcl, when it is a mistake there.
     #[serde(default)]
     span: Option<Place>,
@@ -446,7 +446,7 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
         printed,
         without,
         differs: error.differs,
-        leaves: error.leaves,
+        leaves: error.data_asks,
         advice: Advice {
             notes: error.notes,
             fix: error.fix,
