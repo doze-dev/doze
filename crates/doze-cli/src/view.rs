@@ -3,8 +3,8 @@
 //! contracts the transcript tests pin. `data` is each result serialised in its own field order, as Go's structs are.
 
 use crate::cmd::{
-    add, backup, bug, docs, doctor, down, format, init, lint, logs, modules, report, restore,
-    setup, status, task, update, upgrade, verify, version, why,
+    backup, bug, docs, doctor, down, format, init, lint, logs, modules, report, restore, setup,
+    status, task, update, upgrade, verify, version, why,
 };
 use crate::paint::Paint;
 use crate::plan::Plan;
@@ -22,8 +22,8 @@ pub enum View {
     /// Printed in full, errors included, by a command that is a library of its own (`doze containers …`): nothing
     /// more is written, and this is the process exit code.
     Exited(u8),
-    /// A page was opened in the browser.
-    Opened(String),
+    /// The address of a page that was opened in the browser; with `--json` nothing opens it.
+    Web(String),
     Version(version::Info),
     Plan(Plan),
     Docs(Box<docs::Page>),
@@ -46,7 +46,6 @@ pub enum View {
     Why(Box<why::Why>),
     Lint(lint::Verdict),
     Fmt(format::Formatted),
-    Added(add::Added),
     Inited(init::Inited),
     Upgraded(upgrade::Upgraded),
     Bug(bug::Report),
@@ -66,7 +65,7 @@ impl View {
         match self {
             View::Raw(s) => s.clone(),
             View::Silent | View::Streamed | View::Exited(_) | View::Verbs(_) => String::new(),
-            View::Opened(url) => format!("→ opened {url} in your browser\n"),
+            View::Web(url) => format!("→ opened {url} in your browser\n"),
             View::Console(c) => c.human(),
             View::Env(e) => e.human(p),
             View::Url(u) => format!("{}\n", u.url),
@@ -89,7 +88,6 @@ impl View {
             View::Why(w) => w.human(p),
             View::Lint(v) => v.human(p),
             View::Fmt(f) => f.human(p),
-            View::Added(a) => a.human(p),
             View::Inited(i) => i.human(p),
             View::Upgraded(u) => u.human(p),
             View::Bug(b) => b.human(p),
@@ -109,8 +107,10 @@ impl View {
 }
 
 #[derive(Serialize)]
-struct Opened<'a> {
+struct Web<'a> {
+    /// The address, by the name it had when a browser was opened too.
     opened: &'a str,
+    in_browser: bool,
 }
 
 #[derive(Serialize)]
@@ -126,7 +126,11 @@ impl Serialize for View {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
             View::Raw(_) | View::Silent | View::Streamed | View::Exited(_) => s.serialize_none(),
-            View::Opened(url) => Opened { opened: url }.serialize(s),
+            View::Web(url) => Web {
+                opened: url,
+                in_browser: false,
+            }
+            .serialize(s),
             View::Console(c) => c.serialize(s),
             View::Env(e) => e.serialize(s),
             View::Url(u) => u.serialize(s),
@@ -155,7 +159,6 @@ impl Serialize for View {
             View::Why(w) => w.serialize(s),
             View::Lint(v) => v.serialize(s),
             View::Fmt(f) => f.serialize(s),
-            View::Added(a) => a.serialize(s),
             View::Inited(i) => i.serialize(s),
             View::Upgraded(u) => u.serialize(s),
             View::Bug(b) => b.serialize(s),

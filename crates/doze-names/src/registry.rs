@@ -23,7 +23,7 @@ pub const FORMAT_VERSION: u32 = 2;
 
 /// The entry that records the format. Beside the names rather than in a wrapper around them, so a build from before
 /// the version existed still reads the file (it sees one more entry it has no use for).
-pub(crate) const FORMAT_KEY: &str = "_format";
+pub const FORMAT_KEY: &str = "_format";
 
 /// One registered name (or bookkeeping entry), as the file has it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -184,7 +184,7 @@ impl Registry {
         f: impl FnOnce(&mut BTreeMap<String, Entry>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
+            doze_os::fs::create_private(dir)?;
         }
         // On a sidecar, so the rename below cannot swap the file out from under the lock (Go: flock on .lock).
         let _lock = doze_os::fs::lock(&self.path.with_extension("json.lock"))?;

@@ -22,6 +22,8 @@ mod console;
 pub mod container;
 pub mod ctl;
 mod data;
+#[cfg(all(test, unix))]
+mod data_while_stopping_tests;
 pub mod door;
 pub mod downloads;
 pub mod entry;
@@ -31,9 +33,12 @@ pub mod gate;
 mod held;
 mod hold;
 pub mod lint;
+mod listens;
 pub mod live;
 mod meters;
+pub mod moved_ports;
 pub mod names;
+pub mod not_loaded;
 pub mod notices;
 mod outbox;
 mod own_url;
@@ -53,6 +58,7 @@ pub mod share;
 pub mod shares;
 pub mod spec_tree;
 pub mod started_pins;
+pub mod state_folder;
 pub mod tls;
 mod topics;
 mod unary;
@@ -88,9 +94,12 @@ pub fn stop_leftovers(
     say: &mut dyn FnMut(String),
 ) -> Result<Option<String>, String> {
     let run = ctl::RunDir::of(data_dir);
+    // The project it was last for stays on the record: a list of what is left behind asks for it.
+    let served = state_folder::serves_line(state_folder::said_to_serve(data_dir).as_deref());
     let held = entry::daemon_lock(&run)?;
     // Not a daemon: whoever looks at the lock meanwhile must not take the pid file's process for its holder.
-    entry::write_holder(&held, "down").map_err(|e| format!("writing the daemon lock: {e}"))?;
+    entry::write_holder(&held, &format!("down{served}"))
+        .map_err(|e| format!("writing the daemon lock: {e}"))?;
     let swept = doze_engine::leftovers::sweep(run.path(), say);
     Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
 }
@@ -143,9 +152,10 @@ pub(crate) fn look(data_dir: &Path) -> Result<Option<std::fs::File>, LockHolder>
     }
 }
 
-/// What a holder wrote of itself in the lock: `<pid> <mark>`, `<pid>`, or nothing.
+/// What a holder wrote of itself in the first line of the lock: `<pid> <mark>`, `<pid>`, or nothing.
 fn holder_said(said: &str) -> LockHolder {
-    let mut words = said.split_whitespace();
+    // The line after it is the project's (`state_folder::serves`).
+    let mut words = said.lines().next().unwrap_or_default().split_whitespace();
     let Some(first) = words.next() else {
         return LockHolder::Unnamed;
     };
@@ -273,7 +283,7 @@ pub(crate) struct Inner {
     pub(crate) leaves: tokio::sync::watch::Sender<bool>,
     /// Connections open now.
     pub(crate) open: Arc<AtomicUsize>,
-    /// Long blocking jobs a request can start (an add's config pass, lint, deleting a data folder): two at a time, so
+    /// Long blocking jobs a request can start (reading doze.hcl again, lint, deleting a data folder): two at a time, so
     /// they never hold all of the runtime's blocking threads that log follows and journal reads need.
     pub(crate) heavy: Arc<tokio::sync::Semaphore>,
     /// Recent meter readings.
@@ -281,7 +291,7 @@ pub(crate) struct Inner {
     /// What the stack's containers use, as the containers engine last said.
     pub(crate) usage: Arc<container::usage::Meters>,
     /// Each module instance, for its data, console and client.
-    pub(crate) modules: RwLock<entry::Modules>,
+    pub(crate) modules: entry::Modules,
     /// What adds an instance at run time (`None`: this daemon cannot).
     pub(crate) live: Option<live::Live>,
     /// Instances an add, change, reset or remove is changing now: one at a time per name.
@@ -343,7 +353,7 @@ impl Daemon {
             heavy: Arc::new(tokio::sync::Semaphore::new(HEAVY)),
             meters: meters::Ring::default(),
             usage: Arc::default(),
-            modules: RwLock::default(),
+            modules: entry::Modules::default(),
             live: None,
             works: work::Works::default(),
             holds: hold::Holds::default(),
@@ -365,7 +375,7 @@ impl Daemon {
     #[must_use]
     pub fn with_modules(mut self, modules: entry::Modules) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
-            inner.modules = RwLock::new(modules);
+            inner.modules = modules;
         }
         self
     }
@@ -377,7 +387,8 @@ impl Daemon {
         self
     }
 
-    /// What adds instances at run time (the `add` and `remove` ops). Before [`Daemon::serve`] and before it is cloned.
+    /// What adds shared containers at run time, and reads doze.hcl again (the `reread` op). Before [`Daemon::serve`] and
+    /// before it is cloned.
     #[must_use]
     pub fn with_live(mut self, live: live::Live) -> Daemon {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
@@ -428,12 +439,12 @@ impl Daemon {
 
     /// Module instance `name`, if it is one.
     pub(crate) fn module(&self, name: &str) -> Option<Arc<doze_engine::modules::ModuleInstance>> {
-        read(&self.inner.modules).get(name).cloned()
+        self.inner.modules.get(name).cloned()
     }
 
     /// Every module instance it has now.
     pub(crate) fn modules(&self) -> Vec<Arc<doze_engine::modules::ModuleInstance>> {
-        read(&self.inner.modules).values().cloned().collect()
+        self.inner.modules.values().cloned().collect()
     }
 
     /// The engine it serves.

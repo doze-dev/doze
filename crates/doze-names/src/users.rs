@@ -32,7 +32,7 @@ pub(crate) fn note(home: &Path, owner: &str) {
     if std::fs::read_to_string(&at).is_ok_and(|was| was == text) {
         return;
     }
-    let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&at, text));
+    let _ = doze_os::fs::create_private(&dir).and_then(|()| std::fs::write(&at, text));
 }
 
 /// The programs that used the names in `home` and are still installed where they were: who, and where. A record that cannot

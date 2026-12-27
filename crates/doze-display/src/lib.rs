@@ -30,6 +30,7 @@ mod look;
 mod model;
 mod natural;
 mod note;
+mod pulling;
 mod reach;
 mod reset;
 mod rows;
@@ -68,6 +69,7 @@ pub use look::{Look, Tone, awake_now, in_use, look, state_rank, switch_on, troub
 pub use model::{HeldBy, Holder, Instance, Kind, Outcome, Snapshot, State, TaskRecord, url_shown};
 pub use natural::natural_cmp;
 pub use note::{Said, first_line, note};
+pub use pulling::{Pulling, waits_for_image};
 pub use reach::{
     Known, Need, Reach, address, address_of, connections, first_unmet, holder_named, mem, needs,
     reach, runs, short_run,
@@ -79,8 +81,8 @@ pub use series::{
     Meter, SAMPLE_EVERY, Share, cores, cores_unit, mem_unit, scale, share_cells, shares, span_word,
     squeeze, squeeze_timed, stats,
 };
-pub use shared::{REFUSED, SHARED_MARK, shared_as, shared_error};
-pub use stays::{RUNS_ON, Stays, stays_up};
+pub use shared::{REFUSED, SHARED_MARK, STOPPED, UNKNOWN, shared_as, shared_error};
+pub use stays::{RUNS_ON, Stays, left_asleep, stays_up, wake_by_hand};
 pub use streak::{STEADY_AFTER, cause, gave_up, in_streak, tries};
 pub use tabs::{
     TAB_LAST_RUN, TAB_LOGS, TAB_OVERVIEW, TAB_WEB, Tab, console_body, console_tabs, has_web, tabs,

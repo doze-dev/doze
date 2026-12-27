@@ -61,6 +61,7 @@ pub mod names_setup;
 pub mod needs;
 mod overlap;
 pub mod page;
+pub mod platform;
 pub mod problem;
 pub mod pull;
 pub mod root;

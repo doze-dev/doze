@@ -192,6 +192,9 @@ pub struct RmArgs {
 /// `pull IMAGE`.
 #[derive(Debug, Args)]
 pub struct PullArgs {
+    /// For another processor than this machine's: `linux/amd64`, `linux/arm64`
+    #[arg(long, value_name = "platform")]
+    pub platform: Option<doze_containers_client::control::Platform>,
     /// The image: `nginx`, `redis:8`, `ghcr.io/owner/name:tag`
     pub image: String,
 }

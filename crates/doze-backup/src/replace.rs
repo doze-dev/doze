@@ -114,7 +114,7 @@ fn into_folder(
     gone(&new)?;
     let mut left_out = Vec::new();
     if let Some(part) = part {
-        fs::create_dir_all(&new)?;
+        doze_os::fs::create_private(&new)?;
         let from = from.part(part)?;
         left_out = folder::unpack(Whole::of(Until { from, stop }), &new)?;
         settled::tree(&new)?;

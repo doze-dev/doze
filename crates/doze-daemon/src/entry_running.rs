@@ -91,9 +91,10 @@ pub(super) fn watch(
 pub(super) fn start_containers(
     engine: &doze_engine::Engine,
     containers: &crate::container::Containers,
-) -> [tokio::task::JoinHandle<()>; 2] {
+) -> [tokio::task::JoinHandle<()>; 3] {
     crate::container::prepare_all(&containers.now());
     [
+        crate::container::pulling::tell_of_images(engine, containers),
         crate::container::keep_off_stopped(engine, containers),
         crate::container::follow_engine(engine, containers),
     ]
@@ -103,7 +104,7 @@ pub(super) fn start_containers(
 /// up is stopped, since no front door is left to wake it (`crate::container`'s settle table); so is every container a
 /// module instance started on the built-in engine.
 pub(super) async fn settle_containers(
-    watching: [tokio::task::JoinHandle<()>; 2],
+    watching: [tokio::task::JoinHandle<()>; 3],
     containers: &crate::container::Containers,
     d: &crate::Daemon,
     owned: tokio::task::JoinHandle<()>,

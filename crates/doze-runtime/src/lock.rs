@@ -28,6 +28,19 @@ pub enum LockError {
     },
 }
 
+/// Makes a data directory and what is missing above it for this account alone: mode 0700, where there are modes. One
+/// that is there already stays as it is.
+///
+/// # Errors
+/// The directory cannot be made.
+pub fn private_dir(dir: &Path) -> io::Result<()> {
+    let mut make = std::fs::DirBuilder::new();
+    make.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    make.create(dir)
+}
+
 /// Holds the data directory for as long as it lives: a second process on the same directory would write
 /// the same files.
 #[derive(Debug)]
@@ -46,7 +59,7 @@ impl DataDirLock {
             let path = path.to_path_buf();
             move |source| LockError::Io { what, path, source }
         };
-        std::fs::create_dir_all(dir).map_err(io("making the data directory", dir))?;
+        private_dir(dir).map_err(io("making the data directory", dir))?;
         let path = dir.join("lock");
         let file = OpenOptions::new()
             .create(true)
@@ -73,6 +86,12 @@ mod tests {
     fn a_second_holder_is_refused_and_the_first_letting_go_frees_it() {
         let dir = std::env::temp_dir().join(format!("doze-lock-{}", std::process::id()));
         let first = DataDirLock::take(&dir, "doze-test").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o7777, 0o700, "this account's alone");
+        }
         let second = DataDirLock::take(&dir, "doze-test")
             .unwrap_err()
             .to_string();

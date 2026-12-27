@@ -20,5 +20,6 @@ container "db" {
   mount {
     source = "./data"
     path   = "/var/lib/mysql"
+    create = true
   }
 }

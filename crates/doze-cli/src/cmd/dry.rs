@@ -9,7 +9,7 @@ use crate::plan::{Op, Plan};
 use doze_control::{InstanceView, Snapshot};
 use std::path::Path;
 
-fn find<'a>(snap: &'a Snapshot, name: &str) -> Option<&'a InstanceView> {
+pub(crate) fn find<'a>(snap: &'a Snapshot, name: &str) -> Option<&'a InstanceView> {
     snap.instances.iter().find(|v| v.name == name)
 }
 
@@ -121,17 +121,22 @@ pub(crate) fn restart(snap: &Snapshot, names: &[String]) -> Plan {
 pub(crate) fn sleep(snap: &Snapshot, names: &[String]) -> Plan {
     let mut plan = Plan::new(applies("doze sleep", names, &[]));
     let all: Vec<&InstanceView> = snap.instances.iter().filter(|v| v.declared).collect();
+    let words = doze_control::words::snapshot(std::time::Duration::ZERO, &snap.instances);
+    let hand = doze_display::left_asleep(&words);
     for v in all
         .iter()
         .filter(|v| names.is_empty() || names.contains(&v.name))
     {
         if awake(&v.state) {
-            plan.step(
-                &v.name,
-                Op::Do,
-                "sleep",
-                "its data stays; it wakes on its next connection",
-            );
+            let wakes = if hand.contains(&v.name.as_str()) {
+                format!(
+                    "its data stays; it does not wake with the rest: doze wake {}",
+                    v.name
+                )
+            } else {
+                "its data stays; it wakes on its next connection".to_owned()
+            };
+            plan.step(&v.name, Op::Do, "sleep", wakes);
         } else if !names.is_empty() {
             plan.unchanged(&v.name);
         }

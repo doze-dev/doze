@@ -16,10 +16,12 @@ mod remove;
 mod stack;
 pub(crate) mod starting;
 
-pub use asks::{action_dialog, add_dialog, forget_dialog, stop_dialog};
+pub use asks::{action_dialog, forget_dialog, stop_dialog};
 pub use choose::{Choosing, Pressed};
 pub use detect::{Detected, Found, detect};
 pub use dialog::{Button, Dialog, Fact, Kv, Span, dialog_of, reset_container_dialog};
+/// Where "Add one thing" goes.
+pub use doze_config::kinds::RECIPES;
 pub use doze_detect::Declared;
 pub use empty::{Empty, Way, empty_of, no_config, record, setup, stack_name};
 pub use failure::{Advice, Failure, LINES_KEPT, failure_of};
@@ -29,7 +31,7 @@ pub use preflight::{
     Fix, FixKind, Looked, PreCheck, Preflight, Tone, bindable, listening, missing_files,
     parse_lsof_all, parse_ss_all, preflight, preflight_instance,
 };
-pub use remove::{STOP_WAIT, remove};
+pub use remove::remove;
 pub(crate) use stack::CHANGE_AS;
 pub use stack::{Busy, Cli, Ran, StackAction, read_ran};
 pub use starting::{Pick, StartSheet, StartWord, Starting, starting_set};

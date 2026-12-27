@@ -64,10 +64,14 @@ impl Hub {
         act: SharedAct,
         agreed: &Agreed,
     ) -> Result<Option<String>, Error> {
+        if act == SharedAct::Start && self.shared_owner(open).is_err() {
+            let name = shared::name_of(open).unwrap_or(open);
+            return self.start_for_a_stack(name).map(|()| None);
+        }
         let (owner, name) = self.shared_owner(open)?;
         let verb = match act {
             SharedAct::Sleep => Some(Verb::Sleep),
-            SharedAct::Wake => Some(Verb::Wake),
+            SharedAct::Wake | SharedAct::Start => Some(Verb::Wake),
             SharedAct::Restart => Some(Verb::Restart),
             SharedAct::Off => Some(Verb::Off),
             SharedAct::On => Some(Verb::On),
@@ -98,6 +102,20 @@ impl Hub {
         Ok(did.map(|r| format!("{name} {}", r.words().done(home.as_deref()))))
     }
 
+    /// Has a running stack that uses the shared container `name` wake it, when neither a daemon nor the record says anything of
+    /// it: the settings it is made with are that stack's. Its daemon starts the one for them.
+    fn start_for_a_stack(&self, name: &str) -> Result<(), Error> {
+        let stacks = self.stacks();
+        let running = stacks.iter().filter(|s| s.running);
+        let mut blocks = running.flat_map(|s| s.instances.iter().map(move |v| (s, v)));
+        let (stack, v) = blocks
+            .find(|(_, v)| v.shared == name)
+            .ok_or_else(|| Error::NoneUses(name.to_owned()))?;
+        let conn = self.live_client(&stack.key)?.dial()?;
+        conn.run_verb(Verb::Wake, &v.name)?;
+        Ok(())
+    }
+
     /// What a reset or a delete of the shared container `open` would delete and leave, as its daemon says; a daemon is
     /// started to look when none runs. One that cannot be reset now is an error: there is nothing to ask.
     pub fn shared_reset_plan(&self, open: &str) -> Result<doze_display::Reset, Error> {
@@ -115,7 +133,13 @@ impl Hub {
     fn shared_owner<'a>(&self, open: &'a str) -> Result<(StackView, &'a str), Error> {
         let name = shared::name_of(open).unwrap_or(open);
         let owner = self.sharing().ok_or(Error::Restarting)?;
-        doze_control::shared::container(&owner.instances, name).ok_or(Error::Restarting)?;
+        if doze_control::shared::container(&owner.instances, name).is_none() {
+            return Err(if owner.running {
+                Error::Restarting
+            } else {
+                Error::NoRecord(name.to_owned())
+            });
+        }
         Ok((owner, name))
     }
 

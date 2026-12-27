@@ -37,6 +37,7 @@ fn mount(source: &str, path: &str) -> Mount {
         source: source.into(),
         path: path.into(),
         read_only: false,
+        create: false,
     }
 }
 

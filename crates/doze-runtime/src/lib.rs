@@ -35,7 +35,7 @@ pub use expiring::Expiring;
 pub use heavy::{HEAVY_TURNS, free_turns, heavy};
 pub use keyed::{KeyError, Keyed, MAX_KEYS};
 pub use lazy::{Ctx, Error, Lazy, Service};
-pub use lock::{DataDirLock, LockError};
+pub use lock::{DataDirLock, LockError, private_dir};
 pub use rests::{Rested, Rests, Seen};
 pub use signals::{Signal, Signals};
 pub use tasks::Tasks;

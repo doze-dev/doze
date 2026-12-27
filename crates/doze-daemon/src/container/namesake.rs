@@ -218,7 +218,7 @@ impl ContainerPlanner {
     pub(super) fn turn(&self) -> Option<doze_os::fs::Lock> {
         let path = self.noted_at().with_extension("lock");
         let dir = path.parent().unwrap_or(Path::new("."));
-        let held = std::fs::create_dir_all(dir).and_then(|()| doze_os::fs::lock(&path));
+        let held = doze_os::fs::create_private(dir).and_then(|()| doze_os::fs::lock(&path));
         held.ok()
     }
 

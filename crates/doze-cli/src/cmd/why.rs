@@ -46,9 +46,19 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     let events = history(&stack, &a.name);
     let zone = crate::cmd::logs::zone(ctx);
     let said = events.iter().map(|(k, e)| Said::of(k, e, &zone)).collect();
-    Ok(Done::ok(View::Why(Box::new(
-        Why::of(&a.name, live, said).trimmed(),
-    ))))
+    let mut why = Why::of(&a.name, live, said).trimmed();
+    why.used_by = users(ctx, why.live.as_ref());
+    Ok(Done::ok(View::Why(Box::new(why))))
+}
+
+/// The projects that use the shared container `v` is, as the daemon that runs it has them.
+fn users(ctx: &Ctx<'_>, v: Option<&InstanceView>) -> Vec<String> {
+    let Some(v) = v.filter(|v| !v.shared.is_empty()) else {
+        return Vec::new();
+    };
+    let all = crate::shared::all(&ctx.home).unwrap_or_default();
+    let it = all.into_iter().find(|c| c.name == v.shared);
+    it.map(|c| c.projects).unwrap_or_default()
 }
 
 /// The instance's events from the journal, newest last.
@@ -100,6 +110,9 @@ pub struct Why {
     #[serde(skip_serializing_if = "String::is_empty")]
     because: String,
     restarts: i64,
+    /// The projects that use it, when it is a container that projects share.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    used_by: Vec<String>,
     /// What the journal says happened to it, oldest first (the last ten).
     events: Vec<Said>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -128,6 +141,7 @@ impl Why {
             because: live.as_ref().map(|(_, b)| b.clone()).unwrap_or_default(),
             restarts: live.as_ref().map_or(0, |(v, _)| v.restart_count),
             events,
+            used_by: Vec::new(),
             live: live.map(|(v, _)| v.to_show()),
         }
     }
@@ -139,6 +153,9 @@ impl Why {
             out.push_str(&format!("  {}\n", self.because));
             if let Some(which) = self.live.as_ref().and_then(which_one) {
                 out.push_str(&format!("  {which}\n"));
+            }
+            if !self.used_by.is_empty() {
+                out.push_str(&format!("  used by {}\n", self.used_by.join(", ")));
             }
             let ports = self.live.iter().flat_map(|v| &v.ports);
             for said in ports.filter_map(|port| port.remark(&self.name)) {

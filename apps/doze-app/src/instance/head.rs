@@ -46,16 +46,23 @@ pub(crate) fn head(
         .child(mark)
         .child(
             div()
+                .flex()
                 .flex_none()
+                .items_center()
+                .gap(px(8.))
                 .min_w(px(72.))
-                .max_w(px(320.))
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .text_size(px(ty::XL))
-                .font_weight(ty::HEADING)
-                .text_color(t.bright)
-                .child(text(&v.name)),
+                .child(
+                    div()
+                        .max_w(px(320.))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(ty::XL))
+                        .font_weight(ty::HEADING)
+                        .text_color(t.bright)
+                        .child(text(&v.name)),
+                )
+                .children(star(t, v, cx)),
         )
         .child(
             div()
@@ -69,6 +76,16 @@ pub(crate) fn head(
         )
         .child(div().flex_1())
         .children(verbs(t, v, cx))
+}
+
+/// The star of a service that has a page to open, or that was starred while it had one.
+fn star(t: &Tokens, v: &InstanceView, cx: &gpui::App) -> Option<impl IntoElement + use<>> {
+    use doze_desk::favourites::{Favourite, has, page_of};
+    let st = v.hub.stack(&v.key)?;
+    let f = Favourite::of(&st, &v.name);
+    let page = st.instance(&v.name).and_then(page_of);
+    (page.is_some() || has(crate::favourites::list(cx), &f))
+        .then(|| crate::favourites::star(t, &f, cx))
 }
 
 type Act = fn(&mut InstanceView, &mut gpui::Window, &mut Context<InstanceView>);

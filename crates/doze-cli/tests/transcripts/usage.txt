@@ -183,3 +183,95 @@ json:
 |     "fix": "drop --json"
 |   }
 | }
+
+$ doze ad
+exit 2
+stderr:
+| error[DZ0101]: there is no command `ad`
+|   fix: doze --help
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "there is no command `ad`",
+|     "exit": 2,
+|     "id": "DZ0101",
+|     "fix": "doze --help"
+|   }
+| }
+
+$ doze stop
+exit 2
+stderr:
+| error[DZ0101]: there is no command `stop`
+|   doze down stops this project; doze sleep only puts it to sleep
+|   fix: doze down
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "there is no command `stop`",
+|     "exit": 2,
+|     "id": "DZ0101",
+|     "notes": [
+|       "doze down stops this project; doze sleep only puts it to sleep"
+|     ],
+|     "fix": "doze down"
+|   }
+| }
+
+$ doze start
+exit 2
+stderr:
+| error[DZ0101]: there is no command `start`
+|   doze up starts this project
+|   fix: doze up
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "there is no command `start`",
+|     "exit": 2,
+|     "id": "DZ0101",
+|     "notes": [
+|       "doze up starts this project"
+|     ],
+|     "fix": "doze up"
+|   }
+| }
+
+$ doze containers rmi
+exit 2
+stderr:
+| error[DZ0101]: there is no command `rmi`
+|   doze containers clean deletes the images that no container uses, and asks first
+|   fix: doze containers clean
+json exit 2
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze containers",
+|   "ok": false,
+|   "error": {
+|     "code": "usage",
+|     "message": "there is no command `rmi`",
+|     "exit": 2,
+|     "id": "DZ0101",
+|     "notes": [
+|       "doze containers clean deletes the images that no container uses, and asks first"
+|     ],
+|     "fix": "doze containers clean"
+|   }
+| }

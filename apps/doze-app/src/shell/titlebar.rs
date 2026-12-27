@@ -4,7 +4,7 @@
 use doze_desk::containers::doors::Door;
 use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*, px};
 
-use super::{Root, Screen, Tab};
+use super::{Root, Screen, Tab, frame};
 use crate::actions::{OpenBell, OpenPalette, ShowHelp};
 use crate::kit::{chip_of, s};
 use crate::outward::Probe as _;
@@ -121,8 +121,13 @@ fn badge(t: &Tokens, n: usize) -> gpui::Div {
         .child(gpui::SharedString::from(n.to_string()))
 }
 
-/// The title bar.
-pub(crate) fn titlebar(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
+/// The title bar; with the window's buttons when the frame is the app's to draw (`framed`).
+pub(crate) fn titlebar(
+    t: &Tokens,
+    root: &Root,
+    framed: bool,
+    cx: &mut Context<Root>,
+) -> impl IntoElement {
     let (red, yellow) = (root.attn.list.red, root.attn.list.yellow);
     let (bell_ink, bell_moving) = ink(t, "bell", if red > 0 { t.bright } else { t.dim });
     let (help_ink, help_moving) = ink(t, "help", t.dim);
@@ -184,7 +189,7 @@ pub(crate) fn titlebar(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl 
         .items_end()
         .gap(px(10.))
         .h(px(42.))
-        .pl(px(86.))
+        .pl(px(frame::LEFT))
         .pr(px(14.))
         .bg(t.side)
         .border_b_1()
@@ -196,6 +201,7 @@ pub(crate) fn titlebar(t: &Tokens, root: &Root, cx: &mut Context<Root>) -> impl 
         }))
         .child(help)
         .child(search(t, cx))
+        .when(framed, |d| d.child(frame::controls(t)))
 }
 
 /// The ⌘K button.

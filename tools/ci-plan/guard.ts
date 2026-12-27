@@ -109,6 +109,21 @@ for (const [name, dir] of ws.dirs) {
   }
 }
 
+// A test that starts a doze program says that it is under a test, and gives it a home: one that did not closed the
+// person's own ~/.doze (2026-12-26). doze-cli's tests all take the program from one file, which does.
+const OWN_START = "crates/doze-cli/tests/support/program.rs";
+// Run as root on purpose, with a user and a home made for them; they do nothing in an ordinary run.
+const AS_ROOT = new Set(["crates/doze-names/tests/setup_root.rs", "crates/doze-names/tests/under_sudo.rs"]);
+function startsUnsaid(path: string, text: string): string | undefined {
+  if (!/CARGO_BIN_EXE_(doze|doze-app|doze-names)"/.test(text) || AS_ROOT.has(path)) return;
+  if (path.startsWith("crates/doze-cli/tests/") && path !== OWN_START) return `${path} names the built doze itself: start it through support/program.rs, which gives it a home of its own`;
+  if (!/DOZE_UNDER_TEST|guard::UNDER_TEST/.test(text)) return `${path} starts a doze program without DOZE_UNDER_TEST=1: it could reach the person's own ~/.doze`;
+}
+for (const f of new Bun.Glob("{crates,apps}/*/{src,tests}/**/*.rs").scanSync({ cwd: root })) {
+  const problem = startsUnsaid(f, readFileSync(join(root, f), "utf8"));
+  if (problem) problems.push(problem);
+}
+
 // 3. The repository boundary (the split, 2026-12): kafka, aws and the containers engine live in doze-broker, doze-cloud and
 // doze-containers, and use core
 // only through the SDK. No core crate may depend on a module's crates, and a module's crates may depend only on their own
@@ -138,6 +153,8 @@ export const SDK = new Set([
   "doze-dial",
   // Sorting a list and building a sorted map, compiled once: doze-hcl, doze-engine, the views and the commands use it.
   "doze-order",
+  // The local socket as blocking I/O: doze-os and the containers' client, which the engine links without tokio.
+  "doze-local",
   // The server side of the OCI Distribution API over doze-oci's store: the container engine's registry here, and
   // doze-cloud's ECR (and any later module that serves images) without linking the engine.
   "doze-oci-registry",

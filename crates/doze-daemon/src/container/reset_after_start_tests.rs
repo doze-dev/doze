@@ -30,7 +30,7 @@ fn unnamed(name: &str, used_by: &[&str]) -> Value {
 fn to_prepare(dir: &Path, there: Option<Value>, had: &[Value]) -> FakeEngine {
     let digest = format!("sha256:{}", "b".repeat(64));
     let image = json!({"ok": {"images": [{"digest": digest, "references": ["postgres:17"],
-        "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}});
+        "platform": {"os": "linux", "architecture": HERE}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}});
     let one = json!({"ok": {"volume": data(&[])}});
     let gone = fault("not-found", "no such container: shop-db");
     start(

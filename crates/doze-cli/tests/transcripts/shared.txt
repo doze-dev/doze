@@ -214,6 +214,7 @@ stdout:
 | db is awake
 |   3 connections, all stacks
 |   shared as postgres-18, one container for every project that uses it: postgres-18.shared.doze:5432
+|   used by market, shop
 |   no restarts
 |   the journal has nothing about it yet
 json exit 0
@@ -255,7 +256,11 @@ json:
 |     "name": "db",
 |     "restarts": 0,
 |     "running": true,
-|     "state": "awake"
+|     "state": "awake",
+|     "used_by": [
+|       "market",
+|       "shop"
+|     ]
 |   }
 | }
 

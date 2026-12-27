@@ -151,6 +151,32 @@ fn typed_path(root: &clap::Command, argv: &[OsString]) -> String {
     path
 }
 
+/// The word that is no command, when that is what is wrong.
+fn wrong_word(e: &clap::Error) -> String {
+    use clap::error::{ContextKind, ContextValue};
+    match e.get(ContextKind::InvalidSubcommand) {
+        Some(ContextValue::String(word)) => word.clone(),
+        _ => String::new(),
+    }
+}
+
+/// What somebody who comes from another tool means by `word` after `typed`: what does it here, and the command. The word
+/// that is spelt most like it does something else (`restore` for `stop`).
+fn meant(typed: &str, word: &str) -> Option<(&'static str, &'static str)> {
+    match (typed, word) {
+        ("doze", "stop") => Some((
+            "doze down stops this project; doze sleep only puts it to sleep",
+            "doze down",
+        )),
+        ("doze", "start") => Some(("doze up starts this project", "doze up")),
+        ("doze containers", "rmi") => Some((
+            "doze containers clean deletes the images that no container uses, and asks first",
+            "doze containers clean",
+        )),
+        _ => None,
+    }
+}
+
 /// Help asked for prints it (exit 0); anything else clap refuses is a usage error (exit 2) in doze's own shape: clap's
 /// first paragraph is the message, its tips are notes, and the fix is the help of the command that was typed.
 fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Exit {
@@ -168,12 +194,17 @@ fn clap_error(ctx: &mut Ctx<'_>, e: &clap::Error, typed: &str, json: bool) -> Ex
         ids::USAGE,
         doze_display::usage_said(first.strip_prefix("error: ").unwrap_or(&first).trim()),
     );
-    for p in paragraphs {
-        if let Some(tip) = p.strip_prefix("tip: ") {
+    let meant = meant(typed, &wrong_word(e));
+    for p in paragraphs.filter(|_| meant.is_none()) {
+        // Nobody is sent to the one command that is gone.
+        if let Some(tip) = p.strip_prefix("tip: ").filter(|t| !t.ends_with(": 'add'")) {
             d = d.note(tip.to_string());
         }
     }
-    d = d.fix(format!("{typed} --help"));
+    d = match meant {
+        Some((what, cmd)) => d.note(what).fix(cmd),
+        None => d.fix(format!("{typed} --help")),
+    };
     output::finish(
         ctx,
         &Mode::fallback(ctx, json),

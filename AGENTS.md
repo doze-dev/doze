@@ -5,14 +5,14 @@
 doze runs local development infrastructure from one config file (`doze.hcl`) and puts what is not in use to sleep.
 This repository is the platform: the `doze` CLI and its stack daemon, the desktop app, `.doze` names, the doctor, and
 the SDK that modules are built against. It holds no module: doze's two, `kafka` and `aws`, are in repositories of their
-own, and a database runs as a `container` block (`doze add postgres`; the images are `doze-detect`'s `recipes.rs`).
+own, and a database runs as a `container` block (`doze init` writes one from `doze-detect`'s `recipes.rs`; the website's recipes are blocks to copy).
 It is a rewrite in Rust and not ready for use yet.
 
 | Repository | What |
 |---|---|
 | doze-dev/doze | this one: the platform, and the SDK the others use by git tag `sdk-vX.Y.Z` |
-| doze-dev/doze-broker | the kafka module, binary `doze-kafka`, module key `kafka` |
-| doze-dev/doze-cloud | the aws module, binary `doze-aws`, module key `aws` |
+| doze-dev/doze-broker | the kafka module, binary `doze-broker`, module key `kafka` |
+| doze-dev/doze-cloud | the aws module, binary `doze-cloud`, module key `aws` |
 | doze-dev/doze-containers | the container engine |
 | doze-dev/doze-examples | the example stacks (Market, shop) |
 | doze-dev/doze-registry | signs module releases |
@@ -28,6 +28,7 @@ doors: inside doze it is "Containers"; on its own it ships as doze-containers (a
 | `crates/doze-cli`, `doze-daemon`, `doze-control` | the `doze` binary, the stack daemon inside it, their protocol |
 | `crates/doze-hcl`, `doze-config`, `doze-detect`, `doze-fetch` | `doze.hcl`: syntax, meaning, scaffolding, downloads |
 | `crates/doze-dial` | opening a connection by racing IPv6 and IPv4; the one pin of ureq (`doze_dial::ureq`). SDK: doze-fetch and the container engine dial with it |
+| `crates/doze-local` | a local socket as blocking I/O whose reads no end can pass by (macOS loses one now and then): `LocalStream`, `LocalListener`. Read every Unix socket that blocks as one. SDK; doze-os has it as `local` |
 | `crates/doze-order` | sorting a list and building a sorted map with one compiled sort: `order`, `order_by`, `order_by_key`, `keyed`, `distinct`, in place of `sort`, `sort_by` and `collect()` into a `BTreeMap` or `BTreeSet` in what the `doze` binary links |
 | `crates/doze-names`, `doze-bind`, `doze-doctor` | `.doze` names; where each instance is reached; the doctor |
 | `crates/doze-desk`, `apps/doze-app` | the app's logic (no UI); the desktop app (GPUI; checked on a Mac, not in CI) |
@@ -85,8 +86,9 @@ you push, as `nice -n 10 cargo xtask mac-check` on a Mac in use; a second run on
 nothing has checked the change on macOS, so say so in the pull request. `docs/port/ci-health.md`, "macOS", has the rest.
 
 The containers projects share are run by a daemon of their own, with its state in `$DOZE_HOME/projects/shared-*`. A newer
-release takes its place by itself; two development builds have no order, so after a rebuild stop it by hand, with nobody
-connected: `kill "$(cat "$DOZE_HOME"/projects/shared-*/run/doze.pid)"`. The next project that needs it starts yours.
+release takes its place by itself; two development builds have no order, so after a rebuild stop it by hand. Only ever in a
+throwaway `DOZE_HOME` of your own, never in `~/.doze`, whose projects are somebody's: this refuses when it is unset,
+`kill "$(cat "${DOZE_HOME:?a throwaway one}"/projects/shared-*/run/doze.pid)"`. The next project that needs it starts yours.
 It has `.doze` names on, whatever `DOZE_ZONE` says. A test or a proof that starts one makes the empty file
 `$DOZE_HOME/shared/names-off` in its own home first, or it reaches this machine's names service.
 

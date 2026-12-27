@@ -20,8 +20,11 @@ use crate::cli;
 const SETTLE: Duration = Duration::from_millis(700);
 /// Marks the started copy, so it runs rather than starting another.
 const CHILD: &str = "DOZE_APP_CHILD";
-const OPEN: &str =
-    "✓ doze is open · the bat stays in the menu bar; stacks keep running when it quits";
+const OPEN: &str = concat!(
+    "✓ doze is open · the bat stays in the ",
+    doze_desk::menu_bar!(),
+    "; stacks keep running when it quits"
+);
 
 /// A launch's arguments as Go's `dirFrom` reads a second launch's: a folder made absolute against `cwd`, the folder it
 /// ran in (the app that hears it runs elsewhere); with no folder or link named, the project `cwd` is inside, found
@@ -153,7 +156,7 @@ fn newer_or_same(bundled: &Path, me: &Path) -> bool {
 fn detach(home: &Path, args: &[String]) -> Result<(), String> {
     let exe = program().map_err(|e| e.to_string())?;
     let dir = home.join("desk");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    doze_os::fs::create_private(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = dir.join("app.log");
     let log = std::fs::OpenOptions::new()
         .create(true)

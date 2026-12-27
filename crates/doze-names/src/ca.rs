@@ -208,7 +208,7 @@ impl Ca {
             .to_sec1_pem(LineEnding::LF)
             .map_err(ca_err)?;
         let root_pem = root.to_pem(LineEnding::LF).map_err(ca_err)?;
-        std::fs::create_dir_all(dir.join(CERTS))?;
+        doze_os::fs::create_private(&dir.join(CERTS))?;
         write_atomic(&dir.join(ROOT_KEY), key_pem.as_bytes(), true)?;
         write_atomic(&dir.join(ROOT_CRT), root_pem.as_bytes(), false)?;
         // Leaves of an older authority are no good now.
@@ -246,7 +246,7 @@ impl Ca {
             && let Ok(der) = old.to_der()
         {
             let fp = hex::encode(Sha256::digest(&der));
-            std::fs::create_dir_all(dir.join(PREVIOUS_DIR))?;
+            doze_os::fs::create_private(&dir.join(PREVIOUS_DIR))?;
             write_atomic(
                 &dir.join(PREVIOUS_DIR).join(format!("{fp}.crt")),
                 pem.as_bytes(),

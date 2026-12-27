@@ -1,8 +1,8 @@
-//! The control protocol: what the CLI, the app, doze-aws and the Docker shim ask of the engine.
+//! The control protocol: what the CLI, the app, doze-cloud and the Docker shim ask of the engine.
 
 use std::collections::BTreeMap;
 
-use doze_oci::Platform;
+pub use doze_oci::Platform;
 use doze_runspec::ContainerRequest;
 use serde::{Deserialize, Serialize};
 

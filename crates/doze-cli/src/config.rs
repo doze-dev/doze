@@ -113,7 +113,7 @@ impl Loader {
         cfg: &Config,
         modules: &dyn doze_config::Modules,
     ) -> Result<(), Diagnostic> {
-        doze_config::validate::ports(cfg, modules).map_err(|e| render::diagnose(&e, &self.host.cwd))
+        doze_config::clash::ports(cfg, modules).map_err(|e| render::diagnose(&e, &self.host.cwd))
     }
 
     /// Refuses a stack name that is doze's own, which the shape pass leaves out.
@@ -158,7 +158,7 @@ impl Loader {
             .map_err(|e| render::diagnose(&e, &self.host.cwd))
     }
 
-    /// A config's text that is not on disk yet (what `add` or `init` would write), read as its shape at `path`
+    /// A config's text that is not on disk yet (what `init` would write), read as its shape at `path`
     /// (Go's `ParseShape`); exit 5 with what is wrong in it.
     pub(crate) fn parse_shape(&self, src: &str, path: &Path) -> Result<Config, Diagnostic> {
         let opts = self.options();
@@ -265,6 +265,12 @@ impl doze_config::Host for CliHost {
     }
     fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<doze_config::model::Unnamed> {
         doze_daemon::entry::unnamed(home, zone)
+    }
+    fn ports_here(&self, data_dir: &Path) -> doze_config::host::PortsHere {
+        doze_daemon::moved_ports::here(data_dir)
+    }
+    fn someone_has(&self, port: u16, protocol: doze_config::model::Transport) -> bool {
+        doze_daemon::moved_ports::someone_has(port, protocol)
     }
     fn valid_domain(&self, host: &str) -> Result<(), String> {
         doze_names::domains::valid_domain(host)

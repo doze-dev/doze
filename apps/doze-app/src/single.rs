@@ -43,7 +43,7 @@ fn paths(home: &Path) -> (PathBuf, PathBuf) {
 pub(crate) fn claim(home: &Path, args: &[String]) -> std::io::Result<Launch> {
     let (lock, sock) = paths(home);
     if let Some(dir) = lock.parent() {
-        std::fs::create_dir_all(dir)?;
+        doze_os::fs::create_private(dir)?;
     }
     // Held by another: hand over. An app starting (or a probe of the lock by `open`) may hold it a moment before its
     // socket listens, so the two are tried again for up to a second before giving up.

@@ -90,9 +90,9 @@ pub(crate) fn recent_commands(stacks: &[&StackView], kept: &[RecentCommand]) -> 
 }
 
 /// The palette's glyphs, so a kept one reads back as the same `&'static str`.
-const GLYPHS: [&str; 26] = [
+const GLYPHS: [&str; 28] = [
     "dot", "↓", "↑", "↻", "■", "☐", "→", "≡", "◷", "✎", "▤", "›_", "⧉", "⌫", "↗", "▣", "◆", "⊘",
-    "⚠", "▸", "⌘O", "⌂", "◉", "⚙", "+", "?",
+    "⚠", "▸", "⌘O", "⌂", "◉", "⚙", "+", "?", "☆", "★",
 ];
 
 fn glyph(g: &str) -> &'static str {

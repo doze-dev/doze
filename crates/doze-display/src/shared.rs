@@ -13,15 +13,19 @@ pub const SHARED_MARK: &str = "shared";
 /// The state of a shared container that this stack was started without; its error says why.
 pub const REFUSED: &str = "refused";
 
-/// The daemon's word for a container's state while the containers engine does not say it, or after a crash of that daemon.
-const UNKNOWN: &str = "unknown";
+/// The state of a shared container while doze's daemon for them is stopped and a stack that uses it runs.
+pub const STOPPED: &str = "stopped";
 
-/// The look of a shared container where it is not the container's own state: doze's process for it is away (nobody knows
-/// its state then, so none is said), this stack was started without it, or its data is new and stacks are still to stop the apps that used the old.
+/// The daemon's word for a container's state while the containers engine does not say it, or after a crash of that daemon.
+pub const UNKNOWN: &str = "unknown";
+
+/// The look of a shared container where it is not the container's own state: doze's process for it is on its way back
+/// (nobody knows its state then, so none is said) or was stopped, this stack was started without it, or its data is new and stacks are still to stop the apps that used the old.
 pub(crate) fn look_of(v: &Instance) -> Option<Look> {
     v.shared.as_ref()?;
     match &v.state {
         State::Other(w) if w == SHARED_MARK => Some(Look::Restarting),
+        State::Other(w) if w == STOPPED => Some(Look::Stopped),
         State::Other(w) if w == REFUSED => Some(Look::Refused),
         State::Other(w) if w == UNKNOWN => Some(Look::Unknown),
         State::Crashing | State::Failed | State::Error => None,
@@ -67,9 +71,13 @@ fn failed(v: &Instance) -> String {
 
 /// What stands beside the word. Connections are every stack's: doze cannot tell which one a connection is from.
 pub(crate) fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
+    if let Some(image) = crate::pulling::pulling(v, now) {
+        return image;
+    }
     match look(v) {
         Look::Paused => "enabled = false in doze.hcl".to_owned(),
         Look::Restarting => "doze is bringing it back".to_owned(),
+        Look::Stopped => "starts with the app that needs it".to_owned(),
         Look::Waiting => waits(v),
         Look::Refused => crate::first_line(&v.last_error).to_owned(),
         Look::Unknown => match crate::first_line(&v.last_error) {
@@ -158,6 +166,7 @@ mod tests {
             (two, "waiting · for market and shop to stop their apps"),
             (off, "off · turned off in Containers"),
             (db("shared"), "restarting · doze is bringing it back"),
+            (db("stopped"), "stopped · starts with the app that needs it"),
             (db("failed"), "failed · it did not say why"),
             (absent, "failed · not available"),
             (held, "failed · its port 5432 is held by nginx (pid 7)"),

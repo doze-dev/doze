@@ -192,7 +192,7 @@ fn check((case, asked, before, after, want, ops): Row) {
     }
     let fake = engine(&s, &lines);
     let p = planner(&s.0, fake.socket());
-    let got = block_on(after_look(&p, asked, &|| false));
+    let got = block_on(after_look(&p, asked, &|| true));
     assert_eq!(
         got.as_ref().map_err(String::as_str),
         want.as_ref().map_err(|e| *e),
@@ -214,7 +214,7 @@ fn a_sleep_does_not_undo_a_wake_that_came_after_it() {
     let s = Scratch::new("woken");
     let fake = engine(&s, &[answer("container.inspect", &view("running"))]);
     let p = planner(&s.0, fake.socket());
-    block_on(after_look(&p, Asked::Sleep, &|| true)).unwrap();
+    block_on(after_look(&p, Asked::Sleep, &|| false)).unwrap();
     assert_eq!(fake.ops(), ["container.inspect"], "not put to sleep again");
 }
 
@@ -248,7 +248,7 @@ fn a_refused_sleep_is_said() {
         ],
     );
     let p = planner(&s.0, fake.socket());
-    let e = block_on(after_look(&p, Asked::Sleep, &|| false)).unwrap_err();
+    let e = block_on(after_look(&p, Asked::Sleep, &|| true)).unwrap_err();
     assert_eq!(
         e,
         "post-mail is still awake in the containers engine: putting post-mail to sleep: the agent did not answer"
@@ -345,7 +345,7 @@ fn one_added_later_is_looked_at_and_starts_no_engine() {
                 added,
             ));
             let before = fake.ops().len();
-            listed.add(all[1].clone());
+            listed.add(all[1].clone()).await;
             until("the added one is heard", || all[1].seen() == Seen::Asleep).await;
             assert_eq!(fake.ops().len() - before, looks, "engine runs: {runs}");
             task.abort();

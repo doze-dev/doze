@@ -17,8 +17,6 @@ use std::io::Read as _;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const DOZE: &str = env!("CARGO_BIN_EXE_doze");
-
 /// A sandbox whose home knows doze 9.9.9 is out (checked just now, so no check starts), with a kafka 0.2.1 index
 /// signed with the fixture key, the real kafka docs, and a project pinning kafka 0.2.1.
 fn sandbox(tag: &str) -> Sandbox {
@@ -59,10 +57,9 @@ fn test_public_key() -> String {
 }
 
 fn doze(sb: &Sandbox, args: &[&str]) -> Command {
-    let mut c = Command::new(DOZE);
+    let mut c = fixture::program::doze(&sb.home());
     c.args(args)
         .current_dir(sb.project())
-        .env("DOZE_HOME", sb.home())
         .env("DOZE_TEST_REGISTRY_KEY", test_public_key())
         .env("TERM", "xterm-256color");
     for v in [

@@ -120,7 +120,8 @@ const SHELLS: [crate::cli::values::Shell; 4] = [
 
 /// The command tree the engine completes from. clap_complete offers one name per command, the first in sorted order,
 /// so a visible alias would stand in for its command (`ls` for `status`, `mod` for `modules`). Here every alias is
-/// hidden: the commands' own names are offered, and an alias still completes when only it matches (`kee`).
+/// hidden: the commands' own names are offered, and an alias still completes when only it matches (`kee`). `add`, which is
+/// gone, is not to be completed at all, and a hidden command is when only it matches: here it has no name to type.
 fn for_completion() -> clap::Command {
     let full = <crate::cli::Cli as clap::CommandFactory>::command();
     let names: Vec<String> = full
@@ -130,7 +131,11 @@ fn for_completion() -> clap::Command {
     names.into_iter().fold(full, |cmd, name| {
         cmd.mut_subcommand(&name, |sc| {
             let aliases: Vec<String> = sc.get_all_aliases().map(str::to_owned).collect();
-            sc.alias(None).aliases(aliases)
+            let sc = sc.alias(None).aliases(aliases);
+            match name.as_str() {
+                "add" => sc.name("__add"),
+                _ => sc,
+            }
         })
     })
 }

@@ -13,6 +13,7 @@
 //! Every word and rule is `doze_desk::settings`'; this draws them and runs the slow parts off the UI thread.
 
 mod about;
+mod favourites;
 mod general;
 mod left;
 pub(crate) mod machine;
@@ -282,7 +283,11 @@ impl Render for SettingsView {
                     .child(crate::kit::keys_bar(
                         &t,
                         &keys,
-                        "from the menu bar, Home's Machine line, or ⌘,",
+                        concat!(
+                            "from the ",
+                            doze_desk::menu_bar!(),
+                            ", Home's Machine line, or ⌘,"
+                        ),
                     )),
             )
     }

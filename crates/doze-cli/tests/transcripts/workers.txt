@@ -1,0 +1,102 @@
+# Workers that nobody visits: `doze sleep` puts them to sleep with the rest, and no visit to the rest wakes them. It says which.
+@ project bare
+@ daemon workers
+
+$ doze sleep --dry-run
+exit 0
+stdout:
+| db
+|   → sleep  its data stays; it wakes on its next connection
+| web
+|   → sleep  its data stays; it wakes on its next connection
+| payments
+|   → sleep  its data stays; it does not wake with the rest: doze wake payments
+| notifications
+|   → sleep  its data stays; it does not wake with the rest: doze wake notifications
+|   dry run: nothing was changed · doze sleep applies this
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze sleep",
+|   "ok": true,
+|   "data": {
+|     "applies_with": "doze sleep",
+|     "dry_run": true,
+|     "plan": [
+|       {
+|         "changes": [
+|           {
+|             "detail": "its data stays; it wakes on its next connection",
+|             "op": "→",
+|             "subject": "sleep"
+|           }
+|         ],
+|         "title": "db"
+|       },
+|       {
+|         "changes": [
+|           {
+|             "detail": "its data stays; it wakes on its next connection",
+|             "op": "→",
+|             "subject": "sleep"
+|           }
+|         ],
+|         "title": "web"
+|       },
+|       {
+|         "changes": [
+|           {
+|             "detail": "its data stays; it does not wake with the rest: doze wake payments",
+|             "op": "→",
+|             "subject": "sleep"
+|           }
+|         ],
+|         "title": "payments"
+|       },
+|       {
+|         "changes": [
+|           {
+|             "detail": "its data stays; it does not wake with the rest: doze wake notifications",
+|             "op": "→",
+|             "subject": "sleep"
+|           }
+|         ],
+|         "title": "notifications"
+|       }
+|     ]
+|   }
+| }
+
+$ doze sleep
+exit 0
+stdout:
+| ✓ everything is asleep
+|   payments and notifications do not wake with the rest; to wake: doze wake payments notifications
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze sleep",
+|   "ok": true,
+|   "data": {
+|     "results": [
+|       {
+|         "name": "db",
+|         "state": "asleep"
+|       },
+|       {
+|         "name": "web",
+|         "state": "asleep"
+|       },
+|       {
+|         "name": "payments",
+|         "state": "asleep"
+|       },
+|       {
+|         "name": "notifications",
+|         "state": "asleep"
+|       }
+|     ]
+|   }
+| }

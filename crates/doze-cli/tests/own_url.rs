@@ -12,6 +12,9 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/program.rs"]
+mod program;
+
 use doze_daemon::ctl::{self, RunDir};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
@@ -61,10 +64,9 @@ impl Drop for Stack {
 impl Stack {
     /// `doze <args>`: its stdout and stderr.
     fn doze(&self, args: &[&str]) -> (String, String) {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = program::doze(&self.home)
             .args(args)
             .current_dir(&self.project)
-            .env("DOZE_HOME", &self.home)
             .env("NO_COLOR", "1")
             .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
             .env("DOZE_ZONE", "on")
@@ -124,16 +126,12 @@ fn next(r: &mut BufReader<doze_os::local::LocalStream>) -> Value {
 
 /// A program on the stack's `PATH` that prints its name, its arguments and the password variables it was given.
 fn stand_in(bin: &Path, name: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let path = bin.join(name);
-    std::fs::write(
-        &path,
-        format!(
+    program::runnable(
+        &bin.join(name),
+        &format!(
             "#!/bin/sh\necho \"{name} $* PGPASSWORD=$PGPASSWORD REDISCLI_AUTH=$REDISCLI_AUTH\"\n"
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 /// The stack's doze.hcl: a service with a database's url, one with a cache's, one whose url speaks something doze
@@ -199,10 +197,9 @@ fn start(
         .local_addr()
         .unwrap()
         .to_string();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+    let mut child = program::doze(&s.home)
         .args(["__daemon", "--config"])
         .arg(s.project.join("doze.hcl"))
-        .env("DOZE_HOME", &s.home)
         .env("DOZE_ZONE_RESOLVER", &dns)
         .env("DOZE_ZONE_INGRESS", format!("127.0.0.1:{}", free_tcp()))
         .env("DOZE_ZONE_INGRESS_TLS", format!("127.0.0.1:{}", free_tcp()))
@@ -517,31 +514,6 @@ fn an_edit_to_a_url_and_more_restarts() {
         // Converged: the next one has nothing to say.
         assert!(!up(&s, &[]).contains("restarted"));
     }
-}
-
-/// An instance removed while the stack runs stays removed when the file is read again: its name is free, and nothing
-/// says it is there.
-#[test]
-fn a_reread_does_not_bring_back_what_was_removed() {
-    let root = temp("removed");
-    let (ports, data) = ([free_tcp(), free_tcp()], root.0.join("d"));
-    let hcl = |urls: [&str; 2]| edited(&data, false, ports, urls, false);
-    let s = laid(&root.0, &hcl([ONE, ""]));
-    up(&s, &[]);
-    let ask = |r: &str| next(&mut s.asked(&format!("{{\"id\":1,{r}}}\n"))).to_string();
-    let removed = ask("\"op\":\"remove\",\"db\":\"plain\"");
-    assert!(removed.contains("\"ok\":true"), "{removed}");
-    std::fs::write(s.project.join("doze.hcl"), hcl([TWO, AMQP])).unwrap();
-    let read = ask("\"op\":\"reread\"");
-    assert!(read.contains("\"ok\":true"), "{read}");
-    let url = format!("postgres://shop:two@127.0.0.1:{}/shop", ports[0]);
-    assert_eq!(s.view("db")["url"], url, "the one that is there is read");
-    let block = format!(
-        "\"op\":\"add\",\"block\":\"service \\\"plain\\\" {{\\n  run = \\\"exec sleep 600\\\"\\n  port = {}\\n}}\\n\"",
-        ports[1]
-    );
-    let added = ask(&block);
-    assert!(added.contains("\"ok\":true"), "{added}");
 }
 
 #[test]

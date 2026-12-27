@@ -5,9 +5,9 @@
 
 use base64ct::Encoding as _;
 use doze_cli::Host;
-use doze_cli::registry::index::{self, Artifact, Index, Release};
+use doze_cli::registry::index::{Artifact, Index, Release};
 use doze_cli::registry::latest::{self, Latest};
-use doze_cli::registry::signed;
+use doze_cli::registry::{seal, signed};
 use ed25519_dalek::{Signer, SigningKey};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -85,6 +85,11 @@ impl Sandbox {
     pub(crate) fn registry(&self) -> PathBuf {
         self.root.join("registry")
     }
+    /// The built doze, to start in this home.
+    #[allow(dead_code)]
+    pub(crate) fn program(&self) -> PathBuf {
+        program::wrapped(&self.root, &self.home())
+    }
 }
 
 impl Drop for Sandbox {
@@ -107,18 +112,15 @@ fn majors(module: &str) -> [&'static str; 2] {
     }
 }
 
-/// A module's fixture index: its releases (version, protocol, oldest doze), stable at the last, all signed.
+/// A module's fixture index: its releases (version, protocol, oldest doze), stable at the last, each artifact signed.
 pub(crate) fn index_for(module: &str, releases: &[(&str, i64, &str)]) -> Index {
     let key = test_key();
     let mut idx = Index {
         module: module.into(),
         namespace: "doze".into(),
         releases: BTreeMap::new(),
-        channels: Some(BTreeMap::from([(
-            "stable".into(),
-            releases.last().unwrap().0.into(),
-        )])),
-        signature: String::new(),
+        channels: BTreeMap::from([("stable".into(), releases.last().unwrap().0.into())]),
+        serial: 20_261_226_000_001,
     };
     for (v, protocol, doze) in releases {
         let artifacts = TRIPLES
@@ -147,11 +149,10 @@ pub(crate) fn index_for(module: &str, releases: &[(&str, i64, &str)]) -> Index {
             },
         );
     }
-    idx.signature = sign_hex(&key, &signed::sha256_hex(index::payload(&idx).as_bytes()));
     idx
 }
 
-/// The index as the registry serves it (JSON is YAML; the parser reads both).
+/// The index as the registry serves it, sealed (each value is JSON, which is YAML too).
 pub(crate) fn index_text(idx: &Index) -> String {
     let releases: serde_json::Map<String, serde_json::Value> = idx
         .releases
@@ -169,11 +170,16 @@ pub(crate) fn index_text(idx: &Index) -> String {
             (v.clone(), rel)
         })
         .collect();
-    let v = serde_json::json!({
-        "schema": 1, "module": idx.module, "namespace": idx.namespace,
-        "releases": releases, "channels": idx.channels, "signature": idx.signature,
-    });
-    serde_json::to_string_pretty(&v).unwrap()
+    let text = format!(
+        "schema: 1\nmodule: {}\nnamespace: {}\nreleases: {}\nchannels: {}\nserial: {}\n",
+        idx.module,
+        idx.namespace,
+        serde_json::Value::Object(releases),
+        serde_json::json!(idx.channels),
+        idx.serial,
+    );
+    let sig = sign_hex(&test_key(), &seal::message(text.as_bytes()));
+    format!("{text}seal: {sig}\n")
 }
 
 const VIEWDB_META: &str = "title: Viewdb\ntagline: In-memory cache, Redis-compatible.\ncategory: cache\nengine: viewdb\nport: 6379\nexample: |-\n    viewdb \"cache\" {\n      version   = 9\n      maxmemory = \"256mb\"\n    }\ndescription: A local Viewdb server, the open-source Redis fork. Any redis client works.\nexampleLabel: cache\ndefaultVersion: \"9\"\ndetect:\n    packages:\n        go: [github.com/redis/go-redis, github.com/gomodule/redigo]\n        npm: [redis, ioredis]\n    images: [redis, viewdb/viewdb]\n    env:\n        REDIS_URL: url\n        CACHE_ADDR: address\nconfig:\n    arguments:\n        - name: version\n          type: number\n          desc: Engine major to run, 8 or 9.\n          required: true\n        - name: maxmemory_policy\n          type: string\n          default: noeviction\n          desc: Eviction policy.\n        - name: snapshot_on_sleep\n          type: bool\n          default: \"false\"\n          desc: Save before sleeping.\n          since: 0.3.0\n";
@@ -207,7 +213,7 @@ pub(crate) fn write_registry(dir: &Path) {
         news: vec!["viewdb sleeps with a snapshot".into()],
         security: false,
     };
-    let sig = sign_hex(&key, &signed::sha256_hex(latest::payload(&l).as_bytes()));
+    let sig = sign_hex(&key, &latest::message(&l));
     write(
         &dir.join(latest::PATH),
         &format!(
@@ -333,6 +339,18 @@ impl Host for FakeHost {
         line.extend(args.iter().cloned());
         self.spawned.borrow_mut().push(line);
         Ok(0)
+    }
+    /// A page that a tool of the system is to open is opened here; no other program is there.
+    fn output(
+        &self,
+        program: &std::path::Path,
+        args: &[String],
+    ) -> std::io::Result<(i32, Vec<u8>)> {
+        if !matches!(program.to_str(), Some("open" | "xdg-open")) {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
+        self.opened.borrow_mut().extend(args.iter().cloned());
+        Ok((0, Vec::new()))
     }
     fn applications(&self) -> Vec<PathBuf> {
         self.apps.clone()
@@ -460,6 +478,8 @@ impl Host for FakeHost {
 // In-process runs (`run`, `run_in`, `run_dzc`, `Ran`): a file of its own, for the 450-line limit (xtask lint-size).
 #[path = "fixture_run.rs"]
 mod fixture_run;
+#[path = "program.rs"]
+pub(crate) mod program;
 #[allow(unused_imports)] // WHY: each test binary uses some of them
 pub(crate) use fixture_run::{
     DZC, Printed, Ran, run, run_dzc, run_dzc_alone, run_in, run_printing, run_typed, typed,

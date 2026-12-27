@@ -32,6 +32,8 @@ pub const NO_JSON: Id = id("DZ0103", Exit::Usage);
 pub const REGISTRY_UNREACHABLE: Id = id("DZ0201", Exit::Machine);
 /// The registry answered with something its key did not sign.
 pub const REGISTRY_UNSIGNED: Id = id("DZ0202", Exit::Failed);
+/// The registry answered with an index older than one this machine has seen.
+pub const REGISTRY_OLDER: Id = id("DZ0207", Exit::Failed);
 /// The registry has no module by that name.
 pub const NO_SUCH_MODULE: Id = id("DZ0203", Exit::NotFound);
 /// The registry answered with a file doze cannot read.
@@ -99,13 +101,12 @@ pub const NO_SUCH_RUN: Id = id("DZ0708", Exit::Failed);
 /// There is nothing for the command to act on (Go exits 1 here too).
 pub const NOTHING_TO_DO: Id = id("DZ0709", Exit::Failed);
 
-/// `add`: the block's name is declared already.
-pub const NAME_TAKEN: Id = id("DZ0307", Exit::Failed);
-/// `add`/`init`: what would be written does not read as a config, so nothing was written.
+// DZ0307 was `doze add`'s: a block's name that was declared already.
+/// `init`: what would be written does not read as a config, so nothing was written.
 pub const WOULD_NOT_READ: Id = id("DZ0308", Exit::Failed);
 /// `init`: there is a doze.hcl already (`--force` overwrites it).
 pub const CONFIG_EXISTS: Id = id("DZ0309", Exit::Failed);
-/// `add --as`: the way asked for cannot be taken (a module, or a binary that is not on the PATH).
+/// `init`: `-c` names a folder, and it writes one file.
 pub const WAY_REFUSED: Id = id("DZ0310", Exit::Failed);
 /// `modules upgrade`: a module could not be resolved again.
 pub const UPGRADE_FAILED: Id = id("DZ0205", Exit::Failed);
@@ -134,3 +135,5 @@ pub const fn command_exit(code: u8) -> Id {
 
 /// `doze engine …`: the noun is `doze containers`.
 pub const ENGINE_WORD: Id = id("DZ0105", Exit::Usage);
+/// `doze add …`: gone.
+pub const ADD_GONE: Id = id("DZ0107", Exit::Usage);

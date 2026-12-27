@@ -31,6 +31,10 @@ impl Planner for SharedPlanner {
         })
     }
 
+    fn fetches(&self) -> bool {
+        self.container.fetches()
+    }
+
     fn endpoint(&self, ctx: &PlanCtx) -> Option<Endpoint> {
         self.container.endpoint(ctx)
     }

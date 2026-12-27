@@ -2,11 +2,19 @@
 
 use std::ffi::OsStr;
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 pub(super) fn file_id(path: &Path) -> Option<u64> {
     std::fs::metadata(path).ok().map(|m| m.ino())
+}
+
+pub(super) fn still_at(file: &std::fs::File, path: &Path) -> bool {
+    let is = |m: std::fs::Metadata| (m.dev(), m.ino());
+    match (file.metadata(), std::fs::metadata(path)) {
+        (Ok(open), Ok(there)) => is(open) == is(there),
+        _ => false,
+    }
 }
 
 pub(super) fn mode(path: &Path) -> Option<u32> {
@@ -30,6 +38,13 @@ pub(super) fn drop_shared_write(path: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+pub(super) fn create_private(path: &Path) -> io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
 }
 
 pub(super) fn make_private(path: &Path) -> io::Result<()> {

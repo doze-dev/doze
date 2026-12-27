@@ -187,8 +187,12 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     {
         let not = |why: String| No::Why(words::not_changed(&w.name, &why));
         drop(turn);
-        let image = c.clone();
-        crate::container::pulling::pulling(move || image.provide())
+        let (image, runs) = (c.clone(), d.container(&w.name));
+        let provide = move || match &runs {
+            Some(runs) => image.provide_in_place_of(runs),
+            None => image.provide(),
+        };
+        crate::container::pulling::pulling(provide)
             .await?
             .map_err(not)?;
         turn = host.turn(&w.name).await;
@@ -330,7 +334,7 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
     let container = made.container;
     shares.put(name, made.data);
     if let Some(c) = &container {
-        d.inner.containers.add(c.clone());
+        d.inner.containers.add(c.clone()).await;
     }
     let run_as = RunAs {
         planner: made.planner,
@@ -397,10 +401,10 @@ async fn change(
         off: d.engine().get(name).is_some_and(|i| i.off),
         localhost: BTreeMap::new(),
     };
-    let meanwhile = || {
+    let meanwhile = async {
         shares.put(name, made.data);
         if let Some(c) = &container {
-            d.inner.containers.add(c.clone());
+            d.inner.containers.add(c.clone()).await;
         }
     };
     crate::live::replace_planned(d, inst, run_as, meanwhile).await?;
@@ -412,7 +416,7 @@ async fn change(
 
 /// How long until the containers that could not be brought are tried again, the first time and at most: it doubles. Who asks
 /// for one is not made to wait for it, for each ask tries at once.
-const AGAIN: Duration = Duration::from_secs(2);
+pub(super) const AGAIN: Duration = Duration::from_secs(2);
 const AT_MOST: Duration = Duration::from_secs(30);
 
 /// Every container of the record brought here, before the daemon answers anybody. One that cannot be is said, and tried

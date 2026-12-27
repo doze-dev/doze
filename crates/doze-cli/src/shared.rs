@@ -9,6 +9,7 @@ use doze_containers_cli::{
     Agreed, Container, SharedAct, SharedContainer, StackVerb, Told, Unwritten, here, put_down,
     stack_of,
 };
+use doze_control::shared::{Owner, Stands};
 use doze_control::{
     Backoff, Client, Connection, Error, Follow, FollowEvent, Frame, InstanceView, ShareProject,
     Snapshot, Subscription, Topic, Verb, shared,
@@ -63,6 +64,23 @@ fn told(c: &Container, v: &InstanceView, answers: bool) -> Told {
     }
 }
 
+/// That daemon as it was last heard, or the record it left, and how it stands.
+#[derive(Debug, Clone, Default)]
+struct Heard {
+    stands: Stands,
+    said: Snapshot,
+}
+
+impl Heard {
+    fn new(stands: Stands, said: Snapshot) -> Heard {
+        Heard { stands, said }
+    }
+
+    fn silent(stands: Stands) -> Heard {
+        Heard::new(stands, Snapshot::default())
+    }
+}
+
 /// Everything it says, or its record while it is not running; `None` when neither can be read: what is asked about is
 /// then said without it.
 fn read(home: &Path) -> Option<Snapshot> {
@@ -71,24 +89,48 @@ fn read(home: &Path) -> Option<Snapshot> {
 
 /// [`read`], and why not.
 fn asked(home: &Path) -> Result<Snapshot, Diagnostic> {
-    let said = |conn: &Connection| conn.snapshot().map_err(|e| daemon_error(&e, None));
+    let heard = hear(home)?;
+    match heard.stands {
+        Stands::Unread(why) => Err(Diagnostic::new(ids::DAEMON_REFUSED, why)),
+        Stands::Away => Err(Diagnostic::new(
+            ids::DAEMON_REFUSED,
+            "doze's daemon for shared containers is starting or stopping",
+        )
+        .fix("try again in a moment")),
+        Stands::Answers | Stands::Stopped | Stands::Crashed => Ok(heard.said),
+    }
+}
+
+/// How it stands, with what it or its record says.
+fn hear(home: &Path) -> Result<Heard, Diagnostic> {
+    let said = |conn: &Connection| {
+        let said = conn.snapshot().map_err(|e| daemon_error(&e, None));
+        said.map(|s| Heard::new(Stands::Answers, s))
+    };
     if let Some(conn) = open(home, READ)? {
         return said(&conn);
     }
-    match list_on_disk(home) {
-        Some(on_disk) => on_disk
-            .map(recorded)
-            .map_err(|why| Diagnostic::new(ids::DAEMON_REFUSED, why)),
+    Ok(match list_on_disk(home) {
+        Some(Ok(on_disk)) => {
+            let stands = if on_disk.crashed {
+                Stands::Crashed
+            } else {
+                Stands::Stopped
+            };
+            Heard::new(stands, recorded(on_disk))
+        }
+        Some(Err(why)) => Heard::silent(Stands::Unread(why)),
         // It came up between the two looks, or is coming up and cannot say yet.
         None => match open(home, READ)? {
-            Some(conn) => said(&conn),
-            None => Err(Diagnostic::new(
-                ids::DAEMON_REFUSED,
-                "doze's daemon for shared containers is starting or stopping",
-            )
-            .fix("try again in a moment")),
+            Some(conn) => said(&conn)?,
+            None => Heard::silent(Stands::Away),
         },
-    }
+    })
+}
+
+/// [`hear`]; one that does not answer as it should is away.
+fn heard(home: &Path) -> Heard {
+    hear(home).unwrap_or_else(|_| Heard::silent(Stands::Away))
 }
 
 /// What the record says, as the daemon would.
@@ -111,15 +153,16 @@ pub(crate) fn fold(home: &Path, views: &mut [InstanceView], running: bool) {
     if views.iter().all(|v| v.shared.is_empty()) {
         return;
     }
-    fold_of(read(home).as_ref(), views, running);
+    fold_of(&heard(home), views, running);
 }
 
 /// [`fold`], with what that daemon was last heard to say.
-fn fold_of(owner: Option<&Snapshot>, views: &mut [InstanceView], running: bool) {
+fn fold_of(heard: &Heard, views: &mut [InstanceView], running: bool) {
+    let owner = Owner::new(&heard.stands, &heard.said);
     for v in views.iter_mut().filter(|v| !v.shared.is_empty()) {
-        let known = owner.is_some_and(|o| shared::container(&o.instances, &v.shared).is_some());
+        let known = shared::container(owner.instances, &v.shared).is_some();
         if running || known {
-            *v = shared::said(v, owner.map(shared::Owner::from));
+            *v = shared::said(v, running, owner);
         }
     }
 }
@@ -128,7 +171,7 @@ fn fold_of(owner: Option<&Snapshot>, views: &mut [InstanceView], running: bool) 
 pub(crate) struct Followed {
     home: PathBuf,
     follow: Follow,
-    owner: Option<Snapshot>,
+    owner: Heard,
 }
 
 impl Followed {
@@ -141,7 +184,7 @@ impl Followed {
         Some(Followed {
             home: home.to_owned(),
             follow: client.follow(Subscription::to(&[Topic::Instances]), Backoff::default()),
-            owner: read(home),
+            owner: heard(home),
         })
     }
 
@@ -152,8 +195,9 @@ impl Followed {
             new |= match e {
                 FollowEvent::Frame(f) => self.take(*f),
                 FollowEvent::Down { .. } => {
-                    let before = std::mem::replace(&mut self.owner, read(&self.home));
-                    before.map(|o| o.instances) != self.owner.as_ref().map(|o| o.instances.clone())
+                    let before = std::mem::replace(&mut self.owner, heard(&self.home));
+                    before.stands != self.owner.stands
+                        || before.said.instances != self.owner.said.instances
                 }
                 FollowEvent::Live | FollowEvent::Connecting { .. } => false,
             };
@@ -165,11 +209,12 @@ impl Followed {
         if f.known_topic() != Some(Topic::Instances) {
             return false;
         }
-        let Some(owner) = &mut self.owner else {
+        if self.owner.stands != Stands::Answers {
             // It was not there, and is now: a frame does not say how long its containers sit idle.
-            self.owner = read(&self.home);
-            return self.owner.is_some();
-        };
+            self.owner = heard(&self.home);
+            return self.owner.stands != Stands::Away;
+        }
+        let owner = &mut self.owner.said;
         let before = owner.instances.clone();
         if f.snapshot {
             owner.instances = f.instances;
@@ -187,7 +232,7 @@ impl Followed {
 
     /// [`fold`], of a stack that runs.
     pub(crate) fn fold(&self, views: &mut [InstanceView]) {
-        fold_of(self.owner.as_ref(), views, true);
+        fold_of(&self.owner, views, true);
     }
 }
 
@@ -251,6 +296,7 @@ fn container(v: &InstanceView) -> SharedContainer {
         name: v.name.clone(),
         projects: projects(&v.used_by),
         unwritten: v.used_by.iter().filter_map(unwritten).collect(),
+        gone: v.once_used_by.iter().map(gone).collect(),
         connections: u64::try_from(v.conns).unwrap_or(0),
         asleep: doze_control::words::look(v) == doze_display::Look::Asleep,
         trouble: if crate::cmd::status::awake(&v.state) {
@@ -266,6 +312,11 @@ fn unwritten(p: &ShareProject) -> Option<Unwritten> {
         said: doze_projects::shared::no_file(&p.name, &p.dir)?,
         dir: p.dir.clone(),
     })
+}
+
+/// `shop used it, from /code/shop, which is gone`.
+fn gone(p: &ShareProject) -> String {
+    format!("{} used it, from {}, which is gone", p.name, p.dir)
 }
 
 /// The projects by name, with the folder of each whose name another has too.
@@ -297,9 +348,16 @@ pub(crate) fn act(
         act,
         SharedAct::Reset | SharedAct::Remove | SharedAct::Delete
     );
-    to_daemon(home, exe, (name, act.word()), twice, |conn| {
-        ask(conn, name, act, agreed)
+    to_daemon(home, exe, (name, act.word()), twice, |conn| match act {
+        SharedAct::Restart => starts(conn, home, Verb::Restart, name).map(|()| String::new()),
+        _ => ask(conn, name, act, agreed),
     })
+}
+
+/// `verb`, which starts its container `name`, waited for as any call is, and for as long as its image is on its way.
+fn starts(conn: &Connection, home: &Path, verb: Verb, name: &str) -> Result<(), Error> {
+    let within = conn.timeout().unwrap_or(doze_control::CALL_TIMEOUT);
+    crate::cmd::ask::Asker::within(conn.clone(), home, within).verb_done(verb, name)
 }
 
 /// A verb of the engine's side on one of them (`doze containers top`), as [`act`].
@@ -315,7 +373,7 @@ pub(crate) fn verb(
         StackVerb::On => SharedAct::On,
         StackVerb::Wake => {
             return to_daemon(home, exe, (name, "wake"), true, |conn| {
-                conn.run_verb(Verb::Wake, name)
+                starts(conn, home, Verb::Wake, name)
             });
         }
     };
@@ -425,6 +483,34 @@ mod tests {
         }
     }
 
+    /// A wake and a restart of one whose image takes twice as long to come as an answer may.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_is_waited_for_while_its_image_comes() {
+        use doze_control::fixture::{FixtureDaemon, Script, temp_socket};
+        for (coming, verb) in [
+            (true, Verb::Wake),
+            (true, Verb::Restart),
+            (false, Verb::Wake),
+        ] {
+            let mut script = Script {
+                verb_delay: std::time::Duration::from_millis(3600),
+                at_once: true,
+                ..Script::default()
+            };
+            let pulling = coming.then(doze_control::PullingView::default);
+            script.status.instances = vec![InstanceView {
+                pulling,
+                ..view("db", "")
+            }];
+            let daemon = FixtureDaemon::start(&temp_socket("starts"), script).unwrap();
+            let within = Some(std::time::Duration::from_millis(1800));
+            let conn = daemon.client().with_timeout(within).dial().unwrap();
+            let done = starts(&conn, Path::new(""), verb, "db");
+            assert_eq!(done.is_ok(), coming, "{verb:?}: {done:?}");
+        }
+    }
+
     #[test]
     fn one_project_does_not_stop_it_for_the_others() {
         let views = [view("api", ""), view("db", "postgres-18")];
@@ -495,7 +581,11 @@ mod tests {
         fold(&home, &mut views, false);
         assert_eq!(views[0].state, "");
         fold(&home, &mut views, true);
-        assert_eq!(views[0].state, doze_display::SHARED_MARK);
+        assert_eq!(
+            views[0].state,
+            doze_display::STOPPED,
+            "nobody brings it back"
+        );
         assert_eq!(all(&home).unwrap(), []);
     }
 }

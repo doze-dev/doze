@@ -54,6 +54,8 @@ pub mod words {
     pub const PATH: &str = "path";
     pub const SOURCE: &str = "source";
     pub const READ_ONLY: &str = "read_only";
+    /// The folder of a `mount` is made when it is not there.
+    pub const CREATE: &str = "create";
 }
 
 use words as w;
@@ -96,6 +98,7 @@ static MOUNT: Spec = Spec {
         req(w::SOURCE, Ty::Str),
         req(w::PATH, Ty::Str),
         opt(w::READ_ONLY, Ty::Bool),
+        opt(w::CREATE, Ty::Bool),
     ],
     blocks: &[],
     remain: false,
@@ -279,6 +282,7 @@ impl<'a> Loader<'a, '_> {
                     source: resolve_dir(base, &source),
                     path,
                     read_only,
+                    create: raw.bool(w::CREATE),
                 }),
             }
         }

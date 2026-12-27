@@ -18,6 +18,7 @@ mod strings;
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// Where `~` stands in every case: the oracle sets `$HOME` to this.
@@ -102,6 +103,9 @@ fn says_what_go_says() {
 /// - An instance whose last sync did not finish looks `tainted` (`!`, bad) unless it is crashing or failed, off,
 ///   paused or a task, and counts as trouble: one word on every surface (owner, 2026-12-13: one fact, one owner). Go's
 ///   `LookOf` had no such look, and its CLI said it apart from the app.
+/// - One that is meant to run all the time and that nothing which a visit wakes needs is not said to start when needed: it
+///   says what wakes it (2026-12-26: orders stayed "placed" after `doze sleep`). Which those are is
+///   [`doze_display::left_asleep`], with a test of its own.
 /// - An address is made by the daemon's one rule, not Go's first-colon split ([`one_address`]).
 fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
     if kind != "snap" {
@@ -111,11 +115,19 @@ fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
     let Some(insts) = input["instances"].as_array() else {
         return out;
     };
+    let snap = input::SnapIn::deserialize(input)
+        .expect("a snapshot")
+        .snapshot();
+    let left = doze_display::left_asleep(&snap);
     let Some(each) = out["each"].as_array_mut() else {
         return out;
     };
     for (v, o) in insts.iter().zip(each.iter_mut()) {
         gave_up(v, o);
+        let name = v["name"].as_str().unwrap_or("");
+        if left.contains(&name) && o["because"] == "starts when needed" {
+            o["because"] = format!("only a connection to it wakes it, or doze wake {name}").into();
+        }
         one_address(v, o);
         let tabs: &[&str] = match v["kind"].as_str().unwrap_or("") {
             "module" => continue,

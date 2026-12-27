@@ -5,6 +5,7 @@
 //! |---------------------------------------|---------------------------------------------------------------------|
 //! | `2026-12-26-141502.tar`               | a backup somebody asked for; kept until somebody deletes it         |
 //! | `before-restore-2026-12-26-150010.tar`| what a restore replaced; the next one in that project's folder puts its own there |
+//! | `replacing-2026-12-26-150010.tar`     | the same while that restore is not done: no way back yet, for nothing was replaced or it is put back; gone once no restore needs it |
 //! | `….tar.part`                          | one being written, or left by a doze that was killed                |
 //! | `restoring.lock`                      | held by whoever restores a project of that name                     |
 //!
@@ -14,12 +15,14 @@
 use crate::manifest::Manifest;
 use crate::note;
 use crate::opened::Opened;
+use crate::settled;
 use crate::written::{self, Written};
 use doze_order::Order;
 use std::io;
 use std::path::{Path, PathBuf};
 
 const BEFORE: &str = "before-restore-";
+const REPLACING: &str = "replacing-";
 
 /// The folder of the backups of the stack `stack`.
 #[must_use]
@@ -43,12 +46,59 @@ pub fn made(home: &Path, stack: &str) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Kept until it is dropped by whoever restores a project of the stack `stack`; `None`: another does.
+/// Kept until it is dropped by whoever restores a project of the stack `stack`; `None`: another does. What a restore left
+/// that ended before it replaced anything, or whose old data is back, is gone then.
 ///
 /// # Errors
 /// The shelf cannot be written to.
 pub fn alone(home: &Path, stack: &str) -> io::Result<Option<doze_os::fs::Lock>> {
-    doze_os::fs::try_lock(&made(home, stack)?.join("restoring.lock"))
+    let dir = made(home, stack)?;
+    let held = doze_os::fs::try_lock(&dir.join("restoring.lock"))?;
+    // It is not known whose they are while a note does not read.
+    if held.is_some()
+        && let Some(needed) = note::kept(home)
+    {
+        for path in std::fs::read_dir(&dir)?.flatten().map(|e| e.path()) {
+            let its = named(&path);
+            if its.starts_with(REPLACING) && its.ends_with(".tar") && !needed.contains(&path) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    Ok(held)
+}
+
+fn named(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// What the copy `kept` of the old data is called once the new is in place, and it is the way back.
+fn way_back(kept: &Path) -> PathBuf {
+    match named(kept).strip_prefix(REPLACING) {
+        Some(rest) => kept.with_file_name(format!("{BEFORE}{rest}")),
+        None => kept.to_owned(),
+    }
+}
+
+/// Where the old data is that a restore kept at `kept`, whether that is the way back by now or not; `None`: nowhere.
+#[must_use]
+pub fn kept_at(kept: &Path) -> Option<PathBuf> {
+    let all = [kept.to_owned(), way_back(kept)];
+    all.into_iter().find(|p| p.exists())
+}
+
+/// The restore that kept the old data at `kept` is done: that is the way back from now on.
+///
+/// # Errors
+/// It cannot be renamed.
+pub(crate) fn is_way_back(kept: &Path) -> io::Result<()> {
+    let to = way_back(kept);
+    if to == *kept || !kept.exists() {
+        return Ok(());
+    }
+    std::fs::rename(kept, &to)?;
+    to.parent().map_or(Ok(()), settled::folder)
 }
 
 /// Whether `path` is an unfinished backup that nobody writes any more: its name, nobody's lock, and its first entry say so.
@@ -92,6 +142,11 @@ pub fn begin(dir: &Path, first: &str, stamp: &str) -> io::Result<Written> {
             1 => dir.join(format!("{first}{stamp}.tar")),
             n => dir.join(format!("{first}{stamp}-{n}.tar")),
         };
+        let to = way_back(&path);
+        if to != path && to.exists() && n < 1000 {
+            n += 1;
+            continue;
+        }
         match Written::begin(&path) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
             begun => return begun,
@@ -99,12 +154,12 @@ pub fn begin(dir: &Path, first: &str, stamp: &str) -> io::Result<Written> {
     }
 }
 
-/// The same for what a restore replaces.
+/// The same for what a restore is about to replace.
 ///
 /// # Errors
 /// See [`begin`].
 pub fn begin_before(dir: &Path, stamp: &str) -> io::Result<Written> {
-    begin(dir, BEFORE, stamp)
+    begin(dir, REPLACING, stamp)
 }
 
 /// One that is there.
@@ -136,11 +191,17 @@ pub fn all(home: &Path, stack: &str) -> io::Result<Vec<Found>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         dir => dir?,
     };
+    // A restore that was killed as it was done.
+    for (_, note) in note::readable(home) {
+        if let Some(kept) = note.kept.filter(|_| note.placed) {
+            let _ = is_way_back(&kept);
+        }
+    }
     let mut all = Vec::new();
     for e in dir {
         let path = e?.path();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if !name.ends_with(".tar") {
+        if !name.ends_with(".tar") || name.starts_with(REPLACING) {
             continue;
         }
         all.push(Found {

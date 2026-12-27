@@ -27,7 +27,7 @@ fn up_starts_the_daemon_and_down_stops_it() {
         return; // the app's run line goes through `sh -c`; Windows runs commands its own way (W)
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let marker = sb.root.join("web.ran");
     // `home` keeps the daemon in the sandbox whatever this process's environment says (never ~/.doze).
     let hcl = format!(
@@ -72,7 +72,7 @@ fn run_starts_the_daemon_then_the_command() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let hcl = format!(
         "stack = \"shop\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n",
         sb.home().display()
@@ -115,7 +115,7 @@ fn a_taken_port_fails_the_instance_honestly() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     // Something else holds the port first, for the whole test.
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port();
@@ -220,7 +220,7 @@ fn a_moved_state_folder_is_followed() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let elsewhere = sb.root.join("elsewhere");
     let hcl = format!(
         "stack = \"shop\"\nhome = \"{}\"\ndata_dir = \"{}\"\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n",
@@ -257,7 +257,7 @@ fn sync_stops_only_the_daemon_it_started() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let hcl = format!(
         "stack = \"shop\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"exec sleep 600\"\n}}\n",
         sb.home().display()
@@ -328,10 +328,9 @@ fn a_sigint_sent_to_doze_run_alone_reaches_the_command() {
         "n=0; trap 'n=$((n+1))' INT; sleep 60 & : > '{}'; until [ $n -gt 0 ] || wait; do :; done; kill $! 2>/dev/null; exit $((40+n))",
         mark.display()
     );
-    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_doze"));
+    let mut cmd = fixture::program::doze(&sb.home());
     cmd.args(["run", "--", "/bin/sh", "-c", &script])
         .current_dir(sb.project())
-        .env("DOZE_HOME", sb.home())
         .env("DOZE_ZONE", "off")
         .env("DOZE_NO_UPDATE_NOTIFIER", "1")
         .stdin(std::process::Stdio::null());
@@ -368,10 +367,9 @@ fn up_slowly(
     slow: &str,
 ) -> (Option<i32>, String, String, std::time::Duration) {
     let t = std::time::Instant::now();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+    let out = fixture::program::doze(&sb.home())
         .args(["up", "web"])
         .current_dir(sb.project())
-        .env("DOZE_HOME", sb.home())
         .env("DOZE_ZONE", "off")
         .env("DOZE_NO_UPDATE_NOTIFIER", "1")
         .env("DOZE_TEST_SLOW_START", slow)
@@ -462,5 +460,70 @@ fn a_silent_stuck_daemon_still_fails_with_a_clear_message() {
             "did not come up: it wrote nothing for 10s; its log has nothing from this start"
         ),
         "{stderr}"
+    );
+}
+
+/// `up` on a stack that cannot load: what is wrong is said, and no report on doze is asked for.
+#[cfg(unix)]
+fn refused(hcl: &str, registry: &str) -> (Option<i32>, String) {
+    let (sb, _, _) = setup::prepare(&["project bare".to_owned()]);
+    std::fs::create_dir_all(sb.home().join("shared")).unwrap();
+    std::fs::write(sb.home().join("shared/names-off"), "").unwrap();
+    let head = format!(
+        "stack = \"shop\"\nhome = \"{}\"\ndefaults {{\n  names = false\n}}\n",
+        sb.home().display()
+    );
+    std::fs::write(sb.project().join("doze.hcl"), head + hcl).unwrap();
+    let out = fixture::program::doze(&sb.home())
+        .arg("up")
+        .current_dir(sb.project())
+        .env("DOZE_REGISTRY", registry)
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn with_no_network_a_module_that_is_not_here_is_not_blamed_on_the_file() {
+    if !setup::sockets() {
+        return;
+    }
+    // Nothing listens there.
+    let (code, said) = refused("module aws \"aws\" {}\n", "http://127.0.0.1:9");
+    assert_eq!(
+        code,
+        Some(doze_cli::exit::Exit::Machine.code().into()),
+        "{said}"
+    );
+    for part in [
+        "error[DZ0201]: the aws module could not be downloaded, so nothing was started",
+        "doze/aws/index.yaml",
+        "127.0.0.1",
+        "doze.hcl is fine",
+        "check the network",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    for blame in ["mistake", "doze bug"] {
+        assert!(!said.contains(blame), "{blame}: {said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn two_blocks_on_one_port_are_said_as_lint_says_them() {
+    if !setup::sockets() {
+        return;
+    }
+    let app = |n: &str| format!("app \"{n}\" {{\n  run = \"sleep 600\"\n  port = 23111\n}}\n");
+    let (_, said) = refused(&(app("a") + &app("b")), "http://127.0.0.1:9");
+    assert!(said.contains("error[DZ0301]: port conflict"), "{said}");
+    assert!(
+        !said.contains("doze bug") && !said.contains("daemon"),
+        "{said}"
     );
 }

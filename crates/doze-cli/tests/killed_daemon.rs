@@ -106,7 +106,7 @@ fn the_next_up_stops_what_a_killed_daemon_left_running() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     stack(&sb);
     let (mut reap, old) = up_then_kill_the_daemon(&sb, &host);
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
@@ -141,7 +141,7 @@ fn down_stops_what_a_killed_daemon_left_running() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     stack(&sb);
     let (_reap, old) = up_then_kill_the_daemon(&sb, &host);
     let was_left = doze_os::process::tree_alive(old);
@@ -171,7 +171,7 @@ fn down_touches_nothing_while_a_daemon_holds_the_lock() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     stack(&sb);
     let (_reap, old) = up_then_kill_the_daemon(&sb, &host);
     if !doze_os::process::tree_alive(old) {
@@ -214,7 +214,7 @@ fn down_knows_its_daemon_whatever_the_clocks_say() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     stack(&sb);
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
     let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);

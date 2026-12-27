@@ -50,7 +50,7 @@ pub struct Global {
     /// Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
-    /// How long to wait for one service to become ready
+    /// How long to wait for one service to become ready, not counting the time its image takes to download
     #[arg(long, global = true, value_name = "duration", value_parser = values::duration, default_value = "5m")]
     pub timeout: Duration,
     /// No colour (NO_COLOR=1)
@@ -141,9 +141,6 @@ pub enum Cmd {
     /// Write a doze.hcl for this project from what it finds, saying why (or a wizard)
     #[command(after_help = examples::INIT)]
     Init(Init),
-    /// Add a database, any image, a module or a service to doze.hcl
-    #[command(after_help = examples::ADD)]
-    Add(Add),
     /// Check doze.hcl (offline: runs nothing, writes nothing)
     #[command(after_help = examples::LINT)]
     Lint(Lint),
@@ -189,6 +186,10 @@ pub enum Cmd {
     /// `doze engine …` was the proposal's name for `doze containers …`: answered with the right one.
     #[command(name = "engine", hide = true)]
     Engine(EngineWord),
+
+    /// Gone: write the block in doze.hcl yourself
+    #[command(name = "add", hide = true)]
+    Add(AddWord),
 
     /// The background refresh: the release file and module documentation, within the network budget.
     #[command(name = "__refresh", hide = true)]

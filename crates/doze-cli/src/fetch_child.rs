@@ -6,6 +6,7 @@ use crate::ctx::VERSION;
 use crate::registry;
 use doze_fetch::child::{self, Place};
 use doze_fetch::modules::Modules;
+use std::io::Write;
 use std::path::Path;
 
 /// The argument that runs it.
@@ -19,7 +20,11 @@ pub fn serve(home: &Path, registry: registry::Config) -> u8 {
 /// As [`serve`], then, once the reply is out, `document` is called with a module whose documentation this machine lacks
 /// for the release it now runs (`lint` reads it). The real program starts a detached `__refresh` there; a program that
 /// only answers `__daemon` and `__fetch` has nothing to start.
-pub fn serve_then(home: &Path, registry: registry::Config, document: impl FnOnce(&str)) -> u8 {
+pub fn serve_then(home: &Path, mut registry: registry::Config, document: impl FnOnce(&str)) -> u8 {
+    // The daemon's log, whose lines `doze up` shows while it waits.
+    registry.waiting = |said| {
+        let _ = writeln!(std::io::stderr(), "doze: {said}");
+    };
     let place = Place {
         modules: Modules {
             registry,
@@ -34,7 +39,8 @@ pub fn serve_then(home: &Path, registry: registry::Config, document: impl FnOnce
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let mut out = std::io::stdout().lock();
-    let mut log = std::io::stderr().lock();
+    // Not locked: `waiting` writes to it from a thread of its own while this one waits.
+    let mut log = std::io::stderr();
     match child::run(&mut input, &mut out, &mut log, &place) {
         Ok(reply) => {
             if !reply.undocumented.is_empty() {

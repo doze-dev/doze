@@ -25,6 +25,7 @@ pub mod logs;
 pub mod machine;
 pub mod modules;
 pub mod outside;
+pub mod patience;
 pub mod pidfile;
 pub mod ports;
 pub mod porttrap;
@@ -46,6 +47,7 @@ pub mod watch;
 mod boot;
 mod converge;
 mod engine;
+mod saved;
 mod short;
 mod stop;
 

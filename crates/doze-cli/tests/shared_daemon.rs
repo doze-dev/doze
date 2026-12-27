@@ -15,7 +15,6 @@ mod fixture;
 mod setup;
 
 use doze_control::{Error, Op, ShareAnswer, ShareAsk, ShareProject};
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
 struct Home(fixture::Sandbox);
@@ -38,12 +37,12 @@ impl Home {
         let exe = self.0.root.join("doze.sh");
         let run = self.0.root.join("run");
         let script = format!(
-            "#!/bin/sh\nexport DOZE_ZONE=off DOZE_CONTAINERS_RUN='{}'\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nexport DOZE_ZONE=off DOZE_CONTAINERS_RUN='{}' HOME='{}'\nexec '{}' \"$@\"\n",
             run.display(),
-            env!("CARGO_BIN_EXE_doze")
+            self.0.home().display(),
+            fixture::program::BUILT
         );
-        std::fs::write(&exe, script).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fixture::program::runnable(&exe, &script);
         exe
     }
 

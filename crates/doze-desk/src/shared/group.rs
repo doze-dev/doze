@@ -20,8 +20,8 @@ const SUB: &str = "one copy of each, for every stack that asks for it by name";
 fn status(l: Word) -> Option<Status> {
     Some(match l {
         Word::Awake | Word::Dozing | Word::Waking | Word::Waiting => Status::Awake,
-        Word::Off | Word::Paused => Status::Stopped,
-        Word::Failed | Word::Crashing => Status::Failed,
+        Word::Off | Word::Paused | Word::Stopped => Status::Stopped,
+        Word::Failed | Word::Crashing | Word::Refused => Status::Failed,
         Word::Unknown => return None,
         _ => Status::Asleep,
     })

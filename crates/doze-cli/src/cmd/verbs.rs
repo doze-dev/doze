@@ -18,7 +18,7 @@ use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
 use crate::shared;
-use crate::stack::{self, Stack};
+use crate::stack::{self, BootLock, Stack};
 use crate::view::View;
 use doze_containers_cli::SharedAct;
 use doze_control::{Connection, Snapshot, Verb};
@@ -103,16 +103,36 @@ pub(crate) fn timed(
     targets: &[String],
     label: &dyn Fn(&str) -> (&'static str, &'static str),
 ) -> Outcome {
+    timed_under(ctx, mode, (stack, ask, None), verb, targets, label)
+}
+
+/// [`timed`], under the stack's lock.
+pub(crate) fn timed_under(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    (stack, ask, mut lock): (&Stack, &Asker, Option<&mut BootLock>),
+    verb: Verb,
+    targets: &[String],
+    label: &dyn Fn(&str) -> (&'static str, &'static str),
+) -> Outcome {
     let mut r = Report::new(mode);
     let mut ready = Ready::watch(stack);
     // `up` says each boot as it goes (Go `bootOne`); the others say only the result.
     let log = (verb == Verb::Up).then(|| (stack.run_dir().log_file(), ctx.term.stderr));
-    for name in targets {
+    for (at, name) in targets.iter().enumerate() {
         let start = Instant::now();
         let asked = match &log {
             Some(log) => {
                 let mut boot = Boot::begin(ctx.err, mode.err(), log.clone(), name);
-                let asked = ask.verb_while(verb, name, &mut || boot.poll(ctx.err));
+                if label(name).0 == "done" {
+                    boot.is_task(name);
+                }
+                let asked = ask.verb_while(verb, name, &mut |image| {
+                    if let Some(lock) = &mut lock {
+                        lock.is_waiting(image.is_some());
+                    }
+                    boot.poll(ctx.err, image);
+                });
                 boot.end(ctx.err);
                 asked
             }
@@ -121,6 +141,10 @@ pub(crate) fn timed(
         if let Err(stop) = asked {
             ready.stop();
             let d = r.stopped(name, &stop);
+            let d = match not_tried(targets.get(at + 1..).unwrap_or_default()) {
+                Some(rest) => d.note(rest),
+                None => d,
+            };
             return Ok(Done {
                 view: View::Verbs(r),
                 problem: Some(d),
@@ -132,6 +156,15 @@ pub(crate) fn timed(
     }
     ready.stop();
     Ok(Done::ok(View::Verbs(r)))
+}
+
+/// What a run that stopped at a failure did not get to: `gateway and web were not tried`.
+fn not_tried(rest: &[String]) -> Option<String> {
+    let (last, before) = rest.split_last()?;
+    Some(match before {
+        [] => format!("{last} was not tried"),
+        some => format!("{} and {last} were not tried", some.join(", ")),
+    })
 }
 
 /// `doze sleep [name…]`: with no name, everything awake; the daemon keeps running.
@@ -176,6 +209,14 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
         .filter(|v| !v.shared.is_empty())
         .map(|v| v.shared.clone())
         .collect();
+    // What was awake and does not come back with the others.
+    let words = doze_control::words::snapshot(Duration::ZERO, &snap.instances);
+    let hand: Vec<&str> = (doze_display::left_asleep(&words).into_iter())
+        .filter(|n| dry::find(&snap, n).is_some_and(|v| crate::cmd::status::awake(&v.state)))
+        .collect();
+    if let Some(line) = doze_display::wake_by_hand(&hand) {
+        r.say(ctx.out, &format!("  {line}"));
+    }
     if let Some(left) = shared::left(&stack::unique(&names)) {
         r.say(ctx.out, &format!("  {}", mode.out().dim(&left)));
     }
@@ -283,5 +324,19 @@ impl Looked {
             None => crate::cmd::up::start_for(ctx, mode, &self.stack, what)?,
         };
         Ok((self.stack, Asker::new(conn, ctx, mode)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_tried;
+
+    #[test]
+    fn a_run_that_stops_says_what_it_did_not_get_to() {
+        let names = |n: &[&str]| n.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(not_tried(&[]), None);
+        let said = |n: &[&str]| not_tried(&names(n)).unwrap_or_default();
+        assert_eq!(said(&["web"]), "web was not tried");
+        assert_eq!(said(&["a", "b", "c"]), "a, b and c were not tried");
     }
 }

@@ -135,6 +135,7 @@ pub(crate) fn snapshot(
         let mut v = view(e, i, labels.get(&i.name), around);
         if let Some(p) = containers.iter().find(|p| p.want().block == i.name) {
             followed(&mut v, i, &p.said());
+            v.pulling = p.pulls();
             for shut in p.unopened() {
                 let its = v.ports.iter_mut().find(|port| port.name == shut.name);
                 its.into_iter().for_each(|port| port.unopened = shut.inside);
@@ -258,12 +259,14 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .into_owned(),
         last_error: i.last_error.clone(),
         used_by: shares.map(|s| s.used_by(&i.name)).unwrap_or_default(),
+        once_used_by: shares.map(|s| s.once_used(&i.name)).unwrap_or_default(),
         data: shares.map(|s| s.data(&i.name)).unwrap_or_default(),
         waits_for: shares.map(|s| s.waits_for(&i.name)).unwrap_or_default(),
         held_by: around.held.of(&i.last_error),
         tainted: i.tainted,
         disabled: (i.off && !around.kept_off.has(&i.name)) || l.is_some_and(|l| l.paused),
         kept_asleep_by: around.kept_off.by(&i.name),
+        kept_asleep_while: around.kept_off.left(&i.name).unwrap_or_default().to_owned(),
         keep_awake: i.keep_awake,
         restart_count: i64::from(i.restart_count),
         restart_max: i64::from(i.restart_max),

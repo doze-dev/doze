@@ -61,7 +61,7 @@ pub fn poke(socket: &str) {
 #[cfg(unix)]
 fn send(socket: &str) -> std::io::Result<()> {
     use std::io::{Read, Write};
-    let mut s = std::os::unix::net::UnixStream::connect(socket)?;
+    let mut s = doze_os::local::LocalStream::connect(socket.as_ref())?;
     s.set_write_timeout(Some(Duration::from_secs(1)))?;
     s.set_read_timeout(Some(Duration::from_secs(1)))?;
     s.write_all(hello_line().as_bytes())?;

@@ -22,6 +22,7 @@ use doze_control::{
 };
 use doze_engine::Endpoint;
 use doze_engine::outside::{Outside, Ready};
+use doze_engine::patience::unless_it_comes;
 use doze_engine::stack::BoxFuture;
 use doze_names::Registry;
 use doze_order::Keyed;
@@ -31,8 +32,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 
-/// How long a start waits for a shared container: its first one also fetches the image.
-const READY_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// How long a start waits for a shared container, and how often it asks meanwhile whether the image is still on its way,
+/// which takes as long as the line needs. All else that takes time there has a limit of its own.
+const READY_LIMIT: (Duration, Duration) = (Duration::from_secs(30 * 60), Duration::from_secs(60));
 
 /// The state this daemon says of a shared container: that it is another's to say (`InstanceView::shared`).
 const SHARED: &str = "shared";
@@ -278,9 +280,9 @@ impl Outside for Share {
     fn ready(&self) -> BoxFuture<'_, Result<Ready, String>> {
         Box::pin(async {
             let named = |why: String| format!("the shared {}: {why}", self.ask.name);
-            tokio::time::timeout(READY_LIMIT, self.readied())
-                .await
-                .map_err(|_| named(format!("not ready within {READY_LIMIT:?}")))?
+            let ready = unless_it_comes(READY_LIMIT, self.readied(), || self.is_pulled()).await;
+            ready
+                .ok_or_else(|| named(format!("not ready within {:?}", READY_LIMIT.0)))?
                 .map_err(|e| named(e.into()))
         })
     }
@@ -441,6 +443,19 @@ impl Share {
         let c = c.map_err(Refused::Unreached)?;
         let told = answer_of(&c, Op::ShareReady, self.as_it_is()).await;
         told.map(drop).map_err(|e| Refused::of(&e))
+    }
+
+    /// Whether its image is on its way, as the daemon that is there says.
+    async fn is_pulled(&self) -> bool {
+        let (hidden, name) = (self.hidden.clone(), self.ask.name.clone());
+        let look = move || {
+            let all = hidden.there()?.snapshot().map_err(|e| said(&e))?;
+            Ok(all
+                .instances
+                .iter()
+                .any(|v| v.name == name && v.pulling.is_some()))
+        };
+        apart(look).await.unwrap_or(false)
     }
 
     /// Said when it is not.

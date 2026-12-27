@@ -264,6 +264,7 @@ struct Declares {
     admin_port: u16,
     unsupported: bool,
     lookup_error: bool,
+    unreached: bool,
 }
 
 impl Modules for Declares {
@@ -284,6 +285,9 @@ impl Modules for Declares {
     fn lookup_error(&self, ty: &str) -> Option<String> {
         self.lookup_error
             .then(|| format!("the registry has no {ty} for this machine"))
+    }
+    fn unreached(&self, _ty: &str) -> bool {
+        self.unreached
     }
     fn names(&self) -> Vec<String> {
         vec!["box".into()]
@@ -353,6 +357,20 @@ fn a_module_says_what_it_needs() {
     };
     let e = load_one("lookup", "module box \"b\" {}\n", &m).unwrap_err();
     assert_eq!(summary(&e), "the registry has no box for this machine");
+    assert!(e.is_invalid());
+
+    // Nothing answered: the file has no mistake.
+    let m = Declares {
+        lookup_error: true,
+        unreached: true,
+        ..Declares::default()
+    };
+    let e = load_one("unreached", "module box \"b\" {}\n", &m).unwrap_err();
+    assert!(!e.is_invalid());
+    assert_eq!(
+        e.text,
+        "the box module could not be downloaded: the registry has no box for this machine"
+    );
 
     let c = load_one(
         "default-port",

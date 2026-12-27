@@ -302,6 +302,8 @@ fn surroundings() -> Result<(PathBuf, PathBuf, registry::Config), Diagnostic> {
         )
         .fix("set DOZE_HOME to a directory doze can write")
     })?;
+    // An older doze left it open to read. One that cannot be closed stops no command: what needs the home says why.
+    let _ = doze_os::home::close(&home);
     let cwd = working_dir().map_err(|e| {
         Diagnostic::new(
             ids::HOME_UNUSABLE,
@@ -318,9 +320,13 @@ fn surroundings() -> Result<(PathBuf, PathBuf, registry::Config), Diagnostic> {
     })?;
     let key = test_registry_key().unwrap_or(key);
     let registry = registry::Config {
-        bases: registry::bases_from_env(),
-        key,
-        budget: registry::BUDGET,
+        waiting: |said| {
+            let mut err = io::stderr();
+            // In place of the progress line that is there on a terminal.
+            let clear = if err.is_terminal() { "\r\x1b[K" } else { "" };
+            let _ = writeln!(err, "{clear}{said}");
+        },
+        ..registry::Config::new(registry::bases_from_env(), key)
     };
     Ok((home, cwd, registry))
 }

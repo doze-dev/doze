@@ -41,17 +41,21 @@ With names, two databases are both at 5432, and a doze.hcl need not say anything
 names and has none here is still to start, so its blocks are moved apart (`doze-config/src/spread.rs`): an app's port, a
 service's and a `host_port` stay, then the others in the order of the file, a container's `port` blocks after every main port; the second to want a port gets the next one that no block
 has or wants. A container's or a module's port below 1024 is moved too (80 is 8080): at a name doze's front door leads there, and on 127.0.0.1 a
-Mac or Linux keeps those from its users. `doze up` says each that moved. Its `url` and what other blocks read of it follow. `doze lint` says nothing: the
+Mac or Linux keeps those from its users. A port that another program has is passed over, and said; while the stack runs its
+daemon's record (`run/ports.given`) says which each got, for they are not free then. The record stays when the daemon ends, and the
+next one gives each block the same again unless another program has it by then, so taking a block out of doze.hcl moves no other: not even to the port it asks for, where whoever used the one that
+left may still go. That is said, with what moves it (`host_port`, or `listen` for a module). `doze up` says each that moved. Its `url` and what other blocks read of it follow. `doze lint` says nothing: the
 file has no mistake. With `names = false` it is an error, as it was.
 
-Another project's block, or another program, at that port on 127.0.0.1 is still a refusal: that block fails, the rest of the
+Another project's block, or another program, at the port that a block keeps is still a refusal: that block fails, the rest of the
 stack runs, and the reason names the port and says that `doze dns-setup` gives the block an address of its own. Names are what
 lets two projects have the same ports.
 
 ## What the file says does not depend on the machine
 
-`doze lint` finds the same on every machine: two blocks with one name, a stack called `containers`. `doze add` picks the port the
-module or image is known by, whether or not this machine has names.
+`doze lint` finds the same on every machine: two blocks with one name, a stack called `containers`. So are two
+blocks at one port: a `host_port` that another block has too is a warning, with a port that no block has, whether or not
+this machine has names. With `names = false` in the file two blocks at one port are a mistake, said the same way.
 
 ## A stack that had no `names` line before 0.3.0
 

@@ -1,6 +1,6 @@
 //! `doze dns-setup` and `doze doctor --fix`: the one-time machine setup for `.doze` names, and the repair of whatever
-//! doctor finds missing (the names and this stack's domains) under **one** prompt. The setup is shared with doze-aws
-//! and doze-kafka: whichever is installed sets the machine up for all three.
+//! doctor finds missing (the names and this stack's domains) under **one** prompt. The setup is shared with doze-cloud
+//! and doze-broker: whichever is installed sets the machine up for all three.
 //!
 //! The plan is data (`doze_doctor::repair`): `--dry-run` (`--print`, `--print-fix`) shows its script and runs
 //! nothing, the run hands that same script to the host (sudo on a terminal, the system's prompt from the app), and
@@ -33,7 +33,7 @@ impl Script {
     pub(crate) fn human(&self) -> String {
         match &self.plan {
             Some(p) => format!("# {}\n{}", p.what, pasteable(p)),
-            None => "✓ already set up — nothing to do\n".into(),
+            None => format!("{}\n", nothing(&self.applies_with)),
         }
     }
 }
@@ -175,14 +175,36 @@ pub(crate) fn fix_on(ctx: &mut Ctx<'_>, mode: &Mode, m: &Machine, dry_run: bool)
             link: None,
         },
     );
-    finish(ctx, m, r, dry_run, "doze doctor --fix", &stacks)
+    finish(ctx, m, r, dry_run, DOCTOR_FIX, &stacks)
+}
+
+/// What `doze doctor --fix` runs under.
+const DOCTOR_FIX: &str = "doze doctor --fix";
+
+/// Said when `command` has nothing to run. The doctor looks at more than its `--fix` sets up (the containers engine, a
+/// stack's daemon), so that everything is well is not `--fix`'s to say.
+fn nothing(command: &str) -> &'static str {
+    match command {
+        DOCTOR_FIX => {
+            "✓ --fix has nothing to do: what doze doctor still marks ✗ says itself what it needs"
+        }
+        _ => "✓ already set up — nothing to do",
+    }
+}
+
+/// Whether `doze doctor --fix` would do something about `stacks` on `m`.
+pub(crate) fn fixes(m: &Machine, stacks: &[StackDomains]) -> bool {
+    let stacks: Vec<&StackDomains> = stacks.iter().collect();
+    repair::plan_with(m, &repair::With { stacks, link: None })
+        .one()
+        .is_some()
 }
 
 /// A repair with nothing to run: what was said, "nothing to do" unless a part cannot be repaired (then that is the
 /// problem).
-fn nothing_to_do(mut said: Vec<String>, cannot: Option<Diagnostic>) -> Done {
+fn nothing_to_do(command: &str, mut said: Vec<String>, cannot: Option<Diagnostic>) -> Done {
     if cannot.is_none() {
-        said.push("✓ already set up — nothing to do".into());
+        said.push(nothing(command).into());
     }
     Done {
         view: View::Ran(Ran {
@@ -235,7 +257,7 @@ fn finish(
             })));
         }
         said.extend(lines(&r, m, stack, false));
-        return Ok(nothing_to_do(said, cannot));
+        return Ok(nothing_to_do(applies_with, said, cannot));
     };
     if dry_run {
         return Ok(Done::ok(View::Script(Script {
@@ -250,7 +272,7 @@ fn finish(
     // it, which no longer holds, is never run.
     let Some(plan) = r.one() else {
         said.extend(lines(&r, m, stack, false));
-        return Ok(nothing_to_do(said, cannot));
+        return Ok(nothing_to_do(applies_with, said, cannot));
     };
     run_then(ctx, &plan, || drop(r.after_cancelled(m, ctx.host.settle())))?;
     let still = r

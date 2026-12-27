@@ -120,8 +120,8 @@ pub enum ContainersCmd {
     /// Remove the engine, keeping its images and volumes unless --delete-data; on a Mac its .doze names go too, when
     /// nothing else uses them
     Uninstall(UninstallEngine),
-    /// Open a container by its .doze name in the browser (--url prints the address); its port when names
-    /// do not reach it here
+    /// Open a container by its .doze name in the browser (--url and -o json only print the address); its port
+    /// when names do not reach it here
     Open(OpenContainer),
     /// The live view: every container as it changes, full screen, with keys for what can be done (looking
     /// never wakes the engine)

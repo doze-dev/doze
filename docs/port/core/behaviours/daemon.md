@@ -166,7 +166,7 @@ Both are filled from the module's own answer (`Catalog::published`). A container
 | `reset` | stop, remove the data and socket folders, forget a task's run | the same | `doze-module tests/daemon_admin.rs` |
 | `resources`, `admin` | the module's Admin; empty without it; "is not running — boot it first" | the same, from the module's manifest (`admin` capability) and calls | the same |
 | `console` topic | spec and actions first, the stream panel's rows, tables every 2 s, `_runtime` for undeclared rows; never wakes | the same (`doze-daemon/src/console.rs`) | the same |
-| `add`, `remove` | a block wired into the running stack | done in session 10 (below) | |
+| `add`, `remove` | a block wired into the running stack | a stack's daemon has none since 2026-12-26: what runs is what doze.hcl says. Shared containers come and go (`share::host`), and `remove` is theirs | `doze-cli tests/daemon.rs` |
 
 Differences: an instance's engine word in "has no data actions" is the config's type (`process` for a task) where Go said `app`.
 
@@ -181,12 +181,10 @@ Differences: an instance's engine word in "has no data actions" is the config's 
 
 `/private/tmp/claude-501/dzb9` (the session 8 registry and shop, a new empty DOZE_HOME, `doze` release with `dozetest`, 7,014,080 B): the daemon started, `task migrate` was asked over the socket (`proof-migrate.json`: ok in 21 s, the postgres engine downloaded first); postgres's start converged its database (the one its URL names) before the task ran, `.doze-converged` holds the fingerprint, and the migration applied (`logs/migrate`). No `apply`. A curl of web then woke api and cache through the fronts (`proof-curl.txt`, the first one waited out the valkey download) and status shows resident memory per instance (`proof-meters.txt`: db 12.2 MB, api 22.0 MB, cache 5.3 MB, web 17.0 MB). Not yet in this proof: the app's shots.
 
-## Session 10: add and remove, migrate, lint's module pass, the audit's open items
+## Session 10: migrate, lint's module pass, the audit's open items
 
 | | Go | Rust | Test |
 |---|---|---|---|
-| `add` | the block parsed alone (`config.Parse`), its engine looked up, a listener and a name, a supervised process booted; references to other instances refused with "pass the literal value instead" | the same through doze-config's `parse` and the catalog (`live.rs`): the engine's service (`Engine::add`: name new, needs declared, no cycle, checked as at build), labels, a front for what doze fronts; an app without a port or a supervised module starts at once, and a refused start or a port someone holds takes the add back. Answers the new instance's view | `doze-engine tests/live.rs`, `doze-module tests/daemon_live.rs`, the real `__daemon` in `doze-cli tests/daemon.rs` |
-| `remove` | stops it, closes its listener and name, drops it from the config; `wipe` deletes its data, logs and sockets; a need on it was left dangling | the same; refused while another instance needs it ("is needed by \"api\"; remove it first"); it is taken out of the run before it is stopped, so nothing wakes it meanwhile, then the machine forgets it. Its data stays: `wipe` is refused with the way to do it, a `reset` first, which alone deletes data (a shared container's `remove` with `wipe` is a reset and then the deletion) | the same |
 | `migrate` | the CLI's own postgres dump and restore, stack down | none since 2026-12-25: no module of doze's moves data between versions, so the op and the command went with the engine modules. The protocol keeps the call (docs/port/modules/protocol.md) | – |
 | `lint` (additive op) | the CLI loaded doze.hcl with its modules | the stack's doze.hcl, as on disk now, loaded through the daemon's catalog; `ok` with warnings in `lines`, `unchecked` for types the registry could not be reached for; the load's error otherwise; another stack's file is refused | `daemon_live.rs lint_loads_the_file_on_disk_through_the_modules` |
 

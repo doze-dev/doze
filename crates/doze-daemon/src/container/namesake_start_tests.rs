@@ -217,7 +217,7 @@ async fn the_second_folder_does_nothing_to_the_container_of_the_first() {
     assert!(!said.contains("stopped trying"), "{said}");
     let left = s.0.join("home/projects/second/clusters/db");
     assert!(!left.exists(), "a refused start looks like one that ran");
-    super::truth_run::after_look(&p, super::Asked::Off, &|| false)
+    super::truth_run::after_look(&p, super::Asked::Off, &|| true)
         .await
         .unwrap();
     let r = crate::unary::off(&d, "db", false).await;
@@ -440,7 +440,7 @@ async fn the_daemons_end_does_not_stop_another_blocks_container() {
         assert!(why.to_string().contains("the stack sh"), "{why}");
     }
     assert!(!e.get("db").unwrap().last_error.contains("stopped trying"));
-    super::truth_run::after_look(&p, super::Asked::Off, &|| false)
+    super::truth_run::after_look(&p, super::Asked::Off, &|| true)
         .await
         .unwrap();
     e.shutdown().await;

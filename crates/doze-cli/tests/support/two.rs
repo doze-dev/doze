@@ -13,7 +13,7 @@ use std::process::Command;
 pub(crate) struct Two(
     pub(crate) fixture::Sandbox,
     pub(crate) u16,
-    #[allow(dead_code, reason = "it answers for as long as it is here")] FakeEngine,
+    #[allow(dead_code, reason = "it answers for as long as it is here")] pub(crate) FakeEngine,
 );
 
 /// It has `postgres:18`, and refuses to make a container.
@@ -75,10 +75,9 @@ impl Two {
     }
 
     pub(crate) fn command(&self, project: &str, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_doze"));
+        let mut c = super::fixture::program::doze(&self.0.home());
         c.args(args)
             .current_dir(self.config(project).parent().unwrap())
-            .env("DOZE_HOME", self.0.home())
             .env("DOZE_CONTAINERS_RUN", self.0.home().join("containers/run"))
             .env("DOZE_ZONE", "off")
             .env("DOZE_NO_UPDATE_NOTIFIER", "1")

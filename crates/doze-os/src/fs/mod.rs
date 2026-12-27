@@ -70,6 +70,13 @@ pub fn try_lock(path: &Path) -> io::Result<Option<Lock>> {
     }
 }
 
+/// Whether `file`, opened by the name `path`, is what has that name still: a lock on one whose folder got another name
+/// meanwhile, or was deleted, keeps nobody out. On Windows nothing with an open file in it can be renamed.
+#[must_use]
+pub fn still_at(file: &File, path: &Path) -> bool {
+    imp::still_at(file, path)
+}
+
 /// Whether somebody holds the lock at `path`. Any number may look at once without seeing each other, and a look makes no
 /// file. Who takes the lock in that moment with [`try_lock`] is refused, though nobody holds it.
 ///
@@ -87,10 +94,18 @@ pub fn held(path: &Path) -> io::Result<bool> {
     }
 }
 
-/// Creates `path` (and its parents) and makes `path` itself open to this user only: mode 0700 on Unix; on Windows a
-/// protected ACL (nothing inherited) granting only this user and SYSTEM. An existing directory is narrowed too.
+/// Creates `path` and the parents it lacks, each open to this user only (mode 0700 on Unix; on Windows as the folder it
+/// is made in has it, and doze's home is in the person's own profile). A directory that exists stays as it is. What doze
+/// makes of its home and in it is made here: whichever program comes first, the home is private from its first moment.
+pub fn create_private(path: &Path) -> io::Result<()> {
+    imp::create_private(path)
+}
+
+/// Creates `path` (and its parents, as [`create_private`]) and makes `path` itself open to this user only: mode 0700 on
+/// Unix; on Windows a protected ACL (nothing inherited) granting only this user and SYSTEM. An existing directory is
+/// narrowed too.
 pub fn private_dir(path: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(path)?;
+    create_private(path)?;
     imp::make_private(path)
 }
 

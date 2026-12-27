@@ -61,9 +61,17 @@ pub fn stop_dialog(st: &StackView) -> Dialog {
 pub fn forget_dialog(st: &StackView) -> Dialog {
     let name = stack_name(st, "this stack");
     let what = if st.running {
-        "Its services stop, then doze stops listing it: on Home, as a tab and in the menu bar."
+        concat!(
+            "Its services stop, then doze stops listing it: on Home, as a tab and in the ",
+            crate::menu_bar!(),
+            "."
+        )
     } else {
-        "doze stops listing it: on Home, as a tab and in the menu bar."
+        concat!(
+            "doze stops listing it: on Home, as a tab and in the ",
+            crate::menu_bar!(),
+            "."
+        )
     };
     Dialog {
         kind: "remove".into(),
@@ -121,30 +129,4 @@ pub fn action_dialog(name: &str, a: &Action) -> Dialog {
     }
     d.buttons = vec![b, Button::cancel()];
     d
-}
-
-/// "Add one thing" in a folder with no doze.hcl: the name to add, and `doze add` writes the file.
-pub fn add_dialog(dir: &str) -> Dialog {
-    Dialog {
-        kind: "setup".into(),
-        needed: true,
-        title: "Add one thing".into(),
-        setup: dir.to_owned(),
-        input: true,
-        hint: "postgres, valkey, mongo, …".into(),
-        sentence: vec![
-            Span::plain("name a database or any image; "),
-            Span {
-                text: "doze add".into(),
-                strong: true,
-                mono: true,
-            },
-            Span::plain(" writes doze.hcl with it"),
-        ],
-        buttons: vec![
-            Button::run("Add", "add", &[]).primary(true),
-            Button::cancel(),
-        ],
-        ..Dialog::default()
-    }
 }

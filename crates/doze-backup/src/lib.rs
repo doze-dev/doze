@@ -19,5 +19,8 @@ pub mod shelf;
 mod spot;
 pub mod written;
 
+#[cfg(unix)]
+pub use doze_volume_copy::mounted::helper;
 pub use doze_volume_copy::{Engine, STOPPED, Stop};
+pub use holder::PUTTING_BACK;
 pub use spot::{Place, Spot};

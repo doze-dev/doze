@@ -19,7 +19,7 @@ fn aligned(
 }
 
 /// What one watcher does with a settled change. It must not block: the hub's lock is held.
-pub(super) type React = Box<dyn Fn(PathBuf) + Send>;
+pub(crate) type React = Box<dyn Fn(PathBuf) + Send>;
 
 struct Sub {
     sets: Vec<Set>,

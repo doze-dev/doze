@@ -17,6 +17,12 @@ cd "$(dirname "$0")/../.."
 step() { echo; echo "== $*"; }
 target=${CARGO_TARGET_DIR:-target}
 
+# Everything below that asks for doze's home, the tests too, gets an empty one, never the person's ~/.doze.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export DOZE_HOME="$tmp/home"
+mkdir "$DOZE_HOME"
+
 step "the Metal toolchain"
 xcrun metal --version > /dev/null 2>&1 || {
   echo "app.sh: no Metal toolchain (Xcode ships it apart): run \`xcodebuild -downloadComponent MetalToolchain\`" >&2
@@ -41,12 +47,6 @@ echo "doze-app: $size bytes, $crates packages"
 [ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/port/weight/2026-12-11-app-ceiling-30mb.md)"; exit 1; }
 
 step "Doze.app, and the containers engine inside it"
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-# Everything below that asks for doze's home gets an empty one, never the person's ~/.doze. (The tests above look after
-# themselves: doze_os::guard stops one that would write the real home.)
-export DOZE_HOME="$tmp/home"
-mkdir "$DOZE_HOME"
 # Never the owner's identity or notary key: this bundle is thrown away.
 unset DOZE_SIGN_ID NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID
 cargo xtask app-bundle --no-build --id dev.doze.app.maccheck --no-scheme --version 0.0.1 --engine-pin --out "$tmp"
@@ -94,7 +94,7 @@ done
 for act in sleep restart reset-typed; do "$app" shot --fixture shop --screen list --select db --act $act --out "$shots"/act-$act.png; done
 for act in start preflight failed recent; do "$app" shot --fixture shop --stack acme --screen tiles --act $act --out "$shots"/act-$act.png; done
 for mode in dark light; do "$app" shot --fixture shop --screen tiles --act restart-refused --mode $mode --out "$shots"/act-restart-refused-$mode.png; done
-for act in remove empty-found add; do "$app" shot --fixture shop --screen library --act $act --out "$shots"/act-$act.png; done
+for act in remove empty-found empty; do "$app" shot --fixture shop --screen library --act $act --out "$shots"/act-$act.png; done
 "$app" shot --fixture modules --screen instance --select events --tab console:_ --act action-typed --out "$shots"/act-action.png
 # M2: ⌘K and Needs you (the bell, the alerts, the away strip), and a failed start in Needs you
 "$app" shot --fixture shop --screen palette --query "sleep ca" --out "$shots"/palette-sleep-ca.png

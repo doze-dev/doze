@@ -4,7 +4,7 @@
 use super::*;
 
 macro_rules! spec {
-    ($label:literal, $what:literal, $a:expr, [$($k:literal),*], $scope:ident, $menu:expr, $pal:literal, $built:literal) => {
+    ($label:literal, $what:expr, $a:expr, [$($k:literal),*], $scope:ident, $menu:expr, $pal:literal, $built:literal) => {
         Spec {
             label: $label,
             what: $what,
@@ -182,6 +182,20 @@ pub(crate) const TABLE: &[Spec] = &[
         true,
         true
     ),
+    // ⌘K names what it stars (`crate::favourites::palette_rows`), so the row is not listed there again.
+    spec!(
+        "Add or remove a favourite",
+        concat!(
+            "the stack or the page on screen, in the ",
+            doze_desk::menu_bar!()
+        ),
+        ToggleFavourite,
+        ["cmd-d"],
+        Global,
+        Some(File),
+        false,
+        true
+    ),
     spec!(
         "Dark, light or system",
         "the mode",
@@ -345,7 +359,7 @@ pub(crate) const TABLE: &[Spec] = &[
     spec!("Row above", "", MoveUp, ["up"], Overlay, None, false, true),
     spec!(
         "Close the window",
-        "doze stays in the menu bar",
+        concat!("doze stays in the ", doze_desk::menu_bar!()),
         CloseWindow,
         ["cmd-w"],
         Global,

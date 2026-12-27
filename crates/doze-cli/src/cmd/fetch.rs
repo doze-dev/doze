@@ -1,13 +1,16 @@
 //! A module's registry files for a command, by rule 5: a read command uses this machine's copy and refreshes it in
-//! the background when it is a day old; only a module this machine has never seen goes out, within the 3 s budget and
-//! with a progress line on a terminal. Every index is checked against the registry key, the cached copy included.
+//! the background when it is a day old; only a module this machine has never seen goes out, with a progress line on a
+//! terminal, and then it waits as long as `registry::PATIENCE`: there is nothing else to show. Every index is checked against the registry key, the cached copy included, and
+//! a fetched one against the newest this machine has seen. That an index was refused is kept beside the copy
+//! ([`refusal`]), so a command that goes on from the copy can say so.
 
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::registry::index::{self, Index};
 use crate::registry::meta::{self, Meta};
+use crate::registry::served::{self, Served};
 use crate::registry::source::Source;
-use crate::registry::{Cache, FetchError};
+use crate::registry::{Cache, FetchError, Wait};
 use std::time::Duration;
 
 const STALE: Duration = Duration::from_secs(86_400);
@@ -24,8 +27,10 @@ pub(crate) enum Origin {
 pub(crate) enum Prefer {
     /// Use it (read commands).
     Cache,
-    /// Ask the registry first; the copy is the fallback (`modules verify`).
+    /// Ask the registry first; the copy is the fallback (a refresh).
     Network,
+    /// The same, for a person who asked what the registry has now (`modules verify`): it is given time to answer.
+    Asked,
 }
 
 /// A module's verified index and its documentation.
@@ -34,6 +39,29 @@ pub(crate) struct Module {
     pub index: Index,
     pub meta: Option<Meta>,
     pub origin: Origin,
+    /// Why the registry's own index was refused, when it was and this is the copy.
+    pub refused: Option<Refusal>,
+}
+
+/// An index that was refused, as it is kept until a good one comes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    pub message: String,
+    pub fix: String,
+}
+
+fn refusal_file(src: &Source) -> String {
+    src.file("index.refused")
+}
+
+/// Why the last index the registry served of `src` was refused, when it was.
+pub(crate) fn refusal(ctx: &Ctx<'_>, src: &Source) -> Option<Refusal> {
+    let (text, _) = Cache::new(&ctx.home).read(&refusal_file(src), ctx.now)?;
+    let (message, fix) = text.trim_end().split_once('\n')?;
+    Some(Refusal {
+        message: message.into(),
+        fix: fix.into(),
+    })
 }
 
 /// Loads `src`'s index (and, with `docs`, its documentation).
@@ -47,19 +75,29 @@ pub(crate) fn module(
     if prefer == Prefer::Cache
         && let Some((m, age)) = cached(ctx, &cache, src, docs)
     {
-        if age > STALE {
+        if age > STALE || m.refused.is_some() {
             let _ = ctx
                 .host
                 .spawn_background(&["__refresh", "--module", &src.to_string()]);
         }
         return Ok(m);
     }
-    match fetch(ctx, &cache, src, docs) {
+    let held = cached(ctx, &cache, src, docs);
+    let wait = if prefer == Prefer::Asked || held.is_none() {
+        Wait::Long
+    } else {
+        Wait::Short
+    };
+    match fetch(ctx, &cache, src, docs, wait) {
         Ok(m) => Ok(m),
-        Err(Failure::Unreachable(why)) => match cached(ctx, &cache, src, docs) {
-            Some((m, _)) => Ok(m),
-            None => Err(unreachable(src, &why)),
-        },
+        Err(Failure::Unreachable(why)) => {
+            // It had its time: what this command asks next does not wait as long again.
+            ctx.registry.patience = ctx.registry.budget;
+            match held {
+                Some((m, _)) => Ok(m),
+                None => Err(unreachable(src, &why)),
+            }
+        }
         Err(Failure::Refused(d)) => Err(d),
     }
 }
@@ -92,8 +130,7 @@ enum Failure {
 /// This machine's copy, if it has a whole one that still verifies.
 fn cached(ctx: &Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Option<(Module, Duration)> {
     let (text, age) = cache.read(&src.file("index.yaml"), ctx.now)?;
-    let idx = index::parse(&text).ok()?;
-    index::verify(&idx, &ctx.registry.key).ok()?;
+    let idx = index::open(text.as_bytes(), &ctx.registry.key).ok()?;
     let meta = if docs {
         Some(meta::parse(&cache.read(&src.file("meta.yaml"), ctx.now)?.0).ok()?)
     } else {
@@ -104,57 +141,58 @@ fn cached(ctx: &Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Option<(Mod
             index: idx,
             meta,
             origin: Origin::Cached { age },
+            refused: refusal(ctx, src),
         },
         age,
     ))
 }
 
-fn fetch(ctx: &mut Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Result<Module, Failure> {
+fn fetch(
+    ctx: &mut Ctx<'_>,
+    cache: &Cache,
+    src: &Source,
+    docs: bool,
+    wait: Wait,
+) -> Result<Module, Failure> {
     let progress = ctx.term.stderr;
     if progress {
         let _ = write!(ctx.err, "fetching {} from the registry…", src.short());
         let _ = ctx.err.flush();
     }
-    let got = fetch_files(ctx, cache, src, docs);
+    let got = fetch_files(ctx, cache, src, docs, wait);
     if progress {
         let _ = write!(ctx.err, "\r\x1b[K");
     }
     got
 }
 
-fn fetch_files(ctx: &Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Result<Module, Failure> {
-    let got = match ctx.registry.get(&src.file("index.yaml")) {
-        Ok(f) => f,
-        Err(FetchError::Missing { .. }) => return Err(Failure::Refused(no_such_module(ctx, src))),
-        Err(e) => return Err(Failure::Unreachable(e)),
-    };
-    let text = String::from_utf8_lossy(&got.body);
-    let idx = index::parse(&text).map_err(|e| {
-        Failure::Refused(
-            Diagnostic::new(
-                ids::REGISTRY_UNREADABLE,
-                format!(
-                    "the registry's index for {} can't be read: {}",
-                    src.short(),
-                    e.message
-                ),
-            )
-            .note(format!("from {}", got.from))
-            .fix("doze bug (this is the registry's problem or doze's, not yours)"),
-        )
-    })?;
-    index::verify(&idx, &ctx.registry.key).map_err(|why| {
-        Failure::Refused(
-            Diagnostic::new(
-                ids::REGISTRY_UNSIGNED,
-                format!("the registry's index for {} is refused: {why}", src.short()),
-            )
-            .note(format!("from {}; nothing from it was used", got.from))
-            .fix("do not work around this: report it with doze bug"),
-        )
-    })?;
+fn fetch_files(
+    ctx: &Ctx<'_>,
+    cache: &Cache,
+    src: &Source,
+    docs: bool,
+    wait: Wait,
+) -> Result<Module, Failure> {
+    let got = ctx
+        .registry
+        .index(&ctx.home, src, wait)
+        .and_then(Served::newest)
+        .map_err(|f| match f {
+            served::Failure::Fetch(FetchError::Missing { .. }) => {
+                Failure::Refused(no_such_module(ctx, src))
+            }
+            served::Failure::Fetch(e) => Failure::Unreachable(e),
+            f => {
+                let d = bad_index(src, &f);
+                if f.refused() {
+                    let kept = format!("{}\n{}\n", d.message, f.fix());
+                    let _ = cache.write(&refusal_file(src), kept.as_bytes());
+                }
+                Failure::Refused(d)
+            }
+        })?;
     let meta = if docs {
-        let m = match ctx.registry.get(&src.file("meta.yaml")) {
+        let m = match ctx.registry.get_within(&src.file("meta.yaml"), wait) {
             Ok(m) => m,
             Err(FetchError::Missing { from }) => {
                 let d = Diagnostic::new(
@@ -184,11 +222,37 @@ fn fetch_files(ctx: &Ctx<'_>, cache: &Cache, src: &Source, docs: bool) -> Result
     };
     // Kept only once it verified, so the cache never holds an index the key did not sign.
     let _ = cache.write(&src.file("index.yaml"), &got.body);
+    cache.forget(&refusal_file(src));
     Ok(Module {
-        index: idx,
+        index: got.index,
         meta,
         origin: Origin::Fetched { from: got.from },
+        refused: None,
     })
+}
+
+/// An index that was served and is of no use, and why.
+fn bad_index(src: &Source, f: &served::Failure) -> Diagnostic {
+    let (name, why) = (src.short(), f.why());
+    let from = format!("from {}", f.from().unwrap_or("the registry"));
+    if !f.refused() {
+        return Diagnostic::new(
+            ids::REGISTRY_UNREADABLE,
+            format!("the registry's index for {name} can't be read: {why}"),
+        )
+        .note(from)
+        .fix("doze bug (this is the registry's problem or doze's, not yours)");
+    }
+    let id = match f {
+        served::Failure::Older(_) => ids::REGISTRY_OLDER,
+        _ => ids::REGISTRY_UNSIGNED,
+    };
+    Diagnostic::new(
+        id,
+        format!("the registry's index for {name} is refused: {why}"),
+    )
+    .note(format!("{from}; nothing from it was used"))
+    .fix(f.fix())
 }
 
 fn unreachable(src: &Source, why: &FetchError) -> Diagnostic {
@@ -205,13 +269,16 @@ fn unreachable(src: &Source, why: &FetchError) -> Diagnostic {
 
 /// What is said of a module type that doze once had and that now runs as a container.
 pub(crate) fn a_container_now(ty: &str) -> Option<Diagnostic> {
-    let what = doze_config::kinds::added_as(ty)?;
+    let (what, image) = doze_config::kinds::runs_as(ty)?;
     Some(
         Diagnostic::new(
             ids::NO_SUCH_MODULE,
             format!("doze has no {ty} module: {what} runs as a container"),
         )
-        .fix(format!("doze add {what}")),
+        .fix(format!(
+            "write container {what:?} {{ image = {image:?} … }} in doze.hcl; the whole block, to copy, is at {}",
+            doze_config::kinds::recipe_page(what)
+        )),
     )
 }
 

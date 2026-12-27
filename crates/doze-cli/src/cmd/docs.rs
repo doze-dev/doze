@@ -1,6 +1,7 @@
 //! `doze modules docs <module> [--web]`: a module's description, its example and every argument (type, required or
 //! default, which module version brought it), from the registry's `meta.yaml`; the version is the project's pin when
-//! there is one, else the stable head of the signed index. `--web` opens the module's page on the registry site.
+//! there is one, else the stable head of the signed index. `--web` opens the module's page on the registry site; with
+//! `--json` it only says where that is.
 //! Exits 0; 4 no module by that name; 10 not on this machine and the registry can't be reached.
 
 use super::fetch::{self, Origin, Prefer};
@@ -53,8 +54,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, args: &Docs, notices: &mut Not
     }
     if args.web {
         let url = web_url(&src);
+        // A program that asks gets the address, and no window on somebody's screen.
+        if mode.json {
+            return Ok(Done::ok(View::Web(url)));
+        }
         return match ctx.host.open_url(&url) {
-            Ok(()) => Ok(Done::ok(View::Opened(url))),
+            Ok(()) => Ok(Done::ok(View::Web(url))),
             Err(e) => Err(Diagnostic::new(
                 ids::NO_BROWSER,
                 format!("the browser could not be opened ({e})"),
@@ -66,13 +71,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, args: &Docs, notices: &mut Not
         .and_then(|p| std::fs::read_to_string(p.lock()).ok())
         .and_then(|t| lock::parse(&t).ok())
         .and_then(|l| l.modules.get(&src.to_string()).cloned());
-    let mut m = fetch::module(ctx, &src, true, Prefer::Cache)?;
-    // A copy that does not list the project's pin is older than it: ask the registry (the copy is the fallback).
-    if pin
-        .as_ref()
-        .is_some_and(|p| !m.index.releases.contains_key(&p.version))
-    {
-        m = fetch::module(ctx, &src, true, Prefer::Network)?;
+    let m = documented(ctx, &src, pin.as_ref())?;
+    if let Some(r) = &m.refused {
+        notices.add(format!(
+            "this is from this machine's own copy: {}",
+            r.message
+        ));
     }
     let (version, pinned) = match &pin {
         Some(p) if m.index.releases.contains_key(&p.version) => (p.version.clone(), true),
@@ -99,6 +103,24 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, args: &Docs, notices: &mut Not
         fetched_from,
         cached_seconds_ago,
     }))))
+}
+
+/// The module's index and documentation: this machine's copy, unless it does not list the project's pin and so is
+/// older than it. Then the registry is asked, and the copy is the fallback.
+fn documented(
+    ctx: &mut Ctx<'_>,
+    src: &Source,
+    pin: Option<&lock::Pin>,
+) -> Result<fetch::Module, Diagnostic> {
+    let mut m = fetch::module(ctx, src, true, Prefer::Cache)?;
+    if pin.is_none_or(|p| m.index.releases.contains_key(&p.version)) {
+        return Ok(m);
+    }
+    fetch::module(ctx, src, true, Prefer::Network).or_else(|d| {
+        // The copy still documents the module; that the registry's index is refused is said with it.
+        m.refused = fetch::refusal(ctx, src);
+        if m.refused.is_some() { Ok(m) } else { Err(d) }
+    })
 }
 
 /// The second level of telling (compat.md rule 4): only when what they reach for will not run on this doze.

@@ -16,6 +16,9 @@ mod awaited;
 mod create;
 #[cfg(all(test, unix))]
 mod data_tests;
+mod ends;
+#[cfg(all(test, unix))]
+mod ends_tests;
 #[cfg(unix)]
 pub mod engine;
 #[cfg(not(unix))]
@@ -27,6 +30,8 @@ mod follow;
 #[cfg(all(test, unix))]
 mod follow_tests;
 pub mod for_modules;
+#[cfg(unix)]
+mod image;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod kept;
 #[cfg(all(test, unix))]
@@ -40,15 +45,22 @@ mod made_for;
 #[cfg(unix)]
 mod main_port;
 #[cfg_attr(not(unix), allow(dead_code))]
+mod mounted;
 mod namesake;
 #[cfg(all(test, unix))]
 mod namesake_start_tests;
+#[cfg(all(test, unix))]
+mod off_while_stopping_tests;
 #[cfg(unix)]
 mod output;
 #[cfg(all(test, unix))]
 mod output_tests;
 #[cfg(all(test, unix))]
+mod platform_tests;
+#[cfg(all(test, unix))]
 mod ports_tests;
+#[cfg(unix)]
+mod pull;
 pub(crate) mod pulling;
 #[cfg(all(test, unix))]
 mod pulling_tests;
@@ -63,6 +75,8 @@ mod copied;
 #[cfg(not(unix))]
 #[path = "copied_off.rs"]
 mod copied;
+#[cfg(all(test, unix))]
+mod copied_tests;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod reset;
 #[cfg(all(test, unix))]
@@ -129,6 +143,7 @@ pub use first_start::{FirstStart, VOLUME_LABEL, new_id};
 pub use list::Containers;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
+pub(crate) use reset::AT_WORK;
 pub use settle::{keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
 #[cfg(unix)]
@@ -220,10 +235,18 @@ pub struct ContainerPlanner {
     place: Place,
     /// This program, which runs the container's process.
     program: PathBuf,
+    /// The image that is on its way for it.
+    image: Arc<pulling::OnItsWay>,
+    /// It says no platform, and there is no image for this machine (`image.rs`).
+    any_image: Arc<engine::AnyDoes>,
     /// Held while its image is pulled and its container made; a wait for it takes no thread (`pulling.rs`).
     making: Arc<tokio::sync::Mutex<pulling::Failed>>,
     /// Held while its container is made, or its data deleted: only a thread that may block waits for it.
     work: Arc<Mutex<()>>,
+    /// Held while the daemon ends the container by itself (`ends.rs`).
+    ends: Arc<tokio::sync::Mutex<()>>,
+    /// Its settings changed, or it was deleted: the container is another's to make, or nobody's.
+    replaced: Arc<std::sync::atomic::AtomicBool>,
     /// What [`engine::ensure`] found or made, once it has. Held for a moment at a time.
     ready: Arc<Mutex<Option<engine::Prepared>>>,
     volumes: Arc<Mutex<Volumes>>,
@@ -257,8 +280,12 @@ impl ContainerPlanner {
             dir: PathBuf::from(&cfg.dir),
             place: Place::declared(cfg),
             program,
+            image: Arc::default(),
+            any_image: Arc::default(),
             making: Arc::default(),
             work: Arc::default(),
+            ends: Arc::default(),
+            replaced: Arc::default(),
             ready: Arc::default(),
             volumes: Arc::default(),
             first: first_start::FirstStart::of(cfg, &i.name),
@@ -334,6 +361,10 @@ impl ContainerPlanner {
             return Err(why);
         }
         let _held = crate::lock(&self.work);
+        if self.is_replaced() {
+            return Err("its settings changed meanwhile".into());
+        }
+        mounted::there(&self.want)?;
         if let Some(p) = self.made() {
             return Ok(p);
         }
@@ -342,7 +373,13 @@ impl ContainerPlanner {
             return Err(why);
         }
         let _first = self.take()?;
-        let p = engine::ensure(&self.socket, &self.want, &self.first, &self.volumes)?;
+        let p = engine::ensure(
+            &self.socket,
+            &self.want,
+            &self.first,
+            &self.volumes,
+            &self.any_image,
+        )?;
         *crate::lock(&self.ready) = Some(p.clone());
         Ok(p)
     }
@@ -378,10 +415,19 @@ impl ContainerPlanner {
     /// # Errors
     /// Why the image cannot be had.
     pub fn provide(&self) -> Result<(), String> {
+        self.provide_saying(drop)
+    }
+
+    fn provide_saying(&self, says: impl FnMut(String)) -> Result<(), String> {
         match self.uninstalled() {
             Some(why) => Err(why),
-            None => engine::provide(&self.socket, &self.want),
+            None => engine::provide(&self.socket, &self.want, (&self.any_image, says)),
         }
+    }
+
+    /// The image that is on its way for it, and how far it is.
+    pub(crate) fn pulls(&self) -> Option<doze_control::PullingView> {
+        self.image.now()
     }
 
     /// Its volumes in the engine, made when missing (blocking).
@@ -505,6 +551,10 @@ impl Planner for ContainerPlanner {
         })
     }
 
+    fn fetches(&self) -> bool {
+        self.pulls().is_some()
+    }
+
     #[cfg(unix)]
     fn readiness(&self) -> Option<&dyn doze_engine::ready::Readiness> {
         Some(self)
@@ -532,7 +582,9 @@ pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
     for p in all.iter().filter(|p| p.half_reset().is_none()) {
         let p = p.clone();
         doze_os::task::spawn(async move {
-            if let Err(e) = p.make_ready().await {
+            if let Err(e) = p.make_ready().await
+                && !p.is_replaced()
+            {
                 crate::say::say(format_args!("container {}: {e}", p.want.block));
             }
         });
