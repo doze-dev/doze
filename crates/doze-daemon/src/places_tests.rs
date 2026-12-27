@@ -165,7 +165,15 @@ fn a_stack_with_a_new_name_is_said_once_for_each_name() {
     // Yes. A stack named after its git branch goes to and fro, and is asked about each name once.
     accept(&w.run(), &w.cfg(&market)).unwrap();
     assert!(w.said(&market).is_empty() && w.said(&shop).is_empty());
-    assert_eq!(w.said(&named("third", "db", "postgres:18")).len(), 1);
+    let third = named("third", "db", "postgres:18");
+    assert!(w.said(&third)[0].contains("was called market when it last ran"));
+    accept(&w.run(), &w.cfg(&shop)).unwrap();
+    let said = w.said(&third);
+    assert!(
+        said.len() == 1 && said[0].contains("container shop-db"),
+        "{said:?}"
+    );
+    assert!(w.said(&market).is_empty());
 }
 
 /// It last ran with a doze that wrote no names: the project's record has the one it had.

@@ -174,9 +174,9 @@ pub fn accept(run: &RunDir, cfg: &Config) -> io::Result<()> {
         known.place = new.place;
         known.image = new.image;
         for stack in new.stacks {
-            if !known.stacks.contains(&stack) {
-                known.stacks.push(stack);
-            }
+            // The last is the one it ran under last: a stack may take an old name again.
+            known.stacks.retain(|s| *s != stack);
+            known.stacks.push(stack);
         }
     }
     let mut words: BTreeMap<String, String> = BTreeMap::new();
