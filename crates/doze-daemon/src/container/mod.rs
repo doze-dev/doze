@@ -75,6 +75,8 @@ mod copied;
 #[cfg(not(unix))]
 #[path = "copied_off.rs"]
 mod copied;
+#[cfg(all(test, unix))]
+mod copied_tests;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod reset;
 #[cfg(all(test, unix))]
@@ -141,6 +143,7 @@ pub use first_start::{FirstStart, VOLUME_LABEL, new_id};
 pub use list::Containers;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
+pub(crate) use reset::AT_WORK;
 pub use settle::{keep_off_stopped, stop_all_left};
 pub use truth::{Asked, Seen};
 #[cfg(unix)]

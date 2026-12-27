@@ -1,4 +1,4 @@
-//! Hands for tests: they only record what they were asked, and every process they stop is gone at once. Nothing
+//! Hands for tests: they only record what they were asked, and every daemon they stop is gone at once. Nothing
 //! runs on the machine.
 
 use std::path::Path;
@@ -14,6 +14,8 @@ pub(crate) struct Record {
     pub(crate) fail: Option<String>,
     /// macOS's dialog for a script as the person is closed.
     pub(crate) cancel_as_user: bool,
+    /// What still runs once a daemon has stopped.
+    pub(crate) stays: Vec<u32>,
 }
 
 impl Hands for Record {
@@ -43,19 +45,12 @@ impl Hands for Record {
             Ok(())
         }
     }
-    fn terminate(&mut self, pid: u32) -> Result<(), Fail> {
-        self.asked.push(format!("term {pid}"));
-        Ok(())
+    fn stop_daemon(&mut self, dir: &Path, (pid, mark): (u32, &str)) -> Result<Vec<u32>, Fail> {
+        self.asked
+            .push(format!("stop {pid} {mark} in {}", dir.display()));
+        Ok(self.stays.clone())
     }
-    fn kill(&mut self, pid: u32) -> Result<(), Fail> {
-        self.asked.push(format!("kill {pid}"));
-        Ok(())
-    }
-    fn alive(&mut self, _: u32) -> bool {
-        false
-    }
-    fn pause(&mut self) {}
-    fn remove_dir(&mut self, dir: &Path) -> Result<(), Fail> {
+    fn delete_state(&mut self, _: &Path, dir: &Path) -> Result<(), Fail> {
         self.asked.push(format!("rm {}", dir.display()));
         Ok(())
     }

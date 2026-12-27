@@ -220,6 +220,7 @@ impl Root {
         let stacks = self.hub.stacks();
         let now = self.hub.now();
         let home = self.hub.home().to_path_buf();
+        let looked = self.hub.has_looked();
         let (doctor, broken, left) = self.attn.facts.update(cx, |f, cx| {
             // A running stack's doze.hcl is read again when saved (the CLI's word on it, as the page has it).
             let broken: HashMap<String, String> = stacks
@@ -235,7 +236,7 @@ impl Root {
             (
                 f.doctor(&stacks, cx),
                 (broken, checking),
-                f.leftovers(&home, &stacks, false, cx)
+                f.leftovers(&home, looked.then_some(&stacks[..]), false, cx)
                     .map(|l| doze_desk::settings::leftovers::counts(&l))
                     .unwrap_or_default(),
             )

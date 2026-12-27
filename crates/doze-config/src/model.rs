@@ -461,6 +461,9 @@ pub struct Config {
     /// The folder the config is in, absolute.
     pub dir: String,
     pub places: Places,
+    /// Without names, the port each block was given instead of its own (`spread.rs`), by that one and whose it is:
+    /// `80 site`.
+    pub moved_ports: BTreeMap<String, u16>,
 }
 
 /// Where a config says what it says: for a mistake found once it is read, which its message alone would not place.

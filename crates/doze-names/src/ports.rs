@@ -80,7 +80,7 @@ pub(crate) fn write_ports(
 ) -> Result<(), Error> {
     let path = ports_path(registry);
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        doze_os::fs::create_private(dir)?;
     }
     let _lock = doze_os::fs::lock(&path.with_extension("json.lock"))?;
     let mut m = read_ports(registry);

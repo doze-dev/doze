@@ -12,7 +12,10 @@
 //! | begun, its container made again           | today's values: nothing was ready yet, so nothing kept  |
 //! | begun, its container ready                | settled: the values stay as they are                    |
 //! | settled                                   | left                                                    |
-//! | from before doze kept these               | none, and nothing is said of it                         |
+//! | from before doze kept these               | no values, and nothing is said of them                  |
+//!
+//! The record also names the image that last became ready on the volume: what is in it is that program's, whatever doze.hcl
+//! says by now. A backup says it of its data. One that started and was never ready is not named.
 //!
 //! A reset deletes the folder, and the record with it. One that is finished while the stack has another name
 //! (`crate::wipe::UnderOldName`) leaves the record: it speaks of the volumes under that name too.
@@ -45,30 +48,56 @@ struct Filled {
     /// The id its values were hashed with, when that is another: of the volume this one was restored from.
     salt: String,
     settled: bool,
-    /// Each variable's hash.
-    values: BTreeMap<String, String>,
+    /// Each variable's hash; `None`: it was filled before doze kept these.
+    values: Option<BTreeMap<String, String>>,
+    /// The image that last became ready on it, and its digest; empty: not known.
+    image: String,
+    digest: String,
+}
+
+/// What a container that is ready runs, and the id of each of its volumes.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct Ran {
+    pub(super) image: String,
+    pub(super) digest: String,
+    pub(super) volumes: BTreeMap<String, String>,
 }
 
 impl Filled {
     fn json(&self) -> serde_json::Value {
-        let mut v =
-            serde_json::json!({"id": self.id, "settled": self.settled, "values": self.values});
-        if let (false, Some(v)) = (self.salt.is_empty(), v.as_object_mut()) {
-            v.insert("salt".into(), self.salt.clone().into());
+        let mut v = serde_json::json!({"id": self.id, "settled": self.settled});
+        let Some(all) = v.as_object_mut() else {
+            return v;
+        };
+        if let Some(values) = &self.values {
+            all.insert("values".into(), serde_json::json!(values));
+        }
+        for (key, said) in [
+            ("salt", &self.salt),
+            ("image", &self.image),
+            ("digest", &self.digest),
+        ] {
+            if !said.is_empty() {
+                all.insert(key.into(), said.clone().into());
+            }
         }
         v
     }
 
     fn read(f: &serde_json::Value) -> Option<Filled> {
-        let salt = f.get("salt").and_then(|s| s.as_str());
-        let values = f.get("values")?.as_object()?.iter();
+        let said = |key: &str| f.get(key).and_then(|s| s.as_str()).unwrap_or_default();
+        let one = |(k, h): (&String, &serde_json::Value)| Some((k.clone(), h.as_str()?.to_owned()));
+        let values = match f.get("values") {
+            Some(all) => Some(all.as_object()?.iter().filter_map(one).keyed()),
+            None => None,
+        };
         Some(Filled {
-            salt: salt.unwrap_or_default().to_owned(),
+            salt: said("salt").to_owned(),
+            image: said("image").to_owned(),
+            digest: said("digest").to_owned(),
             id: f.get("id")?.as_str()?.to_owned(),
             settled: f.get("settled")?.as_bool()?,
-            values: values
-                .filter_map(|(k, h)| Some((k.clone(), h.as_str()?.to_owned())))
-                .keyed(),
+            values,
         })
     }
 }
@@ -149,23 +178,61 @@ impl FirstStart {
         }
         for f in all.values_mut().filter(|f| !f.settled) {
             f.salt.clear();
-            f.values = hashed(&f.id, want);
+            f.values = Some(hashed(&f.id, want));
         }
         self.write(&before, &all)
     }
 
-    /// The container is ready: what its volumes hold was made with the values recorded.
-    pub(super) fn settle(&self) -> Result<(), String> {
+    /// The container is ready: what its volumes hold was made with the values recorded, and is what `ran` writes; `None`:
+    /// the engine does not say which that is.
+    pub(super) fn settle(&self, want: &Want, ran: Option<&Ran>) -> Result<(), String> {
         let mut all = self.read();
         let before = all.clone();
         all.values_mut().for_each(|f| f.settled = true);
+        for name in &want.volumes {
+            let Some((id, ran)) = ran.and_then(|r| Some((r.volumes.get(name)?, r))) else {
+                if let Some(f) = all.get_mut(name) {
+                    f.image.clear();
+                    f.digest.clear();
+                }
+                continue;
+            };
+            let f = all.entry(name.clone()).or_default();
+            if f.id != *id {
+                // What was noted is of another one.
+                *f = Filled {
+                    id: id.clone(),
+                    settled: true,
+                    ..Filled::default()
+                };
+            }
+            f.image.clone_from(&ran.image);
+            f.digest.clone_from(&ran.digest);
+        }
         self.write(&before, &all)
+    }
+
+    /// The image that what is in all of `volumes` (each with its id) was last ready for, and its digest; `None`: it is not
+    /// known, or not one.
+    #[must_use]
+    pub fn written_by(&self, volumes: &[(&str, &str)]) -> Option<(String, String)> {
+        let all = self.read();
+        let of = |(name, id): &(&str, &str)| {
+            let f = all
+                .get(*name)
+                .filter(|f| f.id == *id && !f.image.is_empty())?;
+            Some((f.image.clone(), f.digest.clone()))
+        };
+        let mut each = volumes.iter().map(of);
+        let first = each.next()??;
+        each.all(|o| o.as_ref() == Some(&first)).then_some(first)
     }
 
     /// Of `names`, those whose value is not the one `volume` was filled with, and the volume's id. `None` when all
     /// are, or when nothing is known.
     fn changed(&self, want: &Want, volume: &str, names: &[&str]) -> Option<(String, Vec<String>)> {
         let filled = self.read().remove(volume).filter(|f| f.settled)?;
+        let values = filled.values?;
         let with = if filled.salt.is_empty() {
             &filled.id
         } else {
@@ -174,7 +241,7 @@ impl FirstStart {
         let now = hashed(with, want);
         let changed: Vec<String> = names
             .iter()
-            .filter(|n| now.get(**n) != filled.values.get(**n))
+            .filter(|n| now.get(**n) != values.get(**n))
             .map(|n| (*n).to_owned())
             .collect();
         (!changed.is_empty()).then_some((filled.id, changed))
@@ -201,7 +268,7 @@ impl FirstStart {
         json.extend(all.iter().map(|(k, f)| (k.clone(), f.json())));
         let put = || -> std::io::Result<()> {
             if let Some(dir) = self.0.parent() {
-                std::fs::create_dir_all(dir)?;
+                doze_os::fs::create_private(dir)?;
             }
             let tmp = self.0.with_extension("json.tmp");
             let mut to = std::fs::OpenOptions::new();

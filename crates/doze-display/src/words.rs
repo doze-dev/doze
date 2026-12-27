@@ -120,8 +120,11 @@ pub fn because(v: &Instance, snap: &Snapshot, now: SystemTime) -> String {
     }
 }
 
-/// Who keeps it asleep while its data is copied or replaced.
+/// Who keeps it asleep while its data is copied or replaced, or what doze does since that one is gone.
 pub(crate) fn kept_asleep(v: &Instance) -> Option<String> {
+    if !v.kept_asleep_while.is_empty() {
+        return Some(format!("kept asleep: {}", v.kept_asleep_while));
+    }
     let by = Some(&v.kept_asleep_by).filter(|by| !by.is_empty())?;
     Some(format!("kept asleep by {by} until it is done"))
 }
@@ -220,6 +223,26 @@ mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
     use super::*;
+
+    /// Who holds it is said while that one is there; once it is gone, what doze does.
+    #[test]
+    fn one_that_is_held_says_what_goes_on() {
+        let mut v = Instance {
+            name: "db".into(),
+            kept_asleep_by: "doze restore, pid 7".into(),
+            ..Instance::default()
+        };
+        let says = |v: &Instance| kept_asleep(v).unwrap();
+        assert_eq!(
+            says(&v),
+            "kept asleep by doze restore, pid 7 until it is done"
+        );
+        v.kept_asleep_while = "putting back what a stopped restore left".into();
+        assert_eq!(
+            says(&v),
+            "kept asleep: putting back what a stopped restore left"
+        );
+    }
 
     // Go: TestAlwaysOnRowsSayTheyRunUntilStopped. An instance that never sleeps says so, and is never counted
     // down to sleep; one that sleeps and has nothing holding it says that instead.

@@ -1,5 +1,5 @@
 //! `open <container>`: how to reach a container (docs/containers/addresses.md). A web server opens in the browser at
-//! its `.doze` name (`--url`: the address alone, to copy); anything else is not a page, so nothing opens: its address
+//! its `.doze` name (`--url`: the address alone, to copy; `-o json`, for programs, opens nothing); anything else is not a page, so nothing opens: its address
 //! and how to connect are printed (`psql -h db.containers.doze -p 5432 -U postgres`). Reads the engine's stored state:
 //! `container.list` never wakes the VM; the connection wakes the container.
 
@@ -80,7 +80,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, asked: &str, url_only: bool) -> Outcome {
     let mut notes = names::refused(c);
     notes.extend(a.note.map(str::to_owned));
     let connect = address::connect(c, &a);
-    if a.web && !url_only {
+    if a.web && !url_only && !x.mode.v2 {
         let opener = if cfg!(target_os = "macos") {
             "open"
         } else {

@@ -55,7 +55,7 @@ const HANDOVER: &str = "each daemon restarts on the new doze and what was awake 
 pub(crate) fn run(ctx: &mut Ctx<'_>, dry_run: bool) -> Outcome {
     let install = Install::of(ctx.host.exe().as_deref());
     let current = ctx.host.version().to_owned();
-    let running = doze_projects::running(&ctx.home).len();
+    let running = doze_projects::shared::stacks_running(&ctx.home).len();
     let mut done = Updated {
         from: current.clone(),
         to: String::new(),
@@ -133,6 +133,12 @@ fn hand_over(ctx: &mut Ctx<'_>, done: &mut Updated) -> Option<Diagnostic> {
         "handing {} running stack(s) over to the new doze…",
         done.running
     );
+    if doze_projects::daemon_pid(&doze_projects::shared::key(&ctx.home)).is_some_and(|p| p.alive) {
+        let _ = writeln!(
+            ctx.err,
+            "the containers that projects share run on; the doze that runs them is the new one from its next start"
+        );
+    }
     done.stacks = super::handover::all(&ctx.home, &exe);
     let left: Vec<String> = done
         .stacks

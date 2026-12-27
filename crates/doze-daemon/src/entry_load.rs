@@ -159,6 +159,12 @@ impl doze_config::host::Host for Overlay<'_> {
     fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed> {
         self.os.unnamed(home, zone)
     }
+    fn ports_here(&self, data_dir: &Path) -> doze_config::host::PortsHere {
+        crate::moved_ports::here(data_dir)
+    }
+    fn someone_has(&self, port: u16, protocol: doze_config::model::Transport) -> bool {
+        crate::moved_ports::someone_has(port, protocol)
+    }
 }
 
 /// Why a stack of `home` has no `.doze` names here, in the config's words: doze-names' one answer.

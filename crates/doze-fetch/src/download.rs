@@ -79,7 +79,7 @@ fn other_archive(bytes: &[u8]) -> Option<&'static str> {
 
 fn unpack_into(bytes: &[u8], url: &str, tmp: &Path, digest: &str) -> Result<(), String> {
     let body = tmp.join("root");
-    std::fs::create_dir_all(&body).map_err(|e| e.to_string())?;
+    doze_os::fs::create_private(&body).map_err(|e| e.to_string())?;
     if let Some(what) = other_archive(bytes) {
         return Err(format!(
             "{what}: doze unpacks .tar.gz archives and single executables"

@@ -5,8 +5,8 @@
 const ref = process.argv[2] ?? "main";
 const here = new URL("./", import.meta.url).pathname;
 const from: Record<string, string> = {
-  "kafka.console.json": `doze-dev/doze-broker/${ref}/crates/doze-kafka/src/module/console.snapshot.json`,
-  "aws.console.json": `doze-dev/doze-cloud/${ref}/crates/doze-aws/src/module/console.snapshot.json`,
+  "kafka.console.json": `doze-dev/doze-broker/${ref}/crates/doze-broker/src/module/console.snapshot.json`,
+  "aws.console.json": `doze-dev/doze-cloud/${ref}/crates/doze-cloud/src/module/console.snapshot.json`,
 };
 for (const [file, path] of Object.entries(from)) {
   const r = await fetch(`https://raw.githubusercontent.com/${path}`);

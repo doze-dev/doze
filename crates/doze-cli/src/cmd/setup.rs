@@ -1,6 +1,6 @@
 //! `doze dns-setup` and `doze doctor --fix`: the one-time machine setup for `.doze` names, and the repair of whatever
-//! doctor finds missing (the names and this stack's domains) under **one** prompt. The setup is shared with doze-aws
-//! and doze-kafka: whichever is installed sets the machine up for all three.
+//! doctor finds missing (the names and this stack's domains) under **one** prompt. The setup is shared with doze-cloud
+//! and doze-broker: whichever is installed sets the machine up for all three.
 //!
 //! The plan is data (`doze_doctor::repair`): `--dry-run` (`--print`, `--print-fix`) shows its script and runs
 //! nothing, the run hands that same script to the host (sudo on a terminal, the system's prompt from the app), and

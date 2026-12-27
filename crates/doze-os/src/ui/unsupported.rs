@@ -1,16 +1,26 @@
-//! No status item yet off macOS (Linux gets one with its milestone: a StatusNotifierItem).
+//! What a system has none of here: the Dock and AppKit's window calls off macOS, and a tray on Windows, for now.
 
-use super::{Icons, MenuEntry, OnPick, TrayIcon};
+#[cfg(not(target_os = "linux"))]
+use super::{Icons, MenuEntry, OnPick, OnTray, TrayIcon};
+#[cfg(not(target_os = "linux"))]
 use std::io;
 
+#[cfg(not(target_os = "linux"))]
 pub(super) struct Tray;
 
+#[cfg(not(target_os = "linux"))]
 impl Tray {
     pub(super) fn install(_: Icons, _: &str, _: &[MenuEntry], _: OnPick) -> io::Result<Tray> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "no menu-bar item on this system yet",
         ))
+    }
+
+    pub(super) fn listen(&self, _: OnTray) {}
+
+    pub(super) fn is_shown(&self) -> bool {
+        false
     }
 
     pub(super) fn set_menu(&self, _: &[MenuEntry]) {}

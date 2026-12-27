@@ -213,6 +213,35 @@ pub(crate) struct Shared {
     pub port: u16,
 }
 
+/// A port of this test's own, until the process ends. A free one by itself is only free at that moment: other tests, of
+/// this run and of the others on the machine, look for theirs too, and two of them were given the same. So it is from a
+/// range that `free_port` never looks in, and each has a file that is locked by whoever has the port.
+pub(crate) fn own_port() -> u16 {
+    static HELD: Mutex<Vec<std::fs::File>> = Mutex::new(Vec::new());
+    let locks = std::env::temp_dir().join("doze-test-ports");
+    std::fs::create_dir_all(&locks).unwrap();
+    for port in 14_000..19_000 {
+        let lock = std::fs::File::create(locks.join(port.to_string())).unwrap();
+        if lock.try_lock().is_ok() && std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            HELD.lock().unwrap().push(lock);
+            return port;
+        }
+    }
+    panic!("no port of its own between 14000 and 19000");
+}
+
+/// Closes `stranger`, and waits until its port is nobody's. On Linux a program that another test starts at that moment has
+/// a copy of every open socket until it is the new program, so the port stays taken a little longer.
+pub(crate) fn let_go(stranger: std::net::TcpListener) {
+    let at = stranger.local_addr().unwrap();
+    drop(stranger);
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while let Err(e) = std::net::TcpListener::bind(at) {
+        assert!(std::time::Instant::now() < end, "{at}: {e}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 pub(crate) async fn daemon(dir: &Path) -> Shared {
     daemon_with(dir, Addressing::Off).await
 }
@@ -278,7 +307,7 @@ pub(crate) async fn daemon_of(
     let said = dir.join("port");
     let port = std::fs::read_to_string(&said).map_or_else(
         |_| {
-            let port = doze_engine::ports::free_port().unwrap();
+            let port = own_port();
             std::fs::write(&said, port.to_string()).unwrap();
             port
         },

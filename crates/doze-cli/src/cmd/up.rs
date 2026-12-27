@@ -69,15 +69,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
-    let targets = if asked.is_empty() {
-        let quiet = Mode {
-            // A plan never asks: it shows what the default answer (yes: last time's set) starts.
-            yes: mode.yes || a.dry.dry_run,
-            ..mode.clone()
-        };
-        remember::choose(ctx, &quiet, notices, (&cfg, &dir), (a.last, a.all))
-    } else {
-        asked.clone()
+    let targets = match asked.as_slice() {
+        [] => chosen(ctx, mode, notices, (&cfg, &dir), a),
+        some => some.to_vec(),
     };
     let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
@@ -111,8 +105,38 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
             None => return Ok(shares::declined(ctx, mode)),
         },
     };
-    let closure = with(&cfg, targets, again).unwrap_or(closure);
+    let now = as_it_runs(notices, run);
+    let cfg = now.as_ref().unwrap_or(&cfg);
+    let closure = with(cfg, targets, again).unwrap_or(closure);
+    let run = (&stack, cfg);
     boot(ctx, mode, run, conn, (&closure, a.follow), lock)
+}
+
+/// What comes up when nothing is named.
+fn chosen(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    notices: &mut Notices,
+    of: (&Config, &std::path::Path),
+    a: &Up,
+) -> Vec<String> {
+    let quiet = Mode {
+        // A plan never asks: it shows what the default answer (yes: last time's set) starts.
+        yes: mode.yes || a.dry.dry_run,
+        ..mode.clone()
+    };
+    remember::choose(ctx, &quiet, notices, of, (a.last, a.all))
+}
+
+/// doze.hcl as the daemon that runs now has it, when it moved ports: which each block was given is that daemon's to say, and
+/// what was said of them before it started was only likely.
+fn as_it_runs(notices: &mut Notices, (stack, cfg): (&Stack, &Config)) -> Option<Config> {
+    if cfg.moved_ports.is_empty() {
+        return None;
+    }
+    let now = stack.loader.shape(&stack.project).ok()?;
+    notices.instead(&cfg.start_warnings, &now.start_warnings);
+    Some(now)
 }
 
 /// How the running stack, as `snap` has it, differs from doze.hcl and from where its shared containers are reached now.

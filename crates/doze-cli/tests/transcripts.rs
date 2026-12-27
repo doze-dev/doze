@@ -229,6 +229,20 @@ fn section(out: &mut String, title: &str, body: &str) {
     }
 }
 
+fn as_json(out: &mut String, ran: &fixture::Ran, sb: &fixture::Sandbox) {
+    section(out, "json", &normalize(&ran.stdout, sb));
+    section(out, "json stderr", &normalize(&ran.stderr, sb));
+}
+
+/// `--json` is for programs: no page and no window comes of it.
+fn opens_nothing(host: &fixture::FakeHost, typed: &str) {
+    let (pages, apps) = (host.opened.borrow(), host.spawned.borrow());
+    assert!(
+        pages.is_empty() && !apps.iter().flatten().any(|a| a == "open"),
+        "{typed}: it opened {pages:?} {apps:?}"
+    );
+}
+
 /// Runs every command of a scenario the three ways and writes the transcript.
 fn transcript(s: &Scenario) -> String {
     let mut out = s.head.join("\n");
@@ -265,8 +279,8 @@ fn transcript(s: &Scenario) -> String {
             let mut r = String::new();
             let _ = writeln!(r, "{label}exit {}", ran.code);
             if json {
-                section(&mut r, "json", &normalize(&ran.stdout, &sb));
-                section(&mut r, "json stderr", &normalize(&ran.stderr, &sb));
+                as_json(&mut r, &ran, &sb);
+                opens_nothing(&host, c);
             } else {
                 section(
                     &mut r,

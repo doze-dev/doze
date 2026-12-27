@@ -5,6 +5,7 @@ use super::{Hub, Inner};
 use crate::events::Journal;
 use crate::stack::lock;
 use crate::view::StackView;
+use doze_control::shared::Stands;
 use doze_control::{Connection, InstanceView};
 use std::fmt;
 use std::path::Path;
@@ -48,12 +49,20 @@ impl Inner {
         Some(v)
     }
 
-    /// Who says what a stack's shared containers do: their daemon while it answers, else the record. Not after a crash:
-    /// the running stack's own daemon is bringing it back, which is what its row says.
-    pub(super) fn owner_for_stacks(&self) -> Option<StackView> {
-        let crashed = matches!(&self.recorded, Some(Ok(r)) if r.crashed);
-        self.owner()
-            .filter(|o| o.link.is_live() || (!o.running && !crashed))
+    /// Who says what a stack's shared containers do: their daemon while it answers, else the record; and how it stands.
+    pub(super) fn owner_for_stacks(&self) -> (Option<StackView>, Stands) {
+        let followed = self.owner_key.as_ref().and_then(|k| self.stacks.get(k));
+        let owner = self.owner();
+        let stands = match (&self.recorded, &owner) {
+            (_, Some(o)) if o.link.is_live() => Stands::Answers,
+            // One that is gone, and the record not read since, is on its way: nobody knows yet how it ended.
+            _ if followed.is_some() => Stands::Away,
+            (Some(Ok(r)), _) if r.crashed => Stands::Crashed,
+            (Some(Ok(_)), _) => Stands::Stopped,
+            (Some(Err(why)), _) => Stands::Unread(why.clone()),
+            (None, _) => Stands::Away,
+        };
+        (owner, stands)
     }
 }
 

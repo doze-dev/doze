@@ -266,6 +266,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         tainted: i.tainted,
         disabled: (i.off && !around.kept_off.has(&i.name)) || l.is_some_and(|l| l.paused),
         kept_asleep_by: around.kept_off.by(&i.name),
+        kept_asleep_while: around.kept_off.left(&i.name).unwrap_or_default().to_owned(),
         keep_awake: i.keep_awake,
         restart_count: i64::from(i.restart_count),
         restart_max: i64::from(i.restart_max),

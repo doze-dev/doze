@@ -1,4 +1,4 @@
-//! "Also on this machine": services other doze programs (a standalone doze-aws or doze-kafka) run here, read from
+//! "Also on this machine": services other doze programs (a standalone doze-cloud or doze-broker) run here, read from
 //! the shared names registry through doze-names' read-only [`doze_names::Peek`]: never written from here, so the
 //! Library cannot disturb a name another program holds, and never parsed here, so a change to the file's format is
 //! made in one crate.
@@ -15,7 +15,7 @@ pub use doze_names::Peek as Names;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Other {
     pub name: String,
-    /// `doze-aws`, `doze-kafka`.
+    /// `doze-cloud`, `doze-broker`.
     pub owner: String,
     pub pid: i64,
     /// Where to open its console.

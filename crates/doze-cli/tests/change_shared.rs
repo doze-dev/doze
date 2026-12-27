@@ -89,11 +89,11 @@ fn up_is_told_of_it_by_a_project_that_came_up_meanwhile() {
     // The program that `up` starts as shop's daemon: market is up before it is.
     let exe = two.0.root.join("doze.sh");
     let script = format!(
-        "#!/bin/sh\nexport DOZE_HOME={home} DOZE_CONTAINERS_RUN={run} DOZE_ZONE=off\ncase \"$*\" in\n*/shop/doze.hcl*) (cd {folder} && {doze} up web) >/dev/null 2>&1 </dev/null || exit 9 ;;\nesac\nexec {doze} \"$@\"\n",
+        "#!/bin/sh\nexport DOZE_UNDER_TEST=1 HOME={home} DOZE_HOME={home} DOZE_CONTAINERS_RUN={run} DOZE_ZONE=off\ncase \"$*\" in\n*/shop/doze.hcl*) (cd {folder} && {doze} up web) >/dev/null 2>&1 </dev/null || exit 9 ;;\nesac\nexec {doze} \"$@\"\n",
         home = q(two.0.home()),
         run = q(two.0.home().join("containers/run")),
         folder = q(market.parent().unwrap().to_owned()),
-        doze = q(PathBuf::from(env!("CARGO_BIN_EXE_doze"))),
+        doze = q(PathBuf::from(fixture::program::BUILT)),
     );
     std::fs::write(&exe, script).unwrap();
     let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);

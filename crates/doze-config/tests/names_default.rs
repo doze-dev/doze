@@ -10,8 +10,10 @@
 
 mod support;
 
+use doze_config::host::PortsHere;
 use doze_config::model::Unnamed;
 use doze_config::{Config, Host, NoShares, Options, load, load_shape};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use support::{Fixtures, OracleHost};
@@ -20,6 +22,9 @@ use support::{Fixtures, OracleHost};
 struct Machine {
     os: OracleHost,
     set_up: bool,
+    ports: PortsHere,
+    /// What other programs listen at.
+    others: Vec<u16>,
 }
 
 impl Host for Machine {
@@ -45,6 +50,12 @@ impl Host for Machine {
     fn unnamed(&self, _home: &Path, zone: Option<&str>) -> Option<Unnamed> {
         support::unnamed(zone, self.set_up)
     }
+    fn ports_here(&self, _data_dir: &Path) -> PortsHere {
+        self.ports.clone()
+    }
+    fn someone_has(&self, port: u16, _: doze_config::model::Transport) -> bool {
+        self.others.contains(&port)
+    }
 }
 
 const SET_UP: (bool, Option<&str>) = (true, None);
@@ -55,6 +66,17 @@ fn read(
     src: &str,
     (set_up, zone): (bool, Option<&str>),
     shape: bool,
+) -> Result<Config, doze_config::Error> {
+    let nobody = (PortsHere::default(), Vec::new());
+    read_beside(tag, src, (set_up, zone), shape, nobody)
+}
+
+fn read_beside(
+    tag: &str,
+    src: &str,
+    (set_up, zone): (bool, Option<&str>),
+    shape: bool,
+    (ports, others): (PortsHere, Vec<u16>),
 ) -> Result<Config, doze_config::Error> {
     let dir = std::env::temp_dir().join(format!("doze-names-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -67,6 +89,8 @@ fn read(
             zone: zone.map(str::to_owned),
         },
         set_up,
+        ports,
+        others,
     };
     let opts = Options {
         host: &host,
@@ -303,6 +327,159 @@ app "api" {
     );
     let c = read("beside-named", src, SET_UP, false).unwrap();
     assert_eq!(c.instance("queue").unwrap().ports[0].port, 8080);
+}
+
+/// A web server's image at 80 is given the next port that no other program has, and keeps it while the stack runs, whose own
+/// listener is at it then.
+#[test]
+fn a_port_that_another_program_has_is_given_to_no_block() {
+    let src = r#"
+container "site" {
+  image = "nginx"
+  port  = 80
+}
+container "admin" {
+  image = "nginx"
+  port  = 80
+}
+container "api" {
+  image = "x:1"
+  port  = 8082
+}
+"#;
+    let read = |given: &[(&str, u16)], look: bool, others: &[u16]| {
+        let given = given.iter().map(|(k, p)| ((*k).to_owned(), *p)).collect();
+        let ports = PortsHere {
+            given,
+            runs: true,
+            look,
+        };
+        read_beside("others", src, NOT_SET_UP, true, (ports, others.to_vec())).unwrap()
+    };
+    let at = |c: &Config| ["site", "admin", "api"].map(|n| c.instance(n).unwrap().port);
+
+    let free = read(&[], true, &[]);
+    assert_eq!(at(&free), [8080, 8081, 8082]);
+    assert!(
+        !free.start_warnings.join("\n").contains("other program"),
+        "{:?}",
+        free.start_warnings
+    );
+    // 8082 is what the file has `api` at, taken or not: its start says who has it.
+    let c = read(&[], true, &[8080, 8082, 8083]);
+    assert_eq!(at(&c), [8081, 8084, 8082]);
+    let said = c.start_warnings.join("\n");
+    assert!(
+        said.contains("site is at port 8081 here, not 80")
+            && said.contains("another program has 8080")
+            && said.contains("admin is at port 8084 here, not 80"),
+        "{said}"
+    );
+    // The stack runs, and what it listens at is its own.
+    let given = c.moved_ports.iter().map(|(k, p)| (k.as_str(), *p));
+    let given: Vec<(&str, u16)> = given.collect();
+    let again = read(&given, true, &[8080, 8081, 8082, 8084]);
+    assert_eq!(at(&again), at(&c));
+    assert_eq!(again.block_fingerprints(), c.block_fingerprints());
+    // Only what was looked for and found is said of others: 8083 is free again.
+    let said = read(&given, true, &[8080, 8081, 8082, 8084]);
+    let said = said.start_warnings.join("\n");
+    assert!(
+        said.contains("another program has 8080") && !said.contains("8083"),
+        "{said}"
+    );
+    // It runs, and wrote nothing down.
+    assert_eq!(at(&read(&[], false, &[8080, 8081])), [8080, 8081, 8082]);
+}
+
+/// A block that leaves the file takes its port with it, and the others stay where they are: with the daemon that runs, which
+/// has that port still, and with the next one.
+#[test]
+fn a_block_that_leaves_the_file_moves_no_other() {
+    let block = |n: &str| format!("container \"{n}\" {{\n  image = \"x\"\n  port  = 5000\n}}\n");
+    let read = |names: &[&str], given: &BTreeMap<String, u16>, runs, others: &[u16]| {
+        let ports = PortsHere {
+            given: given.clone(),
+            runs,
+            look: true,
+        };
+        let src: String = names.iter().map(|n| block(n)).collect();
+        read_beside("leaves", &src, NOT_SET_UP, true, (ports, others.to_vec())).unwrap()
+    };
+    let at = |c: &Config, n: &str| c.instance(n).unwrap().port;
+    let first = read(&["db", "a", "b", "c"], &BTreeMap::new(), false, &[]);
+    assert_eq!(["a", "b", "c"].map(|n| at(&first, n)), [5001, 5002, 5003]);
+    let given = &first.moved_ports;
+    let its = [5000, 5001, 5002, 5003];
+    for (runs, others) in [(true, &its[..]), (false, &[])] {
+        let c = read(&["db", "b", "c"], given, runs, others);
+        assert_eq!(["b", "c"].map(|n| at(&c, n)), [5002, 5003], "{runs}");
+        let said = c.start_warnings.join("\n");
+        assert!(!said.contains("other program"), "{said}");
+        // One that comes gets what was left, and nobody else's.
+        let c = read(&["db", "new", "b", "c"], given, runs, others);
+        assert_eq!(["new", "b", "c"].map(|n| at(&c, n)), [5001, 5002, 5003]);
+        let c = read(&["db", "new", "a", "b", "c"], given, runs, others);
+        assert_eq!(["new", "a"].map(|n| at(&c, n)), [5004, 5001], "{runs}");
+    }
+    // Another program took one meanwhile.
+    let c = read(&["db", "b", "c"], given, false, &[5002]);
+    assert_eq!(["b", "c"].map(|n| at(&c, n)), [5001, 5003]);
+}
+
+/// The one that had the port they all ask for leaves: who used it there does not find another in its place unsaid.
+#[test]
+fn a_port_that_was_anothers_is_taken_by_nobody_unsaid() {
+    let read = |src: &str, given: &[(&str, u16)], runs, others: &[u16]| {
+        let given = given.iter().map(|(k, p)| ((*k).to_owned(), *p)).collect();
+        let look = true;
+        let ports = PortsHere { given, runs, look };
+        let c = read_beside("was", src, NOT_SET_UP, true, (ports, others.to_vec())).unwrap();
+        let of = |n: &str| c.instance(n).unwrap().port;
+        ([of("a"), of("b")], c.start_warnings.join("\n"), c)
+    };
+    let block = |n: &str, more: &str| {
+        format!("container \"{n}\" {{\n  image = \"x\"\n  port  = 5000\n{more}}}\n")
+    };
+    let two = [block("a", ""), block("b", "")].concat();
+    let given = [("5000 a", 5001), ("5000 b", 5002)];
+    for (runs, others) in [(true, &[5000, 5001, 5002][..]), (false, &[])] {
+        let (at, said, c) = read(&two, &given, runs, others);
+        assert_eq!(at, [5001, 5002], "{runs}: {said}");
+        for says in ["a stays at port 5001 here, not 5000", "host_port = 5000"] {
+            assert!(said.contains(says), "{says}: {said}");
+        }
+        // And at the next start.
+        assert_eq!(c.moved_ports.values().collect::<Vec<_>>(), [&5001, &5002]);
+    }
+    // As it was told to.
+    let fixed = [block("a", "  host_port = 5000\n"), block("b", "")].concat();
+    let (at, said, _) = read(&fixed, &given, false, &[]);
+    assert_eq!(at, [5000, 5002]);
+    let again = "a is at port 5000 here again, and no longer at 5001";
+    assert!(said.contains(again), "{said}");
+    // Another program has it by now.
+    let (at, said, _) = read(&two, &given, false, &[5001]);
+    assert_eq!(at, [5000, 5002]);
+    assert!(said.contains(again), "{said}");
+    // No port that is given to anybody.
+    for bad in [0, 22, 5000] {
+        let (at, _, _) = read(&two, &[("5000 b", bad)], false, &[]);
+        assert_eq!(at, [5000, 5001], "{bad}");
+    }
+    // A module has no host_port.
+    let module = |n: &str, more: &str| {
+        format!("module \"recorddb\" \"{n}\" {{\n  version = \"1\"\n{more}}}\n")
+    };
+    let two = [module("a", ""), module("b", "")].concat();
+    let (at, said, _) = read(&two, &[("5432 a", 5433), ("5432 b", 5434)], false, &[]);
+    assert_eq!(at, [5433, 5434]);
+    let way = "listen = \"127.0.0.1:5432\"";
+    assert!(said.contains(way), "{said}");
+    let two = [module("a", &format!("  {way}\n")), module("b", "")].concat();
+    let c = read(&two, &[("5432 b", 5434)], false, &[]).2;
+    assert_eq!(c.instance("a").unwrap().listen, "127.0.0.1:5432");
+    assert_eq!(c.instance("b").unwrap().port, 5434);
 }
 
 #[test]

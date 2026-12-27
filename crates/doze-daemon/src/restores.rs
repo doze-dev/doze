@@ -96,6 +96,26 @@ pub(crate) fn barred(home: &Path, folder: &Path, container: Option<&str>) -> Opt
     note::barring(home, |s| is_in(s, folder, container))
 }
 
+/// The blocks of this daemon whose old data is being put back now, by whomever: it starts before that is done when it takes
+/// long, and another doze may do it.
+pub(crate) fn put_back_now(d: &Daemon) -> Vec<String> {
+    let stack = d.engine().stack();
+    let notes = note::put_back_now(&stack.home);
+    if notes.is_empty() {
+        return Vec::new();
+    }
+    let its = |name: &String| {
+        let block = d.container(name);
+        let container = block.as_ref().map(|p| p.want().container.as_str());
+        let folder = stack.cluster_dir(name);
+        let spots = notes.iter().flat_map(|n| &n.spots);
+        spots.into_iter().any(|s| is_in(s, &folder, container))
+    };
+    let mut all: Vec<String> = d.engine().snapshot().into_iter().map(|i| i.name).collect();
+    all.retain(its);
+    all
+}
+
 fn is_in(s: &Spot, folder: &Path, container: Option<&str>) -> bool {
     match &s.place {
         Place::Folder(at) => at == folder,
@@ -130,6 +150,7 @@ pub(crate) async fn at_start(
     // What it does now, for whoever waits.
     let now = Arc::new(Mutex::new(String::new()));
     let doing = now.clone();
+    let changes = e.clone();
     let mut undone = doze_os::task::blocking(move || {
         let mut said = |line: String| {
             crate::lock(&doing).clone_from(&line);
@@ -144,6 +165,8 @@ pub(crate) async fn at_start(
             // Whoever has it may be killed too.
             std::thread::sleep(LOOKS_EVERY);
         }
+        // Whoever looks at the stack was told that this goes on.
+        changes.nudge();
     });
     let from = Instant::now();
     let (end, mut next) = (from + pace.within, from + pace.say_every);
@@ -164,8 +187,8 @@ pub(crate) async fn at_start(
             }
         }
     }
-    let e = e.clone();
-    let heard = doze_os::task::blocking(move || hear(&e)).await;
+    let hears = e.clone();
+    let heard = doze_os::task::blocking(move || hear(&hears)).await;
     for why in heard.unwrap_or_default() {
         say(why);
     }

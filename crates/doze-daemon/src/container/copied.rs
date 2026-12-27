@@ -1,21 +1,56 @@
 //! What of a container block a backup copies, and what it leaves out: the block's named volumes, read from the engine by
 //! the rules a reset goes by (`reset.rs`), so that what a restore replaces is only ever the block's own.
 
-use super::ContainerPlanner;
 use super::engine::{all_volumes, connect_within, inspect};
-use super::request::{BLOCK_LABEL, STACK_LABEL, volume_of};
+use super::request::{BLOCK_LABEL, STACK_LABEL, Want, volume_of};
 use super::reset::Found;
+use super::{ContainerPlanner, kept};
 use crate::reset_note::Owed;
 use doze_containers_proto::control::VolumeView;
 use doze_control::{DataLeftOut, DataView, DataVolume};
-use doze_order::Keyed;
+use doze_order::{Distinct, Keyed};
 use doze_runspec::Mount;
+use std::collections::BTreeSet;
 
-const NO_NAME: &str =
-    "it has no name in doze.hcl: with a `volume` block for its path it is in the next backup";
+const NO_NAME: &str = "doze.hcl gives that volume no name. ";
 const A_MOUNT: &str = "a folder of this machine: it is yours, and is left as it is";
 const OLD_NAME: &str = "doze.hcl no longer names it";
 const NONE: &str = "it has no volume: what it writes goes with it when it is made again";
+
+/// An unnamed volume by where it is mounted, and how what is written there comes to be in a backup. A named one takes its
+/// place: nothing is moved into it, and the unnamed one is kept beside it (`kept.rs`). `names` are those that the block has
+/// or was told to take, and those of a volume that is there.
+pub(super) fn no_name(
+    volume: &str,
+    unnamed: &[Mount],
+    want: &Want,
+    names: &mut BTreeSet<String>,
+) -> DataLeftOut {
+    let is = |m: &&Mount| kept::named(std::slice::from_ref(*m)).any(|n| n == volume);
+    let (what, path) = match unnamed.iter().find(is) {
+        Some(m) if !kept::is_free(m, want) => {
+            let path = m.target();
+            let what = format!("the unnamed volume that was at {path}");
+            let why = format!(
+                "the block has something else there now, and nothing uses the old volume. It is mounted again once doze.hcl has nothing at {path}; a reset of {} deletes it",
+                want.block
+            );
+            return DataLeftOut { what, why };
+        }
+        Some(m) => (m.target().to_owned(), m.target()),
+        None => {
+            let short: String = volume.chars().take(12).collect();
+            (format!("the unnamed volume {short}"), "its path")
+        }
+    };
+    let mut all = std::iter::once("data".to_owned()).chain((2..).map(|n| format!("data-{n}")));
+    let name = all.find(|n| !names.contains(n)).unwrap_or_default();
+    let why = format!(
+        "{NO_NAME}With `volume \"{name}\" {{ path = \"{path}\" }}` in the block, what is written there from then on is in every backup. That volume starts empty: what is there now stays in the old one, which doze keeps"
+    );
+    names.insert(name);
+    DataLeftOut { what, why }
+}
 
 impl ContainerPlanner {
     /// What there is of its data now. It blocks, and wakes nothing.
@@ -38,10 +73,12 @@ impl ContainerPlanner {
         let found = self.reset_plan(&Owed::default(), true)?;
         let mut c = connect_within(&self.socket, self.says_within)?;
         let there = inspect(&mut c, &self.want.container)?;
+        let all = all_volumes(&mut c)?;
+        // With those of a container that went, whose next one is not made yet.
+        let unnamed = kept::known(self.first.folder(), there.as_ref(), &all)?;
         v.digest = there
             .map(|t| t.image_digest.to_string())
             .unwrap_or_default();
-        let all = all_volumes(&mut c)?;
         let whose = found
             .leaves
             .iter()
@@ -53,7 +90,7 @@ impl ContainerPlanner {
             );
         }
         v.volumes = self.its_volumes(&all, &found);
-        v.left_out = self.left_out(&found);
+        v.left_out = self.left_out(&found, &unnamed, &all);
         Ok(())
     }
 
@@ -91,16 +128,23 @@ impl ContainerPlanner {
             .collect()
     }
 
-    fn left_out(&self, found: &Found) -> Vec<DataLeftOut> {
+    /// `unnamed`: where each of its unnamed volumes is; `all`: every volume there is.
+    fn left_out(&self, found: &Found, unnamed: &[Mount], all: &[VolumeView]) -> Vec<DataLeftOut> {
         let left = |what: &str, why: &str| DataLeftOut {
             what: what.to_owned(),
             why: why.to_owned(),
         };
+        let start = volume_of(&self.want.stack, &self.want.block, "");
+        let named = kept::named(&self.want.request.mounts);
+        let named = named.map(|n| n.strip_prefix(&start).unwrap_or(n).to_owned());
+        // One that is there from an earlier doze.hcl has something in it.
+        let there = all.iter().filter_map(|v| v.name.strip_prefix(&start));
+        let mut names: BTreeSet<String> = named.chain(there.map(str::to_owned)).distinct();
         let its = found.deletes.iter().chain(&found.leaves);
         let mut out: Vec<DataLeftOut> = its
             .filter(|i| !found.fresh.contains(&i.name) && !self.want.volumes.contains(&i.name))
             .filter_map(|i| match i.what.as_str() {
-                "unnamed volume" => Some(left(&i.name, NO_NAME)),
+                "unnamed volume" => Some(no_name(&i.name, unnamed, &self.want, &mut names)),
                 "volume" => Some(left(&i.name, OLD_NAME)),
                 "folder" => Some(left(&i.name, A_MOUNT)),
                 _ => None,

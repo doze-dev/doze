@@ -1,4 +1,4 @@
-//! The control protocol: what the CLI, the app, doze-aws and the Docker shim ask of the engine.
+//! The control protocol: what the CLI, the app, doze-cloud and the Docker shim ask of the engine.
 
 use std::collections::BTreeMap;
 

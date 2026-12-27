@@ -158,7 +158,12 @@ fn why(s: &Shared, look: Word, now: SystemTime) -> Why {
             "doze’s own process for it stopped, and doze is bringing it back. A connection is refused until then."
                 .to_owned(),
         ),
-        Word::Unknown | Word::Failed | Word::Crashing => not_well(s, look),
+        Word::Stopped => quiet(
+            "Why it’s stopped",
+            "doze’s own process for it was stopped. The next app that needs it starts it, or start it here: its data is as it was."
+                .to_owned(),
+        ),
+        Word::Unknown | Word::Failed | Word::Crashing | Word::Refused => not_well(s, look),
         _ if s.recorded => quiet(
             "Why it’s asleep",
             "No stack that uses it runs. It starts with the next one that does, or with Wake.".to_owned(),
@@ -182,6 +187,10 @@ fn not_well(s: &Shared, look: Word) -> Why {
         Word::Unknown => (
             "Why its state is not known",
             "doze lost sight of the containers engine, and is looking for it again.".to_owned(),
+        ),
+        Word::Refused => (
+            "Why it is not available",
+            format!("{}.", capital(error)),
         ),
         _ if v.absent && error.is_empty() => (
             "Why it is not available",
@@ -258,13 +267,20 @@ pub fn page(s: &Shared, now: SystemTime, home: Option<&str>) -> SharedPage {
         Word::Off => (vec![SharedAct::On], vec![SharedAct::Reset]),
         // doze's process for it is away: nobody is there to ask.
         Word::Restarting => (Vec::new(), Vec::new()),
+        // One that only a stack asks for is started through that stack, and nothing else can be asked of it.
+        Word::Stopped if s.known => (
+            vec![SharedAct::Start],
+            vec![SharedAct::Off, SharedAct::Reset],
+        ),
+        Word::Stopped => (vec![SharedAct::Start], Vec::new()),
+        Word::Unknown | Word::Refused if !s.known => (Vec::new(), Vec::new()),
         _ => (
             vec![SharedAct::Wake],
             vec![SharedAct::Off, SharedAct::Reset],
         ),
     };
     let (verbs, mut menu) = (verbs, menu);
-    if s.deletable() && look != Word::Restarting {
+    if s.known && s.deletable() && look != Word::Restarting {
         menu.push(SharedAct::Delete);
     }
     let [memory, conns] = figures(s, look);

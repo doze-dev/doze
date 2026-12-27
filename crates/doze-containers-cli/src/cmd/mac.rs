@@ -113,7 +113,7 @@ pub(crate) fn apply(x: &Run<'_, '_>, steps: &[Step]) -> Result<(), Problem> {
         let failed = |why: String| machine(&format!("`{step}` failed: {why}"));
         match step {
             Step::MakeDir(path) => {
-                std::fs::create_dir_all(path).map_err(|e| failed(e.to_string()))?
+                doze_os::fs::create_private(path).map_err(|e| failed(e.to_string()))?
             }
             Step::WriteFile { path, contents } => write_whole(path, contents).map_err(failed)?,
             Step::Link { link, target } => {
@@ -251,7 +251,7 @@ fn hand_started(x: &Run<'_, '_>, m: &Mac, job: &Job) -> Result<(), Problem> {
 
 /// Holds the installs of this home off each other (the app at its start and a command typed at the same moment).
 pub(super) fn lock(engines: &Path) -> Result<std::fs::File, Problem> {
-    std::fs::create_dir_all(engines).map_err(|e| {
+    doze_os::fs::create_private(engines).map_err(|e| {
         doze_containers_view::context::unwritable(&engines.display().to_string(), &e.to_string())
     })?;
     let file = std::fs::File::create(engines.join(".install.lock"))

@@ -31,7 +31,7 @@ pub use preflight::{
     Fix, FixKind, Looked, PreCheck, Preflight, Tone, bindable, listening, missing_files,
     parse_lsof_all, parse_ss_all, preflight, preflight_instance,
 };
-pub use remove::{STOP_WAIT, remove};
+pub use remove::remove;
 pub(crate) use stack::CHANGE_AS;
 pub use stack::{Busy, Cli, Ran, StackAction, read_ran};
 pub use starting::{Pick, StartSheet, StartWord, Starting, starting_set};

@@ -85,7 +85,7 @@ pub(super) const WORDS: [(&str, &str, &str); 20] = [
     (
         doze_desk::overview::Look::STOPPED.word,
         "dim",
-        "the whole stack is down; nothing runs",
+        "the whole stack is down and nothing runs; a shared container starts with the next app that needs it",
     ),
     (
         "the switch",

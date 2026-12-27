@@ -31,6 +31,9 @@ mod walk;
 pub mod written;
 
 pub use engine::Engine;
+pub use holder::PUTTING_BACK;
+#[cfg(unix)]
+pub use mounted::helper;
 pub use spot::{Place, Spot};
 
 /// Asked between two pieces of a copy: `true` ends it there.

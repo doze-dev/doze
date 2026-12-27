@@ -134,8 +134,8 @@ fn it_comes_back_after_the_daemon_restarts_and_resumes_the_journal() {
 }
 
 /// How late the watching thread may stamp an event: the follower sleeps at least the wait, but the stamps are taken
-/// on another thread.
-const JITTER: Duration = Duration::from_millis(10);
+/// on another thread, which a busy machine can hold back (10.5 ms seen).
+const JITTER: Duration = Duration::from_millis(30);
 
 /// How late an attempt may come: never early, but a busy shared CI runner adds to the wait (macOS runners were 118 ms
 /// and 115 ms late).

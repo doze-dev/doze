@@ -13,6 +13,11 @@ use windows_sys::Win32::Security::{
     DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
 };
 
+/// A folder with an open file in it is not renamed here, so the name is still that file's while it is there.
+pub(super) fn still_at(_: &std::fs::File, path: &Path) -> bool {
+    path.exists()
+}
+
 pub(super) fn file_id(path: &Path) -> Option<u64> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -41,6 +46,10 @@ pub(super) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     std::fs::write(path, [])?;
     make_private(path)?;
     std::fs::write(path, bytes)
+}
+
+pub(super) fn create_private(path: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(path)
 }
 
 pub(super) fn make_private(path: &Path) -> io::Result<()> {

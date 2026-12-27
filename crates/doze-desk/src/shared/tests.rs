@@ -191,6 +191,9 @@ fn an_orderly_end_does_not_read_restarting() {
 #[test]
 fn on_the_record_one_that_ended_by_itself_is_not_asleep() {
     let mut w = World::new();
+    for s in &mut w.stacks {
+        s.running = false;
+    }
     let owner = w.owner.as_mut().unwrap();
     owner.running = false;
     for v in Arc::make_mut(&mut owner.instances) {
@@ -217,6 +220,37 @@ fn on_the_record_one_that_ended_by_itself_is_not_asleep() {
         find(&all, "analytics").unwrap().view.last_error,
         "It exited with code 1"
     );
+}
+
+/// Its daemon was stopped while the stacks that use it run: they say so, its row and page do too, and it can be started.
+/// One that only a stack asks for has no record to act on, so nothing else is offered.
+#[test]
+fn one_whose_daemon_was_stopped_reads_stopped_and_can_be_started() {
+    let mut w = World::new();
+    let owner = w.owner.as_mut().unwrap();
+    owner.running = false;
+    for v in Arc::make_mut(&mut owner.instances) {
+        "reaped".clone_into(&mut v.state);
+    }
+    for s in &mut w.stacks {
+        for v in Arc::make_mut(&mut s.instances) {
+            if !v.shared.is_empty() {
+                STOPPED.clone_into(&mut v.state);
+            }
+        }
+    }
+    let p = page(&w.postgres(), now(), None);
+    assert_eq!(p.lead, "shared · stopped · 2 stacks use it");
+    assert_eq!(p.why.title, "Why it’s stopped");
+    assert_eq!(p.verbs, [SharedAct::Start]);
+    assert_eq!(p.menu, [SharedAct::Off, SharedAct::Reset]);
+    let rows = listed(&w, (Some(Status::Stopped), Sort::default())).unwrap();
+    assert!(rows.iter().any(|r| r.starts_with("postgres-18")));
+    w.owner = None;
+    let p = page(&w.postgres(), now(), None);
+    assert_eq!(p.lead, "shared · stopped · 2 stacks use it");
+    assert_eq!(p.verbs, [SharedAct::Start]);
+    assert!(p.menu.is_empty(), "{:?}", p.menu);
 }
 
 #[test]

@@ -61,6 +61,8 @@ pub fn dead_names(home: &Path) -> Vec<String> {
     };
     entries
         .into_iter()
+        // The file's own stamp is no name, though it has the pid of whoever wrote it last.
+        .filter(|(k, _)| k != doze_names::registry::FORMAT_KEY)
         // A parked name (a stopped stack's, kept resolving until it is back) is held by nobody on purpose.
         .filter(|(_, e)| !e.is_parked() && !u32::try_from(e.pid).is_ok_and(doze_os::process::alive))
         .map(|(k, _)| k)

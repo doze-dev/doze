@@ -74,7 +74,7 @@ impl SettingsView {
                 self.login = on;
                 cx.emit(SettingsEvent::Say(
                     if on {
-                        "doze will start at login, in the menu bar"
+                        concat!("doze will start at login, in the ", doze_desk::menu_bar!())
                     } else {
                         "doze will not start at login"
                     }
@@ -90,7 +90,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The machine's hands for a clear that needs no root: stopping a process, deleting a folder (no CLI involved, so
+    /// The machine's hands for a clear that needs no root: stopping a daemon, deleting a folder (no CLI involved, so
     /// a missing `doze` does not stop it), refusing anything that would ask for the password.
     fn hands(&self) -> NoRoot {
         // With no CLI of its own the hands still stop and delete; a doze command is refused, never looked for.
@@ -145,9 +145,10 @@ impl SettingsView {
         if self.fixture {
             return;
         }
-        let (home, stacks) = (self.hub.home().to_path_buf(), self.hub.stacks());
+        let home = self.hub.home().to_path_buf();
+        let stacks = self.hub.has_looked().then(|| self.hub.stacks());
         let (left, looking) = self.facts.update(cx, |f, cx| {
-            let l = f.leftovers(&home, &stacks, true, cx);
+            let l = f.leftovers(&home, stacks.as_deref(), true, cx);
             (l, f.looking_left())
         });
         if left != self.left || looking != self.looking {
@@ -157,7 +158,7 @@ impl SettingsView {
         }
     }
 
-    /// Clears one leftover by its id, or `all`; looking again first, and again after.
+    /// Clears one leftover by its id, or `all` that the list shows but the data; looking again first, and again after.
     pub(crate) fn clear(&mut self, id: &str, cx: &mut Context<Self>) {
         self.asking.clear();
         if self.fixture {
@@ -169,24 +170,29 @@ impl SettingsView {
             return;
         }
         // Clean up and a route go through the run sheet, which shows what it will do from a fresh look
-        // before anything asks for the password, and acts on that alone. A single process or data folder (asked
+        // before anything asks for the password, and acts on that alone. A single daemon or data folder (asked
         // already) is cleared at once, by hands that refuse root.
         if id == "all" || id.starts_with("route:") {
-            cx.emit(SettingsEvent::Run(Job::Clear(id.to_owned())));
+            // Asked for from the menu bar, the list may not have been read yet.
+            self.read_left(cx);
+            let ids = match id {
+                "all" => leftovers::cleaned_up(self.left.as_deref().unwrap_or_default()),
+                one => vec![one.to_owned()],
+            };
+            cx.emit(SettingsEvent::Run(Job::Clear(ids)));
             cx.notify();
             return;
         }
         let mut hands = self.hands();
         self.busy = id.to_owned();
         cx.notify();
-        let (id, home, stacks, admin) = (
+        let (id, home, admin) = (
             id.to_owned(),
             self.hub.home().to_path_buf(),
-            self.hub.stacks(),
             self.can_admin(),
         );
         let job = cx.background_executor().spawn(async move {
-            let m = leftovers::gather(&home, &stacks, admin);
+            let m = leftovers::gather(&home, admin);
             leftovers::clear(&id, &m, &mut hands)
         });
         cx.spawn(async move |this, cx| {
@@ -319,19 +325,18 @@ impl doze_desk::settings::Hands for NoRoot {
                 .into(),
         ))
     }
-    fn terminate(&mut self, pid: u32) -> Result<(), doze_desk::settings::Fail> {
-        self.0.terminate(pid)
+    fn stop_daemon(
+        &mut self,
+        dir: &std::path::Path,
+        its: (u32, &str),
+    ) -> Result<Vec<u32>, doze_desk::settings::Fail> {
+        self.0.stop_daemon(dir, its)
     }
-    fn kill(&mut self, pid: u32) -> Result<(), doze_desk::settings::Fail> {
-        self.0.kill(pid)
-    }
-    fn alive(&mut self, pid: u32) -> bool {
-        self.0.alive(pid)
-    }
-    fn pause(&mut self) {
-        self.0.pause();
-    }
-    fn remove_dir(&mut self, dir: &std::path::Path) -> Result<(), doze_desk::settings::Fail> {
-        self.0.remove_dir(dir)
+    fn delete_state(
+        &mut self,
+        home: &std::path::Path,
+        dir: &std::path::Path,
+    ) -> Result<(), doze_desk::settings::Fail> {
+        self.0.delete_state(home, dir)
     }
 }

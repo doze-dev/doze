@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// The file's name, in the state folder of the daemon that has them.
-pub(super) const FILE: &str = "shares.json";
+pub(super) const FILE: &str = doze_projects::shared::RECORD;
 
 /// One shared container. It stays, with its data, until a person deletes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

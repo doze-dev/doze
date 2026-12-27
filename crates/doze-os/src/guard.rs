@@ -3,14 +3,16 @@
 //! and under a test it panics, loudly and with what it was about to do, instead of doing it.
 //!
 //! What is under a test:
-//! - a test binary, told by where it is: cargo puts every unit and integration test in `<target>/<profile>/deps/`,
-//!   and nothing doze ships runs from there;
+//! - a test binary, told by where it is, through any link: cargo puts every unit and integration test in
+//!   `<target>/<profile>/build/<crate>/<hash>/out/` (before Rust 1.100 in `<target>/<profile>/deps/`), and nothing doze
+//!   ships runs from there;
 //! - a program a test started (the doze daemon, `doze-names`, the app's doze hand): it runs from `<target>/<profile>/`,
 //!   not `deps/`, but under a cargo-started process it inherits cargo's `CARGO_MANIFEST_DIR`. So a program inside a
 //!   cargo target folder with that variable set is under a test too, and so is `cargo run` of one (a by-hand run that
-//!   means to change the machine says `DOZE_REAL_MACHINE=1`); the same program run from a shell, the app bundle or a
-//!   copy elsewhere is not;
-//! - anything with `DOZE_UNDER_TEST=1`, for a harness that wants to say so outright.
+//!   means to change the machine says `DOZE_REAL_MACHINE=1`). A link to it from anywhere is the same program; the same
+//!   program run from a shell, the app bundle or a copy elsewhere is not;
+//! - anything with `DOZE_UNDER_TEST=1`. Every test that starts doze says so outright: the test may itself run by hand,
+//!   without cargo's variables (`tools/ci-plan/guard.ts` holds them to it).
 //!
 //! The end-to-end runs that change the machine on purpose say so: `DOZE_REAL_MACHINE=1`, or for sudo, the
 //! administrator prompt and macOS's dialog the variables their scripts already set (`DOZE_NAMES_ROOT_E2E=1`,
@@ -43,7 +45,9 @@ pub fn under_test() -> bool {
     }
     let cargo = std::env::var_os("CARGO_MANIFEST_DIR").is_some();
     std::env::current_exe().is_ok_and(|exe| {
-        in_deps(&exe) || (cargo && in_target(&exe, std::env::var_os("CARGO_TARGET_DIR")))
+        // macOS says the path it was started by, which may be a link in a folder of any name.
+        let exe = canonical(&exe);
+        is_test_binary(&exe) || (cargo && in_target(&exe, std::env::var_os("CARGO_TARGET_DIR")))
     })
 }
 
@@ -53,11 +57,11 @@ pub fn kept_from_the_machine() -> bool {
     under_test() && !set(REAL_MACHINE)
 }
 
-/// A test binary's place: a `deps` folder inside a cargo target folder.
-fn in_deps(exe: &Path) -> bool {
-    exe.parent()
-        .and_then(Path::file_name)
-        .is_some_and(|n| n == "deps")
+/// A test binary's place inside a cargo target folder: `build/<crate>/<hash>/out`, or `deps`.
+fn is_test_binary(exe: &Path) -> bool {
+    let above = |n: usize| exe.ancestors().nth(n).and_then(Path::file_name);
+    let its_own = above(1).is_some_and(|n| n == "out") && above(4).is_some_and(|n| n == "build");
+    (its_own || above(1).is_some_and(|n| n == "deps"))
         && in_target(exe, std::env::var_os("CARGO_TARGET_DIR"))
 }
 
@@ -136,23 +140,33 @@ fn canonical(p: &Path) -> PathBuf {
     }
 }
 
+/// The home `path` is in that this process must not write: it is under a test, and the home is the person's real one (or
+/// [`GUARDED_HOME`]).
+fn kept_home(path: &Path) -> Option<PathBuf> {
+    if !kept_from_the_machine() {
+        return None;
+    }
+    let path = canonical(path);
+    let mut homes = guarded_homes().into_iter();
+    homes.find(|h| path.starts_with(canonical(h)))
+}
+
+/// Whether `path` is in a home this process must leave alone, for what is done unasked at each start: it is left out there,
+/// where [`real_home_write`] stops the test.
+pub fn is_kept(path: &Path) -> bool {
+    kept_home(path).is_some()
+}
+
 /// Stops a test that is about to write under the person's real doze home (`what`: "make the certificate authority").
 ///
 /// # Panics
 /// Under a test, when `path` is in the real `~/.doze` (or [`GUARDED_HOME`]), unless `DOZE_REAL_MACHINE=1`.
 #[allow(clippy::panic)] // WHY: only a test gets here, and it must stop loudly before it writes the real home
 pub fn real_home_write(path: &Path, what: &str) {
-    if !under_test() || set(REAL_MACHINE) {
-        return;
-    }
-    let path = canonical(path);
-    if let Some(home) = guarded_homes()
-        .iter()
-        .find(|h| path.starts_with(canonical(h)))
-    {
+    if let Some(home) = kept_home(path) {
         panic!(
             "a test tried to {what} in the real doze home ({}, which is {}); give it a DOZE_HOME of its own",
-            path.display(),
+            canonical(path).display(),
             home.display()
         );
     }
@@ -164,12 +178,42 @@ mod tests {
 
     #[test]
     fn a_test_binary_is_told_by_its_folder() {
-        assert!(under_test(), "this very test runs from target/*/deps");
-        assert!(in_deps(Path::new("/x/target/debug/deps/doze_cli-0123")));
-        assert!(in_deps(Path::new("/x/target-aws/debug/deps/doze_cli-0123")));
-        assert!(!in_deps(Path::new("/x/target/debug/doze")));
-        assert!(!in_deps(Path::new("/usr/local/bin/doze")));
-        assert!(!in_deps(Path::new("/opt/deps/doze")));
+        // This very binary, as a debugger starts it: without a word from cargo.
+        const CHILD: &str = "DOZE_GUARD_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            assert!(under_test(), "by its place: {:?}", std::env::current_exe());
+            return;
+        }
+        let by_hand = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "guard::tests::a_test_binary_is_told_by_its_folder",
+            ])
+            .env(CHILD, "1")
+            .env_remove(UNDER_TEST)
+            .env_remove("CARGO_MANIFEST_DIR")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&by_hand.stdout);
+        assert!(
+            by_hand.status.success() && said.contains("1 passed"),
+            "{said}"
+        );
+        assert!(is_test_binary(Path::new(
+            "/x/target/debug/build/doze-cli/0123abcd/out/doze_cli-0123"
+        )));
+        assert!(!is_test_binary(Path::new(
+            "/x/build/doze-cli/0123abcd/out/doze"
+        )));
+        assert!(is_test_binary(Path::new(
+            "/x/target/debug/deps/doze_cli-0123"
+        )));
+        assert!(is_test_binary(Path::new(
+            "/x/target-aws/debug/deps/doze_cli-0123"
+        )));
+        assert!(!is_test_binary(Path::new("/x/target/debug/doze")));
+        assert!(!is_test_binary(Path::new("/usr/local/bin/doze")));
+        assert!(!is_test_binary(Path::new("/opt/deps/doze")));
         // A program a test started: in a target folder (named, or CARGO_TARGET_DIR), not in deps.
         assert!(in_target(Path::new("/x/target/debug/doze"), None));
         assert!(in_target(
@@ -191,7 +235,7 @@ mod tests {
     #[test]
     fn a_target_folder_of_any_name_is_one() {
         let exe = Path::new("/w/.target/machine-page/debug/deps/doze_daemon-0123");
-        assert!(in_deps(exe) || in_target(exe, Some("../.target/machine-page".into())));
+        assert!(is_test_binary(exe) || in_target(exe, Some("../.target/machine-page".into())));
         assert!(in_target(exe, Some("../.target/machine-page".into())));
         let base = std::env::temp_dir().join(format!("doze-guard-tag-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);

@@ -3,23 +3,27 @@
 //! AppKit.
 //!
 //! macOS goes through objc2 (`NSStatusItem`, `NSMenu`, `NSDockTile`); each `unsafe` call is one Objective-C message
-//! with a SAFETY line. Other systems have no status item here yet (Linux gets a StatusNotifierItem with the Linux
-//! milestone); there [`Tray::install`] says `Unsupported` and the Dock badge does nothing.
+//! with a SAFETY line. Linux has a StatusNotifierItem on the session bus (`linux`), which shows only where the desktop has a
+//! tray for it. Windows has no tray here yet: [`Tray::install`] says `Unsupported`. The Dock badge does nothing off macOS.
 //!
-//! Everything here runs on the main thread: AppKit requires it, and a call from another thread is an error rather
+//! Everything here is called on the main thread: AppKit requires it, and a call from another thread is an error rather
 //! than undefined behaviour.
 //!
 //! What GPUI already does is not repeated here: activation policy, `doze://` URL events (`Application::on_open_urls`),
 //! the app menus and the Dock menu.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(not(target_os = "macos"))]
 mod unsupported;
 
+#[cfg(target_os = "linux")]
+use linux as imp;
 #[cfg(target_os = "macos")]
 use macos as imp;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 use unsupported as imp;
 
 use std::fmt;
@@ -93,8 +97,24 @@ pub struct Icon {
     pub x2: &'static [u8],
 }
 
-/// What runs when a menu line is chosen: its `id`. Called on the main thread.
-pub type OnPick = Box<dyn Fn(u32) + 'static>;
+/// What runs when a menu line is chosen: its `id`. On the main thread on macOS, on the tray's own on Linux.
+pub type OnPick = Box<dyn Fn(u32) + Send + 'static>;
+
+/// What a desktop's tray does to the item, besides picking a line. macOS says none of these: its menu bar is always
+/// there, and a click on the item opens the menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayEvent {
+    /// The item shows: a tray has accepted it.
+    Shown,
+    /// It does not, and has not for ten seconds: the desktop has no tray, or lost it. Not said of a locked screen, behind
+    /// which GNOME puts its tray away.
+    Gone,
+    /// The item itself was clicked.
+    Clicked,
+}
+
+/// What hears a [`TrayEvent`], on the tray's own thread.
+pub type OnTray = Box<dyn Fn(TrayEvent) + Send + 'static>;
 
 /// The menu-bar item. It stays in the bar while this value lives; dropping it removes the item.
 pub struct Tray {
@@ -112,7 +132,8 @@ impl Tray {
     ///
     /// # Errors
     ///
-    /// `Unsupported` where there is no status item yet; `Other` off the main thread or when the image will not load.
+    /// `Unsupported` where there is no status item yet; `Other` off the main thread or when the image will not load. On
+    /// Linux a desktop with no tray is no error: one may come later ([`Tray::is_shown`]).
     pub fn install(
         icons: Icons,
         tooltip: &str,
@@ -120,6 +141,23 @@ impl Tray {
         on_pick: OnPick,
     ) -> io::Result<Tray> {
         imp::Tray::install(icons, tooltip, menu, on_pick).map(|inner| Tray { inner })
+    }
+
+    /// Has `f` hear what the desktop's tray does. What it already knows it says at once.
+    pub fn listen(&self, f: OnTray) {
+        #[cfg(not(target_os = "macos"))]
+        self.inner.listen(f);
+        #[cfg(target_os = "macos")]
+        drop(f);
+    }
+
+    /// Whether the item shows. On Linux a tray must have accepted it: many desktops have none.
+    #[must_use]
+    pub fn is_shown(&self) -> bool {
+        #[cfg(not(target_os = "macos"))]
+        return self.inner.is_shown();
+        #[cfg(target_os = "macos")]
+        true
     }
 
     /// Replaces the menu. The app calls this only when what the menu says changed.

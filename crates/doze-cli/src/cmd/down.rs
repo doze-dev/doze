@@ -27,19 +27,14 @@ use doze_config::Config;
 use doze_projects::StackKey;
 use serde::Serialize;
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-/// Past the daemon's whole stop: at most 20 s for a reset under way to end (doze-daemon's `WORK_WAIT`),
-/// then dependants before what they need, every wave under one 120 s deadline (doze-engine's
-/// `SHUTDOWN_LIMIT`), then at most 5 s for the kills and hurried stops it makes at the deadline, then its runtime's 5 s.
-/// Go waited 20 s, which a stack two needs deep with a slow stopper at each level can pass: `down` would report a
+/// Past the daemon's whole stop. Go waited 20 s, which a stack two needs deep with a slow stopper at each level can pass: `down` would report a
 /// failure and let go of the stack lock while the daemon was still stopping, and an `up` would race it.
-const STOP_WAIT: Duration = Duration::from_secs(160);
+const STOP_WAIT: Duration = doze_daemon::state_folder::STOP_WAIT;
 const POLL: Duration = Duration::from_millis(100);
 /// The daemon writes its pid file just after its socket accepts; a `down` in that instant waits this long for it.
 const PID_WAIT: Duration = Duration::from_secs(2);
-/// A process's start time is read to the second; the pid file is written just after the start.
-const START_SLACK: Duration = Duration::from_secs(2);
 
 /// What `down` did.
 #[derive(Debug, Serialize)]
@@ -206,40 +201,9 @@ fn decide(stack: &Stack) -> Result<Found, Diagnostic> {
     })
 }
 
-/// The daemon's pid, if a daemon can be proven. A daemon holds the stack's lock for its whole life and writes in it
-/// its pid and the identity mark of its process: the daemon is the process that has that pid and that mark now, and
-/// leads its own group. No clock and no pid file is asked, so a daemon still starting is known too, and a pid that a
-/// dead daemon left in the lock or the pid file, now another process's, is not. A lock nobody holds proves that no
-/// daemon runs, and nothing is then signalled. A holder that wrote no mark (a daemon of an older doze) is known as
-/// before, by the pid file.
+/// The daemon's pid, if a daemon can be proven ([`doze_daemon::state_folder::identify`]).
 pub(crate) fn identify(key: &StackKey) -> Option<u32> {
-    use doze_daemon::LockHolder as Holder;
-    match doze_daemon::lock_holder(key.dir()) {
-        Holder::Named {
-            pid,
-            mark: Some(mark),
-        } => {
-            let same = doze_os::identity::mark(pid).is_some_and(|now| now == mark);
-            (same && doze_os::process::leads_own_group(pid)).then_some(pid)
-        }
-        Holder::Named { pid, mark: None } => by_pid_file(key).filter(|p| *p == pid),
-        Holder::Unnamed => by_pid_file(key),
-        Holder::Nobody | Holder::Unknown => None,
-    }
-}
-
-/// The pid file's pid when its process is alive, started before the file was written, and leads its own group.
-fn by_pid_file(key: &StackKey) -> Option<u32> {
-    let pid = doze_projects::daemon_pid(key).filter(|p| p.alive)?.pid;
-    let written = std::fs::metadata(key.pid_file())
-        .and_then(|m| m.modified())
-        .ok()?;
-    let started = doze_os::process::started_at(pid)?;
-    let started_before = started
-        <= written
-            .checked_add(START_SLACK)
-            .unwrap_or(SystemTime::UNIX_EPOCH);
-    (doze_os::process::leads_own_group(pid) && started_before).then_some(pid)
+    doze_daemon::state_folder::identify(key.dir())
 }
 
 pub(crate) fn leftovers(key: &StackKey) -> Vec<(PathBuf, &'static str)> {

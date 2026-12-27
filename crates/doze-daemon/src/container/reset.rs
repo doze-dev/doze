@@ -118,6 +118,10 @@ pub(crate) fn was_container(owed: &Owed, folder: Option<ResetItemView>) -> Reset
     }
 }
 
+/// Said while one of doze's own has a block's volumes open, for whoever cannot say who that works for (`crate::data`).
+pub(crate) const AT_WORK: &str =
+    "a `doze backup` or a `doze restore` is at its data: try again when that is done";
+
 /// Why nothing is removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Refusal {

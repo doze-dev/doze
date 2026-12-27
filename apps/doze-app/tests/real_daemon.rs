@@ -42,6 +42,20 @@ struct Stack {
     ports: (u16, u16),
 }
 
+/// The built app as a script that says it is under a test and gives it the test's home, and becomes it: whoever runs this
+/// test, nothing it starts reaches the person's own home.
+fn under_test(root: &Path, home: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let (script, home) = (root.join("doze-app"), home.display());
+    let app = env!("CARGO_BIN_EXE_doze-app");
+    let text = format!(
+        "#!/bin/sh\nexport DOZE_UNDER_TEST=1 HOME='{home}' DOZE_HOME='{home}'\nexec '{app}' \"$@\"\n"
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
 impl Stack {
     fn new() -> Stack {
         // A control socket's path must fit a sockaddr (104 bytes on macOS): the system's temp folder is long there,
@@ -66,7 +80,7 @@ impl Stack {
         );
         std::fs::write(dir.join("doze.hcl"), hcl).unwrap();
         let cli = Cli {
-            program: PathBuf::from(env!("CARGO_BIN_EXE_doze-app")),
+            program: under_test(&root, &home),
             home: home.clone(),
         };
         Stack {

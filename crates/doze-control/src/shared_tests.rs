@@ -1,7 +1,7 @@
 //! Every state the owner's daemon can say of a shared container, and what a stack that uses it says then.
 #![allow(clippy::indexing_slicing)]
 
-use super::{Owner, said};
+use super::{Owner, Stands, said};
 use crate::{DiffersView, GoDuration, HolderView, InstanceView, PortView, Timestamp, words};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -36,14 +36,20 @@ fn reads(owner: &[InstanceView]) -> String {
 }
 
 fn reads_of(view: &InstanceView, owner: &[InstanceView]) -> String {
+    reads_as(view, true, &Stands::Answers, owner)
+}
+
+fn owner<'a>(stands: &'a Stands, instances: &'a [InstanceView]) -> Owner<'a> {
+    Owner {
+        stands,
+        instances,
+        idle_timeout: GoDuration::from_std(Duration::from_secs(120)),
+    }
+}
+
+fn reads_as(view: &InstanceView, runs: bool, stands: &Stands, its: &[InstanceView]) -> String {
     let now = UNIX_EPOCH + Duration::from_secs(1_000);
-    let folded = said(
-        view,
-        (!owner.is_empty()).then(|| Owner {
-            instances: owner,
-            idle_timeout: GoDuration::from_std(Duration::from_secs(120)),
-        }),
-    );
+    let folded = said(view, runs, owner(stands, its));
     let snap = words::snapshot(Duration::ZERO, std::slice::from_ref(&folded));
     let v = &snap.instances[0];
     assert_eq!(
@@ -97,6 +103,22 @@ fn a_stack_says_what_the_owner_knows() {
     }
 }
 
+/// Its data is copied or replaced where it runs: every stack that uses it says so.
+#[test]
+fn what_keeps_it_asleep_is_said_by_each_stack() {
+    let doing = "putting back what a stopped restore left";
+    // One that a restore held, and one whose restore was gone before its daemon started.
+    for by in ["doze restore, pid 7", ""] {
+        let mut c = container("reaped");
+        c.kept_asleep_by = by.into();
+        c.kept_asleep_while = doing.into();
+        let its = std::slice::from_ref(&c);
+        let folded = said(&view(), true, owner(&Stands::Answers, its));
+        assert_eq!(folded.kept_asleep_by, by);
+        assert_eq!(folded.kept_asleep_while, doing);
+    }
+}
+
 /// Started without it: why stands on the stack's own view, and is what it says whatever the container does. With none of
 /// its own, the container's error is the one to read.
 #[test]
@@ -107,7 +129,7 @@ fn a_stacks_own_error_stands_before_the_containers() {
     own.last_error = why.into();
     let mut failed = container("failed");
     failed.last_error = "exit status 1".into();
-    let owner = |c: &'static str| {
+    let of = |c: &'static str| {
         (
             c,
             if c == "failed" {
@@ -117,31 +139,60 @@ fn a_stacks_own_error_stands_before_the_containers() {
             },
         )
     };
-    for (state, c) in ["active", "idle", "reaped", "booting", "failed"].map(owner) {
+    for (state, c) in ["active", "idle", "reaped", "booting", "failed"].map(of) {
         let all = std::slice::from_ref(&c);
         assert_eq!(reads_of(&own, all), format!("refused · {why}"), "{state}");
-        let o = Owner {
-            instances: all,
-            idle_timeout: GoDuration::default(),
-        };
-        assert_eq!(said(&own, Some(o)).last_error, why, "{state}");
-        assert_eq!(said(&view(), Some(o)).last_error, c.last_error, "{state}");
+        let o = owner(&Stands::Answers, all);
+        assert_eq!(said(&own, true, o).last_error, why, "{state}");
+        assert_eq!(said(&view(), true, o).last_error, c.last_error, "{state}");
     }
-    assert_eq!(
-        reads_of(&own, &[]),
-        format!("refused · {why}"),
-        "its daemon is away"
-    );
+    for stands in all_stands() {
+        let read = reads_as(&own, true, &stands, &[]);
+        assert_eq!(read, format!("refused · {why}"), "{stands:?}");
+    }
 }
 
-/// doze's own process for it is away, or has not taken this one up yet.
+fn all_stands() -> [Stands; 5] {
+    [
+        Stands::Answers,
+        Stands::Stopped,
+        Stands::Crashed,
+        Stands::Unread("no permission".into()),
+        Stands::Away,
+    ]
+}
+
+/// Every way doze's own daemon can stand, for a stack that runs and one that does not, with the container on its record
+/// and without. "restarting" is said only while something does bring it back; what was stopped says what starts it.
 #[test]
-fn with_no_owner_it_is_restarting() {
-    let want = "restarting · doze is bringing it back";
-    assert_eq!(reads(&[]), want);
+fn restarting_is_said_only_while_something_brings_it_back() {
+    const BACK: &str = "restarting · doze is bringing it back";
+    const STOPPED: &str = "stopped · starts with the app that needs it";
+    const ITS: &str = "asleep · wakes on a connection";
+    const WHY: &str = "unknown · no permission";
+    // (how it stands, [runs and known, runs, known, neither])
+    let table = [
+        (Stands::Answers, [ITS, BACK, ITS, BACK]),
+        (Stands::Away, [BACK, BACK, ITS, BACK]),
+        (Stands::Crashed, [BACK, BACK, ITS, STOPPED]),
+        (Stands::Stopped, [STOPPED, STOPPED, ITS, STOPPED]),
+        (Stands::Unread("no permission".into()), [WHY; 4]),
+    ];
+    assert_eq!(table.clone().map(|(s, _)| s).len(), all_stands().len());
     let mut other = container("active");
     other.name = "postgres-17".into();
-    assert_eq!(reads(&[other]), want);
+    for (stands, wants) in table {
+        let cases = [(true, true), (true, false), (false, true), (false, false)];
+        for ((runs, known), want) in cases.into_iter().zip(wants) {
+            let its = if known {
+                container("reaped")
+            } else {
+                other.clone()
+            };
+            let read = reads_as(&view(), runs, &stands, &[its]);
+            assert_eq!(read, want, "{stands:?}, runs {runs}, known {known}");
+        }
+    }
 }
 
 /// Two of one image are two containers: each stack is told of the one it names.
@@ -162,7 +213,9 @@ fn a_view_of_its_own_is_left_as_it_was() {
         state: "active".into(),
         ..InstanceView::default()
     };
-    assert_eq!(said(&v, None), v);
+    for stands in all_stands() {
+        assert_eq!(said(&v, true, owner(&stands, &[])), v);
+    }
 }
 
 /// Additive on the wire: a view of anything else is the bytes it was, and a refusal that no older reader sees.
@@ -190,11 +243,7 @@ fn a_port_that_nothing_opens_is_said_under_the_stacks_own_name() {
     for (state, unopened) in [("active", 8080), ("active", 0), ("reaped", 0)] {
         let mut its = container(state);
         its.ports = vec![port(unopened)];
-        let owner = Owner {
-            instances: &[its],
-            idle_timeout: GoDuration(0),
-        };
-        let folded = said(&mine, Some(owner));
+        let folded = said(&mine, true, owner(&Stands::Answers, &[its]));
         let remark = folded.ports[0].remark(&folded.name);
         assert_eq!(remark.is_some(), unopened != 0, "{state}");
         if let Some(said) = remark {
@@ -204,5 +253,6 @@ fn a_port_that_nothing_opens_is_said_under_the_stacks_own_name() {
             );
         }
     }
-    assert_eq!(said(&mine, None).ports[0].unopened, 0);
+    let away = said(&mine, true, owner(&Stands::Away, &[]));
+    assert_eq!(away.ports[0].unopened, 0);
 }
