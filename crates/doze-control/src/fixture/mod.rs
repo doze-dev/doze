@@ -163,7 +163,7 @@ impl FixtureDaemon {
     pub fn hang_up(&self) {
         self.state.end_all(Some(GONE));
         for c in lock(&self.state.conns).drain(..) {
-            let _ = c.shutdown();
+            let _ = c.shutdown(std::net::Shutdown::Both);
         }
     }
 

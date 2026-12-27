@@ -43,7 +43,6 @@ pub mod identity;
 pub mod interrupt;
 #[cfg(unix)]
 pub mod launchd;
-pub mod local;
 pub mod local_async;
 pub mod log_line;
 pub mod meters;
@@ -59,6 +58,8 @@ pub mod tree;
 pub mod ui;
 pub mod usage;
 pub mod which;
+
+pub use doze_local as local;
 
 #[cfg(windows)]
 mod winsec;

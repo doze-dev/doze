@@ -1,0 +1,15 @@
+[package]
+name = "doze-local"
+version = "0.0.0"
+description = "A local socket as plain blocking I/O whose reads no end can pass by, with no async runtime."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "event", "net"] }

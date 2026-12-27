@@ -1964,6 +1964,7 @@ name = "doze-containers-client"
 version = "0.0.0"
 dependencies = [
  "doze-containers-proto",
+ "doze-local",
  "rustix",
  "serde_json",
  "tempfile",
@@ -2231,6 +2232,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "doze-local"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
 name = "doze-logstore"
 version = "0.0.0"
 dependencies = [
@@ -2394,6 +2402,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "block2 0.6.2",
+ "doze-local",
  "doze-order",
  "futures-lite",
  "libc",
