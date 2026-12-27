@@ -66,7 +66,7 @@ fn plain() -> SharedSettings {
 /// Every setting, an edit to it, and what the edit is called.
 #[test]
 fn each_setting_that_differs_is_named() {
-    let table: [(&str, Edit); 21] = [
+    let table: [(&str, Edit); 22] = [
         ("image", |_, c| c.image = "postgres:18.3".into()),
         ("port", |i, c| (i.port, c.port) = (5433, 5433)),
         ("host_port", |i, c| (i.port, c.host_port) = (6000, true)),
@@ -78,6 +78,9 @@ fn each_setting_that_differs_is_named() {
         ("ready", |_, c| c.ready = probe("tcp")),
         ("ready_timeout", |_, c| {
             c.ready_timeout = Some(Duration::from_secs(5));
+        }),
+        ("stop_timeout", |_, c| {
+            c.stop_timeout = Some(Duration::from_secs(5));
         }),
         ("sleep", |_, c| (c.sleep.set, c.sleep.never) = (true, true)),
         ("platform", |_, c| c.platform = "linux/amd64".into()),
@@ -178,7 +181,7 @@ fn they_come_back_from_json_and_make_the_container_they_were() {
 
 #[test]
 fn settings_doze_hcl_would_not_have_allowed_are_refused() {
-    let table: [(&str, Edit); 17] = [
+    let table: [(&str, Edit); 18] = [
         ("image = \"\"", |_, c| c.image = String::new()),
         ("image = \"a b\"", |_, c| c.image = "a b".into()),
         ("host_port needs a port", |_, c| c.port = 0),
@@ -189,6 +192,9 @@ fn settings_doze_hcl_would_not_have_allowed_are_refused() {
         ("command is empty", |_, c| c.command = Some(vec![])),
         ("ready_timeout", |_, c| {
             c.ready_timeout = Some(Duration::ZERO);
+        }),
+        ("stop_timeout", |_, c| {
+            c.stop_timeout = Some(Duration::from_secs(121));
         }),
         ("ready takes a probe", |_, c| c.ready = probe("x")),
         ("needs a port to probe", |i, c| {

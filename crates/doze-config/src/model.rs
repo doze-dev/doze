@@ -154,6 +154,8 @@ pub struct Command {
     pub stop: Vec<String>,
     pub ready: Option<Probe>,
     pub ready_timeout: Duration,
+    /// How long it gets to stop once it is asked; `None`: the engine's default for a command.
+    pub stop_timeout: Option<Duration>,
     pub restart: Restart,
     pub sleep: Sleep,
     pub console: String,

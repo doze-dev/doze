@@ -308,3 +308,18 @@ fn what_stays_up_says_which_of_the_three_reasons_it_is() {
     assert_eq!(of(Some(80), true, Sleep::Default), Some(Stays::OwnPort));
     assert_eq!(of(Some(80), false, Sleep::Default), None);
 }
+
+/// A database run as an app is killed when this is over, so the process gets what the block says and no less.
+#[test]
+fn a_command_has_ten_seconds_to_stop_or_what_its_block_says() {
+    let d = tmp("stop-timeout");
+    let mut spec = ProcessSpec::new(["x"], &d);
+    let grace = |s: &ProcessSpec| {
+        let planned = s.planned(&ctx(&d), None).unwrap();
+        crate::exec::Grace::Declared.of(planned.plan.processes.first().unwrap())
+    };
+    assert_eq!(grace(&spec), Duration::from_secs(10));
+    spec.stop_timeout = Duration::from_secs(90);
+    assert_eq!(grace(&spec), Duration::from_secs(90));
+    let _ = std::fs::remove_dir_all(&d);
+}

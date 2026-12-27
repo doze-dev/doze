@@ -27,6 +27,8 @@ pub struct Container {
     pub ready: Option<Probe>,
     /// `None`: the containers engine's own default.
     pub ready_timeout: Option<Duration>,
+    /// How long it gets to stop once it is asked; `None`: what its image says, else the engine's ten seconds.
+    pub stop_timeout: Option<Duration>,
     pub sleep: Sleep,
     pub volumes: Vec<Volume>,
     pub mounts: Vec<Mount>,

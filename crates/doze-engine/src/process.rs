@@ -16,6 +16,8 @@ use std::time::Duration;
 pub const PRIVATE_HOST: &str = "127.0.0.1";
 /// How long a command may take to be ready unless its block says (Go's `runspec.DefaultReadyTimeout`).
 pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a command gets to stop once it is asked, unless its block says (`stop_timeout`): as long as Docker gives one.
+pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A `ready = …` check of a block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +66,8 @@ pub struct ProcessSpec {
     pub direct: bool,
     pub ready: Option<Probe>,
     pub ready_timeout: Duration,
+    /// How long it gets to stop once it is asked, before it is killed ([`crate::exec::MAX_STOP_GRACE`] at most).
+    pub stop_timeout: Duration,
     pub restart: Restart,
     pub setup: Vec<Step>,
     pub on_ready: Vec<Step>,
@@ -125,6 +129,7 @@ impl ProcessSpec {
             direct: false,
             ready: None,
             ready_timeout: DEFAULT_READY_TIMEOUT,
+            stop_timeout: DEFAULT_STOP_TIMEOUT,
             restart: Restart::default(),
             setup: Vec::new(),
             on_ready: Vec::new(),
@@ -269,7 +274,7 @@ impl ProcessSpec {
             hooks: Vec::new(),
             // A command is asked with SIGTERM, not the SIGINT a database is written against (Go's `TermFirst`).
             stop: Some(StopHow::Terminate),
-            stop_grace_ms: None,
+            stop_grace_ms: u32::try_from(self.stop_timeout.as_millis()).ok(),
             notify: false,
         };
         let backend = port

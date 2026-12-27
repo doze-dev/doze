@@ -38,6 +38,7 @@ doze-projects = { path = "../doze-projects" }
 doze-oci = { path = "../doze-oci", default-features = false }
 
 [dev-dependencies]
+tempfile = "3"
 # The oracle for src/psl.rs (tests/psl.rs): a release built from the same list revision.
 psl = "=2.1.254"
 serde_json = "1"

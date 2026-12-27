@@ -139,6 +139,9 @@ impl Want {
             mounts,
             platform: c.platform.parse().ok(),
             init: Some(c.init),
+            stop_timeout: c
+                .stop_timeout
+                .and_then(|t| i64::try_from(t.as_millis().div_ceil(1000)).ok()),
             ..ContainerRequest::default()
         };
         Want {
