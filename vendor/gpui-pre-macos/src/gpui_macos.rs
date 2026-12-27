@@ -25,6 +25,7 @@ pub mod metal_renderer {
 }
 
 mod platform;
+mod power_off;
 mod window;
 mod window_appearance;
 

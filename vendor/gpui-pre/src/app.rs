@@ -2028,6 +2028,19 @@ impl App {
         }))
     }
 
+    /// PATCH (PATCHES.md §6): invokes a handler when the system powers off, restarts or logs out. The system then waits
+    /// for [`App::let_power_off`], on macOS for 43 s at most. An app's own quit is not told. One handler.
+    pub fn on_power_off(&self, mut callback: impl FnMut(&mut App) + 'static) {
+        let cx = self.to_async();
+        self.platform
+            .on_power_off(Box::new(move || cx.update(|cx| callback(cx))));
+    }
+
+    /// PATCH (PATCHES.md §6): the app is ready to be quit by the system.
+    pub fn let_power_off(&self) {
+        self.platform.let_power_off();
+    }
+
     /// Observes mobile application lifecycle changes. Desktop platforms do not
     /// emit these events. On iOS these currently describe the single connected
     /// scene, not individual windows.

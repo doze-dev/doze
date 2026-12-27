@@ -501,6 +501,11 @@ pub trait Platform: 'static {
     fn on_system_sleep(&self, callback: Box<dyn FnMut()>);
     /// Registers the callback invoked when the system resumes from sleep.
     fn on_system_wake(&self, callback: Box<dyn FnMut()>);
+    /// PATCH (PATCHES.md §6): registers the callback invoked when the system powers off, restarts or logs out and waits
+    /// for this app until [`Platform::let_power_off`]. Only macOS does.
+    fn on_power_off(&self, _callback: Box<dyn FnMut()>) {}
+    /// PATCH (PATCHES.md §6): the app is ready to be quit by the system.
+    fn let_power_off(&self) {}
 
     // Mobile platform methods. On mobile the OS owns the application
     // lifecycle: apps are backgrounded, foregrounded, and killed at the

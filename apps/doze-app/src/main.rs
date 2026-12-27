@@ -44,6 +44,7 @@ mod outward;
 mod overlays;
 mod overview;
 mod own;
+mod power_off;
 mod prefs;
 #[cfg(feature = "capture")]
 mod said;
