@@ -17,7 +17,8 @@ pub struct Here {
     pub socket: Option<Socket>,
     /// The folder of the `doze` Docker context, when it is this engine's.
     pub context: Option<PathBuf>,
-    /// Whether docker's configuration names that context, or [`Here::context_old`], as the one in use.
+    /// Whether docker's configuration, or this shell's `DOCKER_CONTEXT`, names that context, or [`Here::context_old`], as the
+    /// one in use.
     pub context_in_use: bool,
     /// Docker's configuration, when it is there and cannot be read: whether the context is in use cannot be told.
     pub context_untold: Option<PathBuf>,

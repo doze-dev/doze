@@ -8,7 +8,8 @@ the machine and again for the data. So: one list, one yes, the data asked for on
 
 **Look, show, ask, do, say.** The look (`found.rs`) only reads. What goes, what stays and what is another tool's to remove
 is one pure function of it (`steps.rs`), which `--dry-run`, the question and the run all use. `--yes` answers the first
-question and never the second: data goes for `--delete-data`, or for the word `delete` typed in a terminal.
+question and never the second: data goes for `--delete-data`, or for the word `delete` typed in a terminal. It prints the list
+all the same, on standard error, but with `--json` or `--quiet`.
 
 **The rule behind it:** delete only what doze can show it made, name it beforehand, and when in doubt keep it and say so.
 
@@ -115,7 +116,7 @@ stopped repeats them, also with `--quiet` and `--json` ("done before that: …",
 | The password: refused, closed, nobody to ask, no `sudo` | the projects are down; on a Mac maybe the trust in the certificate, for macOS asks for that first | what was done before | `a_sudo_that_refuses_is_a_no_and_takes_nothing`, as root `a_sudo_that_refuses_deletes_nothing` |
 | Root's script: the engine's guard says no (in use, a member, a volume, a mount, or it cannot be told) | the names; not Docker's place, the engine or its data | what keeps it | `uninstall_users`, `uninstall_meanwhile`, `uninstall_disks` |
 | Root's script: one part fails | the other parts, but the link; then all that needs no password | each part that is still here, and why. While the engine's data is, the projects' records stay too | `uninstall`, `the_projects_wait_for_the_engines_data` |
-| Root's script is killed, or the computer goes off | the parts before | nothing can be said; the next look finds the rest. The hosts file is written only when it is as it was read | `a_run_stopped_after_any_step_is_finished_by_the_next` |
+| Root's script is killed, or the computer goes off | the parts before | nothing can be said; the next look finds the rest. The hosts file is written only when it is as it was read, and a whole copy takes its place | `a_run_stopped_after_any_step_is_finished_by_the_next` |
 | Something starts while the password waits | root's part, but the engine (Linux) | "still in use"; nothing more goes | `uninstall_meanwhile` |
 | The engine of a Mac does not go | root's part, with Docker's place | why; its data and copies stay, the rest goes | `uninstall_running` |
 | A file or a project's folder does not go, is in use or is new | all that did go | each by its path; the program stays | `uninstall_running`, `uninstall_projects` |
@@ -146,8 +147,13 @@ runs and its record is read otherwise.
 it judges by: one that does not open, and is not shown to be gone, keeps the engine.
 
 `doze containers uninstall` makes the same look for users (`users.rs`): it names the others,
-wants `-y --force` where nothing is asked, and never deletes data that is not one person's. On a Mac each person has an engine, and the other user is a
-`dzc` that installed it too.
+wants `-y --force` where nothing is asked, and never deletes data that is not one person's. On a Mac each person has an engine, and
+the other user is a `dzc` of theirs. It is looked for on the computer (`leaving.rs`, `own_dzc`): the engine's record names it only when it
+set an engine up, and with a folder that goes at a `brew upgrade`. `dzc uninstall --delete-data` still deletes the data with Doze here.
+
+**On a Mac Docker's place is given back before the engine goes**, and on Linux after. The engine of a Mac goes as the person, after
+root's one password, so a refused password leaves both. Given back last, the place would need a second password. When the engine then
+stays for some other reason, the place is given back all the same; `doze containers default` takes it again.
 
 **With a `DOZE_HOME` that is not the person's own `~/.doze`** only that home goes, with its projects, engine and names. The
 app, the link, the login item and the program belong to the own home.

@@ -24,5 +24,9 @@ stops. A sort of pairs of words that only the volumes' labels needed was taken o
 
 On `main` at `193d484e8` it is 12,597,752 B.
 
-**The line:** 12,605,000 B, which leaves 7,248 B. It is close on purpose: the rise is this one command, it is explained above, and
+**After the fourth review, and `first-faults` merged in:** 12,746,784 B, which is over the line. The review's part is 1,104 B. The
+rest came with the merge: `first-faults` at `1daebba0a` is 12,447,632 B by itself, 147,944 B more than the `main` it is on
+(59,408 B of it from `beta-polish`). That rise is explained, or trimmed, there; the line has not moved for it.
+
+**The line:** 12,605,000 B, which left 7,248 B before that merge. It is close on purpose: the rise is this one command, it is explained above, and
 the next one has to explain itself.

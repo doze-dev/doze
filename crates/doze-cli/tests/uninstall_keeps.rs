@@ -389,6 +389,30 @@ fn an_older_certificate_is_named() {
     assert!(ran.stdout.contains(&said), "{}", ran.stdout);
 }
 
+/// The context that this shell uses is not the one that every other does: either keeps doze's.
+#[test]
+fn a_context_that_any_shell_uses_stays() {
+    for (shell, configured, stays) in [
+        (Some("default"), "doze", true),
+        (Some("doze"), "default", true),
+        (None, "doze", true),
+        (Some("default"), "default", false),
+        (None, "default", false),
+    ] {
+        let mut w = World::new("shells", &[Part::Context, Part::Files]);
+        let config = serde_json::json!({"currentContext": configured});
+        write(&w.at("me/.docker/config.json"), &config.to_string());
+        if let Some(name) = shell {
+            w.host.env.insert("DOCKER_CONTEXT".into(), name.into());
+        }
+        let ran = w.doze(NONE, &["--yes", "uninstall"]);
+        assert_eq!(ran.code, 0, "{shell:?} {configured}: {}", ran.stderr);
+        assert_eq!(w.has(Part::Context), stays, "{shell:?} {configured}");
+        let said = ran.stdout.contains("docker uses it now");
+        assert_eq!(said, stays, "{shell:?} {configured}: {}", ran.stdout);
+    }
+}
+
 /// Finding 9. While docker uses the doze context it stays, whatever else fails or goes, and how to change it is said each
 /// time.
 #[test]

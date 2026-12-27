@@ -57,7 +57,7 @@ rest of that folder gone.
 
 **Only what the list shows goes.** When you have answered, doze looks once more. If something would go by then that was not in
 the list, or was in it as staying, nothing is changed and you are asked to run it again: somebody stopped using the engine,
-say, or you made another volume while the question waited.
+say, or you made another volume while the question waited, or the volumes that were listed can no longer be.
 
 **What runs keeps its files.** If the app or a project starts while the question or the password waits, doze stops, names it
 and leaves its files, and the container engine with its volumes. The names may be off by then, for the password was for them
@@ -69,11 +69,16 @@ window whether to stop trusting the certificate. Close either, or let `sudo` ref
 nothing more is deleted, and it says what was done before that. Often that is only that your projects are down.
 
 **What another tool installed** is that tool's to remove, and you are told the command: `brew uninstall --cask doze`, for
-one. The names stay while `dzc`, doze-cloud's or doze-broker's own program, or another doze home uses them. A Docker context
-that docker uses now stays, and you are told how to change it.
+one. The names stay while `dzc`, doze-cloud's or doze-broker's own program, or another doze home uses them; so do their files in
+`~/.doze`, the certificate among them. A Docker context that docker uses now stays, and you are told how to change it. That is the
+one in docker's configuration, which every shell uses, and the one in this shell's `DOCKER_CONTEXT`.
 
 **A project of another doze home** that runs is taken down too when your own `~/.doze` goes, for it uses the same program.
 The list says which home it is of, and its data stays there.
+
+**With a `dzc` of your own on a Mac**, the container engine and all of its data stay, also with `--delete-data`, whichever of the two
+set the engine up. Doze looks for it on your `PATH`, in `~/.local/bin` and in Homebrew's folders. Remove `dzc` first if you want the
+engine gone.
 
 **On Linux there is one container engine for the whole computer.** While another doze home of yours has projects, or others are in the `doze-containers` group, or you
 have a `dzc` of your own, the engine and all of its data stay, also with `--delete-data`, and the list says who uses it.
@@ -92,7 +97,8 @@ same goes when that cannot be told. Doze knows of a `DOZE_HOME` from the first t
 
 `doze containers uninstall` (and `dzc uninstall`) takes the engine itself away, for everybody. It names the other people
 and doze homes first and asks; `-y` alone is not enough then, it takes `-y --force`. Their images and volumes it never deletes: with others on
-the computer, or when that cannot be told, `--delete-data` is refused; so it is with another doze home that has projects. With `--force` nothing is asked, and it still names them.
+the computer, or when that cannot be told, `--delete-data` is refused; so it is with another doze home that has projects, and for
+`doze containers uninstall` with a `dzc` of your own, on a Mac too. With `--force` nothing is asked, and it still names them.
 It waits for a backup or a restore too, and removes nothing beside one.
 
 On a Mac `doze containers uninstall --delete-data` deletes what the engine wrote in its data folder and nothing else: a file of
@@ -101,7 +107,12 @@ yours in there stays and is named. With a disk mounted in the folder it removes 
 A disk mounted at `/var/lib/doze-containers`, or under it, is never emptied: with `--delete-data` doze looks for one first, and
 removes nothing until you have unmounted it. Where that folder is a link, the link goes, and you are told where the data is.
 
-**In a script**, `doze uninstall --yes` asks nothing; without a terminal and without `--yes` it changes nothing.
+**In a script**, `doze uninstall --yes` asks nothing. It prints the same list to standard error before it starts, so a log says what
+`--delete-data` deleted. With `--json` the list is in the document alone, and with `--quiet` it is left out. Without a terminal and
+without `--yes` nothing is changed.
+
+**On Linux your own lines in `/etc/hosts` are never at risk.** Doze writes a whole new copy beside it, `/etc/hosts.doze`, and puts that in
+its place. In a container `/etc/hosts` cannot be replaced, so doze writes it in place and keeps the copy until that is done.
 
 **If `~/.doze/containers/engine` is a link**, the engine stays, because doze deletes nothing through a link. You are given the
 command that moves the engine's files, and nothing else that is there, back in its place; after that `doze uninstall` takes them.

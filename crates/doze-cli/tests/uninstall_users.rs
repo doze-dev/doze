@@ -507,3 +507,92 @@ fn what_docker_has_of_an_engine_that_stays_goes_or_is_named() {
         assert!(w.sb.home().join("containers/default-socket.json").is_file());
     }
 }
+
+/// A person's own `dzc` uses the engine whoever set that up. A Mac's record of the engine names it only when it did itself, and
+/// with a folder that goes when Homebrew brings a newer one.
+#[test]
+fn a_dzc_that_no_record_names_keeps_the_engine_and_its_data() {
+    let record = |w: &World| {
+        let doors = serde_json::json!({"doors": [{"program": "dzc", "set": w.at("Cellar/dzc/1")}]});
+        write(
+            &w.sb.home().join("containers/engine/state.json"),
+            &doors.to_string(),
+        );
+    };
+    for (args, code) in [
+        (&["--yes", "uninstall", "--delete-data"][..], 0),
+        (
+            &["containers", "uninstall", "--delete-data", "-y", "--force"],
+            1,
+        ),
+    ] {
+        for (gone_folder, brew) in [(false, false), (true, false), (false, true)] {
+            let mut w = World::new("dzc", &[Part::Engine, Part::Files]);
+            let data = match MAC {
+                true => w.sb.home().join("containers/data/FORMAT"),
+                false => w.at("system/var/lib/doze-containers/layer"),
+            };
+            write(&data, "image");
+            if gone_folder {
+                record(&w);
+            }
+            match brew {
+                // The `PATH` that `sudo` gives has not got it.
+                true => write(&w.at("system/opt/homebrew/bin/dzc"), ""),
+                false => w.with_dzc(),
+            }
+            let what = format!("{args:?} {gone_folder} {brew}");
+            let ran = w.doze(NONE, args);
+            assert_eq!(ran.code, code, "{what}: {}{}", ran.stdout, ran.stderr);
+            assert!(w.has(Part::Engine) && data.is_file(), "{what}");
+            assert!(World::says(&ran, "dzc ("), "{what}: {}", ran.stdout);
+            assert_eq!(w.prompts(), 0, "{what}");
+        }
+    }
+}
+
+/// With no `dzc` here a record of one whose folder is gone keeps nothing.
+#[test]
+fn a_dzc_that_is_gone_keeps_nothing() {
+    if !MAC {
+        return;
+    }
+    let w = World::new("no-dzc", &[Part::Engine, Part::Files]);
+    let doors = serde_json::json!({"doors": [{"program": "dzc", "set": w.at("Cellar/dzc/1")}]});
+    let state = w.sb.home().join("containers/engine/state.json");
+    write(&state, &doors.to_string());
+    let ran = w.doze(NONE, &["--yes", "uninstall", "--delete-data"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(!w.has(Part::Engine), "{}", ran.stdout);
+}
+
+/// `dzc` uses this home's names, routes and certificate authority where the computer has none of the set-up: they stay, and the
+/// list says for whom.
+#[test]
+fn names_that_dzc_uses_stay_without_the_set_up() {
+    for args in [
+        &["--yes", "uninstall"][..],
+        &["--yes", "uninstall", "--delete-data"],
+    ] {
+        for dzc in [true, false] {
+            let mut w = World::new("no-setup", &[Part::Files]);
+            let home = w.sb.home();
+            write(&home.join("names.json"), "{}");
+            write(&home.join("routes.json"), "{}");
+            doze_names::ca::Ca::load_or_create(&home.join("ca")).unwrap();
+            if dzc {
+                w.with_dzc();
+            }
+            doze_names::trust_store::fake::install(doze_names::trust_store::fake::Store::default());
+            let ran = w.doze(NONE, args);
+            doze_names::trust_store::fake::take();
+            assert_eq!(ran.code, 0, "{}", ran.stderr);
+            assert!(!w.has(Part::Files));
+            for file in ["names.json", "routes.json", "ca/root.crt", "ca/root.key"] {
+                assert_eq!(home.join(file).is_file(), dzc, "{args:?}: {file}");
+            }
+            let said = ran.stdout.contains("used by dzc (");
+            assert_eq!(said, dzc, "{}", ran.stdout);
+        }
+    }
+}

@@ -96,13 +96,10 @@ fn may_go(
 ) -> Result<Vec<PathBuf>, Problem> {
     let homes: Vec<PathBuf> = users.homes.iter().chain([&x.io.home]).cloned().collect();
     homes.iter().try_for_each(|h| crate::copies::done(h))?;
-    if delete_data && users.any() {
-        let all: Vec<String> = users
-            .others
-            .iter()
-            .cloned()
-            .chain(users.homes_said())
-            .collect();
+    let dzc = super::leaving::own_dzc(x).filter(|_| delete_data);
+    if delete_data && users.any() || dzc.is_some() {
+        let others = users.others.iter().cloned();
+        let all: Vec<String> = others.chain(users.homes_said()).chain(dzc).collect();
         let why = users.untold.as_deref();
         return Err(words::not_yours_alone(&all, why, x.inv));
     }

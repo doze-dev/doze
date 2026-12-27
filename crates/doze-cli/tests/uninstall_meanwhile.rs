@@ -252,6 +252,29 @@ fn a_volume_made_during_the_question_stops_all_of_it() {
     }
 }
 
+/// All volumes were named, and by the answer nobody can list them: one made meanwhile would go unnamed.
+#[test]
+fn volumes_that_can_no_longer_be_listed_stop_all_of_it() {
+    for args in ASKED {
+        let (mut w, data) = with_volumes();
+        let at = data.join("state/volumes.json");
+        write(&at, &record(1));
+        let (nth, record) = (Cell::new(0), at.clone());
+        w.host.at_question = Some(Box::new(move || {
+            nth.set(nth.get() + 1);
+            if nth.get() == 2 {
+                std::fs::remove_file(&record).unwrap();
+            }
+        }));
+        w.types(&["y", "delete"]);
+        let ran = w.doze(TERMINAL, args);
+        assert_eq!(ran.code, 10, "{}", ran.stderr);
+        let said = "volumes that can no longer be listed: that would go now";
+        assert!(ran.stderr.contains(said), "{}", ran.stderr);
+        assert!(data.join("FORMAT").is_file() && w.has(Part::Engine) && w.has(Part::Data));
+    }
+}
+
 /// The engine that runs is asked, and not its record. A dry run of the first list says it too.
 #[test]
 fn an_engine_that_runs_names_its_volumes() {

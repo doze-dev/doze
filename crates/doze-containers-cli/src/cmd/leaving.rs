@@ -7,8 +7,8 @@ use crate::leaving::{Engine, Here, Socket};
 use crate::place;
 use doze_containers_view::Problem;
 use doze_containers_view::activation::started_by_hand;
-use doze_containers_view::docker::{CONTEXT, ContextState, DEFAULT_SOCKET};
-use std::path::{Path, PathBuf};
+use doze_containers_view::docker::{ContextState, DEFAULT_SOCKET};
+use std::path::Path;
 
 pub(crate) fn look(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Here {
     let place = place::of(x.io);
@@ -20,7 +20,7 @@ pub(crate) fn look(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Here {
     };
     let (context, context_old) = (of_doze(ContextState::Present), of_doze(ContextState::Stale));
     let named = context.is_some() || context_old.is_some();
-    let in_use = docker::current_context(x, config.as_deref()).as_deref() == Some(CONTEXT);
+    let in_use = docker::uses_doze(x, config.as_deref());
     let (engine, data, foreign) = if cfg!(target_os = "macos") {
         let engine = on_mac(x);
         // One that sleeps is not woken to be asked: its record is the person's to read.
@@ -87,7 +87,7 @@ fn on_linux(
     let asked = said.is_some();
     let (awake, bytes) = said.unwrap_or_default();
     let me = install::person(x);
-    let dzc = doze_names::users::standalone_dzc(&bins(x), &x.io.host.system_file("/usr"));
+    let dzc = own_dzc(x);
     let users = users::look(x, me.as_deref());
     let still_yours = dzc.is_some() || !users.homes.is_empty();
     let alone = !users.any() && !still_yours;
@@ -116,7 +116,7 @@ fn on_linux(
         .map(|who| format!("the user {who}"))
         .collect();
     others.extend(users.homes_said());
-    others.extend(dzc.map(|at| format!("dzc ({})", at.display())));
+    others.extend(dzc);
     let engine = Engine {
         installed: !now.none() || unsure,
         awake,
@@ -133,11 +133,18 @@ fn on_linux(
     Some((engine, foreign))
 }
 
-/// Where a `dzc` of the person's own may be.
-fn bins(x: &Run<'_, '_>) -> Vec<PathBuf> {
-    let path = x.io.var("PATH").unwrap_or_default();
-    let home = x.io.var("HOME").map(|h| Path::new(&h).join(".local/bin"));
-    std::env::split_paths(&path).chain(home).collect()
+/// A `dzc` of the person's own on this computer, for them; none when that is the program that asks. It uses the engine whoever
+/// set that up, and whatever the engine's record says of it.
+pub(super) fn own_dzc(x: &Run<'_, '_>) -> Option<String> {
+    if x.inv.standalone() {
+        return None;
+    }
+    let path = x.io.var("PATH");
+    let local = x.io.var("HOME").map(|h| Path::new(&h).join(".local/bin"));
+    let system = |p: &str| x.io.host.system_file(p);
+    let bins = doze_names::users::bins(path.as_deref(), local, &x.io.home, &system);
+    let at = doze_names::users::standalone_dzc(&bins, &system("/usr"))?;
+    Some(format!("dzc ({})", at.display()))
 }
 
 fn on_mac(x: &Run<'_, '_>) -> Option<Engine> {
@@ -149,6 +156,7 @@ fn on_mac(x: &Run<'_, '_>) -> Option<Engine> {
     let said = asked(x);
     let asked = said.is_some();
     let (awake, bytes) = said.unwrap_or_default();
+    let others = here.others(x);
     Some(Engine {
         installed: true,
         awake,
@@ -159,9 +167,9 @@ fn on_mac(x: &Run<'_, '_>) -> Option<Engine> {
             p.notes.clear();
             Some(p.fix(x.inv.cmd("engine stop")))
         }),
-        others: here.others(x),
+        still_yours: !others.is_empty(),
+        others,
         untold: here.untold(),
-        still_yours: !here.others(x).is_empty(),
         ..Engine::default()
     })
 }

@@ -91,7 +91,9 @@ impl Steps {
             !shown.goes.iter().any(is)
         };
         let rows = self.goes.iter().filter(new).map(|g| g.what.clone());
-        // Where nobody could tell them it was said that there may be some.
+        // Where nobody could tell them it was said that there may be some. Who was shown them all was not told of others.
+        let untold = shown.volumes.is_some() && self.goes.iter().any(|g| g.what == UNTOLD_VOLUMES);
+        let rows = rows.chain(untold.then(|| "volumes that can no longer be listed".to_owned()));
         let volumes = self.volumes.iter().zip(&shown.volumes);
         let volumes = volumes.flat_map(|(now, then)| now.iter().filter(|v| !then.contains(v)));
         rows.chain(volumes.map(|v| format!("the volume {v}")))
@@ -123,7 +125,7 @@ pub(crate) fn steps(f: &Found, home: &Path, delete_data: bool) -> Steps {
     }
     projects(f, home, &mut s);
     engine(f, &mut s);
-    names(f, &mut s);
+    names(f, home, &mut s);
     if let Some(l) = &f.link {
         s.add(
             Step::Link,
@@ -350,7 +352,7 @@ fn context(f: &Found, s: &mut Steps) {
     }
 }
 
-fn names(f: &Found, s: &mut Steps) {
+fn names(f: &Found, home: &Path, s: &mut Steps) {
     match &f.names {
         Names::Nothing => {}
         Names::All => s.add(
@@ -365,7 +367,8 @@ fn names(f: &Found, s: &mut Steps) {
         ),
         Names::Kept(_) => {}
     }
-    if !f.users.is_empty() && f.machine.setup.remains() {
+    let files = matches!(f.names, Names::Kept(_)) && files::has_names(home);
+    if !f.users.is_empty() && (f.machine.setup.remains() || files) {
         let who = f.users.join(", ");
         s.stay("the .doze names", format!("used by {who}"), false);
     }
@@ -477,11 +480,7 @@ fn data(f: &Found, home: &Path, delete_data: bool, s: &mut Steps) {
 fn foreign(f: &Found, s: &mut Steps) {
     let Some(all) = &f.engine.foreign else {
         let why = "the engine could not be asked; those that docker or compose made go too";
-        return s.add(
-            Step::Data,
-            "volumes of no doze project, if there are any",
-            why,
-        );
+        return s.add(Step::Data, UNTOLD_VOLUMES, why);
     };
     let mut names = all
         .iter()
@@ -761,6 +760,8 @@ const OWN: &str = "they go with your own ~/.doze; this is another doze home";
 /// Beside the size of a folder only root may delete.
 const ROOTS: &str = "root's, so it takes sudo";
 const IMAGES: &str = "images, volumes and containers";
+/// The row of the volumes that nobody can list.
+const UNTOLD_VOLUMES: &str = "volumes of no doze project, if there are any";
 
 /// The app or the program `p`, as something that goes.
 pub(crate) fn program(f: &Found, p: &Program) -> Goes {
