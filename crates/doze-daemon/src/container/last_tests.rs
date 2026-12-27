@@ -46,7 +46,8 @@ fn loose(name: &str) -> Value {
 /// The same, with the word of an engine that says what it made it for.
 fn labelled(name: &str, block: &str, path: &str) -> Value {
     let mut v = loose(name);
-    v["labels"] = json!({STACK_LABEL: "shop", BLOCK_LABEL: block, PATH_LABEL: path});
+    v["labels"] =
+        json!({STACK_LABEL: "shop", BLOCK_LABEL: block, doze_containers_proto::labels::PATH: path});
     v
 }
 

@@ -6,7 +6,7 @@
 //! |---------------|---------------------|--------------|
 //! | is there      | are its own to say  | takes them over (`kept.rs`) |
 //! | went          | are there           | takes over those noted here |
-//! | went          | are not noted, and one says that it was made for this block and this place ([`PATH_LABEL`]) | takes that one over |
+//! | went          | are not noted, and one says that it was made for this block and this place ([`labels::PATH`]) | takes that one over |
 //! | went          | the same, and there are several for one place | is not made: which of them has the data is a person's to say |
 //! | went          | one that it ran on is gone too | is not made until a person says that it may start empty |
 
@@ -15,15 +15,13 @@ use super::kept::{at, is_free, named, unnamed};
 use super::made_for::Made;
 use super::request::Want;
 use doze_containers_proto::control::{ContainerView, VolumeView};
+use doze_containers_proto::labels;
 use doze_runspec::Mount;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// The file, in the block's state folder.
 pub(crate) const FILE: &str = "last-container.json";
-
-/// Where an unnamed volume is mounted, in the volume's own labels, by an engine that writes them.
-pub(super) const PATH_LABEL: &str = "dev.doze.path";
 
 /// What is noted of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,7 +190,7 @@ fn same(a: &Mount, b: &Mount) -> bool {
 fn labelled(want: &Want, all: &[VolumeView], out: &mut Left) {
     let mut found: Vec<Mount> = Vec::new();
     for v in all.iter().filter(|v| v.anonymous && v.used_by.is_empty()) {
-        let (Made::Here, Some(path)) = (want.made(&v.labels), v.labels.get(PATH_LABEL)) else {
+        let (Made::Here, Some(path)) = (want.made(&v.labels), v.labels.get(labels::PATH)) else {
             continue;
         };
         let m = Mount::Volume {

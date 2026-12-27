@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 pub const STACK: &str = "dev.doze.stack";
 /// The block of the stack's `doze.hcl` a container was made from.
 pub const BLOCK: &str = "dev.doze.block";
+/// Where the container it was made for mounts an unnamed volume (`/var/lib/postgresql/data`): with [`STACK`] and
+/// [`BLOCK`] it says whose data is in a volume whose container is gone.
+pub const PATH: &str = "dev.doze.path";
 /// The port the stack serves a container on (its block's `port`).
 pub const PORT: &str = "dev.doze.port";
 /// The container trusts doze's root certificate: the engine puts the root in it.
