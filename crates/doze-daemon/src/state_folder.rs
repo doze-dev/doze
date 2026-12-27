@@ -150,11 +150,8 @@ pub fn stop(
     }
     let there = || doze_os::identity::mark(pid).is_some_and(|now| now == mark);
     match runs(dir) {
-        // Asked once is enough: a daemon of an older doze takes a second time for a hurry.
-        Runs::Daemon { pid: p, mark: m }
-            if p == pid && m == mark && stopping::waits_for(dir, pid).is_some() => {}
         Runs::Daemon { pid: p, mark: m } if p == pid && m == mark => {
-            doze_os::process::terminate(pid)
+            stopping::ask(dir, pid)
                 .map_err(|e| format!("pid {pid} could not be asked to stop: {e}"))?;
         }
         _ if there() => {

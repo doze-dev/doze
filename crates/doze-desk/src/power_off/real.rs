@@ -63,7 +63,7 @@ impl Machine for Real {
             Part::Shared => {
                 let key = doze_projects::shared::key(self.hub.home());
                 if let Some(pid) = state_folder::identify(key.dir()) {
-                    let _ = doze_os::process::terminate(pid);
+                    let _ = stopping::ask(key.dir(), pid);
                 }
             }
             Part::Engine => {

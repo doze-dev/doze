@@ -276,18 +276,20 @@ pub(crate) fn on<'a>(ctx: &'a mut Ctx<'_>) -> impl FnMut(String) + 'a {
 /// Waits for a daemon that is stopping already, and says so; whether there was one. It is not asked again: only `--now`
 /// cuts short what it does.
 fn stopping_already(ctx: &mut Ctx<'_>, stack: &Stack, now_too: bool) -> Result<bool, Diagnostic> {
-    let stopping = identify(&stack.key)
-        .and_then(|pid| Some((pid, stopping::waits_for(stack.key.dir(), pid)?)));
-    let Some((pid, names)) = stopping else {
+    let dir = stack.key.dir();
+    let Some(pid) = identify(&stack.key).filter(|pid| stopping::is_asked(dir, *pid)) else {
         return Ok(false);
     };
-    let what = match names.as_slice() {
-        [] => "its last part".to_owned(),
-        names => listed(names),
+    let said = stopping::waits_for(dir, pid);
+    let what = match said.as_deref() {
+        // It does not say yet, or is of an older doze.
+        None => "what it runs".to_owned(),
+        Some([]) => "its last part".to_owned(),
+        Some(names) => listed(names),
     };
     let _ = writeln!(ctx.err, "doze is stopping already; waiting for {what}");
     if now_too {
-        now(ctx, stack, pid, &names)?;
+        now(ctx, stack, pid, &said.unwrap_or_default())?;
     }
     wait(&stack.key, pid, STOP_WAIT, &mut on(ctx))?;
     Ok(true)
@@ -305,12 +307,12 @@ fn awake_now(stack: &Stack) -> Vec<String> {
 
 /// Tells the daemon `pid` to cut its stop short, and the person what that is: `names`.
 fn now(ctx: &mut Ctx<'_>, stack: &Stack, pid: u32, names: &[String]) -> Result<(), Diagnostic> {
+    for name in names {
+        let _ = writeln!(ctx.err, "{name}: {CUT_SHORT}");
+    }
     if let Err(e) = stopping::hurry(stack.key.dir(), pid) {
         let what = format!("the doze daemon (pid {pid}) could not be told to stop now: {e}");
         return Err(Diagnostic::new(ids::DAEMON_REFUSED, what).fix("doze down waits for it"));
-    }
-    for name in names {
-        let _ = writeln!(ctx.err, "{name}: {CUT_SHORT}");
     }
     Ok(())
 }
@@ -322,9 +324,7 @@ pub(crate) fn stop(
     pid: u32,
     say: &mut dyn FnMut(String),
 ) -> Result<bool, Diagnostic> {
-    if stopping::waits_for(key.dir(), pid).is_none()
-        && let Err(err) = doze_os::process::terminate(pid)
-    {
+    if let Err(err) = stopping::ask(key.dir(), pid) {
         return match err.kind() {
             std::io::ErrorKind::Unsupported => Err(Diagnostic::new(
                 ids::NOT_BUILT,
