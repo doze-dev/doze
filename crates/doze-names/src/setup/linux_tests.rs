@@ -269,6 +269,7 @@ fn the_hosts_file_is_whole_whatever_stops_the_script() {
 }
 
 /// It keeps its mode, and a link to it stays a link.
+#[cfg(unix)]
 #[test]
 fn the_hosts_file_keeps_its_mode_and_its_link() {
     use std::os::unix::fs::PermissionsExt as _;
