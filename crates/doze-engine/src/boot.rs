@@ -382,7 +382,7 @@ async fn plan_for(
     let io = |what: &str, err: std::io::Error| {
         Error::Failed(format!("{what} for \"{}\": {err}", svc.name))
     };
-    let planned = match &svc.kind {
+    let mut planned = match &svc.kind {
         SvcKind::Process(spec) => {
             let spec = &*fetched(&svc.name, spec).await?;
             let private = if spec.proxied() {
@@ -445,7 +445,6 @@ async fn plan_for(
         }
         SvcKind::Outside(o) => return Err(Error::Failed(o.not_ours())),
     };
-    let mut planned = planned;
     for p in &mut planned.plan.processes {
         crate::process::with_extra(&mut p.env, &e.stack().extra_env);
     }
