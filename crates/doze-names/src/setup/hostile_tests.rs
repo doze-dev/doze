@@ -12,7 +12,7 @@ use crate::trust_store::Orphan;
 use std::process::Command;
 
 /// The commands the scripts use.
-const COMMANDS: [&str; 24] = [
+const COMMANDS: [&str; 25] = [
     "launchctl",
     "systemctl",
     "rm",
@@ -37,6 +37,7 @@ const COMMANDS: [&str; 24] = [
     "openssl",
     "touch",
     "grep",
+    "sync",
 ];
 
 struct Hostile {
@@ -99,8 +100,12 @@ impl Hostile {
                 "{name} () {{ printf '%s\\0' \"$@\" >> \"$LOG\"{code}; }}\n"
             ));
         }
-        // It only reads, and what it says decides whether the script goes on.
-        all.push_str("sha256sum () { /usr/bin/env PATH=/usr/bin:/bin:/sbin sha256sum; }\n");
+        // They only read, and what they say decides what the script does.
+        for name in ["sha256sum", "readlink"] {
+            all.push_str(&format!(
+                "{name} () {{ /usr/bin/env PATH=/usr/bin:/bin:/sbin {name} \"$@\"; }}\n"
+            ));
+        }
         // The one program that is named by its folder, and the ones no function can be named after.
         all.push_str(
             &script

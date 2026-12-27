@@ -63,7 +63,8 @@ fn a_failed_sysctl_does_not_abort_the_install() {
     assert!(line.ends_with("|| true"), "{line}");
     let (sysctl, hosts) = (
         text.find("sysctl -q -p").unwrap(),
-        text.find(&format!("> {}", q(&s.paths.hosts))).unwrap(),
+        text.find(&format!("hosts=$(readlink -f {})", q(&s.paths.hosts)))
+            .unwrap(),
     );
     assert!(
         sysctl < hosts,
@@ -180,7 +181,7 @@ fn the_script_installs_the_daemon_where_the_zone_is_routed() {
         format!("systemctl disable --now {NETD_UNIT_NAME}"),
         q(&s.paths.netd_unit),
         q(&s.paths.netd_program),
-        format!("printf '%s' {} > {}", shell_quote(HOSTS), q(&s.paths.hosts)),
+        format!("text={}", shell_quote(HOSTS)),
     ] {
         assert!(un.contains(&want), "the uninstall lacks {want:?}:\n{un}");
     }
@@ -213,6 +214,80 @@ fn a_hosts_file_that_changed_meanwhile_stays_as_it_is() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A machine whose hosts file is `before`, for the uninstall's script of it to run on, with `also` in front of it. Given back:
+/// how that ended, and what it said.
+fn hosts_step(dir: &Path, also: &str) -> (Option<i32>, String) {
+    let un = uninstall_plan(&machine(dir), &[]).unwrap().script;
+    let un = format!("{also}\n{}", un.split("systemctl").next().unwrap());
+    let out = Command::new("/bin/sh").args(["-c", &un]).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    (out.status.code(), said)
+}
+
+/// The person's own lines are in the hosts file: whenever the script ends early, all of them are still in a file that is named.
+#[test]
+fn the_hosts_file_is_whole_whatever_stops_the_script() {
+    let dir = std::env::temp_dir().join(format!("doze-names-whole-{}", std::process::id()));
+    let (hosts, copy) = (dir.join("etc/hosts"), dir.join("etc/hosts.doze"));
+    let before = replace_block(HOSTS, &apex_block());
+    let read = |at: &Path| std::fs::read_to_string(at).ok();
+    // (what goes wrong, how the script ends, the file after it, the copy after it)
+    for (also, code, file, beside) in [
+        // The machine stops right before the copy takes the file's place.
+        ("mv () { exit 9; }", 9, Some(&*before), Some(HOSTS)),
+        // The disk is full.
+        ("cp () { return 1; }", 3, Some(&*before), None),
+        (
+            "printf () { [ $# = 3 ] || echo half; }",
+            3,
+            Some(&*before),
+            None,
+        ),
+        // The file is a mount of its own: written where it is.
+        ("mv () { return 1; }", 0, Some(HOSTS), None),
+        // The same, and the disk is full by then.
+        (
+            "mv () { return 1; }; cat () { echo half; }",
+            3,
+            Some("half\n"),
+            Some(HOSTS),
+        ),
+    ] {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("etc")).unwrap();
+        std::fs::write(&hosts, &before).unwrap();
+        // One that a run before this left.
+        std::fs::write(&copy, "old").unwrap();
+        let (ended, said) = hosts_step(&dir, also);
+        assert_eq!(ended, Some(code), "{also}: {said}");
+        assert_eq!(read(&hosts).as_deref(), file, "{also}: {said}");
+        assert_eq!(read(&copy).as_deref(), beside, "{also}: {said}");
+        let named = said.contains("etc/hosts.doze");
+        assert_eq!(named, file == Some("half\n"), "{also}: {said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// It keeps its mode, and a link to it stays a link.
+#[test]
+fn the_hosts_file_keeps_its_mode_and_its_link() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = std::env::temp_dir().join(format!("doze-names-mode-{}", std::process::id()));
+    let real = dir.join("kept/hosts");
+    std::fs::create_dir_all(dir.join("etc")).unwrap();
+    std::fs::create_dir_all(dir.join("kept")).unwrap();
+    std::fs::write(&real, replace_block(HOSTS, &apex_block())).unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+    std::os::unix::fs::symlink("../kept/hosts", dir.join("etc/hosts")).unwrap();
+    let (ended, said) = hosts_step(&dir, "");
+    assert_eq!(ended, Some(0), "{said}");
+    assert!(std::fs::read_link(dir.join("etc/hosts")).is_ok());
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), HOSTS);
+    let mode = std::fs::metadata(&real).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A hosts file with a `%` or a backslash in it is written as it was (Go's printf took the text as its format).
 #[test]
 fn the_hosts_text_is_never_read_as_a_format() {
@@ -221,7 +296,7 @@ fn the_hosts_text_is_never_read_as_a_format() {
     f.hosts = Some("10.0.0.1 pc%d\\n.local\n".into());
     let text = script(&s, &f);
     assert!(
-        text.contains("printf '%s' '10.0.0.1 pc%d\\n.local\n"),
+        text.contains("text='10.0.0.1 pc%d\\n.local\n") && text.contains("printf '%s' \"$text\""),
         "{text}"
     );
 }

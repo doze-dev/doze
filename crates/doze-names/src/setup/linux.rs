@@ -190,22 +190,46 @@ fn write_line(b: &mut String, text: &str, path: &Path) {
 
 /// Writes `text` to the hosts file, which was read as `before`: whoever wrote to it while the password was waited for keeps
 /// their lines, and the script ends there.
+///
+/// The person's own lines are in it, so it is never emptied: a whole copy with its owner and mode is written beside it and
+/// takes its place. In a container the file is a mount of its own, which nothing can take the place of. It is written
+/// where it is then, and the copy goes when that is done. With its folder read-only there can be no copy.
 fn write_hosts(b: &mut String, (before, text): (&str, &str), path: &Path) {
-    use sha2::Digest as _;
     if before == text {
         return;
     }
-    let was = hex::encode(sha2::Sha256::digest(before));
-    let hosts = path.display();
-    let _ = writeln!(
+    let sum = |of: &str| {
+        use sha2::Digest as _;
+        hex::encode(sha2::Sha256::digest(of))
+    };
+    let _ = write!(
         b,
-        "[ \"$(sha256sum < {})\" = '{was}  -' ] || {{ printf '%s\\n' {} >&2; exit 3; }}",
-        q(path),
-        shell_quote(&format!(
-            "{hosts} changed since it was read, and stays as it is: run it again"
-        )),
+        r#"hosts=$(readlink -f {at})
+new=$hosts.doze
+text={text}
+is () {{ [ "$(sha256sum < "$1")" = "$2  -" ]; }}
+stop () {{ if is "$hosts" {was}; then rm -f "$new"; fi; printf '%s\n' "$hosts $1" >&2; exit 3; }}
+unchanged () {{ is "$hosts" {was} || {{ rm -f "$new"; stop 'changed since it was read, and stays as it is: run it again'; }}; }}
+unchanged
+if [ -w "${{hosts%/*}}" ]; then
+rm -f "$new"
+cp -a "$hosts" "$new" && printf '%s' "$text" > "$new" && is "$new" {will} || stop 'stays as it is: no copy of it can be written'
+sync "$new" || true
+unchanged
+if ! mv -f "$new" "$hosts" 2>/dev/null; then
+cat "$new" > "$hosts" && is "$hosts" {will} || stop "cannot be written. If lines are missing in it, all of them are in $new"
+sync "$hosts" || true
+rm -f "$new"
+fi
+else
+printf '%s' "$text" > "$hosts" && is "$hosts" {will} || stop 'cannot be written'
+fi
+"#,
+        at = q(path),
+        text = shell_quote(text),
+        was = sum(before),
+        will = sum(text),
     );
-    write_line(b, text, path);
 }
 
 pub(crate) fn install_plan(s: &Setup, f: &Facts) -> Result<Plan, Error> {
