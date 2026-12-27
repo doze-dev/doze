@@ -66,11 +66,7 @@ pub(crate) fn look(ctx: &Ctx<'_>) -> Vec<Program> {
 /// `dzc` that uses it keeps it, and one with anything else in it is the person's to look at.
 fn engine_sets(ctx: &Ctx<'_>) -> Vec<Program> {
     let mut out: Vec<Program> = Vec::new();
-    let path = ctx.var("PATH").unwrap_or_default();
-    let bins: Vec<PathBuf> = std::env::split_paths(&path)
-        .chain(installer_folders(ctx))
-        .collect();
-    let dzc = doze_names::users::standalone_dzc(&bins, &ctx.host.system_file("/usr"));
+    let dzc = doze_names::users::standalone_dzc(&bins(ctx), &ctx.host.system_file("/usr"));
     for dir in installer_folders(ctx) {
         let Some(at) = dir.parent().map(|up| up.join("libexec/doze-containers")) else {
             continue;
@@ -143,6 +139,13 @@ pub(crate) fn installer_folders(ctx: &Ctx<'_>) -> Vec<PathBuf> {
     let told = ctx.var("DOZE_INSTALL_DIR").map(PathBuf::from);
     let usual = ctx.person().map(|h| h.join(".local").join("bin"));
     told.into_iter().chain(usual).collect()
+}
+
+/// Where a program of the person's own may be.
+pub(super) fn bins(ctx: &Ctx<'_>) -> Vec<PathBuf> {
+    let system = |p: &str| ctx.host.system_file(p);
+    let path = ctx.var("PATH");
+    doze_names::users::bins(path.as_deref(), installer_folders(ctx), &ctx.home, &system)
 }
 
 /// The command that removes the Linux package `at` is from.

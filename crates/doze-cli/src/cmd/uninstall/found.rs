@@ -320,14 +320,9 @@ fn names(m: &Machine, users: &[String]) -> Names {
 
 /// Where another program that uses the names may be.
 fn places(ctx: &Ctx<'_>) -> others::Places {
-    let mut bins: Vec<PathBuf> = ctx
-        .var("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-    bins.extend(programs::installer_folders(ctx));
     others::Places {
         apps: Vec::new(),
-        bins,
+        bins: programs::bins(ctx),
     }
 }
 

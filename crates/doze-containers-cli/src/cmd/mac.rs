@@ -572,11 +572,11 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     kept.data = place.data.display().to_string();
     kept.leads = linux::leads(&place.data);
     // A record that does not read is not "nobody".
-    let untold = here.untold();
+    let (others, untold) = (here.others(x), here.untold());
     let shared = untold.as_deref().map(leaving::users_untold);
     let shared = shared.unwrap_or_default();
-    if let Some(why) = untold.filter(|_| a.delete_data) {
-        return Err(leaving::data_untold(&why, x.inv));
+    if a.delete_data {
+        may_delete(&others, untold.as_deref(), x)?;
     }
     let fields = |did: &str| {
         json!({"deleteData": a.delete_data, "stops": awake, "did": did, "dryRun": a.dry_run,
@@ -604,7 +604,7 @@ pub(crate) fn uninstall(x: &mut Run<'_, '_>, a: &UninstallEngine) -> Outcome {
     }
     linux::agreed(x, a, (&awake, &shared), &kept)?;
     let theirs = go(x, &here, a.delete_data.then_some(&*place.data))?;
-    let said = removed(x, &kept, a.delete_data, state) + &stays(&theirs);
+    let said = removed(x, &kept, a.delete_data, &others) + &stays(&theirs);
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))] // WHY: names are a Mac's
     let mut lines = vec![Line::new().good("✓").text(format!("  {said}"))];
     #[cfg(target_os = "macos")]
@@ -627,6 +627,18 @@ fn go(x: &Run<'_, '_>, here: &Installed, data: Option<&Path>) -> Result<Vec<Path
         theirs.extend(delete_data(x, data)?);
     }
     Ok(theirs)
+}
+
+/// The images and volumes are those of a `dzc` of the person's too. The engine is that program's own, so `dzc uninstall` may
+/// delete them whoever else uses it, and names who that was.
+fn may_delete(others: &[String], untold: Option<&str>, x: &Run<'_, '_>) -> Result<(), Problem> {
+    match untold {
+        Some(why) => Err(leaving::data_untold(why, x.inv)),
+        None if !x.inv.standalone() && !others.is_empty() => {
+            Err(leaving::data_of_others(others, x.inv))
+        }
+        None => Ok(()),
+    }
 }
 
 /// Of a link only the link goes, whatever is mounted where it leads.
@@ -727,9 +739,19 @@ impl Installed {
         self.now.loaded
     }
 
-    /// The other front doors that installed it and are still here.
+    /// The other programs that use it: they are left without it too. `dzc` is looked for itself, for the record names it
+    /// only when it installed an engine, and with a folder that Homebrew removes at an upgrade.
     pub(super) fn others(&self, x: &Run<'_, '_>) -> Vec<String> {
-        others(&self.state, x)
+        let dzc = super::leaving::own_dzc(x);
+        let known = |d: &&set::Door| d.program == "dzc" && dzc.is_some();
+        let doors = self.state.doors.iter().filter(|d| !known(d));
+        let here = doors
+            .filter(|d| d.program != x.inv.program() && d.set.join(set::MANIFEST).is_file())
+            .map(|d| match d.program.as_str() {
+                "dzc" => "doze-containers (dzc)".to_owned(),
+                _ => "Doze".to_owned(),
+            });
+        here.chain(dzc.clone()).collect()
     }
 
     /// Why it cannot be told who else installed it: its record is there and does not read.
@@ -757,8 +779,8 @@ impl Installed {
 }
 
 /// What `uninstall` says when it is done, with the machine's Docker socket when that still points here.
-fn removed(x: &Run<'_, '_>, kept: &leaving::Kept, deleted: bool, state: &State) -> String {
-    let mut said = words::removed(kept, deleted, &others(state, x), x.inv);
+fn removed(x: &Run<'_, '_>, kept: &leaving::Kept, deleted: bool, others: &[String]) -> String {
+    let mut said = words::removed(kept, deleted, others, x.inv);
     if super::default::record_path(&x.io.home).exists() {
         said.push_str(&format!(
             "; /var/run/docker.sock still points at it: {}",
@@ -781,22 +803,6 @@ fn leave_note(x: &Run<'_, '_>, engines: &Path) -> Result<(), Problem> {
     };
     note.write(engines)
         .map_err(|why| Problem::new(doze_containers_view::problem::codes::ENGINE_MACHINE, why))
-}
-
-/// The other front doors that installed the engine and still carry a set: they leave it uninstalled too.
-fn others(state: &State, x: &Run<'_, '_>) -> Vec<String> {
-    state
-        .doors
-        .iter()
-        .filter(|d| d.program != x.inv.program() && d.set.join(set::MANIFEST).is_file())
-        .map(|d| {
-            if d.program == "dzc" {
-                "doze-containers (dzc)".to_owned()
-            } else {
-                "Doze".to_owned()
-            }
-        })
-        .collect()
 }
 
 /// Whether any engine copy (a folder) is under `engines`: the install record and its lock alone are none, and so is a folder

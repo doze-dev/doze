@@ -157,6 +157,18 @@ pub fn data_untold(why: &str, inv: &Invocation) -> Problem {
     .fix(inv.cmd("uninstall"))
 }
 
+/// Deleting it while another program of the person's uses the engine: never, whatever was said.
+#[must_use]
+pub fn data_of_others(who: &[String], inv: &Invocation) -> Problem {
+    let who = who.join(" and ");
+    Problem::new(
+        codes::ENGINE_REFUSED,
+        format!("{who} may have images and volumes in this engine too: nothing removed"),
+    )
+    .note(format!("they go once {who} is off this computer"))
+    .fix(inv.cmd("uninstall"))
+}
+
 /// Taking an engine from other people without a question that names them: exit 9, naming the flag.
 #[must_use]
 pub fn others_need_force(shared: &[Line], inv: &Invocation) -> Problem {
@@ -175,7 +187,7 @@ pub fn not_yours_alone(who: &[String], untold: Option<&str>, inv: &Invocation) -
         codes::ENGINE_REFUSED,
         format!("the engine's data is the whole computer's, and {why}: nothing removed"),
     )
-    .note("it goes once nobody else is in the doze-containers group, and no other doze home has projects")
+    .note("it goes once nobody else is in the doze-containers group, and no other doze home has projects, and there is no dzc of its own")
     .fix(inv.cmd("uninstall"))
 }
 

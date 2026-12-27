@@ -67,6 +67,29 @@ pub fn installed(home: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// Where Homebrew puts its programs. The `PATH` of `sudo`, and of what no terminal started, may not have them.
+const BREWS: [&str; 3] = [
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+];
+
+/// Where a program of the person's own may be: `path`, their `PATH`; `told`, further folders; and Homebrew's, where
+/// `system` says a path of the machine's is. What is in the doze home `home` goes with that, and is none.
+#[must_use]
+pub fn bins(
+    path: Option<&str>,
+    told: impl IntoIterator<Item = PathBuf>,
+    home: &Path,
+    system: &dyn Fn(&str) -> PathBuf,
+) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = std::env::split_paths(path.unwrap_or_default()).collect();
+    all.extend(told);
+    all.extend(BREWS.map(system));
+    all.retain(|dir| !dir.starts_with(home));
+    all
+}
+
 /// A `dzc` of its own in one of `bins`: a user of the engine and of the names whatever else goes. The engine's own, which
 /// its installer links into `/usr/local/bin` and its package keeps in `/usr/libexec`, goes with the engine and is none.
 /// `usr` is the machine's `/usr`.
@@ -112,6 +135,22 @@ mod tests {
         }
         std::fs::write(bin.join("dzc"), "").unwrap();
         assert_eq!(standalone_dzc(&bins, &usr), Some(bin.join("dzc")));
+    }
+
+    /// A `dzc` from Homebrew is found with any `PATH`, and one that an older doze put in its home is none of the person's.
+    #[test]
+    fn homebrews_folders_are_looked_in_and_the_homes_are_not() {
+        let system = |p: &str| Path::new("/machine").join(p.trim_start_matches('/'));
+        let told = [PathBuf::from("/me/.local/bin")];
+        let all = bins(
+            Some("/usr/bin:/me/.doze/bin"),
+            told,
+            Path::new("/me/.doze"),
+            &system,
+        );
+        let is = |p: &str| all.iter().any(|b| b == Path::new(p));
+        assert!(is("/usr/bin") && is("/me/.local/bin") && is("/machine/opt/homebrew/bin"));
+        assert!(!is("/me/.doze/bin"));
     }
 
     #[test]
