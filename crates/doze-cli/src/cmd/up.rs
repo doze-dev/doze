@@ -66,8 +66,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         reread::judge(ctx, &stack)?;
     }
     warn(notices, &cfg, &asked);
-    let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
-    let leaves = moving::given(a.data_agreed, a.data_agreed_as.as_deref())?;
+    let (given, leaves) = given(a)?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
     let targets = match asked.as_slice() {
@@ -111,10 +110,16 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let closure = with(cfg, targets, again).unwrap_or(closure);
     let run = (&stack, cfg);
     let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
-    if let Some(line) = no_volume::once(&stack.run_dir(), cfg) {
-        notices.add(line);
-    }
+    no_volume::once(&stack.run_dir(), cfg, notices);
     Ok(done)
+}
+
+/// The yes that each flag is, before anything is asked.
+fn given(a: &Up) -> Result<(Option<Yes>, Option<moving::Yes>), Diagnostic> {
+    Ok((
+        shares::given(a.change_shared, a.change_shared_as.as_deref())?,
+        moving::given(a.data_agreed, a.data_agreed_as.as_deref())?,
+    ))
 }
 
 /// What comes up when nothing is named.

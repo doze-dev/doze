@@ -2,6 +2,7 @@
 //! block changes. `doze lint` says so each time it is asked, and `doze up` once for each block, for many a container has
 //! nothing to keep.
 
+use crate::notice::Notices;
 use doze_config::Config;
 use doze_daemon::ctl::RunDir;
 use std::collections::BTreeSet;
@@ -28,18 +29,20 @@ pub(crate) fn warning(cfg: &Config) -> Option<String> {
 }
 
 /// For the end of a `doze up` that worked: the containers are made by then, and what their images keep is known.
-pub(crate) fn once(run: &RunDir, cfg: &Config) -> Option<String> {
+pub(crate) fn once(run: &RunDir, cfg: &Config, notices: &mut Notices) {
     let file = told_in(run);
     let told = std::fs::read(&file).unwrap_or_default();
     let mut told: BTreeSet<String> = serde_json::from_slice(&told).unwrap_or_default();
     let mut new = doze_daemon::container::without_volume(cfg);
     new.retain(|b| told.insert(b.clone()));
-    let said = line(&new)?;
+    let Some(said) = line(&new) else {
+        return;
+    };
+    notices.add(said);
     // One that cannot be written down is said again.
     if let Ok(text) = serde_json::to_vec(&told) {
         let _ = std::fs::write(&file, text);
     }
-    Some(said)
 }
 
 fn told_in(run: &RunDir) -> PathBuf {

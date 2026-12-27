@@ -1,6 +1,7 @@
 //! The question before a stack's data is left behind in another place: `shared` turned on or off for a container,
 //! another name for a shared one, for the stack or for a block ([`doze_daemon::places`]). `doze up` asks it before it
-//! stops anything, and so it asks before another major version of a database starts on data that is there. Every other command that would start the stack's daemon on such a doze.hcl refuses, and names `doze up`.
+//! stops anything, as it does before another major version of a database starts on data that is there. Every other command
+//! that would start the stack's daemon on such a doze.hcl refuses, and names `doze up`.
 //!
 //! `--data-agreed` is the yes from a script, and so is a `-y` that a person types. `-y` with `--json` is not: a program
 //! passes both to every command, and shows the question itself, handing over what it showed (`--data-agreed-as`).
