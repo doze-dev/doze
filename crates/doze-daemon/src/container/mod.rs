@@ -441,12 +441,12 @@ impl ContainerPlanner {
         engine::provide_volumes(&self.socket, &self.want, &self.first, &self.volumes)
     }
 
-    /// The volumes of the container that is there now which one of this block would not mount; `None` when there is no
+    /// What of the container that is there now one of this block would not have; `None` when there is no
     /// container (blocking, for a moment).
     ///
     /// # Errors
     /// The engine does not say.
-    pub(crate) fn unseen(&self) -> Result<Option<Vec<doze_config::Unseen>>, String> {
+    pub(crate) fn unseen(&self) -> Result<Option<GoesAway>, String> {
         match self.uninstalled() {
             Some(why) => Err(why),
             None => engine::unseen(&self.socket, &self.want, SAYS_UNSEEN_WITHIN),
@@ -593,10 +593,37 @@ pub fn prepare_all(all: &[Arc<ContainerPlanner>]) {
     }
 }
 
-/// The containers of `cfg` that lose sight of volumes when they are made again as doze.hcl has them now, each as a person
+/// What a container that is made again does not have any more of the one before it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GoesAway {
+    /// Volumes, which stay in the engine.
+    pub unseen: Vec<doze_config::Unseen>,
+    /// All that it wrote, which is deleted: it is made again, has run, and mounts no volume.
+    pub all: bool,
+}
+
+/// The blocks of `cfg` whose container has no volume, not even one of its image's, as the note of the last one says. One
+/// that was not made yet is not among them: what its image keeps is not known.
+#[must_use]
+pub fn without_volume(cfg: &Config) -> Vec<String> {
+    let clusters = std::path::Path::new(&cfg.data_dir).join("clusters");
+    let of = cfg
+        .instances
+        .iter()
+        .filter(|i| i.enabled && i.shared().is_none());
+    of.filter(|i| {
+        i.container()
+            .is_some_and(|c| c.volumes.is_empty() && c.mounts.iter().all(|m| m.read_only))
+            && last::has_none(&clusters.join(&i.name))
+    })
+    .map(|i| i.name.clone())
+    .collect()
+}
+
+/// The containers of `cfg` that lose something when they are made again as doze.hcl has them now, each as a person
 /// names it. The engine is asked, for a moment; one that does not answer says nothing. The shared ones are another daemon's.
 #[must_use]
-pub fn unseen_by(cfg: &Config) -> Vec<(String, Vec<doze_config::Unseen>)> {
+pub fn unseen_by(cfg: &Config) -> Vec<(String, GoesAway)> {
     let mut out = Vec::new();
     let own = |i: &&Instance| i.enabled && i.shared().is_none();
     for i in cfg.instances.iter().filter(own) {
@@ -604,7 +631,7 @@ pub fn unseen_by(cfg: &Config) -> Vec<(String, Vec<doze_config::Unseen>)> {
             continue;
         };
         match p.unseen() {
-            Ok(Some(all)) if !all.is_empty() => out.push((i.title(), all)),
+            Ok(Some(lost)) if lost != GoesAway::default() => out.push((i.title(), lost)),
             Ok(_) => {}
             // Nor will it say more of the next.
             Err(_) => break,

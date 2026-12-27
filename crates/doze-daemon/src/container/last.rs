@@ -116,6 +116,11 @@ pub(crate) fn held_data(dir: &Path) -> bool {
     named || !matches!(read(dir), Ok(Some(last)) if last.mounts.is_empty())
 }
 
+/// The last container is noted, and mounts no volume.
+pub(super) fn has_none(dir: &Path) -> bool {
+    matches!(read(dir), Ok(Some(last)) if last.mounts.is_empty())
+}
+
 /// What the next container finds, when there is none now.
 #[derive(Debug, Default)]
 pub(super) struct Left {

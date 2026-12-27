@@ -102,7 +102,7 @@ pub(super) fn unseen(
     _socket: &Path,
     _want: &Want,
     _limit: std::time::Duration,
-) -> Result<Option<Vec<doze_config::Unseen>>, String> {
+) -> Result<Option<super::GoesAway>, String> {
     Err("containers run on macOS and Linux".into())
 }
 

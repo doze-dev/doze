@@ -494,6 +494,41 @@ fn a_container_made_before_is_not_made_again() {
     assert_eq!(want(&s.0, BLOCK).fingerprint(), "1a9781797a134073");
 }
 
+/// What the hash is of is written out by the names doze gave it once, not by those that a type has in this version: a new
+/// field of a request is no change of anybody's block. When this fails because a field came: leave the writing as it is, and
+/// add a line of its own to the print for a block that sets it.
+#[test]
+fn what_the_fingerprint_is_of_is_written_out_as_it_always_was() {
+    let s = Scratch::new("written");
+    std::fs::create_dir_all(s.0.join("conf")).unwrap();
+    let all = r#"
+stack = "shop"
+container "search" {
+  image      = "getmeili/meilisearch:v1.11"
+  port       = 7700
+  command    = ["a", "it's \"b\""]
+  entrypoint = ["/bin/sh"]
+  user       = "1:2"
+  workdir    = "/w"
+  platform   = "linux/arm64"
+  init       = false
+  env = { A = "1", B = "tab\t" }
+  volume "data" { path = "/meili_data" }
+  mount { 
+    source = "./conf"
+    path   = "/conf"
+    read_only = true
+  }
+}
+"#;
+    for src in [BLOCK, all] {
+        let mut r = want(&s.0, src).request;
+        r.labels.remove(super::request::SPEC_LABEL);
+        r.labels.remove(super::request::PORT_LABEL);
+        assert_eq!(super::request::written_out(&r), format!("{r:?}"));
+    }
+}
+
 #[test]
 fn host_port_moves_doze_and_leaves_the_containers_own_port() {
     let s = Scratch::new("host");

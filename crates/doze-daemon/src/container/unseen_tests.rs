@@ -29,6 +29,24 @@ fn unseen(volume: &str, name: &str, path: &str) -> Unseen {
     }
 }
 
+/// One without a volume: all that it wrote is in it.
+#[test]
+fn what_a_container_wrote_goes_with_it_when_it_is_made_again() {
+    let (want, _) = Stack::new("whole").want("");
+    let whole = |spec: &str, started: bool, mounts: &[Mount]| {
+        let request = json!({"mounts": mounts, "labels": {"dev.doze.spec": spec}});
+        let mut old = container(&id("01d0"), request);
+        if started {
+            old["started_ms"] = 5.into();
+        }
+        super::unseen::goes_whole(&serde_json::from_value(old).unwrap(), &want)
+    };
+    assert!(whole("older", true, &[]));
+    assert!(!whole(&want.fingerprint(), true, &[]), "it stays");
+    assert!(!whole("older", false, &[]), "it never ran");
+    assert!(!whole("older", true, &[mount(&data(), AT)]));
+}
+
 #[test]
 fn a_volume_goes_out_of_sight_with_its_name_and_an_unnamed_one_with_its_place() {
     let data = data();

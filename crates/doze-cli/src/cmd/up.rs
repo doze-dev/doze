@@ -17,7 +17,7 @@ use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, let_go, logs, moving, remember, reread, stub, twin, verbs};
+use crate::cmd::{dry, let_go, logs, moving, no_volume, remember, reread, stub, twin, verbs};
 use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -110,7 +110,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = now.as_ref().unwrap_or(&cfg);
     let closure = with(cfg, targets, again).unwrap_or(closure);
     let run = (&stack, cfg);
-    boot(ctx, mode, run, conn, (&closure, a.follow), lock)
+    let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
+    if let Some(line) = no_volume::once(&stack.run_dir(), cfg) {
+        notices.add(line);
+    }
+    Ok(done)
 }
 
 /// What comes up when nothing is named.
@@ -179,8 +183,15 @@ fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
             doze_os::fs::shown(old.dir())
         ));
     }
-    for (title, unseen) in doze_daemon::container::unseen_by(cfg) {
-        notices.add_data(doze_config::unseen::without(&title, &unseen));
+    for (title, lost) in doze_daemon::container::unseen_by(cfg) {
+        if !lost.unseen.is_empty() {
+            notices.add_data(doze_config::unseen::without(&title, &lost.unseen));
+        }
+        if lost.all {
+            notices.add_data(format!(
+                "{title} is made again, for its block changed: what it wrote is deleted, for it has no volume"
+            ));
+        }
     }
 }
 

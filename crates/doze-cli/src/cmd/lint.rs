@@ -54,7 +54,9 @@ pub struct Verdict {
 
 /// What the config was loaded with doubts of, and what was changed too late to matter.
 fn warnings(cfg: &doze_config::Config) -> Vec<String> {
-    [cfg.warnings.clone(), crate::cmd::first_start::warnings(cfg)].concat()
+    let mut all = [cfg.warnings.clone(), crate::cmd::first_start::warnings(cfg)].concat();
+    all.extend(crate::cmd::no_volume::warning(cfg));
+    all
 }
 
 /// `doze lint [--modules]`.

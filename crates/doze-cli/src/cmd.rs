@@ -32,6 +32,7 @@ pub(crate) mod logs;
 pub(crate) mod modules;
 pub(crate) mod moving;
 pub(crate) mod names_off;
+pub(crate) mod no_volume;
 pub(crate) mod open;
 pub(crate) mod outputs;
 mod pin;

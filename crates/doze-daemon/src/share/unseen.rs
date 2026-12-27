@@ -16,7 +16,7 @@ pub(super) fn of(
     asked: &SharedSettings,
 ) -> Vec<UnseenVolume> {
     let said = container.and_then(|c| c.unseen().ok().flatten());
-    let all = said.unwrap_or_else(|| {
+    let all = said.map(|s| s.unseen).unwrap_or_else(|| {
         let not_named = is.remains().volumes_not_in(asked);
         let named = |(volume, path): (String, String)| Unseen {
             volume: volume_of(doze_projects::shared::NAME, name, &volume),

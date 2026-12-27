@@ -159,6 +159,26 @@ fn nothing_starts_empty_where_an_unnamed_volume_held_data() {
     made.unwrap();
 }
 
+/// Whether its image keeps something is known once it was made.
+#[test]
+fn a_container_without_a_volume_is_known_by_the_last_one() {
+    let s = Stack::new("without");
+    let (want, first) = s.want("");
+    let none = |body: &str| super::super::without_volume(&s.cfg(body));
+    assert!(none("").is_empty(), "it was not made yet");
+    let last = Last {
+        id: id("01d0"),
+        ran: true,
+        mounts: Vec::new(),
+    };
+    put(first.folder(), &want, &last);
+    assert_eq!(none(""), ["db"]);
+    assert!(none("  volume \"data\" { path = \"/data\" }\n").is_empty());
+    let mounts = vec![mount(&data(), DATA)];
+    put(first.folder(), &want, &Last { mounts, ..last });
+    assert!(none("").is_empty(), "its image has one");
+}
+
 /// Missing is "nothing", damaged is not.
 #[test]
 fn a_note_that_does_not_read_starts_nothing() {

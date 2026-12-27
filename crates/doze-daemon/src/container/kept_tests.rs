@@ -76,15 +76,19 @@ impl Stack {
         Stack(dir)
     }
 
-    pub(super) fn want(&self, body: &str) -> (Want, FirstStart) {
+    pub(super) fn cfg(&self, body: &str) -> doze_config::Config {
         let src = format!("stack = \"shop\"\ncontainer \"db\" {{\n  image = \"db:1\"\n{body}}}\n");
         let path = self.0.join("doze.hcl").to_string_lossy().into_owned();
         let home = self.0.join("h").to_string_lossy().into_owned();
         let env = BTreeMap::from([("DOZE_HOME".to_owned(), home)]);
-        let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+        crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
             doze_config::parse(&src, &path, o, true)
         })
-        .unwrap();
+        .unwrap()
+    }
+
+    pub(super) fn want(&self, body: &str) -> (Want, FirstStart) {
+        let cfg = self.cfg(body);
         let i = cfg.instance("db").unwrap();
         let want = Want::new(&cfg, i, i.container().unwrap());
         (want, FirstStart::of(&cfg, "db"))
