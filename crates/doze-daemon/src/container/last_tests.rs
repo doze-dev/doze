@@ -262,3 +262,66 @@ fn notes_without_a_name_take_nothing_that_another_container_uses() {
     made.unwrap();
     assert!(mounted(&fake).is_empty());
 }
+
+/// The note of a release that did not write the container's name, and nothing else is left: it is this one's, also after a
+/// try that failed when the old notes were read already.
+#[test]
+fn a_note_without_a_name_gives_the_volume_back_also_to_the_second_try() {
+    let s = Stack::new("nameless-gone");
+    let (_, first) = s.want("");
+    let dir = first.folder();
+    std::fs::create_dir_all(dir).unwrap();
+    let old = json!({"id": id("01d0"), "ran": true, "mounts": [mount(&data(), DATA)]});
+    std::fs::write(dir.join(FILE), old.to_string()).unwrap();
+    let no = json!({"on": "container.create", "frames": [{"err": {"code": "internal", "message": "no"}}]});
+    let (made, fake) = start(&s, &[not_there(), volumes(&[loose(&data())]), no]);
+    made.unwrap_err();
+    assert_eq!(mounted(&fake), [data()]);
+    drop(fake);
+    let (made, fake) = start(
+        &s,
+        &[not_there(), volumes(&[loose(&data())]), makes(&id("5ea7"))],
+    );
+    made.unwrap();
+    assert_eq!(mounted(&fake), [data()]);
+}
+
+/// The container is there and is made again: it says its own volume, and the one that waits without a name is mounted too.
+#[test]
+fn a_container_made_again_has_its_volume_and_the_waiting_one_without_a_name() {
+    let s = Stack::new("nameless-there");
+    let (want, first) = s.want("");
+    let dir = first.folder();
+    std::fs::create_dir_all(dir).unwrap();
+    let kept = json!([mount(&id("0b"), "/other")]);
+    std::fs::write(dir.join(super::super::kept::FILE), kept.to_string()).unwrap();
+    let (old, new) = (id("01d0"), id("5ea7"));
+    // Of other settings than doze.hcl has now.
+    let request = json!({"mounts": [mount(&data(), DATA)]});
+    let all = [unnamed(&data(), &old), loose(&id("0b"))];
+    let after = [unnamed(&data(), &new), unnamed(&id("0b"), &new)];
+    let gone = ["container.stop", "container.remove"].map(|op| on(op, json!({"done": {}})));
+    let [stop, remove] = gone;
+    let (made, fake) = start(
+        &s,
+        &[
+            there(&old, request),
+            volumes(&all),
+            stop,
+            remove,
+            makes(&new),
+            volumes(&after),
+        ],
+    );
+    made.unwrap();
+    let mut has = mounted(&fake);
+    has.sort();
+    let mut both = [id("0b"), data()];
+    both.sort();
+    assert_eq!(has, both);
+    let kept = super::super::kept::names(dir, &want.container).unwrap();
+    assert!(
+        kept.is_empty(),
+        "it is mounted, and waits no more: {kept:?}"
+    );
+}
