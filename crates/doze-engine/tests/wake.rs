@@ -198,7 +198,8 @@ async fn off_refuses_every_start_until_on() {
 async fn a_port_taken_before_the_process_binds_it_is_chosen_again() {
     let d = Dir::new("lostport");
     let given = d.file("port");
-    let spec = listener(&d, 400)
+    // Long enough for a busy machine to read the file and take the port before the process does.
+    let spec = listener(&d, 1500)
         .env("PORT_FILE", &given.to_string_lossy())
         .ready(doze_engine::Probe::Log("listening on".into()));
     let e = Engine::builder("t", d.path())
@@ -216,7 +217,8 @@ async fn a_port_taken_before_the_process_binds_it_is_chosen_again() {
     };
     assert!(eventually(Duration::from_secs(5), || read().is_some()).await);
     let first = read().unwrap();
-    let thief = std::net::TcpListener::bind(("127.0.0.1", first)).unwrap();
+    // Another program may have been faster: then that one is the thief.
+    let thief = std::net::TcpListener::bind(("127.0.0.1", first));
     let ep = wake.await.unwrap().unwrap();
     assert_eq!(lines(&d.file("starts")), 2, "started again once");
     assert_eq!(

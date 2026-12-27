@@ -187,8 +187,12 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     {
         let not = |why: String| No::Why(words::not_changed(&w.name, &why));
         drop(turn);
-        let image = c.clone();
-        crate::container::pulling::pulling(move || image.provide())
+        let (image, runs) = (c.clone(), d.container(&w.name));
+        let provide = move || match &runs {
+            Some(runs) => image.provide_in_place_of(runs),
+            None => image.provide(),
+        };
+        crate::container::pulling::pulling(provide)
             .await?
             .map_err(not)?;
         turn = host.turn(&w.name).await;
@@ -330,7 +334,7 @@ async fn added(d: &Daemon, host: &Host, shares: &Shares, name: &str) -> Result<(
     let container = made.container;
     shares.put(name, made.data);
     if let Some(c) = &container {
-        d.inner.containers.add(c.clone());
+        d.inner.containers.add(c.clone()).await;
     }
     let run_as = RunAs {
         planner: made.planner,
@@ -397,10 +401,10 @@ async fn change(
         off: d.engine().get(name).is_some_and(|i| i.off),
         localhost: BTreeMap::new(),
     };
-    let meanwhile = || {
+    let meanwhile = async {
         shares.put(name, made.data);
         if let Some(c) = &container {
-            d.inner.containers.add(c.clone());
+            d.inner.containers.add(c.clone()).await;
         }
     };
     crate::live::replace_planned(d, inst, run_as, meanwhile).await?;

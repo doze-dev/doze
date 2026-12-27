@@ -326,6 +326,18 @@ impl Host for FakeHost {
         self.spawned.borrow_mut().push(line);
         Ok(0)
     }
+    /// A page that a tool of the system is to open is opened here; no other program is there.
+    fn output(
+        &self,
+        program: &std::path::Path,
+        args: &[String],
+    ) -> std::io::Result<(i32, Vec<u8>)> {
+        if !matches!(program.to_str(), Some("open" | "xdg-open")) {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
+        self.opened.borrow_mut().extend(args.iter().cloned());
+        Ok((0, Vec::new()))
+    }
     fn applications(&self) -> Vec<PathBuf> {
         self.apps.clone()
     }

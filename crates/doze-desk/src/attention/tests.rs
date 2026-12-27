@@ -334,7 +334,16 @@ fn a_silent_wake_is_stuck_and_a_busy_one_is_not() {
         (items.len(), items[0].title.as_str(), items[0].red),
         (1, "kafka is still waking", true)
     );
+    // Nor is one that waits for an image that is on its way, its own or that of what it needs.
+    let events = st.events.clone();
+    let db = json!({"name": "db", "kind": "container", "state": "booting", "pulling": {"said": "pulling redis:8 · 2 of 6 layers"}});
+    st = running(
+        json!([{"name": "kafka", "kind": "module", "state": "booting", "needs": ["db"]}, db]),
+    );
+    st.events = events;
+    assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());
     let mut e = (*st.events).clone();
+    st = running(json!([{"name": "kafka", "kind": "module", "state": "booting"}]));
     e.push(ev(t0() - Duration::from_secs(10), "step", "kafka"));
     st.events = Arc::new(e);
     assert!(stack_items(&st, &StackFacts::default(), t0()).is_empty());

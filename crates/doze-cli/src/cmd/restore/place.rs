@@ -35,6 +35,8 @@ pub(super) fn place(
         };
         // When this fails, the old data is back, and the file it was in is gone; or the note says that it is needed.
         replaced(ctx, mode, &mut w, &held, old.as_deref())?;
+        // It is the way back by now, and is named so.
+        let old = old.map(|old| shelf::kept_at(&old).unwrap_or(old));
         if let Some(old) = &old {
             shelf::drop_older(&ctx.home, &w.blocks.stack, &w.blocks.project, old);
         }

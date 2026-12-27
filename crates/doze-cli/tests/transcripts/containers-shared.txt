@@ -1,13 +1,15 @@
 # `doze containers` acts on a container that projects share by its name, through the daemon that runs it: it says which
-# projects it touches, and off, reset and rm ask first.
+# projects it touches; off, reset and rm ask first, and so does sleep while a connection is open.
 @ unix
 @ shared shared-owner
 @ now 2026-12-04T09:00:00Z
 
 $ doze containers sleep postgres-18
-exit 0
-stdout:
-|   ✓ postgres-18 is asleep · market and shop use it; its 3 open connections were closed; a connection wakes it
+exit 9
+stderr:
+| error[DZ0705]: sleep of a shared container cuts projects off and will not guess
+|   market and shop use it, and its 3 open connections are cut
+|   fix: doze containers sleep postgres-18 -y
 json exit 2
 json:
 | {
@@ -23,7 +25,7 @@ json:
 |   }
 | }
 
-$ doze containers sleep shared.postgres-18
+$ doze containers sleep shared.postgres-18 -y
 exit 0
 stdout:
 |   ✓ postgres-18 is asleep · market and shop use it; its 3 open connections were closed; a connection wakes it

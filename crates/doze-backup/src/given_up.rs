@@ -43,6 +43,26 @@ pub(crate) fn but(
     Ok(GivenUp(all))
 }
 
+/// The old data of `spots` is back, from the note at `mine`: no other note that knows of none says any longer that they are
+/// half replaced. One that somebody holds is of a restore that goes on.
+///
+/// # Errors
+/// One cannot be changed.
+pub(crate) fn has_older_data(home: &Path, mine: &Path, spots: &[Spot]) -> Result<(), String> {
+    for (path, note) in note::readable(home) {
+        let its = |s: &Spot| spots.iter().any(|m| m.place.is(&s.place));
+        if path == mine || note.placed || note.kept.is_some() || !note.spots.iter().any(its) {
+            continue;
+        }
+        if let Taken::Is(held) = note::taken(home, &path) {
+            let mut left = held.note.clone();
+            left.spots.retain(|s| !its(s));
+            held.becomes(&left)?;
+        }
+    }
+    Ok(())
+}
+
 impl GivenUp {
     /// It is given up. The backups with the old data stay where they are.
     ///

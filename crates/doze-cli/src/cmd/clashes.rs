@@ -43,7 +43,7 @@ pub(crate) fn checks(home: &Path) -> Vec<Check> {
     said(&claims, configs.len() - unread, unread)
 }
 
-fn read(config: &Path) -> Option<Config> {
+pub(crate) fn read(config: &Path) -> Option<Config> {
     let dir = config.parent()?.to_path_buf();
     let p = Project {
         config: config.to_path_buf(),

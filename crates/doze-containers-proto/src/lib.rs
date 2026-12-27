@@ -1,7 +1,7 @@
 //! The two contracts of Doze Containers (`docs/port/containers/PLAN.md`, section 3).
 //!
 //! ```text
-//! doze CLI, doze-app, doze-aws, the Docker socket shim
+//! doze CLI, doze-app, doze-cloud, the Docker socket shim
 //!        |   control protocol: [`control`]   (a unix socket or named pipe on the host)
 //!        v
 //!   the engine daemon

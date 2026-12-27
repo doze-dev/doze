@@ -378,6 +378,11 @@ fn lint_warns_about_a_mounted_folder_that_is_not_there() {
         w[0].contains(&says) && w[0].contains("doze.hcl:1:1"),
         "{w:?}"
     );
+    assert!(w[0].contains("create = true"), "{w:?}");
+    let made = MOUNTS.replace("path = \"/www\"", "path = \"/www\"\n    create = true");
+    let (_p, cfg) = loaded("mount-create", &made);
+    assert!(warned(&cfg).is_empty(), "{:?}", cfg.warnings);
+    assert!(cfg.instance("c").unwrap().container().unwrap().mounts[0].create);
     let shared = MOUNTS.replace("source = \"dist\"", "source = \"${path.root}/dist\"");
     let shared = shared.replace("image =", "shared = true\n  image =");
     let (_p, cfg) = loaded("mount-shared", &shared);

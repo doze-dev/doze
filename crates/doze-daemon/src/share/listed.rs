@@ -109,12 +109,7 @@ impl<F: Fs> Shares<F> {
             Ok(users.get(&name).map(|s| Listed {
                 settings: s.settings.clone(),
                 off: s.off,
-                projects: s
-                    .projects
-                    .iter()
-                    .filter(|p| !project::gone(&p.dir))
-                    .cloned()
-                    .collect(),
+                projects: s.users(),
             }))
         })
         .await

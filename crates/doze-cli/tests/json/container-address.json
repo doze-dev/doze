@@ -1,0 +1,11 @@
+{
+  "address": "localhost:3000",
+  "addresses": [
+    "localhost:3000"
+  ],
+  "container": "site",
+  "kind": "ContainerAddress",
+  "schema": "doze/v2",
+  "url": "http://localhost:3000",
+  "web": true
+}

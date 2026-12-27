@@ -45,9 +45,11 @@ pub struct Block {
     pub name: String,
     /// `container`, `module` or `app`.
     pub kind: String,
+    /// The image that wrote what is in its volumes, which is not always the one doze.hcl had by then; empty: it is not known,
+    /// or there is nothing in them.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub image: String,
-    /// The digest its image had.
+    /// The digest that image had.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub digest: String,
     /// A module's type (`kafka`) and version.

@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 use super::*;
 use doze_backup::manifest::{Block, FORMAT, Manifest, Part};
@@ -210,6 +215,7 @@ async fn a_wake_that_comes_before_the_end_of_a_killed_restore_is_seen_waits_for_
     half_done(&e.stack().home, &data);
     let no = crate::unary::wake(&d, "db").await.unwrap_err().to_string();
     assert!(no.contains(&who), "it lives: {no}");
+    assert_eq!(d.kept_off().left("db"), None);
 
     restore.kill().unwrap();
     restore.wait().unwrap();
@@ -219,13 +225,87 @@ async fn a_wake_that_comes_before_the_end_of_a_killed_restore_is_seen_waits_for_
     assert!(early.is_err(), "{early:?}");
     assert_eq!(rows(), "new, in half", "the hold is still there");
     let why = kept(&d, "db").unwrap();
-    assert!(why.contains("left is put right"), "{why}");
+    let says = format!("doze is {}", doze_backup::PUTTING_BACK);
+    assert!(why.contains(&says) && !why.contains(&who), "{why}");
+    let not = d.claim("db", "reset").err().unwrap();
+    assert!(not.contains(&says) && !not.contains(&who), "{not}");
+    let all = crate::view::snapshot(&e, &BTreeMap::new(), &[], &d.around());
+    let v = all.iter().find(|v| v.name == "db").unwrap();
+    assert_eq!(v.kept_asleep_while, doze_backup::PUTTING_BACK);
+    assert_eq!(v.kept_asleep_by, who, "for an older reader");
     open.abort();
     let woke = tokio::time::timeout(Duration::from_secs(15), wakes).await;
     woke.unwrap().unwrap().unwrap();
     assert_eq!(rows(), "old");
     assert!(e.get("db").unwrap().state.running());
     e.stop("db", Cause::Command).await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Whoever follows the stack hears that doze puts the old data back as that begins, not once it is over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_follows_the_stack_hears_that_a_holder_is_gone() {
+    let (d, e, dir) = stack("hears");
+    let mut backup = std::process::Command::new("/bin/sleep")
+        .arg("600")
+        .spawn()
+        .unwrap();
+    let who = format!("doze restore, pid {}", backup.id());
+    let (w, mut says) = crate::outbox::Writer::new(1 << 20);
+    let (theirs, ask) = (d.clone(), Request::hold(&names(&["db"]), true, &who));
+    let open = tokio::spawn(async move { hold(&theirs, &w, &ask).await });
+    says.recv().await.unwrap();
+    // For as long as this is there, nothing is put back.
+    let its = under_way(&e, "project", "db");
+    let mut changes = e.changes();
+    while tokio::time::timeout(Duration::from_millis(300), changes.changed())
+        .await
+        .is_ok()
+    {}
+    backup.kill().unwrap();
+    backup.wait().unwrap();
+    open.abort();
+    let hears = tokio::time::timeout(Duration::from_secs(5), changes.changed()).await;
+    hears.expect("nobody was told").unwrap();
+    assert_eq!(d.kept_off().left("db"), Some(doze_backup::PUTTING_BACK));
+    drop(its);
+    let over = async {
+        while !d.kept_off().by("db").is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), over)
+        .await
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The daemon that starts, or another doze, puts the old data back: nobody holds the block here, and it is said all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn old_data_that_is_put_back_after_a_start_is_said_of_its_block() {
+    let (d, e, dir) = stack("behind");
+    let its = under_way(&e, "project", "db");
+    let said = |name: &str| {
+        let all = crate::view::snapshot(&e, &BTreeMap::new(), &[], &d.around());
+        let v = all.into_iter().find(|v| v.name == name).unwrap();
+        v.kept_asleep_while
+    };
+    assert_eq!(said("db"), "", "a restore is under way");
+    let pid = std::process::id();
+    let lock = e.stack().home.join(format!("restores/9-{pid}.lock"));
+    std::fs::write(lock, format!("{pid} undo\n")).unwrap();
+    assert_eq!(said("db"), doze_backup::PUTTING_BACK);
+    assert_eq!(said("web"), "");
+    let pace = crate::resets_owed::Pace {
+        say_every: Duration::from_millis(50),
+        within: Duration::from_millis(100),
+    };
+    crate::restores::at_start(&e, &[], pace, &mut |_| {}).await;
+    let mut changes = e.changes();
+    drop(its);
+    let hears = tokio::time::timeout(Duration::from_secs(5), changes.changed()).await;
+    hears.expect("nobody was told that it is over").unwrap();
+    assert_eq!(said("db"), "");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

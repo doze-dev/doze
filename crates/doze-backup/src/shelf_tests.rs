@@ -46,9 +46,9 @@ fn the_newest_is_first_and_only_the_last_way_back_is_kept() {
     for stamp in ["2026-01-02-000000", "2026-01-01-000000"] {
         one(begin(&dir, "", stamp).unwrap(), "/me");
     }
-    let old = one(begin_before(&dir, "2026-01-01-120000").unwrap(), "/me");
-    let its = one(begin_before(&dir, "2026-01-01-130000").unwrap(), "/other");
-    let new = one(begin_before(&dir, "2026-01-03-000000").unwrap(), "/me");
+    let old = one(begin(&dir, BEFORE, "2026-01-01-120000").unwrap(), "/me");
+    let its = one(begin(&dir, BEFORE, "2026-01-01-130000").unwrap(), "/other");
+    let new = one(begin(&dir, BEFORE, "2026-01-03-000000").unwrap(), "/me");
     std::fs::write(dir.join("x.tar.part"), "").unwrap();
     assert_eq!(
         names(all(home, "shop").unwrap()),
@@ -120,13 +120,58 @@ fn one_restore_of_a_stack_at_a_time() {
 }
 
 /// Whoever ends deletes no file that another restore may have to put back, and none when that cannot be known.
+/// The copy of the old data is a way back only once the new data is in place. Whoever restores may be killed anywhere before
+/// that, and right after it.
+#[test]
+fn what_a_restore_keeps_is_no_way_back_before_it_is_done() {
+    let home = Home::new("window");
+    let dir = made(&home.0, "shop").unwrap();
+    let stamp = "2026-12-26-150010";
+    let last = one(begin(&dir, BEFORE, "2026-12-25-150010").unwrap(), "p");
+    let kept = one(begin_before(&dir, stamp).unwrap(), "p");
+    let shelf = || names(all(&home.0, "shop").unwrap());
+    // Killed before its note: nothing was replaced.
+    assert_eq!(shelf(), ["before-restore-2026-12-25-150010"]);
+    drop(alone(&home.0, "shop").unwrap().unwrap());
+    assert!(!kept.exists() && last.exists());
+    // With its note it is needed.
+    let kept = one(begin_before(&dir, stamp).unwrap(), "p");
+    let of = |placed| note::Note {
+        placed,
+        kept: Some(kept.clone()),
+        ..note::Note::default()
+    };
+    let mut held = note::Held::begin(&home.0, "1", of(false)).unwrap();
+    drop(alone(&home.0, "shop").unwrap().unwrap());
+    assert!(kept.exists() && kept_at(&kept) == Some(kept.clone()));
+    assert_eq!(shelf().len(), 1);
+    // Done.
+    held.placed(Default::default()).unwrap();
+    let both = [
+        "before-restore-2026-12-26-150010",
+        "before-restore-2026-12-25-150010",
+    ];
+    assert_eq!(shelf(), both);
+    let back = dir.join("before-restore-2026-12-26-150010.tar");
+    assert_eq!(kept_at(&kept), Some(back.clone()));
+    // Killed between its note and the name.
+    std::fs::rename(&back, &kept).unwrap();
+    assert_eq!(shelf(), both);
+    std::fs::rename(&back, &kept).unwrap();
+    assert!(note::take_placed(&home.0, Path::new(""), |_| Ok(())).is_empty());
+    assert_eq!(shelf(), both);
+    // The name of one that is there is not given again.
+    let next = begin_before(&dir, stamp).unwrap();
+    assert!(next.path().ends_with("replacing-2026-12-26-150010-2.tar"));
+}
+
 #[test]
 fn the_old_data_of_a_restore_under_way_stays() {
     let home = Home::new("needed");
     let (home, me) = (&home.0, Path::new("/me"));
     let dir = made(home, "shop").unwrap();
-    let needed = one(begin_before(&dir, "2026-01-01-000000").unwrap(), "/me");
-    let new = one(begin_before(&dir, "2026-01-02-000000").unwrap(), "/me");
+    let needed = one(begin(&dir, BEFORE, "2026-01-01-000000").unwrap(), "/me");
+    let new = one(begin(&dir, BEFORE, "2026-01-02-000000").unwrap(), "/me");
     let note = Note {
         kept: Some(needed.clone()),
         ..Note::default()

@@ -1,8 +1,9 @@
 # The containers' own verbs against a scripted engine (tests/fixtures/engine/verbs.ndjson): start (a stopped one, a
 # sleeping one, one already running, one that is not there), stop (by hand, and one a doze stack owns, which its stack
 # turns off: with doze not running it, refused with exit 7 and nothing sent; containers-offon-stack.txt has it
-# running), rm (refused while it runs, then -f), images, pull, run -d, run attached (pulled first, exit code passed
-# through), logs, exec (its code), inspect, and the engine's old verbs typed bare.
+# running), rm (refused while it runs, then -f), images, pull (one that is there for another
+# platform too), run -d, run attached (pulled first, exit code passed through), logs, exec (its code), inspect, and the
+# engine's old verbs typed bare.
 @ unix
 @ engine verbs
 @ now 2026-12-04T09:00:00Z
@@ -114,6 +115,26 @@ tty stdout:
 |   ⟨38;5;35m●⟨0m redis:8 ⟨38;5;245mready · 41 MB⟨0m
 tty stderr:
 | ⟨cr⟩⟨K  ⟨38;5;37mpulling redis:8 · downloading 1 layer, 41 MB⟨0m⟨cr⟩⟨K  ⟨38;5;37mredis:8 ready · 41 MB⟨0m⟨cr⟩⟨K
+
+$ doze containers pull postgis/postgis:18-3.6
+exit 10
+stderr:
+| error[DZ0411]: no image for linux/arm64; there are images for linux/amd64
+|   fix: doze containers pull --platform linux/amd64 postgis/postgis:18-3.6
+tty exit 10
+tty stderr:
+| ⟨1;38;5;203m▌⟨0m ⟨1;38;5;203merror[DZ0411]:⟨0m ⟨1mno image for linux/arm64; there are images for linux/amd64⟨0m
+| ⟨1;38;5;203m▌⟨0m ⟨38;5;245mfix:⟨0m ⟨38;5;37mdoze containers pull --platform linux/amd64 postgis/postgis:18-3.6⟨0m
+
+$ doze containers pull --platform linux/amd64 postgis/postgis:18-3.6
+exit 0
+stdout:
+|   ● postgis/postgis:18-3.6 ready · 41 MB
+tty exit 0
+tty stdout:
+|   ⟨38;5;35m●⟨0m postgis/postgis:18-3.6 ⟨38;5;245mready · 41 MB⟨0m
+tty stderr:
+| ⟨cr⟩⟨K  ⟨38;5;37mpostgis/postgis:18-3.6 ready · 41 MB⟨0m⟨cr⟩⟨K
 
 $ doze containers run -d -p 8081:80 --name web2 nginx
 exit 0

@@ -63,6 +63,10 @@ pub trait Modules {
     fn lookup_error(&self, _ty: &str) -> Option<String> {
         None
     }
+    /// Whether that is because nothing answered where its build is downloaded from.
+    fn unreached(&self, _ty: &str) -> bool {
+        false
+    }
     /// The arguments and blocks a module block of this type takes, when they are known without running the module (its
     /// manifest, or its documentation on this machine). None: the block's arguments are not checked here.
     fn arguments(&self, _ty: &str, _version: &str) -> Option<Schema> {

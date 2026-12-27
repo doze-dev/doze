@@ -44,8 +44,14 @@ async fn a_join_that_takes_its_time_says_so() {
         name: NAME.into(),
         ..ShareAsk::default()
     };
-    for (takes, lines) in [(0, 0), (7, 2)] {
+    let far = "pulling postgres:18 · 3 MB of 90 MB";
+    for (takes, lines, pulls) in [(0, 0, false), (7, 2, false), (4, 1, true)] {
         there.now().joins_in = Duration::from_secs(takes);
+        // Its image may be what takes the time: then they read how far that is.
+        there.now().pulling = pulls.then(|| doze_control::PullingView {
+            said: far.into(),
+            ..doze_control::PullingView::default()
+        });
         let (hidden, ask) = (hidden.clone(), ask.clone());
         let said = tokio::task::spawn_blocking(move || {
             let said = std::sync::Mutex::new(Vec::new());
@@ -56,6 +62,7 @@ async fn a_join_that_takes_its_time_says_so() {
         let said = said.await.unwrap();
         assert_eq!(said.len(), lines, "{said:?}");
         assert!(said.iter().all(|l| l.contains(NAME)), "{said:?}");
+        assert!(said.iter().all(|l| l.contains(far) == pulls), "{said:?}");
     }
     drop(there);
     let _ = std::fs::remove_dir_all(&dir);

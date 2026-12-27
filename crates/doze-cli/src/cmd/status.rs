@@ -149,6 +149,10 @@ impl Report {
             out.push('\n');
             out.push_str(&p.dim(&self.summary(" · connect to any endpoint to wake it")));
             out.push('\n');
+            if let Some(line) = self.left_asleep() {
+                out.push_str(&line);
+                out.push('\n');
+            }
         }
         if let Some(sk) = self.skew() {
             out.push_str(&p.warn(&sk.text));
@@ -182,6 +186,18 @@ impl Report {
             b if b.is_empty() => format!("{} awake{tail}", awake.len()),
             b => format!("{} awake · {b} resident{tail}", awake.len()),
         }
+    }
+
+    /// Those asleep that do not wake with the others, and how they are woken.
+    fn left_asleep(&self) -> Option<String> {
+        let snap = words::snapshot(self.idle, &self.views);
+        let names: Vec<&str> = (snap.instances.iter())
+            .filter(|v| v.state == doze_display::State::Reaped)
+            .map(|v| v.name.as_str())
+            .collect();
+        let mut hand = doze_display::left_asleep(&snap);
+        hand.retain(|n| names.contains(n));
+        doze_display::wake_by_hand(&hand)
     }
 
     fn cells(&self, v: &InstanceView, p: Paint) -> Vec<String> {

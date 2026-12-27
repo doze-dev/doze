@@ -17,6 +17,14 @@ impl Notices {
         }
     }
 
+    /// What was foreseen (`was`) is said as it came to be (`is`).
+    pub fn instead(&mut self, was: &[String], is: &[String]) {
+        self.lines.retain(|l| !was.contains(l) || is.contains(l));
+        for line in is {
+            self.add(line);
+        }
+    }
+
     pub fn lines(&self) -> &[String] {
         &self.lines
     }

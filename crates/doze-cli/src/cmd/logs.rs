@@ -2,6 +2,9 @@
 //! services, merged by time with each line saying whose it is. Logs are kept on disk per run, so this works for a
 //! service that is asleep or crashed, and with the daemon down (read from the files, [`doze_logstore`]). `-f` follows
 //! as lines are written, until Ctrl-C; with `--json`, as NDJSON.
+//!
+//! What a service waits for before it prints anything is not in its log. While its image is on its way, or that of
+//! something it needs, that is said with the lines, and on stderr by `-f`: a first start is most of the time that.
 
 use crate::cli::args::Logs;
 use crate::ctx::Ctx;
@@ -13,7 +16,7 @@ use crate::stack::{self, Stack};
 use crate::stream::{self, Ended};
 use crate::view::View;
 use doze_control::{
-    Connection, InstanceView, LogFrame, LogQuery, Stream, Subscription, Timestamp, Topic,
+    Connection, InstanceView, LogFrame, LogQuery, Stream, Subscription, Timestamp, Topic, words,
 };
 use doze_order::{Keyed, Order};
 use serde::Serialize;
@@ -42,6 +45,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Logs) -> Outcome {
         }
         let conn = conn.ok_or_else(|| stack::down("doze logs -f"))?;
         let (own, theirs) = named.sources(&ctx.home, a.tail.map_or(0, i64::from))?;
+        if !mode.quiet && !mode.json {
+            for w in waiting(ctx, Some(&conn), names) {
+                let _ = writeln!(ctx.err, "{}", mode.err().dim(&w.line()));
+            }
+        }
         return follow(ctx, mode, (&conn, own.as_ref(), theirs), since, &page);
     }
     let q = |instance: &str| LogQuery {
@@ -66,9 +74,55 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Logs) -> Outcome {
     lines.order_by_key(|l| l.time.unix_nanos().unwrap_or(0));
     Ok(Done::ok(View::Logs(Report {
         lines,
+        waiting: waiting(ctx, conn.as_ref(), names),
         alone: (names.len() == 1).then(|| names.join("")),
         page,
     })))
+}
+
+/// A service that prints nothing yet, for an image is still on its way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct Waiting {
+    instance: String,
+    /// How far it is: `pulling postgres:18 · 2 of 6 layers, 643 MB in all`.
+    image: String,
+}
+
+impl Waiting {
+    fn line(&self) -> String {
+        format!("{} waits for an image: {}", self.instance, self.image)
+    }
+}
+
+/// Those of `names` that wait for an image, as the daemon says it now. One that waits for the image of something it
+/// needs is said only when that is not among `names`.
+fn waiting(ctx: &Ctx<'_>, conn: Option<&Connection>, names: &[String]) -> Vec<Waiting> {
+    let Some(snap) = conn.and_then(|c| stack::snapshot(c).ok()) else {
+        return Vec::new();
+    };
+    let mut views = snap.instances;
+    shared::fold(&ctx.home, &mut views, true);
+    waiting_in(&views, names)
+}
+
+fn waiting_in(views: &[InstanceView], names: &[String]) -> Vec<Waiting> {
+    let snap = words::snapshot(std::time::Duration::ZERO, views);
+    let of = |name: &str| {
+        let v = snap.instances.iter().find(|v| v.name == name)?;
+        let own = v.pulling.is_some();
+        // One that sleeps waits for nothing, whatever is fetched for others.
+        if !own && (names.len() > 1 || v.state != doze_display::State::Booting) {
+            return None;
+        }
+        doze_display::waits_for_image(&snap, name).map(|p| p.said.clone())
+    };
+    let each = names.iter().filter_map(|n| {
+        Some(Waiting {
+            instance: n.clone(),
+            image: of(n)?,
+        })
+    });
+    each.collect()
 }
 
 /// The services whose lines are asked for.
@@ -335,6 +389,9 @@ pub(crate) fn zone(ctx: &Ctx<'_>) -> jiff::tz::TimeZone {
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
     lines: Vec<LogFrame>,
+    /// Those that wait for an image.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    waiting: Vec<Waiting>,
     /// The one service asked about, for "has not printed anything yet".
     #[serde(skip)]
     alone: Option<String>,
@@ -344,7 +401,10 @@ pub struct Report {
 
 impl Report {
     pub(crate) fn human(&self, p: Paint) -> String {
+        let waiting = self.waiting.iter().map(|w| w.line());
+        let waiting = waiting.map(|w| format!("{}\n", p.dim(&w)));
         if self.lines.is_empty()
+            && self.waiting.is_empty()
             && let Some(name) = &self.alone
         {
             return format!(
@@ -355,6 +415,48 @@ impl Report {
         self.lines
             .iter()
             .map(|l| self.page.line(l, p) + "\n")
+            .chain(waiting)
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doze_control::PullingView;
+
+    fn one(name: &str, state: &str, needs: &[&str]) -> InstanceView {
+        InstanceView {
+            name: name.into(),
+            state: state.into(),
+            needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+            ..InstanceView::default()
+        }
+    }
+
+    #[test]
+    fn a_service_that_waits_for_an_image_says_so_in_its_logs() {
+        let said = "pulling postgres:18 · 2 of 6 layers, 643 MB in all";
+        let mut db = one("db", "booting", &[]);
+        db.pulling = Some(PullingView {
+            said: said.into(),
+            ..PullingView::default()
+        });
+        let views = [
+            db,
+            one("api", "booting", &["db"]),
+            one("asleep", "reaped", &["db"]),
+            one("mail", "active", &[]),
+        ];
+        let lines = |names: &[&str]| -> Vec<String> {
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            let all = waiting_in(&views, &names);
+            all.iter().map(Waiting::line).collect()
+        };
+        assert_eq!(lines(&["db"]), [format!("db waits for an image: {said}")]);
+        assert_eq!(lines(&["api"]).len(), 1);
+        assert!(lines(&["asleep"]).is_empty() && lines(&["mail"]).is_empty());
+        // Together, the image is said once.
+        assert_eq!(lines(&["api", "db", "mail"]).len(), 1);
     }
 }

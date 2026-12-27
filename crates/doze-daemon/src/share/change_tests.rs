@@ -3,7 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::fake::{Seen, Shared, daemon, daemon_of, folder, settings};
-use crate::container::reset_tests::{HELLO, OURS, always, asked, done, fault, on, volume, volumes};
+use crate::container::reset_tests::{
+    HELLO, HERE, OURS, always, asked, done, fault, on, volume, volumes,
+};
 use crate::share::Limits;
 use doze_bind::Addressing;
 use doze_containers_client::fake::FakeEngine;
@@ -27,7 +29,7 @@ fn lines(pull: &str) -> Vec<String> {
         format!("sha256:{}", "b".repeat(64)), "phase": "running", "created_ms": 1, "started_ms": 2,
         "request": {"labels": labels, "mounts": [mount]}, "sleep": {"rule": "never"}}}});
     let image = json!({"ok": {"images": [{"digest": format!("sha256:{}", "b".repeat(64)),
-        "references": ["docker.io/library/echo:1"], "platform": {"os": "linux", "architecture": "arm64"},
+        "references": ["docker.io/library/echo:1"], "platform": {"os": "linux", "architecture": HERE},
         "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}});
     vec![
         HELLO.to_owned(),
@@ -121,6 +123,9 @@ async fn a_slow_image_holds_nobody_up() {
         .await
         .expect("they do not wait for the pull");
     assert!(served(&mut client).await);
+    // Whoever looks at the one that runs sees what is on its way for it.
+    let coming = s.view("db").await.pulling.expect("nothing says so");
+    assert!(coming.said.contains("echo:2"), "{}", coming.said);
     let end = fault("internal", "the network went away");
     // It is seen a moment before it is open.
     while fake.push("image.pull", &end) == 0 {
@@ -134,6 +139,7 @@ async fn a_slow_image_holds_nobody_up() {
     );
     assert_ne!(r.code, code::DIFFERS);
     assert!(served(&mut client).await);
+    assert!(s.view("db").await.pulling.is_none());
     s.end().await;
 }
 
@@ -170,5 +176,69 @@ async fn a_container_that_is_made_again_is_not_said_to_be_off() {
     s.d.engine().set_off("db", true).await.unwrap();
     let i = s.d.engine().get("db").unwrap();
     assert!(crate::view::view(s.d.engine(), &i, None, &s.d.around()).disabled);
+    s.end().await;
+}
+
+/// The daemon may still be stopping the container as it was when it is to run with other settings: the one that starts then
+/// has the same name in the engine, so it waits until that stop is over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_of_the_container_as_it_was_is_over_before_the_next_runs() {
+    let (s, fake, _client) = used("stopping", "").await;
+    let before = s.d.inner.containers.of_block("db").unwrap();
+    // That of its first start.
+    while asked(&fake, "container.create").is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let had = asked(&fake, "container.stop").len();
+    fake.hold("container.stop");
+    let stops = tokio::spawn(async move { crate::container::stop_all_left(&[before]).await });
+    while asked(&fake, "container.stop").len() == had {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let ask = ShareAsk {
+        settings: json!({"port": s.port, "container": {"image": "echo:1", "port": s.port, "env": {"PASSWORD": "another"},
+            "volumes": [{"name": "data", "path": "/data", "read_only": false}]}}),
+        ..wants(&s, "echo:1")
+    };
+    let changes = {
+        let (d, ask) = (
+            s.d.clone(),
+            doze_control::Request::share(Op::ShareJoin, ask),
+        );
+        tokio::spawn(async move { crate::unary::answer(&d, &ask).await })
+    };
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        !changes.is_finished(),
+        "it may start while it is being stopped"
+    );
+    fake.let_go("container.stop");
+    stops.await.unwrap();
+    let r = changes.await.unwrap();
+    assert!(r.ok, "{}", r.error);
+    s.end().await;
+}
+
+/// The platform is a setting like the image: the image that is there is for another one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_platform_is_fetched_before_anything_is_stopped() {
+    let no = fault(
+        "registry",
+        "no image for linux/amd64; there are images for linux/arm64",
+    );
+    let (s, fake, mut client) = used("platform", &on("image.pull", &no)).await;
+    let stops = asked(&fake, "container.stop").len();
+    let mut ask = wants(&s, "echo:1");
+    ask.settings["container"]["platform"] = "linux/amd64".into();
+    let r = change(&s, &ask).await;
+    assert!(
+        r.error.contains("platform = \"linux/arm64\""),
+        "{}",
+        r.error
+    );
+    let pulls = asked(&fake, "image.pull");
+    assert_eq!(pulls[0]["platform"]["architecture"], "amd64");
+    assert!(served(&mut client).await, "nobody is cut off");
+    assert_eq!(asked(&fake, "container.stop").len(), stops);
     s.end().await;
 }

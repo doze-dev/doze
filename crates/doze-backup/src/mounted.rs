@@ -63,8 +63,10 @@ fn unless_gone(c: &mut Client, op: Op, doing: &str) -> io::Result<bool> {
     }
 }
 
-/// One name for each container: whatever a killed doze left is found, and goes.
-fn helper(container: &str) -> String {
+/// The name of the helper that has the volumes of `container` open. One name for each container: whatever a killed doze left
+/// is found, and goes.
+#[must_use]
+pub fn helper(container: &str) -> String {
     format!("doze-copies-{container}")
 }
 

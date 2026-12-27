@@ -205,3 +205,59 @@ async fn off_is_kept() {
     shares(&fs).keep_off("db", true).await.unwrap();
     assert!(shares(&fs).listed("db").await.unwrap().unwrap().off);
 }
+
+/// What a person is told and what a deletion asks is one list: with the folder of a project gone, neither has it, and
+/// it is said that it was there. One whose disk is away is on both, and holds the data.
+#[tokio::test]
+async fn a_project_whose_folder_is_gone_is_on_no_list_of_users() {
+    let here = std::env::temp_dir().join(format!("dzd-listed-gone-{}", std::process::id()));
+    let folder = |name: &str| {
+        let dir = here.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        ShareProject {
+            name: name.into(),
+            dir: dir.to_string_lossy().into_owned(),
+        }
+    };
+    let away = ShareProject {
+        name: "away".into(),
+        dir: match std::env::consts::OS {
+            "macos" => "/Volumes/dzd-no-such-disk/away".into(),
+            "windows" => {
+                let drive = ('D'..='Z').rev().map(|d| format!("{d}:\\"));
+                let no_disk = drive
+                    .into_iter()
+                    .find(|d| !std::path::Path::new(d).exists());
+                no_disk.unwrap() + "away"
+            }
+            _ => "/mnt/dzd-no-such-disk/away".into(),
+        },
+    };
+    let fs = disk();
+    let s = shares(&fs);
+    for project in [folder("shop"), folder("blog"), away.clone()] {
+        let w = Wanted {
+            project,
+            ..wants("db", "x")
+        };
+        s.enter(&w).await.unwrap().unwrap();
+    }
+    std::fs::remove_dir_all(here.join("shop")).unwrap();
+    let names =
+        |all: Vec<ShareProject>| -> Vec<String> { all.into_iter().map(|p| p.name).collect() };
+    let view = s
+        .of("db", |shared| {
+            super::super::absent::row("db", shared, false)
+        })
+        .unwrap();
+    assert_eq!(names(s.used_by("db")), ["blog", "away"]);
+    assert_eq!(users(&s, "db").await, ["blog", "away"]);
+    assert_eq!(names(view.used_by), ["blog", "away"]);
+    assert_eq!(names(view.once_used_by), ["shop"]);
+    s.drop_unused("db", &[]).await.unwrap_err();
+    std::fs::remove_dir_all(&here).unwrap();
+    assert_eq!(names(s.used_by("db")), ["away"]);
+    s.drop_unused("db", &[]).await.unwrap_err();
+    s.keep(away, Vec::new()).await.unwrap();
+    s.drop_unused("db", &[]).await.unwrap();
+}

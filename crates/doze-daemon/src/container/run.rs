@@ -140,7 +140,10 @@ fn start(socket: &Path, name: &str) -> Result<Cursor, String> {
         Ok(Answer::Container(v)) => (Some(*v), false),
         Ok(_) => (engine::inspect(&mut c, name)?, false),
         Err(f) if f.code == ErrorCode::Unchanged => (engine::inspect(&mut c, name)?, true),
-        Err(f) => return Err(engine::said(&format!("starting {name}"), &f)),
+        Err(f) => {
+            let why = engine::said(&format!("starting {name}"), &f);
+            return Err(super::mounted::how_again(why, name));
+        }
     };
     let started = view.and_then(|v| v.started_ms);
     Ok(Cursor::at_start(started.unwrap_or_else(now_ms), taken_up))

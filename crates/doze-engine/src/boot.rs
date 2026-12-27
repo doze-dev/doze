@@ -8,6 +8,7 @@ use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::machine::{Cancel, Unit};
+use crate::patience::unless_it_comes;
 use crate::process::{ProcessSpec, idle_policy};
 use crate::stack::{Endpoint, Kind as SvcKind, PlanCtx, Planned, Service, When};
 use crate::steps::{self, Moment, StepEnv};
@@ -59,8 +60,14 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
         } else {
             tokio::select! {
                 biased;
-                _ = cancel.wait_for(Option::is_some) => {
-                    let fx = e.update(|c| c.m.boot_cancelled(&name, boot, Now::current()));
+                why = async { cancel.wait_for(Option::is_some).await.ok().and_then(|c| *c) } => {
+                    let stopped = why == Some(Cancel::Stopped);
+                    let fx = e.update(|c| {
+                        if let Some(l) = c.live.get_mut(&name).filter(|_| stopped) {
+                            l.saves.end();
+                        }
+                        c.m.boot_cancelled(&name, boot, Now::current())
+                    });
                     e.run(fx);
                     Err(Error::Failed(String::new()))
                 }
@@ -116,6 +123,7 @@ fn plan_ctx(
 
 async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint, Error> {
     let svc = e.service(name)?.clone();
+    crate::saved::starts(e, &svc);
     tracing::info!("waking \"{name}\"…");
     let started = Instant::now();
     let budget = crate::restart::start_budget(match &svc.kind {
@@ -135,6 +143,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
             )
         });
         e.run(fx);
+        crate::saved::start_failed(e, name);
         err
     };
     let woken = wake_needs(e, &svc, boot).await.map_err(fail)?;
@@ -212,8 +221,14 @@ pub(crate) struct Woken {
 /// not woken.
 pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<Woken, Error> {
     let mut woken = Woken::default();
-    let failed =
-        |need: &str, err: &dyn std::fmt::Display| format!("booting dependency \"{need}\": {err}");
+    // The words of the error, and a note of which need it was: what is saved for that one starts this one again too.
+    let failed = |need: &str, err: &dyn std::fmt::Display| {
+        e.update(|c| {
+            let live = c.live.entry(svc.name.clone()).or_default();
+            live.saves.failed_on(need);
+        });
+        format!("booting dependency \"{need}\": {err}")
+    };
     let needs = svc.needs.iter().filter(|n| n.name != svc.name);
     let (lazy, waited): (Vec<_>, Vec<_>) = needs.partition(|n| n.when == When::Lazy);
     for need in lazy {
@@ -312,6 +327,9 @@ async fn fetched<'a>(
     Ok(std::borrow::Cow::Owned(s))
 }
 
+/// How often a plan that takes long is looked at.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// `setup` when this data folder needs it, then the plan, with doze's own variables in every process.
 async fn plan_for(
     e: &Engine,
@@ -359,10 +377,18 @@ async fn plan_for(
         }
         SvcKind::Planned(p) => {
             // Bounded like a step: a planner that never answers must not hold the start (and every waiter) forever.
+            // One that fetches something takes as long as that takes, and those who look see how far it is.
             let limit = crate::steps::STEP_LIMIT;
-            match tokio::time::timeout(limit, p.plan(ctx)).await {
-                Ok(planned) => planned.map_err(Error::Failed)?,
-                Err(_) => {
+            let fetches = || {
+                let fetches = p.fetches();
+                if fetches {
+                    e.nudge();
+                }
+                std::future::ready(fetches)
+            };
+            match unless_it_comes((limit, LOOK), p.plan(ctx), fetches).await {
+                Some(planned) => planned.map_err(Error::Failed)?,
+                None => {
                     return Err(Error::Failed(format!(
                         "planning \"{}\" did not finish within {}",
                         svc.name,
@@ -426,9 +452,7 @@ fn register(
         live.log = Some(log);
         live.supervised = p.supervised;
         live.health = p.plan.processes.first().and_then(|q| q.ready.clone());
-        // The previous start's watching ends as it drops.
-        live.watcher =
-            crate::watch::restarter(e, &svc.name, &crate::tasks::watch_sets(&e.stack(), svc));
+        crate::saved::runs(e, &mut live.saves, svc);
         r
     });
     if ok {

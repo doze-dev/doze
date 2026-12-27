@@ -90,6 +90,9 @@ pub struct Mount {
     /// Where it is in the container.
     pub path: String,
     pub read_only: bool,
+    /// A folder, made when it is not there. Without it the block does not start.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub create: bool,
 }
 
 /// A mount whose folder comes from a variable nothing sets.

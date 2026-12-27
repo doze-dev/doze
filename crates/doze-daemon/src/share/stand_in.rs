@@ -36,6 +36,8 @@ pub(super) struct State {
     pub streams: usize,
     /// How long a `share.join` takes.
     pub joins_in: Duration,
+    /// The container's image is on its way, and this far.
+    pub pulling: Option<doze_control::PullingView>,
     /// The container runs, and is not ready in its time.
     pub late: bool,
     /// Why the container cannot be had.
@@ -192,6 +194,7 @@ pub(super) fn view(s: &State) -> InstanceView {
             true => vec![s.project.clone()],
             false => Vec::new(),
         },
+        pulling: s.pulling.clone(),
         ..InstanceView::default()
     }
 }
@@ -233,7 +236,28 @@ fn note(state: &Mutex<State>, op: Op, ask: &ShareAsk, settings: &str) {
     s.project = crate::share::project::who(&ask.project).unwrap();
 }
 
+/// Where the container is.
+fn reached(s: &State) -> Response {
+    Response {
+        ok: true,
+        share: Some(ShareView {
+            address: s.address.clone(),
+            second: s.second,
+            data: s.data.clone(),
+            ..ShareView::default()
+        }),
+        ..Response::default()
+    }
+}
+
 async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
+    if op == Op::Status {
+        return Response {
+            ok: true,
+            instances: vec![view(&state.lock().unwrap())],
+            ..Response::default()
+        };
+    }
     let settings = if ask.settings.is_null() {
         ""
     } else {
@@ -280,16 +304,7 @@ async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
         }
         _ => {
             s.forgot = false;
-            return Response {
-                ok: true,
-                share: Some(ShareView {
-                    address: s.address.clone(),
-                    second: s.second,
-                    data: s.data.clone(),
-                    ..ShareView::default()
-                }),
-                ..Response::default()
-            };
+            return reached(&s);
         }
     }
     Response {

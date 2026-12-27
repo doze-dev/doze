@@ -11,8 +11,8 @@ It is a rewrite in Rust and not ready for use yet.
 | Repository | What |
 |---|---|
 | doze-dev/doze | this one: the platform, and the SDK the others use by git tag `sdk-vX.Y.Z` |
-| doze-dev/doze-broker | the kafka module, binary `doze-kafka`, module key `kafka` |
-| doze-dev/doze-cloud | the aws module, binary `doze-aws`, module key `aws` |
+| doze-dev/doze-broker | the kafka module, binary `doze-broker`, module key `kafka` |
+| doze-dev/doze-cloud | the aws module, binary `doze-cloud`, module key `aws` |
 | doze-dev/doze-containers | the container engine |
 | doze-dev/doze-examples | the example stacks (Market, shop) |
 | doze-dev/doze-registry | signs module releases |

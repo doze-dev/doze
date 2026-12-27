@@ -88,7 +88,6 @@ fn run(exe: &Path, home: &Path, config: &Path, limit: Duration) -> Result<String
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::time::Instant;
 
     /// What is made of a doze that is the shell script `body`, asked for at most `limit`.
@@ -96,8 +95,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("doze-accepts-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("doze");
-        std::fs::write(&exe, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Written by a child: while this process has it open for writing, so has a program that another test starts, and
+        // Linux then refuses to run it ("Text file busy").
+        let wrote = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$0\" && chmod 755 \"$0\"",
+            ])
+            .args([exe.as_os_str(), std::ffi::OsStr::new(body)])
+            .status()
+            .unwrap();
+        assert!(wrote.success());
         let said = ask(&exe, &dir, &dir.join("doze.hcl"), limit);
         let _ = std::fs::remove_dir_all(&dir);
         said
