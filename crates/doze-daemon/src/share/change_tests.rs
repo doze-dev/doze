@@ -222,22 +222,24 @@ async fn a_stop_of_the_container_as_it_was_is_over_before_the_next_runs() {
 /// The platform is a setting like the image: the image that is there is for another one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn another_platform_is_fetched_before_anything_is_stopped() {
-    let no = fault(
-        "registry",
-        "no image for linux/amd64; there are images for linux/arm64",
-    );
+    let (own, other) = match std::env::consts::ARCH {
+        "x86_64" => ("amd64", "arm64"),
+        _ => ("arm64", "amd64"),
+    };
+    let no = format!("no image for linux/{other}; there are images for linux/{own}");
+    let no = fault("registry", &no);
     let (s, fake, mut client) = used("platform", &on("image.pull", &no)).await;
     let stops = asked(&fake, "container.stop").len();
     let mut ask = wants(&s, "echo:1");
-    ask.settings["container"]["platform"] = "linux/amd64".into();
+    ask.settings["container"]["platform"] = format!("linux/{other}").into();
     let r = change(&s, &ask).await;
     assert!(
-        r.error.contains("platform = \"linux/arm64\""),
+        r.error.contains(&format!("platform = \"linux/{own}\"")),
         "{}",
         r.error
     );
     let pulls = asked(&fake, "image.pull");
-    assert_eq!(pulls[0]["platform"]["architecture"], "amd64");
+    assert_eq!(pulls[0]["platform"]["architecture"], other);
     assert!(served(&mut client).await, "nobody is cut off");
     assert_eq!(asked(&fake, "container.stop").len(), stops);
     s.end().await;
