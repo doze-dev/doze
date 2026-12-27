@@ -18,6 +18,8 @@ pub struct OldFolder {
     pub blocks: Vec<String>,
     /// `false`: it may be another project's.
     pub sure: bool,
+    /// Its containers go on with the data they have, whichever is chosen.
+    pub containers_stay: bool,
 }
 
 impl OldFolder {
@@ -58,6 +60,10 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
             "start empty: that data stays where it is, and each start says how to have it back",
         ),
     ]);
+    if old.containers_stay {
+        let stay = "go on with the data they have, whichever you choose";
+        facts.push(says("its containers", stay));
+    }
     let chosen = action.chosen();
     let chosen: Vec<&str> = chosen.iter().map(String::as_str).collect();
     let answer = |take| StackAction::OldData(Box::new(action.clone()), take).name();
@@ -96,6 +102,13 @@ mod tests {
             d.title,
             "shop-two was in another folder before · use the data it had there?"
         );
+        assert!(d.facts.iter().all(|f| f.k != "its containers"));
+        let stay = OldFolder {
+            containers_stay: true,
+            ..old.clone()
+        };
+        let with = old_folder_dialog("shop", &stay, &up);
+        assert!(with.facts.iter().any(|f| f.k == "its containers"));
         let runs = |d: &Dialog, n: usize| {
             let b = d.buttons.get(n)?;
             let a = StackAction::parse(&b.verb, &b.targets)?;

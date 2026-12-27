@@ -108,6 +108,39 @@ fn an_unchanged_stack_starts_without_a_question() {
     assert_eq!(v.get("data_warnings"), None, "{v}");
 }
 
+/// An older project in the same folder's place, surely this one: its app has data there, and its containers in the engine.
+#[cfg(unix)]
+#[test]
+fn a_moved_stack_with_containers_says_that_they_go_on() {
+    let o = Older::new(SHOP);
+    let old = o.ran(&o.sb.project(), "shop");
+    let data = old.dir().join("clusters/web");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("upload"), "x").unwrap();
+    let here = o.sb.root.join("elsewhere");
+    let config = o.sb.project().join("doze.hcl");
+    doze_projects::update(old.dir(), |p| {
+        doze_projects::moved::note_folder(p, &config);
+    })
+    .unwrap();
+    std::fs::rename(o.sb.project(), &here).unwrap();
+    let up =
+        |args: &[&str]| fixture::run_in(&o.sb, &o.host, Terminals::default(), false, &here, args);
+    let r = up(&["--json", "-y", "up"]);
+    let v: Value = serde_json::from_str(&r.stdout).unwrap();
+    let old = &v["error"]["old_folder"];
+    assert_eq!(
+        (&old["blocks"], &old["containers_stay"]),
+        (&json!(["web"]), &json!(true)),
+        "{v}"
+    );
+    let said = up(&["up"]).stderr;
+    assert!(
+        said.contains("containers go on with the data they have"),
+        "{said}"
+    );
+}
+
 /// What the records do say is not lost on them.
 #[test]
 fn another_major_version_is_asked_about() {

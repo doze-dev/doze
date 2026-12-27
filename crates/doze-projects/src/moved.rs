@@ -10,7 +10,9 @@
 //! | a record from before folders had their number in it, whose folder is gone, with the same blocks: folder and stack were renamed together | [`How::Perhaps`] |
 //! | a record of a stack of this name, whose folder is there                          | [`How::Copied`] |
 //!
-//! One without any data is not found: nothing is at stake. Only the first is sure. A script that checks a project out into a
+//! One without any data is not found: nothing is at stake. What doze notes of a container's volumes ([`NOTES`]) is none: the
+//! data is in the containers engine, under the stack's name, and there for this project wherever its folder is. Only when
+//! the stack has another name now would its containers start empty ([`kept`]). Only the first is sure. A script that checks a project out into a
 //! new folder each time, and deletes it after, looks as the second or the third.
 
 use crate::paths::{config_root, real};
@@ -18,6 +20,13 @@ use crate::record::Raw;
 use crate::{Project, StackKey};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+/// What doze notes of a container's volumes, in the state folder of its block.
+pub const NOTES: [&str; 3] = [
+    "first-start.json",
+    "kept-volumes.json",
+    "last-container.json",
+];
 
 /// The record's field with the folder's number on the disk.
 const FOLDER: &str = "folder_id";
@@ -74,8 +83,7 @@ pub fn before(home: &Path, here: Here<'_>) -> Option<(Project, How)> {
         let Some((how, sure)) = judge(&p, here, &folder, id.as_deref()) else {
             continue;
         };
-        if found.as_ref().is_none_or(|(_, _, s)| sure > *s) && !blocks_with_data(p.dir()).is_empty()
-        {
+        if found.as_ref().is_none_or(|(_, _, s)| sure > *s) && !kept(&p, here.stack).is_empty() {
             found = Some((p, how, sure));
         }
     }
@@ -94,7 +102,7 @@ fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option
         return Some((How::Named, 3));
     }
     if its.is_none() && gone(&p.config) {
-        let had = blocks_with_data(p.dir());
+        let had = kept(p, here.stack);
         let same = !had.is_empty() && had.iter().all(|b| here.blocks.contains(b));
         return same.then_some((How::Perhaps, 2));
     }
@@ -227,22 +235,38 @@ fn gone(config: &str) -> bool {
     path.is_absolute() && !path.exists() && path.parent().is_some_and(|dir| !dir.exists())
 }
 
-/// The blocks that keep something in the state folder `dir`: a file that is not only doze's mark that it set the block up.
-pub fn blocks_with_data(dir: &Path) -> Vec<String> {
+/// The blocks of `old` whose data a start of the stack `stack` here would be without.
+pub fn kept(old: &Project, stack: &str) -> Vec<String> {
+    // Its containers are called after the name it had.
+    let renamed = !old.name.is_empty() && old.name != stack;
+    blocks(old.dir(), &|name| renamed && is_note(name))
+}
+
+/// `name` is one of doze's notes, or of what did not read and was set aside.
+fn is_note(name: &str) -> bool {
+    NOTES.iter().any(|n| name.starts_with(n))
+}
+
+/// The blocks with a file in the state folder `dir` that is neither doze's mark that it set the block up nor its notes on a
+/// container, but for the notes that `counts`.
+fn blocks(dir: &Path, counts: &dyn Fn(&str) -> bool) -> Vec<String> {
     let all = std::fs::read_dir(StackKey::new(dir).dir().join("clusters"));
     let all = all.into_iter().flatten().flatten();
-    all.filter(|e| holds_a_file(e.path()))
+    all.filter(|e| holds_a_file(e.path(), counts))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect()
 }
 
-fn holds_a_file(dir: PathBuf) -> bool {
+fn holds_a_file(dir: PathBuf, counts: &dyn Fn(&str) -> bool) -> bool {
     let mut left = vec![dir];
     while let Some(dir) = left.pop() {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
             match e.file_type() {
                 Ok(t) if t.is_dir() => left.push(e.path()),
-                _ if e.file_name().to_string_lossy().starts_with(".doze-") => {}
+                _ if name.starts_with(".doze-") => {}
+                _ if is_note(&name) && !counts(&name) => {}
                 _ => return true,
             }
         }

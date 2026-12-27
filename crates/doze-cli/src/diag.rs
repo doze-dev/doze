@@ -49,6 +49,9 @@ pub struct OldFolder {
     pub blocks: Vec<String>,
     /// `false`: it has the same blocks and its folder is gone, and nothing else says that it is this one.
     pub sure: bool,
+    /// Its containers go on with the data that they have, whatever is chosen: that is not there, but in the containers engine
+    /// under the stack's name.
+    pub containers_stay: bool,
 }
 
 impl Diagnostic {

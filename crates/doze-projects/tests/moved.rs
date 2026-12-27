@@ -69,6 +69,28 @@ fn a_folder_is_known_by_its_name_or_its_blocks_where_its_number_was_never_noted(
     assert_eq!(look(&home, &b, "a", &["db"]), None);
 }
 
+/// Of a container doze has only notes there. Its data is in the engine, called after the stack: it is missed only by a stack
+/// of another name.
+#[cfg(unix)]
+#[test]
+fn notes_on_a_container_are_no_data_but_for_a_stack_of_another_name() {
+    let t = tempfile::tempdir().unwrap();
+    let (home, a, b) = (
+        t.path().join("home"),
+        t.path().join("a"),
+        t.path().join("b"),
+    );
+    let dir = ran(&home, &a, "shop", "db", false);
+    std::fs::remove_file(dir.join("clusters/db/file")).unwrap();
+    for note in doze_projects::moved::NOTES {
+        std::fs::write(dir.join("clusters/db").join(note), "{}").unwrap();
+    }
+    std::fs::write(dir.join("clusters/db/first-start.json.bad"), "{").unwrap();
+    std::fs::rename(&a, &b).unwrap();
+    assert_eq!(look(&home, &b, "shop", &["db"]), None);
+    assert_eq!(look(&home, &b, "b", &["db"]), Some((dir, How::Moved)));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_folder_that_was_moved_is_known_even_when_another_took_its_place() {

@@ -34,9 +34,7 @@ pub(crate) const FILE: &str = "first-start.json";
 
 /// Whether the file `name` in a block's state folder is what doze notes there of its volumes: no one's data.
 pub(crate) fn is_note(name: &std::ffi::OsStr) -> bool {
-    [FILE, super::kept::FILE, super::last::FILE]
-        .iter()
-        .any(|n| name == *n)
+    doze_projects::moved::NOTES.iter().any(|n| name == *n)
 }
 
 /// The label with a volume's id.
