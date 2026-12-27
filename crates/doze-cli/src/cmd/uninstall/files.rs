@@ -137,7 +137,7 @@ impl Files {
         }
         let of_projects = home.join(PROJECTS);
         f.keep_disks(&disks);
-        f.keep_own();
+        f.keep_own(home);
         let kept = f.disks.iter().map(|(at, _)| at).chain(&f.own);
         if kept.into_iter().any(|at| at.starts_with(&of_projects)) {
             // It is of the ones that stay too.
@@ -178,14 +178,16 @@ impl Files {
     }
 
     /// Takes the projects' own folders out of what may be deleted.
-    fn keep_own(&mut self) {
+    fn keep_own(&mut self, home: &Path) {
         let own = &mut self.own;
         let mut goes = |at: &PathBuf, is_own: bool| {
             own.extend(is_own.then(|| at.clone()));
             !is_own
         };
+        let unread = &self.unread;
+        let backup = |at: &PathBuf| unread.iter().any(|(b, _)| b == at);
         self.unknown
-            .retain(|at| goes(at, own_folder::holds_one(at)));
+            .retain(|at| goes(at, !backup(at) && own_folder::is_ones(home, at)));
         let had = !self.each_project.is_empty();
         self.each_project
             .retain(|at| goes(at, own_folder::is_source(at)));

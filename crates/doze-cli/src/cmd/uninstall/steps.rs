@@ -526,7 +526,11 @@ fn own_folders(f: &Found, home: &Path, s: &mut Steps) {
     };
     for at in f.files.own.iter().filter(|at| !said(at)) {
         let detail = format!("{} ({})", shown(at), taken(at));
-        s.stay("a project's own folder", detail, false);
+        let what = match at.is_dir() {
+            true => "a project's own folder",
+            false => "a project's own file",
+        };
+        s.stay(what, detail, false);
     }
 }
 

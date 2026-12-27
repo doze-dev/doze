@@ -98,7 +98,12 @@ fn a_projects_own_folder_in_dozes_stays() {
             ("code", "code/deep/shop/doze.hcl"),
             ("projects/source-1", "projects/source-1/doze.hcl"),
             ("data", "data/shop/project.json"),
+            // Doze reads any file that ends so.
+            ("site", "site/site.doze.hcl"),
+            ("parts", "parts/db.hcl"),
+            ("projects/parts-1", "projects/parts-1/db.hcl"),
         ];
+        write(&w.at("home/projects/parts-1/project.json"), world::RECORD);
         write(&w.at("home/projects/source-1/project.json"), world::RECORD);
         for (_, file) in theirs {
             write(&w.sb.home().join(file), world::RECORD);
@@ -126,5 +131,51 @@ fn a_projects_own_folder_in_dozes_stays() {
             "{own}: {}",
             ran.stdout
         );
+    }
+}
+
+/// The home is a project's source itself: its file and all that is beside it stay, and so does what is in a folder of doze's
+/// beside such a file. What doze made there goes, and so does the data that doze keeps.
+#[test]
+fn a_project_right_in_dozes_folder_stays() {
+    for (hcl, beside) in [
+        ("doze.hcl", &["compose.yaml", ".env", "web/index.html"][..]),
+        ("db.hcl", &["seed.sql"]),
+        ("projects/doze.hcl", &["projects/seed.sql"]),
+    ] {
+        let w = World::new("inhome", &[Part::Files, Part::Data]);
+        let theirs: Vec<_> = [&hcl]
+            .into_iter()
+            .chain(beside)
+            .map(|f| w.sb.home().join(f))
+            .collect();
+        for at in &theirs {
+            write(at, "mine");
+        }
+        write(&w.at("home/letters/one"), "x");
+        let ran = w.doze(NONE, &DELETE);
+        assert_eq!(ran.code, 0, "{hcl}: {}{}", ran.stdout, ran.stderr);
+        for at in &theirs {
+            assert_eq!(
+                std::fs::read_to_string(at).unwrap(),
+                "mine",
+                "{}",
+                ran.stdout
+            );
+        }
+        assert!(
+            ran.stdout.contains("a project's own file"),
+            "{hcl}: {}",
+            ran.stdout
+        );
+        assert!(
+            !w.has(Part::Data) && !w.has(Part::Files),
+            "{hcl}: {}",
+            ran.stdout
+        );
+        // Beside the home's file is all of the home.
+        let of_home = !hcl.starts_with("projects");
+        assert_eq!(w.at("home/letters").exists(), of_home, "{hcl}");
+        assert_eq!(w.at("home/projects").exists(), !of_home, "{hcl}");
     }
 }
