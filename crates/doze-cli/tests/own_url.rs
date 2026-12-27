@@ -126,16 +126,12 @@ fn next(r: &mut BufReader<doze_os::local::LocalStream>) -> Value {
 
 /// A program on the stack's `PATH` that prints its name, its arguments and the password variables it was given.
 fn stand_in(bin: &Path, name: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let path = bin.join(name);
-    std::fs::write(
-        &path,
-        format!(
+    program::runnable(
+        &bin.join(name),
+        &format!(
             "#!/bin/sh\necho \"{name} $* PGPASSWORD=$PGPASSWORD REDISCLI_AUTH=$REDISCLI_AUTH\"\n"
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 /// The stack's doze.hcl: a service with a database's url, one with a cache's, one whose url speaks something doze

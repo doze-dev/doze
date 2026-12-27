@@ -8,17 +8,14 @@ stderr:
 |   fix: open it yourself: https://doze-dev.com/registry/doze/viewdb/
 opened:
 | https://doze-dev.com/registry/doze/viewdb/
-json exit 10
+json exit 0
 json:
 | {
 |   "schema": "doze/v1",
 |   "command": "doze modules docs",
-|   "ok": false,
-|   "error": {
-|     "code": "machine",
-|     "message": "the browser could not be opened (no browser here)",
-|     "exit": 10,
-|     "id": "DZ0402",
-|     "fix": "open it yourself: https://doze-dev.com/registry/doze/viewdb/"
+|   "ok": true,
+|   "data": {
+|     "in_browser": false,
+|     "opened": "https://doze-dev.com/registry/doze/viewdb/"
 |   }
 | }

@@ -92,6 +92,9 @@ pub struct Script {
     /// How long each verb (and data action) takes before it answers, as a real one takes a moment: so a page shows it
     /// busy.
     pub verb_delay: Duration,
+    /// A verb that takes a moment holds up nothing else that is asked on its connection, as with a real daemon. Without it
+    /// the answers come in the order of the requests.
+    pub at_once: bool,
     /// Canned answers to block requests, the first that fits wins.
     pub answers: Vec<Answer>,
     /// The doze the daemon says it runs in its hello (`None`: a daemon that predates the field).

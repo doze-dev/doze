@@ -11,7 +11,7 @@ use doze_containers_proto::control::{
 use doze_containers_proto::{CONTROL_PROTO, ErrorCode, Fault, StreamTicket, wire};
 
 use crate::error::ConnectError;
-use crate::polled::Polled;
+use crate::polled::{Polled, Still};
 
 /// One connection, one request at a time. A stream ([`Client::stream`]) holds the connection until it ends; a
 /// program that wants events while it asks other things opens a second client.
@@ -159,6 +159,20 @@ impl Client {
     /// that says nothing, as `stats` does while the VM is asleep.
     pub fn give_up_at(&mut self, at: std::time::Instant) {
         self.reader.get_mut().until = Some(at);
+    }
+
+    /// From now on `ask` is called every `every` (whole seconds) while the engine says nothing, and a wait ends with what it says
+    /// against it: for a stream that rightly says nothing for long, as a pull does while one large layer comes.
+    pub fn ask_while_waiting(
+        &mut self,
+        every: Duration,
+        ask: impl FnMut() -> Result<(), String> + Send + 'static,
+    ) {
+        self.reader.get_mut().still = Some(Still {
+            every,
+            last: std::time::Instant::now(),
+            ask: Box::new(ask),
+        });
     }
 
     /// The engine's version, from its hello.

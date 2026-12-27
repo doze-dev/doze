@@ -410,11 +410,16 @@ impl Host for FakeHost {
             _ => Ok(()),
         }
     }
+    /// A page that a tool of the system is to open is opened here; of the others only the test's own are there.
     fn output(
         &self,
         program: &std::path::Path,
         args: &[String],
     ) -> std::io::Result<(i32, Vec<u8>)> {
+        if matches!(program.to_str(), Some("open" | "xdg-open")) {
+            self.opened.borrow_mut().extend(args.iter().cloned());
+            return Ok((0, Vec::new()));
+        }
         let name = program.file_name().unwrap_or_default().to_string_lossy();
         let said = self.programs.as_ref().and_then(|p| p(&name, args));
         said.map(|(code, out)| (code, out.into_bytes()))

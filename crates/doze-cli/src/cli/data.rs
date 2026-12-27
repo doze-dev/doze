@@ -33,6 +33,9 @@ pub struct Restore {
     /// With -y: also replace data that other projects share
     #[arg(long)]
     pub shared: bool,
+    /// Give a shared container the settings of doze.hcl first, for the other projects that use it too
+    #[arg(long)]
+    pub change_shared: bool,
     /// Put it back though the image or module here is of another version than the data
     #[arg(long)]
     pub any_version: bool,

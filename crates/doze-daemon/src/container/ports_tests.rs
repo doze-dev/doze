@@ -68,7 +68,14 @@ fn each_port_is_published_by_itself_and_read_back() {
         "image_digest": format!("sha256:{}", "b".repeat(64)), "phase": "exited", "created_ms": 1,
         "request": serde_json::to_value(&request).unwrap(), "sleep": {"rule": "never"}}}}]});
     let fake = FakeEngine::start(&dir.join("run"), &format!("{HELLO}\n{view}\n")).unwrap();
-    let made = ensure(fake.socket(), &w, &first, &Default::default()).unwrap();
+    let made = ensure(
+        fake.socket(),
+        &w,
+        &first,
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
     assert_eq!(made.private, private());
     let _ = std::fs::remove_dir_all(&dir);
 }

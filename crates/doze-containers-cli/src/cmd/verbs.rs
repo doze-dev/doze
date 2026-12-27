@@ -11,7 +11,7 @@ use crate::out::{Done, Outcome};
 use crate::place::{self, Conn, Place};
 use crate::render::verbs::{Acted, Images, Inspected, Pulled, Verbed};
 use doze_containers_client::control::{
-    Answer, ContainerPhase, EventKind, ImageView, Op, PullProgress, VmPhase,
+    Answer, ContainerPhase, EventKind, ImageView, Op, Platform, PullProgress, VmPhase,
 };
 use doze_containers_client::{ErrorCode, Fault};
 use doze_containers_view::Container;
@@ -269,15 +269,16 @@ pub(crate) fn rm(x: &mut Run<'_, '_>, r: &RmArgs) -> Outcome {
     each.done()
 }
 
-/// Pulls `image` on `conn`, saying how it goes on stderr (redrawn on a terminal, the last line piped).
+/// Pulls `image`, for `platform` or this machine's, on `conn`, saying how it goes on stderr (redrawn on a terminal, the last line piped).
 pub(crate) fn pull_image(
     x: &mut Run<'_, '_>,
     conn: &mut Conn,
     image: &str,
+    platform: Option<Platform>,
 ) -> Result<ImageView, Problem> {
     let op = Op::ImagePull {
         reference: image.to_owned(),
-        platform: None,
+        platform,
     };
     let tty = x.io.term.stderr && !x.mode.v2 && !x.mode.quiet;
     let (mut pull, mut ready) = (Pull::default(), None);
@@ -297,7 +298,16 @@ pub(crate) fn pull_image(
             }
             true
         })
-        .map_err(|f| problem::fault(&f))?;
+        .map_err(
+            |f| match doze_containers_view::platform::instead(&f.message) {
+                // Once it is here, `run` takes it.
+                Some(p) => {
+                    let pull = format!("pull --platform {p} {image}");
+                    problem::fault(&f).fix(x.inv.cmd(&pull))
+                }
+                None => problem::fault(&f),
+            },
+        )?;
     if tty {
         let _ = write!(x.io.err, "\r\x1b[K");
     }
@@ -308,7 +318,7 @@ pub(crate) fn pull_image(
 pub(crate) fn pull(x: &mut Run<'_, '_>, a: &PullArgs) -> Outcome {
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
-    let image = pull_image(x, &mut conn, &a.image)?;
+    let image = pull_image(x, &mut conn, &a.image, a.platform.clone())?;
     Ok(Done::ok(Pulled(image)))
 }
 

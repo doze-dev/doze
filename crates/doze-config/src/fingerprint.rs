@@ -185,6 +185,8 @@ impl Config {
             path: _,
             dir: _,
             places: _,
+            // Each is in the print of its block.
+            moved_ports: _,
         } = self;
         [
             ("listen", format!("{listen:?}")),

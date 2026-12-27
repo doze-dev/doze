@@ -114,6 +114,12 @@ impl Modules for Catalog {
         crate::lock(&self.failed).get(ty).cloned()
     }
 
+    fn unreached(&self, ty: &str) -> bool {
+        crate::lock(&self.failed)
+            .get(ty)
+            .is_some_and(|why| doze_fetch::child::unreached(why))
+    }
+
     fn names(&self) -> Vec<String> {
         let mut names = doze_fetch::registry::Cache::new(&self.home)
             .modules(doze_fetch::registry::source::DEFAULT_NAMESPACE);

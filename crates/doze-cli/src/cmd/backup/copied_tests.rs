@@ -1,6 +1,7 @@
 use super::super::blocks::merged;
 use super::*;
 use doze_control::{DataView, ShareProject};
+use doze_daemon::container::VOLUME_LABEL;
 
 fn folder(tag: &str) -> PathBuf {
     let at = std::env::temp_dir().join(format!("dz-copied-{tag}-{}", std::process::id()));
@@ -68,6 +69,32 @@ fn a_project_that_joins_once_it_is_held_is_not_overrun() {
     assert!(why.contains("the project post uses it now too"), "{why}");
 }
 
+/// doze.hcl went back to 16 after 17 wrote the data, and nothing started since.
+#[test]
+fn a_copy_names_the_image_that_wrote_the_data() {
+    let dir = folder("writer");
+    let mut b = Block::for_tests("db", "container", "postgres:16");
+    b.data.folder = dir.to_string_lossy().into_owned();
+    b.data.digest = "sha256:of16".into();
+    b.data.volumes = vec![doze_control::DataVolume {
+        name: "data".into(),
+        volume: "shop-db-data".into(),
+        there: true,
+        labels: [(VOLUME_LABEL.to_owned(), "v1".to_owned())].into(),
+        ..Default::default()
+    }];
+    let said = entry(&b, true);
+    assert_eq!((said.image.as_str(), said.digest.as_str()), ("", ""));
+    assert!(b.unknown_writer().is_some());
+    let record = r#"{"shop-db-data": {"id": "v1", "settled": true, "image": "postgres:17", "digest": "sha256:of17"}}"#;
+    std::fs::write(dir.join("first-start.json"), record).unwrap();
+    let said = entry(&b, true);
+    assert_eq!(said.image, "postgres:17");
+    assert_eq!(said.digest, "sha256:of17");
+    assert!(b.unknown_writer().is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Against a daemon, whose control socket Windows does not have yet.
 #[cfg(unix)]
 mod against_a_daemon {
@@ -117,7 +144,7 @@ mod against_a_daemon {
             };
             let mode = Mode::fallback(&ctx, false);
             let blocks = Blocks {
-                ask: Asker::unwatched(conn.clone(), &mode),
+                ask: Asker::unwatched(conn.clone(), std::path::Path::new(""), &mode),
                 shared: None,
                 stack: "shop".into(),
                 project: dir.clone(),

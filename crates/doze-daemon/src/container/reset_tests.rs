@@ -24,6 +24,12 @@ pub(crate) const HELLO: &str = r#"{"hello": {"proto": 1, "version": "0.1.3"}}"#;
 pub(crate) const OURS: &str = "5ea7000000000000000000000000000000000000000000000000000000000000";
 pub(crate) const OTHER: &str = "07be000000000000000000000000000000000000000000000000000000000000";
 pub(crate) const DRAWN: &str = "a11a000000000000000000000000000000000000000000000000000000000000";
+/// This machine's architecture, as an image for it says.
+pub(crate) const HERE: &str = if cfg!(target_arch = "x86_64") {
+    "amd64"
+} else {
+    "arm64"
+};
 pub(crate) const DB: &str = r#"
 stack = "shop"
 container "db" {

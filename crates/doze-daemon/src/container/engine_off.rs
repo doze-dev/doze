@@ -6,6 +6,12 @@ use super::usage::Sampled;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+const NOT_HERE: &str = "containers run on macOS and Linux";
+
+/// Whether an image for another platform does: nothing is pulled here.
+#[derive(Debug, Default)]
+pub struct AnyDoes;
+
 /// What a ready container is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
@@ -36,6 +42,7 @@ pub fn ensure(
     want: &Want,
     _first: &FirstStart,
     _noted: &std::sync::Mutex<super::Volumes>,
+    _any: &AnyDoes,
 ) -> Result<Prepared, String> {
     Err(format!(
         "container {}: containers run on macOS and Linux; on Windows set enabled = false on it",
@@ -44,13 +51,17 @@ pub fn ensure(
 }
 
 /// Refused, as [`ensure`].
-pub fn provide(_socket: &Path, _want: &Want) -> Result<(), String> {
-    Err("containers run on macOS and Linux".into())
+pub fn provide(
+    _socket: &Path,
+    _want: &Want,
+    _told: (&AnyDoes, impl FnMut(String)),
+) -> Result<(), String> {
+    Err(NOT_HERE.into())
 }
 
 /// The same.
-pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
-    provide(socket, want).map(|()| false)
+pub(super) fn needs_image(_socket: &Path, _want: &Want, _any: &AnyDoes) -> Result<bool, String> {
+    Err(NOT_HERE.into())
 }
 
 /// Not known: no engine answers here.
@@ -78,12 +89,12 @@ pub(super) fn remove(
 
 /// The same.
 pub(super) fn provide_volumes(
-    socket: &Path,
-    want: &Want,
+    _socket: &Path,
+    _want: &Want,
     _first: &FirstStart,
     _noted: &std::sync::Mutex<super::Volumes>,
 ) -> Result<(), String> {
-    provide(socket, want)
+    Err(NOT_HERE.into())
 }
 
 /// Not known: no engine answers here.

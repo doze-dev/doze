@@ -23,7 +23,7 @@ pub const FORMAT_VERSION: u32 = 2;
 
 /// The entry that records the format. Beside the names rather than in a wrapper around them, so a build from before
 /// the version existed still reads the file (it sees one more entry it has no use for).
-pub(crate) const FORMAT_KEY: &str = "_format";
+pub const FORMAT_KEY: &str = "_format";
 
 /// One registered name (or bookkeeping entry), as the file has it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

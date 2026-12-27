@@ -10,6 +10,7 @@
 
 use super::engine::{all_volumes, free_port, said, stop_old};
 use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
+use super::image::AnyDoes;
 use super::made_for::Elses;
 use super::request::{BLOCK_LABEL, Private, STACK_LABEL, Want};
 use super::{Volumes, kept};
@@ -24,13 +25,14 @@ use std::sync::Mutex;
 type Labels = BTreeMap<String, BTreeMap<String, String>>;
 
 /// Creates the container of `want` in place of `old`, and starts nothing; its id, and where its ports are published. `first`
-/// notes what a volume made here is first filled with, and `noted` what became of the volumes.
+/// notes what a volume made here is first filled with, `noted` what became of the volumes, and `any` whether an image for
+/// another platform does.
 pub(super) fn create(
     c: &mut Client,
     want: &Want,
     old: Option<ContainerView>,
     first: &FirstStart,
-    noted: &Mutex<Volumes>,
+    (noted, any): (&Mutex<Volumes>, &AnyDoes),
 ) -> Result<(String, Private), String> {
     let notes = first.folder();
     let private = free_ports(want)?;
@@ -47,6 +49,17 @@ pub(super) fn create(
     }
     let (kept, set_aside) = kept::taken(known, want);
     let v = create_once(c, want, &private, &kept)?;
+    let right = super::image::made_right(c, want, &v, any).inspect_err(|_| {
+        // Not looked at, it would be taken for a good one the next time.
+        let _ = take_back(c, &v);
+    })?;
+    if !right {
+        take_back(c, &v)?;
+        return Err(format!(
+            "{} was pulled for another platform while the container was made; start again",
+            want.image
+        ));
+    }
     let lost = lost(c, want, &its, &kept).inspect_err(|_| {
         // Not looked at, it would be taken for a good one the next time.
         let _ = take_back(c, &v);

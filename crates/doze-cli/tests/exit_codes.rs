@@ -144,3 +144,17 @@ fn piped_output_is_plain_whatever_the_environment_says() {
         }
     }
 }
+
+/// The app's window has no result for a program to read, so with `--json` it is refused, and nothing opens.
+#[test]
+fn open_with_json_opens_no_window() {
+    for args in ["open --json", "open --json --show api", "--json open ."] {
+        let lines = ["project shop", "env DISPLAY=:0", "app"].map(str::to_owned);
+        let (sb, host, _d) = setup::prepare(&lines);
+        let args: Vec<&str> = args.split_whitespace().collect();
+        let r = fixture::run(&sb, &host, Terminals::default(), false, &args);
+        assert_eq!(r.code, 2, "{args:?}: {}{}", r.stdout, r.stderr);
+        assert!(host.spawned.borrow().is_empty(), "{args:?}");
+        assert!(host.opened.borrow().is_empty(), "{args:?}");
+    }
+}

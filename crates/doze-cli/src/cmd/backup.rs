@@ -222,6 +222,9 @@ pub struct Copied {
     pub(crate) bytes: u64,
     pub(crate) blocks: Vec<Line>,
     pub(crate) left_out: Vec<doze_backup::manifest::LeftOut>,
+    /// What a restore of it will have to do without, each a sentence.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notes: Vec<String>,
     /// What was stopped and is awake again, and for how long it was not.
     pub(crate) awake_again: Vec<String>,
     pub(crate) away_ms: u64,
@@ -253,6 +256,9 @@ impl Copied {
                 "  {}\n",
                 p.dim(&format!("not in it: {} of {}: {}", l.what, l.block, l.why))
             ));
+        }
+        for n in &self.notes {
+            out.push_str(&format!("  {} {n}\n", p.warn("!")));
         }
         out.push_str(&again(&self.awake_again, self.away_ms, &self.trouble, p));
         out.push_str(&format!("  {}\n", p.dim(SECRETS)));

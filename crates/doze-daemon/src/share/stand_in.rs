@@ -35,6 +35,8 @@ pub(super) struct State {
     pub streams: usize,
     /// How long a `share.join` takes.
     pub joins_in: Duration,
+    /// The container's image is on its way, and this far.
+    pub pulling: Option<doze_control::PullingView>,
     /// The container runs, and is not ready in its time.
     pub late: bool,
     /// Why the container cannot be had.
@@ -183,6 +185,7 @@ pub(super) fn view(s: &State) -> InstanceView {
             true => vec![s.project.clone()],
             false => Vec::new(),
         },
+        pulling: s.pulling.clone(),
         ..InstanceView::default()
     }
 }
@@ -210,6 +213,13 @@ fn blog_differs() -> ShareDiffers {
 }
 
 async fn answer(state: &Mutex<State>, op: Op, ask: ShareAsk) -> Response {
+    if op == Op::Status {
+        return Response {
+            ok: true,
+            instances: vec![view(&state.lock().unwrap())],
+            ..Response::default()
+        };
+    }
     let settings = if ask.settings.is_null() {
         ""
     } else {

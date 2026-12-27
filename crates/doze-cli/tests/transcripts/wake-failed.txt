@@ -9,6 +9,7 @@ stdout:
 | ✓ db awake
 stderr:
 | error[DZ0703]: events: events not ready: did not become ready within 1m0s
+|   api was not tried
 |   fix: doze logs events
 json exit 1
 json:
@@ -33,6 +34,9 @@ json:
 |     "message": "events: events not ready: did not become ready within 1m0s",
 |     "exit": 1,
 |     "id": "DZ0703",
+|     "notes": [
+|       "api was not tried"
+|     ],
 |     "fix": "doze logs events"
 |   }
 | }

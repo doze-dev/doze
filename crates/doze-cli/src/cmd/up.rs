@@ -17,19 +17,21 @@ use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, let_go, logs, moving, remember, reread, stub, verbs};
+use crate::cmd::{dry, let_go, logs, moving, remember, reread, stub, twin, verbs};
+use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
 use crate::plan::{Op as Step, Plan};
-use crate::stack::{self, Stack};
+use crate::stack::{self, BootLock, Stack};
 use crate::view::View;
 use doze_config::Config;
 use doze_config::model::COMMAND_ENGINE;
 use doze_control::{Connection, Snapshot, Subscription, Topic, Verb};
 use doze_daemon::container::let_go::Asked;
 use doze_daemon::ctl::{self, StackLock};
+use doze_daemon::not_loaded::NotLoaded;
 use doze_daemon::shares::Yes;
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
@@ -67,15 +69,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
-    let targets = if asked.is_empty() {
-        let quiet = Mode {
-            // A plan never asks: it shows what the default answer (yes: last time's set) starts.
-            yes: mode.yes || a.dry.dry_run,
-            ..mode.clone()
-        };
-        remember::choose(ctx, &quiet, notices, (&cfg, &dir), (a.last, a.all))
-    } else {
-        asked.clone()
+    let targets = match asked.as_slice() {
+        [] => chosen(ctx, mode, notices, (&cfg, &dir), a),
+        some => some.to_vec(),
     };
     let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
@@ -94,23 +90,53 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     if let Some(declined) = data(ctx, mode, run, &closure)? {
         return Ok(declined);
     }
-    // The stack lock, held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken
-    // after the question, so a `down` elsewhere does not wait on someone's answer.
-    let lock = stack::lock(ctx, &stack)?;
     let asks = agreed == Agreed::Nothing;
     if !shares::settle(ctx, mode, notices, &cfg, agreed, shares::UNTOUCHED)? {
         return Ok(shares::declined(ctx, mode));
     }
+    // Held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken after the question
+    // and the image of a shared container that changes, so a `down` elsewhere waits for neither.
+    let lock = stack::lock(ctx, &stack)?;
     remember::remember_up(ctx, notices, (&cfg, &dir), &targets, snap.as_ref());
-    let (conn, again) = match conn {
-        Some(c) => converge(ctx, mode, run, c, &drift)?,
-        None => match first(ctx, mode, notices, run, asks)? {
-            Some(c) => (c, Vec::new()),
+    let (conn, again, lock) = match conn {
+        Some(c) => converge(ctx, mode, run, c, &drift).map(|(c, again)| (c, again, lock))?,
+        None => match first(ctx, mode, notices, run, (asks, lock))? {
+            Some((c, lock)) => (c, Vec::new(), lock),
             None => return Ok(shares::declined(ctx, mode)),
         },
     };
-    let closure = with(&cfg, targets, again).unwrap_or(closure);
-    boot(ctx, mode, run, conn, (&closure, a.follow), Some(lock))
+    let now = as_it_runs(notices, run);
+    let cfg = now.as_ref().unwrap_or(&cfg);
+    let closure = with(cfg, targets, again).unwrap_or(closure);
+    let run = (&stack, cfg);
+    boot(ctx, mode, run, conn, (&closure, a.follow), lock)
+}
+
+/// What comes up when nothing is named.
+fn chosen(
+    ctx: &mut Ctx<'_>,
+    mode: &Mode,
+    notices: &mut Notices,
+    of: (&Config, &std::path::Path),
+    a: &Up,
+) -> Vec<String> {
+    let quiet = Mode {
+        // A plan never asks: it shows what the default answer (yes: last time's set) starts.
+        yes: mode.yes || a.dry.dry_run,
+        ..mode.clone()
+    };
+    remember::choose(ctx, &quiet, notices, of, (a.last, a.all))
+}
+
+/// doze.hcl as the daemon that runs now has it, when it moved ports: which each block was given is that daemon's to say, and
+/// what was said of them before it started was only likely.
+fn as_it_runs(notices: &mut Notices, (stack, cfg): (&Stack, &Config)) -> Option<Config> {
+    if cfg.moved_ports.is_empty() {
+        return None;
+    }
+    let now = stack.loader.shape(&stack.project).ok()?;
+    notices.instead(&cfg.start_warnings, &now.start_warnings);
+    Some(now)
 }
 
 /// How the running stack, as `snap` has it, differs from doze.hcl and from where its shared containers are reached now.
@@ -239,23 +265,26 @@ fn converge(
 }
 
 /// The daemon of a stack that was not running, started. The one for the shared containers may not have been either, and
-/// runs now: what it was not there to say before is asked now (`asks`), while nothing is awake. `None`: the answer was no.
+/// runs now: what it was not there to say before is asked now (`asks`), while nothing is awake, and without the stack
+/// `lock`: nobody else waits for the answer, or for an image. `None`: the answer was no.
 fn first(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     notices: &mut Notices,
     (stack, cfg): (&Stack, &Config),
-    asks: bool,
-) -> Result<Option<Connection>, Diagnostic> {
+    (asks, lock): (bool, StackLock),
+) -> Result<Option<(Connection, StackLock)>, Diagnostic> {
     let conn = start(ctx, mode, stack)?;
-    if asks {
-        let note = "doze runs the stack, and woke nothing of it";
-        let agreed = shares::agree(ctx, mode, notices, cfg, None, note)?;
-        if !shares::settle(ctx, mode, notices, cfg, agreed, note)? {
-            return Ok(None);
-        }
+    if !asks {
+        return Ok(Some((conn, lock)));
     }
-    Ok(Some(conn))
+    drop(lock);
+    let note = "doze runs the stack, and woke nothing of it";
+    let agreed = shares::agree(ctx, mode, notices, cfg, None, note)?;
+    if !shares::settle(ctx, mode, notices, cfg, agreed, note)? {
+        return Ok(None);
+    }
+    Ok(Some((conn, stack::lock(ctx, stack)?)))
 }
 
 /// Starts the stack's daemon (Go `startDaemon`), the caller holding the stack lock ([`stack::lock`]), unless another
@@ -285,7 +314,11 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     if let Some(c) = stack.open(mode.timeout)? {
         return Ok((c, false));
     }
-    moving::refuse(stack, &stack.loader.shape(&stack.project)?)?;
+    let cfg = stack.loader.shape(&stack.project)?;
+    moving::refuse(stack, &cfg)?;
+    twin::refuse(&ctx.home, stack, &cfg)?;
+    // What the daemon would refuse to start with is said at its line here, not from its log.
+    whole::starts(ctx, &stack.loader, &stack.project)?;
     let exe = ctx.host.daemon_exe().ok_or_else(|| {
         refused("could not find this doze program to start the daemon with".into())
     })?;
@@ -312,9 +345,32 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
             let _ = err.flush();
         }
     };
-    ctl::start_relaying(&run, &start, &mut say)
-        .map_err(|e| refused(format!("the doze daemon did not start: {e}")))?;
+    ctl::start_relaying(&run, &start, &mut say).map_err(|e| match NotLoaded::of(&e) {
+        Some(why) => not_loaded(why),
+        None => refused(format!("the doze daemon did not start: {e}")),
+    })?;
     Ok((stack.require(mode.timeout, "doze up")?, true))
+}
+
+/// A stack that did not load: nothing is wrong with doze, and there is nothing to report.
+fn not_loaded(why: NotLoaded) -> Diagnostic {
+    match why {
+        NotLoaded::Mistake(what) => {
+            let (first, rest) = what.split_once('\n').unwrap_or((&what, ""));
+            let first = first.strip_prefix("Error: ").unwrap_or(first);
+            let d = Diagnostic::new(ids::CONFIG_INVALID, first);
+            let d = rest.lines().fold(d, |d, l| d.note(l));
+            d.fix("put that right in doze.hcl, then doze up")
+        }
+        NotLoaded::Unreached { module, why } => Diagnostic::new(
+            ids::REGISTRY_UNREACHABLE,
+            format!("the {module} module could not be downloaded, so nothing was started"),
+        )
+        .note(why)
+        .note("doze.hcl is fine: a module is downloaded once, at the first start, and then starts with no network")
+        .note("until then, a stack without that module starts, if its images are on this machine")
+        .fix("check the network (doze doctor asks the registry), then doze up"),
+    }
 }
 
 /// The stack's daemon for a command that needs it running (`env`, `wake`, `reset`…): connected to, or started when
@@ -356,9 +412,10 @@ fn boot(
     (stack, cfg): (&Stack, &Config),
     conn: Connection,
     (closure, follows): (&[String], bool),
-    lock: Option<StackLock>,
+    lock: StackLock,
 ) -> Outcome {
     let ask = Asker::new(conn, ctx, mode);
+    let mut lock = BootLock::of(stack, lock);
     let label = |name: &str| {
         if cfg.task(name).is_some() {
             ("done", "done")
@@ -366,7 +423,9 @@ fn boot(
             ("awake", "awake")
         }
     };
-    let done = verbs::timed(ctx, mode, (stack, &ask), Verb::Up, closure, &label)?;
+    let under = (stack, &ask, Some(&mut lock));
+    let mut done = verbs::timed_under(ctx, mode, under, Verb::Up, closure, &label)?;
+    done.problem = done.problem.map(|d| unless_stopped(d, &lock));
     let (View::Verbs(r), None) = (&done.view, &done.problem) else {
         return Ok(done);
     };
@@ -388,6 +447,29 @@ fn boot(
     drop(lock); // following the logs holds nothing: a `down` from another terminal stops the stack
     follow(ctx, mode, &ask, &processes(cfg, closure));
     Ok(done)
+}
+
+/// `d`, or that somebody stopped the stack meanwhile. That shows as a connection that is cut, or, a moment before, as a
+/// start that failed: what that one said is told too, as it may have failed for its own reason.
+fn unless_stopped(d: Diagnostic, lock: &BootLock) -> Diagnostic {
+    let cut = d.id == ids::DAEMON_UNREADABLE;
+    if !(if cut {
+        lock.was_stopped()
+    } else {
+        lock.is_stopped()
+    }) {
+        return d;
+    }
+    let stopped = Diagnostic::new(
+        ids::DAEMON_DOWN,
+        "the stack was stopped before all of it was up",
+    )
+    .fix("doze up");
+    if cut {
+        stopped
+    } else {
+        stopped.note(d.message)
+    }
 }
 
 /// Go's checks, in Go's order: the names are declared (exit 4), `--last`/`--all` go with a bare `up` (exit 2), and a

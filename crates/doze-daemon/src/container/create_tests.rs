@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::super::engine::{Prepared, ensure};
+use super::super::reset_tests::HERE;
 use super::*;
 use doze_containers_client::fake::FakeEngine;
 use serde_json::{Value, json};
@@ -68,7 +69,7 @@ fn asked(tag: &str, script: &[Value]) -> Asked {
     let _ = std::fs::remove_dir_all(&dir);
     let not_there = json!({"on": "container.inspect", "repeat": true, "frames": [{"err": {"code": "not-found", "message": "no"}}]});
     let image = json!({"on": "image.list", "repeat": true, "frames": [{"ok": {"images": [{"digest": format!("sha256:{}", id("bb")),
-        "references": ["docker.io/library/db:1"], "platform": {"os": "linux", "architecture": "arm64"},
+        "references": ["docker.io/library/db:1"], "platform": {"os": "linux", "architecture": HERE},
         "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}}]});
     let hello = json!({"hello": {"proto": 1, "version": "0.1.0"}});
     let lines: Vec<String> = [&hello, &not_there, &image]
@@ -87,7 +88,13 @@ fn asked(tag: &str, script: &[Value]) -> Asked {
 impl Asked {
     fn ensure(&self) -> Result<Prepared, String> {
         let (want, first) = want(&self.dir);
-        ensure(self.fake.socket(), &want, &first, &self.noted)
+        ensure(
+            self.fake.socket(),
+            &want,
+            &first,
+            &self.noted,
+            &Default::default(),
+        )
     }
 
     /// How often it was asked for `op`.

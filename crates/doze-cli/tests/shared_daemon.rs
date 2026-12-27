@@ -15,7 +15,6 @@ mod fixture;
 mod setup;
 
 use doze_control::{Error, Op, ShareAnswer, ShareAsk, ShareProject};
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
 struct Home(fixture::Sandbox);
@@ -43,8 +42,7 @@ impl Home {
             self.0.home().display(),
             fixture::program::BUILT
         );
-        std::fs::write(&exe, script).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fixture::program::runnable(&exe, &script);
         exe
     }
 

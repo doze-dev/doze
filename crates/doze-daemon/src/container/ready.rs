@@ -66,6 +66,7 @@ impl Readiness for ContainerPlanner {
             over: over.clone(),
         };
         let (first, block) = (self.first.clone(), self.want.block.clone());
+        let want = self.want.clone();
         let slow = super::awaited::say(
             wait.socket.clone(),
             wait.name.clone(),
@@ -75,10 +76,12 @@ impl Readiness for ContainerPlanner {
             let _over = Over(over);
             let run = move || {
                 let said = wait.run();
-                if said.is_ok()
-                    && let Err(e) = first.settle()
-                {
-                    crate::say::say(format_args!("container {block}: {e}"));
+                if said.is_ok() {
+                    // Not knowing what it runs is no reason to say that it is not ready.
+                    let ran = engine::ran(&wait.socket, &want).ok();
+                    if let Err(e) = first.settle(&want, ran.as_ref()) {
+                        crate::say::say(format_args!("container {block}: {e}"));
+                    }
                 }
                 said
             };

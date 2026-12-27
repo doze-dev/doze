@@ -11,7 +11,7 @@ use crate::stack::{self, daemon_error};
 use doze_backup::manifest::LeftOut;
 use doze_backup::{Place, Spot};
 use doze_control::{Connection, DataView, DataVolume, Error, Request};
-use doze_daemon::container::VOLUME_LABEL;
+use doze_daemon::container::{FirstStart, VOLUME_LABEL};
 use std::path::{Path, PathBuf};
 
 /// The part a folder is.
@@ -53,6 +53,21 @@ impl PartOf<'_> {
 }
 
 impl Block {
+    #[cfg(test)]
+    pub(crate) fn for_tests(name: &str, kind: &str, image: &str) -> Block {
+        Block {
+            name: name.into(),
+            shared: String::new(),
+            data: DataView {
+                name: name.into(),
+                kind: kind.into(),
+                image: image.into(),
+                ..DataView::default()
+            },
+            folder: None,
+        }
+    }
+
     pub(crate) fn is_folder(&self) -> bool {
         matches!(self.data.kind.as_str(), "module" | "app")
     }
@@ -98,6 +113,28 @@ impl Block {
             block: self.name.clone(),
             part: name.to_owned(),
             place: place?,
+        })
+    }
+
+    /// The image that wrote the data in its volumes, and its digest: the one that was last ready on them, which doze.hcl may
+    /// not name any more. `None`: it is not known.
+    pub(crate) fn written_by(&self) -> Option<(String, String)> {
+        let there = self.data.volumes.iter().filter(|v| v.there);
+        let id = |v: &DataVolume| v.labels.get(VOLUME_LABEL).cloned().unwrap_or_default();
+        let ids: Vec<(&str, String)> = there.map(|v| (v.volume.as_str(), id(v))).collect();
+        let ids: Vec<(&str, &str)> = ids.iter().map(|(v, id)| (*v, id.as_str())).collect();
+        FirstStart::in_folder(Path::new(&self.data.folder)).written_by(&ids)
+    }
+
+    /// That it is not known which image wrote its data, of a container that has some.
+    pub(crate) fn unknown_writer(&self) -> Option<String> {
+        let some = self.data.kind == "container" && self.data.volumes.iter().any(|v| v.there);
+        let unknown = some && self.written_by().is_none();
+        unknown.then(|| {
+            format!(
+                "it is not known which image wrote the data of {}: doze notes that each time {0} is ready, and has not yet",
+                self.name
+            )
         })
     }
 

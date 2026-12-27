@@ -1,7 +1,9 @@
 //! Work under way on an instance (an add, a change, a reset, a removal): who holds the name while it lasts, and whether
 //! the instance is out of the run for the work alone, though nobody turned it off.
 
+use crate::hold::Holds;
 use crate::{Daemon, lock};
+use doze_order::Keyed;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -19,10 +21,12 @@ struct Work {
 }
 
 impl Work {
-    fn said(&self) -> String {
-        match self.by.is_empty() {
-            true => self.doing.to_owned(),
-            false => format!("{} by {}", self.doing, self.by),
+    /// `"db" is being restored by doze restore, pid 123`. `left`: what doze does, when that one is gone.
+    fn said(&self, name: &str, left: Option<&str>) -> String {
+        match (left, self.by.is_empty()) {
+            (Some(does), _) => format!("doze is {does} of {name:?}"),
+            (None, true) => format!("{name:?} is being {}", self.doing),
+            (None, false) => format!("{name:?} is being {} by {}", self.doing, self.by),
         }
     }
 }
@@ -33,12 +37,18 @@ pub(crate) struct Works(Arc<Mutex<BTreeMap<String, Work>>>);
 
 impl Works {
     /// What is done to each name now, for a person: `"db" is being reset`.
-    pub(crate) fn said(&self) -> Vec<String> {
+    pub(crate) fn said(&self, holds: &Holds) -> Vec<String> {
         let all = lock(&self.0);
-        let said = all
-            .iter()
-            .map(|(name, w)| format!("{name:?} is being {}", w.said()));
+        let said = all.iter().map(|(n, w)| w.said(n, holds.left(&w.word)));
         said.collect()
+    }
+
+    /// What doze does for each name whose holder is gone.
+    fn left(&self, holds: &Holds) -> BTreeMap<String, &'static str> {
+        let all = lock(&self.0);
+        let held = all.iter().filter(|(_, w)| !w.word.is_empty());
+        held.filter_map(|(n, w)| Some((n.clone(), holds.left(&w.word)?)))
+            .keyed()
     }
 
     fn kept_off(&self) -> BTreeSet<String> {
@@ -54,6 +64,7 @@ impl Works {
 pub(crate) struct KeptOff {
     before: BTreeSet<String>,
     works: Works,
+    left: BTreeMap<String, &'static str>,
 }
 
 impl KeptOff {
@@ -66,6 +77,11 @@ impl KeptOff {
     pub(crate) fn by(&self, name: &str) -> String {
         let all = lock(&self.works.0);
         all.get(name).map(|w| w.by.clone()).unwrap_or_default()
+    }
+
+    /// What doze does before `name` wakes, when who kept it asleep is gone, or was before this daemon started.
+    pub(crate) fn left(&self, name: &str) -> Option<&'static str> {
+        self.left.get(name).copied()
     }
 
     /// The word of the hold that keeps `name` asleep; empty: none does.
@@ -87,9 +103,11 @@ impl Daemon {
     pub(crate) fn claim(&self, name: &str, doing: &'static str) -> Result<Claim, String> {
         let mut all = lock(&self.inner.works.0);
         if let Some(now) = all.get(name) {
+            let left = self.inner.holds.left(&now.word);
+            let what = if left.is_some() { "" } else { "instance " };
             return Err(format!(
-                "instance {name:?} is being {} right now, so it cannot be {doing}; try again when that ends",
-                now.said()
+                "{what}{} right now, so it cannot be {doing}; try again when that ends",
+                now.said(name, left)
             ));
         }
         let work = Work {
@@ -107,9 +125,14 @@ impl Daemon {
     }
 
     pub(crate) fn kept_off(&self) -> KeptOff {
+        let mut left = self.inner.works.left(&self.inner.holds);
+        for name in crate::restores::put_back_now(self) {
+            left.insert(name, doze_backup::PUTTING_BACK);
+        }
         KeptOff {
             before: self.inner.works.kept_off(),
             works: self.inner.works.clone(),
+            left,
         }
     }
 }

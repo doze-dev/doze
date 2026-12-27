@@ -171,6 +171,9 @@ pub struct InstanceView {
     /// running. Not a state: `state` is unchanged by it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<super::blocks::CheckView>,
+    /// Rust daemon, additive: the image that a container's start waits for, while it is on its way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pulling: Option<PullingView>,
     /// Rust daemon, additive: a container block's phase in the containers engine, as the daemon follows it (`starting`,
     /// `awake`, `not-ready`, `asleep`, `stopped`, `gone`, `unknown`); `state` is said from it. Empty for anything else, and from a daemon
     /// that does not follow the engine (one from before doze did): what the app and the CLI tell that daemon by.
@@ -179,6 +182,9 @@ pub struct InstanceView {
     /// Rust daemon, additive: for a shared container, the projects that use it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_by: Vec<super::share::ShareProject>,
+    /// Rust daemon, additive: for a shared container, the projects that used it and whose folder is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub once_used_by: Vec<super::share::ShareProject>,
     /// Rust daemon, additive: for a shared container, which data is in it: another word whenever it starts empty, sent
     /// before anything can connect to it. Empty until it was first made.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -191,6 +197,10 @@ pub struct InstanceView {
     /// `doze backup, pid 123`. Nothing wakes it until that ends.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kept_asleep_by: String,
+    /// Rust daemon, additive: what doze does before it wakes again, once who kept it asleep is gone: `putting back what a
+    /// stopped restore left`. Empty while that one is there.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kept_asleep_while: String,
     /// Rust daemon, additive: for a shared container, no daemon runs it now, so nobody listens where it is reached: a
     /// connection is refused, and wakes nothing. Said from the record that the last daemon left.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -242,6 +252,15 @@ impl InstanceView {
         v.connect = None;
         v
     }
+}
+
+/// An image on its way (Rust daemon, additive).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PullingView {
+    /// How far it is, in words: `pulling redis:8 · 2 of 6 layers`.
+    pub said: String,
+    pub since: Timestamp,
 }
 
 /// A port of a container beside its main one: `port "web" { … }` (Rust daemon, additive).

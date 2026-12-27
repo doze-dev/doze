@@ -17,8 +17,9 @@ use doze_names::users;
 use doze_order::Order;
 use std::path::{Path, PathBuf};
 
-/// The programs that use the names, by the name of their file.
-const PROGRAMS: [&str; 3] = [DOZE, "doze-aws", "doze-kafka"];
+/// The programs that use the names, by the name of their file: `doze-aws` and `doze-kafka` are the former names of
+/// `doze-cloud` and `doze-broker`, which may still be installed.
+const PROGRAMS: [&str; 5] = [DOZE, "doze-cloud", "doze-broker", "doze-aws", "doze-kafka"];
 /// The one of them that installs the network helper.
 const DOZE: &str = "doze";
 /// doze-containers' own command.

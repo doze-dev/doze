@@ -53,6 +53,12 @@ app "quiet" {{ run = "exec sleep 600" }}
         fixture::run(&self.sb, &self.host, Terminals::default(), false, args)
     }
 
+    /// No restore was ever done here.
+    fn nothing_to_undo(&self, step: &str) {
+        let undo = self.run(&["restore", "--undo", "-y"]);
+        assert_ne!(undo.code, 0, "{step}: undid what never happened");
+    }
+
     fn ok(&self, args: &[&str]) -> String {
         let r = self.run(args);
         assert_eq!(r.code, 0, "{args:?}: {}\n{}", r.stdout, r.stderr);
@@ -269,6 +275,7 @@ fn a_restore_that_is_killed_leaves_the_old_data_or_the_new_whole() {
             s.restores().iter().any(|n| n.contains("\"placed\":true"))
         }),
     ];
+    let mut any_done = false;
     for (n, (step, there)) in steps.iter().enumerate() {
         write("old");
         let mut child = s.child(&["restore", "-y"]);
@@ -291,6 +298,11 @@ fn a_restore_that_is_killed_leaves_the_old_data_or_the_new_whole() {
         s.ok(&["wake", "notes"]);
         let now = is();
         assert_eq!(now.0, now.1, "{step}: half of each");
+        any_done |= now.0 == "new";
+        if !any_done {
+            s.nothing_to_undo(step);
+            assert_eq!(is().0, "old", "{step}");
+        }
         // A step may be over before it is seen; one that was seen is not further than it says.
         match (n, done) {
             (0..=2, false) => assert_eq!(now.0, "old", "{step}"),
@@ -449,6 +461,65 @@ impl Drop for Killed {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// A restore was killed, and doze is putting its old data back (here this test is that doze): whoever asks for the same waits
+/// until it is done, and hears what goes on.
+#[test]
+fn an_undo_waits_for_the_one_that_is_under_way() {
+    use doze_backup::note::{Held, Note};
+    use doze_backup::{Place, Spot};
+    let (sb, host, _) = setup::prepare(&["project bare".to_owned()]);
+    let home = sb.home();
+    let kept = home.join("kept.tar");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(&kept, "").unwrap();
+    let note = Note {
+        project: sb.project().canonicalize().unwrap(),
+        kept: Some(kept.clone()),
+        spots: vec![Spot {
+            block: "notes".into(),
+            part: "data".into(),
+            place: Place::Folder(home.join("notes")),
+        }],
+        ..Note::default()
+    };
+    let held = Held::begin(&home, "1", note).unwrap();
+    let at = |end: &str| {
+        let all = std::fs::read_dir(home.join("restores")).unwrap();
+        let mut all = all.map(|e| e.unwrap().path());
+        all.find(|p| p.extension().is_some_and(|x| x == end))
+            .unwrap()
+    };
+    let (json, lock) = (at("json"), at("lock"));
+    std::fs::write(&lock, format!("{} undo\n", std::process::id())).unwrap();
+    let doze = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        std::fs::remove_file(&json).unwrap();
+        std::fs::remove_file(&lock).unwrap();
+        drop(held);
+        // The old data is back, and its file goes last: whoever looks in between is not told to undo once more, which
+        // would undo the restore before this one.
+        std::thread::sleep(Duration::from_millis(400));
+        std::fs::remove_file(&kept).unwrap();
+    });
+    let r = fixture::run(
+        &sb,
+        &host,
+        Terminals::default(),
+        false,
+        &["restore", "--undo"],
+    );
+    assert!(doze.is_finished(), "it did not wait: {}", r.stderr);
+    doze.join().unwrap();
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("notes as before the restore"),
+        "{}",
+        r.stdout
+    );
+    let says = format!("is {} of notes", doze_backup::PUTTING_BACK);
+    assert_eq!(r.stderr.matches(&says).count(), 1, "{}", r.stderr);
 }
 
 /// Stopped where it stands, a restore holds on to the data and does nothing, so whoever wants it hears who that is, how it

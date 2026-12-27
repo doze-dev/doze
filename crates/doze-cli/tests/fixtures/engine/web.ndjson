@@ -1,0 +1,2 @@
+{"hello":{"proto":1,"version":"0.1.0"}}
+{"on":"container.list","frames":[{"ok":{"containers":[{"id":"73686f702d7765622d3100000000000000000000000000000000000000000000","name":"site","image":"nginx:1.29","image_digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","phase":"running","created_ms":1796356800000,"request":{"ports":[{"host_ip":null,"host_port":{"Fixed":3000},"container_port":3000,"protocol":"Tcp"}]},"sleep":{"rule":"default"},"started_ms":1796372340000,"memory_bytes":123731968}]}}],"repeat":true}

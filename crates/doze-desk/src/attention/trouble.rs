@@ -207,7 +207,8 @@ fn held_port(it: &mut Item, v: &Instance) {
     ];
 }
 
-/// An instance waking for five minutes with no journal word from it for two (Go `stuckWaking`; D8's third rule).
+/// An instance waking for five minutes with no journal word from it for two (Go `stuckWaking`; D8's third rule), unless
+/// it waits for an image that is on its way: that is said of it, and takes as long as the line needs.
 #[must_use]
 pub fn stuck_waking(st: &StackView, v: &Instance, now: SystemTime) -> Option<Item> {
     if v.state != State::Booting {
@@ -225,7 +226,8 @@ pub fn stuck_waking(st: &StackView, v: &Instance, now: SystemTime) -> Option<Ite
         .find(|e| EventKind::parse(&e.kind) == EventKind::Wake)
         .and_then(|e| e.time.to_system_time())?;
     let since = |t: SystemTime| now.duration_since(t).unwrap_or_default();
-    if since(woke) < STUCK_FOR || since(heard) < QUIET_FOR {
+    let long = since(woke) >= STUCK_FOR && since(heard) >= QUIET_FOR;
+    if !long || words::waits_for_image(&st.words(), &v.name).is_some() {
         return None;
     }
     let key = st.key.dir().to_string_lossy().into_owned();

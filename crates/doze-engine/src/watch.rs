@@ -165,32 +165,7 @@ where
 
 #[path = "watch_hub.rs"]
 mod hub;
-use hub::React;
-pub(crate) use hub::{Hub, Watching};
-
-/// Watches `sets` for a running instance; each change restarts it: a stop, then a wake, both caused by `watch` naming
-/// the path (Go's `startWatch`). The restart runs as a task of its own, since the stop ends this watching.
-pub(crate) fn restarter(e: &crate::Engine, name: &str, sets: &[Set]) -> Option<Watching> {
-    if sets.is_empty() {
-        return None;
-    }
-    let (eng, name) = (e.clone(), name.to_string());
-    let react: React = Box::new(move |path: PathBuf| {
-        let (e, name) = (eng.clone(), name.clone());
-        let cause = crate::Cause::Watch(path.to_string_lossy().into_owned());
-        tracing::info!("\"{name}\": {} changed, restarting", path.display());
-        doze_os::task::spawn(async move {
-            if let Err(err) = e.stop(&name, cause.clone()).await {
-                tracing::warn!("restarting \"{name}\": {err}");
-                return;
-            }
-            if let Err(err) = e.wake(&name, cause).await {
-                tracing::warn!("restarting \"{name}\": {err}");
-            }
-        });
-    });
-    Some(e.watch_hub().watch(sets.to_vec(), react))
-}
+pub(crate) use hub::{Hub, React, Watching};
 
 #[cfg(test)]
 mod tests {

@@ -59,6 +59,8 @@ pub(crate) fn copy(
     let written = written.and_then(|()| into(ctx, mode, &blocks, &held, &copy));
     interrupted_said(ctx, mode, &blocks);
     let back = held.release();
+    let notes = blocks.all.iter().filter_map(Block::unknown_writer);
+    let notes = notes.collect();
     let (manifest, file) = written.map_err(|d| match back.trouble.is_empty() {
         true => d,
         false => d.note(back.trouble.clone()),
@@ -76,6 +78,7 @@ pub(crate) fn copy(
             })
             .collect(),
         left_out: manifest.left_out,
+        notes,
         file,
         elsewhere: false,
         awake_again: back.awake,
@@ -238,11 +241,12 @@ fn entry(b: &Block, before: bool) -> manifest::Block {
         .map(|v| (v.name.as_str(), v.volume.as_str()))
         .collect();
     let first = FirstStart::in_folder(Path::new(&b.data.folder)).of_copies(&volumes);
+    let (image, digest) = b.written_by().unwrap_or_default();
     manifest::Block {
         name: b.name.clone(),
         kind: b.data.kind.clone(),
-        image: b.data.image.clone(),
-        digest: b.data.digest.clone(),
+        image,
+        digest,
         module: b.data.module.clone(),
         version: b.data.version.clone(),
         shared: b.shared.clone(),

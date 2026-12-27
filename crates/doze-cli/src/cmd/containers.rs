@@ -31,7 +31,7 @@ pub(crate) const ENGINE_PIN: &str = include_str!("../../../../packaging/containe
 const DOWNLOAD: Duration = Duration::from_secs(600);
 
 /// How long a stack's daemon may take to put one of its containers to sleep, wake it, or turn it off or on (the app's
-/// verb timeout).
+/// verb timeout), without the time that an image is on its way.
 const STACK_VERB: Duration = Duration::from_secs(30);
 
 /// The help of `doze containers`: the whole command on one screen.
@@ -246,7 +246,8 @@ fn stack_verb(
             continue;
         };
         if conn.snapshot().is_ok_and(|s| s.stack == stack) {
-            return conn.run_verb(verb, block).map_err(|e| {
+            let ask = crate::cmd::ask::Asker::within(conn, home, STACK_VERB);
+            return ask.verb_done(verb, block).map_err(|e| {
                 StackRefused::Said(problem_of(crate::stack::daemon_error(&e, Some(block))))
             });
         }

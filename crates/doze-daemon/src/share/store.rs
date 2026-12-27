@@ -70,6 +70,19 @@ impl Shared {
         self.named.into_iter().chain(beside)
     }
 
+    /// Who uses it: those on the record, less those whose folder is gone. Everybody is told this one list, a person who asks
+    /// and a deletion that is asked for alike.
+    pub(super) fn users(&self) -> Vec<ShareProject> {
+        let here = |p: &&ShareProject| !super::project::gone(&p.dir);
+        self.projects.iter().filter(here).cloned().collect()
+    }
+
+    /// Those on the record whose folder is gone: they used it, and hold nothing up.
+    pub(super) fn once_used(&self) -> Vec<ShareProject> {
+        let gone = |p: &&ShareProject| super::project::gone(&p.dir);
+        self.projects.iter().filter(gone).cloned().collect()
+    }
+
     /// Whether the project in the folder `dir` uses it.
     pub(super) fn used_by(&self, dir: &str) -> bool {
         self.projects.iter().any(|p| p.dir == dir)

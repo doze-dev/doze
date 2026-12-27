@@ -42,11 +42,25 @@ const PUT_RIGHT: Duration = Duration::from_secs(20);
 #[derive(Debug, Default)]
 pub(crate) struct Holds(Mutex<(u64, BTreeMap<String, Ending>)>);
 
+/// How a hold comes to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// It has not.
+    Stays,
+    /// Who has it said that it is done.
+    Released,
+    /// Who has it is gone without a word.
+    Lost,
+}
+
+/// What doze does when somebody who only copied is gone.
+const CLEARING_UP: &str = "clearing up after a stopped backup";
+
 #[derive(Debug, Clone)]
 struct Ending {
     who: Arc<Who>,
-    /// Told `true`, it ends.
-    go: Arc<watch::Sender<bool>>,
+    replaces: bool,
+    go: Arc<watch::Sender<End>>,
     /// Told whenever who has it says that it is there.
     there: Arc<watch::Sender<()>>,
     /// What was put back, once it is.
@@ -64,6 +78,11 @@ impl Holds {
 
     fn get(&self, word: &str) -> Option<Ending> {
         crate::lock(&self.0).1.get(word).cloned()
+    }
+
+    /// What doze does, when who had the hold of that word is gone, and it is not over yet.
+    pub(crate) fn left(&self, word: &str) -> Option<&'static str> {
+        self.get(word)?.left()
     }
 
     fn remove(&self, word: &str) {
@@ -104,16 +123,32 @@ impl Who {
 impl Ending {
     /// It ends, or is about to: its client let go, or is gone.
     fn begun(&self) -> bool {
-        *self.go.borrow() || self.who.gone()
+        *self.go.borrow() != End::Stays || self.who.gone()
+    }
+
+    /// What doze does now that its client is gone; `None`: it is not.
+    fn left(&self) -> Option<&'static str> {
+        let go = *self.go.borrow();
+        let lost = go == End::Lost || (go == End::Stays && self.who.gone());
+        lost.then_some(match self.replaces {
+            true => doze_backup::PUTTING_BACK,
+            false => CLEARING_UP,
+        })
     }
 }
 
 /// Ends its hold when the stream does.
-struct WhileOpen(Arc<watch::Sender<bool>>);
+struct WhileOpen(Arc<watch::Sender<End>>);
 
 impl Drop for WhileOpen {
     fn drop(&mut self) {
-        self.0.send_replace(true);
+        self.0.send_if_modified(|go| {
+            let stays = *go == End::Stays;
+            if stays {
+                *go = End::Lost;
+            }
+            stays
+        });
     }
 }
 
@@ -122,7 +157,7 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
     let Some(inside) = d.inner.door.enter() else {
         return Err(crate::share::LEAVING.into());
     };
-    let (go, mut goes) = watch::channel(false);
+    let (go, mut goes) = watch::channel(End::Stays);
     let (tell, done) = watch::channel(None);
     let go = Arc::new(go);
     let (there, mut speaks) = watch::channel(());
@@ -130,6 +165,7 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
     let who = Arc::new(Who::of(&req.input));
     let word = d.inner.holds.add(Ending {
         who: who.clone(),
+        replaces: req.wipe,
         go: go.clone(),
         there: Arc::new(there),
         done,
@@ -145,7 +181,10 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
             Ok(held) => {
                 let _ = say.send(Ok(held.awake.clone()));
                 tokio::select! {
-                    _ = goes.wait_for(|go| *go) => {}
+                    _ = goes.wait_for(|go| *go != End::Stays) => {
+                        // Whoever looks at the stack hears what goes on now.
+                        owned.engine().nudge();
+                    }
                     () = silent(&mut speaks), if !replaces => {
                         crate::say::say(format_args!("{} says nothing any more: what it held still goes on", who.said));
                     }
@@ -191,7 +230,7 @@ pub(crate) async fn release(d: &Daemon, word: &str) -> Response {
     let Some(mut ending) = d.inner.holds.get(word) else {
         return failed("nothing is held by that word", fault::NOT_FOUND);
     };
-    ending.go.send_replace(true);
+    ending.go.send_replace(End::Released);
     let done = ending.done.wait_for(Option::is_some).await;
     let said = done.ok().and_then(|r| r.clone());
     said.unwrap_or_else(|| failed("what was held was not put back", ""))
@@ -215,11 +254,11 @@ pub(crate) async fn over(d: &Daemon, name: &str) -> bool {
 
 /// Why `name` does not wake, when somebody holds it.
 pub(crate) fn kept(d: &Daemon, name: &str) -> Option<String> {
-    let who = Some(d.kept_off().by(name)).filter(|by| !by.is_empty())?;
-    let ending = d.inner.holds.get(&d.kept_off().word(name));
-    if ending.is_some_and(|e| e.begun()) {
+    let kept_off = d.kept_off();
+    let who = Some(kept_off.by(name)).filter(|by| !by.is_empty())?;
+    if let Some(does) = kept_off.left(name) {
         return Some(format!(
-            "{name} is kept asleep until what {who} left is put right: try again in a moment"
+            "{name} is kept asleep: doze is {does}; try again in a moment"
         ));
     }
     let block = d.container(name);
@@ -238,7 +277,7 @@ pub(crate) fn kept(d: &Daemon, name: &str) -> Option<String> {
 }
 
 /// Blocks that are held.
-struct Held {
+pub(crate) struct Held {
     names: Vec<String>,
     /// What was awake, in the order it was stopped.
     awake: Vec<String>,
@@ -251,7 +290,7 @@ struct Held {
 impl Held {
     /// Nothing of `names` runs once this answers, and nothing that uses them.
     /// `by`: who asks, and the word of its hold.
-    async fn take(
+    pub(crate) async fn take(
         d: &Daemon,
         names: &[String],
         replaces: bool,
@@ -311,8 +350,9 @@ impl Held {
             .iter()
             .filter(|n| !d.inner.uses.contains_key(n.as_str()))
         {
-            // Turned off already, it is left so.
+            // Turned off already, it is left so. Whoever did may have gone before it ended.
             if e.get(n).is_none_or(|i| i.off) {
+                e.ended(n).await;
                 continue;
             }
             if let Some(c) = self.claims.iter().find(|c| c.is_of(n)) {
@@ -347,7 +387,7 @@ impl Held {
     }
 
     /// All of it as it was: what a restore left half done first. `lines`: what is awake; `result`: what is not, and why.
-    async fn put_back(self, d: &Daemon) -> Response {
+    pub(crate) async fn put_back(self, d: &Daemon) -> Response {
         let mut problems = crate::restores::settle(d, &self.names, &self.containers).await;
         for c in &self.containers {
             c.let_go();

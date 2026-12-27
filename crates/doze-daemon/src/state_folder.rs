@@ -315,7 +315,7 @@ pub fn delete(home: &Path, dir: &Path) -> Result<(), String> {
         true => dir.to_path_buf(),
         false => set_aside(home, dir)?,
     };
-    std::fs::remove_dir_all(&aside).map_err(|e| {
+    doze_os::fs::remove_whole(&aside).map_err(|e| {
         format!(
             "deleting {}: {e}; what is left of it is in {}",
             dir.display(),
