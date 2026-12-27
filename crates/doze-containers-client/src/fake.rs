@@ -283,9 +283,10 @@ impl Drop for FakeEngine {
         shared.gone = true;
         drop(shared);
         self.hang_up();
-        let _ = std::fs::remove_file(&self.socket);
-        // Wake the accept loop so it sees the engine has gone.
+        // Wake the accept loop so it sees the engine has gone, while there is still a file to reach it by: a loop that is
+        // not woken keeps its socket open until the test program ends.
         let _ = UnixStream::connect(&self.socket);
+        let _ = std::fs::remove_file(&self.socket);
     }
 }
 
