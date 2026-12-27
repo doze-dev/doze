@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::manifest::FORMAT;
-use crate::note::{Held, Note};
 
 struct Home(PathBuf);
 
@@ -38,7 +37,7 @@ fn names(all: Vec<Found>) -> Vec<String> {
 }
 
 #[test]
-fn the_newest_is_first_and_only_the_last_way_back_is_kept() {
+fn the_newest_is_first_and_every_way_back_is_kept() {
     let home = Home::new("newest");
     let (home, me) = (&home.0, Path::new("/me"));
     let dir = made(home, "shop").unwrap();
@@ -60,9 +59,10 @@ fn the_newest_is_first_and_only_the_last_way_back_is_kept() {
             "2026-01-01-000000",
         ]
     );
-    drop_older(home, "shop", me, &new);
-    assert!(!old.exists() && new.exists() && dir.join("2026-01-01-000000.tar").exists());
-    assert!(its.exists(), "the way back of a clone in another folder");
+    assert!(old.exists() && new.exists() && its.exists());
+    let (files, bytes) = replaced(&all(home, "shop").unwrap(), me);
+    let len = |p: &Path| p.metadata().unwrap().len();
+    assert_eq!((files, bytes), (2, len(&old) + len(&new)));
 }
 
 /// Two of one second have two names, and the second is the newer.
@@ -181,28 +181,56 @@ fn what_a_restore_keeps_is_no_way_back_before_it_is_done() {
     assert!(next.path().ends_with("replacing-2026-12-26-150010-2.tar"));
 }
 
+/// Each step of an undo goes back one restore, each block by its own newest.
 #[test]
-fn the_old_data_of_a_restore_under_way_stays() {
-    let home = Home::new("needed");
+fn an_undo_takes_what_was_not_undone_yet() {
+    let home = Home::new("undo");
     let (home, me) = (&home.0, Path::new("/me"));
     let dir = made(home, "shop").unwrap();
-    let needed = one(begin(&dir, BEFORE, "2026-01-01-000000").unwrap(), "/me");
-    let new = one(begin(&dir, BEFORE, "2026-01-02-000000").unwrap(), "/me");
-    let note = Note {
-        kept: Some(needed.clone()),
-        ..Note::default()
+    let put = |stamp: &str, blocks: &[&str], undid: &str| {
+        let w = begin(&dir, BEFORE, stamp).unwrap();
+        let name = named(w.path());
+        let block = |n: &&str| crate::manifest::Block {
+            name: (*n).to_owned(),
+            ..Default::default()
+        };
+        let manifest = Manifest {
+            format: FORMAT,
+            folder: Manifest::word_of(me),
+            undid: undid.into(),
+            blocks: blocks.iter().map(block).collect(),
+            ..Manifest::default()
+        };
+        w.finish(&manifest).unwrap();
+        name
     };
-    let held = Held::begin(home, "1", note).unwrap();
-    drop_older(home, "shop", me, &new);
-    assert!(needed.exists());
-    drop(held);
-    let restores = home.join("restores");
-    std::fs::remove_dir_all(&restores).unwrap();
-    std::fs::create_dir_all(&restores).unwrap();
-    std::fs::write(restores.join("2.json"), "{").unwrap();
-    drop_older(home, "shop", me, &new);
-    assert!(needed.exists(), "a note that does not read may name it");
-    std::fs::remove_file(restores.join("2.json")).unwrap();
-    drop_older(home, "shop", me, &new);
-    assert!(!needed.exists());
+    let next = |of: &[&str]| {
+        let wanted = |b: &str| of.is_empty() || of.contains(&b);
+        let next = to_undo(all(home, "shop").unwrap(), me, wanted)?;
+        Some((named(&next.found.path), next.blocks))
+    };
+    let some = |file: &str, blocks: &[&str]| {
+        let blocks = blocks.iter().map(|b| (*b).to_owned()).collect();
+        Some((file.to_owned(), blocks))
+    };
+    assert_eq!(next(&[]), None);
+    let both = put("2026-01-01-000000", &["db", "kafka"], "");
+    let kafka = put("2026-01-02-000000", &["kafka"], "");
+    assert_eq!(next(&[]), some(&kafka, &["kafka"]));
+    assert_eq!(next(&["db"]), some(&both, &["db", "kafka"]));
+    // One block of two, then the restore after it, then what is left.
+    put("2026-01-03-000000", &["db"], &both);
+    assert_eq!(next(&["db"]), None);
+    assert_eq!(next(&[]), some(&kafka, &["kafka"]));
+    put("2026-01-04-000000", &["kafka"], &kafka);
+    assert_eq!(next(&[]), some(&both, &["kafka"]));
+    put("2026-01-05-000000", &["kafka"], &both);
+    assert_eq!(next(&[]), None);
+    // A restore after an undo is one to undo.
+    let again = put("2026-01-06-000000", &["db"], "");
+    assert_eq!(next(&[]), some(&again, &["db"]));
+    // One that does not read is not passed over.
+    std::fs::write(dir.join("before-restore-2026-01-07-000000.tar"), "x").unwrap();
+    let bad = next(&[]).unwrap();
+    assert!(bad.0.contains("01-07") && bad.1.is_empty(), "{bad:?}");
 }

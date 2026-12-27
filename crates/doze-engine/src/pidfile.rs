@@ -98,12 +98,17 @@ impl Pids {
     /// keeps its first record.
     pub fn write(&self, pids: &[u32]) {
         let plain: Vec<Record> = pids.iter().map(|p| Record::plain(*p, "")).collect();
-        self.write_records(&plain);
+        if let Err(why) = self.write_records(&plain) {
+            tracing::warn!("{why}");
+        }
     }
 
     /// Records the instance's processes, each with its spawn time and how to ask it to stop; a pid already recorded
     /// keeps its first record.
-    pub fn write_records(&self, records: &[Record]) {
+    ///
+    /// # Errors
+    /// One could not be recorded, in words for a person: a later daemon would not find it again.
+    pub fn write_records(&self, records: &[Record]) -> Result<(), String> {
         for (n, rec) in records.iter().enumerate() {
             let pid = &rec.pid;
             let file = if n == 0 {
@@ -114,10 +119,15 @@ impl Pids {
             if read(&file).is_some_and(|r| r.pid == *pid) {
                 continue;
             }
-            if let Err(e) = write_one(&file, rec, started_secs(*pid)) {
-                tracing::warn!("could not record the pid of \"{}\": {e}", self.name);
-            }
+            write_one(&file, rec, started_secs(*pid)).map_err(|e| {
+                format!(
+                    "pid {pid} of \"{}\" could not be recorded in {}: {e}",
+                    self.name,
+                    file.display()
+                )
+            })?;
         }
+        Ok(())
     }
 
     /// Records a short command while it runs; `token` is its tree's.
@@ -171,7 +181,15 @@ fn write_one(file: &Path, rec: &Record, now: u64) -> std::io::Result<()> {
     if !rec.token.is_empty() {
         text.push_str(&format!("tree {}\n", rec.token));
     }
-    std::fs::write(file, text)
+    // Beside and renamed: a record that was cut short names nobody. Not flushed: no process outlives a power cut, and one
+    // that reads as nothing afterwards is older than the machine's start ([`crate::leftovers`]).
+    let mut beside = file.as_os_str().to_owned();
+    beside.push(".tmp");
+    let done = std::fs::write(&beside, text).and_then(|()| std::fs::rename(&beside, file));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    done
 }
 
 /// What a record file holds: the pid, when it was spawned (absent in a record an older doze wrote), how to ask, and
@@ -190,6 +208,8 @@ pub(crate) struct Read {
 
 pub(crate) fn read(file: &Path) -> Option<Read> {
     let text = std::fs::read_to_string(file).ok()?;
+    // Without the end of its line the number may be the start of another.
+    text.split_once('\n')?;
     let mut lines = text.lines();
     let pid = lines
         .next()?
@@ -266,7 +286,7 @@ mod tests {
             grace: Duration::from_secs(30),
             token: "ab-12".into(),
         };
-        Pids::new(&d, "pg").write_records(&[asked]);
+        Pids::new(&d, "pg").write_records(&[asked]).unwrap();
         let pg = read(&d.join("backend-pg.pid")).unwrap();
         assert_eq!(
             (pg.ask, pg.grace, pg.token.as_deref(), pg.mark),
@@ -302,7 +322,9 @@ mod tests {
     fn a_record_says_what_proves_its_process_and_an_old_one_gets_the_long_grace() {
         let d = std::env::temp_dir().join(format!("doze-engine-rec-{}", std::process::id()));
         let me = std::process::id();
-        Pids::new(&d, "me").write_records(&[Record::plain(me, "tok-1")]);
+        Pids::new(&d, "me")
+            .write_records(&[Record::plain(me, "tok-1")])
+            .unwrap();
         let rec = read(&d.join("backend-me.pid")).unwrap();
         assert_eq!(rec.token.as_deref(), Some("tok-1"));
         if cfg!(any(target_os = "linux", target_os = "macos")) {

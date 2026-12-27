@@ -53,10 +53,11 @@ pub(super) fn taken(known: Vec<Mount>, want: &Want) -> (Vec<Mount>, Vec<Mount>) 
         .partition(|m| is_free(m, want) && places.insert(at(m).to_owned()))
 }
 
-/// The container `v` is there, and says itself which it mounts. A note that does not read has nothing more to say.
+/// The container `v` is there, and says itself which it mounts. A note that does not read may name others that hold data: it
+/// is set aside, and said.
 pub(super) fn settle(dir: &Path, v: &ContainerView) -> Result<(), String> {
     let Ok(mut noted) = written(dir) else {
-        return forget(dir);
+        return set_aside(dir);
     };
     let had = noted.len();
     noted.retain(|m| !mounted(m, &v.request.mounts));
@@ -64,6 +65,23 @@ pub(super) fn settle(dir: &Path, v: &ContainerView) -> Result<(), String> {
         return Ok(());
     }
     write(dir, &noted)
+}
+
+fn set_aside(dir: &Path) -> Result<(), String> {
+    let file = dir.join(FILE);
+    let name = |n: u32| match n {
+        1 => dir.join(format!("{FILE}.bad")),
+        n => dir.join(format!("{FILE}.bad-{n}")),
+    };
+    let free = (1..=99).map(name).find(|to| !to.exists());
+    let to = free.unwrap_or_else(|| name(100));
+    std::fs::rename(&file, &to).map_err(|e| format!("{}: {e}", file.display()))?;
+    crate::say::say(format_args!(
+        "{} does not read, and may name volumes with data in them: it is kept as {}",
+        file.display(),
+        to.display()
+    ));
+    Ok(())
 }
 
 /// Whether the volume of `m` is one of `all`.

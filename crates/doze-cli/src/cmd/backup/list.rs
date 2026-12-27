@@ -26,7 +26,7 @@ pub(crate) struct One {
     #[serde(skip)]
     ago: String,
     stored: u64,
-    /// It is what the last restore replaced.
+    /// It is what a restore replaced.
     before_restore: bool,
     /// It is of a project in another folder that has the same name.
     of_another_folder: bool,
@@ -83,7 +83,7 @@ impl Listing {
             let name = b.file.file_name().unwrap_or_default().to_string_lossy();
             let mut holds = match (b.broken.is_empty(), b.before_restore) {
                 (false, _) => "cannot be restored: see --json".to_owned(),
-                (true, true) => format!("{} (what the last restore replaced)", listed(&b.blocks)),
+                (true, true) => format!("{} (what a restore replaced)", listed(&b.blocks)),
                 (true, false) => listed(&b.blocks),
             };
             if b.of_another_folder {
@@ -96,10 +96,16 @@ impl Listing {
                 holds,
             ]);
         }
-        format!(
-            "{}\n{}",
-            t.draw(p),
-            p.dim(&format!("in {}\n", shown(&self.folder)))
-        )
+        let its = self
+            .backups
+            .iter()
+            .filter(|b| b.before_restore && !b.of_another_folder);
+        let (files, bytes) = its.fold((0, 0), |(n, all), b| (n + 1, all + b.stored));
+        let mut under = format!("in {}\n", shown(&self.folder));
+        if files > 0 {
+            under.push_str(&crate::cmd::restore::kept_said(files, bytes));
+            under.push('\n');
+        }
+        format!("{}\n{}", t.draw(p), p.dim(&under))
     }
 }

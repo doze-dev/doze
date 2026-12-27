@@ -185,6 +185,8 @@ impl Applied {
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(".tmp");
         std::fs::write(&tmp, bytes)?;
+        // On the disk before it takes the old one's place: a power cut must not leave an empty file.
+        kept(Path::new(&tmp))?;
         std::fs::rename(&tmp, path)
     }
 

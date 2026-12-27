@@ -14,7 +14,8 @@
 //! `cleared` (the leftovers removed) is added. What was awake is remembered for the next `up` first (Go's
 //! `rememberDown`, [`crate::cmd::remember`]).
 
-use crate::cli::args::DryRun;
+use crate::cli::args::Down;
+use crate::cmd::backup::listed;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::notice::Notices;
@@ -24,6 +25,7 @@ use crate::plan::{Op, Plan};
 use crate::stack::Stack;
 use crate::view::View;
 use doze_config::Config;
+use doze_daemon::stopping;
 use doze_projects::StackKey;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -33,6 +35,8 @@ use std::time::{Duration, Instant};
 /// failure and let go of the stack lock while the daemon was still stopping, and an `up` would race it.
 const STOP_WAIT: Duration = doze_daemon::state_folder::STOP_WAIT;
 const POLL: Duration = Duration::from_millis(100);
+/// How often it says what it still waits for.
+const SAY_EVERY: Duration = Duration::from_secs(5);
 /// The daemon writes its pid file just after its socket accepts; a `down` in that instant waits this long for it.
 const PID_WAIT: Duration = Duration::from_secs(2);
 
@@ -79,24 +83,24 @@ enum Found {
     Gone(Vec<(PathBuf, &'static str)>),
 }
 
-/// `doze down [--dry-run]`.
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Notices) -> Outcome {
-    // A dry run moves nothing: no legacy folder is adopted (#186).
-    let stack = if a.dry_run {
-        Stack::find(ctx, mode)?
-    } else {
-        Stack::find_adopting(ctx, mode)?
+/// `doze down [--now] [--dry-run]`.
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notices) -> Outcome {
+    let stack = Stack::find_to_change(ctx, mode, &a.dry)?;
+    // Before the lock: the `down` that waits for it has that, and this one may be there to cut it short.
+    let ended = match a.dry.dry_run {
+        true => false,
+        false => stopping_already(ctx, &stack, a.now)?,
     };
     // Under the stack lock `up` and `run` take, so a stop never races a start or a boot (D1 audit). A stack that never
     // ran gets its run folder for the lock.
-    let _lock = if a.dry_run {
+    let _lock = if a.dry.dry_run {
         None
     } else {
         Some(crate::stack::lock(ctx, &stack)?)
     };
     let found = decide(&stack)?;
-    if a.dry_run {
-        return Ok(Done::ok(View::Plan(plan(&stack, &found)?)));
+    if a.dry.dry_run {
+        return Ok(Done::ok(View::Plan(plan(&stack, &found, a.now)?)));
     }
     let cfg = match found {
         Found::Unknown | Found::Held(_) => None,
@@ -118,7 +122,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
                 // A daemon took the stack's lock since the look: the socket and the pid file are its own, and stay.
                 Err(why) => return Err(held(&why)),
             }
-            false
+            ended
         }
         Found::Daemon(pid) => {
             if doze_projects::daemon_pid(&stack.key).is_none_or(|p| p.pid != pid) {
@@ -126,7 +130,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &DryRun, notices: &mut Noti
                     "a doze daemon (pid {pid}) is starting for this stack; it is asked to stop"
                 ));
             }
-            stop(pid)?
+            if a.now {
+                now(ctx, &stack, pid, &awake_now(&stack))?;
+            }
+            stop(&stack.key, pid, &mut on(ctx))?
         }
     };
     if let Some(cfg) = &cfg {
@@ -254,10 +261,70 @@ fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) -> Option<Confi
     Some(cfg)
 }
 
-/// SIGTERM to exactly `pid`, then wait for it to go. False: the pid was not ours to signal after all (another user's,
-/// since the check), so nothing was stopped.
-pub(crate) fn stop(pid: u32) -> Result<bool, Diagnostic> {
-    if let Err(err) = doze_os::process::terminate(pid) {
+/// What `--now` costs, of each.
+const CUT_SHORT: &str =
+    "it has 2 s to stop and is then killed: what it had not saved yet may be lost";
+
+/// Lines for the person who waits.
+pub(crate) fn on<'a>(ctx: &'a mut Ctx<'_>) -> impl FnMut(String) + 'a {
+    let err = &mut *ctx.err;
+    move |line| {
+        let _ = writeln!(err, "{line}");
+    }
+}
+
+/// Waits for a daemon that is stopping already, and says so; whether there was one. It is not asked again: only `--now`
+/// cuts short what it does.
+fn stopping_already(ctx: &mut Ctx<'_>, stack: &Stack, now_too: bool) -> Result<bool, Diagnostic> {
+    let stopping = identify(&stack.key)
+        .and_then(|pid| Some((pid, stopping::waits_for(stack.key.dir(), pid)?)));
+    let Some((pid, names)) = stopping else {
+        return Ok(false);
+    };
+    let what = match names.as_slice() {
+        [] => "its last part".to_owned(),
+        names => listed(names),
+    };
+    let _ = writeln!(ctx.err, "doze is stopping already; waiting for {what}");
+    if now_too {
+        now(ctx, stack, pid, &names)?;
+    }
+    wait(&stack.key, pid, STOP_WAIT, &mut on(ctx))?;
+    Ok(true)
+}
+
+/// What is awake, for a daemon that answers.
+fn awake_now(stack: &Stack) -> Vec<String> {
+    let snap = stack.read().ok().flatten().and_then(|c| c.snapshot().ok());
+    let all = snap.map(|s| s.instances).unwrap_or_default();
+    let awake = all
+        .into_iter()
+        .filter(|v| crate::cmd::status::awake(&v.state));
+    awake.map(|v| v.name).collect()
+}
+
+/// Tells the daemon `pid` to cut its stop short, and the person what that is: `names`.
+fn now(ctx: &mut Ctx<'_>, stack: &Stack, pid: u32, names: &[String]) -> Result<(), Diagnostic> {
+    if let Err(e) = stopping::hurry(stack.key.dir(), pid) {
+        let what = format!("the doze daemon (pid {pid}) could not be told to stop now: {e}");
+        return Err(Diagnostic::new(ids::DAEMON_REFUSED, what).fix("doze down waits for it"));
+    }
+    for name in names {
+        let _ = writeln!(ctx.err, "{name}: {CUT_SHORT}");
+    }
+    Ok(())
+}
+
+/// SIGTERM to exactly `pid`, the daemon of `key`, then wait for it to go. False: the pid was not ours to signal after all
+/// (another user's, since the check), so nothing was stopped.
+pub(crate) fn stop(
+    key: &StackKey,
+    pid: u32,
+    say: &mut dyn FnMut(String),
+) -> Result<bool, Diagnostic> {
+    if stopping::waits_for(key.dir(), pid).is_none()
+        && let Err(err) = doze_os::process::terminate(pid)
+    {
         return match err.kind() {
             std::io::ErrorKind::Unsupported => Err(Diagnostic::new(
                 ids::NOT_BUILT,
@@ -273,21 +340,49 @@ pub(crate) fn stop(pid: u32) -> Result<bool, Diagnostic> {
             .fix("doze bug writes a report with the daemon's log")),
         };
     }
+    wait(key, pid, STOP_WAIT, say).map(|()| true)
+}
+
+/// Until the daemon `pid` of `key` has gone, `within` at most, saying now and then what it still waits for.
+fn wait(
+    key: &StackKey,
+    pid: u32,
+    within: Duration,
+    say: &mut dyn FnMut(String),
+) -> Result<(), Diagnostic> {
+    let waits_for = || {
+        let names = stopping::waits_for(key.dir(), pid).filter(|names| !names.is_empty());
+        names.map(|names| listed(&names))
+    };
     let start = Instant::now();
+    let mut said = start;
     while doze_os::process::alive(pid) {
-        if start.elapsed() > STOP_WAIT {
+        let so_far = start.elapsed();
+        if so_far > within {
+            let of =
+                waits_for().map_or_else(String::new, |names| format!(": it waits for {names}"));
             return Err(Diagnostic::new(
                 ids::TOO_SLOW,
                 format!(
-                    "the doze daemon (pid {pid}) did not stop within {}s",
-                    STOP_WAIT.as_secs()
+                    "the doze daemon (pid {pid}) did not stop within {}s{of}",
+                    within.as_secs()
                 ),
             )
-            .fix("doze bug writes a report with its log; then doze down again"));
+            .note("it is still stopping: doze down again waits on, and cuts nothing short")
+            .note("doze down --now kills what has not stopped; what that had not saved yet may be lost")
+            .fix("doze bug writes a report with its log"));
+        }
+        if said.elapsed() >= SAY_EVERY {
+            said = Instant::now();
+            let names = waits_for().unwrap_or_else(|| "doze".into());
+            say(format!(
+                "waiting for {names} to stop ({}s so far)",
+                so_far.as_secs()
+            ));
         }
         std::thread::sleep(POLL);
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Removes the files; says what it removed.
@@ -300,7 +395,7 @@ pub(crate) fn clear(files: &[(PathBuf, &'static str)]) -> Vec<String> {
 }
 
 /// `doze down --dry-run`: the same decision, said as a plan.
-fn plan(stack: &Stack, found: &Found) -> Result<Plan, Diagnostic> {
+fn plan(stack: &Stack, found: &Found, now: bool) -> Result<Plan, Diagnostic> {
     let mut plan = Plan::new("doze down");
     match found {
         Found::Unknown => return Err(unknown()),
@@ -330,7 +425,11 @@ fn plan(stack: &Stack, found: &Found) -> Result<Plan, Diagnostic> {
                     .iter()
                     .filter(|v| crate::cmd::status::awake(&v.state))
                 {
-                    plan.step(&v.name, Op::Do, "sleep", "its data stays");
+                    let how = match now {
+                        true => CUT_SHORT,
+                        false => "its data stays",
+                    };
+                    plan.step(&v.name, Op::Do, "sleep", how);
                 }
             }
             plan.step(

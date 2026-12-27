@@ -6,16 +6,18 @@
 //! a daemon is of, nor what a path in it means, nor that a daemon is starting.
 
 use crate::ctl::{RunDir, StackLock};
-use crate::{LockHolder, entry, lock_holder, stop_leftovers};
+use crate::{LockHolder, entry, lock_holder, stop_leftovers, stopping};
 use doze_projects::{StackKey, deleted, shared};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Past a daemon's whole stop: at most 20 s for a reset under way to end (`WORK_WAIT`), then dependants before what they
-/// need, every wave under one 120 s deadline (doze-engine's `SHUTDOWN_LIMIT`), then at most 5 s for the kills and hurried
-/// stops it makes at the deadline, then its runtime's 5 s.
-pub const STOP_WAIT: Duration = Duration::from_secs(160);
+/// need, every wave under one deadline (doze-engine's `SHUTDOWN_LIMIT`), then what is left all at once, each with the time
+/// it declares (`REST_WAIT`), then the last kills and its runtime's end.
+pub const STOP_WAIT: Duration = Duration::from_secs(20 + 10)
+    .saturating_add(doze_engine::SHUTDOWN_LIMIT)
+    .saturating_add(doze_engine::REST_WAIT);
 const POLL: Duration = Duration::from_millis(100);
 /// How often a stop says that it still waits.
 const SAY_EVERY: Duration = Duration::from_secs(5);
@@ -148,6 +150,9 @@ pub fn stop(
     }
     let there = || doze_os::identity::mark(pid).is_some_and(|now| now == mark);
     match runs(dir) {
+        // Asked once is enough: a daemon of an older doze takes a second time for a hurry.
+        Runs::Daemon { pid: p, mark: m }
+            if p == pid && m == mark && stopping::waits_for(dir, pid).is_some() => {}
         Runs::Daemon { pid: p, mark: m } if p == pid && m == mark => {
             doze_os::process::terminate(pid)
                 .map_err(|e| format!("pid {pid} could not be asked to stop: {e}"))?;
@@ -173,7 +178,11 @@ pub fn stop(
             said = Instant::now();
             let so_far = asked.elapsed().as_secs();
             say(format!(
-                "pid {pid} is stopping what it runs ({so_far} s so far)"
+                "pid {pid} is stopping {} ({so_far} s so far)",
+                match stopping::waits_for(dir, pid) {
+                    Some(names) if !names.is_empty() => names.join(", "),
+                    _ => "what it runs".into(),
+                }
             ));
         }
         std::thread::sleep(POLL);

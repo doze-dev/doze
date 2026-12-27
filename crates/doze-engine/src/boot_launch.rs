@@ -4,10 +4,12 @@
 use super::prepare;
 use crate::engine::Engine;
 use crate::error::Error;
+use crate::exec::{GivenUp, Of, Starting, Unit};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::stack::{Kind, PlanCtx, Planned, Service};
 use std::future::Future;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 /// Start `boot` of `svc`, of any kind, that the engine's host bars ([`crate::bar`]) or its planner says cannot begin
@@ -71,14 +73,37 @@ pub(super) fn left_late(
     Error::Timeout(why)
 }
 
+/// What a start that a stop cut short had started, with the plan it is of and its log.
+#[derive(Debug, Default)]
+pub(super) struct Left {
+    unit: GivenUp,
+    of: Mutex<Option<(Planned, RunLog)>>,
+}
+
+impl Left {
+    fn of(&self, planned: &Planned, log: &RunLog) {
+        let mut of = self.of.lock().unwrap_or_else(PoisonError::into_inner);
+        *of = Some((planned.clone(), log.clone()));
+    }
+
+    /// `None`: nothing of it runs.
+    pub(super) fn take(&self) -> Option<(Unit, Planned, RunLog)> {
+        let unit = self.unit.take()?;
+        let of = self.of.lock().unwrap_or_else(PoisonError::into_inner);
+        let (planned, log) = of.clone()?;
+        Some((unit, planned, log))
+    }
+}
+
 /// The plan made and its processes started and ready: made again, planned afresh, when the port the engine chose was
 /// taken before the process could bind it. That race is the engine's, not the app's (the failed run stays in the log,
 /// saying "address in use").
-pub(super) async fn launch(
+pub(super) async fn launch<'a>(
     e: &Engine,
     svc: &Service,
     ctx: &PlanCtx,
-) -> Result<(Planned, RunLog, crate::pidfile::Pids, crate::exec::Unit), Error> {
+    left: &'a Left,
+) -> Result<(Planned, RunLog, crate::pidfile::Pids, Starting<'a>), Error> {
     let mut lost = 0;
     let owner = match &svc.kind {
         Kind::Planned(p) => p.readiness(),
@@ -87,6 +112,7 @@ pub(super) async fn launch(
     loop {
         let (planned, log) = prepare(e, svc, ctx).await?;
         let pids = e.pids(&svc.name);
+        left.of(&planned, &log);
         // The port the engine granted: only its loss is the engine's race (#190).
         let granted = planned
             .endpoint
@@ -98,8 +124,11 @@ pub(super) async fn launch(
             &log,
             planned.ready_within,
             Some(&pids),
-            granted,
-            owner,
+            Of {
+                granted,
+                owner,
+                left: Some(&left.unit),
+            },
         );
         match started.await {
             Ok(u) => return Ok((planned, log, pids, u)),

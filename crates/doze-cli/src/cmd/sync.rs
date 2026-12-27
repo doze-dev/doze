@@ -437,7 +437,7 @@ pub(crate) fn stop(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
     // Its files are cleared only once it is known stopped: a daemon that is not identified (or not ours to signal) keeps
     // them, and is named, rather than being orphaned by a cleared socket.
     let stopped = match crate::cmd::down::identify(&stack.key) {
-        Some(pid) => crate::cmd::down::stop(pid)?,
+        Some(pid) => crate::cmd::down::stop(&stack.key, pid, &mut crate::cmd::down::on(ctx))?,
         None => stack.open(std::time::Duration::from_secs(1))?.is_none(),
     };
     if !stopped {

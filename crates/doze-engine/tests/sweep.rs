@@ -169,14 +169,14 @@ async fn a_slow_leftover_is_said_while_it_is_waited_for() {
     // It says so once it ignores being asked: before that a request would end it.
     let mut says = tokio::io::BufReader::new(leader.take_stdout().unwrap()).lines();
     assert!(says.next_line().await.unwrap().is_some());
-    doze_engine::pidfile::Pids::new(&run_dir, "db").write_records(&[
-        doze_engine::pidfile::Record {
+    doze_engine::pidfile::Pids::new(&run_dir, "db")
+        .write_records(&[doze_engine::pidfile::Record {
             pid,
             ask: doze_os::process::Ask::Terminate,
             grace: Duration::from_secs(11),
             token: leader.token().to_owned(),
-        },
-    ]);
+        }])
+        .unwrap();
     let (stopped, said) = swept(&run_dir).await;
     assert_eq!(stopped, [pid], "{said}");
     assert!(!said.contains("could not be proven"), "{said}");
@@ -215,14 +215,14 @@ async fn several_stubborn_leftovers_never_make_the_sweep_fall_silent() {
         let leader = Tree::spawn(cmd).unwrap();
         assert!(eventually(Duration::from_secs(10), || pid_in(&file) > 0).await);
         members.push(pid_in(&file));
-        doze_engine::pidfile::Pids::new(&run_dir, &format!("db{n}")).write_records(&[
-            doze_engine::pidfile::Record {
+        doze_engine::pidfile::Pids::new(&run_dir, &format!("db{n}"))
+            .write_records(&[doze_engine::pidfile::Record {
                 pid: leader.pid().unwrap(),
                 ask: doze_os::process::Ask::Terminate,
                 grace: Duration::from_secs(1),
                 token: leader.token().to_owned(),
-            },
-        ]);
+            }])
+            .unwrap();
         leaders.push(leader);
     }
     // Each member says nothing when it starts ignoring: a moment for it to.
@@ -288,4 +288,25 @@ async fn a_leftover_that_exits_unreaped_is_not_waited_for() {
     );
     assert!(!said.contains("killed"), "{said}");
     assert!(!record.exists());
+}
+
+/// A process nobody could find again after the daemon was killed is not left running: its start fails, and says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_cannot_be_recorded_does_not_start() {
+    if !doze_os::process::sweep_needed() {
+        return;
+    }
+    let d = Dir::new("unrecorded");
+    // A folder where the record goes.
+    std::fs::create_dir_all(d.path().join("run/backend-app.pid/x")).unwrap();
+    let spec = doze_engine::ProcessSpec::new(run(&["ignore"]), d.path());
+    let e = doze_engine::Engine::builder("t", d.path())
+        .service(svc("app", spec))
+        .build()
+        .unwrap();
+    let why = e.wake("app", doze_engine::Cause::Command).await;
+    let why = why.unwrap_err().to_string();
+    assert!(why.contains("could not be recorded"), "{why}");
+    assert_eq!(pid_of(&e, "app"), 0);
+    e.shutdown().await;
 }

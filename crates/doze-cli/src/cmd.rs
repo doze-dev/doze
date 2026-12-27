@@ -30,6 +30,7 @@ mod let_go;
 pub(crate) mod lint;
 pub(crate) mod logs;
 pub(crate) mod modules;
+pub(crate) mod moved_folder;
 pub(crate) mod moving;
 pub(crate) mod names_off;
 pub(crate) mod no_volume;

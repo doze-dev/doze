@@ -54,25 +54,31 @@ pub(crate) fn leftovers_said(swept: &[doze_engine::pidfile::Swept]) -> String {
     format!("stopped {n} {what} that a doze daemon which was killed had left running{tail}")
 }
 
-/// The engine's shutdown, dependants first, while the front stays open (on their way out they still reach what they
-/// need through it). Another SIGTERM or SIGINT on the same handlers that saw the first (installed before the daemon
-/// served, so none can fall between two installs) stops waiting for dependants: whatever is not being stopped yet is
-/// stopped now in a hurry, and what is still being stopped 2 s later is killed.
-pub(super) async fn shut_down(engine: &doze_engine::Engine, mut stop: doze_os::signal::Stop) {
+/// The engine's shutdown. A stop that is asked for again changes nothing: a second `doze down`, or a system that shuts down
+/// and says so twice, must not cut a database short. Only `doze down --now` does ([`crate::stopping`]): what still runs is
+/// stopped at once, and what has not exited 2 s later is killed.
+pub(super) async fn shut_down(
+    engine: &doze_engine::Engine,
+    mut stop: doze_os::signal::Stop,
+    told: &crate::stopping::Stopping,
+) {
     let shutdown = engine.shutdown();
     tokio::pin!(shutdown);
-    // Biased, the shutdown first: a second request already pending when this is first polled must not hurry before
-    // the shutdown has made its own first stops.
-    tokio::select! {
-        biased;
-        () = &mut shutdown => return,
-        _ = stop.next() => {}
+    let mut hurried = false;
+    loop {
+        // Biased, the shutdown first: a `--now` that is there already must not hurry before the shutdown has made its own
+        // first stops.
+        tokio::select! {
+            biased;
+            () = &mut shutdown => return,
+            _ = stop.next() => say(format_args!("asked to stop again: it is stopping already")),
+            () = told.told_now(), if !hurried => {
+                hurried = true;
+                say(format_args!("told to stop now: stopping everything still running at once"));
+                engine.hurry();
+            }
+        }
     }
-    say(format_args!(
-        "asked to stop again: stopping everything still running now"
-    ));
-    engine.hurry();
-    shutdown.await;
 }
 
 /// What the daemon keeps doing while it serves: recent meter readings, and stopping a module instance's containers

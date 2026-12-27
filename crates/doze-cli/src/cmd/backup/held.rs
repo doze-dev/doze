@@ -18,6 +18,8 @@ const BACK_WITHIN: Duration = Duration::from_secs(900);
 
 pub(crate) struct Held {
     all: Vec<One>,
+    /// What each daemon said of the data.
+    pub(crate) notes: Vec<String>,
     since: Instant,
 }
 
@@ -42,6 +44,7 @@ pub(crate) struct Back {
 pub(crate) fn hold(blocks: &Blocks, replaces: bool) -> Result<Held, Diagnostic> {
     let mut held = Held {
         all: Vec::new(),
+        notes: Vec::new(),
         since: Instant::now(),
     };
     let names: Vec<String> = blocks.all.iter().map(|b| b.name.clone()).collect();
@@ -86,6 +89,7 @@ impl Held {
                 None => {}
                 Some(StreamEvent::Frame(f)) => {
                     if let Some(r) = f.response {
+                        self.notes.extend(r.notes);
                         let says = says(conn.clone(), r.result.clone()).map_err(|e| {
                             Diagnostic::new(ids::HOME_UNUSABLE, format!("no thread: {e}"))
                         })?;
@@ -172,6 +176,7 @@ impl Held {
             _says: mpsc::channel().0,
         };
         Held {
+            notes: Vec::new(),
             all: vec![one],
             since: Instant::now(),
         }

@@ -44,6 +44,8 @@ pub(crate) struct Copy {
     pub(crate) to: To,
     /// It is what a restore replaces: a part that is not there is written down too, as nothing.
     pub(crate) before: bool,
+    /// That restore is an undo: the name of the file it puts back.
+    pub(crate) undid: String,
 }
 
 /// Stops the blocks, copies them and has them woken again, whatever comes of it.
@@ -58,9 +60,9 @@ pub(crate) fn copy(
     let written = same(&mut blocks, mode, false);
     let written = written.and_then(|()| into(ctx, mode, &blocks, &held, &copy));
     interrupted_said(ctx, mode, &blocks);
+    let mut notes = held.notes.clone();
     let back = held.release();
-    let notes = blocks.all.iter().filter_map(Block::unknown_writer);
-    let notes = notes.collect();
+    notes.extend(blocks.all.iter().filter_map(Block::unknown_writer));
     let (manifest, file) = written.map_err(|d| match back.trouble.is_empty() {
         true => d,
         false => d.note(back.trouble.clone()),
@@ -207,6 +209,7 @@ pub(crate) fn into(
         taken: taken.as_str().to_owned(),
         platform: crate::platform::os_arch(),
         before_restore: copy.before,
+        undid: copy.undid.clone(),
         blocks: done,
         left_out: blocks.left_out(),
     };

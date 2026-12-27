@@ -119,6 +119,9 @@ pub struct Response {
     /// The data actions it offers (`resources`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<ActionView>,
+    /// What who asked should know of what was done (`hold`: which of the data a killed program left; Rust daemon, additive).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// An admin action's result line (`admin`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub result: String,

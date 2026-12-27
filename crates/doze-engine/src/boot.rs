@@ -42,16 +42,17 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
     } = s;
     let (e, name) = (e.clone(), name.to_string());
     doze_os::task::spawn(async move {
+        let left = launch::Left::default();
         let task = !rerun && e.is_task(&name);
         let run = async {
             if rerun {
                 rerun_on_ready(&e, &name, boot).await
             } else {
-                start(&e, &name, boot, when).await
+                start(&e, &name, boot, when, &left).await
             }
         };
-        // A cancel drops the start where it is: a process it spawned is a Tree (dropped: killed), a step's record goes
-        // with its guard. Then the machine hears it, and the instance is asleep. A task watches its cancel itself: its
+        // A cancel drops the start where it is: a step it ran is killed, and its record goes with its guard. A process
+        // it started is stopped as a running one is, with its grace. Then the instance is asleep. A task watches its cancel itself: its
         // command is asked to stop, and its end journalled (Go's "was stopped").
         let res = if !rerun && let Some(err) = barred(&e, &name, boot) {
             Err(err)
@@ -61,6 +62,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
             tokio::select! {
                 biased;
                 why = async { cancel.wait_for(Option::is_some).await.ok().and_then(|c| *c) } => {
+                    stop_left(&e, &name, boot, &left).await;
                     let stopped = why == Some(Cancel::Stopped);
                     let fx = e.update(|c| {
                         if let Some(l) = c.live.get_mut(&name).filter(|_| stopped) {
@@ -94,6 +96,27 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
     });
 }
 
+/// Stops what start `boot` of `name` had started when it was cancelled, and comes back once it is gone.
+async fn stop_left(e: &Engine, name: &str, boot: u64, left: &launch::Left) {
+    let Some((mut unit, planned, log)) = left.take() else {
+        return;
+    };
+    let Ok(svc) = e.service(name) else {
+        // Out of the stack meanwhile: nothing but this knows of it.
+        unit.stop(crate::exec::Grace::Declared).await;
+        return;
+    };
+    let notify = unit.take_notify();
+    let running = Running {
+        handle: Handle::supervise(unit),
+        log,
+        notify,
+    };
+    // The start is cancelled: the machine takes it as one to stop, which waits, hurries and ends as every stop.
+    let _ = register(e, &svc, boot, &planned, running);
+    e.ended(name).await;
+}
+
 /// Why start `boot` of `name`, of any kind, may not begin.
 fn barred(e: &Engine, name: &str, boot: u64) -> Option<Error> {
     launch::blocked(e, &e.service(name).ok()?, boot)
@@ -121,7 +144,13 @@ fn plan_ctx(
     }
 }
 
-async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint, Error> {
+async fn start(
+    e: &Engine,
+    name: &str,
+    boot: u64,
+    when: When,
+    left: &launch::Left,
+) -> Result<Endpoint, Error> {
     let svc = e.service(name)?.clone();
     crate::saved::starts(e, &svc);
     tracing::info!("waking \"{name}\"…");
@@ -142,7 +171,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
     };
     let woken = wake_needs(e, &svc, boot).await.map_err(fail)?;
     let ctx = plan_ctx(e, name, woken.at);
-    let (planned, log, pids, started_unit) = match launch::launch(e, &svc, &ctx).await {
+    let (planned, log, pids, started_unit) = match launch::launch(e, &svc, &ctx, left).await {
         Ok(l) => l,
         Err(err) => return Err(fail(e.explained(err).await)),
     };
@@ -157,7 +186,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
     };
     let notify = unit.take_notify();
     let running = Running {
-        handle: Handle::supervise(unit),
+        handle: Handle::supervise(unit.ready()),
         log: log.clone(),
         notify,
     };

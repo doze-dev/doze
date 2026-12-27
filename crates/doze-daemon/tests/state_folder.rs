@@ -204,7 +204,8 @@ fn a_daemon_is_waited_for_and_never_killed_and_what_it_left_goes_too() {
     assert!(ended.exists());
     assert!(reaps.join().unwrap().is_ok(), "the app runs on");
     assert!(said.iter().any(|l| l.contains("is stopping what it runs")));
-    assert!(STOP_WAIT > Duration::from_secs(150));
+    // The order's deadline, the longest a block may take after it, and a reset that has to end first.
+    assert!(STOP_WAIT > Duration::from_secs(120 + 120 + 20));
 }
 
 #[test]

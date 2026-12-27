@@ -488,6 +488,19 @@ fn how_it_is_judged_ready_is_no_part_of_what_it_is_made_from() {
 }
 
 /// What a doze from before readiness made this block's container from: the same, so its container is kept.
+/// How long it gets to stop is the containers engine's to keep, which takes it when the container is made; without one the
+/// request says nothing, and a container from before stays as it is.
+#[test]
+fn its_stop_timeout_goes_with_the_request() {
+    let s = Scratch::new("stop-timeout");
+    let plain = want(&s.0, BLOCK);
+    assert_eq!(plain.request.stop_timeout, None);
+    let said = BLOCK.replace("port  = 7700", "port  = 7700\n  stop_timeout = \"45s\"");
+    let said = want(&s.0, &said);
+    assert_eq!(said.request.stop_timeout, Some(45));
+    assert_ne!(said.fingerprint(), plain.fingerprint());
+}
+
 #[test]
 fn a_container_made_before_is_not_made_again() {
     let s = Scratch::new("before");

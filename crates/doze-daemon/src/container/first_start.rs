@@ -27,7 +27,6 @@ use super::Want;
 use doze_order::Keyed;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The record's file, in the block's state folder.
@@ -297,14 +296,8 @@ impl FirstStart {
             if let Some(dir) = self.0.parent() {
                 doze_os::fs::create_private(dir)?;
             }
-            let tmp = self.0.with_extension("json.tmp");
-            let mut to = std::fs::OpenOptions::new();
-            to.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut to, 0o600);
-            to.open(&tmp)?
-                .write_all(serde_json::Value::Object(json).to_string().as_bytes())?;
-            std::fs::rename(&tmp, &self.0)
+            let text = serde_json::Value::Object(json).to_string();
+            doze_fs::fs::write_durably_private(&doze_fs::fs::RealFs, &self.0, text.as_bytes())
         };
         put().map_err(|e| format!("noting what its volume is filled with: {e}"))
     }

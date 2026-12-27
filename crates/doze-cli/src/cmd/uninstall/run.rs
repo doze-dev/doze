@@ -192,7 +192,7 @@ impl Run<'_, '_> {
     fn down(&mut self, p: &Stack) -> Result<(), String> {
         match down::identify(&p.key) {
             Some(pid) => {
-                if !down::stop(pid).map_err(|d| d.message)? {
+                if !down::stop(&p.key, pid, &mut down::on(self.ctx)).map_err(|d| d.message)? {
                     return Err(format!("its daemon (pid {pid}) is another user's"));
                 }
             }

@@ -59,3 +59,4 @@ pub use reaper::Background;
 pub use restart::{Policy, Restart};
 pub use stack::{Endpoint, Need, PlanCtx, Planned, Planner, Service, Sleep, Stack, When};
 pub use state::{Holder, Instance, State};
+pub use stop::{REST_WAIT, SHUTDOWN_LIMIT};

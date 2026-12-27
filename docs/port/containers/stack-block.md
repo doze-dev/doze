@@ -40,6 +40,7 @@ app "catalog" {
 | `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
 | `mount { source, path, read_only, create }` | nested block | a folder or a file of the project; one that is not there when the block starts stops it, unless `create = true` makes the folder (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
 | `ready_timeout` | duration | how long it may take to be ready, from its process's start (unset: the containers engine's default, 120 s); connections are held that long, then closed. A container that is late is not stopped: its state and log say what was missing, and it is ready once a later look passes |
+| `stop_timeout` | duration, at most `"2m"` | how long it gets to stop once it is asked, before it is killed (unset: what its image says, else 10 s). A database that needs longer to write its last wants more. The containers engine takes it when it makes the container, so an edit makes the container again; its volumes stay. An `app` and a `service` have the same word, and get 10 s without it |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
 | `shared` | bool, default false | one container for every project that uses the same name ("`shared`" below) |
 | `shared_name` | string | that name; unset: made from the image, `postgres-18` for `postgres:18`. Needs `shared = true` |

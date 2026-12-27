@@ -12,6 +12,8 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/ended.rs"]
+mod ended;
 #[path = "support/program.rs"]
 mod program;
 
@@ -57,7 +59,7 @@ struct Stack {
 impl Drop for Stack {
     /// Stops the daemon whatever the test did.
     fn drop(&mut self) {
-        let _ = ctl::stop(&self.run);
+        let _ = ended::stop(&self.run);
     }
 }
 
@@ -320,7 +322,7 @@ fn run(names: bool) {
     );
 
     // Down: `doze status` says the url the next up will, by the daemon's own rule.
-    assert_eq!(ctl::stop(&s.run), Ok(true));
+    assert_eq!(ended::stop(&s.run), Ok(true));
     let _ = reaped.join();
     for (name, url) in [
         ("db", &db_url),
@@ -632,7 +634,7 @@ fn a_secret_is_shown_as_it_is_written_and_given_when_asked_for() {
     let log = std::fs::read_to_string(root.0.join("daemon.log")).unwrap();
     assert!(!log.contains("s3cret"), "{log}");
 
-    assert_eq!(ctl::stop(&s.run), Ok(true));
+    assert_eq!(ended::stop(&s.run), Ok(true));
     let _ = reaped.join();
     let json = s.json("db");
     assert_eq!(json["url"], shown.as_str(), "down: {json}");

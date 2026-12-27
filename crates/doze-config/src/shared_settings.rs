@@ -147,6 +147,7 @@ impl SharedSettings {
             entrypoint,
             ready,
             ready_timeout,
+            stop_timeout,
             sleep,
             volumes,
             mounts,
@@ -174,6 +175,7 @@ impl SharedSettings {
             (w::ENTRYPOINT, *entrypoint != o.entrypoint),
             (w::READY, *ready != o.ready),
             (w::READY_TIMEOUT, *ready_timeout != o.ready_timeout),
+            (w::STOP_TIMEOUT, *stop_timeout != o.stop_timeout),
             (w::SLEEP, *sleep != o.sleep),
             (w::PLATFORM, *platform != o.platform),
             (w::USER, *user != o.user),
@@ -229,6 +231,10 @@ impl SharedSettings {
         }
         if c.ready_timeout.is_some_and(|t| t.is_zero()) {
             return Err("ready_timeout is not a duration".into());
+        }
+        let most = crate::runspec::MOST_STOP_TIMEOUT;
+        if c.stop_timeout.is_some_and(|t| t.is_zero() || t > most) {
+            return Err("stop_timeout is no duration of at most two minutes".into());
         }
         for (word, argv) in [(w::COMMAND, &c.command), (w::ENTRYPOINT, &c.entrypoint)] {
             if argv.as_ref().is_some_and(Vec::is_empty) {

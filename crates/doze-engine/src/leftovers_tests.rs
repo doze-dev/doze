@@ -281,3 +281,32 @@ fn the_named_cases() {
     };
     assert_eq!(said(unread), Verdict::Unproven(vec![PID]));
 }
+
+/// A record whose writing was cut short (a full disk, a daemon killed meanwhile) was deleted, and nobody heard of the
+/// database that may still run: a second one then started on its data.
+#[test]
+fn a_record_that_does_not_read_stays_and_is_named() {
+    if !doze_os::process::sweep_needed() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("backend-kafka.pid");
+    for cut in ["", "12", "not a pid\n"] {
+        std::fs::write(&file, cut).unwrap();
+        let mut said = Vec::new();
+        assert!(sweep(d.path(), &mut |l| said.push(l)).is_empty());
+        assert!(file.exists(), "{cut:?}");
+        assert!(
+            said.iter()
+                .any(|l| l.contains("\"kafka\"") && l.contains("backend-kafka.pid")),
+            "{cut:?}: {said:?}"
+        );
+    }
+    // Written before the machine started: whatever it was of is gone.
+    let long_ago = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    let open = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+    open.set_modified(long_ago).unwrap();
+    let mut said = Vec::new();
+    sweep(d.path(), &mut |l| said.push(l));
+    assert!(!file.exists() && said.is_empty(), "{said:?}");
+}

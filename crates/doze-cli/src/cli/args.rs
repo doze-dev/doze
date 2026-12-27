@@ -14,6 +14,15 @@ pub struct DryRun {
 }
 
 #[derive(Debug, Args)]
+pub struct Down {
+    /// Do not wait: kill what has not stopped within 2 seconds. What a database had not saved yet may be lost
+    #[arg(long)]
+    pub now: bool,
+    #[command(flatten)]
+    pub dry: DryRun,
+}
+
+#[derive(Debug, Args)]
 pub struct Up {
     /// Services to bring up (default: what you pick, or everything)
     #[arg(value_name = "service", add = clap_complete::ArgValueCandidates::new(crate::complete::services))]
@@ -44,6 +53,12 @@ pub struct Up {
     /// The same, for what this list says and no more: the "data_asks" of a refusal, as a person was shown it
     #[arg(long, value_name = "JSON", hide = true, conflicts_with = "data_agreed")]
     pub data_agreed_as: Option<String>,
+    /// The project's folder was moved: take over the data it had under its old name
+    #[arg(long, conflicts_with = "start_empty")]
+    pub take_data: bool,
+    /// The project's folder was moved: start without that data, which stays where it is
+    #[arg(long)]
+    pub start_empty: bool,
     #[command(flatten)]
     pub dry: DryRun,
 }

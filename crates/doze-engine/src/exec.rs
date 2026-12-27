@@ -15,7 +15,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 /// The running processes of one plan, in start order.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Unit {
     procs: Vec<(Process, Tree)>,
     /// Where its processes print; closed once they are all stopped.
@@ -165,34 +165,58 @@ pub async fn start(
     budget: Duration,
     pids: Option<&Pids>,
 ) -> Result<Unit, StartError> {
-    start_granted(plan, log, budget, pids, None, None).await
+    start_granted(plan, log, budget, pids, Of::default())
+        .await
+        .map(Starting::ready)
 }
 
-/// [`start`], told the loopback port the engine granted the plan (its endpoint's `127.0.0.1:N`): with `$PORT`, the
-/// only port whose loss makes [`StartError::lost_port`]. Ports the process's arguments merely name (a dependency's
-/// `--db 127.0.0.1:5432`) are not the engine's grant and are never "lost" (#190).
-/// `owner` says when its process is ready in place of its check, for a plan of one whose readiness something else owns:
-/// one that is late then is not stopped, and the unit says so ([`Unit::late`]).
-pub async fn start_granted(
+/// What the engine's own starts say beside the plan ([`start_granted`]).
+#[derive(Default, Clone, Copy)]
+pub struct Of<'o, 'a> {
+    /// The loopback port the engine granted the plan (its endpoint's `127.0.0.1:N`): with `$PORT`, the only port whose
+    /// loss makes [`StartError::lost_port`]. Ports the process's arguments merely name (a dependency's
+    /// `--db 127.0.0.1:5432`) are not the engine's grant and are never "lost" (#190).
+    pub granted: Option<u16>,
+    /// Who says when its process is ready in place of its check, for a plan of one whose readiness something else owns:
+    /// one that is late then is not stopped, and the unit says so ([`Unit::late`]).
+    pub owner: Option<&'o dyn Readiness>,
+    /// Where a start that is dropped halfway leaves what it had started; without it that is killed.
+    pub left: Option<&'a GivenUp>,
+}
+
+impl std::fmt::Debug for Of<'_, '_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Of")
+            .field("granted", &self.granted)
+            .field("owned", &self.owner.is_some())
+            .field("left", &self.left)
+            .finish()
+    }
+}
+
+/// [`start`], with what the engine knows `of` it.
+pub async fn start_granted<'a>(
     plan: &Plan,
     log: &RunLog,
     budget: Duration,
     pids: Option<&Pids>,
-    granted: Option<u16>,
-    owner: Option<&dyn Readiness>,
-) -> Result<Unit, StartError> {
+    of: Of<'_, 'a>,
+) -> Result<Starting<'a>, StartError> {
+    let Of {
+        granted,
+        owner,
+        left,
+    } = of;
     let ordered = order(plan)?;
     if ordered.is_empty() {
         return Err(StartError::from("spawn plan has no specs".to_string()));
     }
-    let mut unit = Unit {
-        procs: Vec::new(),
+    let unit = Unit {
         log: Some(log.clone()),
         pids: pids.cloned(),
-        killed: Vec::new(),
-        notify: Vec::new(),
-        late: None,
+        ..Unit::default()
     };
+    let mut unit = Starting::new(unit, left);
     let several = ordered.len() > 1;
     for p in ordered {
         let tree = match spawn_one(p, log, several) {
@@ -207,7 +231,11 @@ pub async fn start_granted(
         };
         unit.procs.push((p.clone(), tree));
         if let Some(rec) = pids {
-            rec.write_records(&unit.records());
+            // One that a later daemon could not find would run on, and a second be started on its data.
+            if let Err(why) = rec.write_records(&unit.records()) {
+                unit.stop(Grace::Declared).await;
+                return Err(why.into());
+            }
         }
         match gate(&mut unit, p, log, budget, pids, owner).await {
             Ok(()) => {}
@@ -329,6 +357,9 @@ fn given_ports(p: &Process, granted: Option<u16>) -> impl Iterator<Item = u16> {
     env.into_iter().chain(granted)
 }
 
+#[path = "exec_given_up.rs"]
+mod given_up;
+pub use given_up::{GivenUp, Starting};
 #[path = "exec_stop.rs"]
 mod stopping;
 pub use stopping::{Grace, Killed, MAX_STOP_GRACE, STOP_GRACE, Why};
