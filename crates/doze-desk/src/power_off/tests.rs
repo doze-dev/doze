@@ -67,8 +67,10 @@ impl Fake {
 impl Machine for Fake {
     fn stacks(&self) -> Vec<Stack> {
         let parts = self.takes.iter().map(|(n, _)| stack(n));
+        let late = *self.now.borrow() < s(2);
         parts
             .filter_map(|p| match p {
+                Part::Stack(s) if s.name == "late" && late => None,
                 Part::Stack(s) if s.name != "shared" && s.name != "engine" => Some(s),
                 _ => None,
             })
@@ -143,6 +145,18 @@ fn it_is_over_in_time_when_nothing_ends_and_nobody_is_asked_twice() {
     let want = [("shop", 0), ("shared", 28), ("engine", 34)];
     assert_eq!(m.asked_at(), want);
     assert!(LIMIT < s(45), "macOS stops the logout by then");
+}
+
+/// A `doze up` was on its way when the first look was taken.
+#[test]
+fn a_stack_that_starts_meanwhile_is_stopped_too() {
+    let m = Fake::of(&[
+        ("shop", Some(s(5))),
+        ("late", Some(s(4))),
+        ("shared", Some(s(1))),
+    ]);
+    assert_eq!(m.run(), (s(7), vec![]));
+    assert_eq!(m.asked_at(), [("shop", 0), ("late", 2), ("shared", 6)]);
 }
 
 /// The app did not run for a while (a Mac under load): all are asked, and it is over at once.

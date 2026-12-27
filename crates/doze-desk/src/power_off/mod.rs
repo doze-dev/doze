@@ -5,7 +5,7 @@
 //!
 //! | turn | what | how | the next turn begins, at the latest |
 //! |---|---|---|---|
-//! | 1 | every running stack, all at once | `doze down`: what was awake is written down first, then dependants before what they need, each with the time it declares | 28 s |
+//! | 1 | every stack that runs or starts, all at once, and one that starts meanwhile | `doze down`: what was awake is written down first, then dependants before what they need, each with the time it declares. A `doze up` that boots the stack has it wait: a daemon that was not asked within 3 s is asked directly | 28 s |
 //! | 2 | doze's daemon for the containers that projects share | asked to stop, which does the same | 34 s |
 //! | 3 | the containers engine | its other containers sleep, then its virtual machine powers off, which puts on the disk what containers wrote | (over at 40 s) |
 //!
@@ -54,7 +54,7 @@ pub enum Part {
 
 /// What doze runs on this machine.
 pub trait Machine {
-    /// The project stacks that run.
+    /// The project stacks that run or start.
     fn stacks(&self) -> Vec<Stack>;
     /// Asks `part` to stop, and does not wait for it.
     fn ask(&self, part: &Part);
@@ -94,12 +94,33 @@ impl Turns {
         }
     }
 
+    /// Takes in the stacks that came since the first look: a `doze up` was on its way.
+    fn join(&mut self, machine: &dyn Machine) {
+        let Some(first) = self.turns.first_mut() else {
+            return;
+        };
+        let is = |p: &Part, s: &Stack| matches!(p, Part::Stack(o) if o.key == s.key);
+        for s in machine.stacks() {
+            if first.iter().any(|p| is(p, &s)) {
+                continue;
+            }
+            let part = Part::Stack(s);
+            if self.asked {
+                machine.ask(&part);
+            }
+            first.push(part);
+        }
+    }
+
     /// A look, `since` after the start: asks whoever's turn it is.
     pub fn look(&mut self, since: Duration, machine: &dyn Machine) -> Now {
         let open = |parts: &[Part]| -> Vec<Part> {
             let open = parts.iter().filter(|p| !machine.ended(p));
             open.cloned().collect()
         };
+        if self.at == 0 {
+            self.join(machine);
+        }
         while let (Some(parts), Some(until)) = (self.turns.get(self.at), UNTIL.get(self.at)) {
             let left = open(parts);
             if !self.asked {

@@ -3,13 +3,14 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use doze_daemon::state_folder::{self, Runs};
 use doze_daemon::stopping;
 
 use super::{Machine, Part, Stack};
-use crate::Hub;
 use crate::act::{Cli, StackAction};
+use crate::{Hub, StackKey};
 
 /// The stacks, the shared containers and the engine of the hub's doze home.
 #[derive(Debug)]
@@ -33,22 +34,33 @@ impl Real {
 
 impl Machine for Real {
     fn stacks(&self) -> Vec<Stack> {
-        doze_projects::running(self.hub.home())
+        let home = self.hub.home();
+        let mut keys: Vec<StackKey> = doze_projects::running(home)
             .into_iter()
-            .filter(|r| !state_folder::shared_by_projects(r.key.dir()))
-            .map(|r| {
-                let record = doze_projects::load(r.key.dir()).ok().flatten();
+            .map(|r| r.key)
+            .collect();
+        // One that starts has no socket yet, and holds the lock of its folder.
+        for p in doze_projects::list(home) {
+            let key = StackKey::new(p.dir());
+            if !keys.contains(&key) && state_folder::runs(key.dir()) != Runs::Nothing {
+                keys.push(key);
+            }
+        }
+        keys.into_iter()
+            .filter(|key| !state_folder::shared_by_projects(key.dir()))
+            .map(|key| {
+                let record = doze_projects::load(key.dir()).ok().flatten();
                 let config = record.as_ref().map(|p| Path::new(&p.config));
                 let folder = config.and_then(Path::parent).filter(|f| f.is_dir());
                 let named = record.as_ref().map(|p| p.name.clone());
                 let of_dir = || {
-                    let dir = r.key.dir().file_name().unwrap_or_default();
+                    let dir = key.dir().file_name().unwrap_or_default();
                     dir.to_string_lossy().into_owned()
                 };
                 Stack {
                     folder: folder.map(Path::to_owned),
                     name: named.filter(|n| !n.is_empty()).unwrap_or_else(of_dir),
-                    key: r.key,
+                    key,
                 }
             })
             .collect()
@@ -58,6 +70,11 @@ impl Machine for Real {
         match part {
             Part::Stack(s) => {
                 let (s, cli) = (s.clone(), self.cli.clone());
+                let key = s.key.clone();
+                apart(move || {
+                    std::thread::sleep(BEGINS_WITHIN);
+                    unless_asked(&key);
+                });
                 apart(move || down(&s, cli.as_ref()));
             }
             Part::Shared => {
@@ -118,5 +135,16 @@ fn down(s: &Stack, cli: Option<&Cli>) {
     }
     if let Runs::Daemon { pid, mark } = state_folder::runs(s.key.dir()) {
         let _ = state_folder::stop(s.key.dir(), (pid, &mark), &mut |_| {});
+    }
+}
+
+/// `doze down` waits for a `doze up` or a `doze run` that boots the stack, for as long as that takes. So a daemon that nobody
+/// asked by now is asked itself. What was awake is then written down by the `doze down` that waits, or not at all: the data
+/// comes first.
+const BEGINS_WITHIN: Duration = Duration::from_secs(3);
+
+fn unless_asked(key: &StackKey) {
+    if let Some(pid) = state_folder::identify(key.dir()) {
+        let _ = stopping::ask(key.dir(), pid);
     }
 }
