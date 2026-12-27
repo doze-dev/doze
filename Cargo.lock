@@ -1959,6 +1959,7 @@ dependencies = [
  "sha2 0.11.1",
  "signal-hook 0.3.18",
  "tar",
+ "tempfile",
 ]
 
 [[package]]
