@@ -71,11 +71,15 @@ async fn a_stop_comes_back_once_it_has_gone() {
 
 /// A module's engine that runs already, whose databases and users are being made: that takes for ever here.
 #[derive(Debug)]
-struct Provisioning(Vec<String>);
+struct Provisioning {
+    main: Vec<String>,
+    hooks: Vec<Vec<String>>,
+    grace_ms: Option<u32>,
+}
 
 impl Planner for Provisioning {
     fn plan<'a>(&'a self, _: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>> {
-        let (program, args) = self.0.split_first().unwrap();
+        let (program, args) = self.main.split_first().unwrap();
         let p = Process {
             name: "main".into(),
             program: program.clone(),
@@ -84,9 +88,9 @@ impl Planner for Provisioning {
             dir: None,
             after: vec![],
             ready: None,
-            hooks: vec![],
+            hooks: self.hooks.clone(),
             stop: None,
-            stop_grace_ms: None,
+            stop_grace_ms: self.grace_ms,
             notify: false,
         };
         let planned = Planned {
@@ -123,7 +127,14 @@ impl Structure for Provisioning {
 async fn a_shutdown_lets_one_save_that_is_being_provisioned() {
     let d = Dir::new("starting-made");
     let e = Engine::builder("t", d.path())
-        .service(Service::planned("app", Arc::new(Provisioning(saver(&d)))))
+        .service(Service::planned(
+            "app",
+            Arc::new(Provisioning {
+                main: saver(&d),
+                hooks: vec![],
+                grace_ms: None,
+            }),
+        ))
         .build()
         .unwrap();
     let wake = begun(&e, &d).await;
@@ -131,6 +142,34 @@ async fn a_shutdown_lets_one_save_that_is_being_provisioned() {
     assert!(eventually(Duration::from_secs(10), || making.exists()).await);
     e.shutdown().await;
     assert!(d.file("saved").exists(), "it was killed unasked");
+    wake.await.unwrap();
+}
+
+/// A module's hook that fills its engine's data: it has the time that the engine declares, and the engine goes after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shutdown_lets_a_hook_finish() {
+    let d = Dir::new("starting-hook");
+    let at = d.path().display();
+    let main = format!(
+        "trap 'test -f {at}/saved && echo after > {at}/order; exit 0' TERM; while :; do sleep 0.05; done"
+    );
+    // Longer than a stop that declares nothing gives.
+    let hook = saver(&d).join("\n").replace("sleep 1;", "sleep 10;");
+    let hook: Vec<String> = hook.split('\n').map(str::to_owned).collect();
+    let planner = Provisioning {
+        main: sh(&main),
+        hooks: vec![hook],
+        grace_ms: Some(30_000),
+    };
+    let e = Engine::builder("t", d.path())
+        .service(Service::planned("app", Arc::new(planner)))
+        .build()
+        .unwrap();
+    let wake = begun(&e, &d).await;
+    e.shutdown().await;
+    assert!(d.file("saved").exists(), "it was killed");
+    assert!(d.file("order").exists(), "the engine goes last");
+    assert!(all_gone(&[pid_in(&d.file("up"))]).await);
     wake.await.unwrap();
 }
 

@@ -1,4 +1,4 @@
-//! A `setup` or `on_ready` step whose start is given up while it runs: it may be halfway through a change to a database, so
+//! A `setup` or `on_ready` step, or a hook of a module's plan, whose start is given up while it runs: it may be halfway through a change to a database, so
 //! it is asked to stop and has the instance's own time for it, as a process has. What the step works on is stopped after it.
 
 use crate::engine::Engine;

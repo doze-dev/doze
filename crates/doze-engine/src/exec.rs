@@ -3,6 +3,7 @@
 //! started, in reverse. What runs is then one [`Unit`]: if any of its processes exits, the rest are stopped (Go's
 //! `Composite`), and every process's whole tree goes with it (Go's `StartTree`).
 
+use crate::cut_short::CutShort;
 use crate::logs::RunLog;
 use crate::pidfile::Pids;
 use crate::ready::{self, NotReady, Readiness};
@@ -111,7 +112,7 @@ async fn run_hook(
     p: &Process,
     hook: &[String],
     log: &RunLog,
-    pids: Option<&Pids>,
+    (pids, cut): (Option<&Pids>, Option<&CutShort>),
 ) -> Result<(), String> {
     let capture = crate::logs::Capture::default();
     let stream = format!("{}hook", doze_logstore::STEP_PREFIX);
@@ -121,7 +122,7 @@ async fn run_hook(
         dir: p.dir.as_deref().map(std::path::Path::new),
         out: Some((log, &stream)),
         capture: Some(&capture),
-        cut: None,
+        cut,
     };
     let ran = crate::short::run(short, crate::steps::STEP_LIMIT, pids).await;
     ran.map_err(|e| {
@@ -183,6 +184,8 @@ pub struct Of<'o, 'a> {
     pub owner: Option<&'o dyn Readiness>,
     /// Where a start that is dropped halfway leaves what it had started; without it that is killed.
     pub left: Option<&'a GivenUp>,
+    /// Where it leaves a hook that ran then.
+    pub cut: Option<&'a CutShort>,
 }
 
 impl std::fmt::Debug for Of<'_, '_> {
@@ -191,6 +194,7 @@ impl std::fmt::Debug for Of<'_, '_> {
             .field("granted", &self.granted)
             .field("owned", &self.owner.is_some())
             .field("left", &self.left)
+            .field("cut", &self.cut)
             .finish()
     }
 }
@@ -207,6 +211,7 @@ pub async fn start_granted<'a>(
         granted,
         owner,
         left,
+        cut,
     } = of;
     let ordered = order(plan)?;
     if ordered.is_empty() {
@@ -238,7 +243,7 @@ pub async fn start_granted<'a>(
                 return Err(why.into());
             }
         }
-        match gate(&mut unit, p, log, budget, pids, owner).await {
+        match gate(&mut unit, p, log, budget, (pids, cut), owner).await {
             Ok(()) => {}
             Err(Gate::Failed(e)) => {
                 unit.stop(Grace::Declared).await;
@@ -277,7 +282,7 @@ async fn gate(
     p: &Process,
     log: &RunLog,
     budget: Duration,
-    pids: Option<&Pids>,
+    (pids, cut): (Option<&Pids>, Option<&CutShort>),
     owner: Option<&dyn Readiness>,
 ) -> Result<(), Gate> {
     let Some((_, tree)) = unit.procs.last_mut() else {
@@ -290,7 +295,7 @@ async fn gate(
         .await
         .map_err(Gate::NotReady)?;
     for hook in &p.hooks {
-        run_hook(p, hook, log, pids)
+        run_hook(p, hook, log, (pids, cut))
             .await
             .map_err(|e| Gate::Failed(e.into()))?;
     }

@@ -2,15 +2,16 @@
 //! process could bind it (`crate::ports::lost`).
 
 use super::prepare;
+use crate::cut_short::CutShort;
 use crate::engine::Engine;
 use crate::error::Error;
-use crate::exec::{GivenUp, Of, Starting, Unit};
+use crate::exec::{GivenUp, Grace, Of, Starting, Unit};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::stack::{Kind, PlanCtx, Planned, Service};
 use std::future::Future;
-use std::sync::{Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Start `boot` of `svc`, of any kind, that the engine's host bars ([`crate::bar`]) or its planner says cannot begin
 /// ([`crate::Planner::blocked`]): failed with the reason, not counted toward its brakes. `None`: it may start.
@@ -77,10 +78,26 @@ pub(super) fn left_late(
 #[derive(Debug, Default)]
 pub(super) struct Left {
     unit: GivenUp,
+    /// Where a hook goes: the instance's.
+    cut: Arc<CutShort>,
     of: Mutex<Option<(Planned, RunLog)>>,
 }
 
 impl Left {
+    pub(super) fn new(cut: Arc<CutShort>) -> Left {
+        Left {
+            cut,
+            ..Left::default()
+        }
+    }
+
+    /// How long its process has to stop, and a hook of it; `None`: nothing was planned.
+    pub(super) fn grace(&self) -> Option<Duration> {
+        let of = self.of.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = of.as_ref()?.0.plan.processes.iter();
+        all.map(|p| Grace::Declared.of(p)).max()
+    }
+
     fn of(&self, planned: &Planned, log: &RunLog) {
         let mut of = self.of.lock().unwrap_or_else(PoisonError::into_inner);
         *of = Some((planned.clone(), log.clone()));
@@ -128,6 +145,7 @@ pub(super) async fn launch<'a>(
                 granted,
                 owner,
                 left: Some(&left.unit),
+                cut: Some(&left.cut),
             },
         );
         match started.await {

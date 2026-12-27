@@ -42,7 +42,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
     } = s;
     let (e, name) = (e.clone(), name.to_string());
     doze_os::task::spawn(async move {
-        let left = launch::Left::default();
+        let left = launch::Left::new(step_of(&e, &name));
         let task = !rerun && e.is_task(&name);
         let run = async {
             if rerun {
@@ -62,7 +62,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
             tokio::select! {
                 biased;
                 why = async { cancel.wait_for(Option::is_some).await.ok().and_then(|c| *c) } => {
-                    stop_step(&e, &name, why).await;
+                    stop_step(&e, &name, why, &left).await;
                     stop_left(&e, &name, boot, &left).await;
                     let stopped = why == Some(Cancel::Stopped);
                     let fx = e.update(|c| {
@@ -102,14 +102,14 @@ fn step_of(e: &Engine, name: &str) -> std::sync::Arc<crate::cut_short::CutShort>
 }
 
 /// Stops the step that a cancelled start of `name` ran, and comes back once it is gone.
-async fn stop_step(e: &Engine, name: &str, why: Option<Cancel>) {
+async fn stop_step(e: &Engine, name: &str, why: Option<Cancel>, left: &launch::Left) {
     let step = step_of(e, name);
     if why == Some(Cancel::Exited) {
         return step.kill();
     }
     let grace = match e.service(name).map(|s| s.kind.clone()) {
         Ok(SvcKind::Process(p)) => p.stop_timeout,
-        _ => crate::exec::STOP_GRACE,
+        _ => left.grace().unwrap_or(crate::exec::STOP_GRACE),
     };
     step.stop(e, name, grace.min(crate::exec::MAX_STOP_GRACE))
         .await;
