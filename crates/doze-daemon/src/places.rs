@@ -36,33 +36,84 @@ impl Place {
     }
 }
 
-type Places = BTreeMap<String, Place>;
+/// What is known of a block that has run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Known {
+    place: Place,
+    /// Every name the stack had while the block ran in a container of its own: under each there is one, with its data.
+    stacks: Vec<String>,
+    /// Its image, without a version; empty: not known.
+    image: String,
+}
 
-/// A block whose data is somewhere else now.
+type Places = BTreeMap<String, Known>;
+
+/// What a start would leave data behind for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Change {
+    /// `shared` was turned on or off, or names another container.
+    Place { from: Place, to: Place },
+    /// The stack has another name, and with it every container of its own.
+    Stack {
+        was: String,
+        is: String,
+        blocks: Vec<String>,
+    },
+    /// The block is new, and one that is gone was of the same image.
+    Block {
+        was: String,
+        stack: String,
+        image: String,
+    },
+}
+
+/// A block, or all those of a stack with a new name, whose data is somewhere else now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Move {
     pub block: String,
-    pub from: Place,
-    pub to: Place,
+    change: Change,
 }
 
 impl Move {
     /// What it means.
     #[must_use]
     pub fn said(&self) -> String {
-        let to = match &self.to {
-            Place::Own => "a container of this project's own".to_owned(),
-            Place::Shared(name) => format!("the shared container {name}"),
-        };
-        let kept = match &self.from {
-            Place::Own => "in the container of its own".to_owned(),
-            Place::Shared(name) => format!("in the shared container {name}"),
-        };
-        format!(
-            "{} moves to {to}, and finds there what that has: nothing the first time. What it holds now is kept, {kept}",
-            self.block
-        )
+        let block = &self.block;
+        match &self.change {
+            Change::Place { from, to } => {
+                let to = match to {
+                    Place::Own => "a container of this project's own".to_owned(),
+                    Place::Shared(name) => format!("the shared container {name}"),
+                };
+                let kept = match from {
+                    Place::Own => "in the container of its own".to_owned(),
+                    Place::Shared(name) => format!("in the shared container {name}"),
+                };
+                format!(
+                    "{block} moves to {to}, and finds there what that has: nothing the first time. What it holds now is kept, {kept}"
+                )
+            }
+            Change::Stack { was, is, blocks } => {
+                let old: Vec<String> = blocks.iter().map(|b| container_of(was, b)).collect();
+                let (starts, held) = match blocks.as_slice() {
+                    [_] => ("starts", "What it holds now is kept, in the container"),
+                    _ => ("start", "What they hold now is kept, in the containers"),
+                };
+                format!(
+                    "the stack was called {was} when it last ran and is called {is} now, so {block} {starts} with what {is} has: nothing the first time. {held} {}. To go on with it, put `stack = \"{was}\"` in doze.hcl",
+                    old.join(", ")
+                )
+            }
+            Change::Block { was, stack, image } => format!(
+                "{block} is new and starts empty, and {was}, of the same image ({image}), is not in doze.hcl any more. If {block} is {was} with another name: its data is kept, in the container {}, and to go on with it, call the block {was} again",
+                container_of(stack, was)
+            ),
+        }
     }
+}
+
+fn container_of(stack: &str, block: &str) -> String {
+    format!("{stack}-{block}")
 }
 
 /// The blocks of `cfg` whose data is not where it was when the stack last ran. A shared container that is not there holds
@@ -71,11 +122,20 @@ impl Move {
 /// # Errors
 /// What is written down does not read, so it is not known.
 pub fn moves(run: &RunDir, cfg: &Config) -> Result<Vec<Move>, String> {
-    let mut all = between(&then(run)?, now(cfg));
-    all.retain(|m| match &m.from {
-        Place::Own => true,
-        Place::Shared(name) => crate::share::on_record(Path::new(&cfg.home), name),
+    let (then, now) = (then(run)?, now(cfg));
+    let mut all = moved(&then, &now);
+    all.retain(|m| match &m.change {
+        Change::Place {
+            from: Place::Shared(name),
+            ..
+        } => crate::share::on_record(Path::new(&cfg.home), name),
+        _ => true,
     });
+    let holds = |block: &str| {
+        crate::container::last::held_data(&Path::new(&cfg.data_dir).join("clusters").join(block))
+    };
+    all.extend(stack_renamed(&then, &now, &cfg.stack(), holds));
+    all.extend(blocks_renamed(&then, &now, cfg, holds));
     Ok(all)
 }
 
@@ -92,12 +152,40 @@ pub fn refusal(moves: &[Move]) -> Option<String> {
 /// They could not be written down, or what is there does not read.
 pub fn accept(run: &RunDir, cfg: &Config) -> io::Result<()> {
     let mut all = then(run).map_err(io::Error::other)?;
-    all.extend(now(cfg));
-    let words: BTreeMap<&str, &str> = all.iter().map(|(b, p)| (b.as_str(), p.word())).keyed();
+    for (block, new) in now(cfg) {
+        let known = all.entry(block).or_insert_with(|| Known {
+            stacks: Vec::new(),
+            ..new.clone()
+        });
+        known.place = new.place;
+        known.image = new.image;
+        for stack in new.stacks {
+            if !known.stacks.contains(&stack) {
+                known.stacks.push(stack);
+            }
+        }
+    }
+    let mut words: BTreeMap<String, String> = BTreeMap::new();
+    for (block, known) in &all {
+        for (of, said) in [
+            (STACKS, known.stacks.join(",")),
+            (IMAGE, known.image.clone()),
+        ] {
+            if !said.is_empty() {
+                words.insert(format!("{block}{of}"), said);
+            }
+        }
+        words.insert(block.clone(), known.place.word().to_owned());
+    }
     let text = serde_json::to_vec_pretty(&words)?;
     doze_os::fs::private_dir(run.path())?;
     doze_fs::fs::write_durably_private(&doze_fs::fs::RealFs, &file(run), &text)
 }
+
+/// Beside a block's place, under its name with one of these, which no block's name can end in: an older doze reads the
+/// file too, and takes them for blocks that doze.hcl does not have.
+const STACKS: &str = ":stacks";
+const IMAGE: &str = ":image";
 
 fn file(run: &RunDir) -> std::path::PathBuf {
     run.path().join("places.json")
@@ -112,7 +200,17 @@ fn now(cfg: &Config) -> Places {
                 None if i.kind() == Kind::Container => Place::Own,
                 None => return None,
             };
-            Some((i.name.clone(), place))
+            let known = Known {
+                stacks: match place {
+                    Place::Own => vec![cfg.stack()],
+                    Place::Shared(_) => Vec::new(),
+                },
+                image: i
+                    .container()
+                    .map_or_else(String::new, |c| unversioned(&c.image)),
+                place,
+            };
+            Some((i.name.clone(), known))
         })
         .keyed()
 }
@@ -125,11 +223,34 @@ fn then(run: &RunDir) -> Result<Places, String> {
     let blocks = ctl::blocks(run).unwrap_or_default();
     let own = blocks
         .into_iter()
-        .filter(|(_, b)| b.kind == Kind::Container);
-    let mut all: Places = own.map(|(name, _)| (name, Place::Own)).keyed();
-    let words = written(&file(run))?;
-    all.extend(words.into_iter().map(|(b, w)| (b, Place::read(&w))));
-    Ok(all)
+        .filter(|(_, b)| b.kind == Kind::Container)
+        .map(|(name, _)| (name, "own".to_owned()));
+    let mut words: BTreeMap<String, String> = own.keyed();
+    words.extend(written(&file(run))?);
+    // Of a stack that last ran with a doze that wrote no names here.
+    let last = run.path().parent().and_then(|state| {
+        let record = doze_projects::load(state).ok().flatten()?;
+        (!record.name.is_empty()).then_some(record.name)
+    });
+    let of = |block: &str, what: &str| words.get(&format!("{block}{what}")).cloned();
+    let blocks = words.iter().filter(|(k, _)| !k.contains(':'));
+    Ok(blocks
+        .map(|(block, word)| {
+            let place = Place::read(word);
+            let stacks = match (of(block, STACKS), &place) {
+                (Some(all), _) => all.split(',').map(str::to_owned).collect(),
+                (None, Place::Own) => last.clone().into_iter().collect(),
+                (None, Place::Shared(_)) => Vec::new(),
+            };
+            let image = of(block, IMAGE).unwrap_or_default();
+            let known = Known {
+                place,
+                stacks,
+                image,
+            };
+            (block.clone(), known)
+        })
+        .keyed())
 }
 
 fn written(file: &Path) -> Result<BTreeMap<String, String>, String> {
@@ -146,13 +267,87 @@ fn written(file: &Path) -> Result<BTreeMap<String, String>, String> {
         })
 }
 
-fn between(then: &Places, now: Places) -> Vec<Move> {
-    now.into_iter()
-        .filter_map(|(block, to)| {
-            let from = then.get(&block)?.clone();
-            (from != to).then_some(Move { block, from, to })
+fn moved(then: &Places, now: &Places) -> Vec<Move> {
+    let each = now.iter().filter_map(|(block, new)| {
+        let (from, to) = (then.get(block)?.place.clone(), new.place.clone());
+        (from != to).then(|| Move {
+            block: block.clone(),
+            change: Change::Place { from, to },
         })
-        .collect()
+    });
+    each.collect()
+}
+
+/// The blocks that ran under other stack names only: one of them, since each start asks. The last is where the newest data
+/// is.
+fn stack_renamed(then: &Places, now: &Places, is: &str, holds: impl Fn(&str) -> bool) -> Vec<Move> {
+    let mut all: Vec<(String, Vec<String>)> = Vec::new();
+    for (block, new) in now.iter().filter(|(_, n)| n.place == Place::Own) {
+        let Some(known) = then.get(block).filter(|k| k.place == new.place) else {
+            continue;
+        };
+        let Some(was) = known.stacks.last() else {
+            continue;
+        };
+        if known.stacks.iter().any(|s| s == is) || !holds(block) {
+            continue;
+        }
+        match all.iter_mut().find(|(w, _)| w == was) {
+            Some((_, blocks)) => blocks.push(block.clone()),
+            None => all.push((was.clone(), vec![block.clone()])),
+        }
+    }
+    let one = |(was, blocks): (String, Vec<String>)| Move {
+        block: blocks.join(", "),
+        change: Change::Stack {
+            was,
+            is: is.to_owned(),
+            blocks,
+        },
+    };
+    all.into_iter().map(one).collect()
+}
+
+/// The new blocks of the image of one that is not in doze.hcl any more, not even turned off.
+fn blocks_renamed(
+    then: &Places,
+    now: &Places,
+    cfg: &Config,
+    holds: impl Fn(&str) -> bool,
+) -> Vec<Move> {
+    let gone = |block: &str| !cfg.instances.iter().any(|i| i.name == block);
+    let mut found = Vec::new();
+    for (block, new) in now.iter().filter(|(b, _)| !then.contains_key(*b)) {
+        let of_it = |(b, k): &(&String, &Known)| {
+            k.place == Place::Own
+                && !k.image.is_empty()
+                && k.image == new.image
+                && gone(b)
+                && holds(b)
+        };
+        let Some((was, known)) = then.iter().find(of_it) else {
+            continue;
+        };
+        found.push(Move {
+            block: block.clone(),
+            change: Change::Block {
+                was: was.clone(),
+                stack: known.stacks.last().cloned().unwrap_or_else(|| cfg.stack()),
+                image: known.image.clone(),
+            },
+        });
+    }
+    found
+}
+
+/// `image` without its tag and its digest.
+fn unversioned(image: &str) -> String {
+    let name = image.split('@').next().unwrap_or(image);
+    let slash = name.rfind('/').map_or(0, |i| i + 1);
+    let tag = name.get(slash..).and_then(|last| last.find(':'));
+    tag.and_then(|t| name.get(..slash + t))
+        .unwrap_or(name)
+        .to_owned()
 }
 
 #[cfg(test)]

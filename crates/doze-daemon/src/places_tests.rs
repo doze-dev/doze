@@ -28,6 +28,12 @@ impl World {
         .unwrap()
     }
 
+    /// The block has run: it left its state folder.
+    fn ran(&self, block: &str) {
+        let cfg = self.cfg(NONE);
+        std::fs::create_dir_all(Path::new(&cfg.data_dir).join("clusters").join(block)).unwrap();
+    }
+
     fn said(&self, src: &str) -> Vec<String> {
         let moves = moves(&self.run(), &self.cfg(src)).unwrap();
         moves.iter().map(Move::said).collect()
@@ -131,4 +137,77 @@ fn a_damaged_note_is_no_missing_one() {
     }
     std::fs::remove_file(&file).unwrap();
     assert_eq!(moves(&w.run(), &w.cfg(OWN)), Ok(Vec::new()));
+}
+
+fn named(stack: &str, block: &str, image: &str) -> String {
+    format!(
+        "stack = \"{stack}\"\ncontainer \"{block}\" {{\n  image = \"{image}\"\n  port = 7700\n}}\n"
+    )
+}
+
+/// The container, and the volumes, are called after the stack: under a new name they are not found.
+#[test]
+fn a_stack_with_a_new_name_is_said_once_for_each_name() {
+    let w = World::new("stack");
+    let (shop, market) = (
+        named("shop", "db", "postgres:18"),
+        named("market", "db", "postgres:18"),
+    );
+    accept(&w.run(), &w.cfg(&shop)).unwrap();
+    assert!(w.said(&market).is_empty(), "it never ran: there is nothing");
+    w.ran("db");
+    assert_eq!(
+        w.said(&market),
+        [
+            "the stack was called shop when it last ran and is called market now, so db starts with what market has: nothing the first time. What it holds now is kept, in the container shop-db. To go on with it, put `stack = \"shop\"` in doze.hcl"
+        ]
+    );
+    // Yes. A stack named after its git branch goes to and fro, and is asked about each name once.
+    accept(&w.run(), &w.cfg(&market)).unwrap();
+    assert!(w.said(&market).is_empty() && w.said(&shop).is_empty());
+    assert_eq!(w.said(&named("third", "db", "postgres:18")).len(), 1);
+}
+
+/// It last ran with a doze that wrote no names: the project's record has the one it had.
+#[test]
+fn a_stack_that_an_older_doze_ran_has_the_name_on_its_record() {
+    let w = World::new("record");
+    w.ran("db");
+    std::fs::write(w.0.join("run/places.json"), "{\"db\": \"own\"}").unwrap();
+    assert!(w.said(&named("market", "db", "postgres:18")).is_empty());
+    let record = r#"{"schema": 1, "config": "/x/doze.hcl", "name": "shop"}"#;
+    std::fs::write(w.0.join("project.json"), record).unwrap();
+    assert_eq!(w.said(&named("market", "db", "postgres:18")).len(), 1);
+    assert!(w.said(&named("shop", "db", "postgres:18")).is_empty());
+}
+
+#[test]
+fn a_block_with_a_new_name_is_known_by_its_image() {
+    let w = World::new("block");
+    accept(&w.run(), &w.cfg(&named("shop", "db", "postgres:17"))).unwrap();
+    w.ran("db");
+    let new = named("shop", "pg", "postgres:18");
+    assert_eq!(
+        w.said(&new),
+        [
+            "pg is new and starts empty, and db, of the same image (postgres), is not in doze.hcl any more. If pg is db with another name: its data is kept, in the container shop-db, and to go on with it, call the block db again"
+        ]
+    );
+    assert!(w.said(&named("shop", "cache", "valkey:9")).is_empty());
+    // Both are there: the second is another.
+    let both = format!("{new}{}", OWN.replace("7700", "7701"));
+    assert!(w.said(&both).is_empty());
+    accept(&w.run(), &w.cfg(&new)).unwrap();
+    assert!(w.said(&new).is_empty());
+}
+
+#[test]
+fn an_image_is_known_without_its_version() {
+    for (image, name) in [
+        ("postgres:18", "postgres"),
+        ("localhost:5000/pg", "localhost:5000/pg"),
+        ("ghcr.io/a/b:1@sha256:00", "ghcr.io/a/b"),
+    ] {
+        assert_eq!(unversioned(image), name);
+    }
 }

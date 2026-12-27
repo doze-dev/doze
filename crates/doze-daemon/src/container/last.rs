@@ -106,6 +106,16 @@ pub(super) fn names(dir: &Path) -> Vec<String> {
     named(&last.mounts).map(str::to_owned).collect()
 }
 
+/// The block with the state folder `dir` has data of its own, as far as is known: a volume, under any name. One that never
+/// ran has none; and one that ran with a doze from before the note may.
+pub(crate) fn held_data(dir: &Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    let named = dir.join(super::first_start::FILE).exists();
+    named || !matches!(read(dir), Ok(Some(last)) if last.mounts.is_empty())
+}
+
 /// What the next container finds, when there is none now.
 #[derive(Debug, Default)]
 pub(super) struct Left {
