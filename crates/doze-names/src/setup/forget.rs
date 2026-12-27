@@ -80,7 +80,7 @@ fn file_of(dir: &Path, o: &Orphan) -> PathBuf {
 pub fn write_files(home: &Path, orphans: &[Orphan]) -> Result<(), crate::Error> {
     let dir = files_dir(home);
     doze_os::guard::real_home_write(&dir, "write a certificate to remove");
-    std::fs::create_dir_all(&dir)?;
+    doze_os::fs::create_private(&dir)?;
     for o in orphans {
         std::fs::write(file_of(&dir, o), o.pem.as_bytes())?;
     }

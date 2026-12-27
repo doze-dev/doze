@@ -56,7 +56,7 @@ struct Stack {
 impl Stack {
     fn new() -> Stack {
         let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-        host.daemon_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+        host.daemon_exe = Some(sb.program());
         let config = sb.project().join("doze.hcl");
         let head = format!("stack = \"shop\"\nhome = \"{}\"\n\n", sb.home().display());
         Stack {

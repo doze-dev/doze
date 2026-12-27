@@ -65,7 +65,7 @@ pub fn load(home: &Path) -> State {
 
 /// Writes the state whole or not at all.
 pub fn save(home: &Path, s: &State) -> io::Result<()> {
-    fs::create_dir_all(home)?;
+    doze_os::fs::create_private(home)?;
     let tmp = home.join(format!("{FILE}.tmp{}", std::process::id()));
     fs::write(
         &tmp,

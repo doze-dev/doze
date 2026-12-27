@@ -86,7 +86,7 @@ pub(super) fn write(dir: &Path, kept: &[Mount]) -> Result<(), String> {
     }
     let file = dir.join(FILE);
     let write = || {
-        std::fs::create_dir_all(dir)?;
+        doze_os::fs::create_private(dir)?;
         let text = serde_json::to_vec(kept)?;
         doze_fs::fs::write_durably_private(&doze_fs::fs::RealFs, &file, &text)
     };

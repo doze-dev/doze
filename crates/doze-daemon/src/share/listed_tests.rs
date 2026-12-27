@@ -148,7 +148,7 @@ fn what_was_told_stays_through_every_change_of_names() {
 async fn a_check_finds_any_port_that_was_told_and_is_taken() {
     let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let busy = held.local_addr().unwrap().port();
-    let free = doze_engine::ports::free_port().unwrap();
+    let free = crate::share::fake::own_port();
     for (main, web, want) in [(free, busy, Some(busy)), (busy, free, Some(busy))] {
         let fs = disk();
         let s = shares(&fs);
@@ -177,7 +177,7 @@ async fn a_check_finds_any_port_that_was_told_and_is_taken() {
 async fn two_of_one_port_get_two_and_keep_them() {
     let fs = disk();
     let s = shares(&fs);
-    let own = doze_engine::ports::free_port().unwrap();
+    let own = crate::share::fake::own_port();
     enter(&s, "postgres-18", "shop").await;
     enter(&s, "analytics", "blog").await;
     let first = off(&s, "postgres-18", own).await.unwrap();

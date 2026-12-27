@@ -21,7 +21,7 @@ fn env_starts_the_daemon_to_ask_and_wakes_nothing() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let marker = sb.root.join("web.ran");
     let hcl = format!(
         "stack = \"shop\"\nhome = \"{}\"\n\napp \"web\" {{\n  run = \"echo up > {} && exec sleep 600\"\n}}\n",

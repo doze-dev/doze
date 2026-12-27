@@ -21,10 +21,10 @@ const LOOKUP: &str = "registry-1.docker.io";
 pub(crate) fn live(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
     let mut conn = match Conn::open_as(x, place, "doctor") {
         Ok(c) => c,
-        Err(d) => return vec![doctor::wake_failed(&d.message)],
+        Err(d) => return asleep(&d.message),
     };
     if let Err(d) = conn.call(Op::EngineWake) {
-        return vec![doctor::wake_failed(&d.message)];
+        return asleep(&d.message);
     }
     let mut out = Vec::new();
     let pulled = pull(&mut conn);
@@ -33,6 +33,7 @@ pub(crate) fn live(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
         pulled.as_ref().map_err(String::as_str).copied(),
     ));
     if pulled.is_err() {
+        out.push(doctor::not_tested("they run the image that was not pulled"));
         return out;
     }
     let pid = std::process::id();
@@ -55,6 +56,14 @@ pub(crate) fn live(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
         answered.as_ref().map_err(String::as_str).copied(),
     ));
     out
+}
+
+/// The engine did not wake: nothing else could be tested.
+fn asleep(why: &str) -> Vec<Check> {
+    vec![
+        doctor::wake_failed(why),
+        doctor::not_tested("the engine did not wake"),
+    ]
 }
 
 fn ms(d: Duration) -> u64 {

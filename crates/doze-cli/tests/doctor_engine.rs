@@ -51,3 +51,24 @@ fn one_whose_engine_answers_is_told_so_and_one_without_containers_nothing() {
     assert_eq!(row(OWN, true).expect("a row")["state"], "ok");
     assert_eq!(row(NONE, false), None);
 }
+
+/// What `doze containers doctor` prints against a scripted engine, or none.
+fn containers_doctor(engine: Option<&str>) -> String {
+    let mut lines = vec!["project bare".to_owned()];
+    lines.extend(engine.map(str::to_owned));
+    let (sb, host, _) = setup::prepare(&lines);
+    let args = ["containers", "doctor"];
+    fixture::run(&sb, &host, Terminals::default(), false, &args).stdout
+}
+
+/// An engine that has something to say of itself was not tested, and nothing said so: the three real tests were left out.
+#[test]
+fn an_engine_with_a_problem_is_tested_and_tests_left_out_are_said() {
+    let said = containers_doctor(Some("engine doctor-problem"));
+    assert!(said.contains("the VM's clock is behind"), "{said}");
+    assert!(said.contains("could not pull busybox"), "tested: {said}");
+    let left_out = "the tests with a container were not made";
+    assert!(said.contains(left_out), "and the rest said: {said}");
+    let said = containers_doctor(None);
+    assert!(said.contains(left_out), "{said}");
+}

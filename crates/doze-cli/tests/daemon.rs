@@ -8,6 +8,9 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/program.rs"]
+mod program;
+
 use doze_daemon::ctl::{self, RunDir, StackLock, Start};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -59,7 +62,7 @@ fn up_starts_the_daemon_and_down_stops_it() {
         StackLock::try_take(&run).unwrap().is_none(),
         "one holder at a time"
     );
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_doze"));
+    let exe = program::wrapped(&root.0, &root.0.join("home"));
     let config = project.join("doze.hcl");
     let pid = ctl::start(
         &run,

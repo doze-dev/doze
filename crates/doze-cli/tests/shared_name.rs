@@ -2,7 +2,8 @@
 //! anything.
 #![allow(clippy::unwrap_used)]
 
-use std::process::Command;
+#[path = "support/program.rs"]
+mod program;
 
 /// The stack of `folder`, whose doze.hcl begins with `stack`, is refused as one called `name`.
 fn refused(tag: &str, folder: &str, stack: &str, name: &str) {
@@ -14,10 +15,9 @@ fn refused(tag: &str, folder: &str, stack: &str, name: &str) {
     let hcl = format!("{stack}app \"api\" {{\n  run = \"true\"\n}}\n");
     std::fs::write(project.join("doze.hcl"), hcl).unwrap();
     for args in [&["lint"][..], &["up"][..], &["up", "--dry-run"][..]] {
-        let out = Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = program::doze(&root.join("h"))
             .args(args)
             .current_dir(&project)
-            .env("DOZE_HOME", root.join("h"))
             .env("DOZE_ZONE", "on")
             .output()
             .unwrap();
@@ -67,10 +67,9 @@ fn a_stack_may_be_called_aws_or_kafka_and_without_names_containers() {
         std::fs::create_dir_all(&root).unwrap();
         let hcl = format!("stack = \"{stack}\"\n{more}app \"api\" {{\n  run = \"true\"\n}}\n");
         std::fs::write(root.join("doze.hcl"), hcl).unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = program::doze(&root.join("h"))
             .arg("lint")
             .current_dir(&root)
-            .env("DOZE_HOME", root.join("h"))
             .env("DOZE_ZONE", "on")
             .output()
             .unwrap();

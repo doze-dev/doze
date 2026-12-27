@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::caps::{Capability, CapabilitySets, capabilities, capability_sets};
 use crate::cgroup::{CgroupPlan, cgroup_plan};
-use crate::files::{DnsOverrides, HostsInputs, hostname_file, hosts_file, resolv_conf_file};
+use crate::files::{
+    DnsOverrides, HOST_GATEWAY, HostsInputs, hostname_file, hosts_file, parse_extra_host,
+    resolv_conf_file,
+};
 use crate::request::ContainerRequest;
 use crate::resolve::{Host, ProcessSpec, resolve};
 use crate::rootfs::{MountPlan, mount_plan};
@@ -180,11 +183,19 @@ impl RunPlan {
         facts: Facts<'_>,
     ) -> Result<Self, Error> {
         let process = resolve(image, request, host)?;
+        // A draft: [`RunPlan::with_net`] writes the real one when the container starts. What `host-gateway` stands
+        // for is known only then, so a line that asks for it is left out here, not refused.
+        let mut known = Vec::new();
+        for extra in &request.extra_hosts {
+            if parse_extra_host(extra)?.1 != HOST_GATEWAY {
+                known.push(extra.clone());
+            }
+        }
         let hosts = hosts_file(HostsInputs {
             hostname: &process.hostname,
             domainname: &process.domainname,
             addresses: &[],
-            extra_hosts: &request.extra_hosts,
+            extra_hosts: &known,
             host_gateway: &[],
             desktop_names: false,
             ipv6: false,
@@ -268,6 +279,29 @@ mod tests {
             container_id: "0123456789abcdef".into(),
             ..Host::default()
         }
+    }
+
+    /// `docker run --add-host host.docker.internal:host-gateway`: the address is known when it starts, not before.
+    #[test]
+    fn a_container_may_ask_for_the_host_before_its_address_is_known() {
+        let asks = |line: &str| {
+            let request = ContainerRequest {
+                extra_hosts: vec!["db:10.0.0.9".into(), line.into()],
+                ..ContainerRequest::default()
+            };
+            RunPlan::new(&image(), &request, &host(), Facts::default())
+        };
+        let hosts = asks("host.docker.internal:host-gateway")
+            .unwrap()
+            .files
+            .hosts;
+        assert!(hosts.contains("10.0.0.9\tdb\n"), "{hosts}");
+        assert!(!hosts.contains("host.docker.internal"), "{hosts}");
+        let refused = asks("box:nowhere").unwrap_err().to_string();
+        assert!(
+            refused.contains("invalid IP address in add-host"),
+            "{refused}"
+        );
     }
 
     #[test]

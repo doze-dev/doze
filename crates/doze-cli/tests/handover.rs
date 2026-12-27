@@ -39,7 +39,7 @@ fn update_moves_a_running_stack_to_the_new_doze_and_wakes_what_was_awake() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["registry".to_owned(), "project bare".to_owned()]);
-    let built = std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze"));
+    let built = sb.program();
     host.daemon_exe = Some(built.clone());
     let bin = sb.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -100,7 +100,7 @@ fn a_stack_that_cannot_be_moved_is_named_and_the_update_is_partial() {
     std::fs::write(bin.join("brew"), "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(bin.join("brew"), std::fs::Permissions::from_mode(0o755)).unwrap();
     host.env.insert("PATH".into(), bin.display().to_string());
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
     let config = sb.project().join("doze.hcl").display().to_string();
     doze_projects::update(key.dir(), |p| p.config = config).unwrap();
@@ -125,7 +125,7 @@ fn a_new_doze_that_does_not_run_stops_nothing() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["registry".to_owned(), "project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let bin = sb.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     for (name, body) in [("brew", "#!/bin/sh\n"), ("doze", "#!/bin/sh\nexit 1\n")] {
@@ -167,7 +167,7 @@ fn an_older_doze_on_the_path_is_never_handed_a_stack() {
         return;
     }
     let (sb, mut host, _) = setup::prepare(&["registry".to_owned(), "project bare".to_owned()]);
-    host.daemon_exe = Some(std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+    host.daemon_exe = Some(sb.program());
     let bin = sb.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     for (name, body) in [
@@ -341,7 +341,7 @@ fn update_leaves_a_held_legacy_stack_stopped_and_says_why() {
 
 /// The built doze as the daemon and as the `doze` on the PATH (the new one `update` hands over to), brew faked.
 fn new_doze_on_path(sb: &fixture::Sandbox, host: &mut fixture::FakeHost) {
-    let built = std::path::PathBuf::from(env!("CARGO_BIN_EXE_doze"));
+    let built = sb.program();
     host.daemon_exe = Some(built.clone());
     let bin = sb.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();

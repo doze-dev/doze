@@ -514,6 +514,14 @@ pub(crate) fn no_daemon_yet(
     config: &Path,
     version: &str,
 ) -> Result<(RunDir, std::fs::File, crate::share::Told), String> {
+    if let Ok(home) = doze_os::home::doze_home()
+        && let Err(e) = doze_os::home::close(&home)
+    {
+        crate::say::say(format_args!(
+            "{} stays open to other accounts: {e}",
+            home.display()
+        ));
+    }
     let path = config.to_string_lossy();
     let shape = with_options(version, &doze_config::NoModules, BTreeMap::new(), |o| {
         load::read(&path, o, true)

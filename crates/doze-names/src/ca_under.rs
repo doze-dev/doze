@@ -112,7 +112,7 @@ impl Ca {
         let leaf = match self.load_leaf(&base) {
             Some(l) => l,
             None => {
-                std::fs::create_dir_all(&dir)?;
+                doze_os::fs::create_private(&dir)?;
                 let l = Arc::new(self.mint(name, &base, false)?);
                 self.one_more_on_disk(&dir)?;
                 l
