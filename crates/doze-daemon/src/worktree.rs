@@ -125,11 +125,12 @@ mod tests {
     fn a_worktree_is_told_the_two_lines_that_name_it() {
         let r = Repos::new("told");
         let said = r.said("shop-returns", "shop").unwrap();
+        let env = Path::new("shop-returns").join(".env");
         for want in [
             "git worktrees of one project",
             "`stack = env(\"DOZE_STACK\", \"shop\")` in doze.hcl",
             "`DOZE_STACK=shop-returns` in ",
-            "shop-returns/.env",
+            env.to_str().unwrap(),
         ] {
             assert!(said.contains(want), "{said}");
         }

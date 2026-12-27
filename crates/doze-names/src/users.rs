@@ -142,12 +142,8 @@ mod tests {
     fn homebrews_folders_are_looked_in_and_the_homes_are_not() {
         let system = |p: &str| Path::new("/machine").join(p.trim_start_matches('/'));
         let told = [PathBuf::from("/me/.local/bin")];
-        let all = bins(
-            Some("/usr/bin:/me/.doze/bin"),
-            told,
-            Path::new("/me/.doze"),
-            &system,
-        );
+        let path = std::env::join_paths(["/usr/bin", "/me/.doze/bin"]).unwrap();
+        let all = bins(path.to_str(), told, Path::new("/me/.doze"), &system);
         let is = |p: &str| all.iter().any(|b| b == Path::new(p));
         assert!(is("/usr/bin") && is("/me/.local/bin") && is("/machine/opt/homebrew/bin"));
         assert!(!is("/me/.doze/bin"));
