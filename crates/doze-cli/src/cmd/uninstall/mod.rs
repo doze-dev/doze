@@ -83,10 +83,17 @@ struct Shown {
     delete_data: bool,
 }
 
-/// Asks: once for doze, and once more for the data. `--yes` answers the first alone. Whether it is a yes; `shown` is then what
+/// Asks: once for doze, and once more for the data. `--yes` answers the first alone, and what goes is listed all the same.
+/// Whether it is a yes; `shown` is then what
 /// it was given for.
 fn agreed(ctx: &mut Ctx<'_>, mode: &Mode, shown: &mut Shown) -> Result<bool, Diagnostic> {
+    let person = ctx.person();
+    let list = words::list(&shown.steps, person.as_deref(), mode.err());
     if mode.yes {
+        // The document has the list in it.
+        if !mode.json && !mode.quiet {
+            let _ = writeln!(ctx.err, "{list}");
+        }
         return Ok(true);
     }
     if !ctx.interactive() || mode.json || mode.quiet {
@@ -97,8 +104,6 @@ fn agreed(ctx: &mut Ctx<'_>, mode: &Mode, shown: &mut Shown) -> Result<bool, Dia
         .note("your data stays unless --delete-data is there too")
         .fix("doze uninstall --dry-run shows what goes; doze uninstall --yes does it"));
     }
-    let person = ctx.person();
-    let list = words::list(&shown.steps, person.as_deref(), mode.err());
     let _ = write!(ctx.err, "{list}\nTake doze off this computer? [y/N] ");
     let _ = ctx.err.flush();
     if ctx.host.ask() != Some(true) {

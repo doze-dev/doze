@@ -482,3 +482,39 @@ fn no_test_runs_in_the_persons_own_home() {
         "a daemon in no home"
     );
 }
+
+/// Nobody is asked with `--yes`, so what goes is listed before it does. A program that reads the document gets that alone.
+#[test]
+fn a_yes_on_the_command_line_is_told_what_goes_first() {
+    for (args, lists) in [
+        (&["--yes", "uninstall", "--delete-data"][..], true),
+        (&["--yes", "uninstall"], true),
+        (&["--yes", "--json", "uninstall", "--delete-data"], false),
+        (&["--yes", "--quiet", "uninstall", "--delete-data"], false),
+    ] {
+        let w = World::new("told", &[Part::Files, Part::Data]);
+        // What it said by the time the first thing goes.
+        w.host.stop_after.set(Some(1));
+        let ran = w.doze(NONE, args);
+        assert!(w.has(Part::Data), "{args:?}: {}", ran.stderr);
+        let has = |said: &str| ran.stderr.contains(said);
+        assert_eq!(
+            has("This goes") && has("modules"),
+            lists,
+            "{args:?}: {}",
+            ran.stderr
+        );
+        let data = lists && args.contains(&"--delete-data");
+        let goes = ran.stderr.split("This stays").next().unwrap();
+        assert_eq!(
+            goes.contains("your projects' data"),
+            data,
+            "{args:?}: {}",
+            ran.stderr
+        );
+        if args.contains(&"--json") {
+            serde_json::from_str::<serde_json::Value>(&ran.stdout).unwrap();
+        }
+        w.host.stop_after.set(None);
+    }
+}
