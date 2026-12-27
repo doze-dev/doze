@@ -135,7 +135,7 @@ impl Engine {
         }
     }
 
-    /// Asked to stop again while stopping: no more waiting for dependants. Whatever is not being stopped yet is stopped
+    /// Told to stop now, by a person who takes the loss: no more waiting for dependants. Whatever is not being stopped yet is stopped
     /// now in a hurry (no stop steps, a 2 s grace), and whatever is still being stopped 2 s from now is killed.
     pub fn hurry(&self) {
         let fx = self.update(|c| c.m.hurry());
@@ -145,9 +145,14 @@ impl Engine {
         doze_os::task::spawn(async move {
             tokio::time::sleep(HURRY_GRACE).await;
             for h in &stopping {
-                h.kill(Why::AskedAgain);
+                h.kill(Why::ToldNow);
             }
         });
+    }
+
+    /// What a stop still has to wait for: every instance that runs, starts, or is on its way out.
+    pub fn left(&self) -> Vec<String> {
+        self.update(|c| c.m.left())
     }
 
     /// The handles of the units being stopped.

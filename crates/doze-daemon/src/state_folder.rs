@@ -6,7 +6,7 @@
 //! a daemon is of, nor what a path in it means, nor that a daemon is starting.
 
 use crate::ctl::{RunDir, StackLock};
-use crate::{LockHolder, entry, lock_holder, stop_leftovers};
+use crate::{LockHolder, entry, lock_holder, stop_leftovers, stopping};
 use doze_projects::{StackKey, deleted, shared};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -150,6 +150,9 @@ pub fn stop(
     }
     let there = || doze_os::identity::mark(pid).is_some_and(|now| now == mark);
     match runs(dir) {
+        // Asked once is enough: a daemon of an older doze takes a second time for a hurry.
+        Runs::Daemon { pid: p, mark: m }
+            if p == pid && m == mark && stopping::waits_for(dir, pid).is_some() => {}
         Runs::Daemon { pid: p, mark: m } if p == pid && m == mark => {
             doze_os::process::terminate(pid)
                 .map_err(|e| format!("pid {pid} could not be asked to stop: {e}"))?;
@@ -175,7 +178,11 @@ pub fn stop(
             said = Instant::now();
             let so_far = asked.elapsed().as_secs();
             say(format!(
-                "pid {pid} is stopping what it runs ({so_far} s so far)"
+                "pid {pid} is stopping {} ({so_far} s so far)",
+                match stopping::waits_for(dir, pid) {
+                    Some(names) if !names.is_empty() => names.join(", "),
+                    _ => "what it runs".into(),
+                }
             ));
         }
         std::thread::sleep(POLL);

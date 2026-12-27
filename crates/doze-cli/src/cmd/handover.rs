@@ -132,7 +132,7 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     })?;
     accepts::ask(exe, home, Path::new(&config), accepts::LIMIT)
         .map_err(|why| Stop::Before(format!("{why}; nothing was stopped")))?;
-    if !down::stop(pid).map_err(|d| Stop::Before(d.message))? {
+    if !down::stop(key, pid, &mut |_| {}).map_err(|d| Stop::Before(d.message))? {
         return Err(Stop::Before(
             "its daemon is another user's; it was left running".into(),
         ));

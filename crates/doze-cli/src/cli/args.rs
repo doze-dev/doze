@@ -14,6 +14,15 @@ pub struct DryRun {
 }
 
 #[derive(Debug, Args)]
+pub struct Down {
+    /// Do not wait: kill what has not stopped within 2 seconds. What a database had not saved yet may be lost
+    #[arg(long)]
+    pub now: bool,
+    #[command(flatten)]
+    pub dry: DryRun,
+}
+
+#[derive(Debug, Args)]
 pub struct Up {
     /// Services to bring up (default: what you pick, or everything)
     #[arg(value_name = "service", add = clap_complete::ArgValueCandidates::new(crate::complete::services))]

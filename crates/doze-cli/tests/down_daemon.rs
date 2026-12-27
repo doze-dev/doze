@@ -125,44 +125,139 @@ fn a_kill_at_the_end_of_the_grace_is_said() {
     );
 }
 
-/// Asked to stop a second time (a second `doze down` after a Ctrl-C, a second SIGTERM), the daemon stops waiting: what
-/// is still being stopped gets 2 s more, not the rest of its 8 s grace, and its kill says why.
-#[test]
-fn a_second_stop_request_hurries_the_shutdown() {
-    if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {
-        return;
+/// A stack of one app, awake; its daemon's pid.
+struct One {
+    sb: fixture::Sandbox,
+    host: fixture::FakeHost,
+    key: doze_projects::StackKey,
+    pid: u32,
+    _reap: Reap,
+}
+
+impl One {
+    fn up(app: &str) -> Option<One> {
+        if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {
+            return None;
+        }
+        let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+        host.daemon_exe = Some(sb.program());
+        let app = app.replace("ROOT", &sb.root.display().to_string());
+        let home = sb.home();
+        let hcl = format!("stack = \"shop\"\nhome = \"{}\"\n\n{app}", home.display());
+        std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
+        let key = doze_projects::StackKey::for_config(&home, &sb.project().join("doze.hcl"));
+        let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
+        assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+        let pid = doze_projects::daemon_pid(&key).unwrap().pid;
+        let one = One {
+            sb,
+            host,
+            key,
+            pid,
+            _reap: Reap(Some(pid)),
+        };
+        // The app has set what it does when it is asked to stop.
+        one.wait_for(&|| one.sb.root.join("up").exists());
+        Some(one)
     }
-    let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-    host.daemon_exe = Some(sb.program());
-    let hcl = format!(
-        "stack = \"shop\"\nhome = \"{}\"\n\napp \"stubborn\" {{\n  run = \"trap '' TERM; while :; do sleep 0.1; done\"\n}}\n",
-        sb.home().display()
-    );
-    std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
-    let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
-    let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
-    let pid = doze_projects::daemon_pid(&key).map(|p| p.pid).unwrap();
-    let _reap = Reap(Some(pid));
-    assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
-    let log = || std::fs::read_to_string(key.log_file()).unwrap_or_default();
-    let wait_for = |what: &dyn Fn() -> bool| {
+
+    fn run(&self, args: &[&str]) -> fixture::Ran {
+        fixture::run(&self.sb, &self.host, Terminals::default(), false, args)
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.key.log_file()).unwrap_or_default()
+    }
+
+    fn wait_for(&self, what: &dyn Fn() -> bool) {
         let began = std::time::Instant::now();
-        while !what() && began.elapsed() < std::time::Duration::from_secs(60) {
+        while !what() {
+            assert!(
+                began.elapsed() < std::time::Duration::from_secs(60),
+                "{}",
+                self.log()
+            );
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-    };
-    doze_os::process::terminate(pid).unwrap();
-    // The second request only after the daemon has taken the first (two signals in a row could count as one).
-    wait_for(&|| log().contains("doze daemon: stopping (asked to)"));
-    doze_os::process::terminate(pid).unwrap();
-    wait_for(&|| !doze_os::process::alive(pid));
-    let log = log();
-    assert!(!doze_os::process::alive(pid), "{log}");
-    assert!(log.contains("asked to stop again"), "{log}");
+    }
+
+    /// Asked to stop by a signal, and heard.
+    fn asked(&self) {
+        doze_os::process::terminate(self.pid).unwrap();
+        self.wait_for(&|| self.log().contains("doze daemon: stopping (asked to)"));
+    }
+}
+
+const SAVES: &str = r#"app "db" {
+  run          = "trap 'sleep 5; touch ROOT/saved; exit 0' TERM; touch ROOT/up; while :; do sleep 0.1; done"
+  stop_timeout = "1m"
+}
+"#;
+
+const STUBBORN: &str = r#"app "db" {
+  run          = "trap '' TERM; touch ROOT/up; while :; do sleep 0.1; done"
+  stop_timeout = "2m"
+}
+"#;
+
+/// A second `doze down` (after a Ctrl-C, or because the first seemed to hang) cut a database's time to stop to 2 s, and
+/// killed it. It waits as the first did, and says for what.
+#[test]
+fn a_second_stop_request_changes_nothing() {
+    let Some(one) = One::up(SAVES) else { return };
+    one.asked();
+    doze_os::process::terminate(one.pid).unwrap();
+    let down = one.run(&["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
     assert!(
-        log.contains("\"stubborn\" was killed (SIGKILL): asked to stop again, it had not exited"),
+        one.sb.root.join("saved").exists(),
+        "it was killed: {}",
+        one.log()
+    );
+    assert!(
+        down.stderr.contains("doze is stopping already") && down.stderr.contains("db"),
+        "{}",
+        down.stderr
+    );
+    assert!(down.stdout.contains("doze stopped"), "{}", down.stdout);
+    assert!(!doze_os::process::alive(one.pid));
+    assert!(!one.log().contains("SIGKILL"), "{}", one.log());
+    let run = one.key.run_dir();
+    assert!(!run.join("doze.stopping").exists() && !run.join("doze.stop-now").exists());
+}
+
+/// Only who says so cuts it short, and hears what that costs.
+#[test]
+fn down_now_cuts_short_what_is_stopping() {
+    let Some(one) = One::up(STUBBORN) else { return };
+    one.asked();
+    let began = std::time::Instant::now();
+    let down = one.run(&["down", "--now"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+    assert!(began.elapsed() < std::time::Duration::from_secs(60));
+    assert!(
+        down.stderr.contains("db") && down.stderr.contains("may be lost"),
+        "{}",
+        down.stderr
+    );
+    let log = one.log();
+    assert!(
+        log.contains("\"db\" was killed (SIGKILL): told to stop now"),
         "{log}"
     );
+}
+
+#[test]
+fn down_now_stops_one_that_runs_in_a_hurry_too() {
+    let Some(one) = One::up(STUBBORN) else { return };
+    let plan = one.run(&["down", "--now", "--dry-run"]);
+    assert!(plan.stdout.contains("may be lost"), "{}", plan.stdout);
+    let began = std::time::Instant::now();
+    let down = one.run(&["down", "--now"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+    assert!(began.elapsed() < std::time::Duration::from_secs(60));
+    assert!(down.stderr.contains("may be lost"), "{}", down.stderr);
+    assert!(one.log().contains("told to stop now"), "{}", one.log());
 }
 
 /// #186: `doze down -c <dir>`, run from another folder, stops the stack `doze up` started from inside `<dir>`, whether

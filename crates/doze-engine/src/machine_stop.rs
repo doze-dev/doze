@@ -303,6 +303,14 @@ impl Machine {
         self.ctl.get(name).is_some_and(|c| !c.stopping.is_empty())
     }
 
+    /// The instances that are not at rest.
+    pub fn left(&self) -> Vec<String> {
+        let left = self.ctl.iter();
+        left.filter(|(_, c)| active(c) || !c.stopping.is_empty())
+            .map(|(n, _)| n.clone())
+            .collect()
+    }
+
     /// The generations of the units being stopped.
     pub fn stopping_units(&self) -> Vec<u64> {
         self.ctl

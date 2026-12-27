@@ -59,6 +59,7 @@ pub mod shares;
 pub mod spec_tree;
 pub mod started_pins;
 pub mod state_folder;
+pub mod stopping;
 pub mod tls;
 mod topics;
 mod unary;

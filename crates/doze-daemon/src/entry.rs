@@ -393,6 +393,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let serving = serve(&daemon, &run)?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
     until_asked(&mut stop, &daemon).await;
+    let stopping = crate::stopping::Stopping::begin(&engine, &run);
     daemon.closes();
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
@@ -401,11 +402,12 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     modules.abort();
     meters.abort();
     drop((background, shared));
-    running::shut_down(&engine, stop).await;
+    running::shut_down(&engine, stop, &stopping).await;
     running::settle_containers(settling, &containers, &daemon, owned).await;
     daemon.last_words().await;
     front.close();
     zone.close().await;
+    drop(stopping);
     let _ = std::fs::remove_file(run.pid_file());
     Ok(())
 }

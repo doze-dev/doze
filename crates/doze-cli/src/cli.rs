@@ -65,7 +65,7 @@ pub enum Cmd {
     /// Bring the stack up in the background: converge it with doze.hcl, then wake every service
     Up(Up),
     /// Put every service to sleep and stop doze, then check nothing is left running
-    Down(DryRun),
+    Down(Down),
     /// Apply what changed inside module blocks (topics, buckets, queues); a changed app or container takes doze up
     Sync(Sync),
     /// Every service: its state, its address and what it uses
