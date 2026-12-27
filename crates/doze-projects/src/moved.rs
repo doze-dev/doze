@@ -1,7 +1,7 @@
 //! A project whose folder was moved or renamed. Its state folder is named after where doze.hcl is, so what it kept
 //! under the old name (`$DATA`, the modules' data, what is known of its containers) is still there, and the project would
 //! start empty beside it. This finds the old one, so that a person says which data it starts with
-//! ([`crate::legacy::take_over`] moves it), and tells it from a copy, which has data of its own:
+//! ([`crate::half_way`] moves it), and tells it from a copy, which has data of its own:
 //!
 //! | What is found under the doze home                                                | It is        |
 //! |----------------------------------------------------------------------------------|--------------|
@@ -259,6 +259,11 @@ pub fn kept(old: &Project, stack: &str) -> Vec<String> {
     // Its containers are called after the name it had.
     let renamed = !old.name.is_empty() && old.name != stack;
     blocks(old.dir(), &|name| renamed && is_note(name))
+}
+
+/// The blocks that the state folder `dir` has something of, doze's notes too.
+pub(crate) fn held_in(dir: &Path) -> Vec<String> {
+    blocks(dir, &|_| true)
 }
 
 /// `name` is one of doze's notes, or of what did not read and was set aside.

@@ -12,6 +12,7 @@ pub mod away;
 pub mod deleted;
 mod discover;
 mod gojson;
+pub mod half_way;
 pub mod legacy;
 pub mod moved;
 mod paths;

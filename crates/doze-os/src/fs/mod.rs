@@ -125,7 +125,15 @@ pub fn still_at(file: &File, path: &Path) -> bool {
 /// The file cannot be looked at.
 pub fn held(path: &Path) -> io::Result<bool> {
     let f = match open_lock_to_look(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        // A file where its folder would be has none in it either.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(false);
+        }
         f => f?,
     };
     match f.try_lock_shared() {

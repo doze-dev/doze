@@ -1,0 +1,447 @@
+//! Data that goes from one state folder to another takes several steps, and each may be the last: the disk is full, the
+//! machine goes off. So all of it is written down first, in `<slug>.moving` beside the project's state folder, and the same
+//! command, said again, goes on from wherever it stopped.
+//!
+//! | | the data | the project's own, if it had any | then the records |
+//! |---|---|---|---|
+//! | [`Kind::Take`] | old folder → this one, second | this one → set aside, first | this one: where it was |
+//! | [`Kind::GiveBack`] | this one → old folder, first | set aside → this one, second | both: as before |
+//!
+//! Each folder that moves has a note in it of which it is ([`MARK`]), written before the first of them moves. So where it
+//! stopped is seen, not remembered: a folder that a command made meanwhile in the place of one has no note. While the plan is
+//! there nothing starts the project ([`Plan::of`]), or it would start empty.
+//!
+//! A step that fails is undone with those before it; where that fails too the plan stays, and says where everything is.
+
+use crate::legacy::{self, Held};
+use crate::moved::{self, Taken};
+use crate::{Project, StackKey};
+use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// The plan's file: the project's slug, which has no dot in it, and this.
+const PLAN: &str = ".moving";
+/// Of a folder that moves: the plan it is of, and which one it is.
+const MARK: &str = "run/doze.moving";
+
+/// What a person asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    Take,
+    GiveBack,
+}
+
+impl Kind {
+    /// The flag of `doze up`.
+    #[must_use]
+    pub fn flag(self) -> &'static str {
+        match self {
+            Kind::Take => "--take-data",
+            Kind::GiveBack => "--give-data-back",
+        }
+    }
+}
+
+/// Which folder it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum What {
+    Data,
+    Own,
+}
+
+impl What {
+    fn word(self) -> &'static str {
+        match self {
+            What::Data => "data",
+            What::Own => "own",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Move {
+    what: What,
+    from: PathBuf,
+    to: PathBuf,
+}
+
+/// All that is to be done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    pub kind: Kind,
+    /// Of this plan alone: a note that an earlier one left is not taken for its.
+    id: String,
+    /// In their order.
+    moves: Vec<Move>,
+    /// The project's state folder, its doze.hcl, and its stack's name.
+    here: PathBuf,
+    config: PathBuf,
+    stack: String,
+    taken: Taken,
+}
+
+/// The project whose data changes.
+#[derive(Debug, Clone, Copy)]
+pub struct Of<'a> {
+    /// Its state folder.
+    pub dir: &'a Path,
+    /// Its doze.hcl.
+    pub config: &'a Path,
+    /// Its stack's name.
+    pub stack: &'a str,
+}
+
+/// It did not come to its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stopped {
+    /// Something is not where it was: the same command goes on. Else nothing was moved.
+    pub moved: bool,
+    pub why: String,
+}
+
+/// What is done to the disk.
+pub trait Disk {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+    /// Writes a small file whole.
+    fn write(&self, file: &Path, text: &[u8]) -> io::Result<()>;
+    fn remove(&self, file: &Path) -> io::Result<()>;
+    /// Changes the record in the state folder `dir`.
+    fn record(&self, dir: &Path, change: &dyn Fn(&mut Project)) -> Result<(), crate::Error>;
+}
+
+/// The computer's.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RealDisk;
+
+impl Disk for RealDisk {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::rename(from, to)?;
+        // It is done, whatever becomes of this: the plan is there if a power cut takes it back.
+        let _ = to.parent().map(crate::write::flushed_folder);
+        Ok(())
+    }
+
+    fn write(&self, file: &Path, text: &[u8]) -> io::Result<()> {
+        crate::write::whole(file, text)
+    }
+
+    fn remove(&self, file: &Path) -> io::Result<()> {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    fn record(&self, dir: &Path, change: &dyn Fn(&mut Project)) -> Result<(), crate::Error> {
+        crate::update(dir, change)
+    }
+}
+
+/// Whether `path`, in a home's folder of projects, is a plan.
+#[must_use]
+pub fn is_plan(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| *e == *PLAN.trim_start_matches('.'))
+        && path.is_file()
+}
+
+/// Every plan of `home` that did not come to its end.
+#[must_use]
+pub fn all(home: &Path) -> Vec<Plan> {
+    let files = std::fs::read_dir(home.join("projects"));
+    let files = files.into_iter().flatten().flatten().map(|e| e.path());
+    files
+        .filter(|p| is_plan(p))
+        .filter_map(|p| read(&p).ok().flatten())
+        .collect()
+}
+
+fn file(dir: &Path) -> PathBuf {
+    let slug = StackKey::new(dir).slug();
+    dir.with_file_name(format!("{slug}{PLAN}"))
+}
+
+fn read(file: &Path) -> Result<Option<Plan>, String> {
+    let text = match std::fs::read(file) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        text => text.map_err(|e| format!("{}: {e}", file.display()))?,
+    };
+    let plan = serde_json::from_slice(&text);
+    plan.map(Some)
+        .map_err(|e| format!("{}: {e}", file.display()))
+}
+
+impl Plan {
+    /// Of the project with the state folder `dir`, what did not come to its end; `None`: nothing.
+    ///
+    /// # Errors
+    /// It is there and does not read.
+    pub fn of(dir: &Path) -> Result<Option<Plan>, String> {
+        read(&file(dir))
+    }
+
+    /// The data of `old` goes to `here`, and what is there is set aside.
+    #[must_use]
+    pub fn take(old: &Project, here: Of<'_>) -> Plan {
+        let has = here.dir.exists() && !legacy::is_bare(&StackKey::new(here.dir));
+        let aside = has.then(|| legacy::free_aside(here.dir));
+        let own = aside.iter().map(|to| Move {
+            what: What::Own,
+            from: here.dir.to_path_buf(),
+            to: to.clone(),
+        });
+        let data = Move {
+            what: What::Data,
+            from: old.dir().to_path_buf(),
+            to: here.dir.to_path_buf(),
+        };
+        let moves = own.chain([data]).collect();
+        Plan::new(Kind::Take, here, moves, Taken::of(old, aside.clone()))
+    }
+
+    /// The data that `here` took over goes back, and what was set aside for it.
+    #[must_use]
+    pub fn give_back(taken: Taken, here: Of<'_>) -> Plan {
+        let data = Move {
+            what: What::Data,
+            from: here.dir.to_path_buf(),
+            to: taken.state.clone(),
+        };
+        let aside = taken.aside.iter().filter(|a| a.is_dir());
+        let own = aside.map(|from| Move {
+            what: What::Own,
+            from: from.clone(),
+            to: here.dir.to_path_buf(),
+        });
+        let moves = std::iter::once(data).chain(own).collect();
+        Plan::new(Kind::GiveBack, here, moves, taken)
+    }
+
+    fn new(kind: Kind, here: Of<'_>, moves: Vec<Move>, taken: Taken) -> Plan {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let now = now.map_or(0, |d| d.as_nanos());
+        Plan {
+            kind,
+            id: format!("{}-{now}", std::process::id()),
+            moves,
+            here: here.dir.to_path_buf(),
+            config: here.config.to_path_buf(),
+            stack: here.stack.to_owned(),
+            taken,
+        }
+    }
+
+    /// The state folder that the data was in first.
+    #[must_use]
+    pub fn old(&self) -> &Path {
+        &self.taken.state
+    }
+
+    /// Where what the project had itself was set aside; `None`: it had nothing.
+    #[must_use]
+    pub fn aside(&self) -> Option<&Path> {
+        self.taken.aside.as_deref()
+    }
+
+    /// The project's folder.
+    #[must_use]
+    pub fn project(&self) -> &Path {
+        self.config.parent().unwrap_or(&self.config)
+    }
+
+    /// Whether a folder of it is `dir`.
+    #[must_use]
+    pub fn names(&self, dir: &Path) -> bool {
+        self.moves.iter().any(|m| m.from == dir || m.to == dir)
+    }
+
+    /// Where that is now which the stack starts with when all of it is done; one that is not there: with nothing.
+    #[must_use]
+    pub fn starts_with(&self) -> PathBuf {
+        let what = match self.kind {
+            Kind::Take => What::Data,
+            Kind::GiveBack => What::Own,
+        };
+        let its = self.moves.iter().find(|m| m.what == what);
+        match its {
+            Some(m) => self.place(m).to_path_buf(),
+            None if self.has_moved() => self.here.clone(),
+            None => self.taken.state.clone(),
+        }
+    }
+
+    /// The state folders that are there and go somewhere.
+    #[must_use]
+    pub fn folders(&self) -> Vec<PathBuf> {
+        let places = self.moves.iter().map(|m| self.place(m).to_path_buf());
+        places.filter(|p| p.is_dir()).collect()
+    }
+
+    fn place<'m>(&self, m: &'m Move) -> &'m Path {
+        if self.is(&m.to, m.what) {
+            &m.to
+        } else {
+            &m.from
+        }
+    }
+
+    fn is(&self, dir: &Path, what: What) -> bool {
+        std::fs::read_to_string(dir.join(MARK)).is_ok_and(|said| said == self.mark(what))
+    }
+
+    fn mark(&self, what: What) -> String {
+        format!("{} {}\n", self.id, what.word())
+    }
+
+    fn done(&self, m: &Move) -> bool {
+        self.is(&m.to, m.what)
+    }
+
+    /// Something is not where it was.
+    #[must_use]
+    pub fn has_moved(&self) -> bool {
+        self.moves.iter().any(|m| self.done(m))
+    }
+
+    /// Where everything is, for a person.
+    #[must_use]
+    pub fn places(&self) -> String {
+        let one = |m: &Move| {
+            let what = match m.what {
+                What::Data => "the data of the other folder",
+                What::Own => "what this project had itself",
+            };
+            format!("{what} is in {}", doze_os::fs::shown(self.place(m)))
+        };
+        let all: Vec<String> = self.moves.iter().map(one).collect();
+        all.join(", and ")
+    }
+
+    /// Does what is left to do. Nothing may run from any of its folders, and the locks of all are held meanwhile; `ctl`: the
+    /// folders whose stack lock the caller holds. The locks are returned, held.
+    ///
+    /// # Errors
+    /// What stood in the way, and whether anything is elsewhere now.
+    pub fn run(&self, disk: &dyn Disk, ctl: &[&Path]) -> Result<Held, Stopped> {
+        let held = self.hold(ctl).map_err(|why| self.stopped(why))?;
+        if !self.has_moved() {
+            if let Some(m) = self.moves.iter().find(|m| !m.from.is_dir()) {
+                let (from, file) = (doze_os::fs::shown(&m.from), file(&self.here));
+                let why = format!(
+                    "{from} is not there ({} has what was planned)",
+                    doze_os::fs::shown(&file)
+                );
+                return Err(self.stopped(why));
+            }
+            self.write_down(disk).map_err(|e| {
+                let _ = disk.remove(&file(&self.here));
+                self.stopped(format!("it could not be written down first: {e}"))
+            })?;
+        }
+        for m in &self.moves {
+            if self.done(m) {
+                continue;
+            }
+            if let Err(why) = self.go(disk, m.what, &m.from, &m.to) {
+                self.undo(disk);
+                return Err(self.stopped(why));
+            }
+        }
+        self.records(disk)
+            .and_then(|()| disk.remove(&file(&self.here)).map_err(|e| e.to_string()))
+            .map_err(|why| self.stopped(why))?;
+        for m in &self.moves {
+            let _ = disk.remove(&m.to.join(MARK));
+        }
+        Ok(held)
+    }
+
+    fn stopped(&self, why: String) -> Stopped {
+        Stopped {
+            moved: self.has_moved(),
+            why,
+        }
+    }
+
+    fn hold(&self, ctl: &[&Path]) -> Result<Held, String> {
+        let mut all = Held::default();
+        for dir in self.folders() {
+            let held = legacy::hold(&StackKey::new(&dir), ctl.contains(&dir.as_path()));
+            all.join(held.map_err(|why| why.line())?);
+        }
+        Ok(all)
+    }
+
+    /// The plan, and in each folder which it is.
+    fn write_down(&self, disk: &dyn Disk) -> io::Result<()> {
+        disk.write(&file(&self.here), &serde_json::to_vec_pretty(self)?)?;
+        for m in &self.moves {
+            doze_os::fs::create_private(&m.from.join("run"))?;
+            disk.write(&m.from.join(MARK), self.mark(m.what).as_bytes())?;
+        }
+        Ok(())
+    }
+
+    fn go(&self, disk: &dyn Disk, what: What, from: &Path, to: &Path) -> Result<(), String> {
+        let shown = doze_os::fs::shown;
+        if !self.is(from, what) {
+            return Err(format!("{} is not what it was", shown(from)));
+        }
+        let failed = |e: io::Error| format!("moving {} to {}: {e}", shown(from), shown(to));
+        if to.exists() {
+            // What a command that looked at the project made: a lock, a record. It is not deleted either.
+            let marked = [What::Data, What::Own].iter().any(|w| self.is(to, *w));
+            if marked || !legacy::only_run(&StackKey::new(to)) {
+                return Err(format!(
+                    "{} has something in it that is not of this: move that away first",
+                    shown(to)
+                ));
+            }
+            disk.rename(to, &legacy::free_aside(to)).map_err(failed)?;
+        }
+        disk.rename(from, to).map_err(failed)
+    }
+
+    /// Everything back where it was, and the plan gone; what cannot be stays where the plan says.
+    fn undo(&self, disk: &dyn Disk) {
+        for m in self.moves.iter().rev().filter(|m| self.done(m)) {
+            if self.go(disk, m.what, &m.to, &m.from).is_err() {
+                return;
+            }
+        }
+        let _ = disk.remove(&file(&self.here));
+    }
+
+    /// What the records say of where everything is now. Written again it says the same.
+    fn records(&self, disk: &dyn Disk) -> Result<(), String> {
+        let unwritten =
+            |e: crate::Error| format!("could not write down which data the stack starts with: {e}");
+        let here = |name: &str, p: &mut Project| {
+            p.config = self.config.to_string_lossy().into_owned();
+            name.clone_into(&mut p.name);
+            moved::note_folder(p, &self.config);
+        };
+        let (dir, taken) = (&self.here, &self.taken);
+        match self.kind {
+            Kind::Take => disk.record(dir, &|p| {
+                // The name is what the containers it has are called after.
+                here(&taken.name, p);
+                moved::note_taken(p, taken);
+            }),
+            Kind::GiveBack => disk
+                .record(&taken.state, &|p| taken.undo(p))
+                .and_then(|()| {
+                    disk.record(dir, &|p| {
+                        here(&self.stack, p);
+                        moved::note_left(p, &taken.state);
+                    })
+                }),
+        }
+        .map_err(unwritten)
+    }
+}
+
+#[cfg(test)]
+#[path = "half_way_tests.rs"]
+mod tests;

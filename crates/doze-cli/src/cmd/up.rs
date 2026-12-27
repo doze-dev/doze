@@ -353,6 +353,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
         return Ok((c, false));
     }
     let cfg = stack.loader.shape(&stack.project)?;
+    taken_data::whole(std::path::Path::new(&cfg.data_dir))?;
     moving::refuse(stack, &cfg, None)?;
     moved_folder::refuse(ctx, mode, &cfg)?;
     twin::refuse(&ctx.home, stack, &cfg)?;

@@ -8,7 +8,7 @@
 //! | given back | has it again, with the record it had | is what was set aside, or nothing |
 //!
 //! Folders are renamed, nothing is copied or deleted, and the record in the moved one says where it was
-//! ([`doze_projects::moved::Taken`]).
+//! ([`doze_projects::moved::Taken`]). Stopped half way it goes on with the same command ([`doze_projects::half_way`]).
 
 use crate::cmd::down;
 use crate::ctx::Ctx;
@@ -16,7 +16,7 @@ use crate::diag::{Diagnostic, ids};
 use crate::stack::{self, Stack};
 use doze_config::Config;
 use doze_daemon::ctl::{RunDir, StackLock};
-use doze_projects::legacy::{self, Opts};
+use doze_projects::half_way::{Kind, Of, Plan, RealDisk};
 use doze_projects::moved::{self, Taken};
 use doze_projects::{Project, StackKey};
 use std::path::{Path, PathBuf};
@@ -30,6 +30,8 @@ pub(crate) enum Decided {
     /// It stays in this folder.
     Leave(PathBuf),
     GiveBack(Box<Taken>),
+    /// What an earlier command was stopped in the middle of.
+    GoOn(Box<Plan>),
 }
 
 impl Decided {
@@ -37,9 +39,10 @@ impl Decided {
     pub(crate) fn starts_with(&self, cfg: &Config) -> Config {
         let dir = match self {
             Decided::Nothing | Decided::Leave(_) => None,
-            Decided::Take(old) => Some(old.dir()),
+            Decided::Take(old) => Some(old.dir().to_path_buf()),
             // Without any, one that is not there.
-            Decided::GiveBack(t) => Some(t.aside.as_deref().unwrap_or(&t.state)),
+            Decided::GiveBack(t) => Some(t.aside.clone().unwrap_or_else(|| t.state.clone())),
+            Decided::GoOn(plan) => Some(plan.starts_with()),
         };
         let mut cfg = cfg.clone();
         if let Some(dir) = dir {
@@ -62,21 +65,60 @@ impl Decided {
             Decided::Nothing => Ok(()),
             Decided::Take(old) => take_over(ctx, stack, cfg, &old),
             Decided::Leave(old) => note(ctx, cfg, |p| moved::note_left(p, &old)),
-            Decided::GiveBack(taken) => give_back(ctx, stack, cfg, &taken),
+            Decided::GiveBack(taken) => give_back(ctx, stack, cfg, *taken),
+            Decided::GoOn(plan) => {
+                let _here = stack::lock(ctx, stack)?;
+                carry_out(ctx, cfg, &plan)
+            }
         }
     }
 }
 
-fn refused(flag: &'static str) -> impl Fn(String) -> Diagnostic {
+/// Nothing was moved, because of `why`.
+fn refused(kind: Kind) -> impl Fn(String) -> Diagnostic {
     move |why| {
         Diagnostic::new(ids::DAEMON_REFUSED, why)
             .note("nothing was moved, and nothing was started")
-            .fix(format!("doze up {flag}, once that is clear"))
+            .fix(format!("doze up {}, once that is clear", kind.flag()))
     }
 }
 
-/// Moves the old state folder to where this project's is looked for, both held; what still runs from it is stopped as
-/// `doze down` stops it.
+/// The project's data is half way: no command but the one that goes on starts it.
+fn half_done(plan: &Plan, what: String) -> Diagnostic {
+    Diagnostic::new(ids::DAEMON_REFUSED, what)
+        .note(plan.places())
+        .note("nothing is deleted, and nothing was started")
+        .fix(format!("doze up {}, which goes on", plan.kind.flag()))
+}
+
+/// What a command that was stopped has left to do for the project with the state folder `dir`.
+///
+/// # Errors
+/// That is there and does not read.
+pub(crate) fn left(dir: &Path) -> Result<Option<Plan>, Diagnostic> {
+    Plan::of(dir).map_err(|why| {
+        let what = "doze was stopped while it moved data of this stack, and what it wrote down of that does not read";
+        Diagnostic::new(ids::HOME_UNUSABLE, format!("{what} ({why})"))
+            .note("it says which state folders were on their way; nothing was started")
+    })
+}
+
+/// Refuses to start the project with the state folder `dir` while its data is half way.
+///
+/// # Errors
+/// It is.
+pub(crate) fn whole(dir: &Path) -> Result<(), Diagnostic> {
+    match left(dir)? {
+        Some(plan) => Err(half_done(
+            &plan,
+            "doze was stopped while it moved data of this stack".to_owned(),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Moves the old state folder to where this project's is looked for; what still runs from it is stopped as `doze down`
+/// stops it.
 fn take_over(
     ctx: &mut Ctx<'_>,
     stack: &Stack,
@@ -84,41 +126,21 @@ fn take_over(
     old: &Project,
 ) -> Result<(), Diagnostic> {
     let from = StackKey::new(old.dir());
-    let refused = refused("--take-data");
+    let refused = refused(Kind::Take);
     let _here = stack::lock(ctx, stack)?;
-    let _there = StackLock::take(&RunDir::of(from.dir()))
+    let there = StackLock::take(&RunDir::of(from.dir()))
         .map_err(|e| refused(format!("the lock of {}: {e}", from.dir().display())))?;
     if let Some(pid) = down::identify(&from) {
         if !down::stop(&from, pid, &mut down::on(ctx))? {
             return Err(refused(format!("its daemon (pid {pid}) is another user's")));
         }
         down::clear(&down::leftovers(&from));
-    } else {
-        let mut say = down::on(ctx);
-        doze_daemon::stop_leftovers(from.dir(), &mut say).map_err(&refused)?;
     }
-    let to = StackKey::new(&cfg.data_dir);
-    let opts = Opts {
-        legacy_ctl_held: true,
-        new_ctl_held: true,
-        ..Opts::default()
-    };
     later_notes(cfg, &old.name, from.dir()).map_err(&refused)?;
-    let (aside, _held) = legacy::take_over(&from, &to, opts).map_err(|e| refused(e.line()))?;
-    // The record says where the project is now, whatever comes next, and what the containers it has are called after.
-    note(ctx, cfg, |p| {
-        moved::note_taken(p, &Taken::of(old, aside.clone()));
-        p.name.clone_from(&old.name);
-    })?;
-    let kept = aside.map_or_else(String::new, |a| {
-        format!("; what was here is kept in {}", doze_os::fs::shown(&a))
-    });
-    let _ = writeln!(
-        ctx.err,
-        "took over what this project kept in {}{kept}. If that was another project's data: doze down, then doze up --give-data-back puts it back",
-        doze_os::fs::shown(from.dir())
-    );
-    Ok(())
+    let config = config_of(ctx, cfg);
+    let plan = Plan::take(old, of(cfg, &config, &cfg.stack()));
+    drop(there);
+    carry_out(ctx, cfg, &plan)
 }
 
 /// What [`take_over`] moved, back where it was, and what it set aside here again.
@@ -126,34 +148,61 @@ fn give_back(
     ctx: &mut Ctx<'_>,
     stack: &Stack,
     cfg: &Config,
-    taken: &Taken,
+    taken: Taken,
 ) -> Result<(), Diagnostic> {
-    let (here, there) = (StackKey::new(&cfg.data_dir), StackKey::new(&taken.state));
-    let refused = refused("--give-data-back");
     let _here = stack::lock(ctx, stack)?;
-    doze_daemon::stop_leftovers(here.dir(), &mut down::on(ctx)).map_err(&refused)?;
-    let opts = Opts {
-        legacy_ctl_held: true,
-        ..Opts::default()
-    };
     if let Some(aside) = taken.aside.as_deref().filter(|a| a.is_dir()) {
         let was = doze_projects::load(aside).ok().flatten();
-        later_notes(cfg, &was.unwrap_or_default().name, aside).map_err(&refused)?;
+        later_notes(cfg, &was.unwrap_or_default().name, aside).map_err(refused(Kind::GiveBack))?;
     }
-    let (_, _held) = legacy::take_over(&here, &there, opts).map_err(|e| refused(e.line()))?;
-    doze_projects::update(there.dir(), |p| taken.undo(p)).map_err(unwritten)?;
-    let mut had = "nothing: there was no data here before".to_owned();
-    if let Some(aside) = taken.aside.as_deref().filter(|a| a.is_dir()) {
-        legacy::take_over(&StackKey::new(aside), &here, Opts::default())
-            .map_err(|e| refused(e.line()))?;
-        "what was here before".clone_into(&mut had);
+    let config = config_of(ctx, cfg);
+    let plan = Plan::give_back(taken, of(cfg, &config, &cfg.stack()));
+    carry_out(ctx, cfg, &plan)
+}
+
+fn of<'a>(cfg: &'a Config, config: &'a Path, stack: &'a str) -> Of<'a> {
+    Of {
+        dir: Path::new(&cfg.data_dir),
+        config,
+        stack,
     }
-    note(ctx, cfg, |p| moved::note_left(p, there.dir()))?;
-    let _ = writeln!(
-        ctx.err,
-        "put the data back in {}. The stack starts with {had}",
-        doze_os::fs::shown(there.dir())
-    );
+}
+
+/// Does what is left of `plan`, with the stack's lock held, and says what became of the data.
+fn carry_out(ctx: &mut Ctx<'_>, cfg: &Config, plan: &Plan) -> Result<(), Diagnostic> {
+    let half = |why: String| match plan.has_moved() {
+        true => half_done(plan, format!("the data is only half moved: {why}")),
+        false => refused(plan.kind)(why),
+    };
+    for dir in plan.folders() {
+        doze_daemon::stop_leftovers(&dir, &mut down::on(ctx)).map_err(&half)?;
+    }
+    let _held = plan
+        .run(&RealDisk, &[Path::new(&cfg.data_dir)])
+        .map_err(|stopped| half(stopped.why))?;
+    let shown = doze_os::fs::shown;
+    let old = shown(plan.old());
+    let _ = match (plan.kind, plan.aside()) {
+        (Kind::Take, aside) => {
+            let kept = aside.map_or_else(String::new, |a| {
+                format!("; what was here is kept in {}", shown(a))
+            });
+            writeln!(
+                ctx.err,
+                "took over what this project kept in {old}{kept}. If that was another project's data: doze down, then doze up --give-data-back puts it back"
+            )
+        }
+        (Kind::GiveBack, aside) => {
+            let had = match aside {
+                Some(_) => "what was here before",
+                None => "nothing: there was no data here before",
+            };
+            writeln!(
+                ctx.err,
+                "put the data back in {old}. The stack starts with {had}"
+            )
+        }
+    };
     Ok(())
 }
 

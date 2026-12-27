@@ -10,7 +10,7 @@ use crate::cli::args::Up;
 use crate::cmd::backup::listed;
 use crate::cmd::down;
 use crate::cmd::report::Report;
-use crate::cmd::taken_data::{Decided, config_of, note};
+use crate::cmd::taken_data::{self, Decided, config_of, note};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, More, OldFolder, ids};
 use crate::output::{Done, Mode};
@@ -80,8 +80,17 @@ pub(crate) fn ask(
     cfg: &Config,
     (a, runs): (&Up, bool),
 ) -> Result<ControlFlow<Done, Decided>, Diagnostic> {
+    let dir = Path::new(&cfg.data_dir);
+    let half = taken_data::left(dir)?.filter(|_| !runs);
+    let goes_on = half.filter(|p| p.kind.flag() == Said::of(a).flag());
+    if goes_on.is_none() && !runs {
+        taken_data::whole(dir)?;
+    }
     if a.dry.dry_run {
         return Ok(ControlFlow::Continue(Decided::Nothing));
+    }
+    if let Some(plan) = goes_on {
+        return Ok(ControlFlow::Continue(Decided::GoOn(Box::new(plan))));
     }
     let decided = match Said::of(a) {
         Said::Take | Said::Back if runs => {

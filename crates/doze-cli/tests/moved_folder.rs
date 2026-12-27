@@ -15,6 +15,7 @@ mod setup;
 
 use doze_cli::Terminals;
 use doze_projects::StackKey;
+use doze_projects::half_way::{Disk, Of, Plan, RealDisk};
 use std::path::{Path, PathBuf};
 
 const PERSON: Terminals = Terminals {
@@ -337,6 +338,97 @@ fn the_data_of_a_project_whose_disk_is_away_is_not_offered() {
     let up = m.run(PERSON, &["up"]);
     assert_eq!(up.code, 0, "{}", up.stderr);
     assert!(!data(&m.new).join("mine").exists() && data(&m.old).join("mine").exists());
+}
+
+/// Killed after its first move.
+struct Killed(std::cell::Cell<bool>);
+
+impl Disk for Killed {
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        match self.0.replace(true) {
+            true => Err(std::io::Error::other("killed")),
+            false => std::fs::rename(from, to),
+        }
+    }
+    fn write(&self, file: &Path, text: &[u8]) -> std::io::Result<()> {
+        RealDisk.write(file, text)
+    }
+    fn remove(&self, _: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::other("killed"))
+    }
+    fn record(
+        &self,
+        _: &Path,
+        _: &dyn Fn(&mut doze_projects::Project),
+    ) -> Result<(), doze_projects::Error> {
+        Err(doze_projects::Error::Io(std::io::Error::other("killed")))
+    }
+}
+
+/// Every command says where the data is and starts nothing, and the same one goes on.
+#[test]
+fn a_take_or_a_give_back_that_was_cut_short_goes_on_when_it_is_said_again() {
+    let Some(m) = moved(true, renamed) else {
+        return;
+    };
+    let none = Terminals::default();
+    let empty = m.run(none, &["up", "--start-empty"]);
+    assert_eq!(empty.code, 0, "{}", empty.stderr);
+    std::fs::write(data(&m.new).join("since"), "too").unwrap();
+    assert_eq!(m.run(none, &["down"]).code, 0);
+    let config = m.here.join("doze.hcl");
+    let here = Of {
+        dir: m.new.dir(),
+        config: &config,
+        stack: "shop",
+    };
+    for flag in ["--take-data", "--give-data-back"] {
+        let plan = match flag {
+            "--take-data" => Plan::take(&doze_projects::load(m.old.dir()).unwrap().unwrap(), here),
+            _ => Plan::give_back(doze_projects::moved::taken(m.new.dir()).unwrap(), here),
+        };
+        let stopped = plan.run(&Killed(false.into()), &[]).unwrap_err();
+        assert!(stopped.moved, "{stopped:?}");
+        let other = match flag {
+            "--take-data" => "--give-data-back",
+            _ => "--take-data",
+        };
+        for args in [
+            &["up"][..],
+            &["run", "--", "true"],
+            &["up", other],
+            &["--json", "-y", "up"],
+        ] {
+            let ran = m.run(none, args);
+            assert_ne!(ran.code, 0, "{flag}, {args:?}: {}", ran.stderr);
+            let said = format!("{}{}", ran.stdout, ran.stderr);
+            assert!(
+                said.contains(&format!("doze up {flag}")),
+                "{args:?}: {said}"
+            );
+            assert!(!data(&m.new).exists(), "{args:?}: it started empty");
+        }
+        if flag == "--take-data" {
+            let doctor = m.run(none, &["doctor", "--look"]);
+            assert!(
+                doctor.stdout.contains("do not delete it"),
+                "{}",
+                doctor.stdout
+            );
+            assert!(
+                !doctor.stdout.contains("safe to delete"),
+                "{}",
+                doctor.stdout
+            );
+        }
+        let on = m.run(none, &["up", flag]);
+        assert_eq!(on.code, 0, "{flag}: {}\n{}", on.stdout, on.stderr);
+        let takes = flag == "--take-data";
+        assert_eq!(data(&m.new).join("mine").exists(), takes, "{flag}");
+        assert_eq!(data(&m.new).join("since").exists(), !takes, "{flag}");
+        assert_eq!(m.old.dir().exists(), !takes, "{flag}");
+        assert_eq!(m.run(none, &["down"]).code, 0);
+    }
 }
 
 /// There is one way back only.

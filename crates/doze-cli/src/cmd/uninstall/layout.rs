@@ -389,6 +389,7 @@ pub(super) fn is_project(at: &Path) -> bool {
     let daemon = ["doze.pid", "doze.daemon.lock", "doze.ctl.lock"];
     name.starts_with(GOING)
         || doze_projects::deleted::is_remnant(at) && at.is_dir()
+        || doze_projects::half_way::is_plan(at)
         || recorded.is_some_and(|p| p.schema > 0)
         || object(&at.join("shares.json")).is_some_and(|all| is_shares(&all))
         || daemon.iter().any(|f| run.join(f).is_file())

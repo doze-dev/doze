@@ -197,18 +197,34 @@ fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
         .collect()
 }
 
+/// What a folder that was set aside is, and whether it may go.
+fn why_aside(home: &std::path::Path, dir: &std::path::Path) -> String {
+    use doze_projects::legacy::Wanted;
+    match doze_projects::legacy::wanted(home, dir) {
+        None => "a folder was set aside when an old state folder was moved in its place: safe to delete once checked".into(),
+        Some(Wanted::HalfWay(plan)) => format!(
+            "doze was stopped while it moved data, and a folder that was set aside is part of that: do not delete it. doze up {} in {} goes on",
+            plan.kind.flag(),
+            doze_doctor::shown(plan.project())
+        ),
+        Some(Wanted::ToGiveBack(project)) => format!(
+            "a folder keeps what the project in {} had before it took over the data of another folder: doze up --give-data-back there puts it back. Delete it only when nobody wants that any more",
+            doze_doctor::shown(&project)
+        ),
+        Some(Wanted::Holds(blocks)) => format!(
+            "a folder that was set aside has data of {} in it that is nowhere else: look at it before you delete it",
+            crate::cmd::backup::listed(&blocks)
+        ),
+    }
+}
+
 /// Folders adoption set aside rather than delete (what a new state folder held before an old one was moved there):
 /// said, look only, for the person to check and delete.
 fn set_aside(home: &std::path::Path) -> Vec<Check> {
     doze_projects::legacy::set_aside(home)
         .into_iter()
         .map(|a| {
-            Check::new(
-                "leftovers: set aside",
-                State::Warn,
-                "a folder was set aside when an old state folder was moved in its place: safe to delete once checked",
-            )
-            .more(vec![
+            Check::new("leftovers: set aside", State::Warn, why_aside(home, &a.dir)).more(vec![
                 format!("folder: {}", doze_doctor::shown(&a.dir)),
                 format!("set aside on {}", a.when),
             ])

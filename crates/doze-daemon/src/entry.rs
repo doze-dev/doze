@@ -540,6 +540,14 @@ pub(crate) fn no_daemon_yet(
     // The holder says who it is, in the lock itself: whoever finds the lock held reads there which process is the
     // daemon, from its first moment (before any pid file), and needs no clock to tell it from another process.
     name_holder(&held, config).map_err(|e| format!("writing the daemon lock: {e}"))?;
+    // Whoever starts it: not empty while its data is on its way from one folder to another.
+    if let Some(plan) = doze_projects::half_way::Plan::of(Path::new(&shape.data_dir))? {
+        return Err(format!(
+            "doze was stopped while it moved data of this stack: {}. Run doze up {}, which goes on",
+            plan.places(),
+            plan.kind.flag()
+        ));
+    }
     // Whoever starts it: data is not left behind in another place unless a person said yes to it.
     let moves = crate::places::moves(&run, &shape)?;
     if let Some(why) = crate::places::refusal(&moves) {

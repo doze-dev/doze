@@ -163,6 +163,12 @@ fn owned_by_record(key: &StackKey) -> Option<PathBuf> {
 #[derive(Debug, Default)]
 pub struct Held(#[allow(dead_code)] Vec<File>);
 
+impl Held {
+    pub(crate) fn join(&mut self, other: Held) {
+        self.0.extend(other.0);
+    }
+}
+
 /// How [`adopt_with`] is called.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Opts {
@@ -189,6 +195,10 @@ pub fn adopt(home: &Path, config: &Path) -> Option<Legacy> {
 pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, Held) {
     let new = StackKey::for_config(home, config);
     let mut held_new = Vec::new();
+    // Its data is on its way (`crate::half_way`), and this is not where it goes.
+    if !matches!(crate::half_way::Plan::of(new.dir()), Ok(None)) {
+        return (None, Held::default());
+    }
     match new_state(&new) {
         NewState::Absent => {}
         NewState::InUse => return (None, Held::default()),
@@ -254,35 +264,6 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, He
     (left, Held::default())
 }
 
-/// Moves the state folder `from` to `to`, for a project whose folder was moved, as a person asked (`doze up --take-data`).
-/// Whatever `to` held is set aside, never deleted: where. Nothing may run from either, and the locks of both are held; they
-/// are returned, held.
-///
-/// # Errors
-/// What stood in the way; nothing was moved.
-pub fn take_over(
-    from: &StackKey,
-    to: &StackKey,
-    opts: Opts,
-) -> Result<(Option<PathBuf>, Held), Legacy> {
-    let mut held = Vec::new();
-    for (key, ctl_held) in [(to, opts.new_ctl_held), (from, opts.legacy_ctl_held)] {
-        let why = match key.dir().is_dir() {
-            true => idle(key, ctl_held),
-            false => Ok(Vec::new()),
-        };
-        held.extend(why.map_err(|why| Legacy::Left {
-            key: key.clone(),
-            why,
-        })?);
-    }
-    let moved = move_into(from, to).map_err(|e| Legacy::Left {
-        key: from.clone(),
-        why: Why::Move(e.to_string()),
-    })?;
-    Ok((moved, Held(held)))
-}
-
 /// Why `key` is not to be moved (`None`: it is), and the locks taken on it while judging.
 fn judge(
     key: &StackKey,
@@ -299,6 +280,38 @@ fn judge(
     match idle(key, ctl_held) {
         Ok(held) => (None, held),
         Err(why) => (Some(why), Vec::new()),
+    }
+}
+
+/// The locks of `key`, from which nothing runs; `ctl_held`: the caller holds its stack lock.
+pub(crate) fn hold(key: &StackKey, ctl_held: bool) -> Result<Held, Legacy> {
+    let left = |why| Legacy::Left {
+        key: key.clone(),
+        why,
+    };
+    idle(key, ctl_held).map(Held).map_err(left)
+}
+
+/// It holds only `run/` and a record.
+pub(crate) fn only_run(key: &StackKey) -> bool {
+    new_state(key) == NewState::OnlyRun
+}
+
+/// It holds only `run/`: nothing ran there yet.
+pub(crate) fn is_bare(key: &StackKey) -> bool {
+    only_run(key) && !key.record().exists()
+}
+
+/// The name that `dir` gets when it is set aside now, next to it: `<slug>.replaced-<UTC time>`.
+pub(crate) fn free_aside(dir: &Path) -> PathBuf {
+    let slug = StackKey::new(dir).slug();
+    let mut when = std::time::SystemTime::now();
+    loop {
+        let aside = dir.with_file_name(format!("{slug}{}{}", crate::paths::SET_ASIDE, stamp(when)));
+        if !aside.exists() {
+            return aside;
+        }
+        when += std::time::Duration::from_secs(1);
     }
 }
 
@@ -328,12 +341,7 @@ fn idle(key: &StackKey, ctl_held: bool) -> Result<Vec<File>, Why> {
 /// `<slug>.replaced-<UTC time>`, and put back if the move fails: nothing is deleted. Where it was set aside.
 fn move_into(from: &StackKey, to: &StackKey) -> std::io::Result<Option<PathBuf>> {
     let aside = if to.dir().exists() {
-        let name = format!(
-            "{}.replaced-{}",
-            to.slug(),
-            stamp(std::time::SystemTime::now())
-        );
-        let aside = to.dir().with_file_name(name);
+        let aside = free_aside(to.dir());
         std::fs::rename(to.dir(), &aside)?;
         Some(aside)
     } else {
@@ -425,6 +433,33 @@ pub struct SetAside {
     pub dir: PathBuf,
     /// When, as its name says (`YYYYMMDDTHHMMSSZ`, UTC).
     pub when: String,
+}
+
+/// What speaks against deleting the folder `dir`, which was set aside.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wanted {
+    /// Data was on its way when doze was stopped, and this may be the only copy.
+    HalfWay(crate::half_way::Plan),
+    /// `doze up --give-data-back` puts it back, for the project in this folder.
+    ToGiveBack(PathBuf),
+    /// It holds something of these blocks.
+    Holds(Vec<String>),
+}
+
+/// Why the folder `dir`, set aside under `home`, is not to be deleted; `None`: nothing is known.
+pub fn wanted(home: &Path, dir: &Path) -> Option<Wanted> {
+    let on_its_way = crate::half_way::all(home);
+    if let Some(plan) = on_its_way.into_iter().find(|p| p.names(dir)) {
+        return Some(Wanted::HalfWay(plan));
+    }
+    let keeps = |p: &crate::Project| {
+        crate::moved::taken(p.dir()).is_some_and(|t| t.aside.as_deref() == Some(dir))
+    };
+    if let Some(p) = crate::list(home).into_iter().find(keeps) {
+        return Some(Wanted::ToGiveBack(config_root(Path::new(&p.config))));
+    }
+    let blocks = crate::moved::held_in(dir);
+    (!blocks.is_empty()).then_some(Wanted::Holds(blocks))
 }
 
 /// The folders set aside under `home` (look only), in name order.
