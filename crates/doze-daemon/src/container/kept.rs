@@ -16,7 +16,7 @@ use std::path::Path;
 pub(crate) const FILE: &str = "kept-volumes.json";
 
 /// Where it is in the container.
-fn at(m: &Mount) -> &str {
+pub(super) fn at(m: &Mount) -> &str {
     m.target().trim_end_matches('/')
 }
 
@@ -116,6 +116,14 @@ pub(super) fn unnamed(m: &Mount, all: &[VolumeView]) -> bool {
         return false;
     };
     all.iter().any(|v| v.anonymous && v.name == *n)
+}
+
+/// Those written down in `dir`, whether they are there or not.
+///
+/// # Errors
+/// As [`known`]'s.
+pub(super) fn noted(dir: &Path) -> Result<Vec<Mount>, String> {
+    written(dir)
 }
 
 fn written(dir: &Path) -> Result<Vec<Mount>, String> {

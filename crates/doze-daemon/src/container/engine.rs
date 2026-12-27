@@ -82,6 +82,7 @@ pub fn ensure(
         && is_made_from(&mut c, want, v, any)?
     {
         super::kept::settle(first.folder(), v)?;
+        super::last::note(first.folder(), want, v, &[]);
         return Ok(Prepared {
             private: published(v, want),
             id: v.id.clone(),

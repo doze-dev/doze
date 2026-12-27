@@ -13,7 +13,7 @@ use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
 use super::image::AnyDoes;
 use super::made_for::Elses;
 use super::request::{BLOCK_LABEL, Private, STACK_LABEL, Want};
-use super::{Volumes, kept};
+use super::{Volumes, kept, last};
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
 use doze_containers_proto::control::{Answer, ContainerView, Create, Op, Sleep};
@@ -38,7 +38,7 @@ pub(super) fn create(
     let private = free_ports(want)?;
     let mut its = volumes(c, want, first, noted)?;
     let known = match &old {
-        None if kept::names(notes)?.is_empty() => Vec::new(),
+        None => left(c, want, first)?,
         old => kept::known(notes, old.as_ref(), &all_volumes(c)?)?,
     };
     if let Some(old) = old {
@@ -78,8 +78,32 @@ pub(super) fn create(
             ),
         });
     }
+    last::note(notes, want, &v, &kept);
     kept::write(notes, &set_aside)?;
     Ok((v.id, private))
+}
+
+/// The unnamed volumes for a container that has none before it to say which they are.
+///
+/// # Errors
+/// Its data is gone, or it is not clear where it is: an empty volume in its place would hide that.
+fn left(c: &mut Client, want: &Want, first: &FirstStart) -> Result<Vec<Mount>, String> {
+    let left = last::left(first, want, &all_volumes(c)?, kept::noted(first.folder())?)?;
+    if let Some(unclear) = &left.unclear {
+        return Err(last::which(want, unclear));
+    }
+    if !left.gone.is_empty() {
+        let gone: Vec<String> = kept::named(&left.gone).map(str::to_owned).collect();
+        return Err(last::missing(want, &gone));
+    }
+    for m in &left.there {
+        crate::say::say(format_args!(
+            "container {}: its container was gone, and it is made again on the volume it had at {}",
+            want.block,
+            m.target()
+        ));
+    }
+    Ok(left.there)
 }
 
 /// Why nothing starts on a volume that lost its word on whose it is, for as long as `noted` has it and it says nothing.

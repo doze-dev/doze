@@ -93,6 +93,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             PULLED,
             NO_VOLUMES,
             VOLUME_MADE,
+            NO_VOLUMES,
             CREATED,
             NO_VOLUMES,
         ]),
@@ -114,6 +115,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             "image.pull",
             "volume.list",
             "volume.create",
+            "volume.list",
             "container.create",
             "image.list",
             "volume.list"
@@ -174,6 +176,8 @@ fn one_that_a_person_deleted_is_made_again() {
         PULLED,
         NO_VOLUMES,
         VOLUME_MADE,
+        // For unnamed ones that a container before it left.
+        NO_VOLUMES,
         CREATED,
         NO_VOLUMES,
     ];

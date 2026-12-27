@@ -71,6 +71,8 @@ impl Stack {
     pub(super) fn new(tag: &str) -> Stack {
         let dir = std::env::temp_dir().join(format!("dzkp-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        // There from the start: the state folder's name is made of its path, as it is on the disk.
+        std::fs::create_dir_all(&dir).unwrap();
         Stack(dir)
     }
 
@@ -88,7 +90,7 @@ impl Stack {
         (want, FirstStart::of(&cfg, "db"))
     }
 
-    fn engine(&self, script: &[Value]) -> FakeEngine {
+    pub(super) fn engine(&self, script: &[Value]) -> FakeEngine {
         let hello = json!({"hello": {"proto": 1, "version": "0.1.0"}});
         let mut image = on(
             "image.list",

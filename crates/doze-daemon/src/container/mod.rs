@@ -36,6 +36,8 @@ mod image;
 pub(crate) mod kept;
 #[cfg(all(test, unix))]
 mod kept_tests;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod last;
 #[cfg(all(test, unix))]
 mod late_main_port_tests;
 pub mod let_go;

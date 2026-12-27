@@ -113,6 +113,7 @@ fn one_on_the_volumes_that_were_there_is_kept() {
             tag,
             &[
                 list(&[volume(ours, &[])]),
+                list(&[volume(ours, &[])]),
                 created(&me),
                 list(&[volume(ours, mine)]),
             ],
@@ -131,6 +132,7 @@ fn a_volume_that_somebody_put_back_by_hand_is_never_deleted() {
     let a = asked(
         "back",
         &[
+            list(&[volume(true, &[])]),
             list(&[volume(true, &[])]),
             created(&me),
             list(&[volume(false, std::slice::from_ref(&me))]),
@@ -171,12 +173,14 @@ fn once_that_volume_is_gone_the_container_is_made_on_a_new_one() {
         "gone",
         &[
             list(&[volume(true, &[])]),
+            list(&[volume(true, &[])]),
             created(&first),
             list(&[volume(false, std::slice::from_ref(&first))]),
             done("container.remove"),
             list(&[]),
             list(&[]),
             json!({"on": "volume.create", "frames": [{"ok": {"volume": volume(true, &[])}}]}),
+            list(&[volume(true, &[])]),
             created(&second),
             list(&[volume(true, std::slice::from_ref(&second))]),
         ],
@@ -192,6 +196,7 @@ fn one_whose_volumes_cannot_be_looked_at_is_taken_back() {
     let a = asked(
         "unseen",
         &[
+            list(&[volume(true, &[])]),
             list(&[volume(true, &[])]),
             created(&id("a1")),
             done("container.remove"),
@@ -210,6 +215,7 @@ fn a_volume_that_became_another_blocks_is_left_to_it() {
     let a = asked(
         "another",
         &[
+            list(&[volume(true, &[])]),
             list(&[volume(true, &[])]),
             created(&me),
             list(&[theirs]),

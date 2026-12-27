@@ -35,7 +35,9 @@ pub(crate) const FILE: &str = "first-start.json";
 
 /// Whether the file `name` in a block's state folder is what doze notes there of its volumes: no one's data.
 pub(crate) fn is_note(name: &std::ffi::OsStr) -> bool {
-    name == FILE || name == super::kept::FILE
+    [FILE, super::kept::FILE, super::last::FILE]
+        .iter()
+        .any(|n| name == *n)
 }
 
 /// The label with a volume's id.
@@ -186,6 +188,7 @@ impl FirstStart {
     /// The container is ready: what its volumes hold was made with the values recorded, and is what `ran` writes; `None`:
     /// the engine does not say which that is.
     pub(super) fn settle(&self, want: &Want, ran: Option<&Ran>) -> Result<(), String> {
+        super::last::ran(self.folder(), want);
         let mut all = self.read();
         let before = all.clone();
         all.values_mut().for_each(|f| f.settled = true);
