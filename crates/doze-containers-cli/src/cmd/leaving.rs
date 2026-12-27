@@ -7,7 +7,7 @@ use crate::leaving::{Engine, Here, Socket};
 use crate::place;
 use doze_containers_view::Problem;
 use doze_containers_view::activation::started_by_hand;
-use doze_containers_view::docker::{CONTEXT, ContextState, DEFAULT_SOCKET};
+use doze_containers_view::docker::{ContextState, DEFAULT_SOCKET};
 use std::path::Path;
 
 pub(crate) fn look(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Here {
@@ -20,7 +20,7 @@ pub(crate) fn look(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Here {
     };
     let (context, context_old) = (of_doze(ContextState::Present), of_doze(ContextState::Stale));
     let named = context.is_some() || context_old.is_some();
-    let in_use = docker::current_context(x, config.as_deref()).as_deref() == Some(CONTEXT);
+    let in_use = docker::uses_doze(x, config.as_deref());
     let (engine, data, foreign) = if cfg!(target_os = "macos") {
         let engine = on_mac(x);
         // One that sleeps is not woken to be asked: its record is the person's to read.
