@@ -183,6 +183,7 @@ fn a_run_stopped_after_any_step_is_finished_by_the_next() {
                     w.has(Part::Program),
                     "{steps}: the program is there to finish it"
                 );
+                says_what_is_gone(&w, &ran.stderr);
             }
             w.host.stop_after.set(None);
             let ran = w.doze(NONE, args);
@@ -200,6 +201,30 @@ fn a_run_stopped_after_any_step_is_finished_by_the_next() {
     }
 }
 
+/// A run that was stopped says of each part whether it went, as the computer is now.
+fn says_what_is_gone(w: &World, stderr: &str) {
+    let said = stderr
+        .split("done before that: ")
+        .nth(1)
+        .unwrap_or_default();
+    let said = said.lines().next().unwrap_or_default();
+    for (part, words) in [
+        (Part::Socket, "Docker's place is given back"),
+        (Part::Engine, "the container engine is gone"),
+        (Part::Names, "the .doze names are off this computer"),
+        (Part::Link, "the link on your PATH is gone"),
+        (Part::Context, "the Docker context is gone"),
+        (Part::Login, "doze no longer starts at login"),
+        (Part::Files, "doze's own files are gone"),
+        (Part::Data, "the data in doze's folder is deleted"),
+        (Part::App, "the Doze app is gone"),
+    ] {
+        assert_eq!(said.contains(words), !w.has(part), "{part:?}: {stderr}");
+    }
+    let nothing = w.left() == PARTS;
+    assert_eq!(stderr.contains("nothing was changed"), nothing, "{stderr}");
+}
+
 #[test]
 fn a_closed_password_prompt_is_a_no_and_takes_nothing() {
     let mut w = World::new("closed", &PARTS);
@@ -213,6 +238,7 @@ fn a_closed_password_prompt_is_a_no_and_takes_nothing() {
         "{}",
         ran.stderr
     );
+    says_what_is_gone(&w, &ran.stderr);
     assert_eq!(w.left(), PARTS);
 }
 

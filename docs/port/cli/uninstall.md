@@ -27,8 +27,9 @@ question and never the second: data goes for `--delete-data`, or for the word `d
   the rest is named as the person's. `clusters/` and `logs/` go whole, for an engine's files cannot be told from others. The folder
   is renamed `.going-<project>` first; its record and the daemon's lock go last, so a killed run leaves a mark that the home is
   doze's (`ours.rs`). One with a file that stays keeps its name.
-- **A project's own folder in the home stays** (`own_folder.rs`): one with a `doze.hcl` anywhere in it, or a `data_dir`'s records
-  outside `projects/`. Doze did not choose that place.
+- **A project's own folder in the home stays** (`own_folder.rs`): one with any `*.hcl` file anywhere in it, for doze reads them
+  all, or a `data_dir`'s records outside `projects/`. Doze did not choose that place. The home itself may be a project's source:
+  what is not doze's in it is the project's then.
 - **A backup is the person's data**, told by its manifest (`backups.rs`), in every home. Each is listed by project, goes only for
   `--delete-data`, and only when it was there at the yes. One that
   begins as a backup and does not read is named as such, with why. A link at `backups` or `backups/<stack>` is somebody's own,
@@ -40,6 +41,9 @@ question and never the second: data goes for `--delete-data`, or for the word `d
   The walk that goes file by file stops at a disk too. `Files::keep_disks` takes what has a disk in it, or is on one, out of
   every list of what may go, so it is said before the question; one that is mounted after the yes is a failure and is named. A
   disk that is mounted while one folder is being deleted can still lose files: nothing on either system prevents that.
+- **Nothing goes that was not shown as going.** The steps of the look after the yes are compared with the ones that were shown
+  (`Steps::not_in`): one more, and nothing is changed. For the word `delete` the data is looked at right before that question, as
+  it would be deleted. The home's files are compared one by one when they go. A part that turns up while the steps are done stays.
 - Of the engine's data folder only what the engine writes goes (`engine_data.rs`), for `DOZE_CONTAINERS_DATA` may name any.
 - The engine's data on Linux is deleted by doze's own script, never by a package's purge. It looks for a mount at or under the
   folder first, before anything is removed, and once more before it deletes.
@@ -58,7 +62,7 @@ question and never the second: data goes for `--delete-data`, or for the word `d
 |---|---|---|---|
 | 1 | The app is asked to quit | `app.rs` | It starts projects and the engine again |
 | 2 | Projects down, the shared containers' daemon last | `cmd/down.rs`, found by `found.rs` and `daemons.rs` | They use the engine and the names; the shared daemon serves the others |
-| 3 | One password: Docker's place given back, the engine's package (Linux), the names, helpers and trust, the link | doze-containers-cli `leaving.rs`, doze-doctor `leaving.rs`, doze-names `remains.rs` | The undo needs records in `~/.doze`, so before it goes. A closed prompt is a no, and little has gone by then |
+| 3 | One password: the engine's package (Linux) and then Docker's place given back, the names, helpers and trust, the link | doze-containers-cli `leaving.rs`, doze-doctor `leaving.rs`, doze-names `remains.rs` | The undo needs records in `~/.doze`, so before it goes. A closed prompt is a no, and little has gone by then |
 | 4 | The Docker context, the engine's job and copies (Mac), the login item | doze-containers-cli `leaving.rs`, doze-os `autostart` | The person's own files; no password |
 | 5 | `~/.doze`, but the data | `files.rs` | Nothing uses it any more |
 | 6 | The data, when asked for | `files.rs` | As late as it can be |
@@ -92,7 +96,31 @@ bytes) is left there.
 where it leads and the command that puts it right, and leave the engine as it is.
 
 **A step that fails** is kept for the end, with what to do, and the exit code is 10. What a second run would need stays: the
-records of what was not undone, and the program. A closed password prompt or Ctrl-C stops there; run it again to go on.
+records of what was not undone, and the program. A password that is not given or Ctrl-C stops there; run it again to go on.
+
+**Whether root's part began** is not told by an exit code: sudo ends with 1 for a refused password and for a script that did.
+The script says a word first, on an output of its own (`doze_os::privilege::begun`), for `doze`, `dzc` and the system's prompt
+alike. No word is a no (`Refused::before_root`).
+
+**Where it can be refused, fail or be cut off**, and what is gone by then. Every step that is done is printed with a ✓; a run that is
+stopped repeats them, also with `--quiet` and `--json` ("done before that: …", or "nothing was changed").
+
+| Where | Gone by then | What it says | Test |
+|---|---|---|---|
+| The look: something runs that cannot be told, or a copy is not done | nothing | who, and what to do | `uninstall_running`, `uninstall_backups` |
+| No terminal, no to a question, no to the data that `--delete-data` asked for | nothing | "nothing was changed" | `uninstall` |
+| The look after the yes: something started, or would go and was not shown | nothing | what, and to run it again | `uninstall_running`, `uninstall_meanwhile` |
+| The home cannot be written to; a backup began | nothing | why | `uninstall_backups` |
+| The app does not quit, or a project does not go down | the projects before it; the names, once the password is given | "still in use"; the engine, all files and the programs stay | `uninstall_running` |
+| The password: refused, closed, nobody to ask, no `sudo` | the projects are down; on a Mac maybe the trust in the certificate, for macOS asks for that first | what was done before | `a_sudo_that_refuses_is_a_no_and_takes_nothing`, as root `a_sudo_that_refuses_deletes_nothing` |
+| Root's script: the engine's guard says no (in use, a member, a volume, a mount, or it cannot be told) | the names; not Docker's place, the engine or its data | what keeps it | `uninstall_users`, `uninstall_meanwhile`, `uninstall_disks` |
+| Root's script: one part fails | the other parts, but the link; then all that needs no password | each part that is still here, and why. While the engine's data is, the projects' records stay too | `uninstall`, `the_projects_wait_for_the_engines_data` |
+| Root's script is killed, or the computer goes off | the parts before | nothing can be said; the next look finds the rest. The hosts file is written only when it is as it was read | `a_run_stopped_after_any_step_is_finished_by_the_next` |
+| Something starts while the password waits | root's part, but the engine (Linux) | "still in use"; nothing more goes | `uninstall_meanwhile` |
+| The engine of a Mac does not go | root's part, with Docker's place | why; its data and copies stay, the rest goes | `uninstall_running` |
+| A file or a project's folder does not go, is in use or is new | all that did go | each by its path; the program stays | `uninstall_running`, `uninstall_projects` |
+| Ctrl-C after any step | the steps before | "done before that: …" | `a_run_stopped_after_any_step_is_finished_by_the_next` |
+| The last look finds something back, or the program does not go | the rest | what, and the program stays | `uninstall_meanwhile` |
 
 **What stays, and is said**: the data, with where and how much; `.doze/` and `doze.hcl` in the projects; what Homebrew or a
 package put there, with its command; the names while `dzc`, doze-aws, doze-kafka or another doze home uses them; the Docker
@@ -109,7 +137,13 @@ once more, and ends for a member who was not there at the look.
 
 **Whose volumes the engine has** is asked before its data goes (`volumes_of.rs`): each has its project's name in the label
 `dev.doze.stack`. The engine answers, or its own record does when it sleeps; where only root may read that, root's script looks. A
-volume of a project that this home does not have keeps all of the data, and so does a look that fails.
+volume of a project that this home does not have keeps all of the data, and so does a look that fails. The volume's other label is a
+number that only its own home's record knows, so whose a volume of `shared` is cannot be told from the engine: it counts as this
+home's. The names of volumes without the label are said before the question, on a Mac too, where the engine is asked while it
+runs and its record is read otherwise.
+
+**Root sees less than the person in some homes** (a network disk, a folder mounted with FUSE). So root's look opens each folder that
+it judges by: one that does not open, and is not shown to be gone, keeps the engine.
 
 `doze containers uninstall` makes the same look for users (`users.rs`): it names the others,
 wants `-y --force` where nothing is asked, and never deletes data that is not one person's. On a Mac each person has an engine, and the other user is a
