@@ -36,6 +36,14 @@ async fn a_tree_is_proven_by_its_token_and_its_mark() {
     assert_eq!(identity::presence(pid), Presence::Here);
     assert_eq!(identity::group_presence(pid), Presence::Here);
     assert_eq!(identity::group_members(pid).unwrap(), vec![pid]);
+    // Whole words and the whole environment, and this user's processes are listed.
+    let args = identity::arguments(pid).unwrap();
+    assert_eq!(args.last().map(String::as_str), Some("ignore-stop"));
+    let env = identity::environment(pid).unwrap();
+    assert!(env.contains(&(identity::TREE_VAR.to_owned(), token.clone())));
+    let own = identity::own().unwrap();
+    assert!(own.contains(&pid) && own.contains(&std::process::id()));
+    assert!(!own.contains(&1), "the system's first process is not ours");
     assert!(identity::boot_secs().is_some_and(|b| b > 0));
     identity::kill_one(pid).unwrap();
     let _ = tree.wait().await;

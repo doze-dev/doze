@@ -9,6 +9,7 @@
 
 use doze_containers_client::launchd::{DAEMON, DAEMON_BEFORE};
 use doze_order::Order;
+use doze_os::fs::Whose;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
@@ -102,6 +103,63 @@ impl Set {
             format!("{} ({commit})", self.manifest.engine)
         }
     }
+}
+
+/// Whether `dir` is a set, with no other file in it than the ones its manifest names.
+pub(crate) fn is_set(dir: &Path) -> bool {
+    let Ok(set) = Set::read(dir) else {
+        return false;
+    };
+    std::fs::read_dir(dir).is_ok_and(|mut all| {
+        all.all(|e| {
+            e.is_ok_and(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name == MANIFEST || set.manifest.files.contains_key(&name)
+            })
+        })
+    })
+}
+
+/// What every engine's copy has, whatever its manifest says or whether it still has one.
+const PROGRAMS: [&str; 6] = [
+    DAEMON,
+    DAEMON_BEFORE,
+    "doze-vmm",
+    "Image",
+    "initramfs.cpio",
+    MANIFEST,
+];
+
+/// Whose `at` is, which is the folder of the copies `engines` or in it: the installs' record, and in each copy the files its
+/// manifest names. Anything else somebody put there.
+pub(crate) fn whose(engines: &Path, at: &Path) -> Whose {
+    let Ok(rel) = at.strip_prefix(engines) else {
+        return Whose::Theirs;
+    };
+    let rel: Vec<String> = rel
+        .iter()
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+    // `<version>-<commit>`, or `.<version>-<commit>.partial`.
+    let is_copy = |name: &str| {
+        let name = name.trim_start_matches('.');
+        name.starts_with(|c: char| c.is_ascii_digit()) && name.contains('-')
+    };
+    let doze = match rel.as_slice() {
+        [] => return Whose::Folder,
+        [name] if is_copy(name) && at.is_dir() => return Whose::Folder,
+        [STATE | ".state.json.new"] => std::fs::read(at)
+            .is_ok_and(|text| text.is_empty() || serde_json::from_slice::<State>(&text).is_ok()),
+        [".install.lock"] => std::fs::metadata(at).is_ok_and(|m| m.len() == 0),
+        [copy, file] if is_copy(copy) => {
+            PROGRAMS.contains(file)
+                || Set::read(&engines.join(copy))
+                    .is_ok_and(|s| s.manifest.files.contains_key(*file))
+        }
+        _ => false,
+    };
+    if doze { Whose::Doze } else { Whose::Theirs }
 }
 
 /// A name with no directory in it, so a manifest cannot name a file outside its set.
@@ -352,6 +410,17 @@ impl State {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default()
+    }
+
+    /// Why the record under `engines` cannot be read, when there is one.
+    pub(crate) fn unread(engines: &Path) -> Option<String> {
+        let at = engines.join(STATE);
+        let why = match std::fs::read(&at) {
+            Ok(text) => serde_json::from_slice::<State>(&text).err()?.to_string(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) => e.to_string(),
+        };
+        Some(format!("{} cannot be read: {why}", at.display()))
     }
 
     /// Written whole: to a name beside it, then renamed.

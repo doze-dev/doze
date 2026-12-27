@@ -312,6 +312,86 @@ fn a_file_that_is_too_large_is_named() {
     );
 }
 
+/// A service that the file builds is an app to finish, as comments that are a block doze reads once the `#` is taken away,
+/// with everything the file sets for it; and it is said.
+#[test]
+fn a_service_that_is_built_is_a_commented_app_with_what_the_file_sets() {
+    let text = r#"
+services:
+  worker:
+    build: {context: ./worker, dockerfile: Dockerfile.dev}
+    command: ["bundle", "exec", "sidekiq -q mail"]
+    ports: ["3000:8080"]
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://app:app@db:5432/app
+      LOG_LEVEL: debug
+    env_file: .env.worker
+    depends_on: [db]
+    volumes: ["./worker:/app"]
+    healthcheck: {test: "curl -f http://localhost:8080/up"}
+  web:
+    build: .
+  db:
+    image: postgres:18
+    environment: {POSTGRES_USER: app, POSTGRES_PASSWORD: app}
+"#;
+    let d = std::env::temp_dir().join(format!("doze-detect-built-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("compose.yaml"), text).unwrap();
+    let r = scan(&d, &[]);
+    let _ = std::fs::remove_dir_all(&d);
+    let hcl = doze_detect::scaffold(&r);
+    for want in [
+        "# app \"worker\" {",
+        "#   dir      = \"worker\"",
+        "#   port     = 3000",
+        "#   env_file = \".env.worker\"",
+        "#   after    = [container.db]",
+        "${container.db.address}/app\"",
+        "LOG_LEVEL",
+        "bundle exec 'sidekiq -q mail'",
+        "# # not carried over from compose.yaml: volumes",
+        "# app \"web\" {",
+        "what Dockerfile runs, without the image",
+    ] {
+        assert!(hcl.contains(want), "{want}\n{hcl}");
+    }
+    assert!(!hcl.contains("PORT "), "doze gives an app its port:\n{hcl}");
+    assert_eq!(r.drafts.len(), 2);
+    for (draft, name) in r.drafts.iter().zip(["worker", "web"]) {
+        assert!(draft.said.contains(&format!("builds {name} ")), "{draft:?}");
+    }
+    // As it stands, and with the drafts taken up.
+    load(&hcl).unwrap_or_else(|e| panic!("{e}\n{hcl}"));
+    let taken_up: String = r
+        .containers
+        .iter()
+        .map(|c| c.render(false) + "\n")
+        .collect();
+    let taken_up = r.drafts.iter().fold(taken_up, |all, d| {
+        all + &d.block.replace("run = \"\"", "run = \"x\"") + "\n"
+    });
+    load(&taken_up).unwrap_or_else(|e| panic!("{e}\n{taken_up}"));
+}
+
+/// The program found in the project keeps its own block, and what the file sets for it stands above.
+#[test]
+fn what_the_file_sets_for_an_app_that_was_found_is_not_dropped() {
+    let d = std::env::temp_dir().join(format!("doze-detect-found-{}", std::process::id()));
+    std::fs::create_dir_all(d.join("cmd/api")).unwrap();
+    std::fs::write(d.join("go.mod"), "module shop\n").unwrap();
+    std::fs::write(d.join("cmd/api/main.go"), "package main\n").unwrap();
+    let text = "services:\n  api: {build: ./api, environment: {STRIPE_KEY: sk_test}}\n";
+    std::fs::write(d.join("compose.yaml"), text).unwrap();
+    let r = scan(&d, &[]);
+    let _ = std::fs::remove_dir_all(&d);
+    assert_eq!(r.apps.len(), 1, "{r:?}");
+    let hcl = doze_detect::scaffold(&r);
+    assert!(hcl.contains("#     STRIPE_KEY = \"sk_test\""), "{hcl}");
+    assert!(r.drafts[0].said.contains("in a comment above it"), "{r:?}");
+}
+
 /// What a file says is one line wherever it is shown.
 #[test]
 fn no_control_character_is_said() {
@@ -322,7 +402,8 @@ fn no_control_character_is_said() {
     let r = scan(&d, &[]);
     let _ = std::fs::remove_dir_all(&d);
     let remarks = r.containers.iter().flat_map(|c| &c.remarks);
-    let said: Vec<&String> = remarks.chain(&r.left_out).collect();
+    let drafts = r.drafts.iter().map(|d| &d.said);
+    let said: Vec<&String> = remarks.chain(&r.left_out).chain(drafts).collect();
     assert_eq!(said.len(), 2, "{said:?}");
     assert!(
         !said.iter().any(|s| s.contains(char::is_control)),

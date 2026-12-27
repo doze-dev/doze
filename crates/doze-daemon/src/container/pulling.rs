@@ -221,6 +221,9 @@ impl ContainerPlanner {
         if let Some(p) = self.made() {
             return Ok(There::Made(p));
         }
+        // Once in a daemon's life, for the container may be there from a doze that did not: its volumes are in the
+        // engine, which another home's uninstall may take away.
+        doze_names::known_homes::remember(&self.home);
         if let Some(why) = self.blocked_now() {
             return Err(why);
         }

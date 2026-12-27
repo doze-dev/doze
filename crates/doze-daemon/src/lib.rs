@@ -66,6 +66,7 @@ pub mod view;
 mod wipe;
 mod wire;
 mod work;
+mod worktree;
 pub mod zone_peer;
 
 pub use view::Labels;
@@ -135,7 +136,7 @@ pub fn lock_holder(data_dir: &Path) -> LockHolder {
 /// Who holds it.
 pub(crate) fn look(data_dir: &Path) -> Result<Option<std::fs::File>, LockHolder> {
     let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
-    let lock = match std::fs::OpenOptions::new().read(true).open(&file) {
+    let lock = match doze_os::fs::open_lock_to_look(&file) {
         Ok(lock) => lock,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(LockHolder::Unknown),
@@ -165,6 +166,18 @@ fn holder_said(said: &str) -> LockHolder {
         },
         _ => LockHolder::Unknown,
     }
+}
+
+/// The daemon lock of the stack whose data folder is `data_dir`, taken: no daemon starts for it until this is dropped
+/// (`doze uninstall`, while the folder goes).
+///
+/// # Errors
+/// A daemon holds it, or it could not be taken.
+pub fn hold(data_dir: &Path) -> Result<std::fs::File, String> {
+    let held = entry::daemon_lock(&ctl::RunDir::of(data_dir))?;
+    // Not a daemon: whoever looks meanwhile must not take the pid file's process for its holder.
+    entry::write_holder(&held, "uninstall").map_err(|e| e.to_string())?;
+    Ok(held)
 }
 
 /// The pids [`stop_leftovers`] would ask to stop now. It signals nothing.
@@ -291,6 +304,8 @@ pub(crate) struct Inner {
     pub(crate) containers: container::Containers,
     /// The shared containers this stack uses, by block.
     pub(crate) uses: share::Uses,
+    /// What of this stack was stopped for want of one, until it is back.
+    pub(crate) waiting: Arc<share::Waiting>,
     /// What is known of the containers that projects share, in the daemon that runs them (`share`); `None` in any other.
     pub(crate) shares: Option<share::Shares>,
     /// How that daemon adds and changes them.
@@ -347,6 +362,7 @@ impl Daemon {
             before_reset: Mutex::default(),
             containers: container::Containers::default(),
             uses: share::Uses::default(),
+            waiting: Arc::default(),
             shares: None,
             host: None,
             door: door::Door::default(),
@@ -400,16 +416,18 @@ impl Daemon {
         front.set_targets(std::sync::Arc::new(wire::Targets::new(self, tls)));
     }
 
-    /// [`Daemon::answer_front`], and a failed start of `stack`'s then says who holds the port it could not have
+    /// [`Daemon::answer_front`], and a failed start of `stack`'s, whose doze.hcl is in `folder`, then says who holds the port it could not have
     /// (the `held` module).
     pub fn answer_front_of(
         &self,
         front: &Arc<front::Front>,
         tls: Option<tls::WireTls>,
         stack: String,
+        folder: std::path::PathBuf,
     ) {
         self.answer_front(front, tls);
-        held::explain(self.engine(), front.clone(), stack, self.inner.held.clone());
+        let whose = (stack, folder);
+        held::explain(self.engine(), front.clone(), whose, self.inner.held.clone());
     }
 
     /// What the config says of `name`.

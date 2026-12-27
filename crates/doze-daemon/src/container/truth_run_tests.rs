@@ -9,7 +9,6 @@ use super::{ContainerPlanner, Containers};
 use doze_containers_client::fake::FakeEngine;
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -445,8 +444,7 @@ fn two(s: &Scratch) -> (FakeEngine, [Arc<ContainerPlanner>; 2]) {
     );
     // A process that runs and does nothing stands for `doze __container`.
     let program = s.0.join("container.sh");
-    std::fs::write(&program, "#!/bin/sh\nexec sleep 60\n").unwrap();
-    std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+    doze_os::fs::write_script(&program, "#!/bin/sh\nexec sleep 60\n").unwrap();
     let prepared = |block: &str| {
         let mut p = planner(&s.0, fake.socket());
         p.want.block = block.into();

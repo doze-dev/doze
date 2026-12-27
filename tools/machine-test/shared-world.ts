@@ -30,6 +30,8 @@ export class World {
     readonly home: string,
     readonly env: Record<string, string>,
     readonly engine: Engine,
+    /** A doze-app that can draw off the screen; empty when there is none. */
+    readonly app = "",
   ) {}
 
   add(name: string, port: number, db: Database): Member {
@@ -186,7 +188,7 @@ export class World {
     const id = m.wrote.next();
     m.wrote.maybe.add(id);
     try {
-      const r = await fetch(`http://127.0.0.1:${m.port}/write?id=${id}`, { method: "POST", signal: AbortSignal.timeout(60_000) });
+      const r = await fetch(`http://127.0.0.1:${m.port}/write?id=${id}`, { method: "POST", signal: AbortSignal.timeout(60_000), keepalive: false });
       if (!r.ok) {
         this.lastError = await r.text();
         // Its task makes both before the app starts: an app that finds none was let in before its task ended.
@@ -218,7 +220,7 @@ export class World {
     for (;;) {
       let why: string;
       try {
-        const r = await fetch(`http://127.0.0.1:${m.port}/rows`, { signal: AbortSignal.timeout(60_000) });
+        const r = await fetch(`http://127.0.0.1:${m.port}/rows`, { signal: AbortSignal.timeout(60_000), keepalive: false });
         if (r.ok) return (await r.json()) as { rows: string[]; runs: number; seeds: number };
         why = await r.text();
       } catch (e) {

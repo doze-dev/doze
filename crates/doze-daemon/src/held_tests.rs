@@ -203,6 +203,24 @@ listen tcp 127.0.0.1:8025: bind: address already in use"
     assert_eq!(said.of(&failure), None, "long gone");
 }
 
+/// Two folders with one stack name: "shop's db" alone would name this project's own.
+#[test]
+fn a_holder_of_the_same_stack_name_is_said_by_its_folder() {
+    let mut its = snap("shop", &[("db", 0, "", "127.0.0.1:5432")]);
+    its.dir = "/c/shop".into();
+    let others = [(Some(7), its)];
+    let pid = (7, "doze".to_owned());
+    let held = holder(5432, None, "shop", Some(&pid), &others).unwrap();
+    let here = Path::new("/c/shop-returns");
+    assert_eq!(
+        namesake(&held, "shop", here, &others).unwrap(),
+        " in /c/shop, another project with this stack name"
+    );
+    assert_eq!(namesake(&held, "post", here, &others), None);
+    let own = holder(5432, Some("db"), "shop", None, &others).unwrap();
+    assert_eq!(namesake(&own, "shop", here, &others), None);
+}
+
 #[test]
 fn listeners_from_lsof_and_ss() {
     assert_eq!(

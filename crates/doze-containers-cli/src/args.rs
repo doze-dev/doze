@@ -2,12 +2,14 @@
 //! `args/verbs.rs`) and the engine's. Its output is chosen with `-o` (table, plain, json), the `doze/v2` contract.
 
 mod verbs;
+mod volumes;
 
 use clap::{Args, Subcommand, ValueEnum};
 pub use verbs::{
     EngineCmd, ExecArgs, InspectArgs, Logs, Names, Ps, PullArgs, RmArgs, RunArgs, Shared,
     SleepArgs, StopArgs,
 };
+pub use volumes::{VolumeCmd, Volumes};
 
 /// How a command prints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -78,6 +80,9 @@ pub enum ContainersCmd {
     Pull(PullArgs),
     /// The images the engine holds
     Images,
+    /// The volumes the engine holds: listed, made, removed, copied out to a folder
+    #[command(visible_alias = "volumes")]
+    Volume(Volumes),
     /// A container as the engine keeps it, as JSON
     Inspect(InspectArgs),
     /// The engine itself: `engine status`, `engine start`, `engine stop`, `engine logs`, `engine warm`
@@ -141,6 +146,7 @@ impl ContainersCmd {
             ContainersCmd::Rm(_) => "rm",
             ContainersCmd::Pull(_) => "pull",
             ContainersCmd::Images => "images",
+            ContainersCmd::Volume(_) => "volume",
             ContainersCmd::Inspect(_) => "inspect",
             ContainersCmd::Engine(e) => e.name(),
             ContainersCmd::Status(_) => "status",

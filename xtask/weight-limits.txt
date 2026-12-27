@@ -15,4 +15,14 @@
 # 2026-12-26, doze backup, doze restore and containers with several ports: 11,894,808 to 12,519,688 B on the same cross
 # build. 218,944 B of it was code compiled again and is gone; the line is the 12,313,080 B left plus 2 %
 # (weight/2026-12-26-backup-and-ports.md).
-doze-cli 12559000 240 0
+# 2026-12-27, doze uninstall: 12,564,920 B on the same cross build, 5,920 B over that line. The uninstall is about 246,000 B
+# of it: the look at what is there, its steps and their run, root's script, and the looks that keep other people's data.
+# Nothing in it is compiled a second time and no library is new, so the line moves to 12,575,000 B
+# (weight/2026-12-26-uninstall.md).
+# 2026-12-27, its third review, on main with what that keeps of deleted state folders: 12,595,064 B. Joined with main it was
+# 12,579,384 B; the rest is whether root's part began, whose volumes go, and that nothing goes that was not shown. The line
+# moves to 12,605,000 B (weight/2026-12-26-uninstall.md).
+# 2026-12-27, the uninstall joined with everyday work and shared databases that come back: 12,450,416 to 12,649,568 B on the
+# cross build, CI about 25,000 B under it. No library is new and one is gone. The line moves to 12,720,000 B
+# (weight/2026-12-27-everyday-joined.md).
+doze-cli 12720000 240 0

@@ -173,6 +173,9 @@ pub enum Cmd {
     /// Update doze the way it was installed; what is awake restarts once on the new one
     #[command(after_help = examples::UPDATE)]
     Update(DryRun),
+    /// Take doze off this computer: it shows what goes and asks first; your data stays
+    #[command(after_help = examples::UNINSTALL)]
+    Uninstall(Uninstall),
     /// Write a bug report (versions, the stack's shape, recent logs) to a file
     #[command(after_help = examples::BUG)]
     Bug,

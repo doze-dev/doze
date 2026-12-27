@@ -6,6 +6,7 @@ use super::Os;
 use super::linux_units::ROUTES_DROP_IN;
 use super::run::{ps_quote, shell_quote};
 use crate::ca::Ca;
+use crate::ca_roots::Roots;
 use crate::trust_store::{
     MAC_FLUSH_CACHE, MAC_POKE_CONFIGD, MAC_RELOAD_RESOLVERS, MAC_RESOLVER_DIR, ROUTE_COMMENT,
     SYSTEM_KEYCHAIN, mac_resolver_port, valid_fingerprint,
@@ -335,15 +336,32 @@ fn untrust_root(os: Os, file: Option<&std::path::Path>, fp: &str) -> Lines {
     lines
 }
 
+/// Stops trusting every root of a home, by their certificates: no key is needed.
+pub(crate) fn untrust_home(os: Os, roots: &Roots) -> Vec<Lines> {
+    if os == Os::Linux {
+        // Told by the store itself too: a root's own file may be broken or gone.
+        let held = crate::trust_store::linux_bundle_of(&roots.fingerprints());
+        return vec![untrust_bundle(&roots.files(), held.as_deref())];
+    }
+    let all = roots.current.iter().chain(&roots.previous);
+    all.map(|(file, fp)| untrust_root(os, Some(file), fp))
+        .collect()
+}
+
 /// Linux: the bundle file removed if it is a copy of one of this home's roots, then the store rebuilt.
 ///
 /// Nothing is ever untrusted by name: every doze root is "doze local CA", from every doze home on the machine, and one
 /// home's removal must never untrust another's (until 2026-11-28 a removal with no readable root took every one).
 fn linux_untrust(ca: &Ca) -> Lines {
-    let (path, update) = crate::trust_store::linux_ca_bundle_path();
-    let bundle = shell_quote(path);
     let mut ours = vec![ca.root_path()];
     ours.extend(ca.previous().iter().map(|fp| ca.previous_path(fp)));
+    untrust_bundle(&ours, None)
+}
+
+/// `held`: the checksum of the bundle's file when it is known to be a copy of one of them.
+fn untrust_bundle(ours: &[std::path::PathBuf], held: Option<&str>) -> Lines {
+    let (path, update) = crate::trust_store::linux_ca_bundle_path();
+    let bundle = shell_quote(path);
     let mut lines: Vec<String> = ours
         .iter()
         .filter(|f| f.is_file())
@@ -354,6 +372,12 @@ fn linux_untrust(ca: &Ca) -> Lines {
             )
         })
         .collect();
+    lines.extend(held.map(|sum| {
+        format!(
+            "if [ -f {bundle} ] && [ \"$(sha256sum < {bundle} | cut -d' ' -f1)\" = {} ]; then rm -f {bundle}; fi",
+            shell_quote(sum)
+        )
+    }));
     if lines.is_empty() {
         return Lines::default();
     }

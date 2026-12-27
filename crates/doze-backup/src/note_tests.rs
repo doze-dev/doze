@@ -23,6 +23,7 @@ fn engine() -> Engine {
     Engine {
         socket: "/nonexistent".into(),
         docker: "/nonexistent".into(),
+        who: "a test",
     }
 }
 

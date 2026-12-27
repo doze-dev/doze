@@ -189,7 +189,7 @@ fn fetch() -> u8 {
 }
 
 /// The commands that set this machine up for the person: they keep files under their home and ask for root themselves.
-const SETS_UP: [&str; 3] = ["dns-setup", "trust", "doctor"];
+const SETS_UP: [&str; 4] = ["dns-setup", "trust", "doctor", "uninstall"];
 
 /// Whether `argv` is one of them: under sudo it goes on as the person. The containers' engine is the person's own on a
 /// Mac (elsewhere a package's).
@@ -391,6 +391,7 @@ mod tests {
             "doze dns-setup --uninstall",
             "doze trust",
             "doze doctor --fix",
+            "doze uninstall",
         ] {
             assert!(is(line), "{line}");
         }

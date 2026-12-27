@@ -98,6 +98,39 @@ pub fn command(pid: u32) -> Option<String> {
     imp::command(pid).filter(|c| !c.trim().is_empty())
 }
 
+/// The arguments of process `pid`, the program first, each whole; `None` when it is gone or could not be read.
+pub fn arguments(pid: u32) -> Option<Vec<String>> {
+    if pid == 0 {
+        return None;
+    }
+    imp::arguments(pid).filter(|a| !a.is_empty())
+}
+
+/// The environment process `pid` was started with; `None` when it is gone or could not be read (as [`carries`] says).
+/// macOS leaves it out for some programs, and it is empty then.
+pub fn environment(pid: u32) -> Option<Vec<(String, String)>> {
+    if pid == 0 {
+        return None;
+    }
+    imp::environment(pid)
+}
+
+/// `NAME=value` as its two halves.
+#[cfg(unix)]
+fn pair(entry: &[u8]) -> Option<(String, String)> {
+    let text = String::from_utf8_lossy(entry);
+    let (name, value) = text.split_once('=')?;
+    (!name.is_empty()).then(|| (name.to_owned(), value.to_owned()))
+}
+
+/// The live processes of this process's own user. On Windows, where none of the rest can be read of one, there are none.
+///
+/// # Errors
+/// The look failed: nothing is known.
+pub fn own() -> io::Result<Vec<u32>> {
+    imp::own()
+}
+
 /// When process `pid` started, in Unix seconds, where the system keeps it apart from the wall clock's steps
 /// (macOS); `None` elsewhere or when it is gone.
 pub fn started_secs(pid: u32) -> Option<u64> {
@@ -133,7 +166,9 @@ mod imp {
     use rustix::io::Errno;
     use rustix::process::{Pid, Signal};
 
-    pub(super) use super::look::{boot_secs, carries, command, group_members, mark, stopped};
+    pub(super) use super::look::{
+        arguments, boot_secs, carries, command, environment, group_members, mark, own, stopped,
+    };
 
     #[cfg(target_os = "macos")]
     pub(super) use super::look::started_secs;
@@ -260,6 +295,18 @@ mod imp {
 
     pub(super) fn command(_pid: u32) -> Option<String> {
         None
+    }
+
+    pub(super) fn arguments(_pid: u32) -> Option<Vec<String>> {
+        None
+    }
+
+    pub(super) fn environment(_pid: u32) -> Option<Vec<(String, String)>> {
+        None
+    }
+
+    pub(super) fn own() -> std::io::Result<Vec<u32>> {
+        Ok(Vec::new())
     }
 
     pub(super) fn started_secs(_pid: u32) -> Option<u64> {

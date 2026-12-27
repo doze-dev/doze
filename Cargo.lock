@@ -1851,7 +1851,7 @@ dependencies = [
  "doze-containers-client",
  "doze-order",
  "doze-os",
- "doze-runspec",
+ "doze-volume-copy",
  "flate2",
  "hex",
  "rustix",
@@ -1951,12 +1951,15 @@ dependencies = [
  "doze-order",
  "doze-os",
  "doze-runspec",
+ "doze-volume-copy",
  "hex",
  "ratatui-crossterm",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "signal-hook 0.3.18",
+ "tar",
+ "tempfile",
 ]
 
 [[package]]
@@ -2055,7 +2058,7 @@ dependencies = [
  "hex",
  "p256",
  "rcgen",
- "regex-lite",
+ "regex",
  "rlimit",
  "rustls",
  "serde",
@@ -2152,7 +2155,7 @@ dependencies = [
  "doze-os",
  "hex",
  "proptest",
- "regex-lite",
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -2471,6 +2474,20 @@ name = "doze-term"
 version = "0.0.0"
 dependencies = [
  "alacritty_terminal",
+]
+
+[[package]]
+name = "doze-volume-copy"
+version = "0.0.0"
+dependencies = [
+ "doze-containers-client",
+ "doze-order",
+ "doze-os",
+ "doze-runspec",
+ "hex",
+ "serde_json",
+ "sha2 0.11.1",
+ "tar",
 ]
 
 [[package]]
@@ -7107,12 +7124,6 @@ dependencies = [
  "memchr",
  "regex-syntax",
 ]
-
-[[package]]
-name = "regex-lite"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "regex-syntax"

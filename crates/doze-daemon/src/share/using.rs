@@ -21,13 +21,14 @@ use doze_control::{
     fault,
 };
 use doze_engine::Endpoint;
-use doze_engine::outside::{Outside, Ready};
+use doze_engine::outside::{Outside, Ready, Unready};
 use doze_engine::patience::unless_it_comes;
 use doze_engine::stack::BoxFuture;
 use doze_names::Registry;
 use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -98,6 +99,7 @@ impl Joins {
             ask: said.ask,
             ports: said.own.ports(&said.told.ports),
             told: said.told,
+            given: AtomicBool::new(said.refused.is_empty()),
             own: said.own,
             refused: Mutex::new(said.refused),
             known: Known::new(),
@@ -264,8 +266,10 @@ pub(crate) struct Share {
     /// The block of doze.hcl that names it.
     block: String,
     ask: ShareAsk,
-    /// Where this project was told it is.
+    /// Where this project was told it is; when it was refused, where doze.hcl alone puts it.
     told: At,
+    /// The daemon that runs it did say so.
+    given: AtomicBool,
     /// What its apps were wired with: the same place.
     own: Own,
     /// And its other ports there, by name.
@@ -277,13 +281,16 @@ pub(crate) struct Share {
 }
 
 impl Outside for Share {
-    fn ready(&self) -> BoxFuture<'_, Result<Ready, String>> {
+    fn ready(&self) -> BoxFuture<'_, Result<Ready, Unready>> {
         Box::pin(async {
-            let named = |why: String| format!("the shared {}: {why}", self.ask.name);
+            let unready = |why: &str, lasts| Unready {
+                why: format!("the shared {}: {why}", self.ask.name),
+                lasts,
+            };
             let ready = unless_it_comes(READY_LIMIT, self.readied(), || self.is_pulled()).await;
             ready
-                .ok_or_else(|| named(format!("not ready within {:?}", READY_LIMIT.0)))?
-                .map_err(|e| named(e.into()))
+                .ok_or_else(|| unready(&format!("not ready within {:?}", READY_LIMIT.0), false))?
+                .map_err(|e| unready(e.said(), matches!(e, Refused::Lasting(_))))
         })
     }
 
@@ -378,9 +385,9 @@ impl Share {
         loop {
             changes.borrow_and_update();
             let told = self.asked(Op::ShareReady).await?;
-            if at(&told) != self.told {
+            if !self.is_at(&told) {
                 // An app wired with the old one would sign in where somebody else listens by now.
-                return Err(Refused::Answered(self.moved()));
+                return Err(Refused::Lasting(self.moved()));
             }
             if self.known.admits(&told.data) {
                 return Ok(Ready {
@@ -398,6 +405,11 @@ impl Share {
         if crate::lock(&self.refused).is_empty() {
             return Ok(());
         }
+        self.joined_anew().await
+    }
+
+    /// Asked for with its settings, and what comes of it kept for all to see.
+    async fn joined_anew(&self) -> Result<(), Refused> {
         let asked = self.joined().await;
         *crate::lock(&self.refused) = match &asked {
             Ok(()) => String::new(),
@@ -406,16 +418,29 @@ impl Share {
         asked
     }
 
+    /// Whether that daemon has it where this project's apps look for it.
+    fn is_at(&self, v: &ShareView) -> bool {
+        let same = at(v) == self.told;
+        self.given.fetch_or(same, Ordering::SeqCst);
+        same
+    }
+
     /// Asked for as at the start of the project's daemon.
     async fn joined(&self) -> Result<(), Refused> {
-        let (hidden, ask) = (self.hidden.clone(), self.ask.clone());
+        let hidden = self.hidden.clone();
+        let mut ask = self.ask.clone();
+        // What doze.hcl puts there is no reason for that daemon to have it there: it would be taken for its own word.
+        if self.given.load(Ordering::SeqCst) {
+            ask.was.clone_from(&self.told.address);
+            ask.was_ports.clone_from(&self.told.ports);
+        }
         let stack = ask.project.name.clone();
         let answer = apart(move || hidden.join(&ask)).await;
         match answer.map_err(Refused::Answered)? {
-            ShareAnswer::Given(v) if at(&v) == self.told => Ok(()),
-            ShareAnswer::Given(_) => Err(Refused::Answered(self.moved())),
+            ShareAnswer::Given(v) if self.is_at(&v) => Ok(()),
+            ShareAnswer::Given(_) => Err(Refused::Lasting(self.moved())),
             ShareAnswer::Differs(d, _) => {
-                Err(Refused::Answered(differs_said(self.name(), &d, &stack)))
+                Err(Refused::Lasting(differs_said(self.name(), &d, &stack)))
             }
         }
     }
@@ -428,9 +453,9 @@ impl Share {
         let c = apart(move || hidden.there()).await;
         let c = c.map_err(Refused::Unreached)?;
         match answer_of(&c, Op::ShareJoin, self.as_it_is()).await {
-            Ok(told) => Ok(at(&told) == self.told),
+            Ok(told) => Ok(self.is_at(&told)),
             Err(e) => match Refused::of(&e) {
-                Refused::NotAUser(_) => self.joined().await.map(|()| true),
+                Refused::NotAUser(_) => self.joined_anew().await.map(|()| true),
                 other => Err(other),
             },
         }
@@ -498,7 +523,7 @@ impl Share {
             match Refused::of(&e) {
                 Refused::NotAUser(_) if !joined => {
                     joined = true;
-                    self.joined().await?;
+                    self.joined_anew().await?;
                 }
                 refused => return Err(refused),
             }
@@ -522,6 +547,9 @@ async fn answer_of(
 pub(super) enum Refused {
     /// The daemon that runs it said so.
     Answered(String),
+    /// Somebody has to change something first: it is reached another way than this project was told, is asked for with other
+    /// settings than it has, or a person turned it off.
+    Lasting(String),
     /// It does not know that this project uses it.
     NotAUser(String),
     /// It is on its way, and asked again it answers.
@@ -536,14 +564,16 @@ impl Refused {
         match e {
             Error::Daemon { code, .. } if code == fault::NOT_A_USER => Refused::NotAUser(said(e)),
             Error::Daemon { code, .. } if code == fault::STARTING => Refused::NotYet(said(e)),
+            Error::Daemon { code, .. } if code == fault::OFF => Refused::Lasting(said(e)),
             Error::Daemon { .. } if !leaving(e) => Refused::Answered(said(e)),
             _ => Refused::Unreached(said(e)),
         }
     }
 
-    fn said(&self) -> &str {
+    pub(super) fn said(&self) -> &str {
         match self {
             Refused::Answered(why)
+            | Refused::Lasting(why)
             | Refused::NotAUser(why)
             | Refused::NotYet(why)
             | Refused::Unreached(why) => why,
@@ -559,4 +589,4 @@ impl From<Refused> for String {
 
 #[cfg(all(test, unix))]
 #[path = "using_tests.rs"]
-mod tests;
+pub(super) mod tests;

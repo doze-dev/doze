@@ -94,7 +94,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     };
     let mut done = Inited {
         file: shown.clone(),
-        notes: found.left_out.clone(),
+        notes: found
+            .left_out
+            .iter()
+            .chain(found.drafts.iter().map(|d| &d.said))
+            .cloned()
+            .collect(),
         ..Inited::default()
     };
     // A person at a terminal is asked; never under -y, --json or a pipe (the envelope is the only stdout there).
@@ -109,7 +114,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
         }
     } else {
         done.starter = true;
-        starter(&found.left_out)
+        starter(&found)
     };
     must_read(ctx, mode, &path, text.as_bytes(), &shown)?;
     if done.checked == LINT_ASKED {
@@ -393,7 +398,9 @@ fn scaffold(picks: &[Offer<'_>], app: &str) -> String {
 
 /// What `init` writes when it found nothing to run: never an invented block, but a whole one to take the # from, which needs
 /// no network, and what it read and could not use.
-fn starter(left_out: &[String]) -> String {
+fn starter(found: &Found) -> String {
+    let mut left_out: String = found.left_out.iter().map(|l| format!("# {l}\n")).collect();
+    left_out.push_str(&doze_detect::drafts(found));
     let commented = |text: &str| -> String {
         let line = |l: &str| format!("# {l}").trim_end().to_owned() + "\n";
         text.lines().map(line).collect()
@@ -410,9 +417,6 @@ fn starter(left_out: &[String]) -> String {
         marker(),
         commented(&example.unwrap_or_default()),
         left_out
-            .iter()
-            .map(|l| format!("# {l}\n"))
-            .collect::<String>()
     )
 }
 

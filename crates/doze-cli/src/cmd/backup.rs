@@ -68,6 +68,23 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
     Ok(Done::ok(View::Backup(copied)))
 }
 
+/// Held until the copy is done, wherever it goes: nobody takes doze or its data away meanwhile.
+pub(crate) fn begun(ctx: &Ctx<'_>) -> Result<doze_os::fs::Lock, Diagnostic> {
+    use doze_os::copying;
+    let nothing = "nothing was stopped, copied or replaced";
+    match copying::begin(&ctx.home) {
+        Ok(Some(held)) => Ok(held),
+        Ok(None) => {
+            let why = "doze, or its containers engine, is being uninstalled";
+            Err(Diagnostic::new(ids::DAEMON_REFUSED, why).note(nothing))
+        }
+        Err(e) => {
+            let at = shown(&ctx.home.join("locks"));
+            Err(Diagnostic::new(ids::HOME_UNUSABLE, format!("{at}: {e}")).note(nothing))
+        }
+    }
+}
+
 /// A line of what goes on, for a person who waits.
 pub(crate) fn say(ctx: &mut Ctx<'_>, mode: &Mode, line: &str) {
     if !mode.json && !mode.quiet && !line.is_empty() {

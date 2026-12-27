@@ -22,6 +22,19 @@ pub(super) fn stopped_until(names: &[String]) -> String {
     }
 }
 
+/// Whether `name` is awake or on its way there.
+fn up(d: &Daemon, name: &str) -> bool {
+    use doze_engine::State::{Active, Booting, Crashing, Idle};
+    let i = d.engine().get(name);
+    i.is_some_and(|i| matches!(i.state, Active | Idle | Booting | Crashing))
+}
+
+/// Whether anything that uses `block` is.
+pub(super) fn any_up(d: &Daemon, block: &str) -> bool {
+    let users = d.engine().stack().users_of(block);
+    users.iter().any(|name| up(d, name))
+}
+
 /// Stops everything that uses `block`, awake or on its way there, each killed when it does not end in its grace. The ones
 /// that were, tasks left out: a task runs again when what needs it starts. On a failure also why.
 pub(super) async fn stop_users(
@@ -30,11 +43,10 @@ pub(super) async fn stop_users(
 ) -> Result<Vec<String>, (Vec<String>, String)> {
     let e = d.engine();
     let mut stopped = Vec::new();
-    for name in e.stack().users_of(block) {
-        let up = e.get(&name).is_some_and(|i| {
-            use doze_engine::State::{Active, Booting, Crashing, Idle};
-            matches!(i.state, Active | Idle | Booting | Crashing)
-        });
+    let users = e.stack().users_of(block);
+    // Before any is stopped: a start that waits for another one of them fails when that one is stopped.
+    let up: Vec<bool> = users.iter().map(|name| up(d, name)).collect();
+    for (name, up) in users.into_iter().zip(up) {
         // One that is no longer up may still be ending.
         if let Err(why) = e.stop_whole(&name, Cause::Command).await {
             return Err((stopped, format!("{name} could not be stopped: {why}")));

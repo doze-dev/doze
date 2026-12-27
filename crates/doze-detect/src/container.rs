@@ -296,6 +296,18 @@ impl Container {
         }
     }
 
+    /// Its variables.
+    pub(crate) fn write_env(&self, b: &mut String) {
+        if self.env.is_empty() {
+            return;
+        }
+        b.push_str("\n  env = {\n");
+        for (k, v) in &self.env {
+            let _ = writeln!(b, "    {} = {}", key(k), v.hcl());
+        }
+        b.push_str("  }\n");
+    }
+
     /// Its other ports, variables, volumes and mounts.
     fn maps(&self, b: &mut String) {
         for p in &self.beside {
@@ -308,13 +320,7 @@ impl Container {
             }
             b.push_str("  }\n");
         }
-        if !self.env.is_empty() {
-            b.push_str("\n  env = {\n");
-            for (k, v) in &self.env {
-                let _ = writeln!(b, "    {} = {}", key(k), v.hcl());
-            }
-            b.push_str("  }\n");
-        }
+        self.write_env(b);
         let read_only = |ro: bool| if ro { "    read_only = true\n" } else { "" };
         for v in &self.volumes {
             let _ = write!(

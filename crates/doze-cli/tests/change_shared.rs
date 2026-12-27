@@ -95,7 +95,7 @@ fn up_is_told_of_it_by_a_project_that_came_up_meanwhile() {
         folder = q(market.parent().unwrap().to_owned()),
         doze = q(PathBuf::from(fixture::program::BUILT)),
     );
-    fixture::program::runnable(&exe, &script);
+    doze_os::fs::write_script(&exe, &script).unwrap();
     let (_other, mut host, _) = setup::prepare(&[]);
     host.env
         .insert("DOZE_HOME".into(), two.0.home().display().to_string());

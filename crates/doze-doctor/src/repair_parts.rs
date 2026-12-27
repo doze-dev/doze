@@ -86,6 +86,31 @@ pub(crate) fn link(os: Os, own: &Path) -> Option<Part> {
     })
 }
 
+/// Whether the link at `at` is doze's own to remove for the program `own`: a link by its full path, as [`link`] makes it,
+/// to `own` or to the other program of the same Doze.app; with `gone`, to a doze that is no longer there too. Homebrew's
+/// links go by a relative path or into its own folders, and are Homebrew's.
+pub(crate) fn link_is_ours(at: &Path, own: &Path, gone: bool) -> Option<std::path::PathBuf> {
+    let to = std::fs::read_link(at).ok()?;
+    let brewed = to
+        .iter()
+        .any(|part| part == "Cellar" || part == "Caskroom" || part == "homebrew");
+    if !to.is_absolute() || brewed {
+        return None;
+    }
+    let bundle = |p: &Path| {
+        p.ancestors()
+            .find(|a| a.ends_with("Doze.app"))
+            .map(Path::to_path_buf)
+    };
+    let same = crate::path::same(&to, own) || bundle(&to).is_some_and(|b| Some(b) == bundle(own));
+    let gone = gone
+        && !to.exists()
+        && to
+            .file_name()
+            .is_some_and(|n| n == "doze" || n == "doze-app");
+    (same || gone).then_some(to)
+}
+
 /// Whether the link is in place: `/usr/local/bin/doze` is `own`, wherever links lead.
 pub(crate) fn linked(own: &Path) -> bool {
     match (std::fs::canonicalize(PATH_LINK), std::fs::canonicalize(own)) {

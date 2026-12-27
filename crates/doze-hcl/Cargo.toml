@@ -21,13 +21,14 @@ num-traits = "0.2"
 # cty strings are NFC; positions and strlen count grapheme clusters, as Go's textseg does.
 unicode-normalization = "0.1"
 unicode-segmentation = "1"
-# Go's regular expressions run on the regex crate after translation (src/funcs/regex_syntax.rs).
-regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+# Go's regular expressions run on the regex crate after translation (src/funcs/regex_syntax.rs). Go knows categories and
+# scripts; the tables of ages, properties and segments, 149 KB that no pattern can name, stay out.
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script"] }
 
 [dev-dependencies]
 serde_json = "1"
 # The tests run with regex's `perf` engines on, as every workspace build has them (doze-desk and others enable them): the
 # Go oracle's verdicts then do not depend on which crates share the build. The shipped `doze` builds without them
 # (docs/port/weight/2026-11-15-core-c2c.md, "Session 11"), where fn2.regex3.07 matches Go too.
-regex = { version = "1", features = ["perf"] }
+regex = { version = "1", default-features = false, features = ["perf"] }
 proptest = "1"

@@ -241,7 +241,7 @@ pub(crate) async fn exec_ok(argv: &[String], pids: Option<&Pids>) -> bool {
 /// Whether one of this run's last [`LOG_LINES`] lines matches (the store reads them backwards from the end, so a
 /// probe every 10-100 ms costs what it reads, not the log's size).
 fn log_has(pattern: &str, log: Option<&RunLog>) -> Result<bool, NotReady> {
-    let re = regex_lite::Regex::new(pattern)
+    let re = regex::Regex::new(pattern)
         .map_err(|e| NotReady::Broken(format!("invalid log_line regex {pattern:?}: {e}")))?;
     Ok(log.is_some_and(|l| l.recent(LOG_LINES).iter().any(|t| re.is_match(t))))
 }

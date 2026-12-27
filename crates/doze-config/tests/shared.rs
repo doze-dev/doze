@@ -16,7 +16,7 @@ use doze_config::container_vm::{EngineHost, warnings_on};
 use doze_config::{
     Answer, Config, Differs, Joined, Kind, Named, NoShares, SharedContainer, Shares, Who,
 };
-use doze_engine::outside::{Outside, Ready};
+use doze_engine::outside::{Outside, Ready, Unready};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use world::{World, said};
@@ -570,7 +570,7 @@ fn its_name_is_one_across_the_stack() {
 struct Asked(String);
 
 impl Outside for Asked {
-    fn ready(&self) -> doze_engine::stack::BoxFuture<'_, Result<Ready, String>> {
+    fn ready(&self) -> doze_engine::stack::BoxFuture<'_, Result<Ready, Unready>> {
         Box::pin(async { Ok(Ready::default()) })
     }
     fn data(&self) -> doze_engine::stack::BoxFuture<'_, Result<String, String>> {

@@ -38,10 +38,14 @@ impl Host for Stand {
             _ => None,
         }
     }
+    fn person_home(&self) -> Option<PathBuf> {
+        Some(self.user_home.join(".doze"))
+    }
     fn system_file(&self, path: &str) -> PathBuf {
         match &self.names {
             Some(n) => n.root.join(path.trim_start_matches('/')),
-            None => PathBuf::from(path),
+            // Nothing of what this Mac has.
+            None => self.tmp.join("machine").join(path.trim_start_matches('/')),
         }
     }
     fn names_here(&self, home: &Path) -> doze_containers_view::Here {

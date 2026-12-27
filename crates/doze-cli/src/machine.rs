@@ -10,6 +10,7 @@ use crate::diag::{Diagnostic, ids};
 use doze_doctor::Machine;
 use doze_names::setup::{By, Daemon, How, Options, Os, Plan, Setup, Shell, run_parts, setup_user};
 use std::io;
+use std::path::Path;
 
 /// The machine as this run sees it: its system files (the host's), the doze home, this program as the daemon.
 pub(crate) fn machine(ctx: &Ctx<'_>) -> Machine {
@@ -53,6 +54,11 @@ pub(crate) fn refused(r: &Refused, plan: &Plan) -> Diagnostic {
         Refused::Dialog { why, .. } => Diagnostic::new(ids::PROMPT_CANCELLED, why.clone()),
         Refused::NotTrusted(why) => Diagnostic::new(ids::PRIVILEGED_FAILED, why.clone())
             .note("the rest of it was done: https:// works once the certificate is trusted"),
+        Refused::NotBegun(why) => Diagnostic::new(
+            ids::PRIVILEGED_FAILED,
+            format!("nothing was done as an administrator: {why}"),
+        )
+        .note("nothing more was changed; run the command again to finish"),
         Refused::Failed(why) => Diagnostic::new(
             ids::PRIVILEGED_FAILED,
             format!("the privileged step failed ({}): {why}", plan.what),
@@ -90,36 +96,38 @@ pub(crate) fn run_as_root(plan: &Plan, prompt: bool) -> Result<(), Refused> {
             eprintln!("{}", part.asking());
             run_as_user(script, part)
         },
-        |plan| root_part(plan, prompt),
+        |plan| root_part(plan, prompt, Path::new("sudo")),
     )
 }
 
-fn root_part(plan: &Plan, prompt: bool) -> Result<(), Refused> {
-    use doze_os::privilege::{AdminError, admin, admin_supported, is_privileged};
+/// Root's part of `plan`, by the program `sudo` where it is asked for on the terminal. A no is never told from what the script
+/// exits with: whoever goes on after a script that failed must not go on after a password that was refused.
+///
+/// # Errors
+/// Why it did not run, or how it failed.
+pub fn root_part(plan: &Plan, prompt: bool, sudo: &Path) -> Result<(), Refused> {
+    use doze_os::privilege::{AdminError, admin, admin_supported, begun, is_privileged};
     let root = is_privileged().unwrap_or(false);
     if plan.shell == Shell::Sh {
         if !root && prompt && admin_supported() {
             return admin(&plan.what, &plan.script).map_err(|e| match e {
                 AdminError::Cancelled => Refused::Cancelled,
                 AdminError::Unsupported => Refused::Unsupported,
+                AdminError::NotBegun(why) => Refused::NotBegun(why),
                 AdminError::Failed(why) => Refused::Failed(why),
             });
         }
-        let mut c = if root {
-            std::process::Command::new("/bin/sh")
+        let to_root = if root {
+            Path::new("/usr/bin/env")
         } else {
             eprintln!("doze needs sudo once: {}", plan.what);
-            let mut s = std::process::Command::new("sudo");
-            s.arg("/bin/sh");
-            s
+            sudo
         };
-        c.arg("-c")
-            .arg(doze_os::privilege::as_root(&plan.script))
-            .stdout(io::stderr());
-        return match c.status() {
-            Ok(s) if s.success() => Ok(()),
-            Ok(s) => Err(Refused::Failed(format!("the script exited with {s}"))),
-            Err(e) => Err(Refused::Failed(e.to_string())),
+        return match begun::run(std::process::Command::new(to_root), &plan.script) {
+            Ok((s, _)) if s.success() => Ok(()),
+            Ok((s, true)) => Err(Refused::Failed(format!("the script exited with {s}"))),
+            Ok((s, false)) => Err(Refused::NotBegun(format!("sudo did not run it ({s})"))),
+            Err(e) => Err(Refused::NotBegun(format!("{}: {e}", to_root.display()))),
         };
     }
     // PowerShell (Windows): UAC through doze-names, or the process's own shell when elevated already.
@@ -129,15 +137,20 @@ fn root_part(plan: &Plan, prompt: bool) -> Result<(), Refused> {
         how: How::Prompt,
     };
     doze_names::setup::run_plan(&mut o, plan).map_err(|e| {
-        let why = match e {
-            doze_names::Error::Privileged { why, .. } => why.to_string(),
-            other => other.to_string(),
+        let (why, began) = match e {
+            doze_names::Error::Privileged { why, .. } => (
+                why.to_string(),
+                why.kind() != io::ErrorKind::PermissionDenied,
+            ),
+            other => (other.to_string(), true),
         };
         // ERROR_CANCELLED (1223): the person said no to UAC.
         if why.contains("1223") || why.to_ascii_lowercase().contains("cancel") {
             Refused::Cancelled
-        } else {
+        } else if began {
             Refused::Failed(why)
+        } else {
+            Refused::NotBegun(why)
         }
     })
 }

@@ -254,6 +254,24 @@ fn a_narrow_window_drops_columns_in_a_fixed_order() {
     assert_eq!(titles(60), (vec!["NAME", "STATE", "MEM", "ADDRESS"], true));
 }
 
+/// A dozing container still holds its memory: it is counted by itself, and what it holds is said.
+#[test]
+fn the_dozing_ones_are_counted_by_themselves_with_what_they_hold() {
+    let mut all = world();
+    all[0].phase = ContainerPhase::Dozing;
+    let mut e = engine(VmPhase::Awake);
+    e.running = 2;
+    let stats = [sample(&all[3], 2.1, 118), sample(&all[0], 0.0, 69)];
+    let said = summary(&all, &stats, Some(&e), None, (Os::Mac, NOW)).plain();
+    assert_eq!(
+        said,
+        " 1 awake · 1 dozing · 1 asleep · 1 failed     memory 187 MB (69 MB dozing)"
+    );
+    // The app's list head has the dozing under its filter Asleep.
+    let app = list::summary(&all).plain();
+    assert!(app.starts_with("1 awake · 2 asleep · 1 failed"), "{app}");
+}
+
 /// Boards tui-01, 02 and 03: the header and the line under it, through a sleep and a wake.
 #[test]
 fn the_header_and_the_counts_follow_the_engine() {

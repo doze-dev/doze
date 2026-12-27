@@ -1,18 +1,19 @@
 //! What a stack uses and does not run (`Kind::Outside`): asked for before each start of what needs it, and never held,
 //! recorded or shown as this stack's.
 
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 mod common;
 
 use common::*;
-use doze_engine::outside::{Outside, Ready};
+use doze_engine::lifecycle::BLOCKED_RECHECK;
+use doze_engine::outside::{Outside, Ready, Unready};
 use doze_engine::stack::BoxFuture;
 use doze_engine::tasks::TaskSpec;
-use doze_engine::{Cause, Endpoint, Engine, Service, When};
+use doze_engine::{Cause, Endpoint, Engine, Error, Service, When};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A shared database's stand-in: how often it was asked, and what it answers.
 #[derive(Debug, Default)]
@@ -48,7 +49,7 @@ impl Drop for GivenUp<'_> {
 }
 
 impl Outside for Elsewhere {
-    fn ready(&self) -> BoxFuture<'_, Result<Ready, String>> {
+    fn ready(&self) -> BoxFuture<'_, Result<Ready, Unready>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         Box::pin(async {
             if self.never.load(Ordering::SeqCst) {
@@ -57,7 +58,7 @@ impl Outside for Elsewhere {
             }
             let fails = self.fails.lock().unwrap_or_else(PoisonError::into_inner);
             match fails.clone() {
-                Some(why) => Err(why),
+                Some(why) => Err(Unready { why, lasts: false }),
                 None => Ok(Ready {
                     endpoint: self.endpoint(),
                     data: {
@@ -144,6 +145,89 @@ async fn its_failure_is_the_starts_and_is_not_remembered() {
     assert_eq!(lines(&d.file("ran")), 0);
     db.fail(None);
     e.wake("api", Cause::Command).await.unwrap();
+    e.shutdown().await;
+}
+
+/// Whoever asked for the start is told that this was the reason, and which one it was, through whatever is between.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_fails_for_want_of_it_says_so_through_what_is_between() {
+    let d = Dir::new("outsidewhy");
+    let db = Arc::new(Elsewhere::default());
+    let e = Engine::builder("t", d.path())
+        .service(Service::outside("db", db.clone()))
+        .service(Service::outside("logs", db.clone()))
+        .service(
+            Service::task("migrate", TaskSpec::new(run(&["append", "ran"]), d.path())).needs("db"),
+        )
+        .service(svc("worker", listener(&d, 0)).needs("migrate"))
+        .service(
+            svc("api", listener(&d, 1))
+                .needs("worker")
+                .needs_when("logs", When::Lazy),
+        )
+        .build()
+        .unwrap();
+    assert_eq!(
+        e.stack().leans_on("api"),
+        ["db", "migrate", "worker", "logs"]
+    );
+    db.fail(Some("no"));
+    let Err(Error::Outside(w)) = e.wake("api", Cause::Command).await else {
+        panic!("it is said as another failure");
+    };
+    assert_eq!((w.need.as_str(), w.lasts), ("db", false));
+    assert!(
+        w.why.contains("worker") && w.why.ends_with("no"),
+        "{}",
+        w.why
+    );
+    assert_eq!(e.times_ready("worker"), 0);
+    db.fail(None);
+    // It failed too, and is not started for another's sake at once.
+    e.wake("migrate", Cause::Command).await.unwrap();
+    e.wake("worker", Cause::Command).await.unwrap();
+    assert_eq!(e.times_ready("worker"), 1);
+    e.shutdown().await;
+}
+
+/// However often it is asked for meanwhile, nothing of this stack has failed: neither the app, nor what is between, nor
+/// who comes while that is held back. So nothing has to be let go by hand once it is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_fails_for_want_of_it_is_no_failure_in_a_row() {
+    let d = Dir::new("outsidebrake");
+    let db = Arc::new(Elsewhere::default());
+    let e = Engine::builder("t", d.path())
+        .service(Service::outside("db", db.clone()))
+        .service(
+            Service::task("migrate", TaskSpec::new(run(&["append", "ran"]), d.path())).needs("db"),
+        )
+        .service(svc("api", listener(&d, 0)).needs("db"))
+        .service(svc("page", listener(&d, 1)).needs("migrate"))
+        .build()
+        .unwrap();
+    db.fail(Some("no"));
+    for _ in 0..8 {
+        for name in ["api", "migrate"] {
+            e.wake(name, Cause::Command).await.unwrap_err();
+        }
+    }
+    let held = e.wake("page", Cause::Connection).await;
+    let Err(Error::Outside(w)) = held else {
+        panic!("it is said as a failure of what is between: {held:?}");
+    };
+    assert_eq!(w.need, "db");
+    assert!(w.why.contains("the next try is in"), "{}", w.why);
+    for name in ["api", "migrate", "page"] {
+        assert_eq!(e.get(name).unwrap().restart_count, 0, "{name}");
+    }
+    db.fail(None);
+    for name in ["api", "page"] {
+        let there = Instant::now();
+        while let Err(why) = e.wake(name, Cause::Connection).await {
+            assert!(there.elapsed() < 3 * BLOCKED_RECHECK, "{name}: {why}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
     e.shutdown().await;
 }
 

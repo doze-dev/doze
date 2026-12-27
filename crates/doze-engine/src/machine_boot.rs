@@ -2,6 +2,7 @@
 //! registered, then ready, failed or cancelled. Only the start in flight (its `boot` id) moves an instance.
 
 use super::{Effect, Machine, Unit};
+use crate::error::Error;
 use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::{AfterFail, Now};
 use crate::restart::Restart;
@@ -104,10 +105,26 @@ impl Machine {
         fx
     }
 
-    /// Start `boot` of `name` could not begin: something outside doze it needs is missing (`msg`: what, and the fix;
-    /// [`crate::Planner::blocked`]). It is failed with that, never braked: nothing ran, so it is not one more failure
+    /// Start `boot` of `name` failed with `err`: for want of something this stack does not run it is blocked, else it is
+    /// one more failure.
+    pub fn boot_failed_with(
+        &mut self,
+        name: &str,
+        boot: u64,
+        err: &Error,
+        took: Duration,
+        now: Now,
+    ) -> Vec<Effect> {
+        match err {
+            Error::Outside(_) => self.boot_blocked(name, boot, err, now),
+            _ => self.boot_failed(name, boot, &err.to_string(), took, now),
+        }
+    }
+
+    /// Start `boot` of `name` could not begin: something outside doze it needs is missing (`why`: what, and the fix;
+    /// [`crate::Planner::blocked`], [`crate::outside::Outside`]). It is failed with that, never braked: nothing ran, so it is not one more failure
     /// in its streak. The journal says it once while the words stay the same. A cancelled start is cancelled.
-    pub fn boot_blocked(&mut self, name: &str, boot: u64, msg: &str, now: Now) -> Vec<Effect> {
+    pub fn boot_blocked(&mut self, name: &str, boot: u64, why: &Error, now: Now) -> Vec<Effect> {
         if !self.current_boot(name, boot) {
             return Vec::new();
         }
@@ -121,8 +138,9 @@ impl Machine {
             self.table.release(h, now);
         }
         let mut fx = Vec::new();
-        if self.table.blocked(name, msg, now) {
-            fx.push(Effect::Journal(Event::new(Kind::Failed, name).detail(msg)));
+        if self.table.blocked(name, why, now) {
+            let ev = Event::new(Kind::Failed, name).detail(why.to_string());
+            fx.push(Effect::Journal(ev));
         }
         fx.extend(self.shutdown_next());
         fx
@@ -234,6 +252,7 @@ impl Machine {
         if std::mem::take(&mut c.ready_pending) {
             self.table.mark_running(name, &backend, pid, now);
         }
+        self.table.is_ready(name);
         // Its idle time counts from now, not from when its processes came up.
         self.table.idle_from(name, now);
         (

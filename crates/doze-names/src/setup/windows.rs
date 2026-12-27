@@ -30,6 +30,11 @@ impl Facts {
         }
     }
 
+    /// Whether a rule doze made is there.
+    pub(crate) fn has_ours(&self) -> bool {
+        self.rules.iter().any(|r| r.comment == ZONE_COMMENT)
+    }
+
     /// The resolver's address, when the NRPT can reach it: on port 53.
     fn server(&self) -> Result<&str, Error> {
         match self.resolver.rsplit_once(':') {

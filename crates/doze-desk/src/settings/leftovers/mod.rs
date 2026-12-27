@@ -5,8 +5,8 @@
 //! The list starts from this home's state folders, and a process is on it only as the one that is proven to hold such a
 //! folder's lock ([`doze_daemon::state_folder`]). Everything else that runs on the machine, another home's daemon, a test's,
 //! another person's, is not looked at. The engines and apps that a killed daemon left running are not listed: doze has a
-//! record of each with what proves it, and the stack's next start or `doze down` stops them, as long as its doze.hcl is
-//! there; once it is not, nothing does. While one of them runs, its folder is not offered either.
+//! record of each with what proves it, and stops them without asking: the stack's next start, `doze down`, or the app. While
+//! one of them runs, its folder is not offered either.
 //!
 //! doze's own daemon for the containers that projects share is never offered, nor the folder with the record of them:
 //! no stack lists it, and it is no stack's (`doze_projects::shared` knows it).

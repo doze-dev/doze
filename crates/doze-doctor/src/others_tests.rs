@@ -112,6 +112,20 @@ fn serving() -> Vec<Row> {
     };
     vec![
         (
+            "what the Finder leaves among the records",
+            Box::new(|r| {
+                let at = r.join("home/names-users/.DS_Store");
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(at, b"\0Bud1\xff").unwrap();
+            }),
+            None,
+        ),
+        (
+            "a registry that does not read",
+            Box::new(|r| write(&r.join("home/names.json"), "garbage")),
+            Some("a program that cannot be told ("),
+        ),
+        (
             "a project's domain",
             Box::new(|r| {
                 let project = r.join("shop").display().to_string();
@@ -240,4 +254,77 @@ fn only_doze_itself_is_left_an_older_helper() {
         left += usize::from(doze);
     }
     assert!(left >= 5, "{left}");
+}
+
+/// What `doze uninstall` leaves the names for: not doze itself, wherever it is and whatever it runs; its own programs that
+/// stand alone, `dzc` and another home.
+#[test]
+fn a_doze_that_leaves_counts_for_nothing_and_the_others_do() {
+    let rows: Vec<(&str, Stage, Option<&str>)> = vec![
+        ("nothing", Box::new(|_| {}), None),
+        (
+            "doze, its app and a project",
+            Box::new(|r| {
+                write(&r.join("usr/local/bin/doze"), "");
+                std::fs::create_dir_all(r.join("Applications/Doze.app")).unwrap();
+                write(&r.join("home/projects/shop-1/project.json"), "{}");
+            }),
+            None,
+        ),
+        (
+            "a module's program in this home",
+            Box::new(|r| {
+                let at = r.join("home/modules/kafka/bin/doze-kafka");
+                write(&at, "");
+                write(
+                    &r.join("home/names-users/doze-kafka"),
+                    &at.display().to_string(),
+                );
+            }),
+            None,
+        ),
+        (
+            "doze-aws on its own",
+            Box::new(|r| write(&r.join("me/.local/bin/doze-aws"), "")),
+            Some("doze-aws ("),
+        ),
+        (
+            "dzc",
+            Box::new(|r| write(&r.join("me/.local/bin/dzc"), "")),
+            Some("dzc ("),
+        ),
+        (
+            "another home, on a Mac",
+            Box::new(|r| {
+                let job = "<string>/other/.doze/names.json</string>";
+                write(&Paths::under(r).launchd_job, job);
+            }),
+            Some("the doze home /other/.doze"),
+        ),
+        (
+            "another home, on Linux",
+            Box::new(|r| {
+                let unit =
+                    "ExecStart=/usr/local/libexec/doze-netd __doze-netd /other/.doze/names.json\n";
+                write(&Paths::under(r).netd_unit, unit);
+            }),
+            Some("the doze home /other/.doze"),
+        ),
+    ];
+    for (what, stage, who) in rows {
+        let dir = tempfile::tempdir().unwrap();
+        stage(dir.path());
+        let places = Places {
+            apps: vec![dir.path().join("Applications")],
+            bins: vec![dir.path().join("me/.local/bin")],
+        };
+        let said = using_beside_doze(&alone(dir.path()), &places);
+        match who {
+            None => assert!(said.is_empty(), "{what}: {said:?}"),
+            Some(who) => assert!(
+                said.len() == 1 && said[0].starts_with(who),
+                "{what}: {said:?}"
+            ),
+        }
+    }
 }

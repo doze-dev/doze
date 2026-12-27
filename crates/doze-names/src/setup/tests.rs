@@ -122,7 +122,8 @@ fn the_daemon_is_kept_alive_and_the_helper_goes_in_beside_it() {
     let script = mac::plan_for(&s, &plist, &fixd).script;
     let fixd_job = shell_quote(&s.paths.fixd_job.display().to_string());
     let install = format!(
-        "cat > {fixd_job} <<'PLIST'\n{fixd}PLIST\nrm -f '/var/run/doze-fixd.sock'\nlaunchctl bootstrap system {fixd_job}"
+        "printf '%s' {} > {fixd_job}\nrm -f '/var/run/doze-fixd.sock'\nlaunchctl bootstrap system {fixd_job}",
+        shell_quote(&fixd)
     );
     assert!(
         at_in(&script, &format!("launchctl bootout system {fixd_job}")) < at_in(&script, &install),

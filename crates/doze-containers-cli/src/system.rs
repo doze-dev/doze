@@ -4,8 +4,8 @@
 //!
 //! What it does and does not do: the environment, this program's path, another program's output, a question read
 //! from the terminal, Ctrl-C and SIGTERM taken over for a follow (`status -w`, `logs -f`: a second one ends the
-//! process, 130), and a step as root through `sudo` in the terminal it was typed in. It downloads nothing: `install`
-//! on Linux takes `--from FILE` (a package installed `dzc` with its engine anyway).
+//! process, 130), a step as root through `sudo` in the terminal it was typed in, and a download, which the system's
+//! `curl` does ([`download`]): `install` on Linux fetches its own release's engine.
 
 use crate::{Host, Invocation, Io, Problem, Terminals};
 use doze_containers_view::root;
@@ -13,6 +13,9 @@ use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+#[cfg(unix)]
+mod download;
 
 /// Where doze-containers' releases are: `engine/v<version>` on its own repository.
 pub const RELEASES: &str = "https://github.com/doze-dev/doze-containers/releases/download";
@@ -63,6 +66,11 @@ impl Host for System {
             Ok(0) | Err(_) => None,
             Ok(_) => Some(line.trim_end_matches(['\n', '\r']).to_owned()),
         }
+    }
+
+    #[cfg(unix)]
+    fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+        download::by_curl(Path::new("curl"), url, limit)
     }
 
     fn interrupt(&self) -> Box<dyn Fn() -> bool> {
@@ -123,8 +131,11 @@ impl Host for System {
                 run_as_user(script, part)
             },
             |plan| {
-                self.privileged(what, &plan.script)
-                    .map_err(|p| Refused::Failed(p.message))
+                self.root(what, &plan.script)
+                    .map_err(|(p, began)| match began {
+                        true => Refused::Failed(p.message),
+                        false => Refused::NotBegun(p.message),
+                    })
             },
         )
     }
@@ -135,20 +146,25 @@ impl Host for System {
     }
 
     fn privileged(&self, what: &str, script: &str) -> Result<(), Problem> {
+        self.root(what, script).map_err(|(why, _)| *why)
+    }
+}
+
+impl System {
+    /// Runs `script` as root; why it did not go through, and whether it began.
+    fn root(&self, what: &str, script: &str) -> Result<(), (Box<Problem>, bool)> {
         if !self.asks {
-            return Err(root::no_terminal(what));
+            return Err((Box::new(root::no_terminal(what)), false));
         }
-        let status = Command::new("sudo")
-            .arg("-p")
-            .arg(root::sudo_prompt(what))
-            .args(["/bin/sh", "-c", &doze_os::privilege::as_root(script)])
-            .status()
-            .map_err(|e| root::no_sudo(what, &e.to_string()))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(root::failed(what, status.code()))
-        }
+        let mut sudo = Command::new("sudo");
+        sudo.arg("-p").arg(root::sudo_prompt(what));
+        let (why, began) = match doze_os::privilege::begun::run(sudo, script) {
+            Ok((ended, _)) if ended.success() => return Ok(()),
+            Ok((ended, true)) => (root::failed(what, ended.code()), true),
+            Ok((_, false)) => (root::refused(what), false),
+            Err(e) => (root::no_sudo(what, &e.to_string()), false),
+        };
+        Err((Box::new(why), began))
     }
 }
 

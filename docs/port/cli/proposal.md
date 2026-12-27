@@ -366,6 +366,7 @@ Decisions: **keep** (as Go, or as already proposed), **add** (specified in [The 
 | `dns-setup --check` | cli:380; docs/start/install.mdx:75 | y | n → y | keep |
 | `dns-setup --print` | cli:381; docs/start/install.mdx:79 | y | n → y | keep as a hidden alias of `--dry-run` |
 | `dns-setup --uninstall` | cli:382; site/pages/download.astro:162 | y | n → y | keep |
+| `uninstall` (`--dry-run`, `--delete-data`) | new | n | y | add: doze off the computer in one command ([uninstall.md](uninstall.md)) |
 | `trust` | cli:384; site/pages/doze/domains.astro:370 | y | y | keep |
 | `trust --check` | cli:395; docs/app/domains.mdx:62 | y | n → y | keep |
 | `trust --print` | cli:396; docs/app/domains.mdx:63 | y | n → y | keep as a hidden alias of `--dry-run` |

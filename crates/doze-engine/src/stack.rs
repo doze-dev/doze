@@ -67,6 +67,10 @@ impl Shown {
         match err {
             crate::Error::Failed(m) => crate::Error::Failed(self.text(m)),
             crate::Error::Timeout(m) => crate::Error::Timeout(self.text(m)),
+            crate::Error::Outside(w) => {
+                let why = self.text(w.why);
+                crate::Error::Outside(crate::error::Wanting { why, ..w })
+            }
             other => other,
         }
     }

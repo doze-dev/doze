@@ -23,6 +23,7 @@ mod linux;
 mod linux_units;
 mod mac;
 mod parts;
+mod remains;
 mod run;
 mod standing;
 pub mod trust;
@@ -431,7 +432,9 @@ impl Setup {
         let plan = self.uninstall_plan()?;
         run::run(o, &plan)?;
         if !matches!(o.how, How::Print) {
-            trust::cleanup_after(&self.home);
+            if let Some(kept) = trust::cleanup_after(&self.home, "setup uninstalled") {
+                writeln!(o.out, "! {kept}")?;
+            }
             writeln!(o.out, "✓ removed")?;
         }
         Ok(())
@@ -450,3 +453,6 @@ fn unsupported() -> Status {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+mod hostile_tests;

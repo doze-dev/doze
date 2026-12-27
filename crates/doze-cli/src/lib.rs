@@ -93,7 +93,7 @@ pub fn run(argv: Vec<OsString>, ctx: &mut Ctx<'_>) -> Exit {
     };
     let tell = !matches!(
         cli.command,
-        Some(Cmd::Update(_) | Cmd::Completion(_) | Cmd::Refresh(_))
+        Some(Cmd::Update(_) | Cmd::Completion(_) | Cmd::Refresh(_) | Cmd::Uninstall(_))
     );
     let mut notices = notices;
     let outcome = cmd::dispatch(cli.command, ctx, &mode, &mut notices);

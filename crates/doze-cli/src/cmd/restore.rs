@@ -100,6 +100,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore, notices: &mut Not
     }
     fits::whole(&wanted)?;
     let (old, new) = wanted.bytes();
+    let _begun = backup::begun(ctx)?;
     // The old data is kept, and the new is unpacked beside a folder before the old one goes.
     let stack = &wanted.blocks.stack;
     let unusable = |e: std::io::Error| {

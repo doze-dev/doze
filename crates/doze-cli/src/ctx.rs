@@ -5,7 +5,7 @@
 use crate::registry;
 use doze_os::interrupt::Interrupt;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// The process's own environment, as [`Host::env_lookup`] reads it.
@@ -55,6 +55,10 @@ pub trait Host {
     /// -it`, `exec -it`): only the real process's; a test's host has none to give.
     fn hands_terminal(&self) -> bool {
         false
+    }
+    /// Asked between two steps of a command that stops cleanly there (`uninstall`): whether the person pressed Ctrl-C.
+    fn stopped(&self, interrupt: &Interrupt) -> bool {
+        interrupt.raised()
     }
     /// Asks the person at the terminal a yes-or-no question (the question is already on stderr); `None` when there
     /// is no one to ask.
@@ -143,6 +147,17 @@ pub trait Host {
     fn person_home(&self) -> Option<PathBuf> {
         doze_names::known_homes::person_home()
     }
+    /// This user's doze programs that run now, on Windows none. A test's host has only the ones it was given: the person's
+    /// own daemons and app run on the same machine.
+    ///
+    /// # Errors
+    /// The processes could not be looked at: nothing is known.
+    fn processes(&self) -> io::Result<Vec<Process>> {
+        if doze_os::guard::kept_from_the_machine() {
+            return Ok(Vec::new());
+        }
+        Process::own()
+    }
     /// The domains the system's resolver configuration lists now (macOS: `scutil --dns`, what configd has taken up
     /// from /etc/resolver), asked as the person after a script wrote routes; `None` when there is no way to ask. Only
     /// the real process asks the machine; a test's host answers for it.
@@ -157,8 +172,45 @@ pub trait Host {
     }
 }
 
+/// A program that runs: its arguments, itself first, and the environment it was started with (empty where the system does
+/// not show it).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Process {
+    pub pid: u32,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+impl Process {
+    /// This user's processes whose program is one of doze's by its name.
+    fn own() -> io::Result<Vec<Process>> {
+        use doze_os::identity;
+        let of = |pid: u32| {
+            let args = identity::arguments(pid)?;
+            let name = Path::new(args.first()?).file_name()?.to_string_lossy();
+            matches!(name.as_ref(), "doze" | "doze-app").then(|| Process {
+                pid,
+                env: identity::environment(pid).unwrap_or_default(),
+                args,
+            })
+        };
+        Ok(identity::own()?.into_iter().filter_map(of).collect())
+    }
+
+    /// A variable it was started with (unset and empty are the same).
+    #[must_use]
+    pub fn var(&self, name: &str) -> Option<&str> {
+        let set = self.env.iter().find(|(n, _)| n == name);
+        set.map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
+    }
+}
+
 /// Why a privileged script did not run, or did not finish; and what a cancelled prompt says.
 pub use doze_names::setup::{CANCELLED, Refused};
+
+/// What the real process runs root's script with; a test gives it a stand-in for sudo.
+#[doc(hidden)]
+pub use crate::machine::root_part;
 
 /// The variable the app sets on the doze commands it runs, so their privileged step asks with the system's prompt
 /// instead of sudo (Go `adminprompt.Env`).
@@ -198,6 +250,12 @@ impl Ctx<'_> {
     /// A variable that is set to something.
     pub fn var(&self, name: &str) -> Option<String> {
         self.host.var(name).filter(|v| !v.is_empty())
+    }
+
+    /// The person's own folder, from the environment.
+    pub(crate) fn person(&self) -> Option<PathBuf> {
+        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        self.var(var).map(PathBuf::from)
     }
 
     /// Whether a person is at a terminal: input and both outputs are one.

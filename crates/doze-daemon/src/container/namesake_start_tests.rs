@@ -176,6 +176,29 @@ fn a_container_from_before_notes_is_the_folders_that_started_it_alone() {
     NOT_NOTED.into_iter().for_each(|r| row("startbefore", r));
 }
 
+/// A second worktree of one project is told that it is one, and what names it.
+#[test]
+fn a_second_worktree_is_told_how_to_have_a_name() {
+    let s = Scratch::new("startworktree");
+    project(&s, "first", DB, "shop");
+    started(&s, "first");
+    let p = project(&s, "second", DB, "shop");
+    let its = s.0.join("first/.git/worktrees/second");
+    std::fs::create_dir_all(&its).unwrap();
+    std::fs::write(its.join("commondir"), "../..").unwrap();
+    let file = format!("gitdir: {}", its.display());
+    std::fs::write(s.0.join("second/.git"), file).unwrap();
+    let _fake = engine(&s, Has::Container);
+    let why = p.blocked().unwrap();
+    for said in [
+        "git worktrees of one project",
+        "`DOZE_STACK=shop-second` in ",
+        "empty",
+    ] {
+        assert!(why.contains(said), "{why}");
+    }
+}
+
 /// A whole daemon of the second folder, up and down: the first one's container is not started, stopped or put to sleep.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_second_folder_does_nothing_to_the_container_of_the_first() {

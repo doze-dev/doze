@@ -284,7 +284,11 @@ fn prompt(plan: &Plan) -> Result<(), Error> {
             plan.what
         ))
         .run()
-        .map_err(|e| failed(plan, io::Error::other(e.to_string())))?;
+        // Of this kind for whoever asks whether it began.
+        .map_err(|e| {
+            let why = io::Error::new(io::ErrorKind::PermissionDenied, e.to_string());
+            failed(plan, why)
+        })?;
     if out.success() {
         return Ok(());
     }

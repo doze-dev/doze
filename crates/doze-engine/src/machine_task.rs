@@ -2,6 +2,7 @@
 //! held, cancelled by a stop), but it decides for itself whether it has to run, and it ends `done` rather than running.
 
 use super::{Effect, Machine};
+use crate::error::Error;
 use crate::events::{Cause, Event, Kind};
 use crate::lifecycle::Now;
 use std::time::Duration;
@@ -70,14 +71,14 @@ impl Machine {
         &mut self,
         name: &str,
         boot: u64,
-        msg: &str,
+        err: &Error,
         took: Duration,
         now: Now,
     ) -> Vec<Effect> {
         if self.current_boot(name, boot) && self.ctl(name).cancel_boot {
-            return self.task_stopped(name, boot, msg, took, now);
+            return self.task_stopped(name, boot, &err.to_string(), took, now);
         }
-        self.boot_failed(name, boot, msg, took, now)
+        self.boot_failed_with(name, boot, err, took, now)
     }
 
     /// Task run `boot` of `name` exited 0: the needs it held are released, it is `done`. A stop that came while the run

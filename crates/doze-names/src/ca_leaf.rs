@@ -4,8 +4,9 @@
 //! A name under a registered one gets a leaf for exactly itself: `ca_under.rs`.
 
 use crate::Error;
-use crate::ca::{CERTS, Ca, LEAF_LIFE, Leaf, ca_err, random_serial, validity, write_atomic};
+use crate::ca::{CERTS, Ca, LEAF_LIFE, Leaf, ca_err, random_serial, validity};
 use crate::domains::{route_domain, wildcard};
+use crate::write_atomic::write_atomic;
 use p256::ecdsa::{DerSignature, Signature, SigningKey, VerifyingKey, signature::Verifier};
 use p256::elliptic_curve::Generate;
 use p256::pkcs8::LineEnding;

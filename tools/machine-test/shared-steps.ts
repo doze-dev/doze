@@ -5,11 +5,13 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import type { Member, World } from "./shared-world";
-import { both, elsewhere, need, until, volumesOf, withZone, writing } from "./shared-acts";
+import { asleep, both, elsewhere, need, until, volumesOf, withZone, writing } from "./shared-acts";
 import { CHANGES } from "./shared-changes";
 import { Written } from "./shared-model";
 import { type Database, SECRET, shareName } from "./shared-stacks";
 import { others } from "./shared-images";
+import { lost } from "./shared-lost";
+import { reused } from "./shared-reuse";
 import { listen, type Listening } from "./shared-port";
 import { alive, say, sleep } from "./sys";
 
@@ -292,9 +294,29 @@ export const STEPS: Record<string, Step> = {
       need(w.port(EIGHTEEN) === port, `its port is still ${port}, not ${w.port(EIGHTEEN)}`);
     },
   },
-  "stop-shared": {
-    title: "the shared daemon stopped on purpose: it stays stopped until it is needed",
+  "stop-shared-awake": {
+    title: "the shared daemon stopped while an app that uses it is awake: back by itself, and the app is answered again",
     run: async (w) => {
+      const [a] = both(w);
+      await w.writes(a);
+      const before = w.served("shared");
+      await stopShared(w);
+      const from = performance.now();
+      let failed = 0;
+      while (!(await w.write(a))) {
+        failed += 1;
+        need(performance.now() - from < 20_000, `${a.name} cannot write: ${w.lastError}`);
+        await sleep(100);
+      }
+      say(`    ${a.name}'s app wrote again after ${((performance.now() - from) / 1000).toFixed(1)}s and ${failed} requests that failed`);
+      need(w.served("shared") === before + 1, "it was started once");
+    },
+  },
+  reuse: { title: "sleep, wake, down, up and kills: no container, volume, network, process or folder more than before", once: true, run: reused },
+  "stop-shared": {
+    title: "the shared daemon stopped on purpose while every app sleeps: it stays stopped until it is needed",
+    run: async (w) => {
+      await asleep(w, both(w).map((m) => m.name));
       const pid = w.pid("shared");
       need(pid !== null, "no shared daemon runs");
       process.kill(pid as number, "SIGTERM");
@@ -453,6 +475,7 @@ export const STEPS: Record<string, Step> = {
     },
   },
   "any-image": { title: "containers that are no database, shared by two more projects", once: true, run: others },
+  "record-gone": { title: "the record of who shares what deleted: the same data for each project, by itself, once it is needed", once: true, run: lost },
   "upgrade-used": {
     title: "a newer doze comes while alpha is connected through the older one: nothing is cut",
     upgrades: true,
@@ -502,9 +525,9 @@ export const STEPS: Record<string, Step> = {
 /** Every step, in a fixed order. */
 export const IN_ORDER = [
   "first", "sleep", "silent-session", "wake-alpha", "wake-beta", "wake-both", "down", "kill-project", "kill-shared", "kill-shared-writing", "port-taken",
-  "stop-shared", "kill-engine", "reset-writing", "reset-down", "reset-killed", "volume-gone", "volume-gone-awake", "late-new-data", "differs", "change-agreed", "two-names",
+  "stop-shared-awake", "stop-shared", "kill-engine", "reset-writing", "reset-down", "reset-killed", "volume-gone", "volume-gone-awake", "late-new-data", "differs", "change-agreed", "two-names",
   "no-volume-block", "two-blocks", "off-and-on", "version-and-back",
-  "removed-and-back", "out-of-sight", "joined-since", "no-such-image", "any-image", "upgrade-used", "upgrade-idle",
+  "removed-and-back", "out-of-sight", "joined-since", "no-such-image", "any-image", "record-gone", "reuse", "upgrade-used", "upgrade-idle",
 ];
 
 /** What a run in random order picks from, after `first`. */

@@ -106,7 +106,11 @@ fn in_the_container(
     inside: &InsideView,
     v: &InstanceView,
 ) -> Outcome {
-    let programs: Vec<&str> = programs(c).collect();
+    // There a client may be at a path of the image's, off its PATH (SQL Server's).
+    let at = c.fallbacks.iter().map(String::as_str);
+    let programs: Vec<&str> = programs(c)
+        .chain(at.filter(|n| n.starts_with('/')))
+        .collect();
     let what = ClientInside {
         container: &inside.container,
         programs: &programs,
@@ -116,10 +120,10 @@ fn in_the_container(
     let _ = ctx.out.flush();
     let mut ran = String::new();
     let mut found = |io: &mut Io<'_>, program: &str| {
-        program.clone_into(&mut ran);
+        ran = file_name(Path::new(program));
         let _ = writeln!(
             io.err,
-            "{} the container's own {program} on {} · {} is not installed here",
+            "{} the container's own {ran} on {} · {} is not installed here",
             mode.err().dim("→"),
             v.name,
             c.program
@@ -239,9 +243,7 @@ fn article(kind: &str) -> &'static str {
 /// None of the client's programs is here, nor in its container when it is one.
 fn missing(c: &ClientView, v: &InstanceView) -> Diagnostic {
     let name = &v.name;
-    let mut tried = vec![c.program.clone()];
-    tried.extend(c.fallbacks.iter().cloned());
-    let tried = tried.join(" or ");
+    let tried = programs(c).collect::<Vec<_>>().join(" or ");
     if let Some(inside) = &c.inside {
         return Diagnostic::new(
             ids::COMMAND_UNRUNNABLE,

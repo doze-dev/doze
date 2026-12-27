@@ -174,6 +174,60 @@ pub(crate) fn pretend_store_holds(fps: Option<Vec<String>>) {
     STORE_HOLDS.with(|s| *s.borrow_mut() = fps);
 }
 
+/// Whether the machine trusts the root whose certificate is `file` and whose fingerprint is `fp`; the file may be gone, or
+/// broken.
+pub(crate) fn root_trusted(file: &std::path::Path, fp: &str) -> bool {
+    if mac_store() {
+        return match is_file_of(file, fp) {
+            true => mac::root_trusted(file),
+            false => mac::fingerprint_trusted(None, fp),
+        };
+    }
+    if cfg!(target_os = "windows") {
+        return windows::fingerprint_trusted(fp);
+    }
+    // Linux: the bundle's file is a copy of the root it trusts.
+    is_file_of(std::path::Path::new(linux::ca_bundle_path().0), fp)
+}
+
+/// Whether the machine's store holds a root with the fingerprint `fp` that doze made, trusted or not; `None` when the store
+/// cannot be asked. Windows goes by the name; on Linux the store is one file, the copy of the root it trusts.
+pub(crate) fn holds_doze_made(fp: &str) -> Option<bool> {
+    let of_doze = |pem: &str| {
+        let cert = <x509_cert::Certificate as x509_cert::der::DecodePem>::from_pem(pem.as_bytes());
+        pem_fingerprint(pem).is_some_and(|of| of.eq_ignore_ascii_case(fp))
+            && cert.is_ok_and(|c| doze_made(&c))
+    };
+    if mac_store() {
+        return mac::told_root_pems().map(|all| all.iter().any(|pem| of_doze(pem)));
+    }
+    if cfg!(target_os = "windows") {
+        let held = windows::told_doze_roots()?;
+        return Some(held.iter().any(|have| have.eq_ignore_ascii_case(fp)));
+    }
+    match std::fs::read(linux::ca_bundle_path().0) {
+        Ok(pem) => Some(of_doze(&String::from_utf8_lossy(&pem))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// Linux: the checksum of the bundle's file when it is a copy of one of the roots `fps`, however that root's own file is.
+#[cfg(feature = "setup")]
+pub(crate) fn linux_bundle_of(fps: &[String]) -> Option<String> {
+    use sha2::Digest as _;
+    let pem = std::fs::read(linux::ca_bundle_path().0).ok()?;
+    let of = pem_fingerprint(&String::from_utf8_lossy(&pem))?;
+    fps.contains(&of)
+        .then(|| hex::encode(sha2::Sha256::digest(&pem)))
+}
+
+/// Whether `file` holds the certificate with the fingerprint `fp`.
+fn is_file_of(file: &std::path::Path, fp: &str) -> bool {
+    let pem = std::fs::read(file).unwrap_or_default();
+    pem_fingerprint(&String::from_utf8_lossy(&pem)).is_some_and(|of| of.eq_ignore_ascii_case(fp))
+}
+
 /// The roots the machine trusts for TLS, as PEM, when the system has a way to say (macOS: Apple's curated file plus
 /// any authority an administrator trusted); empty where the distribution's bundle file is the answer.
 pub(crate) fn platform_roots_pem() -> String {

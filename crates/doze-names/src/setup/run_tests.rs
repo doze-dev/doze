@@ -156,11 +156,7 @@ fn pasted_parts_stop_at_the_first_that_fails(p: &Plan) {
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("log");
     let fake = dir.join("sudo");
-    std::fs::write(&fake, "#!/bin/sh\nexec \"$@\"\n").unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    doze_os::fs::write_script(&fake, "#!/bin/sh\nexec \"$@\"\n").unwrap();
     let paste = |first: &str| {
         let mut q = p.clone();
         let say = |what: &str| {
@@ -249,9 +245,9 @@ fn person_run(script: &str, part: UserPart, mode: &str) -> (Result<(), UserRefus
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("log");
     let fake = dir.join("security");
-    std::fs::write(
+    doze_os::fs::write_script(
         &fake,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$1\" >> '{log}'\ncase \"$1\" in\n  verify-cert) exit 0 ;;\nesac\ncase '{mode}' in\n  \
              cancel) echo 'SecTrustSettingsSetTrustSettings: The authorization was canceled by the user.' >&2; exit 1 ;;\n  \
              notfound) echo 'SecTrustSettingsRemoveTrustSettings: The specified item could not be found in the keychain.' >&2; exit 1 ;;\nesac\nexit 0\n",
@@ -259,11 +255,6 @@ fn person_run(script: &str, part: UserPart, mode: &str) -> (Result<(), UserRefus
         ),
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let out = Command::new("sh")
         .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
         .arg("-c")

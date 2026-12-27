@@ -115,6 +115,12 @@ pub(crate) const UPDATE: &str = "Examples:
   doze update --dry-run      the newest doze, and how this install would take it
   doze update                take it (Homebrew runs brew upgrade doze)";
 
+pub(crate) const UNINSTALL: &str = "Examples:
+  doze uninstall --dry-run      what goes and what stays, changing nothing
+  doze uninstall                show it, ask, and take doze off
+  doze uninstall --yes          the same without the question (a script); your data stays
+  doze uninstall --delete-data  the databases, images and volumes too";
+
 pub(crate) const BUG: &str = "Examples:
   doze bug                   write the report and say where it is (nothing is sent)
   doze --json bug | jq -r .data.report";

@@ -24,5 +24,5 @@ doze-os = { path = "../doze-os" }
 serde_json = "1"
 yaml-rust2 = "0.13"
 # Go's patterns (imports, getenv, a port literal, Makefile rules); regex is already in doze through doze-hcl.
-regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script"] }
 

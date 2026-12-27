@@ -73,13 +73,18 @@ impl Render for Ran {
 }
 
 /// The container made, and whether its image had to be pulled first.
-fn create(x: &mut Run<'_, '_>, conn: &mut Conn, a: &RunArgs) -> Result<(Container, bool), Problem> {
+fn create(
+    x: &mut Run<'_, '_>,
+    (place, conn): (&Place, &mut Conn),
+    a: &RunArgs,
+) -> Result<(Container, bool), Problem> {
     let var = |n: &str| x.io.var(n);
     let request = super::request::request(a, &var)?;
+    super::networks::there(x, place, &request)?;
     let make = || {
         Op::ContainerCreate(Box::new(Create {
             name: a.name.clone(),
-            image: a.image.clone(),
+            image: a.image().to_owned(),
             request: request.clone(),
             sleep: Sleep::Default,
             stack: None,
@@ -90,10 +95,10 @@ fn create(x: &mut Run<'_, '_>, conn: &mut Conn, a: &RunArgs) -> Result<(Containe
     let made = match conn.try_call(make()) {
         Err(f) if f.code == ErrorCode::NotFound => {
             if !x.mode.quiet && !x.mode.v2 {
-                let line = verbs::pulling_first(&a.image);
+                let line = verbs::pulling_first(a.image());
                 let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
             }
-            pull_image(x, conn, &a.image, None)?;
+            pull_image(x, conn, a.image(), None)?;
             pulled = true;
             conn.try_call(make())
         }
@@ -232,7 +237,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let engine = conn.status()?;
-    let (made, pulled) = create(x, &mut conn, a)?;
+    let (made, pulled) = create(x, (&place, &mut conn), a)?;
     if a.detach {
         return detached(x, &place, &mut conn, &made, pulled, &engine);
     }

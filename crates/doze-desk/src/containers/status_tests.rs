@@ -160,7 +160,7 @@ fn the_status_line_the_list_summary_and_the_cells_count_alike() {
     let footer = doze_containers_view::container::under(&e.containers, &under);
     assert_eq!(
         footer.first().map(|l| l.plain()),
-        Some(format!("9 containers · {bar}")),
-        "dzc's footer counts alike"
+        Some("9 containers · 2 awake · 1 dozing · 1 asleep · 3 stopped · 2 failed".into()),
+        "dzc's footer counts alike, with the dozing one by itself"
     );
 }

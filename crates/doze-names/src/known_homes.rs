@@ -1,8 +1,9 @@
-//! Which doze homes on this machine have a certificate authority of their own.
+//! Which doze homes on this machine have a certificate authority of their own, or use its container engine.
 //!
 //! `<the person's ~/.doze>/homes` lists the other doze homes (`DOZE_HOME`) that made or loaded one, so the roots they
-//! use are never taken for a leftover of a home that is gone ([`crate::trust_store::orphaned_roots`], its one reader, by
-//! way of the doctor). It is kept outside `ca/`, so removing an authority never forgets the other homes.
+//! use are never taken for a leftover of a home that is gone ([`crate::trust_store::orphaned_roots`], by way of the doctor),
+//! and those that made a container ready, so `doze uninstall` leaves the engine that a Linux machine has one of. It is
+//! kept outside `ca/`, so removing an authority never forgets the other homes.
 //!
 //! A home that is gone is taken out again, for its line says nothing. One dropped wrongly would, once it is back and until
 //! doze next runs from it (which records it), have its root offered for removal as a leftover: so a home is dropped only
@@ -54,9 +55,9 @@ fn line_of(home: &Path) -> Vec<u8> {
     line
 }
 
-/// Records `home` (one whose authority was just made or loaded) under the person's own home, when it is another one, and
-/// takes out those that are gone.
-pub(crate) fn remember(home: &Path) {
+/// Records `home` (one whose authority was just made or loaded, or that uses the engine) under the person's own home,
+/// when it is another one, and takes out those that are gone.
+pub fn remember(home: &Path) {
     if let Some(person) = person_home() {
         remember_in(&person, home);
     }
@@ -98,7 +99,7 @@ pub fn remember_in(person: &Path, home: &Path) {
         .chain(add)
         .flat_map(|l| l.into_iter().chain(*b"\n"))
         .collect();
-    let _ = crate::ca::write_atomic(&person.join(HOMES), &text, false);
+    let _ = crate::write_atomic::write_atomic(&person.join(HOMES), &text, false);
 }
 
 /// Whether `home` is one for `person`'s file: another than their own, and no passing one, unless the person is a test's,
@@ -117,7 +118,8 @@ fn append(person: &Path, line: &[u8]) {
 /// Whether `home` was deleted, as far as can be told. What is there no more because its disk is not connected looks the
 /// same but for where the path ends: at the folder disks appear in, at an empty folder one is mounted on, at a link that
 /// leads nowhere, or, for a drive's letter or a share, nowhere at all. Those are kept, and so is what cannot be looked at.
-pub(crate) fn gone(home: &Path) -> bool {
+#[must_use]
+pub fn gone(home: &Path) -> bool {
     let missing =
         |p: &Path| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == ErrorKind::NotFound);
     if !home.is_absolute() || !missing(home) {

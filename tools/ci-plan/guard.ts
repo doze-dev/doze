@@ -158,6 +158,8 @@ export const SDK = new Set([
   // The server side of the OCI Distribution API over doze-oci's store: the container engine's registry here, and
   // doze-cloud's ECR (and any later module that serves images) without linking the engine.
   "doze-oci-registry",
+  // A volume's files out of the engine and back: `dzc volume cp`, and doze's backups here.
+  "doze-volume-copy",
 ]);
 const groupOf = (n: string) => Object.keys(GROUPS).find((g) => GROUPS[g](n));
 for (const [n, ds] of ws.deps) {

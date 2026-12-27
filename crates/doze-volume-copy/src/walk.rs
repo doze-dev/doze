@@ -164,13 +164,13 @@ impl Walk {
 
 /// A tar that is read, and is an error where it ends before its end.
 #[derive(Debug)]
-pub(crate) struct Whole<R> {
+pub struct Whole<R> {
     from: R,
     walk: Walk,
 }
 
 impl<R> Whole<R> {
-    pub(crate) fn of(from: R) -> Whole<R> {
+    pub fn of(from: R) -> Whole<R> {
         let walk = Walk::new();
         Whole { from, walk }
     }

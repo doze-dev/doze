@@ -98,12 +98,34 @@ pub(crate) fn context_state(config: Option<&Path>, host: &str) -> ContextState {
 }
 
 /// The context docker uses now: `DOCKER_CONTEXT`, else its configuration's `currentContext` (read, never written).
-fn current_context(x: &Run<'_, '_>, config: Option<&Path>) -> Option<String> {
-    x.io.var("DOCKER_CONTEXT").or_else(|| {
-        let text = std::fs::read_to_string(config?.join("config.json")).ok()?;
-        let v: serde_json::Value = serde_json::from_slice(text.as_bytes()).ok()?;
-        v.get("currentContext")?.as_str().map(str::to_owned)
-    })
+pub(super) fn current_context(x: &Run<'_, '_>, config: Option<&Path>) -> Option<String> {
+    x.io.var("DOCKER_CONTEXT").or_else(|| configured(config))
+}
+
+/// The one its configuration names, which a shell without a `DOCKER_CONTEXT` uses.
+fn configured(config: Option<&Path>) -> Option<String> {
+    let text = std::fs::read_to_string(config?.join("config.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(text.as_bytes()).ok()?;
+    v.get("currentContext")?.as_str().map(str::to_owned)
+}
+
+/// Whether docker uses doze's context, in this shell or in one with nothing set.
+pub(super) fn uses_doze(x: &Run<'_, '_>, config: Option<&Path>) -> bool {
+    shell_uses_doze(x) || configured(config).as_deref() == Some(CONTEXT)
+}
+
+pub(super) fn shell_uses_doze(x: &Run<'_, '_>) -> bool {
+    x.io.var("DOCKER_CONTEXT").as_deref() == Some(CONTEXT)
+}
+
+/// Docker's configuration file, when it is there and cannot be read: which context it uses cannot be told then.
+pub(super) fn unread(config: Option<&Path>) -> Option<PathBuf> {
+    let at = config?.join("config.json");
+    let unread = match std::fs::read(&at) {
+        Ok(text) => serde_json::from_slice::<serde_json::Value>(&text).is_err(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    };
+    unread.then_some(at)
 }
 
 /// Who holds the default socket at `path`, from what is there: a link names its owner by where it points; a socket

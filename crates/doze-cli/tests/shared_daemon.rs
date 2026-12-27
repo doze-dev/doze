@@ -42,7 +42,7 @@ impl Home {
             self.0.home().display(),
             fixture::program::BUILT
         );
-        fixture::program::runnable(&exe, &script);
+        doze_os::fs::write_script(&exe, &script).unwrap();
         exe
     }
 

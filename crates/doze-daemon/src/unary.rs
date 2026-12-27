@@ -290,6 +290,14 @@ async fn up(d: &Daemon, name: &str) -> Result<(), Error> {
 }
 
 async fn down(d: &Daemon, name: &str) -> Result<(), Error> {
+    let waiting = &d.inner.waiting;
+    waiting.put_to_sleep(name).await;
+    let done = stopped(d, name).await;
+    waiting.put_to_sleep(name).await;
+    done
+}
+
+async fn stopped(d: &Daemon, name: &str) -> Result<(), Error> {
     if name.is_empty() {
         d.engine().stop_all(Cause::Command).await;
         for p in d.inner.containers.now().iter() {

@@ -5,11 +5,18 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::Path;
 
+mod disks;
 mod shown;
 mod watch;
 mod watch_many;
-pub use shown::{shown, shown_text};
+mod whose;
+pub use disks::{disks_in, no_disk_in, remove_whole};
+pub use shown::{plain, shown, shown_text};
 pub use watch::Watch;
+pub use whose::{Sorted, Whose, remove, sort};
+
+/// What macOS's Finder leaves in every folder it shows: nobody's file.
+pub const FINDER: &str = ".DS_Store";
 pub use watch_many::Watches;
 
 #[cfg(unix)]
@@ -22,8 +29,17 @@ mod windows;
 use windows as imp;
 
 /// An exclusive lock on a file, held until dropped (or the process exits, however it exits).
+///
+/// It is let go of in so many words, and not only closed: a program that another thread starts at that moment has a copy of
+/// every open file until it runs, and the lock would last as long as that copy.
 #[derive(Debug)]
-pub struct Lock(#[allow(dead_code)] File);
+pub struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 impl Lock {
     /// Writes `text` into the file, for who looks while it is held ([`held`]). On Windows nobody can read it then.
@@ -55,6 +71,17 @@ pub fn lock(path: &Path) -> io::Result<Lock> {
     Ok(Lock(f))
 }
 
+/// Takes the lock at `path` together with any number of others who take it so, unless somebody has it alone:
+/// `Ok(None)`. It is kept as [`lock`]'s.
+pub fn try_lock_shared(path: &Path) -> io::Result<Option<Lock>> {
+    let f = open_lock_file(path)?;
+    match f.try_lock_shared() {
+        Ok(()) => Ok(Some(Lock(f))),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
 /// Takes the lock at `path` if nobody holds it; `Ok(None)` if another process does.
 pub fn try_lock(path: &Path) -> io::Result<Option<Lock>> {
     let f = open_lock_file(path)?;
@@ -62,6 +89,25 @@ pub fn try_lock(path: &Path) -> io::Result<Option<Lock>> {
         Ok(()) => Ok(Some(Lock(f))),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// The lock file at `path`, opened to look at who holds it. Only a file: a pipe by that name would be waited for without end.
+///
+/// # Errors
+/// It is not there, cannot be opened, or is no file.
+pub fn open_lock_to_look(path: &Path) -> io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        o.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = o.open(path)?;
+    match file.metadata()?.is_file() {
+        true => Ok(file),
+        false => Err(io::Error::other("it is not a file")),
     }
 }
 
@@ -78,12 +124,13 @@ pub fn still_at(file: &File, path: &Path) -> bool {
 /// # Errors
 /// The file cannot be looked at.
 pub fn held(path: &Path) -> io::Result<bool> {
-    let f = match File::open(path) {
+    let f = match open_lock_to_look(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         f => f?,
     };
     match f.try_lock_shared() {
-        Ok(()) => Ok(false),
+        // As a [`Lock`] is let go of.
+        Ok(()) => f.unlock().map(|()| false),
         Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(e)) => Err(e),
     }
@@ -116,6 +163,32 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 pub fn write_executable(path: &Path, bytes: &[u8]) -> io::Result<()> {
     std::fs::write(path, bytes)?;
     imp::make_executable(path)
+}
+
+/// Writes the script `text` to `path` as a program that is started at once, by a process with threads that start others. A
+/// child writes it: while this process has the file open for writing, so has, for a moment, a child that another thread
+/// starts, and Linux then refuses to run the file ("Text file busy", CI runs 44817619661 and 52043400774).
+pub fn write_script(path: &Path, text: &str) -> io::Result<()> {
+    use io::Write as _;
+    if cfg!(windows) {
+        return write_executable(path, text.as_bytes());
+    }
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    let wrote = child
+        .stdin
+        .take()
+        .map(|mut to| to.write_all(text.as_bytes()));
+    if !child.wait()?.success() {
+        return Err(io::Error::other(format!(
+            "{} was not written",
+            path.display()
+        )));
+    }
+    wrote.unwrap_or(Ok(()))
 }
 
 /// Makes `dst` a copy of the directory `src`: copy-on-write where the filesystem supports it (APFS clonefile, btrfs
@@ -190,6 +263,26 @@ pub fn open_nofollow(path: &Path, append: bool, mode: u32) -> io::Result<File> {
     #[cfg(not(unix))]
     let _ = mode;
     o.open(path)
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    /// A program that starts has a copy of every open file until it runs, and a copy keeps a lock that is only closed.
+    #[test]
+    fn a_lock_that_is_let_go_is_free_whoever_has_a_copy_of_its_file() {
+        let at = std::env::temp_dir().join(format!("dz-let-go-{}", std::process::id()));
+        for take in [try_lock, try_lock_shared] {
+            let held = take(&at).unwrap().unwrap();
+            let copy = held.0.try_clone().unwrap();
+            assert!(try_lock(&at).unwrap().is_none());
+            drop(held);
+            assert!(try_lock(&at).unwrap().is_some());
+            drop(copy);
+        }
+        std::fs::remove_file(&at).unwrap();
+    }
 }
 
 #[cfg(all(test, unix))]

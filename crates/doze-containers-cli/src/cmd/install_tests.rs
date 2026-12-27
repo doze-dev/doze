@@ -5,6 +5,8 @@ use super::{sha256, version_in};
 const INV: Invocation = Invocation::DOZE;
 use doze_containers_view::Invocation;
 use doze_containers_view::problem::codes;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
 use std::process::Command;
 
 /// The engine's release as doze-containers' engine-release.yml lists it in its run summary (engine/v0.1.0's names,
@@ -128,19 +130,96 @@ fn the_uninstall_script_removes_each_install_and_the_data_only_when_asked() {
         script: Some("0.4.0".into()),
         enabled: true,
         uninstaller: true,
+        untold: None,
     };
-    let keep = uninstall_script(&both, false, "/usr/local");
+    let keep = uninstall_script(&both, false, &real());
     assert!(keep.contains("'/usr/local/lib/doze-containers'/uninstall.sh\n"));
     assert!(keep.contains("apt-get remove -y doze-containers"));
-    assert!(!keep.contains("rm -rf /var/lib") && !keep.contains("groupdel"));
+    assert!(!keep.contains("rm -rf") && !keep.contains("groupdel"));
     let rpm = Present {
         package: Some((Pm::Rpm, "0.4.0".into())),
         ..Present::default()
     };
-    let gone = uninstall_script(&rpm, true, "/usr/local");
+    let gone = uninstall_script(&rpm, true, &real());
     assert!(gone.contains("dnf remove -y doze-containers"));
-    assert!(gone.contains("/proc/mounts") && gone.contains("rm -rf /var/lib/doze-containers"));
+    assert!(gone.contains("/proc/mounts") && gone.contains("rm -rf -- '/var/lib/doze-containers'"));
     assert!(gone.contains("groupdel doze-containers"));
+    // Debian's purge deletes the data without a look of its own to rely on: it comes once that is gone.
+    let deb = uninstall_script(&both, true, &real());
+    let (first, last) = deb.split_once("rm -rf --").unwrap();
+    assert!(first.contains("apt-get remove -y") && !first.contains("purge"));
+    assert!(last.contains("apt-get purge -y doze-containers"));
+}
+
+fn real() -> At {
+    At::of(|p| Path::new(p).to_owned())
+}
+
+/// The data goes only while nothing is mounted under it: `rm` would go into the mount.
+#[test]
+fn data_with_something_mounted_under_it_stays() {
+    // A folder whose name a shell would run, break at or end a quote with.
+    let root = std::env::temp_dir().join(format!(
+        "dz-mounts-{} $(touch ran) 'q'\n\tx\\",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("data/layers")).unwrap();
+    // The engine's own uninstaller, which deletes the data by itself when it is asked to.
+    let own = root.join("prefix/lib/doze-containers/uninstall.sh");
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::write(
+        &own,
+        "#!/bin/sh\nlib=$(dirname \"$0\"); : > \"$lib/../../ran\"\n[ \"${1:-}\" != --purge ] || rm -rf \"$lib/../../../data\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let ran = root.join("prefix/ran");
+    let at = At {
+        prefix: root.join("prefix").display().to_string(),
+        data: root.join("data").display().to_string(),
+        mounts: root.join("mounts").display().to_string(),
+    };
+    let present = Present {
+        script: Some("0.4.0".into()),
+        ..Present::default()
+    };
+    let script = uninstall_script(&present, true, &at).replace("groupdel", "true");
+    let real = std::fs::canonicalize(root.join("data")).unwrap();
+    // As the kernel writes a path in the list.
+    let real = real.display().to_string().replace('\\', r"\134");
+    let real = real
+        .replace(' ', r"\040")
+        .replace('\t', r"\011")
+        .replace('\n', r"\012");
+    // Under the data, and the data itself on a disk of its own.
+    for mounted in [format!("{real}/layers/1"), real.clone()] {
+        std::fs::write(&at.mounts, format!("overlay {mounted} overlay rw 0 0\n")).unwrap();
+        let (ok, said) = sh(&script);
+        assert!(!ok && said.contains("something is mounted at"), "{said}");
+        assert!(root.join("data/layers").is_dir(), "{said}");
+        assert!(!ran.exists(), "looked before anything was removed");
+    }
+    // The list of mounts cannot be read: that is not "nothing is mounted".
+    std::fs::remove_file(&at.mounts).unwrap();
+    let (ok, said) = sh(&script);
+    assert!(!ok && said.contains("cannot be told"), "{said}");
+    assert!(root.join("data/layers").is_dir() && !ran.exists(), "{said}");
+    std::fs::write(&at.mounts, "proc /proc proc rw 0 0\n").unwrap();
+    // Something is mounted while the programs go: the data is looked at once more.
+    let program = std::fs::read_to_string(&own).unwrap();
+    let mounts = r#"cat >> "$lib/../../../mounts" <<'E'"#;
+    let mounting = format!("{program}{mounts}\noverlay {real}/layers/1 overlay rw 0 0\nE\n");
+    std::fs::write(&own, mounting).unwrap();
+    let (ok, said) = sh(&script);
+    assert!(!ok && said.contains("it stays"), "{said}");
+    assert!(root.join("data/layers").is_dir() && ran.exists(), "{said}");
+    std::fs::write(&own, program).unwrap();
+    std::fs::write(&at.mounts, "proc /proc proc rw 0 0\n").unwrap();
+    let (ok, said) = sh(&script);
+    assert!(ok, "{said}");
+    assert!(!root.join("data").exists() && !Path::new("ran").exists());
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 fn sh(script: &str) -> (bool, String) {
@@ -266,4 +345,17 @@ fn a_file_says_its_own_version() {
     let deb = |_: &str, _: &[&str]| Some("0.1.99-1".to_owned());
     let deb = version_in(deb, &Kind::Package(Pm::Deb), &file);
     assert_eq!(deb.as_deref(), Some("0.1.99"));
+}
+
+#[test]
+fn everybody_in_the_group_is_whom_it_names_and_whose_first_group_it_is() {
+    let people = "root:x:0:0::/root:/bin/sh\nann:x:1000:1000::/h/ann:/bin/sh\nben:x:1001:998::/h/ben:/bin/sh\n\n:x:9:998\n";
+    let of = |line| everybody(line, people);
+    assert_eq!(of("doze-containers:x:998:ann\n"), ["ann", "ben"]);
+    assert_eq!(of("doze-containers:x:998:ben,ann"), ["ben", "ann"]);
+    assert_eq!(of("doze-containers:x:997:"), Vec::<&str>::new());
+    // No group, or a line cut short, names nobody.
+    for line in ["", "doze-containers", "doze-containers:x:"] {
+        assert_eq!(of(line), Vec::<&str>::new(), "{line}");
+    }
 }

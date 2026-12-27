@@ -83,8 +83,35 @@ RestartSec=2
 WantedBy=multi-user.target
 ",
         stamp = netd_stamp(),
-        exec = exec.join(" "),
+        exec = exec.iter().map(|a| word(a)).collect::<Vec<_>>().join(" "),
     )
+}
+
+/// One word of an `ExecStart` line, as systemd reads it back: as it is when it has only plain characters, else in quotes
+/// with what systemd would read as something else escaped. A line break in a folder's name would start another line of
+/// the unit, which root's systemd obeys.
+pub(crate) fn word(arg: &str) -> String {
+    let plain =
+        |c: char| c.is_alphanumeric() || "/._-+=:,@~".contains(c) || (cfg!(windows) && c == '\\');
+    if !arg.is_empty() && arg.chars().all(plain) {
+        return arg.to_owned();
+    }
+    let mut out = String::from("\"");
+    for c in arg.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '%' | '$' => out.extend([c, c]),
+            c if c.is_control() => {
+                let mut bytes = [0; 4];
+                for b in c.encode_utf8(&mut bytes).bytes() {
+                    out.push_str(&format!("\\x{b:02x}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 pub(crate) fn sysctl_text() -> String {

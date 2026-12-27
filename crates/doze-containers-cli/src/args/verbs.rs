@@ -6,6 +6,7 @@ use clap::Args;
 
 /// `run [flags] IMAGE [COMMAND…]`.
 #[derive(Debug, Args)]
+#[command(override_usage = "run [OPTIONS] <image> [command]...")]
 pub struct RunArgs {
     /// Start it in the background and say so; do not wait for it
     #[arg(short, long)]
@@ -28,12 +29,31 @@ pub struct RunArgs {
     /// Set a variable: NAME=value, or NAME to pass this shell's
     #[arg(short, long = "env", value_name = "var")]
     pub env: Vec<String>,
+    /// Set the variables of a file: NAME=value a line, or NAME to pass this shell's (-e wins over it)
+    #[arg(long = "env-file", value_name = "file")]
+    pub env_file: Vec<String>,
     /// Mount a volume or a folder: name:/path, /host/path:/path, or /path (add :ro to make it read-only)
     #[arg(short, long = "volume", value_name = "mount")]
     pub volume: Vec<String>,
     /// A label: key=value
     #[arg(short, long = "label", value_name = "label")]
     pub label: Vec<String>,
+    /// The network it is on: one you made, bridge, host, none, or container:NAME
+    #[arg(long, visible_alias = "net", value_name = "network")]
+    pub network: Vec<String>,
+    /// The most memory it may use: 512m, 2g
+    #[arg(short, long, value_name = "size")]
+    pub memory: Option<String>,
+    /// The most CPUs it may use: 2, 0.5
+    #[arg(long, value_name = "count")]
+    pub cpus: Option<String>,
+    /// Its restart policy.
+    #[arg(
+        long,
+        value_name = "policy",
+        help = "When it starts again by itself: no, on-failure[:times], always, unless-stopped"
+    )]
+    pub restart: Option<String>,
     /// The working directory inside it
     #[arg(short, long = "workdir", value_name = "dir")]
     pub workdir: Option<String>,
@@ -43,15 +63,25 @@ pub struct RunArgs {
     /// Run this instead of the image's entrypoint
     #[arg(long, value_name = "program")]
     pub entrypoint: Option<String>,
-    /// The image
-    pub image: String,
-    /// The command and its arguments (the image's when none)
-    #[arg(
-        trailing_var_arg = true,
-        allow_hyphen_values = true,
-        value_name = "command"
-    )]
-    pub command: Vec<String>,
+    /// The image, then the command and its arguments (the image's when none): what follows the image is the
+    /// container's, flags too
+    // One list, so that `run postgres -e` is not read as a flag of `run`.
+    #[arg(required = true, trailing_var_arg = true, value_names = ["image", "command"], num_args = 1..)]
+    pub words: Vec<String>,
+}
+
+impl RunArgs {
+    /// The image.
+    #[must_use]
+    pub fn image(&self) -> &str {
+        self.words.first().map_or("", String::as_str)
+    }
+
+    /// The command and its arguments; empty: the image's.
+    #[must_use]
+    pub fn command(&self) -> &[String] {
+        self.words.get(1..).unwrap_or_default()
+    }
 }
 
 /// `ps [-a]`.

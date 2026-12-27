@@ -111,6 +111,49 @@ fn a_ready_line_printed_before_it_is_followed_is_passed_on_and_an_old_one_is_not
     assert_eq!(s.tails(), [256, 256]);
 }
 
+/// Its container was stopped by someone: its process waits for as long as there is an engine, also a next one, and no longer.
+#[test]
+fn it_waits_for_an_engine_and_not_for_ever() {
+    let events = json!({"on": "events", "frames": [{"ok": {"done": {}}}]});
+    let Scene {
+        dir,
+        engine,
+        follower,
+        ..
+    } = &mut Scene::new("noengine", std::slice::from_ref(&events));
+    let follower = std::mem::replace(
+        follower,
+        Follower::new(
+            &dir.join("run/engine.sock"),
+            "c",
+            Cursor::at_start(START, false),
+            |_, _| {},
+        ),
+    );
+    let follower = follower.with_patience(std::time::Duration::from_secs(3));
+    let waits = std::thread::spawn(move || follower.until_no_engine());
+    let follows = |engine: &FakeEngine| {
+        for _ in 0..400 {
+            if engine.open("events") == 1 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("it does not follow it");
+    };
+    follows(engine);
+    engine.hang_up();
+    engine.answer(&events.to_string()).unwrap();
+    follows(engine);
+    assert!(!waits.is_finished());
+    let run = dir.join("run");
+    let none = FakeEngine::start(&dir.join("none"), HELLO).unwrap();
+    drop(std::mem::replace(engine, none));
+    assert!(!run.join("engine.sock").exists());
+    let why = waits.join().unwrap().unwrap();
+    assert!(!why.is_empty());
+}
+
 /// It ends before its output is followed, or while the first asking finds nothing yet: its error is read all the same.
 #[test]
 fn an_error_of_a_container_that_ends_at_once_is_passed_on() {

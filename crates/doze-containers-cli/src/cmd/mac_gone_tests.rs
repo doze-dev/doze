@@ -34,8 +34,11 @@ fn at(place: Place) -> Mac {
         let (code, out, err) = mac.typed(inv, args);
         assert_eq!(code, 0, "{place:?} {args:?}: {out}{err}");
     };
-    if place != Place::Fresh {
-        run(&Invocation::doze(), &["install"]);
+    match place {
+        Place::Fresh => {}
+        // `dzc` deletes the data where doze did not install the engine.
+        Place::DeletedData => run(&Invocation::dzc(), &["install"]),
+        _ => run(&Invocation::doze(), &["install"]),
     }
     match place {
         Place::Uninstalled => run(&Invocation::doze(), &["uninstall"]),
@@ -146,6 +149,67 @@ fn uninstall_twice_keeps_the_first_day_and_install_twice_is_one_install() {
     assert_eq!(mac.calls().len(), 1, "one bootstrap for the two installs");
 }
 
+/// The record of who installed the engine does not read: that is not "nobody". The engine goes only for `--force`, said
+/// each time, and its data stays whatever is asked.
+#[test]
+fn a_record_that_does_not_read_is_not_nobody() {
+    for (args, code) in [
+        (&["uninstall"][..], 9),
+        (&["-y", "uninstall"], 9),
+        (&["uninstall", "--delete-data", "--force"], 1),
+        (&["-y", "uninstall", "--delete-data", "--force"], 1),
+        (&["uninstall", "--force"], 0),
+        (&["-y", "uninstall", "--force"], 0),
+    ] {
+        let mac = at(Place::Installed);
+        std::fs::write(note::record(&mac.home), "garbage").unwrap();
+        let (got, out, err) = mac.dzc(args);
+        assert_eq!(got, code, "{args:?}: {out}{err}");
+        assert!(err.contains("cannot be told"), "{args:?}: {out}{err}");
+        assert_eq!(mac.copies().is_empty(), code == 0, "{args:?}");
+    }
+}
+
+/// The engine installed by `dzc` alone, whose data is its to delete.
+fn of_dzc_alone(tag: &str) -> Mac {
+    let mac = Mac::new(tag);
+    let set = mac.set("0.3.0", "aaaaaaaaaaaaaaaa");
+    let (code, out, err) = mac.install(&set);
+    assert_eq!(code, 0, "{out}{err}");
+    mac
+}
+
+/// What somebody put beside the engine's files stays with every removal, and is said.
+#[test]
+fn a_file_of_somebody_elses_beside_the_engine_stays() {
+    let mac = of_dzc_alone("gone-beside");
+    let containers = mac.home.join("containers");
+    let copy = containers.join("engine").join(mac.copies().remove(0));
+    let theirs = [
+        containers.join("engine/notes.txt"),
+        copy.join("letter.txt"),
+        containers.join("logs/mine.txt"),
+    ];
+    for at in &theirs {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "mine").unwrap();
+    }
+    std::fs::write(containers.join("logs/engine.log"), "").unwrap();
+    let (code, out, err) = mac.dzc(&["-y", "uninstall", "--delete-data", "--force"]);
+    assert_eq!(code, 0, "{out}{err}");
+    for at in &theirs {
+        assert!(
+            at.is_file() && out.contains(&at.display().to_string()),
+            "{out}"
+        );
+    }
+    assert!(!copy.join("manifest.json").exists());
+    assert!(!containers.join("logs/engine.log").exists());
+    // A folder with nothing of the engine's in it is no engine.
+    let (code, _, err) = mac.dzc(&["uninstall"]);
+    assert!(code == 1 && err.contains("already uninstalled"), "{err}");
+}
+
 #[test]
 fn the_record_keeps_only_the_note_and_doctor_reads_it_as_no_job() {
     let mac = at(Place::Uninstalled);
@@ -162,4 +226,55 @@ fn the_record_keeps_only_the_note_and_doctor_reads_it_as_no_job() {
         out.contains("uninstalled") || err.contains("uninstalled"),
         "{out}{err}"
     );
+}
+
+/// A disk that somebody mounted in the data is seen before anything is asked, and what is theirs beside the engine's stays.
+#[test]
+fn the_data_goes_without_what_is_somebody_elses() {
+    let mac = of_dzc_alone("gone-data");
+    let data = mac.home.join("containers/data");
+    std::fs::create_dir_all(data.join("layers/x")).unwrap();
+    std::fs::write(data.join("FORMAT"), "2").unwrap();
+    std::fs::write(data.join("photo.jpg"), "mine").unwrap();
+    let on = data.join("layers/x");
+    let image = mac.home.join("disk.dmg");
+    let hdiutil = |args: &[&str], at: &Path| {
+        let ran = std::process::Command::new("/usr/bin/hdiutil")
+            .args(args)
+            .arg(at)
+            .output();
+        ran.unwrap().status.success()
+    };
+    assert!(hdiutil(
+        &["create", "-size", "4m", "-fs", "HFS+", "-volname", "dz"],
+        &image
+    ));
+    let there = on.display().to_string();
+    assert!(hdiutil(
+        &["attach", "-nobrowse", "-mountpoint", &there],
+        &image
+    ));
+    std::fs::write(on.join("film"), "mine").unwrap();
+    let asks = ["-y", "uninstall", "--delete-data", "--force"];
+    let refused = [&["--dry-run"][..], &[]].map(|more| mac.dzc(&[&asks[..], more].concat()));
+    let film = on.join("film").is_file();
+    // Whoever indexes a new disk is in the way for a moment.
+    let ended = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        hdiutil(&["detach", "-quiet"], &on)
+    });
+    assert!(ended && film, "{refused:?}");
+    for (code, out, err) in refused {
+        assert_ne!(code, 0, "{out}");
+        for said in ["nothing was removed", "a disk is mounted at", "unmount it"] {
+            assert!(err.contains(said), "{said}: {err}");
+        }
+    }
+    assert!(mac.plist().is_some(), "the engine is as it was");
+    let (code, out, err) = mac.dzc(&asks);
+    assert_eq!(code, 0, "{out}{err}");
+    let photo = data.join("photo.jpg");
+    assert!(photo.is_file() && !data.join("layers").exists());
+    let said = format!("{} stays: doze did not write it", photo.display());
+    assert!(out.contains(&said), "{out}");
 }

@@ -256,9 +256,11 @@ impl UnderOldName<'_> {
     }
 }
 
-/// Removes the folder `dir` with all in it, and answers once a power cut cannot bring it back.
+/// Removes the folder `dir` with all in it, and answers once a power cut cannot bring it back. With a disk mounted in it all
+/// of it stays.
 pub(crate) fn remove_folder(what: &str, dir: &Path) -> Result<(), String> {
-    let gone = std::fs::remove_dir_all(dir).and_then(|()| match dir.parent() {
+    doze_os::fs::no_disk_in(dir).map_err(|e| format!("removing its {what}: {e}"))?;
+    let gone = doze_os::fs::remove_whole(dir).and_then(|()| match dir.parent() {
         Some(up) => reset_note::kept_in(up),
         None => Ok(()),
     });

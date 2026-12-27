@@ -13,6 +13,18 @@ pub enum Error {
     Timeout(String),
     /// A start failed; the message says why.
     Failed(String),
+    /// A start failed for want of something this stack does not run ([`crate::outside::Outside`]).
+    Outside(Wanting),
+}
+
+/// What was not to be had.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanting {
+    /// Its name in this stack.
+    pub need: String,
+    pub why: String,
+    /// It is not to be had before somebody changes something: no later start is worth a try.
+    pub lasts: bool,
 }
 
 /// The kind of a failure, as it crosses the control socket and becomes an exit class (Go's `internal/fault`).
@@ -31,6 +43,14 @@ impl Error {
             Error::NotDeclared { .. } => Fault::NotFound,
             Error::Timeout(_) => Fault::Timeout,
             _ => Fault::Other,
+        }
+    }
+
+    /// The same failure, said in `words` by what it made fail.
+    pub(crate) fn passed_on(self, words: String) -> Error {
+        match self {
+            Error::Outside(w) => Error::Outside(Wanting { why: words, ..w }),
+            _ => Error::Failed(words),
         }
     }
 
@@ -56,6 +76,7 @@ impl std::fmt::Display for Error {
                 write!(f, "daemon is shutting down; not booting \"{name}\"")
             }
             Error::Timeout(msg) | Error::Failed(msg) => f.write_str(msg),
+            Error::Outside(w) => f.write_str(&w.why),
         }
     }
 }

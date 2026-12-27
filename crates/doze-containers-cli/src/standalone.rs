@@ -165,6 +165,12 @@ mod tests {
         assert_eq!(out, crate::help(&Invocation::dzc()));
         assert!(out.contains("  dzc                        the list (-a includes stopped)\n"));
         assert!(out.contains("  dzc top                    the live view (full screen)\n"));
+        for word in ["off", "on", "reset"] {
+            assert!(
+                !out.contains(&format!("{word} ·")),
+                "{word} is only doze's: {out}"
+            );
+        }
         // A container's sleep is told from a stop, and from the engine's sleep (no name).
         let (code, out, _) = dzc(&["sleep", "--help"]);
         assert_eq!(code, 0);

@@ -64,6 +64,7 @@ stdout:
 |   update                    Update doze the way it was installed; what is awake restarts once on the new one
 |   bug                       Write a bug report (versions, the stack's shape, recent logs) to a file
 |   completion                Print the completion script for a shell
+|   uninstall                 Take doze off this computer: it shows what goes and asks first; your data stays
 |   help                      Help for doze or one of its commands
 | 
 | Flags for every command:

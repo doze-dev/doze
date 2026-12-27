@@ -83,6 +83,8 @@ export type Args = {
   doze: string;
   /** An older release build of doze, for the steps that upgrade; empty: they are left out. */
   old: string;
+  /** A doze-app that can draw off the screen; empty when there is none. */
+  app: string;
   set: string;
   images: string;
   random: number;
@@ -95,7 +97,7 @@ export type Args = {
 
 /** The command line, or what is wrong with it. */
 export function parse(argv: string[], env: { seed: number }): Args | string {
-  const a: Args = { doze: "", old: "", set: "", images: "", random: 0, seed: env.seed, only: [], keep: false, signals: false };
+  const a: Args = { doze: "", old: "", app: "", set: "", images: "", random: 0, seed: env.seed, only: [], keep: false, signals: false };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i] as string;
     if (flag === "--keep" || flag === "--signals") {
@@ -106,6 +108,7 @@ export function parse(argv: string[], env: { seed: number }): Args | string {
     if (value === undefined) return `${flag} takes a value`;
     if (flag === "--doze") a.doze = value;
     else if (flag === "--old") a.old = value;
+    else if (flag === "--app") a.app = value;
     else if (flag === "--set") a.set = value;
     else if (flag === "--images") a.images = value;
     else if (flag === "--only") a.only = value.split(",");

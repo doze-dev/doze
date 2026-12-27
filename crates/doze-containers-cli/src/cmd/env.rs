@@ -56,6 +56,11 @@ pub(crate) fn shell_init(x: &mut Run<'_, '_>, shell: Option<ShellKind>) -> Outco
     }))
 }
 
+/// The `doze` context's own folder: the one its metadata `meta` is in.
+pub(super) fn context_folder(meta: &std::path::Path) -> std::path::PathBuf {
+    meta.parent().unwrap_or(meta).to_path_buf()
+}
+
 /// `context [--remove] [--dry-run]`: the `doze` Docker context, added or removed on the person's word (running
 /// this command is the consent). A context of that name that doze did not make is left alone.
 pub(crate) fn context(x: &mut Run<'_, '_>, a: &DockerContext) -> Outcome {
@@ -69,7 +74,7 @@ pub(crate) fn context(x: &mut Run<'_, '_>, a: &DockerContext) -> Outcome {
     if state == ContextState::Foreign {
         return Err(context::context_foreign(&file, x.inv));
     }
-    let dir = meta.parent().unwrap_or(&meta);
+    let dir = &context_folder(&meta);
     let unwritable = |p: &std::path::Path, e: &std::io::Error| {
         context::unwritable(&p.display().to_string(), &e.to_string())
     };
@@ -80,7 +85,7 @@ pub(crate) fn context(x: &mut Run<'_, '_>, a: &DockerContext) -> Outcome {
             dir: dir.display().to_string(),
         },
         (true, _, false) => {
-            std::fs::remove_dir_all(dir).map_err(|e| unwritable(dir, &e))?;
+            crate::leaving::drop_context(dir).map_err(|e| unwritable(dir, &e))?;
             ContextDid::Removed
         }
         (false, ContextState::Present, _) => ContextDid::AlreadyHere,

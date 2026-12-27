@@ -124,7 +124,7 @@ impl Stack {
 fn a_folder_too_long_for_a_socket_is_said_with_what_to_do() {
     let s = Stack::new();
     let long = s.sb.root.join("d".repeat(120));
-    let head = format!("data_dir = \"{}\"\n", long.display());
+    let head = format!("data_dir = \"{}\"\n{}", long.display(), s.head);
     std::fs::write(&s.config, head + &app("api", &s.marker("api"), "one")).unwrap();
     let len = long.join("run/doze.admin.sock").as_os_str().len();
     for args in [

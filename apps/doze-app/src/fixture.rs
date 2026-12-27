@@ -333,7 +333,7 @@ fn all_asleep(s: &mut Script) {
 fn seed_doze(home: &Path) -> anyhow::Result<()> {
     let bin = home.join("bin");
     std::fs::create_dir_all(&bin).context("fixture bin")?;
-    doze_os::fs::write_executable(&bin.join("doze"), FAKE_DOZE.as_bytes()).context("fixture doze")
+    doze_os::fs::write_script(&bin.join("doze"), FAKE_DOZE).context("fixture doze")
 }
 
 const FAKE_DOZE: &str = r#"#!/bin/sh

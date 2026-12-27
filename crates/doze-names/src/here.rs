@@ -207,7 +207,7 @@ pub(crate) fn home_in(job: &str) -> Option<PathBuf> {
         .skip(1)
         .filter_map(|s| s.split_once("</string>").map(|(a, _)| unescaped(a)));
     launchd
-        .chain(netd_serves(job).map(str::to_owned))
+        .chain(unit_serves(job))
         .map(PathBuf::from)
         .find(|p| {
             p.file_name()
@@ -222,6 +222,32 @@ pub(crate) fn home_in(job: &str) -> Option<PathBuf> {
 pub fn netd_serves(unit: &str) -> Option<&str> {
     let exec = unit.lines().find_map(|l| l.strip_prefix("ExecStart="))?;
     exec.get(exec.find(" /")? + 1..).map(str::trim_end)
+}
+
+/// [`netd_serves`], the argument read as systemd reads it: in quotes with escapes when its folder's name is not plain
+/// (`setup::linux_units::word`).
+pub(crate) fn unit_serves(unit: &str) -> Option<String> {
+    let exec = unit.lines().find_map(|l| l.strip_prefix("ExecStart="))?;
+    let Some(at) = exec.rfind(" \"/") else {
+        return netd_serves(unit).map(str::to_owned);
+    };
+    let quoted = exec.get(at + 2..)?.trim_end().strip_suffix('"')?;
+    let mut out = Vec::new();
+    let mut rest = quoted.bytes();
+    while let Some(b) = rest.next() {
+        out.push(match b {
+            b'%' | b'$' => rest.next()?,
+            b'\\' => match rest.next()? {
+                b'x' => {
+                    let hex = [rest.next()?, rest.next()?];
+                    u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?
+                }
+                c => c,
+            },
+            b => b,
+        });
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Text out of a launchd job, as it was before it was written in XML.

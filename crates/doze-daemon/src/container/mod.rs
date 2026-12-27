@@ -525,7 +525,7 @@ impl ContainerPlanner {
     fn ready_check(&self, p: &engine::Prepared) -> Option<Ready> {
         let at = |port: u16| format!("{}:{port}", doze_engine::process::PRIVATE_HOST);
         match (&self.want.ready, p.private.main) {
-            (Some(r), _) if r.kind == "log" => Some(Ready::LogLine(regex_lite::escape(&r.arg))),
+            (Some(r), _) if r.kind == "log" => Some(Ready::LogLine(regex::escape(&r.arg))),
             (Some(r), Some(port)) if r.kind == "http" => {
                 Some(Ready::Http(format!("http://{}{}", at(port), r.arg)))
             }

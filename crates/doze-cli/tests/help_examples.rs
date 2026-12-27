@@ -34,6 +34,7 @@ const WITH_EXAMPLES: &[&str] = &[
     "modules",
     "modules upgrade",
     "update",
+    "uninstall",
     "bug",
 ];
 

@@ -58,6 +58,36 @@ impl World {
     }
 }
 
+/// Who holds the name is said, and to a second worktree of the same project what gives it another.
+#[test]
+fn a_taken_name_says_who_has_it_and_what_to_write() {
+    let w = World::new("taken");
+    let (first, second) = (w.0.join("work/shop"), w.0.join("work/shared"));
+    let said = || {
+        super::name_taken(
+            "shop",
+            &second.to_string_lossy(),
+            &first.to_string_lossy(),
+            7,
+        )
+    };
+    let other = said();
+    assert!(
+        other.contains("(daemon pid 7) — set a unique `stack"),
+        "{other}"
+    );
+    let its = first.join(".git/worktrees/second");
+    std::fs::create_dir_all(&its).unwrap();
+    std::fs::write(its.join("commondir"), "../..").unwrap();
+    std::fs::write(second.join(".git"), format!("gitdir: {}", its.display())).unwrap();
+    let same = said();
+    assert!(
+        same.contains("(daemon pid 7). The two are git worktrees"),
+        "{same}"
+    );
+    assert!(same.contains("`DOZE_STACK=shop-shared` in "), "{same}");
+}
+
 #[test]
 fn no_project_is_called_shared() {
     let w = World::new("table");

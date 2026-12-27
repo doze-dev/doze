@@ -93,8 +93,17 @@ container "worker" {
 }
 
 # the volumes of compose.yaml start empty here (db): doze keeps volumes of its own, and Compose's are not touched or copied
-# compose.yaml's api is the app api below: what the file sets for it is not copied
 # compose.yaml's kafka is the module events: what the file sets for it is not copied
+
+# compose.yaml's api is the app api below. This is what the file sets for it: copy what it needs
+#
+# app "api" {
+#   after = [container.db]
+#
+#   env = {
+#     DATABASE_URL = "postgres://shop:${env("DB_PASSWORD")}@${container.db.address}/shop"
+#   }
+# }
 
 # Makefile has a migrate target
 task "migrate" {

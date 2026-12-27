@@ -53,12 +53,35 @@ pub(crate) fn carries(pid: u32, entry: &str) -> Option<bool> {
     Some(env.split(|b| *b == 0).any(|e| e == entry.as_bytes()))
 }
 
-pub(crate) fn command(pid: u32) -> Option<String> {
+pub(crate) fn arguments(pid: u32) -> Option<Vec<String>> {
     let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-    let args: Vec<String> = raw
-        .split(|b| *b == 0)
-        .filter(|a| !a.is_empty())
-        .map(|a| String::from_utf8_lossy(a).into_owned())
-        .collect();
-    Some(args.join(" "))
+    let args = raw.split(|b| *b == 0).filter(|a| !a.is_empty());
+    Some(
+        args.map(|a| String::from_utf8_lossy(a).into_owned())
+            .collect(),
+    )
+}
+
+pub(crate) fn command(pid: u32) -> Option<String> {
+    Some(arguments(pid)?.join(" "))
+}
+
+pub(crate) fn environment(pid: u32) -> Option<Vec<(String, String)>> {
+    let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    Some(env.split(|b| *b == 0).filter_map(super::pair).collect())
+}
+
+pub(crate) fn own() -> std::io::Result<Vec<u32>> {
+    use std::os::unix::fs::MetadataExt as _;
+    let me = rustix::process::getuid().as_raw();
+    let mut out = Vec::new();
+    for e in std::fs::read_dir("/proc")?.flatten() {
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        if e.metadata().is_ok_and(|m| m.uid() == me) && !zombie(pid) {
+            out.push(pid);
+        }
+    }
+    Ok(out)
 }

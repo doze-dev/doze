@@ -8,6 +8,7 @@
 //! and `previous.json`. `certs/under/` is Rust's own: the leaves of names under a registered one, kept to a bound.
 
 use crate::Error;
+use crate::write_atomic::write_atomic;
 use p256::ecdsa::{DerSignature, SigningKey};
 use p256::elliptic_curve::Generate;
 use p256::pkcs8::LineEnding;
@@ -27,8 +28,8 @@ use x509_cert::time::{Time, Validity};
 
 pub use crate::ca_under::UNDER_CAP;
 
-const ROOT_CRT: &str = crate::ROOT_FILE;
-const ROOT_KEY: &str = "root.key";
+pub(crate) const ROOT_CRT: &str = crate::ROOT_FILE;
+pub(crate) const ROOT_KEY: &str = "root.key";
 pub(crate) const CERTS: &str = "certs";
 /// Under `certs/`: the leaves of names under a registered one (Go's programs never look there).
 pub(crate) const UNDER: &str = "under";
@@ -93,25 +94,6 @@ pub(crate) fn validity(life: Duration) -> Result<Validity, Error> {
     let from = Time::try_from(now - Duration::from_secs(3600)).map_err(ca_err)?;
     let to = Time::try_from(now + life).map_err(ca_err)?;
     Ok(Validity::new(from, to))
-}
-
-pub(crate) fn write_atomic(path: &Path, data: &[u8], private: bool) -> Result<(), Error> {
-    doze_os::guard::real_home_write(path, "write a doze file");
-    // The temporary name is this process's own, so two writers never rename each other's half-written copy.
-    let nanos = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let tmp = path.with_extension(format!("tmp.{}.{nanos}", std::process::id()));
-    if private {
-        doze_os::fs::write_private(&tmp, data)?
-    } else {
-        std::fs::write(&tmp, data)?
-    }
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        Error::Io(e)
-    })
 }
 
 impl Ca {
@@ -293,7 +275,7 @@ impl Ca {
 
     /// Where a rotated-out root is kept, for the admin trust store's removal.
     pub fn previous_path(&self, fp: &str) -> PathBuf {
-        self.dir.join(PREVIOUS_DIR).join(format!("{fp}.crt"))
+        previous_file(&self.dir, fp)
     }
 
     /// The folder the authority lives in.
@@ -348,8 +330,21 @@ fn write_previous(dir: &Path, fps: &[String]) -> Result<(), Error> {
     write_atomic(&dir.join(PREVIOUS_FILE), text.as_bytes(), false)
 }
 
+/// Where the authority in `dir` keeps the root `fp` that it rotated out.
+pub(crate) fn previous_file(dir: &Path, fp: &str) -> PathBuf {
+    dir.join(PREVIOUS_DIR).join(format!("{fp}.crt"))
+}
+
+/// Whether the list of rotated-out roots is there and cannot be read.
+pub(crate) fn previous_unread(dir: &Path) -> bool {
+    match std::fs::read(dir.join(PREVIOUS_FILE)) {
+        Ok(text) => serde_json::from_slice::<Vec<String>>(&text).is_err(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// The fingerprints of roots rotated out, from `previous.json`.
-fn read_previous(dir: &Path) -> Vec<String> {
+pub(crate) fn read_previous(dir: &Path) -> Vec<String> {
     fingerprints(&std::fs::read(dir.join(PREVIOUS_FILE)).unwrap_or_default())
 }
 

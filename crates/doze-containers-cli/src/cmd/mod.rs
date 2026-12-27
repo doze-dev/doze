@@ -9,9 +9,12 @@ mod docker;
 mod doctor;
 mod engine_set;
 mod env;
+mod env_file;
 mod install;
 mod install_plan;
 mod launchd_plan;
+pub(crate) mod leaving;
+mod limits;
 mod list;
 mod live;
 mod logs;
@@ -20,6 +23,8 @@ mod mac_first;
 #[cfg(target_os = "macos")]
 mod mac_names;
 mod names;
+mod networks;
+mod of_doze;
 mod open;
 mod pin;
 mod power;
@@ -33,9 +38,14 @@ mod status;
 mod stream;
 mod top;
 mod uninstall;
+mod users;
 mod verbs;
+mod volumes;
+mod volumes_of;
 mod wait;
 mod warm;
+
+pub(crate) use install_plan::quote;
 
 use crate::Io;
 use crate::Teller;
@@ -85,6 +95,7 @@ pub(crate) use docker::side as docker_side;
 pub(crate) use docker::spots as docker_spots;
 /// Where the engine's program is (`place::down` names it in the fix on a Mac).
 pub(crate) use doctor::program as engine_program;
+pub(crate) use engine_set::{engines, is_set, whose};
 
 /// Whether `default` took the default socket for the engine under `home`: its record is there, so `default --undo`
 /// has something to give back (`crate::default_taken`).
@@ -162,6 +173,7 @@ fn verb(x: &mut Run<'_, '_>, c: &Containers) -> Outcome {
         Some(ContainersCmd::Rm(r)) => verbs::rm(x, r),
         Some(ContainersCmd::Pull(p)) => verbs::pull(x, p),
         Some(ContainersCmd::Images) => verbs::images(x),
+        Some(ContainersCmd::Volume(v)) => volumes::run(x, v),
         Some(ContainersCmd::Inspect(i)) => verbs::inspect(x, &i.names),
         Some(ContainersCmd::Engine(e)) => engine(x, e),
         Some(ContainersCmd::Status(w)) => status::run(x, w.watch),

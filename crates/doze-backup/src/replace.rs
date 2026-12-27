@@ -7,12 +7,13 @@
 //! | a volume          | removed and made anew with the labels it is given, then filled (the engine renames none) |
 //! | one with nothing  | removed; doze makes it at the next start                                         |
 
-use crate::folder::{self, LeftOut};
 use crate::manifest::Part;
-use crate::mounted::{Mounted, emptied};
 use crate::opened::Opened;
-use crate::walk::Whole;
-use crate::{Engine, Place, Spot, Stop, Until, settled};
+use crate::{Engine, Place, Spot, Stop, settled};
+use doze_volume_copy::Until;
+use doze_volume_copy::folder::{self, LeftOut};
+use doze_volume_copy::mounted::{Mounted, emptied};
+use doze_volume_copy::walk::Whole;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -80,7 +81,7 @@ fn beside(at: &Path, word: &str) -> PathBuf {
 }
 
 fn gone(at: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(at) {
+    match doze_os::fs::remove_whole(at) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(io::Error::new(
             e.kind(),
             format!("{}: {e}", doze_os::fs::shown(at)),
@@ -148,6 +149,7 @@ mod tests {
         Engine {
             socket: "/nonexistent".into(),
             docker: "/nonexistent".into(),
+            who: "a test",
         }
     }
 

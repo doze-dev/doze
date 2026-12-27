@@ -1,10 +1,10 @@
 //! A block's data out of its places into a backup. Nobody may be writing to it.
 
-use crate::folder;
 use crate::manifest::Block;
-use crate::mounted::{Mounted, asleep};
 use crate::written::Written;
-use crate::{Engine, Place, Spot, Stop, Until};
+use crate::{Engine, Place, Spot, Stop};
+use doze_volume_copy::mounted::{Mounted, asleep};
+use doze_volume_copy::{Until, folder};
 use std::io::{self, Write};
 
 /// The name of the entry `n`: the number tells it from every other, and the rest is for a person who lists the file. The

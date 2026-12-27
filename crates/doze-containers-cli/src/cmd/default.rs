@@ -17,6 +17,7 @@
 //!
 //! The socket's path comes through `Host::system_file`, so tests run every step on a temporary root.
 
+use super::install_plan::{quote, say};
 use super::{Run, docker};
 use crate::args::DefaultSocket as Args;
 use crate::out::{Done, Outcome};
@@ -25,7 +26,7 @@ use crate::render::socket::Changed;
 use doze_containers_view::Problem;
 use doze_containers_view::context::unwritable;
 use doze_containers_view::default::{self as words, Decision, DefaultDid};
-use doze_containers_view::docker::{DEFAULT_SOCKET, Holder};
+use doze_containers_view::docker::DEFAULT_SOCKET;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -51,8 +52,21 @@ pub(crate) fn record_path(home: &Path) -> PathBuf {
     home.join("containers").join("default-socket.json")
 }
 
-fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
+/// What doze's take of the default socket left to give back, as its record says; none when it took nothing.
+pub(super) fn taken(home: &Path) -> Option<Record> {
+    let bytes = std::fs::read(record_path(home)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+impl Record {
+    /// Whether `socket`, the machine's default one, is doze's to give back: the link there leads to `ours`, this engine's
+    /// own socket, and the record is of that take. The record is a file that anything running as the person can write, so
+    /// it is believed only where it agrees with both. No connection is made: one could start the engine.
+    pub(super) fn ours(&self, socket: &Path, ours: &Path) -> bool {
+        Path::new(&self.socket) == socket
+            && Path::new(&self.ours) == ours
+            && std::fs::read_link(socket).is_ok_and(|to| to == ours)
+    }
 }
 
 /// The script that takes the socket: it checks, as root, that the path is still as doze saw it.
@@ -60,15 +74,21 @@ pub(crate) fn take_script(socket: &str, was: Option<&str>, ours: &str) -> String
     let p = quote(socket);
     let guard = match was {
         None => format!(
-            "if [ -e {p} ] || [ -L {p} ]; then echo \"{socket} appeared since doze looked; nothing changed\" >&2; exit 3; fi"
+            "if [ -e {p} ] || [ -L {p} ]; then {}; exit 3; fi",
+            say(&format!(
+                "{socket} appeared since doze looked; nothing changed"
+            ))
         ),
         Some(old) => format!(
-            "if [ \"$(readlink {p})\" != {} ]; then echo \"{socket} changed since doze looked; nothing changed\" >&2; exit 3; fi",
-            quote(old)
+            "if [ \"$(readlink {p})\" != {} ]; then {}; exit 3; fi",
+            quote(old),
+            say(&format!(
+                "{socket} changed since doze looked; nothing changed"
+            ))
         ),
     };
     format!(
-        "set -e\n{guard}\nmkdir -p {}\nln -sfn {} {p}\n",
+        "set -e\n{guard}\nmkdir -p {}\nln -sfn -- {} {p}\n",
         quote(
             &Path::new(socket)
                 .parent()
@@ -80,17 +100,19 @@ pub(crate) fn take_script(socket: &str, was: Option<&str>, ours: &str) -> String
     )
 }
 
-/// The script that gives it back: only while it still points at this engine.
-pub(crate) fn undo_script(r: &Record) -> String {
-    let p = quote(&r.socket);
+/// The script that gives `socket` back: only while it still points at this engine's own socket, `ours`.
+pub(crate) fn undo_script(socket: &str, was: Option<&str>, ours: &str) -> String {
+    let p = quote(socket);
     let guard = format!(
-        "if [ \"$(readlink {p})\" != {} ]; then echo \"{} no longer points at Doze; nothing changed\" >&2; exit 3; fi",
-        quote(&r.ours),
-        r.socket
+        "if [ \"$(readlink {p})\" != {} ]; then {}; exit 3; fi",
+        quote(ours),
+        say(&format!(
+            "{socket} no longer points at Doze; nothing changed"
+        ))
     );
-    let act = match &r.was {
+    let act = match was {
         None => format!("rm -f {p}"),
-        Some(old) => format!("ln -sfn {} {p}", quote(old)),
+        Some(old) => format!("ln -sfn -- {} {p}", quote(old)),
     };
     format!("set -e\n{guard}\n{act}\n")
 }
@@ -138,7 +160,7 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &Args) -> Outcome {
     let ours = place.docker_socket();
     let record = record_path(&x.io.home);
     if a.undo {
-        return undo(x, a, &socket, &record);
+        return undo(x, a, &socket, &ours, &record);
     }
     let (at, to) = (socket.display().to_string(), ours.display().to_string());
     unit_holds(x, &at)?;
@@ -199,32 +221,24 @@ fn unit_holds(x: &Run<'_, '_>, socket: &str) -> Result<(), Problem> {
     }
 }
 
-fn undo(x: &mut Run<'_, '_>, a: &Args, socket: &Path, record: &Path) -> Outcome {
+fn undo(x: &mut Run<'_, '_>, a: &Args, socket: &Path, engine: &Path, record: &Path) -> Outcome {
     let at = socket.display().to_string();
-    let Some(r) = std::fs::read(record)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Record>(&b).ok())
-    else {
+    let Some(r) = taken(&x.io.home) else {
         return Err(words::nothing_to_give_back(&at, x.inv));
     };
-    let now = docker::holder(socket, Path::new(&r.ours));
-    if now.holder != Holder::Doze {
+    if !r.ours(socket, engine) {
+        let now = docker::holder(socket, engine);
         return Err(words::no_longer_ours(&now, &record.display().to_string()));
     }
-    let script = undo_script(&r);
+    let to = engine.display().to_string();
+    let script = undo_script(&at, r.was.as_deref(), &to);
     if a.dry_run {
-        return Ok(done(
-            x,
-            &DefaultDid::WouldGiveBack,
-            &r.socket,
-            &r.ours,
-            Some(&script),
-        ));
+        return Ok(done(x, &DefaultDid::WouldGiveBack, &at, &to, Some(&script)));
     }
     x.io.host.privileged(&format!("give {at} back"), &script)?;
     let _ = std::fs::remove_file(record);
     let did = DefaultDid::GaveBack { was: r.was.clone() };
-    Ok(done(x, &did, &r.socket, &r.ours, None))
+    Ok(done(x, &did, &at, &to, None))
 }
 
 fn write_record(path: &Path, r: &Record) -> Result<(), Problem> {
@@ -274,7 +288,7 @@ mod tests {
             was: None,
             ours: ours.clone(),
         };
-        assert!(sh(&undo_script(&r)).0);
+        assert!(sh(&undo_script(&socket, r.was.as_deref(), &ours)).0);
         assert!(
             std::fs::symlink_metadata(&socket).is_err(),
             "given back to nothing"
@@ -304,15 +318,89 @@ mod tests {
             std::fs::read_link(&socket).unwrap().display().to_string(),
             ours
         );
-        assert!(sh(&undo_script(&r)).0);
+        assert!(sh(&undo_script(&socket, r.was.as_deref(), &ours)).0);
         assert_eq!(
             std::fs::read_link(&socket).unwrap(),
             Path::new("/elsewhere/docker.sock")
         );
 
         // Not ours any more: the give-back refuses and leaves it.
-        let (ok, said) = sh(&undo_script(&r));
+        let (ok, said) = sh(&undo_script(&socket, r.was.as_deref(), &ours));
         assert!(!ok && said.contains("no longer points at Doze"), "{said}");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Values a shell would run, end a quote at or break a line at come out as they went in: nothing of them runs.
+    #[test]
+    fn no_value_runs_in_either_script() {
+        let root = std::env::temp_dir().join(format!("dzc-hostile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let ran = root.join("ran");
+        let touch = format!("touch {}", ran.display());
+        for bad in [
+            format!("$({touch})"),
+            format!("`{touch}`"),
+            format!("\"; {touch}; echo \""),
+            format!("'; {touch}; echo '"),
+            format!("a\n{touch}\nb"),
+            "with a space".to_owned(),
+            "-f".to_owned(),
+        ] {
+            // Each value in each place, when the script acts and when it refuses.
+            let socket = format!("{}/{}", root.display(), bad.replace('/', "_"));
+            for (was, ours) in [
+                (Some(bad.as_str()), "/ours"),
+                (None, bad.as_str()),
+                (Some("/old"), bad.as_str()),
+            ] {
+                let _ = std::fs::remove_file(&socket);
+                if let Some(was) = was {
+                    std::os::unix::fs::symlink(was, &socket).unwrap();
+                }
+                let (ok, said) = sh(&take_script(&socket, was, ours));
+                assert!(ok, "{bad:?}: {said}");
+                assert_eq!(std::fs::read_link(&socket).unwrap(), Path::new(ours));
+                let (ok, said) = sh(&take_script(&socket, Some("/not this"), ours));
+                assert!(!ok && said.contains(&socket), "{bad:?}: {said}");
+                let (ok, said) = sh(&take_script(&socket, None, ours));
+                assert!(!ok && said.contains(&socket), "{bad:?}: {said}");
+                let (ok, said) = sh(&undo_script(&socket, was, "/not this"));
+                assert!(!ok && said.contains(&socket), "{bad:?}: {said}");
+                let (ok, said) = sh(&undo_script(&socket, was, ours));
+                assert!(ok, "{bad:?}: {said}");
+                let now = std::fs::read_link(&socket).ok();
+                assert_eq!(now.as_deref(), was.map(Path::new), "{bad:?}");
+                assert!(!ran.exists(), "{bad:?} ran");
+            }
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A record is believed only where it names the machine's socket, this engine's own, and the link agrees.
+    #[test]
+    fn a_record_that_is_not_of_this_engine_gives_nothing_back() {
+        let root = std::env::temp_dir().join(format!("dzc-record-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let (socket, engine) = (root.join("docker.sock"), root.join("run/docker.sock"));
+        let other = root.join("other.sock");
+        for (at, ours, to, yes) in [
+            (&socket, &engine, &engine, true),
+            (&socket, &other, &other, false),
+            (&socket, &engine, &other, false),
+            (&socket, &other, &engine, false),
+            (&other, &engine, &engine, false),
+        ] {
+            let _ = std::fs::remove_file(&socket);
+            std::os::unix::fs::symlink(to, &socket).unwrap();
+            let r = Record {
+                socket: at.display().to_string(),
+                was: None,
+                ours: ours.display().to_string(),
+            };
+            assert_eq!(r.ours(&socket, &engine), yes, "{r:?} → {}", to.display());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

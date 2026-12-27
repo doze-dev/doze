@@ -32,9 +32,13 @@ pub mod ca;
 #[cfg(feature = "serve")]
 mod ca_cert;
 #[cfg(feature = "serve")]
+pub mod ca_files;
+#[cfg(feature = "serve")]
 pub mod ca_history;
 #[cfg(feature = "serve")]
 mod ca_leaf;
+#[cfg(feature = "serve")]
+pub mod ca_roots;
 #[cfg(feature = "serve")]
 mod ca_under;
 #[cfg(feature = "serve")]
@@ -58,7 +62,6 @@ pub mod helper_build;
 pub mod here;
 #[cfg(feature = "serve")]
 mod index;
-#[cfg(feature = "serve")]
 pub mod known_homes;
 pub mod labels;
 #[cfg(feature = "serve")]
@@ -95,18 +98,18 @@ pub mod table;
 mod tls_unchecked;
 #[cfg(feature = "serve")]
 pub mod trust_store;
-#[cfg(feature = "serve")]
 pub mod unread;
 #[cfg(feature = "serve")]
 pub mod upstream;
 pub mod users;
 pub(crate) mod wire;
+mod write_atomic;
 
 pub use claims::{Lease, StackLease};
 pub use error::Error;
 pub use here::Here;
 pub use listen::{Forwarding, Listener, UdpListener, pool_usable, zone_usable};
-pub use peek::{Peek, peek};
+pub use peek::{Peek, peek, unread};
 pub use pool::Net;
 pub use registry::{Entry, Registry};
 

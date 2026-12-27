@@ -19,7 +19,8 @@ if [ -n "$d" ]; then export PGBIN="$d"; fi
 
 all=(doze-os doze-module-proto doze-module doze-module-host doze-module-test doze-module-release
   doze-names doze-control doze-projects doze-journal doze-display doze-desk doze-cli doze-doctor
-  doze-logstore doze-bind doze-dial doze-fetch doze-detect doze-hcl doze-config doze-engine doze-backup doze-daemon)
+  doze-logstore doze-bind doze-dial doze-fetch doze-detect doze-hcl doze-config doze-engine doze-volume-copy doze-backup
+  doze-daemon)
 want=" ${CI_OS_PKGS:-${all[*]} doze-module-derive} "
 pkgs=()
 for p in "${all[@]}"; do [[ "$want" == *" $p "* ]] && pkgs+=(-p "$p"); done

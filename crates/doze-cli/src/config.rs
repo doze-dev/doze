@@ -19,6 +19,7 @@ use crate::diag::Diagnostic;
 use crate::output::Mode;
 use crate::project::Project;
 use doze_config::{Config, Options};
+use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -81,6 +82,24 @@ impl Loader {
                 }),
                 cwd: cwd.to_path_buf(),
                 home: std::env::home_dir(),
+                certs_skipped: std::cell::Cell::new(false),
+            },
+            vars: BTreeMap::new(),
+        }
+    }
+
+    /// A loader for another process, in its environment: the file is read as that process read it. Where the environment does
+    /// not say which doze home it has, it is `doze_home`.
+    pub(crate) fn of_process(env: &[(String, String)], cwd: &Path, doze_home: &Path) -> Loader {
+        let mut env: BTreeMap<String, String> = env.iter().cloned().keyed();
+        let home = doze_home.display().to_string();
+        env.entry(doze_os::home::HOME_ENV.to_owned())
+            .or_insert(home);
+        Loader {
+            host: CliHost {
+                home: env.get("HOME").map(PathBuf::from),
+                env: std::sync::Arc::new(move |name: &str| env.get(name).cloned()),
+                cwd: cwd.to_path_buf(),
                 certs_skipped: std::cell::Cell::new(false),
             },
             vars: BTreeMap::new(),

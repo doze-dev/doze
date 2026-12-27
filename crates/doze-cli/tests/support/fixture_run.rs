@@ -105,6 +105,38 @@ impl Write for Printed {
     }
 }
 
+/// No run may fall back to the person's own home or doze home, neither this one nor a daemon it starts, which takes this
+/// process's environment and reads its doze home in the stack's file.
+fn kept_from_the_person(sb: &Sandbox, host: &FakeHost, cwd: &Path) {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let own = doze_names::known_homes::person_home();
+    let person = own.as_deref().and_then(Path::parent);
+    let set = |name: &str| host.env.get(name).map(std::path::PathBuf::from);
+    let homes = [
+        Some(sb.home()),
+        set("HOME"),
+        set("DOZE_HOME"),
+        host.person_home.clone(),
+    ];
+    for at in homes.into_iter().flatten() {
+        let theirs = own.iter().map(|o| o.as_path()).chain(person);
+        for real_one in theirs {
+            assert!(
+                real(&at) != real(real_one),
+                "a test must not run in {}",
+                at.display()
+            );
+        }
+    }
+    let starts = host.daemon_exe.as_deref() == Some(Path::new(super::program::BUILT));
+    let stack = std::fs::read_to_string(cwd.join("doze.hcl")).unwrap_or_default();
+    let told = stack.lines().any(|l| l.starts_with("home"));
+    assert!(
+        !starts || stack.is_empty() || told || std::env::var_os("DOZE_HOME").is_some(),
+        "a real daemon would use the person's own doze home: the doze.hcl needs a home"
+    );
+}
+
 /// One in-process run of `args` in the folder `cwd`, printing to `out`: its exit code and what it wrote to stderr.
 fn run_to(
     sb: &Sandbox,
@@ -114,6 +146,7 @@ fn run_to(
     (cwd, args): (&Path, &[&str]),
     out: &mut dyn Write,
 ) -> (u8, String) {
+    kept_from_the_person(sb, host, cwd);
     let mut err = Vec::new();
     let bases = if online {
         vec![Base::Dir(sb.registry())]
@@ -200,6 +233,7 @@ fn dzc_door(
     args: &[&str],
     door: fn(Vec<std::ffi::OsString>, &mut Ctx<'_>) -> u8,
 ) -> Ran {
+    kept_from_the_person(sb, host, &sb.project());
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let key = signed::parse_key(&base64ct::Base64::encode_string(
         test_key().verifying_key().as_bytes(),

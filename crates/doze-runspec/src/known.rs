@@ -22,6 +22,8 @@ pub enum Client {
     RedisCli,
     ValkeyCli,
     Mongosh,
+    /// SQL Server's.
+    Sqlcmd,
 }
 
 impl Client {
@@ -34,6 +36,7 @@ impl Client {
             Client::RedisCli => format!("redis-cli -h {host} -p {port}"),
             Client::ValkeyCli => format!("valkey-cli -h {host} -p {port}"),
             Client::Mongosh => format!("mongosh --host {host} --port {port}"),
+            Client::Sqlcmd => format!("sqlcmd -S {host},{port} -U sa -C"),
         }
     }
 }
@@ -58,9 +61,21 @@ pub struct Command {
     pub args: Vec<&'static str>,
     /// A password is given here, in the client's own variable for it, never in `args`, where `ps` shows it.
     pub env: Vec<(&'static str, String)>,
-    /// Other programs taking the same arguments, tried in order when `program` is not installed.
+    /// Other programs taking the same arguments, tried in order when `program` is not installed. A full path is where an
+    /// image has it, for a client that is not on its `PATH`, and is only looked for in the container.
     pub fallbacks: Vec<&'static str>,
 }
+
+/// A program, what it is always given, what for a user and for a database, the variable of its password, and other
+/// programs that take the same.
+type Parts = (
+    &'static str,
+    Vec<&'static str>,
+    &'static [&'static str],
+    &'static [&'static str],
+    Option<&'static str>,
+    Vec<&'static str>,
+);
 
 impl Client {
     /// The client that speaks a URL's scheme (`postgres`, `redis`, …, in lower case), when one is known.
@@ -72,8 +87,15 @@ impl Client {
             "redis" => Some(Client::RedisCli),
             "valkey" => Some(Client::ValkeyCli),
             "mongodb" => Some(Client::Mongosh),
+            "sqlserver" | "mssql" => Some(Client::Sqlcmd),
             _ => None,
         }
+    }
+
+    /// The option of a URL's query that names the database, for a scheme whose path does not.
+    #[must_use]
+    pub fn database_option(self) -> Option<&'static str> {
+        (self == Client::Sqlcmd).then_some("database")
     }
 
     /// The options of a URL's query that this client is given. Any other is left out: the client then does as it does
@@ -100,23 +122,13 @@ impl Client {
                 args: &["--authenticationDatabase", "{authSource}"],
                 env: None,
             }],
-            Client::Mysql | Client::RedisCli | Client::ValkeyCli => &[],
+            Client::Mysql | Client::RedisCli | Client::ValkeyCli | Client::Sqlcmd => &[],
         }
     }
 
-    /// The command that connects, signed in as the URL says when it names a `user`, with the `options` of its query
-    /// (of [`Self::query_options`]), and on its `database` when it names one: an argument for a part the URL does not
-    /// have is left out, never given empty.
-    #[must_use]
-    pub fn command(self, user: bool, options: &[QueryOption], database: bool) -> Command {
-        let (program, mut args, user_arg, database_arg, password, fallbacks): (
-            _,
-            Vec<&'static str>,
-            &[&'static str],
-            &[&'static str],
-            Option<&'static str>,
-            _,
-        ) = match self {
+    /// The parts of its command, for a URL that has them all.
+    fn parts(self) -> Parts {
+        match self {
             Client::Psql => (
                 "psql",
                 vec!["-h", "{host}", "-p", "{port}"],
@@ -153,7 +165,28 @@ impl Client {
                 None,
                 vec![],
             ),
-        };
+            // `-C`: the server signs its own certificate, and the client refuses that by itself. Microsoft's image has it in
+            // a folder of its own.
+            Client::Sqlcmd => (
+                "sqlcmd",
+                vec!["-S", "{host},{port}", "-C"],
+                &["-U", "{user}"],
+                &["-d", "{database}"],
+                Some("SQLCMDPASSWORD"),
+                vec![
+                    "/opt/mssql-tools18/bin/sqlcmd",
+                    "/opt/mssql-tools/bin/sqlcmd",
+                ],
+            ),
+        }
+    }
+
+    /// The command that connects, signed in as the URL says when it names a `user`, with the `options` of its query
+    /// (of [`Self::query_options`]), and on its `database` when it names one: an argument for a part the URL does not
+    /// have is left out, never given empty.
+    #[must_use]
+    pub fn command(self, user: bool, options: &[QueryOption], database: bool) -> Command {
+        let (program, mut args, user_arg, database_arg, password, fallbacks) = self.parts();
         if user {
             args.extend(user_arg);
         }
@@ -184,6 +217,9 @@ pub fn kind(image: &str) -> Kind {
     let name = image.split('@').next().unwrap_or(image);
     let last = name.rsplit('/').next().unwrap_or(name);
     let repo = last.split(':').next().unwrap_or(last).to_ascii_lowercase();
+    if repo == "server" && name.contains("mssql/") {
+        return Kind::Client(Client::Sqlcmd);
+    }
     match repo.as_str() {
         "nginx" | "httpd" | "caddy" | "traefik" | "apache" | "nginx-unprivileged" | "openresty" => {
             Kind::Web
@@ -197,6 +233,7 @@ pub fn kind(image: &str) -> Kind {
         }
         "valkey" => Kind::Client(Client::ValkeyCli),
         "mongo" | "mongodb" | "mongodb-community-server" => Kind::Client(Client::Mongosh),
+        "azure-sql-edge" => Kind::Client(Client::Sqlcmd),
         _ => Kind::Other,
     }
 }
@@ -214,6 +251,11 @@ mod tests {
         assert_eq!(kind("bitnami/mariadb"), Kind::Client(Client::Mysql));
         assert_eq!(kind("valkey/valkey:8"), Kind::Client(Client::ValkeyCli));
         assert_eq!(kind("localhost:5000/nginx"), Kind::Web);
+        assert_eq!(
+            kind("mcr.microsoft.com/mssql/server:2022-latest"),
+            Kind::Client(Client::Sqlcmd)
+        );
+        assert_eq!(kind("acme/server"), Kind::Other);
         assert_eq!(kind("ghcr.io/acme/api:1"), Kind::Other);
     }
 
@@ -227,6 +269,8 @@ mod tests {
             ("redis", Some(Client::RedisCli)),
             ("valkey", Some(Client::ValkeyCli)),
             ("mongodb", Some(Client::Mongosh)),
+            ("sqlserver", Some(Client::Sqlcmd)),
+            ("mssql", Some(Client::Sqlcmd)),
             ("amqp", None),
             ("http", None),
             ("", None),
@@ -243,6 +287,7 @@ mod tests {
             Client::RedisCli,
             Client::ValkeyCli,
             Client::Mongosh,
+            Client::Sqlcmd,
         ];
         for c in all {
             let bare = c.command(false, &[], false);

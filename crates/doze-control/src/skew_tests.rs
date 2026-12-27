@@ -110,7 +110,7 @@ fn a_doze_that_does_not_say_its_version_is_not_waited_for() {
         let dir = std::env::temp_dir().join(format!("doze-skew-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("doze");
-        doze_os::fs::write_executable(&exe, body.as_bytes()).unwrap();
+        doze_os::fs::write_script(&exe, body).unwrap();
         let said = ask_within(&exe, limit);
         let _ = std::fs::remove_dir_all(&dir);
         said

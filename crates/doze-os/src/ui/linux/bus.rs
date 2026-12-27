@@ -90,17 +90,73 @@ fn connect(address: Address) -> zbus::Result<Builder<'static>> {
     Ok(Builder::async_io_unix_stream(stream))
 }
 
-/// Serves the item on the bus at `address` (the session's, for `None`) until the app drops it or the bus closes.
+/// How long to wait before the bus is tried again: twice as long each time, up to the most, and as at first after a
+/// connection that lasted.
+const AGAIN: Duration = Duration::from_secs(1);
+const AGAIN_AT_MOST: Duration = Duration::from_mins(1);
+
+/// Serves the item on the bus at `address` (the session's, for `None`) until the app drops it or there is no bus.
+///
+/// A connection that is cut is made again: zbus 5 stops reading at a message it does not know (RUSTSEC-2026-0724), and any
+/// program on the bus can send one.
 pub(super) async fn run(
     address: Option<String>,
     grace: Duration,
     shared: &Shared,
     changes: &Receiver<()>,
 ) -> zbus::Result<()> {
-    let to = connect(match address {
-        Some(a) => a.parse()?,
-        None => Address::session()?,
-    })?;
+    let mut wait = AGAIN;
+    loop {
+        let address = match &address {
+            Some(a) => a.parse()?,
+            None => Address::session()?,
+        };
+        let began = Instant::now();
+        match once(address, grace, shared, changes).await? {
+            Ended::Dropped => return Ok(()),
+            Ended::Cut(why) => {
+                eprintln!("doze: the tray's connection was cut ({why}); trying again")
+            }
+        }
+        shared.moved(Place::Between);
+        if began.elapsed() > AGAIN_AT_MOST {
+            wait = AGAIN;
+        }
+        if dropped_within(wait, changes).await {
+            return Ok(());
+        }
+        wait = (wait * 2).min(AGAIN_AT_MOST);
+    }
+}
+
+/// Waits for `time`; whether the app dropped the item meanwhile. What changed is read when there is a bus again.
+async fn dropped_within(time: Duration, changes: &Receiver<()>) -> bool {
+    let dropped = async {
+        while changes.recv().await.is_ok() {}
+        true
+    };
+    let over = async {
+        async_io::Timer::after(time).await;
+        false
+    };
+    future::or(dropped, over).await
+}
+
+/// How a connection ended.
+enum Ended {
+    /// The app dropped the item.
+    Dropped,
+    Cut(String),
+}
+
+/// Serves the item over one connection. An error is one from before there was any.
+async fn once(
+    address: Address,
+    grace: Duration,
+    shared: &Shared,
+    changes: &Receiver<()>,
+) -> zbus::Result<Ended> {
+    let to = connect(address)?;
     // zbus's executor runs here, beside the loop, rather than on a thread of its own.
     let conn = to.internal_executor(false).build().await?;
     let zbus = conn.clone();
@@ -116,11 +172,12 @@ pub(super) async fn run(
         watch: Watch::default(),
         absence: Absence::new(grace, Instant::now()),
     };
-    future::or(bus.serve(changes), ticks).await
+    let ended = future::or(bus.serve(changes), ticks).await;
+    Ok(ended.unwrap_or_else(|e| Ended::Cut(e.to_string())))
 }
 
 impl Bus<'_> {
-    async fn serve(mut self, changes: &Receiver<()>) -> zbus::Result<()> {
+    async fn serve(mut self, changes: &Receiver<()>) -> zbus::Result<Ended> {
         let mut messages = MessageStream::from(&self.conn);
         for rule in RULES {
             let msg = Message::method_call(DBUS_PATH, "AddMatch")?
@@ -151,8 +208,8 @@ impl Bus<'_> {
             };
             let woke = future::or(message, future::or(change, due)).await;
             match woke {
-                // The app dropped the item, or the bus closed.
-                Woke::Dropped | Woke::Message(None) => return Ok(()),
+                Woke::Dropped => return Ok(Ended::Dropped),
+                Woke::Message(None) => return Ok(Ended::Cut("nothing more comes".to_owned())),
                 Woke::Changed => {}
                 Woke::Due => {
                     let now = Instant::now();

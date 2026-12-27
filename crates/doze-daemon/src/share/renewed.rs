@@ -11,7 +11,6 @@
 
 use super::hidden::{Hidden, Left, apart};
 use super::moved::Waiting;
-use super::users::stop_users;
 use super::using::Share;
 use crate::Daemon;
 use doze_control::InstanceView;
@@ -157,12 +156,11 @@ async fn renew(
     let renewed: Vec<_> = one.iter().filter(other).collect();
     let mut again = Vec::new();
     for share in &renewed {
-        let (stopped, failed) = match stop_users(d, share.block()).await {
+        let (stopped, failed) = match waiting.stop_users(d, share.block()).await {
             Ok(stopped) => (stopped, None),
             Err((stopped, why)) => (stopped, Some(why)),
         };
-        again.extend(stopped.iter().cloned());
-        waiting.keep(share.block(), stopped);
+        again.extend(stopped);
         if let Some(why) = failed {
             return Err(format!(
                 "the data in the shared {} is new, but {why}, so it still waits for this project",

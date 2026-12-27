@@ -14,6 +14,8 @@ pub enum Refused {
     /// macOS's own dialog for a person's part (the certificate authority's trust) was cancelled: what to say, and
     /// whether root's part had run (a trust is set after it; a removal of trust comes before it, so nothing ran).
     Dialog { why: String, after_root: bool },
+    /// Root's part never began, for sudo refused the password or the person, or a person's part before it failed: why.
+    NotBegun(String),
     /// It ran and failed; what it said.
     Failed(String),
     /// Root's part ran, and the certificate authority's trust after it could not be set (no screen to show macOS's dialog
@@ -22,6 +24,16 @@ pub enum Refused {
 }
 
 impl Refused {
+    /// Whether nothing was done as root: the person said no, or could not be asked, or root's part never began.
+    #[must_use]
+    pub fn before_root(&self) -> bool {
+        match self {
+            Refused::Cancelled | Refused::Unsupported | Refused::NotBegun(_) => true,
+            Refused::Dialog { after_root, .. } => !after_root,
+            Refused::Failed(_) | Refused::NotTrusted(_) => false,
+        }
+    }
+
     /// Whether root's part had run: all that is missing is the trust.
     #[must_use]
     pub fn after_root(&self) -> bool {
@@ -44,9 +56,10 @@ impl std::fmt::Display for Refused {
             Refused::Unsupported => f.write_str(
                 "no way to ask for an administrator's password here: run the command in a terminal",
             ),
-            Refused::Dialog { why, .. } | Refused::Failed(why) | Refused::NotTrusted(why) => {
-                f.write_str(why)
-            }
+            Refused::Dialog { why, .. }
+            | Refused::NotBegun(why)
+            | Refused::Failed(why)
+            | Refused::NotTrusted(why) => f.write_str(why),
         }
     }
 }
@@ -73,7 +86,7 @@ pub fn run_parts(
                 after_root,
             },
             _ if after_root => Refused::NotTrusted(e.to_string()),
-            _ => Refused::Failed(e.to_string()),
+            _ => Refused::NotBegun(e.to_string()),
         })
     };
     part(UserPart::Untrust, false)?;
@@ -148,6 +161,7 @@ mod tests {
                 assert_eq!(root, part == UserPart::Trust, "{part:?}");
                 assert_eq!(refused.after_root(), root, "{refused:?}");
                 assert_eq!(matches!(refused, Refused::NotTrusted(_)), root);
+                assert_eq!(refused.before_root(), !root, "{refused:?}");
             }
         }
     }

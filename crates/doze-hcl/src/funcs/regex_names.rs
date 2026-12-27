@@ -268,3 +268,29 @@ pub(super) fn unicode_class(name: &str) -> Option<&'static str> {
         .find(|(alias, _)| canonical(alias) == c)
         .map(|(_, cat)| *cat)
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Scripts of Unicode 17; the regex crate has 16.
+    const NEWER: [&str; 4] = ["Beria_Erfe", "Sidetic", "Tai_Yo", "Tolong_Siki"];
+
+    /// `doze` has only the regex crate's tables that these need (Cargo.toml). A test build has all of them, through
+    /// proptest, so this says that each is a class of the crate, not that its table is in.
+    #[test]
+    fn every_class_go_knows_is_one_the_crate_knows() {
+        let known = CATEGORIES.iter().chain(SCRIPTS.iter()).copied();
+        let known = known.chain(CATEGORY_ALIASES.iter().map(|(alias, _)| *alias));
+        for name in known.chain(["Any", "Assigned", "ASCII", "LC"]) {
+            let class = unicode_class(name).unwrap();
+            if class == "Cs" {
+                continue; // The translator writes it out.
+            }
+            let pattern = format!(r"(?i)\p{{{class}}}\b\d");
+            let built = regex::Regex::new(&pattern);
+            assert_eq!(built.is_err(), NEWER.contains(&class), "{name}: {built:?}");
+        }
+    }
+}

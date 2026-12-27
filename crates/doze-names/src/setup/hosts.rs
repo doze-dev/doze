@@ -29,6 +29,11 @@ pub fn apex_block() -> String {
     b
 }
 
+/// Whether a block of ours is in the hosts file at `path`, this doze's or an older one's.
+pub(crate) fn ours_in(path: &Path) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|h| h.contains(BEGIN))
+}
+
 /// `hosts` with the managed block replaced by `want`, or appended when it was not there; an empty `want` removes it.
 ///
 /// Everything outside the markers is kept byte for byte: the file belongs to the person and to several other tools,
