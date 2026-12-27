@@ -16,7 +16,7 @@ doze-order = { path = "../doze-order" }
 doze-os = { path = "../doze-os" }
 sha2 = "0.11"
 hex = "0.4"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 time = { version = "0.3", features = ["parsing", "formatting"] }
 

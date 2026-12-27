@@ -85,6 +85,32 @@ fn one_that_was_never_up_has_its_data_too() {
     assert_eq!(look(&home, &b, "a", &[]), Some((dir, How::Named)));
 }
 
+/// Folder and stack were renamed together, and the folder went to another disk, where it has another number. On the same disk
+/// it would have kept it: that is another project, which is deleted.
+#[cfg(unix)]
+#[test]
+fn one_that_went_to_another_disk_is_known_by_its_blocks() {
+    let t = tempfile::tempdir().unwrap();
+    let (home, a, b) = (
+        t.path().join("home"),
+        t.path().join("a"),
+        t.path().join("b"),
+    );
+    let dir = ran(&home, &a, "a", "db", false);
+    std::fs::create_dir(&b).unwrap();
+    std::fs::write(b.join("doze.hcl"), "").unwrap();
+    std::fs::remove_dir_all(&a).unwrap();
+    assert_eq!(look(&home, &b, "b", &["db"]), None);
+    let disks = ["/Volumes", "/mnt"];
+    let disks = disks.into_iter().find(|d| Path::new(d).is_dir()).unwrap();
+    update(&dir, |p| {
+        p.config = format!("{disks}/dzd-no-such-disk/a/doze.hcl");
+    })
+    .unwrap();
+    assert_eq!(look(&home, &b, "b", &["db"]), Some((dir, How::Perhaps)));
+    assert_eq!(look(&home, &b, "b", &["web"]), None);
+}
+
 /// Of a container doze has only notes there. Its data is in the engine, called after the stack: it is missed only by a stack
 /// of another name.
 #[cfg(unix)]

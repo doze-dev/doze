@@ -7,7 +7,7 @@
 //! |----------------------------------------------------------------------------------|--------------|
 //! | a record of this very folder, under another path (its number on the disk says so) | [`How::Moved`] |
 //! | a record of a stack of this name, whose folder is gone                           | [`How::Named`] |
-//! | a record from before folders had their number in it, whose folder is gone, with the same blocks: folder and stack were renamed together | [`How::Perhaps`] |
+//! | a record whose folder is gone, with the same blocks, and with no number or one of another disk: folder and stack were renamed together | [`How::Perhaps`] |
 //! | a record of a stack of this name, whose folder is there                          | [`How::Copied`] |
 //!
 //! One without any data is not found: nothing is at stake. What doze notes of a container's volumes ([`NOTES`]) is none: the
@@ -101,7 +101,8 @@ fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option
     if named && gone(&p.config) {
         return Some((How::Named, 3));
     }
-    if its.is_none() && gone(&p.config) {
+    // On the same disk the number would have come along.
+    if gone(&p.config) && (its.is_none() || other_disk(&theirs, folder)) {
         let had = kept(p, here.stack);
         let same = !had.is_empty() && had.iter().all(|b| here.blocks.contains(b));
         return same.then_some((How::Perhaps, 2));
@@ -227,6 +228,22 @@ fn folder_id(folder: &Path) -> Option<String> {
     {
         let _ = folder;
         None
+    }
+}
+
+/// Whether `was`, which is not there, was on another disk than `folder`, or is on one that is away.
+fn other_disk(was: &Path, folder: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let disk = |p: &Path| std::fs::metadata(p).ok().map(|m| m.dev());
+        let near = was.ancestors().find_map(disk);
+        !crate::away::gone(&was.to_string_lossy()) || near != disk(folder)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (was, folder);
+        true
     }
 }
 
