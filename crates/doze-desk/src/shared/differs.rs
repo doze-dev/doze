@@ -6,7 +6,7 @@ use doze_control::{DiffersView, UnseenVolume};
 
 use super::Turned;
 use super::asks::{bold, fact, says, turned_facts};
-use crate::act::{Button, CHANGE_AS, Dialog, Fact, Span, StackAction};
+use crate::act::{Button, CHANGE_AS, Dialog, Fact, LEAVE_AS, Span, StackAction};
 use crate::overview::and_list;
 use crate::view::StackView;
 
@@ -73,9 +73,11 @@ impl Differs {
 fn script(action: &StackAction) -> String {
     let line = |run: &Vec<String>| {
         let changes = run.iter().any(|w| w == CHANGE_AS);
-        let words = (run.iter().take_while(|w| *w != CHANGE_AS))
+        let leaves = run.iter().any(|w| w == LEAVE_AS);
+        let words = (run.iter().take_while(|w| *w != CHANGE_AS && *w != LEAVE_AS))
             .filter(|w| !matches!(w.as_str(), "--json" | "-y"));
         let line = words.fold("doze".to_owned(), |line, w| format!("{line} {w}"));
+        let line = line + if leaves { " --leave-data" } else { "" };
         line + if changes { " --change-shared" } else { "" }
     };
     action
@@ -240,9 +242,10 @@ pub fn differs_dialog(
         ),
         facts,
         shown,
+        left: change.leaves().to_vec(),
         stack: true,
         buttons: vec![
-            Button::run(format!("Change {it} for {both}"), change.name(), &chosen),
+            Button::run(format!("Change {it} for {both}"), &change.name(), &chosen),
             Button::cancel(),
         ],
         default: 1,

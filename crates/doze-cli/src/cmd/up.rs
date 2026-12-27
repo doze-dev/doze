@@ -67,6 +67,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     }
     warn(notices, &cfg, &asked);
     let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
+    let leaves = moving::given(a.leave_data, a.leave_data_as.as_deref())?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
     let targets = match asked.as_slice() {
@@ -87,7 +88,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     if agreed == Agreed::No {
         return Ok(shares::declined(ctx, mode));
     }
-    if let Some(declined) = data(ctx, mode, run, &closure)? {
+    if let Some(declined) = data(ctx, mode, run, (&closure, leaves.as_ref()))? {
         return Ok(declined);
     }
     let asks = agreed == Agreed::Nothing;
@@ -150,11 +151,11 @@ fn data(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     (stack, cfg): (&Stack, &Config),
-    closure: &[String],
+    (closure, leaves): (&[String], Option<&moving::Yes>),
 ) -> Result<Option<Done>, Diagnostic> {
     match let_go::ask(ctx, mode, (cfg, closure), Asked::Start)? {
         Some(declined) => Ok(Some(declined)),
-        None => moving::ask(ctx, mode, (stack, cfg)),
+        None => moving::ask(ctx, mode, (stack, cfg), leaves),
     }
 }
 
@@ -171,7 +172,7 @@ fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
     let home = std::path::Path::new(&cfg.home);
     let state = std::path::Path::new(&cfg.data_dir);
     if let Some(old) = doze_projects::moved::left_behind(home, state, &cfg.stack()) {
-        notices.add(format!(
+        notices.add_data(format!(
             "this stack last ran from {}, which is not there any more, so its apps, services and modules start with no \
              data here (containers keep theirs). The old data is still in {}",
             doze_os::fs::shown_text(&old.config),
@@ -179,7 +180,7 @@ fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
         ));
     }
     for (title, unseen) in doze_daemon::container::unseen_by(cfg) {
-        notices.add(doze_config::unseen::without(&title, &unseen));
+        notices.add_data(doze_config::unseen::without(&title, &unseen));
     }
 }
 
@@ -315,7 +316,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
         return Ok((c, false));
     }
     let cfg = stack.loader.shape(&stack.project)?;
-    moving::refuse(stack, &cfg)?;
+    moving::refuse(stack, &cfg, None)?;
     twin::refuse(&ctx.home, stack, &cfg)?;
     // What the daemon would refuse to start with is said at its line here, not from its log.
     whole::starts(ctx, &stack.loader, &stack.project)?;

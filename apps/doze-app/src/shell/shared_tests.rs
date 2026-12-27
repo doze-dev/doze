@@ -403,6 +403,29 @@ fn a_start_refused_for_settings_asks_whether_to_change_it_for_all(cx: &mut TestA
     assert_eq!(without(vcx), None);
 }
 
+/// `-y` is in every command the app runs, so what doze refuses for the data it would leave behind is a person's to answer.
+#[gpui::test]
+fn a_start_that_would_leave_data_behind_asks_first(cx: &mut TestAppContext) {
+    let (src, root, vcx) = opened(cx);
+    let blog = stack(&src, "blog");
+    let acts = vcx.update(|_, cx| root.read(cx).acts.clone());
+    vcx.update(|_, cx| acts.update(cx, |a, cx| a.stack(&blog, StackAction::UpAll, cx)));
+    until(vcx, "the question", |vcx| over(&root, vcx) == "dialog");
+    assert_eq!(
+        title(&root, vcx),
+        "blog would start without data it has · go on?"
+    );
+    let failed = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| acts.read(cx).failed.get(&blog).map(|f| f.problem.clone()))
+    };
+    assert_eq!(
+        failed(vcx).as_deref(),
+        Some("db moves to the shared container postgres-18.")
+    );
+    vcx.simulate_keystrokes("left enter");
+    until(vcx, "it started", |vcx| failed(vcx).is_none());
+}
+
 /// Nobody runs the shared containers and no stack is up: the list and each page, tab by tab, come from the record, and
 /// looking asks no daemon and no engine for anything (`Kept` would refuse, which the window would say).
 #[gpui::test]

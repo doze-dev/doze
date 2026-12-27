@@ -26,6 +26,8 @@ pub struct Failure {
     /// Set when it is refused because other stacks use a shared container with other settings: which, and what was
     /// asked, which can be asked again with the change allowed.
     pub differs: Option<Box<(Vec<Differs>, StackAction)>>,
+    /// Set when it is refused because data would stay behind: what was said of each, and what was asked.
+    pub leaves: Option<Box<(Vec<String>, StackAction)>>,
     /// What doze said beside it.
     pub advice: Box<Advice>,
     /// It was refused before anything was done: a stack that ran runs on.
@@ -94,6 +96,17 @@ impl Failure {
             self.advice = Box::new(advice);
         }
         self
+    }
+
+    /// `action` refused for the data that it would leave behind.
+    pub fn leaving(self, leaves: Vec<String>, action: &StackAction) -> Failure {
+        Failure {
+            problem: format!("{}.", leaves.join(". ")),
+            // The question over it is what to do.
+            advice: Box::default(),
+            leaves: Some(Box::new((leaves, action.clone()))),
+            ..self
+        }
     }
 
     /// `action` on `stack` refused for `differs`: the sentence says who uses each and what differs, and the ways out.

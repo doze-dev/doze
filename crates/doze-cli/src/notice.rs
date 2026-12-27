@@ -6,6 +6,8 @@
 #[derive(Debug, Default)]
 pub struct Notices {
     lines: Vec<String>,
+    /// Those of them that are of data which something starts without.
+    data: Vec<String>,
 }
 
 impl Notices {
@@ -14,6 +16,15 @@ impl Notices {
         let line = line.into();
         if !self.lines.contains(&line) {
             self.lines.push(line);
+        }
+    }
+
+    /// Raises a notice of data that something starts without: a program shows it until a person has read it.
+    pub fn add_data(&mut self, line: impl Into<String>) {
+        let line = line.into();
+        self.add(line.clone());
+        if !self.data.contains(&line) {
+            self.data.push(line);
         }
     }
 
@@ -27,6 +38,10 @@ impl Notices {
 
     pub fn lines(&self) -> &[String] {
         &self.lines
+    }
+
+    pub fn data(&self) -> &[String] {
+        &self.data
     }
 
     pub fn is_empty(&self) -> bool {

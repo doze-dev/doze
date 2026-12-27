@@ -137,7 +137,7 @@ impl Acts {
                         StackAction::Up(n) => n.clone(),
                         _ => Vec::new(),
                     };
-                    let set = starting_set(&shape.decls, &st.last_set, a.name(), &chosen);
+                    let set = starting_set(&shape.decls, &st.last_set, &a.name(), &chosen);
                     let ports: Vec<u16> = set
                         .decls
                         .iter()
@@ -157,7 +157,7 @@ impl Acts {
                         &dir,
                         &shape,
                         &st.last_set,
-                        (a.name(), &chosen),
+                        (&a.name(), &chosen),
                         &looked,
                     );
                     (p, ports, names)

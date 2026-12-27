@@ -194,6 +194,11 @@ gives the container another name.
   and volumes that it showed; more than that is asked again. `-y` does not say it. Nothing is stopped, started or changed before. `doze lint --to-start` refuses in the same
   words, and with `--change-shared` judges the file as if it was said. `--json` has who and what in `error.differs`,
   and the hidden `--change-shared-as <that list>` is the yes of a program that showed it to a person.
+- **Data does not move.** Another `shared` or `shared_name`, another `stack = "…"` and another name for a block each
+  give the block another container, which starts empty the first time. `doze up` says where the data stays and asks; every
+  other start is refused. `doze up --leave-data`, or a `-y` that a person types, is the yes. `-y` with `--json` is
+  not: `error.leaves` has what to ask about, and the hidden `--leave-data-as <that list>` is the yes of a program that
+  showed it to a person. What a start says of data it does without is in `warnings` and again in `data_warnings`.
 - **In a project**, `doze status`, `why` and `logs` show it as any other block: its state and its lines are read from the
   daemon that runs it. `sleep`, `restart`, `off`, `on`, `reset` and `pin` of it are refused before anything is done, with
   the command that does it for every project. `doze sleep` and `doze down` leave it as it is, and say so.

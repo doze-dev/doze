@@ -75,7 +75,7 @@ impl Starts {
             let d = asked.remove(name).ok_or("it was not asked")?;
             let b = d.buttons.first().ok_or("no button")?;
             let a = StackAction::parse(&b.verb, &b.targets).ok_or("no such action")?;
-            a.having_shown(&d.shown)
+            a.having_shown(&d.shown, &d.left)
         } else {
             StackAction::UpLast
         };
@@ -84,8 +84,13 @@ impl Starts {
         let Err(f) = cli.stack(&action, (name, dir), &mut without) else {
             return Ok(json!({ "without": without }));
         };
-        let (differs, action) = *f.differs.ok_or(f.problem)?;
-        let d = shared::differs_dialog(st, &differs, &[], &action);
+        let d = if let Some(leaves) = f.leaves {
+            let (leaves, action) = *leaves;
+            doze_desk::act::leaves_dialog(name, &leaves, &action)
+        } else {
+            let (differs, action) = *f.differs.ok_or(f.problem)?;
+            shared::differs_dialog(st, &differs, &[], &action)
+        };
         let says: Vec<String> = (d.facts.iter())
             .map(|f| f.spans.iter().map(|s| s.text.as_str()).collect::<String>())
             .collect();

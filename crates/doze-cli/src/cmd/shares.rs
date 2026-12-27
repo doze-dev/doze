@@ -85,7 +85,7 @@ pub(crate) fn agree(
         refusals: mut all,
         without,
     } = look(ctx, cfg);
-    without.into_iter().for_each(|w| notices.add(w));
+    without.into_iter().for_each(|w| notices.add_data(w));
     // One that cannot be had for another reason is said by the daemon as it is asked for.
     all.retain(|r| matches!(r, Refusal::Differs { .. }));
     let Some(refused) = refused(cfg, &all, note) else {
@@ -185,7 +185,7 @@ fn change(
             let _ = writeln!(ctx.err, "{line}");
         }
         if yes == Yes::Whatever {
-            did.without.into_iter().for_each(|w| notices.add(w));
+            did.without.into_iter().for_each(|w| notices.add_data(w));
         }
         let more = match did.refused {
             None => return Ok(true),
@@ -262,7 +262,7 @@ pub(crate) fn steps(
     given: Option<&Yes>,
 ) -> Result<(), Diagnostic> {
     let look = look(ctx, cfg);
-    look.without.into_iter().for_each(|w| notices.add(w));
+    look.without.into_iter().for_each(|w| notices.add_data(w));
     for d in changes(cfg, look.refusals, given)?.iter().rev() {
         let what = format!("change the shared container {}", d.name);
         let whom = names(&d.why.projects);

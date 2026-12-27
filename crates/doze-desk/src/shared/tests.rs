@@ -608,7 +608,7 @@ fn changing_one_that_others_use_asks_and_names_the_settings() {
     // As far as it was shown.
     let shown: Vec<DiffersView> = two.iter().map(|d| d.shown.clone()).collect();
     assert_eq!(d.shown, shown);
-    let yes = yes.having_shown(&d.shown);
+    let yes = yes.having_shown(&d.shown, &d.left);
     assert_eq!(
         yes,
         StackAction::ChangeShared(Box::new(up.clone()), shown.clone())
