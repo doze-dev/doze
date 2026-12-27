@@ -135,8 +135,7 @@ impl Tray {
         std::thread::Builder::new()
             .name("doze-tray".into())
             .spawn(move || {
-                // No bus, or the bus went: there is no tray, and nothing to try again (a session's bus lives as long
-                // as the session).
+                // No bus: there is no tray, and nothing to try again (a session's bus lives as long as the session).
                 if let Err(e) = zbus::block_on(bus::run(address, grace, &theirs, &changes)) {
                     eprintln!("doze: no tray: {e}");
                 }

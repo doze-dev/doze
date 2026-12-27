@@ -425,6 +425,57 @@ fn no_bus_means_no_tray() {
     assert_eq!(events.recv_timeout(SOON), Ok(TrayEvent::Gone));
 }
 
+/// Sends `to` a call with a flag that no version of D-Bus has, as any program on the bus can: zbus 5 then reads no more.
+fn send_what_nobody_knows(bus: &Bus, to: &str) {
+    use std::io::Write as _;
+    use std::os::linux::net::SocketAddrExt as _;
+    use std::os::unix::fs::MetadataExt as _;
+    use std::os::unix::net::{SocketAddr, UnixStream};
+
+    let at = bus.address.split([':', ',']).nth(1).unwrap();
+    let at = match at.split_once('=').unwrap() {
+        ("path", p) => SocketAddr::from_pathname(p),
+        (_, name) => SocketAddr::from_abstract_name(name),
+    };
+    let mut socket = UnixStream::connect_addr(&at.unwrap()).unwrap();
+    let me = std::fs::metadata("/proc/self").unwrap().uid().to_string();
+    let me: String = me.bytes().map(|b| format!("{b:02x}")).collect();
+    write!(socket, "\0AUTH EXTERNAL {me}\r\n").unwrap();
+    let mut said = String::new();
+    let mut from = BufReader::new(socket.try_clone().unwrap());
+    from.read_line(&mut said).unwrap();
+    assert!(said.starts_with("OK"), "{said}");
+    write!(socket, "BEGIN\r\n").unwrap();
+    let hello = Message::method_call("/org/freedesktop/DBus", "Hello")
+        .and_then(|m| m.destination("org.freedesktop.DBus"))
+        .and_then(|m| m.build(&()))
+        .unwrap();
+    socket.write_all(hello.data()).unwrap();
+    let odd = Message::method_call(item::PATH, "ContextMenu")
+        .and_then(|m| m.destination(to))
+        .and_then(|m| m.build(&(0i32, 0i32)))
+        .unwrap();
+    let mut odd = odd.data().to_vec();
+    odd[2] |= 0x80;
+    socket.write_all(&odd).unwrap();
+    // The bus passes it on before it answers what came after it.
+    std::thread::sleep(QUIET);
+}
+
+#[test]
+fn a_tray_that_a_message_cut_off_comes_back_by_itself() {
+    let (bus, watcher, seen, desktop) = shown();
+    send_what_nobody_knows(&bus, &desktop.item);
+    seen.hears(TrayEvent::Shown);
+    let item = watcher.items.recv_timeout(SOON).unwrap();
+    assert_ne!(item, desktop.item, "on a connection of its own");
+    let desktop = Desktop { item, ..desktop };
+    assert!(!desktop.read().is_empty());
+    // Without a bus there is no tray, and no more tries.
+    drop(bus);
+    seen.hears(TrayEvent::Gone);
+}
+
 #[test]
 fn dropping_the_tray_leaves_the_bus() {
     let (_bus, _watcher, seen, desktop) = shown();
