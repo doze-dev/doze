@@ -125,14 +125,18 @@ pub(crate) fn held_data(dir: &Path) -> bool {
     named || !matches!(read(dir), Ok(Some(last)) if last.mounts.is_empty())
 }
 
-/// The image that was last ready on the data of the block with the state folder `dir`; `None`: not known.
-pub(crate) fn wrote(dir: &Path) -> Option<String> {
+/// The image that was last ready on the data of the block with the state folder `dir`, which has the `volumes` now (`None`:
+/// that is not known here); `None`: not known.
+pub(crate) fn wrote(dir: &Path, volumes: Option<&[String]>) -> Option<String> {
     if !held_data(dir) {
         return None;
     }
-    let last = read(dir).ok().flatten().unwrap_or_default();
-    let image = Some(last.image).filter(|i| !i.is_empty());
-    image.or_else(|| FirstStart::in_folder(dir).image())
+    let of_its = || {
+        let last = read(dir).ok().flatten()?;
+        let on_it = volumes.is_none() || !last.mounts.is_empty();
+        (on_it && !last.image.is_empty()).then_some(last.image)
+    };
+    FirstStart::in_folder(dir).image(volumes).or_else(of_its)
 }
 
 /// The last container is noted, and mounts no volume.

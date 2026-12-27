@@ -214,10 +214,17 @@ impl FirstStart {
         self.write(&before, &all)
     }
 
-    /// The image that was last ready on one of its volumes.
-    pub(super) fn image(&self) -> Option<String> {
-        let mut all = self.read().into_values().filter(|f| f.settled);
-        all.find(|f| !f.image.is_empty()).map(|f| f.image)
+    /// The image that was last ready on those of its volumes that are `volumes`: it may have had others before. `None`: which
+    /// they are is not known here, so all that are noted have to agree.
+    pub(super) fn image(&self, volumes: Option<&[String]>) -> Option<String> {
+        let mut its = self.read();
+        its.retain(|name, f| {
+            let on_it = volumes.is_none_or(|all| all.contains(name));
+            on_it && f.settled && !f.image.is_empty()
+        });
+        let mut images = its.into_values().map(|f| f.image);
+        let first = images.next()?;
+        (volumes.is_some() || images.all(|i| i == first)).then_some(first)
     }
 
     /// Of the volumes `names` of `want`, which are not there, those that a container was ready on: they held data.

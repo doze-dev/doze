@@ -4,6 +4,7 @@
 //! That is a person's to decide, so it is written down which places a stack ran with, and a daemon does not start with
 //! others until `doze up` was answered yes ([`accept`]). What runs now is stopped only after that.
 
+use crate::container::last::wrote;
 use crate::ctl::{self, RunDir};
 use doze_config::{Config, Kind};
 use doze_order::Keyed;
@@ -361,14 +362,20 @@ fn versions(then: &Places, now: &Places, cfg: &Config) -> Vec<Move> {
         if !stays || known.image == new.image {
             return None;
         }
-        let (state, name) = match &new.place {
-            Place::Own => (Path::new(&cfg.data_dir).to_path_buf(), block),
+        let was = match &new.place {
+            Place::Own => {
+                let i = cfg.instance(block)?;
+                let volumes = crate::container::Want::new(cfg, i, i.container()?).volumes;
+                wrote(Path::new(&cfg.cluster_dir(block)), Some(&volumes))
+            }
+            // Which version this stack had is not known: another project may have given it the one it has now, and that is
+            // asked about as every difference between two projects is.
+            Place::Shared(_) if known.image.is_empty() => None,
             Place::Shared(name) => {
                 let key = doze_projects::shared::key(Path::new(&cfg.home));
-                (key.dir().to_path_buf(), name)
+                wrote(&key.dir().join("clusters").join(name), None)
             }
-        };
-        let was = crate::container::last::wrote(&state.join("clusters").join(name))?;
+        }?;
         crate::container::series::crosses(&was, &new.image).then(|| Move {
             block: block.clone(),
             change: Change::Version {

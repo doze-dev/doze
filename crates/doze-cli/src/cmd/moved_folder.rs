@@ -234,7 +234,8 @@ fn take_over(
     };
     let (aside, _held) = legacy::take_over(&from, &to, opts).map_err(|e| refused(e.line()))?;
     // The record says where the project is now, whatever comes next.
-    note(ctx, cfg, |_| {})?;
+    // Its containers are called after the stack's name of then: a new one is asked about from that.
+    note(ctx, cfg, |p| p.name.clone_from(&old.name))?;
     let kept = aside.map_or_else(String::new, |a| {
         format!("; what was here is kept in {}", doze_os::fs::shown(&a))
     });
