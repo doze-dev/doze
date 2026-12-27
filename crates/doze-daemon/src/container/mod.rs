@@ -30,9 +30,9 @@ mod follow;
 #[cfg(all(test, unix))]
 mod follow_tests;
 pub mod for_modules;
-#[cfg_attr(not(unix), allow(dead_code))]
 #[cfg(unix)]
 mod image;
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod kept;
 #[cfg(all(test, unix))]
 mod kept_tests;
