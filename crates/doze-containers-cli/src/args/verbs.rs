@@ -47,8 +47,12 @@ pub struct RunArgs {
     /// The most CPUs it may use: 2, 0.5
     #[arg(long, value_name = "count")]
     pub cpus: Option<String>,
-    /// When it starts again by itself: no, on-failure[:times], always, unless-stopped
-    #[arg(long, value_name = "policy")]
+    /// Its restart policy.
+    #[arg(
+        long,
+        value_name = "policy",
+        help = "When it starts again by itself: no, on-failure[:times], always, unless-stopped"
+    )]
     pub restart: Option<String>,
     /// The working directory inside it
     #[arg(short, long = "workdir", value_name = "dir")]

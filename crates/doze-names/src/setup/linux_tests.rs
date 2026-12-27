@@ -189,6 +189,7 @@ fn the_script_installs_the_daemon_where_the_zone_is_routed() {
 }
 
 /// Somebody writes to the hosts file while the password is waited for: their line stays, and nothing else is done.
+#[cfg(unix)]
 #[test]
 fn a_hosts_file_that_changed_meanwhile_stays_as_it_is() {
     let dir = std::env::temp_dir().join(format!("doze-names-late-{}", std::process::id()));
@@ -216,6 +217,7 @@ fn a_hosts_file_that_changed_meanwhile_stays_as_it_is() {
 
 /// A machine whose hosts file is `before`, for the uninstall's script of it to run on, with `also` in front of it. Given back:
 /// how that ended, and what it said.
+#[cfg(unix)]
 fn hosts_step(dir: &Path, also: &str) -> (Option<i32>, String) {
     let un = uninstall_plan(&machine(dir), &[]).unwrap().script;
     let un = format!("{also}\n{}", un.split("systemctl").next().unwrap());
@@ -225,6 +227,7 @@ fn hosts_step(dir: &Path, also: &str) -> (Option<i32>, String) {
 }
 
 /// The person's own lines are in the hosts file: whenever the script ends early, all of them are still in a file that is named.
+#[cfg(unix)]
 #[test]
 fn the_hosts_file_is_whole_whatever_stops_the_script() {
     let dir = std::env::temp_dir().join(format!("doze-names-whole-{}", std::process::id()));
