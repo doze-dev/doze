@@ -82,8 +82,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore, notices: &mut Not
     if let Some(done) = half_done::finish(ctx, mode, a)? {
         return Ok(done);
     }
-    let from = from::pick(ctx, mode, a)?;
-    let names = from::blocks_of(ctx, mode, &from, &a.names)?;
+    let from::Picked { from, left } = from::pick(ctx, mode, a)?;
+    let names = from::blocks_of(ctx, mode, (&from, left.as_deref()), &a.names)?;
     let cfg = &names.2;
     let blocks = gather(ctx, mode, &names.0, "doze restore")?;
     let mut wanted = Wanted {
@@ -124,6 +124,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore, notices: &mut Not
     }
     let changed = shared_settings::change(ctx, mode, notices, cfg, (&mut wanted, a))?;
     say(ctx, mode, &wanted.blocks.sleeps_said("replaced"));
+    let undid = wanted.from.path().file_name().filter(|_| a.undo);
+    let undid = undid.map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let restored = place::place(
         ctx,
         mode,
@@ -131,6 +133,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Restore, notices: &mut Not
         Copy {
             to: To::Shelf(shelf),
             before: true,
+            undid,
         },
     )
     .map_err(|d| shared_settings::not_followed(d, &changed))?;
@@ -257,6 +260,7 @@ fn agreed(
         }
         let back = match w.lost {
             true => "there is no way back to what was there before that restore",
+            false if a.undo => "what is there now is kept in a file of its own",
             false => "what is there now is kept: doze restore --undo brings it back",
         };
         let _ = writeln!(ctx.err, "{back}");
@@ -286,6 +290,12 @@ pub struct Restored {
     pub(crate) from: PathBuf,
     /// Where the data is that was there before; empty: there is none.
     pub(crate) kept: PathBuf,
+    /// How many files hold what restores of this project replaced, and their bytes: they stay until a person deletes them.
+    pub(crate) kept_files: usize,
+    pub(crate) kept_bytes: u64,
+    /// It was an undo.
+    #[serde(skip)]
+    pub(crate) undid: bool,
     /// What is not as the backup has it, each a sentence.
     pub(crate) notes: Vec<String>,
     pub(crate) awake_again: Vec<String>,
@@ -317,8 +327,29 @@ impl Restored {
         }
         out.push_str(&again(&self.awake_again, self.away_ms, &self.trouble, p));
         if !self.kept.as_os_str().is_empty() {
-            out.push_str("  the way back: doze restore --undo\n");
+            let kept = shown(&self.kept);
+            out.push_str(&format!("  what was there before is in {kept}\n"));
+            match self.undid {
+                true => out.push_str(&format!(
+                    "  the way back: doze restore --from {kept}; one more --undo undoes the restore before\n"
+                )),
+                false => out.push_str("  the way back: doze restore --undo\n"),
+            }
+            let room = kept_said(self.kept_files, self.kept_bytes);
+            out.push_str(&format!("  {}\n", p.dim(&room)));
         }
         out
     }
+}
+
+/// How much room what restores replaced takes.
+pub(crate) fn kept_said(files: usize, bytes: u64) -> String {
+    let (what, them) = match files {
+        1 => ("1 file holds".to_owned(), "it"),
+        n => (format!("{n} files hold"), "them"),
+    };
+    format!(
+        "{what} what restores replaced, {}: doze never deletes {them} by itself",
+        size(bytes)
+    )
 }

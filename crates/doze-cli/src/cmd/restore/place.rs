@@ -37,9 +37,6 @@ pub(super) fn place(
         replaced(ctx, mode, &mut w, &held, old.as_deref())?;
         // It is the way back by now, and is named so.
         let old = old.map(|old| shelf::kept_at(&old).unwrap_or(old));
-        if let Some(old) = &old {
-            shelf::drop_older(&ctx.home, &w.blocks.stack, &w.blocks.project, old);
-        }
         Ok(old)
     });
     copied::interrupted_said(ctx, mode, &w.blocks);
@@ -48,12 +45,17 @@ pub(super) fn place(
         true => d,
         false => d.note(back.trouble.clone()),
     })?;
+    let all = shelf::all(&ctx.home, &w.blocks.stack).unwrap_or_default();
+    let (kept_files, kept_bytes) = shelf::replaced(&all, &w.blocks.project);
     let of = w.elses().map(|of| format!("the backup is {of}"));
     w.notes.extend(of);
     Ok(Restored {
         blocks: w.names(),
         from: w.from.path().to_owned(),
         kept: old.unwrap_or_default(),
+        kept_files,
+        kept_bytes,
+        undid: !kept.undid.is_empty(),
         notes: w.notes,
         awake_again: back.awake,
         away_ms: u64::try_from(back.away.as_millis()).unwrap_or(u64::MAX),

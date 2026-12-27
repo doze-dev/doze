@@ -4,7 +4,7 @@
 //! | Name                                  | What                                                                |
 //! |---------------------------------------|---------------------------------------------------------------------|
 //! | `2026-12-26-141502.tar`               | a backup somebody asked for; kept until somebody deletes it         |
-//! | `before-restore-2026-12-26-150010.tar`| what a restore replaced; the next one in that project's folder puts its own there |
+//! | `before-restore-2026-12-26-150010.tar`| what a restore replaced; kept until somebody deletes it, for it may be the only copy |
 //! | `replacing-2026-12-26-150010.tar`     | the same while that restore is not done: no way back yet, for nothing was replaced or it is put back; gone once no restore needs it |
 //! | `….tar.part`                          | one being written, or left by a doze that was killed                |
 //! | `restoring.lock`                      | held by whoever restores a project of that name                     |
@@ -18,6 +18,7 @@ use crate::opened::Opened;
 use crate::settled;
 use crate::written::{self, Written};
 use doze_order::Order;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -235,18 +236,53 @@ pub fn all(home: &Path, stack: &str) -> io::Result<Vec<Found>> {
     Ok(all)
 }
 
-/// Deletes what earlier restores of the project in the folder `project` replaced, once `newest` is what its last one did.
-/// One that a restore that is not done may have to put back stays, and so do all when that is not known.
-pub fn drop_older(home: &Path, stack: &str, project: &Path, newest: &Path) {
-    let Some(needed) = note::kept(home) else {
-        return;
-    };
-    for f in all(home, stack).unwrap_or_default() {
-        let its = f.before_restore && f.is_of(project) == Some(true);
-        if its && f.path != newest && !needed.contains(&f.path) {
-            let _ = std::fs::remove_file(&f.path);
+/// What `doze restore --undo` puts back: what one restore replaced, and the blocks of it that were not put back since.
+#[derive(Debug)]
+pub struct ToUndo {
+    pub found: Found,
+    pub blocks: Vec<String>,
+}
+
+/// Which of `all` (the newest first) the next undo in the folder `project` takes: the newest that replaced one of the blocks
+/// that are `wanted` and was not undone for it. What an undo replaced is none: undone in turn, no undo would ever come to
+/// the restore before. One that does not read may be the one that is meant, and is taken with no blocks.
+#[must_use]
+pub fn to_undo(all: Vec<Found>, project: &Path, wanted: impl Fn(&str) -> bool) -> Option<ToUndo> {
+    let mut undone: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let its = |f: &Found| f.before_restore && f.is_of(project) != Some(false);
+    for f in all.into_iter().filter(its) {
+        let blocks = f.opened.as_ref().map(|o| {
+            let all = o.manifest.blocks.iter().map(|b| b.name.clone());
+            (o.manifest.undid.clone(), all.collect::<Vec<_>>())
+        });
+        let Ok((undid, mut blocks)) = blocks else {
+            return Some(ToUndo {
+                found: f,
+                blocks: Vec::new(),
+            });
+        };
+        if !undid.is_empty() {
+            undone.entry(undid).or_default().extend(blocks);
+            continue;
+        }
+        if let Some(back) = undone.get(&named(&f.path)) {
+            blocks.retain(|b| !back.contains(b));
+        }
+        if blocks.iter().any(|b| wanted(b)) {
+            return Some(ToUndo { found: f, blocks });
         }
     }
+    None
+}
+
+/// How many files hold what restores of the project in the folder `project` replaced, and their bytes. Nothing deletes one
+/// but a person.
+#[must_use]
+pub fn replaced(all: &[Found], project: &Path) -> (usize, u64) {
+    let its = all
+        .iter()
+        .filter(|f| f.before_restore && f.is_of(project) != Some(false));
+    its.fold((0, 0), |(n, bytes), f| (n + 1, bytes + f.bytes))
 }
 
 #[cfg(test)]

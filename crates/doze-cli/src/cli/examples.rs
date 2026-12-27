@@ -30,7 +30,7 @@ pub(crate) const RESTORE: &str = "Examples:
   doze restore               everything, from the newest backup (it asks first)
   doze restore db            db alone
   doze restore --from ~/demo.tar    from a file somebody gave you
-  doze restore --undo        back to before the last restore";
+  doze restore --undo        back to before the last restore; once more: to before the one before it";
 
 pub(crate) const TASK: &str = "Examples:
   doze task                  the tasks and how each last ran

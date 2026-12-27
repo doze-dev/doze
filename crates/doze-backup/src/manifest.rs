@@ -33,6 +33,9 @@ pub struct Manifest {
     /// It is what a restore replaced, kept for the way back.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub before_restore: bool,
+    /// That restore was an undo: the file whose data it put back. Its `blocks` are undone by it, and are not undone again.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub undid: String,
     pub blocks: Vec<Block>,
     /// What the project has and this file does not.
     pub left_out: Vec<LeftOut>,
