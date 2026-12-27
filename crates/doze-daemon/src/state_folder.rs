@@ -13,9 +13,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Past a daemon's whole stop: at most 20 s for a reset under way to end (`WORK_WAIT`), then dependants before what they
-/// need, every wave under one 120 s deadline (doze-engine's `SHUTDOWN_LIMIT`), then at most 5 s for the kills and hurried
-/// stops it makes at the deadline, then its runtime's 5 s.
-pub const STOP_WAIT: Duration = Duration::from_secs(160);
+/// need, every wave under one deadline (doze-engine's `SHUTDOWN_LIMIT`), then what is left all at once, each with the time
+/// it declares (`REST_WAIT`), then the last kills and its runtime's end.
+pub const STOP_WAIT: Duration = Duration::from_secs(20 + 10)
+    .saturating_add(doze_engine::SHUTDOWN_LIMIT)
+    .saturating_add(doze_engine::REST_WAIT);
 const POLL: Duration = Duration::from_millis(100);
 /// How often a stop says that it still waits.
 const SAY_EVERY: Duration = Duration::from_secs(5);

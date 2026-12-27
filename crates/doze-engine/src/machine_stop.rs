@@ -245,7 +245,7 @@ impl Machine {
             .ctl
             .values()
             .any(|c| !c.stopping.is_empty() || (c.boot.is_some() && c.cancel_boot));
-        let names = if self.hurry || (free.is_empty() && !settling) {
+        let names = if self.together || (free.is_empty() && !settling) {
             active
         } else {
             free
@@ -284,12 +284,18 @@ impl Machine {
         kept
     }
 
+    /// The shutdown is out of time: what still runs is stopped now, needed or not, each with its own grace. One way.
+    pub fn stop_together(&mut self) -> Vec<Effect> {
+        self.shutting = true;
+        self.together = true;
+        self.stop_all(Cause::Shutdown)
+    }
+
     /// The shutdown in a hurry: what still runs is stopped now, needed or not (and stops made from here on use a short
     /// grace, [`Machine::hurrying`]). One way.
     pub fn hurry(&mut self) -> Vec<Effect> {
-        self.shutting = true;
         self.hurry = true;
-        self.stop_all(Cause::Shutdown)
+        self.stop_together()
     }
 
     /// Whether a unit of `name` is being stopped and is not gone.
@@ -430,7 +436,7 @@ impl Machine {
     }
 
     /// Whether an instance that runs, is starting, or is still being stopped needs `name` (the shutdown stops nothing
-    /// while this holds, unless the needs form a cycle or it is in a hurry).
+    /// while this holds, unless the needs form a cycle or it is out of time).
     pub fn needed_by_live(&self, name: &str) -> bool {
         self.ctl.values().any(|c| {
             (c.unit.is_some() || c.boot.is_some()) && c.held.iter().any(|h| h == name)

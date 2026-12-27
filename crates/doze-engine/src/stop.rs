@@ -5,7 +5,7 @@
 use crate::engine::Engine;
 use crate::error::Error;
 use crate::events::Cause;
-use crate::exec::{Grace, Why};
+use crate::exec::{Grace, MAX_STOP_GRACE, Why};
 use crate::lifecycle::Now;
 use crate::state::State;
 use crate::steps::{self, Moment, STOP_PATIENCE};
@@ -14,15 +14,14 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 
 /// How long the shutdown stops things in order (dependants first, each with its grace), all waves together. Past it,
-/// what is being stopped is killed and the rest stopped at once ([`Engine::shutdown_within`]): a stuck stop at the top
-/// of a chain must not keep the shutdown, or the databases at the bottom of it, waiting for ever.
-pub(crate) const SHUTDOWN_LIMIT: Duration = Duration::from_secs(120);
-/// The grace of a stop made in a hurry ([`Engine::hurry`], or the shutdown out of time): no stop steps, no patience,
+/// the rest is stopped at once ([`Engine::shutdown_within`]): a stuck stop at the top of a chain must not keep the
+/// shutdown, or the databases at the bottom of it, waiting for ever.
+pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(120);
+/// The grace of a stop made in a hurry ([`Engine::hurry`]): no stop steps, no patience,
 /// and this long after the signal before the kill.
 pub(crate) const HURRY_GRACE: Duration = Duration::from_secs(2);
-/// After the deadline, how long the hurried stops get (their 2 s grace; an interrupt is SIGINT for that, then SIGQUIT
-/// for 3 s) before whatever is left is killed.
-const HURRY_WAIT: Duration = Duration::from_secs(6);
+/// After the deadline, how long the rest gets: the most one may declare, and room for its `stop` steps.
+pub const REST_WAIT: Duration = MAX_STOP_GRACE.saturating_add(Duration::from_secs(20));
 /// How long the last kills get to be reaped and said.
 const REAP_WAIT: Duration = Duration::from_secs(1);
 /// A [`crate::machine::Machine::mark`] past every start.
@@ -97,10 +96,12 @@ impl Engine {
         self.shutdown_within(SHUTDOWN_LIMIT).await;
     }
 
-    /// [`Engine::shutdown`] with `limit` for the whole ordered part, every wave included. When it runs out, what is
-    /// being stopped is killed, what still waits for its dependants is stopped now in a hurry (no stop steps, a 2 s
-    /// grace), and whatever is still there 6 s later is killed; each kill is said, in the log and the journal, before
-    /// this returns (7 s after the deadline at most): nothing is left for the daemon's exit to kill unsaid or orphan.
+    /// [`Engine::shutdown`] with `limit` for the whole ordered part, every wave included. When it runs out, what still waits
+    /// for its dependants waits no longer: it is stopped now, all at once. Each has the time it declares all the same, what
+    /// is being stopped already the rest of its own: a database at the bottom of a chain must not be killed for an app at
+    /// the top. Whatever is there after that is killed, and each kill is said, in the log and the journal, before this
+    /// returns ([`REST_WAIT`] and a moment after the deadline at most): nothing is left for the daemon's exit to kill
+    /// unsaid or orphan.
     pub async fn shutdown_within(&self, limit: Duration) {
         let deadline = tokio::time::Instant::now() + limit;
         let ordered = async {
@@ -114,21 +115,12 @@ impl Engine {
             return;
         }
         tracing::warn!(
-            "stopping in order took longer than {}s; killing what is still being stopped, stopping the rest now",
+            "stopping in order took longer than {}s; stopping the rest now, each with its own time",
             limit.as_secs()
         );
-        // What was being stopped has had its time: killed. What was still waiting for its dependants is stopped now,
-        // in a hurry.
-        let stuck = self.stopping_handles();
-        for h in &stuck {
-            h.kill(Why::OutOfTime);
-        }
-        let fx = self.update(|c| c.m.hurry());
-        let waits = self.run(fx);
-        let until = tokio::time::Instant::now() + HURRY_WAIT;
-        for w in waits {
-            let _ = tokio::time::timeout_at(until, w).await;
-        }
+        let fx = self.update(|c| c.m.stop_together());
+        drop(self.run(fx));
+        let until = tokio::time::Instant::now() + REST_WAIT;
         if self.wait_quiet(ALL, Cause::Shutdown, until).await {
             return;
         }
@@ -137,14 +129,8 @@ impl Engine {
         for h in self.update(|c| c.handles.values().cloned().collect::<Vec<Handle>>()) {
             h.kill(Why::OutOfTime);
         }
-        if !self
-            .wait_quiet(
-                ALL,
-                Cause::Shutdown,
-                tokio::time::Instant::now() + REAP_WAIT,
-            )
-            .await
-        {
+        let reaped = tokio::time::Instant::now() + REAP_WAIT;
+        if !self.wait_quiet(ALL, Cause::Shutdown, reaped).await {
             tracing::warn!("the shutdown's kills had not all been reaped {REAP_WAIT:?} later");
         }
     }
@@ -235,7 +221,7 @@ pub(crate) fn spawn_stop(e: &Engine, name: String, generation: u64) -> JoinHandl
         let mut killed = Vec::new();
         if let Some(h) = handle {
             tracing::info!("reaping \"{name}\"…");
-            // In a hurry (a second stop request, or the shutdown out of time): no stop steps, no patience, a short
+            // In a hurry: no stop steps, no patience, a short
             // grace, so a hurried stop ends within what the hurry waits for it.
             killed = if e.update(|c| c.m.hurrying()) {
                 h.stop(Duration::ZERO, Grace::Exactly(HURRY_GRACE)).await

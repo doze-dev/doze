@@ -120,7 +120,9 @@ pub struct Machine {
     config: String,
     idle: Option<Duration>,
     shutting: bool,
-    /// Asked to stop again (or out of time): stops no longer wait for dependants.
+    /// The shutdown is out of time: stops no longer wait for dependants.
+    together: bool,
+    /// Told to hurry: that, and a short grace.
     hurry: bool,
     next: u64,
     /// Each name's declaration: a name removed and added again is a new one, so a connection to the old one cannot
@@ -150,6 +152,7 @@ impl Machine {
             config: config.into(),
             idle,
             shutting: false,
+            together: false,
             hurry: false,
             next: 0,
             generation: BTreeMap::new(),
