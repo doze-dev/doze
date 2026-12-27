@@ -157,6 +157,13 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
         config: Path::new(&config),
         vars: &[],
     };
+    // As `doze up` does it: the first that a doze from before this has of it. The start is what matters here.
+    let _ = doze_projects::update(key.dir(), |p| {
+        if p.config.is_empty() {
+            p.config.clone_from(&config);
+        }
+        doze_projects::moved::note_folder(p, Path::new(&config));
+    });
     ctl::start(&run, &start).map_err(|e| {
         Stop::After(format!(
             "stopped, and the new doze did not start: {e}; doze up starts it"

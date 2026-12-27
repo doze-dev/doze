@@ -19,7 +19,8 @@ use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
-    dry, let_go, logs, moved_folder, moving, no_volume, remember, reread, stub, twin, verbs,
+    dry, let_go, logs, moved_folder, moving, no_volume, remember, reread, stub, taken_data, twin,
+    verbs,
 };
 use crate::config::whole;
 use crate::ctx::Ctx;
@@ -351,6 +352,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     twin::refuse(&ctx.home, stack, &cfg)?;
     // What the daemon would refuse to start with is said at its line here, not from its log.
     whole::starts(ctx, &stack.loader, &stack.project)?;
+    taken_data::remember_folder(ctx, &cfg);
     let exe = ctx.host.daemon_exe().ok_or_else(|| {
         refused("could not find this doze program to start the daemon with".into())
     })?;

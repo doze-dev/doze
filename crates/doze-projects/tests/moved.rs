@@ -69,6 +69,22 @@ fn a_folder_is_known_by_its_name_or_its_blocks_where_its_number_was_never_noted(
     assert_eq!(look(&home, &b, "a", &["db"]), None);
 }
 
+/// Started by `doze run` or `wake` alone, nothing noted when it was up: what it has is data all the same, there and here.
+#[test]
+fn one_that_was_never_up_has_its_data_too() {
+    let t = tempfile::tempdir().unwrap();
+    let (home, a, b) = (
+        t.path().join("home"),
+        t.path().join("a"),
+        t.path().join("b"),
+    );
+    let dir = ran(&home, &a, "a", "db", true);
+    update(&dir, |p| p.last_up = None).unwrap();
+    assert!(ran_here(&dir));
+    std::fs::rename(&a, &b).unwrap();
+    assert_eq!(look(&home, &b, "a", &[]), Some((dir, How::Named)));
+}
+
 /// Of a container doze has only notes there. Its data is in the engine, called after the stack: it is missed only by a stack
 /// of another name.
 #[cfg(unix)]

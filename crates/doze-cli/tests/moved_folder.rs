@@ -196,6 +196,33 @@ fn what_still_runs_from_the_old_folder_is_stopped_first() {
     assert_eq!(m.run(Terminals::default(), &["down"]).code, 0);
 }
 
+/// It never saw `doze up`: what `doze run` started kept data all the same, and its folder is known by its number.
+#[test]
+fn one_that_only_ran_a_command_is_found_after_a_move_too() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+    host.daemon_exe = Some(sb.program());
+    let hcl = format!(
+        "home = \"{}\"\n\napp \"notes\" {{\n  run = \"sleep 600\"\n}}\n",
+        sb.home().display()
+    );
+    std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
+    let old = StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
+    let none = Terminals::default();
+    let ran = fixture::run(&sb, &host, none, false, &["run", "--", "true"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let down = fixture::run(&sb, &host, none, false, &["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+    std::fs::create_dir_all(data(&old)).unwrap();
+    std::fs::write(data(&old).join("mine"), "kept").unwrap();
+    let here = sb.root.join("renamed");
+    renamed(&sb.project(), &here);
+    let up = fixture::run_in(&sb, &host, none, false, &here, &["up"]);
+    assert_eq!(up.code, 9, "{}\n{}", up.stdout, up.stderr);
+}
+
 /// The old folder is there still: this one is a copy, with data of its own. Said at its first start, and no more.
 #[test]
 fn a_copy_starts_with_its_own_and_says_so_once() {

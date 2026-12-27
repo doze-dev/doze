@@ -77,7 +77,7 @@ pub fn before(home: &Path, here: Here<'_>) -> Option<(Project, How)> {
     let id = folder_id(&folder);
     let mut found: Option<(Project, How, u8)> = None;
     for p in crate::list(home) {
-        if p.dir() == here.dir || p.last_up.is_none() {
+        if p.dir() == here.dir {
             continue;
         }
         let Some((how, sure)) = judge(&p, here, &folder, id.as_deref()) else {
@@ -109,9 +109,11 @@ fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option
     (named && theirs.is_dir()).then_some((How::Copied, 1))
 }
 
-/// Whether the project ran where it is now: then it has data of its own here.
+/// Whether the project ran where it is now: then it has data of its own here. `doze run`, `wake`, `env` and `shell` start it
+/// too, and only `up` notes when.
 pub fn ran_here(dir: &Path) -> bool {
-    crate::load(dir).is_ok_and(|p| p.is_some_and(|p| p.last_up.is_some()))
+    let up = crate::load(dir).is_ok_and(|p| p.is_some_and(|p| p.last_up.is_some()));
+    up || !blocks(dir, &|_| false).is_empty()
 }
 
 /// Notes in the record `p` which folder it is of, so that it is found again wherever that goes.

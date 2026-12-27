@@ -173,6 +173,13 @@ pub(crate) fn note(
     .map_err(unwritten)
 }
 
+/// Before a daemon starts, whichever command starts it: the record says which folder the data is of from its first moment.
+pub(crate) fn remember_folder(ctx: &mut Ctx<'_>, cfg: &Config) {
+    if let Err(e) = note(ctx, cfg, |_| {}) {
+        let _ = writeln!(ctx.err, "{}", e.message);
+    }
+}
+
 fn unwritten(e: doze_projects::Error) -> Diagnostic {
     let what = format!("could not write down which data the stack starts with: {e}");
     Diagnostic::new(ids::HOME_UNUSABLE, what)
