@@ -10,40 +10,46 @@ use crate::cli::args::Up;
 use crate::cmd::backup::listed;
 use crate::cmd::down;
 use crate::cmd::report::Report;
+use crate::cmd::taken_data::{Decided, config_of, note};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, More, OldFolder, ids};
 use crate::output::{Done, Mode};
 use crate::plan::{Op, Plan};
-use crate::stack::{self, Stack};
 use crate::view::View;
 use doze_config::Config;
-use doze_daemon::ctl::{RunDir, StackLock};
-use doze_projects::legacy::{self, Opts};
 use doze_projects::moved::{self, Here, How};
 use doze_projects::{Project, StackKey};
-use std::path::{Path, PathBuf};
+use std::ops::ControlFlow;
+use std::path::Path;
 
 /// What the flags say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Said {
     Take,
     Empty,
+    /// What was taken over goes back.
+    Back,
     Nothing,
 }
 
 impl Said {
     fn of(a: &Up) -> Said {
-        match (a.take_data, a.start_empty) {
-            (true, _) => Said::Take,
-            (_, true) => Said::Empty,
+        match (a.take_data, a.start_empty, a.give_data_back) {
+            (true, _, _) => Said::Take,
+            (_, true, _) => Said::Empty,
+            (_, _, true) => Said::Back,
             _ => Said::Nothing,
         }
     }
-}
 
-/// Where doze.hcl is.
-fn config_of(ctx: &Ctx<'_>, cfg: &Config) -> PathBuf {
-    doze_config::paths::clean(&ctx.cwd.join(&cfg.path))
+    fn flag(self) -> &'static str {
+        match self {
+            Said::Take => "--take-data",
+            Said::Empty => "--start-empty",
+            Said::Back => "--give-data-back",
+            Said::Nothing => "",
+        }
+    }
 }
 
 fn before(ctx: &Ctx<'_>, cfg: &Config) -> Option<(Project, How)> {
@@ -66,65 +72,77 @@ fn open(ctx: &Ctx<'_>, cfg: &Config) -> Option<(Project, How)> {
     })
 }
 
-/// Asks which data the stack starts with, and does it; `Some`: neither was chosen, and nothing changes. `runs`: a daemon
-/// runs it here already.
+/// Asks which data the stack starts with; `Break`: nothing was chosen, and nothing changes. `runs`: a daemon runs it here
+/// already. What is chosen is done later ([`Decided::act`]).
 pub(crate) fn ask(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    (stack, cfg): (&Stack, &Config),
+    cfg: &Config,
     (a, runs): (&Up, bool),
-) -> Result<Option<Done>, Diagnostic> {
+) -> Result<ControlFlow<Done, Decided>, Diagnostic> {
     if a.dry.dry_run {
-        return Ok(None);
+        return Ok(ControlFlow::Continue(Decided::Nothing));
     }
-    let said = Said::of(a);
-    // Only what is asked for by name goes over what the stack has here by now.
-    let found = match said {
-        Said::Take => before(ctx, cfg).filter(|(_, how)| *how != How::Copied),
-        _ if runs => None,
-        _ => open(ctx, cfg),
-    };
-    let Some((old, how)) = found else {
-        return match said {
-            Said::Take => Err(Diagnostic::new(
-                ids::FLAGS_DISAGREE,
-                "no data of this stack was found under an older name of its folder",
-            )
-            .fix("doze up")),
-            _ => Ok(None),
-        };
-    };
-    let take = match said {
-        Said::Take if runs => {
+    let decided = match Said::of(a) {
+        Said::Take | Said::Back if runs => {
             return Err(Diagnostic::new(
                 ids::DAEMON_REFUSED,
-                "the stack runs here: its data cannot be changed for the older one now",
+                "the stack runs here: its data cannot be changed for other data now",
             )
-            .fix("doze down, then doze up --take-data"));
+            .fix(format!("doze down, then doze up {}", Said::of(a).flag())));
         }
-        Said::Take => true,
-        Said::Empty => false,
-        Said::Nothing if !attended(ctx, mode) && !how.sure() => {
-            note(ctx, cfg, |p| moved::note_found(p, old.dir()))?;
-            return Ok(None);
-        }
-        Said::Nothing if !attended(ctx, mode) => {
-            return Err(needs_an_answer(&old, how, "doze up --take-data"));
-        }
-        Said::Nothing => match choose(ctx, &old, how) {
-            Some(take) => take,
-            None => {
-                let r = Report::new(mode);
-                r.say(ctx.out, &mode.out().dim("nothing was changed"));
-                return Ok(Some(Done::ok(View::Verbs(r))));
+        Said::Take => to_take(ctx, cfg)?,
+        Said::Back => to_give_back(cfg)?,
+        _ if runs => Decided::Nothing,
+        said => match open(ctx, cfg) {
+            None => Decided::Nothing,
+            Some((old, _)) if said == Said::Empty => Decided::Leave(old.dir().to_path_buf()),
+            Some((old, how)) if !attended(ctx, mode) && !how.sure() => {
+                note(ctx, cfg, |p| moved::note_found(p, old.dir()))?;
+                Decided::Nothing
             }
+            Some((old, how)) if !attended(ctx, mode) => {
+                return Err(needs_an_answer(&old, how, "doze up --take-data"));
+            }
+            Some((old, how)) => match choose(ctx, old, how) {
+                Some(decided) => decided,
+                None => {
+                    let r = Report::new(mode);
+                    r.say(ctx.out, &mode.out().dim("nothing was changed"));
+                    return Ok(ControlFlow::Break(Done::ok(View::Verbs(r))));
+                }
+            },
         },
     };
-    match take {
-        true => take_over(ctx, stack, cfg, &old)?,
-        false => note(ctx, cfg, |p| moved::note_left(p, old.dir()))?,
+    Ok(ControlFlow::Continue(decided))
+}
+
+/// Asked for by name it goes over what the stack has here by now.
+fn to_take(ctx: &Ctx<'_>, cfg: &Config) -> Result<Decided, Diagnostic> {
+    // Said again, after a question that came later: it was done.
+    if moved::taken(Path::new(&cfg.data_dir)).is_some_and(|t| !t.state.exists()) {
+        return Ok(Decided::Nothing);
     }
-    Ok(None)
+    match before(ctx, cfg) {
+        Some((old, how)) if how != How::Copied => Ok(Decided::Take(Box::new(old))),
+        _ => Err(Diagnostic::new(
+            ids::FLAGS_DISAGREE,
+            "no data of this stack was found under an older name of its folder",
+        )
+        .fix("doze up")),
+    }
+}
+
+fn to_give_back(cfg: &Config) -> Result<Decided, Diagnostic> {
+    let no = |why: String| Err(Diagnostic::new(ids::FLAGS_DISAGREE, why).fix("doze up"));
+    match moved::taken(Path::new(&cfg.data_dir)) {
+        None => no("this project took over no data from another folder".into()),
+        Some(t) if t.state.exists() => no(format!(
+            "the data was in {}, and there is something there again: move that away first",
+            doze_os::fs::shown(&t.state)
+        )),
+        Some(t) => Ok(Decided::GiveBack(Box::new(t))),
+    }
 }
 
 /// A person is there to answer.
@@ -136,7 +154,7 @@ fn attended(ctx: &Ctx<'_>, mode: &Mode) -> bool {
 fn said(old: &Project, how: How) -> String {
     let folder = doze_os::fs::shown_text(&folder_of(old));
     let blocks = listed(&moved::blocks_with_data(old.dir()));
-    let gone = match doze_daemon::shares::folder_is_gone(&folder_of(old)) {
+    let gone = match doze_projects::away::gone(&folder_of(old)) {
         true => "which is not there any more",
         false => "which cannot be reached now (is its disk connected?)",
     };
@@ -163,20 +181,35 @@ fn folder_of(old: &Project) -> String {
     folder.to_string_lossy().into_owned()
 }
 
-/// Which it is; `None`: neither.
-fn choose(ctx: &mut Ctx<'_>, old: &Project, how: How) -> Option<bool> {
+/// Which it is; `None`: neither. The one key that is pressed without reading takes no data that may be another project's, and
+/// of a project whose disk is away it is not offered at all: that is as likely there still.
+fn choose(ctx: &mut Ctx<'_>, old: Project, how: How) -> Option<Decided> {
     let state = doze_os::fs::shown(old.dir()).to_string();
-    let _ = writeln!(ctx.err, "{} (in {state}).", said(old, how));
+    let _ = writeln!(ctx.err, "{} (in {state}).", said(&old, how));
+    if !how.sure() && !doze_projects::away::gone(&folder_of(&old)) {
+        let _ = writeln!(
+            ctx.err,
+            "If it is: doze up --take-data takes that data over."
+        );
+        let _ = write!(ctx.err, "Start without it? [y/N] ");
+        let _ = ctx.err.flush();
+        let yes = matches!(ctx.host.read_line()?.trim(), "y" | "Y" | "yes");
+        return yes.then(|| Decided::Leave(old.dir().to_path_buf()));
+    }
     if down::identify(&StackKey::new(old.dir())).is_some() {
         let _ = writeln!(ctx.err, "It runs there still, and is stopped first.");
     }
     let _ = writeln!(ctx.err, "  1  take that data over");
     let _ = writeln!(ctx.err, "  2  start empty; the old data stays where it is");
-    let _ = write!(ctx.err, "Which? [1] ");
+    let _ = match how.sure() {
+        true => write!(ctx.err, "Which? [1] "),
+        false => write!(ctx.err, "Which? (Enter: neither, and nothing starts) "),
+    };
     let _ = ctx.err.flush();
     match ctx.host.read_line()?.trim() {
-        "" | "1" => Some(true),
-        "2" => Some(false),
+        "" if how.sure() => Some(Decided::Take(Box::new(old))),
+        "1" => Some(Decided::Take(Box::new(old))),
+        "2" => Some(Decided::Leave(old.dir().to_path_buf())),
         _ => None,
     }
 }
@@ -198,68 +231,6 @@ fn needs_an_answer(old: &Project, how: How, fix: &str) -> Diagnostic {
         ..More::default()
     }));
     d
-}
-
-/// Moves the old state folder to where this project's is looked for, both held; what still runs from it is stopped as
-/// `doze down` stops it.
-fn take_over(
-    ctx: &mut Ctx<'_>,
-    stack: &Stack,
-    cfg: &Config,
-    old: &Project,
-) -> Result<(), Diagnostic> {
-    let from = StackKey::new(old.dir());
-    let refused = |why: String| {
-        Diagnostic::new(ids::DAEMON_REFUSED, why)
-            .note("nothing was moved, and nothing was started")
-            .fix("doze up --take-data, once that is clear")
-    };
-    let _here = stack::lock(ctx, stack)?;
-    let _there = StackLock::take(&RunDir::of(from.dir()))
-        .map_err(|e| refused(format!("the lock of {}: {e}", from.dir().display())))?;
-    if let Some(pid) = down::identify(&from) {
-        if !down::stop(&from, pid, &mut down::on(ctx))? {
-            return Err(refused(format!("its daemon (pid {pid}) is another user's")));
-        }
-        down::clear(&down::leftovers(&from));
-    } else {
-        let mut say = down::on(ctx);
-        doze_daemon::stop_leftovers(from.dir(), &mut say).map_err(refused)?;
-    }
-    let to = StackKey::new(&cfg.data_dir);
-    let opts = Opts {
-        legacy_ctl_held: true,
-        new_ctl_held: true,
-        ..Opts::default()
-    };
-    let (aside, _held) = legacy::take_over(&from, &to, opts).map_err(|e| refused(e.line()))?;
-    // The record says where the project is now, whatever comes next.
-    // Its containers are called after the stack's name of then: a new one is asked about from that.
-    note(ctx, cfg, |p| p.name.clone_from(&old.name))?;
-    let kept = aside.map_or_else(String::new, |a| {
-        format!("; what was here is kept in {}", doze_os::fs::shown(&a))
-    });
-    let _ = writeln!(
-        ctx.err,
-        "took over what this project kept in {}{kept}",
-        doze_os::fs::shown(from.dir())
-    );
-    Ok(())
-}
-
-/// Writes the project's record with where it is now, and `change`.
-fn note(ctx: &Ctx<'_>, cfg: &Config, change: impl FnOnce(&mut Project)) -> Result<(), Diagnostic> {
-    let config = config_of(ctx, cfg);
-    doze_projects::update(Path::new(&cfg.data_dir), |p| {
-        p.config = config.to_string_lossy().into_owned();
-        p.name = cfg.stack();
-        moved::note_folder(p, &config);
-        change(p);
-    })
-    .map_err(|e| {
-        let what = format!("could not write down which data the stack starts with: {e}");
-        Diagnostic::new(ids::HOME_UNUSABLE, what)
-    })
 }
 
 /// Refuses for any command but `doze up`. A guess that nobody is there for is said, once, unless `up` did.

@@ -96,18 +96,6 @@ impl Busy {
 }
 
 impl StackAction {
-    /// This one, after `doze up` did what was said of the data in the old folder, which it does before it asks anything else.
-    pub(super) fn answered(self) -> StackAction {
-        match self {
-            StackAction::OldData(a, _) => a.answered(),
-            StackAction::ChangeShared(a, shown) => {
-                StackAction::ChangeShared(Box::new(a.answered()), shown)
-            }
-            StackAction::LeaveData(a, left) => StackAction::LeaveData(Box::new(a.answered()), left),
-            a => a,
-        }
-    }
-
     /// The action Go's pages name (`up-last`, `up-all`, `up` with `chosen`, `down`, `restart`, `remove`/`forget`).
     pub fn parse(action: &str, chosen: &[String]) -> Option<StackAction> {
         if let Some(inner) = action.strip_prefix("change-shared ") {
@@ -431,7 +419,6 @@ impl Cli {
             if let Some(old) = ran.old_folder {
                 return Err(f.moved(old, action));
             }
-            let action = &action.clone().answered();
             if !ran.leaves.is_empty() {
                 return Err(f.leaving(ran.leaves, action));
             }

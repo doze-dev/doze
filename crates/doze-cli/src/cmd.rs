@@ -51,6 +51,7 @@ mod shares;
 pub(crate) mod status;
 pub(crate) mod stub;
 mod sync;
+pub(crate) mod taken_data;
 pub(crate) mod task;
 mod trust;
 mod trust_hint;

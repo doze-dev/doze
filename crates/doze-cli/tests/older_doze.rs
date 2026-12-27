@@ -122,17 +122,23 @@ fn another_major_version_is_asked_about() {
     );
 }
 
-/// A folder without a `stack` in its doze.hcl was renamed, and the stack with it: once its records are taken over, its
-/// containers are still called after the old name.
+/// A folder without a `stack` in its doze.hcl was renamed, and the stack with it: its containers are called after the old
+/// name, and that is asked about before its records are taken over.
 #[test]
-fn records_that_are_taken_over_keep_the_name_that_the_containers_have() {
+fn the_name_that_the_containers_have_is_asked_about_before_anything_moves() {
     let o = Older::new(&SHOP.replace("stack = \"shop\"", "stack = \"market\""));
     let old = o.ran(&o.sb.root.join("shop"), "shop");
     let (code, v) = o.up(&["--take-data"]);
-    assert!(!old.dir().exists(), "{v}");
     assert_eq!(code, 9, "{v}");
+    assert!(
+        old.dir().join("clusters/db/first-start.json").exists(),
+        "{v}"
+    );
     let asks = v["error"]["data_asks"].to_string();
     assert!(asks.contains("the stack was called shop"), "{asks}");
-    // Refused, it is asked again.
-    assert_eq!(o.up(&[]).0, 9);
+    let shown = v["error"]["data_asks"].to_string();
+    let (code, v) = o.up(&["--take-data", "--data-agreed-as", &shown]);
+    assert!(code != 9 && !old.dir().exists(), "{v}");
+    // Said again, for a question that came after it: it is done.
+    assert_ne!(o.up(&["--take-data"]).0, 2);
 }

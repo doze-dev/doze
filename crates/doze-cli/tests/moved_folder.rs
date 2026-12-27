@@ -78,6 +78,15 @@ impl Moved {
         fixture::run_in(&self.sb, &self.host, term, false, &self.here, args)
     }
 
+    /// The doze.hcl that the project had where its data was first.
+    fn old_config(&self) -> String {
+        self.sb
+            .project()
+            .join("doze.hcl")
+            .to_string_lossy()
+            .into_owned()
+    }
+
     fn answers(&self, with: &str) {
         self.host.answers.borrow_mut().push_back(with.to_owned());
     }
@@ -238,8 +247,56 @@ fn a_guess_by_name_stops_no_script() {
     let Some(m) = moved(true, fresh) else {
         return;
     };
+    // Enter alone takes no data that may be another project's, and starts nothing.
+    m.answers("");
+    let up = m.run(PERSON, &["up"]);
+    assert!(up.stdout.contains("nothing was changed"), "{}", up.stdout);
+    assert!(m.old.dir().exists() && !data(&m.new).exists());
     m.answers("1");
     let up = m.run(PERSON, &["up"]);
     assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
     assert!(data(&m.new).join("mine").exists(), "{}", up.stderr);
+    // It was another's after all.
+    assert!(up.stderr.contains("--give-data-back"), "{}", up.stderr);
+    let runs = m.run(PERSON, &["up", "--give-data-back"]);
+    assert!(runs.stderr.contains("doze down"), "{}", runs.stderr);
+    assert_eq!(m.run(PERSON, &["down"]).code, 0);
+    let was = m.old_config();
+    let back = m.run(PERSON, &["up", "--give-data-back"]);
+    assert_eq!(back.code, 0, "{}\n{}", back.stdout, back.stderr);
+    assert!(data(&m.old).join("mine").exists() && !data(&m.new).join("mine").exists());
+    let record = doze_projects::load(m.old.dir()).unwrap().unwrap();
+    assert_eq!((record.config, record.name.as_str()), (was, "shop"));
+    assert!(doze_projects::moved::taken(m.old.dir()).is_none());
+}
+
+/// A record of a project on a disk that is not connected: its data is as likely that project's still.
+#[test]
+fn the_data_of_a_project_whose_disk_is_away_is_not_offered() {
+    let Some(m) = moved(true, |from, to| std::fs::rename(from, to).unwrap()) else {
+        return;
+    };
+    let disks = ["/Volumes", "/mnt"];
+    let disks = disks.into_iter().find(|d| Path::new(d).is_dir()).unwrap();
+    doze_projects::update(m.old.dir(), |p| {
+        p.config = format!("{disks}/dzd-no-such-disk/shop/doze.hcl");
+        p.extra.clear();
+    })
+    .unwrap();
+    for said in ["", "1"] {
+        m.answers(said);
+        let up = m.run(PERSON, &["up"]);
+        assert!(
+            up.stderr.contains("Start without it? [y/N]"),
+            "{}",
+            up.stderr
+        );
+        assert!(!up.stderr.contains("[1]"), "{}", up.stderr);
+        assert!(up.stdout.contains("nothing was changed"), "{}", up.stdout);
+    }
+    assert!(m.old.dir().exists() && !data(&m.new).exists());
+    m.answers("y");
+    let up = m.run(PERSON, &["up"]);
+    assert_eq!(up.code, 0, "{}", up.stderr);
+    assert!(!data(&m.new).join("mine").exists() && data(&m.old).join("mine").exists());
 }

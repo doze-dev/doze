@@ -17,6 +17,7 @@ use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
+use crate::cmd::taken_data::Decided;
 use crate::cmd::{
     dry, let_go, logs, moved_folder, moving, no_volume, remember, reread, stub, twin, verbs,
 };
@@ -32,9 +33,10 @@ use doze_config::Config;
 use doze_config::model::COMMAND_ENGINE;
 use doze_control::{Connection, Snapshot, Subscription, Topic, Verb};
 use doze_daemon::container::let_go::Asked;
-use doze_daemon::ctl::{self, StackLock};
+use doze_daemon::ctl::{self, RunDir, StackLock};
 use doze_daemon::not_loaded::NotLoaded;
 use doze_daemon::shares::Yes;
+use std::ops::ControlFlow;
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
     if a.follow && mode.json {
@@ -50,9 +52,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
     let conn = stack.open(mode.timeout)?;
-    if let Some(declined) = moved_folder::ask(ctx, mode, (&stack, &cfg), (a, conn.is_some()))? {
-        return Ok(declined);
-    }
+    let old_data = match moved_folder::ask(ctx, mode, &cfg, (a, conn.is_some()))? {
+        ControlFlow::Break(declined) => return Ok(declined),
+        ControlFlow::Continue(decided) => decided,
+    };
     // What a running daemon would have to read again: doze.hcl changed since it started.
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is done.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
@@ -70,7 +73,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
     let targets = match asked.as_slice() {
-        [] => chosen(ctx, mode, notices, (&cfg, &dir), a),
+        [] => {
+            let last = remember::record_dir(&old_data.starts_with(&cfg), stack.key.dir());
+            chosen(ctx, mode, notices, (&cfg, &last), a)
+        }
         some => some.to_vec(),
     };
     let closure = starts(&cfg, &targets);
@@ -87,13 +93,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     if agreed == Agreed::No {
         return Ok(shares::declined(ctx, mode));
     }
-    if let Some(declined) = data(ctx, mode, run, (&closure, leaves.as_ref()))? {
+    if let Some(declined) = data(ctx, mode, run, &old_data, (&closure, leaves.as_ref()))? {
         return Ok(declined);
     }
     let asks = agreed == Agreed::Nothing;
     if !shares::settle(ctx, mode, notices, &cfg, agreed, shares::UNTOUCHED)? {
         return Ok(shares::declined(ctx, mode));
     }
+    // Nobody says no after this.
+    old_data.act(ctx, &stack, &cfg)?;
     // Held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken after the question
     // and the image of a shared container that changes, so a `down` elsewhere waits for neither.
     let lock = stack::lock(ctx, &stack)?;
@@ -160,11 +168,16 @@ fn data(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     (stack, cfg): (&Stack, &Config),
+    old: &Decided,
     (closure, leaves): (&[String], Option<&moving::Yes>),
 ) -> Result<Option<Done>, Diagnostic> {
     match let_go::ask(ctx, mode, (cfg, closure), Asked::Start)? {
         Some(declined) => Ok(Some(declined)),
-        None => moving::ask(ctx, mode, (stack, cfg), leaves),
+        None => {
+            let with = old.starts_with(cfg);
+            let its = RunDir::of(&remember::record_dir(&with, stack.key.dir()));
+            moving::ask(ctx, mode, (&its, &with), leaves)
+        }
     }
 }
 

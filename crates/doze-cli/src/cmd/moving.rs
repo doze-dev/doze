@@ -14,6 +14,7 @@ use crate::plan::{Op, Plan};
 use crate::stack::Stack;
 use crate::view::View;
 use doze_config::Config;
+use doze_daemon::ctl::RunDir;
 use doze_daemon::places::{self, Move};
 
 const KEPT: &str = "doze deletes nothing here: the data left behind stays until you reset it";
@@ -50,15 +51,15 @@ pub(crate) fn given(leave: bool, shown: Option<&str>) -> Result<Option<Yes>, Dia
 }
 
 /// Asks about each block of `cfg` whose data would be somewhere else; `Some`: the answer was no, and nothing
-/// changes. Yes is written down, for
-/// the daemon that starts next. With nobody to answer it refuses (exit 9) unless that was `given`, or typed as `-y`.
+/// changes. `run`: of the state folder that the stack starts with. Yes is written down there, for the daemon that starts
+/// next. With nobody to answer it refuses (exit 9) unless that was `given`, or typed as `-y`.
 pub(crate) fn ask(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
-    (stack, cfg): (&Stack, &Config),
+    (run, cfg): (&RunDir, &Config),
     given: Option<&Yes>,
 ) -> Result<Option<Done>, Diagnostic> {
-    let moves = moves(stack, cfg)?;
+    let moves = moves(run, cfg)?;
     if moves.is_empty() {
         return Ok(None);
     }
@@ -85,7 +86,7 @@ pub(crate) fn ask(
             None => return Err(needs_yes(&moves, "doze up -y")),
         }
     }
-    places::accept(&stack.run_dir(), cfg).map_err(|e| {
+    places::accept(run, cfg).map_err(|e| {
         Diagnostic::new(
             ids::HOME_UNUSABLE,
             format!("could not write down where the stack's data is: {e}"),
@@ -129,7 +130,7 @@ fn leaves(mut d: Diagnostic, moves: &[Move]) -> Diagnostic {
 
 /// Refuses for any command but `doze up`, unless it was `given` before.
 pub(crate) fn refuse(stack: &Stack, cfg: &Config, given: Option<&Yes>) -> Result<(), Diagnostic> {
-    let moves = moves(stack, cfg)?;
+    let moves = moves(&stack.run_dir(), cfg)?;
     match places::refusal(&moves) {
         Some(why) if !given.is_some_and(|yes| yes.covers(&moves)) => {
             let d = kept(Diagnostic::new(ids::NEEDS_YES, why), &moves);
@@ -144,7 +145,7 @@ pub(crate) fn refuse(stack: &Stack, cfg: &Config, given: Option<&Yes>) -> Result
 /// # Errors
 /// As a start's.
 pub(crate) fn steps(plan: &mut Plan, stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
-    for m in moves(stack, cfg)?.iter().rev() {
+    for m in moves(&stack.run_dir(), cfg)?.iter().rev() {
         let what = match m.leaves() {
             true => "ask before its data is left behind",
             false => "ask before another version uses its data",
@@ -154,8 +155,8 @@ pub(crate) fn steps(plan: &mut Plan, stack: &Stack, cfg: &Config) -> Result<(), 
     Ok(())
 }
 
-fn moves(stack: &Stack, cfg: &Config) -> Result<Vec<Move>, Diagnostic> {
-    places::moves(&stack.run_dir(), cfg).map_err(|why| {
+fn moves(run: &RunDir, cfg: &Config) -> Result<Vec<Move>, Diagnostic> {
+    places::moves(run, cfg).map_err(|why| {
         Diagnostic::new(ids::HOME_UNUSABLE, why).note("nothing was stopped or started")
     })
 }

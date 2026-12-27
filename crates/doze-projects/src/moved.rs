@@ -16,6 +16,7 @@
 use crate::paths::{config_root, real};
 use crate::record::Raw;
 use crate::{Project, StackKey};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// The record's field with the folder's number on the disk.
@@ -24,6 +25,8 @@ const FOLDER: &str = "folder_id";
 const LEFT: &str = "left_data";
 /// The record's field with the state folder that may be this project's, when it started with nobody there to ask.
 const FOUND: &str = "found_data";
+/// The record's field with where the data came from that a person had taken over ([`Taken`]).
+const TAKEN: &str = "taken_data";
 
 /// The project that starts.
 #[derive(Debug, Clone, Copy)]
@@ -123,6 +126,60 @@ pub fn left(dir: &Path, old: &Path) -> bool {
 fn says(dir: &Path, key: &str, old: &Path) -> bool {
     let record = crate::load(dir).ok().flatten();
     record.and_then(|p| text(&p, key)).as_deref() == Some(&*old.to_string_lossy())
+}
+
+/// Data that was taken over from another state folder, and what puts it back.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Taken {
+    /// The state folder it was in.
+    pub state: PathBuf,
+    /// The doze.hcl and the stack's name that its record had.
+    pub config: String,
+    pub name: String,
+    /// The number of the folder it was of, when that was known.
+    #[serde(default)]
+    pub folder_id: Option<String>,
+    /// Where what was here before is.
+    #[serde(default)]
+    pub aside: Option<PathBuf>,
+}
+
+impl Taken {
+    /// The data of `old`; what was in its place is `aside`.
+    #[must_use]
+    pub fn of(old: &Project, aside: Option<PathBuf>) -> Taken {
+        Taken {
+            state: old.dir().to_path_buf(),
+            config: old.config.clone(),
+            name: old.name.clone(),
+            folder_id: text(old, FOLDER),
+            aside,
+        }
+    }
+
+    /// The record `p` as it was before.
+    pub fn undo(&self, p: &mut Project) {
+        p.config.clone_from(&self.config);
+        p.name.clone_from(&self.name);
+        p.extra.remove(TAKEN);
+        p.extra.remove(FOLDER);
+        if let Some(id) = &self.folder_id {
+            put(p, FOLDER, id);
+        }
+    }
+}
+
+/// Notes in the record `p` where its data was taken from.
+pub fn note_taken(p: &mut Project, taken: &Taken) {
+    if let Ok(json) = serde_json::to_vec(taken) {
+        p.extra.insert(TAKEN.to_owned(), Raw(json));
+    }
+}
+
+/// Where the data in the state folder `dir` was taken from; `None`: it is its own.
+pub fn taken(dir: &Path) -> Option<Taken> {
+    let p = crate::load(dir).ok().flatten()?;
+    serde_json::from_slice(p.extra.get(TAKEN)?.bytes()).ok()
 }
 
 /// Notes in the record `p` that it started without what is in the state folder `old`, which may be its own, unasked.

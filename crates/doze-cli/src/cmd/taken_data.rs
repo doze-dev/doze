@@ -1,0 +1,179 @@
+//! What is done with the data in the state folder of a project whose folder was moved, once a person said it
+//! ([`super::moved_folder`] asks) and every other question of `doze up` is answered: a no to any of them has changed
+//! nothing. Data that was taken over goes back with `doze up --give-data-back`, for one who took another project's.
+//!
+//! | | the state folder it was in | the one of this project |
+//! |---|---|---|
+//! | taken over | is moved to this project's | is set aside first, `<name>.replaced-<time>` |
+//! | given back | has it again, with the record it had | is what was set aside, or nothing |
+//!
+//! Folders are renamed, nothing is copied or deleted, and the record in the moved one says where it was
+//! ([`doze_projects::moved::Taken`]).
+
+use crate::cmd::down;
+use crate::ctx::Ctx;
+use crate::diag::{Diagnostic, ids};
+use crate::stack::{self, Stack};
+use doze_config::Config;
+use doze_daemon::ctl::{RunDir, StackLock};
+use doze_projects::legacy::{self, Opts};
+use doze_projects::moved::{self, Taken};
+use doze_projects::{Project, StackKey};
+use std::path::{Path, PathBuf};
+
+/// What becomes of the data in the old state folder.
+#[derive(Debug)]
+pub(crate) enum Decided {
+    /// There is none, or nobody was there to say it.
+    Nothing,
+    Take(Box<Project>),
+    /// It stays in this folder.
+    Leave(PathBuf),
+    GiveBack(Box<Taken>),
+}
+
+impl Decided {
+    /// `cfg` with the state folder that the stack would start with: the next questions are about what is noted there.
+    pub(crate) fn starts_with(&self, cfg: &Config) -> Config {
+        let dir = match self {
+            Decided::Nothing | Decided::Leave(_) => None,
+            Decided::Take(old) => Some(old.dir()),
+            // Without any, one that is not there.
+            Decided::GiveBack(t) => Some(t.aside.as_deref().unwrap_or(&t.state)),
+        };
+        let mut cfg = cfg.clone();
+        if let Some(dir) = dir {
+            cfg.data_dir = dir.to_string_lossy().into_owned();
+        }
+        cfg
+    }
+
+    /// Does it.
+    ///
+    /// # Errors
+    /// What stood in the way.
+    pub(crate) fn act(
+        self,
+        ctx: &mut Ctx<'_>,
+        stack: &Stack,
+        cfg: &Config,
+    ) -> Result<(), Diagnostic> {
+        match self {
+            Decided::Nothing => Ok(()),
+            Decided::Take(old) => take_over(ctx, stack, cfg, &old),
+            Decided::Leave(old) => note(ctx, cfg, |p| moved::note_left(p, &old)),
+            Decided::GiveBack(taken) => give_back(ctx, stack, cfg, &taken),
+        }
+    }
+}
+
+fn refused(flag: &'static str) -> impl Fn(String) -> Diagnostic {
+    move |why| {
+        Diagnostic::new(ids::DAEMON_REFUSED, why)
+            .note("nothing was moved, and nothing was started")
+            .fix(format!("doze up {flag}, once that is clear"))
+    }
+}
+
+/// Moves the old state folder to where this project's is looked for, both held; what still runs from it is stopped as
+/// `doze down` stops it.
+fn take_over(
+    ctx: &mut Ctx<'_>,
+    stack: &Stack,
+    cfg: &Config,
+    old: &Project,
+) -> Result<(), Diagnostic> {
+    let from = StackKey::new(old.dir());
+    let refused = refused("--take-data");
+    let _here = stack::lock(ctx, stack)?;
+    let _there = StackLock::take(&RunDir::of(from.dir()))
+        .map_err(|e| refused(format!("the lock of {}: {e}", from.dir().display())))?;
+    if let Some(pid) = down::identify(&from) {
+        if !down::stop(&from, pid, &mut down::on(ctx))? {
+            return Err(refused(format!("its daemon (pid {pid}) is another user's")));
+        }
+        down::clear(&down::leftovers(&from));
+    } else {
+        let mut say = down::on(ctx);
+        doze_daemon::stop_leftovers(from.dir(), &mut say).map_err(&refused)?;
+    }
+    let to = StackKey::new(&cfg.data_dir);
+    let opts = Opts {
+        legacy_ctl_held: true,
+        new_ctl_held: true,
+        ..Opts::default()
+    };
+    let (aside, _held) = legacy::take_over(&from, &to, opts).map_err(|e| refused(e.line()))?;
+    // The record says where the project is now, whatever comes next, and what the containers it has are called after.
+    note(ctx, cfg, |p| {
+        moved::note_taken(p, &Taken::of(old, aside.clone()));
+        p.name.clone_from(&old.name);
+    })?;
+    let kept = aside.map_or_else(String::new, |a| {
+        format!("; what was here is kept in {}", doze_os::fs::shown(&a))
+    });
+    let _ = writeln!(
+        ctx.err,
+        "took over what this project kept in {}{kept}. If that was another project's data: doze down, then doze up --give-data-back puts it back",
+        doze_os::fs::shown(from.dir())
+    );
+    Ok(())
+}
+
+/// What [`take_over`] moved, back where it was, and what it set aside here again.
+fn give_back(
+    ctx: &mut Ctx<'_>,
+    stack: &Stack,
+    cfg: &Config,
+    taken: &Taken,
+) -> Result<(), Diagnostic> {
+    let (here, there) = (StackKey::new(&cfg.data_dir), StackKey::new(&taken.state));
+    let refused = refused("--give-data-back");
+    let _here = stack::lock(ctx, stack)?;
+    doze_daemon::stop_leftovers(here.dir(), &mut down::on(ctx)).map_err(&refused)?;
+    let opts = Opts {
+        legacy_ctl_held: true,
+        ..Opts::default()
+    };
+    let (_, _held) = legacy::take_over(&here, &there, opts).map_err(|e| refused(e.line()))?;
+    doze_projects::update(there.dir(), |p| taken.undo(p)).map_err(unwritten)?;
+    let mut had = "nothing: there was no data here before".to_owned();
+    if let Some(aside) = taken.aside.as_deref().filter(|a| a.is_dir()) {
+        legacy::take_over(&StackKey::new(aside), &here, Opts::default())
+            .map_err(|e| refused(e.line()))?;
+        "what was here before".clone_into(&mut had);
+    }
+    note(ctx, cfg, |p| moved::note_left(p, there.dir()))?;
+    let _ = writeln!(
+        ctx.err,
+        "put the data back in {}. The stack starts with {had}",
+        doze_os::fs::shown(there.dir())
+    );
+    Ok(())
+}
+
+/// Where doze.hcl is.
+pub(crate) fn config_of(ctx: &Ctx<'_>, cfg: &Config) -> PathBuf {
+    doze_config::paths::clean(&ctx.cwd.join(&cfg.path))
+}
+
+/// Writes the project's record with where it is now, and `change`.
+pub(crate) fn note(
+    ctx: &Ctx<'_>,
+    cfg: &Config,
+    change: impl FnOnce(&mut Project),
+) -> Result<(), Diagnostic> {
+    let config = config_of(ctx, cfg);
+    doze_projects::update(Path::new(&cfg.data_dir), |p| {
+        p.config = config.to_string_lossy().into_owned();
+        p.name = cfg.stack();
+        moved::note_folder(p, &config);
+        change(p);
+    })
+    .map_err(unwritten)
+}
+
+fn unwritten(e: doze_projects::Error) -> Diagnostic {
+    let what = format!("could not write down which data the stack starts with: {e}");
+    Diagnostic::new(ids::HOME_UNUSABLE, what)
+}

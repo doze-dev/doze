@@ -116,15 +116,15 @@ mod tests {
         );
     }
 
-    /// `doze up` takes the data over before it asks anything else: said again, there would be none to take.
+    /// `doze up` does it once every question is answered: with the next answer it is said again.
     #[test]
-    fn once_answered_it_is_not_said_again() {
+    fn it_is_said_again_with_the_next_answer() {
         let up = StackAction::OldData(Box::new(StackAction::UpLast), true);
-        assert_eq!(up.clone().answered(), StackAction::UpLast);
-        let more = StackAction::ChangeShared(Box::new(up), Vec::new());
-        assert_eq!(
-            more.answered(),
-            StackAction::ChangeShared(Box::new(StackAction::UpLast), Vec::new())
+        let next = up.leaving(&["db moves".to_owned()]);
+        let runs = next.runs().concat().join(" ");
+        assert!(
+            runs.contains("--take-data") && runs.contains("--data-agreed-as"),
+            "{runs}"
         );
     }
 }

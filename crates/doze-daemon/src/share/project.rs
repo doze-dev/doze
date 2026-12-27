@@ -9,6 +9,8 @@
 use doze_control::ShareProject;
 use std::path::Path;
 
+pub(crate) use doze_projects::away::gone;
+
 /// The project that says it is `p`, its folder written the one way it is written here.
 ///
 /// # Errors
@@ -37,38 +39,9 @@ pub(super) fn of(name: &str, dir: &str) -> ShareProject {
     }
 }
 
-/// Whether the project's folder is gone, and not only away.
-#[must_use]
-pub fn gone(dir: &str) -> bool {
-    let dir = Path::new(dir);
-    matches!(dir.try_exists(), Ok(false)) && !away(dir, &|p| p.exists())
-}
-
 /// Whether a person let go of `p`: its folder is among `release`, and still has no doze.hcl.
 pub(super) fn released(p: &ShareProject, release: &[String]) -> bool {
     release.contains(&p.dir) && doze_projects::shared::without_file(Path::new(&p.dir))
-}
-
-/// Where disks are mounted, and how many folders down a disk is at most: some systems have one of each person between.
-const MOUNTED_IN: [(&str, usize); 4] = [
-    ("/Volumes", 1),
-    ("/mnt", 1),
-    ("/media", 2),
-    ("/run/media", 2),
-];
-
-/// Whether `dir`, which is not there, is on a disk that is not there either: what exists of its path ends above the disk,
-/// or nothing of it does (a drive). The folder that disks are mounted in may be away with them: `/run/media` is, from a
-/// start of the machine to the first disk.
-fn away(dir: &Path, exists: &dyn Fn(&Path) -> bool) -> bool {
-    let Some(near) = dir.ancestors().find(|p| exists(p)) else {
-        return true;
-    };
-    let depth = |p: &Path| p.components().count();
-    MOUNTED_IN.iter().any(|(place, down)| {
-        let place = Path::new(place);
-        dir.starts_with(place) && depth(near) < depth(place) + down
-    })
 }
 
 #[cfg(test)]

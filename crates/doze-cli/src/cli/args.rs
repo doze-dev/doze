@@ -59,6 +59,10 @@ pub struct Up {
     /// The project's folder was moved: start without that data, which stays where it is
     #[arg(long)]
     pub start_empty: bool,
+    /// The data taken over with --take-data was not this project's: put it back where it was, and start with what was here
+    /// before
+    #[arg(long, conflicts_with_all = ["take_data", "start_empty"])]
+    pub give_data_back: bool,
     #[command(flatten)]
     pub dry: DryRun,
 }
