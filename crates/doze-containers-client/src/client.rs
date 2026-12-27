@@ -8,7 +8,7 @@ use doze_containers_proto::control::{
     Answer, Event, Frame, FrameBody, Greeting, Op, Request, StatsView,
 };
 use doze_containers_proto::{CONTROL_PROTO, ErrorCode, Fault, StreamTicket, wire};
-use doze_os::local::LocalStream;
+use doze_local::LocalStream;
 
 use crate::error::ConnectError;
 use crate::polled::{Polled, Still};

@@ -5,7 +5,7 @@
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
-use doze_os::local::LocalStream;
+use doze_local::LocalStream;
 
 /// See the module documentation.
 #[derive(Debug)]

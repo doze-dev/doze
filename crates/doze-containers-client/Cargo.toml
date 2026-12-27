@@ -20,14 +20,15 @@ test-support = []
 # The control protocol's types and codec. Its image types come from doze-oci without the `store` feature: no
 # hashing, no decompression, no file seam.
 doze-containers-proto = { path = "../doze-containers-proto" }
-# The socket as blocking I/O whose reads no end can pass by (`local`): in every program that links this already.
-doze-os = { path = "../doze-os" }
+# The socket as blocking I/O whose reads no end can pass by. Not by way of doze-os, which would bring tokio into the
+# container engine's tree on Linux.
+doze-local = { path = "../doze-local" }
 thiserror = "2"
 # The names registry's front door holder (`front_door`), and the scripted engine's frames.
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]
-# `poll`, for a wait that ends when somebody asks for it (`heard`); doze-os has it in the tree.
+# `poll`, for a wait that ends when somebody asks for it (`heard`).
 rustix = { version = "1.1.6", default-features = false, features = ["std", "event", "process"] }
 
 [dev-dependencies]

@@ -11,7 +11,7 @@
 //! [`FakeEngine::push`] sends a frame to every open stream of an op, as an engine sends an event when something
 //! happens. Like a real daemon, the fake holds `daemon.lock` in its run directory for as long as it lives.
 
-use doze_os::local::{LocalListener, LocalStream};
+use doze_local::{LocalListener, LocalStream};
 use serde_json::Value;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};

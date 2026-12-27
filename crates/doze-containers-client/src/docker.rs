@@ -5,7 +5,7 @@
 pub use crate::heard::Ends;
 use crate::heard::Heard;
 use crate::polled::Polled;
-use doze_os::local::LocalStream;
+use doze_local::LocalStream;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;

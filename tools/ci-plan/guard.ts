@@ -153,6 +153,8 @@ export const SDK = new Set([
   "doze-dial",
   // Sorting a list and building a sorted map, compiled once: doze-hcl, doze-engine, the views and the commands use it.
   "doze-order",
+  // The local socket as blocking I/O: doze-os and the containers' client, which the engine links without tokio.
+  "doze-local",
   // The server side of the OCI Distribution API over doze-oci's store: the container engine's registry here, and
   // doze-cloud's ECR (and any later module that serves images) without linking the engine.
   "doze-oci-registry",
