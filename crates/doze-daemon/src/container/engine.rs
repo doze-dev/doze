@@ -168,12 +168,19 @@ pub(super) fn provide_volumes(
     super::create::volumes(&mut connect(socket)?, want, first, noted).map(drop)
 }
 
-/// The container `id`, made from an older block, stopped and removed; its volumes stay.
+/// The container `id`, made from an older block, stopped and removed; its volumes stay. One that does not stop is not
+/// removed: that would kill a database in the middle of a write.
 pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
-    let _ = c.call(Op::ContainerStop {
+    let stop = Op::ContainerStop {
         container: id.clone(),
         grace_secs: None,
-    });
+    };
+    match c.call(stop) {
+        Err(f) if !matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => {
+            return Err(said("stopping the container made from an older block", &f));
+        }
+        _ => {}
+    }
     c.call(Op::ContainerRemove {
         container: id,
         force: true,

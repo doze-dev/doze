@@ -349,3 +349,27 @@ fn a_note_that_does_not_read_stops_it() {
     let why = made(&fake, &want).unwrap_err();
     assert!(why.contains(FILE), "{why}");
 }
+
+/// A database that could not be stopped is not killed for a changed setting: the block does not start, and says why.
+#[test]
+fn a_container_that_does_not_stop_is_not_removed() {
+    let s = Stack::new("stop");
+    let (old, new) = (id("01d0"), id("5ea7"));
+    let stop = json!({"on": "container.stop", "frames": [{"err": {"code": "internal", "message": "it does not stop"}}]});
+    let fake = s.engine(&[
+        on(
+            "container.inspect",
+            json!({"container": container(&old, json!({}))}),
+        ),
+        volumes(&[]),
+        stop,
+        on("container.remove", json!({"done": {}})),
+        on(
+            "container.create",
+            json!({"container": container(&new, json!({}))}),
+        ),
+    ]);
+    let why = made(&fake, &s.want("  env = { TZ = \"UTC\" }\n")).unwrap_err();
+    assert!(why.contains("it does not stop"), "{why}");
+    assert!(!fake.ops().iter().any(|o| o == "container.remove"));
+}
