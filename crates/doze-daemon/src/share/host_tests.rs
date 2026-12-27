@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::names::Zone;
-use crate::share::fake::{SECRET, Shared, daemon, daemon_with, echoes, folder, settings};
+use crate::share::fake::{SECRET, Shared, daemon, daemon_with, echoes, folder, let_go, settings};
 use crate::share::host::AGAIN;
 use crate::share::store::Users;
 use doze_bind::Addressing;
@@ -345,7 +345,7 @@ async fn a_port_that_projects_were_told_is_never_changed() {
     }
     assert_eq!(s.record(), record);
     // Gone: it comes back by itself, where it was.
-    drop(stranger);
+    let_go(stranger);
     for _ in 0..200 {
         if s.names().len() == 2 {
             break;
@@ -388,7 +388,7 @@ async fn who_holds_a_port_is_looked_up_once_and_for_whoever_asks() {
     }
     assert_eq!(looked(), Some(second));
     // Free again, it is there for whoever asks, however long the next try by itself would be.
-    drop(stranger);
+    let_go(stranger);
     assert_eq!(s.ready("db", "shop").await, at);
     assert_eq!(looked(), None);
     s.end().await;
@@ -400,13 +400,13 @@ async fn its_only_project_can_move_it() {
     let mut s = daemon(&folder("moves")).await;
     let port = |at: &str| at.rsplit_once(':').unwrap().1.parse::<u16>().unwrap();
     let first = s.ready("db", "shop").await;
-    s.port = doze_engine::ports::free_port().unwrap();
+    s.port = crate::share::fake::own_port();
     let second = s.ready("db", "shop").await;
     assert_eq!(port(&second), s.port);
     assert!(echoes(&second).await && !echoes(&first).await);
     s.ready("db", "blog").await;
     let stays = s.port;
-    s.port = doze_engine::ports::free_port().unwrap();
+    s.port = crate::share::fake::own_port();
     let ask = ShareAsk {
         change: true,
         ..s.ask("db", "shop")
@@ -543,15 +543,10 @@ async fn a_name_never_leads_to_a_stranger_on_loopback() {
             r.error
         );
         assert_ne!(resolved(&dir), Some(Ipv4Addr::LOCALHOST), "{left}");
-        drop(stranger);
-        assert_eq!(
-            s.call(Op::ShareReady, by_name(&s))
-                .await
-                .share
-                .unwrap()
-                .address,
-            told
-        );
+        let_go(stranger);
+        let r = s.call(Op::ShareReady, by_name(&s)).await;
+        assert!(r.ok, "{left}: {}", r.error);
+        assert_eq!(r.share.unwrap().address, told);
         assert_eq!(resolved(&dir), Some(Ipv4Addr::LOCALHOST));
         assert!(echoes(&format!("127.0.0.1:{port}")).await);
         // A daemon that stopped leaves no name that leads there.

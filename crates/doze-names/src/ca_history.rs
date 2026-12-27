@@ -69,7 +69,7 @@ fn utc(t: SystemTime) -> String {
 /// Appends an event to the authority's history; a failure to write it never stops what it records.
 pub fn record(dir: &Path, event: &str, detail: &str) {
     doze_os::guard::real_home_write(dir, "write the certificate authority's history");
-    let _ = std::fs::create_dir_all(dir);
+    let _ = doze_os::fs::create_private(dir);
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

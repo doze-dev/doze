@@ -307,7 +307,7 @@ pub(crate) fn copy(set: &Set, engines: &Path) -> Result<PathBuf, String> {
 }
 
 fn fill(set: &Set, partial: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(partial).map_err(|e| format!("{}: {e}", partial.display()))?;
+    doze_os::fs::create_private(partial).map_err(|e| format!("{}: {e}", partial.display()))?;
     for (file, entry) in &set.manifest.files {
         let (from, to) = (set.dir.join(file), partial.join(file));
         std::fs::copy(&from, &to).map_err(|e| format!("{}: {e}", from.display()))?;
@@ -426,7 +426,7 @@ impl State {
     /// Written whole: to a name beside it, then renamed.
     pub(crate) fn write(&self, engines: &Path) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(engines).map_err(|e| format!("{}: {e}", engines.display()))?;
+        doze_os::fs::create_private(engines).map_err(|e| format!("{}: {e}", engines.display()))?;
         let (tmp, path) = (engines.join(".state.json.new"), engines.join(STATE));
         std::fs::write(&tmp, text)
             .and_then(|()| std::fs::rename(&tmp, &path))

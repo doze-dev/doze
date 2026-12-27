@@ -44,7 +44,11 @@ pub(super) fn row(t: &Tokens, stacks: &[StackView], cx: &App) -> impl IntoElemen
     set_row(
         t,
         "Favourites",
-        "at the top of the menu bar's menu, five at most",
+        concat!(
+            "at the top of the ",
+            doze_desk::menu_bar!(),
+            "'s menu, five at most"
+        ),
         body,
     )
     .pb(px(22.))
@@ -77,7 +81,13 @@ fn wait(t: &Tokens, name: &str) -> AnyElement {
 /// One of them: the star, its name, what pressing it in the menu bar does, and ✕.
 fn line(t: &Tokens, i: usize, f: &Favourite, stacks: &[StackView]) -> AnyElement {
     let (gone, what) = match place(f, stacks) {
-        Place::Gone(why) => (true, format!("{why}, so the menu bar leaves it out")),
+        Place::Gone(why) => (
+            true,
+            format!(
+                concat!("{}, so the ", doze_desk::menu_bar!(), " leaves it out"),
+                why
+            ),
+        ),
         Place::Stack(_) => (false, "the stack's menu".to_owned()),
         Place::Page { .. } => (false, "opens its page".to_owned()),
         Place::Shut(_) => (false, "opens its page while it is up".to_owned()),

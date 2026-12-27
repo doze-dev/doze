@@ -85,6 +85,11 @@ impl Sandbox {
     pub(crate) fn registry(&self) -> PathBuf {
         self.root.join("registry")
     }
+    /// The built doze, to start in this home.
+    #[allow(dead_code)]
+    pub(crate) fn program(&self) -> PathBuf {
+        program::wrapped(&self.root, &self.home())
+    }
 }
 
 impl Drop for Sandbox {
@@ -475,6 +480,8 @@ impl Host for FakeHost {
 // In-process runs (`run`, `run_in`, `run_dzc`, `Ran`): a file of its own, for the 450-line limit (xtask lint-size).
 #[path = "fixture_run.rs"]
 mod fixture_run;
+#[path = "program.rs"]
+pub(crate) mod program;
 #[allow(unused_imports)] // WHY: each test binary uses some of them
 pub(crate) use fixture_run::{
     DZC, Printed, Ran, run, run_dzc, run_dzc_alone, run_in, run_printing, run_typed, typed,

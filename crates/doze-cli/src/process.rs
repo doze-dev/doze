@@ -302,6 +302,8 @@ fn surroundings() -> Result<(PathBuf, PathBuf, registry::Config), Diagnostic> {
         )
         .fix("set DOZE_HOME to a directory doze can write")
     })?;
+    // An older doze left it open to read. One that cannot be closed stops no command: what needs the home says why.
+    let _ = doze_os::home::close(&home);
     let cwd = working_dir().map_err(|e| {
         Diagnostic::new(
             ids::HOME_UNUSABLE,

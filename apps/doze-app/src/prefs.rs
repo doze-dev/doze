@@ -68,7 +68,7 @@ fn save_at(path: &Path, edit: impl FnOnce(&mut Map<String, Value>)) {
     };
     text.push('\n');
     if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = doze_os::fs::create_private(dir);
     }
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_err() {

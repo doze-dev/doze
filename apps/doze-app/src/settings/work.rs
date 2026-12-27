@@ -74,7 +74,7 @@ impl SettingsView {
                 self.login = on;
                 cx.emit(SettingsEvent::Say(
                     if on {
-                        "doze will start at login, in the menu bar"
+                        concat!("doze will start at login, in the ", doze_desk::menu_bar!())
                     } else {
                         "doze will not start at login"
                     }

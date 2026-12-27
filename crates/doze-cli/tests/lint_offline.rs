@@ -2,7 +2,8 @@
 //! not write the doze home (no module documentation cached, no registry asked) and does not wait for a registry.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::process::Command;
+#[path = "support/program.rs"]
+mod program;
 
 #[test]
 fn lint_writes_nothing_and_asks_no_registry() {
@@ -29,10 +30,9 @@ fn writes_nothing(tag: &str, args: &[&str]) {
     let lock = "doze: 0.2.1\nmodules:\n    doze/viewdb:\n        version: 0.2.1\n";
     std::fs::write(project.join("doze.lock"), lock).unwrap();
     // A registry folder lint would copy files from into the home if it asked: it must stay empty and so must the home.
-    let out = Command::new(env!("CARGO_BIN_EXE_doze"))
+    let out = program::doze(&home)
         .args(args)
         .current_dir(&project)
-        .env("DOZE_HOME", &home)
         .env(doze_fetch::registry::OVERRIDE_VAR, &registry)
         .env("DOZE_ZONE", "on")
         .output()

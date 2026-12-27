@@ -14,7 +14,7 @@ use crate::place::{self, Conn, Place};
 use crate::render::checks::Checks;
 use doze_containers_client::dirs::MAX_SOCKET_PATH;
 use doze_containers_client::launchd::daemon_in;
-use doze_containers_view::doctor::{self, Check, State};
+use doze_containers_view::doctor::{self, Check};
 use std::path::PathBuf;
 
 /// Where the engine's program is, as packaging puts it: an asset set named by `DOZE_CONTAINERS_ASSETS`, Doze.app's
@@ -53,8 +53,8 @@ pub(crate) fn set_dirs(x: &Run<'_, '_>) -> Vec<PathBuf> {
     dirs
 }
 
-/// The rows that start nothing.
-pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
+/// The rows that start nothing, and whether the engine answered.
+fn rows(x: &Run<'_, '_>) -> (Vec<Check>, bool) {
     let place = place::of(x.io);
     let socket = place.socket();
     let answer = Conn::open(x, &place).and_then(|mut c| c.status());
@@ -81,7 +81,7 @@ pub(crate) fn rows(x: &Run<'_, '_>) -> Vec<Check> {
     out.push(doctor::docker_row(&facts));
     out.push(doctor::default_socket(&facts, x.inv));
     out.extend(doctor::context(&facts, x.inv));
-    out
+    (out, answer.is_ok())
 }
 
 /// The host as the engine sees it, from `doze-containerd --doctor --json` (its own `socket path` row is ours).
@@ -137,10 +137,13 @@ fn host_rows(x: &Run<'_, '_>, place: &Place) -> Vec<Check> {
 
 pub(crate) fn run(x: &mut Run<'_, '_>, quick: bool) -> Outcome {
     let repaired = if quick { Vec::new() } else { names(x) };
-    let mut checks = rows(x);
+    let (mut checks, answered) = rows(x);
     checks.extend(repaired);
-    let engine_ok = checks.first().is_some_and(|c| c.state == State::Ok);
-    if !quick && engine_ok {
+    // An engine that answers is tested, whatever it says of itself: the tests are what tells whether it works.
+    if !quick && !answered {
+        checks.push(doctor::not_tested("the engine does not answer"));
+    }
+    if !quick && answered {
         if x.io.term.stderr && !x.mode.v2 && !x.mode.quiet {
             let note =
                 "  the real tests: the engine wakes, an image is pulled, two containers run…";

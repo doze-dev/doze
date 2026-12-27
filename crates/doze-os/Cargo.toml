@@ -42,7 +42,7 @@ tokio = { version = "1.54", features = ["net", "process", "io-util", "time", "rt
 # The desktop app's native surface (module `ui`): the menu-bar item and the Dock badge, through objc2 on macOS. Off unless
 # the app asks for it, so nothing else links AppKit. docs/port/app/PLAN.md §4.2.
 [features]
-ui = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-app-kit", "dep:objc2-user-notifications", "dep:block2"]
+ui = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-app-kit", "dep:objc2-user-notifications", "dep:block2", "dep:zbus", "dep:async-io", "dep:async-channel", "dep:futures-lite", "dep:png"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }
@@ -56,6 +56,15 @@ objc2-app-kit = { version = "0.3", optional = true, default-features = false, fe
     "NSStatusBarButton", "NSResponder", "NSView", "NSImage", "NSCell", "NSButtonCell", "NSActionCell", "NSRunningApplication",
     "NSWindow", "NSScreen", "NSImageRep", "NSBitmapImageRep",
 ] }
+
+# The tray on Linux (`ui/linux`): D-Bus by zbus, on the one release line and runtime (async-io) GPUI's portal code already
+# links, and PNG for the icons. All five are in the app's tree already, so the tray adds no package.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
+async-io = { version = "2", optional = true }
+async-channel = { version = "2", optional = true }
+futures-lite = { version = "2", optional = true }
+png = { version = "0.18", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["net", "stdio", "process", "fs", "pty", "param", "termios", "event", "time"] }

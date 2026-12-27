@@ -58,6 +58,11 @@ allow = ["0BSD"]
 [[licenses.exceptions]]
 crate = "notify" # gpui-component's theme hot reload
 allow = ["CC0-1.0"]
+# Build time only, on Linux: GPUI's X11 input method (zed-xim) has ahash make its random keys while it compiles, with a
+# macro that hashes with this. Nothing of it is in a program.
+[[licenses.exceptions]]
+crate = "tiny-keccak"
+allow = ["CC0-1.0"]
 # notify 9 (gpui-component 0.13) hashes with it. The Boost Software License 1.0 is permissive and OSI-approved, with
 # no notice required in binaries.
 [[licenses.exceptions]]

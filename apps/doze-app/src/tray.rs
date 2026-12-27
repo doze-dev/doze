@@ -98,7 +98,7 @@ pub(crate) fn model(bar: &Bar<'_>, now: SystemTime) -> (Vec<Entry>, TrayIcon, St
 }
 
 impl Menu {
-    /// Puts the item in the menu bar. `None` where there is no menu-bar item (Linux, until its milestone).
+    /// Puts the item in the menu bar. `None` where the system has no menu-bar item or tray.
     pub(crate) fn install(bar: &Bar<'_>, now: SystemTime) -> Option<(Menu, Receiver<u32>)> {
         let (tx, rx) = async_channel::unbounded();
         let (entries, icon, tooltip) = model(bar, now);
@@ -148,6 +148,11 @@ impl Menu {
             self.tray.set_tooltip(&tooltip);
             self.tooltip = tooltip;
         }
+    }
+
+    /// The item itself: whether it shows, and what the desktop does to it (`around::presence`).
+    pub(crate) fn tray(&self) -> &Tray {
+        &self.tray
     }
 
     /// What a picked line asks for, from whichever recent menu it was picked in.

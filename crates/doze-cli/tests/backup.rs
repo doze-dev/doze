@@ -30,7 +30,7 @@ impl Stack {
             return None;
         }
         let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-        host.daemon_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_doze")));
+        host.daemon_exe = Some(sb.program());
         let hcl = format!(
             r#"stack = "shop"
 home = "{}"
@@ -73,11 +73,10 @@ app "quiet" {{ run = "exec sleep 600" }}
 
     /// The real program, to be killed.
     fn child(&self, args: &[&str]) -> std::process::Child {
-        std::process::Command::new(env!("CARGO_BIN_EXE_doze"))
+        fixture::program::doze(&self.sb.home())
             .args(args)
             .current_dir(self.sb.project())
             .env("HOME", self.sb.home())
-            .env("DOZE_HOME", self.sb.home())
             .env("DOZE_ZONE", "off")
             .env("DOZE_NO_UPDATE_NOTIFIER", "1")
             .stdin(std::process::Stdio::null())

@@ -116,7 +116,7 @@ pub(crate) fn unpack(tar: impl Read, into: &Path) -> io::Result<Vec<LeftOut>> {
         let kind = entry.header().entry_type();
         match kind {
             EntryType::Directory => {
-                fs::create_dir_all(into.join(&path))?;
+                doze_os::fs::create_private(&into.join(&path))?;
                 folders.push(entry);
                 continue;
             }
@@ -143,7 +143,7 @@ pub(crate) fn unpack(tar: impl Read, into: &Path) -> io::Result<Vec<LeftOut>> {
     // Its entries end at the first thing that looks like the end; whether it is one shows by what comes to be read after.
     io::copy(&mut tar.into_inner(), &mut io::sink())?;
     // Nothing at all but the name is as good.
-    fs::create_dir_all(into.join(TOP))?;
+    doze_os::fs::create_private(&into.join(TOP))?;
     Ok(out)
 }
 

@@ -244,7 +244,7 @@ fn undo(x: &mut Run<'_, '_>, a: &Args, socket: &Path, engine: &Path, record: &Pa
 fn write_record(path: &Path, r: &Record) -> Result<(), Problem> {
     let fail = |e: std::io::Error| unwritable(&path.display().to_string(), &e.to_string());
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(fail)?;
+        doze_os::fs::create_private(dir).map_err(fail)?;
     }
     std::fs::write(path, serde_json::to_vec_pretty(r).unwrap_or_default()).map_err(fail)
 }

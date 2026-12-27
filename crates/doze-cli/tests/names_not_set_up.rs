@@ -4,10 +4,12 @@
 #![cfg(unix)] // the services are shell lines
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)] // test code
 
+#[path = "support/program.rs"]
+mod program;
+
 use doze_daemon::ctl::{self, RunDir};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 struct Project {
     root: PathBuf,
@@ -31,10 +33,9 @@ impl Project {
 
     /// `doze <args>`: how it ended, and all it said.
     fn doze(&self, args: &[&str]) -> (Option<i32>, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_doze"))
+        let out = program::doze(&self.root.join("h"))
             .args(args)
             .current_dir(self.root.join("shop"))
-            .env("DOZE_HOME", self.root.join("h"))
             .env("NO_COLOR", "1")
             .env_remove("DOZE_ZONE")
             .stdin(std::process::Stdio::null())

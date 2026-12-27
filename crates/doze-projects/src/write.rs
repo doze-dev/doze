@@ -42,7 +42,7 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Project)) -> Result<(), crate
 pub fn save(dir: &Path, p: &Project) -> io::Result<()> {
     let mut bytes = encode(p)?;
     bytes.push(b'\n');
-    std::fs::create_dir_all(dir)?;
+    doze_os::fs::create_private(dir)?;
     static SEQ: AtomicU32 = AtomicU32::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

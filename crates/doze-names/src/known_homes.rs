@@ -77,7 +77,7 @@ pub fn remember_in(person: &Path, home: &Path) {
         return;
     }
     doze_os::guard::real_home_write(person, "record a doze home");
-    let _ = std::fs::create_dir_all(person);
+    let _ = doze_os::fs::create_private(person);
     // As root the file is only added to: written anew it would be root's, and the person could not add to it.
     let root = matches!(doze_os::privilege::ids(), Some((0, _)));
     let lock = match root {
