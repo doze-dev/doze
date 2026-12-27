@@ -410,6 +410,11 @@ fn a_context_that_any_shell_uses_stays() {
         assert_eq!(w.has(Part::Context), stays, "{shell:?} {configured}");
         let said = ran.stdout.contains("docker uses it now");
         assert_eq!(said, stays, "{shell:?} {configured}: {}", ran.stdout);
+        // Docker removes no context that the shell's variable names.
+        let unset = ran
+            .stdout
+            .contains("unset DOCKER_CONTEXT; docker context use default && docker context rm doze");
+        assert_eq!(unset, shell == Some("doze"), "{}", ran.stdout);
     }
 }
 

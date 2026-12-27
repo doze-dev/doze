@@ -318,7 +318,14 @@ fn docker(f: &Found, s: &mut Steps) {
 
 fn context(f: &Found, s: &mut Steps) {
     // One that docker uses would leave it pointing at nothing: it stays until docker uses another.
-    let away = "docker context use default && docker context rm doze";
+    let (unset, sets) = match f.engine.context_in_shell {
+        true => (
+            "unset DOCKER_CONTEXT; ",
+            "; if a start-up file sets DOCKER_CONTEXT, take it out",
+        ),
+        false => ("", ""),
+    };
+    let away = format!("{unset}docker context use default && docker context rm doze");
     let used = f.engine.context_in_use;
     if let Some(config) = f.engine.context_untold.as_ref() {
         let why = format!(
@@ -336,7 +343,7 @@ fn context(f: &Found, s: &mut Steps) {
                 false,
             );
             s.by_hand
-                .push(format!("{away}   (docker uses the doze context now)"));
+                .push(format!("{away}   (docker uses the doze context now{sets})"));
         } else {
             s.add(Step::Context, "the Docker context", "named doze");
         }
@@ -346,9 +353,13 @@ fn context(f: &Found, s: &mut Steps) {
             "named doze; it leads to another place than this engine",
             false,
         );
-        let command = if used { away } else { "docker context rm doze" };
+        let command = if used {
+            &away
+        } else {
+            "docker context rm doze"
+        };
         s.by_hand
-            .push(format!("{command}   (it has an old address)"));
+            .push(format!("{command}   (it has an old address{sets})"));
     }
 }
 

@@ -20,6 +20,8 @@ pub struct Here {
     /// Whether docker's configuration, or this shell's `DOCKER_CONTEXT`, names that context, or [`Here::context_old`], as the
     /// one in use.
     pub context_in_use: bool,
+    /// Whether this shell's `DOCKER_CONTEXT` does: docker removes no context that it names.
+    pub context_in_shell: bool,
     /// Docker's configuration, when it is there and cannot be read: whether the context is in use cannot be told.
     pub context_untold: Option<PathBuf>,
     /// The folder of a `doze` context that doze wrote and that leads to another engine's socket than this one's.

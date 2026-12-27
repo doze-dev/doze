@@ -37,6 +37,7 @@ pub(crate) fn look(x: &Run<'_, '_>, delete_data: Option<&[String]>) -> Here {
         socket,
         socket_doubt,
         context_in_use: named && in_use,
+        context_in_shell: named && docker::shell_uses_doze(x),
         context_untold: docker::unread(config.as_deref()).filter(|_| named && !in_use),
         context,
         context_old,

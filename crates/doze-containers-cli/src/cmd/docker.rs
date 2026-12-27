@@ -111,8 +111,11 @@ fn configured(config: Option<&Path>) -> Option<String> {
 
 /// Whether docker uses doze's context, in this shell or in one with nothing set.
 pub(super) fn uses_doze(x: &Run<'_, '_>, config: Option<&Path>) -> bool {
-    let all = [x.io.var("DOCKER_CONTEXT"), configured(config)];
-    all.iter().flatten().any(|name| name == CONTEXT)
+    shell_uses_doze(x) || configured(config).as_deref() == Some(CONTEXT)
+}
+
+pub(super) fn shell_uses_doze(x: &Run<'_, '_>) -> bool {
+    x.io.var("DOCKER_CONTEXT").as_deref() == Some(CONTEXT)
 }
 
 /// Docker's configuration file, when it is there and cannot be read: which context it uses cannot be told then.
