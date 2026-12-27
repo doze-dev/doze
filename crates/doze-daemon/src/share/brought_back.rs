@@ -181,6 +181,10 @@ impl One {
                 }
                 Err(not) => not,
             };
+            // It was stopped in the middle of it, for want of a container once more. That was said then.
+            if self.all.waits(&self.d, &self.name, self.task) != Some(stop) {
+                continue;
+            }
             // Whatever it says: a start that began under one daemon and ended under the next was no fair try.
             let changed = at_once.has_changed().unwrap_or(false);
             let most = not.again.or(changed.then_some(RARELY));
