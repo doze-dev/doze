@@ -170,7 +170,7 @@ pub fn parse_ready_timeout(s: &str) -> Result<Duration, String> {
 /// The most a `stop_timeout` may be: a whole shutdown waits no longer than that for one wave.
 pub(crate) const MOST_STOP_TIMEOUT: Duration = doze_engine::exec::MAX_STOP_GRACE;
 
-/// A block's `stop_timeout`: none for "", else a duration of at most [`MOST_STOP_TIMEOUT`].
+/// A block's `stop_timeout`: none for "", else a duration of at most what a whole shutdown waits for one wave.
 pub fn parse_stop_timeout(s: &str) -> Result<Option<Duration>, String> {
     if s.is_empty() {
         return Ok(None);

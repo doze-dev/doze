@@ -39,7 +39,8 @@ use doze_daemon::not_loaded::NotLoaded;
 use doze_daemon::shares::Yes;
 use std::ops::ControlFlow;
 
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
+/// `--json` is one answer, and `-f` never ends.
+fn one_answer(mode: &Mode, a: &Up) -> Result<(), Diagnostic> {
     if a.follow && mode.json {
         return Err(Diagnostic::new(
             ids::FLAGS_DISAGREE,
@@ -47,6 +48,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         )
         .fix("doze up --json, then doze logs -f --json"));
     }
+    Ok(())
+}
+
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
+    one_answer(mode, a)?;
     let stack = Stack::find_to_change(ctx, mode, &a.dry)?;
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
