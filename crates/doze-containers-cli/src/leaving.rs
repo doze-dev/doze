@@ -152,7 +152,7 @@ pub fn whose_log(logs: &Path, at: &Path) -> doze_os::fs::Whose {
 }
 
 /// The beginning of root's script that keeps the engine while a backup or a restore of one of the doze homes `homes` is not
-/// done (Linux). It leaves `free <lock>…` and `in_use <what>` for what comes after.
+/// done (Linux). It leaves `free <lock>…`, `in_use <what>`, `untold <what>` and `looks <folder>…` for what comes after.
 #[must_use]
 pub fn unless_copied(homes: &[&Path]) -> String {
     #[cfg(unix)]

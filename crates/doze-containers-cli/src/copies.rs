@@ -6,7 +6,11 @@
 use crate::cmd::quote;
 use doze_containers_view::problem::{Problem, codes};
 use doze_os::{copying, fs::shown};
+use std::io;
 use std::path::{Path, PathBuf};
+
+/// The folder of the restores' notes.
+const RESTORES: &str = "restores";
 
 /// Why the engine cannot go now, for a person: a backup or a restore in the doze home `home` is not done.
 pub(crate) fn done(home: &Path) -> Result<(), Problem> {
@@ -22,7 +26,13 @@ pub(crate) fn done(home: &Path) -> Result<(), Problem> {
         let p = Problem::new(codes::ENGINE_MACHINE, why).note(nothing);
         return Err(p.fix("wait until it is done, and run it again"));
     }
-    half_done(home).map_or(Ok(()), |at| {
+    let half = half_done(home).map_err(|e| {
+        let at = shown(&home.join(RESTORES));
+        let why = format!("whether a restore was stopped halfway cannot be told from {at}: {e}");
+        let p = Problem::new(codes::ENGINE_MACHINE, why).note(nothing);
+        p.fix("put that right, and run it again")
+    })?;
+    half.map_or(Ok(()), |at| {
         let why = format!(
             "a restore was stopped halfway, and what puts its old data back needs the engine ({})",
             shown(&at)
@@ -33,7 +43,7 @@ pub(crate) fn done(home: &Path) -> Result<(), Problem> {
 }
 
 /// The note of a restore that is not over (`doze_backup::note`): its name is the time, and it does not say `placed`.
-fn half_done(home: &Path) -> Option<PathBuf> {
+fn half_done(home: &Path) -> io::Result<Option<PathBuf>> {
     let its = |at: &PathBuf| {
         let name = at.file_name().unwrap_or_default().to_string_lossy();
         let when = name.strip_suffix(".json").unwrap_or_default();
@@ -44,23 +54,39 @@ fn half_done(home: &Path) -> Option<PathBuf> {
         let note: Option<serde_json::Value> = serde_json::from_slice(&text).ok();
         note.is_some_and(|n| n.get("placed") == Some(&serde_json::Value::Bool(true)))
     };
-    let all = std::fs::read_dir(home.join("restores")).into_iter();
-    let mut all = all.flatten().flatten().map(|e| e.path());
-    all.find(|at| its(at) && !over(at))
+    let all = match std::fs::read_dir(home.join(RESTORES)) {
+        Ok(all) => all,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    for at in all {
+        let at = at?.path();
+        if its(&at) && !over(&at) {
+            return Ok(Some(at));
+        }
+    }
+    Ok(None)
 }
 
-/// The same in root's script, for each of the doze homes `homes`: it ends there when one is not done. `free <lock>…`
-/// and `in_use <what>` are functions of it for what comes after.
+/// The same in root's script, for each of the doze homes `homes`: it ends there when one is not done. `free <lock>…`,
+/// `in_use <what>`, `untold <what>` and `looks <folder>…` are functions of it for what comes after. Root sees nothing in a home on
+/// some network disks: a folder that does not open is not one that is not there.
 pub(crate) fn guard(homes: &[&Path]) -> String {
     let homes = homes.iter().map(|h| h.display().to_string());
     let homes: Vec<String> = homes.map(|h| quote(&h)).collect();
     format!(
         r#"in_use () {{ printf '%s\n' "$1 is in use: the engine stays" >&2; exit 3; }}
+untold () {{ printf '%s\n' "whether $1 is in use cannot be told: the engine stays" >&2; exit 3; }}
+looks () {{ for d; do
+said=$(LC_ALL=C ls -A -- "$d/" 2>&1 >/dev/null) && [ -x "$d" ] && continue
+case $said in *': No such file or directory' | *': Not a directory') ;; *) untold "$d" ;; esac
+done; }}
 command -v flock >/dev/null || {{ echo 'there is no flock here, so whether the engine is in use cannot be told: it stays' >&2; exit 3; }}
 free () {{ for l; do [ ! -e "$l" ] || {{ [ -f "$l" ] && flock -n "$l" true; }} || in_use "$l"; done; }}
 for home in {}; do
+looks "$home" "$home/locks" "$home/backups" "$home"/backups/* "$home/{RESTORES}"
 free "$home/locks/backup.lock" "$home"/backups/*/restoring.lock "$home"/backups/*/*.tar.part
-for n in "$home"/restores/*.json; do
+for n in "$home/{RESTORES}"/*.json; do
 case ${{n##*/}} in *[!0-9-]*.json) continue ;; esac
 [ ! -e "$n" ] || {{ [ -f "$n" ] && grep -q '"placed": *true' -- "$n"; }} || in_use "$n"
 done

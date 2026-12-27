@@ -80,9 +80,12 @@ fn unless_used(ctx: &Ctx<'_>, f: &Found) -> String {
     let daemon = doze_daemon::ctl::ARG.replacen('_', "[_]", 1);
     engine::unless_copied(&homes)
         + &format!(
-            "for home in {}; do\n\
+            "[ -r {proc}/mounts ] || untold 'the engine'\n\
+             for home in {}; do\n\
+             looks \"$home/desk\" \"$home/projects\" \"$home\"/projects/* \"$home\"/projects/*/run\n\
              free \"$home/desk/app.lock\" \"$home\"/projects/*/run/doze.daemon.lock\n\
-             me=$(stat -c %u -- \"$home\") || continue\n\
+             [ -e \"$home\" ] || continue\n\
+             me=$(stat -c %u -- \"$home\") || untold \"$home\"\n\
              for p in $(cd {proc} && grep -lzx -e '{daemon}' [0-9]*/cmdline 2>/dev/null); do\n\
              [ \"$(stat -c %u {proc}/\"$p\" 2>/dev/null)\" != \"$me\" ] || in_use \"a project (pid ${{p%%/*}})\"\n\
              done\ndone\n",

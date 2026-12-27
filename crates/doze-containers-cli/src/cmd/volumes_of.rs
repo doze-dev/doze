@@ -113,7 +113,7 @@ all=$(tr -d ' \n\t' < "$data/{RECORD}") || all=
 case $all in "{{"*"}}") ;; *) keeps "whose the volumes in $data are cannot be told" ;; esac
 all=$(printf '%s\n' "$all" | grep -o '"{STACK}":"[^"]*"' | grep -vxF -e ''{known} | sort -u | cut -d'"' -f4 | tr '\n' ' ')
 [ -z "$all" ] || keeps "$data has volumes of projects that are not of this doze home (${{all% }})"
-elif [ -n "$(ls -A -- "$data/host/volumes" 2>/dev/null)" ]; then
+elif [ -e "$data/host/volumes" ] && [ -n "$(ls -A -- "$data/host/volumes" 2>/dev/null || echo untold)" ]; then
 keeps "whose the volumes in $data are cannot be told"
 fi
 fi
