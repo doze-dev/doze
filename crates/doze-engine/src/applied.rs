@@ -150,18 +150,8 @@ impl Applied {
         })
     }
 
-    /// The same as [`Applied::save`], answered only once a power cut cannot bring the one before it back.
-    pub fn save_kept(&self, path: &Path) -> io::Result<()> {
-        self.save(path)?;
-        kept(path)?;
-        // Windows cannot open a folder to flush it; its file system journals what is in one.
-        match path.parent() {
-            Some(dir) if cfg!(unix) => kept(dir),
-            _ => Ok(()),
-        }
-    }
-
-    /// Writes it to `path` whole (a temp file renamed over it), making `.doze/` as Go does.
+    /// Writes it to `path` whole (a temp file renamed over it), making `.doze/` as Go does, and answers once a power cut
+    /// cannot bring the one before it back.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let to_json = |o: &Object| ObjectJson {
             kind: o.kind.clone(),
@@ -187,7 +177,12 @@ impl Applied {
         std::fs::write(&tmp, bytes)?;
         // On the disk before it takes the old one's place: a power cut must not leave an empty file.
         kept(Path::new(&tmp))?;
-        std::fs::rename(&tmp, path)
+        std::fs::rename(&tmp, path)?;
+        // Windows cannot open a folder to flush it; its file system journals what is in one.
+        match path.parent() {
+            Some(dir) if cfg!(unix) => kept(dir),
+            _ => Ok(()),
+        }
     }
 
     /// The objects applied for `instance`.
