@@ -1,7 +1,6 @@
 //! One blocking connection to the engine.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -9,6 +8,7 @@ use doze_containers_proto::control::{
     Answer, Event, Frame, FrameBody, Greeting, Op, Request, StatsView,
 };
 use doze_containers_proto::{CONTROL_PROTO, ErrorCode, Fault, StreamTicket, wire};
+use doze_os::local::LocalStream;
 
 use crate::error::ConnectError;
 use crate::polled::{Polled, Still};
@@ -20,7 +20,7 @@ pub struct Client {
     path: PathBuf,
     who: String,
     version: String,
-    stream: UnixStream,
+    stream: LocalStream,
     reader: BufReader<Polled>,
     next: u64,
     engine_version: String,
@@ -118,7 +118,7 @@ impl Client {
             socket: socket.to_owned(),
             why,
         };
-        let mut stream = UnixStream::connect(socket).map_err(no_engine)?;
+        let mut stream = LocalStream::connect(socket).map_err(no_engine)?;
         let hello = wire::encode(&Greeting::client(who, version))
             .map_err(|f| ConnectError::Broken(f.message))?;
         stream
@@ -161,7 +161,7 @@ impl Client {
         self.reader.get_mut().until = Some(at);
     }
 
-    /// From now on `ask` is called every `every` (whole seconds) while the engine says nothing, and a wait ends with what it says
+    /// From now on `ask` is called every `every` while the engine says nothing, and a wait ends with what it says
     /// against it: for a stream that rightly says nothing for long, as a pull does while one large layer comes.
     pub fn ask_while_waiting(
         &mut self,
@@ -309,15 +309,14 @@ impl Client {
     ///
     /// # Errors
     /// The engine refuses the ticket (its message is the error's), or the connection fails.
-    pub fn open(&self, ticket: &StreamTicket) -> io::Result<UnixStream> {
-        let mut stream = UnixStream::connect(&self.path)?;
+    pub fn open(&self, ticket: &StreamTicket) -> io::Result<LocalStream> {
+        let mut stream = LocalStream::connect(&self.path)?;
         let hello = Greeting::stream(&self.who, &self.version, ticket.clone());
         stream.write_all(&wire::encode(&hello).map_err(io::Error::other)?)?;
         // The engine's answer is one line; it is read a byte at a time so that none of the stream goes with it.
-        let mut reading = Polled::new(stream.try_clone()?, None);
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
-        while reading.read(&mut byte)? == 1 && byte != *b"\n" {
+        while stream.read(&mut byte)? == 1 && byte != *b"\n" {
             line.push(byte[0]);
         }
         match wire::decode::<Greeting>(&line) {

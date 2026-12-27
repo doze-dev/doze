@@ -5,6 +5,7 @@
 pub use crate::heard::Ends;
 use crate::heard::Heard;
 use crate::polled::Polled;
+use doze_os::local::LocalStream;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -63,7 +64,7 @@ impl Docker {
     /// The engine is not there, or has no such container.
     pub fn ending(&self, name: &str, within: std::time::Duration) -> io::Result<Ending> {
         let path = format!("/containers/{name}/wait?condition=not-running");
-        let mut to = self.connect()?;
+        let mut to = LocalStream::connect(&self.socket)?;
         asks(&mut to, "POST", &path, "Content-Length: 0\r\n")?;
         read_answer(BufReader::new(Polled::new(to, Some(within)))).map(Ending)
     }

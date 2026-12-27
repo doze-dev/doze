@@ -8,7 +8,7 @@ use crate::model::Model;
 use crate::msg::Msg;
 use crate::update;
 use doze_containers_client::control::{Answer, ContainerPhase, Exec, Op};
-use doze_containers_client::{Client, StreamTicket};
+use doze_containers_client::{Client, LocalStream, StreamTicket};
 use doze_containers_view::Container;
 use doze_containers_view::logs::crumbs;
 use doze_containers_view::stack::{StackVerb, route};
@@ -16,7 +16,6 @@ use doze_containers_view::{Line, Tone, shell as words, top};
 use ratatui_crossterm::crossterm::terminal;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::io::{self, Read as _, Write as _};
-use std::os::unix::net::UnixStream;
 use std::sync::mpsc::Receiver;
 
 /// How long one wait for a key or output lasts before the window's size is looked at again.
@@ -90,7 +89,7 @@ fn woke(client: &mut Client, model: &Model, c: &Container, before: Option<u64>) 
 
 /// Carries keys to the shell and its output to the terminal until the engine closes the stream. Gives the first
 /// of the output back.
-fn carry(client: &mut Client, ticket: &StreamTicket, stream: &UnixStream) -> Vec<u8> {
+fn carry(client: &mut Client, ticket: &StreamTicket, stream: &LocalStream) -> Vec<u8> {
     let (stdin, mut out) = (io::stdin(), io::stdout());
     let (mut size, mut first, mut buf) = ((0, 0), Vec::new(), vec![0u8; 8192]);
     loop {

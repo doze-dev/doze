@@ -4,7 +4,6 @@
 
 use std::io::{Read, Write};
 use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::thread;
@@ -12,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use doze_containers_client::control::{Answer, Exec, Op};
-use doze_containers_client::{Client, StreamTicket};
+use doze_containers_client::{Client, LocalStream, StreamTicket};
 use doze_containers_view::shell::{PROGRAMS, is_missing, tab};
 
 use crate::containers::shell::{ShellIn, ShellOut};
@@ -28,7 +27,7 @@ const CHUNK: usize = 64 * 1024;
 struct Opened {
     client: Client,
     ticket: StreamTicket,
-    stream: UnixStream,
+    stream: LocalStream,
     program: &'static str,
     first: Vec<u8>,
     /// Signalled when the engine has said how it ended.
@@ -157,7 +156,7 @@ fn unregister(weak: &Weak<Shared>, ticket: &StreamTicket) {
 fn write(
     mut client: Client,
     ticket: StreamTicket,
-    mut stream: UnixStream,
+    mut stream: LocalStream,
     keys: &Receiver<ShellIn>,
 ) {
     while let Ok(k) = keys.recv_blocking() {

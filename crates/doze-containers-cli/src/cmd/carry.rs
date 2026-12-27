@@ -7,8 +7,8 @@
 
 use super::Run;
 use crate::out::{SCHEMA, text};
+use doze_os::local::LocalStream;
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -134,7 +134,7 @@ fn write(x: &mut Run<'_, '_>, lines: &mut Option<Lines>, which: u8, bytes: &[u8]
 }
 
 /// Standard input to `stream` on a thread of its own, until it ends (then the stream's input is closed).
-fn pump(x: &Run<'_, '_>, stream: &UnixStream) {
+fn pump(x: &Run<'_, '_>, stream: &LocalStream) {
     let (Some(mut input), Ok(mut to)) = (x.io.host.stdin(), stream.try_clone()) else {
         return;
     };
@@ -153,7 +153,7 @@ fn pump(x: &Run<'_, '_>, stream: &UnixStream) {
 /// size, and says whether to go on. Gives back the first of the output.
 pub(crate) fn carry(
     x: &mut Run<'_, '_>,
-    stream: UnixStream,
+    stream: LocalStream,
     how: How,
     watch: bool,
     tick: &mut dyn FnMut(Tick) -> bool,

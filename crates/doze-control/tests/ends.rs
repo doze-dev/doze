@@ -3,20 +3,21 @@
 #![allow(clippy::unwrap_used)]
 
 use doze_control::{Client, Error, Frame, Hello, Op, PROTO_VERSION, Request, codec, fault};
+use doze_os::local::{LocalListener, LocalStream};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::net::Shutdown;
+use std::time::Duration;
 
 /// The first of what `daemon` does with a client whose hello it has read, and what the client's requests came to.
 fn asked(
     tag: &str,
-    daemon: impl FnOnce(&mut UnixStream, &mut BufReader<UnixStream>) + Send + 'static,
+    daemon: impl FnOnce(&mut LocalStream, &mut BufReader<LocalStream>) + Send + 'static,
     client: impl FnOnce(Client),
 ) {
     let at = std::env::temp_dir().join(format!("dzc-{tag}-{}.sock", std::process::id()));
-    let _ = std::fs::remove_file(&at);
-    let listener = UnixListener::bind(&at).unwrap();
+    let listener = LocalListener::bind(&at).unwrap();
     let served = std::thread::spawn(move || {
-        let (mut w, _) = listener.accept().unwrap();
+        let mut w = listener.accept().unwrap();
         let mut r = BufReader::new(w.try_clone().unwrap());
         r.read_line(&mut String::new()).unwrap();
         daemon(&mut w, &mut r);
@@ -26,7 +27,7 @@ fn asked(
     let _ = std::fs::remove_file(&at);
 }
 
-fn say(w: &mut UnixStream, f: &Frame) {
+fn say(w: &mut LocalStream, f: &Frame) {
     w.write_all(&codec::encode(f).unwrap()).unwrap();
 }
 
@@ -46,7 +47,7 @@ fn reset() -> Request {
 
 #[test]
 fn a_daemon_that_says_it_leaves_never_began_what_it_did_not_answer() {
-    let daemon = |w: &mut UnixStream, r: &mut BufReader<UnixStream>| {
+    let daemon = |w: &mut LocalStream, r: &mut BufReader<LocalStream>| {
         say(w, &hello());
         r.read_line(&mut String::new()).unwrap();
         say(w, &Frame::leaving("it ends"));
@@ -64,7 +65,7 @@ fn a_daemon_that_says_it_leaves_never_began_what_it_did_not_answer() {
 
 #[test]
 fn a_daemon_that_leaves_before_its_hello_says_so() {
-    let daemon = |w: &mut UnixStream, _: &mut BufReader<UnixStream>| {
+    let daemon = |w: &mut LocalStream, _: &mut BufReader<LocalStream>| {
         say(w, &Frame::leaving("it ends"));
     };
     asked("early", daemon, |c| {
@@ -75,7 +76,7 @@ fn a_daemon_that_leaves_before_its_hello_says_so() {
 /// Killed, it says nothing: a request it may have taken may be done, and one asked after that is not.
 #[test]
 fn a_connection_that_is_cut_tells_what_was_sent_from_what_was_not() {
-    let daemon = |w: &mut UnixStream, r: &mut BufReader<UnixStream>| {
+    let daemon = |w: &mut LocalStream, r: &mut BufReader<LocalStream>| {
         say(w, &hello());
         r.read_line(&mut String::new()).unwrap();
     };
@@ -86,5 +87,31 @@ fn a_connection_that_is_cut_tells_what_was_sent_from_what_was_not() {
         let e = c.call(reset()).unwrap_err();
         assert!(matches!(e, Error::NotSent(_)) && e.not_begun(), "{e:?}");
         assert!(e.is_unreachable());
+    });
+}
+
+/// A daemon that ends its side first still sees the client hang up, while the client keeps its connection. macOS refuses a
+/// `shutdown` both ways then, and tells the daemon nothing.
+#[test]
+fn a_daemon_that_ended_its_side_sees_the_client_hang_up() {
+    let (ended, over) = std::sync::mpsc::channel::<()>();
+    let (seen, sees) = std::sync::mpsc::channel();
+    let daemon = move |w: &mut LocalStream, r: &mut BufReader<LocalStream>| {
+        // Before the ends: macOS takes no option after both.
+        w.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        say(w, &hello());
+        w.shutdown(Shutdown::Write).unwrap();
+        over.recv().unwrap();
+        let _ = seen.send(r.read_line(&mut String::new()).map_err(|e| e.kind()));
+    };
+    asked("half", daemon, |c| {
+        let c = c.dial().unwrap();
+        while c.closed().is_none() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        c.close();
+        ended.send(()).unwrap();
+        assert_eq!(sees.recv().unwrap(), Ok(0));
+        drop(c);
     });
 }
