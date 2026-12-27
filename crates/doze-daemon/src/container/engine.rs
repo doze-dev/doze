@@ -71,7 +71,7 @@ pub fn ensure(
     any: &AnyDoes,
 ) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
-    super::create::refused(&mut c, noted)?;
+    super::create::refused(&mut c, first, noted)?;
     let old = inspect(&mut c, &want.container)?;
     if let Some(v) = &old
         && let Some(who) = want.container_elses(&v.request.labels)

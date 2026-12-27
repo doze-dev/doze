@@ -107,7 +107,11 @@ fn left(c: &mut Client, want: &Want, first: &FirstStart) -> Result<Vec<Mount>, S
 }
 
 /// Why nothing starts on a volume that lost its word on whose it is, for as long as `noted` has it and it says nothing.
-pub(super) fn refused(c: &mut Client, noted: &Mutex<Volumes>) -> Result<(), String> {
+pub(super) fn refused(
+    c: &mut Client,
+    first: &FirstStart,
+    noted: &Mutex<Volumes>,
+) -> Result<(), String> {
     let nobodys = crate::lock(noted).nobodys.clone();
     if nobodys.is_empty() {
         return Ok(());
@@ -117,6 +121,8 @@ pub(super) fn refused(c: &mut Client, noted: &Mutex<Volumes>) -> Result<(), Stri
     match nobodys.iter().find(still) {
         Some(name) => Err(not_known(name)),
         None => {
+            // A person was told that it was gone, and to delete the one in its place: its data is not to be asked about again.
+            first.forget(&nobodys)?;
             crate::lock(noted).nobodys.clear();
             Ok(())
         }
@@ -239,6 +245,10 @@ pub(super) fn volumes(
                 missing.insert(name.clone(), new_id()?);
             }
         }
+    }
+    let gone: Vec<String> = missing.keys().filter(|n| first.held(n)).cloned().collect();
+    if !gone.is_empty() {
+        return Err(last::missing(want, &gone));
     }
     // Before they are made: the container is created right after.
     first.begin(want, &missing)?;

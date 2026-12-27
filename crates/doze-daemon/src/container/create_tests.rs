@@ -165,6 +165,42 @@ fn a_volume_that_somebody_put_back_by_hand_is_never_deleted() {
     );
 }
 
+/// `docker volume rm`, a prune, or another engine: the record says that there was data. A wake comes by itself, so the
+/// refusal holds until a person says that it may begin empty.
+#[test]
+fn a_volume_that_held_data_and_is_gone_is_not_made_again_unasked() {
+    let me = id("a1");
+    let a = asked(
+        "held",
+        &[
+            list(&[]),
+            list(&[]),
+            list(&[volume(false, &[])]),
+            list(&[volume(false, &[])]),
+            created(&me),
+            list(&[volume(false, std::slice::from_ref(&me))]),
+        ],
+    );
+    std::fs::create_dir_all(&a.dir).unwrap();
+    let (_, first) = want(&a.dir);
+    std::fs::create_dir_all(first.folder()).unwrap();
+    let record = json!({VOLUME: {"id": "v1", "settled": true}}).to_string();
+    std::fs::write(first.folder().join("first-start.json"), record).unwrap();
+    for _ in 0..2 {
+        let why = a.ensure().unwrap_err();
+        assert!(
+            why.contains(VOLUME) && why.contains("doze reset db"),
+            "{why}"
+        );
+    }
+    assert_eq!(
+        (a.times("volume.create"), a.times("container.create")),
+        (0, 0)
+    );
+    // An empty one of that name, made by hand.
+    assert_eq!(a.ensure().unwrap().id, me);
+}
+
 /// Deleted by whoever is asked to, it is made again with its word on whose it is.
 #[test]
 fn once_that_volume_is_gone_the_container_is_made_on_a_new_one() {

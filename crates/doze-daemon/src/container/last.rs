@@ -208,13 +208,20 @@ pub(super) fn missing(want: &Want, gone: &[String]) -> String {
         [_] => ("the volume", "is", "it"),
         _ => ("the volumes", "are", "them"),
     };
+    // An empty one of its name, made by hand, is a yes for that volume alone.
+    let one = match gone {
+        [name] if want.volumes.contains(name) => format!(
+            "; to begin with this volume empty and keep its others, `doze containers volume create {name}`"
+        ),
+        _ => String::new(),
+    };
     let block = &want.block;
     let empty = match super::request::is_shared(&want.stack) {
         true => format!("doze containers reset {block}"),
         false => format!("doze reset {block}"),
     };
     format!(
-        "{volumes} {} held the data of {block} and {are} not in the containers engine any more. Nothing was started, so that {block} does not begin empty unseen. Put {it} back if you can (the engine's data may have been moved or restored, or `doze restore` has a backup); to start {block} empty, run `{empty}`",
+        "{volumes} {} held the data of {block} and {are} not in the containers engine any more. Nothing was started, so that {block} does not begin empty unseen. Put {it} back if you can (the engine's data may have been moved or restored, or `doze restore` has a backup); to start {block} empty, run `{empty}`{one}",
         gone.join(", ")
     )
 }

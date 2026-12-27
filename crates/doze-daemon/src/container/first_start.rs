@@ -215,6 +215,24 @@ impl FirstStart {
         self.write(&before, &all)
     }
 
+    /// A container was ready on the volume `name`: it held data.
+    pub(super) fn held(&self, name: &str) -> bool {
+        self.read().get(name).is_some_and(|f| f.settled)
+    }
+
+    /// Nothing is known of the volumes `names` any more.
+    pub(super) fn forget<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a String>,
+    ) -> Result<(), String> {
+        let mut all = self.read();
+        let before = all.clone();
+        for name in names {
+            all.remove(name);
+        }
+        self.write(&before, &all)
+    }
+
     /// The image that what is in all of `volumes` (each with its id) was last ready for, and its digest; `None`: it is not
     /// known, or not one.
     #[must_use]
