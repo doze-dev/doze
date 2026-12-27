@@ -439,7 +439,7 @@ pub struct SetAside {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wanted {
     /// Data was on its way when doze was stopped, and this may be the only copy.
-    HalfWay(crate::half_way::Plan),
+    HalfWay(Box<crate::half_way::Plan>),
     /// `doze up --give-data-back` puts it back, for the project in this folder.
     ToGiveBack(PathBuf),
     /// It holds something of these blocks.
@@ -450,7 +450,7 @@ pub enum Wanted {
 pub fn wanted(home: &Path, dir: &Path) -> Option<Wanted> {
     let on_its_way = crate::half_way::all(home);
     if let Some(plan) = on_its_way.into_iter().find(|p| p.names(dir)) {
-        return Some(Wanted::HalfWay(plan));
+        return Some(Wanted::HalfWay(Box::new(plan)));
     }
     let keeps = |p: &crate::Project| {
         crate::moved::taken(p.dir()).is_some_and(|t| t.aside.as_deref() == Some(dir))

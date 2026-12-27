@@ -7,7 +7,7 @@
 //! | [`Kind::Take`] | old folder → this one, second | this one → set aside, first | this one: where it was |
 //! | [`Kind::GiveBack`] | this one → old folder, first | set aside → this one, second | both: as before |
 //!
-//! Each folder that moves has a note in it of which it is ([`MARK`]), written before the first of them moves. So where it
+//! Each folder that moves has a note in it of which it is (`run/doze.moving`), written before the first of them moves. So where it
 //! stopped is seen, not remembered: a folder that a command made meanwhile in the place of one has no note. While the plan is
 //! there nothing starts the project ([`Plan::of`]), or it would start empty.
 //!
