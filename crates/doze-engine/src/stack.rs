@@ -211,6 +211,12 @@ pub struct Planned {
 pub trait Planner: Send + Sync + Debug {
     fn plan<'a>(&'a self, ctx: &'a PlanCtx) -> BoxFuture<'a, Result<Planned, String>>;
 
+    /// Whether its plan waits for something that is on its way (an image), which takes as long as the line needs: that
+    /// time is not counted against the plan. Who fetches it ends one that stands still.
+    fn fetches(&self) -> bool {
+        false
+    }
+
     /// Where the instance will be reached, said without starting it (its socket under `ctx.run_dir`, a declared
     /// address): a `Lazy` need is wired with this before it ever ran (Go computed it from the config). `None`: not
     /// known until it runs.

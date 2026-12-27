@@ -23,6 +23,8 @@ pub struct SharedContainer {
     pub projects: Vec<String>,
     /// Those of them whose folder is there and has no doze.hcl.
     pub unwritten: Vec<Unwritten>,
+    /// Those that used it and whose folder is gone, each as it is said: `shop used it, from /code/shop, which is gone`.
+    pub gone: Vec<String>,
     /// The connections that are open to it, from any of them.
     pub connections: u64,
     /// It sleeps, so there is nothing to put to sleep.
@@ -143,7 +145,15 @@ impl SharedAct {
         let (name, who) = (&c.name, list(&c.projects));
         let used = !c.projects.is_empty();
         let (said, question) = match self {
-            SharedAct::Sleep | SharedAct::Restart | SharedAct::On => return None,
+            SharedAct::Restart | SharedAct::On => return None,
+            SharedAct::Sleep if c.connections == 0 || c.asleep => return None,
+            SharedAct::Sleep => (
+                match c.connections {
+                    1 => format!("{}, and its open connection is cut", c.used()),
+                    n => format!("{}, and its {n} open connections are cut", c.used()),
+                },
+                format!("Put {name} to sleep?"),
+            ),
             SharedAct::Off if !used => return None,
             SharedAct::Off => (
                 format!(
@@ -178,6 +188,8 @@ impl SharedAct {
             ),
         };
         let mut lines = vec![Line::of(said)];
+        // Moved, a project comes back for its data.
+        lines.extend(c.gone.iter().cloned().map(Line::of));
         if !self.lets_go(c) {
             return Some((lines, question));
         }

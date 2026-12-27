@@ -289,7 +289,7 @@ fn nothing_removed(name: &str, why: &str) -> String {
 /// is off is caught by `data_is_new`.
 async fn stop_its_tasks(e: &doze_engine::Engine, name: &str) {
     for task in e.tasks_needing(name) {
-        if let Err(err) = e.stop(&task, doze_engine::Cause::Command).await {
+        if let Err(err) = e.stop_whole(&task, doze_engine::Cause::Command).await {
             crate::say::say(format_args!(
                 "stopping {task} for the reset of {name}: {err}"
             ));
@@ -313,7 +313,7 @@ pub(crate) async fn let_work_end(
     say: &mut (dyn FnMut(String) + Send),
 ) {
     const LOOK: std::time::Duration = std::time::Duration::from_millis(50);
-    let under_way = || d.inner.works.said().join(", ");
+    let under_way = || d.inner.works.said(&d.inner.holds).join(", ");
     let first = under_way();
     if first.is_empty() {
         return;

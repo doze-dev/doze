@@ -186,9 +186,16 @@ impl<F: Fs> Shares<F> {
         self.0.store.held().ok()
     }
 
-    /// Who uses `name`.
+    /// Who uses `name`, less those whose folder is gone.
     pub(crate) fn used_by(&self, name: &str) -> Vec<ShareProject> {
-        self.of(name, |s| s.projects.clone()).unwrap_or_default()
+        self.of(name, super::store::Shared::users)
+            .unwrap_or_default()
+    }
+
+    /// Who used `name`, from a folder that is gone.
+    pub(crate) fn once_used(&self, name: &str) -> Vec<ShareProject> {
+        self.of(name, super::store::Shared::once_used)
+            .unwrap_or_default()
     }
 
     /// Which data is in it, as last written down.

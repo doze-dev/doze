@@ -87,6 +87,18 @@ pub(crate) struct Mount {
     pub(crate) read_only: bool,
 }
 
+impl Mount {
+    /// Whether it reads as a folder that the container fills: in the project, written to, and not named like a file.
+    /// Docker makes such a one when it is not there; doze does when its block says so.
+    fn makes(&self) -> bool {
+        let last = |p: &str| p.rsplit('/').next().unwrap_or_default().to_owned();
+        let source = self.source.literal().filter(|s| s.starts_with("./"));
+        !self.read_only
+            && source.is_some_and(|s| !last(s).contains('.'))
+            && !last(&self.path).contains('.')
+    }
+}
+
 impl Container {
     /// A block with an image and nothing else.
     pub(crate) fn bare(name: &str, image: &str) -> Container {
@@ -316,10 +328,11 @@ impl Container {
         for m in &self.mounts {
             let _ = write!(
                 b,
-                "\n  mount {{\n    source = {}\n    path = {}\n{}  }}\n",
+                "\n  mount {{\n    source = {}\n    path = {}\n{}{}  }}\n",
                 m.source.hcl(),
                 quote(&m.path),
-                read_only(m.read_only)
+                read_only(m.read_only),
+                if m.makes() { "    create = true\n" } else { "" }
             );
         }
     }

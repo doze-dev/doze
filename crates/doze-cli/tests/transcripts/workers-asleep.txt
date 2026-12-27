@@ -1,0 +1,288 @@
+# The same asleep: `status` and `why` say that only `doze wake` brings them back.
+@ project bare
+@ daemon workers-asleep
+
+$ doze status
+exit 0
+stdout:
+|       NAME            ENGINE        STATE    ENDPOINT         CONNS   MEM   CPU   NOTE
+| Apps
+|   ·   notifications   app           asleep   127.0.0.1:8004   -       -     -
+|   ·   payments        app           asleep   -                -       -     -
+|   ·   web             app           asleep   127.0.0.1:3000   -       -     -
+| Containers
+|   ·   db              postgres:18   asleep   127.0.0.1:5432   -       -     -
+| 
+| 0 awake · connect to any endpoint to wake it
+| payments and notifications do not wake with the rest; to wake: doze wake payments notifications
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze status",
+|   "ok": true,
+|   "data": {
+|     "daemon": {
+|       "running": true
+|     },
+|     "services": [
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0,
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:5432",
+|         "engine": "container",
+|         "group": "container",
+|         "live": {
+|           "conns": 0,
+|           "declared": true,
+|           "endpoint": "127.0.0.1:5432",
+|           "engine": "container",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "container",
+|           "name": "db",
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 0,
+|           "run": "postgres:18",
+|           "started_at": "0001-01-01T00:00:00Z",
+|           "state": "reaped",
+|           "version": ""
+|         },
+|         "memBytes": 0,
+|         "name": "db",
+|         "state": "reaped",
+|         "word": "asleep"
+|       },
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0,
+|         "dependsOn": [
+|           "db"
+|         ],
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:3000",
+|         "engine": "process",
+|         "group": "app",
+|         "live": {
+|           "conns": 0,
+|           "declared": true,
+|           "endpoint": "127.0.0.1:3000",
+|           "engine": "process",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "app",
+|           "name": "web",
+|           "needs": [
+|             "db"
+|           ],
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 0,
+|           "run": "bun web.ts",
+|           "started_at": "0001-01-01T00:00:00Z",
+|           "state": "reaped",
+|           "version": "builtin"
+|         },
+|         "memBytes": 0,
+|         "name": "web",
+|         "state": "reaped",
+|         "version": "builtin",
+|         "word": "asleep"
+|       },
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0,
+|         "dependsOn": [
+|           "db"
+|         ],
+|         "enabled": true,
+|         "engine": "process",
+|         "group": "app",
+|         "live": {
+|           "always_on": true,
+|           "conns": 0,
+|           "declared": true,
+|           "engine": "process",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "app",
+|           "name": "payments",
+|           "needs": [
+|             "db"
+|           ],
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 0,
+|           "run": "bun payments.ts",
+|           "started_at": "0001-01-01T00:00:00Z",
+|           "state": "reaped",
+|           "stays": "no_port",
+|           "version": "builtin"
+|         },
+|         "memBytes": 0,
+|         "name": "payments",
+|         "state": "reaped",
+|         "version": "builtin",
+|         "word": "asleep"
+|       },
+|       {
+|         "conns": 0,
+|         "cpuPercent": 0,
+|         "dependsOn": [
+|           "db"
+|         ],
+|         "enabled": true,
+|         "endpoint": "127.0.0.1:8004",
+|         "engine": "process",
+|         "group": "app",
+|         "live": {
+|           "always_on": true,
+|           "conns": 0,
+|           "declared": true,
+|           "endpoint": "127.0.0.1:8004",
+|           "engine": "process",
+|           "idle_since": "0001-01-01T00:00:00Z",
+|           "kind": "app",
+|           "name": "notifications",
+|           "needs": [
+|             "db"
+|           ],
+|           "next_restart": "0001-01-01T00:00:00Z",
+|           "pid": 0,
+|           "run": "bun notifications.ts",
+|           "started_at": "0001-01-01T00:00:00Z",
+|           "state": "reaped",
+|           "stays": "told",
+|           "version": "builtin"
+|         },
+|         "memBytes": 0,
+|         "name": "notifications",
+|         "state": "reaped",
+|         "version": "builtin",
+|         "word": "asleep"
+|       }
+|     ]
+|   }
+| }
+
+$ doze why payments
+exit 0
+stdout:
+| payments is asleep
+|   no visit wakes it; doze wake payments does
+|   no restarts
+|   the journal has nothing about it yet
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze why",
+|   "ok": true,
+|   "data": {
+|     "because": "no visit wakes it; doze wake payments does",
+|     "events": [],
+|     "live": {
+|       "always_on": true,
+|       "conns": 0,
+|       "declared": true,
+|       "engine": "process",
+|       "idle_since": "0001-01-01T00:00:00Z",
+|       "kind": "app",
+|       "name": "payments",
+|       "needs": [
+|         "db"
+|       ],
+|       "next_restart": "0001-01-01T00:00:00Z",
+|       "pid": 0,
+|       "run": "bun payments.ts",
+|       "started_at": "0001-01-01T00:00:00Z",
+|       "state": "reaped",
+|       "stays": "no_port",
+|       "version": "builtin"
+|     },
+|     "name": "payments",
+|     "restarts": 0,
+|     "running": true,
+|     "state": "asleep"
+|   }
+| }
+
+$ doze why notifications
+exit 0
+stdout:
+| notifications is asleep
+|   only a connection to it wakes it, or doze wake notifications
+|   no restarts
+|   the journal has nothing about it yet
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze why",
+|   "ok": true,
+|   "data": {
+|     "because": "only a connection to it wakes it, or doze wake notifications",
+|     "events": [],
+|     "live": {
+|       "always_on": true,
+|       "conns": 0,
+|       "declared": true,
+|       "endpoint": "127.0.0.1:8004",
+|       "engine": "process",
+|       "idle_since": "0001-01-01T00:00:00Z",
+|       "kind": "app",
+|       "name": "notifications",
+|       "needs": [
+|         "db"
+|       ],
+|       "next_restart": "0001-01-01T00:00:00Z",
+|       "pid": 0,
+|       "run": "bun notifications.ts",
+|       "started_at": "0001-01-01T00:00:00Z",
+|       "state": "reaped",
+|       "stays": "told",
+|       "version": "builtin"
+|     },
+|     "name": "notifications",
+|     "restarts": 0,
+|     "running": true,
+|     "state": "asleep"
+|   }
+| }
+
+$ doze why web
+exit 0
+stdout:
+| web is asleep
+|   starts when needed
+|   no restarts
+|   the journal has nothing about it yet
+json exit 0
+json:
+| {
+|   "schema": "doze/v1",
+|   "command": "doze why",
+|   "ok": true,
+|   "data": {
+|     "because": "starts when needed",
+|     "events": [],
+|     "live": {
+|       "conns": 0,
+|       "declared": true,
+|       "endpoint": "127.0.0.1:3000",
+|       "engine": "process",
+|       "idle_since": "0001-01-01T00:00:00Z",
+|       "kind": "app",
+|       "name": "web",
+|       "needs": [
+|         "db"
+|       ],
+|       "next_restart": "0001-01-01T00:00:00Z",
+|       "pid": 0,
+|       "run": "bun web.ts",
+|       "started_at": "0001-01-01T00:00:00Z",
+|       "state": "reaped",
+|       "version": "builtin"
+|     },
+|     "name": "web",
+|     "restarts": 0,
+|     "running": true,
+|     "state": "asleep"
+|   }
+| }

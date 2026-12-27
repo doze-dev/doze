@@ -14,6 +14,17 @@ pub(crate) fn load(
     env: BTreeMap<String, String>,
     joins: &dyn doze_config::Shares,
 ) -> Result<doze_config::Config, String> {
+    load_or(path, version, modules, env, joins).map_err(|e| e.to_string())
+}
+
+/// [`load`], with the refusal as doze-config gives it.
+pub(super) fn load_or(
+    path: &str,
+    version: &str,
+    modules: &dyn doze_config::modules::Modules,
+    env: BTreeMap<String, String>,
+    joins: &dyn doze_config::Shares,
+) -> Result<doze_config::Config, doze_config::Error> {
     with_shares(version, modules, joins, env, |opts| read(path, opts, false))
 }
 
@@ -88,7 +99,7 @@ pub(crate) fn with_options(
     env: BTreeMap<String, String>,
     f: impl FnOnce(&doze_config::Options<'_>) -> Result<doze_config::Config, doze_config::Error>,
 ) -> Result<doze_config::Config, String> {
-    with_shares(version, modules, &doze_config::NoShares, env, f)
+    with_shares(version, modules, &doze_config::NoShares, env, f).map_err(|e| e.to_string())
 }
 
 fn with_shares(
@@ -97,7 +108,7 @@ fn with_shares(
     shares: &dyn doze_config::Shares,
     env: BTreeMap<String, String>,
     f: impl FnOnce(&doze_config::Options<'_>) -> Result<doze_config::Config, doze_config::Error>,
-) -> Result<doze_config::Config, String> {
+) -> Result<doze_config::Config, doze_config::Error> {
     let domains = Domains;
     let host = Overlay {
         os: doze_config::host::OsHost { domains: &domains },
@@ -110,7 +121,7 @@ fn with_shares(
         version: version.into(),
         shares,
     };
-    f(&opts).map_err(|e| e.to_string())
+    f(&opts)
 }
 
 /// This process's machine, with some variables set first.
@@ -147,6 +158,12 @@ impl doze_config::host::Host for Overlay<'_> {
     }
     fn unnamed(&self, home: &Path, zone: Option<&str>) -> Option<Unnamed> {
         self.os.unnamed(home, zone)
+    }
+    fn ports_here(&self, data_dir: &Path) -> doze_config::host::PortsHere {
+        crate::moved_ports::here(data_dir)
+    }
+    fn someone_has(&self, port: u16, protocol: doze_config::model::Transport) -> bool {
+        crate::moved_ports::someone_has(port, protocol)
     }
 }
 

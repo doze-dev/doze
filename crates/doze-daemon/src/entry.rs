@@ -124,7 +124,8 @@ pub async fn assemble(
     let (path, version) = (config.to_string_lossy().into_owned(), version.to_owned());
     let placed = doze_os::task::blocking(move || {
         let joins = crate::share::Joins::new(&env, this_doze()?, &version)?;
-        let cfg = load(&path, &version, catalog.as_ref(), env, &joins)?;
+        let cfg = load::load_or(&path, &version, catalog.as_ref(), env, &joins)
+            .map_err(|e| crate::not_loaded::said(&e))?;
         let supervised = supervised_of(&cfg, &catalog);
         let zone = Arc::new(Zone::for_config(&cfg)?);
         let tls = crate::tls::for_config(&cfg)?;
@@ -441,7 +442,7 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
 }
 
 /// The lock a daemon holds for its whole life. Whoever holds it is the one process that may start, or stop, what
-/// the stack's records name. It is waited for no longer than half a second: a command looking at who holds the lock has
+/// the stack's records name. It is waited for no longer than two seconds: a command looking at who holds the lock has
 /// it shared for an instant ([`crate::lock_holder`]), which a loaded machine can stretch, and that must not read as
 /// another daemon. It blocks that long when a daemon does hold it, so it is asked for once, by a daemon as it starts and
 /// by a `down` that found no daemon, and never in a loop.
@@ -449,7 +450,7 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
 /// # Errors
 /// Another process holds it (a daemon running or starting), or it could not be opened.
 pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
-    const WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
     const BETWEEN: std::time::Duration = std::time::Duration::from_millis(5);
     let path = run.path().join("doze.daemon.lock");
     let open = || {
@@ -550,6 +551,9 @@ pub(crate) fn no_daemon_yet(
             "could not record what of doze.hcl it starts with: {e}"
         ));
     }
+    // Before it listens at any: from then on they are not free.
+    crate::moved_ports::record(&run, &shape)
+        .map_err(|e| format!("writing down the ports it gives: {e}"))?;
     // And the module pins of doze.lock it starts with, so `doze up` sees a pin moved since.
     if let Err(e) = crate::started_pins::write(&run, &crate::started_pins::lock_of(config)) {
         crate::say::say(format_args!(

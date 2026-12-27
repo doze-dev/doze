@@ -13,6 +13,7 @@ json:
 |   "command": "doze modules docs",
 |   "ok": true,
 |   "data": {
+|     "in_browser": false,
 |     "opened": "https://doze-dev.com/registry/doze/viewdb/"
 |   }
 | }

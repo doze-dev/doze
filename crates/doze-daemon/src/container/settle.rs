@@ -43,9 +43,9 @@ pub fn keep_off_stopped(
                 Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,
             };
-            let off = engine.get(&ev.instance).is_some_and(|i| i.off);
-            if let (Kind::Sleep, true, Some(p)) = (ev.kind, off, all.of_block(&ev.instance)) {
-                stop(p).await;
+            let off = || engine.get(&ev.instance).is_none_or(|i| i.off);
+            if let (Kind::Sleep, true, Some(p)) = (ev.kind, off(), all.of_block(&ev.instance)) {
+                stop(&p, off).await;
             }
         }
     })
@@ -55,23 +55,17 @@ pub fn keep_off_stopped(
 /// or awake behind the stack's back) is stopped, since no front door is left to wake it and no daemon to sleep it.
 pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
     for p in all {
-        stop(p.clone()).await;
+        stop(p, || true).await;
     }
 }
 
-/// Stops the container of `p`, unless it is another's (`namesake.rs`).
-async fn stop(p: Arc<ContainerPlanner>) {
-    let done = doze_os::task::blocking(move || {
-        if p.is_anothers() {
-            return Ok(());
-        }
-        let name = &p.want.container;
-        super::engine::stop_if_up(&p.socket, name).map_err(|e| format!("container {name}: {e}"))
-    })
-    .await;
-    if let Ok(Err(e)) = done {
-        {
-            crate::say::say(format_args!("{e}"));
-        }
+/// Stops the container of `p`, while that is still `wanted` (`ends.rs`) and unless it is another's (`namesake.rs`).
+async fn stop(p: &ContainerPlanner, wanted: impl Fn() -> bool) {
+    let stop = |p: &ContainerPlanner| match p.is_anothers() {
+        true => Ok(()),
+        false => super::engine::stop_if_up(&p.socket, &p.want.container),
+    };
+    if let Err(e) = p.end(wanted, stop).await {
+        crate::say::say(format_args!("container {}: {e}", p.want.container));
     }
 }

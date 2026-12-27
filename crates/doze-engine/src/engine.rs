@@ -71,8 +71,8 @@ pub(crate) struct Live {
     pub(crate) supervised: bool,
     /// Its readiness check, which the health prober repeats.
     pub(crate) health: Option<Ready>,
-    /// The poller of its `watch` files while it runs.
-    pub(crate) watcher: Option<crate::watch::Watching>,
+    /// Its `watch` files, and what a save of them has to do.
+    pub(crate) saves: crate::saved::Saves,
 }
 
 /// Where a start stands.
@@ -432,12 +432,22 @@ impl Engine {
         self.update(|c| c.m.set_reachable(name));
     }
 
-    /// Takes `name` out of this run (stops it; every start is refused) or puts it back (nothing starts at once).
+    /// Takes `name` out of this run (stops it; every start is refused) or puts it back (nothing starts at once). Off, it
+    /// comes back once nothing of it is left, also of what was being stopped already: who asks may be about to work on its
+    /// data.
     pub async fn set_off(&self, name: &str, off: bool) -> Result<(), Error> {
         self.ours(name)?;
-        let fx = self.update(|c| c.m.set_off(name, off))?;
+        let fx = self.update(|c| {
+            if let Some(l) = c.live.get_mut(name).filter(|_| off) {
+                l.saves.end();
+            }
+            c.m.set_off(name, off)
+        })?;
         for w in self.run(fx) {
             let _ = w.await;
+        }
+        if off {
+            self.ended(name).await;
         }
         Ok(())
     }

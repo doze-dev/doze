@@ -265,7 +265,8 @@ fn dead_names_are_leftovers() {
     let home = dir.path();
     std::fs::write(
         home.join(doze_names::registry::FILE_NAME),
-        r#"{"db.shop.doze":{"ip":"127.0.0.1","pid":2147483000,"owner":"doze"},
+        r#"{"_format":{"ip":"","pid":2147483000,"owner":"doze","tier":"","format":2},
+            "db.shop.doze":{"ip":"127.0.0.1","pid":2147483000,"owner":"doze"},
             "api.shop.doze":{"ip":"127.0.0.2","pid":0,"owner":"doze"}}"#,
     )
     .unwrap();

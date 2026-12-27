@@ -38,7 +38,7 @@ app "catalog" {
 | `command`, `entrypoint` | list of strings | replace the image's; no shell |
 | `ready` | `tcp()` / `http()` / `log()` / `exec()` | the probe functions apps use, all asked from inside the container's VM by the containers engine; `exec` runs in the container with its `/bin/sh -c`, and needs no `port`. Unset: `port` listening. An image's `HEALTHCHECK` is not asked: one that is broken would stop a block that works. Postgres: `exec("pg_isready -h 127.0.0.1")`, since its port opens a moment before it takes a query |
 | `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
-| `mount { source, path, read_only }` | nested block | a folder of the project (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
+| `mount { source, path, read_only, create }` | nested block | a folder or a file of the project; one that is not there when the block starts stops it, unless `create = true` makes the folder (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
 | `ready_timeout` | duration | how long it may take to be ready, from its process's start (unset: the containers engine's default, 120 s); connections are held that long, then closed. A container that is late is not stopped: its state and log say what was missing, and it is ready once a later look passes |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
 | `shared` | bool, default false | one container for every project that uses the same name ("`shared`" below) |
@@ -526,7 +526,7 @@ app know no image.
 | `ports` | `port`, and `host_port` where it differs. Of a well-known image it is the port its program listens on (the table's, or the one the command gives it), whatever is published; of another, the first. Each other one is a `port` block: `web` where the table knows it as the page, else `port-9000` |
 | a named or unnamed volume | `volume`, new and empty: said once for the file, as Compose's own is neither touched nor copied. `driver`, `driver_opts`, `name` and `subpath` are said. A well-known image with nothing at its data path gets one |
 | a volume whose `driver_opts` bind a folder | `mount` of that folder |
-| a bind mount | `mount`, its source as written: `$PWD` is `.`, `$HOME` is `env("HOME")`, and a variable nothing in the project sets is said, with a default that names it (`./X-is-not-set`): no empty volume takes the folder's place, and nothing is mounted until it is set (§2) |
+| a bind mount | `mount`, with `create = true` for a folder of the project that the container writes to (Docker makes it), its source as written: `$PWD` is `.`, `$HOME` is `env("HOME")`, and a variable nothing in the project sets is said, with a default that names it (`./X-is-not-set`): no empty volume takes the folder's place, and nothing is mounted until it is set (§2) |
 | `healthcheck` | `ready` and `ready_timeout`; of a well-known database, the table's own probe when the check would pass while the image sets itself up |
 | `depends_on` | `after` |
 | `env_file` | `env_file`, when there is one |

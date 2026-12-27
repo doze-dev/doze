@@ -68,8 +68,10 @@ impl TaskSpec {
 }
 
 /// What to watch for a service that asked to be (Go's `watchSets`): its own globs, and the inputs of every task it
-/// waits for, through its needs. A restart runs those tasks first, and a task reruns when its inputs changed, so editing
-/// a migration restarts the app after the migration ran. One that did not ask to be watched is not.
+/// waits for, itself or through other tasks. A restart runs those tasks first, and a task reruns when its inputs changed,
+/// so editing a migration restarts the app after the migration ran. Those of a service it needs are that service's: a
+/// restart here would not run them, for it runs already (Go looked at them too, and restarted everything that needs what
+/// was edited). One that did not ask to be watched is not.
 pub fn watch_sets(
     stack: &crate::stack::Stack,
     svc: &crate::stack::Service,
@@ -88,9 +90,10 @@ pub fn watch_sets(
             continue;
         };
         // A set already watched (a build task whose inputs are the app's own `watch`) is not looked at twice.
-        if let crate::stack::Kind::Task(t) = &dep.kind
-            && !t.inputs.is_empty()
-        {
+        let crate::stack::Kind::Task(t) = &dep.kind else {
+            continue;
+        };
+        if !t.inputs.is_empty() {
             let set = crate::watch::Set {
                 dir: t.dir.clone(),
                 globs: t.inputs.clone(),
@@ -258,8 +261,8 @@ pub(crate) fn other_data<'a>(
 mod tests {
     use super::*;
 
-    /// Go's `watchSets`: a watched service also watches the inputs of every task it waits for, through its needs (each
-    /// once, depth first); one that did not ask to be watched watches nothing.
+    /// A watched service also watches the inputs of every task it waits for, itself or through other tasks (each once,
+    /// depth first), and not those of what another service waits for; one that did not ask to be watched watches nothing.
     #[test]
     fn a_watched_service_also_watches_the_inputs_of_its_tasks() {
         use crate::process::ProcessSpec;
@@ -299,8 +302,8 @@ mod tests {
             sets("app"),
             [
                 set("src", "*.rs"),
-                set("migrate", "*.sql"),
-                set("seed", "*.csv")
+                set("seed", "*.csv"),
+                set("migrate", "*.sql")
             ]
         );
         assert!(sets("quiet").is_empty());

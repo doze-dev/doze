@@ -3,7 +3,7 @@
 
 mod accepts;
 mod add;
-mod ask;
+pub(crate) mod ask;
 pub(crate) mod backup;
 pub(crate) mod bug;
 pub(crate) mod clashes;
@@ -24,6 +24,7 @@ pub(crate) mod format;
 mod graph;
 mod handover;
 mod heal;
+mod image;
 pub(crate) mod init;
 mod let_go;
 pub(crate) mod lint;
@@ -52,6 +53,7 @@ pub(crate) mod task;
 mod trust;
 mod trust_hint;
 mod trust_settle;
+mod twin;
 mod up;
 pub(crate) mod update;
 pub(crate) mod upgrade;
@@ -100,7 +102,7 @@ pub(crate) fn dispatch(
         Cmd::Restart(n) => verbs::restart(ctx, mode, &n),
         Cmd::Reset(n) => reset::reset(ctx, mode, &n),
         Cmd::Backup(b) => backup::run(ctx, mode, &b),
-        Cmd::Restore(r) => restore::run(ctx, mode, &r),
+        Cmd::Restore(r) => restore::run(ctx, mode, &r, notices),
         Cmd::Off(n) => verbs::on_off(ctx, mode, &n, true),
         Cmd::On(n) => verbs::on_off(ctx, mode, &n, false),
         Cmd::Pin(p) => pin::run(ctx, mode, &p),

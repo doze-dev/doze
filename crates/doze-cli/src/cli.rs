@@ -50,7 +50,7 @@ pub struct Global {
     /// Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
-    /// How long to wait for one service to become ready
+    /// How long to wait for one service to become ready, not counting the time its image takes to download
     #[arg(long, global = true, value_name = "duration", value_parser = values::duration, default_value = "5m")]
     pub timeout: Duration,
     /// No colour (NO_COLOR=1)

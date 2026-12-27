@@ -2,10 +2,12 @@
 //! others from is counted here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use super::ends_tests::engine_with;
 use super::reset_after_start_tests::never_started;
 use super::reset_tests::*;
 use super::*;
 use doze_containers_client::fake::FakeEngine;
+use doze_control::{Op, Request};
 use doze_engine::Engine;
 use doze_engine::ready::Readiness;
 use serde_json::json;
@@ -46,7 +48,7 @@ fn scene(tag: &str, slow: usize) -> Scene {
     };
     let digest = format!("sha256:{}", "b".repeat(64));
     let images = json!({"ok": {"images": [{"digest": digest, "references": ["postgres:17"],
-        "platform": {"os": "linux", "architecture": "arm64"}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}});
+        "platform": {"os": "linux", "architecture": HERE}, "unique_bytes": 1, "shared_bytes": 0, "pulled_ms": 1}]}});
     let silent = |op: &str| json!({"on": op, "repeat": true, "frames": []}).to_string();
     let fake = start(
         &s.0,
@@ -221,5 +223,98 @@ fn containers_that_are_never_ready_keep_nobody_else_waiting() {
             6
         );
         s.others_go_on().await;
+    });
+}
+
+/// Without letting the paused clock go on.
+async fn at_once(what: impl Fn() -> bool) {
+    let from = std::time::Instant::now();
+    while !what() {
+        assert!(from.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(1));
+        tokio::task::yield_now().await;
+    }
+}
+
+/// An image that comes slowly is not one that is stuck: whoever waits for the start waits on, past every limit of a step.
+#[tokio::test(start_paused = true)]
+async fn a_start_waits_for_its_image_for_as_long_as_it_comes() {
+    let s = Scratch::new("slowimage");
+    let (d, e, _p) = daemon(&s.0, DB);
+    let fake = engine_with(&s.0, false);
+    let starts = {
+        let e = e.clone();
+        tokio::spawn(async move { e.wake("db", doze_engine::Cause::Command).await })
+    };
+    at_once(|| fake.open("image.pull") == 1).await;
+    tokio::time::sleep(Duration::from_secs(2 * 3600)).await;
+    assert!(!starts.is_finished(), "{:?}", starts.await);
+    // Whoever looks sees what it waits for.
+    let pulls = async || {
+        let r = crate::unary::answer(&d, &Request::op(Op::Status)).await;
+        let db = r.instances.into_iter().find(|i| i.name == "db").unwrap();
+        db.pulling.map(|p| p.said)
+    };
+    let said = "pulling postgres:17 · finding it";
+    assert_eq!(pulls().await.as_deref(), Some(said));
+    // It ends as the pull does.
+    let no = fault("internal", "the registry went away");
+    fake.push("image.pull", &no);
+    let why = starts.await.unwrap().unwrap_err().to_string();
+    assert!(why.contains("the registry went away"), "{why}");
+    assert_eq!(pulls().await, None);
+}
+
+/// No start waits for it, so nothing of the stack moves with it: who follows the stack is told all the same when it begins to
+/// come and, above all, when it does no more.
+#[test]
+fn who_looks_hears_of_an_image_that_no_start_waits_for() {
+    let s = scene("told", 1);
+    let slow = s.slow.first().unwrap().clone();
+    on_the_daemons(async {
+        let all = crate::container::Containers::new(vec![slow.clone()]);
+        let tells = super::pulling::tell_of_images(&s.engine, &all);
+        let mut looks = s.engine.changes();
+        let mut heard = async |what: &str, so: bool| {
+            let hears = async {
+                while slow.pulls().is_some() != so {
+                    looks.changed().await.unwrap();
+                }
+            };
+            assert!(
+                tokio::time::timeout(4 * SOON, hears).await.is_ok(),
+                "nobody is told that it {what}"
+            );
+        };
+        crate::container::prepare_all(&all.now());
+        heard("comes", true).await;
+        s.pulling(1).await;
+        s.fake.hang_up();
+        heard("ended", false).await;
+        tells.abort();
+    });
+}
+
+/// Another project's change of the image is pulled beside a start's own pull: when it ends, the start still waits for its own,
+/// and that is what who waits is told.
+#[test]
+fn a_pull_beside_another_leaves_what_is_said_of_it() {
+    let s = scene("beside", 2);
+    let slow = s.slow.first().unwrap().clone();
+    on_the_daemons(async {
+        crate::container::prepare_all(&s.slow[..1]);
+        s.pulling(1).await;
+        let own = slow.pulls().unwrap();
+        s.fake
+            .answer(&on("image.pull", &fault("internal", "the line went away")))
+            .unwrap();
+        let (next, of) = (s.slow[1].clone(), slow.clone());
+        let ended = tokio::task::spawn_blocking(move || next.provide_in_place_of(&of));
+        assert!(ended.await.unwrap().is_err());
+        assert_eq!(s.pulls(), 2);
+        let now = slow
+            .pulls()
+            .expect("the first one goes on, and nobody says so");
+        assert_eq!(now.since, own.since);
     });
 }

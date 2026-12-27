@@ -1,13 +1,13 @@
 //! The engine's side of a container block, as blocking calls over its control protocol: where it answers, and
 //! [`ensure`], which makes a container ready to start (image, volumes, the container) without starting it.
 
-use super::first_start::{FirstStart, VOLUME_LABEL};
+use super::first_start::{FirstStart, Ran, VOLUME_LABEL};
+pub use super::image::AnyDoes;
+use super::image::{self, There};
 use super::request::{Private, SPEC_LABEL, Want};
 use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
-use doze_containers_proto::control::{
-    Answer, ContainerPhase, ContainerView, Event, EventKind, Op, PullProgress, VolumeView,
-};
+use doze_containers_proto::control::{Answer, ContainerPhase, ContainerView, Op, VolumeView};
 use doze_containers_proto::{ErrorCode, Fault};
 use doze_containers_view::problem::{Down, engine_down};
 use doze_containers_view::{Invocation, Os};
@@ -61,12 +61,14 @@ fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
 
 /// The container `want` describes, ready to start: the one there if it was made from the same block, else made
 /// again (its volumes are kept, the unnamed ones too). The image is pulled only when it is missing. `first` notes what a
-/// volume made here is first filled with, and `noted` what became of its volumes.
+/// volume made here is first filled with, `noted` what became of its volumes, and `any` whether an image for another
+/// platform does.
 pub fn ensure(
     socket: &Path,
     want: &Want,
     first: &FirstStart,
     noted: &Mutex<super::Volumes>,
+    any: &AnyDoes,
 ) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
     super::create::refused(&mut c, noted)?;
@@ -77,7 +79,7 @@ pub fn ensure(
         return Err(who.refusal("container", &v.name));
     }
     if let Some(v) = &old
-        && v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
+        && is_made_from(&mut c, want, v, any)?
     {
         super::kept::settle(first.folder(), v)?;
         return Ok(Prepared {
@@ -85,29 +87,72 @@ pub fn ensure(
             id: v.id.clone(),
         });
     }
-    has_or_pulls(&mut c, &want.image)?;
-    let (id, private) = super::create::create(&mut c, want, old, first, noted)?;
+    // It is there, unless somebody deleted it since `provide`.
+    has_or_pulls(&mut c, socket, want, (any, drop))?;
+    let (id, private) = super::create::create(&mut c, want, old, first, (noted, any))?;
     Ok(Prepared { id, private })
 }
 
-fn has_or_pulls(c: &mut Client, image: &str) -> Result<(), String> {
-    if has_image(c, image)? {
+fn has_or_pulls(
+    c: &mut Client,
+    socket: &Path,
+    want: &Want,
+    (any, says): (&AnyDoes, impl FnMut(String)),
+) -> Result<(), String> {
+    let there = image::there(c, want, any)?;
+    if there == There::Its {
         return Ok(());
     }
-    pull(c, image)
+    match super::pull::pull(c, socket, want, says) {
+        Ok(platform) => {
+            any.is(want.request.platform.is_none() && !image::is_this_machines(&platform));
+            Ok(())
+        }
+        Err(why) if there == There::Another => {
+            crate::say::say(format_args!(
+                "container {}: it runs on the image of {} that is here, which is for another platform: {why}",
+                want.block, want.image
+            ));
+            any.is(true);
+            Ok(())
+        }
+        Err(why) => Err(why),
+    }
 }
 
-/// The image of `want` in the engine, pulled when it is missing. It holds nothing, and two at once are no harm.
-pub fn provide(socket: &Path, want: &Want) -> Result<(), String> {
-    has_or_pulls(&mut connect(socket)?, &want.image)
+/// Whether the container `v` is of this block, as it is now. One of a block that says no platform is, whatever it was made
+/// from.
+fn is_made_from(
+    c: &mut Client,
+    want: &Want,
+    v: &ContainerView,
+    any: &AnyDoes,
+) -> Result<bool, String> {
+    Ok(
+        v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint())
+            && (want.request.platform.is_none() || image::made_right(c, want, v, any)?),
+    )
+}
+
+/// The image of `want` in the engine, pulled when it is missing; `says` is told how far it is. It holds nothing, and two
+/// at once are no harm. `any` is told whether one for another platform does.
+pub fn provide(
+    socket: &Path,
+    want: &Want,
+    (any, says): (&AnyDoes, impl FnMut(String)),
+) -> Result<(), String> {
+    has_or_pulls(&mut connect(socket)?, socket, want, (any, says))
 }
 
 /// Whether [`ensure`] would have to pull the image: it is missing, and so is a container made from this block.
-pub(super) fn needs_image(socket: &Path, want: &Want) -> Result<bool, String> {
+pub(super) fn needs_image(socket: &Path, want: &Want, any: &AnyDoes) -> Result<bool, String> {
     let mut c = connect(socket)?;
     let there = inspect(&mut c, &want.container)?;
-    let made = there.is_some_and(|v| v.request.labels.get(SPEC_LABEL) == Some(&want.fingerprint()));
-    Ok(!made && !has_image(&mut c, &want.image)?)
+    let made = match &there {
+        Some(v) => is_made_from(&mut c, want, v, any)?,
+        None => false,
+    };
+    Ok(!made && image::there(&mut c, want, any)? != There::Its)
 }
 
 /// The volumes of `want` in the engine, made when missing, as [`ensure`] would.
@@ -267,43 +312,6 @@ fn published(v: &ContainerView, want: &Want) -> Private {
     }
 }
 
-/// Whether the engine has `image`, compared as Docker does (`alpine` is `docker.io/library/alpine:latest`).
-fn has_image(c: &mut Client, image: &str) -> Result<bool, String> {
-    let want: Option<doze_oci::Reference> = image.parse().ok();
-    let Answer::Images(all) = c
-        .call(Op::ImageList)
-        .map_err(|f| said("listing images", &f))?
-    else {
-        return Err("the engine answered image.list with something else".into());
-    };
-    Ok(all
-        .iter()
-        .flat_map(|i| &i.references)
-        .any(|r| r == image || (want.is_some() && r.parse::<doze_oci::Reference>().ok() == want)))
-}
-
-fn pull(c: &mut Client, image: &str) -> Result<(), String> {
-    let mut ready = false;
-    c.stream(
-        Op::ImagePull {
-            reference: image.to_owned(),
-            platform: None,
-        },
-        |e: Event| {
-            if let EventKind::Pull(PullProgress::Ready(_)) = e.kind {
-                ready = true;
-            }
-            true
-        },
-    )
-    .map_err(|f| said(&format!("pulling {image}"), &f))?;
-    if ready {
-        Ok(())
-    } else {
-        Err(format!("pulling {image} ended without the image"))
-    }
-}
-
 pub(super) use super::unseen::unseen;
 
 /// Every volume the engine has.
@@ -341,6 +349,22 @@ pub fn volume_id(socket: &Path, name: &str) -> Option<String> {
     let all = all_volumes(&mut connect(socket).ok()?).ok()?;
     let volume = all.into_iter().find(|v| v.name == name)?;
     volume.labels.get(VOLUME_LABEL).cloned()
+}
+
+/// What the container of `want`, which is ready, runs, and on which volumes.
+pub(super) fn ran(socket: &Path, want: &Want) -> Result<Ran, String> {
+    let mut c = connect(socket)?;
+    let is = inspect(&mut c, &want.container)?.ok_or("it is there no more")?;
+    let its = |v: &VolumeView| want.volumes.contains(&v.name);
+    let id = |v: VolumeView| {
+        let id = v.labels.get(VOLUME_LABEL).cloned().unwrap_or_default();
+        (v.name, id)
+    };
+    Ok(Ran {
+        image: want.image.clone(),
+        digest: is.image_digest.to_string(),
+        volumes: all_volumes(&mut c)?.into_iter().filter(its).map(id).keyed(),
+    })
 }
 
 /// Container `name`'s id, and which data it holds: the word on each volume it mounts, and the name of each that nobody

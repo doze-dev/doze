@@ -3,6 +3,7 @@
 //! - `listen [delay_ms]`: after the delay, serves HTTP 200 on `$PORT` until asked to stop (or `$STOP_FILE` appears),
 //!   then exits 0 (after `$LINGER_MS`, when asked). Each start appends a line to `$STARTS` when set, and writes the
 //!   `$PORT` it was given to `$PORT_FILE` (before the delay) when set.
+//! - `listenif <file>`: `listen`, or exits 1 while the file is not there.
 //! - `exit <code> [after_ms]`: exits with the code.
 //! - `exitwhen <dir> <code>`: run `n` of this folder (its pid is line `n` of `<dir>/runs`) exits with the code once
 //!   `<dir>/exit-<n>` exists: a test says when, rather than a timer racing the engine's checks.
@@ -36,6 +37,9 @@ fn main() {
     let ms = |i: usize| Duration::from_millis(arg(i).parse().unwrap_or(0));
     let r = match arg(0).as_str() {
         "listen" => rt.block_on(listen(ms(1))),
+        // An app with a syntax error in it for as long as the file is not there.
+        "listenif" if !std::path::Path::new(&arg(1)).exists() => fail("syntax error"),
+        "listenif" => rt.block_on(listen(Duration::ZERO)),
         "exit" => {
             std::thread::sleep(ms(2));
             std::process::exit(arg(1).parse().unwrap_or(1));

@@ -1,7 +1,8 @@
 //! `doze open --console <name>` (new in the Rust doze; the Go dash's `o` key, `display.WebURL`): the module's own web
 //! console (the aws console, kafka's) in the browser. The address is the running stack's: the instance's
 //! `console`, else its `web_url` (the module's, its address filled in by the daemon), else the page a container serves. With no display here (SSH, a
-//! Linux box with none) the address is printed instead, so it can be opened from where the person sits.
+//! Linux box with none) the address is printed instead, so it can be opened from where the person sits. With `--json`,
+//! which is for programs, nothing is opened anywhere.
 
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -15,7 +16,7 @@ use serde::Serialize;
 pub struct Console {
     pub name: String,
     pub url: String,
-    /// False: there is no display here, so the address was printed.
+    /// False: there is no display here, or a program asked (`--json`), so there is only the address.
     pub opened: bool,
 }
 
@@ -61,7 +62,7 @@ pub(crate) fn open(ctx: &mut Ctx<'_>, mode: &Mode, name: &str, display: bool) ->
         )));
     }
     let name = name.to_owned();
-    if !display {
+    if mode.json || !display {
         if !mode.json {
             let _ = writeln!(ctx.err, "no display here; the console of {name} is at:");
         }

@@ -72,7 +72,7 @@ stdout:
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
 |   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
-|       --timeout <duration>  How long to wait for one service to become ready
+|       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download
 |       --no-color            No colour (NO_COLOR=1)
 |   -V, --version             Print the doze version, as `doze version` does
 |   -h, --help                Help (doze help <command> for one command)
@@ -102,7 +102,7 @@ stdout:
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
 |   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
-|       --timeout <duration>  How long to wait for one service to become ready [default: 5m]
+|       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 | 
 | Examples:
@@ -124,7 +124,7 @@ stdout:
 |   <module>  aws, kafka, … (or namespace/module)
 | 
 | Options:
-|       --web   Open its page on the registry site instead
+|       --web   Open its page on the registry site instead; with --json only print its address
 |   -h, --help  Print help
 | 
 | Flags for every command:
@@ -133,7 +133,7 @@ stdout:
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
 |   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
-|       --timeout <duration>  How long to wait for one service to become ready [default: 5m]
+|       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 
 $ doze help connect
@@ -170,7 +170,7 @@ stdout:
 |           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
 | 
 |       --timeout <duration>
-|           How long to wait for one service to become ready
+|           How long to wait for one service to become ready, not counting the time its image takes to download
 |           
 |           [default: 5m]
 | 
@@ -214,7 +214,7 @@ stdout:
 |           Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
 | 
 |       --timeout <duration>
-|           How long to wait for one service to become ready
+|           How long to wait for one service to become ready, not counting the time its image takes to download
 |           
 |           [default: 5m]
 | 
@@ -242,7 +242,7 @@ stdout:
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
 |   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
-|       --timeout <duration>  How long to wait for one service to become ready [default: 5m]
+|       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 | 
 | Examples:
@@ -268,7 +268,7 @@ stdout:
 |       --json                Print the result as one JSON envelope, doze/v1 (DOZE_JSON=1)
 |   -q, --quiet               Print nothing on stdout: the exit code is the answer
 |   -y, --yes                 Answer yes to questions about this project (DOZE_YES=1); one about another project's containers is still asked
-|       --timeout <duration>  How long to wait for one service to become ready [default: 5m]
+|       --timeout <duration>  How long to wait for one service to become ready, not counting the time its image takes to download [default: 5m]
 |       --no-color            No colour (NO_COLOR=1)
 | 
 | Examples:

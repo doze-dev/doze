@@ -103,6 +103,22 @@ fn a_stack_says_what_the_owner_knows() {
     }
 }
 
+/// Its data is copied or replaced where it runs: every stack that uses it says so.
+#[test]
+fn what_keeps_it_asleep_is_said_by_each_stack() {
+    let doing = "putting back what a stopped restore left";
+    // One that a restore held, and one whose restore was gone before its daemon started.
+    for by in ["doze restore, pid 7", ""] {
+        let mut c = container("reaped");
+        c.kept_asleep_by = by.into();
+        c.kept_asleep_while = doing.into();
+        let its = std::slice::from_ref(&c);
+        let folded = said(&view(), true, owner(&Stands::Answers, its));
+        assert_eq!(folded.kept_asleep_by, by);
+        assert_eq!(folded.kept_asleep_while, doing);
+    }
+}
+
 /// Started without it: why stands on the stack's own view, and is what it says whatever the container does. With none of
 /// its own, the container's error is the one to read.
 #[test]

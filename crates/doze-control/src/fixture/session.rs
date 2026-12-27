@@ -87,6 +87,16 @@ fn greet(state: &State, w: &Writer, reader: &mut LocalStream, dec: &mut Decoder)
     }
 }
 
+/// Answers `req`; `false`: the client is gone.
+fn reply(state: &State, w: &Writer, req: &Request) -> bool {
+    let frame = Frame {
+        id: req.id,
+        response: Some(unary::answer(state, req)),
+        ..Frame::default()
+    };
+    send(w, &frame).is_ok()
+}
+
 pub(crate) fn serve(state: &Arc<State>, conn: usize, stream: LocalStream) {
     let Ok(mut reader) = stream.try_clone() else {
         return;
@@ -107,15 +117,15 @@ pub(crate) fn serve(state: &Arc<State>, conn: usize, stream: LocalStream) {
             let _ = thread::Builder::new()
                 .name("fixture-stream".into())
                 .spawn(move || play::run(&state, conn, &w, &req));
-        } else {
-            let frame = Frame {
-                id: req.id,
-                response: Some(unary::answer(state, &req)),
-                ..Frame::default()
-            };
-            if send(&w, &frame).is_err() {
+        } else if !lock(&state.script).at_once {
+            if !reply(state, &w, &req) {
                 break;
             }
+        } else {
+            let (state, w) = (Arc::clone(state), Arc::clone(&w));
+            let _ = thread::Builder::new()
+                .name("fixture-unary".into())
+                .spawn(move || reply(&state, &w, &req));
         }
     }
     // The client went away: a stream it started ends with it.

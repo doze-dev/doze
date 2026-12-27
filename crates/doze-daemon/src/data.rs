@@ -49,6 +49,7 @@ async fn of(d: &Daemon, name: &str) -> Option<DataView> {
     };
     v.name = name.to_owned();
     v.sleeps = awake(d, name);
+    at_work(d, &mut v);
     not_whole(d, &mut v);
     let e = d.engine().clone();
     let (tasks, its) = (e.tasks_needing(name), name.to_owned());
@@ -68,6 +69,15 @@ async fn of(d: &Daemon, name: &str) -> Option<DataView> {
         .map(|s| s.used_by(&its))
         .unwrap_or_default();
     Some(v)
+}
+
+/// Whoever copies or replaces its data has its volumes open: that one is named.
+fn at_work(d: &Daemon, v: &mut DataView) {
+    if v.refused == crate::container::AT_WORK
+        && let Some(who) = crate::hold::kept(d, &v.name)
+    {
+        v.refused = who;
+    }
 }
 
 /// Why its data is not to be copied or replaced now, when a reset or a restore is not done with it.

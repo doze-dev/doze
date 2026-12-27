@@ -21,9 +21,22 @@ impl Hub {
     /// A sleep or an off of one of the stack's containers is done when the engine says so: it is read again after
     /// the daemon answered ([`Hub::stack_followed`]), and one still awake is said, never shown as done.
     pub fn verb(&self, key: &StackKey, verb: Verb, target: &str) -> Result<(), Error> {
-        self.live_client(key)?.dial()?.run_verb(verb, target)?;
+        match self.live_client(key)?.dial()?.run_verb(verb, target) {
+            // It goes on, and its row says how far the image is.
+            Err(doze_control::Error::Timeout(_)) if self.waits_for_image(key, verb, target) => {
+                return Ok(());
+            }
+            done => done?,
+        }
         self.stack_followed(key, verb, target)
             .map_err(Error::NotDone)
+    }
+
+    /// Whether `verb` starts something of the stack that waits for an image on its way.
+    fn waits_for_image(&self, key: &StackKey, verb: Verb, target: &str) -> bool {
+        let starts = matches!(verb, Verb::Wake | Verb::Up | Verb::Restart | Verb::Task);
+        let st = self.stack(key).filter(|_| starts);
+        st.is_some_and(|st| doze_display::waits_for_image(&st.words(), target).is_some())
     }
 
     /// Runs a module's action on an instance (cancel a query, produce a message) and returns what it said (Go

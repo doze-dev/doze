@@ -185,6 +185,29 @@ fn a_restore_over_what_was_given_up_takes_its_place() {
 }
 
 /// Refused, it leaves no note of its own: that one says that there is no older data, and the other knows better.
+/// Killed between its own note, which knows of no older data, and the end of the one before, which does.
+#[test]
+fn old_data_that_is_put_back_is_barred_by_no_later_note() {
+    let (home, data, note) = begun("later");
+    let home = &home.0;
+    drop(Held::begin(home, "1", note.clone()).unwrap());
+    std::fs::write(data.join("f"), "half").unwrap();
+    let other = Spot {
+        block: "db".into(),
+        part: "data".into(),
+        place: Place::Folder(home.join("clusters").join("db")),
+    };
+    let mut over = Note { kept: None, ..note };
+    over.spots.push(other);
+    drop(Held::begin(home, "2", over).unwrap());
+    let done = finish(home, &engine(), |_| true, &mut |_| {});
+    assert!(done[0].is_ok(), "{done:?}");
+    assert_eq!(std::fs::read_to_string(data.join("f")).unwrap(), "old");
+    assert_eq!(barring(home, its), None);
+    // Of the other place nobody knew an older state.
+    assert!(barring(home, |s| s.block == "db").is_some());
+}
+
 #[test]
 fn a_restore_that_may_not_take_over_leaves_no_note() {
     let (home, _, note) = begun("notover");
@@ -279,13 +302,14 @@ fn who_is_at_work_is_named() {
         named.starts_with("the data of app is being replaced"),
         "{named}"
     );
+    assert!(!putting_back(home, |_| true));
     held.held.say(&Doing::PutsBack.mine()).unwrap();
     let named = busy(home, |_| true).unwrap();
-    assert!(
-        named.contains("the old data of app is being put back by doze"),
-        "{named}"
-    );
+    let says = format!("doze, pid {pid}, is {} of app: wait", crate::PUTTING_BACK);
+    assert!(named.starts_with(&says), "{named}");
+    assert!(putting_back(home, |_| true) && !putting_back(home, |_| false));
     drop(held);
+    assert!(!putting_back(home, |_| true));
     assert_eq!(busy(home, |_| true), None);
 }
 

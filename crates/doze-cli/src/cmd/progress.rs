@@ -1,9 +1,10 @@
 //! `up`'s progress for each boot, on stderr (Go `bootOne` and `relayBootProgress`): "→ name waking…" as it is asked,
 //! the daemon log's slow-part lines (fetching, downloading, verifying, extracting) relayed as they are written, and on
 //! a terminal the elapsed seconds on the waking line from 3 s, the line cleared when the answer comes (the "awake" line
-//! that ends it is the result, on stdout). The log is read from where it ended when the boot was asked.
+//! that ends it is the result, on stdout). An image on its way is said there too, as far as it is; where there is no
+//! terminal, on a line of its own each time it got further. A task that takes long says where its output is. The log is read from where it ended when the boot was asked.
 
-use crate::paint::Paint;
+use crate::paint::{Paint, width};
 use std::io::{Read as _, Seek as _, SeekFrom, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -12,6 +13,8 @@ use std::time::{Duration, Instant};
 const EVERY: Duration = Duration::from_millis(250);
 /// When the elapsed seconds start to show.
 const TICK_FROM: Duration = Duration::from_secs(3);
+/// When a task that still runs says where its output is.
+const OUTPUT_FROM: Duration = Duration::from_secs(10);
 /// The daemon's own prefixes, stripped so a relayed line reads as the CLI's.
 const PREFIXES: [&str; 6] = ["doze daemon: ", "doze: ", "› ", "→ ", "✓ ", "✗ "];
 const CLEAR: &str = "\r\x1b[K";
@@ -22,10 +25,16 @@ pub(crate) struct Boot {
     offset: u64,
     pending: Vec<u8>,
     status: String,
+    /// The columns `status` takes.
+    width: usize,
     tty: bool,
     paint: Paint,
     start: Instant,
     read: Instant,
+    /// What was said last of the image it waits for.
+    image: String,
+    /// Where a task's output is, until it is said.
+    output: Option<String>,
 }
 
 impl Boot {
@@ -51,23 +60,34 @@ impl Boot {
             offset,
             pending: Vec::new(),
             status,
+            width: width(&format!("→ {name} waking…")),
             tty,
             paint,
             start: now,
             read: now,
+            image: String::new(),
+            output: None,
         }
     }
 
-    /// Called while the answer is awaited: every 250 ms, the new progress lines, then the tick.
-    pub(crate) fn poll(&mut self, err: &mut dyn Write) {
+    /// It is the task `name`, whose work is its output.
+    pub(crate) fn is_task(&mut self, name: &str) {
+        self.output = Some(format!("still running; doze logs {name} shows its output"));
+    }
+
+    /// Called while the answer is awaited: every 250 ms, the new progress lines, then the tick with how far the `image`
+    /// is that it waits for.
+    pub(crate) fn poll(&mut self, err: &mut dyn Write, image: Option<&str>) {
         if self.read.elapsed() < EVERY {
             return;
         }
         self.read = Instant::now();
-        for line in self.new_lines() {
-            let Some(line) = relayed(&line) else {
-                continue;
-            };
+        let lines = self.new_lines();
+        let mut lines: Vec<&str> = lines.iter().filter_map(|l| relayed(l)).collect();
+        let works = image.is_none() && self.start.elapsed() >= OUTPUT_FROM;
+        let output = if works { self.output.take() } else { None };
+        lines.extend(output.as_deref());
+        for line in lines {
             let msg = format!("  {}", self.paint.dim(&format!("› {line}")));
             let _ = if self.tty {
                 writeln!(err, "{CLEAR}{msg}")
@@ -75,10 +95,20 @@ impl Boot {
                 writeln!(err, "{msg}")
             };
         }
+        if let Some(image) = image.filter(|i| !self.tty && *i != self.image) {
+            image.clone_into(&mut self.image);
+            let _ = writeln!(err, "  {}", self.paint.dim(&format!("› {image}")));
+        }
         let elapsed = self.start.elapsed();
         if self.tty && elapsed >= TICK_FROM {
-            let secs = format!(" {}s", elapsed.as_secs());
-            let _ = write!(err, "{CLEAR}{}{}", self.status, self.paint.dim(&secs));
+            let mut tick = format!(" {}s", elapsed.as_secs());
+            if let Some(image) = image {
+                // The line is drawn over itself, which one that wraps cannot be.
+                let room = columns().saturating_sub(self.width + width(&tick) + 4);
+                tick.push_str(" · ");
+                tick.push_str(&cut(image, room));
+            }
+            let _ = write!(err, "{CLEAR}{}{}", self.status, self.paint.dim(&tick));
         }
         let _ = err.flush();
     }
@@ -116,6 +146,25 @@ impl Boot {
     }
 }
 
+/// How wide the terminal is.
+fn columns() -> usize {
+    #[cfg(unix)]
+    let size = doze_containers_cli::terminal::size();
+    #[cfg(not(unix))]
+    let size: Option<(u16, u16)> = None;
+    size.map_or(80, |(columns, _)| usize::from(columns))
+}
+
+/// `s`, with its end left out when it takes more than `room` columns.
+fn cut(s: &str, room: usize) -> std::borrow::Cow<'_, str> {
+    if width(s) <= room {
+        return s.into();
+    }
+    let mut out: String = s.chars().take(room.saturating_sub(1)).collect();
+    out.push('…');
+    out.into()
+}
+
 /// A daemon log line as `up` relays it, without the daemon's prefix; `None` for one it does not relay.
 pub(crate) fn relayed(line: &str) -> Option<&str> {
     progress_line(line).then(|| {
@@ -128,6 +177,10 @@ pub(crate) fn relayed(line: &str) -> Option<&str> {
 /// The log lines worth relaying during a boot (Go `bootProgressLine`): the slow parts, and what a container that takes
 /// long is waiting for, or has a port for in vain; not the supervision chatter.
 fn progress_line(line: &str) -> bool {
+    // The daemon's last line, which the error then says.
+    if line.contains(doze_config::error::UNREACHED) {
+        return false;
+    }
     [
         "downloading",
         "verifying",
@@ -157,15 +210,29 @@ mod tests {
         f.write_all(b"doze: downloading viewdb 8.1\nsupervising db\n\xff verifying")
             .unwrap();
         b.read = Instant::now().checked_sub(EVERY).unwrap();
-        b.poll(&mut err);
+        b.poll(&mut err, Some("pulling viewdb:8 · 1 of 4 layers"));
         f.write_all(b" sha256\r\n").unwrap();
         b.read = Instant::now().checked_sub(EVERY).unwrap();
-        b.poll(&mut err);
+        b.poll(&mut err, Some("pulling viewdb:8 · 1 of 4 layers"));
         b.end(&mut err);
+        let mut task = Boot::begin(&mut Vec::new(), Paint::new(false), (log, false), "build");
+        task.is_task("build");
+        let mut poll = |ago: Duration, image| {
+            let mut err = Vec::new();
+            task.start = Instant::now().checked_sub(ago).unwrap();
+            task.read = Instant::now().checked_sub(EVERY).unwrap();
+            task.poll(&mut err, image);
+            String::from_utf8(err).unwrap()
+        };
+        let output = "  › still running; doze logs build shows its output\n";
+        assert_eq!(poll(EVERY, None), "");
+        assert!(!poll(OUTPUT_FROM, Some("pulling go:1")).contains("output"));
+        assert_eq!(poll(OUTPUT_FROM, None), output);
+        assert_eq!(poll(OUTPUT_FROM, None), "", "said once");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
             String::from_utf8(err).unwrap(),
-            "→ db waking…\n  › downloading viewdb 8.1\n  › \u{fffd} verifying sha256\n"
+            "→ db waking…\n  › downloading viewdb 8.1\n  › pulling viewdb:8 · 1 of 4 layers\n  › \u{fffd} verifying sha256\n"
         );
     }
 }

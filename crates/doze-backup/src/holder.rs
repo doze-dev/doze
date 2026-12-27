@@ -5,6 +5,9 @@
 use crate::note::Note;
 use std::path::Path;
 
+/// What doze does once a restore was stopped halfway, in the words of everybody who says so.
+pub const PUTTING_BACK: &str = "putting back what a stopped restore left";
+
 /// What a holder does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Doing {
@@ -60,22 +63,29 @@ impl Holder {
         stopped: false,
     };
 
+    /// It puts the old data back, and gets on with it.
+    pub(crate) fn puts_back(self) -> bool {
+        self.doing == Doing::PutsBack && !self.stopped
+    }
+
     /// What is so, and each way on. `named`: whose data it is said to be, else `its`.
     pub(crate) fn said(self, note: &Note, named: bool) -> String {
-        let old = match self.doing {
-            Doing::Replaces => "",
-            Doing::PutsBack => "old ",
+        let blocks = note.blocks().join(", ");
+        let by = self.pid.map(|pid| format!(", pid {pid},"));
+        let by = by.unwrap_or_default();
+        let is = match (self.doing, named) {
+            (Doing::Replaces, true) => {
+                format!("the data of {blocks} is being replaced by a `doze restore`{by}")
+            }
+            (Doing::Replaces, false) => {
+                format!("its data is being replaced by a `doze restore`{by}")
+            }
+            (Doing::PutsBack, true) => format!("doze{by} is {PUTTING_BACK} of {blocks}"),
+            (Doing::PutsBack, false) => format!("doze{by} is {PUTTING_BACK}"),
         };
-        let whose = match named {
-            true => format!("the {old}data of {}", note.blocks().join(", ")),
-            false => format!("its {old}data"),
-        };
-        let (does, who) = match self.doing {
-            Doing::Replaces => ("being replaced", "a `doze restore`"),
-            Doing::PutsBack => ("being put back", "doze"),
-        };
+        let is = is.trim_end_matches(',');
         let Some(pid) = self.pid else {
-            return format!("{whose} is {does} by {who} right now: wait until that is done");
+            return format!("{is}: wait until that is done");
         };
         let after = match (self.doing, &note.kept) {
             (Doing::Replaces, Some(_)) => "ends it, and the old data is put back",
@@ -83,12 +93,33 @@ impl Holder {
             (Doing::PutsBack, _) => "ends it, and the next doze puts the old data back",
         };
         if self.stopped {
+            let who = match self.doing {
+                Doing::Replaces => "which",
+                Doing::PutsBack => "and",
+            };
             return format!(
-                "{whose} is {does} by {who}, pid {pid}, which is stopped (Ctrl-Z): `fg` in its terminal continues it, or `kill -9 {pid}` {after}"
+                "{is}, {who} is stopped (Ctrl-Z): `fg` in its terminal continues it, or `kill -9 {pid}` {after}"
             );
         }
-        format!(
-            "{whose} is {does} by {who}, pid {pid}, right now: wait until that is done, or `kill -9 {pid}` {after}"
-        )
+        format!("{is}: wait until that is done, or `kill -9 {pid}` {after}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One that is stopped (Ctrl-Z) does not get on with it: whoever waited for it would wait for ever.
+    #[test]
+    fn only_one_that_gets_on_with_it_is_waited_for() {
+        let holder = |doing, stopped| Holder {
+            pid: Some(7),
+            doing,
+            stopped,
+        };
+        assert!(holder(Doing::PutsBack, false).puts_back());
+        assert!(!holder(Doing::PutsBack, true).puts_back());
+        assert!(!holder(Doing::Replaces, false).puts_back());
+        assert!(!Holder::UNKNOWN.puts_back());
     }
 }

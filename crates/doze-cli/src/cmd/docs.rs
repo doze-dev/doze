@@ -1,6 +1,7 @@
 //! `doze modules docs <module> [--web]`: a module's description, its example and every argument (type, required or
 //! default, which module version brought it), from the registry's `meta.yaml`; the version is the project's pin when
-//! there is one, else the stable head of the signed index. `--web` opens the module's page on the registry site.
+//! there is one, else the stable head of the signed index. `--web` opens the module's page on the registry site; with
+//! `--json` it only says where that is.
 //! Exits 0; 4 no module by that name; 10 not on this machine and the registry can't be reached.
 
 use super::fetch::{self, Origin, Prefer};
@@ -53,8 +54,12 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, args: &Docs, notices: &mut Not
     }
     if args.web {
         let url = web_url(&src);
+        // A program that asks gets the address, and no window on somebody's screen.
+        if mode.json {
+            return Ok(Done::ok(View::Web(url)));
+        }
         return match ctx.host.open_url(&url) {
-            Ok(()) => Ok(Done::ok(View::Opened(url))),
+            Ok(()) => Ok(Done::ok(View::Web(url))),
             Err(e) => Err(Diagnostic::new(
                 ids::NO_BROWSER,
                 format!("the browser could not be opened ({e})"),

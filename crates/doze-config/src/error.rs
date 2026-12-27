@@ -122,6 +122,22 @@ pub fn pos_err(
     )
 }
 
+/// How the text of a refusal that is a mistake in the file starts, and what a stack whose module cannot be had says of it:
+/// what a daemon that did not start leaves in its log, by which `doze up` tells the two apart from any other failure.
+pub const MISTAKE: &str = "the stack's config has a mistake —";
+pub const UNREACHED: &str = " module could not be downloaded: ";
+
+impl Error {
+    /// The module `ty`, which a block uses, was not downloaded as nothing answered (`why`): no mistake of the file's.
+    pub(crate) fn unreached(src: &dyn Sources, at: &At, ty: &str, why: &str) -> Error {
+        Error {
+            fault: Fault::Failed,
+            text: format!("the {ty}{UNREACHED}{why}"),
+            ..pos_err(src, at, why, "")
+        }
+    }
+}
+
 /// Go's `diagError`: deduplicated, with the fix hints, rendered as hcl's text writer does.
 pub fn diag_error(src: &dyn Sources, diags: Diagnostics) -> Error {
     let diags = add_fix_hints(dedupe(diags));
@@ -134,10 +150,7 @@ pub fn diag_error(src: &dyn Sources, diags: Diagnostics) -> Error {
     }
     Error {
         fault: Fault::Invalid,
-        text: format!(
-            "the stack's config has a mistake —\n\n{}",
-            body.trim_end_matches(['\n', ' ', '\t'])
-        ),
+        text: format!("{MISTAKE}\n\n{}", body.trim_end_matches(['\n', ' ', '\t'])),
         diags,
         fix: None,
         at: None,

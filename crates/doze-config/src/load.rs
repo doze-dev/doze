@@ -510,7 +510,7 @@ impl<'a> Loader<'a, '_> {
             .collect();
         let contested = crate::clash::on_localhost(&crate::spread::wanted(cfg, &skip));
         let moved = match cfg.defaults.unnamed {
-            Some(_) => crate::spread::apart(cfg, &skip, self.opts.modules),
+            Some(_) => crate::spread::apart(cfg, &skip, self.opts.modules, self.opts.host),
             None => Vec::new(),
         };
         (contested, moved)

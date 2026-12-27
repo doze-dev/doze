@@ -37,14 +37,14 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
         return Err(no_client(view));
     }
     // Woken first, so a slow first start (a download) is shown as it goes rather than as a client that hangs.
-    let ask = Asker::unwatched(conn, mode);
+    let ask = Asker::unwatched(conn, &ctx.home, mode);
     let mut boot = Boot::begin(
         ctx.err,
         mode.err(),
         (stack.run_dir().log_file(), ctx.term.stderr),
         &name,
     );
-    let woke = ask.verb_while(Verb::Wake, &name, &mut || boot.poll(ctx.err));
+    let woke = ask.verb_while(Verb::Wake, &name, &mut |image| boot.poll(ctx.err, image));
     boot.end(ctx.err);
     if let Err(stop) = woke {
         return Err(Report::new(mode).stopped(&name, &stop));

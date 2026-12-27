@@ -14,6 +14,7 @@ container "db" {
   mount {
     source = "./pgdata"
     path   = "/var/lib/postgresql/data"
+    create = true
   }
 }
 

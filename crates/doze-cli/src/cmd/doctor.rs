@@ -104,7 +104,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
     if verbose {
         checks.extend(history(m.home()));
     }
-    let problem = problem(&checks);
+    let problem = problem(&checks, || crate::cmd::setup::fixes(&m, &stacks));
     Ok(Done {
         view: View::Doctor(Report::new(checks)),
         problem,
@@ -112,7 +112,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, verbose: bool, repair: bool) -
 }
 
 /// What is wrong as a whole, when a check failed or could not be made.
-fn problem(checks: &[Check]) -> Option<Diagnostic> {
+/// `fixes`: whether `--fix` has something to do; nobody is sent there for nothing.
+fn problem(checks: &[Check], fixes: impl FnOnce() -> bool) -> Option<Diagnostic> {
     let count = |s: State| checks.iter().filter(|c| c.state == s).count();
     if count(State::Fail) > 0 {
         Some(
@@ -120,9 +121,11 @@ fn problem(checks: &[Check]) -> Option<Diagnostic> {
                 ids::CHECKS_FAILED,
                 "some checks need attention (marked ✗ above)",
             )
-            .fix(
-                "each ✗ says what it needs · doze doctor --fix sets up what it can (one password)",
-            ),
+            .fix(if fixes() {
+                "each ✗ says what it needs · doze doctor --fix sets up what it can (one password)"
+            } else {
+                "each ✗ says what it needs (doze doctor --fix has nothing to do about them)"
+            }),
         )
     } else {
         let n = count(State::NotChecked);

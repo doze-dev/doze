@@ -1,4 +1,4 @@
-//! The light client of Doze Containers: what the doze CLI, the app and doze-aws link to talk to the engine
+//! The light client of Doze Containers: what the doze CLI, the app and doze-cloud link to talk to the engine
 //! (`doze-containerd`) over its control protocol, without linking the engine.
 //!
 //! - [`control`], [`Fault`], [`ErrorCode`], [`StreamTicket`], [`wire`]: the protocol's types and codec, re-exported
@@ -38,6 +38,8 @@ mod polled;
 #[cfg(unix)]
 pub use client::Client;
 pub use doze_containers_proto::{CONTROL_PROTO, ErrorCode, Fault, StreamTicket, control, wire};
+#[cfg(unix)]
+pub use doze_local::LocalStream;
 pub use error::ConnectError;
 pub use running::daemon_runs;
 

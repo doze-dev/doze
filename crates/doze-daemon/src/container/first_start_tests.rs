@@ -57,7 +57,8 @@ impl Stack {
     }
 
     fn settle(&self) {
-        self.record(&self.cfg("")).settle().unwrap();
+        let cfg = self.cfg("");
+        self.record(&cfg).settle(&want(&cfg), None).unwrap();
     }
 
     /// What is said to have changed while the engine has the volume with the id `has`.
@@ -157,6 +158,54 @@ fn a_settled_record_outlives_the_container_and_not_the_volume() {
     s.settle();
     assert!(s.changed(NEW, Some("v2")).is_empty());
     assert_eq!(s.changed(OLD, Some("v2")), ["DB_PASSWORD"]);
+}
+
+/// What is in a volume is of the image that was ready on it, and not of one that doze.hcl names since, or that never came up.
+#[test]
+fn a_volume_is_of_the_image_that_was_last_ready_on_it() {
+    let s = Stack::new("wrote");
+    let mut now = want(&s.cfg(OLD));
+    let record = s.record(&s.cfg(OLD));
+    let by = |id: &str| record.written_by(&[(VOLUME, id)]).map(|(image, _)| image);
+    let ran = |image: &str, id: &str| Ran {
+        image: image.into(),
+        digest: "sha256:a".into(),
+        volumes: BTreeMap::from([(VOLUME.to_owned(), id.to_owned())]),
+    };
+    s.begin(OLD, "v1");
+    assert_eq!(by("v1"), None, "nothing was ready");
+    record.settle(&now, Some(&ran("db:17", "v1"))).unwrap();
+    now.image = "db:18".into();
+    record.begin(&now, &BTreeMap::new()).unwrap();
+    assert_eq!(by("v1").as_deref(), Some("db:17"), "18 never came up");
+    assert_eq!(by("v2"), None, "another volume");
+    // A copy of it takes that along.
+    let copies = record.of_copies(&[("data", VOLUME)]);
+    record.settle(&now, Some(&ran("db:18", "v1"))).unwrap();
+    assert_eq!(by("v1").as_deref(), Some("db:18"));
+    record.restored(&[("data", VOLUME, "v3")], &copies).unwrap();
+    assert_eq!(by("v3").as_deref(), Some("db:17"));
+    // One that the engine says nothing of may have been written by any.
+    record.settle(&now, None).unwrap();
+    assert_eq!(by("v3"), None);
+}
+
+/// A volume from before doze kept a record: its next start says whose it is, and nothing of its values.
+#[test]
+fn a_volume_without_a_record_has_one_once_something_was_ready_on_it() {
+    let s = Stack::new("older");
+    let ran = Ran {
+        image: "db:1".into(),
+        digest: String::new(),
+        volumes: BTreeMap::from([(VOLUME.to_owned(), "v1".to_owned())]),
+    };
+    let record = s.record(&s.cfg(OLD));
+    record.settle(&want(&s.cfg(OLD)), Some(&ran)).unwrap();
+    let by = record.written_by(&[(VOLUME, "v1")]).unwrap();
+    assert_eq!(by.0, "db:1");
+    assert!(s.changed(NEW, Some("v1")).is_empty(), "not known");
+    let two = [(VOLUME, "v1"), ("shop-db-more", "v2")];
+    assert_eq!(record.written_by(&two), None, "of one of them");
 }
 
 #[test]
