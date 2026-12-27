@@ -85,12 +85,7 @@ enum Found {
 
 /// `doze down [--now] [--dry-run]`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notices) -> Outcome {
-    // A dry run moves nothing: no legacy folder is adopted (#186).
-    let stack = if a.dry.dry_run {
-        Stack::find(ctx, mode)?
-    } else {
-        Stack::find_adopting(ctx, mode)?
-    };
+    let stack = Stack::find_to_change(ctx, mode, &a.dry)?;
     // Before the lock: the `down` that waits for it has that, and this one may be there to cut it short.
     let ended = match a.dry.dry_run {
         true => false,

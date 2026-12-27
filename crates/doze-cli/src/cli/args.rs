@@ -47,6 +47,12 @@ pub struct Up {
         conflicts_with = "change_shared"
     )]
     pub change_shared_as: Option<String>,
+    /// The project's folder was moved: take over the data it had under its old name
+    #[arg(long, conflicts_with = "start_empty")]
+    pub take_data: bool,
+    /// The project's folder was moved: start without that data, which stays where it is
+    #[arg(long)]
+    pub start_empty: bool,
     #[command(flatten)]
     pub dry: DryRun,
 }

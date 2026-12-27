@@ -30,6 +30,23 @@ pub struct More {
     pub problems: Vec<Diagnostic>,
     /// The shared containers that other projects use with other settings (`--json`: what a program asks about).
     pub differs: Vec<doze_control::DiffersView>,
+    /// The data that this project had where its folder was before, when nobody said yet what becomes of it (the same).
+    pub old_folder: Option<OldFolder>,
+}
+
+/// `error.old_folder`: a program asks a person which it is, and starts with `--take-data` or `--start-empty`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OldFolder {
+    /// Where the project was.
+    pub folder: String,
+    /// The name its stack had there.
+    pub stack: String,
+    /// Where its data is.
+    pub state: String,
+    /// The blocks that keep something there.
+    pub blocks: Vec<String>,
+    /// `false`: it has the same blocks and its folder is gone, and nothing else says that it is this one.
+    pub sure: bool,
 }
 
 impl Diagnostic {
@@ -112,6 +129,7 @@ impl Diagnostic {
                 .map(Diagnostic::json)
                 .collect(),
             differs: self.more.as_ref().map_or(&[], |m| &m.differs),
+            old_folder: self.more.as_ref().and_then(|m| m.old_folder.as_ref()),
         }
     }
 }
@@ -134,4 +152,6 @@ pub(crate) struct ErrorBody<'a> {
     more: Vec<ErrorBody<'a>>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     differs: &'a [doze_control::DiffersView],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    old_folder: Option<&'a OldFolder>,
 }

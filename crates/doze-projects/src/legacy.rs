@@ -254,6 +254,35 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, He
     (left, Held::default())
 }
 
+/// Moves the state folder `from` to `to`, for a project whose folder was moved, as a person asked (`doze up --take-data`).
+/// Whatever `to` held is set aside, never deleted: where. Nothing may run from either, and the locks of both are held; they
+/// are returned, held.
+///
+/// # Errors
+/// What stood in the way; nothing was moved.
+pub fn take_over(
+    from: &StackKey,
+    to: &StackKey,
+    opts: Opts,
+) -> Result<(Option<PathBuf>, Held), Legacy> {
+    let mut held = Vec::new();
+    for (key, ctl_held) in [(to, opts.new_ctl_held), (from, opts.legacy_ctl_held)] {
+        let why = match key.dir().is_dir() {
+            true => idle(key, ctl_held),
+            false => Ok(Vec::new()),
+        };
+        held.extend(why.map_err(|why| Legacy::Left {
+            key: key.clone(),
+            why,
+        })?);
+    }
+    let moved = move_into(from, to).map_err(|e| Legacy::Left {
+        key: from.clone(),
+        why: Why::Move(e.to_string()),
+    })?;
+    Ok((moved, Held(held)))
+}
+
 /// Why `key` is not to be moved (`None`: it is), and the locks taken on it while judging.
 fn judge(
     key: &StackKey,
@@ -267,8 +296,16 @@ fn judge(
     if let Err(other) = names(key, root) {
         return (Some(Why::Other(other)), Vec::new());
     }
+    match idle(key, ctl_held) {
+        Ok(held) => (None, held),
+        Err(why) => (Some(why), Vec::new()),
+    }
+}
+
+/// The locks of `key`, from which nothing runs.
+fn idle(key: &StackKey, ctl_held: bool) -> Result<Vec<File>, Why> {
     if live(key) {
-        return (Some(Why::Live), Vec::new());
+        return Err(Why::Live);
     }
     let mut held = Vec::new();
     let mut locks = vec![key.run_dir().join("doze.daemon.lock")];
@@ -278,13 +315,13 @@ fn judge(
     for lock in locks {
         match try_lock(&lock) {
             Some(f) => held.push(f),
-            None => return (Some(Why::Busy), Vec::new()),
+            None => return Err(Why::Busy),
         }
     }
-    if let Some(pid) = alive_pid(key) {
-        return (Some(Why::Running(pid)), Vec::new());
+    match alive_pid(key) {
+        Some(pid) => Err(Why::Running(pid)),
+        None => Ok(held),
     }
-    (None, held)
 }
 
 /// Moves `from` to `to`. What `to` held (only `run/` and a record: [`NewState::OnlyRun`]) is set aside first as

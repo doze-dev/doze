@@ -83,6 +83,18 @@ impl Stack {
         Stack::find(ctx, mode)
     }
 
+    /// [`Stack::find_adopting`], but for a dry run, which moves nothing (#186).
+    pub(crate) fn find_to_change(
+        ctx: &mut Ctx<'_>,
+        mode: &Mode,
+        dry: &crate::cli::args::DryRun,
+    ) -> Result<Stack, Diagnostic> {
+        match dry.dry_run {
+            true => Stack::find(ctx, mode),
+            false => Stack::find_adopting(ctx, mode),
+        }
+    }
+
     /// The stack's run folder (the socket, pid file, log and lock).
     pub(crate) fn run_dir(&self) -> doze_daemon::ctl::RunDir {
         doze_daemon::ctl::RunDir::of(self.key.dir())

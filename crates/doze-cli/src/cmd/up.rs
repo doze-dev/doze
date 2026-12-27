@@ -17,7 +17,7 @@ use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, let_go, logs, moving, remember, reread, stub, twin, verbs};
+use crate::cmd::{dry, let_go, logs, moved_folder, moving, remember, reread, stub, twin, verbs};
 use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -42,17 +42,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         )
         .fix("doze up --json, then doze logs -f --json"));
     }
-    // A dry run moves nothing: no legacy folder is adopted (#186).
-    let stack = if a.dry.dry_run {
-        Stack::find(ctx, mode)?
-    } else {
-        Stack::find_adopting(ctx, mode)?
-    };
+    let stack = Stack::find_to_change(ctx, mode, &a.dry)?;
     let cfg = stack.loader.shape(&stack.project)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
     let conn = stack.open(mode.timeout)?;
+    if let Some(declined) = moved_folder::ask(ctx, mode, (&stack, &cfg), (a, conn.is_some()))? {
+        return Ok(declined);
+    }
     // What a running daemon would have to read again: doze.hcl changed since it started.
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is done.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
@@ -65,7 +63,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    warn(notices, &cfg, &asked);
+    warn(ctx, notices, &cfg, &asked);
     let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
@@ -160,7 +158,7 @@ fn data(
 
 /// A container that starts without what it needs is said before anything starts (doze lint says it too), and one that
 /// starts without the data it has now.
-fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
+fn warn(ctx: &Ctx<'_>, notices: &mut Notices, cfg: &Config, asked: &[String]) {
     for name in asked.iter().filter(|n| by_hand(cfg, n)) {
         notices.add(format!("{name} runs by hand: doze task {name}"));
     }
@@ -168,15 +166,8 @@ fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
     for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
         notices.add(w);
     }
-    let home = std::path::Path::new(&cfg.home);
-    let state = std::path::Path::new(&cfg.data_dir);
-    if let Some(old) = doze_projects::moved::left_behind(home, state, &cfg.stack()) {
-        notices.add(format!(
-            "this stack last ran from {}, which is not there any more, so its apps, services and modules start with no \
-             data here (containers keep theirs). The old data is still in {}",
-            doze_os::fs::shown_text(&old.config),
-            doze_os::fs::shown(old.dir())
-        ));
+    if let Some(line) = moved_folder::notice(ctx, cfg) {
+        notices.add(line);
     }
     for (title, unseen) in doze_daemon::container::unseen_by(cfg) {
         notices.add(doze_config::unseen::without(&title, &unseen));
@@ -217,6 +208,7 @@ fn planned(
     reread_step(&mut plan, drift);
     shares::steps(ctx, &mut plan, notices, cfg, given)?;
     moving::steps(&mut plan, stack, cfg);
+    moved_folder::steps(ctx, &mut plan, cfg);
     let_go::steps(&mut plan, cfg, closure);
     Ok(Done::ok(View::Plan(plan)))
 }
@@ -316,6 +308,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     }
     let cfg = stack.loader.shape(&stack.project)?;
     moving::refuse(stack, &cfg)?;
+    moved_folder::refuse(ctx, &cfg)?;
     twin::refuse(&ctx.home, stack, &cfg)?;
     // What the daemon would refuse to start with is said at its line here, not from its log.
     whole::starts(ctx, &stack.loader, &stack.project)?;

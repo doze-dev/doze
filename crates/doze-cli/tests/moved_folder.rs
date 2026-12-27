@@ -1,0 +1,209 @@
+//! A project whose folder was moved or renamed, with the real daemon: `doze up` finds the data it had, asks which to start
+//! with, and never starts empty beside it unasked.
+#![cfg(unix)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+#[path = "support/fixture.rs"]
+mod fixture;
+#[path = "support/setup.rs"]
+mod setup;
+
+use doze_cli::Terminals;
+use doze_projects::StackKey;
+use std::path::{Path, PathBuf};
+
+const PERSON: Terminals = Terminals {
+    stdin: true,
+    stdout: true,
+    stderr: true,
+};
+
+/// A project that ran once in one folder, with something in `$DATA`, then went to another.
+struct Moved {
+    sb: fixture::Sandbox,
+    host: fixture::FakeHost,
+    old: StackKey,
+    here: PathBuf,
+    new: StackKey,
+}
+
+/// `named`: doze.hcl gives the stack a name; without, it is called after its folder.
+fn moved(named: bool, go: fn(&Path, &Path)) -> Option<Moved> {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() {
+        return None;
+    }
+    let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+    host.daemon_exe = Some(sb.program());
+    let hcl = format!(
+        "{}home = \"{}\"\n\napp \"notes\" {{\n  run = \"touch $DATA/up; while :; do sleep 0.1; done\"\n}}\n",
+        if named { "stack = \"shop\"\n" } else { "" },
+        sb.home().display()
+    );
+    std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
+    let old = StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
+    let here = sb.root.join("renamed");
+    let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
+    assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+    let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+    std::fs::write(data(&old).join("mine"), "kept").unwrap();
+    std::fs::write(data(&old).join("kept-volumes.json"), "[]").unwrap();
+    go(&sb.project(), &here);
+    let new = StackKey::for_config(&sb.home(), &here.join("doze.hcl"));
+    assert_ne!(old.dir(), new.dir());
+    Some(Moved {
+        sb,
+        host,
+        old,
+        here,
+        new,
+    })
+}
+
+fn renamed(from: &Path, to: &Path) {
+    std::fs::rename(from, to).unwrap();
+}
+
+fn data(key: &StackKey) -> PathBuf {
+    key.dir().join("clusters/notes")
+}
+
+impl Moved {
+    fn run(&self, term: Terminals, args: &[&str]) -> fixture::Ran {
+        fixture::run_in(&self.sb, &self.host, term, false, &self.here, args)
+    }
+
+    fn answers(&self, with: &str) {
+        self.host.answers.borrow_mut().push_back(with.to_owned());
+    }
+}
+
+impl Drop for Moved {
+    fn drop(&mut self) {
+        for key in [&self.old, &self.new] {
+            if let Some(p) = doze_projects::daemon_pid(key).filter(|p| p.alive) {
+                let _ = doze_os::process::terminate(p.pid);
+            }
+        }
+    }
+}
+
+/// The stack's name went with the folder's, as it does without a `stack` in doze.hcl. Nobody is there to ask.
+#[test]
+fn nothing_starts_empty_beside_the_old_data_unasked() {
+    for named in [true, false] {
+        let Some(m) = moved(named, renamed) else {
+            return;
+        };
+        for args in [&["--json", "-y", "up"][..], &["up"], &["run", "--", "true"]] {
+            let ran = m.run(Terminals::default(), args);
+            assert_eq!(ran.code, 9, "{args:?}: {}\n{}", ran.stdout, ran.stderr);
+            assert!(!data(&m.new).exists(), "{args:?} started it empty");
+        }
+        let ran = m.run(Terminals::default(), &["up"]);
+        for flag in ["--take-data", "--start-empty"] {
+            assert!(ran.stderr.contains(flag), "{}", ran.stderr);
+        }
+        let ran = m.run(Terminals::default(), &["--json", "-y", "up"]);
+        let v: serde_json::Value = serde_json::from_str(&ran.stdout).unwrap();
+        let old = &v["error"]["old_folder"];
+        assert_eq!(old["state"], m.old.dir().to_str().unwrap(), "{v}");
+        assert_eq!(old["blocks"], serde_json::json!(["notes"]));
+        assert_eq!(old["sure"], true);
+    }
+}
+
+#[test]
+fn the_first_choice_takes_the_data_over() {
+    let Some(m) = moved(false, renamed) else {
+        return;
+    };
+    m.answers("");
+    let up = m.run(PERSON, &["up"]);
+    assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+    assert!(up.stderr.contains("Which? [1]"), "{}", up.stderr);
+    for file in ["mine", "kept-volumes.json"] {
+        assert!(data(&m.new).join(file).exists(), "{file}: {}", up.stderr);
+    }
+    assert!(!m.old.dir().exists());
+    let again = m.run(Terminals::default(), &["up"]);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(!again.stderr.contains("take-data"), "{}", again.stderr);
+}
+
+/// A person may start empty: the old data stays, is told of as long as it is there, and can be had later. What was here by
+/// then is set aside.
+#[test]
+fn started_empty_the_old_data_is_told_of_until_it_is_taken() {
+    let Some(m) = moved(true, renamed) else {
+        return;
+    };
+    m.answers("no idea");
+    let up = m.run(PERSON, &["up"]);
+    assert!(up.stdout.contains("nothing was changed"), "{}", up.stdout);
+    assert!(!data(&m.new).exists());
+    m.answers("2");
+    let up = m.run(PERSON, &["up"]);
+    assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+    assert!(!data(&m.new).join("mine").exists());
+    let again = m.run(Terminals::default(), &["up"]);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(again.stderr.contains("--take-data"), "{}", again.stderr);
+    std::fs::write(data(&m.new).join("since"), "too").unwrap();
+    let runs = m.run(Terminals::default(), &["up", "--take-data"]);
+    assert_ne!(runs.code, 0, "{}", runs.stdout);
+    assert!(runs.stderr.contains("doze down"), "{}", runs.stderr);
+    assert_eq!(m.run(Terminals::default(), &["down"]).code, 0);
+    let take = m.run(Terminals::default(), &["up", "--take-data"]);
+    assert_eq!(take.code, 0, "{}", take.stderr);
+    assert!(data(&m.new).join("mine").exists());
+    let aside = doze_projects::legacy::set_aside(&m.sb.home());
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert!(aside[0].dir.join("clusters/notes/since").exists());
+}
+
+/// The folder was renamed under a stack that runs: its daemon is stopped before its data goes anywhere.
+#[test]
+fn what_still_runs_from_the_old_folder_is_stopped_first() {
+    let Some(m) = moved(true, |from, to| {
+        let _ = (from, to);
+    }) else {
+        return;
+    };
+    let up = fixture::run(&m.sb, &m.host, Terminals::default(), false, &["up"]);
+    assert_eq!(up.code, 0, "{}", up.stderr);
+    let pid = doze_projects::daemon_pid(&m.old).unwrap().pid;
+    renamed(&m.sb.project(), &m.here);
+    let take = m.run(Terminals::default(), &["up", "--take-data"]);
+    assert_eq!(take.code, 0, "{}", take.stderr);
+    assert!(!doze_os::process::alive(pid));
+    let new = StackKey::for_config(&m.sb.home(), &m.here.join("doze.hcl"));
+    assert!(data(&new).join("mine").exists());
+    assert_eq!(m.run(Terminals::default(), &["down"]).code, 0);
+}
+
+/// The old folder is there still: this one is a copy, with data of its own. Said at its first start, and no more.
+#[test]
+fn a_copy_starts_with_its_own_and_says_so_once() {
+    let Some(m) = moved(true, |from, to| {
+        std::fs::create_dir(to).unwrap();
+        std::fs::copy(from.join("doze.hcl"), to.join("doze.hcl")).unwrap();
+    }) else {
+        return;
+    };
+    let up = m.run(Terminals::default(), &["up"]);
+    assert_eq!(up.code, 0, "{}", up.stderr);
+    assert!(up.stderr.contains("data of its own"), "{}", up.stderr);
+    assert!(data(&m.old).join("mine").exists());
+    let again = m.run(Terminals::default(), &["up"]);
+    assert!(
+        !again.stderr.contains("data of its own"),
+        "{}",
+        again.stderr
+    );
+}
