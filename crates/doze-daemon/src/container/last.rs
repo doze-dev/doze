@@ -12,7 +12,7 @@
 
 use super::first_start::FirstStart;
 use super::kept::{at, is_free, named, unnamed};
-use super::made_for::Made;
+use super::made_for::{Elses, Made};
 use super::request::Want;
 use doze_containers_proto::control::{ContainerView, VolumeView};
 use doze_containers_proto::labels;
@@ -27,6 +27,10 @@ pub(crate) const FILE: &str = "last-container.json";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Last {
     pub(super) id: String,
+    /// Its name, which has the stack's: with another one it was another container, whose data stays its own. Empty: of a
+    /// doze that did not write it down.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) container: String,
     /// Something was written by it, as far as is known: it was started.
     #[serde(default)]
     pub(super) ran: bool,
@@ -36,6 +40,13 @@ pub(super) struct Last {
     /// The image that was last ready on the block's data, in this container or one before it; empty: not known.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(super) image: String,
+}
+
+impl Last {
+    /// It is of the container `name`, as far as is known.
+    fn is_of(&self, name: &str) -> bool {
+        self.container.is_empty() || self.container == name
+    }
 }
 
 /// What is noted in `dir`; `None`: nothing.
@@ -62,9 +73,19 @@ pub(super) fn note(dir: &Path, want: &Want, v: &ContainerView, also: &[Mount]) {
             mounts.push(m.clone());
         }
     }
-    let was = read(dir).ok().flatten().unwrap_or_default();
+    let mut was = read(dir).ok().flatten().unwrap_or_default();
+    if !was.is_of(&want.container) {
+        // The one of the stack's name before: what it held is its own, and there for it when the name is that again.
+        let its = if was.ran { was.mounts.as_slice() } else { &[] };
+        if let Err(why) = super::kept::add(dir, &was.container, its) {
+            crate::say::say(format_args!("container {}: {why}", want.block));
+            return;
+        }
+        was = Last::default();
+    }
     let now = Last {
         id: v.id.clone(),
+        container: want.container.clone(),
         // Of those it took over, what the one before it wrote is in them.
         ran: v.started_ms.is_some()
             || !also.is_empty()
@@ -109,9 +130,10 @@ fn put(dir: &Path, want: &Want, last: &Last) {
     }
 }
 
-/// The names of the unnamed volumes noted in `dir`, for a reset. A note that does not read names none.
-pub(super) fn names(dir: &Path) -> Vec<String> {
-    let last = read(dir).ok().flatten().unwrap_or_default();
+/// The names of the unnamed volumes of `container` noted in `dir`, for a reset. A note that does not read names none.
+pub(super) fn names(dir: &Path, container: &str) -> Vec<String> {
+    let last = read(dir).ok().flatten().filter(|l| l.is_of(container));
+    let last = last.unwrap_or_default();
     named(&last.mounts).map(str::to_owned).collect()
 }
 
@@ -125,17 +147,18 @@ pub(crate) fn held_data(dir: &Path) -> bool {
     named || !matches!(read(dir), Ok(Some(last)) if last.mounts.is_empty())
 }
 
-/// The image that was last ready on the data of the block with the state folder `dir`, which has the `volumes` now (`None`:
+/// The image that was last ready on the data of the block with the state folder `dir`, which is `want` now (`None`:
 /// that is not known here); `None`: not known.
-pub(crate) fn wrote(dir: &Path, volumes: Option<&[String]>) -> Option<String> {
+pub(crate) fn wrote(dir: &Path, want: Option<&Want>) -> Option<String> {
     if !held_data(dir) {
         return None;
     }
     let of_its = || {
         let last = read(dir).ok().flatten()?;
-        let on_it = volumes.is_none() || !last.mounts.is_empty();
+        let on_it = want.is_none_or(|w| last.is_of(&w.container) && !last.mounts.is_empty());
         (on_it && !last.image.is_empty()).then_some(last.image)
     };
+    let volumes = want.map(|w| w.volumes.as_slice());
     FirstStart::in_folder(dir).image(volumes).or_else(of_its)
 }
 
@@ -155,7 +178,8 @@ pub(super) struct Left {
     pub(super) unclear: Option<(String, Vec<String>)>,
 }
 
-/// `all`: every volume the engine has; `kept`: what `kept.rs` has noted.
+/// `all`: every volume the engine has; `kept`: what `kept.rs` has noted. Of notes that do not say whose they are, what
+/// another container uses, or says that it was made for another block, is not this one's.
 ///
 /// # Errors
 /// What is noted does not read.
@@ -165,9 +189,12 @@ pub(super) fn left(
     all: &[VolumeView],
     kept: Vec<Mount>,
 ) -> Result<Left, String> {
-    let last = read(first.folder())?.unwrap_or_default();
+    let last = read(first.folder())?.filter(|l| l.is_of(&want.container));
+    let last = last.unwrap_or_default();
+    let others = |m: &Mount| last.container.is_empty() && is_anothers(m, want, all);
     let mut out = Left::default();
-    let was = last.mounts.into_iter().map(|m| (m, last.ran));
+    let was = last.mounts.iter().filter(|m| !others(m));
+    let was = was.map(|m| (m.clone(), last.ran));
     for (m, held) in was.chain(kept.into_iter().map(|m| (m, true))) {
         if out.there.iter().chain(&out.gone).any(|o| same(o, &m)) {
             continue;
@@ -183,6 +210,20 @@ pub(super) fn left(
     out.gone = missed.into_iter().filter(|m| !placed(&out, m)).collect();
     labelled(want, all, &mut out);
     Ok(out)
+}
+
+/// There is no container of `want` now, and another has the volume of `m`, or it was made for another block.
+pub(super) fn is_anothers(m: &Mount, want: &Want, all: &[VolumeView]) -> bool {
+    let mut its = all
+        .iter()
+        .filter(|v| named(std::slice::from_ref(m)).any(|n| n == v.name));
+    its.any(|v| {
+        !v.used_by.is_empty()
+            || matches!(
+                want.made(&v.labels),
+                Made::Elses(Elses::Stack(..) | Elses::Block(_))
+            )
+    })
 }
 
 /// The same volume.

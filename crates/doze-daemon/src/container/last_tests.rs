@@ -102,7 +102,7 @@ fn it_is_noted_as_soon_as_it_is_made() {
     );
     let (made, _) = start(&s, &[not_there(), volumes(&[]), create]);
     made.unwrap();
-    assert_eq!(names(s.want("").1.folder()), [data()]);
+    assert_eq!(names(s.want("").1.folder(), "shop-db"), [data()]);
 }
 
 /// Of an engine that labels them, and a home that has no note.
@@ -192,4 +192,73 @@ fn a_note_that_does_not_read_starts_nothing() {
     let why = made.unwrap_err();
     assert!(why.contains(FILE), "{why}");
     assert!(!fake.ops().iter().any(|o| o == "container.create"));
+}
+
+/// The stack was called shop when the note was written, and is called market now: the data of the container shop-db is not
+/// that of market-db, which starts empty, and a reset of it lets it be.
+#[test]
+fn a_renamed_stack_does_not_take_the_data_of_the_old_names_container() {
+    let s = Stack::new("renamed");
+    let (want, first) = s.want("");
+    let had: ContainerView = serde_json::from_value(container(
+        &id("01d0"),
+        json!({"mounts": [mount(&data(), DATA)]}),
+    ))
+    .unwrap();
+    note(first.folder(), &want, &had, &[mount(&data(), DATA)]);
+    ran(first.folder(), &want);
+    let renamed = Want {
+        stack: "market".into(),
+        container: "market-db".into(),
+        ..want.clone()
+    };
+    let started = |want: &Want, all: &[Value], new: &str| {
+        let mut makes = container(&id(new), json!({}));
+        makes["name"] = want.container.clone().into();
+        let makes = on("container.create", json!({"container": makes}));
+        let fake = s.engine(&[not_there(), volumes(all), makes]);
+        ensure(
+            fake.socket(),
+            want,
+            &first,
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        mounted(&fake)
+    };
+    let dir = first.folder();
+    let both = |container: &str| {
+        let kept = super::super::kept::names(dir, container).unwrap();
+        [names(dir, container), kept].concat()
+    };
+    // It is there and used, or its container was deleted.
+    for v in [unnamed(&data(), &id("01d0")), loose(&data())] {
+        assert!(started(&renamed, &[v], "5ea7").is_empty());
+        assert!(both("market-db").is_empty(), "a reset of it names none");
+        assert_eq!(wrote(dir, Some(&renamed)), None);
+    }
+    assert_eq!(both("shop-db"), [data()]);
+    // The old name again: its data is known.
+    assert_eq!(started(&want, &[loose(&data())], "7e1d"), [data()]);
+}
+
+/// Written by a doze that did not note whose they are: one that another container uses is not this one's.
+#[test]
+fn notes_without_a_name_take_nothing_that_another_container_uses() {
+    let s = Stack::new("nameless");
+    let (_, first) = s.want("");
+    let dir = first.folder();
+    std::fs::create_dir_all(dir).unwrap();
+    let old = json!({"id": id("01d0"), "ran": true, "mounts": [mount(&data(), DATA)]});
+    std::fs::write(dir.join(FILE), old.to_string()).unwrap();
+    let kept = json!([mount(&id("0b"), "/other")]);
+    std::fs::write(dir.join(super::super::kept::FILE), kept.to_string()).unwrap();
+    let used = [
+        unnamed(&data(), &id("01d0")),
+        unnamed(&id("0b"), &id("01d0")),
+    ];
+    let (made, fake) = start(&s, &[not_there(), volumes(&used), makes(&id("5ea7"))]);
+    made.unwrap();
+    assert!(mounted(&fake).is_empty());
 }

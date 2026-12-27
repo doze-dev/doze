@@ -185,7 +185,7 @@ fn a_changed_setting_keeps_the_unnamed_volume_and_the_same_data() {
     assert_eq!(targets(&request), [(data(), DATA.to_owned())]);
     assert_eq!(request["labels"][KEPT_LABEL], data());
     assert!(
-        names(want.1.folder()).unwrap().is_empty(),
+        names(want.1.folder(), "shop-db").unwrap().is_empty(),
         "the container says it itself now"
     );
     let data = |n: &str| data_of(fake.socket(), n, None).unwrap().1;
@@ -247,7 +247,7 @@ fn what_was_written_down_is_taken_over_by_the_next_try() {
     let fake = s.engine(&[there, volumes(&[unnamed(&data(), &old)]), stop, remove, no]);
     made(&fake, &want).unwrap_err();
     drop(fake);
-    assert_eq!(names(want.1.folder()).unwrap(), [data()]);
+    assert_eq!(names(want.1.folder(), "shop-db").unwrap(), [data()]);
     let not = json!({"on": "container.inspect", "frames": [{"err": {"code": "not-found", "message": "no"}}]});
     let fake = s.engine(&[
         not,
@@ -273,7 +273,7 @@ fn only_an_unnamed_volume_with_its_place_free_is_taken_over() {
     let named = json!({"name": "cache", "bytes": 1, "used_by": [old], "anonymous": false});
     let all = [unnamed(&id("a"), &old), unnamed(&id("b"), &old), named];
     let all = serde_json::from_value::<Vec<_>>(json!(all)).unwrap();
-    let known = known(&s.0, Some(&view), &all).unwrap();
+    let known = known(&s.0, &want, Some(&view), &all).unwrap();
     let (kept, set_aside) = taken(known, &want);
     assert_eq!(kept, [mount(&id("b"), "/logs")]);
     assert_eq!(set_aside, [mount(&id("a"), "/data")]);
@@ -312,19 +312,19 @@ fn one_set_aside_is_mounted_again_with_the_old_settings() {
     ]);
     made(&fake, &with).unwrap();
     assert!(!targets(&asked(&fake)).iter().any(|(n, _)| *n == data()));
-    assert_eq!(names(without.1.folder()).unwrap(), [data()]);
+    assert_eq!(names(without.1.folder(), "shop-db").unwrap(), [data()]);
     drop(fake);
     let now = here(&second, vec![mount("shop-db-data", DATA)]);
     let fake = s.engine(&[now, volumes(&all), stop, remove.clone(), makes(&third)]);
     made(&fake, &without).unwrap();
     assert_eq!(targets(&asked(&fake)), [(data(), DATA.to_owned())]);
-    assert!(names(without.1.folder()).unwrap().is_empty());
+    assert!(names(without.1.folder(), "shop-db").unwrap().is_empty());
     drop(fake);
     let now = here(&third, vec![mount(&data(), DATA)]);
     let fake = s.engine(&[now, volumes(&all), remove]);
     let (_, stay) = super::engine::remove(fake.socket(), &without.0, without.1.folder()).unwrap();
     assert_eq!(stay, [data()]);
-    assert_eq!(names(without.1.folder()).unwrap(), [data()]);
+    assert_eq!(names(without.1.folder(), "shop-db").unwrap(), [data()]);
 }
 
 /// Made and never started, it has data all the same: a reset has to name it.

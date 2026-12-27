@@ -75,7 +75,7 @@ impl ContainerPlanner {
         let there = inspect(&mut c, &self.want.container)?;
         let all = all_volumes(&mut c)?;
         // With those of a container that went, whose next one is not made yet.
-        let unnamed = kept::known(self.first.folder(), there.as_ref(), &all)?;
+        let unnamed = kept::known(self.first.folder(), &self.want, there.as_ref(), &all)?;
         v.digest = there
             .map(|t| t.image_digest.to_string())
             .unwrap_or_default();

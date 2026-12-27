@@ -274,8 +274,8 @@ pub(super) fn remove(
         .as_ref()
         .map(|v| v.phase != ContainerPhase::Created || v.started_ms.is_some());
     let all = all_volumes(&mut c)?;
-    let known = super::kept::known(notes, old.as_ref(), &all)?;
-    super::kept::write(notes, &known)?;
+    let known = super::kept::known(notes, want, old.as_ref(), &all)?;
+    super::kept::write(notes, &want.container, &known, &[])?;
     gone(&mut c, &want.container)?;
     let mounts = old.map(|v| v.request.mounts).unwrap_or_default();
     let names: std::collections::BTreeSet<&str> = super::kept::named(&mounts)

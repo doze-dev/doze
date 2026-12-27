@@ -39,10 +39,10 @@ pub(super) fn create(
     let mut its = volumes(c, want, first, noted)?;
     let known = match &old {
         None => left(c, want, first)?,
-        old => kept::known(notes, old.as_ref(), &all_volumes(c)?)?,
+        old => kept::known(notes, want, old.as_ref(), &all_volumes(c)?)?,
     };
     if let Some(old) = old {
-        kept::write(notes, &known)?;
+        kept::write(notes, &want.container, &known, &[])?;
         stop_old(c, old.id)?;
         // Its stop may have taken a while.
         its = volumes(c, want, first, noted)?;
@@ -79,7 +79,7 @@ pub(super) fn create(
         });
     }
     last::note(notes, want, &v, &kept);
-    kept::write(notes, &set_aside)?;
+    kept::write(notes, &want.container, &set_aside, &kept)?;
     Ok((v.id, private))
 }
 
@@ -88,7 +88,8 @@ pub(super) fn create(
 /// # Errors
 /// Its data is gone, or it is not clear where it is: an empty volume in its place would hide that.
 fn left(c: &mut Client, want: &Want, first: &FirstStart) -> Result<Vec<Mount>, String> {
-    let left = last::left(first, want, &all_volumes(c)?, kept::noted(first.folder())?)?;
+    let all = all_volumes(c)?;
+    let left = last::left(first, want, &all, kept::noted(first.folder(), want, &all)?)?;
     if let Some(unclear) = &left.unclear {
         return Err(last::which(want, unclear));
     }
