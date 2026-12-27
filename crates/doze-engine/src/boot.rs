@@ -134,13 +134,7 @@ async fn start(e: &Engine, name: &str, boot: u64, when: When) -> Result<Endpoint
         let err = svc.shown.error(err);
         let fx = e.update(|c| {
             c.m.set_start_budget(name, budget);
-            c.m.boot_failed(
-                name,
-                boot,
-                &err.to_string(),
-                started.elapsed(),
-                Now::current(),
-            )
+            c.m.boot_failed_with(name, boot, &err, started.elapsed(), Now::current())
         });
         e.run(fx);
         crate::saved::start_failed(e, name);

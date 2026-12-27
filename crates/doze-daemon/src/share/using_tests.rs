@@ -154,8 +154,8 @@ pub(in crate::share) fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
     }
 }
 
-struct Mute {
-    state: Arc<Mutex<crate::share::stand_in::State>>,
+pub(in crate::share) struct Mute {
+    pub(in crate::share) state: Arc<Mutex<crate::share::stand_in::State>>,
     _lock: std::fs::File,
 }
 
@@ -165,7 +165,7 @@ impl World {
     }
 
     /// The daemon for shared containers is there, for it has its lock, and answers nobody until [`World::answers`].
-    fn goes_mute(&mut self) -> Mute {
+    pub(in crate::share) fn goes_mute(&mut self) -> Mute {
         let hidden = self.hidden.take().unwrap();
         let run = crate::ctl::RunDir::of(doze_projects::shared::key(&self.dir).dir());
         Mute {
@@ -174,7 +174,7 @@ impl World {
         }
     }
 
-    fn answers(&mut self, mute: &Mute) {
+    pub(in crate::share) fn answers(&mut self, mute: &Mute) {
         self.hidden = Some(StandIn::with(&socket(&self.dir), mute.state.clone()));
     }
 
@@ -189,6 +189,12 @@ impl World {
     fn migrated(&self) -> usize {
         let ran = std::fs::read_to_string(self.dir.join("ran")).unwrap_or_default();
         ran.lines().count()
+    }
+
+    /// How often the journal says something that begins with `words`.
+    fn journalled(&self, words: &str) -> usize {
+        let all = doze_journal::read(&self.d.engine().stack().journal_path()).unwrap();
+        all.iter().filter(|e| e.detail.starts_with(words)).count()
     }
 
     pub(in crate::share) async fn wake(&self, name: &str) -> Result<(), String> {
@@ -358,8 +364,14 @@ async fn it_is_quiet_again_for_the_next_daemon() {
     w.hidden = Some(StandIn::with(&socket(&w.dir), state));
     w.hidden().quiet(told + 1).await;
     w.until("api runs", || w.running("api")).await;
-    // Once for each data; and once more when it was at work as the apps were stopped for want of a daemon, which cut it short.
-    assert!((2..=3).contains(&w.migrated()), "{}", w.migrated());
+    // Once for each data; and again only when it was at work as the apps were stopped for want of a daemon, which cut it
+    // short: before it wrote its line, or after.
+    let cut = w.journalled("task \"migrate\" was stopped");
+    assert!(
+        (2..=2 + cut).contains(&w.migrated()),
+        "{}, {cut} cut short",
+        w.migrated()
+    );
     w.end().await;
 }
 
@@ -387,6 +399,12 @@ async fn one_that_is_refused_keeps_nothing_else_down() {
     w.hidden().now().differs = false;
     w.wake("api").await.unwrap();
     assert_eq!(w.migrated(), 1);
+    let said = w.hidden().now().was.clone();
+    assert_eq!(said, "", "nobody had told it where that is");
+    w.d.engine().stop("api", Cause::Command).await.unwrap();
+    w.hidden().now().forgot = true;
+    w.wake("api").await.unwrap();
+    assert_eq!(w.hidden().now().was, "127.0.0.1:5432", "now it was told");
     w.end().await;
 }
 

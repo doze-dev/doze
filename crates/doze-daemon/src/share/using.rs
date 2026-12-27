@@ -28,6 +28,7 @@ use doze_names::Registry;
 use doze_order::Keyed;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -98,6 +99,7 @@ impl Joins {
             ask: said.ask,
             ports: said.own.ports(&said.told.ports),
             told: said.told,
+            given: AtomicBool::new(said.refused.is_empty()),
             own: said.own,
             refused: Mutex::new(said.refused),
             known: Known::new(),
@@ -264,8 +266,10 @@ pub(crate) struct Share {
     /// The block of doze.hcl that names it.
     block: String,
     ask: ShareAsk,
-    /// Where this project was told it is.
+    /// Where this project was told it is; when it was refused, where doze.hcl alone puts it.
     told: At,
+    /// The daemon that runs it did say so.
+    given: AtomicBool,
     /// What its apps were wired with: the same place.
     own: Own,
     /// And its other ports there, by name.
@@ -381,7 +385,7 @@ impl Share {
         loop {
             changes.borrow_and_update();
             let told = self.asked(Op::ShareReady).await?;
-            if at(&told) != self.told {
+            if !self.is_at(&told) {
                 // An app wired with the old one would sign in where somebody else listens by now.
                 return Err(Refused::Lasting(self.moved()));
             }
@@ -414,18 +418,26 @@ impl Share {
         asked
     }
 
+    /// Whether that daemon has it where this project's apps look for it.
+    fn is_at(&self, v: &ShareView) -> bool {
+        let same = at(v) == self.told;
+        self.given.fetch_or(same, Ordering::SeqCst);
+        same
+    }
+
     /// Asked for as at the start of the project's daemon.
     async fn joined(&self) -> Result<(), Refused> {
         let hidden = self.hidden.clone();
-        let ask = ShareAsk {
-            was: self.told.address.clone(),
-            was_ports: self.told.ports.clone(),
-            ..self.ask.clone()
-        };
+        let mut ask = self.ask.clone();
+        // What doze.hcl puts there is no reason for that daemon to have it there: it would be taken for its own word.
+        if self.given.load(Ordering::SeqCst) {
+            ask.was.clone_from(&self.told.address);
+            ask.was_ports.clone_from(&self.told.ports);
+        }
         let stack = ask.project.name.clone();
         let answer = apart(move || hidden.join(&ask)).await;
         match answer.map_err(Refused::Answered)? {
-            ShareAnswer::Given(v) if at(&v) == self.told => Ok(()),
+            ShareAnswer::Given(v) if self.is_at(&v) => Ok(()),
             ShareAnswer::Given(_) => Err(Refused::Lasting(self.moved())),
             ShareAnswer::Differs(d, _) => {
                 Err(Refused::Lasting(differs_said(self.name(), &d, &stack)))
@@ -441,7 +453,7 @@ impl Share {
         let c = apart(move || hidden.there()).await;
         let c = c.map_err(Refused::Unreached)?;
         match answer_of(&c, Op::ShareJoin, self.as_it_is()).await {
-            Ok(told) => Ok(at(&told) == self.told),
+            Ok(told) => Ok(self.is_at(&told)),
             Err(e) => match Refused::of(&e) {
                 Refused::NotAUser(_) => self.joined_anew().await.map(|()| true),
                 other => Err(other),

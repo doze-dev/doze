@@ -85,6 +85,7 @@ pub(crate) use host::Host;
 pub(crate) use leave::{LEAVING, stop};
 pub(crate) use on_disk::on_record;
 
+pub(crate) use moved::Waiting;
 pub use on_disk::{OnDisk, events_on_disk, judge_on_disk, list_on_disk};
 pub use planner::SharedPlanner;
 pub use shares::{Limits, Shares};

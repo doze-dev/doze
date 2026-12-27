@@ -28,8 +28,8 @@ pub(super) const AT_MOST: Duration = Duration::from_secs(30);
 
 /// What was stopped and is to be woken, and which of the shared containers that waits for.
 #[derive(Debug, Default)]
-pub(super) struct Waiting {
-    stopped: Arc<BroughtBack>,
+pub(crate) struct Waiting {
+    pub(super) stopped: Arc<BroughtBack>,
     /// Those that cannot be had, or that nobody could be asked about, by their own names.
     unsettled: Mutex<BTreeSet<String>>,
     /// One of them can be, by now.
@@ -52,14 +52,19 @@ impl Waiting {
     /// The daemon that runs them does not come back, for now: `why`.
     pub(super) async fn absent(&self, d: &Daemon, why: &str) {
         for share in d.inner.uses.values() {
-            self.stop(d, share, why, stopped_until).await;
+            self.stop(d, share, why).await;
         }
+    }
+
+    /// The daemon that runs them is another one: what failed is tried again now, and what is asked again is asked now.
+    pub(super) fn another(&self) {
+        self.stopped.at_once();
+        self.there.notify_one();
     }
 
     /// Asks again for each, now that the daemon that runs them is another one, until each is had or is somewhere else,
     /// or that daemon is gone too.
     pub(super) async fn settle(&self, d: &Daemon) {
-        self.stopped.at_once();
         let mut wait = AGAIN;
         loop {
             let before = crate::lock(&self.unsettled).clone();
@@ -73,12 +78,14 @@ impl Waiting {
                         self.wake(d, share.block());
                     }
                     Now::Moved(why) => {
-                        self.stop(d, share, &why, stay_stopped).await;
-                        self.stopped.forget(d, share.block());
+                        let said = self.gives_up(d, share, &why).await;
+                        if !said.is_empty() {
+                            super::hidden::say(&said);
+                        }
                     }
                     Now::Refused(why) => {
                         unsettled.insert(share.name().to_owned());
-                        self.stop(d, share, &why, stopped_until).await;
+                        self.stop(d, share, &why).await;
                     }
                     Now::Unknown => {
                         unsettled.insert(share.name().to_owned());
@@ -110,20 +117,47 @@ impl Waiting {
         }
     }
 
-    async fn stop(&self, d: &Daemon, share: &Share, why: &str, said: fn(&[String]) -> String) {
-        let (stopped, failed) = match stop_users(d, share.block()).await {
+    async fn stop(&self, d: &Daemon, share: &Share, why: &str) {
+        let (stopped, failed) = match self.stop_users(d, share.block()).await {
             Ok(stopped) => (stopped, String::new()),
             Err((stopped, why)) => (stopped, format!(". {why}")),
         };
         if !stopped.is_empty() || !failed.is_empty() {
-            super::hidden::say(&format!("{why}{}{failed}", said(&stopped)));
+            super::hidden::say(&format!("{why}{}{failed}", stopped_until(&stopped)));
         }
-        self.keep(d, stopped);
     }
 
-    /// `stopped` are to be woken once what they use is there.
-    pub(super) fn keep(&self, d: &Daemon, stopped: Vec<String>) {
-        self.stopped.keep(d, stopped);
+    /// `share` is not to be had again before somebody changes something: what uses it is stopped and waits no more. What to
+    /// say, also of what was stopped before, which was said to be so until the container is back; empty: nothing was.
+    pub(super) async fn gives_up(&self, d: &Daemon, share: &Share, why: &str) -> String {
+        let stopped = self.stop_users(d, share.block()).await;
+        let failed = stopped.err().map(|(_, why)| format!(". {why}"));
+        let waited = self.stopped.forget(d, share.block());
+        if waited.is_empty() && failed.is_none() {
+            return String::new();
+        }
+        let failed = failed.unwrap_or_default();
+        format!("{why}{}{failed}", stay_stopped(&waited))
+    }
+
+    /// What uses `block`, stopped, to be woken once what it uses is there. Those; on a failure also why. One that a person
+    /// put to sleep meanwhile is not among them.
+    pub(super) async fn stop_users(
+        &self,
+        d: &Daemon,
+        block: &str,
+    ) -> Result<Vec<String>, (Vec<String>, String)> {
+        let since = self.stopped.moment();
+        match stop_users(d, block).await {
+            Ok(stopped) => Ok(self.stopped.keep(d, since, stopped)),
+            Err((stopped, why)) => Err((self.stopped.keep(d, since, stopped), why)),
+        }
+    }
+
+    /// A person puts `name` to sleep, or all when it is empty: it waits for nothing. Said before it is stopped, which then
+    /// ends a start that was under way, and after, for what was stopped at the same time for want of a container.
+    pub(crate) async fn put_to_sleep(&self, name: &str) {
+        self.stopped.put_to_sleep(name).await;
     }
 
     /// Whether anything is.

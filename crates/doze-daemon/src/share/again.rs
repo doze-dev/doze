@@ -151,7 +151,7 @@ pub(super) fn watch(d: &Daemon, hidden: Hidden, told: Told) -> (JoinSet<()>, Con
     }
     let tried = watch::Sender::new(false);
     let connects = Connects(tried.subscribe());
-    let waiting = Arc::new(Waiting::default());
+    let waiting = d.inner.waiting.clone();
     for one in super::renewed::by_name(d.inner.uses.values()) {
         tasks.spawn(boxed(super::renewed::keep_up(
             d.clone(),
@@ -195,6 +195,15 @@ struct Theirs {
     tried: watch::Sender<bool>,
 }
 
+impl Theirs {
+    /// Another one is there. Where the containers are may still be asked of the one before, for as long as one of them is
+    /// not to be had: what waits is not left to the end of that.
+    fn another(&self) {
+        self.waiting.another();
+        self.back.notify_one();
+    }
+}
+
 /// What `back` answers, with the apps told `why` when that takes longer than they may wait.
 async fn in_time<T>(it: &impl Watched, mut back: BoxFuture<'_, T>, why: &str) -> T {
     match tokio::time::timeout(GRACE, &mut back).await {
@@ -217,7 +226,7 @@ impl Watched for Theirs {
                 self.tried.send_replace(true);
                 super::renewed::hear(uses.values(), said);
                 if self.was_absent.swap(false, Ordering::SeqCst) {
-                    self.back.notify_one();
+                    self.another();
                 }
                 self.waiting.there(said);
             });
@@ -281,7 +290,7 @@ impl Watched for Theirs {
     fn back(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {
             self.was_absent.store(false, Ordering::SeqCst);
-            self.back.notify_one();
+            self.another();
         })
     }
 

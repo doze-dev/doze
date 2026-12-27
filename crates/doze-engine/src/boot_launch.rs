@@ -19,9 +19,10 @@ pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
     };
     let why = svc.shown.text(e.barred(&svc.name).or_else(planner)?);
     tracing::info!("\"{}\" cannot start: {why}", svc.name);
+    let why = Error::Failed(why);
     let fx = e.update(|c| c.m.boot_blocked(&svc.name, boot, &why, Now::current()));
     e.run(fx);
-    Some(Error::Failed(why))
+    Some(why)
 }
 
 /// Start `run.0`, whose unit is `run.1`, is late with `why`: the machine hears it, and then whatever its owner says of it

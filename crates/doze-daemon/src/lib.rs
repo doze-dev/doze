@@ -291,6 +291,8 @@ pub(crate) struct Inner {
     pub(crate) containers: container::Containers,
     /// The shared containers this stack uses, by block.
     pub(crate) uses: share::Uses,
+    /// What of this stack was stopped for want of one, until it is back.
+    pub(crate) waiting: Arc<share::Waiting>,
     /// What is known of the containers that projects share, in the daemon that runs them (`share`); `None` in any other.
     pub(crate) shares: Option<share::Shares>,
     /// How that daemon adds and changes them.
@@ -347,6 +349,7 @@ impl Daemon {
             before_reset: Mutex::default(),
             containers: container::Containers::default(),
             uses: share::Uses::default(),
+            waiting: Arc::default(),
             shares: None,
             host: None,
             door: door::Door::default(),

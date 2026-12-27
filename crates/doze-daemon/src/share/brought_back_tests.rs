@@ -5,7 +5,7 @@ use crate::Daemon;
 use crate::share::moved::Waiting;
 use crate::share::stand_in::{NAME, StandIn, State};
 use crate::share::using::tests::*;
-use doze_control::fault;
+use doze_control::{Op, Request, fault};
 use doze_engine::stack::When;
 use doze_engine::tasks::TaskSpec;
 use doze_engine::{Cause, Engine, ProcessSpec, Service};
@@ -61,7 +61,7 @@ async fn stopped(w: &World, names: &[&str]) -> Arc<Waiting> {
     for name in names {
         w.wake(name).await.unwrap();
     }
-    let waiting = Arc::new(Waiting::default());
+    let waiting = w.d.inner.waiting.clone();
     waiting.absent(&w.d, "it is gone").await;
     assert!(names.iter().all(|name| !w.running(name)));
     w.hidden().now().readied.clear();
@@ -124,17 +124,15 @@ async fn a_start_that_fails_for_the_other_one_is_tried_again_and_wakes_only_that
     w.end().await;
 }
 
-/// The task in between failed for want of the container so often that nothing but a person starts it: the app is not kept
-/// down by that.
+/// The task in between failed for want of the container a moment ago, and is not started for another's sake so soon: the app
+/// is not kept down by that.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_it_needs_and_failed_for_the_same_want_is_started_too() {
     let w = both(56);
     let waiting = Arc::new(Waiting::default());
     unready(&w, CACHE, "");
-    for _ in 0..8 {
-        w.d.engine().wake("fill", Cause::Command).await.unwrap_err();
-    }
-    waiting.keep(&w.d, vec!["page".into()]);
+    w.d.engine().wake("fill", Cause::Command).await.unwrap_err();
+    waiting.stopped.keep(&w.d, 0, vec!["page".into()]);
     w.hidden().now().unready.clear();
     let refused = w.wake("page").await.unwrap_err();
     assert!(refused.contains("fill"), "{refused}");
@@ -216,6 +214,7 @@ async fn failed_in_the_gap(n: u8) -> (World, Arc<Waiting>, Arc<Mutex<State>>) {
 async fn a_start_that_fell_between_two_daemons_is_tried_again() {
     let (mut w, waiting, state) = failed_in_the_gap(46).await;
     w.hidden = Some(StandIn::with(&socket(&w.dir), state));
+    waiting.another();
     waiting.settle(&w.d).await;
     w.until("api runs", || w.running("api")).await;
     w.end().await;
@@ -281,5 +280,135 @@ async fn one_refused_for_its_settings_is_not_tried_for_ever() {
     assert!(!w.running("api"));
     w.hidden().now().differs = false;
     w.wake("api").await.unwrap();
+    w.end().await;
+}
+
+/// `sleep` or `down` of `name`, as a person asks for it: of all when it is empty.
+async fn put_to_sleep(w: &World, op: Op, name: &str) {
+    let ask = Request {
+        db: name.into(),
+        ..Request::op(op)
+    };
+    let done = crate::unary::answer(&w.d, &ask).await;
+    assert!(done.ok, "{done:?}");
+}
+
+/// What a person puts to sleep while it waits stays asleep when the container is back, and nothing is started for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_a_person_put_to_sleep_waits_no_more() {
+    let asked = [
+        (57, Op::Sleep, "api"),
+        (58, Op::Down, "api"),
+        (59, Op::Sleep, ""),
+        (60, Op::Down, ""),
+    ];
+    for (n, op, name) in asked {
+        let w = both(n);
+        let waiting = stopped(&w, &["api", "job"]).await;
+        unready(&w, NAME, "");
+        unready(&w, CACHE, "");
+        waiting.settle(&w.d).await;
+        let tried = || readied(&w, CACHE) >= 2;
+        w.until("both were tried", tried).await;
+        put_to_sleep(&w, op, name).await;
+        assert_eq!(waiting.any(&w.d), !name.is_empty(), "{op:?} {name}");
+        w.hidden().now().unready.clear();
+        if name.is_empty() {
+            tokio::time::sleep(2 * A_WHILE).await;
+        } else {
+            w.until("job runs", || w.running("job")).await;
+            tokio::time::sleep(A_WHILE).await;
+        }
+        assert_eq!(w.running("job"), !name.is_empty(), "{op:?} {name}");
+        assert!(!w.running("api"), "{op:?} {name}");
+        w.end().await;
+    }
+}
+
+/// The same for one whose start is being tried, and has only asked where the containers are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_put_to_sleep_in_the_middle_of_a_try_is_not_started() {
+    let w = both(61);
+    let waiting = stopped(&w, &["api"]).await;
+    w.hidden().now().joins_in = Duration::from_millis(500);
+    waiting.wake(&w.d, "db");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    put_to_sleep(&w, Op::Sleep, "api").await;
+    tokio::time::sleep(A_WHILE).await;
+    assert!(!w.running("api") && readied(&w, NAME) == 0);
+    w.end().await;
+}
+
+/// The same for one that is just being stopped for want of the container, which takes two seconds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_put_to_sleep_while_it_is_stopped_does_not_come_back() {
+    let mut w = world(62, |_| {});
+    w.watch.shutdown().await;
+    w.wake("slow").await.unwrap();
+    let up = w.dir.join("slow-is-up");
+    w.until("slow listens for the signal", || up.exists()).await;
+    let waiting = w.d.inner.waiting.clone();
+    let goes = tokio::spawn({
+        let (waiting, d) = (waiting.clone(), w.d.clone());
+        async move { waiting.absent(&d, "it is gone").await }
+    });
+    w.until("it is being stopped", || !w.running("slow")).await;
+    put_to_sleep(&w, Op::Sleep, "slow").await;
+    goes.await.unwrap();
+    assert!(!waiting.any(&w.d));
+    waiting.settle(&w.d).await;
+    tokio::time::sleep(A_WHILE).await;
+    assert!(!w.running("slow"));
+    w.end().await;
+}
+
+/// It was said to be stopped until the container is back, which it then is at another address: that is corrected, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_will_not_come_back_is_said_to_stay_stopped() {
+    let w = both(63);
+    let waiting = stopped(&w, &["api", "job"]).await;
+    let share = &w.d.inner.uses["db"];
+    let said = waiting.gives_up(&w.d, share, "it is elsewhere").await;
+    assert_eq!(said, "it is elsewhere. api was stopped and stays stopped");
+    assert!(waiting.any(&w.d), "job does not use it");
+    assert_eq!(waiting.gives_up(&w.d, share, "again").await, "");
+    w.end().await;
+}
+
+/// One container stays refused for as long as the test runs. The next daemon has the other one, and the app that waits for
+/// that alone is started at once, however long its pause has grown.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_next_daemon_is_asked_at_once_while_another_container_is_refused() {
+    let mut w = both(64);
+    w.wake("job").await.unwrap();
+    let hidden = joins(&w.dir).hidden().clone();
+    let cfg = tokio::task::block_in_place(|| read_as(&w.dir, &joins(&w.dir), &hcl(true)));
+    w.watch = watched(&w.d, hidden, told(&w.dir, &cfg));
+    w.until("it is connected", || w.hidden().now().streams == 1)
+        .await;
+    {
+        let mut now = w.hidden().now();
+        now.refuses = "another program has its port".into();
+        now.only = Some(NAME.into());
+        now.readied.clear();
+    }
+    unready(&w, CACHE, "");
+    w.d.inner.waiting.absent(&w.d, "it is gone").await;
+    let mute = w.goes_mute();
+    w.answers(&mute);
+    // Its lock, for the next one.
+    drop(mute);
+    // After 2, 4 and 8 seconds; the next is after 16.
+    for _ in 0..3 {
+        w.until("it was tried again", || readied(&w, CACHE) >= 2)
+            .await;
+        w.hidden().now().readied.remove(0);
+    }
+    let mute = w.goes_mute();
+    mute.state.lock().unwrap().unready.clear();
+    w.answers(&mute);
+    let there = std::time::Instant::now();
+    w.until("job runs", || w.running("job")).await;
+    assert!(there.elapsed() < Duration::from_secs(8));
     w.end().await;
 }

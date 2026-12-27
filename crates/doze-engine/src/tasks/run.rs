@@ -461,10 +461,9 @@ impl Run<'_> {
         let err = self.e.shown(name).error(err);
         self.e.end_run(name, self.record("failed", code));
         let took = self.started.elapsed();
-        let msg = err.to_string();
         let fx = self
             .e
-            .update(|c| c.m.task_failed(name, boot, &msg, took, Now::current()));
+            .update(|c| c.m.task_failed(name, boot, &err, took, Now::current()));
         self.e.run(fx);
         err
     }

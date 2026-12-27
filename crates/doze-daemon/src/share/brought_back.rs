@@ -3,7 +3,7 @@
 //! | It | Then |
 //! |----|------|
 //! | ran, whoever started it | off the list: whether it is awake later is its own matter |
-//! | was turned off | off the list |
+//! | was turned off, or put to sleep by a person | off the list |
 //! | fails to start, and what it uses is there | off the list, and said: the failure is its own |
 //! | cannot be started before somebody changes something: another address, other settings, a shared container that a person turned off | off the list, and said |
 //! | fails for want of a shared container, or as one daemon follows another | tried again: at once when that daemon is another one, else after a pause that grows to [`RARELY`] |
@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 /// The longest pause before a start that failed is tried again: each may start the container, and fail as the last did.
 const RARELY: Duration = Duration::from_secs(5 * 60);
@@ -37,6 +38,9 @@ struct List {
     /// Counts the stops and the tasks.
     count: u64,
     apps: BTreeMap<String, Stopped>,
+    /// When a person last put each to sleep, in that count, and when all.
+    slept: BTreeMap<String, u64>,
+    all_slept: u64,
 }
 
 #[derive(Debug)]
@@ -46,7 +50,13 @@ struct Stopped {
     /// How often it was ready by then.
     ready: u64,
     /// Which task starts it.
-    task: Option<u64>,
+    task: Option<Task>,
+}
+
+#[derive(Debug)]
+struct Task {
+    id: u64,
+    runs: JoinHandle<()>,
 }
 
 impl List {
@@ -65,12 +75,49 @@ impl List {
 }
 
 impl BroughtBack {
-    pub(super) fn keep(&self, d: &Daemon, stopped: Vec<String>) {
+    /// Now, for [`BroughtBack::keep`].
+    pub(super) fn moment(&self) -> u64 {
+        crate::lock(&self.list).next()
+    }
+
+    /// Puts on the list what was stopped since the moment `since`: those that a person did not put to sleep meanwhile.
+    pub(super) fn keep(&self, d: &Daemon, since: u64, stopped: Vec<String>) -> Vec<String> {
         let mut list = crate::lock(&self.list);
+        let slept = |list: &List, name: &str| {
+            let one = list.slept.get(name).copied().unwrap_or_default();
+            one.max(list.all_slept) > since
+        };
+        let mut kept = Vec::new();
         for name in stopped {
+            if slept(&list, &name) {
+                continue;
+            }
             let (stop, ready) = (list.next(), d.engine().times_ready(&name));
-            let task = list.apps.get(&name).and_then(|s| s.task);
-            list.apps.insert(name, Stopped { stop, ready, task });
+            let task = list.apps.remove(&name).and_then(|s| s.task);
+            list.apps
+                .insert(name.clone(), Stopped { stop, ready, task });
+            kept.push(name);
+        }
+        kept
+    }
+
+    /// A person puts `name` to sleep, or all when it is empty: off the list, and nothing here starts it any more once this
+    /// is back. A start that the engine has begun is the engine's to stop.
+    pub(super) async fn put_to_sleep(&self, name: &str) {
+        let dropped: Vec<Stopped> = {
+            let mut list = crate::lock(&self.list);
+            let now = list.next();
+            if name.is_empty() {
+                list.all_slept = now;
+                std::mem::take(&mut list.apps).into_values().collect()
+            } else {
+                list.slept.insert(name.to_owned(), now);
+                list.apps.remove(name).into_iter().collect()
+            }
+        };
+        for task in dropped.into_iter().filter_map(|s| s.task) {
+            task.runs.abort();
+            let _ = task.runs.await;
         }
     }
 
@@ -81,12 +128,13 @@ impl BroughtBack {
         !list.apps.is_empty()
     }
 
-    /// What uses `block` waits no more.
-    pub(super) fn forget(&self, d: &Daemon, block: &str) {
+    /// What uses `block` waits no more. Those that did.
+    pub(super) fn forget(&self, d: &Daemon, block: &str) -> Vec<String> {
         let users = d.engine().stack().users_of(block);
-        crate::lock(&self.list)
-            .apps
-            .retain(|name, _| !users.contains(name));
+        let mut list = crate::lock(&self.list);
+        list.look(d);
+        let waited = |name: &String| list.apps.remove(name).is_some();
+        users.into_iter().filter(waited).collect()
     }
 
     /// What failed is tried again now, and not after its pause.
@@ -104,7 +152,6 @@ impl BroughtBack {
             let Some(s) = list.apps.get_mut(&name).filter(|s| s.task.is_none()) else {
                 continue;
             };
-            s.task = Some(task);
             let one = One {
                 all: self.clone(),
                 d: d.clone(),
@@ -112,7 +159,9 @@ impl BroughtBack {
                 task,
                 missing: block.to_owned(),
             };
-            doze_os::task::spawn(one.start(self.at_once.subscribe()));
+            // It looks at the list first, which this holds until it is on it.
+            let runs = doze_os::task::spawn(one.start(self.at_once.subscribe()));
+            s.task = Some(Task { id: task, runs });
         }
     }
 
@@ -121,7 +170,7 @@ impl BroughtBack {
         let mut list = crate::lock(&self.list);
         list.look(d);
         let s = list.apps.get(name)?;
-        (s.task == Some(task)).then_some(s.stop)
+        (s.task.as_ref()?.id == task).then_some(s.stop)
     }
 
     /// `name` waits no more, unless it was stopped again since `stop`.
@@ -220,6 +269,14 @@ impl One {
             i.is_some_and(|i| i.state == State::Failed)
         };
         for name in needs.iter().filter(failed).chain([&self.name]) {
+            // All that was asked takes time: it may have run by now, or been turned off.
+            if self.all.waits(&self.d, &self.name, self.task).is_none() {
+                return Err(Not {
+                    why: String::new(),
+                    quiet: true,
+                    again: None,
+                });
+            }
             let Err(why) = self.d.engine().wake(name, Cause::Command).await else {
                 continue;
             };

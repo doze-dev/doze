@@ -5,6 +5,7 @@
 //! The async shell ([`crate::Engine`]) holds a [`Table`] under a short lock, never across an await, and does what the
 //! table decides.
 
+use crate::error::Error;
 use crate::restart::Restart;
 use crate::state::{Instance, State};
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,9 +90,9 @@ struct Slot {
     /// Too many failures in a row: it stays failed, and only a person (a command, a file it watches changing, a stop)
     /// lets it start again.
     braked: bool,
-    /// The words of its last start that was blocked (something outside doze it needs is missing), until it runs:
-    /// the journal says them once.
-    blocked: Option<String>,
+    /// Why its last start was blocked (something outside doze it needs is missing), until it runs or fails otherwise:
+    /// the journal says it once, and who is refused meanwhile is refused for that.
+    blocked: Option<Error>,
     /// It runs, but was not ready in its time ([`Table::mark_late`]): what was missing, and whether it may sleep.
     late: Option<crate::ready::Late>,
     /// What uses it that this engine does not see ([`Table::mark_used`]).

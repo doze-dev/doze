@@ -6,13 +6,14 @@
 mod common;
 
 use common::*;
+use doze_engine::lifecycle::BLOCKED_RECHECK;
 use doze_engine::outside::{Outside, Ready, Unready};
 use doze_engine::stack::BoxFuture;
 use doze_engine::tasks::TaskSpec;
 use doze_engine::{Cause, Endpoint, Engine, Error, Service, When};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A shared database's stand-in: how often it was asked, and what it answers.
 #[derive(Debug, Default)]
@@ -186,6 +187,47 @@ async fn a_start_that_fails_for_want_of_it_says_so_through_what_is_between() {
     e.wake("migrate", Cause::Command).await.unwrap();
     e.wake("worker", Cause::Command).await.unwrap();
     assert_eq!(e.times_ready("worker"), 1);
+    e.shutdown().await;
+}
+
+/// However often it is asked for meanwhile, nothing of this stack has failed: neither the app, nor what is between, nor
+/// who comes while that is held back. So nothing has to be let go by hand once it is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_fails_for_want_of_it_is_no_failure_in_a_row() {
+    let d = Dir::new("outsidebrake");
+    let db = Arc::new(Elsewhere::default());
+    let e = Engine::builder("t", d.path())
+        .service(Service::outside("db", db.clone()))
+        .service(
+            Service::task("migrate", TaskSpec::new(run(&["append", "ran"]), d.path())).needs("db"),
+        )
+        .service(svc("api", listener(&d, 0)).needs("db"))
+        .service(svc("page", listener(&d, 1)).needs("migrate"))
+        .build()
+        .unwrap();
+    db.fail(Some("no"));
+    for _ in 0..8 {
+        for name in ["api", "migrate"] {
+            e.wake(name, Cause::Command).await.unwrap_err();
+        }
+    }
+    let held = e.wake("page", Cause::Connection).await;
+    let Err(Error::Outside(w)) = held else {
+        panic!("it is said as a failure of what is between: {held:?}");
+    };
+    assert_eq!(w.need, "db");
+    assert!(w.why.contains("the next try is in"), "{}", w.why);
+    for name in ["api", "migrate", "page"] {
+        assert_eq!(e.get(name).unwrap().restart_count, 0, "{name}");
+    }
+    db.fail(None);
+    for name in ["api", "page"] {
+        let there = Instant::now();
+        while let Err(why) = e.wake(name, Cause::Connection).await {
+            assert!(there.elapsed() < 3 * BLOCKED_RECHECK, "{name}: {why}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
     e.shutdown().await;
 }
 
