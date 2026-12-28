@@ -4,6 +4,7 @@
 //! `Composite`), and every process's whole tree goes with it (Go's `StartTree`).
 
 use crate::cut_short::CutShort;
+use crate::elsewhere::Pace;
 use crate::logs::RunLog;
 use crate::pidfile::Pids;
 use crate::ready::{self, NotReady, Readiness};
@@ -290,10 +291,24 @@ async fn gate(
             "nothing started".to_string(),
         )));
     };
+    // One whose doze.hcl gives it another time than the usual is known to be slow, and has that time.
+    let port = crate::porttrap::env_port(&p.env);
+    let pid = tree.pid().filter(|_| {
+        port != 0 && p.ready.is_some() && budget == crate::process::DEFAULT_READY_TIMEOUT
+    });
+    let elsewhere = async {
+        match pid {
+            Some(pid) => crate::porttrap::is_elsewhere(&p.name, pid, port, Pace::USUAL).await,
+            None => std::future::pending().await,
+        }
+    };
     let alive = || matches!(tree.running(), Ok(true));
-    ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive)
-        .await
-        .map_err(Gate::NotReady)?;
+    tokio::select! {
+        biased;
+        ready = ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive) => ready,
+        elsewhere = elsewhere => Err(elsewhere),
+    }
+    .map_err(Gate::NotReady)?;
     for hook in &p.hooks {
         run_hook(p, hook, log, (pids, cut))
             .await
@@ -305,7 +320,7 @@ async fn gate(
 fn not_ready(name: &str, e: &NotReady, hint: &str, log: &RunLog) -> String {
     let mut msg = match e {
         // Its owner's own sentence, which begins `not ready within`.
-        NotReady::Late(why) => format!("{name} {why}"),
+        NotReady::Late(why) | NotReady::Elsewhere(why) => format!("{name} {why}"),
         _ => format!("{name} not ready: {e}"),
     };
     if !hint.is_empty() {

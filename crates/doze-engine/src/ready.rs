@@ -41,6 +41,8 @@ pub enum NotReady {
     /// Who owns the fact ([`Readiness`]) says it ran out of time, and what was missing: `not ready within 60 s: port 5432
     /// does not listen`.
     Late(String),
+    /// It listens, and not where it is waited for ([`crate::elsewhere`]): where, and on a line of its own what to do.
+    Elsewhere(String),
     /// The check itself is broken (a bad regular expression, a socket check where there are none).
     Broken(String),
 }
@@ -49,7 +51,10 @@ impl NotReady {
     /// Whether it ran out of time, whoever kept it.
     #[must_use]
     pub fn timed_out(&self) -> bool {
-        matches!(self, NotReady::Timeout(_) | NotReady::Late(_))
+        matches!(
+            self,
+            NotReady::Timeout(_) | NotReady::Late(_) | NotReady::Elsewhere(_)
+        )
     }
 }
 
@@ -132,7 +137,7 @@ impl std::fmt::Display for NotReady {
                     crate::spoken::duration(*d)
                 )
             }
-            NotReady::Late(m) | NotReady::Broken(m) => f.write_str(m),
+            NotReady::Late(m) | NotReady::Elsewhere(m) | NotReady::Broken(m) => f.write_str(m),
         }
     }
 }

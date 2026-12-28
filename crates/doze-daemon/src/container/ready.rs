@@ -8,6 +8,7 @@ use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Op, ReadyAsk, ReadyProbe, ReadyState,
 };
 use doze_containers_proto::{ErrorCode, Fault};
+use doze_engine::elsewhere::Pace;
 use doze_engine::ready::{Late, NotReady, Readied, Readiness};
 use doze_engine::stack::BoxFuture;
 use std::path::PathBuf;
@@ -67,11 +68,7 @@ impl Readiness for ContainerPlanner {
         };
         let (first, block) = (self.first.clone(), self.want.block.clone());
         let want = self.want.clone();
-        let slow = super::awaited::say(
-            wait.socket.clone(),
-            wait.name.clone(),
-            (block.clone(), wait.decides),
-        );
+        let slow = super::awaited::watch(wait.socket.clone(), want.clone(), Pace::USUAL);
         Box::pin(async move {
             let _over = Over(over);
             let run = move || {
@@ -89,7 +86,7 @@ impl Readiness for ContainerPlanner {
             tokio::pin!(ends);
             let ended = tokio::select! {
                 ended = &mut ends => ended,
-                () = slow => ends.await,
+                elsewhere = slow => Ok(Err(elsewhere)),
             };
             ended.unwrap_or_else(|e| Err(NotReady::Broken(e)))
         })
