@@ -155,6 +155,7 @@ $ doze restart cahce
 exit 4
 stderr:
 | error[DZ0702]: the stack has no service called "cahce"
+|   did you mean "cache"?
 |   it has cache, api
 |   fix: doze status
 json exit 4
@@ -169,6 +170,7 @@ json:
 |     "exit": 4,
 |     "id": "DZ0702",
 |     "notes": [
+|       "did you mean \"cache\"?",
 |       "it has cache, api"
 |     ],
 |     "fix": "doze status"

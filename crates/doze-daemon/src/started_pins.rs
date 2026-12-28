@@ -52,6 +52,26 @@ pub fn write(run: &RunDir, lock: &Path) -> io::Result<()> {
     std::fs::write(file(run), text)
 }
 
+/// Adds the pins that `lock` got while this daemon loaded the stack: a module that had none is pinned to the build that was
+/// fetched for it, which is the one that runs. One that is recorded stays: if `lock` has another by now, somebody moved it.
+/// A record that cannot be written is said in the daemon's log, and stops nothing.
+pub fn add_new(run: &RunDir, lock: &Path) {
+    let then = started(run).unwrap_or_default();
+    let new = in_lock(lock)
+        .into_iter()
+        .filter(|(source, _)| !then.contains_key(source));
+    let new: String = new
+        .map(|(source, version)| format!("{source} {version}\n"))
+        .collect();
+    if new.is_empty() {
+        return;
+    }
+    let had = std::fs::read_to_string(file(run)).unwrap_or_default();
+    if let Err(e) = std::fs::write(file(run), had + &new) {
+        crate::say::say(format_args!("could not record the pins it made: {e}"));
+    }
+}
+
 /// The pins the running daemon started with; `None` when there is no record (a daemon from before the record, which
 /// is not compared, as nothing says what it runs).
 #[must_use]
@@ -142,6 +162,14 @@ mod tests {
         assert_eq!(started(&run), None, "no record yet");
         write(&run, &lock).unwrap();
         assert_eq!(started(&run), Some(map(&[("doze/aws", "0.3.10")])));
+        // The daemon's own fetch pins one, and a person moves another meanwhile: only that one moved.
+        let now = "modules:\n    doze/aws:\n        version: 0.3.11\n        protocol: 2\n    doze/kafka:\n        version: 0.2.8\n        protocol: 2\n";
+        std::fs::write(&lock, now).unwrap();
+        add_new(&run, &lock);
+        assert_eq!(
+            moved(&started(&run).unwrap(), &in_lock(&lock)),
+            vec![("doze/aws".into(), "0.3.10".into(), "0.3.11".into())]
+        );
         assert_eq!(lock_of(&dir.join("doze.hcl")), lock);
         assert_eq!(lock_of(&dir), lock);
         let _ = std::fs::remove_dir_all(&dir);

@@ -253,6 +253,8 @@ pub struct Instance {
     /// The shape pass only: a module block's own body as a canonical text (`module_body::print`), so its fingerprint
     /// sees an edit inside the block; the full load has the body itself in `spec`. Empty otherwise.
     pub body_print: String,
+    /// The shape pass only: the named blocks in a module block's own body (`bucket receipts`).
+    pub body_blocks: Vec<String>,
     /// What is shown of the block's texts that hold a secret: its command, its image, its `url`.
     pub shown: crate::shown::Shown,
 }
@@ -468,6 +470,8 @@ pub struct Config {
     /// Without names, the port each block was given instead of its own (`spread.rs`), by that one and whose it is:
     /// `80 site`.
     pub moved_ports: BTreeMap<String, u16>,
+    /// What it was read from.
+    pub inputs: crate::inputs::Inputs,
 }
 
 /// Where a config says what it says: for a mistake found once it is read, which its message alone would not place.

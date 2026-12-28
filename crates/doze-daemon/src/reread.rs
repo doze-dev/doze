@@ -212,6 +212,7 @@ mod tests {
                     ty: String::new(),
                     fingerprint: (*fp).into(),
                     url: (*url).into(),
+                    makes: Vec::new(),
                 };
                 ((*name).to_owned(), p)
             })

@@ -6,19 +6,19 @@
 $ doze containers
 exit 10
 stderr:
-| error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
+| error[DZ0409]: containers need doze's engine, which isn't installed yet
 |   fix: {how the engine is started here}
 
 $ doze containers status
 exit 10
 stderr:
-| error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
+| error[DZ0409]: containers need doze's engine, which isn't installed yet
 |   fix: {how the engine is started here}
 
 $ doze cs disk
 exit 10
 stderr:
-| error[DZ0409]: no containers engine answers at {sandbox}/run/engine.sock
+| error[DZ0409]: containers need doze's engine, which isn't installed yet
 |   fix: {how the engine is started here}
 
 $ doze containers --json

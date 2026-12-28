@@ -116,6 +116,22 @@ fn schema(c: &Json) -> Schema {
     s
 }
 
+/// Which name an unknown one may be meant for is ours to say (`near.rs`): the nearest, of all that the body may have. Go
+/// says the first by name within two letters, which for a short one is any.
+fn without_hints(mut j: Json) -> Json {
+    match &mut j {
+        Json::Array(all) => all.iter_mut().for_each(|v| *v = without_hints(v.take())),
+        Json::Object(all) => all.values_mut().for_each(|v| *v = without_hints(v.take())),
+        Json::String(s) => {
+            if let Some((said, _)) = s.split_once(" not expected here. Did you mean") {
+                *s = format!("{said} not expected here.");
+            }
+        }
+        _ => {}
+    }
+    j
+}
+
 #[test]
 fn bodies_read_against_a_schema_as_go_reads_them() {
     for (set, go) in [("cases", "go"), ("cases-audit", "go-audit")] {
@@ -165,7 +181,7 @@ fn check_set(set: &str, go_set: &str) {
         let got = read(&body, c["mode"].as_str().unwrap(), &schema(c), true);
         // Ranges outside diagnostics (the missing-item range) carry no file here.
         // Keys sorted, whether or not a workspace build turns on serde_json's `preserve_order`.
-        let strip = |j: &Json| sorted(j).to_string();
+        let strip = |j: &Json| without_hints(sorted(j)).to_string();
         if strip(&got) != strip(&g["top"]) {
             diffs.push(format!(
                 "{} {}: {:?}\n   go:   {}\n   rust: {}",

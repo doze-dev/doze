@@ -4,10 +4,7 @@
     "exit": 10,
     "fix": "doze containers install",
     "id": "DZ0409",
-    "message": "no containers engine answers at {sandbox}/run/engine.sock",
-    "notes": [
-      "the engine is not installed on this Mac, or not activated for this Doze home"
-    ]
+    "message": "containers need doze's engine, which isn't installed yet"
   },
   "kind": "Error",
   "schema": "doze/v2"

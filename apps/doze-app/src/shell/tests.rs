@@ -190,7 +190,7 @@ fn needs_you_restart_on_a_crashing_api_restarts_it(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn up_on_a_stopped_stack_looks_before_it_runs(cx: &mut TestAppContext) {
-    let (_src, root, vcx) = window(cx, "shop");
+    let (src, root, vcx) = window(cx, "shop");
     // acme starts api on 3000: something else holds it (this test, or whatever already does), so the checks stop.
     let _held = std::net::TcpListener::bind(("127.0.0.1", 3000)).ok();
     vcx.update(|window, cx| root.update(cx, |r, cx| r.go(Screen::Library, window, cx)));
@@ -226,6 +226,11 @@ fn up_on_a_stopped_stack_looks_before_it_runs(cx: &mut TestAppContext) {
         _ => false,
     });
     assert!(blocked);
+    // ⏎ leaves everything as it is: of what the sheet offers, one ends a program that doze did not start.
+    let ran = src.verbs().len();
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!((over(&root, vcx), src.verbs().len()), ("", ran));
 }
 
 /// acme's key, and Up on it run straight (the checks aside), until the fixture's stand-in doze has failed it.

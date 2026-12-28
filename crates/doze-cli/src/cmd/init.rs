@@ -87,11 +87,13 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
     let (path, shown) = target(ctx, mode, a.force)?;
     let known = decl::all(ctx);
     let dir = path.parent().unwrap_or(&ctx.cwd).to_path_buf();
-    let found = if a.wizard {
-        Found::default()
-    } else {
-        doze_detect::scan(&dir, &known.declared)
-    };
+    let mut found = doze_detect::scan(&dir, &known.declared);
+    if a.wizard {
+        found = Found {
+            stack: found.stack,
+            ..Found::default()
+        };
+    }
     let mut done = Inited {
         file: shown.clone(),
         notes: found
@@ -108,7 +110,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Init) -> Outcome {
         detected(&found, &mut done)
     } else if asks {
         // Nothing found, or --wizard: the questions (Go's init), with no default pick.
-        match wizard(ctx, &known.declared, &mut done) {
+        match wizard(ctx, &known.declared, &mut done, (&found.stack, a.wizard)) {
             Some(t) => t,
             None => return Ok(Done::ok(View::Inited(done))),
         }
@@ -277,15 +279,36 @@ fn offers(declared: &[Declared]) -> Vec<Offer<'_>> {
 
 /// The wizard (Go's `runWizard`): which services, an app command, and whether to check it. No default pick: Enter
 /// on the first question picks nothing. `None` when nothing was chosen.
-fn wizard(ctx: &mut Ctx<'_>, declared: &[Declared], done: &mut Inited) -> Option<String> {
+fn wizard(
+    ctx: &mut Ctx<'_>,
+    declared: &[Declared],
+    done: &mut Inited,
+    (stack, asked_for): (&str, bool),
+) -> Option<String> {
     let offers = offers(declared);
-    let _ = writeln!(ctx.out, "Let's scaffold a doze stack. (Ctrl-C to bail)\n");
+    let found = match asked_for {
+        true => "",
+        false => "Nothing to run was found in this folder. ",
+    };
+    let _ = writeln!(
+        ctx.out,
+        "{found}What does the project need? (Ctrl-C ends this, and writes nothing)\n"
+    );
     for (i, d) in offers.iter().enumerate() {
         let _ = writeln!(ctx.out, "  {:>2}  {:<12} {}", i + 1, d.name(), d.about());
     }
     let _ = writeln!(ctx.out);
-    let line = ask(ctx, "Services — numbers or names, space-separated: ").unwrap_or_default();
-    let picks = picks(&line, &offers);
+    let picks = loop {
+        let Some(line) = ask(ctx, "Services — numbers or names, space-separated: ") else {
+            break Vec::new();
+        };
+        match picks(&line, &offers) {
+            Ok(picks) => break picks,
+            Err(said) => {
+                let _ = writeln!(ctx.out, "{said}");
+            }
+        }
+    };
     let app = ask(ctx, "App command — e.g. 'go run . serve' (Enter to skip): ").unwrap_or_default();
     if picks.is_empty() && app.is_empty() {
         done.notes
@@ -308,25 +331,39 @@ fn wizard(ctx: &mut Ctx<'_>, declared: &[Declared], done: &mut Inited) -> Option
     if lint {
         done.checked = LINT_ASKED.into();
     }
-    Some(scaffold(&picks, &app))
+    Some(scaffold(stack, &picks, &app))
 }
 
-/// "1 3 valkey": the offers named, each once, in the order given.
-fn picks<'a>(line: &str, offers: &[Offer<'a>]) -> Vec<Offer<'a>> {
+/// "1 3 valkey": the offers named, each once, in the order given. `Err`: the words that name none, for a person.
+fn picks<'a>(line: &str, offers: &[Offer<'a>]) -> Result<Vec<Offer<'a>>, String> {
     let mut out: Vec<Offer<'a>> = Vec::new();
-    for tok in line.split_whitespace() {
+    let mut wrong = Vec::new();
+    let names: Vec<String> = offers.iter().map(|o| o.name().to_owned()).collect();
+    let words = line.split([' ', '\t', ',']).filter(|w| !w.is_empty());
+    for word in words {
+        let name = word.to_lowercase();
+        let known =
+            doze_config::kinds::runs_as(&name).map_or(name.as_str(), |(program, _)| program);
         let hit = offers
             .iter()
             .enumerate()
-            .find(|(i, d)| d.name() == tok || (i + 1).to_string() == tok)
+            .find(|(i, d)| {
+                [name.as_str(), known].contains(&d.name()) || (i + 1).to_string() == word
+            })
             .map(|(_, d)| *d);
-        if let Some(d) = hit
-            && !out.iter().any(|o| o.name() == d.name())
-        {
-            out.push(d);
+        match hit {
+            Some(d) if out.iter().any(|o| o.name() == d.name()) => {}
+            Some(d) => out.push(d),
+            None => wrong.push(match crate::suggest::nearest(&name, &names) {
+                Some(near) => format!("There is no {word:?} in the list; did you mean {near}?"),
+                None => format!("There is no {word:?} in the list."),
+            }),
         }
     }
-    out
+    match wrong.is_empty() {
+        true => Ok(out),
+        false => Err(wrong.join("\n")),
+    }
 }
 
 /// The wizard's third answer was yes: the file is read and counted once it is made.
@@ -337,6 +374,14 @@ const HEADER: &str = "# doze.hcl — declarative local services.\n\
 # Edit freely, then: doze lint · doze up · doze status\n\n";
 
 const DEFAULTS: &str = "defaults {\n  sleep = \"2m\"\n}\n";
+
+/// The stack's name is written down: without it, it is the folder's, and changes when that is renamed.
+fn named(stack: &str) -> String {
+    match stack {
+        "" => String::new(),
+        name => format!("stack = {}\n\n", doze_detect::quote(name)),
+    }
+}
 
 /// The line a new doze.hcl starts with: the oldest doze the stack needs (this one's major and minor); none for a
 /// development build (Go's `dozeversion.Marker`).
@@ -353,8 +398,8 @@ fn marker() -> String {
 }
 
 /// The wizard's file (Go's `scaffoldFor`): each pick's block, and the app wired to what it picked.
-fn scaffold(picks: &[Offer<'_>], app: &str) -> String {
-    let mut b = format!("{HEADER}{}{DEFAULTS}", marker());
+fn scaffold(stack: &str, picks: &[Offer<'_>], app: &str) -> String {
+    let mut b = format!("{HEADER}{}{}{DEFAULTS}", marker(), named(stack));
     // Two picks may go by one name (valkey and redis are both a cache); the app is given the first.
     let mut names: Vec<String> = if app.is_empty() {
         vec![]
@@ -408,13 +453,14 @@ fn starter(found: &Found) -> String {
     let example = doze_detect::recipes::recipe("postgres")
         .map(|r| Container::fresh(r, r.label, r.image).render(true));
     format!(
-        "{HEADER}{}{DEFAULTS}\n\
+        "{HEADER}{}{}{DEFAULTS}\n\
          # doze found nothing it runs in this folder. Write a block for each thing the project needs. This one is a\n\
          # PostgreSQL, when the # before each line is gone:\n#\n{}#\n\
          # Blocks to copy for other tools: {PAGES}\n\
          # Any image is a container, your own programs are app blocks: app \"api\" {{ run = \"...\" }}, and doze's own\n\
          # programs are modules: module kafka \"events\" {{ ... }}, which `doze modules docs kafka` shows whole.\n{}",
         marker(),
+        named(&found.stack),
         commented(&example.unwrap_or_default()),
         left_out
     )
@@ -487,5 +533,39 @@ impl Inited {
             out.push_str(&format!("{} {}\n", p.ok("✓"), self.checked));
         }
         out
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_that_names_nothing_is_said_and_never_dropped() {
+        let offers = offers(&[]);
+        let names = |line: &str| -> Result<Vec<String>, String> {
+            picks(line, &offers).map(|p| p.iter().map(|o| o.name().to_owned()).collect())
+        };
+        for (line, want) in [
+            ("", vec![]),
+            ("1 valkey", vec!["postgres", "valkey"]),
+            ("postgres, Valkey,1", vec!["postgres", "valkey"]),
+        ] {
+            assert_eq!(names(line).unwrap(), want, "{line}");
+        }
+        for (line, want) in [
+            (
+                "postgrs",
+                "There is no \"postgrs\" in the list; did you mean postgres?",
+            ),
+            ("valkey 99", "There is no \"99\" in the list."),
+            (
+                "psotgres zzz",
+                "There is no \"psotgres\" in the list; did you mean postgres?\nThere is no \"zzz\" in the list.",
+            ),
+        ] {
+            assert_eq!(names(line).unwrap_err(), want, "{line}");
+        }
     }
 }

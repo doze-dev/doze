@@ -23,6 +23,8 @@ pub struct BlockPrint {
     /// The print of the block's `url`, empty without one: apart from `fingerprint`, because an edit to it alone needs
     /// no restart. A print, as a url may hold a password.
     pub url: String,
+    /// What a module block has it make, by name (`bucket receipts`), to say which of them are new. Counted in `fingerprint`.
+    pub makes: Vec<String>,
 }
 
 impl BlockPrint {
@@ -86,6 +88,8 @@ impl Instance {
             sleep,
             no_routes,
             body_print,
+            // Counted with `body_print`.
+            body_blocks: _,
             // What the module answers for the block, not what the file says: the shape pass, which is what is compared, has
             // no module to ask. Its version and its body are counted.
             hands_back: _,
@@ -154,6 +158,7 @@ impl Config {
                             "" => String::new(),
                             urls => print_of(urls),
                         },
+                        makes: d.body_blocks.clone(),
                     },
                 )
             })
@@ -187,6 +192,8 @@ impl Config {
             places: _,
             // Each is in the print of its block.
             moved_ports: _,
+            // What it was read from, not what came out of it.
+            inputs: _,
         } = self;
         [
             ("listen", format!("{listen:?}")),

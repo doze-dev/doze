@@ -3,6 +3,16 @@
 //! stack refuses and names `doze up`; without a terminal, or with `--json`, so does `up`, and names both flags. A `-y` is no
 //! answer: it is not a question of yes or no.
 //!
+//! The state folder is not all of a project's data: its containers keep theirs in the containers engine, under the stack's
+//! name, and that went with the folder's where doze.hcl does not say it. So "take it over" is one answer for both: the name
+//! they know is written in doze.hcl as the stack's, which the question says ([`writes`]):
+//!
+//! | the name now is | its containers kept data | taken over | started empty |
+//! |---|---|---|---|
+//! | the one it had | whichever | doze.hcl stays as it is, they go on | the same: they go on, which is said |
+//! | another | no | doze.hcl stays as it is | the same |
+//! | another | yes | doze.hcl gets the name it had, they go on | they start empty, and the old ones stay |
+//!
 //! Without a person there, what is only a guess ([`How::sure`]) stops nothing: a script that checks out into a new folder each
 //! time would never start again. It is said then, by `up` each time, where the other data is.
 
@@ -10,6 +20,7 @@ use crate::cli::args::Up;
 use crate::cmd::backup::listed;
 use crate::cmd::down;
 use crate::cmd::report::Report;
+use crate::cmd::stack_line::{self, Change};
 use crate::cmd::taken_data::{self, Decided, config_of, note};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, More, OldFolder, ids};
@@ -17,8 +28,10 @@ use crate::output::{Done, Mode};
 use crate::plan::{Op, Plan};
 use crate::view::View;
 use doze_config::{Config, Instance};
+use doze_daemon::ctl::RunDir;
+use doze_daemon::places;
 use doze_projects::moved::{self, Here, How};
-use doze_projects::{Project, StackKey};
+use doze_projects::{Project, StackKey, legacy};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
@@ -49,6 +62,16 @@ impl Said {
             Said::Back => "--give-data-back",
             Said::Nothing => "",
         }
+    }
+}
+
+/// The command that does what a dry run of `a` shows.
+pub(crate) fn command(a: &Up) -> String {
+    let named = a.take_data.as_deref().filter(|name| !name.is_empty());
+    match (Said::of(a).flag(), named) {
+        ("", _) => "doze up".to_owned(),
+        (flag, Some(name)) => format!("doze up {flag}={name}"),
+        (flag, None) => format!("doze up {flag}"),
     }
 }
 
@@ -117,7 +140,7 @@ fn take(old: &Project, one: bool) -> String {
     }
 }
 
-/// The command of each that holds files.
+/// The command of each that holds files. What it does besides is said with each ([`at`]).
 fn takes(cfg: &Config, all: &[Old]) -> String {
     let with = all.iter().filter(|(old, _)| has_files(cfg, old));
     let all: Vec<String> = with.map(|(old, _)| take(old, false)).collect();
@@ -142,11 +165,17 @@ pub(crate) fn ask(
     if goes_on.is_none() && !runs {
         taken_data::whole(dir)?;
     }
-    if a.dry.dry_run {
+    // One that says nothing is asked then: that is a step of the plan ([`steps`]).
+    if a.dry.dry_run && goes_on.is_none() && !matches!(Said::of(a), Said::Take | Said::Back) {
         return Ok(ControlFlow::Continue(Decided::Nothing));
     }
     if let Some(plan) = goes_on {
-        return Ok(ControlFlow::Continue(Decided::GoOn(Box::new(plan))));
+        let decided = Decided::GoOn(Box::new(plan));
+        let then = decided.named(cfg.clone());
+        if let Decided::GoOn(plan) = &decided {
+            taken_data::still_free(ctx, &then, plan)?;
+        }
+        return Ok(ControlFlow::Continue(decided));
     }
     let decided = match Said::of(a) {
         Said::Take | Said::Back if runs => {
@@ -165,7 +194,7 @@ pub(crate) fn ask(
             let named = a.take_data.as_deref().unwrap_or_default();
             to_take(ctx, cfg, named.trim_end_matches(std::path::is_separator))?
         }
-        Said::Back => to_give_back(cfg)?,
+        Said::Back => to_give_back(ctx, cfg)?,
         _ if runs => Decided::Nothing,
         // Of all there is, whether the stack ran here or not: nothing asks, or refuses, after it.
         Said::Empty => Decided::Leave(dirs(&unanswered(ctx, cfg))),
@@ -184,7 +213,7 @@ pub(crate) fn ask(
                 };
                 return Err(needs_an_answer(cfg, &all, fix));
             }
-            all => match choose(ctx, cfg, all) {
+            all => match choose(ctx, cfg, all)? {
                 Some(decided) => decided,
                 None => {
                     let r = Report::new(mode);
@@ -212,7 +241,7 @@ fn to_take(ctx: &Ctx<'_>, cfg: &Config, name: &str) -> Result<Decided, Diagnosti
     // Said again, after a question that came later: it was done. Notes alone are nothing to have besides.
     let done = taken
         .as_ref()
-        .is_some_and(|first| !first.state.exists() && is(&first.state));
+        .is_some_and(|first| legacy::is_free(&first.state) && is(&first.state));
     if done && (!name.is_empty() || all.iter().all(|(old, _)| !has_files(cfg, old))) {
         return Ok(Decided::Nothing);
     }
@@ -225,7 +254,7 @@ fn to_take(ctx: &Ctx<'_>, cfg: &Config, name: &str) -> Result<Decided, Diagnosti
         .fix(takes(cfg, &all)));
     }
     match (all.into_iter().find(|(old, _)| is(old.dir())), taken) {
-        (Some((old, _)), None) => Ok(Decided::Take(Box::new(old))),
+        (Some((old, _)), None) => taking(ctx, cfg, old),
         // What was here before that is kept for one way back only.
         (Some((old, _)), Some(first)) => Err(no(format!(
             "there is data in {}, and this project took over other data already, from {}: that is given back first",
@@ -244,11 +273,54 @@ fn to_take(ctx: &Ctx<'_>, cfg: &Config, name: &str) -> Result<Decided, Diagnosti
     }
 }
 
+/// The name that the stack's containers kept their data under, where doze.hcl has another now: taking `old` over writes it
+/// there.
+fn writes(cfg: &Config, old: &Project) -> Result<Option<String>, Diagnostic> {
+    let mut with = cfg.clone();
+    with.data_dir = old.dir().to_string_lossy().into_owned();
+    places::kept_under(&RunDir::of(old.dir()), &with, &old.name)
+        .map_err(|why| Diagnostic::new(ids::HOME_UNUSABLE, why).note("nothing was started"))
+}
+
+/// All of the data of `old`: what is in its state folder, and what its containers have under the name it had.
+fn taking(ctx: &Ctx<'_>, cfg: &Config, old: Project) -> Result<Decided, Diagnostic> {
+    let name = writes(cfg, &old)?;
+    let mut then = cfg.clone();
+    if let Some(name) = &name {
+        name.clone_into(&mut then.stack_name);
+    }
+    taken_data::free(ctx, &then, (&old, name.is_some()))?;
+    let change = name.map(|name| Change::naming(ctx, cfg, &name).map(Box::new));
+    Ok(Decided::Take(Box::new(old), change.transpose()?))
+}
+
+/// What taking it over does to doze.hcl, after "takes it over"; empty: nothing.
+fn and_writes(name: Option<&str>) -> String {
+    name.map_or_else(String::new, |name| {
+        format!(
+            ", and writes `{}` in doze.hcl, the name that its containers keep their data under",
+            stack_line::line(name)
+        )
+    })
+}
+
 /// Each that holds files, with where it is.
 fn each(cfg: &Config, all: &[Old]) -> String {
     let with = all.iter().filter(|(old, _)| has_files(cfg, old));
-    let all: Vec<String> = with.map(|(old, how)| at(cfg, old, *how)).collect();
+    let all: Vec<String> = with.map(|(old, how)| one_of(cfg, old, *how)).collect();
     all.join("; ")
+}
+
+/// [`at`], with what taking that one over writes.
+fn one_of(cfg: &Config, old: &Project, how: How) -> String {
+    let at = at(cfg, old, how);
+    match writes(cfg, old).ok().flatten() {
+        Some(name) => format!(
+            "{at}. Taking it over{}",
+            and_writes(Some(&name)).trim_start_matches(", and")
+        ),
+        None => at,
+    }
 }
 
 /// What is said of the old one, with where its data is.
@@ -257,15 +329,21 @@ fn at(cfg: &Config, old: &Project, how: How) -> String {
     format!("{} (in {state})", said(cfg, old, how))
 }
 
-fn to_give_back(cfg: &Config) -> Result<Decided, Diagnostic> {
+fn to_give_back(ctx: &Ctx<'_>, cfg: &Config) -> Result<Decided, Diagnostic> {
     let no = |why: String| Err(Diagnostic::new(ids::FLAGS_DISAGREE, why).fix("doze up"));
     match moved::taken(Path::new(&cfg.data_dir)) {
         None => no("this project took over no data from another folder".into()),
-        Some(t) if t.state.exists() => no(format!(
+        Some(t) if !legacy::is_free(&t.state) => no(format!(
             "the data was in {}, and there is something there again: move that away first",
             doze_os::fs::shown(&t.state)
         )),
-        Some(t) => Ok(Decided::GiveBack(Box::new(t))),
+        Some(t) => {
+            let change = match &t.wrote {
+                Some(wrote) => Change::undoing(ctx, cfg, wrote)?.map(Box::new),
+                None => None,
+            };
+            Ok(Decided::GiveBack(Box::new(t), change))
+        }
     }
 }
 
@@ -299,6 +377,10 @@ fn said(cfg: &Config, old: &Project, how: How) -> String {
                 old.name
             )
         }
+        How::Used => format!(
+            "this project was in {folder} before, and another folder is there now, which started with what this one kept \
+             ({blocks}) and uses it: this one is without it"
+        ),
         How::Named => format!(
             "a stack called {} ran from {folder}, {}: it may be this one. What it kept ({blocks}) is there still, and is \
              not used here",
@@ -326,8 +408,13 @@ const THEY_STAY: &str = "whichever it is, the stack's containers go on with the 
 
 /// The stack has containers of its own, called as they were.
 fn containers_stay(cfg: &Config, old: &Project) -> bool {
+    old.name == cfg.stack() && has_containers(cfg)
+}
+
+/// Whether the stack has containers of its own, whose data is kept under its name.
+pub(crate) fn has_containers(cfg: &Config) -> bool {
     let own = |i: &Instance| i.enabled && i.container().is_some() && i.shared().is_none();
-    old.name == cfg.stack() && cfg.instances.iter().any(own)
+    cfg.instances.iter().any(own)
 }
 
 fn folder_of(old: &Project) -> String {
@@ -336,19 +423,22 @@ fn folder_of(old: &Project) -> String {
     folder.to_string_lossy().into_owned()
 }
 
-/// Which it is; `None`: neither. The one key that is pressed without reading takes no data that may be another project's, and
-/// of a project whose disk is away it is not offered at all: that is as likely there still.
-fn choose(ctx: &mut Ctx<'_>, cfg: &Config, all: Vec<Old>) -> Option<Decided> {
+/// Which it is; `None`: neither. The one key that is pressed without reading changes nothing, and the data of a project whose
+/// disk is away is not offered at all: that is as likely there still.
+fn choose(ctx: &mut Ctx<'_>, cfg: &Config, all: Vec<Old>) -> Result<Option<Decided>, Diagnostic> {
     let one = !several(cfg, &all);
     let left = dirs(&all);
     if !one {
         for (old, how) in all.iter().filter(|(old, _)| has_files(cfg, old)) {
-            let _ = writeln!(ctx.err, "{}.", at(cfg, old, *how));
+            let _ = writeln!(ctx.err, "{}.", one_of(cfg, old, *how));
         }
         let _ = writeln!(ctx.err, "To take one over: {}.", takes(cfg, &all));
-        return without(ctx, left);
+        return Ok(without(ctx, left));
     }
-    let (old, how) = all.into_iter().next()?;
+    let Some((old, how)) = all.into_iter().next() else {
+        return Ok(None);
+    };
+    let name = writes(cfg, &old)?;
     let _ = writeln!(ctx.err, "{}.", at(cfg, &old, how));
     if containers_stay(cfg, &old) {
         let _ = writeln!(ctx.err, "{THEY_STAY}.");
@@ -356,25 +446,34 @@ fn choose(ctx: &mut Ctx<'_>, cfg: &Config, all: Vec<Old>) -> Option<Decided> {
     if !how.sure() && !doze_projects::away::gone(&folder_of(&old)) {
         let _ = writeln!(
             ctx.err,
-            "If it is: doze up --take-data takes that data over."
+            "If it is: doze up --take-data takes that data over{}.",
+            and_writes(name.as_deref())
         );
-        return without(ctx, left);
+        return Ok(without(ctx, left));
     }
     if down::identify(&StackKey::new(old.dir())).is_some() {
         let _ = writeln!(ctx.err, "It runs there still, and is stopped first.");
     }
-    let _ = writeln!(ctx.err, "  1  take that data over");
-    let _ = writeln!(ctx.err, "  2  start empty; the old data stays where it is");
-    let _ = match how.sure() {
-        true => write!(ctx.err, "Which? [1] "),
-        false => write!(ctx.err, "Which? (Enter: neither, and nothing starts) "),
+    let _ = match &name {
+        Some(name) => writeln!(
+            ctx.err,
+            "  1  go on with that data: the stack is called {name} again, the name that its containers keep their data under \
+             (this writes {} in doze.hcl)",
+            stack_line::line(name)
+        ),
+        None => writeln!(ctx.err, "  1  go on with that data"),
     };
+    let _ = writeln!(
+        ctx.err,
+        "  2  start without it; the old data stays where it is"
+    );
+    let _ = write!(ctx.err, "Which? (Enter: neither, and nothing starts) ");
     let _ = ctx.err.flush();
-    match ctx.host.read_line()?.trim() {
-        "" if how.sure() => Some(Decided::Take(Box::new(old))),
-        "1" => Some(Decided::Take(Box::new(old))),
-        "2" => Some(Decided::Leave(left)),
-        _ => None,
+    let answer = ctx.host.read_line().unwrap_or_default();
+    match answer.trim() {
+        "1" => taking(ctx, cfg, old).map(Some),
+        "2" => Ok(Some(Decided::Leave(left))),
+        _ => Ok(None),
     }
 }
 
@@ -391,18 +490,26 @@ fn needs_an_answer(cfg: &Config, all: &[Old], fix: &str) -> Diagnostic {
         return Diagnostic::new(ids::NEEDS_YES, "there is data under another name").fix(fix);
     };
     let stay = containers_stay(cfg, old);
+    let name = match writes(cfg, old) {
+        Ok(name) => name,
+        Err(d) => return d,
+    };
     let others: Vec<String> = rest
         .iter()
         .filter(|(old, _)| has_files(cfg, old))
-        .map(|(old, how)| at(cfg, old, *how))
+        .map(|(old, how)| one_of(cfg, old, *how))
         .collect();
     let answers = match several(cfg, all) {
         true => format!(
-            "to take one over: {}; doze up --start-empty starts without any, and leaves them there",
-            takes(cfg, all)
+            "to take one over: {} (the first one{}); doze up --start-empty starts without any, and leaves them there",
+            takes(cfg, all),
+            and_writes(name.as_deref()).trim_start_matches(", and")
+        )
+        .replace(" (the first one)", ""),
+        false => format!(
+            "doze up --take-data takes it over{}; doze up --start-empty starts without it, and leaves it there",
+            and_writes(name.as_deref())
         ),
-        false => "doze up --take-data takes it over; doze up --start-empty starts without it, and leaves it there"
-            .to_owned(),
     };
     let mut d = Diagnostic::new(ids::NEEDS_YES, said(cfg, old, *how))
         .note(format!("it is in {}", doze_os::fs::shown(old.dir())));
@@ -416,9 +523,11 @@ fn needs_an_answer(cfg: &Config, all: &[Old], fix: &str) -> Diagnostic {
             state: old.dir().to_string_lossy().into_owned(),
             blocks: moved::at_stake(old, &cfg.stack(), *how),
             sure: how.sure(),
+            used: *how == How::Used,
             led_to: (*how == How::Led).then(|| moved::led_to(old)).flatten(),
             others,
             containers_stay: stay,
+            writes_stack: name,
         }),
         ..More::default()
     }));
@@ -471,11 +580,14 @@ pub(crate) fn notice(ctx: &Ctx<'_>, mode: &Mode, cfg: &Config, decided: &Decided
     }
     let one = !several(cfg, &all);
     let line = |(old, how): &Old| match decided {
-        Decided::Take(taken) if taken.dir() == old.dir() => None,
+        Decided::Take(taken, _) if taken.dir() == old.dir() => None,
+        Decided::GoOn(plan) if plan.names(old.dir()) => None,
         // Each that is left is said, where that is said.
         Decided::Leave(now) if now.iter().any(|dir| dir == old.dir()) => {
             Some(beside(cfg, old, *how, one))
         }
+        // The other one goes on with it, and a person here said to leave it.
+        _ if *how == How::Used && moved::left(dir, old.dir()) => None,
         // Only doze's notes of containers: those go on, and there is nothing to have back.
         _ if !has_files(cfg, old) => None,
         // A home of an older doze, where nobody was asked: too weak a guess to repeat for ever.
@@ -504,15 +616,19 @@ fn beside(cfg: &Config, old: &Project, how: How, one: bool) -> String {
     let at = at(cfg, old, how);
     match has_files(cfg, old) {
         true => format!(
-            "{at}. To have it back: doze down, then {}, which keeps what is here now beside it",
-            take(old, one)
+            "{at}. To have it back: doze down, then {}, which keeps what is here now beside it{}",
+            take(old, one),
+            and_writes(writes(cfg, old).ok().flatten().as_deref())
         ),
         false => format!("{at}. It is doze's notes of containers alone"),
     }
 }
 
-/// `--dry-run`: a step for the question.
-pub(crate) fn steps(ctx: &Ctx<'_>, plan: &mut Plan, cfg: &Config) {
+/// `--dry-run`: the steps of what was `decided`, or one for the question.
+pub(crate) fn steps(ctx: &Ctx<'_>, plan: &mut Plan, cfg: &Config, decided: &Decided) {
+    if !matches!(decided, Decided::Nothing) {
+        return decided.steps(ctx, plan, &cfg.stack());
+    }
     let all = open(ctx, cfg);
     if !stops(&all) && !ctx.interactive() {
         return;

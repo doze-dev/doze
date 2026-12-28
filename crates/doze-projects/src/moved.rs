@@ -7,6 +7,7 @@
 //! |----------------------------------------------------------------------------------|--------------|
 //! | a record of this very folder, under another path (its number on the disk says so) | [`How::Moved`] |
 //! | a record whose path leads to this very folder, and led to another one when it was written, or may have (a link that points elsewhere now, another checkout in its place) | [`How::Led`] |
+//! | a record that was of this very folder, and is of another one now that has its old path (a new clone, most often) | [`How::Used`] |
 //! | a record of a stack of this name, whose folder is gone, or has something else in its place (its path gives another name than its state folder has) | [`How::Named`] |
 //! | a record whose folder is gone, with the same blocks, and with no number or one of another disk: folder and stack were renamed together | [`How::Perhaps`] |
 //! | a record of a stack of this name, whose folder is there                          | [`How::Copied`] |
@@ -34,6 +35,11 @@ pub const NOTES: [&str; 3] = [
 
 /// The record's field with the folder's number on the disk.
 const FOLDER: &str = "folder_id";
+/// The record's field with the numbers of the folders it was of before, the last one last.
+const EARLIER: &str = "earlier_folder_ids";
+/// So many of them are kept, for a path that a script clones to each time has a new one every time: the first ones, whose data
+/// it was, and the last.
+const EARLIER_KEPT: usize = 32;
 /// The record's field with the state folder that a person left, to start empty.
 const LEFT: &str = "left_data";
 /// The record's field with the state folder that may be this project's, when it started with nobody there to ask.
@@ -59,6 +65,7 @@ pub struct Here<'a> {
 pub enum How {
     Moved,
     Led,
+    Used,
     Named,
     Perhaps,
     Copied,
@@ -74,7 +81,7 @@ impl How {
     /// The project does not start beside that data unasked, whoever starts it.
     #[must_use]
     pub fn stops(self) -> bool {
-        matches!(self, How::Moved | How::Led)
+        matches!(self, How::Moved | How::Led | How::Used)
     }
 }
 
@@ -117,6 +124,10 @@ fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option
     if its.is_some() && its.as_deref() == id {
         return Some(How::Moved);
     }
+    // Not of one with the path of this folder: whatever was here meanwhile, it is the one that starts here.
+    if !by_path && was_of(p, id) {
+        return Some(How::Used);
+    }
     if by_path {
         let same = old_name && legacy::certain(p, folder);
         return Some(if same { How::Moved } else { How::Led });
@@ -142,11 +153,31 @@ pub fn ran_here(dir: &Path) -> bool {
     up || !blocks(dir, &|_| false).is_empty()
 }
 
-/// Notes in the record `p` which folder it is of, so that it is found again wherever that goes.
+/// Notes in the record `p` which folder it is of, so that it is found again wherever that goes. Another one that it was of
+/// before had data in it, and may be somewhere else now: that one's number is kept.
 pub fn note_folder(p: &mut Project, config: &Path) {
-    if let Some(id) = folder_id(&real(&config_root(config))) {
-        put(p, FOLDER, &id);
+    let Some(id) = folder_id(&real(&config_root(config))) else {
+        return;
+    };
+    let was = text(p, FOLDER).filter(|was| *was != id);
+    let mut earlier = listed(p, EARLIER);
+    earlier.retain(|one| *one != id && Some(one) != was.as_ref());
+    earlier.extend(was);
+    while earlier.len() > EARLIER_KEPT {
+        earlier.remove(EARLIER_KEPT / 2);
     }
+    list(p, EARLIER, &earlier);
+    put(p, FOLDER, &id);
+}
+
+/// Whether the record `p` was of the folder with doze.hcl `config`, and is another one's now.
+#[must_use]
+pub fn is_anothers_now(p: &Project, config: &Path) -> bool {
+    was_of(p, folder_id(&real(&config_root(config))).as_deref())
+}
+
+fn was_of(p: &Project, id: Option<&str>) -> bool {
+    id.is_some_and(|id| listed(p, EARLIER).iter().any(|one| one == id))
 }
 
 /// Notes in the record `p` that a person let it start without what is in the state folder `old`, besides those it was said of
@@ -162,7 +193,16 @@ fn add(p: &mut Project, key: &str, old: &Path) {
     if !all.iter().any(|one| *one == *old) {
         all.push(old.into_owned());
     }
-    let json = match all.as_slice() {
+    list(p, key, &all);
+}
+
+/// Has `all` in the field `key` of the record `p`; without any there is no such field.
+fn list(p: &mut Project, key: &str, all: &[String]) {
+    let json = match all {
+        [] => {
+            p.extra.remove(key);
+            return;
+        }
         // As a doze from before there could be more reads it.
         [one] => serde_json::to_vec(one),
         all => serde_json::to_vec(all),
@@ -201,9 +241,26 @@ pub struct Taken {
     /// The number of the folder it was of, when that was known.
     #[serde(default)]
     pub folder_id: Option<String>,
+    /// Those of the folders it was of before that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<String>,
     /// Where what was here before is.
     #[serde(default)]
     pub aside: Option<PathBuf>,
+    /// What was written in doze.hcl for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrote: Option<Wrote>,
+}
+
+/// The stack's name that doze wrote in doze.hcl: the containers whose data was taken over are called after it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wrote {
+    pub name: String,
+    /// What it said before, as it stood in the file; `None`: nothing.
+    pub before: Option<String>,
+    /// All that was put in where it said nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<String>,
 }
 
 impl Taken {
@@ -215,7 +272,9 @@ impl Taken {
             config: old.config.clone(),
             name: old.name.clone(),
             folder_id: text(old, FOLDER),
+            earlier: listed(old, EARLIER),
             aside,
+            wrote: None,
         }
     }
 
@@ -225,6 +284,7 @@ impl Taken {
         p.name.clone_from(&self.name);
         p.extra.remove(TAKEN);
         p.extra.remove(FOLDER);
+        list(p, EARLIER, &self.earlier);
         if let Some(id) = &self.folder_id {
             put(p, FOLDER, id);
         }

@@ -38,6 +38,8 @@ pub(crate) fn prepare(setup: &[String]) -> (Sandbox, FakeHost, Option<FixtureDae
                 daemon = Some(start_daemon(&sb, &key, arg));
             }
             // `@ shared shared-owner`: doze's own daemon for the containers that projects share.
+            // The daemon's note that it read doze.hcl as it is.
+            "started" => started(&sb),
             "shared" => {
                 let key = doze_projects::shared::key(&sb.home());
                 let owner = start_daemon(&sb, &key, arg);
@@ -233,6 +235,43 @@ fn project(sb: &Sandbox, kind: &str) {
 
 /// The stack of Go's status goldens (cmd/doze/golden_test.go `shopConfig`), as written there but for
 /// the two database modules, which have made-up names.
+/// As `DOZE_ZONE=off` has it, for the bare projects, which have no domains.
+struct NamesOff;
+
+impl doze_config::host::DomainChecks for NamesOff {
+    fn valid_domain(&self, _: &str) -> Result<(), String> {
+        unreachable!("no domain")
+    }
+    fn route_domain(&self, _: &str) -> String {
+        unreachable!("no domain")
+    }
+    fn check_certificate(&self, _: &Path, _: &Path, _: &str) -> Result<(), String> {
+        unreachable!("no domain")
+    }
+    fn unnamed(&self, _: &Path, _: Option<&str>) -> Option<doze_config::model::Unnamed> {
+        Some(doze_config::model::Unnamed::SwitchedOff)
+    }
+}
+
+fn started(sb: &Sandbox) {
+    let config = sb.project().join("doze.hcl");
+    let key = StackKey::for_config(&sb.home(), &config);
+    let run = doze_daemon::ctl::RunDir::of(key.dir());
+    std::fs::create_dir_all(run.path()).unwrap();
+    let opts = doze_config::Options {
+        host: &doze_config::host::OsHost { domains: &NamesOff },
+        modules: &doze_config::NoModules,
+        vars: Default::default(),
+        version: "dev".into(),
+        shares: &doze_config::NoShares,
+    };
+    let cfg = doze_config::load_shape(&config.to_string_lossy(), &opts);
+    doze_daemon::ctl::write_record(&run, &cfg.unwrap()).unwrap();
+    // The other prints have the home of whoever runs the tests in them.
+    std::fs::remove_file(run.path().join("settings.prints")).unwrap();
+    std::fs::remove_file(run.blocks_file()).unwrap();
+}
+
 const SHOP: &str = r#"
 stack = "shop"
 

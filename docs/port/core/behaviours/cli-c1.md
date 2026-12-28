@@ -17,7 +17,7 @@ result stands as recorded, and the Rust tests named below hold each behaviour.
 | 6 | the first verb that fails stops the run; the lines before it stand; exit 1 with the daemon's words | go_goldens (wake-failed.golden, stdout part), transcript |
 | 7 | `sleep` with names sleeps each; without, everything awake (the daemon keeps running) and the result names what was awake; with doze down, "nothing is awake", exit 0 | go_goldens (sleep-restart-reset-pin), exit_codes |
 | 8 | `pin` is idempotent: the daemon's toggle is sent only to the ones that differ (checked on the requests the daemon received); each result says whether it changed; `--toggle` flips; `--off` with doze down succeeds. Every verb acts on a name given twice once | go_goldens, `tests/verbs.rs`, Go oracle |
-| 9 | `reset` asks on a terminal and refuses with exit 9 without one (or under `--json`) unless `-y` | transcript, exit_codes |
+| 9 | `reset` asks on a terminal and refuses with exit 9 without one (or under `--json`) unless `-y`; it names `doze backup` first when there is data, and says so when there is none | transcript, exit_codes |
 | 10 | `logs`: one service's run, oldest first; several merged by time with `name │`; `err` for stderr, `[step]`, `proc:`; local wall clock (`TZ`); `--run 0/-N/N`, `-n`, `--since`; "has not printed anything yet" | go_goldens (five logs goldens), Go oracle |
 | 11 | `logs` with doze stopped reads the log store on disk (Go's segment format) | `doze-logstore` tests, transcript `logs-down.txt` |
 | 12 | `logs -f` follows from one subscription (backlog and new lines); `--json` is NDJSON with an end line; Ctrl-C ends it with exit 0 | go_goldens (logs-follow.golden), `tests/verbs.rs` (Ctrl-C), a SIGINT run against the Go daemon |

@@ -1,0 +1,16 @@
+# doze alone where the app is not on this machine: the status table, and in a folder with no doze.hcl what to do.
+@ tty
+@ no-json
+@ env DISPLAY=:0
+
+$ doze
+exit 6
+stderr:
+| error[DZ0302]: there is no doze.hcl here or in any parent directory
+|   fix: doze init writes one · -c <path> points at one elsewhere
+tty exit 6
+tty stderr:
+| ⟨1;31merror[DZ0302]:⟨0m ⟨1mthere is no doze.hcl here or in any parent directory⟨0m
+|   ⟨2mfix:⟨0m ⟨36mdoze init writes a doze.hcl here · doze --help lists the commands⟨0m
+tty spawned:
+| __refresh --latest

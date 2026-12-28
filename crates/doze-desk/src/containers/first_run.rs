@@ -100,6 +100,10 @@ fn cli(cli: Option<&Path>) -> Step {
     }
 }
 
+/// No engine is installed: for the first seconds on a new Mac, where the app is installing it, and for good where that failed
+/// or somebody uninstalled it (`install_engine_at_start` in the app).
+pub(crate) const NO_ENGINE: &str = "Doze's engine is not here yet. The app installs it when it opens, unless it was uninstalled; doze containers install does it now";
+
 fn engine(e: &EngineState) -> Step {
     let title = "Find the containers engine";
     match (e.reach, e.engine.as_ref()) {
@@ -109,11 +113,7 @@ fn engine(e: &EngineState) -> Step {
             format!("version {} · it answers, and was not woken", v.version),
         ),
         (Reach::Unknown, _) | (Reach::Connected, None) => step(title, State::Working, "looking…"),
-        (Reach::NoEngine, _) => step(
-            title,
-            State::Failed,
-            "no containers engine runs on this Mac; Doze does not install one yet",
-        ),
+        (Reach::NoEngine, _) => step(title, State::Failed, NO_ENGINE),
         (Reach::Stopped, _) => step(
             title,
             State::Failed,

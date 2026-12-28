@@ -11,10 +11,13 @@
 //! stopped is seen, not remembered: a folder that a command made meanwhile in the place of one has no note. While the plan is
 //! there nothing starts the project ([`Plan::of`]), or it would start empty.
 //!
+//! Where the stack's name in doze.hcl goes with the data, that is done before the first folder moves, both ways: a take
+//! writes it, and a way back takes it out again. It is seen in the file whether that is done ([`Disk::line`]).
+//!
 //! A step that fails is undone with those before it; where that fails too the plan stays, and says where everything is.
 
 use crate::legacy;
-use crate::moved::{self, Taken};
+use crate::moved::{self, Taken, Wrote};
 use crate::moves::{self, Held};
 use crate::{Project, StackKey};
 use serde::{Deserialize, Serialize};
@@ -80,6 +83,9 @@ pub struct Plan {
     config: PathBuf,
     stack: String,
     taken: Taken,
+    /// The file with the stack's name in it, when that changes ([`Taken::wrote`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<PathBuf>,
 }
 
 /// The project whose data changes.
@@ -101,6 +107,18 @@ pub struct Stopped {
     pub why: String,
 }
 
+/// What becomes of the line with the stack's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    /// It has the name that was written.
+    In,
+    /// It is as it was before.
+    Out,
+}
+
+/// Changes the line of the file. One that is so already stays as it is; for [`Line::Out`] so does one that a person changed.
+pub type Lines = fn(&Path, &Wrote, Line) -> Result<(), String>;
+
 /// What is done to the disk.
 pub trait Disk {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
@@ -109,11 +127,13 @@ pub trait Disk {
     fn remove(&self, file: &Path) -> io::Result<()>;
     /// Changes the record in the state folder `dir`.
     fn record(&self, dir: &Path, change: &dyn Fn(&mut Project)) -> Result<(), crate::Error>;
+    /// [`Lines`].
+    fn line(&self, file: &Path, wrote: &Wrote, line: Line) -> Result<(), String>;
 }
 
-/// The computer's.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RealDisk;
+/// The computer's, with who can write a doze.hcl.
+#[derive(Debug, Clone, Copy)]
+pub struct RealDisk(pub Lines);
 
 impl Disk for RealDisk {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -136,6 +156,10 @@ impl Disk for RealDisk {
 
     fn record(&self, dir: &Path, change: &dyn Fn(&mut Project)) -> Result<(), crate::Error> {
         crate::update(dir, change)
+    }
+
+    fn line(&self, file: &Path, wrote: &Wrote, line: Line) -> Result<(), String> {
+        (self.0)(file, wrote, line)
     }
 }
 
@@ -201,6 +225,28 @@ impl Plan {
         Plan::new(Kind::Take, here, moves, Taken::of(old, aside.clone()))
     }
 
+    /// It, with what is written in `file` for it, or taken out again.
+    #[must_use]
+    pub fn having(mut self, line: Option<(PathBuf, Wrote)>) -> Plan {
+        if let Some((file, wrote)) = line {
+            self.file = Some(file);
+            self.taken.wrote = Some(wrote);
+        }
+        self
+    }
+
+    /// The file whose line with the stack's name changes, and what is written there, or taken out again.
+    #[must_use]
+    pub fn line(&self) -> Option<(&Path, &Wrote)> {
+        Some((self.file.as_deref()?, self.taken.wrote.as_ref()?))
+    }
+
+    /// The stack's name when all of it is done.
+    #[must_use]
+    pub fn stack(&self) -> &str {
+        &self.stack
+    }
+
     /// The data that `here` took over goes back, and what was set aside for it.
     #[must_use]
     pub fn give_back(taken: Taken, here: Of<'_>) -> Plan {
@@ -230,6 +276,7 @@ impl Plan {
             config: here.config.to_path_buf(),
             stack: here.stack.to_owned(),
             taken,
+            file: None,
         }
     }
 
@@ -324,6 +371,12 @@ impl Plan {
         Some((gone.from.clone(), file))
     }
 
+    /// The plan's file. While nothing has moved it may be deleted: every folder is where it was.
+    #[must_use]
+    pub fn file(&self) -> PathBuf {
+        file(&self.here)
+    }
+
     /// Where everything is, for a person.
     #[must_use]
     pub fn places(&self) -> String {
@@ -352,12 +405,18 @@ impl Plan {
         if !self.has_moved() {
             if let Some(m) = self.moves.iter().find(|m| !m.from.is_dir()) {
                 let from = doze_os::fs::shown(&m.from);
+                // An earlier command may have come that far.
+                let _ = self.lines(disk, false);
                 return Err(self.stopped(format!("{from} is not there")));
             }
             self.write_down(disk).map_err(|e| {
                 let _ = disk.remove(&file(&self.here));
                 self.stopped(format!("it could not be written down first: {e}"))
             })?;
+        }
+        if let Err(why) = self.lines(disk, true) {
+            self.undo(disk);
+            return Err(self.stopped(why));
         }
         // Not before the plan is there: who has the locks after this sees it, and starts nothing.
         held.before_rename();
@@ -377,6 +436,16 @@ impl Plan {
             let _ = disk.remove(&m.to.join(MARK));
         }
         Ok(held)
+    }
+
+    /// The stack's name in its file as it is when all is `done`, or as it was.
+    fn lines(&self, disk: &dyn Disk, done: bool) -> Result<(), String> {
+        let line = match (self.kind, done) {
+            (Kind::Take, true) | (Kind::GiveBack, false) => Line::In,
+            _ => Line::Out,
+        };
+        let its = self.line();
+        its.map_or(Ok(()), |(file, wrote)| disk.line(file, wrote, line))
     }
 
     fn stopped(&self, why: String) -> Stopped {
@@ -431,7 +500,9 @@ impl Plan {
                 return;
             }
         }
-        let _ = disk.remove(&file(&self.here));
+        if self.lines(disk, false).is_ok() {
+            let _ = disk.remove(&file(&self.here));
+        }
     }
 
     /// What the records say of where everything is now. Written again it says the same.

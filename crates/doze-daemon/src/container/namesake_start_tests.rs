@@ -485,3 +485,45 @@ fn a_shared_container_is_never_another_folders() {
     assert_eq!(p.whose(), super::namesake::Whose::Ours);
     assert_eq!((p.is_another_folders(), p.not_to_reset()), (false, None));
 }
+
+/// Before the data of an older state folder is taken over: whose the containers are then. The other's doze.hcl and the name it
+/// last ran as; the note; whether here and the other have started db; what the engine has; whether the state folder is the
+/// other's own; and who is in the way, when the stack gets the name with the data and when it had it: nobody, or the other,
+/// which has to run once more under a new name, or only to have one.
+#[rustfmt::skip]
+#[test]
+fn before_data_is_taken_over_it_is_known_whose_the_name_is() {
+    const RUNS: Option<bool> = Some(true);
+    const SAYS: Option<bool> = Some(false);
+    for (what, (src, ran_as), its_note, (me, other), has, its_own, new, had) in [
+        ("the other's", SHOP, "other", (NO, YES), Has::Container, NO, RUNS, RUNS),
+        ("the other's, nothing there", SHOP, "other", (NO, YES), Has::Nothing, NO, RUNS, None),
+        ("the other alone started", SHOP, "", (NO, YES), Has::Container, NO, RUNS, RUNS),
+        ("both", SHOP, "", (YES, YES), Has::Container, NO, RUNS, None),
+        ("ours", SHOP, "here", (YES, YES), Has::Container, NO, None, None),
+        ("the other never started", SHOP, "", (YES, NO), Has::Container, NO, None, None),
+        ("it has another name and ran", (TWO, "shop-two"), "other", (NO, YES), Has::Container, NO, None, None),
+        ("it has another name and did not", (TWO, "shop"), "other", (NO, YES), Has::Container, NO, RUNS, RUNS),
+        ("its state is what is taken", SHOP, "other", (NO, YES), Has::Container, YES, SAYS, SAYS),
+        ("so, and it has another name", (TWO, "shop"), "other", (NO, YES), Has::Container, YES, None, None),
+    ] {
+        let s = Scratch::new("takeover");
+        project(&s, "other", src, ran_as);
+        let p = project(&s, "here", DB, "shop");
+        for name in [(other, "other"), (me, "here")].into_iter().filter(|n| n.0) {
+            started(&s, name.1);
+        }
+        if !its_note.is_empty() {
+            write_note(&s, its_note);
+        }
+        let fake = engine(&s, has);
+        let old = s.0.join("home/projects").join(if its_own { "other" } else { "older" });
+        for (new, want) in [(true, new), (false, had)] {
+            let holder = p.in_the_way(&old, new);
+            assert_eq!(holder.as_ref().map(|h| h.must_run), want, "{what}, new {new}: {holder:?}");
+            assert!(holder.is_none_or(|h| h.folder.ends_with("other")), "{what}");
+        }
+        assert_eq!(noted(&s), its_note, "{what}: a look writes nothing");
+        only_looked(&fake, what);
+    }
+}

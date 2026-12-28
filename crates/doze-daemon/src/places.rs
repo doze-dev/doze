@@ -153,6 +153,27 @@ pub fn moves(run: &RunDir, cfg: &Config) -> Result<Vec<Move>, String> {
     Ok(all)
 }
 
+/// The name that the stack had when its containers last kept data, if `cfg` has another: under `cfg`'s they would start
+/// empty. `run`: of the state folder that `cfg` names, which a project may have had before its folder was moved. Where not
+/// all of them ran under one name last, it is `ran_as`, if one did.
+///
+/// # Errors
+/// What is written down does not read, so it is not known.
+pub fn kept_under(run: &RunDir, cfg: &Config, ran_as: &str) -> Result<Option<String>, String> {
+    let (then, now) = (then(run)?, now(cfg));
+    let clusters = Path::new(&cfg.data_dir).join("clusters");
+    let own = now.iter().filter(|(_, n)| n.place == Place::Own);
+    let last = own.filter_map(|(block, _)| {
+        let known = then.get(block).filter(|k| k.place == Place::Own)?;
+        let last = known.stacks.last()?;
+        crate::container::last::held_data(&clusters.join(block)).then_some(last)
+    });
+    let all: Vec<&String> = last.collect();
+    let is = cfg.stack();
+    let ran = all.iter().find(|name| **name == ran_as).or(all.first());
+    Ok(ran.filter(|name| ***name != is).map(|name| (*name).clone()))
+}
+
 /// Why a daemon does not start with `moves`; `None` when there are none.
 #[must_use]
 pub fn refusal(moves: &[Move]) -> Option<String> {

@@ -34,6 +34,12 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ),
     ("multi-shape", "log-size", "the same, in the shape pass"),
     (
+        "config",
+        "d301c1277b.hcl",
+        "a text that is not closed is one mistake (differences.rs 22)",
+    ),
+    ("shape", "d301c1277b.hcl", "the same, in the shape pass"),
+    (
         "multi",
         "data-clean",
         "a relative data_dir is the config folder's, not the cwd's (differences.rs 16)",

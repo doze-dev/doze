@@ -155,23 +155,17 @@ fn another_major_version_is_asked_about() {
     );
 }
 
-/// A folder without a `stack` in its doze.hcl was renamed, and the stack with it: its containers are called after the old
-/// name, and that is asked about before its records are taken over.
+/// The stack has another name than its containers were called by: taking the data over is one answer for both, and writes
+/// that name in doze.hcl. An older record says enough for that.
 #[test]
-fn the_name_that_the_containers_have_is_asked_about_before_anything_moves() {
+fn data_that_is_taken_over_brings_the_name_that_the_containers_have() {
     let o = Older::new(&SHOP.replace("stack = \"shop\"", "stack = \"market\""));
     let old = o.ran(&o.sb.root.join("shop"), "shop");
     let (code, v) = o.up(&["--take-data"]);
-    assert_eq!(code, 9, "{v}");
-    assert!(
-        old.dir().join("clusters/db/first-start.json").exists(),
-        "{v}"
-    );
-    let asks = v["error"]["data_asks"].to_string();
-    assert!(asks.contains("the stack was called shop"), "{asks}");
-    let shown = v["error"]["data_asks"].to_string();
-    let (code, v) = o.up(&["--take-data", "--data-agreed-as", &shown]);
+    assert_eq!(v["error"].get("data_asks"), None, "{v}");
     assert!(code != 9 && !old.dir().exists(), "{v}");
+    let hcl = std::fs::read_to_string(o.sb.project().join("doze.hcl")).unwrap();
+    assert!(hcl.starts_with("stack = \"shop\""), "{hcl}");
     // Said again, for a question that came after it: it is done.
     assert_ne!(o.up(&["--take-data"]).0, 2);
 }

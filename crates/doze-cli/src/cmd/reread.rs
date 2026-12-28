@@ -20,7 +20,7 @@ use doze_control::{Connection, Op, Request};
 /// command does (`--var`): a restart is then what brings the two together.
 pub(crate) fn urls(stack: &Stack, cfg: &doze_config::Config, conn: &Connection) -> bool {
     conn.call(Request::op(Op::Reread)).is_ok()
-        && crate::cmd::sync::Drift::of(stack, cfg, conn)
+        && crate::cmd::drift::Drift::of(stack, cfg, conn)
             .urls()
             .is_none()
 }

@@ -180,7 +180,7 @@ fn crash_detail(err: &str, v: &Instance, now: SystemTime) -> String {
 }
 
 /// A crash on a port something else holds, as its daemon found it (`held_by`): say who, and when it is a process
-/// doze did not start, offer to stop it.
+/// doze did not start, offer to stop it: never as the first fix, which ⏎ in the bell takes unasked.
 fn held_port(it: &mut Item, v: &Instance) {
     let Some(h) = v.held_by.as_ref() else { return };
     it.detail = format!("port {} is held by {}", h.port, h.who());
@@ -195,15 +195,14 @@ fn held_port(it: &mut Item, v: &Instance) {
         return;
     }
     it.fixes = vec![
+        Fix::new("Show", FixKind::Show).primary(),
         Fix {
             pid: h.pid,
             ..Fix::new(
                 format!("Stop pid {} and start {}", h.pid, v.name),
                 FixKind::Holder,
             )
-            .primary()
         },
-        Fix::new("Show", FixKind::Show),
     ];
 }
 

@@ -21,10 +21,10 @@ where a stack was told there are none (`here_tests.rs`, `a_stack_and_a_list_are_
 | The case | Names | What the person is told | Test |
 |---|---|---|---|
 | The machine is set up; no `names` line, or `true` | yes | nothing | `names_default.rs`, `a_stack_has_names_unless…` |
-| Not set up: a first `doze up`, in a terminal, without one, or from the app | no: 127.0.0.1 | one line after `doze up` and under `doze status`, with `doze dns-setup`. No question, no password. The app says it in its machine checks, not after an Up | the same; `doze-cli/tests/names_not_set_up.rs`, a whole start; `trust_hint.rs`, `a_machine_without_names…` |
-| The set-up was declined, or taken off again (`doze dns-setup --uninstall`) | no: 127.0.0.1 | the same line | the same: doze keeps no note of a refusal |
-| CI, a container, no terminal | no: 127.0.0.1 | the same line, in the log | the same |
-| Linux without the set-up, or with a resolver doze does not know (dnsmasq, a plain resolv.conf) | no: 127.0.0.1 | the same line. `DOZE_ZONE=on` where the resolver was pointed at doze by hand | `a_stack_has_names_unless…` |
+| Not set up: a first `doze up`, in a terminal, without one, or from the app | no: 127.0.0.1 | one line after the project's first `doze up`, with `doze dns-setup`; the doctor says it from then on. No question, no password. The app says it in its machine checks, not after an Up | the same; `doze-cli/tests/names_not_set_up.rs`, a whole start; `trust_hint.rs`, `a_machine_without_names…` |
+| The set-up was declined, or taken off again (`doze dns-setup --uninstall`) | no: 127.0.0.1 | the same line, once | the same: doze keeps no note of a refusal |
+| CI, a container, no terminal | no: 127.0.0.1 | the same line, once, in the log | the same |
+| Linux without the set-up, or with a resolver doze does not know (dnsmasq, a plain resolv.conf) | no: 127.0.0.1 | the same line, once. `DOZE_ZONE=on` where the resolver was pointed at doze by hand | `a_stack_has_names_unless…` |
 | Windows, where there is no set-up | no: 127.0.0.1 | nothing: there is no command to give | `trust_hint.rs` |
 | Set up for another doze home (`DOZE_HOME`) | no: 127.0.0.1 | the same line | `here.rs`, `a_job_for_another_homes_registry…` |
 | `DOZE_ZONE=off` | no: 127.0.0.1 | nothing, but for an app's `domains`, which are not served | `an_apps_domains_are_no_mistake…` |

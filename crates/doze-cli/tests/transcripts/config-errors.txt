@@ -18,14 +18,14 @@ stderr:
 |   --> doze.hcl:8:3
 |    |
 |  8 |   rnu  = "x"
-|    |   ^^^ did you mean "env"?
+|    |   ^^^ did you mean "run"?
 |    |
 |    = An argument named "rnu" is not expected here.
 | error[DZ0301]: Unsupported argument
 |   --> doze.hcl:9:3
 |    |
 |  9 |   prot = 8080
-|    |   ^^^^
+|    |   ^^^^ did you mean "port"?
 |    |
 |    = An argument named "prot" is not expected here.
 |   fix: correct these 3 in doze.hcl, then: doze lint
@@ -59,7 +59,7 @@ json:
 |           "file": "doze.hcl",
 |           "line": 8,
 |           "column": 3,
-|           "label": "did you mean \"env\"?"
+|           "label": "did you mean \"run\"?"
 |         },
 |         "notes": [
 |           "An argument named \"rnu\" is not expected here."
@@ -73,7 +73,8 @@ json:
 |         "span": {
 |           "file": "doze.hcl",
 |           "line": 9,
-|           "column": 3
+|           "column": 3,
+|           "label": "did you mean \"port\"?"
 |         },
 |         "notes": [
 |           "An argument named \"prot\" is not expected here."
@@ -97,14 +98,14 @@ stderr:
 |   --> doze.hcl:8:3
 |    |
 |  8 |   rnu  = "x"
-|    |   ^^^ did you mean "env"?
+|    |   ^^^ did you mean "run"?
 |    |
 |    = An argument named "rnu" is not expected here.
 | error[DZ0301]: Unsupported argument
 |   --> doze.hcl:9:3
 |    |
 |  9 |   prot = 8080
-|    |   ^^^^
+|    |   ^^^^ did you mean "port"?
 |    |
 |    = An argument named "prot" is not expected here.
 |   fix: correct these 3 in doze.hcl, then: doze lint
@@ -138,7 +139,7 @@ json:
 |           "file": "doze.hcl",
 |           "line": 8,
 |           "column": 3,
-|           "label": "did you mean \"env\"?"
+|           "label": "did you mean \"run\"?"
 |         },
 |         "notes": [
 |           "An argument named \"rnu\" is not expected here."
@@ -152,7 +153,8 @@ json:
 |         "span": {
 |           "file": "doze.hcl",
 |           "line": 9,
-|           "column": 3
+|           "column": 3,
+|           "label": "did you mean \"port\"?"
 |         },
 |         "notes": [
 |           "An argument named \"prot\" is not expected here."
@@ -176,14 +178,14 @@ stderr:
 |   --> doze.hcl:8:3
 |    |
 |  8 |   rnu  = "x"
-|    |   ^^^ did you mean "env"?
+|    |   ^^^ did you mean "run"?
 |    |
 |    = An argument named "rnu" is not expected here.
 | error[DZ0301]: Unsupported argument
 |   --> doze.hcl:9:3
 |    |
 |  9 |   prot = 8080
-|    |   ^^^^
+|    |   ^^^^ did you mean "port"?
 |    |
 |    = An argument named "prot" is not expected here.
 |   fix: correct these 3 in doze.hcl, then: doze lint
@@ -217,7 +219,7 @@ json:
 |           "file": "doze.hcl",
 |           "line": 8,
 |           "column": 3,
-|           "label": "did you mean \"env\"?"
+|           "label": "did you mean \"run\"?"
 |         },
 |         "notes": [
 |           "An argument named \"rnu\" is not expected here."
@@ -231,7 +233,8 @@ json:
 |         "span": {
 |           "file": "doze.hcl",
 |           "line": 9,
-|           "column": 3
+|           "column": 3,
+|           "label": "did you mean \"port\"?"
 |         },
 |         "notes": [
 |           "An argument named \"prot\" is not expected here."
