@@ -124,7 +124,12 @@ fn sleep_restart_reset_pin_are_go_s() {
             "pin events cache",
         ],
     );
-    assert_eq!(got, golden("sleep-restart-reset-pin"));
+    // Go said the data was gone, and "provisioned" anew, whether there was any or not: here the block never ran.
+    let want = golden("sleep-restart-reset-pin").replace(
+        "its data is gone; the next wake provisions it fresh",
+        "it had no data; the next wake starts it anew",
+    );
+    assert_eq!(got, want);
 }
 
 #[test]

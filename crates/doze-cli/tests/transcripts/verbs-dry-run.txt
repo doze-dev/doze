@@ -284,7 +284,7 @@ $ doze reset --dry-run db
 exit 0
 stdout:
 | db
-|   - /nowhere/clusters/db  empty; provisioned fresh on its next wake
+|   - /nowhere/clusters/db  empty; it starts fresh on its next wake
 |   dry run: nothing was changed · doze reset -y db applies this
 json exit 0
 json:
@@ -299,7 +299,7 @@ json:
 |       {
 |         "changes": [
 |           {
-|             "detail": "empty; provisioned fresh on its next wake",
+|             "detail": "empty; it starts fresh on its next wake",
 |             "op": "-",
 |             "subject": "/nowhere/clusters/db"
 |           }

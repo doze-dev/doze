@@ -80,7 +80,7 @@ json:
 $ doze reset -y db
 exit 0
 stdout:
-| ✓ db reset — its data is gone; the next wake provisions it fresh
+| ✓ db reset — it had no data; the next wake starts it anew
 json exit 0
 json:
 | {
@@ -216,7 +216,7 @@ $ doze reset db
 exit 9
 stderr:
 | error[DZ0705]: reset deletes data and will not guess
-|   db loses its data; it starts fresh on its next wake
+|   db has no data here: nothing is deleted, and it starts anew
 |   fix: doze reset -y db · --dry-run shows what goes
 json exit 9
 json:
@@ -230,7 +230,7 @@ json:
 |     "exit": 9,
 |     "id": "DZ0705",
 |     "notes": [
-|       "db loses its data; it starts fresh on its next wake"
+|       "db has no data here: nothing is deleted, and it starts anew"
 |     ],
 |     "fix": "doze reset -y db · --dry-run shows what goes"
 |   }

@@ -265,7 +265,7 @@ pub(crate) fn reset(snap: &Snapshot, targets: &[crate::cmd::reset::Target]) -> P
                 name,
                 Op::Remove,
                 "its data",
-                "provisioned fresh on its next wake",
+                "starts fresh on its next wake",
             );
         } else {
             let size = crate::cmd::status::human_bytes(
@@ -280,7 +280,7 @@ pub(crate) fn reset(snap: &Snapshot, targets: &[crate::cmd::reset::Target]) -> P
                 name,
                 Op::Remove,
                 dir,
-                format!("{size}; provisioned fresh on its next wake"),
+                format!("{size}; it starts fresh on its next wake"),
             );
         }
     }
