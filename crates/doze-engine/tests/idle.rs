@@ -46,8 +46,7 @@ async fn the_reaper_wakes_for_deadlines_and_changes_only() {
     let asleep = || e.get("a").is_some_and(|i| i.state == State::Reaped);
     e.wake("a", Cause::Command).await.unwrap();
     e.acquire("a");
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let before = e.background_wakes();
+    let before = settled_wakes(&e).await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let held = e.background_wakes() - before;
     assert!(held <= 2, "{held} background wakes while held");
