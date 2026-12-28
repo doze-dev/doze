@@ -406,6 +406,13 @@ pub(crate) fn only_run(key: &StackKey) -> bool {
     new_state(key) == NewState::OnlyRun
 }
 
+/// Nothing is in the way in the state folder `dir`: it is not there, or a command that looked, and started nothing, made it.
+#[must_use]
+pub fn is_free(dir: &Path) -> bool {
+    let key = StackKey::new(dir);
+    !dir.exists() || only_run(&key) && !live(&key)
+}
+
 /// It holds only `run/`: nothing ran there yet.
 pub(crate) fn is_bare(key: &StackKey) -> bool {
     only_run(key) && !key.record().exists()

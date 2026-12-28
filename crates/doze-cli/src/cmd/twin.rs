@@ -10,8 +10,17 @@ use std::path::{Path, PathBuf};
 
 /// Refuses to start `stack` while its twin runs.
 pub(crate) fn refuse(home: &Path, stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
+    match running(home, cfg, &[stack.key.dir()]) {
+        Some((theirs, both)) => Err(said(&cfg.stack(), (&theirs, Path::new(&cfg.dir)), &both)),
+        None => Ok(()),
+    }
+}
+
+/// The folder of another stack with the name of `cfg` that runs, and the port that both fix. The state folders `own` are not
+/// another's.
+pub(crate) fn running(home: &Path, cfg: &Config, own: &[&Path]) -> Option<(PathBuf, Claim)> {
     for other in doze_projects::running(home) {
-        if other.key.dir() == stack.key.dir() {
+        if own.contains(&other.key.dir()) {
             continue;
         }
         let Ok(Some(record)) = doze_projects::load(other.key.dir()) else {
@@ -22,12 +31,10 @@ pub(crate) fn refuse(home: &Path, stack: &Stack, cfg: &Config) -> Result<(), Dia
             continue;
         };
         if let Some(both) = shared_port(&clashes::fixed(cfg), &clashes::fixed(&theirs)) {
-            let theirs = config.parent().unwrap_or(&config);
-            let here = Path::new(&cfg.dir);
-            return Err(said(&cfg.stack(), (theirs, here), &both));
+            return Some((config.parent().unwrap_or(&config).to_path_buf(), both));
         }
     }
-    Ok(())
+    None
 }
 
 /// The first port that both fix.
@@ -37,7 +44,7 @@ fn shared_port(ours: &[Claim], theirs: &[Claim]) -> Option<Claim> {
 }
 
 /// To stop the other one is no way out: this one is refused then too, as the other's data is under its name.
-fn said(stack: &str, (dir, here): (&Path, &Path), both: &Claim) -> Diagnostic {
+pub(crate) fn said(stack: &str, (dir, here): (&Path, &Path), both: &Claim) -> Diagnostic {
     let dir = doze_os::fs::shown(dir);
     let folder = here.file_name().unwrap_or_default().to_string_lossy();
     let name = match doze_detect::slug(&folder) {

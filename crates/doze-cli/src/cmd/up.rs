@@ -92,22 +92,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let (given, leaves) = given(a)?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
-    let targets = match asked.as_slice() {
-        [] => {
-            let last = remember::record_dir(&old_data.starts_with(&cfg), stack.key.dir());
-            chosen(ctx, mode, notices, (&cfg, &last), a)
-        }
-        some => some.to_vec(),
+    let last = remember::record_dir(&old_data.starts_with(&cfg), stack.key.dir());
+    let targets = match asked.is_empty() {
+        true => chosen(ctx, mode, notices, (&cfg, &last), a),
+        false => asked.clone(),
     };
     let closure = starts(&cfg, &targets);
     if a.dry.dry_run {
-        let starts = conn.is_none();
-        let snap = snap.unwrap_or_else(|| Snapshot {
-            instances: crate::cmd::declared::views(&cfg),
-            ..Snapshot::default()
-        });
-        let plan = dry::wake_as("doze up", &snap, &closure, (&targets, &asked), starts);
-        return planned(ctx, notices, plan, run, (&drift, given.as_ref(), &closure));
+        let snap = snap.unwrap_or_else(|| not_running(&cfg));
+        let (what, starts) = ((&targets[..], &asked[..]), conn.is_none());
+        let plan = dry::wake_as(&moved_folder::command(a), &snap, &closure, what, starts);
+        let known = (&drift, given.as_ref(), &closure[..], &old_data);
+        return planned(ctx, notices, plan, run, known);
     }
     let agreed = shares::agree(ctx, mode, notices, &cfg, given, shares::UNTOUCHED)?;
     if agreed == Agreed::No {
@@ -267,18 +263,26 @@ fn by_hand(cfg: &Config, name: &str) -> bool {
     remember::by_hand(cfg).iter().any(|n| n == name)
 }
 
+/// The stack as it is while nothing of it runs.
+fn not_running(cfg: &Config) -> Snapshot {
+    Snapshot {
+        instances: crate::cmd::declared::views(cfg),
+        ..Snapshot::default()
+    }
+}
+
 /// `--dry-run`: what comes before anything wakes, in front of `plan`.
 fn planned(
     ctx: &Ctx<'_>,
     notices: &mut Notices,
     mut plan: Plan,
     (stack, cfg): (&Stack, &Config),
-    (drift, given, closure): (&Drift, Option<&Yes>, &[String]),
+    (drift, given, closure, old_data): (&Drift, Option<&Yes>, &[String], &Decided),
 ) -> Outcome {
     reread_step(&mut plan, drift);
     shares::steps(ctx, &mut plan, notices, cfg, given)?;
-    moving::steps(&mut plan, stack, cfg)?;
-    moved_folder::steps(ctx, &mut plan, cfg);
+    moving::steps(&mut plan, stack, &old_data.starts_with(cfg))?;
+    moved_folder::steps(ctx, &mut plan, cfg, old_data);
     let_go::steps(&mut plan, cfg, closure);
     Ok(Done::ok(View::Plan(plan)))
 }

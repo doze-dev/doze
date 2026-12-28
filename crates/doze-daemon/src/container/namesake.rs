@@ -81,6 +81,16 @@ pub(super) enum File {
     Away,
 }
 
+/// The project that has the containers of a stack's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub folder: PathBuf,
+    /// How it has them, as a sentence begins.
+    pub has: String,
+    /// It ran under the name: with another one in its doze.hcl it has to run once before it lets go of it.
+    pub must_run: bool,
+}
+
 impl Other {
     /// It started the block, or that is not known: where it keeps its data is in its doze.hcl.
     fn may_have_started(&self) -> bool {
@@ -255,6 +265,28 @@ impl ContainerPlanner {
     }
 
     pub(super) fn whose(&self) -> Whose {
+        self.whose_without(None)
+    }
+
+    /// The other project that a start here would have to share the container's data with, once this one has the state folder
+    /// `old` and the stack's name that goes with it: that is not another's then. What a start only refuses while the engine
+    /// has something of it is refused here either way, when the name is `new` to this folder.
+    pub(super) fn in_the_way(&self, old: &Path, new: bool) -> Option<Holder> {
+        let o = match self.whose_without(Some(old)) {
+            Whose::Theirs(o) => o,
+            Whose::Unknown(o) if new && o.may_have_started() => o,
+            _ => return None,
+        };
+        let has =
+            || engine::find(&self.socket, &self.want, ASKED_WITHIN).is_ok_and(|h| !h.is_empty());
+        (new || has()).then(|| Holder {
+            has: o.has(&self.want.stack),
+            must_run: o.ran_as,
+            folder: o.folder,
+        })
+    }
+
+    fn whose_without(&self, old: Option<&Path>) -> Whose {
         // Shared containers have one daemon, whatever the folder of the project that asks.
         if is_shared(&self.want.stack) {
             return Whose::Ours;
@@ -264,7 +296,7 @@ impl ContainerPlanner {
         if noted.as_ref() == Some(&here) {
             return Whose::Ours;
         }
-        let (others, moved) = self.others(&here);
+        let (others, moved) = self.others(&here, old);
         let its = |n: PathBuf| {
             let found = others.iter().find(|o| reset_note::real(&o.folder) == n);
             found.cloned().or_else(|| self.unrecorded(n))
@@ -294,16 +326,20 @@ impl ContainerPlanner {
         if noted(&self.noted_at()).as_ref() == Some(&here) || self.started(&here) {
             return None;
         }
-        let (_, moved) = self.others(&here);
+        let (_, moved) = self.others(&here, None);
         let from = moved.filter(|_| self.whose() == Whose::Ours)?;
         let has = engine::find(&self.socket, &self.want, ASKED_WITHIN).ok()?;
         (!has.is_empty() && self.anothers(&has).is_none()).then_some(from)
     }
 
     /// The other projects that have the container; and the folder of one that had it and is gone, which this may be, moved.
-    fn others(&self, here: &Path) -> (Vec<Other>, Option<PathBuf>) {
+    /// The state folder `old` is none of theirs.
+    fn others(&self, here: &Path, old: Option<&Path>) -> (Vec<Other>, Option<PathBuf>) {
         let (mut others, mut moved) = (Vec::new(), None);
         for p in doze_projects::list(&self.home) {
+            if Some(p.dir()) == old {
+                continue;
+            }
             let config = PathBuf::from(&p.config);
             let ran_as = p.name == self.want.stack;
             let mut started = has_started(p.dir(), &self.want.block);
@@ -328,7 +364,8 @@ impl ContainerPlanner {
             let now = read.as_ref().is_some_and(|c| declares(c, &self.want));
             started |= read
                 .as_ref()
-                .is_some_and(|c| has_started(Path::new(&c.data_dir), &self.want.block));
+                .map(|c| Path::new(&c.data_dir))
+                .is_some_and(|dir| Some(dir) != old && has_started(dir, &self.want.block));
             if now || ran_as {
                 others.push(Other {
                     folder: folder.to_path_buf(),

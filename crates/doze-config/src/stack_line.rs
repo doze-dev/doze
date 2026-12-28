@@ -9,24 +9,54 @@ use hcl_edit::structure::{Body, Structure};
 /// Beside a line that was not there before: who reads the file later leaves it.
 const WHY: &str = "# the name its containers keep their data under";
 
-/// The text with the line in it, and the name it had before; `None`: it had no such line.
+/// The text with the line in it, and what takes it out again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Written {
     pub text: String,
+    /// What `stack` was before, as it stood in the file (`"bob's app"`); `None`: there was no such line.
     pub before: Option<String>,
+    /// All that was put in where there was no such line.
+    pub added: Option<String>,
+}
+
+/// The text as it was before, and the name that it gives the stack; empty: none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undone {
+    pub text: String,
+    pub name: String,
+}
+
+/// Why the name cannot be written: a person has to do it, and how depends on this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum No {
+    /// `stack = env("X")`: X says it.
+    Env(String),
+    /// It is made of something else.
+    Made,
+    /// The file cannot be changed.
+    File(String),
+}
+
+impl std::fmt::Display for No {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            No::Env(var) => write!(f, "its `stack` is what the variable {var} says"),
+            No::Made => f.write_str("its `stack` is not a name in quotes: it is worked out"),
+            No::File(why) => f.write_str(why),
+        }
+    }
 }
 
 /// `text` with the stack called `name`.
 ///
 /// # Errors
 /// Why the line cannot be written there.
-pub fn write(text: &str, name: &str) -> Result<Written, String> {
+pub fn write(text: &str, name: &str) -> Result<Written, No> {
     let body = parsed(text)?;
-    let line = format!("stack = {}", quoted(name)?);
-    let (new, before) = match value(&body)? {
-        Some((at, old)) => {
-            let to = quoted(name)?;
-            (spliced(text, at, &to), Some(old))
+    let (new, before, added) = match value(&body)? {
+        Some((at, _)) => {
+            let old = text.get(at.clone()).unwrap_or_default().to_owned();
+            (spliced(text, at, &quoted(name)), Some(old), None)
         }
         None => {
             let ends = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -39,69 +69,98 @@ pub fn write(text: &str, name: &str) -> Result<Written, String> {
                 Some(l) if !l.trim().is_empty() => ends,
                 _ => "",
             };
-            let line = format!("{lead}{line} {WHY}{ends}{gap}");
-            (spliced(text, at..at, &line), None)
+            let added = format!("{lead}{} {WHY}{ends}{gap}", line(name));
+            (spliced(text, at..at, &added), None, Some(added))
         }
     };
-    checked(new, Some(name)).map(|text| Written { text, before })
+    checked(&new, name)?;
+    Ok(Written {
+        text: new,
+        before,
+        added,
+    })
 }
 
-/// `text`, in which [`write`] wrote `name`, with the name it had `before`; `None`: it says another name by now, or none, and
-/// that is a person's.
+/// `text`, in which [`write`] wrote `name`, with what was there `before`, or without what was `added`; `None`: it says
+/// another name by now, or none, and that is a person's.
 ///
 /// # Errors
 /// Why it cannot be changed.
-pub fn undo(text: &str, name: &str, before: Option<&str>) -> Result<Option<String>, String> {
+pub fn undo(
+    text: &str,
+    name: &str,
+    (before, added): (Option<&str>, Option<&str>),
+) -> Result<Option<Undone>, No> {
     let body = parsed(text)?;
     let at = match value(&body) {
         Ok(Some((at, now))) if now == name => at,
         _ => return Ok(None),
     };
-    if let Some(before) = before {
-        let new = spliced(text, at, &quoted(before)?);
-        return checked(new, Some(before)).map(Some);
+    let new = match (before, added.and_then(|a| text.split_once(a))) {
+        (Some(before), _) => spliced(text, at, before),
+        (None, Some((above, below))) => format!("{above}{below}"),
+        (None, None) => without(text, at),
+    };
+    let now = value(&parsed(&new)?)?;
+    if now.is_some() != before.is_some() {
+        return Err(astray());
     }
+    Ok(Some(Undone {
+        text: new,
+        name: now.map(|(_, name)| name).unwrap_or_default(),
+    }))
+}
+
+/// `text` without the line whose value is `at`, which a person changed around it: a comment of theirs beside it stays.
+fn without(text: &str, at: std::ops::Range<usize>) -> String {
     let start = text
         .get(..at.start)
         .and_then(|t| t.rfind('\n'))
         .map_or(mark(text), |i| i + 1);
     let rest = text.get(at.end..).unwrap_or_default();
     let end = rest.find('\n').map_or(text.len(), |i| at.end + i + 1);
-    let said = text.get(at.end..end).unwrap_or_default().trim();
-    // A comment of a person's stays, without the line it stood beside.
-    let kept = match said {
-        "" | WHY => String::new(),
-        said => format!(
-            "{said}{}",
-            if rest.contains("\r\n") { "\r\n" } else { "\n" }
-        ),
-    };
     let above = text.get(..start).unwrap_or_default();
     let below = text.get(end..).unwrap_or_default();
-    let open = start == mark(text) || above.ends_with("\n\n") || above.ends_with("\r\n\r\n");
-    let below = match below
-        .strip_prefix("\r\n")
-        .or_else(|| below.strip_prefix('\n'))
-    {
-        Some(rest) if open && kept.is_empty() => rest,
-        _ => below,
-    };
-    checked(format!("{above}{kept}{below}"), None).map(Some)
+    match text.get(at.end..end).unwrap_or_default().trim() {
+        "" | WHY => format!("{above}{below}"),
+        said => {
+            let ends = if rest.contains("\r\n") { "\r\n" } else { "\n" };
+            format!("{above}{said}{ends}{below}")
+        }
+    }
 }
 
-fn parsed(text: &str) -> Result<Body, String> {
-    parse_body(&Source::new(text)).map_err(|_| "it does not read".to_owned())
+/// The line that calls the stack `name`.
+#[must_use]
+pub fn line(name: &str) -> String {
+    format!("stack = {}", quoted(name))
+}
+
+fn parsed(text: &str) -> Result<Body, No> {
+    parse_body(&Source::new(text)).map_err(|_| No::File("it does not read".to_owned()))
 }
 
 /// Where the value of `stack` is, and what it says.
-fn value(body: &Body) -> Result<Option<(std::ops::Range<usize>, String)>, String> {
+fn value(body: &Body) -> Result<Option<(std::ops::Range<usize>, String)>, No> {
     let all = body.iter().filter_map(Structure::as_attribute);
     let Some(attr) = all.into_iter().find(|a| a.key.as_str() == "stack") else {
         return Ok(None);
     };
     match (&attr.value, attr.value.span()) {
         (Expression::String(s), Some(at)) => Ok(Some((at, s.value().to_string()))),
-        _ => Err("its `stack` is not a plain name in quotes".to_owned()),
+        (made, _) => Err(read_by(made).map_or(No::Made, No::Env)),
+    }
+}
+
+/// The variable that says it, when it is `env("X")` and no more than a default beside.
+fn read_by(made: &Expression) -> Option<String> {
+    let Expression::FuncCall(f) = made else {
+        return None;
+    };
+    let named = f.name.namespace.is_empty() && f.name.name.as_str() == "env";
+    match f.args.iter().next().filter(|_| named)? {
+        Expression::String(var) => Some(var.value().to_string()),
+        _ => None,
     }
 }
 
@@ -134,12 +193,11 @@ fn mark(text: &str) -> usize {
     text.len() - text.trim_start_matches('\u{feff}').len()
 }
 
-fn quoted(name: &str) -> Result<String, String> {
-    let plain = |c: char| c.is_alphanumeric() || " -_.".contains(c);
-    match name.chars().all(plain) {
-        true => Ok(format!("\"{name}\"")),
-        false => Err(format!("{name:?} is not a plain name")),
-    }
+/// `name` as doze.hcl has a text. What cannot be written so does not say `name` then, and is not kept ([`checked`]).
+fn quoted(name: &str) -> String {
+    let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+    let escaped = escaped.replace("${", "$${").replace("%{", "%%{");
+    format!("\"{escaped}\"")
 }
 
 fn spliced(text: &str, at: std::ops::Range<usize>, with: &str) -> String {
@@ -148,12 +206,16 @@ fn spliced(text: &str, at: std::ops::Range<usize>, with: &str) -> String {
     format!("{above}{with}{below}")
 }
 
-/// `text`, if it reads and says `name`: a file that a person wrote is not left with less in it than it had.
-fn checked(text: String, name: Option<&str>) -> Result<String, String> {
-    match value(&parsed(&text)?)? {
-        now if now.as_ref().map(|(_, n)| n.as_str()) == name => Ok(text),
-        _ => Err("the line would not say what it should there".to_owned()),
+/// `text` reads and says `name`: a file that a person wrote is not left with less in it than it had.
+fn checked(text: &str, name: &str) -> Result<(), No> {
+    match value(&parsed(text)?)? {
+        Some((_, now)) if now == name => Ok(()),
+        _ => Err(astray()),
     }
+}
+
+fn astray() -> No {
+    No::File("the line would not say what it should there".to_owned())
 }
 
 #[cfg(test)]
@@ -162,6 +224,12 @@ mod tests {
     use super::*;
 
     const LINE: &str = "stack = \"shop\" # the name its containers keep their data under\n";
+
+    /// The text as it was before `w` was written with `name`.
+    fn back(w: &Written, name: &str) -> String {
+        let how = (w.before.as_deref(), w.added.as_deref());
+        undo(&w.text, name, how).unwrap().unwrap().text
+    }
 
     /// Each with where the line goes; and taken out again the file is what it was.
     #[test]
@@ -193,13 +261,15 @@ mod tests {
                     assert_eq!(w.text, want, "{text:?}");
                 }
                 assert_eq!(w.before, None);
-                let back = undo(&w.text, "shop", None).unwrap();
-                assert_eq!(back.as_deref(), Some(text.as_str()));
+                assert_eq!(back(&w, "shop"), text);
             }
         }
-        // A file that ends without ending its line.
-        let w = write("home = \"/h\"", "shop").unwrap();
-        assert!(w.text.starts_with("home = \"/h\"\nstack = \"shop\""));
+        // A block right under what the file starts with, and a file that ends without ending its line.
+        for text in ["home = \"/h\"\napp \"web\" {}\n", "home = \"/h\""] {
+            let w = write(text, "shop").unwrap();
+            assert!(w.text.starts_with("home = \"/h\"\nstack = \"shop\""));
+            assert_eq!(back(&w, "shop"), text);
+        }
     }
 
     #[test]
@@ -207,28 +277,46 @@ mod tests {
         let text = "home  = \"/h\"\nstack = \"guests\" // ours\n\napp \"web\" {}\n";
         let w = write(text, "visits").unwrap();
         assert_eq!(w.text, text.replace("guests", "visits"));
-        assert_eq!(w.before.as_deref(), Some("guests"));
-        let back = undo(&w.text, "visits", Some("guests")).unwrap();
-        assert_eq!(back.as_deref(), Some(text));
+        assert_eq!(w.before.as_deref(), Some("\"guests\""));
+        assert_eq!(back(&w, "visits"), text);
+    }
+
+    /// A name is any text, there and back as it stood in the file.
+    #[test]
+    fn a_name_that_is_no_plain_word_goes_and_comes_back() {
+        for old in ["\"bob's app\"", r#""a \"b\" \u0063""#, r#""$${x}""#] {
+            let text = format!("stack = {old} # ours\n");
+            for name in ["shop", "bob's app", r#"a "b" \c"#, "${x} %{y}"] {
+                let w = write(&text, name).unwrap();
+                assert_eq!(back(&w, name), text, "{name}");
+            }
+        }
+        assert!(write("", "a\nb").is_err());
     }
 
     #[test]
     fn what_a_person_wrote_since_is_theirs() {
         for text in ["stack = \"other\"\n", "app \"web\" {}\n", "stack = var.x\n"] {
-            assert_eq!(undo(text, "shop", None), Ok(None), "{text}");
+            assert_eq!(undo(text, "shop", (None, None)), Ok(None), "{text}");
         }
-        let kept = undo("stack = \"shop\" # ours\napp \"w\" {}\n", "shop", None);
-        assert_eq!(kept.unwrap().unwrap(), "# ours\napp \"w\" {}\n");
+        let kept = undo(
+            "stack = \"shop\" # ours\napp \"w\" {}\n",
+            "shop",
+            (None, Some("x")),
+        );
+        assert_eq!(kept.unwrap().unwrap().text, "# ours\napp \"w\" {}\n");
     }
 
     #[test]
     fn what_cannot_be_changed_is_said() {
-        for text in [
-            "stack = var.name\n",
-            "stack = \"a-${var.b}\"\n",
-            "app \"web\" {\n",
+        for (text, why) in [
+            ("stack = var.name\n", No::Made),
+            ("stack = \"a-${var.b}\"\n", No::Made),
+            ("stack = upper(env(\"X\"))\n", No::Made),
+            ("stack = env(\"X\", \"shop\")\n", No::Env("X".into())),
+            ("app \"web\" {\n", No::File("it does not read".into())),
         ] {
-            assert!(write(text, "shop").is_err(), "{text}");
+            assert_eq!(write(text, "shop"), Err(why), "{text}");
         }
     }
 }

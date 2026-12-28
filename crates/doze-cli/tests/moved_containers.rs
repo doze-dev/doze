@@ -314,11 +314,12 @@ fn a_file_that_cannot_be_written_moves_nothing() {
         }
         let up = w.run(NOBODY, &["up", "notes", "--take-data"]);
         assert_ne!(up.code, 0, "{}", up.stderr);
-        assert!(
-            up.stderr.contains("write stack = \"visits\" in it"),
-            "{}",
-            up.stderr
-        );
+        let fix = match read_only {
+            true => "write stack = \"visits\" in it",
+            // It is made of something on purpose.
+            false => "make it come out as \"visits\"",
+        };
+        assert!(up.stderr.contains(fix), "{}", up.stderr);
         assert_eq!(w.file(), before);
         assert!(w.old.dir().exists() && !clusters(&w.new).exists());
         set(0o644);

@@ -15,7 +15,8 @@ mod setup;
 
 use doze_cli::Terminals;
 use doze_projects::StackKey;
-use doze_projects::half_way::{Disk, Of, Plan, RealDisk};
+use doze_projects::half_way::{Disk, Line, Of, Plan, RealDisk};
+use doze_projects::moved::Wrote;
 use std::path::{Path, PathBuf};
 
 const PERSON: Terminals = Terminals {
@@ -344,6 +345,9 @@ fn the_data_of_a_project_whose_disk_is_away_is_not_offered() {
     assert!(!data(&m.new).join("mine").exists() && data(&m.old).join("mine").exists());
 }
 
+/// Nothing is written in doze.hcl here.
+const REAL: RealDisk = RealDisk(|_, _, _| Ok(()));
+
 /// Killed after its first move.
 struct Killed(std::cell::Cell<bool>);
 
@@ -351,11 +355,14 @@ impl Disk for Killed {
     fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
         match self.0.replace(true) {
             true => Err(std::io::Error::other("killed")),
-            false => RealDisk.rename(from, to),
+            false => REAL.rename(from, to),
         }
     }
     fn write(&self, file: &Path, text: &[u8]) -> std::io::Result<()> {
-        RealDisk.write(file, text)
+        REAL.write(file, text)
+    }
+    fn line(&self, file: &Path, wrote: &Wrote, line: Line) -> Result<(), String> {
+        REAL.line(file, wrote, line)
     }
     fn remove(&self, _: &Path) -> std::io::Result<()> {
         Err(std::io::Error::other("killed"))

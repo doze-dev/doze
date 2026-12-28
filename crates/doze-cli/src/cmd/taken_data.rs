@@ -15,14 +15,16 @@
 //! ([`doze_projects::moved::Taken`]). Stopped half way it goes on with the same command ([`doze_projects::half_way`]).
 
 use crate::cmd::down;
-use crate::cmd::stack_line::Change;
+use crate::cmd::stack_line::{self, Change};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
+use crate::plan::{Op, Plan as Steps};
 use crate::stack::{self, Stack};
 use doze_config::Config;
 use doze_daemon::ctl::{RunDir, StackLock};
+use doze_daemon::places;
 use doze_projects::half_way::{Kind, Of, Plan, RealDisk};
-use doze_projects::moved::{self, Taken};
+use doze_projects::moved::{self, Taken, Wrote};
 use doze_projects::moves::Held;
 use doze_projects::{Project, StackKey};
 use std::path::{Path, PathBuf};
@@ -42,17 +44,71 @@ pub(crate) enum Decided {
 }
 
 impl Decided {
-    fn change(&self) -> Option<&Change> {
+    /// The name that the stack gets with it; `None`: it keeps its own.
+    fn name(&self) -> Option<&str> {
         match self {
-            Decided::Take(_, change) | Decided::GiveBack(_, change) => change.as_deref(),
-            _ => None,
+            Decided::Take(_, change) | Decided::GiveBack(_, change) => {
+                change.as_ref().map(|c| c.name.as_str())
+            }
+            Decided::GoOn(plan) => plan.line().map(|_| plan.stack()),
+            Decided::Nothing | Decided::Leave(_) => None,
         }
+    }
+
+    /// `--dry-run`: its steps, before all others.
+    pub(crate) fn steps(&self, ctx: &Ctx<'_>, steps: &mut Steps, stack: &str) {
+        let shown = |dir: &Path| doze_os::fs::shown(dir).to_string();
+        let file = |file: &Path| crate::project::shown(file, &ctx.cwd);
+        let (what, detail, line) = match self {
+            Decided::Nothing | Decided::Leave(_) => return,
+            Decided::Take(old, change) => {
+                let line = change.as_ref().map(|c| {
+                    let writes =
+                        format!("write {} in {}", stack_line::line(&c.name), file(&c.file));
+                    (
+                        writes,
+                        "the name that its containers keep their data under".to_owned(),
+                    )
+                });
+                let detail = format!("from {}; what is here is kept beside it", shown(old.dir()));
+                ("take over the data", detail, line)
+            }
+            Decided::GiveBack(taken, change) => {
+                let line = change.as_ref().map(|c| {
+                    let was = match &c.wrote.before {
+                        Some(before) => format!("write stack = {before} in {}", file(&c.file)),
+                        None => format!(
+                            "take {} out of {}",
+                            stack_line::line(&c.wrote.name),
+                            file(&c.file)
+                        ),
+                    };
+                    (was, "as it was before".to_owned())
+                });
+                (
+                    "give the data back",
+                    format!("to {}", shown(&taken.state)),
+                    line,
+                )
+            }
+            Decided::GoOn(plan) => {
+                let line = plan.line().map(|(at, _)| {
+                    let what = format!("change the stack's name in {}", file(at));
+                    (what, format!("it is {stack} then"))
+                });
+                ("go on moving the data", plan.places(), line)
+            }
+        };
+        if let Some((what, detail)) = line {
+            steps.step_first(stack, Op::Do, what, detail);
+        }
+        steps.step_first(stack, Op::Do, what, detail);
     }
 
     /// `cfg` with the name that the stack has then: what is asked, or said, from here on is about that one.
     pub(crate) fn named(&self, mut cfg: Config) -> Config {
-        if let Some(change) = self.change() {
-            cfg.stack_name.clone_from(&change.name);
+        if let Some(name) = self.name() {
+            name.clone_into(&mut cfg.stack_name);
         }
         cfg
     }
@@ -83,7 +139,7 @@ impl Decided {
         stack: &Stack,
         cfg: &Config,
     ) -> Result<Option<Config>, Diagnostic> {
-        let changes = self.change().is_some();
+        let changes = self.name().is_some();
         self.done(ctx, stack, cfg)?;
         changes
             .then(|| stack.loader.shape(&stack.project))
@@ -93,14 +149,12 @@ impl Decided {
     fn done(self, ctx: &mut Ctx<'_>, stack: &Stack, cfg: &Config) -> Result<(), Diagnostic> {
         match self {
             Decided::Nothing => Ok(()),
-            Decided::Take(old, change) => take_over(ctx, stack, cfg, (&old, change.as_deref())),
+            Decided::Take(old, change) => take_over(ctx, stack, cfg, (&old, change)),
             Decided::Leave(old) if old.is_empty() => Ok(()),
             Decided::Leave(old) => note(ctx, cfg, |p| {
                 old.iter().for_each(|old| moved::note_left(p, old));
             }),
-            Decided::GiveBack(taken, change) => {
-                give_back(ctx, stack, cfg, (*taken, change.as_deref()))
-            }
+            Decided::GiveBack(taken, change) => give_back(ctx, stack, cfg, (*taken, change)),
             Decided::GoOn(plan) => {
                 let lock = stack::lock(ctx, stack)?;
                 match left(here(cfg))? {
@@ -138,16 +192,34 @@ fn half_done(plan: &Plan, what: String) -> Diagnostic {
             "nothing was moved, and {}, which was to be, is not there any more: that cannot go on",
             shown(&gone)
         );
+        let line = plan.line().map(|(file, wrote)| match plan.kind {
+            Kind::Take => format!(
+                "take {} out of {} if it says that, for it goes with that data, ",
+                stack_line::line(&wrote.name),
+                shown(file)
+            ),
+            Kind::GiveBack => format!(
+                "write {} in {} if it does not say that, ",
+                stack_line::line(&wrote.name),
+                shown(file)
+            ),
+        });
         return Diagnostic::new(ids::DAEMON_REFUSED, what)
             .note(why)
             .fix(format!(
-                "delete {}, which only says what was planned, then doze up",
+                "{}delete {}, which only says what was planned, then doze up",
+                line.unwrap_or_default(),
                 shown(&file)
             ));
     }
-    Diagnostic::new(ids::DAEMON_REFUSED, what)
-        .note(plan.places())
-        .note("nothing is deleted, and nothing was started")
+    let mut d = Diagnostic::new(ids::DAEMON_REFUSED, what).note(plan.places());
+    if let Some((file, _)) = plan.line() {
+        d = d.note(format!(
+            "the stack's name in {} goes with the data, and may be changed already",
+            doze_os::fs::shown(file)
+        ));
+    }
+    d.note("nothing is deleted, and nothing was started")
         .fix(format!("doze up {}, which goes on", plan.kind.flag()))
 }
 
@@ -183,7 +255,7 @@ fn take_over(
     ctx: &mut Ctx<'_>,
     stack: &Stack,
     cfg: &Config,
-    (old, change): (&Project, Option<&Change>),
+    (old, change): (&Project, Option<Box<Change>>),
 ) -> Result<(), Diagnostic> {
     let from = StackKey::new(old.dir());
     let refused = refused(Kind::Take);
@@ -199,6 +271,10 @@ fn take_over(
     let Some(there) = there.filter(|_| from.record().exists()) else {
         return Err(meanwhile());
     };
+    let config = config_of(ctx, cfg);
+    // As it is now: who started there since the question has it.
+    let now = doze_projects::load(from.dir()).ok().flatten();
+    free(ctx, cfg, (now.as_ref().unwrap_or(old), change.is_some()))?;
     if let Some(pid) = down::identify(&from) {
         if !down::stop(&from, pid, &mut down::on(ctx))? {
             return Err(refused(format!("its daemon (pid {pid}) is another user's")));
@@ -206,33 +282,96 @@ fn take_over(
         down::clear(&down::leftovers(&from));
     }
     later_notes(cfg, &old.name, from.dir()).map_err(&refused)?;
-    let config = config_of(ctx, cfg);
-    let plan = Plan::take(old, of(cfg, &config, &cfg.stack()));
-    let plan = plan.having(change.map(|c| c.wrote.clone()));
+    let plan = Plan::take(old, of(cfg, &config, &cfg.stack())).having(change.map(|c| line_of(*c)));
     drop(there);
-    with_the_file(ctx, cfg, (&plan, change), lock)
+    carry_out(ctx, cfg, &plan, lock)
 }
 
-/// [`carry_out`], with doze.hcl changed before it: stopped between the two, the containers have the data that goes with the
-/// name, and the question of the folders is asked again. Where nothing was moved after all, neither is the file changed.
-fn with_the_file(
-    ctx: &mut Ctx<'_>,
+fn line_of(change: Change) -> (PathBuf, Wrote) {
+    (change.file, change.wrote)
+}
+
+/// Refuses to take over `old`, whose data another project uses at this moment, or with a name (`renames`: doze.hcl gets it
+/// with the data) that is another's by now: both have their own ways to say so to a start, which comes too late, with
+/// everything moved. `cfg` has the name.
+///
+/// # Errors
+/// Whose it is, and what to do. Nothing was changed.
+pub(crate) fn free(
+    ctx: &Ctx<'_>,
     cfg: &Config,
-    (plan, change): (&Plan, Option<&Change>),
-    lock: StackLock,
+    (old, renames): (&Project, bool),
 ) -> Result<(), Diagnostic> {
-    let Some(change) = change else {
-        return carry_out(ctx, cfg, plan, lock);
+    let shown = doze_os::fs::shown;
+    let said = |what: String| {
+        Diagnostic::new(ids::DAEMON_REFUSED, what)
+            .note("nothing was moved, and nothing was started")
     };
-    change.write().map_err(refused(plan.kind))?;
-    let done = carry_out(ctx, cfg, plan, lock);
-    match done.is_err() && !plan.has_moved() {
-        true => change.back(),
-        false => {
-            let _ = writeln!(ctx.err, "{}", change.said());
-        }
+    let its = Path::new(&old.config);
+    let its = its.parent().unwrap_or(its);
+    let runs = || down::identify(&StackKey::new(old.dir())).is_some();
+    if moved::is_anothers_now(old, &config_of(ctx, cfg)) && runs() {
+        return Err(said(format!(
+            "another project uses that data now, and runs: the one in {}",
+            shown(its)
+        ))
+        .note("taken over, it would start without that data")
+        .fix(format!(
+            "doze down in {}, then doze up --take-data here; or doze up --start-empty starts without it",
+            shown(its)
+        )));
     }
-    done
+    let name = cfg.stack();
+    let mut then = cfg.clone();
+    then.data_dir = old.dir().to_string_lossy().into_owned();
+    let twin = crate::cmd::twin::running(&ctx.home, &then, &[here(cfg), old.dir()]);
+    let held = || doze_daemon::container::holder(&then, old.dir(), renames);
+    let (whose, how, must_run) = match twin {
+        Some((dir, both)) if !renames => {
+            let dirs = (dir.as_path(), Path::new(&cfg.dir));
+            return Err(crate::cmd::twin::said(&name, dirs, &both).note("nothing was moved"));
+        }
+        Some((dir, _)) => {
+            let how = format!(
+                "the project in {}, which runs, has the same stack name, {name},",
+                shown(&dir)
+            );
+            (dir, how, true)
+        }
+        None => match held() {
+            Some(h) => (h.folder, h.has, h.must_run),
+            None => return Ok(()),
+        },
+    };
+    let what = match renames {
+        true => format!(
+            "the data goes with the stack name {name}, which its containers keep theirs under, and that is another project's by now"
+        ),
+        false => {
+            format!("the stack name {name} is another project's by now, and so are its containers")
+        }
+    };
+    let start = match must_run {
+        true => ", start it once with doze up",
+        false => "",
+    };
+    Err(said(what)
+        .note(format!("{how} and the two would have one set of containers"))
+        .fix(format!(
+            "give the project in {} another `stack` in its doze.hcl{start}, then doze up --take-data here; or doze up --start-empty starts without the data",
+            shown(&whose)
+        )))
+}
+
+/// The name that the containers of this project kept data under while it had what is set aside in `aside`, when that is
+/// another than `cfg` has now: a person does not see that data any more, and it is there.
+fn also_under(cfg: &Config, aside: &Path) -> Option<String> {
+    let mut then = cfg.clone();
+    then.data_dir = aside.to_string_lossy().into_owned();
+    let ran_as = doze_projects::load(aside).ok().flatten()?.name;
+    places::kept_under(&RunDir::of(aside), &then, &ran_as)
+        .ok()
+        .flatten()
 }
 
 /// What [`take_over`] moved, back where it was, and what it set aside here again.
@@ -240,7 +379,7 @@ fn give_back(
     ctx: &mut Ctx<'_>,
     stack: &Stack,
     cfg: &Config,
-    (taken, change): (Taken, Option<&Change>),
+    (taken, change): (Taken, Option<Box<Change>>),
 ) -> Result<(), Diagnostic> {
     let lock = stack::lock(ctx, stack)?;
     whole(here(cfg))?;
@@ -252,8 +391,9 @@ fn give_back(
         later_notes(cfg, &was.unwrap_or_default().name, aside).map_err(refused(Kind::GiveBack))?;
     }
     let config = config_of(ctx, cfg);
-    let plan = Plan::give_back(taken, of(cfg, &config, &cfg.stack()));
-    with_the_file(ctx, cfg, (&plan, change), lock)
+    let plan =
+        Plan::give_back(taken, of(cfg, &config, &cfg.stack())).having(change.map(|c| line_of(*c)));
+    carry_out(ctx, cfg, &plan, lock)
 }
 
 /// The project's state folder.
@@ -285,8 +425,11 @@ fn carry_out(
         doze_daemon::stop_leftovers(&dir, &mut down::on(ctx)).map_err(&half)?;
     }
     let _held = plan
-        .run(&RealDisk, &[here(cfg)], Held::given(lock))
+        .run(&RealDisk(stack_line::put), &[here(cfg)], Held::given(lock))
         .map_err(|stopped| half(stopped.why))?;
+    if let Some(line) = stack_line::said(ctx, plan) {
+        let _ = writeln!(ctx.err, "{line}");
+    }
     let shown = doze_os::fs::shown;
     let old = shown(plan.old());
     let _ = match (plan.kind, plan.aside()) {
@@ -298,6 +441,13 @@ fn carry_out(
                 ctx.err,
                 "took over what this project kept in {old}{kept}. If that was another project's data: doze down, then doze up --give-data-back puts it back"
             )
+            .and_then(|()| match aside.and_then(|a| also_under(cfg, a)) {
+                Some(name) => writeln!(
+                    ctx.err,
+                    "What its containers kept here meanwhile, as the stack {name}, stays under that name, and so do its backups: the same way back brings the project to them again"
+                ),
+                None => Ok(()),
+            })
         }
         (Kind::GiveBack, aside) => {
             let had = match aside {

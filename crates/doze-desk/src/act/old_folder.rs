@@ -18,6 +18,8 @@ pub struct OldFolder {
     pub blocks: Vec<String>,
     /// `false`: it may be another project's.
     pub sure: bool,
+    /// It was this project's, and another folder in its place uses it now.
+    pub used: bool,
     /// The folder that its path led to then, when that was another one.
     pub led_to: Option<String>,
     /// What is said of each other state folder with files in it: then none is taken without its name.
@@ -35,7 +37,7 @@ impl OldFolder {
     pub fn problem(&self) -> String {
         format!(
             "{} in {} before, and what it kept there ({}) is there still. Nothing was started.",
-            if self.sure {
+            if self.sure || self.used {
                 "It was"
             } else {
                 "It may have been"
@@ -54,10 +56,17 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
         spans: vec![Span::plain(text)],
         tone: "text".to_owned(),
     };
-    let was = if old.sure { "was" } else { "may have been" };
+    let was = match old.sure || old.used {
+        true => "was",
+        false => "may have been",
+    };
     let mut facts = vec![says("it was in", &old.folder)];
     if old.stack != stack && !old.stack.is_empty() {
         facts.push(says("called", &old.stack));
+    }
+    if old.used {
+        let now = "another folder, which would be without it then";
+        facts.push(says("used now by", now));
     }
     if let Some(name) = &old.led_to {
         facts.push(says(
@@ -133,6 +142,15 @@ mod tests {
             containers_stay: true,
             ..old.clone()
         };
+        let used = OldFolder {
+            sure: false,
+            used: true,
+            ..old.clone()
+        };
+        assert!(used.problem().starts_with("It was in /code/shop"));
+        let used = old_folder_dialog("shop", &used, &up);
+        assert!(used.title.starts_with("shop was in another folder before"));
+        assert!(used.facts.iter().any(|f| f.k == "used now by"));
         let led = OldFolder {
             led_to: Some("v1".to_owned()),
             ..old.clone()

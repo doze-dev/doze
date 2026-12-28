@@ -145,6 +145,7 @@ use tokio::sync::watch;
 
 pub use first_start::{FirstStart, VOLUME_LABEL, new_id};
 pub use list::Containers;
+pub use namesake::Holder;
 pub(crate) use request::volume_of;
 pub use request::{BLOCK_LABEL, SPEC_LABEL, STACK_LABEL, TRUST_LABEL, Want, name_of};
 pub(crate) use reset::AT_WORK;
@@ -643,6 +644,15 @@ pub fn inherited_by(cfg: &Config) -> Vec<(String, PathBuf)> {
         Some((i.name.clone(), from))
     })
     .collect()
+}
+
+/// The other project that has the containers of `cfg` by now, where `cfg` is as it will be with the state folder `old` as its
+/// own; `new`: its stack gets another name with it, so nothing of the kind was started here. Nothing is written down.
+#[must_use]
+pub fn holder(cfg: &Config, old: &std::path::Path, new: bool) -> Option<Holder> {
+    let own = |i: &&Instance| i.enabled && i.shared().is_none();
+    let mut own = cfg.instances.iter().filter(own);
+    own.find_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new())?.in_the_way(old, new))
 }
 
 /// The containers of `cfg` that lose something when they are made again as doze.hcl has them now, each as a person
