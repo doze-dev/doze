@@ -25,4 +25,6 @@
 # 2026-12-27, the uninstall joined with everyday work and shared databases that come back: 12,450,416 to 12,649,568 B on the
 # cross build, CI about 25,000 B under it. No library is new and one is gone. The line moves to 12,720,000 B
 # (weight/2026-12-27-everyday-joined.md).
-doze-cli 12720000 240 0
+# 2026-12-28, keeping people's data: CI measured 12,830,344 B. No library is new. The line is that plus 1 %, 12,960,000 B
+# (weight/2026-12-28-data-safe.md).
+doze-cli 12960000 240 0
