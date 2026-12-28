@@ -4,7 +4,9 @@
 //! - (a) `-c <dir>` hashed `<dir>`'s parent (and was named after it);
 //! - (b) a folder reached through a symlink (`/tmp` is `/private/tmp` on a Mac) hashed the link, not the real path.
 //!
-//! One is also known by its record alone: the project may be opened by another spelling now (the app gives none).
+//! A folder is found by those names alone. One whose record names this project's folder and that has another name is not
+//! moved, and nothing in it is stopped: the record's path may have led to another folder when it was written. A person is
+//! asked about it ([`crate::moved`]).
 //!
 //! When the new folder is missing (or holds only `run/` and a record, which a lock or a failed move leaves), a legacy
 //! folder is moved to it only when all of these hold:
@@ -149,43 +151,24 @@ fn candidates(config: &Path) -> Vec<(String, Option<PathBuf>)> {
     unique
 }
 
-/// [`candidates`], and every state folder of `home` whose record names this project: how the older doze was given the folder
-/// (`-c`, a link) is not how this one is.
-fn all_candidates(home: &Path, config: &Path) -> Vec<(String, Option<PathBuf>)> {
-    let mut all = candidates(config);
-    let new = crate::slug(config);
-    let root = real(&config_root(config));
-    // The parent's own folder, when that is a project, is never a candidate without its owner.
-    let parent = root.parent().filter(|p| holds_doze_hcl(p));
-    for dir in project_dirs(home) {
-        let key = StackKey::new(&dir);
-        let slug = key.slug();
-        if slug == new || all.iter().any(|c| c.0 == slug) || names(&key, &root).is_err() {
-            continue;
-        }
-        let owner = parent.filter(|p| slug_of_root(p) == slug);
-        all.push((slug, owner.map(Path::to_path_buf)));
-    }
-    all
-}
-
-/// Whether there is an old folder that may be the project's at `config`.
-pub fn any(home: &Path, config: &Path) -> bool {
-    let all = all_candidates(home, config);
-    all.iter()
-        .any(|(slug, _)| home.join("projects").join(slug).is_dir())
-}
-
 /// The legacy slugs of the project at `config`, the new slug left out.
 pub fn legacy_slugs(config: &Path) -> Vec<String> {
     candidates(config).into_iter().map(|c| c.0).collect()
+}
+
+/// Whether an older doze named the state folder `key` after the project folder `root` as that is spelled.
+pub(crate) fn named_after(key: &StackKey, root: &Path) -> bool {
+    let slug = key.slug();
+    let parent = root.parent();
+    slug_of_root(root) == slug
+        || parent.is_some_and(|p| slug_of_root(p) == slug || slug_of_root(&real(p)) == slug)
 }
 
 /// The project folder whose current folder `key` is, from its record: the record's config exists and slugs to it.
 fn owned_by_record(key: &StackKey) -> Option<PathBuf> {
     let p = crate::load(key.dir()).ok().flatten()?;
     let config = Path::new(&p.config);
-    (!p.config.is_empty() && config.exists() && Some(crate::slug(config)) == Some(key.slug()))
+    (config.is_absolute() && config.exists() && Some(crate::slug(config)) == Some(key.slug()))
         .then(|| real(&config_root(config)))
 }
 
@@ -251,9 +234,10 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, He
     let ctl_held = opts.legacy_ctl_held;
     let root = real(&config_root(config));
     let mut left: Option<Legacy> = None;
-    for (slug, owner) in all_candidates(home, config) {
+    for (slug, owner) in candidates(config) {
         let key = StackKey::new(home.join("projects").join(slug));
-        if !key.dir().is_dir() {
+        // A person said to start without it.
+        if !key.dir().is_dir() || crate::moved::left(new.dir(), key.dir()) {
             continue;
         }
         let (why, held) = judge(&key, owner, &root, ctl_held);
@@ -293,7 +277,7 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, He
 /// The old folder of the project at `config` that is this project's, whatever stands in the way of moving it.
 fn standing(home: &Path, config: &Path) -> Option<StackKey> {
     let root = real(&config_root(config));
-    all_candidates(home, config)
+    candidates(config)
         .into_iter()
         .map(|(slug, owner)| (StackKey::new(home.join("projects").join(slug)), owner))
         .find(|(key, owner)| {
@@ -306,7 +290,7 @@ fn standing(home: &Path, config: &Path) -> Option<StackKey> {
 }
 
 /// The old folder that the project at `config` would start beside, without what is in it: it is this project's, the new one
-/// holds nothing, and nobody said to start so ([`crate::moved::left`]). Looked at only.
+/// holds nothing, and nobody said to start so ([`crate::moved::left`]). One with nothing of any block is none. Looked at only.
 pub fn beside(home: &Path, config: &Path) -> Option<StackKey> {
     let new = StackKey::for_config(home, config);
     if new_state(&new) == NewState::InUse
@@ -314,7 +298,9 @@ pub fn beside(home: &Path, config: &Path) -> Option<StackKey> {
     {
         return None;
     }
-    standing(home, config).filter(|old| !crate::moved::left(new.dir(), old.dir()))
+    standing(home, config)
+        .filter(|old| !crate::moved::left(new.dir(), old.dir()))
+        .filter(|old| !crate::moved::held_in(old.dir()).is_empty())
 }
 
 /// What is said of one that [`beside`] found.
@@ -447,16 +433,18 @@ fn move_into(from: &StackKey, to: &StackKey) -> std::io::Result<Option<PathBuf>>
 /// A legacy folder of the project at `config` that a daemon runs from (looked at only, nothing moved), when its new
 /// folder is missing: commands talk to that daemon there, and `down` stops it. Never another project's folder.
 pub fn running(home: &Path, config: &Path) -> Option<StackKey> {
-    if new_state(&StackKey::for_config(home, config)) == NewState::InUse {
+    let new = StackKey::for_config(home, config);
+    if new_state(&new) == NewState::InUse {
         return None;
     }
     let root = real(&config_root(config));
-    all_candidates(home, config)
+    candidates(config)
         .into_iter()
         .filter(|(_, owner)| owner.is_none())
         .map(|(slug, _)| StackKey::new(home.join("projects").join(slug)))
         .find(|key| {
             key.dir().is_dir()
+                && !crate::moved::left(new.dir(), key.dir())
                 && owned_by_record(key).is_none()
                 && names(key, &root).is_ok()
                 && live(key)
@@ -485,7 +473,7 @@ pub fn orphans(home: &Path) -> Vec<Orphan> {
         .filter_map(|dir| {
             let p = crate::load(&dir).ok().flatten()?;
             let config = Path::new(&p.config);
-            if p.config.is_empty() || !config.exists() {
+            if !config.is_absolute() || !config.exists() {
                 return None;
             }
             let now = StackKey::for_config(home, config);

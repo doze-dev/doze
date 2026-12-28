@@ -27,8 +27,8 @@ pub(crate) enum Decided {
     /// There is none, or nobody was there to say it.
     Nothing,
     Take(Box<Project>),
-    /// It stays in this folder.
-    Leave(PathBuf),
+    /// It stays in these folders.
+    Leave(Vec<PathBuf>),
     GiveBack(Box<Taken>),
     /// What an earlier command was stopped in the middle of.
     GoOn(Box<Plan>),
@@ -64,7 +64,10 @@ impl Decided {
         match self {
             Decided::Nothing => Ok(()),
             Decided::Take(old) => take_over(ctx, stack, cfg, &old),
-            Decided::Leave(old) => note(ctx, cfg, |p| moved::note_left(p, &old)),
+            Decided::Leave(old) if old.is_empty() => Ok(()),
+            Decided::Leave(old) => note(ctx, cfg, |p| {
+                old.iter().for_each(|old| moved::note_left(p, old));
+            }),
             Decided::GiveBack(taken) => give_back(ctx, stack, cfg, *taken),
             Decided::GoOn(plan) => {
                 let _here = stack::lock(ctx, stack)?;

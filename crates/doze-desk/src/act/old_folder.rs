@@ -18,6 +18,8 @@ pub struct OldFolder {
     pub blocks: Vec<String>,
     /// `false`: it may be another project's.
     pub sure: bool,
+    /// The folder that its path led to then, when that was another one.
+    pub led_to: Option<String>,
     /// Its containers go on with the data they have, whichever is chosen.
     pub containers_stay: bool,
 }
@@ -51,6 +53,12 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
     let mut facts = vec![says("it was in", &old.folder)];
     if old.stack != stack && !old.stack.is_empty() {
         facts.push(says("called", &old.stack));
+    }
+    if let Some(name) = &old.led_to {
+        facts.push(says(
+            "that path led to",
+            &format!("{name} then, which may be another project"),
+        ));
     }
     facts.extend([
         says("its data", &old.blocks.join(", ")),
@@ -107,6 +115,12 @@ mod tests {
             containers_stay: true,
             ..old.clone()
         };
+        let led = OldFolder {
+            led_to: Some("v1".to_owned()),
+            ..old.clone()
+        };
+        let led = old_folder_dialog("shop", &led, &up);
+        assert!(led.facts.iter().any(|f| f.k == "that path led to"));
         let with = old_folder_dialog("shop", &stay, &up);
         assert!(with.facts.iter().any(|f| f.k == "its containers"));
         let runs = |d: &Dialog, n: usize| {

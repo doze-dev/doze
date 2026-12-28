@@ -1,7 +1,7 @@
 //! Reading doze.hcl through doze-config with this process's machine and doze-names' domain checks.
 
 use doze_config::model::Unnamed;
-use doze_projects::legacy::Legacy;
+use doze_projects::legacy::{Legacy, Why};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -90,7 +90,10 @@ pub(super) fn adopt_legacy(cfg: &doze_config::Config) -> Result<(), String> {
         ..Default::default()
     };
     match doze_projects::legacy::adopt_with(home, path, opts) {
-        (Some(Legacy::Left { key, why }), _) if why.ours() => {
+        (Some(Legacy::Left { key, why }), _)
+            if why == Why::Live
+                || why.ours() && doze_projects::legacy::beside(home, path).is_some() =>
+        {
             let line = Legacy::Left { key, why }.line();
             return Err(format!("{line}. Nothing was started"));
         }

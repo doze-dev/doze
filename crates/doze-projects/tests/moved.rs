@@ -111,11 +111,11 @@ fn one_that_went_to_another_disk_is_known_by_its_blocks() {
     assert_eq!(look(&home, &b, "b", &["web"]), None);
 }
 
-/// Of a container doze has only notes there. Its data is in the engine, called after the stack: it is missed only by a stack
-/// of another name.
+/// Of a container doze has only notes there. Its data is in the engine, called after the stack: where the folder is only a guess,
+/// it is missed by a stack of another name alone. Of this very project the notes count.
 #[cfg(unix)]
 #[test]
-fn notes_on_a_container_are_no_data_but_for_a_stack_of_another_name() {
+fn notes_on_a_container_count_for_this_project_and_for_a_stack_of_another_name() {
     let t = tempfile::tempdir().unwrap();
     let (home, a, b) = (
         t.path().join("home"),
@@ -129,8 +129,17 @@ fn notes_on_a_container_are_no_data_but_for_a_stack_of_another_name() {
     }
     std::fs::write(dir.join("clusters/db/first-start.json.bad"), "{").unwrap();
     std::fs::rename(&a, &b).unwrap();
-    assert_eq!(look(&home, &b, "shop", &["db"]), None);
-    assert_eq!(look(&home, &b, "b", &["db"]), Some((dir, How::Moved)));
+    assert_eq!(
+        look(&home, &b, "shop", &["db"]),
+        Some((dir.clone(), How::Moved))
+    );
+    update(&dir, |p| p.extra.clear()).unwrap();
+    assert_eq!(
+        look(&home, &b, "shop", &["db"]),
+        None,
+        "a guess by its name"
+    );
+    assert_eq!(look(&home, &b, "b", &["db"]), Some((dir, How::Perhaps)));
 }
 
 #[cfg(unix)]

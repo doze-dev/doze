@@ -155,6 +155,21 @@ impl World {
         String::from_utf8_lossy(&out.stderr).into_owned()
     }
 
+    /// What kept the folder where it is ends.
+    fn free(&mut self) {
+        self.lock = None;
+        self.writable(true);
+        if let Some(mut child) = self.process.take() {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+    }
+
+    fn holds(&self, key: &StackKey, kept: bool) -> bool {
+        let file = if kept { "mine" } else { "last-container.json" };
+        key.dir().join("clusters/notes").join(file).exists()
+    }
+
     fn serves(&self) -> bool {
         doze_projects::daemon_pid(&self.new).is_some_and(|p| p.alive)
     }
@@ -200,7 +215,7 @@ fn nothing_starts_beside_an_old_folder_that_stays() {
                 _ => (&STARTS[..], true),
             };
             for args in starts {
-                // The app gives no folder's name: it runs doze in it.
+                // The app gives no folder's name: it runs doze in it, where the old name is not known, and it is asked.
                 let named = both.then(|| w.run(args));
                 for ran in named.into_iter().chain([w.run_in_it(args)]) {
                     let said = format!("{}{}", ran.stdout, ran.stderr);
@@ -209,7 +224,7 @@ fn nothing_starts_beside_an_old_folder_that_stays() {
                     assert!(said.contains(old), "{case}");
                     assert!(said.contains("nothing was started"), "{case}");
                     assert!(!w.serves(), "{case}");
-                    assert!(why == Stays::Unmovable || !w.new.dir().exists(), "{case}");
+                    assert!(!w.new.dir().join("clusters").exists(), "{case}");
                 }
             }
         }
@@ -269,7 +284,7 @@ fn a_look_is_waited_for_and_every_start_moves_the_folder() {
             std::thread::sleep(std::time::Duration::from_millis(400));
             lock.unlock().unwrap();
         });
-        let ran = w.run_in_it(args);
+        let ran = w.run(args);
         ends.join().unwrap();
         assert_eq!(ran.code, 0, "{args:?}: {}{}", ran.stdout, ran.stderr);
         let note = "clusters/notes/last-container.json";
@@ -298,5 +313,173 @@ fn a_flag_answers_and_what_starts_nothing_goes_on() {
     let empty = w.run(&["up", "--start-empty"]);
     assert_eq!(empty.code, 0, "{}", empty.stderr);
     assert!(w.serves() && w.old.dir().join("clusters/notes/mine").exists());
+    w.down();
+}
+
+/// A number in an old record belongs to another process now: nothing is held up for that.
+#[test]
+fn a_number_that_another_process_has_now_holds_nothing_up() {
+    if !setup::sockets() {
+        return;
+    }
+    let me = std::process::id();
+    let records = [
+        // Another user's, by this doze and by an older one.
+        "1\n1700000000\nterm 8000\nmark no-such-mark\n".to_owned(),
+        "1\n1700000000\n".to_owned(),
+        // This user's.
+        format!("{me}\n1700000000\nterm 8000\nmark no-such-mark\n"),
+        format!("{me}\n1700000000\n"),
+    ];
+    for record in records {
+        let w = world(false);
+        std::fs::write(w.old.run_dir().join("backend-db.pid"), &record).unwrap();
+        let up = w.run(&["up"]);
+        assert_eq!(up.code, 0, "{record}: {}", up.stderr);
+        assert!(!w.old.dir().exists(), "{record}: {}", up.stderr);
+        w.down();
+    }
+}
+
+/// Every way out that a refusal names is one: with the reason gone, or by the flag with it there still.
+#[test]
+fn the_ways_out_of_a_refusal_work() {
+    if !setup::sockets() {
+        return;
+    }
+    // Each with what an app kept or with notes alone: every one waits for its locks.
+    for (kept, why) in [true, false].into_iter().cycle().zip(ALL) {
+        let mut w = world(kept);
+        w.stays(why);
+        let refused = w.run(&["up"]);
+        assert_ne!(refused.code, 0, "{why:?}: {}", refused.stderr);
+        assert!(
+            refused.stderr.contains("doze up --start-empty"),
+            "{}",
+            refused.stderr
+        );
+        assert!(refused.stderr.contains("doze up"), "{}", refused.stderr);
+        w.free();
+        let up = w.run(&["up"]);
+        assert_eq!(up.code, 0, "{why:?}: {}", up.stderr);
+        assert!(!w.old.dir().exists() && w.holds(&w.new, kept), "{why:?}");
+        w.down();
+
+        let mut w = world(kept);
+        w.stays(why);
+        if why == Stays::Unmovable {
+            // The record of the new one can be written: only the old one cannot go.
+            w.writable(false);
+        }
+        for _ in 0..2 {
+            let empty = w.run(&["up", "--start-empty"]);
+            assert_eq!(empty.code, 0, "{why:?}: {}", empty.stderr);
+            assert!(w.serves() && w.holds(&w.old, kept) && !w.holds(&w.new, kept));
+            w.down();
+        }
+        // And it is not taken later either, when nothing holds it any more.
+        w.free();
+        for args in [&["up"][..], &["wake", "notes"], &["run", "--", "true"]] {
+            let after = w.run(args);
+            assert_eq!(after.code, 0, "{why:?}, {args:?}: {}", after.stderr);
+            assert!(
+                w.holds(&w.old, kept) && !w.holds(&w.new, kept),
+                "{why:?}, {args:?}"
+            );
+            w.down();
+        }
+        let take = w.run(&["up", "--take-data"]);
+        assert_eq!(take.code, 0, "{why:?}: {}", take.stderr);
+        assert!(w.holds(&w.new, kept), "{why:?}: {}", take.stderr);
+        w.down();
+    }
+}
+
+/// Nothing can be written: then no flag helps, and none is named.
+#[test]
+fn a_home_that_cannot_be_written_is_said() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = world(false);
+    w.writable(false);
+    let refused = w.run(&["up"]);
+    w.writable(true);
+    assert_ne!(refused.code, 0);
+    let said = &refused.stderr;
+    assert!(
+        said.contains("is writable, then doze up") && !said.contains("--start-empty"),
+        "{said}"
+    );
+    let up = w.run(&["up"]);
+    assert_eq!(up.code, 0, "{}", up.stderr);
+    assert!(w.holds(&w.new, false) && !w.old.dir().exists());
+    w.down();
+}
+
+/// The question names both flags, in the app's way too, and each does what it says.
+#[test]
+fn asked_in_the_folder_both_answers_work() {
+    if !setup::sockets() {
+        return;
+    }
+    for kept in [true, false] {
+        for (flag, takes) in [("--take-data", true), ("--start-empty", false)] {
+            let w = world(kept);
+            let asked = w.run_in_it(&["--json", "-y", "up", "--last"]);
+            assert_eq!(asked.code, 9, "{}{}", asked.stdout, asked.stderr);
+            let v: serde_json::Value = serde_json::from_str(&asked.stdout).unwrap();
+            assert_eq!(
+                v["error"]["old_folder"]["blocks"],
+                serde_json::json!(["notes"])
+            );
+            assert!(asked.stdout.contains(flag), "{}", asked.stdout);
+            let up = w.run_in_it(&["--json", "-y", "up", "--last", flag]);
+            assert_eq!(up.code, 0, "{flag}: {}{}", up.stdout, up.stderr);
+            assert_eq!(w.holds(&w.new, kept), takes, "{flag}");
+            assert_eq!(w.holds(&w.old, kept), !takes, "{flag}");
+            w.down();
+        }
+    }
+}
+
+/// The daemon by itself names `doze up`, and beside an older one that runs `doze down` first. So does doctor.
+#[test]
+fn the_ways_out_that_a_daemon_and_doctor_name_work() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = world(false);
+    std::fs::create_dir_all(w.new.run_dir()).unwrap();
+    let said = w.daemon();
+    assert!(said.contains("run doze up, which moves it"), "{said}");
+    let doctor = w.run(&["doctor", "--look"]);
+    assert!(
+        doctor.stdout.contains("moves it or asks about it"),
+        "{}",
+        doctor.stdout
+    );
+    let up = w.run(&["up"]);
+    assert_eq!(up.code, 0, "{}", up.stderr);
+    assert!(w.holds(&w.new, false) && !w.old.dir().exists());
+    w.down();
+
+    let w = world(true);
+    let hcl = std::fs::read_to_string(w.project.join("doze.hcl")).unwrap();
+    let there = format!("data_dir = \"{}\"\n{hcl}", w.old.dir().display());
+    std::fs::write(w.project.join("doze.hcl"), there).unwrap();
+    let old = w.run(&["up"]);
+    assert_eq!(old.code, 0, "{}", old.stderr);
+    std::fs::write(w.project.join("doze.hcl"), hcl).unwrap();
+    let said = w.daemon();
+    assert!(said.contains("doze down"), "{said}");
+    w.down();
+    let up = w.run(&["up"]);
+    assert_eq!(up.code, 0, "{}", up.stderr);
+    assert!(
+        w.holds(&w.new, true) && !w.old.dir().exists(),
+        "{}",
+        up.stderr
+    );
     w.down();
 }

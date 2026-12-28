@@ -439,28 +439,40 @@ fn nothing_is_adopted_while_the_project_s_data_is_half_way() {
     assert!(matches!(got, Some(Legacy::Adopted { .. })), "{got:?}");
 }
 
-/// However the folder is spelled now, one is known by its record; and a parent project's own is not taken by that either.
+/// One of another name is not this project's for what its record says today: the question is a person's ([`doze_projects::moved`]).
 #[test]
-fn an_old_folder_is_known_by_its_record() {
+fn an_old_folder_is_known_by_its_name_and_not_by_its_record_alone() {
     let m = machine();
     let dir = project(&m, "shop");
     let config = dir.join("doze.hcl");
     let old = legacy_folder(&m, &parent_slug(&dir), &config);
-    assert_eq!(legacy::beside(&m.home, &config), Some(old.clone()));
-    let new = StackKey::for_config(&m.home, &config);
-    doze_projects::update(new.dir(), |p| {
-        doze_projects::moved::note_left(p, old.dir());
-    })
-    .unwrap();
-    assert_eq!(legacy::beside(&m.home, &config), None, "a person said so");
-    std::fs::remove_dir_all(new.dir()).unwrap();
-    // Its parent becomes a project: that has the folder by its name.
-    std::fs::write(m.code.join("doze.hcl"), "").unwrap();
+    let block = |key: &StackKey| {
+        std::fs::create_dir_all(key.dir().join("clusters/db")).unwrap();
+        std::fs::write(key.dir().join("clusters/db/file"), "x").unwrap();
+    };
+    assert_eq!(legacy::beside(&m.home, &dir), None, "nothing of a block");
+    block(&old);
+    let other = legacy_folder(&m, "elsewhere-12345678", &config);
+    block(&other);
+    // Opened by its file the old name is another.
     assert_eq!(legacy::beside(&m.home, &config), None);
-    let got = legacy::adopt(&m.home, &config);
-    let owned = matches!(&got, Some(Legacy::Left { why: Why::Owned(p), .. }) if *p == m.code);
-    assert!(owned, "{got:?}");
-    std::fs::remove_file(m.code.join("doze.hcl")).unwrap();
-    let got = legacy::adopt(&m.home, &config);
+    assert_eq!(legacy::adopt(&m.home, &config), None);
+    assert_eq!(legacy::beside(&m.home, &dir), Some(old.clone()));
+    let new = StackKey::for_config(&m.home, &config);
+    for left in [&other, &old] {
+        doze_projects::update(new.dir(), |p| {
+            doze_projects::moved::note_left(p, left.dir());
+        })
+        .unwrap();
+    }
+    // A person said so, of both.
+    for left in [&other, &old] {
+        assert!(doze_projects::moved::left(new.dir(), left.dir()));
+    }
+    assert_eq!(legacy::beside(&m.home, &dir), None);
+    assert_eq!(legacy::adopt(&m.home, &dir), None);
+    std::fs::remove_dir_all(new.dir()).unwrap();
+    let got = legacy::adopt(&m.home, &dir);
     assert!(matches!(got, Some(Legacy::Adopted { .. })), "{got:?}");
+    assert!(other.dir().exists());
 }

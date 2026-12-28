@@ -6,18 +6,22 @@
 //! | What is found under the doze home                                                | It is        |
 //! |----------------------------------------------------------------------------------|--------------|
 //! | a record of this very folder, under another path (its number on the disk says so) | [`How::Moved`] |
+//! | a record whose path leads to this very folder, and led to another one when it was written, or may have (a link that points elsewhere now, another checkout in its place) | [`How::Led`] |
 //! | a record of a stack of this name, whose folder is gone                           | [`How::Named`] |
 //! | a record whose folder is gone, with the same blocks, and with no number or one of another disk: folder and stack were renamed together | [`How::Perhaps`] |
 //! | a record of a stack of this name, whose folder is there                          | [`How::Copied`] |
 //!
-//! One without any data is not found: nothing is at stake. What doze notes of a container's volumes ([`NOTES`]) is none: the
-//! data is in the containers engine, under the stack's name, and there for this project wherever its folder is. Only when
-//! the stack has another name now would its containers start empty ([`kept`]). Only the first is sure. A script that checks a project out into a
+//! One without any data is not found: nothing is at stake. For the first two what doze notes of a container's volumes
+//! ([`NOTES`]) counts too ([`at_stake`]). For a guess it does not: the data is in the containers engine, under the stack's
+//! name, and there for this project wherever its folder is. Only when the stack has another name now would its containers
+//! start empty ([`kept`]). Only the first is sure. A script that checks a project out into a
 //! new folder each time, and deletes it after, looks as the second or the third.
 
+use crate::legacy;
 use crate::paths::{config_root, real};
 use crate::record::Raw;
 use crate::{Project, StackKey};
+use doze_order::Order;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -54,60 +58,80 @@ pub struct Here<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum How {
     Moved,
+    Led,
     Named,
     Perhaps,
     Copied,
 }
 
 impl How {
-    /// It is this project: it does not start beside its data unasked, whoever starts it.
+    /// It is this project.
     #[must_use]
     pub fn sure(self) -> bool {
         self == How::Moved
+    }
+
+    /// The project does not start beside that data unasked, whoever starts it.
+    #[must_use]
+    pub fn stops(self) -> bool {
+        matches!(self, How::Moved | How::Led)
     }
 }
 
 /// The project of `home` whose data `here` may be missing, the surest first, then the one used last.
 pub fn before(home: &Path, here: Here<'_>) -> Option<(Project, How)> {
+    all_before(home, here).into_iter().next()
+}
+
+/// Every one that [`before`] chooses from, in its order.
+pub fn all_before(home: &Path, here: Here<'_>) -> Vec<(Project, How)> {
     // One with a state folder in a place of its own (`data_dir`) has it there wherever the project is.
     if here.dir.parent() != Some(home.join("projects").as_path()) {
-        return None;
+        return Vec::new();
     }
     let folder = real(&config_root(here.config));
     let id = folder_id(&folder);
-    let mut found: Option<(Project, How, u8)> = None;
-    for p in crate::list(home) {
-        if p.dir() == here.dir {
-            continue;
-        }
-        let Some((how, sure)) = judge(&p, here, &folder, id.as_deref()) else {
-            continue;
-        };
-        if found.as_ref().is_none_or(|(_, _, s)| sure > *s) && !kept(&p, here.stack).is_empty() {
-            found = Some((p, how, sure));
-        }
-    }
-    found.map(|(p, how, _)| (p, how))
+    let mut found: Vec<(Project, How)> = crate::list(home)
+        .into_iter()
+        .filter(|p| p.dir() != here.dir)
+        .filter_map(|p| judge(&p, here, &folder, id.as_deref()).map(|how| (p, how)))
+        .filter(|(p, how)| !at_stake(p, here.stack, *how).is_empty())
+        .collect();
+    found.order_by(|a, b| (a.1 as u8).cmp(&(b.1 as u8)));
+    found
 }
 
-/// What `p` is to `here`, in the folder `folder` with the number `id`, and how sure that is.
-fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option<(How, u8)> {
+/// What `p` is to `here`, in the folder `folder` with the number `id`.
+fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option<How> {
     let its = text(p, FOLDER);
-    let theirs = config_root(Path::new(&p.config));
-    if (its.is_some() && its.as_deref() == id) || real(&theirs) == folder {
-        return Some((How::Moved, 4));
+    let config = Path::new(&p.config);
+    let theirs = config_root(config);
+    let key = StackKey::new(p.dir());
+    let by_path = config.is_absolute() && real(&theirs) == folder;
+    let old_name = by_path && legacy::named_after(&key, &theirs);
+    // Another stack of the same folder, with a place of its own for its state.
+    if by_path && !old_name && config.is_file() && config.file_name() != here.config.file_name() {
+        return None;
+    }
+    if its.is_some() && its.as_deref() == id {
+        return Some(How::Moved);
+    }
+    if by_path {
+        // The path says nothing of where it led then, unless there is no link in it and the folder's name is from it.
+        let same = its.is_none() && old_name && theirs == folder;
+        return Some(if same { How::Moved } else { How::Led });
     }
     let named = !here.stack.is_empty() && p.name == here.stack;
     if named && gone(&p.config) {
-        return Some((How::Named, 3));
+        return Some(How::Named);
     }
     // On the same disk the number would have come along.
     if gone(&p.config) && (its.is_none() || other_disk(&theirs, folder)) {
         let had = kept(p, here.stack);
         let same = !had.is_empty() && had.iter().all(|b| here.blocks.contains(b));
-        return same.then_some((How::Perhaps, 2));
+        return same.then_some(How::Perhaps);
     }
-    (named && theirs.is_dir()).then_some((How::Copied, 1))
+    (named && theirs.is_dir()).then_some(How::Copied)
 }
 
 /// Whether the project ran where it is now: then it has data of its own here. `doze run`, `wake`, `env` and `shell` start it
@@ -124,14 +148,39 @@ pub fn note_folder(p: &mut Project, config: &Path) {
     }
 }
 
-/// Notes in the record `p` that a person let it start without what is in the state folder `old`.
+/// Notes in the record `p` that a person let it start without what is in the state folder `old`, besides those it was said of
+/// before.
 pub fn note_left(p: &mut Project, old: &Path) {
-    put(p, LEFT, &old.to_string_lossy());
+    let mut all = all_left(p);
+    let old = old.to_string_lossy();
+    if !all.iter().any(|one| *one == *old) {
+        all.push(old.into_owned());
+    }
+    let json = match all.as_slice() {
+        // As a doze from before there could be more reads it.
+        [one] => serde_json::to_vec(one),
+        all => serde_json::to_vec(all),
+    };
+    if let Ok(json) = json {
+        p.extra.insert(LEFT.to_owned(), Raw(json));
+    }
+}
+
+fn all_left(p: &Project) -> Vec<String> {
+    let one = text(p, LEFT).map(|one| vec![one]);
+    let raw = p.extra.get(LEFT);
+    one.or_else(|| serde_json::from_slice(raw?.bytes()).ok())
+        .unwrap_or_default()
 }
 
 /// Whether a person let the project of the state folder `dir` start without what is in `old`.
 pub fn left(dir: &Path, old: &Path) -> bool {
-    says(dir, LEFT, old)
+    let record = crate::load(dir).ok().flatten();
+    record.is_some_and(|p| {
+        all_left(&p)
+            .iter()
+            .any(|one| **one == *old.to_string_lossy())
+    })
 }
 
 fn says(dir: &Path, key: &str, old: &Path) -> bool {
@@ -252,6 +301,26 @@ fn other_disk(was: &Path, folder: &Path) -> bool {
 fn gone(config: &str) -> bool {
     let path = Path::new(config);
     path.is_absolute() && !path.exists() && path.parent().is_some_and(|dir| !dir.exists())
+}
+
+/// The blocks of `old`, found as `how`, that a start of the stack `stack` here would be without.
+pub fn at_stake(old: &Project, stack: &str, how: How) -> Vec<String> {
+    let kept = kept(old, stack);
+    match how.stops() && kept.is_empty() {
+        // Only doze's notes of containers.
+        true => held_in(old.dir()),
+        false => kept,
+    }
+}
+
+/// The folder that the record of one that is [`How::Led`] was written in, as far as its state folder says: that is named after
+/// it. `None`: an older doze gave that name, after the path.
+pub fn led_to(p: &Project) -> Option<String> {
+    let key = StackKey::new(p.dir());
+    let named = legacy::named_after(&key, &config_root(Path::new(&p.config)));
+    let slug = key.slug();
+    let (name, _) = slug.rsplit_once('-')?;
+    (!named).then(|| name.to_owned())
 }
 
 /// The blocks of `old` whose data a start of the stack `stack` here would be without.

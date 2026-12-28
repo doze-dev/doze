@@ -184,7 +184,7 @@ fn orphaned_state(home: &std::path::Path) -> Vec<Check> {
                 ),
                 None => (
                     format!(
-                        "a state folder holds state for {}; its next doze up moves it if it is that project's",
+                        "a state folder holds state for {}, under another name; the first doze up there moves it or asks about it",
                         o.config
                     ),
                     Vec::new(),

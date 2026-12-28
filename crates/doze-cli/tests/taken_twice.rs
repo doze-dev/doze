@@ -138,6 +138,9 @@ fn an_answer_that_comes_after_another_took_the_data_changes_nothing() {
         assert_ne!(late.code, 0, "{}", late.stderr);
         assert!(!late.stderr.contains("took over what"), "{}", late.stderr);
         assert!(late.stderr.contains("nothing was moved"), "{}", late.stderr);
+        // What it names as the way out is one.
+        let again = w.run(Terminals::default(), &["up"]);
+        assert_eq!(again.code, 0, "{}", again.stderr);
         assert!(moved::taken(w.new.dir()).is_some());
     }
 }

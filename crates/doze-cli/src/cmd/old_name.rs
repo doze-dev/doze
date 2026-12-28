@@ -15,6 +15,8 @@ use doze_projects::legacy::{self, Legacy, Opts, Why};
 pub(crate) struct Stays {
     why: String,
     fix: &'static str,
+    /// The new folder can be written, so that the stack could start without it.
+    can_start: bool,
 }
 
 impl Stays {
@@ -25,9 +27,13 @@ impl Stays {
 
     /// For one that would start the stack.
     pub(crate) fn refusal(self) -> Diagnostic {
-        Diagnostic::new(ids::DAEMON_REFUSED, self.why)
+        let d = Diagnostic::new(ids::DAEMON_REFUSED, self.why)
             .note("nothing was started: it would be without what doze keeps of it there")
-            .fix(self.fix)
+            .fix(self.fix);
+        match self.can_start {
+            true => d.note("doze up --start-empty starts without it, and leaves it there"),
+            false => d,
+        }
     }
 }
 
@@ -35,7 +41,9 @@ impl Stays {
 /// found is said in one line, but for what is returned. A stack that runs from there is talked to there.
 pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Option<Stays> {
     let source = source_of(project);
-    if !is_default(ctx, project, key) || !legacy::any(&ctx.home, source) {
+    let projects = ctx.home.join("projects");
+    let old = legacy::legacy_slugs(source);
+    if !is_default(ctx, project, key) || !old.iter().any(|s| projects.join(s).is_dir()) {
         return None;
     }
     let was_there = key.dir().exists();
@@ -52,6 +60,7 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
                     run.path().display()
                 ),
                 fix: "check that the doze home is writable, then doze up",
+                can_start: false,
             });
         }
     };
@@ -63,6 +72,8 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
     if let Legacy::Left { why, .. } = &found
         && why.ours()
         && *why != Why::Live
+        // With nothing of any block in it, or left by a person, it is no reason.
+        && legacy::beside(&ctx.home, source).is_some()
     {
         let fix = match why {
             Why::Running(_) => "doze up, once that process has ended",
@@ -76,6 +87,7 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
         return Some(Stays {
             why: found.line(),
             fix,
+            can_start: true,
         });
     }
     let _ = writeln!(ctx.err, "{}", found.line());
@@ -108,6 +120,7 @@ pub(crate) fn refuse(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
         Some(old) => Err(Stays {
             why: legacy::beside_line(&old),
             fix: "doze up, which moves it",
+            can_start: true,
         }
         .refusal()),
     }

@@ -53,9 +53,12 @@ fn one_answer(mode: &Mode, a: &Up) -> Result<(), Diagnostic> {
 
 /// The stack, unless it would start beside an old state folder of its own that could not be moved.
 fn find(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up) -> Result<(Stack, Config), Diagnostic> {
-    let (stack, stays) = Stack::find_to_change(ctx, mode, &a.dry)?;
+    let (stack, stays) = match moved_folder::answered(a) {
+        true => (Stack::find(ctx, mode)?, None),
+        false => Stack::find_to_change(ctx, mode, &a.dry)?,
+    };
     let cfg = stack.loader.shape(&stack.project)?;
-    match stays.filter(|_| !moved_folder::answered(ctx, &cfg, a)) {
+    match stays {
         Some(stays) => Err(stays.refusal()),
         None => Ok((stack, cfg)),
     }

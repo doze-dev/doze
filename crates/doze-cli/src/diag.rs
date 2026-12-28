@@ -47,8 +47,11 @@ pub struct OldFolder {
     pub state: String,
     /// The blocks that keep something there.
     pub blocks: Vec<String>,
-    /// `false`: it has the same blocks and its folder is gone, and nothing else says that it is this one.
+    /// `false`: it may be another project's.
     pub sure: bool,
+    /// The folder that its path led to when it ran, where that was another one than now and its name is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub led_to: Option<String>,
     /// Its containers go on with the data that they have, whatever is chosen: that is not there, but in the containers engine
     /// under the stack's name.
     pub containers_stay: bool,
