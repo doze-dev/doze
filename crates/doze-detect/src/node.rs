@@ -62,8 +62,16 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, apps: &mut Vec<App>) {
         .and_then(|m| m.get(script)?.as_str())
         .unwrap_or_default();
     let framework = command.split_whitespace().any(|w| READ_PORT.contains(&w));
-    let reads_port = framework || envs.iter().any(|e| e == "PORT");
+    let given = port_given(command);
+    let reads = framework || envs.iter().any(|e| e == "PORT");
+    let reads_port = match given {
+        Some(Given::At(_)) => false,
+        Some(Given::Variable) => true,
+        None => reads,
+    };
     let (port, port_from, fixed_port) = match reads_port {
+        // What the script says goes over what the code does.
+        false if let Some(Given::At(port)) = given => (0, "", port),
         true => match port_in(&FALLBACK, &text) {
             0 if framework => (3000, "where it is without doze", 0),
             0 => (0, "", 0),
@@ -81,6 +89,39 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, apps: &mut Vec<App>) {
         reads_port,
         uses: s.uses(&envs),
     });
+}
+
+/// The port that a script gives its program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Given {
+    At(u16),
+    /// `-p $PORT`.
+    Variable,
+}
+
+/// `next dev -p 4000`, `vite --port=4000`, `PORT=4000 node .`: where the program listens, whatever doze gives it.
+fn port_given(command: &str) -> Option<Given> {
+    let quotes = |c: char| matches!(c, '"' | '\'' | '\\');
+    let mut words = command.split_whitespace().map(|w| w.trim_matches(quotes));
+    while let Some(word) = words.next() {
+        let value = match word {
+            "-p" | "--port" => words.next().unwrap_or_default(),
+            _ => {
+                let glued = ["--port=", "PORT=", "-p"];
+                glued
+                    .iter()
+                    .find_map(|flag| word.strip_prefix(flag))
+                    .unwrap_or_default()
+            }
+        };
+        if value.starts_with("$PORT") || value.starts_with("${PORT") {
+            return Some(Given::Variable);
+        }
+        if let Some(port) = value.parse().ok().filter(|p| *p > 0) {
+            return Some(Given::At(port));
+        }
+    }
+    None
 }
 
 /// The first port that `re` finds in `text`; 0 for none.
@@ -165,6 +206,25 @@ mod tests {
             ("listen()", 0),
         ] {
             assert_eq!(port_in(&LISTENS, code), want, "{code}");
+        }
+    }
+
+    #[test]
+    fn the_port_that_a_script_gives_is_read() {
+        for (script, port) in [
+            ("next dev -p 4000", Some(Given::At(4000))),
+            ("next dev -p4000", Some(Given::At(4000))),
+            ("vite --port 4000 --host", Some(Given::At(4000))),
+            ("vite --port=4000", Some(Given::At(4000))),
+            ("cross-env PORT=4000 node a.js", Some(Given::At(4000))),
+            ("concurrently \"next dev -p 4000\"", Some(Given::At(4000))),
+            ("vite --port ${PORT:-3000}", Some(Given::Variable)),
+            ("mkdir -p out && vite", None),
+            ("docker run -p 8080:80 x && vite", None),
+            ("vite --port", None),
+            ("tsx -r dotenv/config a.ts", None),
+        ] {
+            assert_eq!(port_given(script), port, "{script}");
         }
     }
 

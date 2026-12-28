@@ -108,8 +108,8 @@ pub(crate) fn makefile(dir: &Path) -> Vec<Task> {
     Vec::new()
 }
 
-/// `PORT` in `.env` is where the person has the app: the one that reads it is fronted there. With one app that is the one,
-/// also where only its framework reads it.
+/// `PORT` in `.env` is where the person has the app: the first that reads it is fronted there. One that does not listens
+/// where it always did.
 pub(crate) fn port_in_env(dir: &Path, apps: &mut [App]) {
     let text = read_small(&dir.join(".env")).unwrap_or_default();
     let vars = doze_os::dotenv::parse(&text);
@@ -117,12 +117,8 @@ pub(crate) fn port_in_env(dir: &Path, apps: &mut [App]) {
     let Some(port) = port.filter(|p| *p > 0) else {
         return;
     };
-    let its = match apps {
-        [one] if one.fixed_port == 0 => Some(one),
-        all => all.iter_mut().find(|a| a.reads_port),
-    };
-    if let Some(app) = its {
-        (app.port, app.port_from, app.reads_port) = (port, "PORT in .env", true);
+    if let Some(app) = apps.iter_mut().find(|a| a.reads_port) {
+        (app.port, app.port_from) = (port, "PORT in .env");
     }
 }
 

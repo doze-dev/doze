@@ -562,6 +562,26 @@ fn the_variable_suggested_is_one_the_modules_own_client_reads() {
     assert_eq!(suggested(&d).as_deref(), Some("AWS_ENDPOINT_URL"));
 }
 
+const READS: &str = "app.listen(process.env.PORT || 4000)";
+
+/// `.env`, the `dev` script, the code, and what is written of the port.
+#[rustfmt::skip]
+const PORTS: [(&str, &str, &str, &str); 11] = [
+    ("PORT=4100\n", "node a.js", READS, "port = 4100 # PORT in .env"),
+    ("A=1\n", "node a.js", READS, "port = 4000 # where the code listens without $PORT"),
+    ("PORT=no\n", "node a.js", READS, "port = 4000 "),
+    ("A=1\n", "node a.js", "app.listen(process.env.PORT)", "port = 8080"),
+    ("A=1\n", "next dev", "", "port = 3000 # where it is without doze"),
+    ("PORT=4100\n", "node a.js", "app.listen(3000)", "# No port: it listens on 3000, whatever $PORT says."),
+    // Not read: doze would listen at 4100, and send everybody to a program that is at 5173.
+    ("PORT=4100\n", "vite", "", "# No port: nothing here reads $PORT."),
+    // The script says it, over the code, the framework and .env.
+    ("PORT=4100\n", "next dev -p 4000", "", "# port = 4000"),
+    ("PORT=4100\n", "vite --port=4000 --host", READS, "# No port: it listens on 4000, whatever $PORT says."),
+    ("PORT=4100\n", "next dev -p $PORT", "", "port = 4100 # PORT in .env"),
+    ("A=1\n", "node a.js", "", "# No port: nothing here reads $PORT."),
+];
+
 /// Where an app is: `PORT` in `.env` wins, then what its code falls back to. One that listens where it likes gets no port, as
 /// doze would listen in its place, and why is written there.
 #[test]
@@ -569,46 +589,7 @@ fn an_app_is_put_where_the_project_has_it() {
     let d = std::env::temp_dir().join(format!("doze-detect-port-{}", std::process::id()));
     let package =
         |script: &str| format!("{{\"name\": \"web\", \"scripts\": {{\"dev\": \"{script}\"}}}}");
-    let reads = "app.listen(process.env.PORT || 4000)";
-    for (env, script, code, want) in [
-        (
-            "PORT=4100\n",
-            "node a.js",
-            reads,
-            "port = 4100 # PORT in .env",
-        ),
-        (
-            "A=1\n",
-            "node a.js",
-            reads,
-            "port = 4000 # where the code listens without $PORT",
-        ),
-        ("PORT=no\n", "node a.js", reads, "port = 4000 "),
-        (
-            "A=1\n",
-            "node a.js",
-            "app.listen(process.env.PORT)",
-            "port = 8080",
-        ),
-        (
-            "A=1\n",
-            "next dev",
-            "",
-            "port = 3000 # where it is without doze",
-        ),
-        (
-            "PORT=4100\n",
-            "node a.js",
-            "app.listen(3000)",
-            "# No port: the code listens on 3000, and does not read $PORT.",
-        ),
-        (
-            "A=1\n",
-            "node a.js",
-            "",
-            "# No port: nothing here reads $PORT.",
-        ),
-    ] {
+    for (env, script, code, want) in PORTS {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join(".env"), env).unwrap();
         std::fs::write(d.join("package.json"), package(script)).unwrap();

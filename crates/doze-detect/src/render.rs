@@ -227,10 +227,7 @@ fn apps(f: &Found, b: &mut String) {
 fn no_port(a: &crate::App, b: &mut String) {
     let (why, port) = match a.fixed_port {
         0 => ("nothing here reads $PORT".to_owned(), 3000),
-        port => (
-            format!("the code listens on {port}, and does not read $PORT"),
-            port,
-        ),
+        port => (format!("it listens on {port}, whatever $PORT says"), port),
     };
     let _ = writeln!(
         b,
