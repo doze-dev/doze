@@ -14,6 +14,7 @@
 //!   the grant each module is told. Dropping the result gives everything back.
 
 mod apply;
+pub mod localhost;
 mod plan;
 
 pub use apply::{Bound, BoundInstance, BoundListener, Error, bind};

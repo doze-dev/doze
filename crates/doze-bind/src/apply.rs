@@ -71,6 +71,8 @@ pub struct BoundListener {
     pub socket: Option<TcpListener>,
     /// Where UDP arrives, for a listener that carries it (doze.hcl `protocol = "udp"` or `"both"`).
     pub udp: Option<UdpSocket>,
+    /// The same port of `::1`, for one that is on 127.0.0.1 ([`crate::localhost`]): TCP, and UDP.
+    pub beside: (Option<TcpListener>, Option<UdpSocket>),
     /// Where clients reach it: the name's address and the public port (the socket itself may be a private port of
     /// the network daemon's interface, where addresses are translated, or one behind the front door's port).
     pub public: std::net::SocketAddr,
@@ -170,9 +172,9 @@ fn bind_loopback(
     // Without a name nothing leads to a page, and its port is the program's.
     for l in i.listeners.iter().filter(|l| l.page.is_none()) {
         let at = SocketAddrV4::new(crate::LOOPBACK, l.port);
-        let socket = match l.transport.tcp() {
-            true => Some(open_loopback(l, at, &mut moved)?),
-            false => None,
+        let (socket, six) = match l.transport.tcp() {
+            true => open_loopback(l, at, &mut moved).map(|(s, six)| (Some(s), six))?,
+            false => (None, None),
         };
         // UDP on the port TCP got (the same number, when the plan said 0), or the planned one.
         let udp_at = match &socket {
@@ -188,6 +190,10 @@ fn bind_loopback(
             (None, Some(u)) => u.local_addr()?,
             (None, None) => std::net::SocketAddr::V4(at),
         };
+        let six_udp = match &udp {
+            Some(_) => beside_udp(public.port())?,
+            None => None,
+        };
         let own = ListenerPlan {
             port: if l.port == 0 { 0 } else { public.port() },
             ..l.clone()
@@ -198,6 +204,7 @@ fn bind_loopback(
             public,
             socket,
             udp,
+            beside: (six, six_udp),
             granted,
             _forwarding: Vec::new(),
         };
@@ -213,21 +220,33 @@ fn bind_loopback(
     })
 }
 
-/// Listens for `l` at `at`, or on a port of the system's when that one is taken and `l` may move.
+fn beside_udp(port: u16) -> Result<Option<UdpSocket>, Failed> {
+    listening(
+        crate::localhost::udp(port),
+        crate::localhost::beside(port).to_string(),
+    )
+}
+
+/// Listens for `l` at `at` and beside it, or on a port of the system's when that one is taken and `l` may move.
 fn open_loopback(
     l: &ListenerPlan,
     at: SocketAddrV4,
     moved: &mut Vec<String>,
-) -> Result<TcpListener, Failed> {
-    match TcpListener::bind(at) {
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && l.moves(false) => {
+) -> Result<(TcpListener, Option<TcpListener>), Failed> {
+    let failed =
+        |(e, at): crate::localhost::Taken| listening(Err::<_, std::io::Error>(e), at.to_string());
+    match crate::localhost::both(at) {
+        Err((e, taken)) if e.kind() == std::io::ErrorKind::AddrInUse && l.moves(false) => {
             let any = SocketAddrV4::new(crate::LOOPBACK, 0);
-            let opened = listening(TcpListener::bind(any), at.to_string())?;
-            let now = opened.local_addr()?;
-            moved.push(format!("{}: {at} is taken; it is at {now} instead", l.name));
+            let opened = crate::localhost::both(any).or_else(failed)?;
+            let now = opened.0.local_addr()?;
+            moved.push(format!(
+                "{}: {taken} is taken; it is at {now} instead",
+                l.name
+            ));
             Ok(opened)
         }
-        r => listening(r, at.to_string()),
+        r => r.or_else(failed),
     }
 }
 
@@ -257,13 +276,14 @@ fn bind_named(
             listeners.insert(l.name.clone(), bind_udp(i, l, &lease, backend)?);
             continue;
         }
-        let (opened, public) = open(i, l, reg, &lease, at.is_some(), &mut moved)?;
+        let (opened, six, public) = open(i, l, reg, &lease, at.is_some(), &mut moved)?;
         let target = target(l, opened.addr());
         let (socket, forwarding) = opened.into_parts();
         route(&lease, l, &target, leases, &mut held)?;
         let mut bl = BoundListener {
             socket: Some(socket),
             udp: None,
+            beside: (six, None),
             public,
             target,
             granted: granted(i, l, backend(&i.name, l)),
@@ -271,6 +291,9 @@ fn bind_named(
         };
         if l.transport.udp() {
             let (u, f) = lease_udp(&lease, public.port(), i, l)?;
+            if on_loopback(public) {
+                bl.beside.1 = beside_udp(public.port())?;
+            }
             bl.udp = Some(u);
             bl._forwarding.extend(f);
         }
@@ -286,6 +309,17 @@ fn bind_named(
     })
 }
 
+fn on_loopback(at: std::net::SocketAddr) -> bool {
+    at.ip() == std::net::IpAddr::from(crate::LOOPBACK)
+}
+
+/// What listens for a name, beside it when it is on 127.0.0.1, and where clients reach it.
+type Opened = (
+    doze_names::listen::Listener,
+    Option<TcpListener>,
+    std::net::SocketAddr,
+);
+
 /// Listens for `l` on its name, and says where clients reach it. `shared`: the address is not its own.
 fn open(
     i: &InstancePlan,
@@ -294,21 +328,27 @@ fn open(
     lease: &Lease,
     shared: bool,
     moved: &mut Vec<String>,
-) -> Result<(doze_names::listen::Listener, std::net::SocketAddr), Failed> {
+) -> Result<Opened, Failed> {
     // A page's port is the program's own, which may listen there at every address: doze listens anywhere else. Where
     // addresses are translated nothing of the name's can be in its way.
     if l.page.is_some() && !lease.translated() {
         let opened = listening(lease.listen_any(), i.addr(l))?;
         let public = opened.addr();
-        return Ok((opened, public));
+        return Ok((opened, None, public));
     }
     // On the front door's port the name is answered by the front door, at every address that can be bound: it listens
     // behind it, and a client that connects to the name's own port is brought here by the route.
     if !l.routes.is_empty() && !lease.translated() && reg.front_door_takes(l.port) {
         let opened = listening(lease.listen_any(), i.addr(l))?;
-        return Ok((opened, SocketAddrV4::new(lease.ip, l.port).into()));
+        return Ok((opened, None, SocketAddrV4::new(lease.ip, l.port).into()));
     }
-    let opened = match lease.listen(l.port) {
+    let both = lease.listen(l.port).and_then(|opened| {
+        let here = on_loopback(opened.addr());
+        // Taken there is taken: `localhost` would lead to who has it.
+        let six = here.then(|| crate::localhost::tcp(l.port)).transpose()?;
+        Ok((opened, six.flatten()))
+    });
+    let (opened, six) = match both {
         // Shared address, a routed listener, its port taken: listen anywhere, the route still finds it.
         Err(doze_names::Error::Io(e))
             if shared && !l.routes.is_empty() && e.kind() == std::io::ErrorKind::AddrInUse =>
@@ -318,12 +358,12 @@ fn open(
                 l.name,
                 i.addr(l)
             ));
-            listening(lease.listen_any(), i.addr(l))?
+            (listening(lease.listen_any(), i.addr(l))?, None)
         }
         r => listening(r, i.addr(l))?,
     };
     let public = opened.addr();
-    Ok((opened, public))
+    Ok((opened, six, public))
 }
 
 /// Where the front door dials `l`, which listens at `at`: the name's address and public port, as every client does (Go's
@@ -379,8 +419,13 @@ fn bind_udp(
     backend: &dyn Fn(&str, &ListenerPlan) -> Address,
 ) -> Result<BoundListener, Failed> {
     let (udp, forwarding) = lease_udp(lease, l.port, i, l)?;
+    let six = match on_loopback(SocketAddrV4::new(lease.ip, l.port).into()) {
+        true => beside_udp(l.port)?,
+        false => None,
+    };
     let bl = BoundListener {
         socket: None,
+        beside: (None, six),
         public: std::net::SocketAddr::V4(SocketAddrV4::new(lease.ip, l.port)),
         target: String::new(),
         udp: Some(udp),

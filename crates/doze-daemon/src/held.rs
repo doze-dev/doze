@@ -56,7 +56,8 @@ pub(crate) fn explain(
     engine.explain_failures_with(Arc::new(move |text: &str| {
         let (addr, port) = bind_failure(text)?;
         let own = front.on_localhost(port);
-        let pid = own.is_none().then(|| listener(port)).flatten();
+        let at = addr.rsplit_once(':').map_or("", |(host, _)| host);
+        let pid = own.is_none().then(|| listener(at, port)).flatten();
         let others = match (&pid, &home) {
             (Some(_), Some(h)) => stacks(h),
             _ => Vec::new(),
@@ -208,7 +209,8 @@ pub(crate) fn who(d: &crate::Daemon, port: u16) -> Option<String> {
 
 /// [`who`] with no daemon at hand: `own` is what `stack` itself has there.
 pub(crate) fn who_else(port: u16, own: Option<&str>, stack: &str) -> Option<String> {
-    let pid = own.is_none().then(|| listener(port)).flatten();
+    let at = doze_bind::LOOPBACK.to_string();
+    let pid = own.is_none().then(|| listener(&at, port)).flatten();
     let others = match (&pid, doze_os::home::doze_home()) {
         (Some(_), Ok(home)) => stacks(&home),
         _ => Vec::new(),
@@ -243,42 +245,67 @@ fn stacks(home: &Path) -> Vec<(Option<u32>, Snapshot)> {
         .collect()
 }
 
-/// The process listening on TCP `port`: its pid and command.
-fn listener(port: u16) -> Option<(u32, String)> {
+/// The process listening on TCP `port` of `at` (`127.0.0.1`, `[::1]`), or else of any address: its pid and command. Two
+/// programs may each have the port, at an address of its own.
+fn listener(at: &str, port: u16) -> Option<(u32, String)> {
     let lsof = Command::new("lsof")
-        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpc"])
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpcn"])
         .output()
         .ok()
-        .and_then(|o| parse_lsof(&String::from_utf8_lossy(&o.stdout)));
+        .and_then(|o| nearest(at, parse_lsof(&String::from_utf8_lossy(&o.stdout))));
     lsof.or_else(|| {
         let out = Command::new("ss")
             .args(["-ltnpH", &format!("sport = :{port}")])
             .output()
             .ok()?;
-        parse_ss(&String::from_utf8_lossy(&out.stdout))
+        let out = String::from_utf8_lossy(&out.stdout);
+        nearest(at, out.lines().filter_map(parse_ss).collect())
     })
 }
 
-/// `lsof -Fpc`: the first `p<pid>` and `c<command>`.
-fn parse_lsof(out: &str) -> Option<(u32, String)> {
-    let pid = out
-        .lines()
-        .find_map(|l| l.strip_prefix('p')?.trim().parse::<u32>().ok())?;
-    let command = out
-        .lines()
-        .find_map(|l| l.strip_prefix('c'))
-        .unwrap_or_default();
-    (pid > 0).then(|| (pid, command.to_owned()))
+/// One that listens: at which address (without its port), its pid and command.
+type Listens = (String, (u32, String));
+
+/// The one at `at`, else at every address, else the first.
+fn nearest(at: &str, all: Vec<Listens>) -> Option<(u32, String)> {
+    let far = |host: &str| match host {
+        h if h == at => 0,
+        "*" | "0.0.0.0" | "[::]" => 1,
+        _ => 2,
+    };
+    all.into_iter()
+        .min_by_key(|(host, _)| far(host))
+        .map(|(_, who)| who)
 }
 
-/// `ss -ltnp`: `… users:(("node",pid=7731,fd=20))`.
-fn parse_ss(out: &str) -> Option<(u32, String)> {
+/// `lsof -Fpcn`: `p<pid>`, `c<command>`, then `n<address>` for each socket.
+fn parse_lsof(out: &str) -> Vec<Listens> {
+    let (mut pid, mut command) = (0, String::new());
+    let mut all = Vec::new();
+    for line in out.lines() {
+        match line.split_at_checked(1) {
+            Some(("p", its)) => pid = its.trim().parse().unwrap_or(0),
+            Some(("c", its)) => its.clone_into(&mut command),
+            Some(("n", at)) if pid > 0 => {
+                let host = at.rsplit_once(':').map_or(at, |(h, _)| h);
+                all.push((host.to_owned(), (pid, command.clone())));
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+/// A line of `ss -ltnpH`: `LISTEN 0 511 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=7731,fd=20))`.
+fn parse_ss(out: &str) -> Option<Listens> {
+    let at = out.split_whitespace().nth(3)?;
+    let host = at.rsplit_once(':').map_or(at, |(h, _)| h).to_owned();
     let (_, rest) = out.split_once("((\"")?;
     let (command, rest) = rest.split_once('"')?;
     let (_, rest) = rest.split_once("pid=")?;
     let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
     let pid = digits.parse().ok().filter(|p: &u32| *p > 0)?;
-    Some((pid, command.to_owned()))
+    Some((host, (pid, command.to_owned())))
 }
 
 #[cfg(test)]

@@ -230,19 +230,18 @@ impl Front {
             if l == MAIN {
                 endpoint = b.public.to_string();
             }
-            match b.socket.as_ref().map(tokio_listener) {
-                Some(Ok(t)) => tasks.push(self.accept(&f.name, To::of(f, l, b), t)),
-                Some(Err(e)) => crate::say::say(format_args!("front {}: {l}: {e}", f.name)),
-                None => {}
+            let (six, six_udp) = &b.beside;
+            for s in b.socket.iter().chain(six) {
+                match tokio_listener(s) {
+                    Ok(t) => tasks.push(self.accept(&f.name, To::of(f, l, b), t)),
+                    Err(e) => crate::say::say(format_args!("front {}: {l}: {e}", f.name)),
+                }
             }
-            match b
-                .udp
-                .as_ref()
-                .map(|u| crate::front_udp::serve(&self.shared, &f.name, l, u))
-            {
-                Some(Ok(t)) => tasks.push(t),
-                Some(Err(e)) => crate::say::say(format_args!("front {}: {l} (UDP): {e}", f.name)),
-                None => {}
+            for s in b.udp.iter().chain(six_udp) {
+                match crate::front_udp::serve(&self.shared, &f.name, l, s) {
+                    Ok(t) => tasks.push(t),
+                    Err(e) => crate::say::say(format_args!("front {}: {l} (UDP): {e}", f.name)),
+                }
             }
         }
         let (localhost, name_only) = self.beside_names(f, inst, &mut tasks);
@@ -302,29 +301,36 @@ impl Front {
         (localhost, name_only)
     }
 
-    /// Clients of a listener of an instance taken at `local` too.
+    /// Clients of a listener of an instance taken at `local` too, and at `::1` beside it: both, or neither.
     fn on_loopback(
         &self,
         (name, listener): (&str, &str),
         carries: Transport,
         local: SocketAddr,
     ) -> std::io::Result<Vec<JoinHandle<()>>> {
+        let port = local.port();
         let tcp = match carries.tcp() {
             true if self.zone.front_door_takes(local.port()) => {
                 return Err(std::io::ErrorKind::AddrInUse.into());
             }
-            true => Some(std::net::TcpListener::bind(local)?),
-            false => None,
+            true => (
+                Some(std::net::TcpListener::bind(local)?),
+                doze_bind::localhost::tcp(port)?,
+            ),
+            false => (None, None),
         };
         let udp = match carries.udp() {
-            true => Some(std::net::UdpSocket::bind(local)?),
-            false => None,
+            true => (
+                Some(std::net::UdpSocket::bind(local)?),
+                doze_bind::localhost::udp(port)?,
+            ),
+            false => (None, None),
         };
         let mut tasks = Vec::new();
-        if let Some(l) = &tcp {
+        for l in tcp.0.iter().chain(&tcp.1) {
             tasks.push(self.accept(name, To::Listener(listener.into()), tokio_listener(l)?));
         }
-        if let Some(s) = &udp {
+        for s in udp.0.iter().chain(&udp.1) {
             match crate::front_udp::serve(&self.shared, name, listener, s) {
                 Ok(t) => tasks.push(t),
                 Err(e) => {

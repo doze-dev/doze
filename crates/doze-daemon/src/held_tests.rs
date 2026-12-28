@@ -25,6 +25,10 @@ fn the_address_a_bind_failure_names() {
             "api not ready: exited during startup\npanic: at 10:30am",
             None,
         ),
+        (
+            "web cannot listen on [::1]:3000: Address already in use (os error 48)",
+            Some(("[::1]:3000", 3000)),
+        ),
         ("address already in use at 10:30am", None),
         ("address already in use :99999", None),
     ];
@@ -223,14 +227,27 @@ fn a_holder_of_the_same_stack_name_is_said_by_its_folder() {
 
 #[test]
 fn listeners_from_lsof_and_ss() {
-    assert_eq!(
-        parse_lsof("p4242\ncdoze\nf20\np9\ncother\n"),
-        Some((4242, "doze".to_owned()))
+    let who = |at: &str, pid: u32, name: &str| (at.to_owned(), (pid, name.to_owned()));
+    let all = parse_lsof(
+        "p4242\ncdoze\nf20\nn127.0.0.1:3000\np9\ncnode\nf3\nn[::1]:3000\np8\nccolima\nf4\nn*:3000\n",
     );
-    assert_eq!(parse_lsof(""), None);
+    let want = [
+        who("127.0.0.1", 4242, "doze"),
+        who("[::1]", 9, "node"),
+        who("*", 8, "colima"),
+    ];
+    assert_eq!(all, want);
+    // Each address of a port may be another program's: the one asked for, else who has every one.
+    for (at, pid) in [("127.0.0.1", 4242), ("[::1]", 9), ("db.shop.doze", 8)] {
+        assert_eq!(nearest(at, all.clone()).map(|(p, _)| p), Some(pid), "{at}");
+    }
+    assert!(parse_lsof("").is_empty());
     assert_eq!(
-        parse_ss("LISTEN 0 511 127.0.0.1:8025 *:* users:((\"doze\",pid=7731,fd=20))"),
-        Some((7731, "doze".to_owned()))
+        parse_ss("LISTEN 0 511 [::1]:8025 [::]:* users:((\"doze\",pid=7731,fd=20))"),
+        Some(who("[::1]", 7731, "doze"))
     );
-    assert_eq!(parse_ss("users:((\"x\",pid=0,fd=1))"), None);
+    assert_eq!(
+        parse_ss("LISTEN 0 511 *:8025 *:* users:((\"x\",pid=0,fd=1))"),
+        None
+    );
 }
