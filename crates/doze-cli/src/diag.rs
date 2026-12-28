@@ -52,6 +52,9 @@ pub struct OldFolder {
     /// The folder that its path led to when it ran, where that was another one than now and its name is known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub led_to: Option<String>,
+    /// What is said of each other state folder with files in it: then none is taken without its name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<String>,
     /// Its containers go on with the data that they have, whatever is chosen: that is not there, but in the containers engine
     /// under the stack's name.
     pub containers_stay: bool,

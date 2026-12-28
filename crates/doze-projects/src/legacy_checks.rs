@@ -1,6 +1,6 @@
 //! The checks [`super::adopt`] makes on a folder before it moves anything.
 
-use crate::paths::{StackKey, absolute, real};
+use crate::paths::{StackKey, absolute, config_root, real};
 use doze_os::fs::Lock;
 use doze_os::identity::{self, Presence};
 use std::path::Path;
@@ -23,6 +23,27 @@ pub(super) fn names(key: &StackKey, root: &Path) -> Result<(), String> {
         recorded.parent().map(real).as_deref() == Some(root)
     };
     if matches { Ok(()) } else { Err(p.config) }
+}
+
+/// Whether the record `p`, whose path leads to the project folder `root` (real path), was written of that very folder: it has its
+/// number or, without one, no link is in the path. A link may have led to another folder then, or stand where another was.
+pub(crate) fn certain(p: &crate::Project, root: &Path) -> bool {
+    match crate::moved::number_in(p) {
+        Some(its) => crate::moved::folder_id(root) == Some(its),
+        None => config_root(Path::new(&p.config)) == root,
+    }
+}
+
+/// Whether the record in `key` names `root` and may be another folder's all the same ([`certain`]): that is asked about
+/// ([`crate::moved`]), and nothing is moved, stopped or shown for it.
+pub(super) fn uncertain(key: &StackKey, root: &Path) -> bool {
+    let record = crate::load(key.dir()).ok().flatten();
+    names(key, root).is_ok() && record.is_some_and(|p| !certain(&p, root))
+}
+
+/// Whether the record in `key` is this folder's.
+pub(super) fn ours(key: &StackKey, root: &Path) -> bool {
+    names(key, root).is_ok() && !uncertain(key, root)
 }
 
 /// Whether a daemon answers on `key`'s control socket.
@@ -125,32 +146,22 @@ pub(super) fn alive_pid(key: &StackKey) -> Option<u32> {
         let text = std::fs::read_to_string(&f).ok()?;
         let first = text.lines().next()?.trim();
         let pid: u32 = first.parse().ok().filter(|&p| p > 0)?;
-        is_it(&f, &text, pid).then_some(pid)
+        is_it(&text, pid).then_some(pid)
     })
 }
 
-/// How far a process's start may be from what was written of it (seconds), as the engine's sweep has it.
+/// How long after its daemon started a pid file may seem to be from before it (seconds): the clock is read in whole ones.
 const SAME_START: u64 = 5;
 
 /// Whether what has the number `pid` now may be the process that the record `text` in `file` was written of, by the mark in it
-/// or, in one of an older doze, by when it started: the engine's rule (`doze-engine/src/leftovers.rs`). What cannot be
-/// looked at may be it.
-fn is_it(file: &Path, text: &str, pid: u32) -> bool {
+/// where there is one: the engine's rule (`doze-engine/src/leftovers.rs`). What cannot be looked at may be it, and so may what
+/// has the number in a record of an older doze: a step of the clock moves when it started, so that proves nothing.
+fn is_it(text: &str, pid: u32) -> bool {
     if identity::presence(pid) != Presence::Here {
         return false;
     }
-    if let Some(was) = text.lines().find_map(|l| l.strip_prefix("mark ")) {
-        return identity::mark(pid).is_none_or(|is| is == was.trim());
-    }
-    let written = std::fs::metadata(file).and_then(|m| m.modified()).ok();
-    if matches!((written, identity::boot_secs()), (Some(w), Some(boot)) if secs(w) < boot) {
-        return false;
-    }
-    let was: Option<u64> = text.lines().nth(1).and_then(|l| l.trim().parse().ok());
-    match (was, started(pid)) {
-        (Some(was), Some(is)) => was.abs_diff(is) <= SAME_START,
-        _ => true,
-    }
+    let mark = text.lines().find_map(|l| l.strip_prefix("mark "));
+    mark.is_none_or(|was| identity::mark(pid).is_none_or(|is| is == was.trim()))
 }
 
 fn started(pid: u32) -> Option<u64> {

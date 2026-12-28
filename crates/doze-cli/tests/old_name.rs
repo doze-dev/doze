@@ -329,8 +329,22 @@ fn a_number_that_another_process_has_now_holds_nothing_up() {
         "1\n1700000000\n".to_owned(),
         // This user's.
         format!("{me}\n1700000000\nterm 8000\nmark no-such-mark\n"),
-        format!("{me}\n1700000000\n"),
     ];
+    // By an older doze: a clock that stepped moves the start, so it may be the one.
+    let maybe = format!("{me}\n1700000000\n");
+    let w = world(true);
+    std::fs::write(w.old.run_dir().join("backend-db.pid"), &maybe).unwrap();
+    let refused = w.run(&["up"]);
+    assert_ne!(refused.code, 0, "{}", refused.stderr);
+    assert!(
+        refused.stderr.contains("doze up --start-empty"),
+        "{}",
+        refused.stderr
+    );
+    let empty = w.run(&["up", "--start-empty"]);
+    assert_eq!(empty.code, 0, "{}", empty.stderr);
+    assert!(w.holds(&w.old, true));
+    w.down();
     for record in records {
         let w = world(false);
         std::fs::write(w.old.run_dir().join("backend-db.pid"), &record).unwrap();

@@ -5,8 +5,9 @@
 //! - (b) a folder reached through a symlink (`/tmp` is `/private/tmp` on a Mac) hashed the link, not the real path.
 //!
 //! A folder is found by those names alone. One whose record names this project's folder and that has another name is not
-//! moved, and nothing in it is stopped: the record's path may have led to another folder when it was written. A person is
-//! asked about it ([`crate::moved`]).
+//! moved, and nothing in it is stopped: the record's path may have led to another folder when it was written. Nor is one
+//! whose record may be of another folder all the same: a link stands in that one's place now (`checks::certain`, the one
+//! place that says so). A person is asked about both ([`crate::moved`]).
 //!
 //! When the new folder is missing (or holds only `run/` and a record, which a lock or a failed move leaves), a legacy
 //! folder is moved to it only when all of these hold:
@@ -28,8 +29,11 @@ use std::time::{Duration, Instant};
 
 #[path = "legacy_checks.rs"]
 mod checks;
+pub(crate) use checks::certain;
 pub use checks::live;
-use checks::{NewState, alive_pid, holds_doze_hcl, names, new_state, stamp, try_lock};
+use checks::{
+    NewState, alive_pid, holds_doze_hcl, names, new_state, ours, stamp, try_lock, uncertain,
+};
 
 /// What [`adopt`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +160,20 @@ pub fn legacy_slugs(config: &Path) -> Vec<String> {
     candidates(config).into_iter().map(|c| c.0).collect()
 }
 
+/// Whether the state folder `key`, that the project at `config` runs from, may be another folder's by its record, and holds
+/// something that a start elsewhere would be without.
+pub fn may_be_anothers(key: &StackKey, config: &Path) -> bool {
+    uncertain(key, &real(&config_root(config))) && !crate::moved::held_in(key.dir()).is_empty()
+}
+
+/// Whether the project of the record `p` is still where it says: its path gives the name of its state folder.
+pub(crate) fn still_there(p: &crate::Project) -> bool {
+    let key = StackKey::new(p.dir());
+    let config = Path::new(&p.config);
+    let root = config_root(config);
+    crate::slug(config) == key.slug() || (real(&root) == root && named_after(&key, &root))
+}
+
 /// Whether an older doze named the state folder `key` after the project folder `root` as that is spelled.
 pub(crate) fn named_after(key: &StackKey, root: &Path) -> bool {
     let slug = key.slug();
@@ -236,8 +254,9 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, He
     let mut left: Option<Legacy> = None;
     for (slug, owner) in candidates(config) {
         let key = StackKey::new(home.join("projects").join(slug));
-        // A person said to start without it.
-        if !key.dir().is_dir() || crate::moved::left(new.dir(), key.dir()) {
+        // A person said to start without it, or says whose it is.
+        let said = crate::moved::left(new.dir(), key.dir());
+        if !key.dir().is_dir() || said || uncertain(&key, &root) {
             continue;
         }
         let (why, held) = judge(&key, owner, &root, ctl_held);
@@ -284,7 +303,7 @@ fn standing(home: &Path, config: &Path) -> Option<StackKey> {
             key.dir().is_dir()
                 && owner.is_none()
                 && owned_by_record(key).is_none()
-                && names(key, &root).is_ok()
+                && ours(key, &root)
         })
         .map(|(key, _)| key)
 }
@@ -446,7 +465,7 @@ pub fn running(home: &Path, config: &Path) -> Option<StackKey> {
             key.dir().is_dir()
                 && !crate::moved::left(new.dir(), key.dir())
                 && owned_by_record(key).is_none()
-                && names(key, &root).is_ok()
+                && ours(key, &root)
                 && live(key)
         })
 }

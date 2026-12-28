@@ -268,11 +268,13 @@ fn a_project_that_was_moved_is_told_where_its_old_data_is() {
     let (sb, host, _daemon) = setup::prepare(&["project bare".to_owned()]);
     let hcl = "stack = \"moved\"\ntask \"t\" { run = \"true\" }\n";
     std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
-    let old = sb.home().join("projects").join("old-00000000");
+    let from = sb.home().join("gone/doze.hcl");
+    // Named after where it was, as doze does it: what is there later is a copy's original only then.
+    let old = doze_projects::StackKey::for_config(&sb.home(), &from);
+    let old = old.dir().to_path_buf();
     let kept = old.join("clusters/kafka");
     std::fs::create_dir_all(&kept).unwrap();
     std::fs::write(kept.join("log"), "x").unwrap();
-    let from = sb.home().join("gone/doze.hcl");
     let record = |config: &std::path::Path| {
         doze_projects::update(&old, |p| {
             p.name = "moved".into();

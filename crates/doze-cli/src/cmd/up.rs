@@ -87,7 +87,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    warn((ctx, mode), notices, &cfg, &asked);
+    warn((ctx, mode), notices, (&cfg, &old_data), &asked);
     let (given, leaves) = given(a)?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
@@ -202,7 +202,12 @@ fn data(
 
 /// A container that starts without what it needs is said before anything starts (doze lint says it too), and one that
 /// starts without the data it has now.
-fn warn((ctx, mode): (&Ctx<'_>, &Mode), notices: &mut Notices, cfg: &Config, asked: &[String]) {
+fn warn(
+    (ctx, mode): (&Ctx<'_>, &Mode),
+    notices: &mut Notices,
+    (cfg, old): (&Config, &Decided),
+    asked: &[String],
+) {
     for name in asked.iter().filter(|n| by_hand(cfg, n)) {
         notices.add(format!("{name} runs by hand: doze task {name}"));
     }
@@ -210,7 +215,7 @@ fn warn((ctx, mode): (&Ctx<'_>, &Mode), notices: &mut Notices, cfg: &Config, ask
     for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
         notices.add(w);
     }
-    if let Some(line) = moved_folder::notice(ctx, mode, cfg) {
+    for line in moved_folder::notice(ctx, mode, cfg, old) {
         notices.add_data(line);
     }
     for (name, from) in doze_daemon::container::inherited_by(cfg) {

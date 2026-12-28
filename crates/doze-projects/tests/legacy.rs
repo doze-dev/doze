@@ -39,9 +39,10 @@ fn a_parent_named_folder_of_this_project_is_adopted() {
     );
 }
 
-/// (b) adopted: a symlinked spelling's old folder.
+/// (b) a symlinked spelling's old folder: another folder may have been where the link is, so it is a person's to say, unless
+/// the record has this folder's number.
 #[test]
-fn a_symlink_named_folder_of_this_project_is_adopted() {
+fn a_symlink_named_folder_is_adopted_only_with_this_folders_number() {
     let m = machine();
     let dir = project(&m, "shop");
     let link = m.code.join("link");
@@ -50,6 +51,27 @@ fn a_symlink_named_folder_of_this_project_is_adopted() {
     let slugs = legacy::legacy_slugs(&config);
     assert_eq!(slugs.len(), 1, "{slugs:?}");
     let old = legacy_folder(&m, &slugs[0], &config);
+    std::fs::create_dir_all(old.run_dir()).unwrap();
+    let daemon = std::os::unix::net::UnixListener::bind(old.socket()).unwrap();
+    let other = |p: &mut doze_projects::Project| {
+        doze_projects::moved::note_folder(p, &m.code.join("doze.hcl"))
+    };
+    for number in [false, true] {
+        if number {
+            doze_projects::update(old.dir(), other).unwrap();
+        }
+        assert_eq!(legacy::adopt(&m.home, &config), None, "{number}");
+        assert_eq!(legacy::beside(&m.home, &config), None, "{number}");
+        assert_eq!(legacy::running(&m.home, &config), None, "{number}");
+        assert!(old.dir().join("data").exists());
+    }
+    doze_projects::update(old.dir(), |p| {
+        doze_projects::moved::note_folder(p, &config);
+    })
+    .unwrap();
+    assert_eq!(legacy::running(&m.home, &config), Some(old.clone()));
+    drop(daemon);
+    let _ = std::fs::remove_file(old.socket());
     let got = legacy::adopt(&m.home, &config).unwrap();
     assert!(matches!(got, Legacy::Adopted { .. }), "{got:?}");
     assert!(!old.dir().exists());

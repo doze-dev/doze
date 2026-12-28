@@ -8,111 +8,21 @@
     clippy::indexing_slicing
 )]
 
+#[allow(dead_code)]
+#[path = "support/checkouts.rs"]
+mod checkouts;
 #[path = "support/fixture.rs"]
 mod fixture;
 #[allow(dead_code)]
 #[path = "support/setup.rs"]
 mod setup;
 
-use doze_cli::Terminals;
+use checkouts::{APP, World, has, holds, serves};
 use doze_projects::StackKey;
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// As the app starts a stack: in the project's folder.
-const APP: &[&str] = &["--json", "-y", "up", "--last"];
 const STARTS: [&[&str]; 4] = [APP, &["up"], &["run", "--", "true"], &["wake", "notes"]];
-
-struct World {
-    sb: fixture::Sandbox,
-    host: fixture::FakeHost,
-}
-
-impl World {
-    fn new() -> World {
-        let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
-        host.daemon_exe = Some(sb.program());
-        World { sb, host }
-    }
-
-    fn at(&self, name: &str) -> PathBuf {
-        self.sb.root.join("code").join(name)
-    }
-
-    fn project(&self, name: &str) -> PathBuf {
-        let dir = self.at(name);
-        std::fs::create_dir_all(&dir).unwrap();
-        self.write(&dir.join("doze.hcl"), "");
-        dir
-    }
-
-    fn write(&self, config: &Path, more: &str) {
-        let hcl = format!(
-            "stack = \"shop\"\nhome = \"{}\"\n{more}\napp \"notes\" {{\n  run = \"sleep 600\"\n}}\n",
-            self.sb.home().display()
-        );
-        std::fs::write(config, hcl).unwrap();
-    }
-
-    fn run(&self, cwd: &Path, args: &[&str]) -> fixture::Ran {
-        let nobody = Terminals::default();
-        fixture::run_in(&self.sb, &self.host, nobody, false, cwd, args)
-    }
-
-    fn ok(&self, cwd: &Path, args: &[&str]) -> fixture::Ran {
-        let ran = self.run(cwd, args);
-        assert_eq!(ran.code, 0, "{args:?}: {}{}", ran.stdout, ran.stderr);
-        ran
-    }
-
-    fn key(&self, project: &Path) -> StackKey {
-        StackKey::for_config(&self.sb.home(), &project.join("doze.hcl"))
-    }
-
-    /// It ran in `cwd`, and has something. `id`: by a doze that notes which folder it was.
-    fn ran(&self, cwd: &Path, id: bool, notes: bool) -> StackKey {
-        self.ok(cwd, APP);
-        self.ok(cwd, &["down"]);
-        let key = self.key(cwd);
-        has(&key, notes);
-        if !id {
-            doze_projects::update(key.dir(), |p| p.extra.clear()).unwrap();
-        }
-        key
-    }
-}
-
-fn file(notes: bool) -> &'static str {
-    if notes { "last-container.json" } else { "mine" }
-}
-
-fn has(key: &StackKey, notes: bool) {
-    let block = key.dir().join("clusters/notes");
-    std::fs::create_dir_all(&block).unwrap();
-    std::fs::write(block.join(file(notes)), "{}").unwrap();
-}
-
-fn holds(key: &StackKey, notes: bool) -> bool {
-    key.dir().join("clusters/notes").join(file(notes)).exists()
-}
-
-fn serves(key: &StackKey) -> bool {
-    doze_projects::daemon_pid(key).is_some_and(|p| p.alive)
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        let all = std::fs::read_dir(self.sb.home().join("projects"));
-        for e in all.into_iter().flatten().flatten() {
-            let key = StackKey::new(e.path());
-            if key.socket().exists()
-                && let Some(p) = doze_projects::daemon_pid(&key).filter(|p| p.alive)
-            {
-                let _ = doze_os::process::terminate(p.pid);
-            }
-        }
-    }
-}
 
 fn relink(link: &Path, to: &Path) {
     let _ = std::fs::remove_file(link);
@@ -189,12 +99,8 @@ fn a_link_in_the_old_place_of_a_checkout_takes_no_data_along() {
         std::fs::rename(&shop, &main).unwrap();
         relink(&shop, &other);
         asks_and_leaves(&w, &other, &old, false, &case);
-        if !id {
-            // Which folder it was nobody noted, and there is one at its path: that is taken for a copy's.
-            continue;
-        }
-        // Whose it is is asked as after any rename, and can have it.
-        assert_eq!(w.run(&main, APP).code, 9);
+        // Whose it is is asked, and can have it.
+        whose_it_is_can_have_it(&w, &main, &old, id);
         w.ok(&main, &["up", "--take-data"]);
         w.ok(&main, &["down"]);
         assert!(holds(&w.key(&main), false), "{case}");
@@ -274,5 +180,97 @@ fn a_record_that_names_no_folder_names_nobody() {
             let other = StackKey::new(w.sb.home().join("projects").join(name));
             assert!(holds(&other, false), "{config:?}: {name}");
         }
+    }
+}
+
+/// The one that was renamed. `id`: which folder it was is known, and it is that one for certain.
+fn whose_it_is_can_have_it(w: &World, main: &Path, old: &StackKey, id: bool) {
+    let state = old.slug();
+    if id {
+        assert_eq!(w.run(main, APP).code, 9);
+        return;
+    }
+    let asked = w.asked(main, &["up"], "n");
+    assert!(asked.stderr.contains(&state), "{}", asked.stderr);
+    assert!(asked.stderr.contains("leads to"), "{}", asked.stderr);
+    assert!(!serves(&w.key(main)), "{}", asked.stderr);
+    // With nobody there it says where the data is.
+    let ran = w.ok(main, APP);
+    assert!(ran.stdout.contains(&state), "{}", ran.stdout);
+    w.ok(main, &["down"]);
+}
+
+/// The other checkout is started by the old path, which is a link now: its spelling gives the very name of the folder that
+/// the first one had.
+#[test]
+fn a_start_through_the_link_takes_no_data_along() {
+    if !setup::sockets() {
+        return;
+    }
+    for (id, notes) in [(true, false), (false, false), (true, true), (false, true)] {
+        let case = format!("id {id}, notes {notes}");
+        let w = World::new();
+        let (shop, other) = (w.project("shop"), w.project("shop-feature"));
+        let old = w.ran(&shop, id, notes);
+        let main = w.at("shop-main");
+        std::fs::rename(&shop, &main).unwrap();
+        relink(&shop, &other);
+        asks_and_leaves(&w, &shop, &old, notes, &case);
+        if !notes {
+            whose_it_is_can_have_it(&w, &main, &old, id);
+            w.ok(&main, &["up", "--take-data"]);
+            w.ok(&main, &["down"]);
+            assert!(holds(&w.key(&main), notes), "{case}");
+        }
+    }
+}
+
+/// And what the first one runs is neither shown nor stopped there.
+#[test]
+fn a_stack_that_runs_is_not_the_one_behind_the_link() {
+    if !setup::sockets() {
+        return;
+    }
+    for id in [true, false] {
+        let w = World::new();
+        let (shop, other) = (w.project("shop"), w.project("shop-feature"));
+        w.ok(&shop, APP);
+        let old = w.key(&shop);
+        if !id {
+            doze_projects::update(old.dir(), |p| p.extra.clear()).unwrap();
+        }
+        std::fs::rename(&shop, w.at("shop-main")).unwrap();
+        relink(&shop, &other);
+        let status = w.run(&shop, &["--json", "status"]);
+        assert!(!status.stdout.contains("\"awake\""), "{}", status.stdout);
+        w.run(&shop, &["down"]);
+        assert!(serves(&old), "id {id}: it was stopped");
+    }
+}
+
+/// The price of it: an old folder that was named after a link to this very project is asked about, once.
+#[test]
+fn a_folder_that_was_named_after_a_link_is_asked_about_once() {
+    if !setup::sockets() {
+        return;
+    }
+    for flag in ["--take-data", "--start-empty"] {
+        let w = World::new();
+        let (shop, link) = (w.project("shop"), w.at("link"));
+        relink(&link, &shop);
+        let slug = doze_projects::legacy::legacy_slugs(&link.join("doze.hcl")).remove(0);
+        let old = StackKey::new(w.sb.home().join("projects").join(slug));
+        has(&old, false);
+        doze_projects::update(old.dir(), |p| {
+            p.config = link.join("doze.hcl").to_string_lossy().into_owned();
+            p.name = "shop".into();
+        })
+        .unwrap();
+        assert_eq!(w.run(&link, APP).code, 9);
+        for args in [&["up", flag][..], &["down"], APP, &["down"]] {
+            w.ok(&link, args);
+        }
+        assert_eq!(holds(&w.key(&shop), false), flag == "--take-data");
+        assert_eq!(holds(&old, false), flag == "--start-empty");
     }
 }

@@ -53,9 +53,17 @@ pub struct Up {
     /// The same, for what this list says and no more: the "data_asks" of a refusal, as a person was shown it
     #[arg(long, value_name = "JSON", hide = true, conflicts_with = "data_agreed")]
     pub data_agreed_as: Option<String>,
-    /// The project's folder was moved: take over the data it had under its old name
-    #[arg(long, conflicts_with = "start_empty")]
-    pub take_data: bool,
+    /// The project's folder was moved: take over the data it had under its old name; where more than one state folder may be
+    /// its own, the one that is named
+    #[arg(
+        long,
+        value_name = "FOLDER",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "",
+        conflicts_with = "start_empty"
+    )]
+    pub take_data: Option<String>,
     /// The project's folder was moved: start without that data, which stays where it is
     #[arg(long)]
     pub start_empty: bool,

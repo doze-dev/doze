@@ -20,6 +20,8 @@ pub struct OldFolder {
     pub sure: bool,
     /// The folder that its path led to then, when that was another one.
     pub led_to: Option<String>,
+    /// What is said of each other state folder with files in it: then none is taken without its name.
+    pub others: Vec<String>,
     /// Its containers go on with the data they have, whichever is chosen.
     pub containers_stay: bool,
 }
@@ -63,18 +65,25 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
     facts.extend([
         says("its data", &old.blocks.join(", ")),
         says("kept in", &old.state),
-        says(
-            "or",
-            "start empty: that data stays where it is, and each start says how to have it back",
-        ),
+        says("or", "start empty: that data stays where it is"),
     ]);
     if old.containers_stay {
         let stay = "go on with the data they have, whichever you choose";
         facts.push(says("its containers", stay));
     }
+    facts.extend(old.others.iter().map(|other| says("and", other)));
     let chosen = action.chosen();
     let chosen: Vec<&str> = chosen.iter().map(String::as_str).collect();
     let answer = |take| StackAction::OldData(Box::new(action.clone()), take).name();
+    let mut buttons = vec![
+        Button::run("Start empty", &answer(false), &chosen),
+        Button::cancel(),
+    ];
+    let mut script = "To take one: doze up says the command of each";
+    if old.others.is_empty() {
+        buttons.insert(0, Button::run("Use the old data", &answer(true), &chosen));
+        script = "From a script: doze up --take-data, or doze up --start-empty";
+    }
     Dialog {
         kind: "old-folder".into(),
         needed: true,
@@ -83,13 +92,9 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
         shown: action.changes().to_vec(),
         left: action.leaves().to_vec(),
         stack: true,
-        buttons: vec![
-            Button::run("Use the old data", &answer(true), &chosen),
-            Button::run("Start empty", &answer(false), &chosen),
-            Button::cancel(),
-        ],
-        default: 2,
-        foot: vec!["From a script: doze up --take-data, or doze up --start-empty".to_owned()],
+        default: buttons.len().saturating_sub(1),
+        buttons,
+        foot: vec![script.to_owned()],
         ..Dialog::default()
     }
 }
@@ -121,6 +126,14 @@ mod tests {
         };
         let led = old_folder_dialog("shop", &led, &up);
         assert!(led.facts.iter().any(|f| f.k == "that path led to"));
+        // Of two none is taken without its name.
+        let two = OldFolder {
+            others: vec!["another".to_owned()],
+            ..old.clone()
+        };
+        let two = old_folder_dialog("shop", &two, &up);
+        assert!(two.facts.iter().any(|f| f.k == "and"));
+        assert_eq!((two.buttons.len(), two.default), (2, 1));
         let with = old_folder_dialog("shop", &stay, &up);
         assert!(with.facts.iter().any(|f| f.k == "its containers"));
         let runs = |d: &Dialog, n: usize| {

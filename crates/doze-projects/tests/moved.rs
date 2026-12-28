@@ -6,7 +6,7 @@
     clippy::panic
 )]
 
-use doze_projects::moved::{Here, How, before, left, note_folder, note_left, ran_here};
+use doze_projects::moved::{Here, How, all_before, left, note_folder, note_left, ran_here};
 use doze_projects::{StackKey, update};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -41,7 +41,8 @@ fn look(home: &Path, at: &Path, stack: &str, blocks: &[&str]) -> Option<(PathBuf
         stack,
         blocks: &blocks,
     };
-    before(home, here).map(|(p, how)| (p.dir().to_owned(), how))
+    let first = all_before(home, here).into_iter().next();
+    first.map(|(p, how)| (p.dir().to_owned(), how))
 }
 
 #[test]
@@ -177,4 +178,21 @@ fn a_copy_is_one_and_what_was_left_is_noted() {
     let here = StackKey::for_config(&home, &b.join("doze.hcl"));
     update(here.dir(), |p| note_left(p, &dir)).unwrap();
     assert!(left(here.dir(), &dir) && !ran_here(here.dir()));
+}
+
+/// The name of a state folder says whose it was only where doze gave it.
+#[test]
+fn a_name_that_a_person_gave_says_nothing_of_the_folder() {
+    let t = tempfile::tempdir().unwrap();
+    for (slug, says) in [
+        ("v1-0123abcd", Some("v1")),
+        ("shop-test", None),
+        ("shop-0123ABCD", None),
+        ("shop", None),
+    ] {
+        let dir = t.path().join("projects").join(slug);
+        update(&dir, |p| p.config = "/code/current/doze.hcl".into()).unwrap();
+        let p = doze_projects::load(&dir).unwrap().unwrap();
+        assert_eq!(doze_projects::moved::led_to(&p).as_deref(), says, "{slug}");
+    }
 }

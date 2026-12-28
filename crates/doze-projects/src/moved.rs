@@ -7,7 +7,7 @@
 //! |----------------------------------------------------------------------------------|--------------|
 //! | a record of this very folder, under another path (its number on the disk says so) | [`How::Moved`] |
 //! | a record whose path leads to this very folder, and led to another one when it was written, or may have (a link that points elsewhere now, another checkout in its place) | [`How::Led`] |
-//! | a record of a stack of this name, whose folder is gone                           | [`How::Named`] |
+//! | a record of a stack of this name, whose folder is gone, or has something else in its place (its path gives another name than its state folder has) | [`How::Named`] |
 //! | a record whose folder is gone, with the same blocks, and with no number or one of another disk: folder and stack were renamed together | [`How::Perhaps`] |
 //! | a record of a stack of this name, whose folder is there                          | [`How::Copied`] |
 //!
@@ -78,12 +78,8 @@ impl How {
     }
 }
 
-/// The project of `home` whose data `here` may be missing, the surest first, then the one used last.
-pub fn before(home: &Path, here: Here<'_>) -> Option<(Project, How)> {
-    all_before(home, here).into_iter().next()
-}
-
-/// Every one that [`before`] chooses from, in its order.
+/// The projects of `home` whose data `here` may be missing: those with files before those with doze's notes alone, the surest
+/// first, then the one used last.
 pub fn all_before(home: &Path, here: Here<'_>) -> Vec<(Project, How)> {
     // One with a state folder in a place of its own (`data_dir`) has it there wherever the project is.
     if here.dir.parent() != Some(home.join("projects").as_path()) {
@@ -97,13 +93,18 @@ pub fn all_before(home: &Path, here: Here<'_>) -> Vec<(Project, How)> {
         .filter_map(|p| judge(&p, here, &folder, id.as_deref()).map(|how| (p, how)))
         .filter(|(p, how)| !at_stake(p, here.stack, *how).is_empty())
         .collect();
-    found.order_by(|a, b| (a.1 as u8).cmp(&(b.1 as u8)));
+    // A copy's original last; files before notes alone, for those can be lost.
+    let rank = |(p, how): &(Project, How)| {
+        let notes = kept(p, here.stack).is_empty();
+        (*how == How::Copied, notes, *how as u8)
+    };
+    found.order_by_key(rank);
     found
 }
 
 /// What `p` is to `here`, in the folder `folder` with the number `id`.
 fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option<How> {
-    let its = text(p, FOLDER);
+    let its = number_in(p);
     let config = Path::new(&p.config);
     let theirs = config_root(config);
     let key = StackKey::new(p.dir());
@@ -117,12 +118,12 @@ fn judge(p: &Project, here: Here<'_>, folder: &Path, id: Option<&str>) -> Option
         return Some(How::Moved);
     }
     if by_path {
-        // The path says nothing of where it led then, unless there is no link in it and the folder's name is from it.
-        let same = its.is_none() && old_name && theirs == folder;
+        let same = old_name && legacy::certain(p, folder);
         return Some(if same { How::Moved } else { How::Led });
     }
     let named = !here.stack.is_empty() && p.name == here.stack;
-    if named && gone(&p.config) {
+    // Something else is in its place, when it is not gone.
+    if named && (gone(&p.config) || theirs.is_dir() && !legacy::still_there(p)) {
         return Some(How::Named);
     }
     // On the same disk the number would have come along.
@@ -151,7 +152,12 @@ pub fn note_folder(p: &mut Project, config: &Path) {
 /// Notes in the record `p` that a person let it start without what is in the state folder `old`, besides those it was said of
 /// before.
 pub fn note_left(p: &mut Project, old: &Path) {
-    let mut all = all_left(p);
+    add(p, LEFT, old);
+}
+
+/// Adds the state folder `old` to those in the field `key` of the record `p`.
+fn add(p: &mut Project, key: &str, old: &Path) {
+    let mut all = listed(p, key);
     let old = old.to_string_lossy();
     if !all.iter().any(|one| *one == *old) {
         all.push(old.into_owned());
@@ -162,30 +168,26 @@ pub fn note_left(p: &mut Project, old: &Path) {
         all => serde_json::to_vec(all),
     };
     if let Ok(json) = json {
-        p.extra.insert(LEFT.to_owned(), Raw(json));
+        p.extra.insert(key.to_owned(), Raw(json));
     }
 }
 
-fn all_left(p: &Project) -> Vec<String> {
-    let one = text(p, LEFT).map(|one| vec![one]);
-    let raw = p.extra.get(LEFT);
+fn listed(p: &Project, key: &str) -> Vec<String> {
+    let one = text(p, key).map(|one| vec![one]);
+    let raw = p.extra.get(key);
     one.or_else(|| serde_json::from_slice(raw?.bytes()).ok())
         .unwrap_or_default()
 }
 
 /// Whether a person let the project of the state folder `dir` start without what is in `old`.
 pub fn left(dir: &Path, old: &Path) -> bool {
-    let record = crate::load(dir).ok().flatten();
-    record.is_some_and(|p| {
-        all_left(&p)
-            .iter()
-            .any(|one| **one == *old.to_string_lossy())
-    })
+    says(dir, LEFT, old)
 }
 
 fn says(dir: &Path, key: &str, old: &Path) -> bool {
     let record = crate::load(dir).ok().flatten();
-    record.and_then(|p| text(&p, key)).as_deref() == Some(&*old.to_string_lossy())
+    let old = old.to_string_lossy();
+    record.is_some_and(|p| listed(&p, key).iter().any(|one| **one == *old))
 }
 
 /// Data that was taken over from another state folder, and what puts it back.
@@ -244,7 +246,7 @@ pub fn taken(dir: &Path) -> Option<Taken> {
 
 /// Notes in the record `p` that it started without what is in the state folder `old`, which may be its own, unasked.
 pub fn note_found(p: &mut Project, old: &Path) {
-    put(p, FOUND, &old.to_string_lossy());
+    add(p, FOUND, old);
 }
 
 /// Whether the project of the state folder `dir` started unasked without what is in `old`.
@@ -258,13 +260,18 @@ fn put(p: &mut Project, key: &str, value: &str) {
     }
 }
 
+/// The number of the folder that the record `p` is of, where that was noted.
+pub(crate) fn number_in(p: &Project) -> Option<String> {
+    text(p, FOLDER)
+}
+
 fn text(p: &Project, key: &str) -> Option<String> {
     serde_json::from_slice(p.extra.get(key)?.bytes()).ok()
 }
 
 /// The folder's number on its disk and when it was made: a move keeps both, a copy has its own, and a number that is given
 /// again is not given with the same time. `None`: this system or disk does not say.
-fn folder_id(folder: &Path) -> Option<String> {
+pub(crate) fn folder_id(folder: &Path) -> Option<String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;
@@ -314,13 +321,14 @@ pub fn at_stake(old: &Project, stack: &str, how: How) -> Vec<String> {
 }
 
 /// The folder that the record of one that is [`How::Led`] was written in, as far as its state folder says: that is named after
-/// it. `None`: an older doze gave that name, after the path.
+/// it. `None`: an older doze gave that name, after the path, or a person did (`data_dir`).
 pub fn led_to(p: &Project) -> Option<String> {
     let key = StackKey::new(p.dir());
     let named = legacy::named_after(&key, &config_root(Path::new(&p.config)));
     let slug = key.slug();
-    let (name, _) = slug.rsplit_once('-')?;
-    (!named).then(|| name.to_owned())
+    let (name, hash) = slug.rsplit_once('-')?;
+    let hashed = hash.len() == 8 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (hashed && !named).then(|| name.to_owned())
 }
 
 /// The blocks of `old` whose data a start of the stack `stack` here would be without.

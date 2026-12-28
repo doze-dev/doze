@@ -127,6 +127,7 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
         .filter(|v| v.declared && crate::cmd::status::awake(&v.state))
         .map(|v| v.name.clone())
         .collect();
+    whose(key, Path::new(&config))?;
     let pid = down::identify(key).ok_or_else(|| {
         Stop::Before("its pid file names no daemon doze started; it was left running".into())
     })?;
@@ -181,6 +182,18 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
         Some(line) => Ok(Woke::Partly(line)),
         None => Ok(Woke::All(awake)),
     }
+}
+
+/// Nobody is there to say whose the state folder is when its record does not, and a new doze would start empty beside it.
+fn whose(key: &StackKey, config: &Path) -> Result<(), Stop> {
+    if doze_projects::legacy::may_be_anothers(key, config) {
+        return Err(Stop::Before(format!(
+            "its state folder {} has an old name and may be another folder's; it was left running. doze up --take-data in \
+             its folder moves it and starts it",
+            key.dir().display()
+        )));
+    }
+    Ok(())
 }
 
 /// Where the stopped stack at `key` (config `config`) is started from the new doze: its new state folder, the legacy

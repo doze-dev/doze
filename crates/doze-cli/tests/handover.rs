@@ -264,6 +264,68 @@ fn update_adopts_a_legacy_folder_and_the_new_daemon_is_found() {
     assert_eq!(down.code, 0, "{}", down.stderr);
 }
 
+/// One that may be another folder's, by its record, is left running: nothing starts empty beside it, and nobody was asked.
+#[test]
+fn update_leaves_a_stack_running_whose_old_folder_may_be_anothers() {
+    if !setup::sockets() {
+        return;
+    }
+    let (sb, mut host, _) = setup::prepare(&["registry".to_owned(), "project bare".to_owned()]);
+    new_doze_on_path(&sb, &mut host);
+    let link = sb.root.join("link");
+    std::os::unix::fs::symlink(sb.project(), &link).unwrap();
+    let linked = link.join("doze.hcl");
+    let legacy = doze_projects::legacy::legacy_slugs(&linked);
+    assert_eq!(legacy.len(), 1, "{legacy:?}");
+    let old_key = doze_projects::StackKey::new(sb.home().join("projects").join(&legacy[0]));
+    let new_key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
+    let body = "app \"web\" {\n  run = \"exec sleep 600\"\n}\n";
+    // The older doze's layout: the daemon runs from the legacy folder (a data_dir stands in for the old slug).
+    let hcl = |data_dir: &str| {
+        format!(
+            "stack = \"shop\"\nhome = \"{}\"\n{data_dir}\n{body}",
+            sb.home().display()
+        )
+    };
+    let pinned = format!("data_dir = \"{}\"", old_key.dir().display());
+    std::fs::write(sb.project().join("doze.hcl"), hcl(&pinned)).unwrap();
+    let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
+    let old = doze_projects::daemon_pid(&old_key).map(|p| p.pid);
+    let mut reap = Reap(old.into_iter().collect());
+    assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+    let config = linked.display().to_string();
+    doze_projects::update(old_key.dir(), |p| {
+        p.config = config;
+        p.extra.clear();
+    })
+    .unwrap();
+    let kept = "clusters/web/mine";
+    std::fs::create_dir_all(old_key.dir().join("clusters/web")).unwrap();
+    std::fs::write(old_key.dir().join(kept), "kept").unwrap();
+    std::fs::write(sb.project().join("doze.hcl"), hcl("")).unwrap();
+    let upd = fixture::run(
+        &sb,
+        &host,
+        Terminals::default(),
+        true,
+        &["--json", "update"],
+    );
+    assert!(upd.stdout.contains("left running"), "{}", upd.stdout);
+    assert!(upd.stdout.contains("doze up --take-data"), "{}", upd.stdout);
+    assert_eq!(doze_projects::daemon_pid(&old_key).map(|p| p.pid), old);
+    assert!(old.is_some_and(doze_os::process::alive));
+    assert!(!new_key.dir().exists(), "nothing started beside it");
+    // What it says to do.
+    let take = ["-c", linked.to_str().unwrap(), "up", "--take-data"];
+    let take = fixture::run(&sb, &host, Terminals::default(), false, &take);
+    reap.0
+        .extend(doze_projects::daemon_pid(&new_key).map(|p| p.pid));
+    assert_eq!(take.code, 0, "{}", take.stderr);
+    assert!(!old_key.dir().exists() && new_key.dir().join(kept).exists());
+    let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+}
+
 /// As the engine writes one down.
 fn record_of(pid: u32) -> String {
     let mark = doze_os::identity::mark(pid).unwrap();
