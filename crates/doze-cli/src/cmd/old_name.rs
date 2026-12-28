@@ -101,16 +101,13 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
 /// The folder that the locks were made in goes again. Both are held while their files go: who waits for one of them looks
 /// whether it is still there. Then they are closed, as Windows removes no folder with an open file in it, and the folder goes
 /// if nobody made anything in it since.
-fn unmade(key: &StackKey, run: &RunDir, mut stack: Held) {
-    // The daemon's lock is among them where a move failed.
-    stack.only_given();
-    if !stack.has_given() {
-        // Let go of for the move: another may have it, and a stack, by now.
-        match StackLock::try_take(run) {
-            Ok(Some(lock)) if !key.record().exists() => stack = Held::given(lock),
-            _ => return,
-        }
-    }
+fn unmade(key: &StackKey, run: &RunDir, stack: Held) {
+    // They may be the locks of a folder that is elsewhere now, and this one another's, with a stack in it.
+    drop(stack);
+    let stack = match StackLock::try_take(run) {
+        Ok(Some(lock)) if !key.record().exists() => lock,
+        _ => return,
+    };
     let daemon = run.path().join("doze.daemon.lock");
     if let Ok(Some(held)) = doze_os::fs::try_lock(&daemon) {
         let _ = std::fs::remove_file(&daemon);
@@ -137,5 +134,33 @@ pub(crate) fn refuse(ctx: &Ctx<'_>, stack: &Stack) -> Result<(), Diagnostic> {
             can_start: true,
         }
         .refusal()),
+    }
+}
+
+// Windows renames no folder with a lock open in it.
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_s_locks_stay_where_ours_went_aside() {
+        let home = std::env::temp_dir().join(format!("doze-unmade-{}", std::process::id()));
+        let dir = home.join("projects/shop-1");
+        let key = StackKey::new(&dir);
+        let run = RunDir::of(&dir);
+        std::fs::create_dir_all(home.join("projects")).unwrap();
+        doze_os::fs::private_dir(&dir).unwrap();
+        let ours = StackLock::take(&run).unwrap();
+        std::fs::rename(&dir, home.join("projects/shop-1.replaced")).unwrap();
+        doze_os::fs::private_dir(&dir).unwrap();
+        let theirs = StackLock::take(&run).unwrap();
+
+        unmade(&key, &run, Held::given(ours));
+
+        assert!(run.lock_file().exists(), "it is held by another");
+        drop(theirs);
+        unmade(&key, &run, Held::default());
+        assert!(!dir.exists(), "nobody has it, and nothing is in it");
+        std::fs::remove_dir_all(home).unwrap();
     }
 }
