@@ -24,6 +24,9 @@ pub struct Row {
     pub sensitive: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// Why there is no value: another program answers at the address in it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unreachable: String,
 }
 
 /// What `doze output` prints.
@@ -44,7 +47,10 @@ impl Listing {
             .filter(|o| asked.is_none_or(|n| o.name == n))
             .map(|o| Row {
                 name: o.name.clone(),
-                value: (!o.sensitive || named || raw).then(|| o.value.clone()),
+                value: (!o.sensitive || named || raw)
+                    .then(|| o.value.clone())
+                    .filter(|_| o.unreachable.is_empty()),
+                unreachable: o.unreachable.clone(),
                 sensitive: o.sensitive,
                 description: o.description.clone(),
             })
@@ -62,6 +68,9 @@ impl Listing {
         for r in &self.rows {
             let value = match &r.value {
                 Some(v) => v.clone(),
+                None if !r.unreachable.is_empty() => {
+                    p.fail(&format!("<{}>", r.unreachable)).into_owned()
+                }
                 None => p.dim(HIDDEN).into_owned(),
             };
             out.push_str(&format!("{:<width$} = {value}\n", r.name));
@@ -96,6 +105,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Output) -> Outcome {
         let names: Vec<String> = all.iter().map(|o| o.name.clone()).collect();
         return Err(missing(a.name.as_deref().unwrap_or_default(), &names));
     };
+    let away = listing.rows.iter().find(|r| !r.unreachable.is_empty());
+    if let Some(r) = away.filter(|_| a.name.is_some() || a.raw) {
+        let what = format!("{} has no value now: {}", r.name, r.unreachable);
+        return Err(Diagnostic::new(ids::DAEMON_REFUSED, what).fix(doze_daemon::reopen::FIX));
+    }
     if listing.rows.is_empty() && !mode.json {
         let _ = writeln!(
             ctx.err,
@@ -132,8 +146,8 @@ mod tests {
         OutputView {
             name: name.into(),
             value: value.into(),
-            description: String::new(),
             sensitive,
+            ..OutputView::default()
         }
     }
 
@@ -153,6 +167,20 @@ mod tests {
         let json = serde_json::to_string(&l).unwrap();
         assert!(!json.contains("t0ps3cret"), "{json}");
         assert!(json.contains(r#""value":null"#), "{json}");
+    }
+
+    #[test]
+    fn one_with_an_address_that_another_program_has_says_so_in_place_of_a_value() {
+        let held = "127.0.0.1:5432 is held by notes's db";
+        let mut o = out("db", "", false);
+        o.unreachable = held.into();
+        let l = Listing::of(&[o], None, false).unwrap();
+        assert_eq!(l.human(Paint::new(false)), format!("db = <{held}>\n"));
+        assert!(
+            serde_json::to_string(&l)
+                .unwrap()
+                .contains(r#""value":null"#)
+        );
     }
 
     #[test]

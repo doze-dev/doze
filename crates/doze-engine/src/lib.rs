@@ -47,10 +47,12 @@ pub mod watch;
 mod boot;
 mod converge;
 mod cut_short;
+pub mod elsewhere;
 mod engine;
 mod saved;
 mod short;
 mod stop;
+pub mod taken;
 
 pub use cut_short::CutShort;
 pub use engine::{Builder, Engine, Hold};

@@ -184,6 +184,8 @@ fn cut(s: &str, room: usize) -> std::borrow::Cow<'_, str> {
 /// A daemon log line as `up` relays it, without the daemon's prefix; `None` for one it does not relay.
 pub(crate) fn relayed(line: &str) -> Option<&str> {
     progress_line(line).then(|| {
+        // The engine's own lines have the time before what they say.
+        let line = line.split_once(" warning: ").map_or(line, |(_, l)| l);
         PREFIXES
             .iter()
             .fold(line, |l, p| l.strip_prefix(p).unwrap_or(l))
@@ -202,7 +204,7 @@ fn progress_line(line: &str) -> bool {
         "verifying",
         "fetching",
         "extracting",
-        "is not ready yet: waiting for",
+        "is not ready yet: ",
         "but nothing listens on its port",
     ]
     .iter()
@@ -243,6 +245,18 @@ mod tests {
         let said: Vec<&str> = said.lines().skip(1).collect();
         let line = |n: u8| format!("  › pulling db:8 · {n} of 25 MB");
         assert_eq!(said, [0, 10, 20].map(line));
+    }
+
+    #[test]
+    fn a_line_is_relayed_without_who_says_it_and_when() {
+        let it = "web is not ready yet: it listens on :3000, not on $PORT (1)";
+        for line in [
+            format!("doze daemon: {it}"),
+            format!("2026-12-28T19:43:28.271218Z warning: {it}"),
+        ] {
+            assert_eq!(relayed(&line), Some(it));
+        }
+        assert_eq!(relayed("doze daemon: supervising web"), None);
     }
 
     #[test]

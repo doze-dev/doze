@@ -130,7 +130,8 @@ pub(crate) fn project_of(config: &Path) -> Option<PathBuf> {
 /// The processes that the records in `dir` name and that are not proven gone: what a daemon runs, or left running.
 #[must_use]
 pub fn recorded(dir: &Path) -> Vec<u32> {
-    doze_engine::leftovers::still_there(RunDir::of(dir).path())
+    let all = doze_engine::leftovers::still_there(RunDir::of(dir).path());
+    all.into_iter().map(|(_, pid)| pid).collect()
 }
 
 /// Stops the daemon of `dir` as `doze down` does: it is asked, and waited for as long as its whole stop can take, and never

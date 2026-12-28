@@ -460,6 +460,13 @@ impl Host for FakeHost {
         self.at_question.iter().for_each(|f| f());
         self.answers.borrow_mut().pop_front()
     }
+    fn who_is_there(
+        &self,
+        _: &str,
+        _: Vec<(String, String)>,
+    ) -> std::collections::BTreeMap<String, String> {
+        std::collections::BTreeMap::new()
+    }
     fn daemon_exe(&self) -> Option<PathBuf> {
         self.daemon_exe.clone()
     }

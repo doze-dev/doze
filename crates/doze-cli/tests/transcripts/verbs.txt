@@ -81,6 +81,8 @@ $ doze reset -y db
 exit 0
 stdout:
 | ✓ db reset — its data is gone; the next wake provisions it fresh
+stderr:
+| api is using db: doze restart api
 json exit 0
 json:
 | {

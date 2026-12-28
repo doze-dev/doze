@@ -278,6 +278,8 @@ pub(crate) fn outputs_of(cfg: &doze_config::Config) -> Vec<doze_control::OutputV
             value: o.value.clone(),
             description: o.description.clone(),
             sensitive: o.sensitive,
+            reads: o.reads.clone(),
+            unreachable: String::new(),
         })
         .collect()
 }
@@ -823,6 +825,7 @@ mod tests {
     #[test]
     fn the_stack_info_carries_the_outputs_in_declared_order() {
         let out = |name: &str, sensitive: bool| Output {
+            reads: vec!["db".into()],
             name: name.into(),
             value: format!("v-{name}"),
             description: String::new(),

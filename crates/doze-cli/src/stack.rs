@@ -420,5 +420,14 @@ mod tests {
         };
         let d = daemon_error(&one, None);
         assert_eq!((d.message.as_str(), d.notes.len()), ("no such thing", 0));
+        let known = Error::Daemon {
+            message:
+                "it listens on 1, not on 2\nfix: write port = 1\nfix: a line of its own output"
+                    .into(),
+            code: String::new(),
+        };
+        let d = daemon_error(&known, None);
+        assert_eq!(d.fix.as_deref(), Some("write port = 1"));
+        assert_eq!(d.notes, ["fix: a line of its own output"]);
     }
 }

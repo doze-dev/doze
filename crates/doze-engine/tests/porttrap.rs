@@ -48,7 +48,7 @@ async fn an_app_listening_elsewhere_is_told_so() {
         "{err}"
     );
     assert!(
-        first.contains("that doze gave it; start it with --port $PORT"),
+        first.ends_with("that doze gave it") && err.contains("\nfix: start it with --port $PORT"),
         "{err}"
     );
     e.shutdown().await;
@@ -98,6 +98,44 @@ async fn a_child_listening_is_found_from_its_parent() {
     let got = doze_engine::porttrap::listening(parent.1.id()).await;
     assert_eq!(got, Some(vec![port]));
     assert_eq!(doze_engine::porttrap::listening(0).await, None);
+}
+
+/// It is said of an app that listens elsewhere after a moment, and never of one that listens on nothing yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_listens_elsewhere_is_said_early() {
+    if cannot_say().await {
+        return;
+    }
+    let ms = Duration::from_millis;
+    let pace = doze_engine::elsewhere::Pace {
+        every: ms(20),
+        said: ms(40),
+    };
+    let its = |pid| doze_engine::porttrap::elsewhere(pid, 1, pace);
+    let listens = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listens.local_addr().unwrap().port();
+    // This very process: other tests may listen in it too.
+    let said = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let said = its(std::process::id()).await;
+            if said.contains(&format!(":{port}")) {
+                return said;
+            }
+        }
+    });
+    let said = said.await.unwrap();
+    assert!(
+        said.contains("not on $PORT (1) that doze gave it; start it with"),
+        "{said}"
+    );
+    let mut quiet = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let waited = tokio::time::timeout(ms(1500), its(quiet.id())).await;
+    let _ = quiet.kill();
+    let _ = quiet.wait();
+    assert!(waited.is_err(), "{waited:?}");
 }
 
 /// A helper given `$PORT` (where nothing listens) that listens elsewhere, with `ready`.

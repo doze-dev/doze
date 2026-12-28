@@ -8,6 +8,7 @@ use doze_containers_proto::control::{
     Answer, ContainerPhase, ContainerView, Op, ReadyAsk, ReadyProbe, ReadyState,
 };
 use doze_containers_proto::{ErrorCode, Fault};
+use doze_engine::elsewhere::Pace;
 use doze_engine::ready::{Late, NotReady, Readied, Readiness};
 use doze_engine::stack::BoxFuture;
 use std::path::PathBuf;
@@ -67,15 +68,23 @@ impl Readiness for ContainerPlanner {
         };
         let (first, block) = (self.first.clone(), self.want.block.clone());
         let want = self.want.clone();
-        let slow = super::awaited::say(
-            wait.socket.clone(),
-            wait.name.clone(),
-            (block.clone(), wait.decides),
-        );
+        let slow = super::awaited::watch(wait.socket.clone(), want.clone(), Pace::USUAL);
+        let slow = async {
+            let what = slow.await;
+            crate::say::say(format_args!("{} is not ready yet: {what}", self.want.block));
+        };
         Box::pin(async move {
             let _over = Over(over);
             let run = move || {
-                let said = wait.run();
+                let said = wait.run().map_err(|e| match e {
+                    NotReady::Late(why) => {
+                        NotReady::Late(match super::awaited::instead(&wait.socket, &want) {
+                            Some(at) => format!("{why}: {at}"),
+                            None => why,
+                        })
+                    }
+                    e => e,
+                });
                 if said.is_ok() {
                     // Not knowing what it runs is no reason to say that it is not ready.
                     let ran = engine::ran(&wait.socket, &want).ok();

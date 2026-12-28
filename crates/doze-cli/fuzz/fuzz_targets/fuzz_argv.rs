@@ -9,6 +9,13 @@ use std::path::PathBuf;
 struct Nothing;
 
 impl Host for Nothing {
+    fn who_is_there(
+        &self,
+        _: &str,
+        _: Vec<(String, String)>,
+    ) -> std::collections::BTreeMap<String, String> {
+        std::collections::BTreeMap::new()
+    }
     fn var(&self, _: &str) -> Option<String> {
         None
     }

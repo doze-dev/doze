@@ -32,6 +32,7 @@ mod front_udp;
 pub mod gate;
 mod held;
 mod hold;
+pub mod left_running;
 pub mod lint;
 mod listens;
 pub mod live;
@@ -39,13 +40,14 @@ mod meters;
 pub mod moved_ports;
 pub mod names;
 pub mod not_loaded;
+pub mod not_ours;
 pub mod notices;
 mod outbox;
 mod own_url;
 pub mod places;
 pub mod planners;
 mod ports_beside;
-mod reopen;
+pub mod reopen;
 mod reread;
 mod reset_note;
 pub mod reset_plan;
@@ -73,6 +75,7 @@ pub mod zone_peer;
 pub use view::Labels;
 
 use doze_engine::Engine;
+use doze_engine::graph::Holds;
 use doze_os::local_async::Listener;
 pub use entry::DaemonLock;
 use std::collections::BTreeMap;
@@ -95,15 +98,28 @@ pub fn stop_leftovers(
     data_dir: &Path,
     say: &mut dyn FnMut(String),
 ) -> Result<Option<String>, String> {
-    let run = ctl::RunDir::of(data_dir);
+    let held = hold_to_stop(data_dir)?;
+    let said = swept(data_dir, say);
+    drop(held);
+    Ok(said)
+}
+
+/// The daemon lock, taken by who stops what a daemon left.
+fn hold_to_stop(data_dir: &Path) -> Result<DaemonLock, String> {
     // The project it was last for stays on the record: a list of what is left behind asks for it.
     let served = state_folder::serves_line(state_folder::said_to_serve(data_dir).as_deref());
-    let held = entry::daemon_lock(&run)?;
+    let held = entry::daemon_lock(&ctl::RunDir::of(data_dir))?;
     // Not a daemon: whoever looks at the lock meanwhile must not take the pid file's process for its holder.
     entry::write_holder(&held, &format!("down{served}"))
         .map_err(|e| format!("writing the daemon lock: {e}"))?;
-    let swept = doze_engine::leftovers::sweep(run.path(), say);
-    Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
+    Ok(held)
+}
+
+/// The sweep, under the lock its caller holds: all at once, for doze.hcl, which says the order, may be gone with its project.
+fn swept(data_dir: &Path, say: &mut dyn FnMut(String)) -> Option<String> {
+    let swept =
+        doze_engine::leftovers::sweep(ctl::RunDir::of(data_dir).path(), &Holds::default(), say);
+    (!swept.is_empty()).then(|| entry::leftovers_said(&swept))
 }
 
 /// Who holds the daemon lock of the stack whose data folder is `data_dir` (`doze.daemon.lock`, held from a
@@ -154,6 +170,13 @@ pub(crate) fn look(data_dir: &Path) -> Result<Option<std::fs::File>, LockHolder>
     }
 }
 
+/// Whether who holds the daemon lock is a `doze down` that stops what a daemon left ([`hold_to_stop`]).
+fn held_by_down(data_dir: &Path) -> bool {
+    let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
+    let said = std::fs::read_to_string(file).unwrap_or_default();
+    said.split_whitespace().next() == Some("down")
+}
+
 /// What a holder wrote of itself in the first line of the lock: `<pid> <mark>`, `<pid>`, or nothing.
 fn holder_said(said: &str) -> LockHolder {
     // The line after it is the project's (`state_folder::serves`).
@@ -185,7 +208,8 @@ pub fn hold(data_dir: &Path) -> Result<DaemonLock, String> {
 /// The pids [`stop_leftovers`] would ask to stop now. It signals nothing.
 #[must_use]
 pub fn leftovers_now(data_dir: &Path) -> Vec<u32> {
-    doze_engine::leftovers::would_stop(ctl::RunDir::of(data_dir).path())
+    let left = doze_engine::leftovers::would_stop(ctl::RunDir::of(data_dir).path());
+    left.into_iter().map(|(_, pid)| pid).collect()
 }
 
 pub fn socket_path(data_dir: &Path) -> PathBuf {
@@ -430,6 +454,7 @@ impl Daemon {
         self.answer_front(front, tls);
         let whose = (stack, folder);
         held::explain(self.engine(), front.clone(), whose, self.inner.held.clone());
+        not_ours::tell(self);
     }
 
     /// What the config says of `name`.

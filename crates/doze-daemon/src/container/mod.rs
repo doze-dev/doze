@@ -50,6 +50,7 @@ mod main_port;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod mounted;
 mod namesake;
+pub(crate) use namesake::Made;
 #[cfg(all(test, unix))]
 mod namesake_start_tests;
 #[cfg(all(test, unix))]

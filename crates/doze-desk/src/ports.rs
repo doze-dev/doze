@@ -51,24 +51,46 @@ pub fn forget(port: u16) {
 
 fn lsof(port: u16) -> Option<Holder> {
     let out = Command::new("lsof")
-        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpc"])
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpcn"])
         .output()
         .ok()?;
     parse_lsof(port, &String::from_utf8_lossy(&out.stdout))
 }
 
 // fuzz:parser fuzz_port
-/// `lsof -Fpc`: `p<pid>` and `c<command>` lines; the first of each.
+/// `lsof -Fpcn`: `p<pid>` and `c<command>`, then `n<address>` for each socket. Several programs may have the port, each at
+/// an address of its own: the one in a stack's way is taken, and the first of those that are no different.
 pub fn parse_lsof(port: u16, out: &str) -> Option<Holder> {
+    let mut best: Option<(u8, Holder)> = None;
+    let mut take = |rank: u8, h: Holder| {
+        if best.as_ref().is_none_or(|(b, _)| rank < *b) {
+            best = Some((rank, h));
+        }
+    };
     let (mut pid, mut command) = (0i64, String::new());
     for line in out.lines() {
-        if let Some(p) = line.strip_prefix('p').filter(|_| pid == 0) {
-            pid = p.trim().parse().unwrap_or(0);
-        } else if let Some(c) = line.strip_prefix('c').filter(|_| command.is_empty()) {
-            c.clone_into(&mut command);
+        match line.split_at_checked(1) {
+            Some(("p", p)) => (pid, command) = (p.trim().parse().unwrap_or(0), String::new()),
+            Some(("c", c)) if pid > 0 => {
+                c.clone_into(&mut command);
+                take(u8::MAX, held(port, pid, command.clone()));
+            }
+            Some(("n", at)) if pid > 0 => take(in_the_way(at), held(port, pid, command.clone())),
+            _ => {}
         }
     }
-    (pid > 0).then(|| held(port, pid, command))
+    best.map(|(_, h)| h)
+}
+
+/// How surely who listens at `at` is in the way of a stack, which listens at 127.0.0.1 first and then at `::1`: least is
+/// most.
+fn in_the_way(at: &str) -> u8 {
+    match at.rsplit_once(':').map_or("", |(host, _)| host) {
+        "127.0.0.1" => 0,
+        "[::1]" => 1,
+        "*" | "0.0.0.0" | "[::]" => 2,
+        _ => 3,
+    }
 }
 
 fn ss(port: u16) -> Option<Holder> {
@@ -76,7 +98,10 @@ fn ss(port: u16) -> Option<Holder> {
         .args(["-ltnpH", &format!("sport = :{port}")])
         .output()
         .ok()?;
-    parse_ss(port, &String::from_utf8_lossy(&out.stdout))
+    let out = String::from_utf8_lossy(&out.stdout);
+    let at = |line: &str| in_the_way(line.split_whitespace().nth(3).unwrap_or_default());
+    let line = out.lines().min_by_key(|l| at(l))?;
+    parse_ss(port, line)
 }
 
 // fuzz:parser fuzz_port
@@ -191,6 +216,9 @@ mod tests {
         let h = parse_lsof(7799, "p4242\ncnode\nf20\np9\ncother\n").unwrap();
         assert_eq!((h.pid, h.command.as_str(), h.doze), (4242, "node", false));
         assert!(parse_lsof(7799, "").is_none());
+        // Stop is offered for the one in the way, not for whoever has the port at another address.
+        let both = "p8\ncssh\nn*:7799\np9\ncnode\nn[::1]:7799\n";
+        assert_eq!(parse_lsof(7799, both).map(|h| h.pid), Some(9));
         let s = parse_ss(
             3000,
             "LISTEN 0 511 *:3000 *:* users:((\"doze-kafka\",pid=7731,fd=20))",

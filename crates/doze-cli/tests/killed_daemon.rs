@@ -13,6 +13,9 @@
 mod fixture;
 #[path = "support/setup.rs"]
 mod setup;
+#[allow(dead_code)]
+#[path = "support/two.rs"]
+mod two;
 
 use doze_cli::Terminals;
 use std::path::Path;
@@ -145,6 +148,13 @@ fn down_stops_what_a_killed_daemon_left_running() {
     stack(&sb);
     let (_reap, old) = up_then_kill_the_daemon(&sb, &host);
     let was_left = doze_os::process::tree_alive(old);
+    let status = fixture::run(&sb, &host, Terminals::default(), false, &["status"]).stdout;
+    let (state, note) = match was_left {
+        true => ("running", format!("left running (pid {old})")),
+        false => ("stopped", "doze up starts it".to_owned()),
+    };
+    assert!(status.contains(state) && status.contains(&note), "{status}");
+    assert!(!status.contains("asleep"), "{status}");
 
     let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
     assert_eq!(down.code, 0, "{}", down.stderr);
@@ -153,13 +163,104 @@ fn down_stops_what_a_killed_daemon_left_running() {
         "down left it running"
     );
     assert_eq!(lines(&sb.root.join("cache.saved")).len(), 1);
+    let status = fixture::run(&sb, &host, Terminals::default(), false, &["status"]).stdout;
+    assert!(status.contains("stopped"), "{status}");
     if was_left {
         let said = format!("{}{}", down.stdout, down.stderr);
         assert!(
             said.contains("stopped 1 process that a doze daemon which was killed had left running"),
             "{said}"
         );
+        assert!(
+            down.stdout.contains("✓ stopped what doze had left running")
+                && !down.stdout.contains("not running"),
+            "{said}"
+        );
     }
+}
+
+/// Whether a daemon stops or a `down` ends what a killed one left: an app ends before the one it needs, and a `status`
+/// meanwhile says that both are stopping, not stopped.
+#[test]
+fn what_is_being_stopped_is_said_so_and_ends_in_order() {
+    if !Path::new("/bin/sh").exists() || !setup::sockets() || !doze_os::process::sweep_needed() {
+        return;
+    }
+    for killed in [false, true] {
+        let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
+        host.daemon_exe = Some(sb.program());
+        let file = |name: &str| sb.root.join(name);
+        let (broker, worker, seen) = (file("broker"), file("worker"), file("seen"));
+        let quiet = "exec 2>/dev/null; trap";
+        let wait = "while :; do (trap '' TERM INT; exec sleep 0.1); done";
+        let hcl = format!(
+            r#"stack = "shop"
+home = "{home}"
+
+app "broker" {{
+  run = "{quiet} 'rm -f {broker}; exit 0' TERM INT; echo $$ > {broker}; {wait}"
+}}
+
+app "worker" {{
+  after = [app.broker]
+  run   = "{quiet} 'sleep 1.5; if [ -e {broker} ]; then echo up > {seen}; else echo gone > {seen}; fi; exit 0' TERM INT; echo $$ > {worker}; {wait}"
+}}
+"#,
+            home = sb.home().display(),
+            broker = broker.display(),
+            worker = worker.display(),
+            seen = seen.display(),
+        );
+        std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
+        let key = doze_projects::StackKey::for_config(&sb.home(), &sb.project().join("doze.hcl"));
+        let up = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
+        let daemon = doze_projects::daemon_pid(&key).map(|p| p.pid).unwrap();
+        let _reap = Reap(vec![daemon, first_start(&broker), first_start(&worker)]);
+        assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+        if killed {
+            doze_os::process::kill(daemon).unwrap();
+            assert!(gone_within(daemon, Duration::from_secs(10)));
+        }
+        let mut down = fixture::program::doze(&sb.home());
+        down.args(["--json", "down"]).current_dir(sb.project());
+        let down = down.stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let from = Instant::now();
+        let status = loop {
+            let status = fixture::run(&sb, &host, Terminals::default(), false, &["status"]).stdout;
+            if status.contains("doze is stopping") {
+                break status;
+            }
+            assert!(
+                from.elapsed() < Duration::from_secs(10),
+                "{killed}: {status}"
+            );
+        };
+        let of = |name: &str| status.lines().find(|l| l.contains(name)).unwrap();
+        assert!(of("worker").contains("stopping"), "{killed}: {status}");
+        assert!(of("broker").contains("stopping"), "{killed}: {status}");
+        let out = down.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "{killed}: {said}");
+        let said: serde_json::Value = serde_json::from_str(&said).unwrap();
+        assert!(
+            said.to_string().contains("\"stopped\":true"),
+            "{killed}: {said}"
+        );
+        assert_eq!(std::fs::read_to_string(&seen).unwrap(), "up\n", "{killed}");
+    }
+}
+
+/// Which containers a stack has is in its doze.hcl: with one that does not load nobody can look for them, and that is said
+/// where an engine runs.
+#[test]
+fn containers_that_cannot_be_looked_for_are_said() {
+    let two = two::Two::new();
+    let words = "its containers were not looked at";
+    let doze = |args: &[&str]| two.ok("shop", args);
+    assert!(!doze(&["down"]).contains(words));
+    std::fs::write(two.config("shop"), "stack = \"shop\"\ncontainer \"db\" {").unwrap();
+    assert!(doze(&["down"]).contains(words));
+    assert!(doze(&["down", "--dry-run"]).contains(words));
 }
 
 /// With the stack's lock held by something `down` cannot prove to be the daemon, it neither stops what the records

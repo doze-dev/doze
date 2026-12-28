@@ -25,9 +25,12 @@ pub fn listening() -> HashMap<u16, Holder> {
         .unwrap_or_default()
 }
 
-/// Whether this user could listen on `port` on loopback now.
+/// Whether this user could listen on `port` of `localhost` now: 127.0.0.1 and `::1`, as a stack does. A machine without
+/// IPv6 has the first alone.
 pub fn bindable(port: u16) -> bool {
-    TcpListener::bind(("127.0.0.1", port)).is_ok()
+    let six = TcpListener::bind(("::1", port));
+    let taken = six.is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse);
+    !taken && TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
 
 fn holder(port: u16, pid: i64, command: &str) -> Holder {
@@ -115,5 +118,8 @@ mod tests {
         let port = l.local_addr().unwrap().port();
         assert!(!bindable(port));
         drop(l);
+        if let Ok(l) = std::net::TcpListener::bind(("::1", 0)) {
+            assert!(!bindable(l.local_addr().unwrap().port()));
+        }
     }
 }

@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 /// How long one list of `lsof` serves.
 const SERVES: Duration = Duration::from_secs(1);
 
-/// The ports of 127.0.0.1 that are somebody's, those at every address of this machine with them.
+/// The ports of `localhost` that are somebody's: at 127.0.0.1 or `::1` ([`doze_bind::localhost`]), those at every address
+/// of this machine with them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Listens {
     pub(crate) tcp: BTreeSet<u16>,
@@ -107,9 +108,18 @@ fn lsof(text: &str) -> Listens {
     said
 }
 
-/// 127.0.0.1, or every address.
+/// 127.0.0.1 or `::1`, or every address.
 fn is_here(host: &str) -> bool {
-    ["127.0.0.1", "*", "0.0.0.0", "[::]", "::ffff:127.0.0.1"].contains(&host)
+    [
+        "127.0.0.1",
+        "[::1]",
+        "::1",
+        "*",
+        "0.0.0.0",
+        "[::]",
+        "::ffff:127.0.0.1",
+    ]
+    .contains(&host)
 }
 
 fn output(program: &str, args: &[&str]) -> Option<String> {
@@ -131,8 +141,10 @@ fn of_proc(text: &str, listens: bool) -> impl Iterator<Item = u16> {
         let mut words = l.split_whitespace().skip(1);
         let (host, port) = words.next()?.split_once(':')?;
         let state = words.nth(1)?;
-        // 127.0.0.1, or it in IPv6, and either's every address.
-        let here = host.ends_with("0100007F") || host.chars().all(|c| c == '0');
+        // 127.0.0.1, or it in IPv6, `::1`, and either's every address.
+        let here = host.ends_with("0100007F")
+            || host == "00000000000000000000000001000000"
+            || host.chars().all(|c| c == '0');
         let its = here && (!listens || state == "0A");
         its.then(|| u16::from_str_radix(port, 16).ok()).flatten()
     })
@@ -182,7 +194,7 @@ mod tests {
    1: 0000000000000000FFFF00000100007F:0BB9 00000000000000000000000000000000:0000 0A 0:0
    2: 00000000000000000000000001000000:0BBA 00000000000000000000000000000000:0000 0A 0:0
 ";
-        assert_eq!(all(of_proc(six, true)), [3000, 3001]);
+        assert_eq!(all(of_proc(six, true)), [3000, 3001, 3002]);
         let udp = "  sl  local_address rem_address   st
    0: 00000000:14E9 00000000:0000 07 0:0
 ";
@@ -193,7 +205,7 @@ mod tests {
     fn an_lsof_says_who_listens() {
         let text = "p530\nf12\nPTCP\nn198.19.0.1:52586\nf13\nPTCP\nn127.0.0.1:5432\nf14\nPTCP\nn127.0.0.1:5433->127.0.0.1:60000\np531\nf4\nPTCP\nn*:3000\nf5\nPUDP\nn*:5353\nf6\nPUDP\nn*:*\nf7\nPTCP\nn[::1]:7000\n";
         let said = lsof(text);
-        assert_eq!(said.tcp.into_iter().collect::<Vec<_>>(), [3000, 5432]);
+        assert_eq!(said.tcp.into_iter().collect::<Vec<_>>(), [3000, 5432, 7000]);
         assert_eq!(said.udp.into_iter().collect::<Vec<_>>(), [5353]);
     }
 
@@ -206,8 +218,9 @@ tcp46      0      0  *.3000                 *.*                    LISTEN
 tcp4       0      0  127.0.0.1.5433         127.0.0.1.60000        ESTABLISHED
 tcp4       0      0  192.168.1.4.5434       *.*                    LISTEN
 tcp6       0      0  fe80::1%lo0.5435       *.*                    LISTEN
+tcp6       0      0  ::1.5436               *.*                    LISTEN
 ";
-        assert_eq!(all(of_netstat(mac, "tcp")), [5432, 3000]);
+        assert_eq!(all(of_netstat(mac, "tcp")), [5432, 3000, 5436]);
         assert_eq!(all(of_netstat(mac, "udp")), [0; 0]);
         let windows = "
 Aktive Verbindungen

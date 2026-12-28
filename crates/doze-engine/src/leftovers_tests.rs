@@ -294,7 +294,11 @@ fn a_record_that_does_not_read_stays_and_is_named() {
     for cut in ["", "12", "not a pid\n"] {
         std::fs::write(&file, cut).unwrap();
         let mut said = Vec::new();
-        assert!(sweep(d.path(), &mut |l| said.push(l)).is_empty());
+        assert!(
+            sweep(d.path(), &crate::graph::Holds::default(), &mut |l| said
+                .push(l))
+            .is_empty()
+        );
         assert!(file.exists(), "{cut:?}");
         assert!(
             said.iter()
@@ -307,6 +311,8 @@ fn a_record_that_does_not_read_stays_and_is_named() {
     let open = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
     open.set_modified(long_ago).unwrap();
     let mut said = Vec::new();
-    sweep(d.path(), &mut |l| said.push(l));
+    sweep(d.path(), &crate::graph::Holds::default(), &mut |l| {
+        said.push(l)
+    });
     assert!(!file.exists() && said.is_empty(), "{said:?}");
 }

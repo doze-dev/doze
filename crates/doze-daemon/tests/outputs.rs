@@ -16,8 +16,8 @@ fn view(name: &str, value: &str, sensitive: bool) -> OutputView {
     OutputView {
         name: name.into(),
         value: value.into(),
-        description: String::new(),
         sensitive,
+        ..OutputView::default()
     }
 }
 
