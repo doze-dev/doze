@@ -57,6 +57,16 @@ pub(super) enum Whose {
     Unknown(Other),
 }
 
+/// Who made a container that is there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Made {
+    Here,
+    /// Another folder, another block, or a person.
+    Elsewhere,
+    /// It cannot be told whether it was another project, with what speaks for that.
+    Unsure(String),
+}
+
 /// Another project that has the container.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Other {
@@ -222,13 +232,28 @@ impl ContainerPlanner {
         held.ok()
     }
 
+    /// Who made the container `v`, which has the block's name, when no daemon of this folder runs to say.
+    pub(crate) fn maker(&self, v: &doze_containers_proto::control::ContainerView) -> Made {
+        if self.want.container_elses(&v.request.labels).is_some() {
+            return Made::Elsewhere;
+        }
+        match self.whose() {
+            Whose::Ours => Made::Here,
+            Whose::Theirs(_) => Made::Elsewhere,
+            Whose::Unknown(o) => {
+                let its = o.has(&self.want.stack);
+                Made::Unsure(its.trim_end_matches(',').to_owned())
+            }
+        }
+    }
+
     /// Another project folder has the container: nothing this one does is to stop it, put it to sleep or take it up.
     pub(super) fn is_another_folders(&self) -> bool {
         matches!(self.whose(), Whose::Theirs(_))
     }
 
     /// The same of what the engine has by the container's name: another block's, or another folder's.
-    pub(crate) fn is_anothers(&self) -> bool {
+    pub(super) fn is_anothers(&self) -> bool {
         let made = |v: &doze_containers_proto::control::ContainerView| {
             self.want.container_elses(&v.request.labels).is_some()
         };

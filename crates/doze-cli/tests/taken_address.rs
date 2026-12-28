@@ -118,8 +118,21 @@ fn what_does_not_wait_for_it_is_not_started_with_the_address_either() {
             assert!(!said.contains("postgres://"), "{what}, {args:?}: {said}");
         }
         assert!(!ran.exists(), "{what}: a program was run");
+        // Nothing gives a program the address of one that is switched off, so nothing stops for it.
+        let Said(code, said) = two.doze("shop", &["run", "--env", "--", "true"]);
+        assert_eq!(code == Some(0), start == "restart", "{what}: {said}");
+
+        // Without a daemon too nobody is told that it is db's.
+        two.ok("shop", &["down"]);
+        let status = two.ok("shop", &["status"]);
+        let db = status.lines().find(|l| l.contains(" db ")).unwrap();
+        match start {
+            "wake" => assert!(db.contains("stopped") && db.contains(&held), "{status}"),
+            _ => assert!(db.contains("paused"), "{status}"),
+        }
 
         drop(other);
+        assert!(!two.ok("shop", &["status"]).contains("is held by"));
         let url = format!("postgres://app@127.0.0.1:{port}/app");
         let args = [&["task", "lazy"][..], &["task", "plain"], &[start, "web"]];
         for (args, name) in args.into_iter().zip(["lazy", "plain", "web"]) {
@@ -154,7 +167,11 @@ fn an_app_that_the_person_runs_by_hand_stops_no_run() {
     let two = Two::on(two::ENGINE);
     let port = free_port();
     let block = |kind: &str| {
-        let direct = if kind == "app" { "  direct = true\n" } else { "" };
+        let direct = if kind == "app" {
+            "  direct = true\n"
+        } else {
+            ""
+        };
         format!(
             "stack = \"shop\"\n{kind} \"web\" {{\n  run = \"exec sleep 600\"\n  port = {port}\n{direct}}}\napp \"api\" {{\n  run = \"exec sleep 600\"\n  port = {}\n}}\n",
             free_port()
@@ -163,17 +180,21 @@ fn an_app_that_the_person_runs_by_hand_stops_no_run() {
     let _by_hand = TcpListener::bind(("127.0.0.1", port)).unwrap();
     for (kind, runs) in [("app", true), ("service", false)] {
         std::fs::write(two.config("shop"), block(kind)).unwrap();
-        for args in [
-            &["run", "--", "env"][..],
-            &["run", "--env", "--", "env"],
-        ] {
+        for args in [&["run", "--", "env"][..], &["run", "--env", "--", "env"]] {
             let Said(code, said) = two.doze("shop", args);
             assert_eq!(code == Some(0), runs, "{kind} {args:?}: {said}");
-            assert!(said.contains(&format!("127.0.0.1:{port} is held by ")), "{said}");
+            assert!(
+                said.contains(&format!("127.0.0.1:{port} is held by ")),
+                "{said}"
+            );
             assert_eq!(said.contains("PATH="), runs, "{kind} {args:?}: {said}");
             assert!(!said.contains(&format!("//127.0.0.1:{port}")), "{said}");
             let left_out = runs && args.contains(&"--env");
-            assert_eq!(said.contains("its variables are left out"), left_out, "{said}");
+            assert_eq!(
+                said.contains("its variables are left out"),
+                left_out,
+                "{said}"
+            );
         }
         two.ok("shop", &["down"]);
     }
@@ -195,7 +216,10 @@ fn who_is_only_at_the_other_loopback_counts_too() {
     for args in [&["url", "db"][..], &["task", "lazy"]] {
         let Said(code, said) = two.doze("shop", args);
         assert_ne!(code, Some(0), "{args:?}: {said}");
-        assert!(said.contains(&format!("[::1]:{port} is held by ")), "{said}");
+        assert!(
+            said.contains(&format!("[::1]:{port} is held by ")),
+            "{said}"
+        );
     }
     assert!(!ran.exists());
 }

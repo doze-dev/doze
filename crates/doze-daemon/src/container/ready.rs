@@ -77,10 +77,12 @@ impl Readiness for ContainerPlanner {
             let _over = Over(over);
             let run = move || {
                 let said = wait.run().map_err(|e| match e {
-                    NotReady::Late(why) => NotReady::Late(match super::awaited::instead(&wait.socket, &want) {
-                        Some(at) => format!("{why}: {at}"),
-                        None => why,
-                    }),
+                    NotReady::Late(why) => {
+                        NotReady::Late(match super::awaited::instead(&wait.socket, &want) {
+                            Some(at) => format!("{why}: {at}"),
+                            None => why,
+                        })
+                    }
                     e => e,
                 });
                 if said.is_ok() {

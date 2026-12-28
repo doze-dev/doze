@@ -30,7 +30,7 @@ use std::time::SystemTime;
 
 #[path = "leftovers_sweep.rs"]
 mod sweeping;
-pub use sweeping::{SAY_EVERY, sweep};
+pub use sweeping::{SAY_EVERY, Sweep, sweep};
 
 /// A leftover the sweep stopped: the pid that was signalled, and whether it had to be killed because its grace ran
 /// out. `killed` is said only of a kill that was delivered.
@@ -214,20 +214,21 @@ pub fn would_stop(run_dir: &Path) -> Vec<(String, u32)> {
     out
 }
 
-/// The pids that the records in `run_dir` name and that are not proven gone, those that cannot be proven ours too. It
-/// signals nothing and removes no record.
-pub fn still_there(run_dir: &Path) -> Vec<u32> {
+/// The pids that the records in `run_dir` name and that are not proven gone, those that cannot be proven ours too, each with
+/// the instance it is of. It signals nothing and removes no record.
+pub fn still_there(run_dir: &Path) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     // Elsewhere the system ended them with their daemon.
     if !doze_os::process::sweep_needed() {
         return out;
     }
     for found in records_in(run_dir).found {
-        match found.verdict() {
-            Verdict::Gone => {}
-            Verdict::Leader => out.push(found.rec.pid),
-            Verdict::Members(pids) | Verdict::Unproven(pids) => out.extend(pids),
-        }
+        let pids = match found.verdict() {
+            Verdict::Gone => continue,
+            Verdict::Leader => vec![found.rec.pid],
+            Verdict::Members(pids) | Verdict::Unproven(pids) => pids,
+        };
+        out.extend(pids.into_iter().map(|pid| (found.instance.clone(), pid)));
     }
     out
 }

@@ -73,17 +73,19 @@ pub enum Look {
     /// Nothing runs its stack, so no connection wakes it. Shared with other stacks: doze's own process for it was stopped,
     /// and the next app that needs it starts it.
     Stopped,
+    /// The stack ends, and waits for it.
+    Stopping,
     /// Shared with other stacks, its data new: connections wait until each stack stopped the apps that used the old.
     Waiting,
     /// Shared with other stacks, and this one was started without it: others use it with other settings.
     Refused,
-    /// Shared with other stacks, and nobody can say now how it is.
+    /// Nobody can say now how it is.
     Unknown,
 }
 
 impl Look {
     /// Every look, in the order the help sheet explains them.
-    pub const ALL: [Look; 17] = [
+    pub const ALL: [Look; 18] = [
         Self::Awake,
         Self::Dozing,
         Self::Waking,
@@ -98,6 +100,7 @@ impl Look {
         Self::NotRun,
         Self::Restarting,
         Self::Stopped,
+        Self::Stopping,
         Self::Waiting,
         Self::Refused,
         Self::Unknown,
@@ -127,6 +130,7 @@ impl Look {
             Self::Asleep => "asleep",
             Self::Restarting => "restarting",
             Self::Stopped => "stopped",
+            Self::Stopping => "stopping",
             Self::Waiting => "waiting",
             Self::Refused => "refused",
             Self::Unknown => "unknown",
@@ -139,7 +143,7 @@ impl Look {
         match self {
             Self::Paused => "⊘",
             Self::Off | Self::Stopped => "○",
-            Self::Running | Self::Waking | Self::Restarting | Self::Waiting => "◌",
+            Self::Running | Self::Waking | Self::Restarting | Self::Waiting | Self::Stopping => "◌",
             Self::Failed | Self::Crashing | Self::Refused => "✗",
             Self::Done => "✓",
             Self::NotRun => "▸",
@@ -156,7 +160,9 @@ impl Look {
     pub fn tone(self) -> Tone {
         match self {
             Self::Paused | Self::Off | Self::Stopped | Self::NotRun | Self::Asleep => Tone::Dim,
-            Self::Running | Self::Waking | Self::Restarting | Self::Waiting => Tone::Cool,
+            Self::Running | Self::Waking | Self::Restarting | Self::Waiting | Self::Stopping => {
+                Tone::Cool
+            }
             Self::Failed | Self::Crashing | Self::Tainted | Self::Refused => Tone::Bad,
             Self::Done | Self::Awake => Tone::Good,
             Self::Dozing | Self::Unknown => Tone::Warn,
@@ -198,6 +204,8 @@ pub fn look(v: &Instance) -> Look {
             // What a stack without a daemon is, which nothing wakes; and what a daemon that died left running.
             State::Other(ref word) if word == Look::Stopped.word() => Look::Stopped,
             State::Other(ref word) if word == Look::Running.word() => Look::Running,
+            State::Other(ref word) if word == Look::Stopping.word() => Look::Stopping,
+            State::Other(ref word) if word == Look::Unknown.word() => Look::Unknown,
             State::Reaped | State::Other(_) => Look::Asleep,
         }
     }

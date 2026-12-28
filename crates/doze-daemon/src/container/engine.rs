@@ -193,7 +193,7 @@ pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
 
 /// What the engine has by the names of `want`: its container and its volumes, whoever made them. One that says nothing
 /// for `limit` fails.
-pub(crate) fn find(
+pub(super) fn find(
     socket: &Path,
     want: &Want,
     limit: std::time::Duration,

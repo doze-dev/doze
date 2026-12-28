@@ -310,7 +310,7 @@ mod tests {
         );
         let _left = db.short(1_999_999_004, "");
         // Not alive: nothing signalled, the files and the folder go.
-        assert!(sweep(&d, &mut |_| {}).is_empty());
+        assert!(sweep(&d, &crate::graph::Holds::default(), &mut |_| {}).is_empty());
         assert!(!d.join("backend-db.1.pid").exists());
         assert!(!d.join("backend-db.pids").exists());
         let _ = std::fs::remove_dir_all(&d);

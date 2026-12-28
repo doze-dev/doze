@@ -1,12 +1,13 @@
 //! The sweep itself: what is proven ([`super::judge`]) is asked to stop, waited for, and killed at the end of its
-//! grace. Every record moves through its own stages in one loop that looks every 50 ms and sleeps nowhere else, so
+//! grace, what holds another before that ([`Holds`]), as a daemon that ends in order does. Every record moves through its own stages in one loop that looks every 50 ms and sleeps nowhere else, so
 //! however many leftovers there are, whoever watches hears from the sweep every few seconds.
 
 use super::{Found, Records, Swept, Verdict, before_boot, forget_record, records_in};
+use crate::graph::Holds;
 use doze_order::Order;
 use doze_os::identity::{self, Presence};
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// How often the sweep looks at what it waits for.
@@ -151,32 +152,105 @@ fn pids_of(pids: &[u32]) -> String {
 }
 
 /// Stops every recorded process that is proven to be the recorded one (see [`super`]): each is asked the way its
-/// record says, all at once, and waited for; one still there when its grace ends is proven again and killed. A
-/// record goes only once nothing runs under it. Returns what it stopped, by the pids it signalled. It blocks until
-/// the slowest leftover has gone, at most the longest grace and a few seconds, and tells `say` what it is waiting
-/// for before it asks and every few seconds after, so whoever watches this process sees that it is at work.
-pub fn sweep(run_dir: &Path, say: &mut dyn FnMut(String)) -> Vec<Swept> {
-    let Records {
-        mut found,
-        mut unread,
-        folders,
-    } = records_in(run_dir);
-    if !doze_os::process::sweep_needed() {
-        // The system ended a dead daemon's trees itself: a pid alive there is someone else's.
-        let files = found.drain(..).map(|f| f.file);
-        for file in files.chain(unread.drain(..).map(|(file, _)| file)) {
-            let _ = std::fs::remove_file(file);
+/// record says, once nothing that `holds` it is left, and waited for; one still there when its grace ends is proven again
+/// and killed. A record goes only once nothing runs under it. Returns what it stopped, by the pids it signalled. It blocks
+/// until the last leftover has gone, and tells `say` what it is waiting for before it asks and every few seconds after, so
+/// whoever watches this process sees that it is at work.
+pub fn sweep(run_dir: &Path, holds: &Holds, say: &mut dyn FnMut(String)) -> Vec<Swept> {
+    let mut sweep = Sweep::begin(run_dir);
+    loop {
+        let left = sweep.left();
+        if left.is_empty() {
+            return sweep.end(say);
+        }
+        sweep.stop(&holds.next(&left), say);
+    }
+}
+
+/// A sweep whose caller says what stops when: it has more to stop beside it.
+pub struct Sweep {
+    found: Vec<Found>,
+    folders: Vec<PathBuf>,
+    notes: Notes,
+}
+
+impl std::fmt::Debug for Sweep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sweep").field("left", &self.left()).finish()
+    }
+}
+
+impl Sweep {
+    /// What the records in `run_dir` name. Nothing is asked yet.
+    #[must_use]
+    pub fn begin(run_dir: &Path) -> Sweep {
+        let Records {
+            mut found,
+            mut unread,
+            folders,
+        } = records_in(run_dir);
+        if !doze_os::process::sweep_needed() {
+            // The system ended a dead daemon's trees itself: a pid alive there is someone else's.
+            let files = found.drain(..).map(|f| f.file);
+            for file in files.chain(unread.drain(..).map(|(file, _)| file)) {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+        let mut notes = Notes::default();
+        unread.retain(|(file, _)| !before_boot(file) || std::fs::remove_file(file).is_err());
+        for (file, instance) in unread {
+            notes.failed.push(format!(
+                "what a stopped daemon of this stack ran as {instance:?} may still be running: {0} should say which process \
+                 that is, and does not read. Look with `ps -ax`, stop it if it is there, then delete {0}. Until then it does not start",
+                file.display()
+            ));
+        }
+        Sweep {
+            found,
+            folders,
+            notes,
         }
     }
-    let mut notes = Notes::default();
-    unread.retain(|(file, _)| !before_boot(file) || std::fs::remove_file(file).is_err());
-    for (file, instance) in unread {
-        notes.failed.push(format!(
-            "what a stopped daemon of this stack ran as {instance:?} may still be running: {0} should say which process \
-             that is, and does not read. Look with `ps -ax`, stop it if it is there, then delete {0}. Until then it does not start",
-            file.display()
-        ));
+
+    /// The instances with a record that is still to be looked at.
+    #[must_use]
+    pub fn left(&self) -> BTreeSet<String> {
+        self.found.iter().map(|f| f.instance.clone()).collect()
     }
+
+    /// Stops what runs of the instances `of`, all at once, and waits until it has gone.
+    pub fn stop(&mut self, of: &BTreeSet<String>, say: &mut dyn FnMut(String)) {
+        let (now, later) = std::mem::take(&mut self.found)
+            .into_iter()
+            .partition(|f| of.contains(&f.instance));
+        self.found = later;
+        let mut jobs = judged(now, &mut self.notes);
+        if !jobs.is_empty() {
+            let pids: Vec<u32> = jobs.iter().flat_map(Job::pids).collect();
+            let longest = jobs.iter().map(|j| j.found.rec.grace).max();
+            say(format!(
+                "stopping {} a stopped daemon left behind (pid {}), waiting up to {}s for each to finish",
+                count(pids.len()),
+                pids_of(&pids),
+                longest.unwrap_or_default().as_secs()
+            ));
+        }
+        jobs.retain_mut(|j| ask(j, &mut self.notes));
+        wait(jobs, &mut self.notes, say);
+    }
+
+    /// Says what a person has to know of it; what it stopped.
+    pub fn end(self, say: &mut dyn FnMut(String)) -> Vec<Swept> {
+        let swept = self.notes.say(say);
+        for f in self.folders {
+            let _ = std::fs::remove_dir(f);
+        }
+        swept
+    }
+}
+
+/// Those of `found` that are proven, each to be asked to stop.
+fn judged(found: Vec<Found>, notes: &mut Notes) -> Vec<Job> {
     let mut jobs = Vec::new();
     for found in found {
         let members = match found.verdict() {
@@ -198,23 +272,7 @@ pub fn sweep(run_dir: &Path, say: &mut dyn FnMut(String)) -> Vec<Swept> {
             taken_up: false,
         });
     }
-    if !jobs.is_empty() {
-        let pids: Vec<u32> = jobs.iter().flat_map(Job::pids).collect();
-        let longest = jobs.iter().map(|j| j.found.rec.grace).max();
-        say(format!(
-            "stopping {} a stopped daemon left behind (pid {}), waiting up to {}s for each to finish",
-            count(pids.len()),
-            pids_of(&pids),
-            longest.unwrap_or_default().as_secs()
-        ));
-    }
-    jobs.retain_mut(|j| ask(j, &mut notes));
-    wait(jobs, &mut notes, say);
-    let swept = notes.say(say);
-    for f in folders {
-        let _ = std::fs::remove_dir(f);
-    }
-    swept
+    jobs
 }
 
 /// Asks `job`'s process to stop. `false` when nothing was asked: the record stays and what happened is noted.

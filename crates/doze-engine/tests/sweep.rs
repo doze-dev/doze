@@ -6,6 +6,7 @@
 mod common;
 
 use common::*;
+use doze_engine::graph::Holds;
 use doze_os::identity;
 use doze_os::tree::Tree;
 use std::time::Duration;
@@ -15,7 +16,8 @@ async fn swept(run_dir: &std::path::Path) -> (Vec<u32>, String) {
     let run_dir = run_dir.to_owned();
     let done = tokio::task::spawn_blocking(move || {
         let mut said = Vec::new();
-        let swept = doze_engine::pidfile::sweep(&run_dir, &mut |line| said.push(line));
+        let swept =
+            doze_engine::pidfile::sweep(&run_dir, &Holds::default(), &mut |line| said.push(line));
         (swept, said.join("\n"))
     })
     .await;
@@ -230,7 +232,9 @@ async fn several_stubborn_leftovers_never_make_the_sweep_fall_silent() {
     let dir = run_dir.clone();
     let times = tokio::task::spawn_blocking(move || {
         let mut times = vec![std::time::Instant::now()];
-        doze_engine::pidfile::sweep(&dir, &mut |_| times.push(std::time::Instant::now()));
+        doze_engine::pidfile::sweep(&dir, &Holds::default(), &mut |_| {
+            times.push(std::time::Instant::now())
+        });
         times.push(std::time::Instant::now());
         times
     })
@@ -247,6 +251,49 @@ async fn several_stubborn_leftovers_never_make_the_sweep_fall_silent() {
     assert!(all_gone(&members).await, "a member was left running");
     let left: Vec<_> = std::fs::read_dir(&run_dir).unwrap().flatten().collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// What another holds is asked only once that has gone, as a daemon's own stop does: an app that writes its last to a
+/// database finds it there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_another_holds_is_asked_after_it() {
+    use doze_engine::stack::{Need, When};
+    let d = Dir::new("ordered");
+    let (run_dir, ended) = (d.path().join("run"), d.file("ended"));
+    let mut trees = Vec::new();
+    for (name, slow) in [("db", "0"), ("web", "1")] {
+        let up = d.file(name);
+        let script = format!(
+            "trap 'sleep {slow}; echo {name} >> {}; exit 0' TERM; echo $$ > {}; while :; do sleep 0.05; done",
+            ended.display(),
+            up.display()
+        );
+        let mut cmd = tokio::process::Command::new("/bin/sh");
+        cmd.args(["-c", &script]).stdin(std::process::Stdio::null());
+        let tree = Tree::spawn(cmd).unwrap();
+        assert!(eventually(Duration::from_secs(10), || pid_in(&up) > 0).await);
+        doze_engine::pidfile::Pids::new(&run_dir, name)
+            .write_records(&[doze_engine::pidfile::Record {
+                pid: tree.pid().unwrap(),
+                ask: doze_os::process::Ask::Terminate,
+                grace: Duration::from_secs(10),
+                token: tree.token().to_owned(),
+            }])
+            .unwrap();
+        trees.push(tree);
+    }
+    let needs = [Need {
+        name: "db".into(),
+        when: When::Started,
+    }];
+    let holds = Holds::of([("web", &needs[..]), ("db", &[][..])].into_iter());
+    let stopped = tokio::task::spawn_blocking(move || {
+        doze_engine::pidfile::sweep(&run_dir, &holds, &mut |_| {})
+    })
+    .await
+    .unwrap();
+    assert_eq!(stopped.len(), 2, "{stopped:?}");
+    assert_eq!(std::fs::read_to_string(&ended).unwrap(), "web\ndb\n");
 }
 
 /// A leftover that stops when asked and is not reaped (its parent, the daemon that was killed, is gone, or is

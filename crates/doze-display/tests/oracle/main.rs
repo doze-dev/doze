@@ -1,6 +1,7 @@
 //! The differential test: every word the Go `internal/display` says over a generated input set (written by
 //! `tools/display-oracle` into `tests/fixtures/display.jsonl`), said again by this crate and compared byte for byte.
-//! Each line is one case: its kind, its input, and what Go said. A mismatch names the case and both answers.
+//! Each line is one case: its kind, its input, and what Go said. A mismatch names the case and both answers. The state that
+//! Go did not know was `stopping`; this crate has a look for that since, so the file says `drifting` in its place.
 
 #![allow(
     clippy::unwrap_used,

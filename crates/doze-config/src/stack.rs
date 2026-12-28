@@ -6,6 +6,7 @@
 //! the engine asks it before each start.
 
 use crate::model::{Command, Condition, Config, Defaults, Instance, Kind, Probe, Sleep, Spec};
+use doze_engine::graph::Holds;
 use doze_engine::stack::{Need, Planner, Service, Sleep as EngineSleep, Stack, When};
 use doze_engine::tasks::Node;
 use doze_engine::{Policy, Probe as EngineProbe, ProcessSpec, Restart, Step};
@@ -141,20 +142,31 @@ pub fn service(i: &Instance, w: &Wiring<'_>, names: &BTreeSet<&str>) -> Service 
         s.shown = doze_engine::stack::Shown::by(move |text| shown.owned(text));
     }
     s.sleep = engine_sleep(sleep);
-    s.needs = i
-        .deps
-        .iter()
-        .filter(|d| names.contains(d.name.as_str()))
-        .map(|d| Need {
-            name: d.name.clone(),
-            when: match d.condition {
-                Condition::Healthy => When::Healthy,
-                Condition::Started => When::Started,
-                Condition::Lazy => When::Lazy,
-            },
-        })
-        .collect();
+    s.needs = needs(i);
+    s.needs.retain(|n| names.contains(n.name.as_str()));
     s
+}
+
+fn needs(i: &Instance) -> Vec<Need> {
+    let need = |d: &crate::model::Dependency| Need {
+        name: d.name.clone(),
+        when: match d.condition {
+            Condition::Healthy => When::Healthy,
+            Condition::Started => When::Started,
+            Condition::Lazy => When::Lazy,
+        },
+    };
+    i.deps.iter().map(need).collect()
+}
+
+/// What each instance of `cfg` holds while it runs, for who stops what a daemon left with no daemon there; one that was
+/// switched off since may run still.
+#[must_use]
+pub fn holds(cfg: &Config) -> Holds {
+    let all: Vec<(&str, Vec<Need>)> = (cfg.instances.iter())
+        .map(|i| (i.name.as_str(), needs(i)))
+        .collect();
+    Holds::of(all.iter().map(|(name, needs)| (*name, needs.as_slice())))
 }
 
 fn engine_sleep(s: Sleep) -> EngineSleep {

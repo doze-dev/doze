@@ -54,6 +54,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
             shared::fold(&ctx.home, &mut r.views, false);
             r.nobody_runs(&stopped::left(&stack, &cfg));
+            r.strangers(&cfg.stack());
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
             r
@@ -102,6 +103,7 @@ pub struct Report {
     pub(crate) crashed: Vec<Crashed>,
     /// What a daemon that died left running, by block.
     pub(crate) left: std::collections::BTreeMap<String, String>,
+    pub(crate) gone: stopped::Gone,
 }
 
 impl Report {
@@ -117,6 +119,7 @@ impl Report {
             written: std::collections::BTreeMap::new(),
             crashed: Vec::new(),
             left: std::collections::BTreeMap::new(),
+            gone: stopped::Gone::default(),
         }
     }
 
@@ -133,6 +136,7 @@ impl Report {
             written: std::collections::BTreeMap::new(),
             crashed: Vec::new(),
             left: std::collections::BTreeMap::new(),
+            gone: stopped::Gone::default(),
         }
     }
 
@@ -231,7 +235,8 @@ impl Report {
         let mut note = doze_display::note(&words, self.idle, self.now);
         if !self.running {
             // As declared: nothing says yet when it would wake.
-            note.text = self.left.get(&v.name).cloned().unwrap_or_default();
+            let left = self.left.get(&v.name);
+            note.text = left.unwrap_or(&v.unreachable).clone();
             note.bad = !note.text.is_empty();
         }
         if let Some(c) = self.crashed.iter().find(|c| c.instance == v.name) {

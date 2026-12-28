@@ -9,18 +9,25 @@
 //! | one that is stopped, or was never made | left                                                                         |
 //! | a shared one                           | left: its own daemon has it, and other projects use it                       |
 //! | another project's, or not doze's       | left                                                                         |
+//! | one that may be another project's      | left, and said                                                               |
 //!
-//! The processes go first: the apps are gone when the databases they use stop. An engine that does not run has nothing up,
-//! and is not started to be asked.
+//! They end in the order a daemon ends them in: what needs another before that (`doze_engine::graph::Holds`), its process
+//! and then its container. An engine that does not run has nothing up, and is not started to be asked; one that runs and
+//! does not answer is said, for then nobody knows, and all the processes are stopped at once.
 
-use crate::container::{ContainerPlanner, engine};
+use crate::container::{ContainerPlanner, Made, engine};
+use crate::ctl::RunDir;
+use crate::{LockHolder, stopping};
 use doze_config::Config;
 use doze_containers_proto::control::ContainerPhase;
+use doze_engine::leftovers::{self, Sweep};
+use doze_order::Order as _;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-/// How long the engine may take to say what runs: a person waits for a list.
+/// How long the engine may take to say what runs, of all the containers together: a person waits for a list.
 const LOOKS_WITHIN: Duration = Duration::from_secs(3);
 
 /// What runs for a stack without a daemon.
@@ -29,6 +36,14 @@ pub struct Left {
     /// Each process with the block it is of.
     pub processes: Vec<(String, u32)>,
     pub containers: Vec<LeftContainer>,
+    /// Processes that may be left of a block, which cannot be proven: `doze down` does not stop them.
+    pub unproven: Vec<(String, u32)>,
+    /// Blocks whose container is up and may be another project's, with why: it is not stopped either.
+    pub unsure: Vec<(String, String)>,
+    /// Why it is not known what of the containers is up.
+    pub unknown: Option<String>,
+    /// Somebody stops the stack now, and still waits for these.
+    pub stopping: Option<Vec<String>>,
 }
 
 /// A container that is up without a daemon.
@@ -45,22 +60,60 @@ pub struct LeftContainer {
 pub enum NotStopped {
     /// A daemon has the stack's lock, or it could not be taken: nothing was stopped.
     Held(String),
-    /// Of each container that did not stop, what its engine said.
-    Containers(String),
+    /// Of each container that did not stop, or may be up, what its engine said; and what was stopped all the same.
+    Containers { why: String, done: Done },
+}
+
+/// What [`stop`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Done {
+    /// It stopped something.
+    pub ended: bool,
+    /// A sentence of each.
+    pub said: Vec<String>,
 }
 
 /// What still runs for the stack whose data folder is `data_dir` and whose doze.hcl is `cfg` (`None`: it does not load, and
-/// its containers are not known). For when no daemon runs it. It touches nothing.
+/// its containers are not known). For when no daemon answers for it. It touches nothing.
 #[must_use]
 pub fn look(data_dir: &Path, cfg: Option<&Config>) -> Left {
-    let up = cfg.map(up).unwrap_or_default();
+    let stops_it = match crate::lock_holder(data_dir) {
+        LockHolder::Nobody => false,
+        // What runs is the daemon's.
+        LockHolder::Named { pid, .. } => {
+            let asked = stopping::is_asked(data_dir, pid);
+            let waits = || stopping::waits_for(data_dir, pid).unwrap_or_default();
+            return Left {
+                stopping: asked.then(waits),
+                ..Left::default()
+            };
+        }
+        LockHolder::Unnamed => return Left::default(),
+        LockHolder::Unknown if crate::held_by_down(data_dir) => true,
+        LockHolder::Unknown => return Left::default(),
+    };
+    let (run, up) = (RunDir::of(data_dir), cfg.map(up).unwrap_or_default());
+    let processes = leftovers::would_stop(run.path());
+    let mut unproven = leftovers::still_there(run.path());
+    unproven.retain(|left| !processes.contains(left));
+    let containers: Vec<LeftContainer> = up.known.into_iter().map(|(_, left)| left).collect();
+    let waits = || {
+        let blocks = processes.iter().map(|(block, _)| block);
+        let all = blocks.chain(containers.iter().map(|c| &c.block));
+        let all: BTreeSet<String> = all.cloned().collect();
+        all.into_iter().collect()
+    };
     Left {
-        processes: doze_engine::leftovers::would_stop(crate::ctl::RunDir::of(data_dir).path()),
-        containers: up.into_iter().map(|(_, left)| left).collect(),
+        stopping: stops_it.then(waits),
+        processes,
+        containers,
+        unproven,
+        unsure: up.unsure,
+        unknown: up.unknown,
     }
 }
 
-/// Ends all of it; what was done, in a sentence each. It holds the daemon's lock meanwhile, blocks while they stop, and
+/// Ends all of it. It holds the daemon's lock meanwhile, blocks while they stop, and
 /// tells `say` what it waits for.
 ///
 /// # Errors
@@ -69,57 +122,138 @@ pub fn stop(
     data_dir: &Path,
     cfg: Option<&Config>,
     say: &mut dyn FnMut(String),
-) -> Result<Vec<String>, NotStopped> {
+) -> Result<Done, NotStopped> {
     let _held = crate::hold_to_stop(data_dir).map_err(NotStopped::Held)?;
-    let mut done: Vec<String> = crate::swept(data_dir, say).into_iter().collect();
-    // After the processes: the one doze has beside each container puts it to sleep as it goes.
-    let up = cfg.map(up).unwrap_or_default();
-    if up.is_empty() {
-        return Ok(done);
-    }
-    let names: Vec<String> = up.iter().map(|(_, c)| c.container.clone()).collect();
-    let failed = stopped(up, say);
-    if !failed.is_empty() {
-        return Err(NotStopped::Containers(failed.join("; ")));
-    }
-    let what = match names.len() {
-        1 => "container",
-        _ => "containers",
-    };
-    done.push(format!(
-        "stopped the {what} {} that ran on without doze",
-        names.join(", ")
-    ));
-    Ok(done)
-}
-
-/// The containers of `cfg` that are up, with their planners.
-fn up(cfg: &Config) -> Vec<(ContainerPlanner, LeftContainer)> {
-    let own = cfg.instances.iter().filter(|i| i.shared().is_none());
-    let mut all = own
-        .filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
-        .peekable();
-    if !(all.peek()).is_some_and(|p| doze_containers_client::daemon_runs(p.socket())) {
-        return Vec::new();
-    }
-    all.filter_map(|p| {
-        let has = engine::find(p.socket(), p.want(), LOOKS_WITHIN).ok()?;
-        let phase = has.container()?.phase;
-        if matches!(phase, ContainerPhase::Created | ContainerPhase::Exited) || p.is_anothers() {
-            return None;
+    let mut up = cfg.map(up).unwrap_or_default();
+    // Doze's process beside each container waits on an engine that hangs until its time is over: all at once, not one after
+    // the other.
+    let known = cfg.filter(|_| up.unknown.is_none());
+    let holds = known.map(doze_config::stack::holds).unwrap_or_default();
+    let mut sweep = Sweep::begin(RunDir::of(data_dir).path());
+    let (mut names, mut failed) = (Vec::new(), Vec::new());
+    loop {
+        let mut left = sweep.left();
+        left.extend(up.known.iter().map(|(_, c)| c.block.clone()));
+        if left.is_empty() {
+            break;
         }
-        let left = LeftContainer {
-            block: p.want().block.clone(),
-            container: p.want().container.clone(),
-            asleep: phase == ContainerPhase::Asleep,
+        let next = holds.next(&left);
+        // Before its container: the process doze has beside one puts it to sleep as it goes.
+        sweep.stop(&next, say);
+        let (now, later) = std::mem::take(&mut up.known)
+            .into_iter()
+            .partition(|(_, c)| next.contains(&c.block));
+        up.known = later;
+        let (ended, not) = stopped(now, say);
+        names.extend(ended);
+        failed.extend(not);
+    }
+    let swept = sweep.end(say);
+    let mut done = Done {
+        ended: !swept.is_empty() || !names.is_empty(),
+        said: Vec::new(),
+    };
+    if !swept.is_empty() {
+        done.said.push(crate::entry::leftovers_said(&swept));
+    }
+    if !names.is_empty() {
+        let what = match names.len() {
+            1 => "container",
+            _ => "containers",
         };
-        Some((p, left))
-    })
-    .collect()
+        let names = names.join(", ");
+        done.said.push(format!(
+            "stopped the {what} {names} that ran on without doze"
+        ));
+    }
+    let not = up.unsure.into_iter();
+    done.said
+        .extend(not.map(|(_, why)| format!("not stopped: {why}")));
+    failed.extend(up.unknown);
+    match failed.is_empty() {
+        true => Ok(done),
+        false => Err(NotStopped::Containers {
+            why: failed.join("; "),
+            done,
+        }),
+    }
 }
 
-/// Stops them side by side, each in its own stop time, which its engine keeps; why each that did not stop did not.
-fn stopped(up: Vec<(ContainerPlanner, LeftContainer)>, say: &mut dyn FnMut(String)) -> Vec<String> {
+/// Whether containers may be up that nobody can name, for doze.hcl does not load: an engine runs for the doze home that
+/// the stack's data folder is in.
+#[must_use]
+pub fn may_have_containers(home: &Path) -> bool {
+    doze_containers_client::daemon_runs(&crate::container::engine_socket(home))
+}
+
+/// What the engine says of the containers of a stack.
+#[derive(Default)]
+struct Up {
+    known: Vec<(ContainerPlanner, LeftContainer)>,
+    unsure: Vec<(String, String)>,
+    unknown: Option<String>,
+}
+
+/// The containers of `cfg` that are up. The first that the engine does not say in time ends the asking.
+fn up(cfg: &Config) -> Up {
+    let mut up = Up::default();
+    let own = cfg.instances.iter().filter(|i| i.shared().is_none());
+    let all: Vec<ContainerPlanner> = own
+        .filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
+        .collect();
+    let Some(socket) = all.first().map(|p| p.socket().to_owned()) else {
+        return up;
+    };
+    if !doze_containers_client::daemon_runs(&socket) {
+        return up;
+    }
+    if let Err(why) = ask(&socket, all, &mut up) {
+        up.unknown = Some(format!(
+            "the containers engine does not say which containers are up ({why})"
+        ));
+    }
+    up
+}
+
+fn ask(socket: &Path, all: Vec<ContainerPlanner>, up: &mut Up) -> Result<(), String> {
+    let until = Instant::now() + LOOKS_WITHIN;
+    let mut c = engine::connect_within(socket, LOOKS_WITHIN)?;
+    c.give_up_at(until);
+    for p in all {
+        let Some(v) = engine::inspect(&mut c, &p.want().container)? else {
+            continue;
+        };
+        if matches!(v.phase, ContainerPhase::Created | ContainerPhase::Exited) {
+            continue;
+        }
+        let (block, container) = (p.want().block.clone(), p.want().container.clone());
+        match p.maker(&v) {
+            Made::Here => {
+                let left = LeftContainer {
+                    block,
+                    container,
+                    asleep: v.phase == ContainerPhase::Asleep,
+                };
+                up.known.push((p, left));
+            }
+            Made::Elsewhere => {}
+            Made::Unsure(why) => {
+                let why = format!(
+                    "the container {container} is up and may be another project's: {why}. If it is this one's: doze containers stop {container}"
+                );
+                up.unsure.push((block, why));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Stops them side by side, each in its own stop time, which its engine keeps; those that did, and why each that did not
+/// stop did not.
+fn stopped(
+    up: Vec<(ContainerPlanner, LeftContainer)>,
+    say: &mut dyn FnMut(String),
+) -> (Vec<String>, Vec<String>) {
     let (tx, rx) = channel();
     let mut waits: Vec<String> = Vec::new();
     for (p, left) in up {
@@ -132,12 +266,15 @@ fn stopped(up: Vec<(ContainerPlanner, LeftContainer)>, say: &mut dyn FnMut(Strin
     }
     drop(tx);
     let since = Instant::now();
-    let mut failed = Vec::new();
+    let (mut ended, mut failed) = (Vec::new(), Vec::new());
     while !waits.is_empty() {
         match rx.recv_timeout(doze_engine::leftovers::SAY_EVERY) {
             Ok((name, done)) => {
                 waits.retain(|w| *w != name);
-                failed.extend(done.err());
+                match done {
+                    Ok(()) => ended.push(name),
+                    Err(why) => failed.push(why),
+                }
             }
             Err(RecvTimeoutError::Timeout) => say(format!(
                 "waiting for {} to stop ({}s so far)",
@@ -147,7 +284,8 @@ fn stopped(up: Vec<(ContainerPlanner, LeftContainer)>, say: &mut dyn FnMut(Strin
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-    failed
+    ended.order();
+    (ended, failed)
 }
 
 #[cfg(all(test, unix))]

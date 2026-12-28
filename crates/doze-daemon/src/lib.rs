@@ -40,7 +40,7 @@ mod meters;
 pub mod moved_ports;
 pub mod names;
 pub mod not_loaded;
-mod not_ours;
+pub mod not_ours;
 pub mod notices;
 mod outbox;
 mod own_url;
@@ -75,6 +75,7 @@ pub mod zone_peer;
 pub use view::Labels;
 
 use doze_engine::Engine;
+use doze_engine::graph::Holds;
 use doze_os::local_async::Listener;
 pub use entry::DaemonLock;
 use std::collections::BTreeMap;
@@ -114,9 +115,10 @@ fn hold_to_stop(data_dir: &Path) -> Result<DaemonLock, String> {
     Ok(held)
 }
 
-/// The sweep, under the lock its caller holds.
+/// The sweep, under the lock its caller holds: all at once, for doze.hcl, which says the order, may be gone with its project.
 fn swept(data_dir: &Path, say: &mut dyn FnMut(String)) -> Option<String> {
-    let swept = doze_engine::leftovers::sweep(ctl::RunDir::of(data_dir).path(), say);
+    let swept =
+        doze_engine::leftovers::sweep(ctl::RunDir::of(data_dir).path(), &Holds::default(), say);
     (!swept.is_empty()).then(|| entry::leftovers_said(&swept))
 }
 
@@ -166,6 +168,13 @@ pub(crate) fn look(data_dir: &Path) -> Result<Option<std::fs::File>, LockHolder>
             Err(_) => LockHolder::Unknown,
         }),
     }
+}
+
+/// Whether who holds the daemon lock is a `doze down` that stops what a daemon left ([`hold_to_stop`]).
+fn held_by_down(data_dir: &Path) -> bool {
+    let file = ctl::RunDir::of(data_dir).path().join("doze.daemon.lock");
+    let said = std::fs::read_to_string(file).unwrap_or_default();
+    said.split_whitespace().next() == Some("down")
 }
 
 /// What a holder wrote of itself in the first line of the lock: `<pid> <mark>`, `<pid>`, or nothing.

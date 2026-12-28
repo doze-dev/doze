@@ -208,7 +208,8 @@ impl Engine {
                 "not sweeping leftovers: this engine already runs something; sweep before anything starts".into(),
             ));
         }
-        doze_os::task::blocking(move || crate::leftovers::sweep(&run_dir, &mut say))
+        let holds = self.stack().holds();
+        doze_os::task::blocking(move || crate::leftovers::sweep(&run_dir, &holds, &mut say))
             .await
             .map_err(|e| Error::Failed(format!("sweeping leftovers: {e}")))
     }

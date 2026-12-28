@@ -22,7 +22,7 @@ pub(crate) async fn reach(d: &Daemon) -> Response {
     let mut said = crate::unary::status(d).await;
     let labels = d.labels();
     for v in &mut said.instances {
-        // One that is switched off is in nobody's variables; whoever reads its address elsewhere asks for that.
+        // No command says anything of one that is switched off; whoever reads its address elsewhere asks for that.
         if !v.paused
             && v.unreachable.is_empty()
             && let Some(why) = strangers(d, &labels, &v.name).await
@@ -36,10 +36,11 @@ pub(crate) async fn reach(d: &Daemon) -> Response {
 /// Has the engine of `d` ask, for each start, about the addresses that it is told.
 pub(crate) fn tell(d: &Daemon) {
     let (of, limits) = (std::sync::Arc::downgrade(&d.inner), d.limits);
-    d.engine().ask_who_is_there(std::sync::Arc::new(move |name| {
-        let d = of.upgrade().map(|inner| Daemon { inner, limits });
-        Box::pin(async move { taken(&d?, &name).await })
-    }));
+    d.engine()
+        .ask_who_is_there(std::sync::Arc::new(move |name| {
+            let d = of.upgrade().map(|inner| Daemon { inner, limits });
+            Box::pin(async move { taken(&d?, &name).await })
+        }));
 }
 
 /// Who has the address of `name`, after another try at having it.
@@ -68,7 +69,11 @@ async fn strangers(d: &Daemon, labels: &BTreeMap<String, Labels>, name: &str) ->
 fn on_its_own(d: &Daemon, labels: &BTreeMap<String, Labels>, name: &str) -> Option<u16> {
     let l = labels.get(name)?;
     let fronted = (d.inner.live.as_ref()?).front().endpoint(name).is_some();
-    let runs = || d.engine().get(name).is_some_and(|i| i.state.running() || i.state == doze_engine::State::Booting);
+    let runs = || {
+        d.engine()
+            .get(name)
+            .is_some_and(|i| i.state.running() || i.state == doze_engine::State::Booting)
+    };
     // Another block of doze.hcl may have the port while this one is switched off: then it is no stranger who is there.
     let anothers = || {
         let mut others = labels.iter().filter(|(n, o)| *n != name && !o.paused);
@@ -77,9 +82,34 @@ fn on_its_own(d: &Daemon, labels: &BTreeMap<String, Labels>, name: &str) -> Opti
     if fronted || d.inner.uses.get(name).is_some() || runs() || (l.paused && anothers()) {
         return None;
     }
-    let (host, port) = l.endpoint.rsplit_once(':')?;
+    here(&l.endpoint)
+}
+
+/// The port of `endpoint` when that is on this machine's loopback.
+fn here(endpoint: &str) -> Option<u16> {
+    let (host, port) = endpoint.rsplit_once(':')?;
     let here = host == "localhost" || host == doze_bind::LOOPBACK.to_string();
     port.parse().ok().filter(|_| here)
+}
+
+/// Of `all` (a name, its address), those at whose address a program listens now, with who; for a stack that no daemon runs
+/// and that left nothing at them, so whoever it is is somebody else. It blocks.
+#[must_use]
+pub fn who_is_there(stack: &str, all: Vec<(String, String)>) -> BTreeMap<String, String> {
+    std::thread::scope(|s| {
+        let asked: Vec<_> = all
+            .into_iter()
+            .filter_map(|(name, at)| Some((here(&at)?, name, at)))
+            .map(|(port, name, at)| {
+                s.spawn(move || {
+                    let who = crate::held::who_else((port, true), None, stack)?;
+                    Some((name, format!("{at} is held by {who}")))
+                })
+            })
+            .collect();
+        let said = asked.into_iter().filter_map(|a| a.join().ok().flatten());
+        said.collect()
+    })
 }
 
 /// The `outputs` op: an output with an address that is not said has no value either.

@@ -44,8 +44,11 @@ const PID_WAIT: Duration = Duration::from_secs(2);
 /// What `down` did.
 #[derive(Debug, Serialize)]
 pub struct Stopped {
-    /// False: it was not running.
+    /// False: nothing of it ran.
     pub stopped: bool,
+    /// No daemon ran: this ended what one that is gone had left.
+    #[serde(skip)]
+    pub left: bool,
     /// Leftovers removed (a socket, a pid file). Not in Go's result; left out when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cleared: Vec<String>,
@@ -61,7 +64,11 @@ impl Stopped {
             out.push_str(&format!("{}\n", p.dim(&format!("removed a leftover {c}"))));
         }
         if self.stopped {
-            out.push_str(&format!("{} doze stopped\n", p.ok("✓")));
+            let what = match self.left {
+                true => "stopped what doze had left running",
+                false => "doze stopped",
+            };
+            out.push_str(&format!("{} {what}\n", p.ok("✓")));
             if let Some(left) = crate::shared::left(&self.shared) {
                 out.push_str(&format!("  {}\n", p.dim(&left)));
             }
@@ -104,12 +111,18 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
     };
     let found = decide(&stack)?;
     if a.dry.dry_run {
-        return Ok(Done::ok(View::Plan(plan(&stack, &found, a.now)?)));
+        return Ok(Done::ok(View::Plan(plan(
+            &ctx.home,
+            &stack,
+            (&found, a.now),
+            notices,
+        )?)));
     }
     let cfg = match found {
         Found::Unknown | Found::Held(_) => None,
         Found::Gone(_) | Found::Daemon(_) => remember(ctx, notices, &stack),
     };
+    let mut left = false;
     let stopped = match found {
         Found::Unknown => return Err(unknown()),
         Found::Held(who) => return Err(held(&who)),
@@ -120,19 +133,26 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
             let mut say = |line: String| {
                 let _ = writeln!(err, "{line}");
             };
+            if cfg.is_none() && left_running::may_have_containers(&ctx.home) {
+                notices.add(NOT_LOOKED_AT);
+            }
             match left_running::stop(stack.key.dir(), cfg.as_ref(), &mut say) {
-                Ok(done) => done.into_iter().for_each(|said| notices.add(said)),
+                Ok(done) => {
+                    left = done.ended;
+                    done.said.into_iter().for_each(|said| notices.add(said));
+                }
                 // A daemon took the stack's lock since the look: the socket and the pid file are its own, and stay.
                 Err(NotStopped::Held(why)) => return Err(held(&why)),
-                Err(NotStopped::Containers(why)) => {
-                    return Err(Diagnostic::new(
+                Err(NotStopped::Containers { why, done }) => {
+                    let d = Diagnostic::new(
                         ids::DAEMON_REFUSED,
-                        format!("a container of this stack still runs: {why}"),
-                    )
-                    .fix("doze down tries again"));
+                        format!("a container of this stack still runs, or may: {why}"),
+                    );
+                    let d = done.said.into_iter().fold(d, Diagnostic::note);
+                    return Err(d.fix("doze down tries again"));
                 }
             }
-            ended
+            ended || left
         }
         Found::Daemon(pid) => {
             if doze_projects::daemon_pid(&stack.key).is_none_or(|p| p.pid != pid) {
@@ -159,6 +179,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
     }
     Ok(Done::ok(View::Stopped(Stopped {
         stopped,
+        left: left && !ended,
         cleared,
         shared: cfg.as_ref().map(shared).unwrap_or_default(),
     })))
@@ -270,6 +291,9 @@ fn remember(ctx: &Ctx<'_>, notices: &mut Notices, stack: &Stack) -> Option<Confi
     crate::cmd::remember::remember_down(ctx, notices, (&cfg, &dir), snap.as_ref());
     Some(cfg)
 }
+
+/// What is said when doze.hcl does not load and a containers engine runs.
+const NOT_LOOKED_AT: &str = "its containers were not looked at, for doze.hcl, which names them, does not load; doze containers ps shows what is up";
 
 /// What `--now` costs, of each.
 const CUT_SHORT: &str =
@@ -405,7 +429,12 @@ pub(crate) fn clear(files: &[(PathBuf, &'static str)]) -> Vec<String> {
 }
 
 /// `doze down --dry-run`: the same decision, said as a plan.
-fn plan(stack: &Stack, found: &Found, now: bool) -> Result<Plan, Diagnostic> {
+fn plan(
+    home: &std::path::Path,
+    stack: &Stack,
+    (found, now): (&Found, bool),
+    notices: &mut Notices,
+) -> Result<Plan, Diagnostic> {
     let mut plan = Plan::new("doze down");
     match found {
         Found::Unknown => return Err(unknown()),
@@ -431,6 +460,15 @@ fn plan(stack: &Stack, found: &Found, now: bool) -> Result<Plan, Diagnostic> {
                     format!("stop the container {}", c.container),
                     "it is up without doze; it has its own stop time, and its data stays",
                 );
+            }
+            for (_, why) in left.unsure {
+                notices.add(format!("not stopped: {why}"));
+            }
+            if let Some(why) = left.unknown {
+                notices.add(why);
+            }
+            if cfg.is_none() && left_running::may_have_containers(home) {
+                notices.add(NOT_LOOKED_AT);
             }
             plan.unchanged("the stack (doze is not running)");
         }

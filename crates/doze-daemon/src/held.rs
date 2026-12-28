@@ -209,11 +209,7 @@ pub(crate) fn who(d: &crate::Daemon, port: u16, six: bool) -> Option<String> {
 }
 
 /// [`who`] with no daemon at hand: `own` is what `stack` itself has there.
-pub(crate) fn who_else(
-    (port, six): (u16, bool),
-    own: Option<&str>,
-    stack: &str,
-) -> Option<String> {
+pub(crate) fn who_else((port, six): (u16, bool), own: Option<&str>, stack: &str) -> Option<String> {
     let there = || listeners(port, |all| on_localhost(six, all));
     let pid = own.is_none().then(there).flatten();
     let others = match (&pid, doze_os::home::doze_home()) {
@@ -300,7 +296,9 @@ fn on_localhost(six: bool, all: Vec<Listens>) -> Option<(u32, String)> {
         "[::1]" if six => Some(2),
         _ => None,
     };
-    let there = all.into_iter().filter_map(|(host, who)| Some((far(&host)?, who)));
+    let there = all
+        .into_iter()
+        .filter_map(|(host, who)| Some((far(&host)?, who)));
     there.min_by_key(|(far, _)| *far).map(|(_, who)| who)
 }
 
