@@ -47,6 +47,13 @@ task "seed" {
 }
 ```
 
+Any program does, as long as it listens on the port in `$PORT`. Here `server.ts` is one line for
+[bun](https://bun.sh):
+
+```ts
+Bun.serve({ port: process.env.PORT, fetch: () => new Response("hello\n") });
+```
+
 Start it. The terminal is yours again as soon as everything is ready:
 
 ```console
