@@ -22,29 +22,19 @@ pub fn env_port(env: &BTreeMap<String, String>) -> u16 {
     env.get("PORT").and_then(|p| p.parse().ok()).unwrap_or(0)
 }
 
-/// Comes back once the app `name`, whose tree is `pid`'s, listens on other ports than the `port` doze gave it, and will not on
-/// that one ([`crate::elsewhere`]); it is said in the log before.
-pub async fn is_elsewhere(
-    name: &str,
-    pid: u32,
-    port: u16,
-    pace: crate::elsewhere::Pace,
-) -> crate::ready::NotReady {
-    use crate::elsewhere::{Elsewhere, Step};
-    let mut its = Elsewhere::new(port, pace);
+/// Comes back with what to say once the app whose tree is `pid`'s listens on other ports than the `port` doze gave it
+/// ([`crate::elsewhere`]). Never, when it does not.
+pub async fn elsewhere(pid: u32, port: u16, pace: crate::elsewhere::Pace) -> String {
+    let mut its = crate::elsewhere::Elsewhere::new(port, pace);
     loop {
         // A start that takes no longer than this costs no look.
         tokio::time::sleep(pace.every).await;
         let Some(ports) = listening(pid).await else {
             continue;
         };
-        let (what, fix) = where_(port, &ports);
-        match its.look(std::time::Instant::now(), &ports) {
-            Step::Nothing => {}
-            Step::Say(_) => tracing::warn!("{name} is not ready yet: it {what}; {fix}"),
-            Step::End(_) => {
-                return crate::ready::NotReady::Elsewhere(format!("{what}\nfix: {fix}"));
-            }
+        if let Some(at) = its.look(std::time::Instant::now(), &ports) {
+            let (what, fix) = where_(port, &at);
+            return format!("it {what}; {fix}");
         }
     }
 }

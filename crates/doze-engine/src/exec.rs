@@ -291,22 +291,14 @@ async fn gate(
             "nothing started".to_string(),
         )));
     };
-    // One whose doze.hcl gives it another time than the usual is known to be slow, and has that time.
-    let port = crate::porttrap::env_port(&p.env);
-    let pid = tree.pid().filter(|_| {
-        port != 0 && p.ready.is_some() && budget == crate::process::DEFAULT_READY_TIMEOUT
-    });
-    let elsewhere = async {
-        match pid {
-            Some(pid) => crate::porttrap::is_elsewhere(&p.name, pid, port, Pace::USUAL).await,
-            None => std::future::pending().await,
-        }
-    };
+    let elsewhere = says_elsewhere(p, tree.pid());
     let alive = || matches!(tree.running(), Ok(true));
+    let ready = ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive);
+    tokio::pin!(ready);
     tokio::select! {
         biased;
-        ready = ready::wait_owned(owner, p.ready.as_ref(), budget, Some(log), pids, alive) => ready,
-        elsewhere = elsewhere => Err(elsewhere),
+        ready = &mut ready => ready,
+        () = elsewhere => ready.await,
     }
     .map_err(Gate::NotReady)?;
     for hook in &p.hooks {
@@ -317,10 +309,26 @@ async fn gate(
     Ok(())
 }
 
+/// Says once that `p`, which is waited for at the port doze gave it, listens on others. It never comes back for one that does
+/// not, nor for one whose check asks for something else.
+async fn says_elsewhere(p: &Process, pid: Option<u32>) {
+    use doze_module_proto::msg::run::Ready;
+    let port = crate::porttrap::env_port(&p.env);
+    let at_port = match &p.ready {
+        Some(Ready::Tcp(at) | Ready::Http(at)) => at.contains(&format!(":{port}")),
+        _ => false,
+    };
+    let Some(pid) = pid.filter(|_| port != 0 && at_port) else {
+        return std::future::pending().await;
+    };
+    let said = crate::porttrap::elsewhere(pid, port, Pace::USUAL).await;
+    tracing::warn!("{} is not ready yet: {said}", p.name);
+}
+
 fn not_ready(name: &str, e: &NotReady, hint: &str, log: &RunLog) -> String {
     let mut msg = match e {
         // Its owner's own sentence, which begins `not ready within`.
-        NotReady::Late(why) | NotReady::Elsewhere(why) => format!("{name} {why}"),
+        NotReady::Late(why) => format!("{name} {why}"),
         _ => format!("{name} not ready: {e}"),
     };
     if !hint.is_empty() {

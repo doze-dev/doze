@@ -100,9 +100,9 @@ async fn a_child_listening_is_found_from_its_parent() {
     assert_eq!(doze_engine::porttrap::listening(0).await, None);
 }
 
-/// The start of an app that listens elsewhere does not go on for its whole time; one that listens on nothing yet has it.
+/// It is said of an app that listens elsewhere after a moment, and never of one that listens on nothing yet.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn one_that_listens_elsewhere_for_good_is_known_early() {
+async fn one_that_listens_elsewhere_is_said_early() {
     if cannot_say().await {
         return;
     }
@@ -110,15 +110,14 @@ async fn one_that_listens_elsewhere_for_good_is_known_early() {
     let pace = doze_engine::elsewhere::Pace {
         every: ms(20),
         said: ms(40),
-        sure: ms(100),
     };
-    let its = |pid| doze_engine::porttrap::is_elsewhere("web", pid, 1, pace);
+    let its = |pid| doze_engine::porttrap::elsewhere(pid, 1, pace);
     let listens = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listens.local_addr().unwrap().port();
     // This very process: other tests may listen in it too.
     let said = tokio::time::timeout(Duration::from_secs(60), async {
         loop {
-            let said = its(std::process::id()).await.to_string();
+            let said = its(std::process::id()).await;
             if said.contains(&format!(":{port}")) {
                 return said;
             }
@@ -126,7 +125,7 @@ async fn one_that_listens_elsewhere_for_good_is_known_early() {
     });
     let said = said.await.unwrap();
     assert!(
-        said.contains("not on $PORT (1) that doze gave it\nfix: start it with"),
+        said.contains("not on $PORT (1) that doze gave it; start it with"),
         "{said}"
     );
     let mut quiet = std::process::Command::new("sleep")

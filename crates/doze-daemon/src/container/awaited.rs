@@ -1,27 +1,25 @@
 //! What a container that takes long to be ready is still waiting for, said once in the daemon's log while it starts, where
 //! `doze up` reads it: a port that nothing in the image opens is known long before the start's time is over. When its
-//! program listens on another than the block's `port`, that is said sooner, and the start ends there
-//! (`doze_engine::elsewhere`); the container is left to run, as a late one is.
+//! program listens on another than the block's `port`, that is said sooner (`doze_engine::elsewhere`), and again as the reason
+//! when its time is over.
 
 use super::engine;
 use super::main_port::Decides;
 use super::request::Want;
 use doze_containers_proto::control::{ContainerView, ReadyState};
-use doze_engine::elsewhere::{Elsewhere, Pace, Step};
-use doze_engine::ready::NotReady;
-use std::path::PathBuf;
+use doze_engine::elsewhere::{Elsewhere, Pace, instead_of};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::time::Instant;
 
 /// How long a start goes on before it is said what it waits for.
 const AFTER: Duration = Duration::from_secs(10);
 
-/// Says what the container of `want` waits for, once; comes back when it listens elsewhere for good. Dropped with the wait.
-pub(super) async fn watch(socket: PathBuf, want: Want, pace: Pace) -> NotReady {
-    let (block, decides) = (&want.block, Decides::of(&want));
+/// Comes back with what the container of `want` waits for, once there is something to say. Dropped with the wait.
+pub(super) async fn watch(socket: PathBuf, want: Want, pace: Pace) -> String {
+    let decides = Decides::of(&want);
     let began = Instant::now();
     let mut elsewhere = its_port(&want).map(|port| (port, Elsewhere::new(port, pace)));
-    let mut said = false;
     loop {
         tokio::time::sleep(pace.every).await;
         let (socket, name) = (socket.clone(), want.container.clone());
@@ -32,30 +30,31 @@ pub(super) async fn watch(socket: PathBuf, want: Want, pace: Pace) -> NotReady {
         let Ok(Ok(Some(v))) = super::pulling::on_its_own("look", look).await else {
             continue;
         };
-        if let Some((port, its)) = &mut elsewhere {
-            match its.look(Instant::now(), &not_its_blocks(&v, &want)) {
-                Step::Nothing => {}
-                Step::Say(at) => {
-                    let (what, fix) = where_(*port, &at);
-                    crate::say::say(format_args!("{block} is not ready yet: it {what}; {fix}"));
-                    said = true;
-                }
-                // One whose doze.hcl gives it a time is known to be slow, and has that time.
-                Step::End(at) if want.ready_timeout.is_none() => {
-                    let (what, fix) = where_(*port, &at);
-                    return NotReady::Late(format!("{what}\nfix: {fix}"));
-                }
-                Step::End(_) => {}
-            }
+        let starting = (v.ready.as_ref()).is_some_and(|r| r.state == ReadyState::Starting);
+        if let Some((port, its)) = &mut elsewhere
+            && starting
+            && let Some(at) = its.look(Instant::now(), &not_its_blocks(&v, &want))
+        {
+            let (what, fix) = where_(*port, &at);
+            return format!("it {what}; {fix}");
         }
-        if !said
-            && began.elapsed() >= AFTER
+        if began.elapsed() >= AFTER
             && let Some(what) = awaited(&v, decides)
         {
-            crate::say::say(format_args!("{block} is not ready yet: waiting for {what}"));
-            said = true;
+            return format!("waiting for {what}");
         }
     }
+}
+
+/// Where the container of `want`, whose time is over, listens instead of on its port, and on a line of its own what to do.
+/// `None`: that is not why, or not known.
+pub(super) fn instead(socket: &Path, want: &Want) -> Option<String> {
+    let port = its_port(want)?;
+    let mut c = engine::connect_within(socket, AFTER).ok()?;
+    let v = engine::inspect(&mut c, &want.container).ok()??;
+    let at = instead_of(port, &not_its_blocks(&v, want));
+    let (what, fix) = (!at.is_empty()).then(|| where_(port, &at))?;
+    Some(format!("it {what}\nfix: {fix}"))
 }
 
 /// The port of `want` whose listening makes it ready; `None` when its block says what ready is, or it carries UDP.
@@ -65,12 +64,11 @@ fn its_port(want: &Want) -> Option<u16> {
 }
 
 /// What `v` listens on, but for the ports that `port` blocks of `want` name: those are where they should be. Nothing while the
-/// engine does not say, or its container does not run: the list may then be of the run before.
+/// engine does not say, or its container does not run.
 fn not_its_blocks(v: &ContainerView, want: &Want) -> Vec<u16> {
-    let starting = (v.ready.as_ref()).is_some_and(|r| r.state == ReadyState::Starting);
     let runs = v.phase == doze_containers_proto::control::ContainerPhase::Running;
     let list = v.listening.iter().flatten().copied();
-    list.filter(|p| runs && starting && want.beside.iter().all(|b| b.inside != *p))
+    list.filter(|p| runs && want.beside.iter().all(|b| b.inside != *p))
         .collect()
 }
 
