@@ -22,7 +22,7 @@ use doze_projects::StackKey;
 use std::path::{Path, PathBuf};
 
 fn world() -> Option<World> {
-    doze_os::fs::keep_to_windows();
+    doze_os::fs::keep_to_windows(true);
     setup::sockets().then(World::new)
 }
 
@@ -98,6 +98,56 @@ fn what_was_made_for_the_lock_goes_again() {
     w.ok(&shop, &[&named[..], &["up", "--take-data"]].concat());
     assert!(holds(&w.key(&shop), false) && !old.dir().exists());
     w.ok(&shop, &["down"]);
+}
+
+/// The move itself fails, whichever way it goes: what is in its way is open in the old folder, or that cannot be renamed.
+#[test]
+fn what_was_made_for_the_lock_goes_when_the_move_fails() {
+    // Only macOS has a flag that a person may set on a folder to keep its name.
+    for windows in [true, false]
+        .into_iter()
+        .filter(|w| *w || cfg!(target_os = "macos"))
+    {
+        let Some(w) = world() else { return };
+        doze_os::fs::keep_to_windows(windows);
+        let shop = w.project("shop");
+        let old = old_name(&w, &shop);
+        std::fs::create_dir_all(old.run_dir()).unwrap();
+        let flag = |to: &str| {
+            let chflags = std::process::Command::new("/usr/bin/chflags")
+                .arg(to)
+                .arg(old.dir())
+                .status();
+            assert!(chflags.unwrap().success());
+        };
+        let open = windows.then(|| doze_os::fs::Opened::at(&old.dir().join("engine")));
+        if !windows {
+            flag("uchg");
+        }
+        let named = ["-c", shop.to_str().unwrap()];
+        let ran = w.run(&shop, &[&named[..], &["up"]].concat());
+        if !windows {
+            flag("nouchg");
+        }
+        drop(open);
+        assert!(
+            ran.code != 0 && ran.stderr.contains("could not be moved"),
+            "{}",
+            ran.stderr
+        );
+        assert_eq!(
+            ran.stderr.contains("another doze may be starting it"),
+            windows
+        );
+        let new = w.key(&shop);
+        assert!(
+            holds(&old, false) && !new.dir().exists(),
+            "windows: {windows}"
+        );
+        w.ok(&shop, &[&named[..], &["up"]].concat());
+        assert!(holds(&new, false) && !old.dir().exists());
+        w.ok(&shop, &["down"]);
+    }
 }
 
 #[test]

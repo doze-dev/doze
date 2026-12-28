@@ -333,10 +333,14 @@ pub fn delete(home: &Path, dir: &Path) -> Result<(), String> {
 /// Gives `dir` the name that no stack's folder has, under its locks; that name.
 fn set_aside(home: &Path, dir: &Path) -> Result<PathBuf, String> {
     let busy = |why: String| format!("{} {why}; nothing was deleted", dir.display());
-    let locks = Locks::take(dir).map_err(busy)?;
-    // Another may move a project's data here before the rename.
+    // Before the locks in the folder, as whoever moves one takes them: another may move a project's data here.
     let _alone =
         doze_projects::moves::alone(home).map_err(|why| busy(format!("is in use: {why}")))?;
+    // Again, as it may have been waited for: no lock file is made where doze has none.
+    if let Some(why) = kept(home, dir) {
+        return Err(why);
+    }
+    let locks = Locks::take(dir).map_err(busy)?;
     if let Some(why) = kept(home, dir) {
         return Err(why);
     }
@@ -351,7 +355,7 @@ fn set_aside(home: &Path, dir: &Path) -> Result<PathBuf, String> {
     doze_os::fs::rename_folder(dir, &aside)
         .map_err(|e| busy(format!("could not be renamed: {e}")))?;
     // A stack that was made here since the locks were let go of keeps its folder.
-    if StackKey::new(&aside).record().try_exists().unwrap_or(true) {
+    if locks.is_none() && StackKey::new(&aside).record().try_exists().unwrap_or(true) {
         return Err(match doze_os::fs::rename_folder(&aside, dir) {
             Ok(()) => busy("belongs to a listed stack".into()),
             Err(e) => busy(format!("is at {} now: {e}", aside.display())),

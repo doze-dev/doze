@@ -144,11 +144,7 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     // Its folder is moved there now, stopped and still under its lock (the new daemon would find that lock held and
     // leave it); the new daemon starts in the new folder.
     let adopted = adopt_for_new_doze(key, Path::new(&config), lock);
-    let (key, note, mut held) = adopted.map_err(|line| {
-        Stop::After(format!(
-            "stopped, and not started again: {line}; doze up moves it and starts it once that is clear"
-        ))
-    })?;
+    let (key, note, mut held) = adopted.map_err(Stop::After)?;
     // Its daemon lock is the new daemon's to take: let go once the folder is moved (the stack lock stays held).
     held.only_given();
     let run = RunDir::of(key.dir());
@@ -221,7 +217,10 @@ fn adopt_for_new_doze(key: &StackKey, config: &Path, lock: StackLock) -> Result<
     };
     let (note, held) = match doze_projects::legacy::adopt_with(home, config, opts, held) {
         (Some(Legacy::Left { why, key: at }), _) if why.ours() => {
-            return Err(Legacy::Left { key: at, why }.line());
+            let line = Legacy::Left { key: at, why }.line();
+            return Err(format!(
+                "stopped, and not started again: {line}; doze up moves it and starts it once that is clear"
+            ));
         }
         (Some(found @ Legacy::Adopted { aside: Some(_), .. }), held) => (Some(found.line()), held),
         (Some(Legacy::Adopted { .. }) | None, held) => (None, held),
@@ -233,6 +232,10 @@ fn adopt_for_new_doze(key: &StackKey, config: &Path, lock: StackLock) -> Result<
     // It was let go of for the move: taken again, in the folder that it is now.
     match StackLock::take(&RunDir::of(new.dir())) {
         Ok(lock) => Ok((new, note, Held::given(lock))),
-        Err(e) => Err(format!("its lock could not be taken: {e}")),
+        Err(e) => Err(format!(
+            "stopped, its state moved to {}, and not started again: the lock there could not be taken ({e}); doze up \
+             starts it",
+            new.dir().display()
+        )),
     }
 }

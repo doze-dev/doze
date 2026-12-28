@@ -79,11 +79,13 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
     {
         let fix = match why {
             Why::Running(_) => "doze up, once that process has ended",
+            Why::Move(_) if !doze_os::fs::moves_open() => {
+                "doze up again: another doze may be starting it; if it says the same, check that the doze home is writable"
+            }
             Why::Move(_) => "check that the doze home is writable, then doze up",
             _ => "doze up, once that is done",
         };
-        // Not without its lock: another may have it by now.
-        if !was_there && held.has_given() {
+        if !was_there {
             unmade(key, &run, held);
         }
         return Some(Stays {
@@ -99,7 +101,16 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
 /// The folder that the locks were made in goes again. Both are held while their files go: who waits for one of them looks
 /// whether it is still there. Then they are closed, as Windows removes no folder with an open file in it, and the folder goes
 /// if nobody made anything in it since.
-fn unmade(key: &StackKey, run: &RunDir, stack: Held) {
+fn unmade(key: &StackKey, run: &RunDir, mut stack: Held) {
+    // The daemon's lock is among them where a move failed.
+    stack.only_given();
+    if !stack.has_given() {
+        // Let go of for the move: another may have it, and a stack, by now.
+        match StackLock::try_take(run) {
+            Ok(Some(lock)) if !key.record().exists() => stack = Held::given(lock),
+            _ => return,
+        }
+    }
     let daemon = run.path().join("doze.daemon.lock");
     if let Ok(Some(held)) = doze_os::fs::try_lock(&daemon) {
         let _ = std::fs::remove_file(&daemon);

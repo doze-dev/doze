@@ -2,16 +2,20 @@
 //! that this process holds there is in its own way, and one that another holds keeps the folder where it is. Elsewhere a folder
 //! moves with what is open in it, and the locks are held through it.
 
+use std::cell::Cell;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 /// The lock files that this process has open.
 static OPEN: Mutex<Vec<(u64, PathBuf)>> = Mutex::new(Vec::new());
 static NEXT: AtomicU64 = AtomicU64::new(0);
-static AS_WINDOWS: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static AS_WINDOWS: Cell<bool> = const { Cell::new(false) };
+}
 
 fn open() -> MutexGuard<'static, Vec<(u64, PathBuf)>> {
     OPEN.lock().unwrap_or_else(PoisonError::into_inner)
@@ -39,18 +43,25 @@ impl Drop for Opened {
 /// Whether a folder can be renamed with a file open in it: not on Windows.
 #[must_use]
 pub fn moves_open() -> bool {
-    !cfg!(windows) && !AS_WINDOWS.load(Ordering::Relaxed)
+    !cfg!(windows) && !AS_WINDOWS.get()
 }
 
-/// For tests: from now on this process keeps to what Windows allows ([`moves_open`]), on any system.
-pub fn keep_to_windows() {
-    AS_WINDOWS.store(true, Ordering::Relaxed);
+/// For tests: whether this thread keeps to what Windows allows ([`moves_open`]) on any system.
+pub fn keep_to_windows(so: bool) {
+    AS_WINDOWS.set(so);
 }
 
 /// How often, and how long apart, Windows is asked again: a virus scanner or an indexer has a file open for a moment, and so
 /// has another doze that waited for a lock in it and now goes away.
 const TRIES: u32 = 6;
 const BETWEEN: Duration = Duration::from_millis(50);
+
+/// Whether Windows refused for a file that is open. The second has no kind in `std`.
+fn in_the_way(e: &io::Error) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    e.kind() == io::ErrorKind::PermissionDenied
+        || cfg!(windows) && e.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+}
 
 /// Renames the folder `from` to `to`. Where no open file may be in it ([`moves_open`]) one of this process's own locks there is
 /// an error at once that names it: waiting would not help.
@@ -68,7 +79,7 @@ pub fn rename_folder(from: &Path, to: &Path) -> io::Result<()> {
     loop {
         left -= 1;
         match std::fs::rename(from, to) {
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && left > 0 => {
+            Err(e) if in_the_way(&e) && left > 0 => {
                 std::thread::sleep(BETWEEN);
             }
             done => return done,

@@ -62,8 +62,8 @@ struct World {
 impl World {
     /// `own`: the project that starts has data itself.
     fn new(own: bool) -> World {
-        // None of doze's own locks is open in a folder that moves; `doze-cli`'s tests have the way that holds them.
-        doze_os::fs::keep_to_windows();
+        // This file is two modules, one for each way.
+        doze_os::fs::keep_to_windows(module_path!().ends_with("as_windows"));
         let home = tempfile::tempdir().unwrap();
         let config = home.path().join("new/doze.hcl");
         std::fs::create_dir_all(home.path().join("new")).unwrap();

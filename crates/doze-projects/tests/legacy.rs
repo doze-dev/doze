@@ -233,7 +233,7 @@ fn coarse(l: &Option<Legacy>) -> Got {
         Some(Legacy::Left { why, .. }) => match why {
             Why::Other(_) => Got::Other,
             Why::Live => Got::Live,
-            Why::Busy | Why::Starting => Got::Busy,
+            Why::Busy | Why::Starting | Why::Moving => Got::Busy,
             Why::Running(_) => Got::Running,
             Why::Owned(_) => Got::Owned,
             Why::Move(e) => panic!("move failed: {e}"),

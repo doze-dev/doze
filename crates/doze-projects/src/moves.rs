@@ -10,6 +10,7 @@
 
 use doze_os::fs::{Lock, moves_open, try_lock};
 use std::any::Any;
+use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -20,18 +21,21 @@ const BETWEEN: Duration = Duration::from_millis(10);
 /// The lock, once nobody has it. Whoever takes it looks after that at what it is to move.
 ///
 /// # Errors
-/// It cannot be had, and why.
-pub fn alone(home: &Path) -> Result<Lock, String> {
+/// It cannot be had, and why; [`io::ErrorKind::WouldBlock`]: another has it still.
+pub fn alone(home: &Path) -> io::Result<Lock> {
     let locks = home.join("locks");
     let file = locks.join("moves.lock");
-    let failed = |e: std::io::Error| format!("{}: {e}", file.display());
+    let failed = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", file.display()));
     doze_os::fs::create_private(&locks).map_err(failed)?;
     let until = Instant::now() + WAIT;
     loop {
         match try_lock(&file).map_err(failed)? {
             Some(lock) => return Ok(lock),
             None if Instant::now() < until => std::thread::sleep(BETWEEN),
-            None => return Err("another doze moves state folders of this home now".to_owned()),
+            None => {
+                let why = "another doze moves state folders of this home now";
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, why));
+            }
         }
     }
 }

@@ -65,6 +65,8 @@ pub enum Why {
     Owned(PathBuf),
     /// Its record names another project (the config path recorded; empty when it has no record).
     Other(String),
+    /// It is this project's, and another doze had the lock for moving folders all the while ([`crate::moves::alone`]).
+    Moving,
     /// It is this project's, but the move failed.
     Move(String),
 }
@@ -75,7 +77,7 @@ impl Why {
     pub fn ours(&self) -> bool {
         matches!(
             self,
-            Why::Live | Why::Running(_) | Why::Busy | Why::Starting | Why::Move(_)
+            Why::Live | Why::Running(_) | Why::Busy | Why::Starting | Why::Moving | Why::Move(_)
         )
     }
 }
@@ -112,6 +114,10 @@ impl Legacy {
             Why::Starting => format!(
                 "this project's state folder {dir} is in use (a doze is starting the stack there); nothing was \
                  moved into it; run the command again once it is done"
+            ),
+            Why::Moving => format!(
+                "this project's old state folder {dir} is not moved: another doze is moving state folders now; run the \
+                 command again once it is done"
             ),
             Why::Owned(p) => format!(
                 "the old state folder {dir} is {}'s own; left where it is",
@@ -234,10 +240,11 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts, given: Held) -> (Optio
     let _alone = match moves::alone(home) {
         Ok(lock) => lock,
         Err(e) => {
-            let left = standing(home, config).map(|key| Legacy::Left {
-                key,
-                why: Why::Move(e),
-            });
+            let why = match e.kind() {
+                std::io::ErrorKind::WouldBlock => Why::Moving,
+                _ => Why::Move(e.to_string()),
+            };
+            let left = standing(home, config).map(|key| Legacy::Left { key, why });
             return (left, given);
         }
     };
@@ -439,32 +446,34 @@ fn move_into(from: &StackKey, to: &StackKey) -> std::io::Result<Option<PathBuf>>
     let aside = if to.dir().exists() {
         let aside = free_aside(to.dir());
         rename_folder(to.dir(), &aside)?;
-        // Its locks may have been let go of for that, and somebody may have been there and gone since.
-        if !only_run(&StackKey::new(&aside)) {
-            rename_folder(&aside, to.dir())?;
-            return Err(std::io::Error::other("another doze was at work in it"));
+        // Its locks were let go of for that, and somebody may have been there and gone since.
+        if !doze_os::fs::moves_open() && !only_run(&StackKey::new(&aside)) {
+            let e = std::io::Error::other("another doze was at work in it");
+            return Err(put_back(&aside, to.dir(), e));
         }
         Some(aside)
     } else {
         None
     };
     if let Err(e) = rename_folder(from.dir(), to.dir()) {
-        if let Some(a) = &aside
-            && let Err(back) = rename_folder(a, to.dir())
-        {
-            return Err(std::io::Error::new(
-                e.kind(),
-                format!(
-                    "{e}; and putting {} back at {} failed ({back}): it is still at {}",
-                    a.display(),
-                    to.dir().display(),
-                    a.display()
-                ),
-            ));
-        }
-        return Err(e);
+        return Err(match &aside {
+            Some(aside) => put_back(aside, to.dir(), e),
+            None => e,
+        });
     }
     Ok(aside)
+}
+
+/// The folder set aside at `aside` gets its name `dir` again, as `e` stopped the move. What to say: `e`, and where the
+/// folder is if it could not.
+fn put_back(aside: &Path, dir: &Path, e: std::io::Error) -> std::io::Error {
+    let Err(back) = rename_folder(aside, dir) else {
+        return e;
+    };
+    let (kind, dir, aside) = (e.kind(), dir.display(), aside.display());
+    let why =
+        format!("{e}; and putting {aside} back at {dir} failed ({back}): it is still at {aside}");
+    std::io::Error::new(kind, why)
 }
 
 /// A legacy folder of the project at `config` that a daemon runs from (looked at only, nothing moved), when its new

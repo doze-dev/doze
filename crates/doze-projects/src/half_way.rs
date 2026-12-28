@@ -345,7 +345,8 @@ impl Plan {
     /// What stood in the way, and whether anything is elsewhere now.
     pub fn run(&self, disk: &dyn Disk, ctl: &[&Path], given: Held) -> Result<Held, Stopped> {
         let home = self.here.parent().and_then(Path::parent);
-        let _alone = moves::alone(home.unwrap_or(&self.here)).map_err(|why| self.stopped(why))?;
+        let _alone = moves::alone(home.unwrap_or(&self.here))
+            .map_err(|why| self.stopped(why.to_string()))?;
         let mut held = given;
         self.hold(ctl, &mut held).map_err(|why| self.stopped(why))?;
         if !self.has_moved() {
@@ -465,3 +466,9 @@ impl Plan {
 #[cfg(test)]
 #[path = "half_way_tests.rs"]
 mod tests;
+
+/// The same, as it has to go on Windows: none of doze's own locks is open in a folder that moves.
+#[cfg(test)]
+#[allow(clippy::duplicate_mod)]
+#[path = "half_way_tests.rs"]
+mod tests_as_windows;

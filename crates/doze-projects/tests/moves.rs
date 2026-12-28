@@ -1,4 +1,5 @@
-//! Several at once move one project's old state folder, as it has to go on Windows: no lock is open in a folder at its rename.
+//! Several at once move one project's old state folder, on both ways: with the locks in it held through the rename, and, as on
+//! Windows, with none open in it.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
@@ -11,8 +12,7 @@ use support::{legacy_folder, machine, parent_slug, project};
 
 #[test]
 fn of_several_at_once_one_moves_it_and_no_other_moves_it_again() {
-    doze_os::fs::keep_to_windows();
-    for round in 0..40 {
+    for (windows, round) in (0..40).map(|n| (n % 2 == 1, n)) {
         let m = machine();
         let dir = project(&m, "shop");
         let old = legacy_folder(&m, &parent_slug(&dir), &dir.join("doze.hcl"));
@@ -21,7 +21,12 @@ fn of_several_at_once_one_moves_it_and_no_other_moves_it_again() {
         std::fs::create_dir_all(new.run_dir()).unwrap();
         let found: Vec<Option<Legacy>> = std::thread::scope(|s| {
             let all: Vec<_> = (0..4)
-                .map(|_| s.spawn(|| legacy::adopt(&m.home, &dir)))
+                .map(|_| {
+                    s.spawn(|| {
+                        doze_os::fs::keep_to_windows(windows);
+                        legacy::adopt(&m.home, &dir)
+                    })
+                })
                 .collect();
             all.into_iter().map(|t| t.join().unwrap()).collect()
         });
