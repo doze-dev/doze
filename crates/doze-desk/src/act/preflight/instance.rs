@@ -48,7 +48,6 @@ fn in_the_way(name: &str, port: u16, conf: &Path, looked: &Looked) -> Option<Pre
                         Fix {
                             label: format!("Stop pid {}, then start {name}", h.pid),
                             kind: FixKind::Stop(h.pid),
-                            primary: true,
                         },
                         edit(conf),
                     ],

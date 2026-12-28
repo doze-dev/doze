@@ -1,5 +1,5 @@
 //! A folder with no doze.hcl yet (the OpenFolder board; Go `pages/empty.tsx`): what doze found there, one line each,
-//! and the three ways to start, the same three as a bare `doze` in an empty folder. Nothing starts until one is chosen,
+//! and the three ways to start. Nothing starts until one is chosen,
 //! and nothing runs until the stack is brought up. Keys (context `Empty`): ←→ (or ↑↓) move, ⏎ chooses, 1–3 choose that
 //! one, Esc leaves without writing anything. Reached by Open folder ⌘O, New stack ⌘N, or a folder dropped on the window.
 
@@ -345,7 +345,7 @@ fn banner(t: &Tokens, e: &Empty) -> impl IntoElement {
         .child(words)
 }
 
-/// `.model`: the same three as a bare doze; the file is yours.
+/// `.model`: the first of them in a terminal; the file is yours.
 fn model(t: &Tokens) -> impl IntoElement {
     div()
         .mx(px(28.))
@@ -354,9 +354,9 @@ fn model(t: &Tokens) -> impl IntoElement {
         .gap(px(4.))
         .text_size(px(ty::SM_UP))
         .text_color(t.dim)
-        .child("The same three choices as")
-        .child(mono("doze", ty::SM, t.dim))
-        .child("run in a terminal in this folder. doze never edits")
+        .child("In a terminal,")
+        .child(mono("doze init", ty::SM, t.dim))
+        .child("does the first of these. doze never edits")
         .child(mono("doze.hcl", ty::SM, t.dim))
         .child("behind your back: after this, the file is yours.")
 }

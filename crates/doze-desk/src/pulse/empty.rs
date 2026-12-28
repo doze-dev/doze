@@ -3,7 +3,7 @@
 //! steps the app really performs (`containers::first_run`) and doctor's names checks; a step that is not built is
 //! not listed.
 
-use crate::containers::first_run::{State, Step};
+use crate::containers::first_run::{NO_ENGINE, State, Step};
 use crate::library::Check;
 
 /// Which empty Home.
@@ -35,7 +35,10 @@ pub const PROMISE_LINE: &str = "Databases, queues, cloud APIs and your own apps,
 first connection and sleeps when nothing is connected.";
 /// The commands the first run shows: real ones, each with what it does as a comment (no output is made up).
 pub const EXAMPLE: [(&str, &str); 3] = [
-    ("doze up", "in a folder with a doze.hcl: everything asleep"),
+    (
+        "doze up",
+        "in a folder with a doze.hcl: all of it starts, and what nobody uses falls asleep",
+    ),
     (
         "psql postgres://db.shop.doze/shop",
         "db wakes on this connection",
@@ -88,7 +91,7 @@ pub fn example(invite: &crate::containers::glance::Invite, engine: bool) -> Vec<
 pub fn ways(invite: &crate::containers::glance::Invite, engine: bool) -> Vec<WayCard> {
     let detail = match (engine, invite.address.is_empty()) {
         (false, _) => {
-            "Any image, once a container engine runs here; Doze does not install one yet."
+            "Any image, once Doze's engine is here. The app installs it when it opens; so does doze containers install."
                 .to_owned()
         }
         (true, true) => "Any image; it sleeps when idle, as a stack's services do.".to_owned(),
@@ -249,12 +252,9 @@ fn engine(s: &Step) -> MacStep {
         State::Working | State::NotBuilt => {
             mac_step(title, Mark::Working, s.detail.clone(), Vec::new())
         }
-        State::Failed if s.detail.contains("does not install") => mac_step(
-            title,
-            Mark::Note,
-            "None yet. Doze does not install one; containers wait until there is one.",
-            vec![MacOffer::ShowHow],
-        ),
+        State::Failed if s.detail == NO_ENGINE => {
+            mac_step(title, Mark::Note, NO_ENGINE, vec![MacOffer::ShowHow])
+        }
         State::Failed if s.detail.contains("set up and not running") => mac_step(
             title,
             Mark::Done,

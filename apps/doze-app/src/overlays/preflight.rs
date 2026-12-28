@@ -1,6 +1,6 @@
 //! The checks before Up, when something is in the way (the PreFlight board; Go `components/preflight.tsx`): each check
-//! with its ways out, and nothing started yet. With nothing red this sheet never shows. Keys (context `Sheet`): ⏎
-//! takes the first way out offered as the default, `a` starts anyway, Esc cancels.
+//! with its ways out, and nothing started yet. With nothing red this sheet never shows. Keys (context `Sheet`): ⏎ and Esc
+//! cancel, `a` starts anyway. A way out is only ever chosen by hand: one of them ends another's program.
 
 use doze_desk::act::{Fix, FixKind, Tone};
 use gpui::{
@@ -43,20 +43,8 @@ impl PreflightView {
         PreflightView { check, focus }
     }
 
-    fn first_fix(&self) -> Option<FixKind> {
-        self.check
-            .found
-            .checks
-            .iter()
-            .flat_map(|c| &c.fixes)
-            .find(|f| f.primary)
-            .map(|f| f.kind.clone())
-    }
-
     fn fix_button(t: &Tokens, id: (usize, usize), f: &Fix, cx: &mut Context<Self>) -> AnyElement {
-        let kind = if f.primary {
-            Btn::Primary
-        } else if matches!(f.kind, FixKind::Edit(_)) {
+        let kind = if matches!(f.kind, FixKind::Edit(_)) {
             Btn::Quiet
         } else {
             Btn::Plain
@@ -75,8 +63,6 @@ impl PreflightView {
         )
         .h(px(26.))
         .px(px(9.))
-        // The way ⏎ takes wears the focus ring, as Go's focused button did.
-        .when(f.primary, |b| b.shadow(vec![super::scrim::ring(t.accent)]))
         .into_any_element()
     }
 
@@ -178,12 +164,7 @@ impl Render for PreflightView {
             .id("preflight")
             .key_context("Sheet")
             .track_focus(&self.focus)
-            .on_action(
-                cx.listener(|this, _: &Confirm, _, cx| match this.first_fix() {
-                    Some(k) => cx.emit(PreflightEvent::Fix(k)),
-                    None => cx.emit(PreflightEvent::Anyway),
-                }),
-            )
+            .on_action(cx.listener(|_, _: &Confirm, _, cx| cx.emit(PreflightEvent::Cancel)))
             .on_action(cx.listener(|_, _: &GoAnyway, _, cx| cx.emit(PreflightEvent::Anyway)))
             .child(
                 div()
@@ -220,13 +201,9 @@ impl PreflightView {
                     .child("nothing has started yet"),
             )
             .child(btn(t, "pf-anyway", anyway, "a", Btn::Quiet, Some(go)))
-            .child(btn(
-                t,
-                "pf-cancel",
-                "Cancel",
-                "esc",
-                Btn::Plain,
-                Some(cancel),
-            ))
+            .child(
+                btn(t, "pf-cancel", "Cancel", "⏎", Btn::Primary, Some(cancel))
+                    .shadow(vec![super::scrim::ring(t.accent)]),
+            )
     }
 }
