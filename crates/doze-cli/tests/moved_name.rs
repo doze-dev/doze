@@ -151,10 +151,32 @@ fn the_way_back_gives_the_file_as_it_was() {
         assert!(w.file().contains("\"visits\""), "{}", w.file());
         assert!(said.contains("commit it only if"), "{said}");
         w.ok(&["down"]);
-        w.ok(BACK);
+        let said = w.ok(BACK);
+        assert!(said.contains("The stack starts with nothing"), "{said}");
         assert_eq!(w.file(), before);
         assert_eq!(w.db_under(), "guests");
     }
+}
+
+/// The person wrote the name, so it stays when the data goes back, and what the containers have with it.
+#[test]
+fn the_way_back_says_that_containers_keep_theirs_under_a_name_that_stays() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new("stack = \"visits\"\n");
+    w.ok(TAKE);
+    w.ok(&["down"]);
+    let said = w.ok(BACK);
+    assert!(!said.contains("The stack starts with nothing"), "{said}");
+    for word in [
+        "Its apps, services and modules start with nothing",
+        "its containers go on with the data they have",
+        "the stack's name, visits",
+    ] {
+        assert!(said.contains(word), "{word}: {said}");
+    }
+    assert_eq!(w.db_under(), "visits");
 }
 
 #[test]
@@ -292,6 +314,73 @@ impl Disk for Killed {
     }
 }
 
+/// The take of the old data, with the name that goes into doze.hcl for it.
+fn take(w: &World, config: &Path) -> Plan {
+    let new = doze_config::stack_line::write(&w.file(), "visits").unwrap();
+    let wrote = Wrote {
+        name: "visits".into(),
+        before: new.before,
+        added: new.added,
+    };
+    let old = doze_projects::load(w.old.dir()).unwrap().unwrap();
+    let here = Of {
+        dir: w.new.dir(),
+        config,
+        stack: "visits",
+    };
+    Plan::take(&old, here).having(Some((config.to_path_buf(), wrote)))
+}
+
+/// Between the stop and the same command another project started with the data, or with the name: it is asked again, and
+/// what is said to do is a way out.
+#[test]
+fn a_take_that_is_gone_on_with_leaves_what_became_anothers() {
+    if !setup::sockets() {
+        return;
+    }
+    for (folder, stack, why) in [
+        ("visits", "", "another project uses that data now, and runs"),
+        ("other", "stack = \"visits\"\n", "another project's by now"),
+    ] {
+        let w = World::new("");
+        let config = w.here.join("doze.hcl");
+        let plan = take(&w, &config);
+        let killed = Killed(false.into());
+        plan.run(&killed, &[], Default::default()).unwrap_err();
+        let other = w.sb.root.join(folder);
+        std::fs::create_dir(&other).unwrap();
+        w.write(&other, stack);
+        w.ok_in(&other, &["up", "notes"]);
+        let key = StackKey::for_config(&w.sb.home(), &other.join("doze.hcl"));
+        let runs = || doze_projects::daemon_pid(&key).is_some_and(|p| p.alive);
+        if folder == "other" {
+            // The name is its own when its container has data, whether it runs or not.
+            w.ok_in(&other, &["down"]);
+            w.keeps(&key, "theirs");
+        }
+        let ran = runs();
+        for args in [TAKE, &["up", "--take-data", "--dry-run"]] {
+            let said = w.refused(args);
+            for word in [why, "nothing was moved", "doze up --start-empty"] {
+                assert!(said.contains(word), "{args:?}, {word}: {said}");
+            }
+            let file = plan.file();
+            let file = file.file_name().unwrap().to_str().unwrap();
+            assert!(said.contains(&format!("/{file}")), "{args:?}: {said}");
+            assert!(w.old.dir().exists() && !w.has_mine(), "{args:?}");
+        }
+        assert_eq!(runs(), ran, "{folder}");
+        assert_eq!(ran, folder == "visits");
+        // Without the data: the line goes, and the plan.
+        w.write(&w.here, "");
+        std::fs::remove_file(plan.file()).unwrap();
+        w.ok(&["up", "notes", "--start-empty"]);
+        assert!(!w.has_mine() && w.old.dir().join("clusters/notes/mine").exists());
+        w.ok(&["down"]);
+        w.ok_in(&other, &["down"]);
+    }
+}
+
 /// Between the file and the first folder: nothing starts with the one and not the other, and the same command ends it.
 #[test]
 fn a_stop_after_the_file_was_changed_is_gone_on_with() {
@@ -302,23 +391,14 @@ fn a_stop_after_the_file_was_changed_is_gone_on_with() {
     let (before, config) = (w.file(), w.here.join("doze.hcl"));
     for args in [TAKE, BACK] {
         let takes = args == TAKE;
-        let here = Of {
-            dir: w.new.dir(),
-            config: &config,
-            stack: if takes { "visits" } else { "guests" },
-        };
         let plan = match takes {
-            true => {
-                let new = doze_config::stack_line::write(&before, "visits").unwrap();
-                let wrote = Wrote {
-                    name: "visits".into(),
-                    before: new.before,
-                    added: new.added,
-                };
-                let old = doze_projects::load(w.old.dir()).unwrap().unwrap();
-                Plan::take(&old, here).having(Some((config.clone(), wrote)))
-            }
+            true => take(&w, &config),
             false => {
+                let here = Of {
+                    dir: w.new.dir(),
+                    config: &config,
+                    stack: "guests",
+                };
                 let taken = taken(w.new.dir()).unwrap();
                 let wrote = taken.wrote.clone().unwrap();
                 Plan::give_back(taken, here).having(Some((config.clone(), wrote)))
@@ -332,7 +412,9 @@ fn a_stop_after_the_file_was_changed_is_gone_on_with() {
             assert!(said.contains(args[2]), "{other:?}: {said}");
             assert!(said.contains("goes with the data"), "{other:?}: {said}");
         }
-        w.ok(args);
+        let said = w.ok(args);
+        let old = w.old.slug();
+        assert_eq!(said.matches(old.as_str()).count(), 1, "{said}");
         w.ok(&["down"]);
         assert_eq!(w.has_mine(), takes);
         assert_eq!(w.db_under(), if takes { "visits" } else { "guests" });

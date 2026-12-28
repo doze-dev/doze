@@ -14,7 +14,8 @@ const FILES: &str = "files";
 const ENV: &str = "env ";
 const VAR: &str = "var ";
 
-/// Too short to look a password up by, and long enough to see that it is another one.
+/// Long enough to see that it is another one. It does not hide a value that can be guessed: who has the print can try each
+/// guess, and a short one only makes a wrong guess likelier to pass. So the file with them is its owner's alone.
 fn print_of(text: &str) -> String {
     let mut print = hex::encode(Sha256::digest(text));
     print.truncate(8);

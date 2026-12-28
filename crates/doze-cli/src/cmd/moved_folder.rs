@@ -170,7 +170,12 @@ pub(crate) fn ask(
         return Ok(ControlFlow::Continue(Decided::Nothing));
     }
     if let Some(plan) = goes_on {
-        return Ok(ControlFlow::Continue(Decided::GoOn(Box::new(plan))));
+        let decided = Decided::GoOn(Box::new(plan));
+        let then = decided.named(cfg.clone());
+        if let Decided::GoOn(plan) = &decided {
+            taken_data::still_free(ctx, &then, plan)?;
+        }
+        return Ok(ControlFlow::Continue(decided));
     }
     let decided = match Said::of(a) {
         Said::Take | Said::Back if runs => {
@@ -403,8 +408,13 @@ const THEY_STAY: &str = "whichever it is, the stack's containers go on with the 
 
 /// The stack has containers of its own, called as they were.
 fn containers_stay(cfg: &Config, old: &Project) -> bool {
+    old.name == cfg.stack() && has_containers(cfg)
+}
+
+/// Whether the stack has containers of its own, whose data is kept under its name.
+pub(crate) fn has_containers(cfg: &Config) -> bool {
     let own = |i: &Instance| i.enabled && i.container().is_some() && i.shared().is_none();
-    old.name == cfg.stack() && cfg.instances.iter().any(own)
+    cfg.instances.iter().any(own)
 }
 
 fn folder_of(old: &Project) -> String {
@@ -571,6 +581,7 @@ pub(crate) fn notice(ctx: &Ctx<'_>, mode: &Mode, cfg: &Config, decided: &Decided
     let one = !several(cfg, &all);
     let line = |(old, how): &Old| match decided {
         Decided::Take(taken, _) if taken.dir() == old.dir() => None,
+        Decided::GoOn(plan) if plan.names(old.dir()) => None,
         // Each that is left is said, where that is said.
         Decided::Leave(now) if now.iter().any(|dir| dir == old.dir()) => {
             Some(beside(cfg, old, *how, one))

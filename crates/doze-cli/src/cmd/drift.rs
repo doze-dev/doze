@@ -35,6 +35,19 @@ pub(crate) struct Drift {
     same_text: bool,
     /// The daemon is another doze's, and its record cannot say what was edited: who started it, in words.
     another: Option<String>,
+    /// Which blocks differ is not known: there is no record of them, or it is another doze's.
+    unnamed: bool,
+    since: Since,
+}
+
+/// Whether what the daemon read was edited since, by what it noted of that.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Since {
+    #[default]
+    Same,
+    Edited,
+    /// It noted nothing.
+    Unknown,
 }
 
 impl Drift {
@@ -45,7 +58,10 @@ impl Drift {
         let run = stack.run_dir();
         let mut d = match doze_daemon::ctl::blocks(&run) {
             Some(then) => Drift::between(&then, &cfg.block_fingerprints()),
-            None => Drift::default(),
+            None => Drift {
+                unnamed: true,
+                ..Drift::default()
+            },
         };
         let shared = cfg.instances.iter().filter(|i| i.shared().is_some());
         d.shared = shared.map(|i| i.name.clone()).collect();
@@ -67,24 +83,31 @@ impl Drift {
     /// (`doze_config::fingerprint`): another one makes others of the same file, so what "changed" is no edit anybody made.
     /// The daemon still starts again, on this doze; which blocks are in the file is known by their names. Two builds from
     /// one developer's folder say the same of themselves, so what doze.hcl was read from decides (`edited`; `None`: it is
-    /// not recorded): the same text and variables are no edit.
+    /// not recorded): the same text and variables are no edit, and others are one, though the blocks cannot be named.
     fn recorded_by(
         mut self,
         (said, own): (Option<&Build>, &Build),
         edited: Option<Edited>,
     ) -> Drift {
-        let untouched = edited.as_ref().is_some_and(Edited::is_none);
-        let believed = said == Some(own) && edited.is_some() && !untouched;
-        if untouched {
+        self.since = match &edited {
+            None => Since::Unknown,
+            Some(e) if e.is_none() => Since::Same,
+            Some(_) => Since::Edited,
+        };
+        if self.since == Since::Same {
             self.urls.clear();
         }
-        if let Some(e) = edited.filter(|_| believed) {
-            self.same_text = !e.files;
-            self.dotenv &= self.same_text;
-            self.variables = e.variables;
-            return self;
+        match edited.filter(|_| self.since == Since::Edited) {
+            Some(e) => {
+                self.same_text = !e.files;
+                self.dotenv &= self.same_text;
+                self.variables = e.variables;
+                if said == Some(own) {
+                    return self;
+                }
+            }
+            None => self.dotenv = false,
         }
-        self.dotenv = false;
         // Of these the machine has a say, and each is one plain value: another one is another one in every build.
         let machine = |s: &String| said == Some(own) && matches!(s.as_str(), "names" | "home");
         let edit = |(_, _, what): &(String, doze_config::Kind, &str)| *what == "changed";
@@ -94,6 +117,7 @@ impl Drift {
         if had == self.changes.len() + self.settings.len() {
             return self;
         }
+        self.unnamed = true;
         self.makes.clear();
         self.urls.clear();
         self.unchanged = 0;
@@ -156,7 +180,7 @@ impl Drift {
             .collect();
         let mut all: Vec<String> = Vec::new();
         match self.variables() {
-            _ if read.is_empty() => {}
+            said if read.is_empty() => all.extend(self.unnamed_reason(said)),
             _ if self.dotenv => all.push(format!(".env changed ({})", read.join(", "))),
             Some((them, are)) if self.same_text => {
                 all.push(format!(
@@ -177,6 +201,23 @@ impl Drift {
         all.extend(self.pins.iter().map(moved));
         all.extend(self.moved.iter().cloned());
         all
+    }
+
+    /// That somebody edited, when which blocks it is about is not known; `said`: [`Self::variables`].
+    fn unnamed_reason(&self, said: Option<(String, &'static str)>) -> Option<String> {
+        if !self.unnamed || self.since != Since::Edited {
+            return None;
+        }
+        Some(match said {
+            _ if self.dotenv => ".env changed since it started".to_owned(),
+            Some((them, are)) if self.same_text => format!("{them} {are} not what {}", was(are)),
+            _ => "doze.hcl was edited since it started".to_owned(),
+        })
+    }
+
+    /// Whether anybody edited anything is not known, and so not whether the stack has what doze.hcl says.
+    pub(crate) fn cannot_tell(&self) -> bool {
+        self.unnamed && self.since == Since::Unknown
     }
 
     /// The variables that have another value (`the variable KEY`), and whether they are one.
@@ -661,11 +702,10 @@ mod tests {
             unchanged: 3,
             ..Drift::default()
         };
-        let edit = Edited {
-            files: true,
-            variables: Vec::new(),
+        let by = |said: Option<&Build>, files: bool| {
+            let variables = Vec::new();
+            drift(None).recorded_by((said, &own), Some(Edited { files, variables }))
         };
-        let by = |said: Option<&Build>| drift(None).recorded_by((said, &own), Some(edit.clone()));
         for (said, why) in [
             (
                 Some(build("v0.4.0", "a")),
@@ -678,19 +718,31 @@ mod tests {
             (Some(build("", "")), "an older doze started it"),
             (None, "an older doze started it"),
         ] {
-            let d = by(said.as_ref());
+            let human = format!("{why}: doze up restarts the stack on this one (data is kept)\n\n");
+            let d = by(said.as_ref(), false);
             assert_eq!(d.reason().as_deref(), Some(why));
             assert!(d.behind().is_none(), "nobody edited anything: {why}");
-            assert_eq!(
-                d.human(crate::paint::Paint::new(false)),
-                format!("{why}: doze up restarts the stack on this one (data is kept)\n\n")
-            );
+            assert!(!d.cannot_tell());
+            assert_eq!(d.human(crate::paint::Paint::new(false)), human);
+            // A real edit is one under every build, for the stack and for each block: which it is about is not known.
+            for target in ["", "web"] {
+                let d = by(said.as_ref(), true).about(&modules(), target);
+                let edited = "doze.hcl was edited since it started";
+                assert_eq!(d.reason(), Some(format!("{why}; {edited}")));
+                let behind = d.behind().unwrap();
+                assert_eq!(behind.id, ids::EDITED_SINCE);
+                assert!(behind.message.starts_with(edited), "{}", behind.message);
+                assert_eq!(d.human(crate::paint::Paint::new(false)), human);
+            }
+            // Without a note of what it read, neither is claimed.
+            let d = drift(None).recorded_by((said.as_ref(), &own), None);
+            assert!(d.behind().is_none() && d.cannot_tell(), "{why}");
         }
-        let (d, own_edit) = (by(Some(&own)), "doze.hcl changed since it started");
+        let d = by(Some(&own), true);
         assert_eq!(
             d.reason().as_deref(),
             Some("db changed in doze.hcl; defaults changed in doze.hcl"),
-            "its own record is believed: {own_edit}"
+            "its own record is believed"
         );
         assert!(d.behind().is_some());
         let old = build("v0.4.0", "a");
@@ -705,6 +757,43 @@ mod tests {
         // Nothing differs: nothing to restart for, whoever started it.
         let same = Drift::default().recorded_by((Some(&old), &own), None);
         assert_eq!(same.reason(), None);
+        assert!(!same.cannot_tell(), "every print is what it was");
+    }
+
+    /// What of a variable is said when the blocks cannot be named, and with no record of the blocks at all.
+    #[test]
+    fn an_edit_whose_blocks_are_not_known_is_said() {
+        let build = |commit: &str| Build {
+            version: "v0.5.0".into(),
+            protocol: 2,
+            commit: commit.into(),
+        };
+        let (own, other) = (build("b"), build("a"));
+        let key = Edited {
+            files: false,
+            variables: vec!["KEY".into()],
+        };
+        let changed = |dotenv: bool| Drift {
+            changes: vec![("db".into(), Kind::Container, "changed")],
+            dotenv,
+            ..Drift::default()
+        };
+        for (dotenv, why) in [
+            (false, "the variable KEY is not what it was when it started"),
+            (true, ".env changed since it started"),
+        ] {
+            let d = changed(dotenv).recorded_by((Some(&other), &own), Some(key.clone()));
+            let said = d.behind().unwrap().message;
+            assert!(said.starts_with(why), "{said}");
+        }
+        let none = || Drift {
+            unnamed: true,
+            ..Drift::default()
+        };
+        let d = none().recorded_by((Some(&own), &own), Some(key));
+        assert!(d.behind().is_some() && d.reason().is_some());
+        let d = none().recorded_by((Some(&own), &own), None);
+        assert!(d.behind().is_none() && d.cannot_tell());
     }
 
     /// Two builds from one folder call themselves the same, so what was read decides whether somebody edited: the text and

@@ -11,8 +11,8 @@
 //! stopped is seen, not remembered: a folder that a command made meanwhile in the place of one has no note. While the plan is
 //! there nothing starts the project ([`Plan::of`]), or it would start empty.
 //!
-//! Where the stack's name in doze.hcl goes with the data, that is written before the first folder moves, and taken out again
-//! after the last one is back. It is seen in the file whether that is done ([`Disk::line`]).
+//! Where the stack's name in doze.hcl goes with the data, that is done before the first folder moves, both ways: a take
+//! writes it, and a way back takes it out again. It is seen in the file whether that is done ([`Disk::line`]).
 //!
 //! A step that fails is undone with those before it; where that fails too the plan stays, and says where everything is.
 
@@ -369,6 +369,12 @@ impl Plan {
         }
         let gone = self.moves.iter().find(|m| !m.from.is_dir())?;
         Some((gone.from.clone(), file))
+    }
+
+    /// The plan's file. While nothing has moved it may be deleted: every folder is where it was.
+    #[must_use]
+    pub fn file(&self) -> PathBuf {
+        file(&self.here)
     }
 
     /// Where everything is, for a person.

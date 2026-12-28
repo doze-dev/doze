@@ -15,6 +15,7 @@
 //! ([`doze_projects::moved::Taken`]). Stopped half way it goes on with the same command ([`doze_projects::half_way`]).
 
 use crate::cmd::down;
+use crate::cmd::moved_folder::has_containers;
 use crate::cmd::stack_line::{self, Change};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -158,7 +159,10 @@ impl Decided {
             Decided::GoOn(plan) => {
                 let lock = stack::lock(ctx, stack)?;
                 match left(here(cfg))? {
-                    Some(now) if now == *plan => carry_out(ctx, cfg, &plan, lock),
+                    Some(now) if now == *plan => {
+                        still_free(ctx, cfg, &plan)?;
+                        carry_out(ctx, cfg, &plan, lock)
+                    }
                     _ => Err(meanwhile()),
                 }
             }
@@ -184,6 +188,45 @@ fn meanwhile() -> Diagnostic {
         .fix("doze up, which looks again")
 }
 
+/// How a person drops `plan`, written in `file`, of which nothing has moved.
+fn dropped(plan: &Plan, file: &Path) -> String {
+    let shown = doze_os::fs::shown;
+    let line = plan.line().map(|(file, wrote)| match plan.kind {
+        Kind::Take => format!(
+            "take {} out of {} if it says that, for it goes with that data, ",
+            stack_line::line(&wrote.name),
+            shown(file)
+        ),
+        Kind::GiveBack => format!(
+            "write {} in {} if it does not say that, ",
+            stack_line::line(&wrote.name),
+            shown(file)
+        ),
+    });
+    format!(
+        "{}delete {}, which only says what was planned",
+        line.unwrap_or_default(),
+        shown(file)
+    )
+}
+
+/// Refuses to go on with a take of which nothing has moved yet, where the data or its name became another's since it was
+/// asked for. `cfg` has the name.
+///
+/// # Errors
+/// [`free`]'s, with the way out that there is while the plan is written down.
+pub(crate) fn still_free(ctx: &Ctx<'_>, cfg: &Config, plan: &Plan) -> Result<(), Diagnostic> {
+    if plan.kind != Kind::Take || plan.has_moved() {
+        return Ok(());
+    }
+    let Some(old) = doze_projects::load(plan.old()).ok().flatten() else {
+        // It is gone, which [`carry_out`] says.
+        return Ok(());
+    };
+    let without = format!("{}, and doze up --start-empty", dropped(plan, &plan.file()));
+    free_or(ctx, cfg, (&old, plan.line().is_some()), &without)
+}
+
 /// The project's data is half way: no command but the one that goes on starts it.
 fn half_done(plan: &Plan, what: String) -> Diagnostic {
     if let Some((gone, file)) = plan.hopeless() {
@@ -192,25 +235,9 @@ fn half_done(plan: &Plan, what: String) -> Diagnostic {
             "nothing was moved, and {}, which was to be, is not there any more: that cannot go on",
             shown(&gone)
         );
-        let line = plan.line().map(|(file, wrote)| match plan.kind {
-            Kind::Take => format!(
-                "take {} out of {} if it says that, for it goes with that data, ",
-                stack_line::line(&wrote.name),
-                shown(file)
-            ),
-            Kind::GiveBack => format!(
-                "write {} in {} if it does not say that, ",
-                stack_line::line(&wrote.name),
-                shown(file)
-            ),
-        });
         return Diagnostic::new(ids::DAEMON_REFUSED, what)
             .note(why)
-            .fix(format!(
-                "{}delete {}, which only says what was planned, then doze up",
-                line.unwrap_or_default(),
-                shown(&file)
-            ));
+            .fix(format!("{}, then doze up", dropped(plan, &file)));
     }
     let mut d = Diagnostic::new(ids::DAEMON_REFUSED, what).note(plan.places());
     if let Some((file, _)) = plan.line() {
@@ -297,10 +324,16 @@ fn line_of(change: Change) -> (PathBuf, Wrote) {
 ///
 /// # Errors
 /// Whose it is, and what to do. Nothing was changed.
-pub(crate) fn free(
+pub(crate) fn free(ctx: &Ctx<'_>, cfg: &Config, of: (&Project, bool)) -> Result<(), Diagnostic> {
+    free_or(ctx, cfg, of, "doze up --start-empty")
+}
+
+/// [`free`]; `without`: what starts the stack without the data.
+fn free_or(
     ctx: &Ctx<'_>,
     cfg: &Config,
     (old, renames): (&Project, bool),
+    without: &str,
 ) -> Result<(), Diagnostic> {
     let shown = doze_os::fs::shown;
     let said = |what: String| {
@@ -317,7 +350,7 @@ pub(crate) fn free(
         ))
         .note("taken over, it would start without that data")
         .fix(format!(
-            "doze down in {}, then doze up --take-data here; or doze up --start-empty starts without it",
+            "doze down in {}, then doze up --take-data here; or {without} starts without it",
             shown(its)
         )));
     }
@@ -358,7 +391,7 @@ pub(crate) fn free(
     Err(said(what)
         .note(format!("{how} and the two would have one set of containers"))
         .fix(format!(
-            "give the project in {} another `stack` in its doze.hcl{start}, then doze up --take-data here; or doze up --start-empty starts without the data",
+            "give the project in {} another `stack` in its doze.hcl{start}, then doze up --take-data here; or {without} starts without the data",
             shown(&whose)
         )))
 }
@@ -458,9 +491,21 @@ fn carry_out(
                 ),
                 None => "nothing: there was no data here before".to_owned(),
             };
+            // They keep theirs under the stack's name, which is what it was.
+            let stay = plan.line().is_none() && has_containers(cfg);
+            let (what, stay) = match stay {
+                false => ("The stack starts", String::new()),
+                true => (
+                    "Its apps, services and modules start",
+                    format!(
+                        "; its containers go on with the data they have, which is kept under the stack's name, {}",
+                        cfg.stack()
+                    ),
+                ),
+            };
             writeln!(
                 ctx.err,
-                "put the data back in {old}. The stack starts with {had}"
+                "put the data back in {old}. {what} with {had}{stay}"
             )
         }
     };

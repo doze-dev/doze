@@ -15,7 +15,7 @@
 //! doze.lock moved since (`doze modules upgrade`, a pulled lock): the daemon resolves each module's build when it starts,
 //! and records the pins it read (`run/modules.pins`, doze-daemon's `started_pins`). Not against a Go daemon (its prints are
 //! made another way, so every block would read as changed). A daemon that another build of doze started is said to be one,
-//! and sync goes on: nobody edited anything.
+//! and sync goes on when nobody edited anything. Where that is not recorded it says that it cannot tell.
 
 use crate::cli::args::Sync;
 use crate::cmd::drift::Drift;
@@ -26,6 +26,9 @@ use crate::plan::{Op as Step, Plan};
 use crate::stack::{self, Stack};
 use crate::view::View;
 use doze_control::{ChangeView, Connection, Error, Op, Request, Snapshot, Verb};
+
+/// Nothing to change, of what the daemon read when it started.
+const CANNOT_TELL: &str = "no changes to what the stack started with. An older doze started it and did not note what it read, so doze cannot tell\nwhether doze.hcl was edited since: doze up starts it with what doze.hcl says now\n";
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Sync) -> Outcome {
     let names: Vec<String> = a.service.iter().cloned().collect();
@@ -68,7 +71,7 @@ fn synced(
     };
     let snap = stack::snapshot(&conn)?;
     let subject = (!target.is_empty()).then_some(target.as_str());
-    let mut behind = None;
+    let (mut behind, mut cannot_tell) = (None, false);
     match planned(&conn, &target).map_err(|e| stack::daemon_error(&e, subject))? {
         Some(changes) => {
             // One that this run started read the file just now.
@@ -77,7 +80,7 @@ fn synced(
                 if !mode.json && !mode.quiet {
                     let _ = write!(ctx.out, "{}", drift.human(mode.out()));
                 }
-                behind = drift.behind();
+                (behind, cannot_tell) = (drift.behind(), drift.cannot_tell());
             }
             let plan = plan(&snap, &changes, &target);
             if a.dry.dry_run {
@@ -90,7 +93,10 @@ fn synced(
                 return Err(d.note("nothing was applied"));
             }
             if changes.is_empty() {
-                let line = "no changes — declared structure is up to date\n";
+                let line = match cannot_tell {
+                    true => CANNOT_TELL,
+                    false => "no changes — declared structure is up to date\n",
+                };
                 return Ok(Done::ok(View::Raw(line.to_owned())));
             }
             if !mode.json {

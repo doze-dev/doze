@@ -105,12 +105,14 @@ pub fn write_record(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
         .into_iter()
         .map(|(name, print)| format!("{name} {print}\n"))
         .collect();
-    std::fs::write(run.settings_file(), settings)?;
+    // Prints of values, passwords among them, that a guess can be tried against.
+    let private = doze_os::fs::write_private;
+    private(&run.settings_file(), settings.as_bytes())?;
     let inputs = cfg.inputs.iter();
     let inputs: String = inputs
         .map(|(of, print)| format!("{print} {of}\n"))
         .collect();
-    std::fs::write(run.inputs_file(), inputs)?;
+    private(&run.inputs_file(), inputs.as_bytes())?;
     let mut map = serde_json::Map::new();
     map.extend(cfg.block_fingerprints().into_iter().map(|(name, p)| {
         let mut entry =
@@ -125,7 +127,7 @@ pub fn write_record(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
     }));
     let text =
         serde_json::to_string_pretty(&serde_json::Value::Object(map)).map_err(io::Error::other)?;
-    std::fs::write(run.blocks_file(), text)
+    private(&run.blocks_file(), text.as_bytes())
 }
 
 /// The print of each stack-wide setting the running daemon started with, by its name; `None` when there is no record (a

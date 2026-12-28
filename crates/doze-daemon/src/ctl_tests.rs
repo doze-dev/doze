@@ -24,7 +24,15 @@ mod blocks_tests {
             (None, None),
             "no record yet"
         );
+        // As an older doze left it: readable by everybody.
+        std::fs::write(run.inputs_file(), "").unwrap();
         write_record(&run, &cfg).unwrap();
+        #[cfg(unix)]
+        for file in [run.settings_file(), run.inputs_file(), run.blocks_file()] {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", file.display());
+        }
         assert_eq!(settings(&run).unwrap(), cfg.setting_prints());
         assert_eq!(blocks(&run).unwrap(), cfg.block_fingerprints());
         assert!(!cfg.inputs.is_empty());

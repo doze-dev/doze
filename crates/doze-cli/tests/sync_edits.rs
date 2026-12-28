@@ -137,8 +137,17 @@ fn another_build_of_doze_is_said_and_is_no_edit() {
     ));
     w.fails(&["sync"], "doze.hcl");
     w.write(APPS);
+    // So is one of a block that both have, though its print says nothing.
+    w.write(&APPS.replace("sleep 600", "sleep 601"));
+    for args in [&["sync"][..], &["sync", "-y"], &["sync", "web"]] {
+        w.fails(args, "web changed");
+    }
+    // Without a note of what was read neither is claimed.
     std::fs::remove_file(w.at("inputs.prints")).unwrap();
-    w.goes_on(&["sync"]);
+    let sync = w.run(&["sync"]);
+    assert_eq!(sync.code, 0, "{}{}", sync.stdout, sync.stderr);
+    assert!(sync.stdout.contains("cannot tell"), "{}", sync.stdout);
+    assert!(!sync.stdout.contains("up to date"), "{}", sync.stdout);
     // It starts again on this one, once.
     let up = w.run(&["up"]);
     assert_eq!(up.code, 0, "{}", up.stderr);
