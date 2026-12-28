@@ -109,7 +109,8 @@ A module's program notices the closed channel and ends by itself.
 
 The daemon runs with the `doze.hcl` it read when it started. `doze up` compares the two and starts a new daemon when a
 block, a setting of the whole project, a module's version in `doze.lock` or the names have changed. Until then
-`doze sync` lists what differs, applies nothing and ends with exit code 1. A restart of the daemon stops everything for a moment and wakes what was awake.
+`doze sync` lists what differs, applies nothing and ends with exit code 1. A restart of the daemon stops everything for a
+moment and wakes what was awake.
 
 An edit to a block's `url` alone is the exception. It only says how clients reach the block, so the daemon reads it
 again and nothing stops.
@@ -147,8 +148,8 @@ until the port is free, also when the need is `lazy` or the block is switched of
 ## Tasks
 
 A task runs when something needs it, or at a `doze up` of everything, and it has never run, failed last time, or its
-`inputs` changed. A `manual` task runs only when asked for. Its record is in the project's `.doze/state.json`, and is removed just before the command
-starts: if the daemon dies in the middle, the task runs again. A migration stopped half way does not count as done.
+`inputs` changed. A `manual` task runs only when asked for. Its record is in the project's `.doze/state.json`, and is
+removed just before the command starts: if the daemon dies in the middle, the task runs again. A migration stopped half way does not count as done.
 
 With `watch`, a changed file runs the tasks the block waits for while the old program still runs, and only then
 replaces it. A task that fails leaves the old program running.
