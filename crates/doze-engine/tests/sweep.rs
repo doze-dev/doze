@@ -137,13 +137,13 @@ async fn the_sweep_refuses_once_something_runs() {
         .build()
         .unwrap();
     assert_eq!(
-        e.reconcile(|_| {}).await.unwrap(),
+        e.reconcile(Default::default(), |_| {}).await.unwrap(),
         Vec::new(),
         "quiet: it sweeps"
     );
     e.wake("w", doze_engine::Cause::Command).await.unwrap();
     let pid = pid_of(&e, "w");
-    assert!(e.reconcile(|_| {}).await.is_err());
+    assert!(e.reconcile(Default::default(), |_| {}).await.is_err());
     assert!(
         doze_os::process::alive(pid),
         "its own process is left alone"
@@ -377,7 +377,7 @@ async fn one_whose_record_does_not_read_does_not_start_a_second_time() {
     let record = run_dir.join("backend-db.pid");
     std::fs::write(&record, "").unwrap();
     let (say, said) = std::sync::mpsc::channel();
-    e.reconcile(move |line| say.send(line).unwrap())
+    e.reconcile(Default::default(), move |line| say.send(line).unwrap())
         .await
         .unwrap();
     let said: String = said.iter().collect();

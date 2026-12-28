@@ -200,6 +200,93 @@ fn an_app_that_the_person_runs_by_hand_stops_no_run() {
     }
 }
 
+/// api switched off, or not started, and run by hand on its port: what is told its address starts, and gets
+/// it. A service there, a database for one, is somebody else's. What waits for one that `doze off` turned off is refused
+/// for that, whoever is at the port.
+#[test]
+fn an_app_that_the_person_runs_by_hand_stops_no_start() {
+    if !setup::sockets() {
+        return;
+    }
+    let two = Two::on(two::ENGINE);
+    let ran = two.config("shop").with_file_name("ran");
+    // doze.hcl may not switch off an app that something needs, only a service; and at the port of a
+    // service that `doze off` turned off doze listens still.
+    for (kind, by_command, enabled) in [
+        ("app", true, true),
+        ("app", false, true),
+        ("service", false, false),
+    ] {
+        let port = free_port();
+        let _ = std::fs::remove_file(&ran);
+        std::fs::write(two.config("shop"), by_hand(kind, enabled, port, &ran)).unwrap();
+        if by_command {
+            // A daemon to turn it off in.
+            two.ok("shop", &["url", "api"]);
+            two.ok("shop", &["off", "api"]);
+        }
+        let _by_hand = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let held = format!("127.0.0.1:{port} is held by ");
+        for (verb, name) in [
+            ("restart", "lazy"),
+            ("task", "tlazy"),
+            ("restart", "plain"),
+            ("task", "tplain"),
+            ("task", "told"),
+        ] {
+            let what = format!("{kind}, by a command {by_command}, {name}");
+            let Said(code, said) = two.doze("shop", &[verb, name]);
+            let line = format!("{name} http://127.0.0.1:{port}");
+            let has = || std::fs::read_to_string(&ran).is_ok_and(|t| t.contains(&line));
+            if by_command && !name.contains("lazy") {
+                assert!(said.contains("api is off"), "{what}: {said}");
+                assert!(!said.contains(&held) && !has(), "{what}: {said}");
+            } else if kind == "app" {
+                assert_eq!(code, Some(0), "{what}: {said}");
+                assert!(soon(has), "{what}: no {line:?}");
+            } else {
+                assert_ne!(code, Some(0), "{what}: {said}");
+                assert!(said.contains(&held) && !has(), "{what}: {said}");
+            }
+        }
+        two.ok("shop", &["down"]);
+    }
+}
+
+/// api, and an app and a task for each way of being told where it is.
+fn by_hand(kind: &str, on: bool, port: u16, ran: &Path) -> String {
+    let its = if kind == "app" {
+        "direct = true"
+    } else {
+        "url = \"http://$HOST:$PORT\""
+    };
+    let ran = ran.display();
+    let told = |block: &str, name: &str, after: &str| {
+        let (manual, stays) = match block {
+            "task" => ("  manual = true\n", ""),
+            _ => ("", "; exec sleep 600"),
+        };
+        format!(
+            "{block} \"{name}\" {{\n  run = \"echo {name} $API >> {ran}{stays}\"\n{manual}{after}  env = {{ API = {kind}.api.url }}\n}}\n"
+        )
+    };
+    let (lazy, plain) = (
+        format!("  after = [lazy({kind}.api)]\n"),
+        format!("  after = [{kind}.api]\n"),
+    );
+    [
+        format!(
+            "stack = \"shop\"\n{kind} \"api\" {{\n  run = \"exec sleep 600\"\n  port = {port}\n  enabled = {on}\n  {its}\n}}\n"
+        ),
+        told("app", "lazy", &lazy),
+        told("app", "plain", &plain),
+        told("task", "told", ""),
+        told("task", "tlazy", &lazy),
+        told("task", "tplain", &plain),
+    ]
+    .concat()
+}
+
 /// A program at `::1` only: a client of `localhost` reaches it before doze's.
 #[test]
 fn who_is_only_at_the_other_loopback_counts_too() {

@@ -10,7 +10,8 @@
 //! | is a shared container                           | as its own daemon says (`doze_control::shared`)              |
 //!
 //! `reach` is asked by who is about to use one, and [`tell`] answers each start that is told one, so what could not be had is
-//! tried again first: the program that was in the way is often gone.
+//! tried again first: the program that was in the way is often gone. No start is refused for a `direct` app: the person who
+//! runs it by hand has it at its address, and the start is given that.
 
 use crate::{Daemon, Labels};
 use doze_control::{OutputView, Response};
@@ -51,7 +52,13 @@ async fn taken(d: &Daemon, name: &str) -> Option<String> {
             return Some(why.lines().next().unwrap_or_default().to_owned());
         }
     }
-    strangers(d, &d.labels(), name).await
+    let labels = d.labels();
+    let why = strangers(d, &labels, name).await?;
+    if labels.get(name).is_some_and(|l| l.direct_app) {
+        crate::say::say(format_args!("doze does not run {name} now: {why}"));
+        return None;
+    }
+    Some(why)
 }
 
 /// The same of one that doze does not listen for: who is there now.

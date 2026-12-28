@@ -118,6 +118,11 @@ fn the_next_up_stops_what_a_killed_daemon_left_running() {
     reap.0
         .extend(doze_projects::daemon_pid(&key).map(|p| p.pid));
     assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
+    if doze_os::process::sweep_needed() {
+        // What the start waits for, on a pipe too.
+        let waits = format!("› stopping 1 process a stopped daemon left behind (pid {old})");
+        assert!(up.stderr.contains(&waits), "{}", up.stderr);
+    }
     assert!(
         !doze_os::process::tree_alive(old),
         "the app the killed daemon left is still running beside the new one"

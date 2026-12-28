@@ -196,10 +196,12 @@ impl Engine {
     /// and given its grace before any kill, and returns what it stopped. It is for a daemon's start, before anything
     /// can ask this engine for a start: it refuses unless the engine is quiet (nothing starting, running, being
     /// stopped or waiting to restart), since this engine's own processes match their records too. The wait runs on a
-    /// blocking thread, with the engine's lock free; `say` is told what is being waited for, before anything is
+    /// blocking thread, with the engine's lock free; what needs another goes before it by `holds` (none:
+    /// all at once); `say` is told what is being waited for, before anything is
     /// asked and every few seconds after.
     pub async fn reconcile(
         &self,
+        holds: crate::graph::Holds,
         mut say: impl FnMut(String) + Send + 'static,
     ) -> Result<Vec<crate::pidfile::Swept>, Error> {
         let run_dir = self.stack().run_dir();
@@ -208,7 +210,6 @@ impl Engine {
                 "not sweeping leftovers: this engine already runs something; sweep before anything starts".into(),
             ));
         }
-        let holds = self.stack().holds();
         doze_os::task::blocking(move || crate::leftovers::sweep(&run_dir, &holds, &mut say))
             .await
             .map_err(|e| Error::Failed(format!("sweeping leftovers: {e}")))

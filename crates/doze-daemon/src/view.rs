@@ -58,6 +58,8 @@ pub struct Labels {
     pub open: Open,
     /// `enabled = false` in the config.
     pub paused: bool,
+    /// [`doze_config::Instance::is_direct_app`].
+    pub direct_app: bool,
     pub group: String,
 }
 

@@ -46,15 +46,6 @@ impl Holds {
     }
 }
 
-impl Stack {
-    /// What each of its services holds.
-    #[must_use]
-    pub fn holds(&self) -> Holds {
-        let all = self.services.iter();
-        Holds::of(all.map(|s| (s.name.as_str(), s.needs.as_slice())))
-    }
-}
-
 /// Checks the stack: names unique, every need declared, no cycle (reported along its path).
 pub fn check(stack: &Stack) -> Result<(), BuildError> {
     let mut seen = BTreeSet::new();
@@ -164,7 +155,7 @@ mod tests {
         };
         let mut web = svc("web").needs("api");
         web.needs.push(lazy("mail"));
-        let holds = stack(vec![
+        let all = [
             web,
             svc("api").needs("db").needs("cache"),
             svc("db"),
@@ -172,8 +163,8 @@ mod tests {
             svc("mail"),
             svc("left").needs("right"),
             svc("right").needs("left"),
-        ])
-        .holds();
+        ];
+        let holds = Holds::of(all.iter().map(|s| (s.name.as_str(), s.needs.as_slice())));
         for (up, want) in [
             ("web api db cache", vec!["web", "api", "cache db"]),
             ("web db", vec!["web", "db"]),

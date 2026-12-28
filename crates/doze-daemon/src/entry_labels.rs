@@ -47,6 +47,7 @@ pub(crate) fn label(i: &Instance, cat: &Catalog, grant: Option<&Grant>) -> Label
         endpoint: doze_config::instance_addr(i, cat).unwrap_or_default(),
         domain: host,
         paused: !i.enabled,
+        direct_app: i.is_direct_app(),
         given_names: i.command().map(names_of).unwrap_or_default(),
         ..Labels::default()
     };

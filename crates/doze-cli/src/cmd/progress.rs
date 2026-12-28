@@ -205,6 +205,9 @@ fn progress_line(line: &str) -> bool {
         "fetching",
         "extracting",
         "is not ready yet: ",
+        // What an earlier daemon left is stopped before anything starts.
+        "a stopped daemon left behind",
+        "still waiting for ",
         "but nothing listens on its port",
     ]
     .iter()
@@ -249,6 +252,12 @@ mod tests {
 
     #[test]
     fn a_line_is_relayed_without_who_says_it_and_when() {
+        for it in [
+            "stopping 1 process a stopped daemon left behind (pid 7), waiting up to 120s for each to finish",
+            "still waiting for pid 7 to stop (3s so far)",
+        ] {
+            assert_eq!(relayed(&format!("doze daemon: {it}")), Some(it));
+        }
         let it = "web is not ready yet: it listens on :3000, not on $PORT (1)";
         for line in [
             format!("doze daemon: {it}"),
