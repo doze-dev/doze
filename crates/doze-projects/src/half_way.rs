@@ -86,6 +86,9 @@ pub struct Plan {
     /// The file with the stack's name in it, when that changes ([`Taken::wrote`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<PathBuf>,
+    /// It was read, so an earlier command wrote it down and this one goes on with it.
+    #[serde(skip)]
+    was_there: bool,
 }
 
 /// The project whose data changes.
@@ -104,6 +107,8 @@ pub struct Of<'a> {
 pub struct Stopped {
     /// Something is not where it was: the same command goes on. Else nothing was moved.
     pub moved: bool,
+    /// Another command did it, or began something else, while this one waited for its turn: nothing was done here.
+    pub meanwhile: bool,
     pub why: String,
 }
 
@@ -192,9 +197,12 @@ fn read(file: &Path) -> Result<Option<Plan>, String> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         text => text.map_err(|e| format!("{}: {e}", file.display()))?,
     };
-    let plan = serde_json::from_slice(&text);
-    plan.map(Some)
-        .map_err(|e| format!("{}: {e}", file.display()))
+    let plan: Plan =
+        serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(Some(Plan {
+        was_there: true,
+        ..plan
+    }))
 }
 
 impl Plan {
@@ -277,6 +285,7 @@ impl Plan {
             stack: here.stack.to_owned(),
             taken,
             file: None,
+            was_there: false,
         }
     }
 
@@ -400,6 +409,15 @@ impl Plan {
         let home = self.here.parent().and_then(Path::parent);
         let _alone = moves::alone(home.unwrap_or(&self.here))
             .map_err(|why| self.stopped(why.to_string()))?;
+        // Who had the turn before may have come to the end of this very plan. Its folders are there again then, made by
+        // whoever looks at them, so nothing else shows that it is done.
+        let there = Plan::of(&self.here).map_err(|why| self.stopped(why))?;
+        if there.map(|p| p.id) != self.was_there.then(|| self.id.clone()) {
+            return Err(Stopped {
+                meanwhile: true,
+                ..self.stopped("another doze did it meanwhile".to_owned())
+            });
+        }
         let mut held = given;
         self.hold(ctl, &mut held).map_err(|why| self.stopped(why))?;
         if !self.has_moved() {
@@ -451,6 +469,7 @@ impl Plan {
     fn stopped(&self, why: String) -> Stopped {
         Stopped {
             moved: self.has_moved(),
+            meanwhile: false,
             why,
         }
     }

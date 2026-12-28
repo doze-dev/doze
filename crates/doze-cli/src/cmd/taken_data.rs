@@ -459,7 +459,10 @@ fn carry_out(
     }
     let _held = plan
         .run(&RealDisk(stack_line::put), &[here(cfg)], Held::given(lock))
-        .map_err(|stopped| half(stopped.why))?;
+        .map_err(|stopped| match stopped.meanwhile {
+            true => meanwhile(),
+            false => half(stopped.why),
+        })?;
     if let Some(line) = stack_line::said(ctx, plan) {
         let _ = writeln!(ctx.err, "{line}");
     }

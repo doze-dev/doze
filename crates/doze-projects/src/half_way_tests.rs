@@ -243,6 +243,40 @@ fn stopped_at(kind: Kind, (own, writes): (bool, bool), at: At, step: usize) -> b
     disk.n.get() > step
 }
 
+/// Two commands go on with one plan: the one that comes second to its turn finds it done, and leaves everything as it is,
+/// though its folders are there again, made by who looked at them.
+#[test]
+fn what_another_came_to_the_end_of_is_not_done_again() {
+    for kind in [Kind::Take, Kind::GiveBack] {
+        for own in [true, false] {
+            let w = World::new(own);
+            if kind == Kind::GiveBack {
+                w.run(Kind::Take, &REAL).unwrap();
+            }
+            // Written down, and then killed.
+            let disk = Faulty {
+                step: 3,
+                at: At::KilledAfter,
+                n: Cell::new(0),
+            };
+            w.run(kind, &disk).unwrap_err();
+            let second = Plan::of(&w.dir("new-2")).unwrap().unwrap();
+            w.run(kind, &REAL).unwrap();
+            let done = w.all();
+            for dir in ["old-1", "new-2"] {
+                std::fs::create_dir_all(w.dir(dir).join("run")).unwrap();
+            }
+            let stopped = second.run(&REAL, &[], Held::default()).unwrap_err();
+            assert!(
+                stopped.meanwhile && !stopped.moved,
+                "{kind:?} {own}: {stopped:?}"
+            );
+            assert_eq!(w.all(), done, "{kind:?} {own}");
+            assert!(Plan::of(&w.dir("new-2")).unwrap().is_none());
+        }
+    }
+}
+
 /// The first step that cannot be undone is not begun beside something that runs.
 #[test]
 fn nothing_moves_while_a_folder_is_in_use() {
