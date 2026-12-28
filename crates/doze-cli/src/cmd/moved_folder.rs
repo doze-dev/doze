@@ -160,7 +160,11 @@ pub(crate) fn ask(
             )
             .fix(format!("doze down, then doze up {again}")));
         }
-        Said::Take => to_take(ctx, cfg, a.take_data.as_deref().unwrap_or_default())?,
+        Said::Take => {
+            // A shell that completes a folder's name ends it with a slash.
+            let named = a.take_data.as_deref().unwrap_or_default();
+            to_take(ctx, cfg, named.trim_end_matches(std::path::is_separator))?
+        }
         Said::Back => to_give_back(cfg)?,
         _ if runs => Decided::Nothing,
         // Of all there is, whether the stack ran here or not: nothing asks, or refuses, after it.

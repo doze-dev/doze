@@ -117,7 +117,8 @@ fn each_of_two_with_files_can_be_had_and_given_back() {
     let (w, here, old, gone) = two(false);
     let new = w.key(&here);
     for (one, other) in [(&gone, &old), (&old, &gone)] {
-        w.ok(&here, &["up", &take(one)]);
+        // As a shell completes a folder's name, with a slash.
+        w.ok(&here, &["up", &format!("{}/", take(one))]);
         w.ok(&here, &["down"]);
         assert!(holds(&new, false) && !one.dir().exists() && holds(other, false));
         // The one is given back before the other is taken.
