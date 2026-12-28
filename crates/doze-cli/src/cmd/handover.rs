@@ -152,12 +152,6 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     // Its daemon lock is the new daemon's to take: let go once the folder is moved (the stack lock stays held).
     held.only_given();
     let run = RunDir::of(key.dir());
-    // Where it was let go of for the move it is taken again, in the folder that it is now.
-    let again = (!held.has_given())
-        .then(|| StackLock::take(&run))
-        .transpose();
-    let _again =
-        again.map_err(|e| Stop::After(format!("stopped; its lock could not be taken: {e}")))?;
     let client = Client::socket(key.socket())
         .named("cli")
         .with_timeout(Some(ASK));
@@ -225,14 +219,20 @@ fn adopt_for_new_doze(key: &StackKey, config: &Path, lock: StackLock) -> Result<
         legacy_ctl_held: true,
         ..Opts::default()
     };
-    match doze_projects::legacy::adopt_with(home, config, opts, held) {
+    let (note, held) = match doze_projects::legacy::adopt_with(home, config, opts, held) {
         (Some(Legacy::Left { why, key: at }), _) if why.ours() => {
-            Err(Legacy::Left { key: at, why }.line())
+            return Err(Legacy::Left { key: at, why }.line());
         }
-        (Some(found @ Legacy::Adopted { aside: Some(_), .. }), held) => {
-            Ok((new, Some(found.line()), held))
-        }
-        (Some(Legacy::Adopted { .. }) | None, held) => Ok((new, None, held)),
-        (Some(left), held) => Ok((new, Some(left.line()), held)),
+        (Some(found @ Legacy::Adopted { aside: Some(_), .. }), held) => (Some(found.line()), held),
+        (Some(Legacy::Adopted { .. }) | None, held) => (None, held),
+        (Some(left), held) => (Some(left.line()), held),
+    };
+    if held.has_given() {
+        return Ok((new, note, held));
+    }
+    // It was let go of for the move: taken again, in the folder that it is now.
+    match StackLock::take(&RunDir::of(new.dir())) {
+        Ok(lock) => Ok((new, note, Held::given(lock))),
+        Err(e) => Err(format!("its lock could not be taken: {e}")),
     }
 }
