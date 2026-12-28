@@ -66,7 +66,7 @@ pub enum Cmd {
     Up(Up),
     /// Put every service to sleep and stop doze, then check nothing is left running
     Down(Down),
-    /// Apply what changed inside module blocks (topics, buckets, queues); a changed app or container takes doze up
+    /// Make what module blocks declare and the running stack lacks (topics, buckets, queues); after an edit, doze up does it
     Sync(Sync),
     /// Every service: its state, its address and what it uses
     #[command(after_help = examples::STATUS)]

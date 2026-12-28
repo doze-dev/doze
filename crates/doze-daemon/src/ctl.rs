@@ -108,6 +108,9 @@ pub fn write_record(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
         if let Some(e) = entry.as_object_mut().filter(|_| !p.url.is_empty()) {
             e.insert("url".into(), p.url.into());
         }
+        if let Some(e) = entry.as_object_mut().filter(|_| !p.makes.is_empty()) {
+            e.insert("makes".into(), p.makes.into());
+        }
         (name, entry)
     }));
     let text =
@@ -141,6 +144,14 @@ pub fn blocks(run: &RunDir) -> Option<std::collections::BTreeMap<String, doze_co
                 ty: field("type").unwrap_or_default().to_owned(),
                 fingerprint: field("fp")?.to_owned(),
                 url: field("url").unwrap_or_default().to_owned(),
+                makes: v
+                    .get("makes")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|all| all.iter().filter_map(|m| m.as_str()))
+                    .into_iter()
+                    .flatten()
+                    .map(str::to_owned)
+                    .collect(),
             };
             Some((name, print))
         })

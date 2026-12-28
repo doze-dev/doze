@@ -9,8 +9,9 @@
 //! not drive it, and says that `doze down && doze up` moves the stack onto this doze.
 //!
 //! First of all, as Go's `renderBlocks`: which blocks of doze.hcl differ from what the running daemon started with
-//! (its `run/blocks.json`), and what applying them does. The daemon reads doze.hcl once, when it starts, so a changed
-//! block takes a restart, which `doze up` does (`reread.rs`); sync applies structure, not blocks. So does a module pin
+//! (its `run/blocks.json`), and what applying them does. The daemon reads doze.hcl once, when it starts, so an edited
+//! block takes a restart, which `doze up` does (`reread.rs`). What sync would compare and apply is then the file as it was,
+//! so it applies nothing, says what is not made yet, and exits 1 ([`Drift::behind`]). So does a module pin
 //! doze.lock moved since (`doze modules upgrade`, a pulled lock): the daemon resolves each module's build when it starts,
 //! and records the pins it read (`run/modules.pins`, doze-daemon's `started_pins`). Not against a Go daemon (its prints are
 //! made another way, so every block would read as changed).
@@ -66,15 +67,26 @@ fn synced(
     };
     let snap = stack::snapshot(&conn)?;
     let subject = (!target.is_empty()).then_some(target.as_str());
+    let mut behind = None;
     match planned(&conn, &target).map_err(|e| stack::daemon_error(&e, subject))? {
         Some(changes) => {
-            if !mode.json && !mode.quiet {
-                let drift = Drift::of(&stack, &cfg, &conn);
-                let _ = write!(ctx.out, "{}", drift.human(mode.out()));
+            // One that this run started read the file just now.
+            if !started {
+                let drift = Drift::of(&stack, &cfg, &conn).about(&target);
+                if !mode.json && !mode.quiet {
+                    let _ = write!(ctx.out, "{}", drift.human(mode.out()));
+                }
+                behind = drift.behind();
             }
             let plan = plan(&snap, &changes, &target);
             if a.dry.dry_run {
-                return Ok(Done::ok(View::Plan(plan)));
+                return Ok(Done {
+                    view: View::Plan(plan),
+                    problem: behind,
+                });
+            }
+            if let Some(d) = behind {
+                return Err(d.note("nothing was applied"));
             }
             if changes.is_empty() {
                 let line = "no changes — declared structure is up to date\n";
@@ -104,6 +116,8 @@ fn synced(
 pub(crate) struct Drift {
     /// Each block that differs, by name: its kind and how (`changed`, `new`, `removed`).
     changes: Vec<(String, doze_config::Kind, &'static str)>,
+    /// What a changed module block, by name, makes that it did not when the daemon started (`bucket receipts`).
+    makes: Vec<(String, String)>,
     /// Each block of which only the `url` differs, by name: its kind. The daemon takes it without a restart.
     urls: Vec<(String, doze_config::Kind)>,
     unchanged: usize,
@@ -152,6 +166,7 @@ impl Drift {
             return self;
         }
         self.changes.retain(|c| !edited(c));
+        self.makes.clear();
         self.settings.clear();
         self.urls.clear();
         self.unchanged = 0;
@@ -179,6 +194,8 @@ impl Drift {
                 None => d.changes.push((name.clone(), n.kind, "new")),
                 Some(t) if t.fingerprint != n.fingerprint => {
                     d.changes.push((name.clone(), n.kind, "changed"));
+                    let new = n.makes.iter().filter(|m| !t.makes.contains(m));
+                    d.makes.extend(new.map(|m| (name.clone(), m.clone())));
                 }
                 Some(t) if t.url != n.url => d.urls.push((name.clone(), n.kind)),
                 Some(_) => d.unchanged += 1,
@@ -215,6 +232,36 @@ impl Drift {
         all.extend(pins);
         all.extend(self.moved.iter().cloned());
         (!all.is_empty()).then(|| all.join("; "))
+    }
+
+    /// What of it is about the block `target`, and the whole stack; empty: all of it.
+    fn about(mut self, target: &str) -> Drift {
+        if !target.is_empty() {
+            self.changes.retain(|(name, ..)| name == target);
+            self.urls.retain(|(name, _)| name == target);
+            self.makes.retain(|(name, _)| name == target);
+        }
+        self
+    }
+
+    /// Why nothing is applied to the running daemon: it does not have what doze.hcl says now. `None`: it has.
+    fn behind(&self) -> Option<Diagnostic> {
+        let makes: Vec<&str> = self.makes.iter().map(|(_, made)| made.as_str()).collect();
+        let not_yet = match makes.as_slice() {
+            [] => None,
+            [one] => Some(format!("{one} is not made yet")),
+            [all @ .., last] => Some(format!("{} and {last} are not made yet", all.join(", "))),
+        };
+        let urls = || Some(format!("{} changed in {}", self.urls()?, self.file()));
+        let why = self.reason().or_else(urls)?;
+        let d = match not_yet {
+            Some(what) => Diagnostic::new(ids::EDITED_SINCE, what).note(why),
+            None => Diagnostic::new(
+                ids::EDITED_SINCE,
+                format!("{why}, and the running stack does not have that yet"),
+            ),
+        };
+        Some(d.fix("doze up"))
     }
 
     /// The file that was edited.
@@ -307,6 +354,9 @@ impl Drift {
                 kind.as_str(),
                 p.dim(effect)
             ));
+            for (_, made) in self.makes.iter().filter(|(of, _)| of == name) {
+                out.push_str(&format!("      {} {made}\n", p.ok("+")));
+            }
         }
         for (name, kind) in &self.urls {
             out.push_str(&format!(
@@ -506,7 +556,52 @@ mod tests {
             ty: String::new(),
             fingerprint: fp.into(),
             url: String::new(),
+            makes: Vec::new(),
         }
+    }
+
+    /// Every state: nothing edited is up to date, and nothing else is.
+    #[test]
+    fn what_was_edited_is_never_up_to_date() {
+        let module = |fp: &str, makes: &[&str]| BlockPrint {
+            makes: makes.iter().map(|m| (*m).to_owned()).collect(),
+            ..print(Kind::Module, fp)
+        };
+        let then: BTreeMap<_, _> = [("aws".to_owned(), module("1", &["bucket a"]))].into();
+        let said = |now: BlockPrint, target: &str| {
+            let now = [("aws".to_owned(), now)].into();
+            let d = Drift::between(&then, &now).about(target).behind()?;
+            assert_eq!(
+                (d.id, d.fix.as_deref()),
+                (ids::EDITED_SINCE, Some("doze up"))
+            );
+            Some(d.message)
+        };
+        assert_eq!(said(module("1", &["bucket a"]), ""), None);
+        let more = module("2", &["bucket a", "bucket b", "queue c"]);
+        for target in ["", "aws"] {
+            assert_eq!(
+                said(more.clone(), target).as_deref(),
+                Some("bucket b and queue c are not made yet")
+            );
+        }
+        assert_eq!(said(more, "web"), None, "another block's edit");
+        assert_eq!(
+            said(module("2", &["bucket a", "bucket b"]), "").as_deref(),
+            Some("bucket b is not made yet")
+        );
+        assert_eq!(
+            said(module("2", &[]), "").as_deref(),
+            Some("aws changed in doze.hcl, and the running stack does not have that yet")
+        );
+        let url = BlockPrint {
+            url: "new".into(),
+            ..module("1", &["bucket a"])
+        };
+        assert_eq!(
+            said(url, "").as_deref(),
+            Some("aws's url changed in doze.hcl, and the running stack does not have that yet")
+        );
     }
 
     /// A `url` edit is said, and is no reason to restart; beside one that is, the restart takes both.

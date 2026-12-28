@@ -42,6 +42,7 @@ impl<'a> Loader<'a, '_> {
                 });
                 if let Some(inst) = cfg.instances.get_mut(p.idx) {
                     inst.body_print = print;
+                    inst.body_blocks = crate::module_body::named_blocks(&p.remain);
                 }
                 self.check_arguments(cfg, p)?;
                 let inst = cfg.instances.get(p.idx).cloned().unwrap_or_default();

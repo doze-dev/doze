@@ -253,6 +253,8 @@ pub struct Instance {
     /// The shape pass only: a module block's own body as a canonical text (`module_body::print`), so its fingerprint
     /// sees an edit inside the block; the full load has the body itself in `spec`. Empty otherwise.
     pub body_print: String,
+    /// The shape pass only: the named blocks in a module block's own body (`bucket receipts`).
+    pub body_blocks: Vec<String>,
     /// What is shown of the block's texts that hold a secret: its command, its image, its `url`.
     pub shown: crate::shown::Shown,
 }

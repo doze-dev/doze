@@ -346,6 +346,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     slow_start::slow_start_for_tests().await;
     let catalog = Arc::new(catalog(config)?);
     let mut assembled = assemble(config, &build.version, catalog.clone(), BTreeMap::new()).await?;
+    crate::started_pins::add_new(&run, &crate::started_pins::lock_of(config));
     // Before the front opens and anything can start: what a daemon of this stack that was killed left running.
     running::stop_leftovers(&assembled.engine).await;
     let resets = running::finish_resets(&assembled.engine, &assembled.containers.now()).await;
