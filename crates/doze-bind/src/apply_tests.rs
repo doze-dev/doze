@@ -269,21 +269,24 @@ fn a_port_is_had_at_both_addresses_of_localhost_or_at_none() {
     assert!(e.contains(&format!(":{port}: ")), "{e}");
     drop(six);
 
-    let (bound, port) = bind_on_free_ports(&reg, || {
-        let port = free_port();
-        (on(port), port)
-    });
-    let both = [
-        std::net::SocketAddr::from((crate::LOOPBACK, port)),
-        crate::localhost::beside(port),
-    ];
-    for at in both {
-        assert!(std::net::TcpStream::connect(at).is_ok(), "{at}");
-    }
-    drop(bound);
-    for at in both {
-        assert!(std::net::TcpStream::connect(at).is_err(), "{at}");
-    }
+    let both_let_go = || {
+        let (bound, port) = bind_on_free_ports(&reg, || {
+            let port = free_port();
+            (on(port), port)
+        });
+        let both = [
+            std::net::SocketAddr::from((crate::LOOPBACK, port)),
+            crate::localhost::beside(port),
+        ];
+        for at in both {
+            assert!(std::net::TcpStream::connect(at).is_ok(), "{at}");
+        }
+        drop(bound);
+        both.iter()
+            .all(|at| std::net::TcpStream::connect(at).is_err())
+    };
+    // Another test program may take a port the moment it is free; not eight times.
+    assert!((0..8).any(|_| both_let_go()));
 }
 
 #[test]

@@ -192,6 +192,10 @@ fn what_is_being_stopped_is_said_so_and_ends_in_order() {
         return;
     }
     for killed in [false, true] {
+        // Linux tells all of them to stop the moment the daemon is gone: there is no order left to keep.
+        if killed && doze_os::process::leader_dies_with_parent() {
+            continue;
+        }
         let (sb, mut host, _) = setup::prepare(&["project bare".to_owned()]);
         host.daemon_exe = Some(sb.program());
         let file = |name: &str| sb.root.join(name);
