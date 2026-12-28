@@ -2,11 +2,13 @@
 
 [![ci](https://github.com/doze-dev/doze/actions/workflows/ci.yml/badge.svg?event=merge_group)](https://github.com/doze-dev/doze/actions/workflows/ci.yml)
 
-doze runs a whole project on your laptop, with everything the project needs, from one file. Your own programs, databases and other containers, a
-Kafka-compatible broker, AWS APIs: what you aren't using sleeps, and wakes when something asks for it.
+doze runs a whole project on your laptop, with everything the project needs, from one file. Your own programs,
+databases and other containers, a Kafka-compatible broker, AWS APIs: what you aren't using sleeps, and wakes when
+something asks for it.
 
-doze listens at the address of each of them, running or not. When a connection comes, it starts the program, waits until it is ready and passes the connection on. After
-two quiet minutes it stops the program and goes on listening. Your code connects as it always does.
+doze listens at the address of each of them, running or not. When a connection comes, it starts the program, waits
+until it is ready and passes the connection on. After two quiet minutes it stops the program and goes on listening.
+Your code connects as it always does.
 
 ![The app's map of a project: a shop's services, databases, broker and storage, and what depends on what](docs/images/map.webp)
 
@@ -16,8 +18,8 @@ It is for development and tests on your own computer, not for running anything i
 
 ## Get it
 
-The first public release isn't out yet. The [download page](https://doze-dev.com/download/) always says how to get doze today. To try the command now,
-build it. You need [Rust](https://rustup.rs):
+The first public release isn't out yet. The [download page](https://doze-dev.com/download/) always says how to get
+doze today. To try the command now, build it. You need [Rust](https://rustup.rs):
 
 ```sh
 git clone https://github.com/doze-dev/doze && cd doze
@@ -25,7 +27,8 @@ cargo build --release -p doze-cli
 ./target/release/doze version
 ```
 
-It runs on a Mac with Apple silicon and on Linux. Containers need macOS 26 or a Linux with systemd. On Windows some of it builds and is tested, but there is nothing to use yet.
+It runs on a Mac with Apple silicon and on Linux. Containers need macOS 26 or a Linux with systemd. On Windows some of
+it builds and is tested, but there is nothing to use yet.
 
 ## First use
 
@@ -74,22 +77,26 @@ web is dozing
   no restarts
 ```
 
-A database is a container with an image, a port and a volume. `doze init` reads your project and writes the first `doze.hcl`, databases included, and
-[Recipes](https://doze-dev.com/recipes/) has blocks to copy.
+A database is a container with an image, a port and a volume. `doze init` reads your project and writes the first
+`doze.hcl`, databases included, and [Recipes](https://doze-dev.com/recipes/) has blocks to copy.
 
 ## Read on
 
-- [The guide](https://doze-dev.com/docs/): your own project, databases, tests and CI, coming from a Compose file, every setting and command
+- [The guide](https://doze-dev.com/docs/): your own project, databases, tests and CI, coming from a Compose file,
+  every setting and command
 - [How it works](docs/architecture.md)
 - [Every page in this repository](docs/README.md)
 
 To change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Three parts are in repositories of their own and work without doze too: [doze-containers](https://github.com/doze-dev/doze-containers), the container engine;
-[doze-broker](https://github.com/doze-dev/doze-broker), the Kafka-compatible broker; [doze-cloud](https://github.com/doze-dev/doze-cloud), the AWS APIs.
+Three parts are in repositories of their own and work without doze too:
+[doze-containers](https://github.com/doze-dev/doze-containers), the container engine;
+[doze-broker](https://github.com/doze-dev/doze-broker), the Kafka-compatible broker;
+[doze-cloud](https://github.com/doze-dev/doze-cloud), the AWS APIs.
 
 ## Licence and trademarks
 
 Apache License 2.0: see `LICENSE` and `NOTICE`. The code under `vendor/` keeps its own licences.
 
-Apache Kafka is a trademark of the Apache Software Foundation, AWS of Amazon.com, Inc., and Docker of Docker, Inc. doze is not affiliated with, endorsed by or sponsored by any of them.
+Apache Kafka is a trademark of the Apache Software Foundation, AWS of Amazon.com, Inc., and Docker of Docker, Inc.
+doze is not affiliated with, endorsed by or sponsored by any of them.

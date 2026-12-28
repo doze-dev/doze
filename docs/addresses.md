@@ -1,7 +1,7 @@
 # Which address is shown
 
-One container or block has one address, and every list, page and command shows the same. This page is the rule. The code is
-`doze-containers-view`'s `address` module for containers and the daemon's snapshot for a project's blocks. How
+One container or block has one address, and every list, page and command shows the same. This page is the rule. The
+code is `doze-containers-view`'s `address` module for containers and the daemon's snapshot for a project's blocks. How
 names work is in [names.md](names.md).
 
 ## The address
@@ -18,13 +18,14 @@ It is what a person would type: the name, and a port where one is needed.
 | No name | `localhost:15432` | the published port is the only way in |
 | No name and nothing published | `-` | nothing on this computer reaches it |
 
-Whether a container is a web server is not guessed from its port. It is one when the engine found or was told its web port,
-when it serves 80 or 443, or when its image is a known web server. A known database never is.
+Whether a container is a web server is not guessed from its port. It is one when the engine found or was told its web
+port, when it serves 80 or 443, or when its image is a known web server. A known database never is.
 
-With several ports the first published one is shown, else the lowest one exposed. The others are `+1` in a list and listed on the page.
+With several ports the first published one is shown, else the lowest one exposed. The others are `+1` in a list and
+listed on the page.
 
-Not an address: a **published port** (`localhost:18480 → 80`) has a heading of its own, and a port that the engine picked at random is shown nowhere,
-for it changes with every start.
+Not an address: a **published port** (`localhost:18480 → 80`) has a heading of its own, and a port that the engine
+picked at random is shown nowhere, for it changes with every start.
 
 ## Which ports on `127.0.0.1` a project takes
 
@@ -37,22 +38,23 @@ Only the ones its `doze.hcl` asks for. Which project started first must never de
 | `container` with `host_port = 18025` | its name, and `127.0.0.1:18025` | `127.0.0.1:18025` |
 | `module` | its name and port | `127.0.0.1` and its port |
 
-Two projects can still both ask for one port. `doze doctor` lists such a pair. A start that fails for it names who has the
-port, whether that is another project's block or another program.
+Two projects can still both ask for one port. `doze doctor` lists such a pair. A start that fails for it names who has
+the port, whether that is another project's block or another program.
 
 ## Ports beside the main one
 
-A `port "web" { port = 15672 }` block is another listener at the same name, `rabbitmq.shop.doze:15672`. The main port decides when the
-container is ready. A second port that nothing opens within 20 seconds is said and is no failure. The plain name leads to
-the port called `web`, else to the first that speaks http.
+A `port "web" { port = 15672 }` block is another listener at the same name, `rabbitmq.shop.doze:15672`. The main port
+decides when the container is ready. A second port that nothing opens within 20 seconds is said and is no failure. The
+plain name leads to the port called `web`, else to the first that speaks http.
 
-A `service` with a `console = "http://127.0.0.1:8025"` has its web page at its plain name, and a visit wakes the service.
+A `service` with a `console = "http://127.0.0.1:8025"` has its web page at its plain name, and a visit wakes the
+service.
 
-Ports 80 and 443 belong to the front door at every address. A web server on one of them is reached through it, by name. Anything that
-is not http cannot have them.
+Ports 80 and 443 belong to the front door at every address. A web server on one of them is reached through it, by
+name. Anything that is not http cannot have them.
 
 ## A port inside the container only
 
-Many development servers listen on the container's own `127.0.0.1`, and then nothing outside reaches them. The page says so, with the
-option that changes it for servers doze recognises (`--host` for Vite). It never offers to publish a port on a running container,
-because the engine cannot.
+Many development servers listen on the container's own `127.0.0.1`, and then nothing outside reaches them. The page
+says so, with the option that changes it for servers doze recognises (`--host` for Vite). It never offers to publish a
+port on a running container, because the engine cannot.

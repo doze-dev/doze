@@ -1,7 +1,7 @@
 # The reachability checks
 
-doze joins programs, containers and modules by name and by address, over TCP and UDP. Each check here is one such path, tried with a real client against what is
-really running.
+doze joins programs, containers and modules by name and by address, over TCP and UDP. Each check here is one such
+path, tried with a real client against what is really running.
 
 ```sh
 just reach --where mac --stack ../doze-examples/shop                  # a project that is already up
@@ -10,9 +10,11 @@ just reach --where vm                                                  # on Linu
 just reach --where ci                                                  # what CI runs too; needs nothing
 ```
 
-`--only R-1.1,R-1.16` picks checks and `--dry-run` prints them. It changes no file and starts nothing, but as any client it wakes what it touches. Each run writes a proof file.
+`--only R-1.1,R-1.16` picks checks and `--dry-run` prints them. It changes no file and starts nothing, but as any
+client it wakes what it touches. Each run writes a proof file.
 
-A check ends as pass, fail, gap (known not to work, still so), fixed (a known gap that now works, so take the `gap` out of `checks.ts`) or skipped (a program it needs is missing). The exit code is 1 if one failed.
+A check ends as pass, fail, gap (known not to work, still so), fixed (a known gap that now works, so take the `gap`
+out of `checks.ts`) or skipped (a program it needs is missing). The exit code is 1 if one failed.
 
 Run the Mac's checks before merging a change to `doze-names` or to the daemon's front. CI cannot.
 

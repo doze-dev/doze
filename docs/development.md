@@ -1,7 +1,8 @@
 # Development
 
-How the code is laid out, how to run what you build without touching the doze you use, and how it is tested. For what a pull request goes
-through, see [CONTRIBUTING.md](../CONTRIBUTING.md); for how the parts work together, [architecture.md](architecture.md).
+How the code is laid out, how to run what you build without touching the doze you use, and how it is tested. For what
+a pull request goes through, see [CONTRIBUTING.md](../CONTRIBUTING.md); for how the parts work together,
+[architecture.md](architecture.md).
 
 ## Where things are
 
@@ -61,12 +62,13 @@ cargo build                          # everything but the app
 cargo run -p doze-app                # the app: needs a Mac with Xcode's Metal toolchain
 ```
 
-`just` lists shortcuts for the commands on this page. The desktop app also starts on Linux, unfinished: [linux-app.md](linux-app.md).
+`just` lists shortcuts for the commands on this page. The desktop app also starts on Linux, unfinished:
+[linux-app.md](linux-app.md).
 
 ## A doze home of your own
 
-Never try a build on `~/.doze`: somebody's projects are in there, perhaps yours. Give it a home of its own, with a short path, since the
-path of a socket may not be long:
+Never try a build on `~/.doze`: somebody's projects are in there, perhaps yours. Give it a home of its own, with a
+short path, since the path of a socket may not be long:
 
 ```sh
 export DOZE_HOME=$(mktemp -d /tmp/dz.XXXX)
@@ -76,15 +78,17 @@ mkdir -p "$DOZE_HOME/shared" && touch "$DOZE_HOME/shared/names-off"      # nor f
 cd /some/project && /path/to/target/debug/doze up
 ```
 
-A daemon goes on with the program it was started with. After a build run `doze down` and `doze up`. The daemon for shared containers does
-not end with `down`, and two development builds have no order, so a new one does not take its place. Stop it by hand, and only in a home of your own:
+A daemon goes on with the program it was started with. After a build run `doze down` and `doze up`. The daemon for
+shared containers does not end with `down`, and two development builds have no order, so a new one does not take its
+place. Stop it by hand, and only in a home of your own:
 
 ```sh
 kill "$(cat "${DOZE_HOME:?a throwaway one}"/projects/shared-*/run/doze.pid)"
 ```
 
-A container needs an engine, and that is found in the doze home too. On a Mac a new home has none until `doze containers install` or the app puts one
-there. When you are done: `doze down`, stop the shared daemon, and only then remove the folder.
+A container needs an engine, and that is found in the doze home too. On a Mac a new home has none until
+`doze containers install` or the app puts one there. When you are done: `doze down`, stop the shared daemon, and only
+then remove the folder.
 
 ## Tests
 
@@ -101,7 +105,8 @@ there. When you are done: `doze down`, stop the shared daemon, and only then rem
 | **Fuzzing** of every parser of bytes from outside | `crates/*/fuzz`; `just fuzz doze-hcl fuzz_eval 60` |
 | **Screens** of the app, drawn without a window server's help and looked at by a person | `tools/mac-check/app.sh` |
 
-A test may not reach the real machine: no `~/.doze`, no `/etc`, no names service. `doze_os::guard` stops a test program that tries to use the real home.
+A test may not reach the real machine: no `~/.doze`, no `/etc`, no names service. `doze_os::guard` stops a test
+program that tries to use the real home.
 
 ## The checks
 
@@ -112,10 +117,11 @@ cargo xtask mac-check             # on a Mac: what this branch needs that CI can
 bun tools/ci-plan/plan.ts         # which jobs CI will run for this branch
 ```
 
-A full run of `gates` that passes writes the tree's hash into the git folder, and `mac-check` does the same for its parts. The
-`pre-push` hook (`just hooks`) looks for both. On a Mac in use, put `nice -n 10` in front.
+A full run of `gates` that passes writes the tree's hash into the git folder, and `mac-check` does the same for its
+parts. The `pre-push` hook (`just hooks`) looks for both. On a Mac in use, put `nice -n 10` in front.
 
-CI runs on Linux and, for some jobs, on Windows. No job runs on a Mac. `mac-check` has three parts and runs those that a change can reach:
+CI runs on Linux and, for some jobs, on Windows. No job runs on a Mac. `mac-check` has three parts and runs those that
+a change can reach:
 
 | Part | |
 |---|---|
@@ -123,14 +129,16 @@ CI runs on Linux and, for some jobs, on Windows. No job runs on a Mac. `mac-chec
 | `macos-os` | the crates that talk to the system |
 | `macos-app` | the app: lint, tests, size, the bundle with its engine, the screens, and that an idle window does not draw |
 
-Nothing looks at `main` on a Mac by itself. Run `cargo xtask mac-check --all` on it before a release, and after a day with many merges.
+Nothing looks at `main` on a Mac by itself. Run `cargo xtask mac-check --all` on it before a release, and after a day
+with many merges.
 
-CI's own nightly run, on `main`, runs every job, fuzzes every target for a minute, and opens an issue "Nightly CI is red" when it fails.
+CI's own nightly run, on `main`, runs every job, fuzzes every target for a minute, and opens an issue "Nightly CI is
+red" when it fails.
 
 ### On Linux
 
-Much code is compiled on one system only. Before you push something that touches `doze-os`, names or processes, run this on Linux too,
-in a virtual machine if you have a Mac:
+Much code is compiled on one system only. Before you push something that touches `doze-os`, names or processes, run
+this on Linux too, in a virtual machine if you have a Mac:
 
 ```sh
 cargo clippy --workspace --exclude doze-app --all-targets -- -D warnings
@@ -138,7 +146,8 @@ cargo clippy --workspace --exclude doze-app --all-targets -- -D warnings
 
 ### On a real machine
 
-These ask for your password, and most use a zone of their own and put back what they change. Read the top of each script first.
+These ask for your password, and most use a zone of their own and put back what they change. Read the top of each
+script first.
 
 | | |
 |---|---|
@@ -147,6 +156,7 @@ These ask for your password, and most use a zone of their own and put back what 
 | `just reach --where mac --stack <project>` | whether every path between programs, containers and modules works, against a project that runs |
 | `just shared-proof` | that projects with a shared container lose nothing, one failure after another. No password |
 
-A change to `doze-names`, or to the daemon's front (`front.rs`, `front_udp.rs`), needs the first and the third on a Mac before it is merged. CI cannot
-check either. The machine test does not get through on a Mac at the moment: `doze trust` now repairs names as well, and the test rightly refuses a script that would replace the
-machine's own. On Linux it works.
+A change to `doze-names`, or to the daemon's front (`front.rs`, `front_udp.rs`), needs the first and the third on a
+Mac before it is merged. CI cannot check either. The machine test does not get through on a Mac at the moment:
+`doze trust` now repairs names as well, and the test rightly refuses a script that would replace the machine's own. On
+Linux it works.

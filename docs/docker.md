@@ -1,12 +1,12 @@
 # What works with your docker CLI
 
-The container engine speaks the Docker Engine API, version 1.54, on a socket. doze ships no docker CLI and no Compose: you keep
-yours and point it at the engine with `doze containers shell-init` (or `dzc shell-init`).
+The container engine speaks the Docker Engine API, version 1.54, on a socket. doze ships no docker CLI and no Compose:
+you keep yours and point it at the engine with `doze containers shell-init` (or `dzc shell-init`).
 
-**Works** means that it was checked with the real client. **Not checked** means that the engine serves it and nobody has compared it with
-a real client yet. **Refused** means that the engine says no in words, with another way where there is one. It never
-pretends to have done something. `dzc doctor --docker` prints the same table; `crates/doze-containers-view` has a test
-that keeps the two equal.
+**Works** means that it was checked with the real client. **Not checked** means that the engine serves it and nobody
+has compared it with a real client yet. **Refused** means that the engine says no in words, with another way where
+there is one. It never pretends to have done something. `dzc doctor --docker` prints the same table;
+`crates/doze-containers-view` has a test that keeps the two equal.
 
 | What | Works | Checked |
 |---|---|---|

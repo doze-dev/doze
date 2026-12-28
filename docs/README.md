@@ -1,6 +1,7 @@
 # doze's documentation
 
-How to use doze is on its site: [doze-dev.com/docs](https://doze-dev.com/docs/). The pages here say how it works inside and how to change it.
+How to use doze is on its site: [doze-dev.com/docs](https://doze-dev.com/docs/). The pages here say how it works
+inside and how to change it.
 
 How it behaves:
 

@@ -1,9 +1,9 @@
 # Starting, sleeping and stopping
 
 This page is what `crates/doze-engine` and `crates/doze-daemon` promise about a block of `doze.hcl` once a project is
-running. Users read [Sleep](https://doze-dev.com/docs/idea/sleep/) and [Your data](https://doze-dev.com/docs/idea/data/)
-on the website; read this before you change how something starts, sleeps or ends. Containers have more rules, about their
-data: [containers.md](containers.md).
+running. Users read [Sleep](https://doze-dev.com/docs/idea/sleep/) and [Your
+data](https://doze-dev.com/docs/idea/data/) on the website; read this before you change how something starts, sleeps
+or ends. Containers have more rules, about their data: [containers.md](containers.md).
 
 ## States
 
@@ -29,58 +29,61 @@ decides. Keep it so: a rule that lives in the shell around the machine is a rule
 A block wakes when a client connects, when another block needs it, or when a person asks. Many wakes at once share one
 start.
 
-1. What it needs is woken first, one after another in the order `doze.hcl` gives, each until it is ready. While the block
-   runs it holds them, so none of them falls asleep under it. A `lazy` need is told its address and not woken.
+1. What it needs is woken first, one after another in the order `doze.hcl` gives, each until it is ready. While the
+   block runs it holds them, so none of them falls asleep under it. A `lazy` need is told its address and not woken.
 2. `setup` runs, once for each data folder.
 3. Its program starts. A program behind doze gets a free private port as `$PORT`, `$HOST=127.0.0.1`, and `$DATA`.
-4. doze waits for `ready`: the check in the block, else its port, else that it still runs after 750 ms. `ready_timeout` is
-   60 seconds for a program. A start that fails quotes the last 200 lines the program printed.
-5. `on_ready` runs. If it fails the program keeps running, the block is `failed`, and the next wake runs only `on_ready`
-   again.
+4. doze waits for `ready`: the check in the block, else its port, else that it still runs after 750 ms.
+   `ready_timeout` is 60 seconds for a program. A start that fails quotes the last 200 lines the program printed.
+5. `on_ready` runs. If it fails the program keeps running, the block is `failed`, and the next wake runs only
+   `on_ready` again.
 
 Commands are lists of words and never go through a shell. A string is split into words by doze itself; whoever wants a
 shell writes `["sh", "-c", "…"]`.
 
-A stop always wins over a start. `doze off` or `doze sleep` during a start cancels it wherever it is, and the block ends
-asleep, not failed. A wake during a stop waits until the old run is gone: two copies on one data folder must never exist.
+A stop always wins over a start. `doze off` or `doze sleep` during a start cancels it wherever it is, and the block
+ends asleep, not failed. A wake during a stop waits until the old run is gone: two copies on one data folder must
+never exist.
 
 ## Sleeping
 
 doze can put to sleep only what it stands in front of. A block with a port sleeps by default after two minutes
 (`DEFAULT_IDLE` in `doze-config`); one without a port stays on, because no connection could wake it.
 
-A block stays awake while anything holds it: a client's connection, another block that needs it, a pin (`doze pin`), or,
-for a container, somebody's terminal in it. `doze why` lists them. When the last one lets go, its idle time begins.
+A block stays awake while anything holds it: a client's connection, another block that needs it, a pin (`doze pin`),
+or, for a container, somebody's terminal in it. `doze why` lists them. When the last one lets go, its idle time
+begins.
 
-A UDP client has no connection, so doze keeps a session for each address it hears from. The session holds the block until
-60 seconds pass with no packet either way. While the block wakes, 64 packets and 256 KiB are kept for at most 30
+A UDP client has no connection, so doze keeps a session for each address it hears from. The session holds the block
+until 60 seconds pass with no packet either way. While the block wakes, 64 packets and 256 KiB are kept for at most 30
 seconds and handed over in order. A port has 1,024 sessions at most, and the quietest goes first.
 
 ## When it fails
 
-- **A crash** is followed by another start, after a wait that doubles from one second to thirty (`restart`, `backoff` and
-  `max_retries` in the block). A run of 60 seconds or more starts the count again.
-- **Failed starts** are counted in the same way. After five in a row doze stops trying, says why, and refuses connections
-  until a person asks for it, a watched file changes, or the block does. Otherwise clients that reconnect would start a
-  broken program hundreds of times a minute.
-- **Something outside doze is missing**, such as the container engine. The block is `failed` with what to do. This is not a
-  failure of the block, so it is never counted.
-- **Another program has the address.** The block fails naming who has it, and doze gives the address to nobody: `doze env`,
-  `url`, `output`, `connect`, `console` and `run` refuse, for a client would reach the wrong program. The other blocks
-  start. The daemon says it in `InstanceView.unreachable` and no client works it out for itself.
-- **The program listens on another port** than it was given. After some seconds doze says which, and goes on waiting until
-  the start's own time is over.
+- **A crash** is followed by another start, after a wait that doubles from one second to thirty (`restart`, `backoff`
+  and `max_retries` in the block). A run of 60 seconds or more starts the count again.
+- **Failed starts** are counted in the same way. After five in a row doze stops trying, says why, and refuses
+  connections until a person asks for it, a watched file changes, or the block does. Otherwise clients that reconnect
+  would start a broken program hundreds of times a minute.
+- **Something outside doze is missing**, such as the container engine. The block is `failed` with what to do. This is
+  not a failure of the block, so it is never counted.
+- **Another program has the address.** The block fails naming who has it, and doze gives the address to nobody:
+  `doze env`, `url`, `output`, `connect`, `console` and `run` refuse, for a client would reach the wrong program. The
+  other blocks start. The daemon says it in `InstanceView.unreachable` and no client works it out for itself.
+- **The program listens on another port** than it was given. After some seconds doze says which, and goes on waiting
+  until the start's own time is over.
 
 ## Stopping
 
-`sleep`, `down`, `restart` and `reset` stop a block in the same way. Its `stop` steps run, ten seconds at most. Without
-them, or when they fail, the program is asked with SIGTERM (Ctrl-Break on Windows) and killed after `stop_timeout`: ten
-seconds unless the block says otherwise, two minutes at most. A module says for itself how its program is to be stopped. The
-whole process group goes, so what the program started goes too. A process that leaves its group with `setsid` escapes this.
+`sleep`, `down`, `restart` and `reset` stop a block in the same way. Its `stop` steps run, ten seconds at most.
+Without them, or when they fail, the program is asked with SIGTERM (Ctrl-Break on Windows) and killed after
+`stop_timeout`: ten seconds unless the block says otherwise, two minutes at most. A module says for itself how its
+program is to be stopped. The whole process group goes, so what the program started goes too. A process that leaves
+its group with `setsid` escapes this.
 
-`doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still waits
-for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two seconds
-each, and says what that may cost. A `doze.hcl` that no longer loads does not keep the project from stopping.
+`doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
+waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
+seconds each, and says what that may cost. A `doze.hcl` that no longer loads does not keep the project from stopping.
 
 At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md](restart.md).
 
@@ -88,11 +91,11 @@ At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md]
 
 A program must not stay behind with nobody to stop it, and must never be killed by mistake for another's.
 
-- Every process doze starts is written to `run/backend-<name>.pid` and `run/backend-<name>.pids/`, with its start time and
-  how it wants to be stopped. A recorded number is signalled only while it is still the same process.
-- On Linux the kernel ends a program when its daemon dies, on Windows a job object does. On a Mac it goes on running. The
-  next `doze up` or `doze down` stops what was left in the usual order, each with its own time. It is stopped and never
-  taken over: its output went with the old daemon, and so did the port it was told.
+- Every process doze starts is written to `run/backend-<name>.pid` and `run/backend-<name>.pids/`, with its start time
+  and how it wants to be stopped. A recorded number is signalled only while it is still the same process.
+- On Linux the kernel ends a program when its daemon dies, on Windows a job object does. On a Mac it goes on running.
+  The next `doze up` or `doze down` stops what was left in the usual order, each with its own time. It is stopped and
+  never taken over: its output went with the old daemon, and so did the port it was told.
 - `doze status` shows what still runs as `left running`, and says `unknown` where it cannot tell.
 - A container that may be another project's is left alone and named.
 
@@ -101,11 +104,11 @@ A module's program notices the closed channel and ends by itself.
 ## When `doze up` starts the daemon again
 
 The daemon runs with the `doze.hcl` it read when it started. `doze up` compares the two and starts a new daemon when a
-block, a setting of the whole project, a module's version in `doze.lock` or the names have changed. Until then `doze sync`
-lists what differs. A restart of the daemon stops everything for a moment and wakes what was awake.
+block, a setting of the whole project, a module's version in `doze.lock` or the names have changed. Until then
+`doze sync` lists what differs. A restart of the daemon stops everything for a moment and wakes what was awake.
 
-An edit to a block's `url` alone is the exception. It only says how clients reach the block, so the daemon reads it again
-and nothing stops.
+An edit to a block's `url` alone is the exception. It only says how clients reach the block, so the daemon reads it
+again and nothing stops.
 
 `doze update` hands each running project to a daemon of the new version. The new version is first asked whether it can
 start that `doze.hcl`; if not, the project stays on the old one and the reason is said. A project whose `data_dir` is
@@ -113,15 +116,15 @@ outside `~/.doze/projects` is not found by this and keeps its old daemon until y
 
 ## When the project's folder moved
 
-A project's state folder is named after where the project is, so a moved or renamed folder would start empty beside its
-old data. The state folder also keeps the project folder's own number on the disk, and by it `doze up` knows that this is the same
-folder:
+A project's state folder is named after where the project is, so a moved or renamed folder would start empty beside
+its old data. The state folder also keeps the project folder's own number on the disk, and by it `doze up` knows that
+this is the same folder:
 
 - It asks which data to start with. The old data is moved here, or the project starts without it and every later `up`
   says where the old data still is.
 - With no terminal, with `--json` or `-y` it refuses with exit code 9, and names `--take-data` and `--start-empty`.
-- When only the names match and not the folder's number, a script starts without the old data and says where that is. A person is
-  asked, and pressing Enter alone takes nothing.
+- When only the names match and not the folder's number, a script starts without the old data and says where that is.
+  A person is asked, and pressing Enter alone takes nothing.
 - `doze up --give-data-back` undoes a take-over. What was here before was set aside and comes back.
 - A copy of a project whose first folder is still there starts with data of its own.
 
@@ -129,12 +132,12 @@ Nothing is moved before the last question of `up` is answered.
 
 ## Tasks
 
-A task runs when something needs it and it has never run, failed last time, or its `inputs` changed. A `manual` task runs
-only when asked for. Its record is in the project's `.doze/state.json`, and is removed just before the command starts: if the
-daemon dies in the middle, the task runs again. A migration stopped half way does not count as done.
+A task runs when something needs it and it has never run, failed last time, or its `inputs` changed. A `manual` task
+runs only when asked for. Its record is in the project's `.doze/state.json`, and is removed just before the command
+starts: if the daemon dies in the middle, the task runs again. A migration stopped half way does not count as done.
 
-With `watch`, a changed file runs the tasks the block waits for while the old program still runs, and only then replaces
-it. A task that fails leaves the old program running.
+With `watch`, a changed file runs the tasks the block waits for while the old program still runs, and only then
+replaces it. A task that fails leaves the old program running.
 
 ## What is written down
 
@@ -144,5 +147,5 @@ it. A task that fails leaves the old program running.
 | What woke, slept, failed, and why | `run/journal.jsonl` | 1 MiB, and one older file |
 | What the daemon itself did | `run/doze.log` | |
 
-A secret is never written to them by doze. Where a text of a block contains the value of a `sensitive` variable, doze shows
-the text as `doze.hcl` has it. What a program prints itself is not looked at.
+A secret is never written to them by doze. Where a text of a block contains the value of a `sensitive` variable, doze
+shows the text as `doze.hcl` has it. What a program prints itself is not looked at.
