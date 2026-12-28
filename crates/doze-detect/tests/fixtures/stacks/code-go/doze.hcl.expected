@@ -81,6 +81,9 @@ container "temporal" {
 # a Go main package at the project root
 app "code-go" {
   run = "go run ."
+  # No port: nothing here reads $PORT. Without one the app has no address and never sleeps.
+  # Once it listens on $PORT, take the # away:
+  # port = 3000
 
   env = {
     MONGODB_URI      = container.mongo.url

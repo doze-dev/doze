@@ -112,10 +112,14 @@ impl Found {
 pub struct App {
     pub name: String,
     pub run: String,
-    /// 0 when none was found.
+    /// Where doze listens for it; 0 when none was found.
     pub port: u16,
+    /// Where `port` was found, when it was not in the code of a Go program; empty: not said.
+    pub port_from: &'static str,
     /// The code reads `$PORT`: it expects to be told where to listen.
     pub reads_port: bool,
+    /// The port that the code listens on whatever it is told; 0 when none was found.
+    pub fixed_port: u16,
     pub why: String,
     /// The environment variables its code reads that something found answers.
     pub uses: Vec<Use>,
@@ -309,7 +313,7 @@ fn containers(s: &mut Scan<'_>, dir: &Path, found: &mut Found) {
     for name in apps.iter().chain(found.tasks.iter().map(|t| &t.name)) {
         names.hold(name);
     }
-    for port in found.apps.iter().map(|a| a.port) {
+    for port in found.apps.iter().flat_map(|a| [a.port, a.fixed_port]) {
         taken.hold(port);
     }
     for m in s.modules.values_mut() {
@@ -415,6 +419,7 @@ pub fn scan(dir: &Path, declared: &[Declared]) -> Found {
     let mut s = Scan::new(declared);
     go::scan(&mut s, dir, &abs, &mut found.apps);
     node::scan(&mut s, dir, &mut found.apps);
+    files::port_in_env(dir, &mut found.apps);
     packages::scan(&mut s, dir);
     found.tasks = files::makefile(dir);
     containers(&mut s, dir, &mut found);

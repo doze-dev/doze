@@ -561,3 +561,64 @@ fn the_variable_suggested_is_one_the_modules_own_client_reads() {
     d.client_env = vec!["AWS_ACCESS_KEY_ID".into(), "AWS_ENDPOINT_URL".into()];
     assert_eq!(suggested(&d).as_deref(), Some("AWS_ENDPOINT_URL"));
 }
+
+/// Where an app is: `PORT` in `.env` wins, then what its code falls back to. One that listens where it likes gets no port, as
+/// doze would listen in its place, and why is written there.
+#[test]
+fn an_app_is_put_where_the_project_has_it() {
+    let d = std::env::temp_dir().join(format!("doze-detect-port-{}", std::process::id()));
+    let package =
+        |script: &str| format!("{{\"name\": \"web\", \"scripts\": {{\"dev\": \"{script}\"}}}}");
+    let reads = "app.listen(process.env.PORT || 4000)";
+    for (env, script, code, want) in [
+        (
+            "PORT=4100\n",
+            "node a.js",
+            reads,
+            "port = 4100 # PORT in .env",
+        ),
+        (
+            "A=1\n",
+            "node a.js",
+            reads,
+            "port = 4000 # where the code listens without $PORT",
+        ),
+        ("PORT=no\n", "node a.js", reads, "port = 4000 "),
+        (
+            "A=1\n",
+            "node a.js",
+            "app.listen(process.env.PORT)",
+            "port = 8080",
+        ),
+        (
+            "A=1\n",
+            "next dev",
+            "",
+            "port = 3000 # where it is without doze",
+        ),
+        (
+            "PORT=4100\n",
+            "node a.js",
+            "app.listen(3000)",
+            "# No port: the code listens on 3000, and does not read $PORT.",
+        ),
+        (
+            "A=1\n",
+            "node a.js",
+            "",
+            "# No port: nothing here reads $PORT.",
+        ),
+    ] {
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(".env"), env).unwrap();
+        std::fs::write(d.join("package.json"), package(script)).unwrap();
+        std::fs::write(d.join("a.js"), code).unwrap();
+        let hcl = scaffold(&scan(&d, &kinds()));
+        let _ = std::fs::remove_dir_all(&d);
+        let written = hcl.lines().any(|l| l.trim_start().starts_with("port"));
+        assert_eq!(written, !want.starts_with('#'), "{hcl}");
+        let one_space = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(one_space(&hcl).contains(&one_space(want)), "{want}\n{hcl}");
+        load(&hcl).unwrap();
+    }
+}

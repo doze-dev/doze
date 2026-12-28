@@ -1,6 +1,6 @@
 //! A Makefile's preparing targets, `.env`, and the small helpers the readers share.
 
-use crate::{Found, Task};
+use crate::{App, Found, Task};
 use doze_order::Order;
 use std::path::{Path, PathBuf};
 
@@ -106,6 +106,24 @@ pub(crate) fn makefile(dir: &Path) -> Vec<Task> {
             .collect();
     }
     Vec::new()
+}
+
+/// `PORT` in `.env` is where the person has the app: the one that reads it is fronted there. With one app that is the one,
+/// also where only its framework reads it.
+pub(crate) fn port_in_env(dir: &Path, apps: &mut [App]) {
+    let text = read_small(&dir.join(".env")).unwrap_or_default();
+    let vars = doze_os::dotenv::parse(&text);
+    let port = vars.get("PORT").and_then(|p| p.trim().parse::<u16>().ok());
+    let Some(port) = port.filter(|p| *p > 0) else {
+        return;
+    };
+    let its = match apps {
+        [one] if one.fixed_port == 0 => Some(one),
+        all => all.iter_mut().find(|a| a.reads_port),
+    };
+    if let Some(app) = its {
+        (app.port, app.port_from, app.reads_port) = (port, "PORT in .env", true);
+    }
 }
 
 pub(crate) fn env_files(dir: &Path, found: &mut Found) {

@@ -73,6 +73,8 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, abs: &Path, apps: &mut Vec<App>
             .and_then(|c| c.get(1))
             .and_then(|m| m.as_str().parse().ok())
             .unwrap_or(0);
+        // Through a helper of its own too (`envOr("PORT", "8080")`).
+        let reads_port = envs.iter().any(|e| e == "PORT") || src.contains("(\"PORT\"");
         apps.push(App {
             name,
             run: if rel == "." {
@@ -80,13 +82,15 @@ pub(crate) fn scan(s: &mut Scan<'_>, dir: &Path, abs: &Path, apps: &mut Vec<App>
             } else {
                 format!("go run ./{rel}")
             },
-            port,
-            reads_port: envs.iter().any(|e| e == "PORT"),
+            port: if reads_port { port } else { 0 },
+            fixed_port: if reads_port { 0 } else { port },
+            reads_port,
             why: format!(
                 "a Go main package at {}",
                 if rel == "." { "the project root" } else { &rel }
             ),
             uses: s.uses(&envs),
+            ..App::default()
         });
     }
 }

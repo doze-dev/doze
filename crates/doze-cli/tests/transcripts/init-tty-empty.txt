@@ -10,7 +10,7 @@ stdout:
 |   next: write in it what the project needs · blocks to copy: https://doze-dev.com/recipes/
 tty exit 0
 tty stdout:
-| Let's scaffold a doze stack. (Ctrl-C to bail)
+| Nothing to run was found in this folder. What does the project need? (Ctrl-C ends this, and writes nothing)
 | 
 |    1  postgres     PostgreSQL, the relational database
 |    2  valkey       Valkey, a cache that speaks Redis
