@@ -63,6 +63,7 @@ pub mod shares;
 pub mod shown;
 mod spread;
 pub mod stack;
+pub mod stack_line;
 pub mod unseen;
 pub mod unset;
 pub mod url;

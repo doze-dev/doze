@@ -133,10 +133,14 @@ fn the_first_choice_takes_the_data_over() {
     let Some(m) = moved(false, renamed) else {
         return;
     };
+    // Enter alone does nothing, sure as it is whose data it is.
     m.answers("");
     let up = m.run(PERSON, &["up"]);
+    assert!(up.stdout.contains("nothing was changed"), "{}", up.stdout);
+    assert!(m.old.dir().exists() && !data(&m.new).exists());
+    m.answers("1");
+    let up = m.run(PERSON, &["up"]);
     assert_eq!(up.code, 0, "{}\n{}", up.stdout, up.stderr);
-    assert!(up.stderr.contains("Which? [1]"), "{}", up.stderr);
     for file in ["mine", "kept-volumes.json"] {
         assert!(data(&m.new).join(file).exists(), "{file}: {}", up.stderr);
     }

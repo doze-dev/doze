@@ -58,6 +58,10 @@ pub struct OldFolder {
     /// Its containers go on with the data that they have, whatever is chosen: that is not there, but in the containers engine
     /// under the stack's name.
     pub containers_stay: bool,
+    /// The name that its containers keep their data under, when the stack has another now: `--take-data` writes it in
+    /// doze.hcl as the stack's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writes_stack: Option<String>,
 }
 
 impl Diagnostic {

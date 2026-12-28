@@ -49,6 +49,7 @@ pub(crate) mod restore;
 mod run;
 pub(crate) mod setup;
 mod shares;
+mod stack_line;
 pub(crate) mod status;
 pub(crate) mod stub;
 mod sync;

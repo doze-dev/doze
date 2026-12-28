@@ -201,6 +201,13 @@ impl Plan {
         Plan::new(Kind::Take, here, moves, Taken::of(old, aside.clone()))
     }
 
+    /// It, with what was written in doze.hcl for it.
+    #[must_use]
+    pub fn having(mut self, wrote: Option<moved::Wrote>) -> Plan {
+        self.taken.wrote = wrote;
+        self
+    }
+
     /// The data that `here` took over goes back, and what was set aside for it.
     #[must_use]
     pub fn give_back(taken: Taken, here: Of<'_>) -> Plan {

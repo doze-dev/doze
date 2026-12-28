@@ -204,6 +204,17 @@ pub struct Taken {
     /// Where what was here before is.
     #[serde(default)]
     pub aside: Option<PathBuf>,
+    /// What was written in doze.hcl for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrote: Option<Wrote>,
+}
+
+/// The stack's name that doze wrote in doze.hcl: the containers whose data was taken over are called after it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wrote {
+    pub name: String,
+    /// What it said before; `None`: nothing.
+    pub before: Option<String>,
 }
 
 impl Taken {
@@ -216,6 +227,7 @@ impl Taken {
             name: old.name.clone(),
             folder_id: text(old, FOLDER),
             aside,
+            wrote: None,
         }
     }
 
