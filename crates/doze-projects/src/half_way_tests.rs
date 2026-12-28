@@ -223,6 +223,23 @@ fn nothing_moves_while_a_folder_is_in_use() {
     }
 }
 
+/// The app looks who runs a stack: for that instant it has the lock too, and is not taken for a daemon.
+#[test]
+fn a_look_at_the_lock_is_waited_for() {
+    let w = World::new(true);
+    let lock = w.dir("old-1").join("run/doze.daemon.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let looks = std::fs::File::create(&lock).unwrap();
+    looks.lock_shared().unwrap();
+    let ends = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        looks.unlock().unwrap();
+    });
+    w.run(Kind::Take, &RealDisk).unwrap();
+    ends.join().unwrap();
+    w.is_done(Kind::Take, true);
+}
+
 /// Another project came to be where the data goes back to.
 #[test]
 fn what_is_in_the_way_is_left_alone() {

@@ -18,8 +18,9 @@
 
 use crate::paths::{StackKey, absolute, config_root, project_dirs, real, slug_of_root};
 use doze_order::Order;
-use std::fs::File;
+use doze_os::fs::Lock;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[path = "legacy_checks.rs"]
 mod checks;
@@ -161,7 +162,7 @@ fn owned_by_record(key: &StackKey) -> Option<PathBuf> {
 
 /// The locks [`adopt`] took on a legacy folder it moved: held by the caller as long as it acts on the stack.
 #[derive(Debug, Default)]
-pub struct Held(#[allow(dead_code)] Vec<File>);
+pub struct Held(#[allow(dead_code)] Vec<Lock>);
 
 impl Held {
     pub(crate) fn join(&mut self, other: Held) {
@@ -270,7 +271,7 @@ fn judge(
     owner: Option<PathBuf>,
     root: &Path,
     ctl_held: bool,
-) -> (Option<Why>, Vec<File>) {
+) -> (Option<Why>, Vec<Lock>) {
     if let Some(o) = owner.or_else(|| owned_by_record(key)) {
         return (Some(Why::Owned(o)), Vec::new());
     }
@@ -283,13 +284,24 @@ fn judge(
     }
 }
 
-/// The locks of `key`, from which nothing runs; `ctl_held`: the caller holds its stack lock.
+/// How long [`hold`] waits for a lock, and how long between two tries.
+const WAIT: Duration = Duration::from_secs(3);
+const BETWEEN: Duration = Duration::from_millis(10);
+
+/// The locks of `key`, from which nothing runs; `ctl_held`: the caller holds its stack lock. One that is held is waited for
+/// a few seconds: who only looks whether a daemon has it (the app does, every so often) has it shared for that instant.
 pub(crate) fn hold(key: &StackKey, ctl_held: bool) -> Result<Held, Legacy> {
     let left = |why| Legacy::Left {
         key: key.clone(),
         why,
     };
-    idle(key, ctl_held).map(Held).map_err(left)
+    let until = Instant::now() + WAIT;
+    loop {
+        match idle(key, ctl_held) {
+            Err(Why::Busy) if Instant::now() < until => std::thread::sleep(BETWEEN),
+            done => return done.map(Held).map_err(left),
+        }
+    }
 }
 
 /// It holds only `run/` and a record.
@@ -316,7 +328,7 @@ pub(crate) fn free_aside(dir: &Path) -> PathBuf {
 }
 
 /// The locks of `key`, from which nothing runs.
-fn idle(key: &StackKey, ctl_held: bool) -> Result<Vec<File>, Why> {
+fn idle(key: &StackKey, ctl_held: bool) -> Result<Vec<Lock>, Why> {
     if live(key) {
         return Err(Why::Live);
     }

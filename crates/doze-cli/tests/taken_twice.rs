@@ -1,7 +1,12 @@
 //! Two commands that both decided to take over, or to give back, the same data: one does it, the other changes nothing.
 //! And what is said of data that is not there any more.
 #![cfg(unix)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 #[path = "support/fixture.rs"]
 mod fixture;

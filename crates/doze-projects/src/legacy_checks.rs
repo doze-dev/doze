@@ -1,7 +1,7 @@
 //! The checks [`super::adopt`] makes on a folder before it moves anything.
 
 use crate::paths::{StackKey, absolute, real};
-use std::fs::File;
+use doze_os::fs::Lock;
 use std::path::Path;
 
 /// Whether the record in `key` names the project folder `root` (real path): a recorded folder must be `root`
@@ -124,13 +124,7 @@ pub(super) fn alive_pid(key: &StackKey) -> Option<u32> {
 
 /// The lock at `path`, taken if no one holds it (the file is made when missing); `None` if someone does or it cannot
 /// be opened.
-pub(super) fn try_lock(path: &Path) -> Option<File> {
+pub(super) fn try_lock(path: &Path) -> Option<Lock> {
     std::fs::create_dir_all(path.parent()?).ok()?;
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)
-        .ok()?;
-    f.try_lock().ok().map(|()| f)
+    doze_os::fs::try_lock(path).ok().flatten()
 }

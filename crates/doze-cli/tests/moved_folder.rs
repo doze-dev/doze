@@ -433,11 +433,22 @@ fn a_take_or_a_give_back_that_was_cut_short_goes_on_when_it_is_said_again() {
 
 /// What a daemon that nobody's command looked before says, and it starts nothing.
 fn daemon_refuses(m: &Moved) -> String {
-    let out = std::process::Command::new(m.sb.program())
+    let mut daemon = std::process::Command::new(m.sb.program())
         .args(["__daemon", "--config"])
         .arg(m.here.join("doze.hcl"))
-        .output()
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .unwrap();
+    // One that starts after all would serve without end.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while daemon.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > until {
+            daemon.kill().unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = daemon.wait_with_output().unwrap();
     assert!(!out.status.success());
     assert!(doze_projects::daemon_pid(&m.new).is_none_or(|p| !p.alive));
     String::from_utf8_lossy(&out.stderr).into_owned()

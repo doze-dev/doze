@@ -241,7 +241,7 @@ fn kept(home: &Path, dir: &Path) -> Option<String> {
 /// The locks that `doze up` and a daemon take, both held: nothing starts in the folder meanwhile.
 struct Locks {
     _starts: StackLock,
-    held: std::fs::File,
+    held: entry::DaemonLock,
     /// What the folder's lock said before: taking it wipes that.
     served: Option<PathBuf>,
 }

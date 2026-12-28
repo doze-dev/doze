@@ -443,6 +443,18 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
     .with_service_downloads(Arc::new(services)))
 }
 
+/// The lock a daemon holds for its whole life, held until dropped.
+#[derive(Debug)]
+pub struct DaemonLock(std::fs::File);
+
+/// In so many words: a program that another thread starts at this moment has a copy of the open file until it runs, and
+/// closed only, the lock would look held for that long.
+impl Drop for DaemonLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// The lock a daemon holds for its whole life. Whoever holds it is the one process that may start, or stop, what
 /// the stack's records name. It is waited for no longer than two seconds: a command looking at who holds the lock has
 /// it shared for an instant ([`crate::lock_holder`]), which a loaded machine can stretch, and that must not read as
@@ -451,7 +463,7 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
 ///
 /// # Errors
 /// Another process holds it (a daemon running or starting), or it could not be opened.
-pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
+pub(crate) fn daemon_lock(run: &RunDir) -> Result<DaemonLock, String> {
     const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
     const BETWEEN: std::time::Duration = std::time::Duration::from_millis(5);
     let path = run.path().join("doze.daemon.lock");
@@ -477,7 +489,7 @@ pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
             Ok(()) => {
                 // Whatever an earlier holder wrote of itself is no longer so.
                 let _ = held.set_len(0);
-                return Ok(held);
+                return Ok(DaemonLock(held));
             }
             Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
                 std::thread::sleep(BETWEEN);
@@ -493,8 +505,9 @@ pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
 }
 
 /// Writes what the lock's holder says of itself, in place of whatever the file held.
-pub(crate) fn write_holder(mut held: &std::fs::File, said: &str) -> std::io::Result<()> {
+pub(crate) fn write_holder(held: &DaemonLock, said: &str) -> std::io::Result<()> {
     use std::io::{Seek as _, Write as _};
+    let mut held = &held.0;
     held.set_len(0)?;
     held.rewind()?;
     writeln!(held, "{said}")?;
@@ -503,7 +516,7 @@ pub(crate) fn write_holder(mut held: &std::fs::File, said: &str) -> std::io::Res
 
 /// This process as the lock's holder: its pid, and the mark that tells it from any later process given that pid; then the
 /// folder of the project it serves, which nothing else in the state folder says when the project has no record there.
-fn name_holder(held: &std::fs::File, config: &Path) -> std::io::Result<()> {
+fn name_holder(held: &DaemonLock, config: &Path) -> std::io::Result<()> {
     let pid = std::process::id();
     let folder = crate::state_folder::project_of(config);
     let serves = crate::state_folder::serves_line(folder.as_deref());
@@ -536,7 +549,7 @@ fn half_way(plan: &doze_projects::half_way::Plan) -> String {
 pub(crate) fn no_daemon_yet(
     config: &Path,
     version: &str,
-) -> Result<(RunDir, std::fs::File, crate::share::Told), String> {
+) -> Result<(RunDir, DaemonLock, crate::share::Told), String> {
     if let Ok(home) = doze_os::home::doze_home()
         && let Err(e) = doze_os::home::close(&home)
     {
