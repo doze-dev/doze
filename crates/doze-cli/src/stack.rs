@@ -268,16 +268,19 @@ pub(crate) fn down(what: &str) -> Diagnostic {
 }
 
 /// What the daemon said, as a diagnostic: its words, its kind as the exit class. Its first line is the message and
-/// each further line a note: a module that refuses a block names each problem on a line of its own.
+/// each further line a note: a module that refuses a block names each problem on a line of its own. A second line
+/// `fix: …` is what to do, from who knows better than the kind of error does.
 pub(crate) fn daemon_error(e: &Error, subject: Option<&str>) -> Diagnostic {
     let text = e.to_string();
     let mut lines = text.lines();
     let first = lines.next().unwrap_or_default();
-    let d = refusal(e, subject, first);
-    lines
-        .map(str::trim_end)
-        .filter(|l| !l.is_empty())
-        .fold(d, Diagnostic::note)
+    let mut d = refusal(e, subject, first);
+    let mut lines = lines.map(str::trim_end).peekable();
+    // The first alone: what follows may be a program's own output.
+    if let Some(fix) = lines.next_if(|l| l.starts_with("fix: ")) {
+        d = d.fix(fix.trim_start_matches("fix: "));
+    }
+    lines.filter(|l| !l.is_empty()).fold(d, Diagnostic::note)
 }
 
 fn refusal(e: &Error, subject: Option<&str>, first: &str) -> Diagnostic {
@@ -402,6 +405,15 @@ mod tests {
             "recorddb: the recorddb block `recorddb` is not valid"
         );
         assert_eq!(d.notes, ["encoding: it is fixed (leave it out)"]);
+        // What to do, from who knows it; a line further down can be a program's own.
+        let known = Error::Daemon {
+            message: "pulling postgrs: there is no such image\nfix: did you mean postgres?\nfix: not this".into(),
+            code: String::new(),
+        };
+        let d = daemon_error(&known, Some("db"));
+        assert_eq!(d.message, "db: pulling postgrs: there is no such image");
+        assert_eq!(d.fix.as_deref(), Some("did you mean postgres?"));
+        assert_eq!(d.notes, ["fix: not this"]);
         let one = Error::Daemon {
             message: "no such thing".into(),
             code: String::new(),

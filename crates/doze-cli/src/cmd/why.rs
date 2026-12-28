@@ -151,6 +151,10 @@ impl Why {
         if self.running {
             out.push_str(&format!("{} is {}\n", p.bold(&self.name), self.state));
             out.push_str(&format!("  {}\n", self.because));
+            let error = self.live.as_ref().map_or("", |v| &v.last_error);
+            if let Some(fix) = doze_display::fix(error) {
+                out.push_str(&format!("  {} {}\n", p.dim("fix:"), p.cmd(fix)));
+            }
             if let Some(which) = self.live.as_ref().and_then(which_one) {
                 out.push_str(&format!("  {which}\n"));
             }
@@ -207,5 +211,29 @@ impl Why {
         let extra = self.events.len().saturating_sub(10);
         self.events.drain(..extra);
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_is_said_with_what_to_do_about_it() {
+        let said = |last_error: &str| {
+            let v = InstanceView {
+                name: "db".into(),
+                state: "failed".into(),
+                last_error: last_error.into(),
+                ..InstanceView::default()
+            };
+            let because = doze_display::first_line(last_error).to_owned();
+            Why::of("db", Some((v, because)), Vec::new()).human(Paint::new(false))
+        };
+        let known = said("there is no image \"postgrs\"\nfix: did you mean postgres?");
+        let both = "  there is no image \"postgrs\"\n  fix: did you mean postgres?\n";
+        assert!(known.contains(both), "{known}");
+        // Not what the program wrote.
+        assert!(!said("exited (1)\npanic\nfix: it").contains("fix:"));
     }
 }

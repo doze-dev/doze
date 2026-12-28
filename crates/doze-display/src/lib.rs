@@ -68,7 +68,7 @@ pub use level::{LogLevel, level, rank};
 pub use look::{Look, Tone, awake_now, in_use, look, state_rank, switch_on, troubled};
 pub use model::{HeldBy, Holder, Instance, Kind, Outcome, Snapshot, State, TaskRecord, url_shown};
 pub use natural::natural_cmp;
-pub use note::{Said, first_line, note};
+pub use note::{Said, first_line, fix, note};
 pub use pulling::{Pulling, waits_for_image};
 pub use reach::{
     Known, Need, Reach, address, address_of, connections, first_unmet, holder_named, mem, needs,
