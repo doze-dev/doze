@@ -16,6 +16,7 @@ pub(crate) mod docs;
 mod docs_view;
 pub(crate) mod doctor;
 pub(crate) mod down;
+mod drift;
 mod dry;
 pub(crate) mod env;
 pub(crate) mod fetch;

@@ -7,7 +7,7 @@
 //! pid on line one), `doze.log` and `blocks.json` (the blocks the daemon started with, for `doze sync`). The lock is the Rust doze's own (`doze.ctl.lock`, an advisory lock the OS drops
 //! when its holder dies); Go had none.
 
-use doze_order::TryKeyed;
+use doze_order::{Keyed, TryKeyed};
 use doze_os::fs::Opened;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -86,6 +86,11 @@ impl RunDir {
     fn settings_file(&self) -> PathBuf {
         self.0.join("settings.prints")
     }
+
+    /// What doze.hcl was read from: a line `<print> env NAME` each.
+    fn inputs_file(&self) -> PathBuf {
+        self.0.join("inputs.prints")
+    }
 }
 
 /// Records what `cfg` has the daemon run, as it starts with it: the stack-wide settings' prints, and (Go's
@@ -101,6 +106,11 @@ pub fn write_record(run: &RunDir, cfg: &doze_config::Config) -> io::Result<()> {
         .map(|(name, print)| format!("{name} {print}\n"))
         .collect();
     std::fs::write(run.settings_file(), settings)?;
+    let inputs = cfg.inputs.iter();
+    let inputs: String = inputs
+        .map(|(of, print)| format!("{print} {of}\n"))
+        .collect();
+    std::fs::write(run.inputs_file(), inputs)?;
     let mut map = serde_json::Map::new();
     map.extend(cfg.block_fingerprints().into_iter().map(|(name, p)| {
         let mut entry =
@@ -127,6 +137,17 @@ pub fn settings(run: &RunDir) -> Option<std::collections::BTreeMap<String, Strin
         .map(|l| l.map(|(name, print)| (name.to_owned(), print.to_owned())))
         .try_keyed()
         .ok()
+}
+
+/// What the running daemon read its doze.hcl from; `None` when there is no record (a daemon from before it).
+pub fn inputs(run: &RunDir) -> Option<doze_config::inputs::Inputs> {
+    let text = std::fs::read_to_string(run.inputs_file()).ok()?;
+    let lines = text.lines().filter_map(|l| l.split_once(' '));
+    Some(
+        lines
+            .map(|(print, of)| (of.to_owned(), print.to_owned()))
+            .keyed(),
+    )
 }
 
 /// The blocks the running daemon started with, by name; `None` when there is no record, or it is not one (a Go

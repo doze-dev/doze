@@ -468,6 +468,8 @@ pub struct Config {
     /// Without names, the port each block was given instead of its own (`spread.rs`), by that one and whose it is:
     /// `80 site`.
     pub moved_ports: BTreeMap<String, u16>,
+    /// What it was read from.
+    pub inputs: crate::inputs::Inputs,
 }
 
 /// Where a config says what it says: for a mistake found once it is read, which its message alone would not place.

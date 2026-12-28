@@ -192,6 +192,8 @@ impl Config {
             places: _,
             // Each is in the print of its block.
             moved_ports: _,
+            // What it was read from, not what came out of it.
+            inputs: _,
         } = self;
         [
             ("listen", format!("{listen:?}")),

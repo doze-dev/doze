@@ -15,8 +15,8 @@
 
 use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
+use crate::cmd::drift::Drift;
 use crate::cmd::shares::{self, Agreed};
-use crate::cmd::sync::Drift;
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
     dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
@@ -304,18 +304,19 @@ fn converge(
     conn: Connection,
     drift: &Drift,
 ) -> Result<(Connection, Vec<String>), Diagnostic> {
-    let why = match (drift.reason(), drift.urls()) {
+    let why = match (drift.reason(), drift.urls_reason()) {
         (Some(why), _) => why,
         (None, None) => return Ok((conn, Vec::new())),
-        (None, Some(urls)) if reread::urls(stack, cfg, &conn) => {
+        (None, Some(_)) if reread::urls(stack, cfg, &conn) => {
             if !mode.quiet {
+                let urls = drift.urls().unwrap_or_default();
                 let file = drift.file();
                 let line = format!("read {urls} again from {file}; nothing restarted for it");
                 let _ = writeln!(ctx.err, "{}", mode.err().dim(&line));
             }
             return Ok((conn, Vec::new()));
         }
-        (None, Some(urls)) => format!("{urls} changed in {}", drift.file()),
+        (None, Some(urls)) => urls,
     };
     let why = why.as_str();
     let r = reread::restart(ctx, mode, stack, conn, (why, "doze up"))?;

@@ -19,10 +19,16 @@ mod blocks_tests {
                 doze_config::load_shape(&path, o)
             })
             .unwrap();
-        assert_eq!(settings(&run), None, "no record yet");
+        assert_eq!(
+            (settings(&run), inputs(&run)),
+            (None, None),
+            "no record yet"
+        );
         write_record(&run, &cfg).unwrap();
         assert_eq!(settings(&run).unwrap(), cfg.setting_prints());
         assert_eq!(blocks(&run).unwrap(), cfg.block_fingerprints());
+        assert!(!cfg.inputs.is_empty());
+        assert_eq!(inputs(&run).unwrap(), cfg.inputs);
         assert_ne!(blocks(&run).unwrap()["db"].url, "");
         let text = std::fs::read_to_string(run.blocks_file()).unwrap();
         assert!(

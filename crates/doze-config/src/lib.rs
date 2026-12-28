@@ -32,6 +32,7 @@ mod foreach;
 mod gohcl;
 pub mod gotime;
 pub mod host;
+pub mod inputs;
 mod instance;
 pub mod kinds;
 mod lint;
