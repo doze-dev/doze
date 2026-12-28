@@ -35,6 +35,9 @@ pub struct Dialog {
     /// What a change of shared containers was asked with: its yes covers this and no more.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shown: Vec<doze_control::DiffersView>,
+    /// The data that a start was said to leave behind: its yes covers this and no more.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
     /// How a script does it without being asked.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub command: String,

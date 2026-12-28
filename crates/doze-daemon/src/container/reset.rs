@@ -366,7 +366,8 @@ impl Sorting<'_> {
     fn unnamed_of(&self, v: &VolumeView) -> bool {
         let goes = |c: &ContainerView| self.out.containers.iter().any(|(id, _)| *id == c.id);
         let mut its = self.has.containers.iter().filter(|c| goes(c));
-        v.anonymous && (its.any(|c| mounts(c, v)) || self.owed.volumes.contains(&v.name))
+        let said = self.want.made(&v.labels) == Made::Here;
+        v.anonymous && (said || its.any(|c| mounts(c, v)) || self.owed.volumes.contains(&v.name))
     }
 }
 

@@ -38,6 +38,7 @@ static APP: Spec = Spec {
         opt("setup", Ty::Any),
         opt("on_ready", Ty::Any),
         opt("stop", Ty::Any),
+        opt("stop_timeout", Ty::Str),
         opt("sleep", Ty::Str),
         opt("console", Ty::Str),
         opt("watch", Ty::StrList),
@@ -147,6 +148,7 @@ pub fn decode_app(
         stop: runspec::steps("stop", &raw.any("stop")).map_err(msg)?,
         ready: runspec::parse_ready(&raw.any("ready")).map_err(msg)?,
         ready_timeout: runspec::parse_ready_timeout(&raw.str("ready_timeout")).map_err(msg)?,
+        stop_timeout: runspec::parse_stop_timeout(&raw.str("stop_timeout")).map_err(msg)?,
         sleep: runspec::parse_sleep(&raw.str("sleep")).map_err(msg)?,
         ..Command::default()
     };

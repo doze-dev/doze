@@ -1,11 +1,12 @@
 //! Short commands (steps, hooks, exec probes) as doze-os trees (audit B3): each is recorded in the instance's pidfiles
 //! while it runs, bounded by a limit, and taken down with everything it started when it ends, overruns, or whoever ran
-//! it gives up. On Linux and Windows a daemon that dies takes it down too (PDEATHSIG, the Job object); on macOS the next
+//! it gives up (a step of a start is asked first: `crate::cut_short`). On Linux and Windows a daemon that dies takes it down too (PDEATHSIG, the Job object); on macOS the next
 //! daemon's sweep finds its record.
 //!
 //! One deliberate difference from Go, whose `sh -c` steps could leave a background process running: whatever a short
 //! command started is killed when it ends, so "nothing left behind" holds for steps as for processes.
 
+use crate::cut_short::{CutShort, Step};
 use crate::logs::{Capture, RunLog};
 use crate::pidfile::Pids;
 use doze_os::tree::Tree;
@@ -25,6 +26,8 @@ pub(crate) struct Short<'a> {
     pub out: Option<(&'a RunLog, &'a str)>,
     /// Also keeps the end of its output, to quote (a hook's failure).
     pub capture: Option<&'a Capture>,
+    /// Where it is left when whoever ran it gives up, to be asked to stop; killed then when `None`.
+    pub cut: Option<&'a CutShort>,
 }
 
 /// The program to run: a bare name is looked up on the `PATH` the command is given (else doze's own), with `PATHEXT`
@@ -63,7 +66,7 @@ pub(crate) async fn run(s: Short<'_>, limit: Duration, pids: Option<&Pids>) -> R
         cmd.stdout(Stdio::null()).stderr(Stdio::null());
     }
     let mut tree = Tree::spawn(cmd).map_err(|e| e.to_string())?;
-    let _recorded = pids.and_then(|p| tree.pid().map(|pid| p.short(pid, tree.token())));
+    let recorded = pids.and_then(|p| tree.pid().map(|pid| p.short(pid, tree.token())));
     let pumps = match s.out {
         Some((log, stream)) => {
             let own = Capture::default();
@@ -71,9 +74,13 @@ pub(crate) async fn run(s: Short<'_>, limit: Duration, pids: Option<&Pids>) -> R
         }
         None => Vec::new(),
     };
-    let ended = wait(&mut tree, limit).await;
-    // The tree is gone (its pipes closed with it): what it printed last reaches the log before this returns.
-    crate::logs::drain(pumps).await;
+    let mut step = Step::new(tree, recorded, pumps, s.cut);
+    let ended = match step.tree() {
+        Some(tree) => wait(tree, limit).await,
+        None => Ok(()),
+    };
+    // The tree is gone, and its pipes closed with it.
+    step.over().await;
     ended
 }
 

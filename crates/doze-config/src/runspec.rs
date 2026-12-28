@@ -167,6 +167,24 @@ pub fn parse_ready_timeout(s: &str) -> Result<Duration, String> {
     }
 }
 
+/// The most a `stop_timeout` may be: a whole shutdown waits no longer than that for one wave.
+pub(crate) const MOST_STOP_TIMEOUT: Duration = doze_engine::exec::MAX_STOP_GRACE;
+
+/// A block's `stop_timeout`: none for "", else a duration of at most what a whole shutdown waits for one wave.
+pub fn parse_stop_timeout(s: &str) -> Result<Option<Duration>, String> {
+    if s.is_empty() {
+        return Ok(None);
+    }
+    let said = gotime::parse(s).and_then(|n| u64::try_from(n).ok());
+    match said.map(Duration::from_nanos) {
+        Some(d) if !d.is_zero() && d <= MOST_STOP_TIMEOUT => Ok(Some(d)),
+        _ => Err(format!(
+            "stop_timeout = {}: want a duration such as \"30s\", at most \"2m\"",
+            doze_hcl::value::quote::go_quote(s)
+        )),
+    }
+}
+
 /// Go's `CheckConsole`: an http(s) URL or nothing.
 pub fn check_console(s: &str) -> Result<(), String> {
     if s.is_empty() || s.starts_with("http://") || s.starts_with("https://") {

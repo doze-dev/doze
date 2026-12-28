@@ -2,13 +2,16 @@
 //! process could bind it (`crate::ports::lost`).
 
 use super::prepare;
+use crate::cut_short::CutShort;
 use crate::engine::Engine;
 use crate::error::Error;
+use crate::exec::{GivenUp, Grace, Of, Starting, Unit};
 use crate::lifecycle::Now;
 use crate::logs::RunLog;
 use crate::stack::{Kind, PlanCtx, Planned, Service};
 use std::future::Future;
-use std::time::Instant;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Start `boot` of `svc`, of any kind, that the engine's host bars ([`crate::bar`]) or its planner says cannot begin
 /// ([`crate::Planner::blocked`]): failed with the reason, not counted toward its brakes. `None`: it may start.
@@ -71,14 +74,53 @@ pub(super) fn left_late(
     Error::Timeout(why)
 }
 
+/// What a start that a stop cut short had started, with the plan it is of and its log.
+#[derive(Debug, Default)]
+pub(super) struct Left {
+    unit: GivenUp,
+    /// Where a hook goes: the instance's.
+    cut: Arc<CutShort>,
+    of: Mutex<Option<(Planned, RunLog)>>,
+}
+
+impl Left {
+    pub(super) fn new(cut: Arc<CutShort>) -> Left {
+        Left {
+            cut,
+            ..Left::default()
+        }
+    }
+
+    /// How long its process has to stop, and a hook of it; `None`: nothing was planned.
+    pub(super) fn grace(&self) -> Option<Duration> {
+        let of = self.of.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = of.as_ref()?.0.plan.processes.iter();
+        all.map(|p| Grace::Declared.of(p)).max()
+    }
+
+    fn of(&self, planned: &Planned, log: &RunLog) {
+        let mut of = self.of.lock().unwrap_or_else(PoisonError::into_inner);
+        *of = Some((planned.clone(), log.clone()));
+    }
+
+    /// `None`: nothing of it runs.
+    pub(super) fn take(&self) -> Option<(Unit, Planned, RunLog)> {
+        let unit = self.unit.take()?;
+        let of = self.of.lock().unwrap_or_else(PoisonError::into_inner);
+        let (planned, log) = of.clone()?;
+        Some((unit, planned, log))
+    }
+}
+
 /// The plan made and its processes started and ready: made again, planned afresh, when the port the engine chose was
 /// taken before the process could bind it. That race is the engine's, not the app's (the failed run stays in the log,
 /// saying "address in use").
-pub(super) async fn launch(
+pub(super) async fn launch<'a>(
     e: &Engine,
     svc: &Service,
     ctx: &PlanCtx,
-) -> Result<(Planned, RunLog, crate::pidfile::Pids, crate::exec::Unit), Error> {
+    left: &'a Left,
+) -> Result<(Planned, RunLog, crate::pidfile::Pids, Starting<'a>), Error> {
     let mut lost = 0;
     let owner = match &svc.kind {
         Kind::Planned(p) => p.readiness(),
@@ -87,6 +129,7 @@ pub(super) async fn launch(
     loop {
         let (planned, log) = prepare(e, svc, ctx).await?;
         let pids = e.pids(&svc.name);
+        left.of(&planned, &log);
         // The port the engine granted: only its loss is the engine's race (#190).
         let granted = planned
             .endpoint
@@ -98,8 +141,12 @@ pub(super) async fn launch(
             &log,
             planned.ready_within,
             Some(&pids),
-            granted,
-            owner,
+            Of {
+                granted,
+                owner,
+                left: Some(&left.unit),
+                cut: Some(&left.cut),
+            },
         );
         match started.await {
             Ok(u) => return Ok((planned, log, pids, u)),

@@ -8,11 +8,14 @@
 //! tests/fixtures holds records the Go code wrote.
 
 pub mod app;
+pub mod away;
 pub mod deleted;
 mod discover;
 mod gojson;
+pub mod half_way;
 pub mod legacy;
 pub mod moved;
+pub mod moves;
 mod paths;
 mod rawscan;
 mod record;

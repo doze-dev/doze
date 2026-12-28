@@ -231,6 +231,7 @@ fn volumes_carry_the_copy_up_decision() {
             .clone()
     };
     let vol = |name: Option<&str>, subpath: Option<&str>, copy| MountSource::Volume {
+        must_exist: false,
         name: name.map(str::to_owned),
         subpath: subpath.map(str::to_owned),
         copy_up_if_empty: copy,
@@ -421,4 +422,20 @@ fn a_user_dev_replaces_everything_under_it_and_devices_are_checked() {
         mount_plan(&request, &[]).unwrap_err().to_string(),
         "dev/fuse is not an absolute path"
     );
+}
+
+/// Either side may be the older one: what is not said is `false`, and `false` is not said.
+#[test]
+fn a_volume_that_must_exist_is_said_only_then() {
+    let old = r#"{"Volume":{"name":"data","subpath":null,"copy_up_if_empty":true}}"#;
+    let mut v: MountSource = serde_json::from_str(old).unwrap();
+    assert_eq!(serde_json::to_string(&v).unwrap(), old);
+    let MountSource::Volume { must_exist, .. } = &mut v else {
+        panic!("{v:?}");
+    };
+    assert!(!*must_exist);
+    *must_exist = true;
+    let said = serde_json::to_string(&v).unwrap();
+    assert!(said.contains(r#""must_exist":true"#), "{said}");
+    assert_eq!(serde_json::from_str::<MountSource>(&said).unwrap(), v);
 }

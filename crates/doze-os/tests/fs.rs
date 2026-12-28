@@ -158,3 +158,17 @@ async fn doze_home_follows_the_override() {
         "{home}"
     );
 }
+
+/// A look for a lock in what is a file, or in a folder that is not there: nobody holds it, and nothing is made.
+#[test]
+fn nobody_holds_a_lock_that_has_no_folder() {
+    let dir = scratch("no-folder");
+    let file = dir.join("file");
+    std::fs::write(&file, "kept").unwrap();
+    for folder in [&file, &dir.join("none")] {
+        let held = doze_os::fs::held(&folder.join("run").join("lock"));
+        assert!(!held.unwrap(), "{}", folder.display());
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept");
+    assert!(!dir.join("none").exists());
+}

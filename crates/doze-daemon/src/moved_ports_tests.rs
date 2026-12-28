@@ -31,7 +31,7 @@ fn one() -> doze_config::Config {
 }
 
 /// This process as the stack's daemon, for as long as it is there.
-fn daemon(run: &RunDir) -> std::fs::File {
+fn daemon(run: &RunDir) -> crate::DaemonLock {
     let held = crate::entry::daemon_lock(run).unwrap();
     let pid = std::process::id();
     let mark = doze_os::identity::mark(pid).unwrap_or_default();

@@ -9,8 +9,10 @@ mod detect;
 mod dialog;
 mod empty;
 mod failure;
+mod leaves;
 mod left;
 mod notice;
+mod old_folder;
 mod preflight;
 mod remove;
 mod stack;
@@ -25,13 +27,15 @@ pub use doze_config::kinds::RECIPES;
 pub use doze_detect::Declared;
 pub use empty::{Empty, Way, empty_of, no_config, record, setup, stack_name};
 pub use failure::{Advice, Failure, LINES_KEPT, failure_of};
+pub use leaves::leaves_dialog;
 pub use left::{Left, unused_data};
 pub use notice::{BAD_FOR, GOOD_FOR, NOTICES_KEPT, Notice, Notices, TOASTS_SHOWN, Toast};
+pub use old_folder::{OldFolder, old_folder_dialog};
 pub use preflight::{
     Fix, FixKind, Looked, PreCheck, Preflight, Tone, bindable, listening, missing_files,
     parse_lsof_all, parse_ss_all, preflight, preflight_instance,
 };
 pub use remove::remove;
-pub(crate) use stack::CHANGE_AS;
 pub use stack::{Busy, Cli, Ran, StackAction, read_ran};
+pub(crate) use stack::{CHANGE_AS, LEAVE_AS};
 pub use starting::{Pick, StartSheet, StartWord, Starting, starting_set};

@@ -234,6 +234,7 @@ pub(crate) async fn exec_ok(argv: &[String], pids: Option<&Pids>) -> bool {
         dir: None,
         out: None,
         capture: None,
+        cut: None,
     };
     crate::short::run(short, PROBE_TIMEOUT, pids).await.is_ok()
 }

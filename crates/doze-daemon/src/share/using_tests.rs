@@ -156,7 +156,7 @@ pub(in crate::share) fn world(n: u8, set: impl FnOnce(&StandIn)) -> World {
 
 pub(in crate::share) struct Mute {
     pub(in crate::share) state: Arc<Mutex<crate::share::stand_in::State>>,
-    _lock: std::fs::File,
+    _lock: crate::DaemonLock,
 }
 
 impl World {

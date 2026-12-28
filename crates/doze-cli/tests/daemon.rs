@@ -8,6 +8,8 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/ended.rs"]
+mod ended;
 #[path = "support/program.rs"]
 mod program;
 
@@ -99,13 +101,13 @@ fn up_starts_the_daemon_and_down_stops_it() {
     a_second_daemon_refuses_before_any_module_starts(&exe, &config);
 
     let _held = StackLock::take(&run).unwrap();
-    assert_eq!(ctl::stop(&run), Ok(true));
+    assert_eq!(ended::stop(&run), Ok(true));
     assert!(!doze_os::process::alive(pid), "the daemon is gone");
     assert!(
         !run.socket().exists() && !run.pid_file().exists(),
         "it took its socket and pid file"
     );
-    assert_eq!(ctl::stop(&run), Ok(false), "nothing left to stop");
+    assert_eq!(ended::stop(&run), Ok(false), "nothing left to stop");
     assert!(
         ctl::tail_log(&run, 5).contains("serving shop"),
         "{}",

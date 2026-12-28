@@ -4,6 +4,7 @@
 //! - `shared-reset`, `shared-sleep`, `shared-delete` and `shared-menu` are the open page's in Containers;
 //! - `shared-turned:STACK` restarts a stack whose doze.hcl has just turned `shared` on;
 //! - `shared-up:STACK` starts one whose doze.hcl asks for a container with other settings than others use it with;
+//! - `shared-old:STACK` starts one that was in another folder before, and `shared-olds:STACK` one with several such;
 //! - `shared-yes` presses the question's first button;
 //! - `shared-type:TEXT` types into the question's box, and `shared-cancel` puts it away.
 
@@ -47,6 +48,18 @@ pub(crate) fn start(
             let key = stacks.into_iter().find(|s| s.name == rest)?.key;
             acts.update(cx, |a, cx| a.stack(&key, StackAction::UpLast, cx));
             // The stand-in doze takes two seconds, as a start takes its time.
+            return Some(4_000);
+        }
+        "shared-old" | "shared-olds" => {
+            let stacks = root.hub().stacks();
+            let key = stacks.into_iter().find(|s| s.name == rest)?.key;
+            let one = if word == "shared-old" {
+                "seed"
+            } else {
+                "seeds"
+            };
+            let up = StackAction::Up(vec![one.to_owned()]);
+            acts.update(cx, |a, cx| a.stack(&key, up, cx));
             return Some(4_000);
         }
         // Its yes: the stand-in doze takes its time again.

@@ -6,16 +6,18 @@
 //! a daemon is of, nor what a path in it means, nor that a daemon is starting.
 
 use crate::ctl::{RunDir, StackLock};
-use crate::{LockHolder, entry, lock_holder, stop_leftovers};
+use crate::{LockHolder, entry, lock_holder, stop_leftovers, stopping};
 use doze_projects::{StackKey, deleted, shared};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Past a daemon's whole stop: at most 20 s for a reset under way to end (`WORK_WAIT`), then dependants before what they
-/// need, every wave under one 120 s deadline (doze-engine's `SHUTDOWN_LIMIT`), then at most 5 s for the kills and hurried
-/// stops it makes at the deadline, then its runtime's 5 s.
-pub const STOP_WAIT: Duration = Duration::from_secs(160);
+/// need, every wave under one deadline (doze-engine's `SHUTDOWN_LIMIT`), then what is left all at once, each with the time
+/// it declares (`REST_WAIT`), then the last kills and its runtime's end.
+pub const STOP_WAIT: Duration = Duration::from_secs(20 + 10)
+    .saturating_add(doze_engine::SHUTDOWN_LIMIT)
+    .saturating_add(doze_engine::REST_WAIT);
 const POLL: Duration = Duration::from_millis(100);
 /// How often a stop says that it still waits.
 const SAY_EVERY: Duration = Duration::from_secs(5);
@@ -149,7 +151,7 @@ pub fn stop(
     let there = || doze_os::identity::mark(pid).is_some_and(|now| now == mark);
     match runs(dir) {
         Runs::Daemon { pid: p, mark: m } if p == pid && m == mark => {
-            doze_os::process::terminate(pid)
+            stopping::ask(dir, pid)
                 .map_err(|e| format!("pid {pid} could not be asked to stop: {e}"))?;
         }
         _ if there() => {
@@ -173,7 +175,11 @@ pub fn stop(
             said = Instant::now();
             let so_far = asked.elapsed().as_secs();
             say(format!(
-                "pid {pid} is stopping what it runs ({so_far} s so far)"
+                "pid {pid} is stopping {} ({so_far} s so far)",
+                match stopping::waits_for(dir, pid) {
+                    Some(names) if !names.is_empty() => names.join(", "),
+                    _ => "what it runs".into(),
+                }
             ));
         }
         std::thread::sleep(POLL);
@@ -235,7 +241,7 @@ fn kept(home: &Path, dir: &Path) -> Option<String> {
 /// The locks that `doze up` and a daemon take, both held: nothing starts in the folder meanwhile.
 struct Locks {
     _starts: StackLock,
-    held: std::fs::File,
+    held: entry::DaemonLock,
     /// What the folder's lock said before: taking it wipes that.
     served: Option<PathBuf>,
 }
@@ -327,19 +333,34 @@ pub fn delete(home: &Path, dir: &Path) -> Result<(), String> {
 /// Gives `dir` the name that no stack's folder has, under its locks; that name.
 fn set_aside(home: &Path, dir: &Path) -> Result<PathBuf, String> {
     let busy = |why: String| format!("{} {why}; nothing was deleted", dir.display());
+    // Before the locks in the folder, as whoever moves one takes them: another may move a project's data here.
+    let _alone =
+        doze_projects::moves::alone(home).map_err(|why| busy(format!("is in use: {why}")))?;
+    // Again, as it may have been waited for: no lock file is made where doze has none.
+    if let Some(why) = kept(home, dir) {
+        return Err(why);
+    }
     let locks = Locks::take(dir).map_err(busy)?;
     if let Some(why) = kept(home, dir) {
         return Err(why);
     }
     let aside = deleted::name_for(dir).ok_or_else(|| busy("could not be renamed".into()))?;
     // Windows renames no folder with an open file in it, so whoever takes the lock after this keeps the folder.
-    let locks = if cfg!(windows) {
+    let locks = if !doze_os::fs::moves_open() {
         drop(locks);
         None
     } else {
         Some(locks)
     };
-    std::fs::rename(dir, &aside).map_err(|e| busy(format!("could not be renamed: {e}")))?;
+    doze_os::fs::rename_folder(dir, &aside)
+        .map_err(|e| busy(format!("could not be renamed: {e}")))?;
+    // A stack that was made here since the locks were let go of keeps its folder.
+    if locks.is_none() && StackKey::new(&aside).record().try_exists().unwrap_or(true) {
+        return Err(match doze_os::fs::rename_folder(&aside, dir) {
+            Ok(()) => busy("belongs to a listed stack".into()),
+            Err(e) => busy(format!("is at {} now: {e}", aside.display())),
+        });
+    }
     // Not before: until now a stack that starts would have had this folder.
     drop(locks);
     Ok(aside)

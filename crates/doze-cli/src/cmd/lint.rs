@@ -54,7 +54,9 @@ pub struct Verdict {
 
 /// What the config was loaded with doubts of, and what was changed too late to matter.
 fn warnings(cfg: &doze_config::Config) -> Vec<String> {
-    [cfg.warnings.clone(), crate::cmd::first_start::warnings(cfg)].concat()
+    let mut all = [cfg.warnings.clone(), crate::cmd::first_start::warnings(cfg)].concat();
+    all.extend(crate::cmd::no_volume::warning(cfg));
+    all
 }
 
 /// `doze lint [--modules]`.
@@ -116,7 +118,8 @@ fn offline(
     let read = if a.to_start {
         let whole = whole::starts(ctx, &loader, project)?;
         let stack = crate::stack::Stack::find(ctx, mode)?;
-        crate::cmd::moving::refuse(&stack, &whole.config)?;
+        let leaves = crate::cmd::moving::given(false, a.data_agreed_as.as_deref())?;
+        crate::cmd::moving::refuse(&stack, &whole.config, leaves.as_ref())?;
         let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
         shares::judge(ctx, &whole.config, given.as_ref(), shares::UNTOUCHED)?;
         whole

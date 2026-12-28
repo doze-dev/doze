@@ -63,7 +63,16 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
         "--to a file or folder on another disk",
     )?;
     say(ctx, mode, &blocks.sleeps_said("copied"));
-    let mut copied = copy(ctx, mode, blocks, Copy { to, before: false })?;
+    let mut copied = copy(
+        ctx,
+        mode,
+        blocks,
+        Copy {
+            to,
+            before: false,
+            undid: String::new(),
+        },
+    )?;
     copied.elsewhere = a.to.is_some();
     Ok(Done::ok(View::Backup(copied)))
 }

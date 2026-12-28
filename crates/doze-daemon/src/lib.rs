@@ -59,6 +59,7 @@ pub mod shares;
 pub mod spec_tree;
 pub mod started_pins;
 pub mod state_folder;
+pub mod stopping;
 pub mod tls;
 mod topics;
 mod unary;
@@ -73,6 +74,7 @@ pub use view::Labels;
 
 use doze_engine::Engine;
 use doze_os::local_async::Listener;
+pub use entry::DaemonLock;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -173,7 +175,7 @@ fn holder_said(said: &str) -> LockHolder {
 ///
 /// # Errors
 /// A daemon holds it, or it could not be taken.
-pub fn hold(data_dir: &Path) -> Result<std::fs::File, String> {
+pub fn hold(data_dir: &Path) -> Result<DaemonLock, String> {
     let held = entry::daemon_lock(&ctl::RunDir::of(data_dir))?;
     // Not a daemon: whoever looks meanwhile must not take the pid file's process for its holder.
     entry::write_holder(&held, "uninstall").map_err(|e| e.to_string())?;

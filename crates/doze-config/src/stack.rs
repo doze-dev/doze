@@ -260,6 +260,9 @@ fn process(c: &Command, port: u16) -> ProcessSpec {
         direct: c.direct,
         ready: c.ready.as_ref().map(probe),
         ready_timeout: c.ready_timeout,
+        stop_timeout: c
+            .stop_timeout
+            .unwrap_or(doze_engine::process::DEFAULT_STOP_TIMEOUT),
         restart: Restart {
             policy,
             backoff: c.restart.backoff,

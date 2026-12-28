@@ -12,6 +12,7 @@ use doze_control::DiffersView;
 use serde::Deserialize;
 
 use super::failure::{Advice, Failure, failure_of};
+use super::old_folder::OldFolder;
 
 /// What to do to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +29,11 @@ pub enum StackAction {
     /// This one (an up or a restart), and what it changes of a shared container is changed for every stack that uses
     /// it: the person was asked, and agreed to what they were shown.
     ChangeShared(Box<StackAction>, Vec<DiffersView>),
+    /// This one (an up or a restart), though it does what these sentences say to data that is there (it stays behind in
+    /// another container, or another major version starts on it): the person was asked. Within a change of a shared container, not around it.
+    LeaveData(Box<StackAction>, Vec<String>),
+    /// This one, with the data that the project had where its folder was before (`true`), or without it: the person was asked.
+    OldData(Box<StackAction>, bool),
     /// Stop it, and stop listing it; every file stays.
     Remove,
 }
@@ -97,6 +103,16 @@ impl StackAction {
             return StackAction::parse(inner, chosen)
                 .map(|a| StackAction::ChangeShared(Box::new(a), Vec::new()));
         }
+        if let Some(inner) = action.strip_prefix("leave-data ") {
+            return StackAction::parse(inner, chosen)
+                .map(|a| StackAction::LeaveData(Box::new(a), Vec::new()));
+        }
+        for (word, take) in [("take-data ", true), ("start-empty ", false)] {
+            if let Some(inner) = action.strip_prefix(word) {
+                return StackAction::parse(inner, chosen)
+                    .map(|a| StackAction::OldData(Box::new(a), take));
+            }
+        }
         Some(match action {
             "up-last" => StackAction::UpLast,
             "up-all" => StackAction::UpAll,
@@ -108,38 +124,76 @@ impl StackAction {
         })
     }
 
-    /// It, with what the question before it showed.
+    /// It, with what the question before it showed: the shared containers it changes, and the data it leaves.
     #[must_use]
-    pub fn having_shown(self, shown: &[DiffersView]) -> StackAction {
+    pub fn having_shown(self, shown: &[DiffersView], left: &[String]) -> StackAction {
         match self {
-            StackAction::ChangeShared(a, _) => StackAction::ChangeShared(a, shown.to_vec()),
+            StackAction::ChangeShared(a, _) => {
+                let a = Box::new(a.having_shown(&[], left));
+                StackAction::ChangeShared(a, shown.to_vec())
+            }
+            StackAction::LeaveData(a, _) => StackAction::LeaveData(a, left.to_vec()),
+            StackAction::OldData(a, take) => {
+                StackAction::OldData(Box::new(a.having_shown(shown, left)), take)
+            }
             a => a,
         }
     }
 
-    /// Its name, as [`StackAction::parse`] takes it.
-    pub fn name(&self) -> &'static str {
+    /// It, with the data that `left` names left behind, and no other.
+    #[must_use]
+    pub fn leaving(self, left: &[String]) -> StackAction {
         match self {
+            StackAction::ChangeShared(a, shown) => {
+                StackAction::ChangeShared(Box::new(a.leaving(left)), shown)
+            }
+            StackAction::LeaveData(a, _) => StackAction::LeaveData(a, left.to_vec()),
+            a => StackAction::LeaveData(Box::new(a), left.to_vec()),
+        }
+    }
+
+    /// The changes of shared containers that were agreed to.
+    pub(crate) fn changes(&self) -> &[DiffersView] {
+        match self {
+            StackAction::ChangeShared(_, shown) => shown,
+            StackAction::OldData(a, _) => a.changes(),
+            _ => &[],
+        }
+    }
+
+    /// The data that was agreed to be left.
+    pub(crate) fn leaves(&self) -> &[String] {
+        match self {
+            StackAction::ChangeShared(a, _) | StackAction::OldData(a, _) => a.leaves(),
+            StackAction::LeaveData(_, left) => left,
+            _ => &[],
+        }
+    }
+
+    /// Its name, as [`StackAction::parse`] takes it.
+    pub fn name(&self) -> String {
+        let word = match self {
             StackAction::UpLast => "up-last",
             StackAction::UpAll => "up-all",
             StackAction::Up(_) => "up",
             StackAction::Down => "down",
             StackAction::Restart => "restart",
             StackAction::Remove => "remove",
-            StackAction::ChangeShared(a, _) => match **a {
-                StackAction::UpAll => "change-shared up-all",
-                StackAction::Up(_) => "change-shared up",
-                StackAction::Restart => "change-shared restart",
-                _ => "change-shared up-last",
-            },
-        }
+            StackAction::ChangeShared(a, _) => return format!("change-shared {}", a.name()),
+            StackAction::LeaveData(a, _) => return format!("leave-data {}", a.name()),
+            StackAction::OldData(a, true) => return format!("take-data {}", a.name()),
+            StackAction::OldData(a, false) => return format!("start-empty {}", a.name()),
+        };
+        word.to_owned()
     }
 
     /// The services asked for by name.
     pub fn chosen(&self) -> Vec<String> {
         match self {
             StackAction::Up(names) => names.clone(),
-            StackAction::ChangeShared(a, _) => a.chosen(),
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => a.chosen(),
             _ => Vec::new(),
         }
     }
@@ -151,7 +205,9 @@ impl StackAction {
             StackAction::Down => Busy::Stopping,
             StackAction::Restart => Busy::Restarting,
             StackAction::Remove => Busy::Removing,
-            StackAction::ChangeShared(a, _) => a.busy(),
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => a.busy(),
         }
     }
 
@@ -164,7 +220,9 @@ impl StackAction {
             StackAction::Down => format!("stopping {stack}…"),
             StackAction::Restart => format!("restarting {stack} on the new doze.hcl…"),
             StackAction::Remove => format!("removing {stack} from doze…"),
-            StackAction::ChangeShared(a, _) => a.said(stack),
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => a.said(stack),
         }
     }
 
@@ -182,11 +240,16 @@ impl StackAction {
     /// What is asked before anything is done, a command line after `doze`: whether a new daemon would start doze.hcl as it
     /// is now. A no leaves the stack as it is. Only Restart has something to lose: it stops a stack that runs.
     pub fn question(&self) -> Option<Vec<String>> {
-        let mut l = line(&["lint", "--to-start"]);
         match self {
-            StackAction::Restart => Some(l),
-            StackAction::ChangeShared(a, shown) if **a == StackAction::Restart => {
-                l.extend(as_shown(shown));
+            StackAction::Restart => Some(line(&["lint", "--to-start"])),
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => {
+                let mut l = a.question()?;
+                // `doze lint` has no such flag: a stack that runs here is not asked it.
+                if !matches!(self, StackAction::OldData(..)) {
+                    l.extend(self.agreed());
+                }
                 Some(l)
             }
             _ => None,
@@ -206,25 +269,35 @@ impl StackAction {
             StackAction::Down => vec![line(&["down"])],
             StackAction::Restart => vec![line(&["down"]), line(&["up", "--last"])],
             StackAction::Remove => Vec::new(),
-            StackAction::ChangeShared(a, shown) => {
+            StackAction::ChangeShared(a, _)
+            | StackAction::LeaveData(a, _)
+            | StackAction::OldData(a, _) => {
                 let mut runs = a.runs();
                 for l in runs.iter_mut().filter(|l| l.iter().any(|w| w == "up")) {
-                    l.extend(as_shown(shown));
+                    l.extend(self.agreed());
                 }
                 runs
             }
         }
     }
+
+    /// What was agreed to by this one alone, as far as it was shown: a project, a setting, a volume or a block that came
+    /// since is asked about again.
+    fn agreed(&self) -> Vec<String> {
+        let (flag, shown) = match self {
+            StackAction::ChangeShared(_, shown) => (CHANGE_AS, serde_json::to_string(shown)),
+            StackAction::LeaveData(_, left) => (LEAVE_AS, serde_json::to_string(left)),
+            StackAction::OldData(_, true) => return vec!["--take-data".to_owned()],
+            StackAction::OldData(_, false) => return vec!["--start-empty".to_owned()],
+            _ => return Vec::new(),
+        };
+        vec![flag.to_owned(), shown.unwrap_or_else(|_| "[]".to_owned())]
+    }
 }
 
-/// The change allowed, as far as it was shown: a project, a setting or a volume that came since is asked about again.
-fn as_shown(shown: &[DiffersView]) -> [String; 2] {
-    let shown = serde_json::to_string(shown).unwrap_or_else(|_| "[]".to_owned());
-    [CHANGE_AS.to_owned(), shown]
-}
-
-/// The flag that [`as_shown`] writes: its value is what was shown.
+/// The flags for what was agreed to: the value of each is what was shown.
 pub(crate) const CHANGE_AS: &str = "--change-shared-as";
+pub(crate) const LEAVE_AS: &str = "--data-agreed-as";
 
 /// The command line `a`, for a program to read: one envelope, no questions.
 fn line(a: &[&str]) -> Vec<String> {
@@ -254,6 +327,10 @@ pub struct Ran {
     pub advice: Advice,
     /// The shared containers it was refused for.
     pub differs: Vec<DiffersView>,
+    /// What it would do to data that is there, which it was refused for, a sentence each.
+    pub leaves: Vec<String>,
+    /// The data that the project had in another folder, which it was refused for.
+    pub old_folder: Option<OldFolder>,
     /// The data its containers start without now, a sentence each.
     pub without: Vec<String>,
 }
@@ -262,6 +339,9 @@ pub struct Ran {
 struct Envelope {
     #[serde(default)]
     warnings: Vec<String>,
+    /// Those that are of data; an older doze does not tell them apart.
+    #[serde(default)]
+    data_warnings: Vec<String>,
     #[serde(default)]
     ok: bool,
     #[serde(default)]
@@ -278,6 +358,10 @@ struct EnvelopeError {
     fix: String,
     #[serde(default)]
     differs: Vec<DiffersView>,
+    #[serde(default)]
+    data_asks: Vec<String>,
+    #[serde(default)]
+    old_folder: Option<OldFolder>,
     /// Where in doze.hcl, when it is a mistake there.
     #[serde(default)]
     span: Option<Place>,
@@ -332,6 +416,12 @@ impl Cli {
                 return Ok(());
             }
             let f = failure_of(&action.failed(stack), dir, &ran.printed).beside(ran.advice);
+            if let Some(old) = ran.old_folder {
+                return Err(f.moved(old, action));
+            }
+            if !ran.leaves.is_empty() {
+                return Err(f.leaving(ran.leaves, action));
+            }
             if ran.differs.is_empty() {
                 return Err(f);
             }
@@ -382,13 +472,19 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
         ..Envelope::default()
     });
     let error = env.error.unwrap_or_default();
+    let mut without = env.data_warnings;
+    for w in env.warnings {
+        if doze_config::unseen::is_said_in(&w) && !without.contains(&w) {
+            without.push(w);
+        }
+    }
     Ran {
         ok: exit_ok && env.ok,
         printed,
-        without: (env.warnings.into_iter())
-            .filter(|w| doze_config::unseen::is_said_in(w))
-            .collect(),
+        without,
         differs: error.differs,
+        leaves: error.data_asks,
+        old_folder: error.old_folder,
         advice: Advice {
             notes: error.notes,
             fix: error.fix,
@@ -437,7 +533,7 @@ mod tests {
         assert_eq!((r.ok, names), (false, vec!["postgres-18"]));
         let restart = StackAction::ChangeShared(Box::new(StackAction::Restart), r.differs.clone());
         assert_eq!(
-            StackAction::parse(restart.name(), &[]).map(|a| a.having_shown(&r.differs)),
+            StackAction::parse(&restart.name(), &[]).map(|a| a.having_shown(&r.differs, &[])),
             Some(restart.clone())
         );
         let shown = r#"[{"instance":"db","name":"postgres-18","projects":[{"name":"market","dir":"/m"}],"settings":["memory"]}]"#;
@@ -463,6 +559,10 @@ mod tests {
         for ok in [true, false] {
             let env = serde_json::json!({"ok": ok, "warnings": ["no image yet", said]});
             assert_eq!(read_ran(ok, &env.to_string(), "").without, [said]);
+            // By its kind, whatever its words.
+            let moved = "this stack last ran from another folder";
+            let env = serde_json::json!({"ok": ok, "warnings": ["no image yet", moved, said], "data_warnings": [moved, said]});
+            assert_eq!(read_ran(ok, &env.to_string(), "").without, [moved, said]);
         }
     }
 

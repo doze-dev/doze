@@ -10,6 +10,8 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/ended.rs"]
+mod ended;
 #[path = "support/program.rs"]
 mod program;
 
@@ -66,7 +68,7 @@ struct Stack {
 
 impl Drop for Stack {
     fn drop(&mut self) {
-        let _ = ctl::stop(&self.run);
+        let _ = ended::stop(&self.run);
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -153,7 +155,7 @@ impl Stack {
 
     /// `name` as `doze --json status` says it once its daemon is stopped.
     fn stopped(&self, name: &str) -> Value {
-        assert_eq!(ctl::stop(&self.run), Ok(true));
+        assert_eq!(ended::stop(&self.run), Ok(true));
         let out = program::doze(&self.root.join("h"))
             .args(["--json", "status"])
             .current_dir(self.root.join("p"))

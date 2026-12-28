@@ -38,6 +38,7 @@ pub mod overview;
 pub mod page;
 pub mod palette;
 pub mod ports;
+pub mod power_off;
 pub mod pulse;
 mod ring;
 mod select;

@@ -43,21 +43,48 @@ pub fn save(dir: &Path, p: &Project) -> io::Result<()> {
     let mut bytes = encode(p)?;
     bytes.push(b'\n');
     doze_os::fs::create_private(dir)?;
+    whole(&dir.join(FILE_NAME), &bytes)
+}
+
+/// Writes `bytes` to `file` beside it first, so that whoever reads it, a power cut later too, finds all of it or what was
+/// there.
+pub(crate) fn whole(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
     static SEQ: AtomicU32 = AtomicU32::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
     let tmp = dir.join(format!(
-        "{FILE_NAME}.{}-{}-{nanos}",
+        "{}.{}-{}-{nanos}",
+        name.to_string_lossy(),
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)
     ));
-    let written = doze_os::fs::write_private(&tmp, &bytes)
-        .and_then(|()| std::fs::rename(&tmp, dir.join(FILE_NAME)));
+    let written = doze_os::fs::write_private(&tmp, bytes)
+        // On the disk before it takes the old one's place: a power cut must not leave an empty record.
+        .and_then(|()| flushed(&tmp))
+        .and_then(|()| std::fs::rename(&tmp, file))
+        .and_then(|()| flushed_folder(dir));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     written
+}
+
+/// What the folder `dir` holds is on the disk. Windows cannot open a folder to flush it; its file system journals what is in
+/// one.
+pub(crate) fn flushed_folder(dir: &Path) -> io::Result<()> {
+    if cfg!(unix) { flushed(dir) } else { Ok(()) }
+}
+
+/// What the file or folder at `path` holds is on the disk.
+fn flushed(path: &Path) -> io::Result<()> {
+    // Windows flushes only what is open for writing; elsewhere a folder cannot be opened so.
+    let mut how = std::fs::OpenOptions::new();
+    how.read(true).write(cfg!(windows));
+    how.open(path)?.sync_all()
 }
 
 /// The record's bytes as Go's `json.Marshal` gives them (no newline). Fails only for a time Go cannot write either (a

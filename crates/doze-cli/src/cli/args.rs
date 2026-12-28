@@ -14,6 +14,15 @@ pub struct DryRun {
 }
 
 #[derive(Debug, Args)]
+pub struct Down {
+    /// Do not wait: kill what has not stopped within 2 seconds. What a database had not saved yet may be lost
+    #[arg(long)]
+    pub now: bool,
+    #[command(flatten)]
+    pub dry: DryRun,
+}
+
+#[derive(Debug, Args)]
 pub struct Up {
     /// Services to bring up (default: what you pick, or everything)
     #[arg(value_name = "service", add = clap_complete::ArgValueCandidates::new(crate::complete::services))]
@@ -38,6 +47,30 @@ pub struct Up {
         conflicts_with = "change_shared"
     )]
     pub change_shared_as: Option<String>,
+    /// Start though data stays behind in another container, or another major version starts on it, without asking
+    #[arg(long)]
+    pub data_agreed: bool,
+    /// The same, for what this list says and no more: the "data_asks" of a refusal, as a person was shown it
+    #[arg(long, value_name = "JSON", hide = true, conflicts_with = "data_agreed")]
+    pub data_agreed_as: Option<String>,
+    /// The project's folder was moved: take over the data it had under its old name; where more than one state folder may be
+    /// its own, the one that is named
+    #[arg(
+        long,
+        value_name = "FOLDER",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "",
+        conflicts_with = "start_empty"
+    )]
+    pub take_data: Option<String>,
+    /// The project's folder was moved: start without that data, which stays where it is
+    #[arg(long)]
+    pub start_empty: bool,
+    /// The data taken over with --take-data was not this project's: put it back where it was, and start with what was here
+    /// before
+    #[arg(long, conflicts_with_all = ["take_data", "start_empty"])]
+    pub give_data_back: bool,
     #[command(flatten)]
     pub dry: DryRun,
 }

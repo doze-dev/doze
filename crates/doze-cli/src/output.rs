@@ -153,6 +153,9 @@ struct Envelope<'a> {
     data: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     warnings: &'a [String],
+    /// Those of the warnings that are of data which something starts without.
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    data_warnings: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<crate::diag::ErrorBody<'a>>,
 }
@@ -197,6 +200,7 @@ pub(crate) fn finish(
                 data
             }),
             warnings: notices.lines(),
+            data_warnings: notices.data(),
             error: problem.as_ref().map(Diagnostic::json),
         };
         let text = doze_control::go_pretty(&env).unwrap_or_default();

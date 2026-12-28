@@ -232,7 +232,7 @@ impl OverviewView {
         }
     }
 
-    /// Asks again whether a shared container is changed for the others too, which the start was refused for.
+    /// Asks again what the start was refused for: a shared container changed for the others too, or data left behind.
     fn change_shared(&mut self, cx: &mut Context<Self>) {
         let (_, f) = self.busy(cx);
         if let (Some(f), Some((a, k))) = (f, self.acts(cx)) {
@@ -456,9 +456,13 @@ fn failure_acts(
             Some(open),
         ));
     }
-    if f.differs.is_some() {
+    if f.differs.is_some() || f.leaves.is_some() || f.old_folder.is_some() {
         let change = Box::new(cx.listener(|this, _, _, cx| this.change_shared(cx)));
-        let label = "Change it for all…";
+        let label = match (&f.old_folder, &f.leaves) {
+            (Some(_), _) => "Choose the data…",
+            (None, Some(_)) => "Start anyway…",
+            (None, None) => "Change it for all…",
+        };
         acts = acts.child(btn(t, "fail-change", label, "", Btn::Plain, Some(change)));
     }
     if !v.home.running {

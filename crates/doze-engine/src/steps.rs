@@ -2,12 +2,14 @@
 //! once it is ready, `stop` in place of the signals. Each is argument words, no shell (PLAN.md D14); its output goes to
 //! the instance's log under a step tag, and each is a journal event with how long it took.
 
+use crate::cut_short::CutShort;
 use crate::logs::RunLog;
 use crate::pidfile::Pids;
 use crate::process::Step;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The file in the data folder that says setup ran, holding a hash of the steps it ran (Go's on-disk format).
@@ -41,6 +43,8 @@ pub struct StepEnv {
     pub env: BTreeMap<String, String>,
     /// Where a step is recorded while it runs (so a daemon killed meanwhile leaves nothing the next one cannot find).
     pub pids: Option<Pids>,
+    /// Where a step is left whose start is given up.
+    pub cut: Option<Arc<CutShort>>,
 }
 
 /// One step that ran: what the journal records.
@@ -122,6 +126,10 @@ async fn run_one(moment: Moment, step: &Step, at: &StepEnv, log: &RunLog) -> Res
         dir: Some(&at.dir),
         out: Some((log, &stream)),
         capture: None,
+        cut: match moment {
+            Moment::Setup | Moment::OnReady => at.cut.as_deref(),
+            Moment::Stop => None,
+        },
     };
     crate::short::run(short, limit, at.pids.as_ref()).await
 }

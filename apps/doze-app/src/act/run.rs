@@ -327,7 +327,7 @@ impl Acts {
         let Some(key) = &ask.key else { return };
         if d.stack {
             if let Some(a) = StackAction::parse(&b.verb, &b.targets) {
-                self.run_stack(key, a.having_shown(&d.shown), cx);
+                self.run_stack(key, a.having_shown(&d.shown, &d.left), cx);
             }
         } else if d.action {
             let resource = b.targets.first().cloned().unwrap_or_default();

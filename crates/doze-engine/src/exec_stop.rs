@@ -19,8 +19,8 @@ pub enum Why {
     Grace(Duration),
     /// The shutdown's deadline passed while it was still stopping or waiting to.
     OutOfTime,
-    /// The daemon was asked to stop a second time, and it had not exited 2 s later.
-    AskedAgain,
+    /// The daemon was told to stop now (`doze down --now`), and it had not exited 2 s later.
+    ToldNow,
 }
 
 impl Killed {
@@ -36,8 +36,8 @@ impl Killed {
                 "\"{}\" was killed (SIGKILL): the shutdown ran out of time",
                 self.name
             ),
-            Why::AskedAgain => format!(
-                "\"{}\" was killed (SIGKILL): asked to stop again, it had not exited",
+            Why::ToldNow => format!(
+                "\"{}\" was killed (SIGKILL): told to stop now, it had not exited",
                 self.name
             ),
         }
@@ -106,6 +106,7 @@ async fn stop_one(
                 dir: None,
                 out: log.map(|l| (l, stream.as_str())),
                 capture: Some(&said),
+                cut: None,
             };
             let asked = crate::short::run(short, grace.saturating_sub(SIGNAL_RESERVE), pids).await;
             let left = grace.saturating_sub(started.elapsed());

@@ -186,7 +186,7 @@ async fn a_session_outlives_the_idle_time_and_the_sleep_comes_after_it() {
     e.wake("pg", Cause::Connection).await.unwrap();
     let held = || e.holders("pg") == [Holder::Session(BY.into())];
     assert!(eventually(Duration::from_secs(5), held).await);
-    let before = e.background_wakes();
+    let before = settled_wakes(&e).await;
     tokio::time::sleep(idle * 5).await;
     assert!(e.get("pg").unwrap().state.running());
     assert_eq!(pg.asked.load(Ordering::SeqCst), 1, "asked once, not polled");

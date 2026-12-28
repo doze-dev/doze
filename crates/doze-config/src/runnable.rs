@@ -34,6 +34,7 @@ static SERVICE: Spec = Spec {
         opt("setup", Ty::Any),
         opt("on_ready", Ty::Any),
         opt("stop", Ty::Any),
+        opt("stop_timeout", Ty::Str),
         opt("ready", Ty::Any),
         opt("ready_timeout", Ty::Str),
         opt("sleep", Ty::Str),
@@ -421,6 +422,7 @@ impl<'a> Loader<'a, '_> {
         }
         let mut c = Command {
             ready_timeout: runspec::parse_ready_timeout(&raw.str("ready_timeout"))?,
+            stop_timeout: runspec::parse_stop_timeout(&raw.str("stop_timeout"))?,
             sleep: runspec::parse_sleep(&raw.str("sleep"))?,
             ..c
         };

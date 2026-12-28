@@ -139,6 +139,9 @@ impl Want {
             mounts,
             platform: c.platform.parse().ok(),
             init: Some(c.init),
+            stop_timeout: c
+                .stop_timeout
+                .and_then(|t| i64::try_from(t.as_millis().div_ceil(1000)).ok()),
             ..ContainerRequest::default()
         };
         Want {
@@ -170,7 +173,12 @@ impl Want {
         r.labels.remove(SPEC_LABEL);
         r.labels.remove(PORT_LABEL);
         let mut h = Sha256::new();
-        h.update(format!("{}\n{:?}\n{r:?}", self.image, self.port));
+        h.update(format!(
+            "{}\n{:?}\n{}",
+            self.image,
+            self.port,
+            written_out(&r)
+        ));
         // Only a port that carries UDP says so, so a TCP container's fingerprint is what it was before UDP.
         if self.protocol.udp() {
             h.update(format!("\n{}", self.protocol.word()));
@@ -268,6 +276,64 @@ fn volume_names(stack: &str, i: &Instance, c: &Container) -> Vec<String> {
         .iter()
         .map(|v| volume_of(stack, &i.name, &v.name))
         .collect()
+}
+
+/// What a block sets of the request `r`, as the first doze with a fingerprint wrote it. It is in the label of every container
+/// there is: another writing would make each of them again, and what one wrote outside its volumes goes with that.
+pub(super) fn written_out(r: &ContainerRequest) -> String {
+    let platform = r.platform.as_ref().map_or_else(
+        || "None".to_owned(),
+        |p| {
+            format!(
+                "Some(Platform {{ os: {:?}, arch: {:?}, variant: {:?} }})",
+                p.os, p.arch, p.variant
+            )
+        },
+    );
+    let mounts: Vec<String> = r.mounts.iter().map(mount_written_out).collect();
+    format!(
+        "ContainerRequest {{ command: {:?}, entrypoint: {:?}, env: {:?}, user: {:?}, group_add: [], working_dir: {:?}, \
+         hostname: None, domainname: None, tty: false, open_stdin: false, labels: {:?}, stop_signal: None, \
+         stop_timeout: {:?}, init: {:?}, privileged: false, read_only_rootfs: false, cap_add: [], cap_drop: [], \
+         security_opts: [], sysctls: {{}}, ulimits: [], resources: Resources {{ memory: 0, memory_swap: 0, \
+         memory_reservation: 0, nano_cpus: 0, cpu_shares: 0, cpuset_cpus: \"\", pids_limit: None, shm_size: None, \
+         oom_score_adj: 0, oom_kill_disable: false }}, mounts: [{}], tmpfs: {{}}, devices: [], extra_hosts: [], dns: [], \
+         dns_search: [], dns_options: [], network_mode: Bridge, ports: [], expose: [], restart: No, healthcheck: None, \
+         platform: {platform}, extra_networks: [], network_aliases: [], ipv4_address: None, ipv6_address: None, \
+         mac_address: None, links: [] }}",
+        r.command,
+        r.entrypoint,
+        r.env,
+        r.user,
+        r.working_dir,
+        r.labels,
+        r.stop_timeout,
+        r.init,
+        mounts.join(", ")
+    )
+}
+
+fn mount_written_out(m: &Mount) -> String {
+    match m {
+        Mount::Volume {
+            name,
+            target,
+            read_only,
+            ..
+        } => format!(
+            "Volume {{ name: {name:?}, target: {target:?}, read_only: {read_only}, nocopy: false, subpath: None }}"
+        ),
+        Mount::Bind {
+            source,
+            target,
+            read_only,
+            ..
+        } => format!(
+            "Bind {{ source: {source:?}, target: {target:?}, read_only: {read_only}, propagation: None }}"
+        ),
+        // No block makes one.
+        other => format!("{other:?}"),
+    }
 }
 
 /// The volumes the stack's other container blocks name, each with its block.

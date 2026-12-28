@@ -8,6 +8,7 @@
 //! when its holder dies); Go had none.
 
 use doze_order::TryKeyed;
+use doze_os::fs::Opened;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -30,10 +31,6 @@ const DOWNLOAD_WAIT: Duration = doze_fetch::child::CHILD_LIMIT;
 
 /// The longest a start waits in all, however busy the daemon says it is.
 const START_CEILING: Duration = Duration::from_secs(30 * 60);
-
-/// How long a stop waits for the daemon to go, as `doze down` waits: past its whole stop (every wave under one 120 s
-/// deadline, at most 5 s for what it kills or hurries then, its runtime's 5 s).
-const STOP_WAIT: Duration = Duration::from_secs(140);
 
 /// A stack's run folder and the files in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,7 +73,7 @@ impl RunDir {
         self.0.join("doze.log")
     }
 
-    fn lock_file(&self) -> PathBuf {
+    pub fn lock_file(&self) -> PathBuf {
         self.0.join("doze.ctl.lock")
     }
 
@@ -455,29 +452,6 @@ impl LogLines {
     }
 }
 
-/// Asks the daemon to stop and waits for it to go (Go's `Stop`): `Ok(false)` when none was running, `Ok(true)` once it
-/// has gone. Where it cannot be asked (Windows), it is ended; its Job objects end its engines.
-pub fn stop(run: &RunDir) -> Result<bool, String> {
-    let Some(pid) = pid(run) else {
-        return Ok(false);
-    };
-    match doze_os::process::ask_to_stop(pid) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
-            doze_os::process::kill_recorded(pid).map_err(|e| format!("ending daemon: {e}"))?;
-        }
-        Err(e) => return Err(format!("signalling daemon: {e}")),
-    }
-    let t = Instant::now();
-    while t.elapsed() < STOP_WAIT {
-        if !doze_os::process::alive(pid) {
-            return Ok(true);
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    Err(format!("daemon (pid {pid}) did not stop"))
-}
-
 /// The last `n` lines of the daemon's log (Go's `TailLog`).
 pub fn tail_log(run: &RunDir, n: usize) -> String {
     let Ok(text) = std::fs::read_to_string(run.log_file()) else {
@@ -495,6 +469,7 @@ pub fn tail_log(run: &RunDir, n: usize) -> String {
 #[derive(Debug)]
 pub struct StackLock {
     file: std::fs::File,
+    _open: Opened,
 }
 
 /// In so many words: a program that starts at this moment has a copy of the open file until it runs.
@@ -508,22 +483,54 @@ impl StackLock {
     /// Takes the lock, waiting for whoever holds it.
     pub fn take(run: &RunDir) -> io::Result<StackLock> {
         loop {
-            let file = StackLock::open(run)?;
-            file.lock()?;
-            // The folder may have been deleted while this waited: the lock is another file's now.
-            if doze_os::fs::still_at(&file, &run.lock_file()) {
-                return Ok(StackLock { file });
+            doze_os::fs::private_dir(run.path())?;
+            match StackLock::wait(run) {
+                Ok(Some(lock)) => return Ok(lock),
+                Ok(None) => {}
+                // Who made the folder for nothing took it away again.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
             }
         }
+    }
+
+    /// As [`StackLock::take`], of a stack whose state folder is there; `None`: it is not, or went away while this waited,
+    /// and it is not made anew.
+    pub fn take_there(run: &RunDir) -> io::Result<Option<StackLock>> {
+        loop {
+            match std::fs::create_dir(run.path()) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
+            match StackLock::wait(run) {
+                Ok(None) => {}
+                // Gone since: the next look says whether all of it is.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                lock => return lock,
+            }
+        }
+    }
+
+    /// The lock in the folder `run`, once nobody holds it. `None`: the folder was deleted or renamed while this waited, so
+    /// it is the lock of another one now.
+    fn wait(run: &RunDir) -> io::Result<Option<StackLock>> {
+        let file = StackLock::open(run)?;
+        file.lock()?;
+        Ok(doze_os::fs::still_at(&file, &run.lock_file()).then(|| StackLock::of(file, run)))
     }
 
     /// Takes the lock if no one holds it; `None` if someone does.
     pub fn try_take(run: &RunDir) -> io::Result<Option<StackLock>> {
         loop {
-            let file = StackLock::open(run)?;
+            doze_os::fs::private_dir(run.path())?;
+            let file = match StackLock::open(run) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                file => file?,
+            };
             match file.try_lock() {
                 Ok(()) if doze_os::fs::still_at(&file, &run.lock_file()) => {
-                    return Ok(Some(StackLock { file }));
+                    return Ok(Some(StackLock::of(file, run)));
                 }
                 Ok(()) => {}
                 Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
@@ -532,8 +539,12 @@ impl StackLock {
         }
     }
 
+    fn of(file: std::fs::File, run: &RunDir) -> StackLock {
+        let _open = Opened::at(&run.lock_file());
+        StackLock { file, _open }
+    }
+
     fn open(run: &RunDir) -> io::Result<std::fs::File> {
-        doze_os::fs::private_dir(run.path())?;
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)

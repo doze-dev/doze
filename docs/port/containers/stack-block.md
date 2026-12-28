@@ -40,6 +40,7 @@ app "catalog" {
 | `volume "<name>" { path }` | nested block | engine volume `<stack>-<block>-<name>`, labelled with the stack |
 | `mount { source, path, read_only, create }` | nested block | a folder or a file of the project; one that is not there when the block starts stops it, unless `create = true` makes the folder (engine share roots: `/Users`, `/Volumes`, `/tmp`, `/var/folders`) |
 | `ready_timeout` | duration | how long it may take to be ready, from its process's start (unset: the containers engine's default, 120 s); connections are held that long, then closed. A container that is late is not stopped: its state and log say what was missing, and it is ready once a later look passes |
+| `stop_timeout` | duration, at most `"2m"` | how long it gets to stop once it is asked, before it is killed (unset: what its image says, else 10 s). A database that needs longer to write its last wants more. The containers engine takes it when it makes the container, so an edit makes the container again; its volumes stay. An `app` and a `service` have the same word, and get 10 s without it |
 | `platform`, `user`, `workdir` | string | `linux/amd64` or `linux/arm64`; the user; an absolute folder inside it |
 | `shared` | bool, default false | one container for every project that uses the same name ("`shared`" below) |
 | `shared_name` | string | that name; unset: made from the image, `postgres-18` for `postgres:18`. Needs `shared = true` |
@@ -194,6 +195,12 @@ gives the container another name.
   and volumes that it showed; more than that is asked again. `-y` does not say it. Nothing is stopped, started or changed before. `doze lint --to-start` refuses in the same
   words, and with `--change-shared` judges the file as if it was said. `--json` has who and what in `error.differs`,
   and the hidden `--change-shared-as <that list>` is the yes of a program that showed it to a person.
+- **Data does not move.** Another `shared` or `shared_name`, another `stack = "…"` and another name for a block each
+  give the block another container, which starts empty the first time. `doze up` says where the data stays and asks; every
+  other start is refused. `doze up --data-agreed`, or a `-y` that a person types, is the yes. `-y` with `--json` is
+  not: `error.data_asks` has what to ask about, and the hidden `--data-agreed-as <that list>` is the yes of a program that
+  showed it to a person. Another major version of a database's image on the data it has is asked about in the same way.
+  What a start says of data it does without is in `warnings` and again in `data_warnings`.
 - **In a project**, `doze status`, `why` and `logs` show it as any other block: its state and its lines are read from the
   daemon that runs it. `sleep`, `restart`, `off`, `on`, `reset` and `pin` of it are refused before anything is done, with
   the command that does it for every project. `doze sleep` and `doze down` leave it as it is, and say so.

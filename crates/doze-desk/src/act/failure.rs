@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
+use super::old_folder::OldFolder;
 use super::stack::StackAction;
 use crate::overview::{ConfigError, config_error, on_file};
 use crate::shared::Differs;
@@ -26,6 +27,10 @@ pub struct Failure {
     /// Set when it is refused because other stacks use a shared container with other settings: which, and what was
     /// asked, which can be asked again with the change allowed.
     pub differs: Option<Box<(Vec<Differs>, StackAction)>>,
+    /// Set when it is refused for what it would do to data that is there: what was said of each, and what was asked.
+    pub leaves: Option<Box<(Vec<String>, StackAction)>>,
+    /// Set when it is refused until a person says whether it starts with the data of its old folder.
+    pub old_folder: Option<Box<(OldFolder, StackAction)>>,
     /// What doze said beside it.
     pub advice: Box<Advice>,
     /// It was refused before anything was done: a stack that ran runs on.
@@ -94,6 +99,27 @@ impl Failure {
             self.advice = Box::new(advice);
         }
         self
+    }
+
+    /// `action` refused until it is said whether it starts with the data that the project had in another folder.
+    pub fn moved(self, old: OldFolder, action: &StackAction) -> Failure {
+        Failure {
+            problem: old.problem(),
+            advice: Box::default(),
+            old_folder: Some(Box::new((old, action.clone()))),
+            ..self
+        }
+    }
+
+    /// `action` refused for what it would do to data that is there.
+    pub fn leaving(self, leaves: Vec<String>, action: &StackAction) -> Failure {
+        Failure {
+            problem: format!("{}.", leaves.join(". ")),
+            // The question over it is what to do.
+            advice: Box::default(),
+            leaves: Some(Box::new((leaves, action.clone()))),
+            ..self
+        }
     }
 
     /// `action` on `stack` refused for `differs`: the sentence says who uses each and what differs, and the ways out.

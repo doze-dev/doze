@@ -198,7 +198,11 @@ fn look(rec: &Read, written: Option<u64>, boot: Option<u64>) -> Seen {
 /// The pids a [`sweep`] of `run_dir` would ask to stop now. It signals nothing and removes no record.
 pub fn would_stop(run_dir: &Path) -> Vec<u32> {
     let mut out = Vec::new();
-    for found in records_in(run_dir, false).0 {
+    // Elsewhere the system ended them with their daemon.
+    if !doze_os::process::sweep_needed() {
+        return out;
+    }
+    for found in records_in(run_dir).found {
         match found.verdict() {
             Verdict::Leader => out.push(found.rec.pid),
             Verdict::Members(pids) => out.extend(pids),
@@ -212,7 +216,11 @@ pub fn would_stop(run_dir: &Path) -> Vec<u32> {
 /// signals nothing and removes no record.
 pub fn still_there(run_dir: &Path) -> Vec<u32> {
     let mut out = Vec::new();
-    for found in records_in(run_dir, false).0 {
+    // Elsewhere the system ended them with their daemon.
+    if !doze_os::process::sweep_needed() {
+        return out;
+    }
+    for found in records_in(run_dir).found {
         match found.verdict() {
             Verdict::Gone => {}
             Verdict::Leader => out.push(found.rec.pid),
@@ -222,12 +230,53 @@ pub fn still_there(run_dir: &Path) -> Vec<u32> {
     out
 }
 
-/// The records under `run_dir`, and the per-instance folders to remove once empty. On a system that needs no sweep
-/// there are none. With `tidy`, a file that holds no record is removed.
-pub(crate) fn records_in(run_dir: &Path, tidy: bool) -> (Vec<Found>, Vec<PathBuf>) {
-    let (mut found, mut folders) = (Vec::new(), Vec::new());
+/// Why nothing of `instance` may start: a record of what a stopped daemon ran of it does not read. Which process that is
+/// cannot be told, so the sweep stopped none, and a second one on the same data is what ruins it.
+pub(crate) fn unknown(run_dir: &Path, instance: &str) -> Option<String> {
+    if !doze_os::process::sweep_needed() {
+        return None;
+    }
+    let unread = records_in(run_dir).unread;
+    let of = |(file, of): &(PathBuf, String)| of == instance && !before_boot(file);
+    let file = unread.into_iter().find(of)?.0;
+    Some(format!(
+        "what a stopped daemon ran of it may still run on the same data: {0} should say which process that is, and does not \
+         read. Look with `ps -ax`, stop it if it is there, then delete {0}",
+        file.display()
+    ))
+}
+
+/// What is under a run folder.
+#[derive(Debug, Default)]
+pub(crate) struct Records {
+    pub(crate) found: Vec<Found>,
+    /// Those that do not read, with the instance each is of.
+    pub(crate) unread: Vec<(PathBuf, String)>,
+    /// The per-instance folders, to remove once empty.
+    pub(crate) folders: Vec<PathBuf>,
+}
+
+impl Records {
+    fn add(&mut self, file: PathBuf, instance: &str) {
+        if file.is_dir() || file.extension().is_none_or(|x| x != "pid") {
+            return;
+        }
+        match read(&file) {
+            Some(rec) => self.found.push(Found {
+                file,
+                instance: instance.to_owned(),
+                rec,
+            }),
+            None => self.unread.push((file, instance.to_owned())),
+        }
+    }
+}
+
+/// The records under `run_dir`. It removes none.
+pub(crate) fn records_in(run_dir: &Path) -> Records {
+    let mut all = Records::default();
     let Ok(entries) = std::fs::read_dir(run_dir) else {
-        return (found, folders);
+        return all;
     };
     for e in entries.flatten() {
         let file = e.file_name().to_string_lossy().into_owned();
@@ -236,35 +285,20 @@ pub(crate) fn records_in(run_dir: &Path, tidy: bool) -> (Vec<Found>, Vec<PathBuf
         };
         if let Some(instance) = named.strip_suffix(".pids").filter(|_| e.path().is_dir()) {
             if let Ok(inner) = std::fs::read_dir(e.path()) {
-                found.extend(
-                    inner
-                        .flatten()
-                        .filter_map(|i| record(&i.path(), instance, tidy)),
-                );
+                inner.flatten().for_each(|i| all.add(i.path(), instance));
             }
-            folders.push(e.path());
+            all.folders.push(e.path());
         } else if let Some(instance) = named.strip_suffix(".pid") {
-            found.extend(record(&e.path(), instance, tidy));
+            all.add(e.path(), instance);
         }
     }
-    (found, folders)
+    all
 }
 
-/// The record in `file`. A file that holds none is removed; so is every record where the system already ended a
-/// dead daemon's trees itself (Windows), since a pid alive there is someone else's.
-fn record(file: &Path, instance: &str, tidy: bool) -> Option<Found> {
-    if file.is_dir() || file.extension().is_none_or(|x| x != "pid") {
-        return None;
-    }
-    let rec = read(file).filter(|_| doze_os::process::sweep_needed());
-    if rec.is_none() && tidy {
-        let _ = std::fs::remove_file(file);
-    }
-    rec.map(|rec| Found {
-        file: file.into(),
-        instance: instance.to_owned(),
-        rec,
-    })
+/// Whether `file` was written before the machine started, by the wall clock: whatever ran then does not now.
+pub(crate) fn before_boot(file: &Path) -> bool {
+    let written = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+    matches!((written.map(secs), identity::boot_secs()), (Some(w), Some(boot)) if w < boot)
 }
 
 /// Removes `found`'s record.

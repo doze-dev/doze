@@ -52,6 +52,9 @@ pub struct Lint {
         conflicts_with = "change_shared"
     )]
     pub change_shared_as: Option<String>,
+    /// With --to-start: as after a yes to this, the "data_asks" of a refusal, and no more
+    #[arg(long, value_name = "JSON", hide = true, requires = "to_start")]
+    pub data_agreed_as: Option<String>,
 }
 
 #[derive(Debug, Args)]

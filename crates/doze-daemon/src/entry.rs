@@ -393,6 +393,7 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let serving = serve(&daemon, &run)?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
     until_asked(&mut stop, &daemon).await;
+    let stopping = crate::stopping::Stopping::begin(&engine, &run);
     daemon.closes();
     serving.stop();
     crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
@@ -401,11 +402,12 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     modules.abort();
     meters.abort();
     drop((background, shared));
-    running::shut_down(&engine, stop).await;
+    running::shut_down(&engine, stop, &stopping).await;
     running::settle_containers(settling, &containers, &daemon, owned).await;
     daemon.last_words().await;
     front.close();
     zone.close().await;
+    drop(stopping);
     let _ = std::fs::remove_file(run.pid_file());
     Ok(())
 }
@@ -441,6 +443,18 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
     .with_service_downloads(Arc::new(services)))
 }
 
+/// The lock a daemon holds for its whole life, held until dropped.
+#[derive(Debug)]
+pub struct DaemonLock(std::fs::File, #[allow(dead_code)] doze_os::fs::Opened);
+
+/// In so many words: a program that another thread starts at this moment has a copy of the open file until it runs, and
+/// closed only, the lock would look held for that long.
+impl Drop for DaemonLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// The lock a daemon holds for its whole life. Whoever holds it is the one process that may start, or stop, what
 /// the stack's records name. It is waited for no longer than two seconds: a command looking at who holds the lock has
 /// it shared for an instant ([`crate::lock_holder`]), which a loaded machine can stretch, and that must not read as
@@ -449,7 +463,7 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
 ///
 /// # Errors
 /// Another process holds it (a daemon running or starting), or it could not be opened.
-pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
+pub(crate) fn daemon_lock(run: &RunDir) -> Result<DaemonLock, String> {
     const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
     const BETWEEN: std::time::Duration = std::time::Duration::from_millis(5);
     let path = run.path().join("doze.daemon.lock");
@@ -475,7 +489,7 @@ pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
             Ok(()) => {
                 // Whatever an earlier holder wrote of itself is no longer so.
                 let _ = held.set_len(0);
-                return Ok(held);
+                return Ok(DaemonLock(held, doze_os::fs::Opened::at(&path)));
             }
             Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
                 std::thread::sleep(BETWEEN);
@@ -491,8 +505,9 @@ pub(crate) fn daemon_lock(run: &RunDir) -> Result<std::fs::File, String> {
 }
 
 /// Writes what the lock's holder says of itself, in place of whatever the file held.
-pub(crate) fn write_holder(mut held: &std::fs::File, said: &str) -> std::io::Result<()> {
+pub(crate) fn write_holder(held: &DaemonLock, said: &str) -> std::io::Result<()> {
     use std::io::{Seek as _, Write as _};
+    let mut held = &held.0;
     held.set_len(0)?;
     held.rewind()?;
     writeln!(held, "{said}")?;
@@ -501,7 +516,7 @@ pub(crate) fn write_holder(mut held: &std::fs::File, said: &str) -> std::io::Res
 
 /// This process as the lock's holder: its pid, and the mark that tells it from any later process given that pid; then the
 /// folder of the project it serves, which nothing else in the state folder says when the project has no record there.
-fn name_holder(held: &std::fs::File, config: &Path) -> std::io::Result<()> {
+fn name_holder(held: &DaemonLock, config: &Path) -> std::io::Result<()> {
     let pid = std::process::id();
     let folder = crate::state_folder::project_of(config);
     let serves = crate::state_folder::serves_line(folder.as_deref());
@@ -511,12 +526,30 @@ fn name_holder(held: &std::fs::File, config: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The refusal to start a stack whose data is on its way from one folder to another.
+fn half_way(plan: &doze_projects::half_way::Plan) -> String {
+    let what = "doze was stopped while it moved data of this stack";
+    let shown = doze_os::fs::shown;
+    match plan.hopeless() {
+        Some((gone, file)) => format!(
+            "{what}: nothing was moved, and {}, which was to be, is not there any more. Delete {}, which only says what was planned, then run doze up",
+            shown(&gone),
+            shown(&file)
+        ),
+        None => format!(
+            "{what}: {}. Run doze up {}, which goes on",
+            plan.places(),
+            plan.kind.flag()
+        ),
+    }
+}
+
 /// The stack's run folder, made, when no daemon serves it yet: the data folder comes from doze.hcl read without its
 /// modules (the shape pass), so nothing starts before this answers.
 pub(crate) fn no_daemon_yet(
     config: &Path,
     version: &str,
-) -> Result<(RunDir, std::fs::File, crate::share::Told), String> {
+) -> Result<(RunDir, DaemonLock, crate::share::Told), String> {
     if let Ok(home) = doze_os::home::doze_home()
         && let Err(e) = doze_os::home::close(&home)
     {
@@ -529,7 +562,7 @@ pub(crate) fn no_daemon_yet(
     let shape = with_options(version, &doze_config::NoModules, BTreeMap::new(), |o| {
         load::read(&path, o, true)
     })?;
-    load::adopt_legacy(&shape);
+    load::adopt_legacy(&shape)?;
     let run = RunDir::of(Path::new(&shape.data_dir));
     doze_os::fs::private_dir(run.path()).map_err(|e| e.to_string())?;
     refuse_if_running(&run)?;
@@ -538,8 +571,12 @@ pub(crate) fn no_daemon_yet(
     // The holder says who it is, in the lock itself: whoever finds the lock held reads there which process is the
     // daemon, from its first moment (before any pid file), and needs no clock to tell it from another process.
     name_holder(&held, config).map_err(|e| format!("writing the daemon lock: {e}"))?;
+    // Whoever starts it: not empty while its data is on its way from one folder to another.
+    if let Some(plan) = doze_projects::half_way::Plan::of(Path::new(&shape.data_dir))? {
+        return Err(half_way(&plan));
+    }
     // Whoever starts it: data is not left behind in another place unless a person said yes to it.
-    let moves = crate::places::moves(&run, &shape);
+    let moves = crate::places::moves(&run, &shape)?;
     if let Some(why) = crate::places::refusal(&moves) {
         return Err(format!("{why}. Run doze up, which asks"));
     }

@@ -1,0 +1,162 @@
+//! What a daemon that is stopping says of it, how it is asked, and how it is told to hurry. Its socket is closed by then, and
+//! a signal says only "stop": a second one says it once more and changes nothing. A daemon of an older doze does not say
+//! that it stops, and takes a second signal for a hurry: what has not stopped 2 s later is killed. So nobody signals one
+//! twice who does not mean that ([`ask`]). Three files in its run folder, there while it stops:
+//!
+//! | File             | Written by          | Holds                                                         |
+//! |------------------|---------------------|---------------------------------------------------------------|
+//! | `doze.stopping` | the daemon          | who it is, then the names it still waits for, one a line      |
+//! | `doze.asked`    | who asked it first  | who was asked                                                 |
+//! | `doze.stop-now` | `doze down --now`   | who is meant: the pid and the mark of the daemon              |
+//!
+//! Each begins with the daemon's pid and mark, so one that a killed daemon left says nothing of the next.
+
+use crate::ctl::RunDir;
+use doze_engine::Engine;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const SAID: &str = "doze.stopping";
+const NOW: &str = "doze.stop-now";
+const ASKED: &str = "doze.asked";
+/// A daemon that was asked says that it stops within this, or is of an older doze and never does.
+const SAYS_WITHIN: Duration = Duration::from_secs(3);
+/// How often the daemon looks, only while it stops.
+const LOOK: Duration = Duration::from_millis(200);
+
+/// The process `pid` as it is now, not one that had its number before.
+fn who(pid: u32) -> Option<String> {
+    doze_os::identity::mark(pid).map(|mark| format!("{pid} {mark}"))
+}
+
+/// What the daemon `pid` of the state folder `dir` still waits for; `None`: it is not known to be stopping (a daemon of an
+/// older doze never says).
+#[must_use]
+pub fn waits_for(dir: &Path, pid: u32) -> Option<Vec<String>> {
+    let said = std::fs::read_to_string(RunDir::of(dir).path().join(SAID)).ok()?;
+    let mut lines = said.lines().map(str::to_owned);
+    (lines.next()? == who(pid)?).then(|| lines.collect())
+}
+
+/// Whether the daemon `pid` of the state folder `dir` stops, or was asked to.
+#[must_use]
+pub fn is_asked(dir: &Path, pid: u32) -> bool {
+    let asked = || std::fs::read_to_string(RunDir::of(dir).path().join(ASKED)).ok();
+    waits_for(dir, pid).is_some() || who(pid).is_some_and(|who| asked() == Some(who))
+}
+
+/// Asks the daemon `pid` of the state folder `dir` to stop, unless somebody did: whoever asks, asks here.
+///
+/// # Errors
+/// It could not be signalled.
+pub fn ask(dir: &Path, pid: u32) -> io::Result<()> {
+    if is_asked(dir, pid) {
+        return Ok(());
+    }
+    let file = RunDir::of(dir).path().join(ASKED);
+    // Before the signal. Where it cannot be written (a full disk) it is asked all the same.
+    if let Some(who) = who(pid)
+        && let Ok(false) = first(&file, &who)
+    {
+        return Ok(());
+    }
+    doze_os::process::terminate(pid).inspect_err(|_| {
+        let _ = std::fs::remove_file(&file);
+    })
+}
+
+/// Writes `who` in `file`; `false`: another did a moment before. What an earlier daemon left there goes.
+fn first(file: &Path, who: &str) -> io::Result<bool> {
+    let mine = file.with_extension(format!("asked-{}", std::process::id()));
+    doze_os::fs::write_private(&mine, who.as_bytes())?;
+    // With all of it in it from its first moment, and only where there is none.
+    let linked = std::fs::hard_link(&mine, file).or_else(|e| match e.kind() {
+        io::ErrorKind::AlreadyExists if std::fs::read_to_string(file)? != who => {
+            std::fs::remove_file(file)?;
+            std::fs::hard_link(&mine, file)
+        }
+        _ => Err(e),
+    });
+    let _ = std::fs::remove_file(&mine);
+    match linked {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        linked => linked.map(|()| true),
+    }
+}
+
+/// Asks the daemon `pid` of the state folder `dir` to stop and to cut short what it stops. It blocks, for a moment.
+///
+/// # Errors
+/// It could not be told.
+pub fn hurry(dir: &Path, pid: u32) -> io::Result<()> {
+    let who = who(pid).ok_or_else(|| io::Error::other("it cannot be told from another process"))?;
+    put(&RunDir::of(dir).path().join(NOW), &who)?;
+    ask(dir, pid)?;
+    let asked = Instant::now();
+    while doze_os::process::alive(pid) && waits_for(dir, pid).is_none() {
+        if asked.elapsed() > SAYS_WITHIN {
+            // Of an older doze: that is how it is told. One of this doze that only starts hears nothing new.
+            return doze_os::process::terminate(pid);
+        }
+        std::thread::sleep(LOOK);
+    }
+    Ok(())
+}
+
+fn put(file: &Path, text: &str) -> io::Result<()> {
+    let mut beside = file.as_os_str().to_owned();
+    beside.push(".tmp");
+    doze_os::fs::write_private(Path::new(&beside), text.as_bytes())?;
+    std::fs::rename(&beside, file)
+}
+
+/// The daemon's side: says what it waits for until this is dropped.
+pub(crate) struct Stopping {
+    run: PathBuf,
+    says: tokio::task::JoinHandle<()>,
+}
+
+impl Stopping {
+    pub(crate) fn begin(engine: &Engine, run: &RunDir) -> Stopping {
+        let run = run.path().to_owned();
+        let (e, file) = (engine.clone(), run.join(SAID));
+        let says = doze_os::task::spawn(async move {
+            let Some(who) = who(std::process::id()) else {
+                return;
+            };
+            let mut last = None;
+            loop {
+                let left = e.left();
+                if last.as_ref() != Some(&left) {
+                    // Only for who waits: a full disk does not keep anything from stopping.
+                    let _ = put(&file, &format!("{who}\n{}", left.join("\n")));
+                    last = Some(left);
+                }
+                tokio::time::sleep(LOOK).await;
+            }
+        });
+        Stopping { run, says }
+    }
+
+    /// Comes back once somebody has said `doze down --now` of this daemon.
+    pub(crate) async fn told_now(&self) {
+        let me = who(std::process::id());
+        let file = self.run.join(NOW);
+        while std::fs::read_to_string(&file)
+            .ok()
+            .is_none_or(|said| Some(said) != me)
+        {
+            tokio::time::sleep(LOOK).await;
+        }
+    }
+}
+
+impl Drop for Stopping {
+    fn drop(&mut self) {
+        self.says.abort();
+        for file in [SAID, NOW, ASKED] {
+            let _ = std::fs::remove_file(self.run.join(file));
+        }
+    }
+}

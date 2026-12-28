@@ -71,7 +71,7 @@ pub fn ensure(
     any: &AnyDoes,
 ) -> Result<Prepared, String> {
     let mut c = connect(socket)?;
-    super::create::refused(&mut c, noted)?;
+    super::create::refused(&mut c, first, noted)?;
     let old = inspect(&mut c, &want.container)?;
     if let Some(v) = &old
         && let Some(who) = want.container_elses(&v.request.labels)
@@ -82,6 +82,7 @@ pub fn ensure(
         && is_made_from(&mut c, want, v, any)?
     {
         super::kept::settle(first.folder(), v)?;
+        super::last::note(first.folder(), want, v, &[]);
         return Ok(Prepared {
             private: published(v, want),
             id: v.id.clone(),
@@ -168,12 +169,19 @@ pub(super) fn provide_volumes(
     super::create::volumes(&mut connect(socket)?, want, first, noted).map(drop)
 }
 
-/// The container `id`, made from an older block, stopped and removed; its volumes stay.
+/// The container `id`, made from an older block, stopped and removed; its volumes stay. One that does not stop is not
+/// removed: that would kill a database in the middle of a write.
 pub(super) fn stop_old(c: &mut Client, id: String) -> Result<(), String> {
-    let _ = c.call(Op::ContainerStop {
+    let stop = Op::ContainerStop {
         container: id.clone(),
         grace_secs: None,
-    });
+    };
+    match c.call(stop) {
+        Err(f) if !matches!(f.code, ErrorCode::Unchanged | ErrorCode::NotFound) => {
+            return Err(said("stopping the container made from an older block", &f));
+        }
+        _ => {}
+    }
     c.call(Op::ContainerRemove {
         container: id,
         force: true,
@@ -266,8 +274,8 @@ pub(super) fn remove(
         .as_ref()
         .map(|v| v.phase != ContainerPhase::Created || v.started_ms.is_some());
     let all = all_volumes(&mut c)?;
-    let known = super::kept::known(notes, old.as_ref(), &all)?;
-    super::kept::write(notes, &known)?;
+    let known = super::kept::known(notes, want, old.as_ref(), &all)?;
+    super::kept::write(notes, &want.container, &known, &[])?;
     gone(&mut c, &want.container)?;
     let mounts = old.map(|v| v.request.mounts).unwrap_or_default();
     let names: std::collections::BTreeSet<&str> = super::kept::named(&mounts)

@@ -39,9 +39,10 @@ fn a_parent_named_folder_of_this_project_is_adopted() {
     );
 }
 
-/// (b) adopted: a symlinked spelling's old folder.
+/// (b) a symlinked spelling's old folder: another folder may have been where the link is, so it is a person's to say, unless
+/// the record has this folder's number.
 #[test]
-fn a_symlink_named_folder_of_this_project_is_adopted() {
+fn a_symlink_named_folder_is_adopted_only_with_this_folders_number() {
     let m = machine();
     let dir = project(&m, "shop");
     let link = m.code.join("link");
@@ -50,6 +51,27 @@ fn a_symlink_named_folder_of_this_project_is_adopted() {
     let slugs = legacy::legacy_slugs(&config);
     assert_eq!(slugs.len(), 1, "{slugs:?}");
     let old = legacy_folder(&m, &slugs[0], &config);
+    std::fs::create_dir_all(old.run_dir()).unwrap();
+    let daemon = std::os::unix::net::UnixListener::bind(old.socket()).unwrap();
+    let other = |p: &mut doze_projects::Project| {
+        doze_projects::moved::note_folder(p, &m.code.join("doze.hcl"))
+    };
+    for number in [false, true] {
+        if number {
+            doze_projects::update(old.dir(), other).unwrap();
+        }
+        assert_eq!(legacy::adopt(&m.home, &config), None, "{number}");
+        assert_eq!(legacy::beside(&m.home, &config), None, "{number}");
+        assert_eq!(legacy::running(&m.home, &config), None, "{number}");
+        assert!(old.dir().join("data").exists());
+    }
+    doze_projects::update(old.dir(), |p| {
+        doze_projects::moved::note_folder(p, &config);
+    })
+    .unwrap();
+    assert_eq!(legacy::running(&m.home, &config), Some(old.clone()));
+    drop(daemon);
+    let _ = std::fs::remove_file(old.socket());
     let got = legacy::adopt(&m.home, &config).unwrap();
     assert!(matches!(got, Legacy::Adopted { .. }), "{got:?}");
     assert!(!old.dir().exists());
@@ -211,7 +233,7 @@ fn coarse(l: &Option<Legacy>) -> Got {
         Some(Legacy::Left { why, .. }) => match why {
             Why::Other(_) => Got::Other,
             Why::Live => Got::Live,
-            Why::Busy | Why::Starting => Got::Busy,
+            Why::Busy | Why::Starting | Why::Moving => Got::Busy,
             Why::Running(_) => Got::Running,
             Why::Owned(_) => Got::Owned,
             Why::Move(e) => panic!("move failed: {e}"),
@@ -276,7 +298,11 @@ fn build(m: &Machine, setup: Setup) -> (std::path::PathBuf, Kept) {
                 .unwrap();
             std::fs::write(
                 old.run_dir().join("backend-db.pid"),
-                format!("{}\n1\n", child.id()),
+                format!(
+                    "{}\n1\nterm 8000\nmark {}\n",
+                    child.id(),
+                    doze_os::identity::mark(child.id()).unwrap()
+                ),
             )
             .unwrap();
             kept.child = Some(child);
@@ -405,4 +431,70 @@ fn a_set_aside_folder_is_no_project() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].dir, aside);
     assert_eq!(found[0].when, "20261129T141500Z");
+}
+
+/// The project's data is on its way from another folder: an old one is not put where that goes. Nor when what is written
+/// of it does not read.
+#[test]
+fn nothing_is_adopted_while_the_project_s_data_is_half_way() {
+    use doze_projects::half_way::{Of, Plan};
+    let m = machine();
+    let dir = project(&m, "shop");
+    let config = dir.join("doze.hcl");
+    let old = legacy_folder(&m, &parent_slug(&dir), &config);
+    let new = StackKey::for_config(&m.home, &dir);
+    let from = doze_projects::load(old.dir()).unwrap().unwrap();
+    let here = Of {
+        dir: new.dir(),
+        config: &config,
+        stack: "shop",
+    };
+    let plan = serde_json::to_vec(&Plan::take(&from, here)).unwrap();
+    let file = new.dir().with_extension("moving");
+    for text in [&plan[..], b"{"] {
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(legacy::adopt(&m.home, &dir), None);
+        assert!(old.dir().join("data").exists() && !new.dir().exists());
+    }
+    std::fs::remove_file(&file).unwrap();
+    let got = legacy::adopt(&m.home, &dir);
+    assert!(matches!(got, Some(Legacy::Adopted { .. })), "{got:?}");
+}
+
+/// One of another name is not this project's for what its record says today: the question is a person's ([`doze_projects::moved`]).
+#[test]
+fn an_old_folder_is_known_by_its_name_and_not_by_its_record_alone() {
+    let m = machine();
+    let dir = project(&m, "shop");
+    let config = dir.join("doze.hcl");
+    let old = legacy_folder(&m, &parent_slug(&dir), &config);
+    let block = |key: &StackKey| {
+        std::fs::create_dir_all(key.dir().join("clusters/db")).unwrap();
+        std::fs::write(key.dir().join("clusters/db/file"), "x").unwrap();
+    };
+    assert_eq!(legacy::beside(&m.home, &dir), None, "nothing of a block");
+    block(&old);
+    let other = legacy_folder(&m, "elsewhere-12345678", &config);
+    block(&other);
+    // Opened by its file the old name is another.
+    assert_eq!(legacy::beside(&m.home, &config), None);
+    assert_eq!(legacy::adopt(&m.home, &config), None);
+    assert_eq!(legacy::beside(&m.home, &dir), Some(old.clone()));
+    let new = StackKey::for_config(&m.home, &config);
+    for left in [&other, &old] {
+        doze_projects::update(new.dir(), |p| {
+            doze_projects::moved::note_left(p, left.dir());
+        })
+        .unwrap();
+    }
+    // A person said so, of both.
+    for left in [&other, &old] {
+        assert!(doze_projects::moved::left(new.dir(), left.dir()));
+    }
+    assert_eq!(legacy::beside(&m.home, &dir), None);
+    assert_eq!(legacy::adopt(&m.home, &dir), None);
+    std::fs::remove_dir_all(new.dir()).unwrap();
+    let got = legacy::adopt(&m.home, &dir);
+    assert!(matches!(got, Some(Legacy::Adopted { .. })), "{got:?}");
+    assert!(other.dir().exists());
 }

@@ -39,6 +39,9 @@ pub enum MountSource {
         subpath: Option<String>,
         /// Whether to copy the image's content at the destination into the volume first, if the volume is empty.
         copy_up_if_empty: bool,
+        /// It held data: when it is not there the container must not start, for a new one would be empty.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        must_exist: bool,
     },
     /// A file the engine generates.
     Generated(GeneratedFile),
@@ -188,6 +191,7 @@ fn volume(
         fstype: "bind".to_owned(),
         // Copy-up fills the volume's root; with a subpath there is no one image path that stands for it.
         source: MountSource::Volume {
+            must_exist: false,
             copy_up_if_empty: !nocopy && subpath.is_none(),
             name,
             subpath,

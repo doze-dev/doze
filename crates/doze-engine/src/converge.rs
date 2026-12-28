@@ -16,12 +16,12 @@ use std::path::Path;
 /// A module instance's structure, converged once its backend is ready when this data folder never converged it or its
 /// declaration changed since ([`on_start`]). A failure stops the processes and taints the instance, as Go's
 /// boot did: a database without its users must not serve.
-pub(crate) async fn after_ready(
+pub(crate) async fn after_ready<'a>(
     e: &Engine,
     svc: &Service,
     ctx: &PlanCtx,
-    unit: crate::exec::Unit,
-) -> Result<crate::exec::Unit, Error> {
+    unit: crate::exec::Starting<'a>,
+) -> Result<crate::exec::Starting<'a>, Error> {
     let SvcKind::Planned(p) = &svc.kind else {
         return Ok(unit);
     };

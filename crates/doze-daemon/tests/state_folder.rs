@@ -204,7 +204,8 @@ fn a_daemon_is_waited_for_and_never_killed_and_what_it_left_goes_too() {
     assert!(ended.exists());
     assert!(reaps.join().unwrap().is_ok(), "the app runs on");
     assert!(said.iter().any(|l| l.contains("is stopping what it runs")));
-    assert!(STOP_WAIT > Duration::from_secs(150));
+    // The order's deadline, the longest a block may take after it, and a reset that has to end first.
+    assert!(STOP_WAIT > Duration::from_secs(120 + 120 + 20));
 }
 
 #[test]
@@ -367,4 +368,47 @@ fn what_a_deletion_cut_short_left_is_no_stack_and_can_be_deleted() {
             .count(),
         0
     );
+}
+
+/// Each takes the lock for moving folders first, and those in the folder after it: neither finds the other's, and is refused.
+#[test]
+fn a_folder_is_deleted_while_a_project_moves_there() {
+    let w = World::new();
+    let base = w.tmp.path().canonicalize().unwrap();
+    let (home, project) = (base.join("josé/.doze"), base.join("code/shop"));
+    std::fs::create_dir_all(&project).unwrap();
+    let config = project.join("doze.hcl");
+    std::fs::write(&config, "").unwrap();
+    let new = StackKey::for_config(&home, &project);
+    let slug = doze_projects::legacy::legacy_slugs(&project).pop().unwrap();
+    let old = StackKey::new(home.join("projects").join(slug));
+    for round in 0..150 {
+        doze_projects::update(old.dir(), |p| p.config = config.display().to_string()).unwrap();
+        std::fs::write(old.dir().join("data"), "kept").unwrap();
+        std::fs::create_dir_all(new.run_dir()).unwrap();
+        let windows = round % 2 == 1;
+        let (deleted, adopted) = std::thread::scope(|s| {
+            let deletes = s.spawn(|| {
+                doze_os::fs::keep_to_windows(windows);
+                delete(&home, new.dir())
+            });
+            let adopts = s.spawn(|| {
+                doze_os::fs::keep_to_windows(windows);
+                doze_projects::legacy::adopt(&home, &project)
+            });
+            (deletes.join().unwrap(), adopts.join().unwrap())
+        });
+        let moved = matches!(adopted, Some(doze_projects::legacy::Legacy::Adopted { .. }));
+        assert!(
+            moved && new.dir().join("data").exists(),
+            "{round}: {adopted:?}"
+        );
+        // The folder is the project's by then, or was away for the moment of the move.
+        let said = deleted.err().unwrap_or_default();
+        assert!(
+            !said.contains("in use") && !said.contains("locked"),
+            "{round}: {said}"
+        );
+        std::fs::remove_dir_all(home.join("projects")).unwrap();
+    }
 }

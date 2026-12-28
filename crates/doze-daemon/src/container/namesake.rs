@@ -277,15 +277,32 @@ impl ContainerPlanner {
             return Whose::Ours;
         };
         match others.iter().find(|o| o.started && o.ran_as) {
-            Some(o) if !self.started(&here) && !moved => Whose::Theirs(o.clone()),
+            Some(o) if !self.started(&here) && moved.is_none() => Whose::Theirs(o.clone()),
             None if self.started(&here) && !first.may_have_started() => Whose::Ours,
             _ => Whose::Unknown(first.clone()),
         }
     }
 
-    /// The other projects that have the container; and whether one that had it is gone, which this may be, moved.
-    fn others(&self, here: &Path) -> (Vec<Other>, bool) {
-        let (mut others, mut moved) = (Vec::new(), false);
+    /// The folder of a project that is gone, whose container this one goes on with: said at its first start, for it may be
+    /// that project, moved, or a new one that has its stack name by chance. `None` once this folder has started the block,
+    /// and when the engine has nothing of it.
+    pub(super) fn inherits(&self) -> Option<PathBuf> {
+        if is_shared(&self.want.stack) || self.uninstalled().is_some() {
+            return None;
+        }
+        let here = reset_note::real(&self.dir);
+        if noted(&self.noted_at()).as_ref() == Some(&here) || self.started(&here) {
+            return None;
+        }
+        let (_, moved) = self.others(&here);
+        let from = moved.filter(|_| self.whose() == Whose::Ours)?;
+        let has = engine::find(&self.socket, &self.want, ASKED_WITHIN).ok()?;
+        (!has.is_empty() && self.anothers(&has).is_none()).then_some(from)
+    }
+
+    /// The other projects that have the container; and the folder of one that had it and is gone, which this may be, moved.
+    fn others(&self, here: &Path) -> (Vec<Other>, Option<PathBuf>) {
+        let (mut others, mut moved) = (Vec::new(), None);
         for p in doze_projects::list(&self.home) {
             let config = PathBuf::from(&p.config);
             let ran_as = p.name == self.want.stack;
@@ -301,7 +318,9 @@ impl ContainerPlanner {
                 (false, _) => match Kept::of(folder).file() {
                     Some(file) => file,
                     None => {
-                        moved |= ran_as && started;
+                        if ran_as && started {
+                            moved = Some(folder.to_path_buf());
+                        }
                         continue;
                     }
                 },

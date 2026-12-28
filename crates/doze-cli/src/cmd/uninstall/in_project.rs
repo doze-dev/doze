@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// The daemon's files in `run`, beside the ones of a process.
-const RUN: [&str; 12] = [
+const RUN: [&str; 13] = [
     "blocks.json",
     "doze.admin.sock",
     "doze.ctl.lock",
@@ -23,6 +23,7 @@ const RUN: [&str; 12] = [
     "places.json",
     "settings.prints",
     "shares-told.json",
+    "told-no-volume.json",
 ];
 
 /// What in the project's folder `dir` is not shown to be doze's, right in it and in its `run`.

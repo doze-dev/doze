@@ -2,7 +2,7 @@
 //! grace. Every record moves through its own stages in one loop that looks every 50 ms and sleeps nowhere else, so
 //! however many leftovers there are, whoever watches hears from the sweep every few seconds.
 
-use super::{Found, Swept, Verdict, forget_record, records_in};
+use super::{Found, Records, Swept, Verdict, before_boot, forget_record, records_in};
 use doze_order::Order;
 use doze_os::identity::{self, Presence};
 use std::collections::BTreeMap;
@@ -156,10 +156,29 @@ fn pids_of(pids: &[u32]) -> String {
 /// the slowest leftover has gone, at most the longest grace and a few seconds, and tells `say` what it is waiting
 /// for before it asks and every few seconds after, so whoever watches this process sees that it is at work.
 pub fn sweep(run_dir: &Path, say: &mut dyn FnMut(String)) -> Vec<Swept> {
-    let (records, folders) = records_in(run_dir, true);
+    let Records {
+        mut found,
+        mut unread,
+        folders,
+    } = records_in(run_dir);
+    if !doze_os::process::sweep_needed() {
+        // The system ended a dead daemon's trees itself: a pid alive there is someone else's.
+        let files = found.drain(..).map(|f| f.file);
+        for file in files.chain(unread.drain(..).map(|(file, _)| file)) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
     let mut notes = Notes::default();
+    unread.retain(|(file, _)| !before_boot(file) || std::fs::remove_file(file).is_err());
+    for (file, instance) in unread {
+        notes.failed.push(format!(
+            "what a stopped daemon of this stack ran as {instance:?} may still be running: {0} should say which process \
+             that is, and does not read. Look with `ps -ax`, stop it if it is there, then delete {0}. Until then it does not start",
+            file.display()
+        ));
+    }
     let mut jobs = Vec::new();
-    for found in records {
+    for found in found {
         let members = match found.verdict() {
             Verdict::Gone => {
                 forget_record(&found);

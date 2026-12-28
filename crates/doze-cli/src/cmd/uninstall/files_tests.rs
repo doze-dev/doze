@@ -241,3 +241,14 @@ fn what_is_left_of_a_deleted_project_is_doze_s() {
     );
     assert_eq!(h.names(&f.unknown), ["projects/letters"]);
 }
+
+/// What a move of data that was stopped half way wrote down: a file, beside the projects' folders.
+#[test]
+fn the_plan_of_a_move_is_doze_s() {
+    let h = Home::new("plan");
+    h.file(&["projects", "shop-1a2b3c4d.moving"]);
+    h.file(&["projects", "letters.moving", "l"]);
+    let f = Files::look(&h.0, Keep::default());
+    assert_eq!(h.names(&f.each_project), ["projects/shop-1a2b3c4d.moving"]);
+    assert_eq!(h.names(&f.unknown), ["projects/letters.moving"]);
+}

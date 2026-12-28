@@ -151,7 +151,11 @@ mod against_a_daemon {
                 all: app(&data),
             };
             let to = To::File(dir.join(format!("{holds}.tar")));
-            let copy = Copy { to, before: false };
+            let copy = Copy {
+                to,
+                before: false,
+                undid: String::new(),
+            };
             let held = Held::by(conn, stream, "w");
             let made = into(&mut ctx, &mode, &blocks, &held, &copy);
             assert!(!held.lost(), "the stream says it, so this shows nothing");

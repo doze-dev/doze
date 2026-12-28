@@ -93,6 +93,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             PULLED,
             NO_VOLUMES,
             VOLUME_MADE,
+            NO_VOLUMES,
             CREATED,
             NO_VOLUMES,
         ]),
@@ -114,6 +115,7 @@ fn up_pulls_the_missing_image_makes_the_volume_and_creates_without_starting() {
             "image.pull",
             "volume.list",
             "volume.create",
+            "volume.list",
             "container.create",
             "image.list",
             "volume.list"
@@ -174,6 +176,8 @@ fn one_that_a_person_deleted_is_made_again() {
         PULLED,
         NO_VOLUMES,
         VOLUME_MADE,
+        // For unnamed ones that a container before it left.
+        NO_VOLUMES,
         CREATED,
         NO_VOLUMES,
     ];
@@ -484,10 +488,58 @@ fn how_it_is_judged_ready_is_no_part_of_what_it_is_made_from() {
 }
 
 /// What a doze from before readiness made this block's container from: the same, so its container is kept.
+/// How long it gets to stop is the containers engine's to keep, which takes it when the container is made; without one the
+/// request says nothing, and a container from before stays as it is.
+#[test]
+fn its_stop_timeout_goes_with_the_request() {
+    let s = Scratch::new("stop-timeout");
+    let plain = want(&s.0, BLOCK);
+    assert_eq!(plain.request.stop_timeout, None);
+    let said = BLOCK.replace("port  = 7700", "port  = 7700\n  stop_timeout = \"45s\"");
+    let said = want(&s.0, &said);
+    assert_eq!(said.request.stop_timeout, Some(45));
+    assert_ne!(said.fingerprint(), plain.fingerprint());
+}
+
 #[test]
 fn a_container_made_before_is_not_made_again() {
     let s = Scratch::new("before");
     assert_eq!(want(&s.0, BLOCK).fingerprint(), "1a9781797a134073");
+}
+
+/// What the hash is of is written out by the names doze gave it once, not by those that a type has in this version: a new
+/// field of a request is no change of anybody's block. When this fails because a field came: leave the writing as it is, and
+/// add a line of its own to the print for a block that sets it.
+#[test]
+fn what_the_fingerprint_is_of_is_written_out_as_it_always_was() {
+    let s = Scratch::new("written");
+    std::fs::create_dir_all(s.0.join("conf")).unwrap();
+    let all = r#"
+stack = "shop"
+container "search" {
+  image      = "getmeili/meilisearch:v1.11"
+  port       = 7700
+  command    = ["a", "it's \"b\""]
+  entrypoint = ["/bin/sh"]
+  user       = "1:2"
+  workdir    = "/w"
+  platform   = "linux/arm64"
+  init       = false
+  env = { A = "1", B = "tab\t" }
+  volume "data" { path = "/meili_data" }
+  mount { 
+    source = "./conf"
+    path   = "/conf"
+    read_only = true
+  }
+}
+"#;
+    for src in [BLOCK, all] {
+        let mut r = want(&s.0, src).request;
+        r.labels.remove(super::request::SPEC_LABEL);
+        r.labels.remove(super::request::PORT_LABEL);
+        assert_eq!(super::request::written_out(&r), format!("{r:?}"));
+    }
 }
 
 #[test]

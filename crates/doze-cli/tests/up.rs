@@ -261,15 +261,20 @@ fn a_bare_wake_leaves_a_task_run_by_hand_alone_too() {
     assert!(one.contains("seed"), "{one}");
 }
 
-/// What a moved project kept is under its old folder's name: `up` says where, once, and moves nothing.
+/// What a project of this name kept is under a folder that is gone: a dry run says where, and at a terminal that `up` asks
+/// (`moved_folder.rs` runs it).
 #[test]
 fn a_project_that_was_moved_is_told_where_its_old_data_is() {
     let (sb, host, _daemon) = setup::prepare(&["project bare".to_owned()]);
     let hcl = "stack = \"moved\"\ntask \"t\" { run = \"true\" }\n";
     std::fs::write(sb.project().join("doze.hcl"), hcl).unwrap();
-    let old = sb.home().join("projects").join("old-00000000");
-    std::fs::create_dir_all(&old).unwrap();
     let from = sb.home().join("gone/doze.hcl");
+    // Named after where it was, as doze does it: what is there later is a copy's original only then.
+    let old = doze_projects::StackKey::for_config(&sb.home(), &from);
+    let old = old.dir().to_path_buf();
+    let kept = old.join("clusters/kafka");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("log"), "x").unwrap();
     let record = |config: &std::path::Path| {
         doze_projects::update(&old, |p| {
             p.name = "moved".into();
@@ -278,19 +283,23 @@ fn a_project_that_was_moved_is_told_where_its_old_data_is() {
         })
         .unwrap();
     };
-    let up = || {
-        let ran = fixture::run(
-            &sb,
-            &host,
-            Terminals::default(),
-            false,
-            &["up", "--dry-run"],
-        );
+    let up = |on: bool| {
+        let term = Terminals {
+            stdin: on,
+            stdout: on,
+            stderr: on,
+        };
+        let ran = fixture::run(&sb, &host, term, false, &["up", "--dry-run"]);
         [ran.stdout, ran.stderr].concat()
     };
     record(&from);
-    let said = up();
-    assert!(said.contains("which is not there any more"), "{said}");
+    let asks = "ask which data to start with";
+    let said = up(true);
+    assert!(said.contains(asks), "{said}");
+    // Only the name says that it is this one: that stops no script.
+    let said = up(false);
+    assert!(!said.contains(asks), "{said}");
+    assert!(said.contains("--take-data"), "{said}");
     assert!(said.contains(&doze_os::fs::shown(&old)), "{said}");
     assert!(
         !said.contains(r"\\?\"),
@@ -298,7 +307,7 @@ fn a_project_that_was_moved_is_told_where_its_old_data_is() {
     );
     // Another project of that name, which is where it was: nothing of this one's.
     std::fs::create_dir_all(sb.home().join("gone")).unwrap();
-    assert!(!up().contains("any more"));
+    assert!(!up(true).contains(asks));
 }
 
 /// A task that is run by hand is not run by `up`, so `up` does not say that it was: nothing of it when it was not asked for,

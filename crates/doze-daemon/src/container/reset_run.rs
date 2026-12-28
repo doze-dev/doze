@@ -42,8 +42,14 @@ impl ContainerPlanner {
         owed.volumes
             .extend(crate::lock(&self.agreed).iter().cloned());
         // Those of a container that went, whose next one is not made yet.
-        owed.volumes
-            .extend(super::kept::names(self.first.folder())?);
+        owed.volumes.extend(super::kept::names(
+            self.first.folder(),
+            &self.want.container,
+        )?);
+        owed.volumes.extend(super::last::names(
+            self.first.folder(),
+            &self.want.container,
+        ));
         let mut c = connect_within(&self.socket, self.says_within)?;
         let making = self.prepared().is_none();
         let its = &self.want.container;

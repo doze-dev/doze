@@ -255,6 +255,30 @@ fn a_moved_folder_keeps_its_container() {
     assert_eq!(p.blocked(), None);
 }
 
+/// It may be a new project that has the name by chance: its first start says whose data it goes on with, and no other does.
+#[test]
+fn a_first_start_on_a_gone_projects_container_is_said() {
+    let s = Scratch::new("startinherits");
+    project(&s, "first", DB, "shop");
+    started(&s, "first");
+    write_note(&s, "first");
+    let fake = engine(&s, Has::Container);
+    let p = project(&s, "new", DB, "shop");
+    assert_eq!(p.inherits(), None, "the other is there, and has it");
+    std::fs::remove_dir_all(s.0.join("first")).unwrap();
+    assert_eq!(p.inherits(), Some(s.0.join("first")));
+    only_looked(&fake, "it only looks");
+    p.take().unwrap();
+    assert_eq!(p.inherits(), None, "it is this one's now");
+    // A new name finds nothing.
+    let s = Scratch::new("startinheritsnot");
+    project(&s, "first", DB, "shop");
+    started(&s, "first");
+    std::fs::remove_dir_all(s.0.join("first")).unwrap();
+    let _fake = engine(&s, Has::Nothing);
+    assert_eq!(project(&s, "new", DB, "shop").inherits(), None);
+}
+
 /// Whether another folder has it still, by what is on the disk where its doze.hcl was.
 #[test]
 fn the_disk_tells_a_moved_folder_from_a_branch_without_the_file() {

@@ -142,3 +142,24 @@ fn with_the_lock_free_or_held_by_a_down_nobody_is_the_daemon() {
     let _held = c.held("down\n");
     assert_eq!(identify(&c.key), None);
 }
+
+/// One that does not stop is named, and what to do about it does not cost data unsaid.
+#[test]
+fn a_daemon_that_does_not_stop_in_time_is_named_and_left_running() {
+    let case = Case::new("slow");
+    let pid = case.leader.id();
+    let within = std::time::Duration::from_millis(300);
+    let late = super::wait(&case.key, pid, within, &mut |_| {}).unwrap_err();
+    assert!(
+        late.message.contains(&format!("(pid {pid}) did not stop")),
+        "{}",
+        late.message
+    );
+    assert_eq!(late.id, crate::diag::ids::TOO_SLOW);
+    let notes = late.notes.concat();
+    assert!(
+        notes.contains("doze down again waits on") && notes.contains("--now"),
+        "{notes}"
+    );
+    assert!(doze_os::process::alive(pid));
+}

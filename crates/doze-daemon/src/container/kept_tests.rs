@@ -69,26 +69,35 @@ impl Drop for Stack {
 
 impl Stack {
     pub(super) fn new(tag: &str) -> Stack {
-        let dir = std::env::temp_dir().join(format!("dzkp-{tag}-{}", std::process::id()));
+        // Its own whatever the tag: tests run at once, and two that share a folder write over each other's notes.
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("dzkp-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        // There from the start: the state folder's name is made of its path, as it is on the disk.
+        std::fs::create_dir_all(&dir).unwrap();
         Stack(dir)
     }
 
-    pub(super) fn want(&self, body: &str) -> (Want, FirstStart) {
+    pub(super) fn cfg(&self, body: &str) -> doze_config::Config {
         let src = format!("stack = \"shop\"\ncontainer \"db\" {{\n  image = \"db:1\"\n{body}}}\n");
         let path = self.0.join("doze.hcl").to_string_lossy().into_owned();
         let home = self.0.join("h").to_string_lossy().into_owned();
         let env = BTreeMap::from([("DOZE_HOME".to_owned(), home)]);
-        let cfg = crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
+        crate::entry::with_options("0.0.0", &doze_config::NoModules, env, |o| {
             doze_config::parse(&src, &path, o, true)
         })
-        .unwrap();
+        .unwrap()
+    }
+
+    pub(super) fn want(&self, body: &str) -> (Want, FirstStart) {
+        let cfg = self.cfg(body);
         let i = cfg.instance("db").unwrap();
         let want = Want::new(&cfg, i, i.container().unwrap());
         (want, FirstStart::of(&cfg, "db"))
     }
 
-    fn engine(&self, script: &[Value]) -> FakeEngine {
+    pub(super) fn engine(&self, script: &[Value]) -> FakeEngine {
         let hello = json!({"hello": {"proto": 1, "version": "0.1.0"}});
         let mut image = on(
             "image.list",
@@ -179,7 +188,7 @@ fn a_changed_setting_keeps_the_unnamed_volume_and_the_same_data() {
     assert_eq!(targets(&request), [(data(), DATA.to_owned())]);
     assert_eq!(request["labels"][KEPT_LABEL], data());
     assert!(
-        names(want.1.folder()).unwrap().is_empty(),
+        names(want.1.folder(), "shop-db").unwrap().is_empty(),
         "the container says it itself now"
     );
     let data = |n: &str| data_of(fake.socket(), n, None).unwrap().1;
@@ -241,7 +250,7 @@ fn what_was_written_down_is_taken_over_by_the_next_try() {
     let fake = s.engine(&[there, volumes(&[unnamed(&data(), &old)]), stop, remove, no]);
     made(&fake, &want).unwrap_err();
     drop(fake);
-    assert_eq!(names(want.1.folder()).unwrap(), [data()]);
+    assert_eq!(names(want.1.folder(), "shop-db").unwrap(), [data()]);
     let not = json!({"on": "container.inspect", "frames": [{"err": {"code": "not-found", "message": "no"}}]});
     let fake = s.engine(&[
         not,
@@ -267,7 +276,7 @@ fn only_an_unnamed_volume_with_its_place_free_is_taken_over() {
     let named = json!({"name": "cache", "bytes": 1, "used_by": [old], "anonymous": false});
     let all = [unnamed(&id("a"), &old), unnamed(&id("b"), &old), named];
     let all = serde_json::from_value::<Vec<_>>(json!(all)).unwrap();
-    let known = known(&s.0, Some(&view), &all).unwrap();
+    let known = known(&s.0, &want, Some(&view), &all).unwrap();
     let (kept, set_aside) = taken(known, &want);
     assert_eq!(kept, [mount(&id("b"), "/logs")]);
     assert_eq!(set_aside, [mount(&id("a"), "/data")]);
@@ -306,19 +315,19 @@ fn one_set_aside_is_mounted_again_with_the_old_settings() {
     ]);
     made(&fake, &with).unwrap();
     assert!(!targets(&asked(&fake)).iter().any(|(n, _)| *n == data()));
-    assert_eq!(names(without.1.folder()).unwrap(), [data()]);
+    assert_eq!(names(without.1.folder(), "shop-db").unwrap(), [data()]);
     drop(fake);
     let now = here(&second, vec![mount("shop-db-data", DATA)]);
     let fake = s.engine(&[now, volumes(&all), stop, remove.clone(), makes(&third)]);
     made(&fake, &without).unwrap();
     assert_eq!(targets(&asked(&fake)), [(data(), DATA.to_owned())]);
-    assert!(names(without.1.folder()).unwrap().is_empty());
+    assert!(names(without.1.folder(), "shop-db").unwrap().is_empty());
     drop(fake);
     let now = here(&third, vec![mount(&data(), DATA)]);
     let fake = s.engine(&[now, volumes(&all), remove]);
     let (_, stay) = super::engine::remove(fake.socket(), &without.0, without.1.folder()).unwrap();
     assert_eq!(stay, [data()]);
-    assert_eq!(names(without.1.folder()).unwrap(), [data()]);
+    assert_eq!(names(without.1.folder(), "shop-db").unwrap(), [data()]);
 }
 
 /// Made and never started, it has data all the same: a reset has to name it.
@@ -348,4 +357,43 @@ fn a_note_that_does_not_read_stops_it() {
     let fake = s.engine(&[not, volumes(&[])]);
     let why = made(&fake, &want).unwrap_err();
     assert!(why.contains(FILE), "{why}");
+}
+
+/// A database that could not be stopped is not killed for a changed setting: the block does not start, and says why.
+#[test]
+fn a_container_that_does_not_stop_is_not_removed() {
+    let s = Stack::new("stop");
+    let (old, new) = (id("01d0"), id("5ea7"));
+    let stop = json!({"on": "container.stop", "frames": [{"err": {"code": "internal", "message": "it does not stop"}}]});
+    let fake = s.engine(&[
+        on(
+            "container.inspect",
+            json!({"container": container(&old, json!({}))}),
+        ),
+        volumes(&[]),
+        stop,
+        on("container.remove", json!({"done": {}})),
+        on(
+            "container.create",
+            json!({"container": container(&new, json!({}))}),
+        ),
+    ]);
+    let why = made(&fake, &s.want("  env = { TZ = \"UTC\" }\n")).unwrap_err();
+    assert!(why.contains("it does not stop"), "{why}");
+    assert!(!fake.ops().iter().any(|o| o == "container.remove"));
+}
+
+/// The note is the only word on which volumes hold data: one that does not read is set aside for a person, not deleted.
+#[test]
+fn a_note_that_does_not_read_is_set_aside() {
+    let s = Stack::new("bad");
+    let want = s.want("");
+    let dir = want.1.folder();
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(FILE), "[{\"typ").unwrap();
+    let v: ContainerView = serde_json::from_value(container(&id("01d0"), json!({}))).unwrap();
+    super::kept::settle(dir, &v).unwrap();
+    assert!(!dir.join(FILE).exists());
+    let aside = std::fs::read_to_string(dir.join(format!("{FILE}.bad"))).unwrap();
+    assert_eq!(aside, "[{\"typ");
 }

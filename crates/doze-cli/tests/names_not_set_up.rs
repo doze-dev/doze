@@ -4,6 +4,8 @@
 #![cfg(unix)] // the services are shell lines
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)] // test code
 
+#[path = "support/ended.rs"]
+mod ended;
 #[path = "support/program.rs"]
 mod program;
 
@@ -20,7 +22,7 @@ struct Project {
 
 impl Drop for Project {
     fn drop(&mut self) {
-        let _ = ctl::stop(&RunDir::of(&self.root.join("d")));
+        let _ = ended::stop(&RunDir::of(&self.root.join("d")));
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

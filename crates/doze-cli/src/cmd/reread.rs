@@ -76,7 +76,7 @@ pub(crate) fn restart(
         .note("the daemon reads doze.hcl when it starts")
         .fix(&fix)
     })?;
-    if !down::stop(pid)? {
+    if !down::stop(&stack.key, pid, &mut down::on(ctx))? {
         return Err(Diagnostic::new(
             ids::DAEMON_REFUSED,
             "the daemon could not be restarted (it is another user's)",

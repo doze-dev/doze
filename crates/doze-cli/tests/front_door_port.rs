@@ -9,6 +9,8 @@
     clippy::indexing_slicing
 )] // test code
 
+#[path = "support/ended.rs"]
+mod ended;
 #[path = "support/program.rs"]
 mod program;
 
@@ -35,7 +37,7 @@ struct Zone {
 impl Drop for Zone {
     fn drop(&mut self) {
         for run in &self.stacks {
-            let _ = ctl::stop(run);
+            let _ = ended::stop(run);
         }
         let _ = std::fs::remove_dir_all(&self.root);
     }

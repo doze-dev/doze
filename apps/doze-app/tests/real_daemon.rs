@@ -7,6 +7,7 @@
 //!   2 s rule alone): "the daemon is not answering" never appears;
 //! - Sleep everything (`sleep` with no target) leaves the daemon up with every service asleep, and a connection wakes
 //!   the one it is for;
+//! - the machine powers off: the stack is stopped in order and what was awake is on its record;
 //! - a daemon killed outright is still flagged at once (its stack "stopped without being asked").
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -57,7 +58,7 @@ fn under_test(root: &Path, home: &Path) -> PathBuf {
 }
 
 impl Stack {
-    fn new() -> Stack {
+    fn new(tag: &str) -> Stack {
         // A control socket's path must fit a sockaddr (104 bytes on macOS): the system's temp folder is long there,
         // so a short root under /tmp when there is one.
         let tmp = std::env::temp_dir();
@@ -66,7 +67,7 @@ impl Stack {
         } else {
             tmp
         };
-        let root = base.join(format!("dz-rd-{}", std::process::id()));
+        let root = base.join(format!("dz-rd{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (home, dir) = (root.join("home"), root.join("shop"));
         std::fs::create_dir_all(&home).unwrap();
@@ -180,7 +181,7 @@ fn on_and_off_never_says_not_answering_and_sleep_all_keeps_the_daemon() {
         eprintln!("skipped: needs a unix shell and nc");
         return;
     }
-    let s = Stack::new();
+    let s = Stack::new("");
     let hub = Hub::start(Options::new(&s.home));
     let (stop, seen) = (
         Arc::new(AtomicBool::new(false)),
@@ -294,4 +295,58 @@ fn crash(s: &Stack, hub: &Hub, pid: u32) {
         })
     });
     eprintln!("crash flagged after {:?}", t.elapsed());
+}
+
+/// The app's own turns, on a real stack: a service that needs a moment to save has it, and Up as last time has the stack
+/// back as it was.
+#[test]
+fn a_mac_that_powers_off_finds_the_stack_stopped_and_remembered() {
+    use doze_desk::power_off::{LIMIT, LOOK_EVERY, Now, Real, Turns};
+    if !cfg!(unix) || !have("nc") || !have("sh") {
+        eprintln!("skipped: needs a unix shell and nc");
+        return;
+    }
+    let s = Stack::new("p");
+    let saved = s.dir.join("saved");
+    let more = format!(
+        "\napp \"slow\" {{\n  run = \"trap 'sleep 2; touch {}; exit 0' TERM; while :; do sleep 0.1; done\"\n}}\n",
+        saved.display()
+    );
+    let config = s.dir.join("doze.hcl");
+    let hcl = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, hcl + &more).unwrap();
+    let hub = Hub::start(Options::new(&s.home));
+    // Not all of it: what is remembered is what ran.
+    s.act(
+        &hub,
+        &StackAction::Up(vec!["slow".into(), "web".into()]),
+        true,
+    );
+    let machine = Real::new(hub.clone(), Some(s.cli.clone()));
+    let mut turns = Turns::of(&machine);
+    let from = Instant::now();
+    let mut waited_for = Vec::new();
+    let left = loop {
+        match turns.look(from.elapsed(), &machine) {
+            Now::Over(left) => break left,
+            Now::Waits(parts) => {
+                waited_for.extend(parts.iter().flat_map(|p| {
+                    use doze_desk::power_off::Machine as _;
+                    machine.waits_for(p)
+                }));
+            }
+        }
+        std::thread::sleep(LOOK_EVERY);
+    };
+    assert_eq!(left, []);
+    assert!(from.elapsed() < LIMIT / 2, "{:?}", from.elapsed());
+    assert!(saved.exists(), "the slow one was cut short");
+    assert!(waited_for.iter().any(|n| n == "slow"), "{waited_for:?}");
+    assert_eq!(doze_projects::running(&s.home), []);
+    let key = StackKey::for_config(&s.home, &config);
+    let record = doze_projects::load(key.dir()).unwrap().unwrap();
+    assert!(record.last_down.is_some());
+    let mut set = record.last_set;
+    set.sort();
+    assert_eq!(set, ["slow", "web"]);
 }

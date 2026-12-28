@@ -13,7 +13,7 @@ use super::first_start::{FirstStart, VOLUME_LABEL, new_id};
 use super::image::AnyDoes;
 use super::made_for::Elses;
 use super::request::{BLOCK_LABEL, Private, STACK_LABEL, Want};
-use super::{Volumes, kept};
+use super::{Volumes, kept, last};
 use doze_containers_client::Client;
 use doze_containers_proto::ErrorCode;
 use doze_containers_proto::control::{Answer, ContainerView, Create, Op, Sleep};
@@ -38,11 +38,11 @@ pub(super) fn create(
     let private = free_ports(want)?;
     let mut its = volumes(c, want, first, noted)?;
     let known = match &old {
-        None if kept::names(notes)?.is_empty() => Vec::new(),
-        old => kept::known(notes, old.as_ref(), &all_volumes(c)?)?,
+        None => left(c, want, first)?,
+        old => kept::known(notes, want, old.as_ref(), &all_volumes(c)?)?,
     };
     if let Some(old) = old {
-        kept::write(notes, &known)?;
+        kept::write(notes, &want.container, &known, &[])?;
         stop_old(c, old.id)?;
         // Its stop may have taken a while.
         its = volumes(c, want, first, noted)?;
@@ -78,12 +78,41 @@ pub(super) fn create(
             ),
         });
     }
-    kept::write(notes, &set_aside)?;
+    last::note(notes, want, &v, &kept);
+    kept::write(notes, &want.container, &set_aside, &kept)?;
     Ok((v.id, private))
 }
 
+/// The unnamed volumes for a container that has none before it to say which they are.
+///
+/// # Errors
+/// Its data is gone, or it is not clear where it is: an empty volume in its place would hide that.
+fn left(c: &mut Client, want: &Want, first: &FirstStart) -> Result<Vec<Mount>, String> {
+    let all = all_volumes(c)?;
+    let left = last::left(first, want, &all, kept::noted(first.folder(), want, &all)?)?;
+    if let Some(unclear) = &left.unclear {
+        return Err(last::which(want, unclear));
+    }
+    if !left.gone.is_empty() {
+        let gone: Vec<String> = kept::named(&left.gone).map(str::to_owned).collect();
+        return Err(last::missing(want, &gone));
+    }
+    for m in &left.there {
+        crate::say::say(format_args!(
+            "container {}: its container was gone, and it is made again on the volume it had at {}",
+            want.block,
+            m.target()
+        ));
+    }
+    Ok(left.there)
+}
+
 /// Why nothing starts on a volume that lost its word on whose it is, for as long as `noted` has it and it says nothing.
-pub(super) fn refused(c: &mut Client, noted: &Mutex<Volumes>) -> Result<(), String> {
+pub(super) fn refused(
+    c: &mut Client,
+    first: &FirstStart,
+    noted: &Mutex<Volumes>,
+) -> Result<(), String> {
     let nobodys = crate::lock(noted).nobodys.clone();
     if nobodys.is_empty() {
         return Ok(());
@@ -93,6 +122,8 @@ pub(super) fn refused(c: &mut Client, noted: &Mutex<Volumes>) -> Result<(), Stri
     match nobodys.iter().find(still) {
         Some(name) => Err(not_known(name)),
         None => {
+            // A person was told that it was gone, and to delete the one in its place: its data is not to be asked about again.
+            first.forget(&nobodys)?;
             crate::lock(noted).nobodys.clear();
             Ok(())
         }
@@ -215,6 +246,10 @@ pub(super) fn volumes(
                 missing.insert(name.clone(), new_id()?);
             }
         }
+    }
+    let gone = first.held(want, missing.keys())?;
+    if !gone.is_empty() {
+        return Err(last::missing(want, &gone));
     }
     // Before they are made: the container is created right after.
     first.begin(want, &missing)?;

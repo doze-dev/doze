@@ -73,6 +73,10 @@ pub(crate) struct Live {
     pub(crate) health: Option<Ready>,
     /// Its `watch` files, and what a save of them has to do.
     pub(crate) saves: crate::saved::Saves,
+    /// Why its last stop ended in a kill, when it did.
+    pub(crate) killed: Option<String>,
+    /// The step of its start that runs.
+    pub(crate) cut: Arc<crate::cut_short::CutShort>,
 }
 
 /// Where a start stands.
@@ -435,6 +439,11 @@ impl Engine {
     /// `name`'s listener is open after all: it is asleep, and starts as any other.
     pub fn set_reachable(&self, name: &str) {
         self.update(|c| c.m.set_reachable(name));
+    }
+
+    /// Why the last stop of `name` ended in a kill, in words; `None`: it stopped by itself, or this engine never stopped it.
+    pub fn killed_at_stop(&self, name: &str) -> Option<String> {
+        self.update(|c| c.live.get(name).and_then(|l| l.killed.clone()))
     }
 
     /// Takes `name` out of this run (stops it; every start is refused) or puts it back (nothing starts at once). Off, it

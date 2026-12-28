@@ -45,12 +45,20 @@ impl Acts {
         .detach();
     }
 
-    /// The question `f` was refused for, when it was for a shared container's settings: a stopped stack has no daemon
-    /// to say so before, so its up does.
+    /// The question `f` was refused for, when it was for a shared container's settings or for data that is there: a stopped
+    /// stack has no daemon to say so before, so its up does.
     pub(crate) fn ask_change(&mut self, key: &StackKey, f: &Failure, cx: &mut Context<Self>) {
         let Some(st) = self.hub.stack(key) else {
             return;
         };
+        if let Some((old, action)) = f.old_folder.as_deref() {
+            let d = doze_desk::act::old_folder_dialog(&st.name, old, action);
+            self.ask(Some(key), d, cx);
+        }
+        if let Some((leaves, action)) = f.leaves.as_deref() {
+            let d = doze_desk::act::leaves_dialog(&st.name, leaves, action);
+            self.ask(Some(key), d, cx);
+        }
         if let Some((differs, action)) = f.differs.as_deref() {
             let d = shared::differs_dialog(&st, differs, &[], action);
             self.ask(Some(key), d, cx);

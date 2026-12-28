@@ -169,12 +169,41 @@ fn a_backup_is_put_back_and_that_is_undone() {
     assert_eq!(s.files().len(), 2, "{:?}", s.files());
     s.ok(&["restore", "--undo", "-y"]);
     assert_eq!(s.note(), "two");
-    // What is kept is the last one's alone, and it goes both ways.
-    assert_eq!(s.files().len(), 2, "{:?}", s.files());
-    s.ok(&["restore", "--undo", "-y"]);
-    assert_eq!(s.note(), "one");
+    // What the undo replaced has a file of its own, and is no restore to undo.
+    assert_eq!(s.files().len(), 3, "{:?}", s.files());
+    s.nothing_to_undo("undone already");
+    assert_eq!(s.note(), "two");
     let list = s.ok(&["backup", "--list"]);
-    assert!(list.contains("what the last restore replaced"), "{list}");
+    assert!(
+        list.contains("what a restore replaced") && list.contains("2 files hold"),
+        "{list}"
+    );
+}
+
+/// What was there before the first of two restores was deleted by the second, though "what is there now is kept" was said.
+#[test]
+fn the_data_from_before_two_restores_is_there_still_and_undo_comes_to_it() {
+    let Some(s) = Stack::up() else { return };
+    wait_for(&s.data().join("starts"));
+    let backup = |text: &str| {
+        s.write(text);
+        let made: serde_json::Value = serde_json::from_str(&s.ok(&["--json", "backup"])).unwrap();
+        made["data"]["file"].as_str().unwrap().to_owned()
+    };
+    let (a, b) = (backup("a"), backup("b"));
+    s.write("mine");
+    let first = s.ok(&["restore", "--from", &a, "-y"]);
+    let second = s.ok(&["restore", "--from", &b, "-y"]);
+    s.ok(&["restore", "--undo", "-y"]);
+    assert_eq!(s.note(), "a");
+    s.ok(&["restore", "--undo", "-y"]);
+    assert_eq!(s.note(), "mine");
+    s.nothing_to_undo("both undone");
+    assert!(first.contains("1 file holds"), "{first}");
+    assert!(
+        second.contains("2 files hold") && second.contains("before-restore-"),
+        "{second}"
+    );
 }
 
 /// Enough that a step of a restore lasts, and nothing that gets smaller.
@@ -602,4 +631,27 @@ fn data_that_is_written_while_it_is_stopped_is_not_replaced_unasked() {
     );
     let late = std::fs::read_to_string(data.join("late")).unwrap();
     assert_eq!(late, "mine\n");
+}
+
+/// A copy of what a killed program left is what a power cut would have left: the backup says so.
+#[test]
+fn a_backup_of_what_had_to_be_killed_says_so() {
+    let Some(s) = Stack::up() else { return };
+    let hcl = s.sb.project().join("doze.hcl");
+    let text = std::fs::read_to_string(&hcl).unwrap().replace(
+        "app \"quiet\" { run = \"exec sleep 600\" }",
+        "app \"quiet\" {\n  run = \"trap '' TERM; touch $DATA/set; while :; do sleep 0.1; done\"\n  stop_timeout = \"1s\"\n}",
+    );
+    assert!(text.contains("trap"));
+    std::fs::write(&hcl, text).unwrap();
+    s.ok(&["up"]);
+    let set = s.data().with_file_name("quiet").join("set");
+    wait_for(&set);
+    let made: serde_json::Value = serde_json::from_str(&s.ok(&["--json", "backup"])).unwrap();
+    let notes = made["data"]["notes"].to_string();
+    assert!(
+        notes.contains("quiet") && notes.contains("killed"),
+        "{made}"
+    );
+    assert!(!notes.contains("notes did not"), "{made}");
 }

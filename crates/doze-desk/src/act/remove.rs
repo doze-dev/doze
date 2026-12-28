@@ -27,8 +27,9 @@ pub fn remove(key: &StackKey, name: &str) -> Result<String, Failure> {
         Runs::Daemon { pid, mark } => {
             // The daemon stops its services as it exits.
             let left = state_folder::stop(key.dir(), (pid, &mark), &mut |_| {}).map_err(|why| {
-                let line = format!("its daemon did not stop ({why}); try doze down in its folder");
-                failed(line, format!("its daemon (pid {pid}) did not stop"))
+                let line =
+                    format!("its daemon did not stop ({why}); doze down in its folder waits on");
+                failed(line, format!("its daemon (pid {pid}) did not stop yet"))
             })?;
             if !left.is_empty() {
                 let pids: Vec<String> = left.iter().map(u32::to_string).collect();

@@ -36,6 +36,8 @@ pub mod words {
     pub const ENTRYPOINT: &str = "entrypoint";
     pub const READY: &str = "ready";
     pub const READY_TIMEOUT: &str = "ready_timeout";
+    /// How long it gets to stop before it is killed: its image's own, or ten seconds, without one.
+    pub const STOP_TIMEOUT: &str = "stop_timeout";
     pub const SLEEP: &str = "sleep";
     pub const PLATFORM: &str = "platform";
     pub const USER: &str = "user";
@@ -75,6 +77,7 @@ static CONTAINER: Spec = Spec {
         opt(w::ENTRYPOINT, Ty::StrList),
         opt(w::READY, Ty::Any),
         opt(w::READY_TIMEOUT, Ty::Str),
+        opt(w::STOP_TIMEOUT, Ty::Str),
         opt(w::SLEEP, Ty::Str),
         opt(w::PLATFORM, Ty::Str),
         opt(w::USER, Ty::Str),
@@ -315,6 +318,7 @@ fn settings(raw: &Decoded<'_>, base: &str, port: u16) -> std::result::Result<Con
             .filter(|said| !said.is_empty())
             .map(|said| runspec::parse_ready_timeout(&said))
             .transpose()?,
+        stop_timeout: runspec::parse_stop_timeout(&raw.str(w::STOP_TIMEOUT))?,
         sleep: runspec::parse_sleep(&raw.str(w::SLEEP))?,
         platform: checked(raw.str(w::PLATFORM), check_platform)?,
         user: raw.str(w::USER),

@@ -17,7 +17,11 @@ use crate::cli::args::Up;
 use crate::cmd::ask::Asker;
 use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
-use crate::cmd::{dry, let_go, logs, moving, remember, reread, stub, twin, verbs};
+use crate::cmd::taken_data::Decided;
+use crate::cmd::{
+    dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
+    taken_data, twin, verbs,
+};
 use crate::config::whole;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
@@ -30,11 +34,13 @@ use doze_config::Config;
 use doze_config::model::COMMAND_ENGINE;
 use doze_control::{Connection, Snapshot, Subscription, Topic, Verb};
 use doze_daemon::container::let_go::Asked;
-use doze_daemon::ctl::{self, StackLock};
+use doze_daemon::ctl::{self, RunDir, StackLock};
 use doze_daemon::not_loaded::NotLoaded;
 use doze_daemon::shares::Yes;
+use std::ops::ControlFlow;
 
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
+/// `--json` is one answer, and `-f` never ends.
+fn one_answer(mode: &Mode, a: &Up) -> Result<(), Diagnostic> {
     if a.follow && mode.json {
         return Err(Diagnostic::new(
             ids::FLAGS_DISAGREE,
@@ -42,17 +48,33 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         )
         .fix("doze up --json, then doze logs -f --json"));
     }
-    // A dry run moves nothing: no legacy folder is adopted (#186).
-    let stack = if a.dry.dry_run {
-        Stack::find(ctx, mode)?
-    } else {
-        Stack::find_adopting(ctx, mode)?
+    Ok(())
+}
+
+/// The stack, unless it would start beside an old state folder of its own that could not be moved.
+fn find(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up) -> Result<(Stack, Config), Diagnostic> {
+    let (stack, stays) = match moved_folder::answered(a) {
+        true => (Stack::find(ctx, mode)?, None),
+        false => Stack::find_to_change(ctx, mode, &a.dry)?,
     };
     let cfg = stack.loader.shape(&stack.project)?;
+    match stays {
+        Some(stays) => Err(stays.refusal()),
+        None => Ok((stack, cfg)),
+    }
+}
+
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
+    one_answer(mode, a)?;
+    let (stack, cfg) = find(ctx, mode, a)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
     let conn = stack.open(mode.timeout)?;
+    let old_data = match moved_folder::ask(ctx, mode, &cfg, (a, conn.is_some()))? {
+        ControlFlow::Break(declined) => return Ok(declined),
+        ControlFlow::Continue(decided) => decided,
+    };
     // What a running daemon would have to read again: doze.hcl changed since it started.
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is done.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
@@ -65,12 +87,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         // asked about or remembered.
         reread::judge(ctx, &stack)?;
     }
-    warn(notices, &cfg, &asked);
-    let given = shares::given(a.change_shared, a.change_shared_as.as_deref())?;
+    warn((ctx, mode), notices, (&cfg, &old_data), &asked);
+    let (given, leaves) = given(a)?;
     let run = (&stack, &cfg);
     let dir = remember::record_dir(&cfg, stack.key.dir());
     let targets = match asked.as_slice() {
-        [] => chosen(ctx, mode, notices, (&cfg, &dir), a),
+        [] => {
+            let last = remember::record_dir(&old_data.starts_with(&cfg), stack.key.dir());
+            chosen(ctx, mode, notices, (&cfg, &last), a)
+        }
         some => some.to_vec(),
     };
     let closure = starts(&cfg, &targets);
@@ -87,13 +112,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     if agreed == Agreed::No {
         return Ok(shares::declined(ctx, mode));
     }
-    if let Some(declined) = data(ctx, mode, run, &closure)? {
+    if let Some(declined) = data(ctx, mode, run, &old_data, (&closure, leaves.as_ref()))? {
         return Ok(declined);
     }
     let asks = agreed == Agreed::Nothing;
     if !shares::settle(ctx, mode, notices, &cfg, agreed, shares::UNTOUCHED)? {
         return Ok(shares::declined(ctx, mode));
     }
+    // Nobody says no after this.
+    old_data.act(ctx, &stack, &cfg)?;
     // Held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken after the question
     // and the image of a shared container that changes, so a `down` elsewhere waits for neither.
     let lock = stack::lock(ctx, &stack)?;
@@ -109,7 +136,17 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     let cfg = now.as_ref().unwrap_or(&cfg);
     let closure = with(cfg, targets, again).unwrap_or(closure);
     let run = (&stack, cfg);
-    boot(ctx, mode, run, conn, (&closure, a.follow), lock)
+    let done = boot(ctx, mode, run, conn, (&closure, a.follow), lock)?;
+    no_volume::once(&stack.run_dir(), cfg, notices);
+    Ok(done)
+}
+
+/// The yes that each flag is, before anything is asked.
+fn given(a: &Up) -> Result<(Option<Yes>, Option<moving::Yes>), Diagnostic> {
+    Ok((
+        shares::given(a.change_shared, a.change_shared_as.as_deref())?,
+        moving::given(a.data_agreed, a.data_agreed_as.as_deref())?,
+    ))
 }
 
 /// What comes up when nothing is named.
@@ -150,17 +187,27 @@ fn data(
     ctx: &mut Ctx<'_>,
     mode: &Mode,
     (stack, cfg): (&Stack, &Config),
-    closure: &[String],
+    old: &Decided,
+    (closure, leaves): (&[String], Option<&moving::Yes>),
 ) -> Result<Option<Done>, Diagnostic> {
     match let_go::ask(ctx, mode, (cfg, closure), Asked::Start)? {
         Some(declined) => Ok(Some(declined)),
-        None => moving::ask(ctx, mode, (stack, cfg)),
+        None => {
+            let with = old.starts_with(cfg);
+            let its = RunDir::of(&remember::record_dir(&with, stack.key.dir()));
+            moving::ask(ctx, mode, (&its, &with), leaves)
+        }
     }
 }
 
 /// A container that starts without what it needs is said before anything starts (doze lint says it too), and one that
 /// starts without the data it has now.
-fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
+fn warn(
+    (ctx, mode): (&Ctx<'_>, &Mode),
+    notices: &mut Notices,
+    (cfg, old): (&Config, &Decided),
+    asked: &[String],
+) {
     for name in asked.iter().filter(|n| by_hand(cfg, n)) {
         notices.add(format!("{name} runs by hand: doze task {name}"));
     }
@@ -168,18 +215,25 @@ fn warn(notices: &mut Notices, cfg: &Config, asked: &[String]) {
     for w in starts.chain(crate::cmd::first_start::warnings(cfg)) {
         notices.add(w);
     }
-    let home = std::path::Path::new(&cfg.home);
-    let state = std::path::Path::new(&cfg.data_dir);
-    if let Some(old) = doze_projects::moved::left_behind(home, state, &cfg.stack()) {
-        notices.add(format!(
-            "this stack last ran from {}, which is not there any more, so its apps, services and modules start with no \
-             data here (containers keep theirs). The old data is still in {}",
-            doze_os::fs::shown_text(&old.config),
-            doze_os::fs::shown(old.dir())
+    for line in moved_folder::notice(ctx, mode, cfg, old) {
+        notices.add_data(line);
+    }
+    for (name, from) in doze_daemon::container::inherited_by(cfg) {
+        notices.add_data(format!(
+            "{name} goes on with the container and the data of the project that was in {} and had the same stack name, {}. If this is another project, give it a `stack` name of its own: it then starts beside that data, empty. A reset of {name} here deletes it",
+            doze_os::fs::shown(&from),
+            cfg.stack()
         ));
     }
-    for (title, unseen) in doze_daemon::container::unseen_by(cfg) {
-        notices.add(doze_config::unseen::without(&title, &unseen));
+    for (title, lost) in doze_daemon::container::unseen_by(cfg) {
+        if !lost.unseen.is_empty() {
+            notices.add_data(doze_config::unseen::without(&title, &lost.unseen));
+        }
+        if lost.all {
+            notices.add_data(format!(
+                "{title} is made again, for its block changed: what it wrote is deleted, for it has no volume"
+            ));
+        }
     }
 }
 
@@ -216,7 +270,8 @@ fn planned(
 ) -> Outcome {
     reread_step(&mut plan, drift);
     shares::steps(ctx, &mut plan, notices, cfg, given)?;
-    moving::steps(&mut plan, stack, cfg);
+    moving::steps(&mut plan, stack, cfg)?;
+    moved_folder::steps(ctx, &mut plan, cfg);
     let_go::steps(&mut plan, cfg, closure);
     Ok(Done::ok(View::Plan(plan)))
 }
@@ -315,10 +370,14 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
         return Ok((c, false));
     }
     let cfg = stack.loader.shape(&stack.project)?;
-    moving::refuse(stack, &cfg)?;
+    taken_data::whole(std::path::Path::new(&cfg.data_dir))?;
+    old_name::refuse(ctx, stack)?;
+    moving::refuse(stack, &cfg, None)?;
+    moved_folder::refuse(ctx, mode, &cfg)?;
     twin::refuse(&ctx.home, stack, &cfg)?;
     // What the daemon would refuse to start with is said at its line here, not from its log.
     whole::starts(ctx, &stack.loader, &stack.project)?;
+    taken_data::remember_folder(ctx, &cfg);
     let exe = ctx.host.daemon_exe().ok_or_else(|| {
         refused("could not find this doze program to start the daemon with".into())
     })?;
@@ -396,6 +455,9 @@ pub(crate) fn start_for_spawned(
         return Ok((c, false));
     }
     stack.fits(&stack.loader.shape(&stack.project)?)?;
+    if let Some(stays) = old_name::adopt(ctx, &stack.project, &stack.key) {
+        return Err(stays.refusal());
+    }
     let _lock = stack::lock(ctx, stack)?;
     let (c, spawned) = spawn(ctx, mode, stack)?;
     if spawned && !mode.quiet {

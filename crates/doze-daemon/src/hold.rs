@@ -179,7 +179,7 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
         match Held::take(&owned, &names, replaces, (&who.said, &its)).await {
             Err(why) => drop(say.send(Err(why))),
             Ok(held) => {
-                let _ = say.send(Ok(held.awake.clone()));
+                let _ = say.send(Ok((held.awake.clone(), held.killed.clone())));
                 tokio::select! {
                     _ = goes.wait_for(|go| *go != End::Stays) => {
                         // Whoever looks at the stack hears what goes on now.
@@ -194,10 +194,11 @@ pub(crate) async fn hold(d: &Daemon, w: &Writer, req: &Request) -> Result<(), St
         }
         owned.inner.holds.remove(&its);
     });
-    let awake = held.await.map_err(|e| e.to_string())??;
+    let (awake, notes) = held.await.map_err(|e| e.to_string())??;
     let said = Response {
         ok: true,
         lines: awake,
+        notes,
         result: word,
         ..Response::default()
     };
@@ -276,6 +277,13 @@ pub(crate) fn kept(d: &Daemon, name: &str) -> Option<String> {
     })
 }
 
+/// What a backup says of data that a killed program left.
+fn left_by_a_kill(block: &str, why: &str) -> String {
+    format!(
+        "{block} did not stop by itself ({why}): this is its data as a crash leaves it, and it may lack what was written last"
+    )
+}
+
 /// Blocks that are held.
 pub(crate) struct Held {
     names: Vec<String>,
@@ -285,6 +293,8 @@ pub(crate) struct Held {
     off: Vec<String>,
     containers: Vec<Arc<ContainerPlanner>>,
     claims: Vec<Claim>,
+    /// Whose data a program left that had to be killed, a sentence each.
+    killed: Vec<String>,
 }
 
 impl Held {
@@ -313,6 +323,7 @@ impl Held {
             off: Vec::new(),
             containers: names.iter().filter_map(|n| d.container(n)).collect(),
             claims: Vec::new(),
+            killed: Vec::new(),
         };
         for name in names {
             for n in crate::data::awake(d, name) {
@@ -367,17 +378,25 @@ impl Held {
                 .await
                 .map_err(stopping)?;
         }
+        let own = names.iter().filter_map(|n| Some((n, e.killed_at_stop(n)?)));
+        self.killed
+            .extend(own.map(|(n, why)| left_by_a_kill(n, &why)));
         let containers = self.containers.clone();
-        d.heavy(move || {
+        let killed = d.heavy(move || {
+            let mut killed = Vec::new();
             for c in &containers {
                 c.hold();
+                if c.was_killed() {
+                    let why = "its container was killed (SIGKILL) as it stopped";
+                    killed.push(left_by_a_kill(&c.want().block, why));
+                }
                 if replaces {
                     c.remove_there()?;
                 }
             }
-            Ok::<(), String>(())
-        })
-        .await??;
+            Ok::<_, String>(killed)
+        });
+        self.killed.extend(killed.await??);
         if replaces {
             for n in names {
                 crate::container::for_modules::remove_owned_by(d.module(n)).await;

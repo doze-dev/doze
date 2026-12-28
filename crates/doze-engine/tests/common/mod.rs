@@ -81,6 +81,21 @@ pub async fn eventually(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
     f()
 }
 
+/// The background loops' wake-ups so far, once they have taken in what changed: a loop that lags behind a change on a
+/// busy machine is no tick.
+pub async fn settled_wakes(e: &Engine) -> u64 {
+    let (mut seen, mut since) = (e.background_wakes(), Instant::now());
+    let limit = Instant::now() + Duration::from_secs(5);
+    while since.elapsed() < Duration::from_millis(300) && Instant::now() < limit {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        let now = e.background_wakes();
+        if now != seen {
+            (seen, since) = (now, Instant::now());
+        }
+    }
+    seen
+}
+
 /// The ps check: none of these pids (nor a group they led) is left, within a few seconds.
 pub async fn all_gone(pids: &[u32]) -> bool {
     eventually(Duration::from_secs(5), || {

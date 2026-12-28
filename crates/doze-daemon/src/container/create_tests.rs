@@ -113,6 +113,7 @@ fn one_on_the_volumes_that_were_there_is_kept() {
             tag,
             &[
                 list(&[volume(ours, &[])]),
+                list(&[volume(ours, &[])]),
                 created(&me),
                 list(&[volume(ours, mine)]),
             ],
@@ -131,6 +132,7 @@ fn a_volume_that_somebody_put_back_by_hand_is_never_deleted() {
     let a = asked(
         "back",
         &[
+            list(&[volume(true, &[])]),
             list(&[volume(true, &[])]),
             created(&me),
             list(&[volume(false, std::slice::from_ref(&me))]),
@@ -163,6 +165,82 @@ fn a_volume_that_somebody_put_back_by_hand_is_never_deleted() {
     );
 }
 
+/// `docker volume rm`, a prune, or another engine: the record says that there was data. A wake comes by itself, so the
+/// refusal holds until a person says that it may begin empty.
+#[test]
+fn a_volume_that_held_data_and_is_gone_is_not_made_again_unasked() {
+    let me = id("a1");
+    let a = asked(
+        "held",
+        &[
+            list(&[]),
+            list(&[]),
+            list(&[volume(false, &[])]),
+            list(&[volume(false, &[])]),
+            created(&me),
+            list(&[volume(false, std::slice::from_ref(&me))]),
+        ],
+    );
+    std::fs::create_dir_all(&a.dir).unwrap();
+    let (_, first) = want(&a.dir);
+    std::fs::create_dir_all(first.folder()).unwrap();
+    let record = json!({VOLUME: {"id": "v1", "settled": true}}).to_string();
+    std::fs::write(first.folder().join("first-start.json"), record).unwrap();
+    for _ in 0..2 {
+        let why = a.ensure().unwrap_err();
+        assert!(
+            why.contains(VOLUME) && why.contains("doze reset db"),
+            "{why}"
+        );
+    }
+    assert_eq!(
+        (a.times("volume.create"), a.times("container.create")),
+        (0, 0)
+    );
+    // An empty one of that name, made by hand.
+    assert_eq!(a.ensure().unwrap().id, me);
+}
+
+/// Which volumes held data is not known then: one that is not there may have.
+#[test]
+fn a_record_that_does_not_read_lets_no_missing_volume_be_made() {
+    for damaged in ["{\"shop-db-da", r#"{"shop-db-data": {"id": 7}}"#, ""] {
+        let a = asked("damaged", &[list(&[]), list(&[])]);
+        let (_, first) = want(&a.dir);
+        std::fs::create_dir_all(first.folder()).unwrap();
+        let file = first.folder().join("first-start.json");
+        std::fs::write(&file, damaged).unwrap();
+        let why = a.ensure().unwrap_err();
+        for said in [&*file.to_string_lossy(), VOLUME, "delete that file"] {
+            assert!(why.contains(said), "{why}");
+        }
+        assert_eq!(a.times("volume.create"), 0);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), damaged);
+    }
+}
+
+/// Nothing is at stake with its volumes there: the record is kept for a person, and begun again.
+#[test]
+fn a_record_that_does_not_read_keeps_no_volume_from_its_container() {
+    let me = id("a1");
+    let a = asked(
+        "aside",
+        &[
+            list(&[volume(true, &[])]),
+            list(&[volume(true, &[])]),
+            created(&me),
+            list(&[volume(true, std::slice::from_ref(&me))]),
+        ],
+    );
+    let (_, first) = want(&a.dir);
+    std::fs::create_dir_all(first.folder()).unwrap();
+    let file = first.folder().join("first-start.json");
+    std::fs::write(&file, "{").unwrap();
+    assert_eq!(a.ensure().unwrap().id, me);
+    let aside = file.with_file_name("first-start.json.bad");
+    assert_eq!(std::fs::read_to_string(aside).unwrap(), "{");
+}
+
 /// Deleted by whoever is asked to, it is made again with its word on whose it is.
 #[test]
 fn once_that_volume_is_gone_the_container_is_made_on_a_new_one() {
@@ -171,12 +249,14 @@ fn once_that_volume_is_gone_the_container_is_made_on_a_new_one() {
         "gone",
         &[
             list(&[volume(true, &[])]),
+            list(&[volume(true, &[])]),
             created(&first),
             list(&[volume(false, std::slice::from_ref(&first))]),
             done("container.remove"),
             list(&[]),
             list(&[]),
             json!({"on": "volume.create", "frames": [{"ok": {"volume": volume(true, &[])}}]}),
+            list(&[volume(true, &[])]),
             created(&second),
             list(&[volume(true, std::slice::from_ref(&second))]),
         ],
@@ -192,6 +272,7 @@ fn one_whose_volumes_cannot_be_looked_at_is_taken_back() {
     let a = asked(
         "unseen",
         &[
+            list(&[volume(true, &[])]),
             list(&[volume(true, &[])]),
             created(&id("a1")),
             done("container.remove"),
@@ -210,6 +291,7 @@ fn a_volume_that_became_another_blocks_is_left_to_it() {
     let a = asked(
         "another",
         &[
+            list(&[volume(true, &[])]),
             list(&[volume(true, &[])]),
             created(&me),
             list(&[theirs]),

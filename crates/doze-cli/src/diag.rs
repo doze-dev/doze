@@ -30,6 +30,34 @@ pub struct More {
     pub problems: Vec<Diagnostic>,
     /// The shared containers that other projects use with other settings (`--json`: what a program asks about).
     pub differs: Vec<doze_control::DiffersView>,
+    /// What a start would do to data that a person has to agree to, a sentence each (the same).
+    pub data_asks: Vec<String>,
+    /// The data that this project had where its folder was before, when nobody said yet what becomes of it (the same).
+    pub old_folder: Option<OldFolder>,
+}
+
+/// `error.old_folder`: a program asks a person which it is, and starts with `--take-data` or `--start-empty`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OldFolder {
+    /// Where the project was.
+    pub folder: String,
+    /// The name its stack had there.
+    pub stack: String,
+    /// Where its data is.
+    pub state: String,
+    /// The blocks that keep something there.
+    pub blocks: Vec<String>,
+    /// `false`: it may be another project's.
+    pub sure: bool,
+    /// The folder that its path led to when it ran, where that was another one than now and its name is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub led_to: Option<String>,
+    /// What is said of each other state folder with files in it: then none is taken without its name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<String>,
+    /// Its containers go on with the data that they have, whatever is chosen: that is not there, but in the containers engine
+    /// under the stack's name.
+    pub containers_stay: bool,
 }
 
 impl Diagnostic {
@@ -112,6 +140,8 @@ impl Diagnostic {
                 .map(Diagnostic::json)
                 .collect(),
             differs: self.more.as_ref().map_or(&[], |m| &m.differs),
+            data_asks: self.more.as_ref().map_or(&[], |m| &m.data_asks),
+            old_folder: self.more.as_ref().and_then(|m| m.old_folder.as_ref()),
         }
     }
 }
@@ -134,4 +164,8 @@ pub(crate) struct ErrorBody<'a> {
     more: Vec<ErrorBody<'a>>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     differs: &'a [doze_control::DiffersView],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    data_asks: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    old_folder: Option<&'a OldFolder>,
 }

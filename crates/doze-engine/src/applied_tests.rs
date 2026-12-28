@@ -7,15 +7,17 @@ thread_local! {
     pub(super) static KEPT: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Data is deleted by what this file says, so the text is on the disk and then its name, before anything answers.
+/// Data is deleted by what this file says. The text is on the disk before it takes the old one's place, or a power cut
+/// leaves an empty file; then its name is, before anything answers.
 #[cfg(unix)]
 #[test]
-fn what_a_reset_relies_on_is_on_the_disk() {
+fn what_is_saved_is_on_the_disk() {
     let t = tempfile::tempdir().unwrap();
     let path = t.path().join(".doze/state.json");
-    Applied::default().save_kept(&path).unwrap();
+    Applied::default().save(&path).unwrap();
     let flushed = KEPT.with_borrow_mut(std::mem::take);
-    assert_eq!(flushed, [path, t.path().join(".doze")]);
+    let beside = t.path().join(".doze/state.json.tmp");
+    assert_eq!(flushed, [beside, t.path().join(".doze")]);
 }
 
 fn obj(kind: &str, name: &str, hash: &str) -> Object {

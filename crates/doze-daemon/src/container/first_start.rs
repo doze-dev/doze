@@ -27,7 +27,6 @@ use super::Want;
 use doze_order::Keyed;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The record's file, in the block's state folder.
@@ -35,7 +34,7 @@ pub(crate) const FILE: &str = "first-start.json";
 
 /// Whether the file `name` in a block's state folder is what doze notes there of its volumes: no one's data.
 pub(crate) fn is_note(name: &std::ffi::OsStr) -> bool {
-    name == FILE || name == super::kept::FILE
+    doze_projects::moved::NOTES.iter().any(|n| name == *n)
 }
 
 /// The label with a volume's id.
@@ -150,7 +149,7 @@ impl FirstStart {
         volumes: &[(&str, &str, &str)],
         copies: &serde_json::Value,
     ) -> Result<(), String> {
-        let mut all = self.read();
+        let mut all = self.to_change()?;
         let before = all.clone();
         for (copy, volume, id) in volumes {
             all.remove(*volume);
@@ -167,7 +166,7 @@ impl FirstStart {
 
     /// The container is made from `want`; `made` are the volumes made for it just now, with their ids.
     pub(super) fn begin(&self, want: &Want, made: &BTreeMap<String, String>) -> Result<(), String> {
-        let mut all = self.read();
+        let mut all = self.to_change()?;
         let before = all.clone();
         for (name, id) in made {
             let filled = Filled {
@@ -186,7 +185,8 @@ impl FirstStart {
     /// The container is ready: what its volumes hold was made with the values recorded, and is what `ran` writes; `None`:
     /// the engine does not say which that is.
     pub(super) fn settle(&self, want: &Want, ran: Option<&Ran>) -> Result<(), String> {
-        let mut all = self.read();
+        super::last::ran(self.folder(), want);
+        let mut all = self.to_change()?;
         let before = all.clone();
         all.values_mut().for_each(|f| f.settled = true);
         for name in &want.volumes {
@@ -208,6 +208,56 @@ impl FirstStart {
             }
             f.image.clone_from(&ran.image);
             f.digest.clone_from(&ran.digest);
+        }
+        self.write(&before, &all)
+    }
+
+    /// The image that was last ready on those of its volumes that are `volumes`: it may have had others before. `None`: which
+    /// they are is not known here, so all that are noted have to agree.
+    pub(super) fn image(&self, volumes: Option<&[String]>) -> Option<String> {
+        let mut its = self.read();
+        its.retain(|name, f| {
+            let on_it = volumes.is_none_or(|all| all.contains(name));
+            on_it && f.settled && !f.image.is_empty()
+        });
+        let mut images = its.into_values().map(|f| f.image);
+        let first = images.next()?;
+        (volumes.is_some() || images.all(|i| i == first)).then_some(first)
+    }
+
+    /// Of the volumes `names` of `want`, which are not there, those that a container was ready on: they held data.
+    ///
+    /// # Errors
+    /// The record does not read: any of them may have.
+    pub(super) fn held<'a>(
+        &self,
+        want: &Want,
+        names: impl Iterator<Item = &'a String>,
+    ) -> Result<Vec<String>, String> {
+        let names: Vec<String> = names.cloned().collect();
+        if names.is_empty() {
+            return Ok(names);
+        }
+        let all = self.known().map_err(|why| {
+            let (file, block) = (self.0.display(), &want.block);
+            let missing = names.join(", ");
+            format!(
+                "{file} does not read ({why}). It says which volumes held data of {block}, and {missing} is not in the containers engine: doze does not know whether it did. Nothing was started. If {block} had no data, or may start empty, delete that file and start again; else put the volume back first (the engine's data may have been moved or restored, or `doze restore` has a backup)"
+            )
+        })?;
+        let held = |n: &String| all.get(n).is_some_and(|f| f.settled);
+        Ok(names.into_iter().filter(held).collect())
+    }
+
+    /// Nothing is known of the volumes `names` any more.
+    pub(super) fn forget<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a String>,
+    ) -> Result<(), String> {
+        let mut all = self.to_change()?;
+        let before = all.clone();
+        for name in names {
+            all.remove(name);
         }
         self.write(&before, &all)
     }
@@ -247,16 +297,39 @@ impl FirstStart {
         (!changed.is_empty()).then_some((filled.id, changed))
     }
 
-    /// One that cannot be read is none: it only ever adds a warning.
+    /// For what only adds a warning: one that does not read is none.
     fn read(&self) -> Record {
-        let read = || -> Option<Record> {
-            let v: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&self.0).ok()?).ok()?;
-            let each = v.as_object()?.iter();
-            let one = |(k, f): (&String, _)| Some((k.clone(), Filled::read(f)?));
-            Some(each.filter_map(one).keyed())
+        self.known().unwrap_or_default()
+    }
+
+    /// What it says; empty when there is none.
+    ///
+    /// # Errors
+    /// It is there and does not read, whole.
+    fn known(&self) -> Result<Record, String> {
+        let text = match std::fs::read(&self.0) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Record::new()),
+            text => text.map_err(|e| e.to_string())?,
         };
-        read().unwrap_or_default()
+        let v: serde_json::Value = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
+        let each = v.as_object().ok_or("it is no list of volumes")?.iter();
+        let one = |(k, f): (&String, _)| {
+            let filled = Filled::read(f).ok_or_else(|| format!("what it says of {k}"))?;
+            Ok::<_, String>((k.clone(), filled))
+        };
+        Ok(each
+            .map(one)
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .keyed())
+    }
+
+    /// What it says, to be written again; one that does not read is kept beside, for a person.
+    fn to_change(&self) -> Result<Record, String> {
+        self.known().or_else(|_| {
+            super::kept::set_aside(&self.0)?;
+            Ok(Record::new())
+        })
     }
 
     /// Written beside and renamed into place, readable by its owner only.
@@ -270,14 +343,8 @@ impl FirstStart {
             if let Some(dir) = self.0.parent() {
                 doze_os::fs::create_private(dir)?;
             }
-            let tmp = self.0.with_extension("json.tmp");
-            let mut to = std::fs::OpenOptions::new();
-            to.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut to, 0o600);
-            to.open(&tmp)?
-                .write_all(serde_json::Value::Object(json).to_string().as_bytes())?;
-            std::fs::rename(&tmp, &self.0)
+            let text = serde_json::Value::Object(json).to_string();
+            doze_fs::fs::write_durably_private(&doze_fs::fs::RealFs, &self.0, text.as_bytes())
         };
         put().map_err(|e| format!("noting what its volume is filled with: {e}"))
     }
