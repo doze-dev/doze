@@ -158,19 +158,19 @@ async fn inputs_and_manual_decide_whether_it_runs() {
 
 /// A stop while a task runs asks it to stop (it exits 0 on SIGTERM: not killed), and the run ends as Go's does: the
 /// caller hears "was stopped", the record and the journal say `failed`, its log run is closed; it is asleep, and what
-/// it started is gone. The record written over the old `done` is the stop's (E2 audit 2, n1, n2, n4).
+/// it started is gone. The record written over the old `done` is the stop's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stopped_task_is_asked_to_stop_and_ends_failed() {
     let d = Dir::new("taskstop");
     let pidf = d.file("gc.pid");
-    // It takes 300 ms to stop once asked: within the grace, so it is not killed (E2 audit 3, N4).
+    // It takes 300 ms to stop once asked: within the grace, so it is not killed.
     let mut ts = task(&d, &["grandchild", &pidf.to_string_lossy()]);
     ts.env.insert("LINGER_MS".into(), "300".into());
     let e = Engine::builder("t", d.path())
         .service(Service::task("long", ts))
         .build()
         .unwrap();
-    // It ran before: the old record must not survive a run cut short (E2 audit 2, M3).
+    // It ran before: the old record must not survive a run cut short.
     let old = doze_engine::applied::TaskRecord {
         result: "done".into(),
         why: "first run".into(),
@@ -247,7 +247,7 @@ async fn a_task_publishes_its_wake_and_ready() {
     e.shutdown().await;
 }
 
-/// A task's needs are held while it runs and released when it ends; a run over its `timeout` fails (E2 audit 2, M3).
+/// A task's needs are held while it runs and released when it ends; a run over its `timeout` fails.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_task_releases_its_needs_and_a_timeout_fails_it() {
     let d = Dir::new("taskneeds");
@@ -279,7 +279,7 @@ async fn a_task_releases_its_needs_and_a_timeout_fails_it() {
     e.shutdown().await;
 }
 
-/// `run_task` joining a needed start that found the task up to date still runs it (E2 audit 2, M2).
+/// `run_task` joining a needed start that found the task up to date still runs it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn run_task_racing_a_needed_wake_still_runs() {
     let d = Dir::new("taskjoin");
@@ -347,7 +347,7 @@ async fn a_task_stopped_while_its_needs_start_ends_failed() {
 
 /// A task whose command already exited 0, stopped while its run drains a pipe a child that left its group still holds:
 /// the end is journalled as Go's is once the command has ended (`ready`, "exit 0"), the record says `done`, and the stop
-/// leaves it asleep (E2 audit 3).
+/// leaves it asleep.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_task_stopped_after_its_command_ended_still_journals_its_end() {
     // On Windows the child's Job ends with the command, so no pipe outlives it and the run ends before the stop: the
@@ -386,7 +386,7 @@ async fn a_task_stopped_after_its_command_ended_still_journals_its_end() {
 }
 
 /// `doze task` runs the command once even when the state file cannot be read or written: the run is counted by the
-/// machine, not seen in the record (E2 audit 4; Go's `setTaskRecord` logs and the call succeeds).
+/// machine, not seen in the record (Go's `setTaskRecord` logs and the call succeeds).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn run_task_runs_once_when_the_state_file_is_broken() {
     let d = Dir::new("taskbadstate");

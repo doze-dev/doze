@@ -3,7 +3,7 @@
 //! objects): "Access is denied" on the elevated CI runner. PostgreSQL's pg_ctl fixes the same with
 //! `AddUserToTokenDacl`. Here the token gets the user as owner of what it creates, and a default DACL granting the user
 //! and SYSTEM full access (files under the user's profile inherit their own ACLs and are not affected).
-// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use crate::winsec::{acl_for, system, token_user};

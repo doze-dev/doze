@@ -1,4 +1,4 @@
-//! Dynamic completions (proposal B5) through the real protocol: `COMPLETE=<shell> doze` prints the registration script
+//! Dynamic completions through the real protocol: `COMPLETE=<shell> doze` prints the registration script
 //! for each of the four shells, and `COMPLETE=<shell> doze -- doze <words>` answers with the stack's names, read from
 //! doze.hcl offline, each with what it is.
 #![allow(

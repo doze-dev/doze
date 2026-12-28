@@ -10,7 +10,7 @@
 //!
 //! doze's own daemon for the containers that projects share is never offered, nor the folder with the record of them:
 //! no stack lists it, and it is no stack's (`doze_projects::shared` knows it).
-//! doze's certificate authority is never offered (owner, 2026-12-13: the `.doze` names are primary to doze).
+//! doze's certificate authority is never offered (the `.doze` names are primary to doze).
 //!
 //! Looking only reads ([`gather`]). [`find`] is a pure function of what was read, so the tests feed it made-up machines.
 //! Clearing ([`clear`]) goes through [`super::repair::Hands`] and looks again first; the deed itself looks once more, under

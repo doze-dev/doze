@@ -1,4 +1,4 @@
-//! "Nothing left behind", by exact pid, at the moments the first audit found uncovered (B3, M11): the host killed while
+//! "Nothing left behind", by exact pid, at the moments the first audit found uncovered: the host killed while
 //! a start waits for readiness and while a `setup` step runs, a crash loop's grandchildren, Linux's parent-death
 //! signal on its own; and the steps and hooks around a run (`stop` steps, hooks, a restart pending at shutdown).
 
@@ -282,7 +282,7 @@ async fn hooks_run_after_readiness_and_a_failure_says_why() {
     let plan = Plan {
         processes: vec![helper_process("web", &free_addr(), vec![bad_hook.clone()])],
     };
-    // A new start is a new run: the first unit's stop closed the last one (E2 audit 1, m6).
+    // A new start is a new run: the first unit's stop closed the last one.
     let log = RunLog::open(&d.path().join("run"), "web").unwrap();
     let err = exec::start(&plan, &log, Duration::from_secs(10), None)
         .await
@@ -296,7 +296,7 @@ async fn hooks_run_after_readiness_and_a_failure_says_why() {
         err.message
     );
 
-    // A hook that says a lot and exits at once: its pipes are drained before the quote (E2 audit 3, X8).
+    // A hook that says a lot and exits at once: its pipes are drained before the quote.
     let loud = run(&["say", "3000", "1", "hook line"]);
     let plan = Plan {
         processes: vec![helper_process("web", &free_addr(), vec![loud])],

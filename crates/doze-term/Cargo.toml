@@ -14,5 +14,5 @@ workspace = true
 [dependencies]
 # The terminal's state (the grid, its scrollback, the escape sequences, selection): Alacritty's, Apache-2.0, without
 # serde. Its pty and event loop are not used (the app's shell is a stream from the containers engine); the linker
-# drops them. docs/port/weight/2026-12-12-ct-shell.md weighs it.
+# drops them.
 alacritty_terminal = { version = "0.26", default-features = false }

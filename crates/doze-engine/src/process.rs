@@ -1,7 +1,7 @@
 //! The built-in process engine (`app` and `service` blocks; Go's `engine/process`): a command run directly on the host,
 //! supervised, restarted per its policy, ready when its check passes.
 //!
-//! Run lines are argument lists and never go through a shell (PLAN.md D14); doze-config splits a string into words.
+//! Run lines are argument lists and never go through a shell; doze-config splits a string into words.
 //! A command doze fronts (`port` without `direct`) listens on a private port chosen at every start and told as `$PORT`
 //! and `$HOST`; doze holds the declared port. `$DATA` is a folder of its own that survives restarts.
 

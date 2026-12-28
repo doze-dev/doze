@@ -1,4 +1,4 @@
-//! Storyboard page 3, boards 7 to 9: details, images and volumes.
+//! Details, images and volumes.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 mod support;
 

@@ -1,4 +1,4 @@
-//! Containers in the app (storyboard pages 4 and 5): what the engine says, folded ([`EngineState`]), and the
+//! Containers in the app: what the engine says, folded ([`EngineState`]), and the
 //! pages' view-models built from it. Every word about a container, an image, a volume or the engine comes from
 //! `doze-containers-view`, the one home of them; this module only puts those words into the shapes the app's
 //! existing components draw (a Library row, a List row, a page's cards, a Needs you item, a palette row, a menu

@@ -1,4 +1,4 @@
-//! A container page's Overview (storyboard app-07, with the owner's 2026-12-12 additions): its live charts across the
+//! A container page's Overview: its live charts across the
 //! top (memory, CPU and network over the last minute, a service page's vitals cards), then Reach it and How it runs
 //! on the left, the state card and What it said on the right. A sleeping container's charts are its last minute
 //! awake; nothing here wakes it.
@@ -96,7 +96,7 @@ pub(super) fn overview(
         )
 }
 
-/// Reach it: its address first (docs/containers/addresses.md), each row with its Copy, and Open in browser for a web
+/// Reach it: its address first (docs/addresses.md), each row with its Copy, and Open in browser for a web
 /// server alone (its name, with its port only when no doze program holds the front door).
 fn reach(t: &Tokens, p: &ContainerPage, cx: &mut Context<ContainersView>) -> gpui::Div {
     let open = p.page.open.clone().map(|url| {

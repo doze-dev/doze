@@ -5,7 +5,7 @@
 //!   signalled whatever held the pid file's pid, so a stale file could stop a stranger;
 //! - a daemon that holds the lock is never reported as "not running": one still starting (no pid file yet) is said
 //!   and stopped, and one that cannot be proven is refused;
-//! - after the stop, nothing is left (proposal rule 8): a leftover socket or pid file is removed and said;
+//! - after the stop, nothing is left: a leftover socket or pid file is removed and said;
 //! - a socket that answers with no daemon pid behind it is refused, not reported as "not running" (Go's `Pid()` was 0
 //!   and it said exit 0 while the daemon kept running).
 //!
@@ -102,7 +102,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
         true => false,
         false => stopping_already(ctx, &stack, a.now)?,
     };
-    // Under the stack lock `up` and `run` take, so a stop never races a start or a boot (D1 audit). A stack that never
+    // Under the stack lock `up` and `run` take, so a stop never races a start or a boot. A stack that never
     // ran gets its run folder for the lock.
     let _lock = if a.dry.dry_run {
         None

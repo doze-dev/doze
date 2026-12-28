@@ -279,7 +279,7 @@ impl Row {
     }
 }
 
-/// The owner's case, as a table: owned by a doze stack or not × asleep or awake × the shell started, open or ended ×
+/// As a table: owned by a doze stack or not × asleep or awake × the shell started, open or ended ×
 /// Sleep asked. A shell never sends an exec to a stack's asleep container (the engine would wake it behind the stack,
 /// and the stack would go on saying asleep); its stack wakes it. At the end of every row the container is asleep in
 /// the engine, the stack (which says the engine's phase) agrees, and no shell session is left running.

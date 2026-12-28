@@ -1,5 +1,5 @@
-//! Verbs and module actions, each on a short-lived connection of its own, so a long verb never holds up the stream
-//! (PLAN.md §4.3). They block the caller: the UI calls them from a background task.
+//! Verbs and module actions, each on a short-lived connection of its own, so a long verb never holds up the stream.
+//! They block the caller: the UI calls them from a background task.
 
 use super::Hub;
 use crate::error::Error;

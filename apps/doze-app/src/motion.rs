@@ -46,7 +46,7 @@ pub(crate) fn reduced() -> bool {
 
 /// Says, once a frame, whether the window is only glanced at (`shell::attention`): then a colour or a knob that moves
 /// goes straight to where it is going, so a change on a window left alone is one frame, not a transition's dozen
-/// (each frame brings the GPU driver's ~150 MB back; docs/port/weight/2026-11-21-live-idle-window.md).
+/// (each frame brings the GPU driver's ~150 MB back).
 pub(crate) fn set_still(still: bool) {
     STILL.with(|s| s.set(still));
 }

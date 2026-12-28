@@ -335,7 +335,7 @@ pub fn no_longer_ours(now: &DefaultSocket, record: &str) -> Problem {
     ))
 }
 
-/// The first sentence of the app's question "Use Doze for every Docker tool?" (storyboard app-14), true to where
+/// The first sentence of the app's question "Use Doze for every Docker tool?", true to where
 /// `docker` points now: it says the terminal already talks to Doze only when it does.
 #[must_use]
 pub fn sheet_sentence(pointed: Pointed) -> &'static str {

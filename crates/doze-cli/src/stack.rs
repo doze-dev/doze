@@ -1,6 +1,6 @@
 //! The running stack a command talks to: the project's `doze.hcl` names a state folder under the doze home
 //! (`projects/<slug>`, named by the project folder's real path), and the daemon that runs the stack listens on
-//! `run/doze.admin.sock` in it. The CLI is a client of that daemon, as the app is (rule 7): it asks, the daemon does.
+//! `run/doze.admin.sock` in it. The CLI is a client of that daemon, as the app is: it asks, the daemon does.
 //!
 //! With the daemon up, the daemon says what the stack declares. With it down, doze.hcl's shape does
 //! ([`check_offline`], through doze-config). The state folder is the loaded config's (`home`, `data_dir`), where the

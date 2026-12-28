@@ -1,4 +1,4 @@
-//! Needs you on the window (M2 step 2.4): the list (`doze_desk::attention`), built off the UI thread from the hub and
+//! Needs you on the window: the list (`doze_desk::attention`), built off the UI thread from the hub and
 //! the facts each time the hub moves, kept steady by Go's rules; alerts for red items that appear while the window is
 //! open (Go's `gotAttention`: the first build only primes, at most three, none while the bell is open); and what
 //! happened while the window was closed, said once. What acting knows goes in too: a stack action that failed is an
@@ -298,7 +298,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         self.attn.building = false;
-        // The menu bar's own list steps with the same items, so it is steady when the window closes (M3).
+        // The menu bar's own list steps with the same items, so it is steady when the window closes.
         let raw = items.clone();
         let a = self.attn.steady.step(
             items,
@@ -319,7 +319,7 @@ impl Root {
                 || (matches!(it.kind, "failed" | "without")
                     && shown.as_deref() == Some(it.key.as_str())))
         });
-        // The menu bar and the notifications read the window's list while it is open (M3).
+        // The menu bar and the notifications read the window's list while it is open.
         let busy = self.attn.acting.0.clone();
         crate::around::window_list(&self.attn.list, raw, stacks, &busy, now, cx);
         if changed || self.attn.alerts.len() != before {

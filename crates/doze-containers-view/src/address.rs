@@ -1,4 +1,4 @@
-//! How a container is reached, as every surface says it (`docs/containers/addresses.md`): its `.doze` name, alone for
+//! How a container is reached, as every surface says it (`docs/addresses.md`): its `.doze` name, alone for
 //! a web server (http and https by name go through doze's front door, which finds the web port), else with the
 //! container's own port (`db.containers.doze:5432`, never 80: the name answers on each port the container exposes or
 //! publishes). Without a name, the published host port (`localhost:15432`). A published port is not the address: it

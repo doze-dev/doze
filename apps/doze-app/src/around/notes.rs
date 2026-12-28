@@ -1,4 +1,4 @@
-//! Notifications (Go `app/notify.go`, D8): the rules say what is news; each note waits a moment for Needs you to list
+//! Notifications (Go `app/notify.go`): the rules say what is news; each note waits a moment for Needs you to list
 //! its item, so the notification carries the item's first fix as a button (Go posted at once and often had none);
 //! then it goes to the notification centre from the bundle, or is said in the app. A click on one opens its
 //! instance's page; its button presses the fix, if the item still needs it and (for a port's holder) the same pid

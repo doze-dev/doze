@@ -1,4 +1,4 @@
-//! The first exchange: the module says who it is and everything static about it (protocol.md rows 1 to 3); the host
+//! The first exchange: the module says who it is and everything static about it; the host
 //! answers with the agreed version and the limits it enforces.
 
 use super::console::{Action, ConsoleSpec};
@@ -95,7 +95,7 @@ pub struct Manifest {
     #[n(8)]
     pub supervised: bool,
     /// The backend's socket file name in the instance's socket directory, `{port}` filled in (Unix); on Windows the
-    /// host gives the backend a loopback port instead (PLAN.md D13).
+    /// host gives the backend a loopback port instead.
     #[n(9)]
     pub backend_socket: Option<String>,
     #[n(10)]
@@ -110,7 +110,7 @@ pub struct Manifest {
     #[n(14)]
     #[cbor(default)]
     pub actions: Vec<Action>,
-    /// The targets this module supports (PLAN.md D12), e.g. "x86_64-pc-windows-msvc".
+    /// The targets this module supports, e.g. "x86_64-pc-windows-msvc".
     #[n(15)]
     pub targets: Vec<String>,
     /// Docs prose and links for the registry's page (meta.yaml).

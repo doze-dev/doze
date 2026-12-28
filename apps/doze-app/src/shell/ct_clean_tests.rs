@@ -1,4 +1,4 @@
-//! The Images page's clean-up against the scripted engine on a real socket (owner's report: "Remove 2 images" did
+//! The Images page's clean-up against the scripted engine on a real socket ("Remove 2 images" once did
 //! nothing). Its button says "Removing…" while the engine works, the foot says what went, and the page follows what
 //! the engine then tells (the images gone, the disk with nothing to clean) with the card gone; a refusal says why and
 //! leaves the card; Needs you's "Clean up" does the same; and nothing wakes the engine's sleeping VM for it.
@@ -187,8 +187,7 @@ fn remove_two_images_says_removing_then_what_went_and_the_card_goes(cx: &mut Tes
     assert_eq!(wakes(&engine), 0, "{ops:?}");
 }
 
-/// The engine sleeps and holds containers: every page of the tab shows them, and none wakes it (owner's report,
-/// 2026-12-25: opening the tab did).
+/// The engine sleeps and holds containers: every page of the tab shows them, and none wakes it (opening the tab did).
 #[gpui::test]
 fn looking_at_every_page_leaves_the_engine_asleep(cx: &mut TestAppContext) {
     let (engine, _src, _root, c, vcx) =

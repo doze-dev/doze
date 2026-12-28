@@ -1,4 +1,4 @@
-//! Where the engine keeps things, under Doze's home on macOS (`docs/port/containers/INTEGRATION-PLAN.md`, W3).
+//! Where the engine keeps things, under Doze's home on macOS.
 //! The engine's daemon takes these as its defaults when it is given the home, and the CLI computes the same paths
 //! to find it, so both use this one function.
 //!

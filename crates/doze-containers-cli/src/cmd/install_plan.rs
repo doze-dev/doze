@@ -82,7 +82,7 @@ pub(crate) fn arch(machine: &str) -> Option<(&'static str, &'static str, &'stati
 }
 
 /// The file the engine's release names for `kind`, as doze-containers' `engine-release.yml` publishes it on the tag
-/// `engine/v<version>` (its PACKAGING.md §11): `doze-containers_<v>_<amd64|arm64>.deb`,
+/// `engine/v<version>`: `doze-containers_<v>_<amd64|arm64>.deb`,
 /// `doze-containers-<v>-1.<x86_64|aarch64>.rpm`, `doze-containers-<v>-linux-<x86_64|arm64>.tar.gz`.
 pub(crate) fn asset(kind: &Kind, version: &str, machine: &str) -> Option<String> {
     let (deb, rpm, tar) = arch(machine)?;

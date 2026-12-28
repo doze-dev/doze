@@ -1,4 +1,4 @@
-//! `doze fmt` against Go's `hclwrite.Format` (owner decision O11): every source Go accepts,
+//! `doze fmt` against Go's `hclwrite.Format`: every source Go accepts,
 //! formatted byte for byte as Go formats it (`oracle-dump fmt` wrote `testdata/fmt/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

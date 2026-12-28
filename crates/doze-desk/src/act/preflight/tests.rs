@@ -221,7 +221,7 @@ fn domains_not_set_up_offer_set_up_only_where_the_app_can_ask() {
     assert_eq!(fixes, ["Set up (one password)"]);
 }
 
-/// post's mail and market's mailpit (docs/containers/addresses.md): a container's port reached at its name is not one
+/// post's mail and market's mailpit (docs/addresses.md): a container's port reached at its name is not one
 /// its stack fixes, so whoever holds 127.0.0.1 at it is no reason to stop Up; with `host_port` it is.
 #[test]
 fn only_a_fixed_port_is_looked_at() {

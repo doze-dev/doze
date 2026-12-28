@@ -1,4 +1,4 @@
-//! A doze stack's container beside the storyboard's day: `post-mail`, the mail catcher of a stack `post` (its block
+//! A doze stack's container beside the made-up machine's day: `post-mail`, the mail catcher of a stack `post` (its block
 //! `mail`), as a stack made today labels it. Its page offers Sleep now and Wake, asked of its stack's daemon
 //! (`doze-app shot --engine post`, `post-asleep`).
 

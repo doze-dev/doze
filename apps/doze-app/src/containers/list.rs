@@ -1,4 +1,4 @@
-//! Storyboard app-06: the containers by group (Compose projects, stacks, the rest), each a stack List view's row:
+//! The containers by group (Compose projects, stacks, the rest), each a stack List view's row:
 //! mark, name, the state word and why, image, address, memory, switch. The switch is start and stop; a sleeping
 //! container's switch stays on, because asleep is not off.
 
@@ -388,7 +388,7 @@ fn group(
 }
 
 /// The page: its head (the summary, the Filter box), the list head's filters and columns, then the groups. The
-/// filters alone say what shows (owner, 2026-12-14): All is every container, the stopped too.
+/// filters alone say what shows: All is every container, the stopped too.
 pub(super) fn page(
     t: &Tokens,
     v: &ContainersView,

@@ -1,4 +1,4 @@
-// The macOS files of a release, built on the owner's Mac (GitHub rarely has a Mac runner free; owner 2026-12-24):
+// The macOS files of a release, built on the owner's Mac (GitHub rarely has a Mac runner free):
 //
 //   just release-mac engine/v0.1.11             build and check them; nothing leaves this Mac
 //   just release-mac engine/v0.1.11 --upload    the same, then sign and put them on the tag's draft release

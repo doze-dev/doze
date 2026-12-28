@@ -1,5 +1,5 @@
 //! The release file: what the newest doze is, two lines of what is new, and whether it fixes a security problem
-//! (compat.md rule 7: "a small signed file from the registry … instead of GitHub's API"). Served at
+//! ("a small signed file from the registry … instead of GitHub's API"). Served at
 //! `<registry>/latest.yaml` and signed with the registry key:
 //!
 //! ```yaml
@@ -12,7 +12,7 @@
 //! ```
 //!
 //! doze-registry writes it: its workflow `announce`, run by hand after a release with the version and the news
-//! (docs/port/core/RELEASE.md). Until a release is announced the check finds nothing newer, and no one is told anything.
+//! (docs/releasing.md). Until a release is announced the check finds nothing newer, and no one is told anything.
 
 use super::signed;
 use super::yaml::{self, YamlError, text, texts};

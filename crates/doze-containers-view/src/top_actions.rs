@@ -1,4 +1,4 @@
-//! What a person does to a container or the engine from the live view (storyboard tui-12 to tui-14): stopping
+//! What a person does to a container or the engine from the live view: stopping
 //! and removing a container, with the question before a removal; the line under a failed engine; sleeping the
 //! engine; the engine's own log; and the sheet of keys.
 

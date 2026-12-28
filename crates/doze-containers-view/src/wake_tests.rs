@@ -61,8 +61,8 @@ fn cold(cause: &str, at_ms: u64) -> WakeView {
     }
 }
 
-/// The owner's rule (2026-12-07, "we do not cheat"): the whole wait the person had, then its parts; one figure
-/// for one event wherever it is shown. Boards cli-08 and cli-04. The parts are the stages the engine names
+/// The whole wait the person had, then its parts; one figure
+/// for one event wherever it is shown. The parts are the stages the engine names
 /// `engine` and `container`; the finer ones between them are not said.
 #[test]
 fn a_container_woken_while_the_engine_slept_says_the_whole_wait_and_its_parts() {

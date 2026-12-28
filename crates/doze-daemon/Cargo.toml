@@ -41,7 +41,7 @@ doze-names = { path = "../doze-names", features = ["setup"] }
 # shares.json, written whole and flushed before anything in it is given out.
 doze-fs = { path = "../doze-fs" }
 serde = { version = "1", features = ["derive"] }
-# Where each instance is reached: its name, its listeners, its routes and its grant (D2).
+# Where each instance is reached: its name, its listeners, its routes and its grant.
 doze-bind = { path = "../doze-bind" }
 doze-os = { path = "../doze-os" }
 # The state folder an older doze named another way, adopted at start (#186).

@@ -1,5 +1,6 @@
-//! Each command's own arguments and flags. `--dry-run` is on every command that changes something (the owner's
-//! decision); `--print` and `--print-fix` stay as hidden spellings of it so the published docs keep working.
+//! Each command's own arguments and flags. `--dry-run` is on every command that changes something; `--print` and
+//! `--print-fix` stay as hidden spellings of it so that
+//! older docs keep working.
 
 use clap::Args;
 use std::ffi::OsString;

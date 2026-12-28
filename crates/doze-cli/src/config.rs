@@ -1,12 +1,12 @@
-//! doze.hcl, read through doze-config (core plan H4). The CLI reads the stack's *shape*: Go's `LoadShape`, everything
-//! that can be checked without a module, so a read command never waits on the network (proposal rule 5) and a module
-//! not on this machine is never blamed on the person's file (F3). What only a module can check (its arguments) is the
+//! doze.hcl, read through doze-config. The CLI reads the stack's *shape*: Go's `LoadShape`, everything
+//! that can be checked without a module, so a read command never waits on the network and a module
+//! not on this machine is never blamed on the person's file. What only a module can check (its arguments) is the
 //! daemon's, or `lint`'s, to say.
 //!
 //! `-c` names a file, or a folder whose `*.hcl` files are merged (Go's `-c <dir>`); without it, the `doze.hcl` here or
 //! in the nearest parent. `--var name=value` wins over `DOZE_VAR_*`, `*.auto.doze.vars` and defaults, as in Go.
 //!
-//! A config that does not load is drawn at print time in the proposal's style (O6): one error per diagnostic, at the
+//! A config that does not load is drawn at print time in doze's own style: one error per diagnostic, at the
 //! line and column Go gives, with the source line and a caret under the span ([`render`]).
 
 pub(crate) mod documented;
@@ -280,7 +280,7 @@ impl doze_config::Host for CliHost {
     }
     fn check_certificate(&self, _cert: &Path, _key: &Path, _domain: &str) -> Result<(), String> {
         // The CLI does not read certificates (the daemon does when it serves one): the load goes on, and the caller
-        // is told one was left unchecked, so it never claims it was (rule 3).
+        // is told one was left unchecked, so it never claims it was.
         self.certs_skipped.set(true);
         Ok(())
     }

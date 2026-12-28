@@ -1,5 +1,5 @@
 //! Waiting on channels from a plain thread: a `block_on` that parks the thread, and a wait on several receivers at
-//! once. No reactor: the app has none (PLAN.md §4.3), and these channels are all a thread here waits on.
+//! once. No reactor: the app has none, and these channels are all a thread here waits on.
 
 use async_channel::Receiver;
 use std::future::{Future, poll_fn};

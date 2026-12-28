@@ -1,11 +1,11 @@
 # doze in Rust: one workspace, each part its own crate. The kafka and aws modules live in doze-broker and doze-cloud, and
-# the containers engine in doze-containers; they use this workspace's SDK crates by git (2026-12, the repository split).
+# the containers engine in doze-containers; they use this workspace's SDK crates by git tag.
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 # The desktop app (apps/doze-app) is a member but not a default one: GPUI pulls in a few hundred crates and needs
 # macOS's Metal toolchain, so a bare `cargo build` / `cargo test` leaves it out, and the `--workspace` jobs exclude it.
-# `cargo xtask mac-check` builds, lints and tests it on a Mac (CI has no macOS job). docs/port/app/PLAN.md §4.2, step 0.1.
+# `cargo xtask mac-check` builds, lints and tests it on a Mac (CI has no macOS job).
 default-members = ["crates/*", "xtask"]
 # Vendored third-party code (see vendor/*/PATCHES.md) is not ours to lint or size-check.
 exclude = ["vendor"]
@@ -71,8 +71,8 @@ opt-level = "z"
 opt-level = "z"
 [profile.release.package.clap]
 opt-level = "z"
-# doze.hcl is read once per command or daemon start: the HCL crates are built for size (core C2 measured doze at
-# 6,421,104 B with them at opt-level 3 and 6,157,408 B at "s", darwin/arm64; docs/port/core/weight.md).
+# doze.hcl is read once per command or daemon start: the HCL crates are built for size (on a Mac 6,421,104 B with
+# them at opt-level 3 and 6,157,408 B at "s").
 [profile.release.package.doze-hcl]
 opt-level = "s"
 [profile.release.package.doze-config]
@@ -87,15 +87,14 @@ opt-level = "z"
 opt-level = "z"
 [profile.release.package.regex-syntax]
 opt-level = "z"
-# The desktop app (apps/doze-app) is held to its line (docs/port/weight/2026-12-11-app-ceiling-30mb.md; ceiling 30 MB). M1 took the release build to 16.38 MB; optimised
-# for size with fat LTO it is back under the line (see docs/port/weight/2026-11-13-desktop-app.md, "After M1 combined", for the binary, first frame and
-# idle memory each way). CI's weight line builds it with this profile.
+# The desktop app (apps/doze-app): for size, with fat LTO. tools/mac-check/app.sh builds it with this profile and has
+# its line.
 [profile.release-app]
 inherits = "release"
 opt-level = "s"
 lto = "fat"
-# Small core, fast GUI (docs/port/weight/2026-11-15-app-size-profile.md): what the app carries but does not draw with is built for
-# size ("z"); GPUI, gpui-component, the app, doze-desk and doze-map, and the text, layout and path crates stay at "s",
+# Small core, fast GUI: what the app carries but does not draw with is built for size ("z"); GPUI, gpui-component, the
+# app, doze-desk and doze-map, and the text, layout and path crates stay at "s",
 # as before. 15,240,704 B against 16,102,720 B with everything at "s" (14,526,560 B with the PNG-only image patch,
 # vendor/gpui-pre/PATCHES.md); frame, layout and first-frame times unchanged, `doze-app status` within noise. GPUI at
 # opt-level 3 was measured too: 2.8 MB more for no measurable gain on the Map; doze-desk and doze-map at 3 gained nothing.
@@ -124,7 +123,7 @@ opt-level = "z"
 opt-level = "z"
 [profile.release-app.package.doze-projects]
 opt-level = "z"
-# The core crates the CLI carries since core-land (2026-11-19, landing the app on main): the same rule, they do not draw.
+# The core crates the CLI carries: the same rule, they do not draw.
 [profile.release-app.package.doze-daemon]
 opt-level = "z"
 [profile.release-app.package.doze-detect]
@@ -364,22 +363,14 @@ opt-level = "z"
 [profile.release-app.package.idna]
 opt-level = "z"
 
-# doze, the CLI-only binary (and the daemon it will carry): optimised for size, as the app is. Per-package "s"/"z" on doze's own crates
-# shrank the x86_64 Linux build by 1.66 MB but grew the darwin one by 0.3 MB; the whole build at "s" shrinks both (8,924,224 to 7,123,432 B
-# on x86_64 Linux, 6,802,944 to 5,531,712 B on darwin/arm64) for about 0.3 ms on a warm `doze status` (docs/port/weight/2026-11-15-daemon-profile.md).
-# CI's weight-doze job and `cargo xtask weight` build it with this profile; the release (`--release`) profile is the base the others inherit.
-#
-# 2026-11-19 (core D2: names, the front door, the resolver, TLS and the download fetch in the daemon): "z". At "s" D2 took x86_64
-# Linux from 8,652,824 to 9,192,984 B (zig cross build; CI measured the base at 8,607,968), over the 9 MB line. The whole build
-# at "z" is 8,754,344 B on Linux and 6,031,248 B on darwin/arm64 (7,171,888 B at "s"); a warm `doze status` moved by about
-# 0.4 ms (within noise). Per-package "z" on doze's own crates shrank Linux to 8,729,016 B but grew darwin to 9,009,552 B (fat
-# LTO with mixed levels, as C2b found), so the whole build moves (docs/port/weight/2026-11-19-core-d2.md).
-#
-# 2026-11-26 (headroom for doze): a custom profile inherits its parent's package overrides, so doze-hcl, doze-config and
-# hcl-edit were still at the "s" `release` gives them. At "z" like the rest: 9,022,944 to 8,822,832 B on x86_64 Linux (zig
-# cross build), 6,181,536 to 5,853,712 B on darwin/arm64. doze-config at "z" made the public suffix list's decode 2 ms
-# slower on a warm `doze status`; the list is now decoded one top-level label at a time, which is faster than before at
-# either level (docs/port/weight/2026-11-26-doze-trim.md).
+# doze, the CLI-only binary, with the daemon in it: the whole build for size, "z". CI's weight-doze job and `cargo xtask
+# weight`
+# build it with this profile. Why (docs/size.md):
+# - at "s" it was 0.4 MB larger on x86_64 Linux and 1.1 MB larger on a Mac, for 0.4 ms on a warm `doze status`;
+# - "z" for doze's own crates alone made the Linux build smaller and the Mac one 3 MB larger (fat LTO with mixed levels);
+# - a custom profile inherits its parent's package overrides, so the HCL crates are named again here, or they would keep
+#   the "s"
+#   that `release` gives them.
 [profile.release-doze]
 inherits = "release"
 opt-level = "z"
@@ -389,7 +380,7 @@ opt-level = "z"
 opt-level = "z"
 [profile.release-doze.package.hcl-edit]
 opt-level = "z"
-# Deflate and SHA-256 are what a backup waits for (times and bytes: docs/port/weight/2026-12-26-backup-and-ports.md).
+# Deflate and SHA-256 are what a backup waits for.
 [profile.release-doze.package.miniz_oxide]
 opt-level = 2
 [profile.release-doze.package.sha2]

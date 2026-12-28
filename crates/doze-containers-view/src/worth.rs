@@ -1,4 +1,4 @@
-//! "Worth doing" (storyboard app-12): what nothing is broken about and a person may still want to do. The app
+//! "Worth doing": what nothing is broken about and a person may still want to do. The app
 //! derives these from what the engine lists; the engine reports only what is broken ([`crate::needs`]).
 
 use crate::format::{ago, bytes, count};
@@ -130,7 +130,7 @@ mod tests {
         .unwrap()
     }
 
-    /// Storyboard app-12, "Worth doing".
+    /// "Worth doing".
     #[test]
     fn unused_images_and_a_translated_image_are_worth_a_line_each() {
         let images = [

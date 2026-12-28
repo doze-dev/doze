@@ -2,7 +2,7 @@
 //! built once per zoom level (powers of two) and only moved and scaled after: panning costs a copy of each visible
 //! line's vertices, and a pinch re-tessellates only when it crosses a level. A level change does not stall a frame:
 //! what is not yet built at the new level is drawn from the level it has, scaled, and rebuilt within a per-frame
-//! budget, so a pinch refines as it goes. (The spike's measured design: frame build p95 ≤ 4.7 ms at 2,000 cards.)
+//! budget, so a pinch refines as it goes. (Measured: frame build p95 ≤ 4.7 ms at 2,000 cards.)
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ use super::DETAIL_ZOOM;
 pub(crate) type GPath = gpui::Path;
 
 /// A call's line, map pixels wide: a touch under the Go map's 1.6, so a line reads quieter than a card's frame (the
-/// owner, 2026-12-14: the arrows were bolder than the cards).
+/// arrows were bolder than the cards).
 pub(crate) const CALL_WIDTH: f32 = 1.25;
 /// A dimmed line's, while a card is selected.
 pub(crate) const DIM_WIDTH: f32 = 1.15;

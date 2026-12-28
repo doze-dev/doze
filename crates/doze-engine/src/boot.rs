@@ -77,7 +77,7 @@ pub(crate) fn spawn(e: &Engine, name: &str, when: When, s: Start) {
                 r = run => r,
             }
         };
-        // A cancelled start's waiters hear why, whichever side won the race (audit 4, N1 and N2).
+        // A cancelled start's waiters hear why, whichever side won the race.
         let why = *cancel.borrow();
         // A task's run that a stop cut short says so itself (Go's "was stopped"); only its empty early cancel is mapped.
         let res = match (res, why) {
@@ -557,7 +557,7 @@ async fn rerun_on_ready(e: &Engine, name: &str, boot: u64) -> Result<Endpoint, E
     let started = Instant::now();
     let log = e.update(|c| c.live.get(name).and_then(|l| l.log.clone()));
     let Some(log) = log else {
-        // The machine hears it, so the start does not stay in flight (audit 4, N6).
+        // The machine hears it, so the start does not stay in flight.
         let msg = "it has no log to run on_ready against";
         let fx = e.update(|c| {
             c.m.on_ready_failed(name, boot, msg, started.elapsed(), Now::current())

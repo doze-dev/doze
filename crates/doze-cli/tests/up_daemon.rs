@@ -213,7 +213,7 @@ impl Drop for Reap {
 }
 
 /// A doze.hcl that moves the state folder (`data_dir`): `up` starts the daemon there and finds its socket there, the
-/// record is written there, and `down` stops it there (audit 2, major 1, closed).
+/// record is written there, and `down` stops it there (major 1, closed).
 #[test]
 fn a_moved_state_folder_is_followed() {
     if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {

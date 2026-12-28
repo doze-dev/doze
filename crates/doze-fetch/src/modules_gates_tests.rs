@@ -1,4 +1,4 @@
-//! More of Go's module gates, each against a signed registry on disk (audit F1, minors 3, 11, 12, 13).
+//! More of Go's module gates, each against a signed registry on disk.
 
 use super::tests::{majors, modules, registry, viewdb};
 use super::*;

@@ -74,7 +74,7 @@ fn a_cancelled_macos_dialog_is_said_and_a_cancelled_removal_keeps_everything() {
         why: UserRefused::Cancelled(UserPart::Untrust).to_string(),
         after_root: false,
     });
-    // `trust --remove` has no dialog of its own: the authority always stays (owner, 2026-12-13).
+    // `trust --remove` has no dialog of its own: the authority always stays.
     let ran = doze(&sb, &host, &["dns-setup", "--uninstall"]);
     assert_eq!(ran.code, 1, "{}", ran.stderr);
     assert!(ran.stderr.contains("still trusted"), "{}", ran.stderr);

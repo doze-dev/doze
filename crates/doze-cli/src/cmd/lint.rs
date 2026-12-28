@@ -10,7 +10,7 @@
 //! `--modules` is the deeper check: it runs the modules (through the stack's daemon when it is up, else once in
 //! `doze __daemon --lint`), so it may download and pin them in doze.lock, and it also catches what only a running module
 //! knows (its own judgement of a block, the extra ports it opens). A module type it cannot get a build for is listed as
-//! not checked, so that run exits 11 (partial), never a tick for work not done (rule 3, F4).
+//! not checked, so that run exits 11 (partial), never a tick for work not done.
 //!
 //! `--to-start` asks whether a new daemon would start this file ([`whole::starts`]): the plain check, which also refuses
 //! what the daemon refuses of a file that loads. `doze update` puts it to the new doze, the app before it restarts a

@@ -1,5 +1,5 @@
 //! `protocol = "tcp" | "udp" | "both"` on an `app`, a `service` and a `container`, beside `port`: what doze carries
-//! to it on that port (docs/port/names/reachability.md, "Declaring a UDP port"). TCP when unset. A module's listeners
+//! to it on that port. TCP when unset. A module's listeners
 //! say their own (module protocol minor 5).
 
 use crate::body::{Body, attrs_schema};

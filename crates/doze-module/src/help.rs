@@ -122,7 +122,7 @@ pub fn host_port(addr: &str) -> Result<(&str, &str)> {
         .ok_or_else(|| Error::new(ErrorKind::Invalid, format!("{addr:?} is not host:port")))
 }
 
-/// An object's hash as the protocol defines it (protocol.md row 15): the first 12 hex digits of the SHA-256 of the
+/// An object's hash as the protocol defines it: the first 12 hex digits of the SHA-256 of the
 /// canonical CBOR of its declared fields. Pass those fields, in a fixed order; the same declaration always hashes the
 /// same, and any change to it changes the hash, which is how `doze plan` sees an object needs converging.
 pub fn object_hash<T: minicbor::Encode<()>>(declared: &T) -> String {

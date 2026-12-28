@@ -1,6 +1,6 @@
 //! Windows: a protected DACL for the user and SYSTEM; cloning is a plain recursive copy (block cloning on ReFS and
 //! Dev Drive is a later optimisation).
-// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use crate::winsec::{acl_for, current_user, system};

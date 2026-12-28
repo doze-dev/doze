@@ -212,11 +212,11 @@ DOZE_AS_YOU
     const foreign = scanScript("security add-certificates -k /Library/Keychains/System.keychain '/Users/me/.doze/ca/root.crt'", mac);
     expect(foreign.violations).toHaveLength(1);
   });
-  test("deleting doze CAs by name is refused (it would take the owner's)", () => {
+  test("deleting doze CAs by name is refused (it would take the user's)", () => {
     const s = scanScript("while security delete-certificate -c 'doze local CA' /Library/Keychains/System.keychain >/dev/null 2>&1; do :; done", mac);
     expect(s.violations).toHaveLength(1);
   });
-  test("the owner's CA, another route, or a foreign root is refused", () => {
+  test("the user's CA, another route, or a foreign root is refused", () => {
     const owner = "1".repeat(64);
     const s = scanScript(
       [

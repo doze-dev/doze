@@ -81,7 +81,7 @@ impl Grace {
 const SIGNAL_RESERVE: Duration = Duration::from_secs(2);
 
 /// Stops one process the way its plan says, within `grace` in all. A module's stop command runs as a short command,
-/// recorded in the instance's pidfiles while it runs (audit 2, M2: a host killed during it must leave nothing
+/// recorded in the instance's pidfiles while it runs (a host killed during it must leave nothing
 /// unswept), its output in the run's log; the process's tree then gets what is left of `grace` to exit before it is
 /// killed. The command gets the grace less [`SIGNAL_RESERVE`]; one that fails or overruns hands over to SIGTERM in what is
 /// left of the same grace, never a fresh one.
@@ -140,7 +140,7 @@ impl Unit {
     pub async fn stop(&mut self, grace: Grace) -> Vec<(String, std::io::Result<Stopped>)> {
         let mut out = Vec::new();
         while let Some((p, tree)) = self.procs.last_mut() {
-            // A process that already exited (and was reaped) is not signalled again (audit 3, minor 2).
+            // A process that already exited (and was reaped) is not signalled again.
             if tree.pid().is_some() {
                 // The runtime's clock, not the wall's: what the kill says is the grace it was given, paused clock
                 // included.

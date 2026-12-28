@@ -108,7 +108,7 @@ fn v4(port: u16) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], port))
 }
 
-/// The owner's network, 2026-11-28: AAAA first and black-holed, A working. The fetch succeeds over IPv4. Budget
+/// A network seen in use: AAAA first and black-holed, A working. The fetch succeeds over IPv4. Budget
 /// 10 s so load cannot fail it; the 5 s bound is what proves the race: ureq's one-after-another connector would
 /// give the two dead AAAA 5.3 s and 2.7 s of it before trying IPv4 (about 8 s), the race starts IPv4 at 250 ms. 5 s
 /// is twenty times what it takes unloaded, generous on purpose: timing tests on loaded runners flaked all week.

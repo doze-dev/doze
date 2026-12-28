@@ -107,8 +107,8 @@ fn on_terminal(sb: &Sandbox, args: &[&str]) -> Option<(i32, String)> {
     Some((code, String::from_utf8_lossy(&out).replace("\r\n", "\n")))
 }
 
-/// On a terminal: colour. The built doze is a development build, which is never told a newer release is out (owner,
-/// 2026-12-13): no update line, though the state says 9.9.9 is out. A release's line, once a day, is the
+/// On a terminal: colour. The built doze is a development build, which is never told a newer release is out: no update
+/// line, though the state says 9.9.9 is out. A release's line, once a day, is the
 /// `update-notice` transcript's.
 #[test]
 fn a_person_at_a_terminal_sees_colour_and_a_development_build_no_update_line() {
@@ -147,7 +147,7 @@ fn a_script_gets_plain_text_and_no_update_line() {
     assert!(out.stderr.is_empty());
 }
 
-/// Rule 5's budget for read commands, on what they do warm: the proposal sets 15 ms for status, env and url (Go
+/// The budget for read commands, on what they do warm: 15 ms for status, env and url (Go
 /// takes 27 to 54 ms); those need the core, so the read commands that exist carry it now. A debug build gets more
 /// room; the numbers are printed either way. On Windows it holds what doze adds to starting a process (below).
 #[test]

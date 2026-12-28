@@ -1,4 +1,4 @@
-//! `shared = true` on a `container`, and its `shared_name` (docs/port/containers/stack-block.md): every project that says
+//! `shared = true` on a `container`, and its `shared_name` (docs/containers.md): every project that says
 //! the same name uses one container. The rest of the block is an ordinary container's and is read as one; what it comes
 //! to are the container's settings ([`crate::shared_settings`]), which must be the same in each of those projects. So the
 //! block may hold nothing that is this project's alone.

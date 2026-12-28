@@ -118,7 +118,7 @@ fn menu(root: &mut Root, s: &Shot, cx: &mut Context<Root>) {
     let _ = s;
 }
 
-/// A notification said in the app (no bundle, M3): the rules see the stack well, then as the fixture has it, and
+/// A notification said in the app (no bundle): the rules see the stack well, then as the fixture has it, and
 /// what they say goes out the way an unbundled app says it.
 fn note(root: &Root, stacks: &[doze_desk::StackView], cx: &mut Context<Root>) {
     let mut rules = doze_desk::notify::Rules::new();
@@ -199,7 +199,7 @@ fn setting(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context<Ro
     });
 }
 
-/// The Containers tab's questions (storyboard app-05, app-14 right, moves 7) over whatever page the shot is on,
+/// The Containers tab's questions over whatever page the shot is on,
 /// or a remove waiting behind its Undo bar.
 fn containers(root: &mut Root, what: &str, window: &mut Window, cx: &mut Context<Root>) {
     use doze_desk::containers::sheets;

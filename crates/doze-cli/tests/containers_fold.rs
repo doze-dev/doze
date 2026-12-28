@@ -1,4 +1,4 @@
-//! One fold, two surfaces (audit row 10, "one fact, one owner"): the app's engine state and the terminal UI's model
+//! One fold, two surfaces ("one fact, one owner"): the app's engine state and the terminal UI's model
 //! are given the same snapshot and the same events, every kind the engine sends, and hold the same engine model
 //! after each one. What each keeps beside it (the app's charts, the UI's toasts and rows that say they stop) is its
 //! own; what the engine said is the one fold's.

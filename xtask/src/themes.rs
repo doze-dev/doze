@@ -1,9 +1,9 @@
 //! `cargo xtask themes [--check]`: the desktop app's look, from doze's own design tokens.
 //!
-//! `apps/doze-app/themes/tokens.css` is doze's: Graphite, the one look (the owner's call of 2026-11-19, which dropped
-//! the Go app's five palettes), as two `:root[data-mode="dark|light"]` blocks of `--name: value;`. This writes
+//! `apps/doze-app/themes/tokens.css` is doze's: Graphite, the one look (which dropped the Go app's five palettes), as
+//! two `:root[data-mode="dark|light"]` blocks of `--name: value;`. This writes
 //! `apps/doze-app/themes/doze.json`, a gpui-component theme set with one theme per mode (`doze dark`, `doze light`): the
-//! component colors mapped from the tokens (docs/port/app/PLAN.md §4.6), and doze's own tokens kept whole under `doze`
+//! component colors mapped from the tokens, and doze's own tokens kept whole under `doze`
 //! (gpui-component ignores keys it does not know), so the app paints with the names the React app used.
 //! `--check` fails when the JSON is not what the CSS gives (CI runs it).
 

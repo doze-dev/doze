@@ -1,4 +1,4 @@
-//! The log ring: what a stack's instances printed, in arrival order, as much as a page can use (PLAN.md §3 item 4).
+//! The log ring: what a stack's instances printed, in arrival order, as much as a page can use.
 //!
 //! Go kept 400 lines an instance and 800 merged, each a `LogFrame` of four strings. This keeps 100,000 lines a stack
 //! in a compact form: the text of the lines in 64 KiB arenas, and per line one fixed 32-byte record (its time, where

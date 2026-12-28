@@ -1,5 +1,5 @@
 //! `doze fmt` (Go cmd/doze/fmt.go): rewrites the config's files in HCL's canonical layout, byte for byte what Go's
-//! `hclwrite.Format` writes (core plan O11, doze-hcl H3). It changes layout only, and leaves a file that does not
+//! `hclwrite.Format` writes. It changes layout only, and leaves a file that does not
 //! parse untouched (exit 5, every syntax error drawn). It prints each file it changed.
 //!
 //! `--check` writes nothing, lists the files that would change and exits 1 if there are any (CI). `--dry-run` writes

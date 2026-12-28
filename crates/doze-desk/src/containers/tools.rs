@@ -1,4 +1,4 @@
-//! The Engine page's Docker card, "Run the checks" and "Engine log" (storyboard app-09): the commands' own library
+//! The Engine page's Docker card, "Run the checks" and "Engine log": the commands' own library
 //! (`doze-containers-cli`), called as `doze containers …` is, so the app says what the CLI says. Each reads the
 //! machine or waits on the engine: call them off the UI thread.
 
@@ -130,7 +130,7 @@ pub enum Tool {
     /// `doze containers engine logs`: the engine's own log, read from its file (wakes nothing).
     EngineLog,
     /// `doze containers default`: the machine's default Docker socket pointed at this engine, behind the system's
-    /// administrator prompt, refused as the command refuses (storyboard app-14, "Use Doze").
+    /// administrator prompt, refused as the command refuses ("Use Doze").
     MakeDefault,
     /// `doze containers default --undo`: what was there before is put back (the Docker card's undo).
     GiveBackDefault,
@@ -230,7 +230,7 @@ mod tests {
         }
     }
 
-    /// Storyboard app-09's Docker card, in the words `doze containers doctor` uses.
+    /// The Docker card, in the words `doze containers doctor` uses.
     #[test]
     fn the_docker_card_says_what_doctor_says_and_offers_the_default_only_when_it_would_be_taken() {
         let card = docker_card(

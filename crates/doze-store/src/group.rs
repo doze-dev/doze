@@ -2,7 +2,8 @@
 //! whatever is queued, applies each database's share in one transaction of that database and flushes it once.
 //!
 //! Every caller still gets a durable answer: its [`Ack`] resolves only after the commit that holds its operation has been flushed.
-//! Under load many callers share a flush (spike S6 measured p50 about 6 ms and p99 under 15 ms for durable sends at 10,000 a second
+//! Under load many callers share a flush (measured: p50 about 6 ms and p99 under 15 ms for durable sends at 10,000 a
+//! second
 //! on one core); alone, a caller pays one flush.
 //!
 //! Rules of the writer:
@@ -21,7 +22,7 @@
 //!
 //! One thread, not one per database: seventeen services each held a writer thread (and on Linux a malloc arena each, about 210 KB)
 //! while open. The thread starts with the directory's first database and ends when its last one closes, so a process whose services
-//! are all idle holds none (docs/port/weight/2026-11-27-perf-runtime.md). Per data directory, not per process, so
+//! are all idle holds none. Per data directory, not per process, so
 //! a test that runs many servers at once does not queue one server's flushes behind another's.
 
 use std::future::Future;

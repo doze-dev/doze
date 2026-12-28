@@ -1,5 +1,5 @@
-//! `doze-app bench`: the app's own timings, printed as `name value` lines for a script to read (docs/port/app/PLAN.md
-//! §6). It starts as a menu-bar app, opens the window a second later as a tray click would, and reports how long the
+//! `doze-app bench`: the app's own timings, printed as `name value` lines for a script to read. It starts as a menu-bar
+//! app, opens the window a second later as a tray click would, and reports how long the
 //! first frame and the first frame with the stack on it took; then it stays idle for `--idle` seconds (for a memory
 //! reading from outside: `footprint`, Activity Monitor's figure), closes the window, waits ten seconds and quits.
 //! It never touches the doze home: its stack is a fixture.
@@ -74,7 +74,7 @@ pub(crate) fn run(b: Bench, launched: Instant) -> ExitCode {
         Ok(s) => s,
         Err(code) => return code,
     };
-    // The bench's window sits on the owner's screen: it never takes their input (`crate::handsoff`).
+    // The bench's window sits on a person's screen: it never takes their input (`crate::handsoff`).
     crate::handsoff::set();
     println!("pid {}", std::process::id());
     // The fixture daemon (a test double run in-process) is not part of a real launch: its cost is reported apart.

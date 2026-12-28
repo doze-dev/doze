@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
-//! Each move of storyboard page 5, frame by frame, as the app draws it: a container's tile (its state word and
+//! Each move, frame by frame, as the app draws it: a container's tile (its state word and
 //! why) or the engine's line, at the frame's time.
 
 use super::*;

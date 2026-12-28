@@ -1,4 +1,4 @@
-//! `doze-app open [FOLDER | doze://…] [--show NAME]` (Go `cmd/doze/open.go`, PLAN.md row 89 and step 3.5): the app, at
+//! `doze-app open [FOLDER | doze://…] [--show NAME]` (Go `cmd/doze/open.go`): the app, at
 //! this project. An app already running (the bundle, or any launch holding the doze home) is handed the arguments and
 //! goes there; otherwise, from a terminal, the app is started on its own (its own session, its output in
 //! `$DOZE_HOME/desk/app.log`) so the prompt comes back; elsewhere (Finder, launchd, a script with no terminal) it runs
@@ -269,7 +269,7 @@ mod upward {
     }
 
     /// A plain launch (Finder, `open`, login: run in /) names no folder and gets none: the app opens at Home, not on a
-    /// tab for / (owner, 2026-12-05). A folder that is named is still made absolute.
+    /// tab for /. A folder that is named is still made absolute.
     #[test]
     fn a_plain_launch_names_no_folder() {
         use super::absolute;

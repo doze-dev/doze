@@ -250,7 +250,7 @@ fn every_phase_has_its_word_mark_and_dockers_word() {
     assert!(!is_awake(&container("a", ContainerPhase::Asleep)));
 }
 
-/// The address column holds addresses (docs/containers/addresses.md): the `.doze` name, in a stack or not, else the
+/// The address column holds addresses (docs/addresses.md): the `.doze` name, in a stack or not, else the
 /// published host port; never a mapping, never a port the engine picked.
 #[test]
 fn the_address_is_the_name_when_there_is_one_and_never_a_mapping() {

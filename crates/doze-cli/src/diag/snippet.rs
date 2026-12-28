@@ -106,7 +106,7 @@ fn floor_boundary(s: &str, mut i: usize) -> usize {
 mod tests {
     use super::*;
 
-    /// The proposal's own example, character for character.
+    /// The example of the design, character for character.
     #[test]
     fn draws_the_proposal_example() {
         let src = "viewdb \"cache\" {\n  version = 8\n\n  maxmemory_policy = \"allkeys-lur\"\n}\n";

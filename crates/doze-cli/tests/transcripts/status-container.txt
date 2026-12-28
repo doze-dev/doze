@@ -1,5 +1,5 @@
 # A stack's container block with doze not running: listed under Containers with its image in the engine column, at
-# the host port doze fronts it on (host_port), as declared (docs/port/containers/stack-block.md). What lint says of
+# the host port doze fronts it on (host_port), as declared (docs/containers.md). What lint says of
 # a container reading another instance's address differs by platform, so doze-config's tests hold it, not this.
 # (Transcripts run with names off; with names on a container is shown by its name first, as an app is: `forwarded`
 # in cmd/declared.rs.)

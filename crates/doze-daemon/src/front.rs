@@ -1,4 +1,4 @@
-//! The daemon's front (core plan D2): for each instance doze sits in front of, a listener on every port it has, where
+//! The daemon's front: for each instance doze sits in front of, a listener on every port it has, where
 //! [`crate::names`] put it (its own address, or 127.0.0.1). A connection wakes the instance (and so what it needs),
 //! is counted as a holder while it lasts, and is spliced to wherever the engine says the instance is reached: its
 //! main listener to the engine's endpoint, another listener (a console, a schema registry) to the backend its module
@@ -36,7 +36,7 @@ pub struct Fronted {
     /// doze.hcl fixes a 127.0.0.1 port for it: an app's or a service's `port` (`localhost:3000`, from habit), a
     /// container's `host_port`. With an address of its own it is then also on 127.0.0.1 at that port, when nothing
     /// else has it. A container without `host_port` is reached by its name only: a stack never takes a 127.0.0.1 port
-    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/containers/addresses.md). A
+    /// its doze.hcl did not ask for, so which stack starts first decides nothing (docs/addresses.md). A
     /// shared container's is the port that projects were told while there were no names. By listener: a container's
     /// `port` blocks may each have one.
     pub localhost: BTreeMap<String, u16>,

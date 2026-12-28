@@ -1,4 +1,4 @@
-//! When the app says something outside its window (Go `internal/desk/notify`, design D8): only for a crash, a service
+//! When the app says something outside its window (Go `internal/desk/notify`): only for a crash, a service
 //! that gave up, one that did not become ready, a wake stuck for five minutes with two of them quiet, or a failed
 //! task; once per episode, and never for what is on screen. A crash's episode is its whole failure streak: a start
 //! that fails again and again, or a process that is up for a moment between crashes, is one note, said again (in

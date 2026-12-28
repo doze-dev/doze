@@ -1,4 +1,4 @@
-//! A unit of several processes (Go's `Composite`, audit M1): when one exits by itself, the others are asked to stop
+//! A unit of several processes (Go's `Composite`): when one exits by itself, the others are asked to stop
 //! the way their plan says, in reverse order, not killed outright.
 
 mod common;

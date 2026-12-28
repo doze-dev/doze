@@ -1,6 +1,6 @@
 //! The privileged commands (`dns-setup`, `trust`, `doctor --fix`) end to end in-process, with the machine's files
 //! under the sandbox and a host that records each script it is handed and runs none (the Lima VM runs them for real:
-//! scripts/core-privileged-e2e-linux.sh; on macOS, tools/machine-test/ on the owner's Mac, since the Go-based
+//! scripts/core-privileged-e2e-linux.sh; on macOS, tools/machine-test/ on a real Mac, since the Go-based
 //! macOS script was retired with the Go doze).
 //!
 //! What is pinned: `--dry-run` shows the script and hands nothing over; a run hands over exactly one script (one

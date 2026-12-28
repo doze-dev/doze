@@ -1,6 +1,6 @@
 //! Windows: each tree has its own kill-on-close Job object (closing the handle, including when doze dies, ends every
 //! process in it) and its own console process group, so CTRL_BREAK reaches only this tree.
-// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use super::Stop;
@@ -26,7 +26,7 @@ pub(super) struct Tree {
 }
 
 pub(super) fn spawn(mut cmd: tokio::process::Command) -> io::Result<(tokio::process::Child, Tree)> {
-    // Started suspended, put in its job, then let run: nothing it starts can escape the job (audit 2, minor 5).
+    // Started suspended, put in its job, then let run: nothing it starts can escape the job.
     cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED);
     let job = Job::new()?;
     let mut child = cmd.spawn()?;
@@ -103,7 +103,7 @@ impl Tree {
 
     /// Windows has no second stage: the CTRL_BREAK already sent stands, then the kill.
     pub(super) fn quit(&self) -> io::Result<()> {
-        // No second stage to wait out: straight to the kill (audit 3, minor 12).
+        // No second stage to wait out: straight to the kill.
         Err(io::Error::other("no second stop stage on Windows"))
     }
 

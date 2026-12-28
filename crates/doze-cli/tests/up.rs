@@ -232,8 +232,8 @@ fn with_no_daemon_up_starts_one_or_says_why_it_could_not() {
     );
     assert_eq!(plan.code, 0, "{}", plan.stderr);
     assert!(plan.stdout.contains("start the daemon"), "{}", plan.stdout);
-    // A host that names no program to start: said, exit 1. Windows has no control socket for the daemon yet (core plan
-    // W): that is said instead, exit 1 too.
+    // A host that names no program to start: said, exit 1. Windows has no control socket for the daemon yet:
+    // that is said instead, exit 1 too.
     let ran = fixture::run(&sb, &host, Terminals::default(), false, &["up"]);
     assert_eq!(ran.code, 1, "{}", ran.stderr);
     let why = if cfg!(windows) {

@@ -77,7 +77,7 @@ pub(crate) fn asleep(
     page.into_any_element()
 }
 
-/// A service's own web console. GPUI has no web view (PLAN.md Q1, option a): the tab says what it is, wakes it on
+/// A service's own web console. GPUI has no web view: the tab says what it is, wakes it on
 /// the way, and opens it in the browser.
 pub(crate) fn web_console(
     t: &Tokens,

@@ -1,5 +1,5 @@
 //! Overlays, never pages: ⌘K and the help sheet open over the page, which stays rendered under a scrim. Each enters
-//! with a short fade and a few pixels of travel (the owner's bar: gentle, 120–280 ms), and simply appears when the
+//! with a short fade and a few pixels of travel (gentle, 120–280 ms), and simply appears when the
 //! system reduces motion.
 
 pub(crate) mod admin;

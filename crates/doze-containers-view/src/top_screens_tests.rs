@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
-//! The words of the live view's other screens (storyboard tui-08 to tui-10). The screens whole are held by
+//! The words of the live view's other screens. The screens whole are held by
 //! doze-containers-tui's snapshots; these hold the rules behind them.
 use super::disk_view::{bars, cleaned, legend, preview};
 use super::shelf_view::{View, counted, go_to, remove_volume, volume_in_use};

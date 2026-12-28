@@ -218,7 +218,7 @@ pub fn banner(parts: &[Part], can_repair: bool) -> (String, String) {
 }
 
 /// The banner once the look for leftovers is in: with every part in place but stacks' leftovers on the machine, it
-/// does not say all is well (an owner's call past Go, whose banner looked at the parts alone). `left` is how many
+/// does not say all is well (unlike Go's, whose banner looked at the parts alone). `left` is how many
 /// things were left behind, of which `safe` Clean up clears (data is never cleared that way). The third value is
 /// whether the banner warns.
 pub fn banner_with(

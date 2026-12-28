@@ -90,7 +90,7 @@ fn holders(m: &Machine) -> Vec<Check> {
 /// Who answers for the zone. The network daemon is its preferred holder (#217): a program holding the resolver while
 /// the daemon has been up past `prefer::FRESH` is from a doze before #217, which never hands it back, so the daemon
 /// stands by for as long as that program runs. Names still work, from that program's code; said, not passed over
-/// (the owner's Mac, 2026-12-05: a stack's daemon held it all day and this line said all was well).
+/// (a stack's daemon held it all day and this line said all was well).
 fn resolver(home: &Path, h: &doze_names::Entry) -> Check {
     let name = "names: resolver";
     let answering = format!(

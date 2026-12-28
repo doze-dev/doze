@@ -1,4 +1,4 @@
-//! `open <container>`: how to reach a container (docs/containers/addresses.md). A web server opens in the browser at
+//! `open <container>`: how to reach a container (docs/addresses.md). A web server opens in the browser at
 //! its `.doze` name (`--url`: the address alone, to copy; `-o json`, for programs, opens nothing); anything else is not a page, so nothing opens: its address
 //! and how to connect are printed (`psql -h db.containers.doze -p 5432 -U postgres`). Reads the engine's stored state:
 //! `container.list` never wakes the VM; the connection wakes the container.

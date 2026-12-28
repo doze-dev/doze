@@ -1,4 +1,4 @@
-//! The engine's decisions under arbitrary interleavings (PLAN.md 2.2). The test plays the shell: it remembers what the
+//! The engine's decisions under arbitrary interleavings. The test plays the shell: it remembers what the
 //! machine asked for (starts, units, stops, timers) and feeds back any order of outcomes, and after every input checks:
 //!
 //! 1. one start at a time per instance;
@@ -10,11 +10,11 @@
 //! 6. a running instance has a unit; a unit is stopped at most once;
 //! 7. a crashing instance is within its restart budget;
 //! 8. a crashing instance has its restart pending: a live timer, a restart wake the shell still owes (it plays them as
-//!    the engine does: `Busy` is retried, `Join` waits on that start), or a fresh start in flight (audit 4, N3);
+//!    the engine does: `Busy` is retried, `Join` waits on that start), or a fresh start in flight;
 //! 9. a failed instance has no restart pending; at most an `on_ready` rerun, a cancelled start or a task deciding
-//!    whether to run again is in flight (audit 4, N2);
+//!    whether to run again is in flight;
 //! 10. a restart whose timer went off keeps the stack from being quiet until its wake ran;
-//! 11. a task (`seed`) is never running and only it is ever `done`; its start registers no processes (E2).
+//! 11. a task (`seed`) is never running and only it is ever `done`; its start registers no processes.
 //! 12. the shutdown stops no unit while an instance that runs, starts or is being stopped still needs it (dependants
 //!     go first; a single stop and a refused register are not the shutdown's order).
 //! 13. the reaper never stops an instance with a start in flight (its `on_ready` may outlast its idle time).

@@ -31,7 +31,7 @@ const NEST_LIMIT: u32 = 1100;
 
 /// The crate's compiled-size limit. Go counts a class as one instruction, the crate compiles it to
 /// UTF-8 automata, so a large Unicode class repeated many times (`\pL{0,1000}`) needs room: 64 MiB
-/// takes it (in about a quarter of a second); larger patterns are refused (catalogue F20).
+/// takes it (in about a quarter of a second); larger patterns are refused.
 const SIZE_LIMIT: usize = 64 << 20;
 
 /// The pattern compiled, with each group's name.

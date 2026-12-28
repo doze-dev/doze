@@ -1,4 +1,4 @@
-//! Every operating-system difference doze has, behind one portable API (docs/port/modules/PLAN.md D11, `p1.md`).
+//! Every operating-system difference doze has, behind one portable API.
 //!
 //! No other crate in the workspace contains `#[cfg(unix)]` or `#[cfg(windows)]`, and this is the only crate allowed
 //! `unsafe`: Win32 calls, the async-signal-safe fork hooks and signal handling, launchd's socket calls, libproc and

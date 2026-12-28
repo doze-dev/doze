@@ -1,4 +1,4 @@
-// doze's macOS files from the owner's Mac: the CLI's tarball (with the pinned containers engine) and the bare binary,
+// doze's macOS files from a maintainer's Mac: the CLI's tarball (with the pinned containers engine) and the bare binary,
 // by the commands release.yml's `cli` job ran on GitHub's macOS runner until 2026-12-24. Doze.app is not among them: its
 // job, `app-macos`, still runs there, with Apple's signing, and puts this binary inside the app.
 import { copyFileSync, cpSync, mkdirSync, readFileSync } from "node:fs";

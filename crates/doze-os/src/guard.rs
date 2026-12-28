@@ -19,7 +19,7 @@
 //! `DOZE_ADMIN_E2E=1`). Those two never open the real doze home: they run with a `DOZE_HOME` of their own, and only
 //! `DOZE_REAL_MACHINE=1` lets a test write the real one.
 //!
-//! Why: on 2026-11-28 a new root appeared in the owner's System keychain and his ~/.doze/ca was remade while gates ran;
+//! Why: a new root once appeared in a developer's System keychain and their ~/.doze/ca was remade while gates ran;
 //! whatever did it, no test may be able to.
 
 use std::path::{Path, PathBuf};
@@ -70,8 +70,8 @@ fn is_test_binary(exe: &Path) -> bool {
 /// name), or `CARGO_TARGET_DIR`.
 ///
 /// Not by `CARGO_TARGET_DIR` alone: cargo resolves a relative one against the folder it was started in, and a test
-/// runs in its package's folder, so the same words name another place there (2026-12-09: gates run with
-/// `CARGO_TARGET_DIR=../.target/x` took every test for the real machine, and tests wrote their homes into the owner's
+/// runs in its package's folder, so the same words name another place there (gates run with
+/// `CARGO_TARGET_DIR=../.target/x` took every test for the real machine, and tests wrote their homes into the real
 /// `~/.doze/homes`).
 fn in_target(exe: &Path, target_dir: Option<std::ffi::OsString>) -> bool {
     let named = exe.components().any(|c| {

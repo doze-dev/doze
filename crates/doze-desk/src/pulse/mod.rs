@@ -1,4 +1,4 @@
-//! Home, direction A ("Pulse", owner 2026-12-13): a live sentence of how things stand, four tiles (what runs and
+//! Home, direction A ("Pulse"): a live sentence of how things stand, four tiles (what runs and
 //! costs, what sleeps ready, what woke today, the containers), Needs you (leading the page when something does),
 //! the stacks as cards, and the last events. Every word is said here; the app draws it. Nothing is shown that is not
 //! measured: a figure not known yet is left out.

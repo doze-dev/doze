@@ -4,7 +4,7 @@
 //! Makefile and `.env`, and starts nothing.
 //!
 //! Every finding carries the reason it was found, which `doze init` writes above its block, so the person can see why
-//! it is there and delete it when the guess is wrong (CLI proposal F6: never invented).
+//! it is there and delete it when the guess is wrong (never invented).
 //!
 //! **What answers a sign.** A database, a cache or another well-known image is a `container` block, from the table in
 //! [`recipes`]. A module is known only from what it declares ([`Declared`], from the registry's `meta.yaml`): which

@@ -359,7 +359,7 @@ pub(crate) fn start(
 /// [`start`], and whether this call spawned the daemon (false: another doze had started it).
 fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, bool), Diagnostic> {
     let run = stack.run_dir();
-    // No local control socket on this system yet (Windows: the named pipe, core plan W): said, nothing started.
+    // No local control socket on this system yet (Windows: the named pipe): said, nothing started.
     if let Err(e) = doze_os::local::LocalStream::connect(&run.socket())
         && e.kind() == std::io::ErrorKind::Unsupported
     {

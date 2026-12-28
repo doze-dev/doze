@@ -1,6 +1,6 @@
 //! What the app says (Go `components/toasts.tsx`): toasts at the bottom right, at most five; a success goes after 4 s,
 //! a failure stays 12 s or until dismissed, with "All" for the Recent popover. Recent (Go's Recent page, made an
-//! overlay: PLAN.md row 74) opens over the toast stack, anchored to it: the last twenty lines, newest first. Each toast
+//! overlay) opens over the toast stack, anchored to it: the last twenty lines, newest first. Each toast
 //! rises in (220 ms); none moves while the system reduces motion. It redraws only when what was said changes.
 
 use std::time::SystemTime;

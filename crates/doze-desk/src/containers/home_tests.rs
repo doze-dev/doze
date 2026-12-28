@@ -32,7 +32,6 @@ fn lib(stacks: &[StackView], e: &EngineState) -> Library {
     lib
 }
 
-/// Storyboard app-01.
 #[test]
 fn home_lists_containers_as_peers_of_stacks_and_says_what_each_is_made_of() {
     let lib = lib(&[market()], &day());
@@ -78,7 +77,6 @@ fn home_lists_containers_as_peers_of_stacks_and_says_what_each_is_made_of() {
     assert_eq!(lib.total, "1.3 GB");
 }
 
-/// Storyboard app-03 and app-04.
 #[test]
 fn the_unused_side_is_one_quiet_line_and_the_used_side_comes_first() {
     let only_stacks = lib(&[market()], &EngineState::default());
@@ -125,7 +123,7 @@ fn the_unused_side_is_one_quiet_line_and_the_used_side_comes_first() {
     assert_eq!(lib(&[asleep], &evening()).counts, "1 stack · none awake");
 }
 
-/// Storyboard app-02: two equal cards and nothing above them that speaks of a stack alone.
+/// Two equal cards and nothing above them that speaks of a stack alone.
 #[test]
 fn day_one_has_no_stack_only_steps_and_they_come_back_with_a_stack() {
     let now = UNIX_EPOCH + Duration::from_millis(NOW);
@@ -155,7 +153,7 @@ fn made_of_counts_kinds_and_leaves_tasks_out() {
     use words::Kind;
     assert_eq!(made_of([Kind::Module, Kind::Task].iter(), 0), "1 module");
     assert_eq!(made_of([].iter(), 0), "");
-    // The storyboard's market: a stack's own containers are counted as such.
+    // The made-up market: a stack's own containers are counted as such.
     let market = [
         Kind::Module,
         Kind::App,

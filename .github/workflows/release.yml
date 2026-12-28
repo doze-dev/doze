@@ -1,5 +1,4 @@
-# Cut a doze release (docs/port/core/RELEASE.md). Releases are published to this repository, doze-dev/doze (doze-rs
-# until 2026-12-06, when the Go repository of that name was deleted and this one took the name), where the Homebrew
+# Cut a doze release (docs/releasing.md). Releases are published to this repository, doze-dev/doze, where the Homebrew
 # formula, install.sh, the app's update check (doze-desk settings/update.rs) and the CLI's releases link (doze-cli
 # install.rs) point.
 #
@@ -17,13 +16,13 @@
 # - checksums.txt over all of them (sha256sum's format, which install.sh reads);
 # - Formula/doze.rb and Casks/doze.rb for doze-dev/homebrew-tap, rendered; a real release opens a pull request there.
 #
-# The macOS CLI of a real release is built on the owner's Mac (owner 2026-12-24: GitHub rarely has a Mac runner free), by
+# The macOS CLI of a real release is built on a maintainer's Mac (GitHub rarely has a Mac runner free), by
 # `just release-mac v<version> --upload`, which leaves it on a draft release of the tag. `cli-macos` checks it. Until it
 # is there that job fails and says what to type, and nothing is published; then `gh run rerun <run> --failed` goes on
 # from there without building the rest again (within 30 days). Doze.app is still built and signed on GitHub's runner, and
 # carries that same binary.
 #
-# Secrets (none exist yet, 2026-11-19; RELEASE.md says who adds what):
+# Secrets (docs/releasing.md says what each is):
 # - MACOS_CERT_P12, MACOS_CERT_PASSWORD, DOZE_SIGN_ID: the Developer ID (as ci.yml's `app` job);
 # - NOTARY_KEY_P8, NOTARY_KEY_ID, NOTARY_ISSUER_ID: the App Store Connect key for notarytool;
 # - HOMEBREW_TAP_TOKEN: contents:write and pull-requests:write on doze-dev/homebrew-tap.
@@ -129,7 +128,7 @@ jobs:
           [ "$HAS_CERT" = true ] || missing="$missing MACOS_CERT_P12/MACOS_CERT_PASSWORD/DOZE_SIGN_ID"
           [ "$HAS_NOTARY" = true ] || missing="$missing NOTARY_KEY_P8/NOTARY_KEY_ID/NOTARY_ISSUER_ID"
           if [ -n "$missing" ]; then
-            echo "::error::A real release needs these repository secrets, and they are not set:$missing (docs/port/core/RELEASE.md). Run with dry_run=true to build without them."
+            echo "::error::A real release needs these repository secrets, and they are not set:$missing (docs/releasing.md). Run with dry_run=true to build without them."
             exit 1
           fi
 
@@ -181,7 +180,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The macOS CLI. A real release takes the files the owner's Mac left on the tag's draft release, and checks them before
+  # The macOS CLI. A real release takes the files a maintainer's Mac left on the tag's draft release, and checks them
+  # before
   # anything else uses them (tools/release-mac/check.ts says what it refuses). It never waits: without the files it fails
   # at once, with what to type. Everything after it takes the files from this run, never from the draft again.
   # A dry run has no such files and Doze.app needs a macOS doze, so there it is built here, on GitHub's Mac, as before.
@@ -203,7 +203,7 @@ jobs:
         if: env.DRY_RUN != 'true'
         with:
           bun-version: 1.4.0
-      - name: The owner's signature, the tag, the commit, the checks that passed, and each sha256
+      - name: The maintainer's signature, the tag, the commit, the checks that passed, and each sha256
         if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -212,7 +212,7 @@ jobs:
         if: env.DRY_RUN == 'true'
         with:
           cache-key: release-cli
-      - name: A dry run builds it here (what tools/release-mac/recipe.ts does on the owner's Mac)
+      - name: A dry run builds it here (what tools/release-mac/recipe.ts does on a maintainer's Mac)
         if: env.DRY_RUN == 'true'
         env:
           DOZE_VERSION: ${{ needs.plan.outputs.version }}
@@ -264,7 +264,7 @@ jobs:
         run: cargo build --locked --profile release-app -p doze-app
       - name: No signing secrets (a dry run signs ad hoc)
         if: env.HAS_CERT != 'true'
-        run: echo "::notice::No MACOS_CERT_P12 here (forks, branches, and until the owner adds it), so Doze.app and the image are signed ad hoc and not notarised. Fine for a dry run; a real release refuses this."
+        run: echo "::notice::No MACOS_CERT_P12 here (forks, branches, and until a maintainer adds it), so Doze.app and the image are signed ad hoc and not notarised. Fine for a dry run; a real release refuses this."
       - name: Signing identity
         if: env.HAS_CERT == 'true'
         env:
@@ -358,7 +358,7 @@ jobs:
           for f in deb rpm; do nfpm package -f dist/nfpm-doze.yaml -p "$f" -t dist/pkg/; done
       - name: The Linux app is gated off
         if: env.LINUX_APP != 'true'
-        run: echo "::notice::doze-app's deb and rpm are not built (the Linux app gate is off; docs/port/core/RELEASE.md)."
+        run: echo "::notice::doze-app's deb and rpm are not built (the Linux app gate is off; docs/releasing.md)."
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         if: env.LINUX_APP == 'true'
         with:
@@ -481,7 +481,7 @@ jobs:
           bun tools/release-mac/publish.ts release --tag "$tag" --dir dist/release --title "doze $VERSION" --notes notes.md
           gh release view "$tag" -R doze-dev/doze --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size)")'
 
-  # The formula and cask, as a pull request on doze-dev/homebrew-tap (merged by the owner, never pushed to main here).
+  # The formula and cask, as a pull request on doze-dev/homebrew-tap (merged by a maintainer, never pushed to main here).
   tap:
     needs: [plan, publish]
     if: needs.plan.outputs.dry_run != 'true'
@@ -493,7 +493,7 @@ jobs:
       - name: HOMEBREW_TAP_TOKEN is set
         if: env.HAS_TAP_TOKEN != 'true'
         run: |
-          echo "::error::HOMEBREW_TAP_TOKEN is not set: a token with contents and pull-requests write on doze-dev/homebrew-tap is needed (docs/port/core/RELEASE.md)."
+          echo "::error::HOMEBREW_TAP_TOKEN is not set: a token with contents and pull-requests write on doze-dev/homebrew-tap is needed (docs/releasing.md)."
           exit 1
       - uses: actions/download-artifact@v4
         with:

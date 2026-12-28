@@ -1,4 +1,4 @@
-//! The catalogue rows the second audit found thinly proven (M4): W5, W6, W10, W12, P2, P8 and P10, each against real
+//! The catalogue rows the second audit found thinly proven: W5, W6, W10, W12, P2, P8 and P10, each against real
 //! processes and the journal. (N2's parent-death moments are in `leftovers.rs`.)
 
 mod common;
@@ -111,8 +111,7 @@ async fn a_pin_toggle_is_journalled_on_then_off() {
     );
 }
 
-/// W10: the reaper's stop is journalled as `sleep` with cause `idle`; a stop by command as `sleep` with cause `command`
-/// (W6).
+/// W10: the reaper's stop is journalled as `sleep` with cause `idle`; a stop by command as `sleep` with cause `command`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sleeps_are_journalled_with_their_cause() {
     let d = Dir::new("sleepcause");

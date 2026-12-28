@@ -1,4 +1,4 @@
-//! The adoption notice (storyboard app-05): the first time the app finds an engine that `dzc` installed and that
+//! The adoption notice: the first time the app finds an engine that `dzc` installed and that
 //! already holds things, it says once that Doze uses that same engine and restarted nothing. One engine per machine,
 //! made visible once: a notice, not a question.
 //!

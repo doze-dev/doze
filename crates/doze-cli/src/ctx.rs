@@ -298,8 +298,8 @@ pub fn shown_version() -> String {
     }
 }
 
-/// What About and `doze update` say of a build that is not a release, in place of any newer release (owner,
-/// 2026-12-13): `development build · <commit>`, the commit as [`shown_version`] cuts it.
+/// What About and `doze update` say of a build that is not a release, in place of any newer release: `development build
+/// · <commit>`, the commit as [`shown_version`] cuts it.
 pub fn development_build() -> String {
     match shown_version().split_once(" · ") {
         Some((_, commit)) => format!("development build · {commit}"),

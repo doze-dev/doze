@@ -1,4 +1,4 @@
-//! Storyboard page 3, boards 12 to 14: stop and remove, trouble in the header, the keys and a narrow window.
+//! Stop and remove, trouble in the header, the keys and a narrow window.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 mod support;
 
@@ -397,7 +397,7 @@ fn x_clears_the_exited_after_naming_them() {
     assert!(!run.text(100, 13).contains("clear"));
 }
 
-/// The address as every surface says it (docs/containers/addresses.md): a web server opens and copies by its name,
+/// The address as every surface says it (docs/addresses.md): a web server opens and copies by its name,
 /// with its scheme, and with its published port only while nothing holds doze's front door; a database is reached at
 /// its own port, and ⏎ says how to connect instead of opening a browser. `c` asks the engine for nothing.
 #[test]

@@ -1,4 +1,4 @@
-//! A container row's own doors (owner, 2026-12-12): its address opens in the browser (a web server's) or is copied
+//! A container row's own doors: its address opens in the browser (a web server's) or is copied
 //! (anything else), with `+N` opening a small list of its other ports (Open, Copy); and its ⋯ menu: Open, Copy
 //! address, Restart, Show in compose file (a Compose member's), Remove (behind the Undo bar). Each has its key on
 //! the list too (keys.rs), and the menu names it. The menu's frame and entries are the Library's (`library::menu`).

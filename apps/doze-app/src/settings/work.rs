@@ -212,7 +212,7 @@ impl SettingsView {
     pub(crate) fn check(&mut self, force: bool, cx: &mut Context<Self>) {
         let now = unix(self.hub.now());
         let due = self.reread_update(cx).is_some_and(|s| force || s.due(now));
-        // A development build is never told of a release, so it asks for none (owner, 2026-12-13).
+        // A development build is never told of a release, so it asks for none.
         let dev = !doze_module_proto::version::released(doze_cli::ctx::VERSION);
         let doze = crate::facts::find_doze();
         let Some(doze) = doze.filter(|_| due && !dev && !self.checking) else {

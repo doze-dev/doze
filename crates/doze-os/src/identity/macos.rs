@@ -1,6 +1,6 @@
 //! macOS: what the kernel keeps for a process, read in-process through libproc and sysctl. No program is started
 //! to look, so a look costs microseconds and can be made wherever a record is written.
-// libproc and sysctl calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// libproc and sysctl calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use std::ffi::c_int;

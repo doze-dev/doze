@@ -1,4 +1,4 @@
-//! The text of a `.env` file, read in one way wherever doze reads one (docs/port/core/behaviours/dotenv.md, D1 to D11).
+//! The text of a `.env` file, read in one way wherever doze reads one (docs/doze-hcl.md).
 
 use std::collections::BTreeMap;
 

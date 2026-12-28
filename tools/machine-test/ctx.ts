@@ -25,12 +25,12 @@ export type Ctx = {
   fingerprints: string[];
   /** Every pid the run's stacks wrote (daemons and backends, across restarts): none may outlive the run. */
   pids: number[];
-  /** The doze roots the keychain held before the run: the owner's, which must all be there after it. */
+  /** The doze roots the keychain held before the run: the user's, which must all be there after it. */
   protectedRoots: string[];
   results: Result[];
   /** When scenario 1's `doze trust` finished (performance.now()): scenario 2 times the new route from it. */
   trustedAt: number | null;
-  /** --with-zone: the owner's zone files, kept (a tar under work) and which of them existed. */
+  /** --with-zone: the user's zone files, kept (a tar under work) and which of them existed. */
   zone: { tar: string; existed: string[]; installed: boolean; restoreFailed: boolean };
 };
 

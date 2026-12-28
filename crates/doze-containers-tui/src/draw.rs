@@ -263,7 +263,7 @@ fn second(m: &Model, groups: &[Group], pen: &mut Pen<'_>) {
     pen.put(1, &l);
 }
 
-/// The counts and what matters beside them; under a failed engine, the rest of its problem (storyboard tui-13).
+/// The counts and what matters beside them; under a failed engine, the rest of its problem.
 /// In a window too narrow for all of it the disk goes first, then the memory: nothing wraps.
 fn summary(m: &Model, width: usize) -> Line {
     if m.vm() == Some(VmPhase::Failed) {
@@ -481,7 +481,7 @@ fn legend(m: &Model, pen: &mut Pen<'_>) {
     crate::draw_screens::foot(m, &keys, pen);
 }
 
-/// The layers of the pull on screen, in place of the table (storyboard tui-11).
+/// The layers of the pull on screen, in place of the table.
 fn layers(pull: &doze_containers_view::pull::Pull, pen: &mut Pen<'_>) {
     let room = usize::from(pen.area.height.saturating_sub(ABOVE + 2));
     for (n, layer) in pull.layers().iter().take(room).enumerate() {

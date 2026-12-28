@@ -199,8 +199,8 @@ fn close_waiting(listener: &std::os::unix::net::UnixListener) {
 /// A peer that wrote its line and closed before fixd read it (`/usr/bin/nc -U` while launchd was still starting fixd)
 /// is read all the same: its bytes are in the socket. macOS refuses socket options on a socket whose peer has closed
 /// (`setsockopt` gives `EINVAL` once it can neither send nor receive more), so `set_read_timeout` fails there; fixd
-/// used to stop reading at that and answer "malformed" to a request it never read (the owner's Mac, 2026-11-29, logged
-/// with `pid=?`: the gone peer's pid cannot be asked for either). So no option is set: the read itself has the limit.
+/// used to stop reading at that and answer "malformed" to a request it never read (the gone peer's pid cannot be asked
+/// for either). So no option is set: the read itself has the limit.
 // fixd serves on macOS only (Linux's helper comes later); the tests run it on every Unix, so it is built for those two.
 #[cfg(any(target_os = "macos", all(test, unix)))]
 pub(super) fn read_request(
@@ -250,7 +250,7 @@ mod tests {
         (UnixListener::bind(&sock).unwrap(), dir)
     }
 
-    /// What `/usr/bin/nc -U` did on the owner's Mac when fixd was started by its first connection: the line written
+    /// What `/usr/bin/nc -U` did on one Mac when fixd was started by its first connection: the line written
     /// and the connection closed before fixd accepted it. The line is still there to read, and must be read.
     #[test]
     fn a_line_written_and_closed_before_the_accept_is_read() {

@@ -1,4 +1,4 @@
-//! A shell in a container (storyboard tui-06): the live view steps aside, the terminal is handed to
+//! A shell in a container: the live view steps aside, the terminal is handed to
 //! `container.exec` with a terminal, and the view comes back when the shell ends. A sleeping container is woken by
 //! the exec; the wait is named while it lasts, and said afterwards as the engine measured it.
 

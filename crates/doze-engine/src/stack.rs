@@ -1,4 +1,4 @@
-//! A stack as the engine runs it: its services, what each needs, how each sleeps. This is the seam doze-config (H4)
+//! A stack as the engine runs it: its services, what each needs, how each sleeps. This is the seam doze-config
 //! fills from doze.hcl; until then stacks are built in code with [`crate::Engine::builder`].
 
 use crate::process::ProcessSpec;

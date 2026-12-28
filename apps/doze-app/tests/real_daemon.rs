@@ -1,4 +1,4 @@
-//! The app's stack actions against a REAL daemon (the owner's rule: fixture playback hid that nothing reacts). The
+//! The app's stack actions against a REAL daemon (fixture playback once hid that nothing reacted). The
 //! built `doze-app` is the CLI (`doze-app up` …) and the daemon (`doze-app __daemon`), on a throwaway `DOZE_HOME`, never
 //! `~/.doze`; the stack is two apps that are `nc` listening on their ports. The app's own hub follows it, and what
 //! Needs you, the Library and the menu bar would say is read from it every 25 ms while the stack goes up and down.

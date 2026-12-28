@@ -1,5 +1,5 @@
 //! A container block against the scripted engine (`doze-containers-client`'s fake): what is asked for at `up`, in
-//! what order, and what is left alone. The real engine is the proof script's (docs/port/containers/stack-block.md).
+//! what order, and what is left alone. The real engine is `just shared-proof`'s.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use super::engine::{Prepared, ensure};

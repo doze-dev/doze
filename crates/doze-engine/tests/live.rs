@@ -81,8 +81,8 @@ async fn remove_is_refused_while_needed_then_stops_and_forgets() {
     assert!(all_gone(&[pid]).await);
 }
 
-/// A connection that outlives a remove and an add of the same name gives back nothing of the new instance's (D1 audit
-/// item 3, the stale release).
+/// A connection that outlives a remove and an add of the same name gives back nothing of the new instance's (the stale
+/// release).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_connection_to_a_removed_instance_does_not_count_against_one_added_under_its_name() {
     let d = Dir::new("live-hold");

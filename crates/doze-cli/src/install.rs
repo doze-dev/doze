@@ -1,5 +1,5 @@
 //! How this doze was installed, read from where its program is, so "update" can name the exact command
-//! (compat.md rule 4: "the exact command for how they installed doze").
+//! ("the exact command for how they installed doze").
 
 use std::path::Path;
 
@@ -14,8 +14,8 @@ pub enum Install {
     Manual,
 }
 
-/// Where doze's releases are published: the Rust doze goes to doze-dev/doze, as Go's did (owner, 2026-11-19;
-/// `.github/workflows/release.yml`). The app's About links each release's page under [`RELEASES`] in the same
+/// Where doze's releases are published: the Rust doze goes to doze-dev/doze, as Go's did
+/// (`.github/workflows/release.yml`). The app's About links each release's page under [`RELEASES`] in the same
 /// repository.
 pub const REPO: &str = "doze-dev/doze";
 

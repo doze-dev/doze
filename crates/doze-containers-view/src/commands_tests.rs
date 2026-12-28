@@ -12,7 +12,6 @@ fn engine(vm: &str, running: u32) -> EngineView {
     .unwrap()
 }
 
-/// Storyboard app-13.
 #[test]
 fn a_sleeping_container_answers_the_verbs_a_module_does_with_its_own_commands() {
     let mut db = container("blog-db-1", ContainerPhase::Asleep);

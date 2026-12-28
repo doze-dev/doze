@@ -233,7 +233,7 @@ fn every_surface_says_the_same_after_every_action() {
     let starts = [
         (Seen::Asleep, State::Reaped),
         (Seen::Awake, State::Active),
-        // The owner's case: the engine woke it behind a stack that had it asleep, unfollowed.
+        // Seen in use: the engine woke it behind a stack that had it asleep, unfollowed.
         (Seen::Awake, State::Reaped),
         (Seen::Asleep, State::Active),
     ];

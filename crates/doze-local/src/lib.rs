@@ -1,5 +1,5 @@
 //! The daemon's control socket as plain blocking I/O: a Unix socket where the system has them. A client thread reads
-//! it with no async runtime (docs/port/app/PLAN.md §4.3). Windows gets a named pipe once the core has one; until then
+//! it with no async runtime. Windows gets a named pipe once the core has one; until then
 //! connecting or listening there is an `Unsupported` error, and the types cannot be made.
 //!
 //! On macOS (27.0) a `read` that goes to sleep on a Unix socket at the instant the socket is shut down, by its peer or

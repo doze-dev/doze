@@ -1,6 +1,6 @@
 //! Windows: a single-instance named pipe with an unguessable name; the host checks that the client is the process
 //! it started. A handle travels as the bytes of `WSADuplicateSocketW`, which the receiver turns back into a socket.
-// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use std::io;

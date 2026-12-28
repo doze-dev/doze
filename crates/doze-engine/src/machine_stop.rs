@@ -26,8 +26,8 @@ impl Machine {
         c.unit = None;
         c.ready_pending = false;
         // A start in flight (an `on_ready` rerun, or the first start's `on_ready`) has nothing left to run on: it is
-        // cancelled, so the restart's wake starts afresh instead of joining it (audit 3, M1), and its waiters hear the
-        // crash (audit 4, N1).
+        // cancelled, so the restart's wake starts afresh instead of joining it, and its waiters hear the
+        // crash.
         let rerun = c.boot.filter(|_| !c.cancel_boot);
         if rerun.is_some() {
             c.cancel_boot = true;

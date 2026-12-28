@@ -1,8 +1,8 @@
 //! Starting work on tokio with one kind of task, whatever the work is.
 //!
 //! tokio compiles its task (the poll, the shutdown, the hand-over of the result, for each scheduler) again for each
-//! future it is given: about 1.5 KB for every place that spawns, 240 KB of the command line in December 2026
-//! (docs/port/weight/2026-12-25-one-sort.md). Here the work is boxed first, so tokio sees one type. That costs one
+//! future it is given: about 1.5 KB for every place that spawns, 240 KB of the command line in December 2026.
+//! Here the work is boxed first, so tokio sees one type. That costs one
 //! allocation when the work starts and none while it runs.
 
 use std::any::Any;

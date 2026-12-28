@@ -1,7 +1,7 @@
 //! What the app reads of the machine's names, read-only: whether a stack's own domains are set up here, as doctor
 //! says it (`doze --json doctor`'s domain lines, each naming the stacks it is about).
 //!
-//! Nothing here looks at the machine itself: the verdict and its fix are doctor's (one-owner machine row 3). (A URL is
+//! Nothing here looks at the machine itself: the verdict and its fix are doctor's. (A URL is
 //! doze-names' `Peek`, which the daemon puts in each instance's view; nothing here builds one.) Setting up is `doze
 //! trust`, which the page offers to copy.
 
@@ -22,7 +22,7 @@ pub struct Setup {
 
 /// The banner for the stack in `dir` when doctor says its domains are not all set up here: the domain lines doctor
 /// wrote about this stack (`Check::stacks` names its folder) that are not in place, and the fix doctor named. `None`
-/// when doctor named none failing. The verdict and the command are doctor's (one-owner machine row 3; Go `setupFor`).
+/// when doctor named none failing. The verdict and the command are doctor's (Go `setupFor`).
 #[must_use]
 pub fn setup_of(dir: &str, doctor: &Doctor) -> Option<Setup> {
     let mine = |c: &&Check| c.section == "domains" && c.stacks.iter().any(|s| same_dir(s, dir));

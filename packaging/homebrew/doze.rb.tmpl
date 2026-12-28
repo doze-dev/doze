@@ -27,7 +27,7 @@ class Doze < Formula
 
   def install
     bin.install "doze"
-    # On a Mac the tarball carries the containers engine beside doze (PACKAGING.md in doze-containers):
+    # On a Mac the tarball carries the containers engine beside doze:
     # `doze containers install` copies it from here and runs it from that copy.
     libexec.install "libexec/doze-containers" if OS.mac?
   end

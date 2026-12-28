@@ -1,5 +1,5 @@
 //! What a container that projects share is: its name, which alone says which one it is, and its settings, which every
-//! project that uses it must have the same (docs/port/containers/stack-block.md). The settings are the block's as
+//! project that uses it must have the same (docs/containers.md). The settings are the block's as
 //! doze.hcl has resolved them. They go to the daemon that runs it and into its record, and here is the one comparison
 //! of two, for that daemon, the CLI and the app.
 //!

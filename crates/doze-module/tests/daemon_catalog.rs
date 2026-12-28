@@ -1,4 +1,4 @@
-//! The daemon's module catalog (core PLAN.md D1) end to end with the echo module: a doze.hcl module block is loaded
+//! The daemon's module catalog end to end with the echo module: a doze.hcl module block is loaded
 //! through what the module declares, its block reaches the module as the protocol's value tree, what it publishes is
 //! what the config's references and the views read, and a connection to its declared port wakes it through the daemon's
 //! front.

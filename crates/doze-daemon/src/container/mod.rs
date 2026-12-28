@@ -1,4 +1,4 @@
-//! A stack's `container` blocks, driven through the containers engine (docs/port/containers/stack-block.md).
+//! A stack's `container` blocks, driven through the containers engine (docs/containers.md).
 //!
 //! The engine owns the VM and its sleep; this daemon is one of its clients. At `doze up` each container is made
 //! ready (its image pulled, its volumes and the container created, nothing started: [`engine::ensure`]). A wake

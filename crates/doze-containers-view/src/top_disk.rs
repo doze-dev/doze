@@ -1,4 +1,4 @@
-//! The live view's disk screen (storyboard tui-10): what the engine holds, kind by kind, as bars; what a clean-up
+//! The live view's disk screen: what the engine holds, kind by kind, as bars; what a clean-up
 //! would remove, on screen before the key that does it; and what the last one gave back. Images go on a yes; a
 //! volume is data, so the word is typed ([`disk::VOLUMES_WORD`]), as `clean --volumes` asks.
 

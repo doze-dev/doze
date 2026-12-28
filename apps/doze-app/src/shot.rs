@@ -34,7 +34,7 @@ pub(crate) fn run(s: Shot) -> ExitCode {
     let _held = s
         .hold
         .and_then(|p| std::net::TcpListener::bind(("127.0.0.1", p)).ok());
-    // Far off screen, but a window all the same: it never takes the owner's input (`crate::handsoff`).
+    // Far off screen, but a window all the same: it never takes the person's input (`crate::handsoff`).
     crate::handsoff::set();
     gpui_platform::application()
         .with_assets(crate::assets::Assets)

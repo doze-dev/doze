@@ -31,7 +31,7 @@ fn blog(name: &str, phase: ContainerPhase, port: u16, mem: u64) -> Container {
     c
 }
 
-/// Storyboard app-01: blog (two awake, one asleep), happy_kare on its own, and market's container left to market.
+/// Blog (two awake, one asleep), happy_kare on its own, and market's container left to market.
 fn day() -> Vec<Container> {
     let mut kare = container("happy_kare", ContainerPhase::Running);
     kare.memory_bytes = Some(9 * MB);
@@ -92,7 +92,7 @@ fn a_compose_project_and_a_lone_container_each_read_as_a_stacks_row_does() {
     assert_eq!(made_of(&day(), "shop"), None);
 }
 
-/// Storyboard app-04: late evening, everything asleep.
+/// Late evening, everything asleep.
 #[test]
 fn a_project_that_sleeps_says_what_it_held_and_that_use_wakes_it() {
     let all: Vec<Container> = [("blog-web-1", 118), ("blog-api-1", 60)]
@@ -163,7 +163,7 @@ fn a_stopped_container_is_not_asleep_and_a_failed_one_is_marked() {
     assert!(crate::address::of(&any, Here::Fronted).is_none());
 }
 
-/// Storyboard app-02 and app-03: the day-one card and the quiet line.
+/// The day-one card and the quiet line.
 #[test]
 fn an_unused_side_is_one_quiet_line_that_says_what_the_engine_costs() {
     let mut e: EngineView = serde_json::from_value(

@@ -1,5 +1,5 @@
 //! The zone's own command line: machine setup and trust, the network daemon, and a name held by hand. For the root
-//! end-to-end runs (Lima VM, Windows CI, the owner's Mac) and for anyone setting a machine up without a doze program;
+//! end-to-end runs (a Linux VM, Windows CI, a real Mac) and for anyone setting a machine up without a doze program;
 //! the doze core embeds the same library calls.
 //!
 //! ```text

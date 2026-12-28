@@ -1,4 +1,4 @@
-//! A module's registry files for a command, by rule 5: a read command uses this machine's copy and refreshes it in
+//! A module's registry files for a command: a read command uses this machine's copy and refreshes it in
 //! the background when it is a day old; only a module this machine has never seen goes out, with a progress line on a
 //! terminal, and then it waits as long as `registry::PATIENCE`: there is nothing else to show. Every index is checked against the registry key, the cached copy included, and
 //! a fetched one against the newest this machine has seen. That an index was refused is kept beside the copy

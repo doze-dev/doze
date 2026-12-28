@@ -76,14 +76,14 @@ pub(super) fn has_sleep_all(view: View) -> bool {
     matches!(view, View::Tiles | View::List)
 }
 
-/// Sleep all, over the services' switches (the owner's place for it: "right above all the other toggles"), at the
+/// Sleep all, over the services' switches (right above all the other toggles), at the
 /// page's right edge as the head's controls are. It is a button, not a switch: it is something done once, not a state the stack is left in,
-/// and a third switch looked the same as Up and as a service's own (the owner, 2026-12-23). The moon and "Sleep all"
+/// and a third switch looked the same as Up and as a service's own. The moon and "Sleep all"
 /// while anything is awake: a press puts every service to sleep and the daemon stays up (`doze sleep`). While that is
 /// under way it is its spinner and words, and takes no press. Once all are asleep it is Wake all, with a sun, and a
 /// press wakes every service with what it needs (`doze wake`). A connection wakes only what it reaches, and nothing
-/// connects to a consumer told never to sleep, so without Wake all, Sleep all was a one-way street (the owner,
-/// 2026-12-06). All asleep with nothing to press (the stack busy, or its daemon not answering) is the all-asleep
+/// connects to a consumer told never to sleep, so without Wake all, Sleep all was a one-way street. All asleep with
+/// nothing to press (the stack busy, or its daemon not answering) is the all-asleep
 /// sentence alone; awake with nothing to press is Sleep all, faded.
 fn sleep_all(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> Option<AnyElement> {
     use crate::library::menu::{MOON_TITLE, Moon};

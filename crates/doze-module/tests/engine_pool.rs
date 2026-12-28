@@ -1,4 +1,4 @@
-//! The engine runs an instance its module plans, through the module pool (core PLAN.md E2): the echo module starts on
+//! The engine runs an instance its module plans, through the module pool: the echo module starts on
 //! first use, resolves with the lock's pins, plans its engine, the engine runs it, and `sync` records its objects. The
 //! lock's pin wins over the hash the module asks `fetch.ensure` for.
 #![allow(clippy::unwrap_used)]
@@ -90,7 +90,7 @@ fn spec(channels: &[&str], calls: &Path) -> Node {
 fn engine(dir: &Path, pool: &Arc<Pool>, spec: Node) -> Engine {
     // The module is handed a stale pin for the same build: the lock's hash must be what the download checks.
     let mut base = instance("2", spec, "");
-    // Windows has no Unix sockets: there the host grants a loopback port (PLAN.md D13).
+    // Windows has no Unix sockets: there the host grants a loopback port.
     if windows() {
         let port = std::net::TcpListener::bind(("127.0.0.1", 0))
             .unwrap()

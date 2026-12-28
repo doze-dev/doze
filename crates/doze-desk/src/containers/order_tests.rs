@@ -137,7 +137,7 @@ fn no_filters_while_everything_is_in_one_state() {
     assert!(chips(&e, None).is_empty());
 }
 
-/// The filter alone says what shows (owner, 2026-12-14): a container stopped cleanly is under All and Stopped, not
+/// The filter alone says what shows: a container stopped cleanly is under All and Stopped, not
 /// under Asleep, and each filter's count is the rows it shows.
 #[test]
 fn all_shows_the_stopped_and_each_count_is_its_rows() {

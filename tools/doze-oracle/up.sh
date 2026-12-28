@@ -1,6 +1,5 @@
 #!/bin/sh
-# Records the Rust `doze up` against the Go daemon, and beside the Go `doze up` (docs/port/core/behaviours/cli-c2c.md,
-# Oracle). Go's `doze __daemon` is started as down.sh starts it: in a session of its own, under a private DOZE_HOME
+# Records the Rust `doze up` against the Go daemon, and beside the Go `doze up` (Oracle). Go's `doze __daemon` is started as down.sh starts it: in a session of its own, under a private DOZE_HOME
 # (never ~/.doze), detached twice so init reaps it. Then, in the project:
 #   1. the Rust `doze up` boots the app through Go's daemon (cold);
 #   2. the Go `doze up` and the Rust `doze up` run again (warm), and their stdout and stderr must match once the

@@ -1,4 +1,4 @@
-//! A config that does not load, in the proposal's style (decision O6): the words are re-styled at print time, the
+//! A config that does not load, in doze's own style: the words are re-styled at print time, the
 //! positions are Go's to the column. doze-config keeps Go's text word for word (its oracle compares it); this is the
 //! only place it is re-worded:
 //!

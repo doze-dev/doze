@@ -1,5 +1,5 @@
-//! Waking a name's service at its lookup (docs/port/names/PLAN.md, "Who uses names"; doze-containers
-//! INTEGRATION-PLAN W10). A connection to a sleeping container wakes it, and its VM with it; told at the lookup
+//! Waking a name's service at its lookup (docs/names.md). A connection to a sleeping container wakes it, and its VM
+//! with it; told at the lookup
 //! instead, the VM boots while the client is still between its answer and its connection, which is most of a cold
 //! start's wait when the client is a browser.
 //!

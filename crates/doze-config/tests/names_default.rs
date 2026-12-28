@@ -1,4 +1,4 @@
-//! Whether a stack has `.doze` names (difference 21), row by row of docs/port/names/default.md: what doze.hcl says, what
+//! Whether a stack has `.doze` names (difference 21), row by row of docs/names.md: what doze.hcl says, what
 //! `DOZE_ZONE` says, whether the machine was set up, and what each block is reached at then.
 
 #![allow(

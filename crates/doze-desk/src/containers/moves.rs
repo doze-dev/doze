@@ -1,4 +1,4 @@
-//! The storyboard's transitions (page 5, moves 1-3 and 5-8) as event scripts over the fold: each frame is what
+//! The app's transitions as event scripts over the fold: each frame is what
 //! the engine says at a time after the move began, and [`at`] folds a script up to a frame with time injected,
 //! so a test reads every in-between the way the app draws it and a shot draws any frame (`--engine move-N-K`).
 //! Move 4 is a browser's page, not the app's.

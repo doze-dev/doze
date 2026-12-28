@@ -1,5 +1,5 @@
-//! The window closed lets the hub's log ring go (docs/port/weight/2026-11-21-live-idle-window.md: the closed app
-//! holds no lines nobody can see); opened again, a page with logs reads the daemon's backlog and shows it.
+//! The window closed lets the hub's log ring go (the closed app holds no lines nobody can
+//! see); opened again, a page with logs reads the daemon's backlog and shows it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::time::{Duration, Instant};

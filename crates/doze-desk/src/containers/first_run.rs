@@ -1,4 +1,4 @@
-//! The first-run checklist (owner, 2026-12-07, after Kiri): on the app's first run, a card on Home lists what the
+//! The first-run checklist (after Kiri): on the app's first run, a card on Home lists what the
 //! app checks to get containers ready, each step with what it found. Only steps the app really performs are listed;
 //! one that failed waits with "Try again" (the app is open and usable under it); what is planned and not built yet
 //! says so, and never pretends to run.
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(v[0].detail, "/x/doze");
         assert_eq!(v[1].state, State::Done);
         assert!(v[1].detail.contains("was not woken"), "{}", v[1].detail);
-        // Docker not pointed here is no failure: Doze runs containers itself (owner, 2026-12-09).
+        // Docker not pointed here is no failure: Doze runs containers itself.
         assert_eq!(v[2].state, State::Done);
         assert_eq!(v[2].detail, "docker is not pointed here; none is needed");
         assert_eq!(v[2].offer, None);

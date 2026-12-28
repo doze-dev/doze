@@ -1,4 +1,4 @@
-//! `doze bug` (new, CLI proposal rule 1): writes a report to a file in the doze home and says where: this doze's
+//! `doze bug`: writes a report to a file in the doze home and says where: this doze's
 //! version, platform and how it was installed; the stack's shape (kinds, names, engines, versions and ports, never a
 //! value: no env, no password, no argument); the pins in doze.lock; the last lines of the daemon's own log. Nothing is
 //! sent anywhere: the person reads it and attaches it. Exits 0 with the path; 1 when it cannot be written.

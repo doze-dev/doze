@@ -44,7 +44,7 @@ pub struct Container {
     /// The engine's init as its first process (on unless the block says `false`).
     pub init: bool,
     /// The block gives `host_port`: with names on, doze also holds 127.0.0.1 at that port for it (else it is reached
-    /// by its name only, so no stack's start order decides who has a 127.0.0.1 port; docs/containers/addresses.md).
+    /// by its name only, so no stack's start order decides who has a 127.0.0.1 port; docs/addresses.md).
     pub host_port: bool,
 }
 

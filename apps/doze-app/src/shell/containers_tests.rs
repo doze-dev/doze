@@ -1,4 +1,4 @@
-//! The Containers tab in a gpui test window over a fixture daemon and the storyboard's engine state (a fixed
+//! The Containers tab in a gpui test window over a fixture daemon and the made-up machine's engine state (a fixed
 //! state: nothing is asked of a real engine): the tab is always there, its pages read the fold, a container's page
 //! reads its kept log, and the Engine page reads Docker's side.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -103,7 +103,7 @@ fn said(root: &Entity<Root>, vcx: &mut VisualTestContext) -> Vec<String> {
     })
 }
 
-/// Storyboard app-14 (right): "Use Doze" runs `doze containers default` through the commands' library (a fixed
+/// "Use Doze" runs `doze containers default` through the commands' library (a fixed
 /// state runs nothing and says so), says what it said at the foot, and the Engine page shows it whole.
 #[gpui::test]
 fn use_doze_on_the_default_docker_sheet_runs_the_default_command(cx: &mut TestAppContext) {
@@ -134,7 +134,7 @@ fn use_doze_on_the_default_docker_sheet_runs_the_default_command(cx: &mut TestAp
     assert_eq!(tool, Some(Tool::MakeDefault));
 }
 
-/// Storyboard app-05: a test (no preferences) never shows the adoption notice, whatever the engine holds.
+/// A test (no preferences) never shows the adoption notice, whatever the engine holds.
 #[gpui::test]
 fn the_adoption_notice_never_shows_without_preferences(cx: &mut TestAppContext) {
     let (_src, root, vcx) = window_with(cx, "market", Some("day"));

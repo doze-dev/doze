@@ -1,6 +1,6 @@
 //! A run on the real process: it fills [`crate::run`]'s surroundings from this process (the environment, the terminals,
 //! the doze home, the official registry) and gives the exit code. Both programs that carry the CLI call it: the `doze`
-//! binary (`src/main.rs`) and the desktop app, where `doze-app <command>` is the CLI (owner decision, 2026-11-14).
+//! binary (`src/main.rs`) and the desktop app, where `doze-app <command>` is the CLI.
 
 use crate::ctx::Refused;
 use crate::diag::{Diagnostic, ids};
@@ -252,7 +252,7 @@ pub fn main(argv: Vec<OsString>) -> u8 {
             .collect();
         return doze_daemon::container::run::main(&args);
     }
-    // One download for the daemon, in a process of its own (core plan F1): stdin to stdout, nothing else.
+    // One download for the daemon, in a process of its own: stdin to stdout, nothing else.
     if argv.get(1).is_some_and(|a| a == crate::fetch_child::ARG) {
         return fetch();
     }

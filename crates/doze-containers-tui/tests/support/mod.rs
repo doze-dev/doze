@@ -1,4 +1,4 @@
-//! The storyboard's world for the snapshot tests: the engine and the five containers of board tui-01, as the
+//! The world of the snapshot tests: the engine and its five containers, as the
 //! engine's own JSON (so a field the protocol gains later needs nothing here), and a screen to draw models on.
 #![allow(
     dead_code,

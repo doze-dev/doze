@@ -76,7 +76,7 @@ fn bug_and_doctor_follow_a_moved_state_folder() {
     assert!(!report.contains("the default place's log"), "{report}");
 
     if doze_os::local::LocalListener::bind(&sb.root.join("probe.sock")).is_err() {
-        return; // no local control socket here (Windows, core plan W)
+        return; // no local control socket here (Windows)
     }
     let script = doze_control::fixture::Script::parse("empty", "").unwrap();
     let _daemon = doze_control::fixture::FixtureDaemon::start(&moved.socket(), script).unwrap();

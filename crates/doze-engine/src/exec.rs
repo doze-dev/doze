@@ -258,7 +258,7 @@ pub async fn start_granted<'a>(
                 // Asked before the stop, while the app is still up to be looked at (Go's order).
                 let hint = trap_hint(&mut unit, p, &e).await;
                 // Stopped first, as Go's `stopAll`: the pumps drain and the run closes, so the quote has the process's
-                // last words, a line without its newline included (E2 audit 1, M1).
+                // last words, a line without its newline included.
                 unit.stop(Grace::Declared).await;
                 return Err(StartError {
                     message: not_ready(&p.name, &e, &hint, log),

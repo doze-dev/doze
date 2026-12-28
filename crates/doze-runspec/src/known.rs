@@ -1,7 +1,7 @@
 //! What an image is known to be, by its name alone: a web server (reached by http), a database or cache with a
 //! command-line client of its own (reached at its port, never by http), or not known. Doze Containers says a
 //! container's address by it (doze-containers-view's `address`), and a stack fronts a container block by it: a
-//! postgres block is never made an http route (docs/containers/addresses.md).
+//! postgres block is never made an http route (docs/addresses.md).
 
 /// What an image is known to be, by its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

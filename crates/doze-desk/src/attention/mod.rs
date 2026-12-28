@@ -1,4 +1,4 @@
-//! Needs you (Go `view/attention.go`, `serve/attention.go`, D19): what needs the person now, across every stack and the
+//! Needs you (Go `view/attention.go`, `serve/attention.go`): what needs the person now, across every stack and the
 //! machine. Red items are broken (something asked for is not happening); yellow ones are worth doing. Every surface
 //! (the bell, the tabs' badges, alerts, the menu bar, ⌘K) reads this one list. An item leaves when its cause is gone;
 //! "Not now" hides one until what it says changes.

@@ -132,8 +132,7 @@ fn a_backslash_escapes_where_it_is_not_the_separator() {
     assert_eq!(files(t.path(), &pats(&["a\\*"])), ["a*"]);
 }
 
-/// Go's `filepath.Join`: an absolute pattern is under the task's folder, so a file outside it is never an input
-/// (E2 audit 4).
+/// Go's `filepath.Join`: an absolute pattern is under the task's folder, so a file outside it is never an input.
 #[test]
 fn an_absolute_pattern_stays_under_the_folder() {
     let (t, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -143,7 +142,7 @@ fn an_absolute_pattern_stays_under_the_folder() {
 }
 
 /// Go's `WalkDir` does not walk into a root that is a link to a folder: `migrations/*.sql` matches nothing, and
-/// `migrations/**` matches the link alone, which hashes as nothing (E2 audit 4). Needs `ln`, skipped without it.
+/// `migrations/**` matches the link alone, which hashes as nothing. Needs `ln`, skipped without it.
 #[test]
 fn a_linked_root_folder_is_not_walked_as_go() {
     let (t, real) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

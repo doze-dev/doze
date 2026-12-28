@@ -22,7 +22,7 @@ fn said(v: &EngineView) -> String {
     line(v, &seen(None)).text
 }
 
-/// Storyboard app-01, app-02, app-04: Home's Machine line.
+/// Home's Machine line.
 #[test]
 fn the_machine_line_says_what_the_engine_costs_now() {
     let mut v = engine("awake");
@@ -45,7 +45,7 @@ fn the_machine_line_says_what_the_engine_costs_now() {
     assert_eq!(pill(&v, NOW).text, "awake 41m");
 }
 
-/// Storyboard moves-03 and moves-08: a wake's steps, its time, its failure.
+/// A wake's steps, its time, its failure.
 #[test]
 fn a_wake_says_its_step_then_its_time_and_words_only_past_a_second() {
     let mut v = engine("waking");
@@ -77,7 +77,7 @@ fn a_wake_says_its_step_then_its_time_and_words_only_past_a_second() {
     assert_eq!(pill(&failed, NOW).text, "could not wake");
 }
 
-/// Storyboard moves-06 and moves-07: the warm window's clock, and a stop.
+/// The warm window's clock, and a stop.
 #[test]
 fn an_empty_engine_counts_down_to_its_sleep_and_a_stop_names_how_many() {
     let mut v = engine("awake");
@@ -93,7 +93,6 @@ fn an_empty_engine_counts_down_to_its_sleep_and_a_stop_names_how_many() {
     assert_eq!(said(&stopping), "stopping · 4 containers");
 }
 
-/// Storyboard app-09.
 #[test]
 fn the_engine_pages_cards_say_only_what_the_engine_measured() {
     let mut v = engine("awake");

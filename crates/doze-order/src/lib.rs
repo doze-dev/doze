@@ -2,7 +2,7 @@
 //!
 //! The standard library compiles its stable sort again for each element type and each closure (about 4 KB on x86-64),
 //! and `collect()` into a `BTreeMap` sorts too, so each iterator a map was built from brought a sort of its own: 166
-//! copies, 574 KB of the command line in December 2026 (docs/port/weight/2026-12-25-one-sort.md). Doze's lists
+//! copies, 574 KB of the command line in December 2026. Doze's lists
 //! are short, so what counts is the size of the code. Here the sort orders positions, which are one type for every list,
 //! and a map is filled by inserting.
 //!

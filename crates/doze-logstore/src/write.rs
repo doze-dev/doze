@@ -33,7 +33,7 @@ struct RunState {
     /// Each writer's stream and the line it is assembling.
     partials: Vec<(String, Vec<u8>)>,
     closed: bool,
-    /// The lines formatted and not yet written: every complete line of one chunk goes in one write (E2 audit 1, m8).
+    /// The lines formatted and not yet written: every complete line of one chunk goes in one write.
     /// Reused, so a line costs no allocation.
     buf: Vec<u8>,
 }

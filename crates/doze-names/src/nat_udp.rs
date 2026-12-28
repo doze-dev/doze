@@ -1,5 +1,4 @@
-//! UDP through the macOS daemon, and the ICMP errors about TCP and UDP (docs/port/names/reachability.md, "netd:
-//! stateless UDP translation").
+//! UDP through the macOS daemon, and the ICMP errors about TCP and UDP.
 //!
 //! A datagram is turned round as a TCP segment is (`nat.rs`): `G:sport -> V:public` becomes `V:sport -> G:private`,
 //! the answer `G:private -> V:sport` becomes `V:public -> G:sport`, looked up by address, port and protocol, the

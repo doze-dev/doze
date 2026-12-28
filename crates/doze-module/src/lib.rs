@@ -1,4 +1,4 @@
-//! The SDK doze modules are written against (docs/port/modules/sdk.md).
+//! The SDK doze modules are written against (docs/modules.md).
 //!
 //! A module is a type implementing [`Module`] with a config type deriving [`Spec`]; its binary's `main` is
 //! `doze_module::serve(MyModule).release(env!("CARGO_PKG_VERSION")).run()`, adding capability registrations

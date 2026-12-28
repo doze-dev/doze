@@ -5,7 +5,7 @@
 //! `up` starts it), and what was awake is woken again.
 //!
 //! The services stop for that moment: a hand-over that keeps them running needs the daemon to pass its listeners on,
-//! which it does not do yet (compat.md rule 5). The new daemon has this command's environment, so `--var`s the stack
+//! which it does not do yet. The new daemon has this command's environment, so `--var`s the stack
 //! was started with are not carried over; the result says to `doze up` again for those.
 
 use crate::cmd::{accepts, down};

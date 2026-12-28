@@ -130,7 +130,7 @@ impl Root {
         }
     }
 
-    /// The stack's doze.hcl, in the editor the system opens it with (D9: editing stays in your editor).
+    /// The stack's doze.hcl, in the editor the system opens it with (editing stays in your editor).
     fn edit_config(&mut self, cx: &mut Context<Self>) {
         let Some(st) = self.key().and_then(|k| self.hub.stack(k)) else {
             self.say("Open a stack first: ⌘E opens its doze.hcl.", cx);
@@ -203,7 +203,7 @@ fn reopen_page(key: doze_desk::StackKey, page: &str, instance: String) -> Screen
     }
 }
 
-/// Hiding and showing other apps reach the owner's own windows: never from a hands-off run.
+/// Hiding and showing other apps reach the person's own windows: never from a hands-off run.
 fn outward_ok() -> bool {
     !crate::handsoff::on()
 }

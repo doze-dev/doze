@@ -40,7 +40,7 @@ impl Render for Checks {
     }
 }
 
-/// `doctor --docker` (storyboard docker-01): what works with a stock docker CLI, as the docs' table says it.
+/// `doctor --docker`: what works with a stock docker CLI, as the docs' table says it.
 pub(crate) struct Matrix;
 
 impl Render for Matrix {

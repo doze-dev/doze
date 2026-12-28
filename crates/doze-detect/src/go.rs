@@ -21,8 +21,8 @@ static PORT_LITERAL: LazyLock<Option<Regex>> =
     LazyLock::new(|| re(r#"(?:ListenAndServe\(\s*"[^"]*:|"PORT",\s*")(\d{2,5})""#));
 static PACKAGE_MAIN: LazyLock<Option<Regex>> = LazyLock::new(|| re(r"(?m)^package\s+main\b"));
 
-/// The modules go.mod requires, in the file's order: the lines of a `require ( … )` block, and (unlike Go's
-/// detector, which missed them: proposal F6) one-line `require path version` statements.
+/// The modules go.mod requires, in the file's order: the lines of a `require ( … )` block, and (unlike Go's detector,
+/// which missed them) one-line `require path version` statements.
 // fuzz:parser fuzz_project_files
 pub fn requires(gomod: &str) -> Vec<String> {
     let mut out = Vec::new();

@@ -1,4 +1,4 @@
-//! The Containers tab's Images and Volumes (storyboard app-08): each image with what it was built for, what only
+//! The Containers tab's Images and Volumes: each image with what it was built for, what only
 //! it holds, what it shares, when it was pulled and which containers use it; each volume with its size and who
 //! mounts it; and the line over each table.
 
@@ -270,7 +270,6 @@ mod tests {
         (vec![billing, node, meili], vec![web, search])
     }
 
-    /// Storyboard app-08.
     #[test]
     fn an_image_says_what_it_was_built_for_and_who_uses_it() {
         let (all, users) = stock();

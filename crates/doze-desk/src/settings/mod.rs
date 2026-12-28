@@ -1,4 +1,4 @@
-//! Settings' model, GPUI-free (docs/port/app/PLAN.md §2.8 rows 82–84): the Machine page (the setup part by part,
+//! Settings' model, GPUI-free: the Machine page (the setup part by part,
 //! Repair, what stacks left behind) and About's update check. General's choices are the app's prefs.
 //!
 //! Nothing here acts on the machine by itself: a repair or a clean-up goes through [`Hands`], which the app makes

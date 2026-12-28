@@ -24,7 +24,7 @@ use doze_containers_proto::control::{READY_WITHIN_MOST_MS, ReadyAsk, ReadyProbe}
 pub use doze_containers_proto::labels::CA as TRUST_LABEL;
 /// The label holding the port the stack serves the container on (its block's `port`): where a person reaches it on
 /// this machine with the stack's names off (`localhost:8025`), and the port at its name for a database
-/// (docs/containers/addresses.md). Left out of the fingerprint: adding it makes nothing again.
+/// (docs/addresses.md). Left out of the fingerprint: adding it makes nothing again.
 pub(crate) use doze_containers_proto::labels::PORT as PORT_LABEL;
 
 /// A port of the container beside its main one (doze.hcl `port "web"`).

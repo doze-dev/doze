@@ -1,4 +1,4 @@
-//! Needs you for containers (storyboard app-12): the engine's notices as the items the bell already lists, and
+//! Needs you for containers: the engine's notices as the items the bell already lists, and
 //! what is worth doing, in the same words a module's or an app's trouble gets.
 
 use std::time::{Duration, UNIX_EPOCH};

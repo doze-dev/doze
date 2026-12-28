@@ -1,4 +1,4 @@
-//! The engine's sets on a Mac (doze-containers' `docs/port/containers/PACKAGING.md`, sections 4, 10 and 11): the set
+//! The engine's sets on a Mac: the set
 //! a front door carries (beside `dzc` or `doze`, or inside Doze.app), the versioned copies under
 //! `<home>/containers/engine/` the launchd job runs, and which of two sets provides the engine.
 //!

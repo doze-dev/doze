@@ -1,7 +1,7 @@
 //! The one timer mechanism: a set of deadlines that costs nothing while it is empty.
 //!
 //! Wraps tokio-util's `DelayQueue` (O(1) insert and remove by key, one timer for any number of
-//! deadlines). The wrapper exists for three traps the raw queue sets (spike C):
+//! deadlines). The wrapper exists for three traps the raw queue sets:
 //! - an *empty* `DelayQueue` completes `next()` at once with `None`, so a `select!` loop that polls
 //!   it spins at full CPU; [`Expiring::expired`] turns "empty" into "pending forever";
 //! - `DelayQueue::remove` panics on a key that already fired (and with `panic = "abort"` that kills the

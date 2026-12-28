@@ -201,7 +201,7 @@ fn only_a_fronted_app_may_sleep() {
             .check_block(Sleep::Never)
             .is_ok()
     );
-    // Go's third `BindPort` refusal: a port check with no port (audit 3, minor 9).
+    // Go's third `BindPort` refusal: a port check with no port.
     let err = ProcessSpec::new(["x"], &d)
         .ready(Probe::Tcp)
         .check_block(Sleep::Default)

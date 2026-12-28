@@ -1,5 +1,5 @@
-//! Home's Containers section (direction D, "Home plus a Containers tab"; owner 2026-12-11: "Home is the primary
-//! home of stacks, and a place to make sure containers get their due"): under the stacks, the engine's pulse, the
+//! Home's Containers section (Home is the primary home of stacks, and shows the
+//! containers too): under the stacks, the engine's pulse, the
 //! way to every container, and a few of them, awake first, each with the address a person copies and what it is
 //! part of. Every word is the Containers screen's own (`containers`, `vitals::of`); this only picks and orders.
 //! While there is no container, the rows' place holds one invitation (the command to run and the address it gets),

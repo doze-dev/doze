@@ -1,5 +1,5 @@
 #!/bin/sh
-# Records the Rust `doze down` against the Go daemon (docs/port/core/behaviours/cli-c2c.md, Oracle). Go's
+# Records the Rust `doze down` against the Go daemon (Oracle). Go's
 # `doze __daemon` is started the way Go's daemonctl starts it, in a session of its own with its output in run/doze.log,
 # under a private DOZE_HOME (never ~/.doze); it is detached twice so init reaps it, as it would be under a starter that
 # exits. Then the Rust doze runs `--json down` in the project, and the daemon's pid, socket and pid file must be gone.

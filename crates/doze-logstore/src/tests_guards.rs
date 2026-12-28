@@ -1,4 +1,4 @@
-//! The guards no Go test holds (E2 audit 1, m11): the live segment is never pruned, a follower cannot lose a wake-up,
+//! The guards no Go test holds: the live segment is never pruned, a follower cannot lose a wake-up,
 //! and a tail's cursor stops before a line still being written.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]

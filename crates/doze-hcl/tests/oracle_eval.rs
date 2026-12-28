@@ -119,7 +119,7 @@ fn run(set: &str) -> (usize, Vec<String>, Vec<String>, usize) {
     (same, syntax, diffs, known_count)
 }
 
-/// Every `exprs-<set>.json` in `testdata/eval` with its `go-<set>.jsonl` (the spike's 653, H1's own,
+/// Every `exprs-<set>.json` in `testdata/eval` with its `go-<set>.jsonl` (653 made first, more after,
 /// and any set added later).
 #[test]
 fn every_corpus_matches_go() {
