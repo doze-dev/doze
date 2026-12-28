@@ -439,6 +439,11 @@ fn move_into(from: &StackKey, to: &StackKey) -> std::io::Result<Option<PathBuf>>
     let aside = if to.dir().exists() {
         let aside = free_aside(to.dir());
         rename_folder(to.dir(), &aside)?;
+        // Its locks may have been let go of for that, and somebody may have been there and gone since.
+        if !only_run(&StackKey::new(&aside)) {
+            rename_folder(&aside, to.dir())?;
+            return Err(std::io::Error::other("another doze was at work in it"));
+        }
         Some(aside)
     } else {
         None

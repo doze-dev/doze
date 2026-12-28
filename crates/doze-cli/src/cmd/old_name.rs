@@ -84,9 +84,8 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
         };
         // Not without its lock: another may have it by now.
         if !was_there && held.has_given() {
-            unmade(key, &run);
+            unmade(key, &run, held);
         }
-        drop(held);
         return Some(Stays {
             why: found.line(),
             fix,
@@ -97,14 +96,15 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
     None
 }
 
-/// The folder that the locks were made in goes again. Both are held meanwhile: who waits for one of them looks whether it is
-/// still there.
-fn unmade(key: &StackKey, run: &RunDir) {
+/// The folder that the locks were made in goes again. Both are held while their files go: who waits for one of them looks
+/// whether it is still there. Then they are closed, as Windows removes no folder with an open file in it, and the folder goes
+/// if nobody made anything in it since.
+fn unmade(key: &StackKey, run: &RunDir, stack: Held) {
     let daemon = run.path().join("doze.daemon.lock");
-    if let Ok(Some(_held)) = doze_os::fs::try_lock(&daemon) {
+    if let Ok(Some(held)) = doze_os::fs::try_lock(&daemon) {
         let _ = std::fs::remove_file(&daemon);
         let _ = std::fs::remove_file(run.lock_file());
-        // Not with anything else in them.
+        drop((held, stack));
         let _ = std::fs::remove_dir(run.path());
         let _ = std::fs::remove_dir(key.dir());
     }

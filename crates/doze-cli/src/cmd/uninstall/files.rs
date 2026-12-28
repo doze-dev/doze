@@ -436,7 +436,7 @@ fn remove_project(projects: &Path, dir: PathBuf, theirs: &[PathBuf], r: &mut Rem
     }
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
     let going = projects.join(format!("{}{name}", ours::GOING));
-    let from = match std::fs::rename(&dir, &going) {
+    let from = match doze_os::fs::rename_folder(&dir, &going) {
         Ok(()) => going,
         Err(_) => dir,
     };

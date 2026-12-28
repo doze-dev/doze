@@ -350,6 +350,13 @@ fn set_aside(home: &Path, dir: &Path) -> Result<PathBuf, String> {
     };
     doze_os::fs::rename_folder(dir, &aside)
         .map_err(|e| busy(format!("could not be renamed: {e}")))?;
+    // A stack that was made here since the locks were let go of keeps its folder.
+    if StackKey::new(&aside).record().try_exists().unwrap_or(true) {
+        return Err(match doze_os::fs::rename_folder(&aside, dir) {
+            Ok(()) => busy("belongs to a listed stack".into()),
+            Err(e) => busy(format!("is at {} now: {e}", aside.display())),
+        });
+    }
     // Not before: until now a stack that starts would have had this folder.
     drop(locks);
     Ok(aside)
