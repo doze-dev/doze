@@ -6,11 +6,13 @@ use std::io;
 use std::path::Path;
 
 mod disks;
+mod folder;
 mod shown;
 mod watch;
 mod watch_many;
 mod whose;
 pub use disks::{disks_in, no_disk_in, remove_whole};
+pub use folder::{Opened, keep_to_windows, moves_open, rename_folder};
 pub use shown::{plain, shown, shown_text};
 pub use watch::Watch;
 pub use whose::{Sorted, Whose, remove, sort};
@@ -33,7 +35,7 @@ use windows as imp;
 /// It is let go of in so many words, and not only closed: a program that another thread starts at that moment has a copy of
 /// every open file until it runs, and the lock would last as long as that copy.
 #[derive(Debug)]
-pub struct Lock(File);
+pub struct Lock(File, #[allow(dead_code)] Opened);
 
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -68,7 +70,7 @@ fn open_lock_file(path: &Path) -> io::Result<File> {
 pub fn lock(path: &Path) -> io::Result<Lock> {
     let f = open_lock_file(path)?;
     f.lock()?;
-    Ok(Lock(f))
+    Ok(Lock(f, Opened::at(path)))
 }
 
 /// Takes the lock at `path` together with any number of others who take it so, unless somebody has it alone:
@@ -76,7 +78,7 @@ pub fn lock(path: &Path) -> io::Result<Lock> {
 pub fn try_lock_shared(path: &Path) -> io::Result<Option<Lock>> {
     let f = open_lock_file(path)?;
     match f.try_lock_shared() {
-        Ok(()) => Ok(Some(Lock(f))),
+        Ok(()) => Ok(Some(Lock(f, Opened::at(path)))),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(e),
     }
@@ -86,7 +88,7 @@ pub fn try_lock_shared(path: &Path) -> io::Result<Option<Lock>> {
 pub fn try_lock(path: &Path) -> io::Result<Option<Lock>> {
     let f = open_lock_file(path)?;
     match f.try_lock() {
-        Ok(()) => Ok(Some(Lock(f))),
+        Ok(()) => Ok(Some(Lock(f, Opened::at(path)))),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(e)) => Err(e),
     }

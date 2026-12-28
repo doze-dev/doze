@@ -8,6 +8,7 @@
 //! when its holder dies); Go had none.
 
 use doze_order::TryKeyed;
+use doze_os::fs::Opened;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -468,6 +469,7 @@ pub fn tail_log(run: &RunDir, n: usize) -> String {
 #[derive(Debug)]
 pub struct StackLock {
     file: std::fs::File,
+    _open: Opened,
 }
 
 /// In so many words: a program that starts at this moment has a copy of the open file until it runs.
@@ -515,7 +517,7 @@ impl StackLock {
     fn wait(run: &RunDir) -> io::Result<Option<StackLock>> {
         let file = StackLock::open(run)?;
         file.lock()?;
-        Ok(doze_os::fs::still_at(&file, &run.lock_file()).then_some(StackLock { file }))
+        Ok(doze_os::fs::still_at(&file, &run.lock_file()).then(|| StackLock::of(file, run)))
     }
 
     /// Takes the lock if no one holds it; `None` if someone does.
@@ -528,13 +530,18 @@ impl StackLock {
             };
             match file.try_lock() {
                 Ok(()) if doze_os::fs::still_at(&file, &run.lock_file()) => {
-                    return Ok(Some(StackLock { file }));
+                    return Ok(Some(StackLock::of(file, run)));
                 }
                 Ok(()) => {}
                 Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
                 Err(std::fs::TryLockError::Error(e)) => return Err(e),
             }
         }
+    }
+
+    fn of(file: std::fs::File, run: &RunDir) -> StackLock {
+        let _open = Opened::at(&run.lock_file());
+        StackLock { file, _open }
     }
 
     fn open(run: &RunDir) -> io::Result<std::fs::File> {

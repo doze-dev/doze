@@ -18,6 +18,7 @@ use doze_config::Config;
 use doze_daemon::ctl::{RunDir, StackLock};
 use doze_projects::half_way::{Kind, Of, Plan, RealDisk};
 use doze_projects::moved::{self, Taken};
+use doze_projects::moves::Held;
 use doze_projects::{Project, StackKey};
 use std::path::{Path, PathBuf};
 
@@ -70,9 +71,9 @@ impl Decided {
             }),
             Decided::GiveBack(taken) => give_back(ctx, stack, cfg, *taken),
             Decided::GoOn(plan) => {
-                let _here = stack::lock(ctx, stack)?;
+                let lock = stack::lock(ctx, stack)?;
                 match left(here(cfg))? {
-                    Some(now) if now == *plan => carry_out(ctx, cfg, &plan),
+                    Some(now) if now == *plan => carry_out(ctx, cfg, &plan, lock),
                     _ => Err(meanwhile()),
                 }
             }
@@ -155,7 +156,7 @@ fn take_over(
 ) -> Result<(), Diagnostic> {
     let from = StackKey::new(old.dir());
     let refused = refused(Kind::Take);
-    let _here = stack::lock(ctx, stack)?;
+    let lock = stack::lock(ctx, stack)?;
     // Before anything: taken twice, what the first one took would be set aside, and the stack would start empty.
     whole(here(cfg))?;
     if moved::taken(here(cfg)).is_some() || !from.record().exists() {
@@ -177,7 +178,7 @@ fn take_over(
     let config = config_of(ctx, cfg);
     let plan = Plan::take(old, of(cfg, &config, &cfg.stack()));
     drop(there);
-    carry_out(ctx, cfg, &plan)
+    carry_out(ctx, cfg, &plan, lock)
 }
 
 /// What [`take_over`] moved, back where it was, and what it set aside here again.
@@ -187,7 +188,7 @@ fn give_back(
     cfg: &Config,
     taken: Taken,
 ) -> Result<(), Diagnostic> {
-    let _here = stack::lock(ctx, stack)?;
+    let lock = stack::lock(ctx, stack)?;
     whole(here(cfg))?;
     if moved::taken(here(cfg)).as_ref() != Some(&taken) {
         return Err(meanwhile());
@@ -198,7 +199,7 @@ fn give_back(
     }
     let config = config_of(ctx, cfg);
     let plan = Plan::give_back(taken, of(cfg, &config, &cfg.stack()));
-    carry_out(ctx, cfg, &plan)
+    carry_out(ctx, cfg, &plan, lock)
 }
 
 /// The project's state folder.
@@ -214,8 +215,13 @@ fn of<'a>(cfg: &'a Config, config: &'a Path, stack: &'a str) -> Of<'a> {
     }
 }
 
-/// Does what is left of `plan`, with the stack's lock held, and says what became of the data.
-fn carry_out(ctx: &mut Ctx<'_>, cfg: &Config, plan: &Plan) -> Result<(), Diagnostic> {
+/// Does what is left of `plan`, with the stack's `lock` held, and says what became of the data.
+fn carry_out(
+    ctx: &mut Ctx<'_>,
+    cfg: &Config,
+    plan: &Plan,
+    lock: StackLock,
+) -> Result<(), Diagnostic> {
     let half = |why: String| match (plan.has_moved(), plan.hopeless()) {
         (true, _) => half_done(plan, format!("the data is only half moved: {why}")),
         (false, Some(_)) => half_done(plan, why),
@@ -225,7 +231,7 @@ fn carry_out(ctx: &mut Ctx<'_>, cfg: &Config, plan: &Plan) -> Result<(), Diagnos
         doze_daemon::stop_leftovers(&dir, &mut down::on(ctx)).map_err(&half)?;
     }
     let _held = plan
-        .run(&RealDisk, &[here(cfg)])
+        .run(&RealDisk, &[here(cfg)], Held::given(lock))
         .map_err(|stopped| half(stopped.why))?;
     let shown = doze_os::fs::shown;
     let old = shown(plan.old());

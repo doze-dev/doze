@@ -12,6 +12,7 @@ use crate::cmd::{accepts, down};
 use doze_control::{Client, Verb};
 use doze_daemon::ctl::{self, RunDir, StackLock};
 use doze_projects::StackKey;
+use doze_projects::moves::Held;
 use serde::Serialize;
 use std::path::Path;
 use std::time::Duration;
@@ -112,7 +113,7 @@ fn recorded(key: &StackKey) -> Result<String, Stop> {
 fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     let config = recorded(key)?;
     let run = RunDir::of(key.dir());
-    let _lock =
+    let lock =
         StackLock::take(&run).map_err(|e| Stop::Before(format!("could not take its lock: {e}")))?;
     let client = Client::socket(key.socket())
         .named("cli")
@@ -142,13 +143,14 @@ fn one(key: &StackKey, exe: &Path, home: &Path) -> Result<Woke, Stop> {
     // A stack an older doze ran from a folder named the old way (#186): the new doze looks for it under its new name.
     // Its folder is moved there now, stopped and still under its lock (the new daemon would find that lock held and
     // leave it); the new daemon starts in the new folder.
-    let (key, note, moved_locks) = adopt_for_new_doze(key, Path::new(&config)).map_err(|line| {
+    let adopted = adopt_for_new_doze(key, Path::new(&config), lock);
+    let (key, note, mut held) = adopted.map_err(|line| {
         Stop::After(format!(
             "stopped, and not started again: {line}; doze up moves it and starts it once that is clear"
         ))
     })?;
     // Its daemon lock is the new daemon's to take: let go once the folder is moved (the stack lock stays held).
-    drop(moved_locks);
+    held.only_given();
     let run = RunDir::of(key.dir());
     let client = Client::socket(key.socket())
         .named("cli")
@@ -201,22 +203,23 @@ fn whose(key: &StackKey, config: &Path) -> Result<(), Stop> {
 /// legacy folder that is another project's is said, and the stack starts in its new folder. One that is this
 /// project's but held (a process it recorded still runs, a lock is held, the move failed) is `Err` with what holds
 /// it: the stack is left stopped, never started in an empty folder beside its state.
-type Adopted = (StackKey, Option<String>, doze_projects::legacy::Held);
+type Adopted = (StackKey, Option<String>, Held);
 
-fn adopt_for_new_doze(key: &StackKey, config: &Path) -> Result<Adopted, String> {
+fn adopt_for_new_doze(key: &StackKey, config: &Path, lock: StackLock) -> Result<Adopted, String> {
     use doze_projects::legacy::{Legacy, Opts};
+    let held = Held::given(lock);
     let Some(home) = key.dir().parent().and_then(Path::parent) else {
-        return Ok((key.clone(), None, Default::default()));
+        return Ok((key.clone(), None, held));
     };
     let new = StackKey::for_config(home, config);
     if new == *key {
-        return Ok((key.clone(), None, Default::default()));
+        return Ok((key.clone(), None, held));
     }
     let opts = Opts {
         legacy_ctl_held: true,
         ..Opts::default()
     };
-    match doze_projects::legacy::adopt_with(home, config, opts) {
+    match doze_projects::legacy::adopt_with(home, config, opts, held) {
         (Some(Legacy::Left { why, key: at }), _) if why.ours() => {
             Err(Legacy::Left { key: at, why }.line())
         }

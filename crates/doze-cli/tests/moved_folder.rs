@@ -347,7 +347,7 @@ impl Disk for Killed {
     fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
         match self.0.replace(true) {
             true => Err(std::io::Error::other("killed")),
-            false => std::fs::rename(from, to),
+            false => RealDisk.rename(from, to),
         }
     }
     fn write(&self, file: &Path, text: &[u8]) -> std::io::Result<()> {
@@ -387,7 +387,9 @@ fn a_take_or_a_give_back_that_was_cut_short_goes_on_when_it_is_said_again() {
             "--take-data" => Plan::take(&doze_projects::load(m.old.dir()).unwrap().unwrap(), here),
             _ => Plan::give_back(doze_projects::moved::taken(m.new.dir()).unwrap(), here),
         };
-        let stopped = plan.run(&Killed(false.into()), &[]).unwrap_err();
+        let stopped = plan
+            .run(&Killed(false.into()), &[], Default::default())
+            .unwrap_err();
         assert!(stopped.moved, "{stopped:?}");
         let other = match flag {
             "--take-data" => "--give-data-back",
@@ -469,7 +471,9 @@ fn a_daemon_does_not_start_half_way_and_a_hopeless_plan_says_the_way_out() {
     };
     let plan = Plan::take(&doze_projects::load(m.old.dir()).unwrap().unwrap(), here);
     // Written down, and killed before the first move.
-    let stopped = plan.run(&Killed(true.into()), &[]).unwrap_err();
+    let stopped = plan
+        .run(&Killed(true.into()), &[], Default::default())
+        .unwrap_err();
     assert!(!stopped.moved, "{stopped:?}");
     let said = daemon_refuses(&m);
     assert!(

@@ -89,7 +89,7 @@ pub(super) fn adopt_legacy(cfg: &doze_config::Config) -> Result<(), String> {
         only_if_absent: true,
         ..Default::default()
     };
-    match doze_projects::legacy::adopt_with(home, path, opts) {
+    match doze_projects::legacy::adopt_with(home, path, opts, Default::default()) {
         (Some(Legacy::Left { key, why }), _)
             if why == Why::Live
                 || why.ours() && doze_projects::legacy::beside(home, path).is_some() =>

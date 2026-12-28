@@ -21,9 +21,10 @@
 //!
 //! Otherwise it is left where it is, and the caller says where.
 
+use crate::moves::{self, Held};
 use crate::paths::{StackKey, absolute, config_root, project_dirs, real, slug_of_root};
 use doze_order::Order;
-use doze_os::fs::Lock;
+use doze_os::fs::{Lock, rename_folder};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -190,16 +191,6 @@ fn owned_by_record(key: &StackKey) -> Option<PathBuf> {
         .then(|| real(&config_root(config)))
 }
 
-/// The locks [`adopt`] took on a legacy folder it moved: held by the caller as long as it acts on the stack.
-#[derive(Debug, Default)]
-pub struct Held(#[allow(dead_code)] Vec<Lock>);
-
-impl Held {
-    pub(crate) fn join(&mut self, other: Held) {
-        self.0.extend(other.0);
-    }
-}
-
 /// How [`adopt_with`] is called.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Opts {
@@ -215,82 +206,104 @@ pub struct Opts {
 /// rules above. `None`: the new folder is in use, or no legacy folder exists. A second call after an adoption is
 /// `None`.
 pub fn adopt(home: &Path, config: &Path) -> Option<Legacy> {
-    adopt_with(home, config, Opts::default()).0
+    adopt_with(home, config, Opts::default(), Held::default()).0
 }
 
-/// [`adopt`] as `opts` says. The locks taken are returned, held.
+/// [`adopt`] as `opts` says; `given`: the locks that the caller holds. All that are held after it are returned.
 ///
 /// A new folder holding only `run/` is taken only with its daemon lock and stack lock free (a daemon starting there
-/// holds the first from the start, long before it writes its pid); both are held through the move, and that folder is
-/// set aside as `<slug>.replaced-<UTC time>`, never deleted.
-pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, Held) {
+/// holds the first from the start, long before it writes its pid), and that folder is set aside as
+/// `<slug>.replaced-<UTC time>`, never deleted. What keeps others away during the move is said in [`crate::moves`].
+pub fn adopt_with(home: &Path, config: &Path, opts: Opts, given: Held) -> (Option<Legacy>, Held) {
     let new = StackKey::for_config(home, config);
-    let mut held_new: Vec<Lock> = Vec::new();
+    let root = real(&config_root(config));
+    let old: Vec<(StackKey, Option<PathBuf>)> = candidates(config)
+        .into_iter()
+        .map(|(slug, owner)| (StackKey::new(home.join("projects").join(slug)), owner))
+        // Not where a person said to start without it, or says whose it is.
+        .filter(|(key, _)| {
+            key.dir().is_dir()
+                && !crate::moved::left(new.dir(), key.dir())
+                && !uncertain(key, &root)
+        })
+        .collect();
+    if old.is_empty() || new_state(&new) == NewState::InUse {
+        return (None, given);
+    }
+    // All that is looked at from here on is looked at under it.
+    let _alone = match moves::alone(home) {
+        Ok(lock) => lock,
+        Err(e) => {
+            let left = standing(home, config).map(|key| Legacy::Left {
+                key,
+                why: Why::Move(e),
+            });
+            return (left, given);
+        }
+    };
     // Its data is on its way (`crate::half_way`), and this is not where it goes.
     if !matches!(crate::half_way::Plan::of(new.dir()), Ok(None)) {
-        return (None, Held::default());
+        return (None, given);
     }
-    match new_state(&new) {
-        NewState::Absent => {}
-        NewState::InUse => return (None, Held::default()),
-        NewState::OnlyRun if opts.only_if_absent => return (None, Held::default()),
-        NewState::OnlyRun => {
-            let mut locks = vec![new.run_dir().join("doze.daemon.lock")];
-            if !opts.new_ctl_held {
-                locks.push(new.run_dir().join("doze.ctl.lock"));
-            }
-            // Nothing of this project's to move: whoever starts there is in nobody's way.
-            if standing(home, config).is_none() && locks.iter().any(|l| try_lock(l).is_none()) {
-                return (None, Held::default());
-            }
-            match patiently(|| all_of(&locks).ok_or(Why::Starting)) {
-                Ok(held) => held_new = held,
-                Err(why) => return (Some(Legacy::Left { key: new, why }), Held::default()),
-            }
-        }
+    let ours = standing(home, config).is_some();
+    match hold_new(&new, opts, ours) {
+        Ok(Some(locks)) => adopt_one(&new, (locks, given), &old, (&root, opts.legacy_ctl_held)),
+        Ok(None) => (None, given),
+        Err(why) => (Some(Legacy::Left { key: new, why }), given),
     }
-    let ctl_held = opts.legacy_ctl_held;
-    let root = real(&config_root(config));
-    let mut left: Option<Legacy> = None;
-    for (slug, owner) in candidates(config) {
-        let key = StackKey::new(home.join("projects").join(slug));
-        // A person said to start without it, or says whose it is.
-        let said = crate::moved::left(new.dir(), key.dir());
-        if !key.dir().is_dir() || said || uncertain(&key, &root) {
-            continue;
-        }
-        let (why, held) = judge(&key, owner, &root, ctl_held);
+}
+
+/// The locks of the new folder, as far as it has any; `None`: nothing is to be moved there. `ours`: there is something of this
+/// project's to move.
+fn hold_new(new: &StackKey, opts: Opts, ours: bool) -> Result<Option<Vec<Lock>>, Why> {
+    match new_state(new) {
+        NewState::Absent => return Ok(Some(Vec::new())),
+        NewState::InUse => return Ok(None),
+        NewState::OnlyRun if opts.only_if_absent => return Ok(None),
+        NewState::OnlyRun => {}
+    }
+    let mut locks = vec![new.run_dir().join("doze.daemon.lock")];
+    if !opts.new_ctl_held {
+        locks.push(new.run_dir().join("doze.ctl.lock"));
+    }
+    // Nothing of this project's to move: whoever starts there is in nobody's way.
+    if !ours && locks.iter().any(|l| try_lock(l).is_none()) {
+        return Ok(None);
+    }
+    patiently(|| all_of(&locks).ok_or(Why::Starting)).map(Some)
+}
+
+/// Moves the first of `old` that may be moved to `new`, whose locks these are, with what the caller gave.
+fn adopt_one(
+    new: &StackKey,
+    (locks, mut held): (Vec<Lock>, Held),
+    old: &[(StackKey, Option<PathBuf>)],
+    (root, ctl_held): (&Path, bool),
+) -> (Option<Legacy>, Held) {
+    let mut left: Option<Why> = None;
+    let mut at = None;
+    for (key, owner) in old {
+        let (why, its) = judge(key, owner.clone(), root, ctl_held);
         let Some(why) = why else {
-            match move_into(&key, &new) {
-                Ok(aside) => {
-                    let found = Legacy::Adopted {
-                        from: key.dir().to_path_buf(),
-                        to: new.dir().to_path_buf(),
-                        aside,
-                    };
-                    let mut held = held;
-                    held.extend(held_new);
-                    return (Some(found), Held(held));
-                }
-                Err(e) => {
-                    left = Some(Legacy::Left {
-                        key,
-                        why: Why::Move(e.to_string()),
-                    });
-                    continue;
-                }
-            }
+            held.add(locks);
+            held.add(its);
+            held.before_rename();
+            let (from, to) = (key.dir().to_path_buf(), new.dir().to_path_buf());
+            let found = match move_into(key, new) {
+                Ok(aside) => Legacy::Adopted { from, to, aside },
+                Err(e) => Legacy::Left {
+                    key: key.clone(),
+                    why: Why::Move(e.to_string()),
+                },
+            };
+            return (Some(found), held);
         };
-        let better = match &left {
-            None => true,
-            Some(Legacy::Left { why: w, .. }) => why.ours() && !w.ours(),
-            Some(Legacy::Adopted { .. }) => false,
-        };
-        if better {
-            left = Some(Legacy::Left { key, why });
+        if left.as_ref().is_none_or(|w| why.ours() && !w.ours()) {
+            (left, at) = (Some(why), Some(key.clone()));
         }
     }
-    (left, Held::default())
+    let left = at.zip(left).map(|(key, why)| Legacy::Left { key, why });
+    (left, held)
 }
 
 /// The old folder of the project at `config` that is this project's, whatever stands in the way of moving it.
@@ -373,12 +386,12 @@ fn all_of(locks: &[PathBuf]) -> Option<Vec<Lock>> {
 }
 
 /// The locks of `key`, from which nothing runs; `ctl_held`: the caller holds its stack lock.
-pub(crate) fn hold(key: &StackKey, ctl_held: bool) -> Result<Held, Legacy> {
+pub(crate) fn hold(key: &StackKey, ctl_held: bool) -> Result<Vec<Lock>, Legacy> {
     let left = |why| Legacy::Left {
         key: key.clone(),
         why,
     };
-    patiently(|| idle(key, ctl_held)).map(Held).map_err(left)
+    patiently(|| idle(key, ctl_held)).map_err(left)
 }
 
 /// It holds only `run/` and a record.
@@ -425,14 +438,14 @@ fn idle(key: &StackKey, ctl_held: bool) -> Result<Vec<Lock>, Why> {
 fn move_into(from: &StackKey, to: &StackKey) -> std::io::Result<Option<PathBuf>> {
     let aside = if to.dir().exists() {
         let aside = free_aside(to.dir());
-        std::fs::rename(to.dir(), &aside)?;
+        rename_folder(to.dir(), &aside)?;
         Some(aside)
     } else {
         None
     };
-    if let Err(e) = std::fs::rename(from.dir(), to.dir()) {
+    if let Err(e) = rename_folder(from.dir(), to.dir()) {
         if let Some(a) = &aside
-            && let Err(back) = std::fs::rename(a, to.dir())
+            && let Err(back) = rename_folder(a, to.dir())
         {
             return Err(std::io::Error::new(
                 e.kind(),

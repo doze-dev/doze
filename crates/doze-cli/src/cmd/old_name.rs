@@ -9,6 +9,7 @@ use crate::stack::{Stack, is_default, source_of};
 use doze_daemon::ctl::{RunDir, StackLock};
 use doze_projects::StackKey;
 use doze_projects::legacy::{self, Legacy, Opts, Why};
+use doze_projects::moves::Held;
 
 /// It is this project's, and stays where it is for now.
 #[derive(Debug)]
@@ -68,7 +69,8 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
         new_ctl_held: true,
         ..Opts::default()
     };
-    let found = legacy::adopt_with(&ctx.home, source, opts).0?;
+    let (found, held) = legacy::adopt_with(&ctx.home, source, opts, Held::given(held));
+    let found = found?;
     if let Legacy::Left { why, .. } = &found
         && why.ours()
         && *why != Why::Live
@@ -80,7 +82,8 @@ pub(crate) fn adopt(ctx: &mut Ctx<'_>, project: &Project, key: &StackKey) -> Opt
             Why::Move(_) => "check that the doze home is writable, then doze up",
             _ => "doze up, once that is done",
         };
-        if !was_there {
+        // Not without its lock: another may have it by now.
+        if !was_there && held.has_given() {
             unmade(key, &run);
         }
         drop(held);

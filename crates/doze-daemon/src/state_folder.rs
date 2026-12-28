@@ -334,18 +334,22 @@ pub fn delete(home: &Path, dir: &Path) -> Result<(), String> {
 fn set_aside(home: &Path, dir: &Path) -> Result<PathBuf, String> {
     let busy = |why: String| format!("{} {why}; nothing was deleted", dir.display());
     let locks = Locks::take(dir).map_err(busy)?;
+    // Another may move a project's data here before the rename.
+    let _alone =
+        doze_projects::moves::alone(home).map_err(|why| busy(format!("is in use: {why}")))?;
     if let Some(why) = kept(home, dir) {
         return Err(why);
     }
     let aside = deleted::name_for(dir).ok_or_else(|| busy("could not be renamed".into()))?;
     // Windows renames no folder with an open file in it, so whoever takes the lock after this keeps the folder.
-    let locks = if cfg!(windows) {
+    let locks = if !doze_os::fs::moves_open() {
         drop(locks);
         None
     } else {
         Some(locks)
     };
-    std::fs::rename(dir, &aside).map_err(|e| busy(format!("could not be renamed: {e}")))?;
+    doze_os::fs::rename_folder(dir, &aside)
+        .map_err(|e| busy(format!("could not be renamed: {e}")))?;
     // Not before: until now a stack that starts would have had this folder.
     drop(locks);
     Ok(aside)

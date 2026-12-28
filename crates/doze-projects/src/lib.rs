@@ -15,6 +15,7 @@ mod gojson;
 pub mod half_way;
 pub mod legacy;
 pub mod moved;
+pub mod moves;
 mod paths;
 mod rawscan;
 mod record;

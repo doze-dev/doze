@@ -13,8 +13,9 @@
 //!
 //! A step that fails is undone with those before it; where that fails too the plan stays, and says where everything is.
 
-use crate::legacy::{self, Held};
+use crate::legacy;
 use crate::moved::{self, Taken};
+use crate::moves::{self, Held};
 use crate::{Project, StackKey};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -116,7 +117,7 @@ pub struct RealDisk;
 
 impl Disk for RealDisk {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::rename(from, to)?;
+        doze_os::fs::rename_folder(from, to)?;
         // It is done, whatever becomes of this: the plan is there if a power cut takes it back.
         let _ = to.parent().map(crate::write::flushed_folder);
         Ok(())
@@ -337,15 +338,16 @@ impl Plan {
         all.join(", and ")
     }
 
-    /// Does what is left to do. Nothing may run from any of its folders, and the locks of all are held meanwhile; `ctl`: the
-    /// folders whose stack lock the caller holds. The locks are returned, held.
+    /// Does what is left to do. Nothing may run from any of its folders, whose locks are held as far as [`crate::moves`] says;
+    /// `ctl`: those whose stack lock the caller holds, which it gives (`given`). What is held after it is returned.
     ///
     /// # Errors
     /// What stood in the way, and whether anything is elsewhere now.
-    pub fn run(&self, disk: &dyn Disk, ctl: &[&Path]) -> Result<Held, Stopped> {
-        let held = self.hold(ctl).map_err(|why| self.stopped(why))?;
-        // Windows renames no folder with an open file in it.
-        let held = if cfg!(windows) { Held::default() } else { held };
+    pub fn run(&self, disk: &dyn Disk, ctl: &[&Path], given: Held) -> Result<Held, Stopped> {
+        let home = self.here.parent().and_then(Path::parent);
+        let _alone = moves::alone(home.unwrap_or(&self.here)).map_err(|why| self.stopped(why))?;
+        let mut held = given;
+        self.hold(ctl, &mut held).map_err(|why| self.stopped(why))?;
         if !self.has_moved() {
             if let Some(m) = self.moves.iter().find(|m| !m.from.is_dir()) {
                 let from = doze_os::fs::shown(&m.from);
@@ -356,6 +358,8 @@ impl Plan {
                 self.stopped(format!("it could not be written down first: {e}"))
             })?;
         }
+        // Not before the plan is there: who has the locks after this sees it, and starts nothing.
+        held.before_rename();
         for m in &self.moves {
             if self.done(m) {
                 continue;
@@ -381,13 +385,12 @@ impl Plan {
         }
     }
 
-    fn hold(&self, ctl: &[&Path]) -> Result<Held, String> {
-        let mut all = Held::default();
+    fn hold(&self, ctl: &[&Path], all: &mut Held) -> Result<(), String> {
         for dir in self.folders() {
             let held = legacy::hold(&StackKey::new(&dir), ctl.contains(&dir.as_path()));
-            all.join(held.map_err(|why| why.line())?);
+            all.add(held.map_err(|why| why.line())?);
         }
-        Ok(all)
+        Ok(())
     }
 
     /// The plan, and in each folder which it is.

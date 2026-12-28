@@ -15,8 +15,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The names of the two, in `<doze home>/locks`.
-pub const LOCKS: [&str; 2] = ["backup.lock", "uninstall.lock"];
+/// The names of the two, in `<doze home>/locks`, and of the one that whoever renames a state folder has (`doze-projects`'
+/// `moves`).
+pub const LOCKS: [&str; 3] = ["backup.lock", "uninstall.lock", "moves.lock"];
 
 fn copies(home: &Path) -> PathBuf {
     home.join("locks/backup.lock")

@@ -445,7 +445,7 @@ pub(crate) fn catalog(config: &Path) -> Result<Catalog, String> {
 
 /// The lock a daemon holds for its whole life, held until dropped.
 #[derive(Debug)]
-pub struct DaemonLock(std::fs::File);
+pub struct DaemonLock(std::fs::File, #[allow(dead_code)] doze_os::fs::Opened);
 
 /// In so many words: a program that another thread starts at this moment has a copy of the open file until it runs, and
 /// closed only, the lock would look held for that long.
@@ -489,7 +489,7 @@ pub(crate) fn daemon_lock(run: &RunDir) -> Result<DaemonLock, String> {
             Ok(()) => {
                 // Whatever an earlier holder wrote of itself is no longer so.
                 let _ = held.set_len(0);
-                return Ok(DaemonLock(held));
+                return Ok(DaemonLock(held, doze_os::fs::Opened::at(&path)));
             }
             Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
                 std::thread::sleep(BETWEEN);
