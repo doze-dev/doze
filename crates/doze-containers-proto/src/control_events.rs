@@ -30,9 +30,10 @@ pub enum PullProgress {
     Layer {
         /// Its digest.
         digest: Digest,
-        /// `cached`, `fetching`, `converting` or `done`.
+        /// `cached`, `fetching`, `fetched`, `converting` or `done`.
         state: String,
-        /// Bytes so far.
+        /// How many of its bytes are here. An engine up to doze-containers 0.1.12 says the layer's whole size as soon as it
+        /// is `fetching`, and 0 when it is `cached` or `fetched`.
         #[serde(default)]
         done_bytes: u64,
         /// The image as it was asked for, as in `resolved`: on `events`, where every client sees every pull,

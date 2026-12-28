@@ -66,11 +66,9 @@ pub(super) fn watched(
             )),
         }
     });
-    let mut so_far = Pull {
-        reference: Some(name.to_owned()),
-        ..Pull::default()
-    };
-    says(said(&so_far));
+    let mut so_far = Pull::of(name);
+    let mut last = so_far.line();
+    says(last.clone());
     let mut came = None;
     let each = |e: Event| {
         if let EventKind::Pull(step) = &e.kind {
@@ -79,7 +77,14 @@ pub(super) fn watched(
             so_far.reference = Some(name.to_owned());
             match step {
                 PullProgress::Ready(i) => came = Some(i.platform.clone()),
-                _ => says(said(&so_far)),
+                // The engine counts more often than the line has something new to say.
+                _ => {
+                    let line = so_far.line();
+                    if line != last {
+                        last.clone_from(&line);
+                        says(line);
+                    }
+                }
             }
         }
         true
@@ -88,31 +93,12 @@ pub(super) fn watched(
         reference: name.to_owned(),
         platform: want.request.platform.clone(),
     };
-    c.stream(op, each)
-        .map_err(|f| super::engine::said(&format!("pulling {name}"), &f))
-        .map_err(image::with_the_line)?;
+    c.stream(op, each).map_err(|f| image::refused(name, &f))?;
     match came {
         Some(p) if image::fits(want, &p) => Ok(p),
         Some(p) => Err(image::another(want, &p)),
         None => Err(format!("pulling {name} ended without the image")),
     }
-}
-
-/// How far it is. Most of an image is often one layer, which the engine says nothing of until it is there: its size says
-/// what there is to wait for.
-fn said(p: &Pull) -> String {
-    let line = p.line();
-    if p.layers == 0
-        || p.done.is_empty()
-        || !p.converting.is_empty()
-        || p.done.len() >= p.layers as usize
-    {
-        return line;
-    }
-    format!(
-        "{line}, {} in all",
-        doze_containers_view::format::bytes(p.bytes)
-    )
 }
 
 #[cfg(test)]

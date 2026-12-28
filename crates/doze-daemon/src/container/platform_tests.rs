@@ -152,7 +152,7 @@ fn an_image_that_is_not_for_the_platform_says_what_to_write() {
     for part in [
         "no image for linux/arm64",
         "linux/amd64",
-        "platform = \"linux/amd64\"",
+        "\nfix: to run that one, write platform = \"linux/amd64\"",
     ] {
         assert!(why.contains(part), "{part:?} in {why}");
     }
