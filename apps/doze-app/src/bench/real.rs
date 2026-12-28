@@ -1,5 +1,5 @@
-//! `bench --real [N]`: the idle window measured over a REAL daemon (the owner's rule: test the GUI against a real
-//! daemon; a still fixture hid what a live stack does to the window). This program is the CLI and the daemon (as
+//! `bench --real [N]`: the idle window measured over a REAL daemon (a still fixture hid what a live stack does to the
+//! window). This program is the CLI and the daemon (as
 //! `tests/real_daemon.rs` runs it), on a throwaway doze home under /tmp, never `~/.doze`. The stack is N services
 //! (13 by default) made of the shell and `nc` alone, so any Mac runs it: listeners that doze would put to sleep after
 //! an hour idle (a countdown on the page, and no fall asleep inside a run, which would be a change of state drawn at

@@ -50,8 +50,7 @@ pub(super) fn page(
 }
 
 /// What the update check said: a newer doze (what's new, the command), the newest already, or why it could not tell;
-/// then Check now. A development build says so with its commit, and has no Check now: it is never told of a release
-/// (owner, 2026-12-13).
+/// then Check now. A development build says so with its commit, and has no Check now: it is never told of a release.
 fn update_line(t: &Tokens, v: &SettingsView, cx: &mut Context<SettingsView>) -> AnyElement {
     let label = if v.checking {
         "Checking…"

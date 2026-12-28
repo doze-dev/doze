@@ -13,7 +13,7 @@ use doze_containers_view::{Invocation, Os, address};
 use serde_json::{Value, json};
 
 /// One container as a `Container` document; `here`: how far a name gets on this machine. `address` is what
-/// the list shows (docs/containers/addresses.md), `url` the web address with its scheme, `addresses` every port at
+/// the list shows (docs/addresses.md), `url` the web address with its scheme, `addresses` every port at
 /// its name, `published` each published port with a fixed host side (a port the engine picked is left out).
 pub(crate) fn container_doc(c: &Container, here: Here) -> Value {
     let published: Vec<Value> = container::ports(c)

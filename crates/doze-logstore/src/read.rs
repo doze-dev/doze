@@ -95,7 +95,7 @@ impl Store {
 
     /// Hands every line of `instance` from `from` on to `emit`, and keeps going as lines are written, into new runs
     /// too, until `emit` returns `false`, a read fails, or the future is dropped. The files are read on tokio's blocking
-    /// threads, a batch at a time, so a long backlog never holds a runtime worker (E2 audit 1, m9). Call it within a
+    /// threads, a batch at a time, so a long backlog never holds a runtime worker. Call it within a
     /// tokio runtime.
     pub async fn follow(
         &self,

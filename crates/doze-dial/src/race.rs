@@ -2,7 +2,7 @@
 //! the network silently drops costs a quarter of a second, not the request.
 //!
 //! Why: registry.doze-dev.com sits behind Cloudflare, which publishes two AAAA and two A records. On a network that
-//! black-holes IPv6 (the owner's Mac, 2026-11-28: `curl -6` had no answer in 5 s, `curl -4` the index in about a
+//! black-holes IPv6 (`curl -6` had no answer in 5 s, `curl -4` the index in about a
 //! second), ureq's own connector tried the addresses one after another, giving the first AAAA half the 3 s budget and
 //! the second a quarter, so IPv4 got what was left: `doze modules verify` failed 6 runs in 11, every run taking the
 //! whole 3 s. Browsers, curl and Go's dialer race the families instead, and so does this.
@@ -300,7 +300,7 @@ mod tests {
         assert!(interleave(&[]).is_empty());
     }
 
-    /// The owner's network: IPv6 first in the system's order and black-holed. IPv4 starts after the delay and wins.
+    /// A network seen in use: IPv6 first in the system's order and black-holed. IPv4 starts after the delay and wins.
     /// The black hole hangs for the whole 30 s budget, so returning at all, via the IPv4 listener, is the proof; the
     /// 20 s bound is only there to fail rather than hang, far from the ~250 ms this takes unloaded (WHY generous:
     /// timing tests on loaded CI runners have flaked all week).

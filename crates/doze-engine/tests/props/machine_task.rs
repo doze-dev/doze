@@ -56,7 +56,7 @@ pub(super) fn task_step(m: &mut Machine, s: &mut Shell, now: Now, i: &In) {
                     2 => m.task_skipped(TASK, b, now),
                     _ => m.task_stopped(TASK, b, "was stopped", Duration::ZERO, now),
                 };
-                // A journalled wake has its end journalled, once, even when a stop came meanwhile (E2 audit 3).
+                // A journalled wake has its end journalled, once, even when a stop came meanwhile.
                 if s.task_woke.remove(&b) && *how != 2 {
                     assert_eq!(journals(&fx), 1, "a task's journalled wake ends once");
                 }

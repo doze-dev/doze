@@ -128,7 +128,7 @@ async fn a_group_without_its_leader_is_signalled_only_by_its_token() {
     );
 }
 
-/// Audit 2, minor 8: the sweep refuses while the engine runs anything (its own processes match their records).
+/// The sweep refuses while the engine runs anything (its own processes match their records).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_sweep_refuses_once_something_runs() {
     let d = Dir::new("sweepguard");

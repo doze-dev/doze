@@ -55,7 +55,7 @@ pub struct ListenerPlan {
     /// The port clients use, on the instance's address.
     pub port: u16,
     pub http: bool,
-    /// The backend must be a loopback port, not a socket (D13).
+    /// The backend must be a loopback port, not a socket.
     pub tcp_backend: bool,
     /// TCP, UDP or both on `port` (module protocol minor 5; doze.hcl `protocol`).
     pub transport: Transport,

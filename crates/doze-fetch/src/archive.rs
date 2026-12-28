@@ -199,7 +199,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// Audit F1, minor 7: a `bin` that is a link out of the build is not taken as its `bin/`; an archive that inflates
+    /// A `bin` that is a link out of the build is not taken as its `bin/`; an archive that inflates
     /// past the cap is refused.
     #[test]
     fn a_linked_bin_and_an_inflating_archive_are_refused() {
@@ -227,7 +227,7 @@ pub(crate) mod tests {
         assert!(format!("{err:?}").contains("more than"), "{err:?}");
     }
 
-    /// F1 audit 2, minor 3: a failed unpack leaves no tmp folder, and one left by an earlier child is cleared.
+    /// A failed unpack leaves no tmp folder, and one left by an earlier child is cleared.
     #[test]
     fn a_failed_unpack_leaves_no_tmp() {
         let tmp = tempfile::Builder::new()
@@ -242,7 +242,7 @@ pub(crate) mod tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
-    /// F1 audit 3, minors 1 and 2: setuid and setgid are dropped and nobody but the user may write what is unpacked
+    /// Setuid and setgid are dropped and nobody but the user may write what is unpacked
     /// (4755 becomes 755, 0777 becomes 755, 0666 becomes 644). Unix only: Windows has no modes to read.
     #[test]
     fn unpacked_modes_lose_setuid_and_shared_write() {

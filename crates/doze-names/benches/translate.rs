@@ -2,7 +2,7 @@
 //!
 //! Each run copies a packet as the interface would hand it over (a client's segment to `db.shop.doze:5432`) and
 //! translates it. The copy alone is timed too, so the translation's own share can be read off. The daemon also does a
-//! `recv` and a `send` per packet, which no benchmark without the interface can time: on the owner's Mac those, not
+//! `recv` and a `send` per packet, which no benchmark without the interface can time: on a Mac those, not
 //! this, are most of a packet's cost at 64 bytes.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::print_stdout)]

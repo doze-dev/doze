@@ -1,5 +1,5 @@
 //! The project's `.env`, which `env()` reads for a variable the environment does not set
-//! (docs/port/core/behaviours/dotenv.md, D20 to D25). It is here, in the loader, so that whoever loads a stack sees the
+//! (docs/doze-hcl.md). It is here, in the loader, so that whoever loads a stack sees the
 //! same values. Nothing else is taken from the file: no app is given it (`env_file` does that).
 
 use crate::files::io_text;

@@ -1,4 +1,4 @@
-//! The look before Up and before a service wakes (Go `Preflight`, `PreflightInstance`, D19): nothing in the way, it
+//! The look before Up and before a service wakes (Go `Preflight`, `PreflightInstance`): nothing in the way, it
 //! just goes; something red, the sheet asks. And the ways out of the sheet (Go `PreflightFix`): stop the process
 //! holding a port (its pid checked again first: it must still hold a port this start needs, and not be doze's), start
 //! without one service, start anyway, edit doze.hcl, copy the setup command, remove a stack whose folder is gone.

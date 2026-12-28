@@ -187,7 +187,7 @@ impl Memory {
     }
 
     /// `9 MB`, `9 MB when it slept`, `-`: as the app says it, with room for what an asleep one's figure is
-    /// (owner, 2026-12-14: `[9 MB]` did not say). [`Memory::text`] is the terminal's narrow column.
+    /// (`[9 MB]` did not say). [`Memory::text`] is the terminal's narrow column.
     #[must_use]
     pub fn words(self) -> String {
         match self.note() {

@@ -1,4 +1,4 @@
-//! Storyboard app-08: the images (what each holds alone and shares, when it was pulled, what uses it; one built for
+//! The images (what each holds alone and shares, when it was pulled, what uses it; one built for
 //! another architecture "runs translated"), the clean-up a dry run priced before the button, and the volumes.
 
 use doze_containers_view::shelf::VolumeLine;

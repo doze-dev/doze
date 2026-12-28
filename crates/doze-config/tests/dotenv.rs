@@ -1,4 +1,4 @@
-//! `env()` and the project's `.env` (docs/port/core/behaviours/dotenv.md, D20 to D26): which wins, that both passes
+//! `env()` and the project's `.env` (docs/doze-hcl.md): which wins, that both passes
 //! read it, and what is said when it does not help.
 
 #![allow(

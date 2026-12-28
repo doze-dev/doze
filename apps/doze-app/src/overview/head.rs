@@ -106,7 +106,7 @@ fn ways(
         seen.push(pick.into_any_element());
     }
     seen.push(views(t, v, cx).into_any_element());
-    // Setup is the stack's file, not a way to see its services (the owner, 2026-12-14): a quiet link like All logs, on
+    // Setup is the stack's file, not a way to see its services: a quiet link like All logs, on
     // the same key (5).
     let file = go(
         t,
@@ -129,7 +129,7 @@ fn ways(
 /// Where the head's menu hangs: 8 px into the foot of a head of one line, as Go's `top: calc(100% - 8px)`.
 const MENU_AT: f32 = 70.;
 
-/// The segmented switch: Tiles · List · Map · Grid (no "new" tag: the owner's call, the whole app is new). Setup is
+/// The segmented switch: Tiles · List · Map · Grid. Setup is
 /// not among them: it is the doze.hcl link beside All logs.
 fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl IntoElement {
     div()

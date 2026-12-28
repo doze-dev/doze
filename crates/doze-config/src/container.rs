@@ -1,5 +1,5 @@
-//! `container` blocks: an image the containers engine runs, declared beside modules and apps (docs/port/containers/
-//! stack-block.md). Go had no such block. A container is declared by name first, like a service (its port is in its
+//! `container` blocks: an image the containers engine runs, declared beside modules and apps
+//! (docs/containers.md). Go had no such block. A container is declared by name first, like a service (its port is in its
 //! references before any block is decoded), then decoded here.
 //!
 //! Every word of the block is in [`words`], once, so renaming one is a change of one line.

@@ -130,7 +130,7 @@ pub struct Process {
     #[n(7)]
     #[cbor(default)]
     pub hooks: Vec<Vec<String>>,
-    /// How to ask it to stop (PLAN.md D15); the host kills it after the grace period either way.
+    /// How to ask it to stop; the host kills it after the grace period either way.
     #[n(8)]
     pub stop: Option<StopHow>,
     /// How long it gets to exit once asked, in milliseconds, before it is killed (minor 3). A data store that writes

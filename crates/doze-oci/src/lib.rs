@@ -1,6 +1,6 @@
 //! OCI images, as far as Doze Containers needs them before anything runs.
 //!
-//! This crate is the first stage (E1) of `docs/port/containers/PLAN.md` and depends on nothing of the rest of doze
+//! This crate depends on nothing of the rest of doze
 //! except the file seam. It has no runtime, no sockets and no UI, so everything here is a pure function of bytes or
 //! a file system, and everything that reads bytes from outside is bounded and fuzzable.
 //!

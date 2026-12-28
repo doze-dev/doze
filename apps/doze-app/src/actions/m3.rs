@@ -1,4 +1,4 @@
-//! The rows of Settings (M3 step 3.4): Go's keys for it (PLAN.md §2.10), and the key the Rust page adds (the report
+//! The rows of Settings: Go's keys for it, and the key the Rust page adds (the report
 //! copied).
 
 use gpui::{Action, actions};

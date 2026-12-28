@@ -1,5 +1,5 @@
 //! `cargo xtask app-bundle --containers DIR`: the Doze Containers engine inside Doze.app, from an asset set that
-//! `cargo xtask containers-assets --only kernel,agent,helper,daemon` built (doze-containers' docs/port/containers/PACKAGING.md).
+//! `cargo xtask containers-assets --only kernel,agent,helper,daemon` built.
 //!
 //! ```text
 //! Contents/Helpers/doze-containerd             the daemon     } code, where Apple puts helper tools, sealed by the
@@ -15,7 +15,7 @@
 //!
 //! The two links make `Contents/Resources/containers` a whole asset set (what the daemon's `--assets` takes, its
 //! manifest check passing through them), and the one directory `doze containers install` copies, links followed,
-//! into `<home>/containers/engine/<engine>-<commit>/` (PACKAGING.md, "The engine copy").
+//! into `<home>/containers/engine/<engine>-<commit>/`.
 //!
 //! The programs are copied as the set has them and never signed here: `containers-assets` signed them before it
 //! wrote the manifest, so the sizes the daemon checks hold. Here the set is checked against its manifest (every

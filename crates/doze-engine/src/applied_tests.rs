@@ -145,7 +145,7 @@ fn one_sync_at_a_time() {
     assert!(lock(&path).is_ok());
 }
 
-/// E2 audit 1, m2: Go's `json.Marshal` escapes `<`, `>`, `&`, U+2028 and U+2029; the file is the same bytes either way,
+/// Go's `json.Marshal` escapes `<`, `>`, `&`, U+2028 and U+2029; the file is the same bytes either way,
 /// and reads back to the same text.
 #[test]
 fn strings_are_escaped_as_go_escapes_them() {

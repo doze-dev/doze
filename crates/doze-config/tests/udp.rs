@@ -1,4 +1,4 @@
-//! What doze.hcl says about UDP and about addresses handed back (docs/port/names/reachability.md): `protocol` beside
+//! What doze.hcl says about UDP and about addresses handed back: `protocol` beside
 //! `port`, and the warning for a container that reads an instance which hands its address back.
 
 #![allow(
@@ -71,7 +71,7 @@ fn said(e: &Error) -> String {
     )
 }
 
-/// docs/port/names/reachability.md, row 2.6: a broker hands clients its address back. With names off that is
+/// A broker hands clients its address back. With names off that is
 /// 127.0.0.1, which a container cannot use even where the engine carries its first connection; with names on it is
 /// the name, which it can. Said for whatever module declares it, not for one module by name.
 #[test]
@@ -96,7 +96,7 @@ fn a_container_reading_an_instance_that_hands_its_address_back_is_told_to_turn_n
     assert!(warnings_on(&on, EngineHost::Mac).is_empty());
 }
 
-/// `protocol` beside `port` (reachability.md, "Declaring a UDP port"): kept on the instance, and a UDP port has no
+/// `protocol` beside `port`: kept on the instance, and a UDP port has no
 /// `url`, as any port that is not http; a module refuses it (its listeners say their own).
 #[test]
 fn protocol_says_what_a_port_carries_and_a_udp_port_has_no_url() {

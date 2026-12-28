@@ -74,7 +74,7 @@ pub const NOT_ALL_REMOVED: Id = id("DZ0417", Exit::Machine);
 pub const CHECKS_FAILED: Id = id("DZ0501", Exit::Failed);
 /// `modules verify` found a pin that does not match.
 pub const VERIFY_MISMATCH: Id = id("DZ0502", Exit::Failed);
-/// Done, but some of it could not be checked (rule 3).
+/// Done, but some of it could not be checked.
 pub const NOT_ALL_CHECKED: Id = id("DZ0503", Exit::Partial);
 
 /// The newest doze is not known: the release file could not be fetched.

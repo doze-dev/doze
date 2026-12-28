@@ -1,6 +1,6 @@
 //! A container that trusts the doze root certificate, so `https://web.containers.doze` and `https://api.shop.doze`
-//! are trusted from inside it as they are on the Mac (doze-containers INTEGRATION-PLAN W10, item 6 of the names
-//! work). Off for a plain `docker run`; the engine turns it on for a container that asks (a label) and, later, for a
+//! are trusted from inside it as they are on the Mac. Off for a plain `docker run`; the engine turns it on for a
+//! container that asks (a label) and, later, for a
 //! stack's containers.
 //!
 //! What it does to the plan: the root alone at [`ROOT_FILE`] (where Debian's and Alpine's `update-ca-certificates`

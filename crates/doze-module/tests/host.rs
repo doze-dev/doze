@@ -123,7 +123,7 @@ async fn a_dead_module_is_started_again_and_an_idle_one_stopped() {
     assert!(p.running().await.is_empty());
 }
 
-/// The D1 audit's idle fix: a module is never idle while a call is in flight (a download in `resolve` takes minutes),
+/// A module is never idle while a call is in flight (a download in `resolve` takes minutes),
 /// and its idle time counts from the call's end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_module_is_not_idle_while_a_call_is_in_flight() {

@@ -164,7 +164,7 @@ fn newer_lock(path: &Path, l: &Lock, doze: &str) -> Option<String> {
 
 /// Writes this module's pin into the lock at `path`. Children for other modules may be saving the same file: under a
 /// lock in the doze home (never beside the project's files), the file is read again and only this pin is changed in
-/// it, so no other child's pin is lost (audit F1, M3). Whether the module was not pinned there before.
+/// it, so no other child's pin is lost. Whether the module was not pinned there before.
 fn save_pin(
     place: &Place,
     path: &Path,

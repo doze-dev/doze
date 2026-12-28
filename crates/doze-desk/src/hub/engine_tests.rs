@@ -185,7 +185,7 @@ fn a_sleep_the_engine_did_not_follow_is_said() {
              runs it"
         )
     );
-    // The owner's case: post's daemon predates following the engine.
+    // Seen in use: post's daemon predates following the engine.
     let older = not_followed(&known, ("post", "mail", true), StackVerb::Sleep, |_| {
         Some(awake.clone())
     });
@@ -276,7 +276,7 @@ fn cleaning_engine(
     (fake, h)
 }
 
-/// The Images page's "Remove 2 images" (owner's report: it did nothing): the engine removes them with its VM
+/// The Images page's "Remove 2 images" (it once did nothing): the engine removes them with its VM
 /// asleep and tells each image that went and the disk after it; the hub folds those, and the card goes. Nothing
 /// wakes the VM for it, and nothing is read again: the lists are read once, on connecting.
 #[cfg(unix)]

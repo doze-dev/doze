@@ -61,8 +61,8 @@ fn cold(cause: &str, at_ms: u64) -> WakeView {
     }
 }
 
-/// The owner's rule (2026-12-07, "we do not cheat"): the whole wait the person had, then its parts; one figure
-/// for one event wherever it is shown. Boards cli-08 and cli-04. The parts are the stages the engine names
+/// The whole wait the person had, then its parts; one figure
+/// for one event wherever it is shown. The parts are the stages the engine names
 /// `engine` and `container`; the finer ones between them are not said.
 #[test]
 fn a_container_woken_while_the_engine_slept_says_the_whole_wait_and_its_parts() {
@@ -281,7 +281,7 @@ fn said_by(w: &WakeView, inv: &Invocation, c: &Container) -> String {
     super::said(w, Some(c), &[], inv)
 }
 
-/// Audit 2026-12-09 (cli-06, tui-03): the VM's part of a container's wake comes first, with its own stages, and
+/// The VM's part of a container's wake comes first, with its own stages, and
 /// the whole wait a moment later. Only the whole wait is said: `status -w` said 207 ms and then 214 ms for the
 /// one wake, the live view 222 ms and then 237 ms.
 #[test]
@@ -316,7 +316,7 @@ fn the_vms_part_of_a_containers_wake_is_never_said_on_its_own() {
     }
 }
 
-/// Audit 2026-12-09 (cli-04, cli-10): a pull that woke the engine is said as one, never as Docker's API path; the
+/// A pull that woke the engine is said as one, never as Docker's API path; the
 /// doctor's real tests wake it as the doctor, not as a `dzc wake` nobody typed.
 #[test]
 fn a_pull_and_the_doctor_are_said_in_words() {

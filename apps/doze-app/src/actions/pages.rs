@@ -1,5 +1,5 @@
-//! The rows of the Library, a stack's page and its Grid (M1 steps 1.1, 1.2, 1.4), beside the shell's. The keys are
-//! Go's (docs/port/app/PLAN.md §2.10). The verbs act through `crate::act` (M2).
+//! The rows of the Library, a stack's page and its Grid, beside the shell's. The keys are
+//! Go's. The verbs act through `crate::act`.
 
 use super::*;
 
@@ -61,7 +61,7 @@ pub(crate) const PAGES: &[Spec] = &[
     row!("Open what the cell names", "the service it needs", OpenService, ["enter"], Grid, None, false, true),
     row!("Open the row", "the service on the left", OpenRowService, ["o"], Grid, None, false, true),
     row!("Filter rows", "the services", FilterRows, ["/"], Grid, None, false, true),
-    // The Containers tab's rows are the stack List's rows (storyboard app-06), so they answer the List's keys.
+    // The Containers tab's rows are the stack List's rows, so they answer the List's keys.
     row!("Container above", "move", MoveUp, ["up", "k"], Containers, None, false, true),
     row!("Container below", "move", MoveDown, ["down", "j"], Containers, None, false, true),
     row!("Filter", "the containers", FilterRows, ["/"], Containers, None, false, true),

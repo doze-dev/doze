@@ -166,7 +166,7 @@ fn parseint(args: &[Value], _: &Type) -> Out {
         }
         values.push(d);
     }
-    // Past the exponent limit (catalogue N9) the result is infinite anyway; stopping here keeps a
+    // Past the exponent limit the result is infinite anyway; stopping here keeps a
     // huge literal linear instead of quadratic.
     let significant = values.iter().skip_while(|d| **d == 0).count();
     if significant as f64 * f64::from(base).log2() > 131_200.0 {

@@ -1,4 +1,4 @@
-//! The `doze/v2` contract of `doze containers -o json` (docs/port/cli/DESIGN.md §3), byte for byte: each case runs
+//! The `doze/v2` contract of `doze containers -o json`, byte for byte: each case runs
 //! against a scripted engine (tests/fixtures/engine/*.ndjson) and its stdout is `tests/json/<case>.json`, its stderr
 //! (an error document) `tests/json/<case>.stderr.json`. Every document carries `schema` and `kind`; stdout is empty
 //! on failure. `DOZE_BLESS=1` rewrites the files.

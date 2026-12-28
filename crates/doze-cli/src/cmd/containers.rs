@@ -39,7 +39,7 @@ pub(crate) fn help() -> String {
     doze_containers_cli::help(&Invocation::doze())
 }
 
-/// `doze engine …`: the proposal's word, never shipped. Exit 2 with the command it is now.
+/// `doze engine …`: an early word, never shipped. Exit 2 with the command it is now.
 pub(crate) fn engine_word(w: &EngineWord) -> Outcome {
     let rest = w.rest.join(" ");
     let now = format!("doze containers engine {rest}")

@@ -1,5 +1,5 @@
 //! Hands off: a window opened by a test, a shot, the bench or the scripted driver never takes the person's input. It
-//! runs on the owner's live screen, so a keystroke meant for another app must not reach it (a dry run once saw an
+//! runs on a person's live screen, so a keystroke meant for another app must not reach it (a dry run once saw an
 //! `up --last` and a Run press nobody scripted).
 //!
 //! Three walls, each enough on its own for the common case:

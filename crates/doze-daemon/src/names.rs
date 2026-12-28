@@ -1,4 +1,4 @@
-//! Names (core plan D2; Go's `daemon/bindplan.go`, `domains.go`, `ingress.go`, `listeners.go`): this stack's place
+//! Names (Go's `daemon/bindplan.go`, `domains.go`, `ingress.go`, `listeners.go`): this stack's place
 //! in `.doze`, the zone every doze program on the machine shares.
 //!
 //! With `defaults { names = true }` the daemon takes its stack's name in the shared registry, then each instance it

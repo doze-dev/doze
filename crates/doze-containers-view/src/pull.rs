@@ -1,4 +1,4 @@
-//! A pull as it is said while it runs (storyboard moves-05): how much of it is here, from an engine that counts the
+//! A pull as it is said while it runs: how much of it is here, from an engine that counts the
 //! bytes as they come; from an older one, how many of its layers. The pull is named when the engine says what was asked for (the `resolved` step's
 //! `reference`); from an engine that does not, the line says "an image" until it is ready. With nothing to tell
 //! two pulls apart, one line follows whichever reports.
@@ -350,7 +350,7 @@ mod tests {
         }
     }
 
-    /// Storyboard moves-05, frame by frame.
+    /// Frame by frame.
     #[test]
     fn a_pull_says_its_layers_then_that_it_converts_then_what_arrived() {
         let mut p = Pull::default();
@@ -368,7 +368,7 @@ mod tests {
         p.apply(&layer(2, "done"));
         assert_eq!(p.line(), "pulling an image · 2 of 6 layers");
         p.apply(&layer(3, "fetching"));
-        // The list under the line (storyboard tui-11): each layer spoken of, then the ones still to come.
+        // The list under the line: each layer spoken of, then the ones still to come.
         let rows: Vec<(String, String, Tone)> = p
             .layers()
             .into_iter()

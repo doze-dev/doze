@@ -193,7 +193,7 @@ impl Plan {
 mod tests {
     use super::*;
 
-    /// The proposal's `sync --dry-run`, drawn from a plan.
+    /// The `sync --dry-run`, drawn from a plan.
     #[test]
     fn draws_the_proposal_sync_plan() {
         let mut plan = Plan::new("doze sync");

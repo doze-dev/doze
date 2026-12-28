@@ -1,4 +1,4 @@
-//! The window's two first tabs, Home and Containers (owner, 2026-12-11: direction D, after C's two doors): which
+//! The window's two first tabs, Home and Containers (direction D, after C's two doors): which
 //! one shows (kept as `homeDoor`), and what each side holds and costs, as the title bar's total says it split.
 //! Every figure is one the Library or the engine already reports, and each says what it is: the stacks' resident
 //! memory; the engine's VM while it is awake (the containers live in it), or its daemon alone while it sleeps,

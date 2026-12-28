@@ -1,5 +1,5 @@
 //! A stack's own name for a container it shares: `db.shop.doze`, beside the common `postgres-18.shared.doze`
-//! (docs/port/containers/shared.md, "Its name in each stack"). This project's daemon holds it, for as long as it lives, and says only
+//! (docs/shared-containers.md). This project's daemon holds it, for as long as it lives, and says only
 //! that it is another name for the common one: where that leads is the word of the daemon that runs the container.
 
 use super::hidden::say;

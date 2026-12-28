@@ -1,6 +1,6 @@
 name: ci
 
-# When CI runs (the owner's call, 2026-11-15: on purpose, and someone reads the result):
+# When CI runs (on purpose, and someone reads the result):
 # - A pull request: add the `ci` label (`gh pr edit <n> --add-label ci`). After a new push, take the label off and put
 #   it back to run again; pushes alone start nothing. Any other label runs nothing and leaves a red `all-green` behind.
 # - The merge queue: GitHub runs CI on main plus the queued changes and merges only if it is green.
@@ -13,10 +13,10 @@ name: ci
 # graph, and each job runs only if the change can reach it. A change to CI itself, the toolchain, or a file no rule
 # places runs everything. `bun tools/ci-plan/plan.ts` shows the plan for a branch before CI runs it.
 #
-# No job here runs on macOS, for any event (owner 2026-12-24: GitHub rarely has a Mac runner free). What the four macOS
-# jobs checked is `cargo xtask mac-check`, run on a Mac before a push: .githooks/pre-push asks for its stamp when the
-# planner says the change could reach macOS (docs/port/ci-health.md, "macOS"). The signed app is
-# still released from a macOS runner; the CLI's macOS build is the owner's Mac's (tools/release-mac).
+# No job here runs on macOS, for any event (GitHub rarely has a Mac runner free). What there is to
+# check on one is `cargo xtask mac-check`, run on a Mac before a push: .githooks/pre-push asks for its stamp when the
+# planner says the change could reach macOS (docs/development.md). The signed app is
+# still released from a macOS runner; the CLI's macOS build comes from a maintainer's Mac (tools/release-mac).
 on:
   workflow_dispatch:
     inputs:
@@ -133,8 +133,9 @@ jobs:
         if: needs.plan.outputs.check_scope == 'all' || contains(format(' {0} ', needs.plan.outputs.crates), ' doze-cli ')
         run: .github/ci/uninstall-as-root.sh
 
-  # doze-os and the module protocol on every Linux and Windows target (docs/port/modules/PLAN.md D10; on macOS,
-  # `cargo xtask mac-check`): the only platform code and the only `unsafe` in the workspace, and the protocol that runs
+  # doze-os and the module protocol on every Linux and Windows target (on macOS, `cargo xtask mac-check`): the only
+  # platform
+  # code and the only `unsafe` in the workspace, and the protocol that runs
   # over it. The Windows runners run elevated, so the postgres test there proves engines start under doze's restricted
   # token. On Linux x64 the plain tests are check's; this leg keeps what check does not run (the test-support lint, the
   # live registry test, doze-names's features).
@@ -198,7 +199,7 @@ jobs:
           if [ "$SCOPE" = all ]; then cargo check --workspace --exclude doze-app --all-targets
           else cargo check $CRATES --all-targets; fi
 
-  # doze (the CLI): its line (9 MB, 240 packages; core plan §6.3, docs/port/weight/2026-11-15-core-c2c.md) is xtask's, built with its own profile,
+  # doze (the CLI): its line is xtask/weight-limits.txt's, built with its own profile,
   # release-doze. The warm `doze status` time is reported, not gated (a shared runner is too noisy for a line).
   weight-doze:
     needs: plan

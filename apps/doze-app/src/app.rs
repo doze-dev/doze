@@ -1,5 +1,5 @@
 //! The app's life: boot (fonts, the component library, the theme, the keymap and menus from the action table), the
-//! menu-bar item, and the one window, made on demand and dropped on close (Go D11): while it is closed the app is a
+//! menu-bar item, and the one window, made on demand and dropped on close: while it is closed the app is a
 //! menu-bar app (activation policy Accessory) and the hub's batches reach the menu-bar item alone. The first open fills
 //! the screen's work area; later opens restore the frame the window closed with (prefs, shared with the Go app).
 
@@ -260,7 +260,7 @@ pub(crate) fn run(mut a: cli::App) -> ExitCode {
     let _ = std::thread::Builder::new()
         .name("shell-env".into())
         .spawn(doze_os::shell_env::once);
-    // A hands-off run on the owner's home would hand its arguments to his running app, which would come forward.
+    // A hands-off run on a person's own home would hand its arguments to their running app, which would come forward.
     if crate::handsoff::on() && std::env::var_os("DOZE_HOME").is_none() {
         eprintln!("doze-app: a hands-off or scripted run needs its own DOZE_HOME");
         return ExitCode::FAILURE;

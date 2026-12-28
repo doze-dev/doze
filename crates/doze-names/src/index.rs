@@ -9,7 +9,7 @@ use crate::registry::Entry;
 
 /// What the page lists for a host: the names under it when it is an index's name (it ends in `.doze` and names under
 /// it are fronted), else every fronted name. `(name, owner, ports)`, sorted; the ports are those the name answers on
-/// (`5432`), never the front door's route port, which is plumbing (docs/containers/addresses.md).
+/// (`5432`), never the front door's route port, which is plumbing (docs/addresses.md).
 pub(crate) fn listed(
     snapshot: &BTreeMap<String, Entry>,
     host: &str,

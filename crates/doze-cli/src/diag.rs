@@ -1,4 +1,4 @@
-//! What the CLI says when something stops it (rule 1: every message knows whose problem it is). A diagnostic has a
+//! What the CLI says when something stops it (every message knows whose problem it is). A diagnostic has a
 //! stable code, one sentence, the span when the problem is in a file, notes, and the fix: the command or change that
 //! solves it. Never a library's error on its own.
 
@@ -120,7 +120,7 @@ impl Diagnostic {
                 }
             }
         }
-        // The further problems of the same pass, then the one next step for the group (rule 4).
+        // The further problems of the same pass, then the one next step for the group.
         for d in self.more.iter().flat_map(|m| &m.problems) {
             out.push_str(&d.render(p));
         }
@@ -166,7 +166,7 @@ pub(crate) struct ErrorBody<'a> {
     notes: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     fix: Option<&'a str>,
-    /// The other problems of the same pass (added in C2; absent when there is one).
+    /// The other problems of the same pass (absent when there is one).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     more: Vec<ErrorBody<'a>>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]

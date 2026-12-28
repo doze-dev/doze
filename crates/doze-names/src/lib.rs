@@ -1,5 +1,5 @@
 //! `.doze`, the local naming zone shared by every doze program: the doze CLI, doze-aws and doze-kafka
-//! (docs/port/names/PLAN.md). A port of the Go package `doze-names`, which is its specification: the comments that
+//! (docs/names.md). A port of the Go package `doze-names`, which is its specification: the comments that
 //! carry a measured reason say so and keep it.
 //!
 //! No program owns the zone. Each writes its names into a registry under the shared home, and whichever binds the

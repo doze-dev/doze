@@ -1,4 +1,4 @@
-//! A service's `download` (D2; Go's `runtime.fetchDownload`): fetched by a `__fetch` child of this program (the daemon
+//! A service's `download` (Go's `runtime.fetchDownload`): fetched by a `__fetch` child of this program (the daemon
 //! keeps no HTTPS client), checked against its pin in doze.lock at every start, and pinned there the first time.
 
 use doze_fetch::child::ChildDownloads;

@@ -1,7 +1,7 @@
-//! The H1 syntax gate: the 190 real sources of the HCL spike corpus (docs fences, `.hcl` files, Go
+//! The syntax gate: 190 real sources (docs fences, `.hcl` files, Go
 //! test strings; `testdata/sources/index.json` says where each came from) are accepted or refused
 //! exactly as Go's `hclsyntax.ParseConfig` does (`testdata/go-parse.jsonl`, from
-//! `oracle-dump parse testdata/sources`). Where both refuse, the error position is H2's to match.
+//! `oracle-dump parse testdata/sources`). Where both refuse, the error position is compared elsewhere.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

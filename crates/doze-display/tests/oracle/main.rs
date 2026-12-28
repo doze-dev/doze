@@ -93,16 +93,16 @@ fn says_what_go_says() {
     );
 }
 
-/// Where the owner decided past Go, Go's answer is rewritten to the decision before comparing; everything else must
+/// Where doze says something else on purpose, Go's answer is rewritten to it before comparing; everything else must
 /// match as Go said it.
 ///
 /// - Only a module's page is customised, and only by what it declares: an app, a task, an outside service (or an
 ///   instance of no kind) gets the standard tabs, whatever console or web address it carries. Go gave any non-task
 ///   with a console its console tabs, and any service with a web address a web tab.
 /// - A failed instance past its budget of failures in a row is said to have been given up on ("gave up after 4 in a
-///   row"), not "try 4 of 3" (owner, 2026-12-11: the failure brakes).
+///   row"), not "try 4 of 3" (the failure brakes).
 /// - An instance whose last sync did not finish looks `tainted` (`!`, bad) unless it is crashing or failed, off,
-///   paused or a task, and counts as trouble: one word on every surface (owner, 2026-12-13: one fact, one owner). Go's
+///   paused or a task, and counts as trouble: one word on every surface (one fact, one owner). Go's
 ///   `LookOf` had no such look, and its CLI said it apart from the app.
 /// - One that is meant to run all the time and that nothing which a visit wakes needs is not said to start when needed: it
 ///   says what wakes it (2026-12-26: orders stayed "placed" after `doze sleep`). Which those are is
@@ -143,7 +143,7 @@ fn owner_rules(kind: &str, input: &Value, mut out: Value) -> Value {
 
 /// An address is made by one rule, the daemon's (`doze_display::addr`): the port after the last colon, an `http://` taken
 /// off, an IPv6 address left whole. Go split at the first colon, so `http://localhost:8080` under a name read
-/// `name://localhost:8080` and `[::1]:5432` read `name::1]:5432` (owner, 2026-12-13: one fact, one owner).
+/// `name://localhost:8080` and `[::1]:5432` read `name::1]:5432` (one fact, one owner).
 fn one_address(v: &Value, o: &mut Value) {
     let s = |k: &str| v[k].as_str().unwrap_or("").to_owned();
     let ours = doze_display::addr::address_for(&s("domain"), &s("endpoint"));

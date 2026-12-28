@@ -49,7 +49,7 @@ fn spawn_from_a_lasting_thread(
 
 /// Linux's parent-death signal follows the *thread* that forked, not the process: a tree spawned from a thread that
 /// later exits (a tokio blocking thread gone idle, a worker retired by `block_in_place`) would get SIGINT while doze
-/// still runs (audit 2, minor 6). Every tree is therefore forked by one thread that lives as long as doze, which takes
+/// still runs. Every tree is therefore forked by one thread that lives as long as doze, which takes
 /// the caller's runtime with it so the child is still driven by that runtime.
 #[cfg(target_os = "linux")]
 fn spawn_from_a_lasting_thread(cmd: tokio::process::Command) -> io::Result<tokio::process::Child> {

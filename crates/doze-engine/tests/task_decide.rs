@@ -1,5 +1,5 @@
 //! A task stopped while it decides whether it has to run: the start ends at once, and the read of its inputs gives up
-//! too (E2 audit 3, N1 and N10).
+//! too.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -24,7 +24,7 @@ fn journal(d: &Dir) -> Vec<(String, String, String)> {
 
 /// A stop while a task is still deciding whether it has to run (its inputs are being read: a 1 TiB sparse file, which a
 /// debug build hashes for minutes) ends the start at once: nothing runs, nothing is journalled or recorded, it is
-/// asleep, and the waiter hears why (E2 audit 3, N1 and N10). The read itself gives up too, so nothing is left for
+/// asleep, and the waiter hears why. The read itself gives up too, so nothing is left for
 /// the runtime's shutdown to wait on. The test once read a FIFO no one wrote, and hung CI for 3 h when the read
 /// outlived the test; its own runtime now has a hard limit on the body and on the shutdown, so a regression fails in
 /// seconds.

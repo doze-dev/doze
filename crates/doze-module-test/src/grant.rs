@@ -1,13 +1,13 @@
 //! What the core grants an instance before it plans: for each listener a loopback address and a backend for the
-//! engine: a socket file on Unix, a loopback port on Windows or for an engine that cannot listen on a socket (PLAN.md
-//! D13, `Listener::tcp`).
+//! engine: a socket file on Unix, a loopback port on Windows or for an engine that cannot listen on a socket
+//! (`Listener::tcp`).
 
 use crate::sandbox::{Sandbox, free_port};
 use doze_module_proto::msg::instance::{Address, Granted, Instance, Listener};
 use doze_module_proto::network;
 use std::collections::BTreeMap;
 
-/// Grants every listener a loopback address and a backend: a socket file on Unix, a loopback port on Windows (D13).
+/// Grants every listener a loopback address and a backend: a socket file on Unix, a loopback port on Windows.
 /// The main listener's socket has the name the module's manifest gives (`backend_socket`, `{port}` its default port),
 /// as the core names it: PostgreSQL names its socket itself, `.s.PGSQL.<port>`.
 pub(crate) fn grant(

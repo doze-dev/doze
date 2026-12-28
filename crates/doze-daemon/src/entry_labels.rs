@@ -347,7 +347,7 @@ pub(crate) fn serves_http(i: &Instance) -> bool {
 }
 
 /// Whether an app's port speaks http: a command's does; a container's does unless its image is a known database or
-/// cache (postgres, redis, mysql, mongo…), which the stack serves as TCP at its name and port (docs/containers/addresses.md).
+/// cache (postgres, redis, mysql, mongo…), which the stack serves as TCP at its name and port (docs/addresses.md).
 /// A block that writes a `url` has said what its port speaks: http only when the url is.
 pub(crate) fn speaks_http(i: &Instance) -> bool {
     if !i.url.is_empty() {

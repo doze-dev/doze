@@ -206,7 +206,7 @@ fn held_port(it: &mut Item, v: &Instance) {
     ];
 }
 
-/// An instance waking for five minutes with no journal word from it for two (Go `stuckWaking`; D8's third rule), unless
+/// An instance waking for five minutes with no journal word from it for two (Go `stuckWaking`), unless
 /// it waits for an image that is on its way: that is said of it, and takes as long as the line needs.
 #[must_use]
 pub fn stuck_waking(st: &StackView, v: &Instance, now: SystemTime) -> Option<Item> {

@@ -1,4 +1,4 @@
-//! The lifecycle table under arbitrary event sequences and synthetic time, with the invariants PLAN.md names: a pinned
+//! The lifecycle table under arbitrary event sequences and synthetic time, with these invariants: a pinned
 //! instance is never reapable, `done` only comes from a completed run, the restart budget is never exceeded, and what
 //! describes a process exists only while one runs.
 

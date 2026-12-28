@@ -56,7 +56,7 @@ fn declared(src: &Source, m: &fetch::Module) -> Declared {
 }
 
 /// Every official module's declaration `init` can have: this machine's copies and the registry's catalog. Also
-/// says what could not be had (rule 3: a guess made without some modules says so).
+/// says what could not be had (a guess made without some modules says so).
 pub(crate) struct Known {
     pub(crate) declared: Vec<Declared>,
     /// Why some modules were not consulted; empty when every one was.

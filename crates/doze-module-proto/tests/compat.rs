@@ -1,4 +1,4 @@
-//! Old and new builds talking (protocol.md row 1). There is no newer build yet, so this test plays one: raw frames
+//! Old and new builds talking. There is no newer build yet, so this test plays one: raw frames
 //! from a "2.1" module (a manifest field, a callback and an error kind the current build does not know) and from a
 //! "3.0" module, against the current host.
 #![allow(

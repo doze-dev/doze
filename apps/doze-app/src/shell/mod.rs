@@ -89,7 +89,7 @@ pub(crate) struct Root {
     overlay: Option<Overlay>,
     /// The page inside a stack while [`Screen::Instance`] or [`Screen::Logs`] shows: the view the screen names.
     inside: Option<inside::Inside>,
-    /// Acting: dialogs, sheets, toasts, stack actions (M2).
+    /// Acting: dialogs, sheets, toasts, stack actions.
     pub(crate) acts: Entity<crate::act::Acts>,
     toasts: Entity<crate::overlays::toasts::ToastsView>,
     /// The page of a folder with no doze.hcl, while [`Screen::Empty`] shows.
@@ -103,7 +103,7 @@ pub(crate) struct Root {
     clock: clock::Clock,
     /// Each task's last record, to say how a run went (see `tasks`).
     tasks: tasks::Tasks,
-    /// Settings (M3).
+    /// Settings.
     pub(crate) pages: pages::Pages,
     /// The sidebar and foot the root drew beside a page inside a stack (see `inside::chrome`).
     chrome: Option<(Vec<doze_desk::page::side::Side>, String)>,

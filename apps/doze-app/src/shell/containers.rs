@@ -211,7 +211,7 @@ impl Root {
 const ADOPT_LOOKED: &str = "containers_adopted";
 
 impl Root {
-    /// Storyboard app-05, once: the first time an engine answers, the app reads who installed it (the engine's own
+    /// Once: the first time an engine answers, the app reads who installed it (the engine's own
     /// record) and where docker points, off the UI thread; if `dzc` installed it and it holds something, the notice
     /// "Your containers are already here" shows. Whatever it finds, it never looks again (the preferences note it),
     /// and within a run it looks at most once. A shot or a test has no preferences: nothing shows there.

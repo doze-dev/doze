@@ -2,8 +2,8 @@
 //! `rNNNNNN.sNNN.log`, each line stamped and tagged with its stream). A process's stdout and stderr are pipes pumped
 //! into the run line by line; doze's own lines (a step's, a hook's) go in under `s:<moment>`.
 //!
-//! A pipe stays open while anything holds its write end, and a tool that leaves a server behind would hold it forever
-//! (W0). Every process here is a doze-os tree, killed whole when it ends, so the pipe closes with it; what still holds
+//! A pipe stays open while anything holds its write end, and a tool that leaves a server behind would hold it forever.
+//! Every process here is a doze-os tree, killed whole when it ends, so the pipe closes with it; what still holds
 //! one after that (a process that left its group) is cut off when the run closes: its pump is dropped, not waited for.
 
 use doze_logstore::{LineWriter, Run, Store};
@@ -84,7 +84,7 @@ impl RunLog {
     }
 
     /// Adds one line doze writes itself on `stream` (`s:hook`, say). A closed run keeps nothing, and says so in the
-    /// daemon's own log (E2 audit 1, m6: a write there is a bug, never silent).
+    /// daemon's own log (a write there is a bug, never silent).
     pub fn line(&self, stream: &str, text: &str) {
         if self.run.is_closed() {
             tracing::debug!(

@@ -23,7 +23,7 @@ fn shell(inv: &Invocation) -> String {
     format!("eval \"$({})\"", inv.cmd("shell-init"))
 }
 
-/// The first `dzc` on a Mac set the engine up by itself (storyboard cli-01: no init step): said once, above what
+/// The first `dzc` on a Mac set the engine up by itself (no init step): said once, above what
 /// was asked.
 #[must_use]
 pub fn set_up() -> crate::text::Line {

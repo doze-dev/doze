@@ -1,5 +1,5 @@
-//! What doze needs from this machine, part by part, and the one privileged repair that puts it right (core plan P1,
-//! section 5). Everything here is data: the checks a person reads (`doze doctor`, the app's Settings › Machine), the
+//! What doze needs from this machine, part by part, and the one privileged repair that puts it right. Everything here
+//! is data: the checks a person reads (`doze doctor`, the app's Settings › Machine), the
 //! repair's script, and what the repair says it will do are made from the same steps, so the three cannot drift.
 //!
 //! Nothing here asks for a password or runs a script: the caller runs the [`repair::Repair`]'s one plan its own way
@@ -62,7 +62,7 @@ pub struct Check {
     pub more: Vec<String>,
     /// The project folders a `domains: ` line is about: a route its stack's, the authority every stack's that serves
     /// from it; none for a line about no stack (a stale route). One verdict per stack is the lines that name it, which
-    /// is all the app reads (one-owner machine row 3).
+    /// is all the app reads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stacks: Vec<String>,
 }

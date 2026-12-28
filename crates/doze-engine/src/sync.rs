@@ -171,7 +171,7 @@ impl Engine {
 }
 
 /// Saves what a sync or destroy decided (objects, outputs) over the file as it is now: the tasks the wakes ran wrote
-/// their records meanwhile, and those stay (E2 audit 2, M1; Go's `Apply` lost them).
+/// their records meanwhile, and those stay (Go's `Apply` lost them).
 fn save_keeping_tasks(path: &std::path::Path, st: Applied) -> Result<(), Error> {
     let _records = crate::tasks::run::records_lock();
     let mut now = Applied::load(path).map_err(|e| io_err("reading", path, &e))?;

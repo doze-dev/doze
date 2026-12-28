@@ -1,6 +1,6 @@
 //! Converts every layer of a pulled image to EROFS: `image_to_erofs <dir> <out dir>`, where `<dir>` holds
 //! `manifest.json` and each blob named by its hex digest. Writes `00.erofs`, `01.erofs`, ... lowest layer first.
-//! A way to check the writer against a real kernel (docs/port/containers/spikes).
+//! A way to check the writer against a real kernel.
 #![allow(
     clippy::print_stdout,
     clippy::unwrap_used,

@@ -40,7 +40,7 @@ pub(crate) fn is_stamp(s: &str) -> bool {
             b'd' => c.is_ascii_digit(),
             l => c == *l,
         });
-    // The ranges Go's `time.Parse` checks too (E2 audit 1, m4): month, the day in that month, hour, minute, second.
+    // The ranges Go's `time.Parse` checks too: month, the day in that month, hour, minute, second.
     let n = |from: usize, to: usize| {
         s.get(from..to)
             .and_then(|d| d.parse::<u32>().ok())
@@ -68,7 +68,7 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    /// Go's `time.Parse` refuses what is out of range, and so does this (E2 audit 1, m4).
+    /// Go's `time.Parse` refuses what is out of range, and so does this.
     #[test]
     fn a_stamp_out_of_range_is_not_a_stamp() {
         assert!(is_stamp("2024-02-29T23:59:59.999999Z"));

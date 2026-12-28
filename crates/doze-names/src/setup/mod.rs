@@ -318,7 +318,7 @@ impl Setup {
     }
 
     /// Where the network daemon's job stands on macOS, as one answer: setup's check and plan, doctor's repairs and the
-    /// stack daemon all read this (one-owner machine row 10).
+    /// stack daemon all read this.
     pub fn netd_state(&self) -> NetdState {
         if self.os != Os::Mac {
             return NetdState::Absent;

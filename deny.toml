@@ -9,7 +9,7 @@ all-features = true
 ignore = [
     # The desktop app (apps/doze-app) only, through GPUI (gpui-pre 0.3.16) and gpui-component 0.13.0, which pin these;
     # nothing else in the workspace links them. Each is "unmaintained", none a vulnerability but the last. They go when gpui-pre
-    # replaces them; revisit at every gpui-pre upgrade (docs/port/app/PLAN.md §8), and no later than 2027-02-13.
+    # replaces them; revisit at every gpui-pre upgrade, and no later than 2027-02-13.
     "RUSTSEC-2024-0384", # instant (gpui-base)
     "RUSTSEC-2024-0436", # paste (gpui-component, a proc macro)
     "RUSTSEC-2025-0134", # rustls-pemfile (gpui-pre-reqwest, under gpui-kit-assets)
@@ -36,8 +36,8 @@ allow = [
     "ISC",
     "Unicode-3.0",
     "Zlib",
-    # minicbor (the module protocol's encoding, chosen in spike S0): the Blue Oak Model License is permissive and
-    # OSI-approved. Owner decision 2026-11-12.
+    # minicbor (the module protocol's encoding): the Blue Oak Model License is permissive and
+    # OSI-approved.
     "BlueOak-1.0.0",
 ]
 confidence-threshold = 0.9

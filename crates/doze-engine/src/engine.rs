@@ -227,7 +227,7 @@ impl Engine {
         &self.inner.logs
     }
 
-    /// The journal the engine writes (`None` if it could not be opened); D1's `journal` topic subscribes to it.
+    /// The journal the engine writes (`None` if it could not be opened); the `journal` topic subscribes to it.
     pub fn journal(&self) -> Option<&doze_journal::Journal> {
         self.inner.journal.as_ref()
     }

@@ -1,6 +1,6 @@
-//! E2 audit 1, M1 and M5: what moving from a log file to pipes must keep. A failed start quotes the process's last
+//! What moving from a log file to pipes must keep. A failed start quotes the process's last
 //! words (a line without its newline included); a plan of several tags each line with its process; a process that left
-//! its group holding the pipe neither hangs a stop nor keeps writing into a closed run (W0).
+//! its group holding the pipe neither hangs a stop nor keeps writing into a closed run.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 mod common;
@@ -78,7 +78,7 @@ async fn a_plan_of_several_tags_each_line_with_its_process() {
     assert!(all_gone(&pids).await);
 }
 
-/// W0 (E6): a process that left its group still holds the stdout pipe. The stop returns within its drain, the run is
+/// W0: a process that left its group still holds the stdout pipe. The stop returns within its drain, the run is
 /// closed, and nothing it prints after reaches the log. It is then killed here, by its exact pid.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_escaped_holder_of_the_pipe_neither_hangs_a_stop_nor_writes_after_it() {
@@ -120,7 +120,7 @@ async fn an_escaped_holder_of_the_pipe_neither_hangs_a_stop_nor_writes_after_it(
     assert!(all_gone(&[leader, escaped]).await);
 }
 
-/// E2 audit 1 M1, deterministically (audit 2, M4): a process still up when its check gives up has printed its last
+/// A process still up when its check gives up has printed its last
 /// words without a newline, so they are only in the pump; the quote is built after the stop closed the pipes, so it
 /// has them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -143,7 +143,7 @@ async fn the_quote_has_a_partial_line_still_in_the_pump() {
 }
 
 /// A pipe that closes while its process runs on: the line it left without a newline is in the log at once, not when the
-/// run closes (E2 audit 3, L4 and X4b). Needs a shell to close one stream alone, so it is skipped where there is none.
+/// run closes. Needs a shell to close one stream alone, so it is skipped where there is none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_closed_pipe_records_its_last_line_while_the_run_is_open() {
     let sh = std::path::Path::new("/bin/sh");

@@ -1,6 +1,6 @@
 //! Transcript tests: each file in tests/transcripts/ is a scenario (a sandbox set up by `@` lines, then commands) and
 //! what doze printed for each command, three times over: plain (a pipe), as JSON (`--json`), and as a person at a
-//! terminal sees it (`@ tty` files; colour drawn as ⟨…⟩). Plain and JSON are the stable contracts of rule 6.
+//! terminal sees it (`@ tty` files; colour drawn as ⟨…⟩). Plain and JSON are the stable contracts.
 //! `DOZE_BLESS=1 cargo test -p doze-cli --test transcripts` rewrites the files from what doze prints now.
 #![allow(
     clippy::unwrap_used,

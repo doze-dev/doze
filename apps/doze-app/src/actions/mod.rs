@@ -1,4 +1,4 @@
-//! The one action table (docs/port/app/PLAN.md §3 item 9). Every command is a gpui action, and this table generates
+//! The one action table. Every command is a gpui action, and this table generates
 //! the keymap, the app menus, the ⌘K rows, the help sheet and the key chips, so no chip can name a key nothing binds
 //! and no command lives in only one place.
 //!

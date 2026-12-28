@@ -1,4 +1,4 @@
-//! One container's page (storyboard app-07), in the shape of a service's page: the head, then Reach it, the
+//! One container's page, in the shape of a service's page: the head, then Reach it, the
 //! state card, Vitals, and the Shell tab's two commands. Everything is from the engine's container view, its
 //! volumes and its images; nothing is offered that the engine has no operation for (no Pin awake). Sleep now is
 //! `container.sleep`, offered only where something wakes it again.
@@ -198,7 +198,7 @@ fn sub(c: &Container, now_ms: u64) -> String {
     parts.join(" · ")
 }
 
-/// How it is reached (`docs/containers/addresses.md`): its address first, then its other ports at the name, its
+/// How it is reached (`docs/addresses.md`): its address first, then its other ports at the name, its
 /// published ports as mappings, and how to connect to what is not a web server.
 fn addresses(c: &Container, here: Here) -> Vec<Fact> {
     let Some(a) = address::of(c, here) else {

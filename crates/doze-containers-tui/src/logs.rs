@@ -1,4 +1,4 @@
-//! One container's log (storyboard tui-05): what is kept of it, where the person is in it, and its keys. The
+//! One container's log: what is kept of it, where the person is in it, and its keys. The
 //! bytes of the stream become lines in [`Feed`]; both are pure.
 
 use crate::model::{Filter, Model};

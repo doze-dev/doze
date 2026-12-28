@@ -1,7 +1,7 @@
 //! Whether `.doze` names work on this machine for one doze home: one answer, in two steps, for everyone who asks.
 //!
 //! 1. [`Lead`]: whether the machine was set up to send this home's names to it. A stack asks before it starts, to have
-//!    names or 127.0.0.1 (docs/port/names/default.md): no name is claimed yet, so only what stands here is looked at:
+//!    names or 127.0.0.1 (docs/names.md): no name is claimed yet, so only what stands here is looked at:
 //!    `DOZE_ZONE`, the system's route, and whose registry the network daemon's job serves.
 //!    [`crate::settle::system_leads_here`] asks for a name that is claimed.
 //! 2. [`Here`]: given that, whether what serves the names is up, and whether they need a port. Every surface that shows

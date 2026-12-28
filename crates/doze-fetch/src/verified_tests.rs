@@ -32,7 +32,7 @@ fn a_build_is_fetched_verified_cached_and_held_to_its_pin() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// F1 audit 3, minor 3: an https manifest may not point at a file on this machine; a local one may.
+/// An https manifest may not point at a file on this machine; a local one may.
 #[test]
 fn a_remote_manifest_may_not_name_a_local_file() {
     let err =
@@ -47,7 +47,7 @@ fn a_remote_manifest_may_not_name_a_local_file() {
     assert!(local_only_from_local("https://cdn.example/a.tgz", "https://mirror.example").is_ok());
 }
 
-/// F1 audit 3, minor 4: a tmp left beside a build that is already cached is swept when the build is used.
+/// A tmp left beside a build that is already cached is swept when the build is used.
 #[test]
 fn a_tmp_beside_a_cached_build_is_swept() {
     let d = std::env::temp_dir().join(format!("doze-fetch-sweep-{}", std::process::id()));

@@ -1,5 +1,5 @@
 //! Reading a bbolt file, the database the Go doze-kafka and doze-aws kept their metadata in, so the Rust editions can
-//! take over a data directory Go left (docs/port/modules/PLAN.md, step 14 and 15: data compatibility).
+//! take over a data directory Go left (data compatibility).
 //!
 //! Read-only, whole file in memory, no `unsafe`: the files are small (the metadata, never the data), and a corrupt or
 //! hostile file is an error, never a panic or a loop. The layout is bbolt 1.3 to 1.5's (format version 2), little-endian

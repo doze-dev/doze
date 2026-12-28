@@ -2,7 +2,7 @@
 //! doze where the operating system allows it.
 //!
 //! - Dropping a [`Tree`] kills it: Windows closes its kill-on-close Job object, Unix kills its process group.
-//! - If doze itself dies: on Windows the Job object takes the tree down (W0: under 3 ms); on Linux every tree leader
+//! - If doze itself dies: on Windows the Job object takes the tree down (under 3 ms); on Linux every tree leader
 //!   gets SIGINT from `PR_SET_PDEATHSIG`; on macOS nothing can do this, and the daemon reconciles leftovers from its
 //!   pidfiles when it starts.
 //! - [`Tree::stop`] asks first ([`Stop`], declared per engine by its module) and kills the whole tree after `grace`.
@@ -24,7 +24,7 @@ mod windows;
 #[cfg(windows)]
 use windows as imp;
 
-/// How to ask a process tree to stop (PLAN.md D15).
+/// How to ask a process tree to stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
     /// SIGTERM on Unix; CTRL_BREAK on Windows.
@@ -122,8 +122,8 @@ impl Tree {
             // between. Between wake-ups it also looks on a backoff (`next_look`: 50 ms doubling to the safety net,
             // back to 50 ms after each wake-up), so a wake-up that never arrives costs a moment, not the caller's
             // whole timeout: on macOS CI one stop waited out both its 2 s kill wait and its 8 s grace for processes
-            // already killed (E2 #46). An idle tree looks about ten times in its first minute, then twice a minute
-            // (audit 3, M2: polling at 50 ms cost 120 a second for 20 trees). Without a listener, it polls at 50 ms.
+            // already killed. An idle tree looks about ten times in its first minute, then twice a minute
+            // (polling at 50 ms cost 120 a second for 20 trees). Without a listener, it polls at 50 ms.
             let mut sigchld =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::child()).ok();
             let mut look = FIRST_LOOK;
@@ -255,7 +255,7 @@ fn interrupt_patience(grace: Duration) -> Duration {
 }
 
 /// Runs a module's stop command as a tree of its own (so nothing it starts outlives it, or doze), with null stdio (a
-/// tool that leaves a server behind would otherwise hold captured pipes open forever: W0), bounded by `grace`.
+/// tool that leaves a server behind would otherwise hold captured pipes open forever), bounded by `grace`.
 async fn run_stop_command(argv: &[OsString], grace: Duration) -> io::Result<()> {
     let (prog, args) = argv
         .split_first()

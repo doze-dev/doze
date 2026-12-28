@@ -1,5 +1,5 @@
 //! `doze modules`: each module pinned in `doze.lock`, and the newest release that fits this doze, from this machine's
-//! copies of the signed indexes (a read command never waits on the network, rule 5: a missing or day-old copy is
+//! copies of the signed indexes (a read command never waits on the network: a missing or day-old copy is
 //! fetched in the background for next time, and the answer says it is partial). Exits 0; 6 no config; 11 partial.
 //!
 //! "Fits" here is what can be known without the core: the release speaks this doze's module protocol, this doze is

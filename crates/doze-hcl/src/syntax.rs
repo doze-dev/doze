@@ -92,7 +92,7 @@ pub fn parse_named(src: &Source, name: &str) -> Result<Body, Diagnostics> {
         None => std::borrow::Cow::Borrowed(src.text()),
     };
     hcl_edit::parser::parse_body(&text).map_err(|e| {
-        // Only hcl-edit's own limits get here (catalogue S5): Go accepts the file.
+        // Only hcl-edit's own limits get here: Go accepts the file.
         let p = src.pos(e.location().offset());
         Diagnostics::from(Diagnostic::error(
             "Syntax error",

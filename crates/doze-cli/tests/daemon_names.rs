@@ -1,4 +1,4 @@
-//! Names on the real daemon (core plan D2), in a zone of its own (its home, DNS address and front-door addresses), so
+//! Names on the real daemon, in a zone of its own (its home, DNS address and front-door addresses), so
 //! it needs no machine setup and touches nothing of the machine's real zone: the stack's name is taken, an app it
 //! fronts is `<name>.<stack>.doze` in the shared registry and answered by the zone's DNS server, routed through the front
 //! door to doze's listener, given an address of its own where the machine can (Linux) and 127.0.0.1 where it cannot;

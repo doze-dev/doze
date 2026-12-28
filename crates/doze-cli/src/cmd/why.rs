@@ -1,4 +1,4 @@
-//! `doze why <name>` (new; proposal "`why`"): why a service is in its state, in the app's words: what holds it
+//! `doze why <name>`: why a service is in its state, in the app's words: what holds it
 //! awake or what it is down to (`doze_display::because`), what woke it last and when, how it last stopped, and its
 //! restarts. The live part comes from the daemon; the history from the journal on disk, so with doze stopped it
 //! still says what happened, and says that doze is not running.

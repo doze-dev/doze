@@ -1,5 +1,5 @@
 //! A stack's shape: what its doze.hcl declares, as `doze --json status` says it in the stack's folder (the CLI's
-//! machine contract, PLAN.md §4.1). Every declared instance: its kind, engine, version, whether it is enabled, the
+//! machine contract). Every declared instance: its kind, engine, version, whether it is enabled, the
 //! address it is reached at and what Open opens (the daemon's rules), and what the file writes of it (its run line,
 //! port, domains, what it needs in the file's order, and the file's own words where it refers to another, for the
 //! Grid's tooltips); and, when the file does not load, the loader's words.

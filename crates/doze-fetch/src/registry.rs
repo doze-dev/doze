@@ -485,7 +485,7 @@ mod tests {
         );
     }
 
-    /// Audit F1, minor 9: the cache keeps a meta.yaml as published, fields this doze does not read included, so a newer
+    /// The cache keeps a meta.yaml as published, fields this doze does not read included, so a newer
     /// doze reading the same cache finds them.
     #[test]
     fn the_cache_keeps_the_published_bytes() {

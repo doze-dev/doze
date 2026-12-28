@@ -89,7 +89,8 @@ pub enum EventKind {
     /// Something needs the person (a container keeps exiting, a port is taken, a pull or a wake failed), or no
     /// longer does. A line written before the notice had a kind (the fault's fields alone) still reads.
     NeedsYou(NeedsYouView),
-    /// The VM, or a container from sleep, was woken (decision D20: the wait is said where it can be, as an event): why, how long the VM took
+    /// The VM, or a container from sleep, was woken (the wait is said where it can be, as an event): why, how long the
+    /// VM took
     /// to be ready, and where that time went.
     Wake {
         /// What asked for it: `published port 8080`, `docker: POST /containers/create`, `control: engine.wake`.

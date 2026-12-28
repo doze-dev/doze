@@ -90,13 +90,13 @@ pub fn warnings(cfg: &crate::Config) -> Vec<String> {
 /// [`warnings`] for an engine on `host`.
 ///
 /// On a Mac only `handed_back`'s warning is said. The warning said that with names off a container could not reach
-/// `127.0.0.1` (the reference read `host.docker.internal:<port>`, and the engine took that to its VM's router); a real
-/// run refused it on 2026-12-08. Decision 0022 (engine 0.1.1, 9 Dec; the pinned engine is 0.1.4) carries that TCP on
-/// to this machine's loopback when nothing answers on the router's address, which is where doze's front door listens
-/// with names off. It does not carry UDP, which no reference names yet (docs/port/names/reachability.md, rows 2.2, 2.15).
+/// `127.0.0.1` (the reference read `host.docker.internal:<port>`, and the engine took that to its VM's router); but the
+/// engine has carried that TCP since 0.1.1, on to this machine's loopback when nothing answers on the router's address,
+/// which is where doze's front door listens
+/// with names off. It does not carry UDP, which no reference names yet.
 ///
 /// On Linux the engine runs containers directly, and neither address reaches this machine: loopback with names off,
-/// a 127.0.x.y name with names on (reachability.md, rows 9.3, 9.4). So it is said whatever the names.
+/// a 127.0.x.y name with names on. So it is said whatever the names.
 pub fn warnings_on(cfg: &crate::Config, host: EngineHost) -> Vec<String> {
     if host == EngineHost::Mac {
         return handed_back(cfg);
@@ -122,7 +122,7 @@ pub fn warnings_on(cfg: &crate::Config, host: EngineHost) -> Vec<String> {
 /// A container that reads, with names off, an instance that hands its address back to clients (a Kafka-compatible
 /// broker's advertised listener; module protocol minor 5): the container reaches it at `host.docker.internal` but is
 /// then told `127.0.0.1`, which inside the container is the container. With names on it is told the `.doze` name,
-/// which the engine carries (doze-containers decision 0024). docs/port/names/reachability.md, row 2.6.
+/// which the engine carries (docs/addresses.md).
 fn handed_back(cfg: &crate::Config) -> Vec<String> {
     if cfg.defaults.names {
         return Vec::new();

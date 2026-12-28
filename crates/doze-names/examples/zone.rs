@@ -1,6 +1,5 @@
 //! A throwaway zone: the resolver and the front door of a home given on the command line, on the ports given, for
-//! measurements and checks that must not touch the machine's own zone (doze-containers'
-//! `spikes/e0-containers/names/first-byte.sh`).
+//! measurements and checks that must not touch the machine's own zone.
 //!
 //!   cargo run -p doze-names --example zone -- HOME 127.0.0.1:15353 127.0.0.1:18480
 #![allow(clippy::print_stderr, clippy::unwrap_used, clippy::expect_used)]

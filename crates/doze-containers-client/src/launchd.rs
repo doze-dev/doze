@@ -5,7 +5,7 @@
 //! Pure: the job's names and its plist. Installing it (the plans, carrying them out) is `doze-containers-cli`'s,
 //! the one installer both front doors share (`dzc install`, `doze containers install`); taking the socket launchd
 //! holds is the engine's (`doze-containerd --launchd`). Both take the names from here, so the job one writes is
-//! the job the other reads (`docs/port/containers/PACKAGING.md` in doze-dev/doze-containers, section 4).
+//! the job the other reads.
 
 use std::path::{Path, PathBuf};
 

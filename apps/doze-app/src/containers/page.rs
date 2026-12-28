@@ -1,4 +1,4 @@
-//! Storyboard app-07: one container's page in a service page's skeleton: the way back (Containers › its group › it),
+//! One container's page in a service page's skeleton: the way back (Containers › its group › it),
 //! the head (name, state, the verbs the engine has), its line, the tabs, then the tab (the Overview is
 //! `overview`'s). The Shell tab is a terminal into the container (`shell`).
 

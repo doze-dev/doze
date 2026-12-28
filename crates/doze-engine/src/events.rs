@@ -1,5 +1,5 @@
-//! What the engine did, as journal events (Go's `internal/journal` kinds and causes). The engine publishes them; E2's
-//! journal writer and D1's `journal` topic subscribe.
+//! What the engine did, as journal events (Go's `internal/journal` kinds and causes). The engine publishes them; the
+//! journal writer and the `journal` topic subscribe.
 
 use std::time::Duration;
 

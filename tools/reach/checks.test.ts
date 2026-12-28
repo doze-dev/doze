@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { CHECKS, judge, render, slice } from "./checks";
 import { parseArgs, proof, vars } from "./run";
 
-const note = readFileSync(join(import.meta.dir, "../../docs/port/names/reachability.md"), "utf8");
+const note = readFileSync(join(import.meta.dir, "README.md"), "utf8");
 
 describe("the checks", () => {
-  test("each proves a row the note has, once", () => {
+  test("each has a row in the README, once", () => {
     const ids = CHECKS.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const c of CHECKS) {

@@ -1,9 +1,9 @@
-//! Finding a program on `PATH`, the way the platform's shell would, without running a shell (PLAN.md D14).
+//! Finding a program on `PATH`, the way the platform's shell would, without running a shell.
 //!
 //! Unix: the first `dir/name` that is a file with an execute bit. Windows: if `name` has no extension, each
 //! extension of `PATHEXT` in order (`.COM;.EXE;.BAT;.CMD` when unset), then the bare name only if it has one; a file
 //! is runnable there only with one of those extensions (Windows has no execute bit: a `plain` file is not a program);
-//! std's `Command` runs a found `.cmd`/`.bat` through its batch-file handling, arguments intact (W0).
+//! std's `Command` runs a found `.cmd`/`.bat` through its batch-file handling, arguments intact.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};

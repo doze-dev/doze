@@ -132,7 +132,7 @@ pub enum Msg {
     Lost(String),
 }
 
-/// A container's address, as opening or copying it needs it (docs/containers/addresses.md).
+/// A container's address, as opening or copying it needs it (docs/addresses.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Address {
     /// The container's name.

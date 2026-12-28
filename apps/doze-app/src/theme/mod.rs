@@ -2,8 +2,7 @@
 //! `cargo xtask themes` into `themes/doze.json`). gpui-component's own theme is set from the same file, so its inputs,
 //! menus and dialogs wear doze's colors, and doze's own painting reads [`Tokens`] by the names the React app used.
 //!
-//! The Go app had five palettes; the owner dropped them on 2026-11-19 (docs/port/app/PLAN.md, the theme rows of the
-//! parity checklist). A saved palette name is read and ignored: every one of them is the one look now.
+//! There is one look. An earlier app had five palettes; a saved palette name is read and ignored.
 //!
 //! The mode follows the system unless the user picked one; [`Choice`] is what the user picked.
 

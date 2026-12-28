@@ -1,4 +1,4 @@
-//! Home's containers (storyboard app-01 to app-04): the Containers section as rows of the shape a stack's row
+//! Home's containers: the Containers section as rows of the shape a stack's row
 //! has, each stack's "Made of", the engine on the machine line, the head's two counts and its one figure.
 
 use doze_containers_client::control::VmPhase;

@@ -1,4 +1,4 @@
-//! ⌘K for containers (storyboard app-13): each container's commands and the engine's as palette rows, so that a
+//! ⌘K for containers: each container's commands and the engine's as palette rows, so that a
 //! container answers the verbs a module does. The right column is the terminal's way, which for a container is
 //! docker's own command.
 
@@ -108,7 +108,7 @@ mod tests {
     use crate::containers::fixtures::day;
     use crate::palette::filter_rows;
 
-    /// Storyboard app-13. The board types "logs db": each word typed starts a word of the label, and a part of a
+    /// The board types "logs db": each word typed starts a word of the label, and a part of a
     /// name (`db` in `blog-db-1`) counts as a word.
     #[test]
     fn a_container_is_found_by_a_part_of_its_name() {

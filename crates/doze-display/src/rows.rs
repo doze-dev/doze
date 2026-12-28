@@ -14,7 +14,7 @@ use crate::reach::connections;
 pub enum Group {
     /// Your code.
     Apps,
-    /// Any image, run by the containers engine (after Apps, as the storyboard's stack page shows it).
+    /// Any image, run by the containers engine (after Apps).
     Containers,
     /// From the doze registry (and what declared no kind).
     Modules,
@@ -34,7 +34,7 @@ impl Group {
         Self::Containers,
     ];
 
-    /// The order the groups are drawn in, and `rows` lists them in: Containers after Apps (the storyboard's stack
+    /// The order the groups are drawn in, and `rows` lists them in: Containers after Apps (the stack
     /// page); the rest as Go had them.
     pub const SHOWN: [Self; 5] = [
         Self::Apps,

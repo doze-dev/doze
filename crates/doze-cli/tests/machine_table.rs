@@ -1,4 +1,4 @@
-//! One verdict and one fix per machine state, on every surface (one-owner machine rows 3, 5, 9): for each state, staged
+//! One verdict and one fix per machine state, on every surface: for each state, staged
 //! in a sandbox's system files and a stand-in keychain, `doze doctor` (its table) and `doze doctor --json`, the app's
 //! Settings row and Needs you item (`doze_desk::settings::machine`), its Fix everything plan
 //! (`doze_desk::settings::repair`) and, for a stack's domains, the stack page's banner (`machine_names::setup_of`)

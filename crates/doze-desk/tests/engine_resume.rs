@@ -1,4 +1,4 @@
-//! Following the engine without a gap (audit rows 9 and 10, "one fact, one owner"): the lists are read once and the
+//! Following the engine without a gap ("one fact, one owner"): the lists are read once and the
 //! events follow from the read's number, so a change made between the two is seen; a new connection resumes from
 //! the event the model expects next and reads nothing again; and when the engine no longer holds that far back,
 //! the engine is read whole again. Held twice: on `Client::follow` itself (the one the terminal UI's edge calls)

@@ -217,7 +217,7 @@ fn clients_quote_as_go_does() {
     assert_eq!(client_line("http://x"), None);
 }
 
-/// The five palettes are gone (the owner, 2026-11-19): no `theme NAME` command and no palette's name among the words;
+/// The five palettes are gone: no `theme NAME` command and no palette's name among the words;
 /// the mode commands stay.
 #[test]
 fn the_app_commands_have_the_mode_and_no_palette() {

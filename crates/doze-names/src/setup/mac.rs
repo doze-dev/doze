@@ -88,7 +88,7 @@ fn fixd_stamp() -> String {
 ///
 /// `ThrottleInterval` 1: launchd's default (10 s) holds back a start that comes within 10 s of the last one, and
 /// fixd exits after 5 s idle, so an ask 5-10 s after the last start waited for launchd past the client's timeout
-/// (seen on the owner's Mac, 2026-11-30: both refused asks logged exactly 10 s after the start before).
+/// (both refused asks logged exactly 10 s after the start before).
 pub(crate) fn fixd_plist(s: &Setup, uid: u32) -> String {
     let args: String = [
         s.paths.helper.display().to_string(),

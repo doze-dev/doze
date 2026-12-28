@@ -1,4 +1,4 @@
-//! The harness module tests run on (docs/port/modules/PLAN.md step 4): literal HCL to the values the core sends, a
+//! The harness module tests run on: literal HCL to the values the core sends, a
 //! sandboxed doze home, the core's boot sequence, and a plan executor with readiness checks and graceful stops.
 
 pub mod boot;

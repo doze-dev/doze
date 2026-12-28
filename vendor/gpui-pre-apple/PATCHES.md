@@ -12,8 +12,7 @@ with the changes below, marked `PATCH` in the source. Only the desktop app (`app
   which still commits one frame per drawable), §5 (PNG only). **Dropped, because upstream no longer has what they
   patched**: §1 and §6 (upstream draws paths without MSAA and without any path texture now; zed #66809), and §7
   (upstream replaced `CAMetalDisplayLink` with one `CADisplayLink` per window, kept and paused when idle; zed
-  #67486, #67878). Each section says what took its place and what was measured. The numbers are in
-  docs/port/weight.md, "gpui-pre 0.3.16 and gpui-component 0.13.0".
+  #67486, #67878). Each section says what took its place and what was measured.
 
 ## 1. No MSAA for paths (dropped in 0.3.16)
 
@@ -34,7 +33,7 @@ Activity Monitor reports it, 2026-11-13):
 | upstream (4 samples) | 87 MB | 79 MB |
 | patched (1 sample) | 82 MB | 74 MB |
 
-The app's budget for a window open and idle is 85 MB (docs/port/app/PLAN.md §6); upstream is over it at 10 s. The
+The app's budget for a window open and idle is 85 MB; upstream is over it at 10 s. The
 texture grows with the window, so a full-screen window saves more.
 
 What it costs: path edges are not multisampled. On a 2× display the Map's curves and heads still read cleanly (the
@@ -64,7 +63,7 @@ same (one branch fewer per glyph).
 captures are not counted), and says `frame N` at trace level (target `gpui_apple::frames`; `DOZE_APP_LOG=trace`).
 `gpui_apple::metal_renderer::frames_drawn()` reads it. The app's `bench` reports the frames an idle window drew and
 fails `--check` when there are any: on this Mac the GPU driver holds about 150 MB for as long as a window keeps
-drawing, even once a second (docs/port/weight.md, "the idle window"), so "draws nothing while idle" is the property
+drawing, even once a second (docs/size.md), so "draws nothing while idle" is the property
 that keeps an open window in its budget. One relaxed atomic add per frame; nothing else changes.
 
 ## 4. Lints

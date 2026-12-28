@@ -1,6 +1,6 @@
 //! Windows security building blocks shared by `privilege` (the restricted token) and `fs` (owner-only directories):
 //! SIDs, the current user, and an ACL that grants full access to a list of SIDs.
-// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason (p1.md).
+// Win32 calls: each unsafe block below does one thing and carries its SAFETY reason.
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;

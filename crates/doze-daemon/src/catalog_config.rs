@@ -222,7 +222,7 @@ pub fn supports(ty: &str, m: &Manifest, version: &str) -> Result<(), String> {
 }
 
 /// Why `version` cannot run, when the type's first build does not serve it: the lookup of a build for its major failed
-/// (the registry unreachable, a bad signature) says that, not that no build serves it (D1 audit item 11).
+/// (the registry unreachable, a bad signature) says that, not that no build serves it.
 pub(crate) fn unserved(ty: &str, version: &str, refused: String, failed: Option<&str>) -> String {
     match failed {
         Some(why) if !(why.starts_with("no ") && why.contains(" build serves ")) => {

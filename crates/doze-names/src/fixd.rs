@@ -1,5 +1,5 @@
 //! fixd: doze's repair helper on macOS, for the few machine repairs that need root and are always safe to make, so
-//! doze can make them without asking for a password each time (owner decision 2026-11-28).
+//! doze can make them without asking for a password each time.
 //!
 //! The network daemon gives up root once its interface is up, and is never made root again. fixd is a second launchd
 //! job, `dev.doze.fixd`: the same root-owned copy of the program netd runs, started with [`ARG`], socket-activated
@@ -16,8 +16,8 @@
 //!   running. When launchd is holding its restart back (the job's `ThrottleInterval`, 10 s, after it exited), the
 //!   kickstart does not return until the throttle runs out, and launchd starts netd then by itself (`KeepAlive`).
 //!   fixd waits at most [`KICK_WAIT`] for it, then answers that launchd will start netd within its throttle; the
-//!   kickstart is left to finish and is reaped, never killed for being slow (seen on the owner's Mac, 2026-12-05:
-//!   fixd waited the throttle out, 10 s, and the ask gave up at its 5 s).
+//!   kickstart is left to finish and is reaped, never killed for being slow (fixd waited the throttle out, 10 s,
+//!   and the ask gave up at its 5 s).
 //!
 //! The gate, every request ([`decide`]): the peer's user id, from the kernel (`getpeereid`), must be the one the job was
 //! installed for (setup writes it in the plist, and the socket itself is that user's, mode 0600); a request is one

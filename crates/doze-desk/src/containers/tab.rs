@@ -1,4 +1,4 @@
-//! The Containers tab (storyboard app-06 to app-09): its side list, the containers by group as List rows, the
+//! The Containers tab: its side list, the containers by group as List rows, the
 //! images and volumes, the engine's page, and one container's page as the cards a service's page has.
 
 use doze_containers_client::control::{ContainerPhase, VmPhase};

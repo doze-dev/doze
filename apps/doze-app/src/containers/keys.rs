@@ -1,4 +1,4 @@
-//! The Containers list's Filter and keys (storyboard app-06): the stack List view's filter box and keys, on a
+//! The Containers list's Filter and keys: the stack List view's filter box and keys, on a
 //! container's rows. What the filter leaves and where the arrows go are doze-desk's
 //! (`doze_desk::containers::filter`); this keeps the box, the selection and what each key asks.
 

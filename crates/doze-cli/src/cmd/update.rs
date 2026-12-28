@@ -4,11 +4,11 @@
 //! within the budget (through doze's one HTTP client, `doze_cli::http`). A doze installed by Homebrew is updated by
 //! running `brew upgrade doze`; the app and a download update themselves another way, and the message gives the
 //! exact one. Then each running stack is handed over to the new doze ([`super::handover`]: its daemon restarts on the
-//! new doze and what was awake wakes again; the services stop for that moment, as keeping them running needs the
-//! daemon to pass its listeners on, compat.md rule 5). A stack that could not be moved keeps the old doze, is named
-//! with why, and the run exits 11 (rule 3: no tick for work not done).
+//! new doze and what was awake wakes again; the services stop for that moment, as keeping them running needs the daemon
+//! to pass its listeners on). A stack that could not be moved keeps the old doze, is named
+//! with why, and the run exits 11 (no tick for work not done).
 //! A development build is left as it is: it says so with its commit, asks the registry nothing and is never told of a
-//! release (owner, 2026-12-13).
+//! release.
 //! Exits 0 updated, already the newest or a development build; 1 this install cannot update itself, or brew failed;
 //! 10 the newest is not known (the network, or no release file yet); 11 updated, a stack not handed over.
 
@@ -212,7 +212,7 @@ impl Updated {
     pub(crate) fn human(&self, p: Paint) -> String {
         if self.installed {
             // brew exits 0 when its formula is behind too ("already installed"): what is installed now is not
-            // known here, so it is not claimed (rule 3).
+            // known here, so it is not claimed.
             let mut out = format!(
                 "{} brew upgrade doze finished · the newest is {}; doze version says which this is now\n",
                 p.ok("✓"),

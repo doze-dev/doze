@@ -1,5 +1,5 @@
 //! The built-in engine for a module that asks for one (`caps::CONTAINERS`, module protocol minor 4;
-//! docs/port/modules/containers-and-names.md): [`BuiltIn`] is doze-engine's [`ContainerHost`] over the engine's control
+//! docs/modules.md): [`BuiltIn`] is doze-engine's [`ContainerHost`] over the engine's control
 //! protocol (`doze-containers-client`). The engine is found the first time a start asks, never when the stack starts:
 //! connecting starts its daemon if need be, `engine.status` wakes nothing, and the module is handed the engine's
 //! Docker socket in the same run directory. With none (uninstalled on purpose, not installed, not answering, a system

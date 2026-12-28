@@ -1,4 +1,4 @@
-//! A failure streak is one note (the owner's report, 2026-12-11: a service that kept failing at start filled the
+//! A failure streak is one note (a service that kept failing at start filled the
 //! notices): said when it starts, said again in place once when doze stops trying, withdrawn when it recovers.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 

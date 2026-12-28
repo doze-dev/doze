@@ -1,4 +1,4 @@
-//! Motion and density. Motion is short and gentle (the owner's bar: 120–280 ms, opacity and a few pixels of travel),
+//! Motion and density. Motion is short and gentle (120–280 ms, opacity and a few pixels of travel),
 //! from gpui-component's motion tokens, and none at all when the system asks to reduce motion: a reduced overlay
 //! simply appears, so no animation frame is ever scheduled for it.
 

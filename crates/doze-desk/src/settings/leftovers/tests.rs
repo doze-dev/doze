@@ -311,7 +311,7 @@ fn a_shown_clean_up_touches_only_what_it_showed() {
     assert!(none.asked.is_empty());
 }
 
-/// doze's authority is never left behind (owner, 2026-12-13: the `.doze` names are primary), with no stack declaring a
+/// doze's authority is never left behind (the `.doze` names are primary), with no stack declaring a
 /// domain and whatever `DOZE_ZONE` says: neither the list, Clean up, its plan nor a clear by id touches it (2026-11-28:
 /// Clean up deleted a working, trusted one, and https:// names failed until it was made and trusted again).
 #[test]

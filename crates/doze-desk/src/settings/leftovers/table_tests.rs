@@ -165,7 +165,7 @@ fn row(folder: Folder, file: File) {
         .filter_map(|l| l.id.strip_prefix("route:").map(str::to_owned))
         .collect();
     assert_eq!(offered, verdict.routes, "{case}");
-    // doze's authority is never offered, in any state (owner, 2026-12-13).
+    // doze's authority is never offered, in any state.
     assert!(!items.iter().any(|l| l.id == "ca:"), "{case}");
 
     // Doctor's and `doze trust`'s request prunes the same routes, and keeps every route a project may still mean.

@@ -23,7 +23,7 @@ pub struct TaskRecord {
     #[serde(default)]
     pub took_ms: i64,
     /// When it started, RFC 3339; empty is written as Go's zero time, which Go reads (an empty string it refuses, and
-    /// with it the whole file: E2 audit 1, m3).
+    /// with it the whole file).
     #[serde(default, serialize_with = "go_time")]
     pub ran_at: String,
     /// What made it run.
@@ -80,7 +80,7 @@ pub struct Applied {
     pub tasks: BTreeMap<String, TaskRecord>,
 }
 
-/// Escapes as Go's `json.Marshal` does: `<`, `>`, `&`, U+2028 and U+2029 as `\u` sequences (E2 audit 1, m2), so the
+/// Escapes as Go's `json.Marshal` does: `<`, `>`, `&`, U+2028 and U+2029 as `\u` sequences, so the
 /// file is the same bytes whichever doze wrote it. In JSON these can only be inside strings.
 fn go_escape(json: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(json.len());
@@ -225,7 +225,7 @@ pub struct Locked(#[allow(dead_code)] doze_os::fs::Lock);
 
 /// Takes the lock for the state at `path`, or says another sync holds it. It waits up to a second first: a process
 /// being spawned meanwhile holds a copy of the lock's descriptor until it execs, which would otherwise look like
-/// another sync (E2 audit 1, M3).
+/// another sync.
 pub fn lock(path: &Path) -> io::Result<Locked> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
     loop {

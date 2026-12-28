@@ -145,7 +145,7 @@ shared-screens *args:
 route-diag *args:
     bun tools/route-diag/run.ts {{ args }}
 
-# The reachability suite (docs/port/names/reachability.md): one slice of tools/reach/checks.ts, a proof file per run.
+# The reachability suite: one slice of tools/reach/checks.ts, a proof file per run.
 # `--where mac --stack ../doze-examples/shop` only connects to a stack that is up; --with-engine adds the container
 # checks; --dry-run prints the commands.
 reach *args:
@@ -177,7 +177,7 @@ module-tags:
 
 # What the cleanup recipes would free, biggest first (deletes nothing).
 clean-sizes:
-    @for p in target target-* spikes/*/target crates/*/fuzz/target crates/*/fuzz/corpus crates/*/fuzz/artifacts shots-*; do \
+    @for p in target target-* crates/*/fuzz/target crates/*/fuzz/corpus crates/*/fuzz/artifacts shots-*; do \
       if [ -e "$p" ]; then du -sh "$p" 2>/dev/null; fi; done | sort -rh | head -25
 
 # The workspace's build output (target/).
@@ -189,8 +189,8 @@ clean-tests yes="": (_clean yes "shots-*")
 # The fuzz targets' builds, grown corpora and crash artifacts (the committed seeds stay).
 clean-fuzz yes="": (_clean yes "crates/*/fuzz/target" "crates/*/fuzz/corpus" "crates/*/fuzz/artifacts")
 
-# Other build folders: the spikes' own targets and any target-<name> beside target/.
-clean-extra yes="": (_clean yes "spikes/*/target" "target-*")
+# Other build folders: any target-<name> beside target/.
+clean-extra yes="": (_clean yes "target-*")
 
 # Everything git ignores in this checkout, all of the above at once (`git clean -X`).
 clean-all yes="":

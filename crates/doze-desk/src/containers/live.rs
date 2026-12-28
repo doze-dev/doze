@@ -1,4 +1,4 @@
-//! A container page's live charts (owner, 2026-12-12): its memory, CPU and network over the last minute, from the
+//! A container page's live charts: its memory, CPU and network over the last minute, from the
 //! meters the engine samples while a window shows (`stats`), each with its figure now, its peak over the minute
 //! and when each reading was taken, for the hover (`12% · 5s ago`). Nothing is read for them: the readings are
 //! kept as the samples go by ([`History`], in [`super::EngineState`]). A container that sleeps or stops is absent

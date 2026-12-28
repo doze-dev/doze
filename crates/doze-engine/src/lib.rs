@@ -1,4 +1,4 @@
-//! doze-engine: a doze stack at run time (docs/port/core/PLAN.md, phase E1).
+//! doze-engine: a doze stack at run time.
 //!
 //! - [`lifecycle`]: every instance's state machine, with no I/O (Go's `registry` and the crash decision).
 //! - [`Engine`]: wake on demand with one shared start per cold instance, needs woken and held first, the reaper, holders,
@@ -9,7 +9,7 @@
 //!   policy, `setup`/`on_ready`/`stop` [`steps`].
 //! - [`stack`]: what the engine runs, built in code ([`Engine::builder`]) until doze-config fills it from doze.hcl.
 //!
-//! Go is read for *what* (the behaviours are catalogued in docs/port/core/behaviours/engine.md), never for *how*.
+//! Go is read for *what* (the behaviours are catalogued in docs/lifecycle.md), never for *how*.
 
 pub mod applied;
 pub mod bar;

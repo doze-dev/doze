@@ -9,8 +9,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
-/// The engine's release as doze-containers' engine-release.yml lists it in its run summary (engine/v0.1.0's names,
-/// PACKAGING.md §11): every file `install` may fetch is one of these, and the sums are `sha256sum`'s lines.
+/// The engine's release as doze-containers' engine-release.yml lists it in its run summary: every file `install` may
+/// fetch is one of these, and the sums are `sha256sum`'s lines.
 const RELEASE: [&str; 8] = [
     "doze-containers-0.1.0-darwin-arm64.tar.gz",
     "doze-containers-0.1.0-linux-x86_64.tar.gz",

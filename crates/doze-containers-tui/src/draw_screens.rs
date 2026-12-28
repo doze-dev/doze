@@ -1,4 +1,4 @@
-//! Drawing the screens beside the table of containers (storyboard tui-07 to tui-10, and the engine): the first
+//! Drawing the screens beside the table of containers: the first
 //! line says where the person is and what is there, the second what was typed or just happened, the last the keys
 //! or the question that stands. Every word is the view crate's.
 
@@ -97,7 +97,7 @@ pub(crate) fn foot(m: &Model, keys: &[Key], pen: &mut Pen<'_>) {
     }
 }
 
-/// The sheet of keys (storyboard tui-14), over whatever screen it was opened from.
+/// The sheet of keys, over whatever screen it was opened from.
 pub(crate) fn sheet(m: &Model, pen: &mut Pen<'_>) {
     let width = usize::from(pen.area.width);
     let mut lines = top::actions::keys_sheet(&m.inv, width);

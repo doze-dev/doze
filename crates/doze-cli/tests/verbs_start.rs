@@ -1,5 +1,5 @@
 //! The verbs Go started the daemon for (`startDaemon`): with doze stopped, `wake` and `reset` start the built doze as the
-//! stack's daemon (D1's `__daemon`) under the stack lock, say so, then act; `down` leaves nothing.
+//! stack's daemon (`__daemon`) under the stack lock, say so, then act; `down` leaves nothing.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

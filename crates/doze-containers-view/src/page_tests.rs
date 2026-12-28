@@ -9,7 +9,7 @@ use serde_json::json;
 const NOW: u64 = 1_796_374_800_000;
 const MIN: u64 = 60_000;
 
-/// Storyboard app-07: blog-db-1, asleep.
+/// Blog-db-1, asleep.
 fn db() -> Container {
     let mut c = container("blog-db-1", ContainerPhase::Asleep);
     c.image = "postgres:17".into();

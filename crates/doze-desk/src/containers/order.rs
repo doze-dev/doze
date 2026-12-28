@@ -1,8 +1,8 @@
-//! The Containers list as the person arranged it (owner, 2026-12-12): narrowed to one status from the list head's
+//! The Containers list as the person arranged it: narrowed to one status from the list head's
 //! filters (All, Awake, Asleep, Stopped, Failed, each with its count, each only when it has something), and its rows
 //! ordered inside their groups by name, memory or age (a column's header, pressed again, reverses it). The status
-//! words and what counts under each are doze-containers-view's (`list::Status`). The filter alone says what shows
-//! (owner, 2026-12-14): All is every container, the stopped ones too, so each filter's count is the rows it shows;
+//! words and what counts under each are doze-containers-view's (`list::Status`). The filter alone says what shows:
+//! All is every container, the stopped ones too, so each filter's count is the rows it shows;
 //! there is no second switch for the stopped ones.
 
 use doze_containers_view::Container;

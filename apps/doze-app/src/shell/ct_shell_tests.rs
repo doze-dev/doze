@@ -1,4 +1,4 @@
-//! A container's Shell tab in a gpui test window over the storyboard's fixed engine (its shell is the scripted one,
+//! A container's Shell tab in a gpui test window over the made-up machine's fixed engine (its shell is the scripted one,
 //! `doze_desk::containers::shell::fixture`): a running container's shell opens with the tab and takes the keys a
 //! terminal takes (Escape and bare letters included), ⌘K clears, ctrl-d ends it with its code and Start again opens
 //! another; a sleeping container is not woken by looking; the session ends when the page closes.

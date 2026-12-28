@@ -1,4 +1,4 @@
-//! Acting (M2 steps 2.1, 2.2, 2.5, 2.6): one place every page asks to do something. A verb on a service asks first
+//! Acting: one place every page asks to do something. A verb on a service asks first
 //! when doze-desk says to ([`doze_desk::act::dialog_of`]), else goes to the daemon on its own connection; a stack's
 //! action goes to the CLI after the checks before Up; a module's action asks for its input; a folder with no doze.hcl
 //! is set up the way chosen. Everything runs off the UI thread; while it runs the stack or the service is busy, and

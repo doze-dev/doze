@@ -1,4 +1,4 @@
-//! The doze command (docs/port/cli/proposal.md). The terminal is a client of doze, as the app is: most commands talk
+//! The doze command. The terminal is a client of doze, as the app is: most commands talk
 //! to the stack's daemon, which is this same program started as one (`doze-daemon`), and start it when it is not
 //! running. Where the daemon cannot run yet (Windows: it has no control socket there) those commands say so
 //! (`cmd/stub.rs`); the ones that need no daemon (`version`, `lint`, `modules`, `doctor`, …) work everywhere.

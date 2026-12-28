@@ -1,5 +1,4 @@
-//! UDP through the macOS network daemon end to end (docs/port/names/reachability.md, "netd: stateless UDP
-//! translation"): real tunnel, real route, real datagrams.
+//! UDP through the macOS network daemon end to end: real tunnel, real route, real datagrams.
 //!
 //! Skipped unless `DOZE_NAMES_E2E=foreground`, which `scripts/names-e2e-darwin.sh` sets after starting `doze-netd` as
 //! root for a private `DOZE_HOME`. It never runs against ~/.doze.

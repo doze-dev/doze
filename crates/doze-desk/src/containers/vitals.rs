@@ -1,5 +1,5 @@
-//! The engine's corner at the foot of the Containers tab's side list (owner, 2026-12-10: "the VM metrics in the
-//! bottom left"): how the engine stands in one word and a clock, what the VM holds now and over the last minutes,
+//! The engine's corner at the foot of the Containers tab's side list ("the VM metrics in the bottom left"): how the
+//! engine stands in one word and a clock, what the VM holds now and over the last minutes,
 //! the CPU its containers use, what it keeps on disk, and a pull in flight. How many containers are awake is the
 //! status line's, just under it.
 //!

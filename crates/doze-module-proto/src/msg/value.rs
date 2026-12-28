@@ -1,4 +1,4 @@
-//! Evaluated configuration (PLAN.md D1): the core evaluates the block and sends a typed tree in which every node
+//! Evaluated configuration: the core evaluates the block and sends a typed tree in which every node
 //! carries the source span it came from, so a module's semantic error can point at the user's file.
 
 use minicbor::{Decode, Encode};
@@ -15,7 +15,7 @@ pub struct Span {
     pub end: u32,
 }
 
-/// A value. Numbers travel as their exact decimal text (cty numbers are 512-bit; see the HCL spike).
+/// A value. Numbers travel as their exact decimal text (cty numbers are 512-bit).
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub enum Value {
     #[n(0)]

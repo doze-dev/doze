@@ -54,7 +54,7 @@ pub fn web_url(v: &Instance) -> &str {
 #[must_use]
 pub fn tabs<'a>(v: &Instance, spec: Option<&'a ConsoleSpec>) -> Vec<Tab<'a>> {
     // Only a module's page is customised, and only by what the module declares (its console spec): an app, a task
-    // or an outside service is the standard page, whatever it claims (the owner's rule).
+    // or an outside service is the standard page, whatever it claims.
     if v.has_console && v.kind == Kind::Module {
         let mut out = Vec::with_capacity(spec.map_or(1, |s| s.tabs.len()) + 2);
         if !v.console_front.is_empty() && v.console_front != "console" {
@@ -164,7 +164,7 @@ mod owner_rule_tests {
     }
 
     /// Only a module's page is customised: an app, a task, an outside service or an instance of no kind that carries
-    /// a console or a web address still gets the standard page's tabs (the owner's rule).
+    /// a console or a web address still gets the standard page's tabs.
     #[test]
     fn only_a_module_gets_console_or_web_tabs() {
         let custom = |kind| Instance {

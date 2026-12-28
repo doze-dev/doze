@@ -254,7 +254,7 @@ export async function s6DownC(c: Ctx): Promise<void> {
 
 // ── --with-zone ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Keeps the owner's zone files (a tar, as root) before the zone's setup writes over them. */
+/** Keeps the user's zone files (a tar, as root) before the zone's setup writes over them. */
 async function keepZone(c: Ctx): Promise<void> {
   const keep = c.os === "mac" ? MAC_KEEP : LINUX_KEEP;
   c.zone.existed = keep.filter((f) => existsSync(f));
@@ -280,7 +280,7 @@ export async function zoneLinux(c: Ctx): Promise<void> {
   });
 }
 
-/** macOS: the zone's setup for the test home, with the stack down, then the owner's put back at the cleanup. */
+/** macOS: the zone's setup for the test home, with the stack down, then the user's put back at the cleanup. */
 export async function zoneMac(c: Ctx): Promise<void> {
   await scenario(c, "Z", "zone setup for the test home (doze dns-setup; macOS, --with-zone)", async () => {
     const k = new Checks();
@@ -302,7 +302,7 @@ export async function zoneMac(c: Ctx): Promise<void> {
   });
 }
 
-/** Extracts the kept zone files; a failure is said, and the cleanup keeps the copy for the owner. */
+/** Extracts the kept zone files; a failure is said, and the cleanup keeps the copy for the user. */
 async function untar(c: Ctx): Promise<void> {
   const r = await root(c, ["tar", "-xpf", c.zone.tar, "-C", "/"]);
   if (r && r.code !== 0) {
@@ -311,7 +311,7 @@ async function untar(c: Ctx): Promise<void> {
   }
 }
 
-/** Puts the owner's zone back: the test's job stopped, the kept files restored, their job started again. */
+/** Puts the user's zone back: the test's job stopped, the kept files restored, their job started again. */
 export async function restoreZone(c: Ctx): Promise<void> {
   if (!c.zone.installed) return;
   say("   · putting the zone's own setup back");

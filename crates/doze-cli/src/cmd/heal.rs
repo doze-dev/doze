@@ -1,4 +1,4 @@
-//! One privileged moment heals everything machine-level doze can see (owner, 2026-12-09): every command that asks for
+//! One privileged moment heals everything machine-level doze can see: every command that asks for
 //! the password plans the whole repair ([`doze_doctor::repair::plan`]: the names and their helpers, https for them, a
 //! stack's domains, earlier certificates whose key is gone), shows it with `--dry-run`, runs it under one prompt and
 //! says how each part came out ([`doze_doctor::heal`]). `doze doctor --fix` and `doze dns-setup` are that repair;

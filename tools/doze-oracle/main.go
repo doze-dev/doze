@@ -1,4 +1,4 @@
-// The Go doze's own answers for doze-projects and doze-journal (docs/port/app/PLAN.md, step 0.3): it writes project
+// The Go doze's own answers for doze-projects and doze-journal: it writes project
 // records and journals with the Go code that writes them in production, and prints what the Go code reads back, so
 // the Rust readers can be held to both.
 //

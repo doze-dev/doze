@@ -9,7 +9,7 @@
 //! | is switched off (`enabled = false`)             | said, unless somebody listens there now                       |
 //! | is a shared container                           | as its own daemon says (`doze_control::shared`)              |
 //!
-//! `reach` is asked by who is about to use one, and [`tell`] answers each start that is told one, so what could not be had is
+//! `reach` is asked by who is about to use one, and `tell` answers each start that is told one, so what could not be had is
 //! tried again first: the program that was in the way is often gone. No start is refused for a `direct` app: the person who
 //! runs it by hand has it at its address, and the start is given that.
 

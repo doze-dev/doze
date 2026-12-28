@@ -1,6 +1,6 @@
 //! What the pages need that no daemon says: a stopped stack's shape (its doze.hcl, read by `doze --json status` and by
-//! the app itself) and the machine's setup (`doze --json doctor`). Both come from the CLI's machine contract
-//! (docs/port/app/PLAN.md §4.1), run off the UI thread; a page shows what is known at once (the file read in place,
+//! the app itself) and the machine's setup (`doze --json doctor`). Both come from the CLI's machine contract,
+//! run off the UI thread; a page shows what is known at once (the file read in place,
 //! "checking…" for the machine) and redraws when the CLI has answered.
 //!
 //! A fixture source answers from its fixture instead (`status.json` beside a stopped stack's doze.hcl, and a machine
@@ -398,7 +398,7 @@ impl Facts {
         let started = self.doctor_runs;
         let job = cx
             .background_executor()
-            // --look: a read in the background never repairs; a person running doctor does (owner decision 2026-11-28).
+            // --look: a read in the background never repairs; a person running doctor does.
             .spawn(async move { run(&doze, &dir, &["doctor", "--look"]) });
         cx.spawn(async move |this: WeakEntity<Facts>, cx: &mut AsyncApp| {
             let json = job.await;

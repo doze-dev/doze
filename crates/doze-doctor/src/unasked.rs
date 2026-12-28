@@ -1,4 +1,4 @@
-//! The repairs doctor makes on its own, with no password (owner decision 2026-11-28), for doze and `dzc` alike: only
+//! The repairs doctor makes on its own, with no password, for doze and `dzc` alike: only
 //! what doze's repair helper does (`doze_names::fixd`), only on macOS, and only on a machine whose setup is this
 //! build's or newer. A missing zone route (/etc/resolver/doze) is written again; a network daemon that is not running
 //! is started. Each is checked again after, and only a repair the check confirms is recorded (`doze_names::fixed`)

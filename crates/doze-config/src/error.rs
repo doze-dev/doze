@@ -1,6 +1,6 @@
 //! Why a doze.hcl does not load: Go's `diagError` and `posErr` (diagnostics, deduplicated, with
 //! doze's fix hints) or a refusal without a position. The text is Go's, word for word; the CLI
-//! restyles it when it renders (plan item O6).
+//! restyles it when it renders.
 
 use doze_hcl::diag::{Diagnostic, Diagnostics, Range};
 use std::collections::HashSet;

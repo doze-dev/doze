@@ -19,7 +19,7 @@ pub enum Stream {
 }
 
 /// Connects to a Unix socket. Where there are none (Windows), an `Unsupported` error: the host grants such systems
-/// TCP backends (PLAN.md D13), so this is only met by a caller that ignored the grant.
+/// TCP backends, so this is only met by a caller that ignored the grant.
 pub async fn connect_unix(path: &str) -> io::Result<Stream> {
     #[cfg(unix)]
     {

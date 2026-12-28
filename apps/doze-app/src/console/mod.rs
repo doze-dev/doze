@@ -1,4 +1,4 @@
-//! A module's console tab (PLAN.md §2.6): the tree of rows, columns and blocks the module published, each resolved by
+//! A module's console tab: the tree of rows, columns and blocks the module published, each resolved by
 //! doze-desk for the rows selected here, laid straight on the page (each block its own card, no frame around them).
 //! `↑` `↓` (or `j` `k`) move in the focused table, `[` `]` move between tables, an action's capital letter runs it on
 //! the selected row, a click on a column's title orders the table by it and `/` filters the focused table. The stream

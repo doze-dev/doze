@@ -1,4 +1,4 @@
-//! What pages watch. Nothing streams for a page nobody is looking at (Go D14): a page holds a [`Watch`] while it
+//! What pages watch. Nothing streams for a page nobody is looking at: a page holds a [`Watch`] while it
 //! shows a stack's meters or logs, a [`ConsoleWatch`] while it shows a module console. Interest is kept by stack key,
 //! so a stack that is not running yet, or whose daemon restarts, streams it as soon as it is there.
 

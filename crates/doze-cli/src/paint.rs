@@ -1,5 +1,5 @@
 //! Colour, and only on a terminal: off when the stream is piped, under `NO_COLOR` (any value, no-color.org) and
-//! under `--no-color`. The words are the same either way; colour only adds emphasis (rule 6).
+//! under `--no-color`. The words are the same either way; colour only adds emphasis.
 
 use std::borrow::Cow;
 

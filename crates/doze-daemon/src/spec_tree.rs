@@ -1,4 +1,4 @@
-//! A module block as the module receives it (PLAN.md D1, the contract of sdk.md): doze-config's evaluated body made the
+//! A module block as the module receives it (docs/modules.md): doze-config's evaluated body made the
 //! protocol's value tree. An argument is a map entry; a nested block type is a map entry holding a list of maps, one per
 //! block; a block's labels are entries of its map, named as the module's schema names them. The core's own arguments
 //! (`port`, `version`, `after`…) were taken by doze-config and never reach the module.

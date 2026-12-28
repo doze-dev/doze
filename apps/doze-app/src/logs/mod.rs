@@ -1,4 +1,4 @@
-//! Logs (PLAN.md §2.5), one view in three places: an instance's Logs tab, All logs (every instance merged, with
+//! Logs, one view in three places: an instance's Logs tab, All logs (every instance merged, with
 //! doze's own events), and a task's output. The lines are the stack's whole ring (100,000), never copied: the page
 //! keeps a [`LogIndex`] into the ring, takes in what arrives each frame, and draws only the rows in view, read from
 //! the ring as they are drawn. A new filter is one pass over the ring, done off the UI thread, so typing never waits

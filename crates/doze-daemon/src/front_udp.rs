@@ -1,4 +1,4 @@
-//! The front for UDP (docs/port/names/reachability.md, "The stack daemon's front: a UDP relay with wake"): what
+//! The front for UDP: what
 //! [`crate::front`] does for a TCP connection, for datagrams. Each client address is a session with a connected
 //! socket of its own to the instance's backend. A session's first datagram wakes the instance; what arrives while it
 //! wakes is held (at most [`Limits::held_bytes`], for at most [`Limits::wake_within`]) and passed on in order once it

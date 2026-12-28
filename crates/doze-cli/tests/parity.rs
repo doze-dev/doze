@@ -66,7 +66,7 @@ fn every_verb_is_a_command_and_every_command_a_verb() {
 }
 
 /// The engine's control ops (control protocol 1, `doze-containers-client`) and the commands: every op a person can
-/// trigger from the app has a `doze containers` command (DESIGN §1, principle 1). The match has no wildcard, so an op
+/// trigger from the app has a `doze containers` command. The match has no wildcard, so an op
 /// added to the protocol does not compile here until it is given a command or a reason it has none.
 #[cfg(unix)]
 mod engine_ops {

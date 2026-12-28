@@ -92,7 +92,8 @@ it off:
 
 With `svg-text` on, the code is upstream's: `cargo check -p doze-app --features gpui/svg-text` builds without a warning.
 
-**Measured**: docs/port/weight.md, "SVG without text".
+**Measured**: the app is 1,026,800 bytes smaller (5 %) and links 13 packages fewer; its first frame and its idle
+memory are the same.
 
 **Upgrading gpui-pre**: re-apply the manifest change and the attributes (`rg "svg-text" src/svg_renderer.rs` lists
 them), and check that the app's SVGs still have no text and that gpui-component still measures labels with GPUI's text

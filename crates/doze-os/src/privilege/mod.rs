@@ -1,7 +1,7 @@
 //! Running engines without administrator rights.
 //!
 //! Postgres refuses to start under an elevated Windows token ("Execution of PostgreSQL by a user with administrative
-//! permissions is not permitted", W0), and initdb refuses root on Unix. So doze starts nothing privileged:
+//! permissions is not permitted"), and initdb refuses root on Unix. So doze starts nothing privileged:
 //!
 //! - Windows: [`relaunch_unprivileged`] re-runs the current process with the Administrators and Power Users groups
 //!   disabled (deny-only), as `pg_ctl` does, and waits for it. Everything that copy starts inherits a normal token.

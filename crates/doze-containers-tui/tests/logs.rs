@@ -1,4 +1,4 @@
-//! Storyboard page 3, board 5: a container's log. The stream is the messages it would send; the bytes of a real
+//! A container's log. The stream is the messages it would send; the bytes of a real
 //! stream are held by the feed's own tests below.
 mod support;
 

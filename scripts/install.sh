@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs doze, the CLI-only binary, from doze-dev/doze's GitHub releases (docs/port/core/RELEASE.md).
+# Installs doze, the CLI-only binary, from doze-dev/doze's GitHub releases (docs/releasing.md).
 #
 #   curl -fsSL https://raw.githubusercontent.com/doze-dev/doze/main/scripts/install.sh | sh
 #

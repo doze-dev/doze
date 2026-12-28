@@ -3,8 +3,7 @@
 /interop/go/interop
 node_modules/
 
-# Spikes build on their own (each has its own [workspace]).
-/spikes/*/target
+# Other build folders beside target/.
 /target-*
 
 # Screenshot folders the console slice specs write to the repo root.

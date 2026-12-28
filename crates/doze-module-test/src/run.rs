@@ -1,5 +1,5 @@
-//! Running a module's plan the way the core does, with the core's own executor (`doze_engine::exec`, promoted from
-//! here in E1): processes in `after` order as doze-os trees, each gated on its readiness check, then its hooks; stopped
+//! Running a module's plan the way the core does, with the core's own executor (`doze_engine::exec`): processes in
+//! `after` order as doze-os trees, each gated on its readiness check, then its hooks; stopped
 //! in reverse order with the module's declared stop. Output goes to one run of the log store, as the core keeps it.
 
 use doze_engine::exec::{self, Unit};
@@ -19,7 +19,7 @@ pub struct Started {
 }
 
 /// How long a process that started but failed the boot is given to stop the way its module declared (a killed
-/// PostgreSQL leaves its System V shared memory segment behind; ci-health.md, "Landing core M1").
+/// PostgreSQL leaves its System V shared memory segment behind).
 pub(crate) const FAILED_BOOT_GRACE: Duration = Duration::from_secs(30);
 
 /// Starts every process of `plan`, each ready (within `limit`) before the next, running hooks after each. On a

@@ -1,4 +1,4 @@
-//! The storyboard's machine as engine state: the same containers, images and volumes the boards draw, for the
+//! A made-up machine as engine state, with its containers, images and volumes, for the
 //! view-models' tests here and for the app's shots (`doze-app shot --engine <name>`), so both show one world.
 
 use super::state::{EngineState, Reach};
@@ -181,7 +181,7 @@ const BOARD: [C; 5] = [
     },
 ];
 
-/// Storyboard app-01: the engine awake for 41 minutes, blog (two awake, one asleep), market's search, happy_kare.
+/// The engine awake for 41 minutes, blog (two awake, one asleep), market's search, happy_kare.
 #[must_use]
 pub fn day() -> EngineState {
     let stock = shelf();
@@ -220,7 +220,7 @@ fn told(e: &mut EngineState) {
     }
 }
 
-/// Storyboard app-04: late evening, the engine asleep for five hours and every container outside a stack asleep.
+/// Late evening, the engine asleep for five hours and every container outside a stack asleep.
 #[must_use]
 pub fn evening() -> EngineState {
     let containers = BOARD
@@ -253,7 +253,7 @@ pub fn evening() -> EngineState {
     }
 }
 
-/// Storyboard app-12: four things broken and unused images worth a clean-up.
+/// Four things broken and unused images worth a clean-up.
 #[must_use]
 pub fn broken() -> EngineState {
     let mut e = day();
@@ -291,7 +291,7 @@ pub fn broken() -> EngineState {
     e
 }
 
-/// Storyboard app-02: day one. The engine is installed and asleep, and holds nothing.
+/// Day one. The engine is installed and asleep, and holds nothing.
 #[must_use]
 pub fn day_one() -> EngineState {
     EngineState {
@@ -388,7 +388,7 @@ fn volume_of(name: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Storyboard app-09's Docker card: a docker CLI from Homebrew, not pointed here, the default socket free.
+/// The Docker card: a docker CLI from Homebrew, not pointed here, the default socket free.
 #[cfg(unix)]
 #[must_use]
 pub fn docker() -> super::tools::DockerCard {

@@ -1,7 +1,7 @@
 //! doze-examples/market's doze.hcl (the oracle corpus holds it as `875f9a5b61.hcl`) loaded into a
 //! running engine under a temporary home, and woken.
 //!
-//! Market's apps run `go run`, `uv` and `bun`, and its tasks wait for engine phase E2; so a probe
+//! Market's apps run `go run`, `uv` and `bun`, and its tasks are not run here; so a probe
 //! app is added beside it (a sibling `*.doze.hcl`, merged as doze merges them) that needs market's
 //! Redis. Waking the probe wakes Redis first, through a module stand-in's plan, and the probe's
 //! environment shows what the config wired: Redis's address and doze's CA variables.

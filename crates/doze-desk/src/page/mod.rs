@@ -1,4 +1,4 @@
-//! What the pages inside a stack show, computed from the hub (PLAN.md §4.1, Go `internal/desk/view`): an instance's
+//! What the pages inside a stack show, computed from the hub (Go `internal/desk/view`): an instance's
 //! page, its logs (and every instance's, merged), a module's console tab. Plain data with no GPUI in it, each
 //! `PartialEq`, so the app redraws only when a page changed. The Go app's view goldens hold these to Go's
 //! (`tests/goldens`).

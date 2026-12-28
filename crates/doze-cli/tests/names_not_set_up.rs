@@ -1,4 +1,4 @@
-//! A first `doze up` on a machine that was not set up for names (docs/port/names/default.md), with a real daemon: the
+//! A first `doze up` on a machine that was not set up for names (docs/names.md), with a real daemon: the
 //! project starts, two blocks at one port are both reached, everybody is told the same address, nobody is asked for
 //! anything, and one line says what to do for names.
 #![cfg(unix)] // the services are shell lines

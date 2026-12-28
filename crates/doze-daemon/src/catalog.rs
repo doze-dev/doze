@@ -43,7 +43,7 @@ pub struct Catalog {
     stack: std::sync::OnceLock<String>,
 }
 
-/// The host's side of `wire.accept` (D2): a module handed a client connection asks the engine to boot the instance
+/// The host's side of `wire.accept`: a module handed a client connection asks the engine to boot the instance
 /// when the client's first packets call for it, and counts the connection while it is spliced.
 #[derive(Debug, Default)]
 pub struct WireHost {
@@ -242,7 +242,7 @@ impl Catalog {
         })
     }
 
-    /// Whether the instance's engine cannot listen on a socket file (its main listener is `tcp`, PLAN.md D13).
+    /// Whether the instance's engine cannot listen on a socket file (its main listener is `tcp`).
     pub fn main_is_tcp(&self, i: &Instance) -> bool {
         let Some(m) = self.running(&i.engine, &i.version) else {
             return false;

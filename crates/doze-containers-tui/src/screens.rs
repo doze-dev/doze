@@ -1,4 +1,4 @@
-//! The screens beside the table of containers (storyboard tui-07 to tui-11): one container's details, the images,
+//! The screens beside the table of containers: one container's details, the images,
 //! the volumes, the disk and the engine; the `:` line that goes to them; the question before something is
 //! removed; and a pull seen on the stream. State and keys only: every word is the view crate's.
 

@@ -1,5 +1,5 @@
-//! `cargo xtask app-bundle`: Doze.app around the desktop app's binary (docs/port/app/PLAN.md step 3.5; the Go app's
-//! `build/darwin/bundle.sh`), then signed.
+//! `cargo xtask app-bundle`: Doze.app around the desktop app's binary (the Go app's `build/darwin/bundle.sh`), then
+//! signed.
 //!
 //! ```text
 //! cargo xtask app-bundle [--profile release-app] [--out DIR] [--version V] [--id ID] [--name NAME] [--no-scheme]
@@ -9,8 +9,8 @@
 //! - The binary is `doze-app`, built with `--profile` (default `release-app`) unless `--no-build`; `doze` beside it is
 //!   a link to it, the CLI the app runs (apps/doze-app/src/own.rs).
 //! - `--cli PATH` puts that `doze` (the CLI-only binary, `release-doze`) there instead of the link, signed first and
-//!   the same way, so the cask can link it onto the PATH (core PLAN.md §3.2: "Doze.app bundles the Rust `doze` and
-//!   `doze-app`"; the release workflow passes it).
+//!   the same way, so the cask can link it onto the PATH ("Doze.app bundles the Rust `doze` and `doze-app`"; the
+//!   release workflow passes it).
 //! - `--engine-pin` bundles the containers engine of the release `packaging/containers-engine.pin` names (fetched,
 //!   checked against the pinned sha256 and every file against its manifest: `engine_pin.rs`, `app_containers.rs`);
 //!   `--containers DIR` bundles a set built by doze-containers' `cargo xtask containers-assets`. A release passes
@@ -236,7 +236,7 @@ fn link_cli(_: &Path) -> Result<(), String> {
 }
 
 /// Only a bundle this task made is replaced: one with `doze-app` inside. Any other (the Go app's Doze.app runs `doze`;
-/// an app in /Applications) is refused, so `--out` can never delete the owner's installed app.
+/// an app in /Applications) is refused, so `--out` can never delete an installed app.
 fn replaceable(app: &Path) -> Result<(), String> {
     if !app.exists() || app.join("Contents/MacOS/doze-app").is_file() {
         return Ok(());

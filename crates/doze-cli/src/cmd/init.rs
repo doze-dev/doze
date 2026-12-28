@@ -4,7 +4,7 @@
 //! Databases and other well-known images are `container` blocks, from doze-detect's table; the modules it can
 //! recognise are the ones that declare how (`detect` in their `meta.yaml`, through doze-fetch).
 //!
-//! Better than Go (proposal F6): it never invents. Finding nothing, it writes a commented starter that shows what a
+//! Better than Go: it never invents. Finding nothing, it writes a commented starter that shows what a
 //! block looks like, where Go wrote a postgres one; the wizard has no default pick. With no module's declaration to be had
 //! (offline, nothing cached) it says so and exits 11: the file it wrote could not have any module in it.
 

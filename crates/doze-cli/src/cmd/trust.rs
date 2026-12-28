@@ -63,7 +63,7 @@ pub(crate) fn run_trust(ctx: &mut Ctx<'_>, mode: &Mode, a: &Trust) -> Outcome {
     let mut said = Vec::new();
     let auth = authority(&home, a.rotate, &mut said)?;
     if a.remove {
-        // The authority stays when the last domain goes, whatever the zone says (owner, 2026-12-13).
+        // The authority stays when the last domain goes, whatever the zone says.
         let req = request(&home, &stack, None);
         return remove(ctx, &home, &stack, req, (m.setup.os, a.dry_run));
     }

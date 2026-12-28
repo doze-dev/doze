@@ -168,7 +168,7 @@ impl Diagnostic {
     }
 
     /// Plain text in the shape of hcl's diagnostic writer: the summary, where it is with the line
-    /// quoted, then the detail. Wording is the caller's (decision O6); positions are Go's.
+    /// quoted, then the detail. Wording is the caller's; positions are Go's.
     pub fn render(&self, file: &str, src: &str) -> String {
         let sev = match self.severity {
             Severity::Error => "Error",

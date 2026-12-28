@@ -1,5 +1,5 @@
 //! A container engine for a module that asks for one (capability `CONTAINERS`, module protocol minor 4;
-//! docs/port/modules/containers-and-names.md). The engine is found the first time an instance of such a module starts,
+//! docs/modules.md). The engine is found the first time an instance of such a module starts,
 //! not when the stack does, and handed to it in every call's `Instance::containers`. The host stops the containers
 //! labelled with the instance's owner when the instance stops, and removes them with its data, through the engine's
 //! API and by that label only.

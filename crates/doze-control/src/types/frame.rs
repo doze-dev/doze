@@ -206,7 +206,7 @@ pub struct OutputView {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reads: Vec<String>,
     /// Why there is no `value`: it has the address of an instance that another program answers at
-    /// ([`super::InstanceView::unreachable`]).
+    /// ([`super::instance::InstanceView::unreachable`]).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub unreachable: String,
 }

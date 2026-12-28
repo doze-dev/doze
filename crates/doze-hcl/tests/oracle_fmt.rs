@@ -1,4 +1,4 @@
-//! `doze fmt` against Go's `hclwrite.Format` (owner decision O11): every source Go accepts,
+//! `doze fmt` against Go's `hclwrite.Format`: every source Go accepts,
 //! formatted byte for byte as Go formats it (`oracle-dump fmt` wrote `testdata/fmt/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -105,7 +105,7 @@ fn fnv(b: &[u8]) -> String {
     format!("{h:016x}")
 }
 
-/// The H3 audit's cases that once differed: Indic conjuncts (Go's textseg is Unicode 15.0, so
+/// Cases that once differed: Indic conjuncts (Go's textseg is Unicode 15.0, so
 /// grapheme clusters are counted without rule GB9c) in names, strings and comments being aligned.
 #[test]
 fn formats_the_audit_cases_as_go_does() {

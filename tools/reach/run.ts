@@ -1,4 +1,4 @@
-// The reachability suite's runner (docs/port/names/reachability.md, "The reachability suite"): runs one slice of
+// The reachability suite's runner (README.md): runs one slice of
 // checks.ts and writes one proof file, in the machine test's style.
 //
 //   just reach --where mac --stack ../doze-examples/shop [--with-engine] [--only R-1.1,R-1.16] [--doze BIN]
@@ -9,8 +9,8 @@
 // wakes what it touches as any client does. --with-engine adds the checks that run a container on this machine's
 // engine (doze containers run, docker build on the engine's socket); they leave nothing behind.
 //
-// Each check ends as pass, fail, gap (a gap the note lists, still open), fixed (a listed gap that now works: change
-// the note's row), or skipped (a program it needs is not on PATH). The run exits 1 if any check failed, else 0.
+// Each check ends as pass, fail, gap (a known gap, still open), fixed (a listed gap that now works: take
+// its `gap` out), or skipped (a program it needs is not on PATH). The run exits 1 if any check failed, else 0.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
