@@ -109,15 +109,16 @@ fn no_engine_on_a_mac_is_installed_by_its_own_front_door() {
     for inv in [Invocation::dzc(), Invocation::doze()] {
         let daemon = "/opt/homebrew/opt/doze-containers/libexec/doze-containers/doze-containerd";
         let start = start_engine(Os::Mac, Some(daemon), "/Users/a/.doze", &inv);
-        assert_eq!(start, inv.cmd("install"));
+        let want = match inv == Invocation::DOZE {
+            true => "open the Doze app once, or: doze containers install".to_owned(),
+            false => inv.cmd("install"),
+        };
+        assert_eq!(start, want);
         let p = engine_down("/x/engine.sock", &Down::Missing, Os::Mac, &start, true);
-        assert_eq!(p.fix.as_deref(), Some(start.as_str()));
+        // In one line too, as a stack's status has it, it is what is missing and what to do.
         assert_eq!(
-            p.notes,
-            [
-                "the engine is not running for this Doze home",
-                "launchd starts the engine on a Mac once it is installed for this Doze home"
-            ]
+            p.line(),
+            format!("containers need doze's engine, which isn't installed yet. To mend it: {want}")
         );
         let p = engine_down(
             "/x/engine.sock",

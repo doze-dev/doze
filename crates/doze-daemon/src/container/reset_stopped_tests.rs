@@ -35,7 +35,7 @@ fn the_plan_made_with_doze_stopped_says_the_same() {
         .socket;
     let refused = || crate::reset_plan::declared(&cfg, "db").unwrap().refused;
     assert!(
-        refused().contains("no containers engine answers"),
+        refused().contains("which isn't installed yet"),
         "{}",
         refused()
     );

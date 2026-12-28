@@ -432,7 +432,7 @@ async fn an_engine_that_does_not_answer_fails_the_reset_and_changes_nothing() {
     assert!(!r.ok, "said the data was gone with no engine to remove it");
     assert!(
         r.error.contains("nothing of db was removed")
-            && r.error.contains("no containers engine answers"),
+            && r.error.contains("which isn't installed yet"),
         "{}",
         r.error
     );

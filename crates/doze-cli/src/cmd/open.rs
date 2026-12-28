@@ -75,16 +75,24 @@ fn check_show(
     Err(crate::stack::not_in(&names, name))
 }
 
-/// Bare `doze`: the app on a terminal with a display, the status table over SSH or when piped (O2).
+/// Bare `doze`: the app on a terminal with a display, the status table over SSH or when piped (O2). Also where the app is
+/// not on this machine: it is the first thing many type, and asks for no app by name.
 pub(crate) fn bare(ctx: &mut Ctx<'_>, mode: &Mode, notices: &mut Notices) -> Outcome {
-    if display(ctx) && ctx.term.stdin && ctx.term.stdout && !mode.json {
+    let person = ctx.term.stdin && ctx.term.stdout && !mode.json;
+    if display(ctx) && person && find_app(ctx).is_some() {
         let mut args = vec!["open".to_owned()];
         if let Some(p) = crate::project::find(&ctx.cwd, mode.config.as_deref()) {
             args.push(p.dir.display().to_string());
         }
         return hand_over(ctx, &args);
     }
-    table(ctx, mode, notices)
+    let shown = table(ctx, mode, notices);
+    match shown {
+        Err(d) if person && d.id == ids::NO_CONFIG => {
+            Err(d.fix("doze init writes a doze.hcl here · doze --help lists the commands"))
+        }
+        shown => shown,
+    }
 }
 
 fn table(ctx: &mut Ctx<'_>, mode: &Mode, notices: &mut Notices) -> Outcome {

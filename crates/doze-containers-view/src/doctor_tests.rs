@@ -136,7 +136,7 @@ fn what_is_missing_says_its_fix() {
     assert_eq!(row.fix.as_deref(), Some("doze containers install"));
     assert_eq!(
         row.whole(),
-        "no containers engine answers at /x/engine.sock: doze containers install"
+        "containers need doze's engine, which isn't installed yet: doze containers install"
     );
     let mut d = docker();
     d.cli = None;

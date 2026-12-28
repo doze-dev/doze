@@ -256,8 +256,13 @@ impl Down {
 /// `home` are where the program was found and the Doze home, for a front door that shows them.
 #[must_use]
 pub fn start_engine(os: Os, daemon: Option<&str>, home: &str, inv: &Invocation) -> String {
-    let _ = (os, daemon, home);
-    inv.cmd("install")
+    let _ = (daemon, home);
+    let install = inv.cmd("install");
+    match os {
+        // The app installs it at its start; one who has `dzc` has it without the app.
+        Os::Mac if *inv == Invocation::DOZE => format!("open the Doze app once, or: {install}"),
+        _ => install,
+    }
 }
 
 /// What is said on a Mac beside the fix: what starts the engine, and that this program has none when it was not found.
@@ -266,12 +271,21 @@ fn by_hand(p: Problem, os: Os, daemon_found: bool) -> Problem {
         return p;
     }
     let p = p.note("launchd starts the engine on a Mac once it is installed for this Doze home");
-    if daemon_found {
-        p
-    } else {
-        p.note("this program carries no engine: it comes with doze-containers (Homebrew: its keg) or Doze.app")
+    carried(p, os, daemon_found)
+}
+
+/// That this program has no engine to install, where that is so.
+fn carried(p: Problem, os: Os, daemon_found: bool) -> Problem {
+    match os {
+        Os::Mac if !daemon_found => p.note(
+            "this program carries no engine: it comes with doze-containers (Homebrew: its keg) or Doze.app",
+        ),
+        _ => p,
     }
 }
+
+/// The first thing a person with a container in doze.hcl reads on a new machine.
+pub const NOT_INSTALLED: &str = "containers need doze's engine, which isn't installed yet";
 
 /// Nothing answers at `socket`: what was found there and the one fix (`start`, from [`start_engine`]).
 #[must_use]
@@ -314,18 +328,9 @@ pub fn engine_down(socket: &str, found: &Down, os: Os, start: &str, daemon_found
             daemon_found,
         )
         .fix(start),
-        Down::Missing => by_hand(
-            Problem::new(
-                codes::ENGINE_DOWN,
-                format!("no containers engine answers at {socket}"),
-            )
-            .note(match os {
-                Os::Linux => format!(
-                    "the engine is not installed on {}, or not activated for this Doze home",
-                    os.this_machine()
-                ),
-                Os::Mac => "the engine is not running for this Doze home".to_owned(),
-            }),
+        // What starts it makes the socket: without one it was never installed for this Doze home.
+        Down::Missing => carried(
+            Problem::new(codes::ENGINE_DOWN, NOT_INSTALLED),
             os,
             daemon_found,
         )

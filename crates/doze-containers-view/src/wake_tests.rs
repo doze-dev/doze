@@ -252,6 +252,17 @@ fn a_wake_is_said_by_the_client_that_asked() {
         line(&of_vm(&w), &[], &DZC, false).plain(),
         "woke in 431 ms for the live view"
     );
+    // What `doze up` makes was made by the stack: nobody typed `run`.
+    for (cause, client, want) in [
+        ("control: container.create", "doze stack", "a stack"),
+        ("control: container.start", "doze stack", "a stack"),
+        ("control: container.create", "app", "the app"),
+        ("control: container.create", "cli", "doze containers run"),
+    ] {
+        let mut made = wake(cause, 230, NOW);
+        made.client = Some(client.into());
+        assert_eq!(by(&made, &Invocation::DOZE), want, "{cause} {client}");
+    }
     let mut start = wake("start", 80, NOW);
     assert_eq!(by(&start, &DZC), "docker start pg");
     start.client = Some("app".into());

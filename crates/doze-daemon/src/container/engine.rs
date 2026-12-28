@@ -9,7 +9,7 @@ use super::usage::Sampled;
 use doze_containers_client::{Client, ConnectError};
 use doze_containers_proto::control::{Answer, ContainerPhase, ContainerView, Op, VolumeView};
 use doze_containers_proto::{ErrorCode, Fault};
-use doze_containers_view::problem::{Down, engine_down};
+use doze_containers_view::problem::{Down, engine_down, start_engine};
 use doze_containers_view::{Invocation, Os};
 use doze_order::{Distinct, Keyed, Order};
 use doze_runspec::HostPort;
@@ -53,7 +53,8 @@ fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
         ConnectError::NoEngine { socket, why } => {
             let found = Down::found(&socket, &why, doze_os::privilege::joined_since);
             let (at, inv) = (socket.display().to_string(), Invocation::doze());
-            engine_down(&at, &found, Os::here(), &inv.cmd("install"), true).line()
+            let start = start_engine(Os::here(), None, "", &inv);
+            engine_down(&at, &found, Os::here(), &start, true).line()
         }
         e => format!("the containers engine: {e}"),
     })
