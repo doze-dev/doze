@@ -13,7 +13,7 @@ use std::io;
 use std::path::Path;
 
 pub use durable::{create_dirs_durably, read_file, write_durably, write_durably_private};
-pub use real::{RealFs, full_flush};
+pub use real::{Flush, RealFs, flush_as, full_flush};
 
 /// An entry in a directory listing.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -207,7 +207,7 @@ pub trait FsFile: Send + Sync + 'static {
     /// Anything the system refuses.
     fn size(&self) -> io::Result<u64>;
 
-    /// Flushes the file's contents to stable storage (on macOS a full device-cache flush unless [`full_flush`] turned it
+    /// Flushes the file's contents to stable storage (on macOS a full device-cache flush unless [`flush_as`] turned it
     /// off).
     ///
     /// # Errors

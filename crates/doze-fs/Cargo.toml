@@ -23,9 +23,11 @@ space = ["dep:rustix", "dep:doze-fs-space"]
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"], optional = true }
 
-# `full_flush(false)`: a plain fsync(2) on macOS, where std's flushes are F_FULLFSYNC (rustix, safe, so no `unsafe` here).
+# `flush_as`: fsync(2) and F_BARRIERFSYNC on macOS, where std's flushes are F_FULLFSYNC. nix, for rustix has no barrier
+# (safe, so no `unsafe` here); rustix for `pwritev`.
 [target.'cfg(target_vendor = "apple")'.dependencies]
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
+nix = { version = "0.31", default-features = false, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 doze-fs-space = { path = "../doze-fs-space", optional = true }

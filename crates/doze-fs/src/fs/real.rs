@@ -4,65 +4,79 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
 #[cfg(target_vendor = "apple")]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::UNIX_EPOCH;
 
 use super::{DirEntry, Fs, FsFile};
 
-/// Whether a flush on macOS empties the drive's own write cache too (`F_FULLFSYNC`, what std's `sync_data` and `sync_all`
-/// do there), or only hands the data to the drive (`fsync(2)`).
-#[cfg(target_vendor = "apple")]
-static FULL_FLUSH: AtomicBool = AtomicBool::new(true);
-
-/// How a flush on macOS ends: `true` (the default) waits for the drive to empty its write cache (`F_FULLFSYNC`); `false`
-/// stops once the drive has the data (`fsync(2)`). Both keep what was flushed through a crash of the program or of macOS;
-/// only a power cut can lose what was in the drive's cache with `false`. `F_FULLFSYNC` takes milliseconds and empties the
-/// cache for every program on the machine, so a broker that flushes per request (doze-kafka's acks=all) asks for `false`
-/// at start. Elsewhere this does nothing: Linux's `fsync` is already the whole flush.
-pub fn full_flush(on: bool) {
-    #[cfg(target_vendor = "apple")]
-    FULL_FLUSH.store(on, Ordering::Relaxed);
-    #[cfg(not(target_vendor = "apple"))]
-    let _ = on;
+/// How far a flush goes on macOS. Each keeps what was flushed through a crash of the program; they differ in what a power cut
+/// can do. Elsewhere there is one: Linux's `fsync` is already the whole flush.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flush {
+    /// The drive empties its write cache (`F_FULLFSYNC`, what std's `sync_data` and `sync_all` do there): what was flushed is
+    /// kept. Milliseconds, and it empties the cache for every program on the machine. The default.
+    Full,
+    /// The drive writes down all it was given ahead of anything that comes later (`F_BARRIERFSYNC`), and nobody waits for
+    /// that: a power cut takes the last writes, whole and in order, so a database or a file that replaced another is never
+    /// left half written. A tenth of the time of `Full`.
+    Ordered,
+    /// The drive has the data (`fsync(2)`), and may write it down in any order: only for a log whose reader checks its end.
+    Handed,
 }
 
-/// Flushes `file`'s data (`sync_data`), or on macOS as [`full_flush`] says.
+#[cfg(target_vendor = "apple")]
+static FLUSH: AtomicU8 = AtomicU8::new(Flush::Full as u8);
+
+/// How every flush of this process ends from now on (macOS; elsewhere this does nothing).
+pub fn flush_as(how: Flush) {
+    #[cfg(target_vendor = "apple")]
+    FLUSH.store(how as u8, Ordering::Relaxed);
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = how;
+}
+
+/// `true` is [`Flush::Full`], `false` is [`Flush::Handed`].
+pub fn full_flush(on: bool) {
+    flush_as(if on { Flush::Full } else { Flush::Handed });
+}
+
+/// Flushes `file`'s data, on macOS as [`flush_as`] says.
 fn flush(file: &File) -> io::Result<()> {
-    if plain() {
-        return plain_fsync(file);
+    #[cfg(target_vendor = "apple")]
+    if let Some(done) = short_of_full(file) {
+        return done;
     }
     file.sync_data()
 }
 
-/// Flushes a directory's entries (`sync_all`), or on macOS as [`full_flush`] says.
+/// Flushes a directory's entries, on macOS as [`flush_as`] says.
 #[cfg(unix)]
 fn flush_dir(dir: &File) -> io::Result<()> {
-    if plain() {
-        return plain_fsync(dir);
+    #[cfg(target_vendor = "apple")]
+    if let Some(done) = short_of_full(dir) {
+        return done;
     }
     dir.sync_all()
 }
 
-/// Whether a flush stops once the drive has the data (macOS, [`full_flush`] off).
-fn plain() -> bool {
-    #[cfg(target_vendor = "apple")]
-    {
-        !FULL_FLUSH.load(Ordering::Relaxed)
-    }
-    #[cfg(not(target_vendor = "apple"))]
-    {
-        false
-    }
-}
-
+/// The flush asked for, if it is less than the full one; `None` when the full one is due, also because this file system
+/// has no barriers (a network share, a stick).
 #[cfg(target_vendor = "apple")]
-fn plain_fsync(file: &File) -> io::Result<()> {
-    rustix::fs::fsync(file).map_err(io::Error::from)
-}
-
-#[cfg(not(target_vendor = "apple"))]
-fn plain_fsync(file: &File) -> io::Result<()> {
-    file.sync_data()
+fn short_of_full(file: &File) -> Option<io::Result<()>> {
+    use nix::errno::Errno;
+    use nix::fcntl::{FcntlArg, fcntl};
+    let how = FLUSH.load(Ordering::Relaxed);
+    if how == Flush::Handed as u8 {
+        return Some(nix::unistd::fsync(file).map_err(io::Error::from));
+    }
+    if how == Flush::Full as u8 {
+        return None;
+    }
+    match fcntl(file, FcntlArg::F_BARRIERFSYNC) {
+        Ok(_) => Some(Ok(())),
+        Err(Errno::ENOTSUP | Errno::EINVAL | Errno::ENOTTY) => None,
+        Err(e) => Some(Err(e.into())),
+    }
 }
 
 /// The operating system's files.
