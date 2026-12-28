@@ -65,13 +65,13 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
     facts.extend([
         says("its data", &old.blocks.join(", ")),
         says("kept in", &old.state),
-        says("or", "start empty: that data stays where it is"),
     ]);
+    facts.extend(old.others.iter().map(|other| says("also", other)));
+    facts.push(says("or", "start empty: that data stays where it is"));
     if old.containers_stay {
         let stay = "go on with the data they have, whichever you choose";
         facts.push(says("its containers", stay));
     }
-    facts.extend(old.others.iter().map(|other| says("and", other)));
     let chosen = action.chosen();
     let chosen: Vec<&str> = chosen.iter().map(String::as_str).collect();
     let answer = |take| StackAction::OldData(Box::new(action.clone()), take).name();
@@ -79,15 +79,17 @@ pub fn old_folder_dialog(stack: &str, old: &OldFolder, action: &StackAction) -> 
         Button::run("Start empty", &answer(false), &chosen),
         Button::cancel(),
     ];
-    let mut script = "To take one: doze up says the command of each";
+    let mut title = format!("{stack} may have data in several folders · which should it use?");
+    let mut script = "To choose one, run doze up in a terminal: it has a command for each";
     if old.others.is_empty() {
         buttons.insert(0, Button::run("Use the old data", &answer(true), &chosen));
+        title = format!("{stack} {was} in another folder before · use the data it had there?");
         script = "From a script: doze up --take-data, or doze up --start-empty";
     }
     Dialog {
         kind: "old-folder".into(),
         needed: true,
-        title: format!("{stack} {was} in another folder before · use the data it had there?"),
+        title,
         facts,
         shown: action.changes().to_vec(),
         left: action.leaves().to_vec(),
@@ -132,8 +134,9 @@ mod tests {
             ..old.clone()
         };
         let two = old_folder_dialog("shop", &two, &up);
-        assert!(two.facts.iter().any(|f| f.k == "and"));
+        assert!(two.facts.iter().any(|f| f.k == "also"));
         assert_eq!((two.buttons.len(), two.default), (2, 1));
+        assert!(two.title.ends_with("which should it use?"));
         let with = old_folder_dialog("shop", &stay, &up);
         assert!(with.facts.iter().any(|f| f.k == "its containers"));
         let runs = |d: &Dialog, n: usize| {
