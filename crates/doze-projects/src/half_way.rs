@@ -244,6 +244,13 @@ impl Plan {
         self.taken.aside.as_deref()
     }
 
+    /// Whether the project starts with what it had itself: when the data went back, that may be gone from where it was set
+    /// aside.
+    #[must_use]
+    pub fn has_own(&self) -> bool {
+        self.moves.iter().any(|m| m.what == What::Own)
+    }
+
     /// The project's folder.
     #[must_use]
     pub fn project(&self) -> &Path {

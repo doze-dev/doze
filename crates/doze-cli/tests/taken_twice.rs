@@ -1,4 +1,5 @@
 //! Two commands that both decided to take over, or to give back, the same data: one does it, the other changes nothing.
+//! And what is said of data that is not there any more.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -186,4 +187,25 @@ fn of_two_at_once_one_gives_the_data_back() {
         let gave = words.iter().filter(|s| s.contains("put the data back"));
         assert_eq!(gave.count(), 1, "{words:?}");
     }
+}
+
+/// The folder that was set aside is deleted by hand: what is said of the stack's start is so.
+#[test]
+fn data_set_aside_that_is_gone_is_not_said_to_be_back() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = world();
+    has(&w.new, "own");
+    let none = Terminals::default();
+    let take = w.run(none, &["up", "--take-data"]);
+    assert_eq!(take.code, 0, "{}", take.stderr);
+    assert_eq!(w.run(none, &["down"]).code, 0);
+    let aside = moved::taken(w.new.dir()).unwrap().aside.unwrap();
+    std::fs::remove_dir_all(&aside).unwrap();
+    let back = w.run(none, &["up", "--give-data-back"]);
+    assert_eq!(back.code, 0, "{}", back.stderr);
+    assert!(holds(&w.old, "mine") && !holds(&w.new, "own"));
+    let said = back.stderr.replace(['\n', ' '], "");
+    assert!(said.contains("whatwasherebeforeisnotin"), "{}", back.stderr);
 }

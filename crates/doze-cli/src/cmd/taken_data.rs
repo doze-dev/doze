@@ -224,8 +224,12 @@ fn carry_out(ctx: &mut Ctx<'_>, cfg: &Config, plan: &Plan) -> Result<(), Diagnos
         }
         (Kind::GiveBack, aside) => {
             let had = match aside {
-                Some(_) => "what was here before",
-                None => "nothing: there was no data here before",
+                Some(_) if plan.has_own() => "what was here before".to_owned(),
+                Some(a) => format!(
+                    "nothing: what was here before is not in {} any more",
+                    shown(a)
+                ),
+                None => "nothing: there was no data here before".to_owned(),
             };
             writeln!(
                 ctx.err,
