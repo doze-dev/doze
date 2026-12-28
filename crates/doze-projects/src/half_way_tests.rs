@@ -290,3 +290,40 @@ fn a_plan_that_moved_something_is_not_hopeless() {
     std::fs::remove_dir_all(w.dir("old-1")).unwrap();
     assert_eq!(plan.hopeless(), None);
 }
+
+/// The second folder does not go: the first one is back, and nothing says that anything is half way.
+#[test]
+fn one_move_that_fails_takes_the_one_before_it_back() {
+    /// It counts renames only.
+    struct SecondFails(Cell<usize>);
+    impl Disk for SecondFails {
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            match self.0.replace(self.0.get() + 1) {
+                1 => Err(io::Error::other("no")),
+                _ => RealDisk.rename(from, to),
+            }
+        }
+        fn write(&self, file: &Path, text: &[u8]) -> io::Result<()> {
+            RealDisk.write(file, text)
+        }
+        fn remove(&self, file: &Path) -> io::Result<()> {
+            RealDisk.remove(file)
+        }
+        fn record(&self, dir: &Path, change: &dyn Fn(&mut Project)) -> Result<(), crate::Error> {
+            RealDisk.record(dir, change)
+        }
+    }
+    for kind in [Kind::Take, Kind::GiveBack] {
+        let w = World::new(true);
+        if kind == Kind::GiveBack {
+            w.run(Kind::Take, &RealDisk).unwrap();
+        }
+        let was = w.all();
+        let disk = SecondFails(Cell::new(0));
+        let stopped = w.run(kind, &disk).unwrap_err();
+        assert_eq!(disk.0.get(), 3, "{kind:?}: there, not there, and back");
+        assert!(!stopped.moved, "{kind:?}: {stopped:?}");
+        assert_eq!(w.all(), was, "{kind:?}");
+        assert_eq!(Plan::of(&w.dir("new-2")).unwrap(), None, "{kind:?}");
+    }
+}

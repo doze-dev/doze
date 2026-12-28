@@ -406,3 +406,31 @@ fn a_set_aside_folder_is_no_project() {
     assert_eq!(found[0].dir, aside);
     assert_eq!(found[0].when, "20261129T141500Z");
 }
+
+/// The project's data is on its way from another folder: an old one is not put where that goes. Nor when what is written
+/// of it does not read.
+#[test]
+fn nothing_is_adopted_while_the_project_s_data_is_half_way() {
+    use doze_projects::half_way::{Of, Plan};
+    let m = machine();
+    let dir = project(&m, "shop");
+    let config = dir.join("doze.hcl");
+    let old = legacy_folder(&m, &parent_slug(&dir), &config);
+    let new = StackKey::for_config(&m.home, &dir);
+    let from = doze_projects::load(old.dir()).unwrap().unwrap();
+    let here = Of {
+        dir: new.dir(),
+        config: &config,
+        stack: "shop",
+    };
+    let plan = serde_json::to_vec(&Plan::take(&from, here)).unwrap();
+    let file = new.dir().with_extension("moving");
+    for text in [&plan[..], b"{"] {
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(legacy::adopt(&m.home, &dir), None);
+        assert!(old.dir().join("data").exists() && !new.dir().exists());
+    }
+    std::fs::remove_file(&file).unwrap();
+    let got = legacy::adopt(&m.home, &dir);
+    assert!(matches!(got, Some(Legacy::Adopted { .. })), "{got:?}");
+}
