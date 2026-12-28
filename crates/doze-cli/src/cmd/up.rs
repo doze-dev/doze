@@ -75,6 +75,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         ControlFlow::Break(declined) => return Ok(declined),
         ControlFlow::Continue(decided) => decided,
     };
+    let cfg = old_data.named(cfg);
     // What a running daemon would have to read again: doze.hcl changed since it started.
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is done.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
@@ -120,7 +121,9 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
         return Ok(shares::declined(ctx, mode));
     }
     // Nobody says no after this.
-    old_data.act(ctx, &stack, &cfg)?;
+    let read_again = old_data.act(ctx, &stack, &cfg)?;
+    let cfg = read_again.unwrap_or(cfg);
+    let run = (&stack, &cfg);
     // Held while the daemon starts and the stack boots, so a `down` never stops it half-way; taken after the question
     // and the image of a shared container that changes, so a `down` elsewhere waits for neither.
     let lock = stack::lock(ctx, &stack)?;
@@ -496,8 +499,8 @@ fn boot(
         return Ok(done);
     };
     let p = mode.out();
-    if !mode.json {
-        for line in crate::cmd::trust_hint::lines(cfg, p) {
+    if !mode.json && !mode.quiet {
+        for line in crate::cmd::trust_hint::once(cfg, p) {
             r.say(ctx.out, &line);
         }
     }

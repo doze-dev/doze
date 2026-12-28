@@ -216,11 +216,14 @@ fn a_first_up_starts_everything_at_127_0_0_1_and_says_the_command() {
     assert!(p.doze(&["env", "reports"]).1.contains(&reports));
     let (_, logs) = p.doze(&["logs", "api"]);
     assert!(logs.contains(&format!("api is told {reports}")), "{logs}");
+    // Once for a project: one who does without names is not told each time.
     let (_, status) = p.doze(&["status"]);
     assert!(
-        status.contains(line) && !status.contains(".shop.doze"),
+        !status.contains(line) && !status.contains(".shop.doze"),
         "{status}"
     );
+    let (code, again) = p.doze(&["up"]);
+    assert_eq!((code, again.contains(line)), (Some(0), false), "{again}");
     let (_, json) = p.doze(&["--json", "status"]);
     assert!(!json.contains(".shop.doze"), "{json}");
     // The same file has no mistake in it.
