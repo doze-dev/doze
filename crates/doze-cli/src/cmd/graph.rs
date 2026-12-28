@@ -32,8 +32,7 @@ impl Report {
             if self.views.is_empty() {
                 return format!("{}\n", p.dim("doze is not running"));
             }
-            out.push_str(&p.dim("doze is not running — showing declared services"));
-            out.push_str("\n\n");
+            out.push_str(&self.not_running(p));
         }
         let tree = Tree {
             report: self,

@@ -48,7 +48,7 @@ pub enum Look {
     Paused,
     /// Off: taken out of this run.
     Off,
-    /// A task running now.
+    /// A task running now; or anything that a doze which died left running.
     Running,
     /// Failed: a task's last run, or a start that did not complete.
     Failed,
@@ -70,7 +70,8 @@ pub enum Look {
     Asleep,
     /// Shared with other stacks, and doze's own process for it is on its way back.
     Restarting,
-    /// Shared with other stacks, and doze's own process for it was stopped: the next app that needs it starts it.
+    /// Nothing runs its stack, so no connection wakes it. Shared with other stacks: doze's own process for it was stopped,
+    /// and the next app that needs it starts it.
     Stopped,
     /// Shared with other stacks, its data new: connections wait until each stack stopped the apps that used the old.
     Waiting,
@@ -194,6 +195,9 @@ pub fn look(v: &Instance) -> Look {
             State::Active => Look::Awake,
             State::Idle => Look::Dozing,
             State::Booting => Look::Waking,
+            // What a stack without a daemon is, which nothing wakes; and what a daemon that died left running.
+            State::Other(ref word) if word == Look::Stopped.word() => Look::Stopped,
+            State::Other(ref word) if word == Look::Running.word() => Look::Running,
             State::Reaped | State::Other(_) => Look::Asleep,
         }
     }

@@ -19,7 +19,7 @@ use crate::shared;
 use crate::stack;
 use crate::view::View;
 use doze_containers_cli::SharedAct;
-use doze_control::{Error, Request};
+use doze_control::{Error, InstanceView, Request};
 use doze_daemon::container::let_go::Asked;
 use doze_display::Reset;
 use std::fmt::Write as _;
@@ -59,9 +59,16 @@ pub(crate) fn reset(ctx: &mut Ctx<'_>, mode: &Mode, a: &SomeNames) -> Outcome {
         r.say(ctx.out, &mode.out().dim("nothing was reset"));
         return Ok(Done::ok(View::Verbs(r)));
     }
+    let users = users(&looked.snap.instances, &targets);
     // Asked first, as Go asks: nothing is started for a reset the user declines.
     let (_, ask) = looked.connect(ctx, mode, "doze reset")?;
-    each(ctx, mode, &ask, r, &targets)
+    let done = each(ctx, mode, &ask, r, &targets)?;
+    if done.problem.is_none() {
+        for line in users {
+            super::backup::say(ctx, mode, &line);
+        }
+    }
+    Ok(done)
 }
 
 pub(crate) fn refused(targets: &[Target]) -> Option<(&String, &Reset)> {
@@ -80,7 +87,7 @@ fn targets(looked: &Looked, names: &[String]) -> Result<Vec<Target>, Diagnostic>
 }
 
 fn plan(looked: &Looked, name: &str) -> Result<Option<Reset>, Diagnostic> {
-    let is_container = |v: &&doze_control::InstanceView| v.name == name && v.kind == "container";
+    let is_container = |v: &&InstanceView| v.name == name && v.kind == "container";
     if !looked.snap.instances.iter().any(|v| is_container(&v)) {
         return Ok(None);
     }
@@ -168,6 +175,19 @@ fn confirm(ctx: &mut Ctx<'_>, mode: &Mode, targets: &[Target]) -> Result<bool, D
     )))
 }
 
+/// What runs on the data that goes, each with what to do: it goes on with what it had in hand, and fails at what is gone.
+fn users(all: &[InstanceView], targets: &[Target]) -> Vec<String> {
+    let goes = |n: &String| targets.iter().any(|(t, _)| t == n);
+    let up = all
+        .iter()
+        .filter(|v| crate::cmd::status::awake(&v.state) && !goes(&v.name));
+    up.filter_map(|v| {
+        let of = v.needs.iter().find(|n| goes(n))?;
+        Some(format!("{} is using {of}: doze restart {}", v.name, v.name))
+    })
+    .collect()
+}
+
 /// Resets each in turn, a line for each: for a container, what the daemon says went and what is left. The daemon is
 /// told what was listed (with `-y` too, which agrees to the plan just read), and deletes nothing else.
 fn each(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, mut r: Report, targets: &[Target]) -> Outcome {
@@ -194,4 +214,31 @@ fn each(ctx: &mut Ctx<'_>, mode: &Mode, ask: &Asker, mut r: Report, targets: &[T
         }
     }
     Ok(Done::ok(View::Verbs(r)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_runs_on_the_data_is_told_with_how_to_start_it_again() {
+        let v = |name: &str, state: &str, needs: &[&str]| InstanceView {
+            name: name.into(),
+            state: state.into(),
+            needs: needs.iter().map(|n| (*n).to_owned()).collect(),
+            ..InstanceView::default()
+        };
+        let all = [
+            v("db", "active", &[]),
+            v("web", "idle", &["cache", "db"]),
+            v("asleep", "reaped", &["db"]),
+            v("mail", "active", &["cache"]),
+        ];
+        let of = |n: &str| (n.to_owned(), None);
+        assert_eq!(
+            users(&all, &[of("db")]),
+            ["web is using db: doze restart web"]
+        );
+        assert!(users(&all, &[of("db"), of("web")]).is_empty());
+    }
 }

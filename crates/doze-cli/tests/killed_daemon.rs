@@ -145,6 +145,13 @@ fn down_stops_what_a_killed_daemon_left_running() {
     stack(&sb);
     let (_reap, old) = up_then_kill_the_daemon(&sb, &host);
     let was_left = doze_os::process::tree_alive(old);
+    let status = fixture::run(&sb, &host, Terminals::default(), false, &["status"]).stdout;
+    let (state, note) = match was_left {
+        true => ("running", format!("left running (pid {old})")),
+        false => ("stopped", "doze up starts it".to_owned()),
+    };
+    assert!(status.contains(state) && status.contains(&note), "{status}");
+    assert!(!status.contains("asleep"), "{status}");
 
     let down = fixture::run(&sb, &host, Terminals::default(), false, &["down"]);
     assert_eq!(down.code, 0, "{}", down.stderr);
@@ -153,6 +160,8 @@ fn down_stops_what_a_killed_daemon_left_running() {
         "down left it running"
     );
     assert_eq!(lines(&sb.root.join("cache.saved")).len(), 1);
+    let status = fixture::run(&sb, &host, Terminals::default(), false, &["status"]).stdout;
+    assert!(status.contains("stopped"), "{status}");
     if was_left {
         let said = format!("{}{}", down.stdout, down.stderr);
         assert!(

@@ -6,11 +6,11 @@
 $ doze status
 exit 0
 stdout:
-| doze is not running — showing declared services
+| doze is not running · doze up starts it
 | 
-|       NAME   ENGINE        STATE    ENDPOINT   CONNS   MEM   CPU   NOTE
+|       NAME   ENGINE        STATE     ENDPOINT   CONNS   MEM   CPU   NOTE
 | Containers
-|   ·   db     postgres:18   asleep   -          -       -     -     shared as postgres-18
+|   ○   db     postgres:18   stopped   -          -       -     -     shared as postgres-18
 json exit 0
 json:
 | {
@@ -31,8 +31,8 @@ json:
 |         "memBytes": 0,
 |         "name": "db",
 |         "shared": "postgres-18",
-|         "state": "reaped",
-|         "word": "asleep"
+|         "state": "stopped",
+|         "word": "stopped"
 |       }
 |     ]
 |   }

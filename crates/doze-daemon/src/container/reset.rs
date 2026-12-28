@@ -43,6 +43,11 @@ pub(crate) struct Has {
 }
 
 impl Has {
+    /// The container of the block's name.
+    pub(crate) fn container(&self) -> Option<&ContainerView> {
+        self.containers.first()
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.containers.is_empty() && self.volumes.is_empty()
     }

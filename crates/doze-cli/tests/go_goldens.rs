@@ -144,7 +144,8 @@ fn logs_are_go_s() {
     }
 }
 
-/// With the daemon down, the services doze.hcl declares, from the same stack as Go's golden, byte for byte.
+/// With the daemon down, the services doze.hcl declares, from the same stack as Go's golden. Its words are changed: one that
+/// nothing listens for is stopped, for no connection wakes it.
 #[test]
 fn status_with_the_daemon_down_lists_the_declared_services() {
     assert_eq!(stdout_of_down(), golden("status-daemon-down"));

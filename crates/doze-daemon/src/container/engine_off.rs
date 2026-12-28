@@ -20,7 +20,7 @@ pub struct Prepared {
 }
 
 /// No container ever ran here.
-pub(super) fn find(
+pub(crate) fn find(
     _socket: &Path,
     _want: &Want,
     _limit: std::time::Duration,

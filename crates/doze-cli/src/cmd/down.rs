@@ -25,6 +25,7 @@ use crate::plan::{Op, Plan};
 use crate::stack::Stack;
 use crate::view::View;
 use doze_config::Config;
+use doze_daemon::left_running::{self, NotStopped};
 use doze_daemon::stopping;
 use doze_projects::StackKey;
 use serde::Serialize;
@@ -113,17 +114,23 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
         Found::Unknown => return Err(unknown()),
         Found::Held(who) => return Err(held(&who)),
         Found::Gone(_) => {
-            // A daemon that was killed left its engines running, and nothing else would ever stop them. What is
+            // A daemon that was killed left its engines and containers running, and nothing else would ever stop them. What is
             // being waited for is said as it goes: a database may take its whole grace to write what it holds.
             let err = &mut *ctx.err;
             let mut say = |line: String| {
                 let _ = writeln!(err, "{line}");
             };
-            match doze_daemon::stop_leftovers(stack.key.dir(), &mut say) {
-                Ok(Some(said)) => notices.add(said),
-                Ok(None) => {}
+            match left_running::stop(stack.key.dir(), cfg.as_ref(), &mut say) {
+                Ok(done) => done.into_iter().for_each(|said| notices.add(said)),
                 // A daemon took the stack's lock since the look: the socket and the pid file are its own, and stay.
-                Err(why) => return Err(held(&why)),
+                Err(NotStopped::Held(why)) => return Err(held(&why)),
+                Err(NotStopped::Containers(why)) => {
+                    return Err(Diagnostic::new(
+                        ids::DAEMON_REFUSED,
+                        format!("a container of this stack still runs: {why}"),
+                    )
+                    .fix("doze down tries again"));
+                }
             }
             ended
         }
@@ -407,12 +414,22 @@ fn plan(stack: &Stack, found: &Found, now: bool) -> Result<Plan, Diagnostic> {
             for (path, what) in files {
                 plan.step("leftovers", Op::Remove, *what, path.display().to_string());
             }
-            for pid in doze_daemon::leftovers_now(stack.key.dir()) {
+            let cfg = stack.loader.shape(&stack.project).ok();
+            let left = left_running::look(stack.key.dir(), cfg.as_ref());
+            for (block, pid) in left.processes {
                 plan.step(
-                    "leftovers",
+                    &block,
                     Op::Do,
                     format!("stop pid {pid}"),
                     "a stopped daemon left it running; it is asked, and waited for",
+                );
+            }
+            for c in left.containers {
+                plan.step(
+                    &c.block,
+                    Op::Do,
+                    format!("stop the container {}", c.container),
+                    "it is up without doze; it has its own stop time, and its data stays",
                 );
             }
             plan.unchanged("the stack (doze is not running)");

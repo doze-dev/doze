@@ -5,17 +5,17 @@
 $ doze status
 exit 0
 stdout:
-| doze is not running — showing declared services
+| doze is not running · doze up starts it
 | 
-|       NAME     ENGINE        STATE    ENDPOINT         CONNS   MEM   CPU   NOTE
+|       NAME     ENGINE        STATE     ENDPOINT         CONNS   MEM   CPU   NOTE
 | Modules
-|   ·   cache    viewdb 9      asleep   127.0.0.1:6379   -       -     -
-|   ·   db       recorddb 16   asleep   127.0.0.1:5432   -       -     -
-|   ·   events   kafka 4       asleep   127.0.0.1:9092   -       -     -
+|   ○   cache    viewdb 9      stopped   127.0.0.1:6379   -       -     -
+|   ○   db       recorddb 16   stopped   127.0.0.1:5432   -       -     -
+|   ○   events   kafka 4       stopped   127.0.0.1:9092   -       -     -
 | Apps
-|   ·   api      app           asleep   127.0.0.1:8080   -       -     -
-|   ·   web      app           asleep   127.0.0.1:8090   -       -     -
-|   ·   worker   app           asleep   -                -       -     -
+|   ○   api      app           stopped   127.0.0.1:8080   -       -     -
+|   ○   web      app           stopped   127.0.0.1:8090   -       -     -
+|   ○   worker   app           stopped   -                -       -     -
 json exit 0
 json:
 | {
@@ -44,9 +44,9 @@ json:
 |         "memBytes": 0,
 |         "name": "db",
 |         "port": 5432,
-|         "state": "reaped",
+|         "state": "stopped",
 |         "version": "16",
-|         "word": "asleep"
+|         "word": "stopped"
 |       },
 |       {
 |         "address": "127.0.0.1:6379",
@@ -65,9 +65,9 @@ json:
 |         "memBytes": 0,
 |         "name": "cache",
 |         "port": 6379,
-|         "state": "reaped",
+|         "state": "stopped",
 |         "version": "9",
-|         "word": "asleep"
+|         "word": "stopped"
 |       },
 |       {
 |         "address": "127.0.0.1:9092",
@@ -86,9 +86,9 @@ json:
 |         "memBytes": 0,
 |         "name": "events",
 |         "port": 9092,
-|         "state": "reaped",
+|         "state": "stopped",
 |         "version": "4",
-|         "word": "asleep"
+|         "word": "stopped"
 |       },
 |       {
 |         "address": "127.0.0.1:8080",
@@ -118,9 +118,9 @@ json:
 |           "db": "env = { DATABASE_URL = module.db.url }"
 |         },
 |         "run": "go run ./cmd/api",
-|         "state": "reaped",
+|         "state": "stopped",
 |         "version": "builtin",
-|         "word": "asleep"
+|         "word": "stopped"
 |       },
 |       {
 |         "conns": 0,
@@ -140,9 +140,9 @@ json:
 |           "events": "env = { KAFKA = module.events.address }"
 |         },
 |         "run": "go run ./cmd/worker",
-|         "state": "reaped",
+|         "state": "stopped",
 |         "version": "builtin",
-|         "word": "asleep"
+|         "word": "stopped"
 |       },
 |       {
 |         "address": "127.0.0.1:8090",
@@ -163,9 +163,9 @@ json:
 |         "openUrl": "http://127.0.0.1:8090",
 |         "port": 8090,
 |         "run": "go run ./cmd/web",
-|         "state": "reaped",
+|         "state": "stopped",
 |         "version": "builtin",
-|         "word": "asleep"
+|         "word": "stopped"
 |       }
 |     ]
 |   }

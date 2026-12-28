@@ -32,6 +32,7 @@ mod front_udp;
 pub mod gate;
 mod held;
 mod hold;
+pub mod left_running;
 pub mod lint;
 mod listens;
 pub mod live;
@@ -96,15 +97,27 @@ pub fn stop_leftovers(
     data_dir: &Path,
     say: &mut dyn FnMut(String),
 ) -> Result<Option<String>, String> {
-    let run = ctl::RunDir::of(data_dir);
+    let held = hold_to_stop(data_dir)?;
+    let said = swept(data_dir, say);
+    drop(held);
+    Ok(said)
+}
+
+/// The daemon lock, taken by who stops what a daemon left.
+fn hold_to_stop(data_dir: &Path) -> Result<DaemonLock, String> {
     // The project it was last for stays on the record: a list of what is left behind asks for it.
     let served = state_folder::serves_line(state_folder::said_to_serve(data_dir).as_deref());
-    let held = entry::daemon_lock(&run)?;
+    let held = entry::daemon_lock(&ctl::RunDir::of(data_dir))?;
     // Not a daemon: whoever looks at the lock meanwhile must not take the pid file's process for its holder.
     entry::write_holder(&held, &format!("down{served}"))
         .map_err(|e| format!("writing the daemon lock: {e}"))?;
-    let swept = doze_engine::leftovers::sweep(run.path(), say);
-    Ok((!swept.is_empty()).then(|| entry::leftovers_said(&swept)))
+    Ok(held)
+}
+
+/// The sweep, under the lock its caller holds.
+fn swept(data_dir: &Path, say: &mut dyn FnMut(String)) -> Option<String> {
+    let swept = doze_engine::leftovers::sweep(ctl::RunDir::of(data_dir).path(), say);
+    (!swept.is_empty()).then(|| entry::leftovers_said(&swept))
 }
 
 /// Who holds the daemon lock of the stack whose data folder is `data_dir` (`doze.daemon.lock`, held from a
@@ -186,7 +199,8 @@ pub fn hold(data_dir: &Path) -> Result<DaemonLock, String> {
 /// The pids [`stop_leftovers`] would ask to stop now. It signals nothing.
 #[must_use]
 pub fn leftovers_now(data_dir: &Path) -> Vec<u32> {
-    doze_engine::leftovers::would_stop(ctl::RunDir::of(data_dir).path())
+    let left = doze_engine::leftovers::would_stop(ctl::RunDir::of(data_dir).path());
+    left.into_iter().map(|(_, pid)| pid).collect()
 }
 
 pub fn socket_path(data_dir: &Path) -> PathBuf {

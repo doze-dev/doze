@@ -195,19 +195,21 @@ fn look(rec: &Read, written: Option<u64>, boot: Option<u64>) -> Seen {
     }
 }
 
-/// The pids a [`sweep`] of `run_dir` would ask to stop now. It signals nothing and removes no record.
-pub fn would_stop(run_dir: &Path) -> Vec<u32> {
+/// The pids a [`sweep`] of `run_dir` would ask to stop now, each with the instance it is of. It signals nothing and
+/// removes no record.
+pub fn would_stop(run_dir: &Path) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     // Elsewhere the system ended them with their daemon.
     if !doze_os::process::sweep_needed() {
         return out;
     }
     for found in records_in(run_dir).found {
-        match found.verdict() {
-            Verdict::Leader => out.push(found.rec.pid),
-            Verdict::Members(pids) => out.extend(pids),
-            Verdict::Gone | Verdict::Unproven(_) => {}
-        }
+        let pids = match found.verdict() {
+            Verdict::Leader => vec![found.rec.pid],
+            Verdict::Members(pids) => pids,
+            Verdict::Gone | Verdict::Unproven(_) => continue,
+        };
+        out.extend(pids.into_iter().map(|pid| (found.instance.clone(), pid)));
     }
     out
 }

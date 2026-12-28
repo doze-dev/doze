@@ -228,7 +228,7 @@ impl ContainerPlanner {
     }
 
     /// The same of what the engine has by the container's name: another block's, or another folder's.
-    pub(super) fn is_anothers(&self) -> bool {
+    pub(crate) fn is_anothers(&self) -> bool {
         let made = |v: &doze_containers_proto::control::ContainerView| {
             self.want.container_elses(&v.request.labels).is_some()
         };

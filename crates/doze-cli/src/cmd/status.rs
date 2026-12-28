@@ -3,8 +3,9 @@
 //! [`Report`], drawn as the grouped table, as the dependency tree (`--graph`) and as Go's `status --json` shape.
 //!
 //! With the daemon up everything comes from its snapshot: each declared instance with its kind, needs and endpoint.
-//! With the daemon down, from doze.hcl's shape (read offline, [`crate::config`]): every declared service, asleep, at
-//! the address it will answer on, as Go lists them.
+//! With the daemon down, from doze.hcl's shape (read offline, [`crate::config`]): every declared service, stopped (nothing
+//! listens for it, so a connection does not wake it), at the address it will answer on. What a daemon that died left
+//! running is `running`, with its pid or its container ([`stopped`](crate::cmd::stopped)).
 //!
 //! Two differences from Go with the daemon down, both deliberate for now: a config with a mistake gets the error alone
 //! (Go's `degradedStatus` also draws a shallow table above it), and a module block with no `port` shows "its module's
@@ -12,7 +13,8 @@
 //! nothing prints "doze is not running" without an empty table.
 
 use crate::cli::args::Status;
-use crate::cmd::{declared, watch};
+use crate::cmd::crashed::{self, Crashed};
+use crate::cmd::{declared, stopped, watch};
 use crate::ctx::Ctx;
 use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
@@ -39,6 +41,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             let mut r = Report::of(&stack::snapshot(&c)?, ctx.now);
             shared::fold(&ctx.home, &mut r.views, true);
             r.daemon = Some(c.daemon().cloned().unwrap_or_default());
+            r.crashed = crashes(ctx, &stack, &r.views);
             if mode.json {
                 // What the file writes, for the app: a file that does not load now leaves it out.
                 let cfg = crate::config::shape_of(ctx, mode, &stack.project).ok();
@@ -50,6 +53,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             let cfg = crate::config::shape_of(ctx, mode, &stack.project)?;
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
             shared::fold(&ctx.home, &mut r.views, false);
+            r.nobody_runs(&stopped::left(&stack, &cfg));
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
             r
@@ -66,6 +70,15 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
     } else {
         View::Status(Box::new(report))
     }))
+}
+
+/// Those that run, after a run that crashed.
+fn crashes(ctx: &Ctx<'_>, stack: &Stack, views: &[InstanceView]) -> Vec<Crashed> {
+    let up = views
+        .iter()
+        .filter(|v| awake(&v.state) && v.shared.is_empty());
+    let up: Vec<String> = up.map(|v| v.name.clone()).collect();
+    crashed::before(stack, &up, &crate::cmd::logs::zone(ctx))
 }
 
 /// The stack, as status draws it.
@@ -85,6 +98,10 @@ pub struct Report {
     pub(crate) daemon: Option<doze_control::Build>,
     /// What doze.hcl writes of each instance (`--json` only), by name.
     pub(crate) written: std::collections::BTreeMap<String, declared::Written>,
+    /// Those that run, after a run that crashed.
+    pub(crate) crashed: Vec<Crashed>,
+    /// What a daemon that died left running, by block.
+    pub(crate) left: std::collections::BTreeMap<String, String>,
 }
 
 impl Report {
@@ -98,6 +115,8 @@ impl Report {
             hint: None,
             daemon: None,
             written: std::collections::BTreeMap::new(),
+            crashed: Vec::new(),
+            left: std::collections::BTreeMap::new(),
         }
     }
 
@@ -112,6 +131,8 @@ impl Report {
             hint: None,
             daemon: None,
             written: std::collections::BTreeMap::new(),
+            crashed: Vec::new(),
+            left: std::collections::BTreeMap::new(),
         }
     }
 
@@ -119,11 +140,10 @@ impl Report {
     pub(crate) fn human(&self, p: Paint) -> String {
         let mut out = String::new();
         if !self.running {
-            if self.views.is_empty() {
+            if self.views.is_empty() && self.left.is_empty() {
                 return format!("{}\n", p.dim("doze is not running"));
             }
-            out.push_str(&p.dim("doze is not running — showing declared services"));
-            out.push_str("\n\n");
+            out.push_str(&self.not_running(p));
         }
         let mut t = Table::new(&[
             "", "NAME", "ENGINE", "STATE", "ENDPOINT", "CONNS", "MEM", "CPU", "NOTE",
@@ -153,6 +173,10 @@ impl Report {
                 out.push_str(&line);
                 out.push('\n');
             }
+        }
+        for line in self.left_of_others() {
+            out.push_str(&p.warn(&line));
+            out.push('\n');
         }
         if let Some(sk) = self.skew() {
             out.push_str(&p.warn(&sk.text));
@@ -205,9 +229,16 @@ impl Report {
         let dash = || p.dim("-").into_owned();
         let words = doze_control::words::instance(v);
         let mut note = doze_display::note(&words, self.idle, self.now);
-        if !self.running && v.state.is_empty() {
+        if !self.running {
             // As declared: nothing says yet when it would wake.
-            note.text.clear();
+            note.text = self.left.get(&v.name).cloned().unwrap_or_default();
+            note.bad = !note.text.is_empty();
+        }
+        if let Some(c) = self.crashed.iter().find(|c| c.instance == v.name) {
+            note.text = match note.text.as_str() {
+                "" => c.note(),
+                text => format!("{text} · {}", c.note()),
+            };
         }
         if let Some(which) = doze_display::shared_as(&words) {
             note.text = match note.text.as_str() {
@@ -263,7 +294,13 @@ impl Report {
             services: self
                 .views
                 .iter()
-                .map(|v| service(v, self.running, self.written.get(&v.name)))
+                .map(|v| Service {
+                    left: self.left.get(&v.name).map_or("", String::as_str),
+                    crashed_at: (self.crashed.iter())
+                        .find(|c| c.instance == v.name)
+                        .map_or("", |c| &c.at),
+                    ..service(v, self.running, self.written.get(&v.name))
+                })
                 .collect(),
         }
     }
@@ -409,8 +446,15 @@ struct Service<'a> {
     /// The address every project has for that container, when `address` is this stack's own name for it.
     #[serde(skip_serializing_if = "str::is_empty")]
     shared_address: &'a str,
-    /// The engine's phase, for scripts: `reaped`, `booting`, `active`, `idle`, `crashing`, `failed`, `done`.
+    /// The engine's phase, for scripts: `reaped`, `booting`, `active`, `idle`, `crashing`, `failed`, `done`; with no daemon
+    /// `stopped`, or `running` for what one that died left.
     state: &'a str,
+    /// What of it a daemon that died left running.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    left: &'a str,
+    /// When the run before this one crashed, on this machine's clock.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    crashed_at: &'a str,
     /// The state as every surface says it (`doze_display::look`): `awake`, `dozing`, `off`, `paused`, `tainted`, …
     word: &'static str,
     enabled: bool,
@@ -432,6 +476,9 @@ struct Service<'a> {
     /// A container's ports beside its main one, each with its name, its address and its URL.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ports: Vec<doze_control::PortView>,
+    /// Why no address is said: another program answers there.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    unreachable: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     resource: &'a str,
     conns: i64,
@@ -473,6 +520,8 @@ fn service<'a>(
         shared: &v.shared,
         shared_address: &v.shared_address,
         state: phase(v),
+        left: "",
+        crashed_at: "",
         word: words::look(v).word(),
         enabled: !v.paused,
         endpoint: &v.endpoint,
@@ -482,6 +531,7 @@ fn service<'a>(
         domain: &v.domain,
         url: v.shown(&v.url),
         ports: v.to_show().ports,
+        unreachable: &v.unreachable,
         resource: &v.resource,
         conns: v.conns,
         mem_bytes: v.ram,
