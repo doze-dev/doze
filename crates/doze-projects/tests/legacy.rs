@@ -276,7 +276,11 @@ fn build(m: &Machine, setup: Setup) -> (std::path::PathBuf, Kept) {
                 .unwrap();
             std::fs::write(
                 old.run_dir().join("backend-db.pid"),
-                format!("{}\n1\n", child.id()),
+                format!(
+                    "{}\n1\nterm 8000\nmark {}\n",
+                    child.id(),
+                    doze_os::identity::mark(child.id()).unwrap()
+                ),
             )
             .unwrap();
             kept.child = Some(child);

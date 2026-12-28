@@ -2,14 +2,20 @@
 
 use crate::paths::{StackKey, absolute, real};
 use doze_os::fs::Lock;
+use doze_os::identity::{self, Presence};
 use std::path::Path;
+use std::time::SystemTime;
 
 /// Whether the record in `key` names the project folder `root` (real path): a recorded folder must be `root`
-/// itself; a recorded file must be in it. `Err` holds the recorded config (empty without a record).
+/// itself; a recorded file must be in it. `Err` holds the recorded config (empty without a record). One that is empty, or a
+/// path from wherever somebody stood, names nobody.
 pub(super) fn names(key: &StackKey, root: &Path) -> Result<(), String> {
     let Ok(Some(p)) = crate::load(key.dir()) else {
         return Err(String::new());
     };
+    if !Path::new(&p.config).is_absolute() {
+        return Err(p.config);
+    }
     let recorded = real(&absolute(Path::new(&p.config)));
     let matches = if recorded.is_dir() {
         recorded == root
@@ -82,10 +88,16 @@ pub(super) fn stamp(when: std::time::SystemTime) -> String {
 }
 
 /// A pid `key` recorded that is still alive: its daemon's (`run/doze.pid`), or an engine's (`run/backend-*.pid`, and
-/// the files in `run/backend-*.pids/`). A crashed daemon can leave a database running from the folder.
+/// the files in `run/backend-*.pids/`). A crashed daemon can leave a database running from the folder. The number alone
+/// proves nothing: it is given to another process once the first is gone ([`is_it`]).
 pub(super) fn alive_pid(key: &StackKey) -> Option<u32> {
     if let Some(p) = crate::daemon_pid(key).filter(|p| p.alive) {
-        return Some(p.pid);
+        // The daemon writes its file once it runs.
+        let written = std::fs::metadata(key.pid_file()).and_then(|m| m.modified());
+        let later = written.is_ok_and(|w| started(p.pid).is_some_and(|s| s > secs(w) + SAME_START));
+        if !later && identity::presence(p.pid) == Presence::Here {
+            return Some(p.pid);
+        }
     }
     let mut files = Vec::new();
     for e in std::fs::read_dir(key.run_dir())
@@ -110,16 +122,44 @@ pub(super) fn alive_pid(key: &StackKey) -> Option<u32> {
         }
     }
     files.into_iter().find_map(|f| {
-        let text = std::fs::read_to_string(f).ok()?;
-        let pid: u32 = text
-            .lines()
-            .next()?
-            .trim()
-            .parse()
-            .ok()
-            .filter(|&p| p > 0)?;
-        doze_os::process::alive(pid).then_some(pid)
+        let text = std::fs::read_to_string(&f).ok()?;
+        let first = text.lines().next()?.trim();
+        let pid: u32 = first.parse().ok().filter(|&p| p > 0)?;
+        is_it(&f, &text, pid).then_some(pid)
     })
+}
+
+/// How far a process's start may be from what was written of it (seconds), as the engine's sweep has it.
+const SAME_START: u64 = 5;
+
+/// Whether what has the number `pid` now may be the process that the record `text` in `file` was written of, by the mark in it
+/// or, in one of an older doze, by when it started: the engine's rule (`doze-engine/src/leftovers.rs`). What cannot be
+/// looked at may be it.
+fn is_it(file: &Path, text: &str, pid: u32) -> bool {
+    if identity::presence(pid) != Presence::Here {
+        return false;
+    }
+    if let Some(was) = text.lines().find_map(|l| l.strip_prefix("mark ")) {
+        return identity::mark(pid).is_none_or(|is| is == was.trim());
+    }
+    let written = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+    if matches!((written, identity::boot_secs()), (Some(w), Some(boot)) if secs(w) < boot) {
+        return false;
+    }
+    let was: Option<u64> = text.lines().nth(1).and_then(|l| l.trim().parse().ok());
+    match (was, started(pid)) {
+        (Some(was), Some(is)) => was.abs_diff(is) <= SAME_START,
+        _ => true,
+    }
+}
+
+fn started(pid: u32) -> Option<u64> {
+    doze_os::process::started_at(pid).map(secs)
+}
+
+fn secs(t: SystemTime) -> u64 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// The lock at `path`, taken if no one holds it (the file is made when missing); `None` if someone does or it cannot

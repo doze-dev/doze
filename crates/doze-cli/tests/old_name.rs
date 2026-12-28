@@ -97,7 +97,8 @@ impl World {
             }
             Stays::Runs => {
                 let child = Command::new("sleep").arg("600").spawn().unwrap();
-                let pid = format!("{}\n1\n", child.id());
+                let mark = doze_os::identity::mark(child.id()).unwrap();
+                let pid = format!("{}\n1\nterm 8000\nmark {mark}\n", child.id());
                 std::fs::write(run.join("backend-db.pid"), pid).unwrap();
                 self.process = Some(child);
             }

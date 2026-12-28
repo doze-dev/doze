@@ -264,6 +264,12 @@ fn update_adopts_a_legacy_folder_and_the_new_daemon_is_found() {
     assert_eq!(down.code, 0, "{}", down.stderr);
 }
 
+/// As the engine writes one down.
+fn record_of(pid: u32) -> String {
+    let mark = doze_os::identity::mark(pid).unwrap();
+    format!("{pid}\n1\nterm 8000\nmark {mark}\n")
+}
+
 /// #186: a legacy folder that is this project's but still held (here an engine pid it recorded is alive) is not
 /// moved, and the stack is left stopped with what holds it: never started in an empty folder beside its state.
 #[test]
@@ -303,7 +309,7 @@ fn update_leaves_a_held_legacy_stack_stopped_and_says_why() {
     reap.0.push(engine.id());
     std::fs::write(
         old_key.run_dir().join("backend-left.pid"),
-        format!("{}\n1\n", engine.id()),
+        record_of(engine.id()),
     )
     .unwrap();
     let upd = fixture::run(
