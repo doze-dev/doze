@@ -134,6 +134,11 @@ fn a_block_the_module_does_not_have_is_unsupported() {
     assert_eq!(summary, "Unsupported block type");
     assert!(detail.ends_with("Did you mean \"role\"?"), "{detail}");
     assert_eq!(at, (4, 3));
+    // Near to none of them: all are named.
+    let e = run("far", &block("  s3_bucket \"app\" {\n  }\n"), true).unwrap_err();
+    let (_, detail, _) = first(&e);
+    let listed = detail.split_once(" The blocks here are ").unwrap().1;
+    assert!(listed.contains("role") && listed.ends_with('.'), "{detail}");
 }
 
 #[test]

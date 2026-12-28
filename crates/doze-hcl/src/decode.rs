@@ -65,6 +65,8 @@ struct Part<'a> {
     /// Where an item that is missing is reported: the start of the body.
     missing: Range,
     hidden_attrs: BTreeSet<String>,
+    /// What an earlier schema asked for and the body has not: a mistyped name may be meant for one.
+    absent_attrs: BTreeSet<String>,
     hidden_blocks: BTreeSet<String>,
 }
 

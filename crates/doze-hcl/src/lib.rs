@@ -13,6 +13,7 @@ pub mod fmt;
 pub mod funcs;
 pub mod function;
 pub mod lex;
+pub mod near;
 pub mod number;
 pub mod syntax;
 pub mod typeexpr;

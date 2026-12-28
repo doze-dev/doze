@@ -3,7 +3,7 @@
 
 use super::{Attr, BlockRef, BlockSchema, BodyRef, Content, Part, Schema};
 use crate::diag::{Diagnostic, Diagnostics, Range};
-use crate::eval::suggestion;
+use crate::near::nearest;
 use crate::syntax::Source;
 use hcl_edit::Span;
 use hcl_edit::structure::{Attribute, Block, BlockLabel, Body};
@@ -24,6 +24,7 @@ pub(super) fn part<'a>(body: &'a Body, src: &'a Source, file: &'a str, missing: 
         file,
         missing,
         hidden_attrs: BTreeSet::new(),
+        absent_attrs: BTreeSet::new(),
         hidden_blocks: BTreeSet::new(),
     }
 }
@@ -84,6 +85,7 @@ pub(super) fn partial<'a>(p: &Part<'a>, schema: &Schema) -> (Content<'a>, Part<'
                     p.missing,
                 ));
             }
+            rest.absent_attrs.insert(s.name.clone());
             continue;
         };
         rest.hidden_attrs.insert(s.name.clone());
@@ -235,13 +237,11 @@ pub(super) fn unsupported(rest: &Part<'_>, schema: &Schema, content: &Content<'_
         .filter(|a| !rest.hidden_attrs.contains(a.key.as_str()))
     {
         let name = a.key.as_str();
-        let candidates: Vec<String> = schema
-            .attributes
-            .iter()
-            .filter(|s| !content.attributes.contains_key(&s.name))
-            .map(|s| s.name.clone())
-            .collect();
-        let hint = match suggestion(name, &candidates) {
+        // The names the schemas before this one asked for are as good as this one's, where they are not there yet.
+        let mut known: BTreeSet<&str> = rest.absent_attrs.iter().map(String::as_str).collect();
+        let own = schema.attributes.iter().map(|s| s.name.as_str());
+        known.extend(own.filter(|s| !content.attributes.contains_key(*s)));
+        let hint = match nearest(name, known.into_iter()) {
             Some(s) => format!(" Did you mean {s:?}?"),
             None if schema.blocks.iter().any(|b| b.ty == name) => {
                 format!(" Did you mean to define a block of type {name:?}?")
@@ -261,8 +261,9 @@ pub(super) fn unsupported(rest: &Part<'_>, schema: &Schema, content: &Content<'_
         .filter(|b| !rest.hidden_blocks.contains(b.ident.as_str()))
     {
         let ty = b.ident.as_str();
-        let candidates: Vec<String> = schema.blocks.iter().map(|s| s.ty.clone()).collect();
-        let hint = match suggestion(ty, &candidates) {
+        let mut known: BTreeSet<&str> = rest.hidden_blocks.iter().map(String::as_str).collect();
+        known.extend(schema.blocks.iter().map(|s| s.ty.as_str()));
+        let hint = match nearest(ty, known.into_iter()) {
             Some(s) => format!(" Did you mean {s:?}?"),
             None if schema.attributes.iter().any(|a| a.name == ty) => format!(
                 " Did you mean to define argument {ty:?}? If so, use the equals sign to assign it a value."

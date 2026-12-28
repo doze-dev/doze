@@ -8,16 +8,18 @@
 //! Engine versions (`since`, `until`) are the module's to enforce and are not read here.
 
 use crate::body::Body;
-use crate::error::{At, Result, diag_error, levenshtein};
+use crate::error::{At, Result, diag_error};
 use crate::load::{Loader, Pending, Probes};
 use crate::model::{Config, Kind};
 use crate::refs::variables;
 use doze_hcl::Value;
 use doze_hcl::diag::{Diagnostic, Diagnostics, Range};
 use doze_hcl::eval::Context;
+use doze_hcl::near::nearest;
 use doze_hcl::syntax::Source;
 use doze_hcl::value::quote::go_quote;
 use doze_module_proto::msg::hello::{BlockSchema, Schema, Type};
+use doze_order::Order;
 use hcl_edit::Span as _;
 use hcl_edit::structure::Body as Syntax;
 use std::collections::BTreeSet;
@@ -220,7 +222,12 @@ impl Check<'_, '_> {
                 " Did you mean to define argument {}? If so, use the equals sign to assign it a value.",
                 go_quote(ty)
             ),
-            None => String::new(),
+            None if schema.blocks.is_empty() => String::new(),
+            None => {
+                let mut all: Vec<&str> = schema.blocks.iter().map(|b| b.name.as_str()).collect();
+                all.order();
+                format!(" The blocks here are {}.", all.join(", "))
+            }
         };
         let detail = format!(
             "Blocks of type {} are not expected here.{hint}",
@@ -270,15 +277,6 @@ impl Check<'_, '_> {
                 .iter()
                 .any(|t| crate::kinds::is_kind(&t.root))
     }
-}
-
-/// The name in `known` nearest to `name`, within two edits and not the whole word.
-fn nearest<'k>(name: &str, known: impl Iterator<Item = &'k str>) -> Option<&'k str> {
-    known
-        .map(|k| (levenshtein(name, k), k))
-        .filter(|(d, _)| *d <= 2 && *d < name.chars().count())
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, k)| k)
 }
 
 fn describe(ty: &Type) -> String {

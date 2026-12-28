@@ -187,31 +187,11 @@ impl<'s> Evaluator<'s> {
     }
 }
 
-/// Go's `nameSuggestion`: the first candidate within edit distance 2.
+/// The variable that `given` may be meant for, the first by name of those as near.
 pub(crate) fn suggestion(given: &str, candidates: &[String]) -> Option<String> {
-    let mut sorted: Vec<&String> = candidates.iter().collect();
+    let mut sorted: Vec<&str> = candidates.iter().map(String::as_str).collect();
     sorted.order();
-    sorted
-        .into_iter()
-        .find(|c| levenshtein(given, c) < 3)
-        .cloned()
-}
-
-fn levenshtein(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = Vec::with_capacity(b.len() + 1);
-        cur.push(i + 1);
-        for (j, cb) in b.iter().enumerate() {
-            let sub = prev.get(j).copied().unwrap_or(0) + usize::from(ca != *cb);
-            let del = prev.get(j + 1).copied().unwrap_or(0) + 1;
-            let ins = cur.last().copied().unwrap_or(0) + 1;
-            cur.push(sub.min(del).min(ins));
-        }
-        prev = cur;
-    }
-    prev.last().copied().unwrap_or(0)
+    crate::near::nearest(given, sorted.into_iter()).map(str::to_owned)
 }
 
 /// Evaluates the single expression in `x = <expr>` of `text`, for tests and the oracle.
