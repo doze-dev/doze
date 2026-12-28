@@ -79,7 +79,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices)
     // A snapshot that cannot be had is no snapshot (Go's `running = nil`): it only adds to what is done.
     let snap = conn.as_ref().and_then(|c| stack::snapshot(c).ok());
     let drift = match &conn {
-        Some(_) => drift(ctx, (&stack, &cfg), snap.as_ref()),
+        Some(c) => drift(ctx, (&stack, &cfg), (c, snap.as_ref())),
         None => Drift::default(),
     };
     if drift.reason().is_some() {
@@ -177,9 +177,13 @@ fn as_it_runs(notices: &mut Notices, (stack, cfg): (&Stack, &Config)) -> Option<
 }
 
 /// How the running stack, as `snap` has it, differs from doze.hcl and from where its shared containers are reached now.
-fn drift(ctx: &Ctx<'_>, (stack, cfg): (&Stack, &Config), snap: Option<&Snapshot>) -> Drift {
+fn drift(
+    ctx: &Ctx<'_>,
+    (stack, cfg): (&Stack, &Config),
+    (conn, snap): (&Connection, Option<&Snapshot>),
+) -> Drift {
     let now = snap.map_or(&[][..], |s| &s.instances);
-    Drift::of(stack, cfg).with_moved(shares::moved(ctx, cfg, now))
+    Drift::of(stack, cfg, conn).with_moved(shares::moved(ctx, cfg, now))
 }
 
 /// Asks about the data that a start would take from another project, or leave behind; `Some`: the answer was no.

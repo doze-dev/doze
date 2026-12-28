@@ -22,7 +22,7 @@ use crate::output::{Done, Mode, Outcome};
 use crate::plan::{Op as Step, Plan};
 use crate::stack::{self, Stack};
 use crate::view::View;
-use doze_control::{ChangeView, Connection, Error, Op, Request, Snapshot, Verb};
+use doze_control::{Build, ChangeView, Connection, Error, Op, Request, Snapshot, Verb};
 use doze_order::Order;
 
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Sync) -> Outcome {
@@ -69,7 +69,7 @@ fn synced(
     match planned(&conn, &target).map_err(|e| stack::daemon_error(&e, subject))? {
         Some(changes) => {
             if !mode.json && !mode.quiet {
-                let drift = Drift::of(&stack, &cfg);
+                let drift = Drift::of(&stack, &cfg, &conn);
                 let _ = write!(ctx.out, "{}", drift.human(mode.out()));
             }
             let plan = plan(&snap, &changes, &target);
@@ -117,11 +117,14 @@ pub(crate) struct Drift {
     moved: Vec<String>,
     /// It is the project's `.env` that was edited since, and doze.hcl was not.
     dotenv: bool,
+    /// The daemon is another doze's, and its record cannot say what was edited: who started it, in words.
+    another: Option<String>,
 }
 
 impl Drift {
-    /// The file now against the running daemon's record; nothing when there is no record to compare with.
-    pub(crate) fn of(stack: &Stack, cfg: &doze_config::Config) -> Drift {
+    /// The file now against the record of the daemon that answers on `conn`; nothing when there is no record to compare
+    /// with.
+    pub(crate) fn of(stack: &Stack, cfg: &doze_config::Config, conn: &Connection) -> Drift {
         use doze_daemon::started_pins;
         let run = stack.run_dir();
         let mut d = match doze_daemon::ctl::blocks(&run) {
@@ -137,7 +140,28 @@ impl Drift {
         if let Some(then) = started_pins::started(&run) {
             d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
         }
-        d
+        d.recorded_by(conn.daemon(), &crate::ctx::build())
+    }
+
+    /// With what the record of the doze that `said` who it is can tell. A print holds good within one build
+    /// (`doze_config::fingerprint`): another one makes others of the same file, so what "changed" is no edit anybody made.
+    /// The daemon still starts again, on this doze; which blocks are in the file is known by their names.
+    fn recorded_by(mut self, said: Option<&Build>, own: &Build) -> Drift {
+        let edited = |(_, _, what): &(String, doze_config::Kind, &str)| *what == "changed";
+        if said == Some(own) || !(self.changes.iter().any(edited) || !self.settings.is_empty()) {
+            return self;
+        }
+        self.changes.retain(|c| !edited(c));
+        self.settings.clear();
+        self.urls.clear();
+        self.unchanged = 0;
+        self.dotenv = false;
+        self.another = Some(match said.map(|b| b.version.as_str()) {
+            None | Some("") => "an older doze started it".to_owned(),
+            Some(v) if v == own.version => "another build of doze started it".to_owned(),
+            Some(v) => format!("doze {v} started it, and this is {}", own.version),
+        });
+        self
     }
 
     /// With each shared container that is reached elsewhere now, in words: its apps start again to be told.
@@ -182,7 +206,11 @@ impl Drift {
             said.into_iter().collect()
         } else {
             let settings = settings.map(setting_reason);
-            self.blocks_reason().into_iter().chain(settings).collect()
+            let another = self.another.clone().into_iter();
+            another
+                .chain(self.blocks_reason())
+                .chain(settings)
+                .collect()
         };
         all.extend(pins);
         all.extend(self.moved.iter().cloned());
@@ -232,6 +260,15 @@ impl Drift {
 
     /// Go's section: nothing when nothing differs.
     fn human(&self, p: crate::paint::Paint) -> String {
+        let another = self.another.as_ref().map(|another| {
+            let up = p.cmd("doze up");
+            format!("{another}: {up} restarts the stack on this one (data is kept)\n\n")
+        });
+        another.unwrap_or_default() + &self.edits_human(p)
+    }
+
+    /// What was edited since the daemon started, block by block.
+    fn edits_human(&self, p: crate::paint::Paint) -> String {
         use doze_config::Kind;
         if self.changes.is_empty() && self.urls.is_empty() && self.settings.is_empty() {
             return self.pins_human(p);
@@ -598,6 +635,59 @@ mod tests {
             assert!(said.contains(line), "{said}");
         }
         assert!(said.contains("doze up restarts it to apply this"), "{said}");
+    }
+
+    /// A daemon that another doze started made its prints its own way: no edit is claimed that nobody made. It starts again
+    /// all the same, and a block that is new or gone is still said.
+    #[test]
+    fn what_another_doze_recorded_is_not_taken_for_an_edit() {
+        let build = |version: &str, commit: &str| Build {
+            version: version.into(),
+            protocol: 2,
+            commit: commit.into(),
+        };
+        let own = build("v0.5.0", "b");
+        let drift = |also: Option<(String, Kind, &'static str)>| Drift {
+            changes: [("db".to_owned(), Kind::Container, "changed")]
+                .into_iter()
+                .chain(also)
+                .collect(),
+            settings: vec!["defaults".into()],
+            unchanged: 3,
+            ..Drift::default()
+        };
+        let by = |said: Option<&Build>| drift(None).recorded_by(said, &own);
+        for (said, why) in [
+            (
+                Some(build("v0.4.0", "a")),
+                "doze v0.4.0 started it, and this is v0.5.0",
+            ),
+            (
+                Some(build("v0.5.0", "a")),
+                "another build of doze started it",
+            ),
+            (Some(build("", "")), "an older doze started it"),
+            (None, "an older doze started it"),
+        ] {
+            let d = by(said.as_ref());
+            assert_eq!(d.reason().as_deref(), Some(why));
+            assert_eq!(
+                d.human(crate::paint::Paint::new(false)),
+                format!("{why}: doze up restarts the stack on this one (data is kept)\n\n")
+            );
+        }
+        assert_eq!(by(Some(&own)), drift(None), "its own record is believed");
+        let old = build("v0.4.0", "a");
+        let new = drift(Some(("mail".into(), Kind::Service, "new")));
+        let d = new.recorded_by(Some(&old), &own);
+        assert_eq!(
+            d.reason().as_deref(),
+            Some("doze v0.4.0 started it, and this is v0.5.0; mail is new in doze.hcl")
+        );
+        assert!(d.human(crate::paint::Paint::new(false)).contains("+ mail"));
+        // Nothing differs: nothing to restart for, whoever started it.
+        let same = Drift::default().recorded_by(Some(&old), &own);
+        assert_eq!(same.reason(), None);
     }
 
     #[test]
