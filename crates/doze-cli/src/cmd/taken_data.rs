@@ -68,7 +68,10 @@ impl Decided {
             Decided::GiveBack(taken) => give_back(ctx, stack, cfg, *taken),
             Decided::GoOn(plan) => {
                 let _here = stack::lock(ctx, stack)?;
-                carry_out(ctx, cfg, &plan)
+                match left(here(cfg))? {
+                    Some(now) if now == *plan => carry_out(ctx, cfg, &plan),
+                    _ => Err(meanwhile()),
+                }
             }
         }
     }
@@ -81,6 +84,15 @@ fn refused(kind: Kind) -> impl Fn(String) -> Diagnostic {
             .note("nothing was moved, and nothing was started")
             .fix(format!("doze up {}, once that is clear", kind.flag()))
     }
+}
+
+/// Between the look that the answer is about and the stack's lock another command did it.
+fn meanwhile() -> Diagnostic {
+    let what =
+        "another doze moved data of this stack meanwhile, so what was asked is not so any more";
+    Diagnostic::new(ids::DAEMON_REFUSED, what)
+        .note("nothing was moved, and nothing was started")
+        .fix("doze up, which looks again")
 }
 
 /// The project's data is half way: no command but the one that goes on starts it.
@@ -128,8 +140,17 @@ fn take_over(
     let from = StackKey::new(old.dir());
     let refused = refused(Kind::Take);
     let _here = stack::lock(ctx, stack)?;
-    let there = StackLock::take(&RunDir::of(from.dir()))
+    // Before anything: taken twice, what the first one took would be set aside, and the stack would start empty.
+    whole(here(cfg))?;
+    if moved::taken(here(cfg)).is_some() || !from.record().exists() {
+        return Err(meanwhile());
+    }
+    let there = StackLock::take_there(&RunDir::of(from.dir()))
         .map_err(|e| refused(format!("the lock of {}: {e}", from.dir().display())))?;
+    // Another project may have waited for the same data.
+    let Some(there) = there.filter(|_| from.record().exists()) else {
+        return Err(meanwhile());
+    };
     if let Some(pid) = down::identify(&from) {
         if !down::stop(&from, pid, &mut down::on(ctx))? {
             return Err(refused(format!("its daemon (pid {pid}) is another user's")));
@@ -151,6 +172,10 @@ fn give_back(
     taken: Taken,
 ) -> Result<(), Diagnostic> {
     let _here = stack::lock(ctx, stack)?;
+    whole(here(cfg))?;
+    if moved::taken(here(cfg)).as_ref() != Some(&taken) {
+        return Err(meanwhile());
+    }
     if let Some(aside) = taken.aside.as_deref().filter(|a| a.is_dir()) {
         let was = doze_projects::load(aside).ok().flatten();
         later_notes(cfg, &was.unwrap_or_default().name, aside).map_err(refused(Kind::GiveBack))?;
@@ -160,9 +185,14 @@ fn give_back(
     carry_out(ctx, cfg, &plan)
 }
 
+/// The project's state folder.
+fn here(cfg: &Config) -> &Path {
+    Path::new(&cfg.data_dir)
+}
+
 fn of<'a>(cfg: &'a Config, config: &'a Path, stack: &'a str) -> Of<'a> {
     Of {
-        dir: Path::new(&cfg.data_dir),
+        dir: here(cfg),
         config,
         stack,
     }
@@ -178,7 +208,7 @@ fn carry_out(ctx: &mut Ctx<'_>, cfg: &Config, plan: &Plan) -> Result<(), Diagnos
         doze_daemon::stop_leftovers(&dir, &mut down::on(ctx)).map_err(&half)?;
     }
     let _held = plan
-        .run(&RealDisk, &[Path::new(&cfg.data_dir)])
+        .run(&RealDisk, &[here(cfg)])
         .map_err(|stopped| half(stopped.why))?;
     let shown = doze_os::fs::shown;
     let old = shown(plan.old());
@@ -209,7 +239,7 @@ fn carry_out(ctx: &mut Ctx<'_>, cfg: &Config, plan: &Plan) -> Result<(), Diagnos
 /// The state folder `of`, of a stack called `stack`, takes the place of this project's: what is noted here of the same
 /// containers, by a later run, goes with it.
 fn later_notes(cfg: &Config, stack: &str, of: &Path) -> Result<(), String> {
-    let here = Path::new(&cfg.data_dir);
+    let here = here(cfg);
     let ran_as = doze_projects::load(here).ok().flatten().map(|p| p.name);
     match ran_as.is_some_and(|name| name == stack) {
         true => doze_daemon::container::latest::keep(here, of),
@@ -229,7 +259,7 @@ pub(crate) fn note(
     change: impl FnOnce(&mut Project),
 ) -> Result<(), Diagnostic> {
     let config = config_of(ctx, cfg);
-    doze_projects::update(Path::new(&cfg.data_dir), |p| {
+    doze_projects::update(here(cfg), |p| {
         p.config = config.to_string_lossy().into_owned();
         p.name = cfg.stack();
         moved::note_folder(p, &config);

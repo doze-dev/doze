@@ -481,18 +481,43 @@ impl StackLock {
     /// Takes the lock, waiting for whoever holds it.
     pub fn take(run: &RunDir) -> io::Result<StackLock> {
         loop {
-            let file = StackLock::open(run)?;
-            file.lock()?;
-            // The folder may have been deleted while this waited: the lock is another file's now.
-            if doze_os::fs::still_at(&file, &run.lock_file()) {
-                return Ok(StackLock { file });
+            doze_os::fs::private_dir(run.path())?;
+            if let Some(lock) = StackLock::wait(run)? {
+                return Ok(lock);
             }
         }
+    }
+
+    /// As [`StackLock::take`], of a stack whose state folder is there; `None`: it is not, or went away while this waited,
+    /// and it is not made anew.
+    pub fn take_there(run: &RunDir) -> io::Result<Option<StackLock>> {
+        loop {
+            match std::fs::create_dir(run.path()) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
+            match StackLock::wait(run) {
+                Ok(None) => {}
+                // Gone since: the next look says whether all of it is.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                lock => return lock,
+            }
+        }
+    }
+
+    /// The lock in the folder `run`, once nobody holds it. `None`: the folder was deleted or renamed while this waited, so
+    /// it is the lock of another one now.
+    fn wait(run: &RunDir) -> io::Result<Option<StackLock>> {
+        let file = StackLock::open(run)?;
+        file.lock()?;
+        Ok(doze_os::fs::still_at(&file, &run.lock_file()).then_some(StackLock { file }))
     }
 
     /// Takes the lock if no one holds it; `None` if someone does.
     pub fn try_take(run: &RunDir) -> io::Result<Option<StackLock>> {
         loop {
+            doze_os::fs::private_dir(run.path())?;
             let file = StackLock::open(run)?;
             match file.try_lock() {
                 Ok(()) if doze_os::fs::still_at(&file, &run.lock_file()) => {
@@ -506,7 +531,6 @@ impl StackLock {
     }
 
     fn open(run: &RunDir) -> io::Result<std::fs::File> {
-        doze_os::fs::private_dir(run.path())?;
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
