@@ -239,7 +239,7 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
         doze_control::given::said(&l.given_names, &shared)
     });
     let task = e.is_task(&i.name).then(|| e.task_record(&i.name)).flatten();
-    InstanceView {
+    let mut v = InstanceView {
         task: task.map(|r| task_view(&r)),
         // The engine's phase alone: the intents (`disabled`, `paused`, `tainted`) travel beside it, and
         // `doze_display::look` is the one place they are combined into a word.
@@ -279,7 +279,11 @@ pub(crate) fn view(e: &Engine, i: &Instance, l: Option<&Labels>, around: &Around
             .chain(lost.map(names_off))
             .collect(),
         ..declared(&i.name, l, around.names.as_ref())
+    };
+    if let Some(why) = e.unreachable(&i.name) {
+        v.nowhere(why.lines().next().unwrap_or_default());
     }
+    v
 }
 
 /// The condition of a program whose names lead nowhere: `why`.

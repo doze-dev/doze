@@ -394,6 +394,11 @@ impl Machine {
         )])
     }
 
+    /// Why `name` cannot be reached, if it cannot.
+    pub fn unreachable(&self, name: &str) -> Option<String> {
+        self.table.unreachable(name).map(str::to_owned)
+    }
+
     /// `name` can be reached after all: every start of it is taken again.
     pub fn set_reachable(&mut self, name: &str) {
         self.table.set_reachable(name);

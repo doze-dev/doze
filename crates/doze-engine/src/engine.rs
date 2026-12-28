@@ -436,6 +436,11 @@ impl Engine {
         Ok(())
     }
 
+    /// Why `name` cannot be reached, if it cannot ([`Engine::set_unreachable`]).
+    pub fn unreachable(&self, name: &str) -> Option<String> {
+        self.update(|c| c.m.unreachable(name))
+    }
+
     /// `name`'s listener is open after all: it is asleep, and starts as any other.
     pub fn set_reachable(&self, name: &str) {
         self.update(|c| c.m.set_reachable(name));

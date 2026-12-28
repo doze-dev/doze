@@ -10,6 +10,7 @@
 //! authority adds the variables that point clients at it. Go's AWS stand-in credentials are the aws module's to answer.
 
 use crate::cli::args::{Env, Service};
+use crate::cmd::nowhere;
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -17,7 +18,7 @@ use crate::paint::Paint;
 use crate::stack::{self, Stack};
 use crate::view::View;
 use doze_config::Config;
-use doze_control::{Connection, Snapshot};
+use doze_control::{Connection, InstanceView, Snapshot};
 use serde::{Serialize, Serializer};
 
 /// One variable, as Go's `EnvPair`.
@@ -70,6 +71,7 @@ fn quote(s: &str) -> String {
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Env) -> Outcome {
     let names = stack::unique(&a.services);
     let (cfg, snap) = asked(ctx, mode, &names, "doze env")?;
+    nowhere::refuse(stack::declared(&snap).filter(|v| given(v, &names)))?;
     let pairs = pairs(ctx, &cfg, &snap, &names);
     if pairs.is_empty() && !mode.json && !a.dotenv {
         let _ = writeln!(
@@ -95,11 +97,8 @@ pub(crate) fn url(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     let v = stack::declared(&snap)
         .find(|v| v.name == name)
         .ok_or_else(|| stack::not_declared(&snap, &name))?;
+    nowhere::refuse(std::iter::once(v))?;
     if let Some(port) = port {
-        // Whether a port of a shared container listens is its own daemon's to say.
-        let mut v = [v.clone()];
-        crate::shared::fold(&ctx.home, &mut v, true);
-        let [v] = &v;
         let (line, remark) = port_url(v, port)?;
         if let Some(said) = remark {
             let _ = writeln!(ctx.err, "{}", mode.err().dim(&said));
@@ -167,7 +166,13 @@ pub(crate) fn asked(
     what: &str,
 ) -> Result<(Config, Snapshot), Diagnostic> {
     let (_, cfg, conn) = opened(ctx, mode, names, what)?;
-    Ok((cfg, stack::snapshot(&conn)?))
+    Ok((cfg, nowhere::snapshot(ctx, &conn)?))
+}
+
+/// Whether the variables of `v` are asked for: `names`, or with none all, but for one that has no variable and so gives
+/// no address.
+fn given(v: &InstanceView, names: &[String]) -> bool {
+    names.contains(&v.name) || (names.is_empty() && !v.env_var.is_empty())
 }
 
 /// [`asked`]'s stack, config and connection, for a command that goes on to ask the daemon more.

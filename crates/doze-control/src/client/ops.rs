@@ -17,6 +17,16 @@ impl Connection {
         self.call(Request::op(Op::Status)).map(Snapshot::from)
     }
 
+    /// The same for who is about to use an address in it (`reach`). A daemon from before that says what it says.
+    pub fn reached(&self) -> Result<Snapshot, Error> {
+        match self.call(Request::op(Op::Reach)) {
+            Err(Error::Daemon { message, .. }) if message.starts_with("unknown op") => {
+                self.snapshot()
+            }
+            said => said.map(Snapshot::from),
+        }
+    }
+
     /// Runs a verb on its target and waits for it.
     pub fn run_verb(&self, verb: Verb, target: &str) -> Result<(), Error> {
         self.call(Request::verb(verb, target)).map(drop)

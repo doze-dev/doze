@@ -372,6 +372,8 @@ pub struct Output {
     pub name: String,
     pub value: String,
     pub description: String,
+    /// The blocks its value reads (`container.db.url`: `db`).
+    pub reads: Vec<String>,
     /// Declared `sensitive = true`, or reads a sensitive variable: shown only when asked for by name.
     pub sensitive: bool,
 }

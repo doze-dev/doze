@@ -13,6 +13,7 @@
 
 use crate::cli::args::Service;
 use crate::cmd::ask::Asker;
+use crate::cmd::nowhere;
 use crate::cmd::progress::Boot;
 use crate::cmd::report::Report;
 use crate::ctx::Ctx;
@@ -29,10 +30,11 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
     let name = a.name.clone();
     let (stack, _, conn) =
         crate::cmd::env::opened(ctx, mode, std::slice::from_ref(&name), "doze connect")?;
-    let snap = stack::snapshot(&conn)?;
+    let snap = nowhere::snapshot(ctx, &conn)?;
     let view = stack::declared(&snap)
         .find(|v| v.name == name)
         .ok_or_else(|| stack::not_declared(&snap, &name))?;
+    nowhere::refuse(std::iter::once(view))?;
     if view.connect.is_none() {
         return Err(no_client(view));
     }

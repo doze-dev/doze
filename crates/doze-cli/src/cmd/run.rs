@@ -2,9 +2,11 @@
 //! it, under the stack lock), so the stack's services wake on the command's first connection; then the command runs
 //! on this terminal and doze exits with its code. Nothing is set in its environment: every instance has a fixed
 //! address. `--env` adds the variables `doze env` prints (each module's own answer on the wire).
+//!
+//! Nothing is run while another program has the address of one of them ([`crate::cmd::nowhere`]).
 
 use crate::cli::args::Run;
-use crate::cmd::up;
+use crate::cmd::{nowhere, up};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::{Done, Mode, Outcome};
@@ -25,8 +27,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Run) -> Outcome {
             up::start(ctx, mode, &stack)?
         }
     };
+    // Asked without `--env` too: the program has the stack's addresses written down somewhere, which is why it is run so.
+    let snap = nowhere::snapshot(ctx, &conn)?;
+    nowhere::refuse(nowhere::of_a_run(&snap, a.env)).map_err(|d| d.note("nothing was run"))?;
     let env: Vec<(String, String)> = if a.env {
-        let snap = crate::stack::snapshot(&conn)?;
         crate::cmd::env::pairs(ctx, &cfg, &snap, &[])
             .into_iter()
             .map(|p| (p.var, p.value))

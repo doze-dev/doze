@@ -6,7 +6,7 @@ use crate::Daemon;
 use doze_engine::Error;
 
 /// What to do about a port something else has.
-const FIX: &str =
+pub const FIX: &str =
     "stop what has it, or set another port in doze.hcl (host_port for a container), then: doze up";
 
 /// Opens what could not be opened before, every instance of the stack: one that is woken may need another. What still
@@ -23,8 +23,10 @@ pub(crate) async fn taken(d: &Daemon) {
             opened(d, &name);
             continue;
         };
-        let why = engine.explained(Error::Failed(why)).await;
-        let why = format!("{why}\n{FIX}");
+        let why = engine.explained(Error::Failed(why)).await.to_string();
+        let (first, more) = why.split_once('\n').unwrap_or((why.as_str(), ""));
+        let why = format!("{first}\nfix: {FIX}\n{more}");
+        let why = why.trim_end().to_owned();
         // Said once while it stays the same.
         if engine.get(&name).is_some_and(|i| i.last_error != why) {
             let _ = engine.set_unreachable(&name, &why);

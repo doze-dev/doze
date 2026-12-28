@@ -221,9 +221,44 @@ pub struct InstanceView {
     /// or none, is its last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<HeldByView>,
+    /// Rust daemon, additive: why its address is not its own now, in a line: `127.0.0.1:5432 is held by notes's db`. The
+    /// view then says no address at all ([`InstanceView::nowhere`]): whoever used it would reach somebody else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unreachable: String,
 }
 
 impl InstanceView {
+    /// Takes every way to reach it out of the view, for `why`: another program answers there, or may. What nobody is told
+    /// nobody uses, so this is done where the view is made, once for every command, the app, and an older doze that reads it.
+    pub fn nowhere(&mut self, why: &str) {
+        why.clone_into(&mut self.unreachable);
+        for said in [
+            &mut self.endpoint,
+            &mut self.bind,
+            &mut self.address,
+            &mut self.domain,
+            &mut self.open_url,
+            &mut self.https,
+            &mut self.localhost,
+            &mut self.console,
+            &mut self.web_url,
+            &mut self.url,
+            &mut self.url_shown,
+            &mut self.resource,
+            &mut self.shared_address,
+        ] {
+            said.clear();
+        }
+        self.env.clear();
+        self.connect = None;
+        for p in &mut self.ports {
+            *p = PortView {
+                name: std::mem::take(&mut p.name),
+                ..PortView::default()
+            };
+        }
+    }
+
     /// `text` as it is shown: this instance's `url` in it (`open_url`, `DB_URL=…`) as [`InstanceView::url_shown`]
     /// writes it.
     #[must_use]

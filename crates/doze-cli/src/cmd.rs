@@ -34,6 +34,7 @@ pub(crate) mod moved_folder;
 pub(crate) mod moving;
 pub(crate) mod names_off;
 pub(crate) mod no_volume;
+pub(crate) mod nowhere;
 pub(crate) mod old_name;
 pub(crate) mod open;
 pub(crate) mod outputs;

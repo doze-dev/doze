@@ -38,10 +38,11 @@ pub(crate) fn open(ctx: &mut Ctx<'_>, mode: &Mode, name: &str, display: bool) ->
         stack::check_offline(&stack, &[name.to_owned()])?;
         return Err(stack::down("doze open --console"));
     };
-    let snap = stack::snapshot(&conn)?;
+    let snap = crate::cmd::nowhere::snapshot(ctx, &conn)?;
     let v = stack::declared(&snap)
         .find(|v| v.name == name)
         .ok_or_else(|| stack::not_declared(&snap, name))?;
+    crate::cmd::nowhere::refuse(std::iter::once(v))?;
     let page = match v.kind.as_str() {
         "container" => &v.open_url,
         _ => "",
