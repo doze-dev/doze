@@ -726,8 +726,11 @@ fn a_read_neither_locks_nor_writes_the_file() {
     drop(gone);
     assert!(!r.snapshot().contains_key("web.shop.doze"));
     let after = id(r.path());
-    let raw = String::from_utf8(after.1.clone()).unwrap();
-    assert!(!raw.contains(&dead.pid.to_string()), "{raw}");
+    let kept: BTreeMap<String, Entry> = serde_json::from_slice(&after.1).unwrap();
+    assert!(
+        kept.values().all(|e| e.pid != i64::from(dead.pid)),
+        "{kept:?}"
+    );
     assert!(r.resolve("web.shop.doze").is_some());
     assert_eq!(id(r.path()), after, "it wrote again");
 }
