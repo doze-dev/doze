@@ -127,31 +127,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
         Found::Unknown => return Err(unknown()),
         Found::Held(who) => return Err(held(&who)),
         Found::Gone(_) => {
-            // A daemon that was killed left its engines and containers running, and nothing else would ever stop them. What is
-            // being waited for is said as it goes: a database may take its whole grace to write what it holds.
-            let err = &mut *ctx.err;
-            let mut say = |line: String| {
-                let _ = writeln!(err, "{line}");
-            };
-            if cfg.is_none() && left_running::may_have_containers(&ctx.home) {
-                notices.add(NOT_LOOKED_AT);
-            }
-            match left_running::stop(stack.key.dir(), cfg.as_ref(), &mut say) {
-                Ok(done) => {
-                    left = done.ended;
-                    done.said.into_iter().for_each(|said| notices.add(said));
-                }
-                // A daemon took the stack's lock since the look: the socket and the pid file are its own, and stay.
-                Err(NotStopped::Held(why)) => return Err(held(&why)),
-                Err(NotStopped::Containers { why, done }) => {
-                    let d = Diagnostic::new(
-                        ids::DAEMON_REFUSED,
-                        format!("a container of this stack still runs, or may: {why}"),
-                    );
-                    let d = done.said.into_iter().fold(d, Diagnostic::note);
-                    return Err(d.fix("doze down tries again"));
-                }
-            }
+            left = end_left(ctx, notices, &stack, cfg.as_ref())?;
             ended || left
         }
         Found::Daemon(pid) => {
@@ -183,6 +159,35 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
         cleared,
         shared: cfg.as_ref().map(shared).unwrap_or_default(),
     })))
+}
+
+/// Ends what a daemon that was killed left running, which nothing else would ever stop; whether there was anything. What is
+/// being waited for is said as it goes: a database may take its whole grace to write what it holds.
+fn end_left(
+    ctx: &mut Ctx<'_>,
+    notices: &mut Notices,
+    stack: &Stack,
+    cfg: Option<&Config>,
+) -> Result<bool, Diagnostic> {
+    if cfg.is_none() && left_running::may_have_containers(&ctx.home) {
+        notices.add(NOT_LOOKED_AT);
+    }
+    match left_running::stop(stack.key.dir(), cfg, &mut on(ctx)) {
+        Ok(done) => {
+            done.said.into_iter().for_each(|said| notices.add(said));
+            Ok(done.ended)
+        }
+        // A daemon took the stack's lock since the look: the socket and the pid file are its own, and stay.
+        Err(NotStopped::Held(why)) => Err(held(&why)),
+        Err(NotStopped::Containers { why, done }) => {
+            let d = Diagnostic::new(
+                ids::DAEMON_REFUSED,
+                format!("a container of this stack still runs, or may: {why}"),
+            );
+            let d = done.said.into_iter().fold(d, Diagnostic::note);
+            Err(d.fix("doze down tries again"))
+        }
+    }
 }
 
 /// Tells doze's daemon for shared containers which of them this project uses no more. One that cannot be told now is told
@@ -428,6 +433,37 @@ pub(crate) fn clear(files: &[(PathBuf, &'static str)]) -> Vec<String> {
         .collect()
 }
 
+/// What [`end_left`] would do.
+fn plan_left(plan: &mut Plan, notices: &mut Notices, (home, stack): (&std::path::Path, &Stack)) {
+    let cfg = stack.loader.shape(&stack.project).ok();
+    let left = left_running::look(stack.key.dir(), cfg.as_ref());
+    for (block, pid) in left.processes {
+        plan.step(
+            &block,
+            Op::Do,
+            format!("stop pid {pid}"),
+            "a stopped daemon left it running; it is asked, and waited for",
+        );
+    }
+    for c in left.containers {
+        plan.step(
+            &c.block,
+            Op::Do,
+            format!("stop the container {}", c.container),
+            "it is up without doze; it has its own stop time, and its data stays",
+        );
+    }
+    for (_, why) in left.unsure {
+        notices.add(format!("not stopped: {why}"));
+    }
+    if let Some(why) = left.unknown {
+        notices.add(why);
+    }
+    if cfg.is_none() && left_running::may_have_containers(home) {
+        notices.add(NOT_LOOKED_AT);
+    }
+}
+
 /// `doze down --dry-run`: the same decision, said as a plan.
 fn plan(
     home: &std::path::Path,
@@ -443,33 +479,7 @@ fn plan(
             for (path, what) in files {
                 plan.step("leftovers", Op::Remove, *what, path.display().to_string());
             }
-            let cfg = stack.loader.shape(&stack.project).ok();
-            let left = left_running::look(stack.key.dir(), cfg.as_ref());
-            for (block, pid) in left.processes {
-                plan.step(
-                    &block,
-                    Op::Do,
-                    format!("stop pid {pid}"),
-                    "a stopped daemon left it running; it is asked, and waited for",
-                );
-            }
-            for c in left.containers {
-                plan.step(
-                    &c.block,
-                    Op::Do,
-                    format!("stop the container {}", c.container),
-                    "it is up without doze; it has its own stop time, and its data stays",
-                );
-            }
-            for (_, why) in left.unsure {
-                notices.add(format!("not stopped: {why}"));
-            }
-            if let Some(why) = left.unknown {
-                notices.add(why);
-            }
-            if cfg.is_none() && left_running::may_have_containers(home) {
-                notices.add(NOT_LOOKED_AT);
-            }
+            plan_left(&mut plan, notices, (home, stack));
             plan.unchanged("the stack (doze is not running)");
         }
         Found::Daemon(pid) => {

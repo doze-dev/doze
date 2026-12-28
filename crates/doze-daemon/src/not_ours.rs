@@ -79,7 +79,7 @@ fn on_its_own(d: &Daemon, labels: &BTreeMap<String, Labels>, name: &str) -> Opti
         let mut others = labels.iter().filter(|(n, o)| *n != name && !o.paused);
         others.any(|(_, o)| o.endpoint == l.endpoint)
     };
-    if fronted || d.inner.uses.get(name).is_some() || runs() || (l.paused && anothers()) {
+    if fronted || d.inner.uses.contains_key(name) || runs() || (l.paused && anothers()) {
         return None;
     }
     here(&l.endpoint)

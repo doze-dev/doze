@@ -176,22 +176,47 @@ mod tests {
         }
     }
 
-    /// Every state of the module's table.
+    fn web_app() -> InstanceView {
+        InstanceView {
+            name: "web".into(),
+            kind: "app".into(),
+            ..InstanceView::default()
+        }
+    }
+
+    /// The view of web, what is left → its state, and its note.
+    fn said<const N: usize>(cases: [(InstanceView, Left, &str, &str); N]) {
+        for (view, left, word, note) in cases {
+            let header = match (&left.stopping, left.processes.len() + left.containers.len()) {
+                (Some(_), _) => "doze is stopping",
+                (None, 0) => "doze is not running · doze up",
+                _ => "doze down ends it",
+            };
+            let mut r = Report::declared(vec![view], std::time::SystemTime::UNIX_EPOCH);
+            r.nobody_runs(&left);
+            let said = r.left.get("web").map_or("", String::as_str);
+            assert_eq!(
+                (words::look(&r.views[0]).word(), said),
+                (word, note),
+                "{left:?}"
+            );
+            let drawn = r.human(Paint::new(false));
+            assert!(drawn.contains(header), "{header}: {drawn}");
+            assert!(drawn.contains(note), "{drawn}");
+        }
+    }
+
+    /// The module's table, of what is known.
     #[test]
     fn each_instance_says_what_it_is_without_a_daemon() {
         let web = ("web".to_owned(), 7);
-        let on = |name: &str| InstanceView {
-            name: name.into(),
-            kind: "app".into(),
-            ..InstanceView::default()
-        };
         let task = InstanceView {
             kind: "task".into(),
-            ..on("web")
+            ..web_app()
         };
         let paused = InstanceView {
             paused: true,
-            ..on("web")
+            ..web_app()
         };
         let left = |processes: &[(String, u32)], containers: &[LeftContainer]| Left {
             processes: processes.to_vec(),
@@ -199,9 +224,50 @@ mod tests {
             ..Left::default()
         };
         let more = ("web".to_owned(), 8);
+        let cases = [
+            (web_app(), left(&[], &[]), "stopped", ""),
+            (
+                web_app(),
+                left(std::slice::from_ref(&web), &[]),
+                "running",
+                "left running (pid 7)",
+            ),
+            (
+                web_app(),
+                left(&[web.clone(), more], &[]),
+                "running",
+                "left running (pid 7, 8)",
+            ),
+            (
+                web_app(),
+                left(&[], &[container("web", false)]),
+                "running",
+                "its container shop-web is left running",
+            ),
+            (
+                web_app(),
+                left(&[web], &[container("web", false)]),
+                "running",
+                "its container shop-web is left running",
+            ),
+            (
+                web_app(),
+                left(&[], &[container("web", true)]),
+                "stopped",
+                "its container shop-web is left asleep, not stopped",
+            ),
+            (task, left(&[], &[]), "not run", ""),
+            (paused, left(&[], &[]), "paused", ""),
+        ];
+        said(cases);
+    }
+
+    #[test]
+    fn what_nobody_can_say_or_still_stops_is_not_said_to_have_stopped() {
+        let web = ("web".to_owned(), 7);
         let db = InstanceView {
             kind: "container".into(),
-            ..on("web")
+            ..web_app()
         };
         let silent = || Left {
             unknown: Some("the engine does not say".into()),
@@ -222,72 +288,22 @@ mod tests {
         let not_proven = "pid 9 may be left of it, but that is not proven (ps -p 9)";
         let cases = [
             (db.clone(), silent(), "unknown", "the engine does not say"),
-            (on("web"), silent(), "stopped", ""),
+            (web_app(), silent(), "stopped", ""),
             (
                 db.clone(),
                 Left {
-                    processes: vec![web.clone()],
+                    processes: vec![web],
                     ..silent()
                 },
                 "unknown",
                 "left running (pid 7); the engine does not say",
             ),
-            (on("web"), unproven, "unknown", not_proven),
+            (web_app(), unproven, "unknown", not_proven),
             (db, unsure, "unknown", "it may be another's"),
-            (on("web"), waits(&["web"]), "stopping", ""),
-            (on("web"), waits(&["db"]), "stopped", ""),
-            (on("web"), left(&[], &[]), "stopped", ""),
-            (
-                on("web"),
-                left(std::slice::from_ref(&web), &[]),
-                "running",
-                "left running (pid 7)",
-            ),
-            (
-                on("web"),
-                left(&[web.clone(), more], &[]),
-                "running",
-                "left running (pid 7, 8)",
-            ),
-            (
-                on("web"),
-                left(&[], &[container("web", false)]),
-                "running",
-                "its container shop-web is left running",
-            ),
-            (
-                on("web"),
-                left(&[web], &[container("web", false)]),
-                "running",
-                "its container shop-web is left running",
-            ),
-            (
-                on("web"),
-                left(&[], &[container("web", true)]),
-                "stopped",
-                "its container shop-web is left asleep, not stopped",
-            ),
-            (task, left(&[], &[]), "not run", ""),
-            (paused, left(&[], &[]), "paused", ""),
+            (web_app(), waits(&["web"]), "stopping", ""),
+            (web_app(), waits(&["db"]), "stopped", ""),
         ];
-        for (view, left, word, note) in cases {
-            let header = match (&left.stopping, left.processes.len() + left.containers.len()) {
-                (Some(_), _) => "doze is stopping",
-                (None, 0) => "doze is not running · doze up",
-                _ => "doze down ends it",
-            };
-            let mut r = Report::declared(vec![view], std::time::SystemTime::UNIX_EPOCH);
-            r.nobody_runs(&left);
-            let said = r.left.get("web").map_or("", String::as_str);
-            assert_eq!(
-                (words::look(&r.views[0]).word(), said),
-                (word, note),
-                "{left:?}"
-            );
-            let drawn = r.human(Paint::new(false));
-            assert!(drawn.contains(header), "{header}: {drawn}");
-            assert!(drawn.contains(note), "{drawn}");
-        }
+        said(cases);
     }
 
     #[test]
