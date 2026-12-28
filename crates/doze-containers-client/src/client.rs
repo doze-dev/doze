@@ -108,6 +108,22 @@ impl Client {
         Self::greet(socket, who, version, Some(limit))
     }
 
+    /// As [`Client::connect_as`], but an engine that does not answer the hello within `limit` fails. That limit ends with the
+    /// hello: a request may then take as long as it needs, as the stop of a database does.
+    ///
+    /// # Errors
+    /// As [`Client::connect_within`].
+    pub fn greeted_within(
+        socket: &Path,
+        who: &str,
+        version: &str,
+        limit: Duration,
+    ) -> Result<Self, ConnectError> {
+        let mut c = Self::greet(socket, who, version, Some(limit))?;
+        c.reader.get_mut().unlimited();
+        Ok(c)
+    }
+
     fn greet(
         socket: &Path,
         who: &str,

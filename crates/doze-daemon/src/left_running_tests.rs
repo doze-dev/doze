@@ -277,3 +277,60 @@ fn what_a_down_waits_for_is_said_to_stop() {
     assert_eq!(look(&data, Some(&c.cfg)), super::Left::default());
     drop(held);
 }
+
+/// What the next daemon stops of one that was killed: what needs another first, and all at once with an engine that says
+/// nothing, for each then takes all of its time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_stops_what_was_left_in_order_or_with_a_silent_engine_at_once() {
+    if !doze_os::process::sweep_needed() {
+        return;
+    }
+    let silent = json!({"on": "container.inspect", "repeat": true, "frames": []}).to_string();
+    let mut answers: Vec<String> = ["db", "api", "web", "alone"].map(runs).to_vec();
+    answers.push(always("container.stop", &done()));
+    for (tag, lines, says, waves) in [
+        ("lr-start", answers, false, vec!["1 process", "1 process"]),
+        ("lr-start-slow", vec![silent], true, vec!["2 processes"]),
+    ] {
+        let c = with(tag, FOUR, &lines);
+        let e = doze_engine::Engine::builder("t", c.dir.0.join("data"))
+            .build()
+            .unwrap();
+        let run = e.stack().run_dir();
+        assert_eq!(super::order(&run, &c.cfg), Default::default());
+        assert!(c.fake.ops().is_empty(), "{tag}: asked with nothing left");
+
+        let _left = ["db", "web"].map(|name| left_behind(&run, name));
+        let (of, cfg) = (run.clone(), c.cfg.clone());
+        let order = doze_os::task::blocking(move || super::order(&of, &cfg)).await;
+        let (holds, why) = order.unwrap();
+        assert_eq!(why.is_some(), says, "{tag}: {why:?}");
+        let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let hears = said.clone();
+        let swept = e
+            .reconcile(holds, move |line| hears.lock().unwrap().push(line))
+            .await
+            .unwrap();
+        assert_eq!(swept.len(), 2, "{tag}: {swept:?}");
+        let said = said.lock().unwrap();
+        let began = said.iter().filter_map(|l| l.strip_prefix("stopping "));
+        let began: Vec<&str> = began.map(|l| l.split(" a ").next().unwrap()).collect();
+        assert_eq!(began, waves, "{tag}: {said:?}");
+    }
+}
+
+/// A process with the record of a killed daemon's `name`.
+fn left_behind(run: &std::path::Path, name: &str) -> doze_os::tree::Tree {
+    let mut cmd = tokio::process::Command::new("sleep");
+    cmd.arg("600").stdin(std::process::Stdio::null());
+    let tree = doze_os::tree::Tree::spawn(cmd).unwrap();
+    doze_engine::pidfile::Pids::new(run, name)
+        .write_records(&[doze_engine::pidfile::Record {
+            pid: tree.pid().unwrap(),
+            ask: doze_os::process::Ask::Terminate,
+            grace: std::time::Duration::from_secs(5),
+            token: tree.token().to_owned(),
+        }])
+        .unwrap();
+    tree
+}

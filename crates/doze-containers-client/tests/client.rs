@@ -240,3 +240,26 @@ fn an_engine_that_says_nothing_fails_the_call_in_time() {
     assert!(client.is_lost(), "what it asked for may be done yet");
     assert!(from.elapsed().as_secs() < 5, "{:?}", from.elapsed());
 }
+
+/// The limit is for the hello alone. A database that takes longer than that to stop is waited for.
+#[test]
+fn a_limit_on_the_hello_does_not_reach_what_is_asked_after_it() {
+    let path = socket("greeted");
+    let listener = UnixListener::bind(&path).unwrap();
+    let limit = std::time::Duration::from_millis(150);
+    let err = Client::greeted_within(&path, "test", "0", limit).unwrap_err();
+    assert!(err.to_string().contains("it said nothing"), "{err}");
+    drop(listener.accept().unwrap());
+    let engine = std::thread::spawn(move || {
+        let (mut c, _) = listener.accept().unwrap();
+        c.write_all(b"{\"hello\":{\"proto\":1,\"version\":\"0.9.1\"}}\n")
+            .unwrap();
+        std::thread::sleep(limit * 4);
+        c.write_all(b"{\"id\":1,\"ok\":{\"volumes\":[]}}\n")
+            .unwrap();
+        c
+    });
+    let mut client = Client::greeted_within(&path, "test", "0", limit).unwrap();
+    client.call(Op::VolumeList).unwrap();
+    let _open = engine.join().unwrap();
+}

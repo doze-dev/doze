@@ -48,6 +48,12 @@ pub fn connect_within(socket: &Path, limit: std::time::Duration) -> Result<Clien
     connected(Client::connect_within(socket, CLIENT, version, limit))
 }
 
+/// The same, but only until the engine has answered at all: what it is then asked has all its time.
+pub(super) fn connect_greeted(socket: &Path, limit: std::time::Duration) -> Result<Client, String> {
+    let version = env!("CARGO_PKG_VERSION");
+    connected(Client::greeted_within(socket, CLIENT, version, limit))
+}
+
 fn connected(made: Result<Client, ConnectError>) -> Result<Client, String> {
     made.map_err(|e| match e {
         ConnectError::NoEngine { socket, why } => {

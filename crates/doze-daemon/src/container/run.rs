@@ -21,6 +21,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// How long an engine may take to answer the hello before a stop or a sleep. Nothing was asked for by then, so no container's
+/// own stop time is made shorter; once it has answered it has as long as it needs.
+const ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The word `doze` is run with for it.
 pub const ARG: &str = "__container";
 
@@ -152,7 +156,7 @@ fn start(socket: &Path, name: &str) -> Result<Cursor, String> {
 /// Asleep in the engine: its process ended, its ports kept, the next start wakes it. One asleep already, or no
 /// longer running, is left as it is; an engine that does not know the op has it stopped.
 pub(super) fn sleep_it(socket: &Path, name: &str) -> Result<(), String> {
-    let mut c = engine::connect(socket)?;
+    let mut c = engine::connect_greeted(socket, ANSWERS_WITHIN)?;
     match c.call(Op::ContainerSleep {
         container: name.to_owned(),
         if_unused: false,
@@ -177,7 +181,7 @@ fn unknown_op(f: &doze_containers_proto::Fault) -> bool {
 }
 
 fn stop_it(socket: &Path, name: &str) -> Result<(), String> {
-    let mut c = engine::connect(socket)?;
+    let mut c = engine::connect_greeted(socket, ANSWERS_WITHIN)?;
     match c.call(Op::ContainerStop {
         container: name.to_owned(),
         grace_secs: None,
@@ -192,6 +196,23 @@ fn stop_it(socket: &Path, name: &str) -> Result<(), String> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// An engine that hangs takes the connection and never says hello: doze's process beside the container goes on, long
+    /// before its own time is over. (What is asked after the hello has no limit: the client's
+    /// `a_limit_on_the_hello_does_not_reach_what_is_asked_after_it`.)
+    #[cfg(unix)]
+    #[test]
+    fn an_engine_that_never_says_hello_is_not_waited_for() {
+        let dir = std::env::temp_dir().join(format!("dz-hello-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("s");
+        let _engine = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let since = std::time::Instant::now();
+        let why = sleep_it(&socket, "shop-db").unwrap_err();
+        assert!(why.contains("it said nothing for 10s"), "{why}");
+        assert!(since.elapsed() < ANSWERS_WITHIN * 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn its_arguments_read_back() {

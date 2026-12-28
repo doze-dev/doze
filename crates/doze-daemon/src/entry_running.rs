@@ -20,10 +20,21 @@ pub(super) async fn reap_modules(catalog: Arc<Catalog>) {
 /// stop and given its grace, so a database writes what it holds; the new daemon then starts each from its data, as
 /// after any stop. A leftover is never kept running: its output went to the dead daemon, and an app was reached on a
 /// port only that daemon knew.
-pub(super) async fn stop_leftovers(engine: &doze_engine::Engine) {
+pub(super) async fn stop_leftovers(engine: &doze_engine::Engine, cfg: &doze_config::Config) {
     // Each line reaches the log as it is said: whoever started this daemon waits on its log, and a database that
     // takes its time to stop must not look like a daemon that hangs.
-    match engine.reconcile(|line| say(format_args!("{line}"))).await {
+    let (run, of) = (engine.stack().run_dir(), cfg.clone());
+    let order = move || crate::left_running::order(&run, &of);
+    let (holds, silent) = doze_os::task::blocking(order).await.unwrap_or_default();
+    if let Some(why) = silent {
+        say(format_args!(
+            "{why}: what a stopped daemon left behind is stopped all at once"
+        ));
+    }
+    match engine
+        .reconcile(holds, |line| say(format_args!("{line}")))
+        .await
+    {
         Ok(swept) if swept.is_empty() => {}
         Ok(swept) => say(format_args!("{}", leftovers_said(&swept))),
         Err(e) => say(format_args!("{e}")),

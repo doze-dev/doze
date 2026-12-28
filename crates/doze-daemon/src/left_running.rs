@@ -20,6 +20,7 @@ use crate::ctl::RunDir;
 use crate::{LockHolder, stopping};
 use doze_config::Config;
 use doze_containers_proto::control::ContainerPhase;
+use doze_engine::graph::Holds;
 use doze_engine::leftovers::{self, Sweep};
 use doze_order::Order as _;
 use std::collections::BTreeSet;
@@ -125,10 +126,7 @@ pub fn stop(
 ) -> Result<Done, NotStopped> {
     let _held = crate::hold_to_stop(data_dir).map_err(NotStopped::Held)?;
     let mut up = cfg.map(up).unwrap_or_default();
-    // Doze's process beside each container waits on an engine that hangs until its time is over: all at once, not one after
-    // the other.
-    let known = cfg.filter(|_| up.unknown.is_none());
-    let holds = known.map(doze_config::stack::holds).unwrap_or_default();
+    let holds = cfg.map(|c| up.holds(c)).unwrap_or_default();
     let mut sweep = Sweep::begin(RunDir::of(data_dir).path());
     let (mut names, mut failed) = (Vec::new(), Vec::new());
     loop {
@@ -186,12 +184,33 @@ pub fn may_have_containers(home: &Path) -> bool {
     doze_containers_client::daemon_runs(&crate::container::engine_socket(home))
 }
 
+/// In what order a starting daemon stops what one that was killed left, as [`stop`] does; and why the containers engine does
+/// not say what is up. With nothing left the engine is not asked.
+pub(crate) fn order(run_dir: &Path, cfg: &Config) -> (Holds, Option<String>) {
+    if leftovers::would_stop(run_dir).is_empty() {
+        return (Holds::default(), None);
+    }
+    let up = up(cfg);
+    (up.holds(cfg), up.unknown)
+}
+
 /// What the engine says of the containers of a stack.
 #[derive(Default)]
 struct Up {
     known: Vec<(ContainerPlanner, LeftContainer)>,
     unsure: Vec<(String, String)>,
     unknown: Option<String>,
+}
+
+impl Up {
+    /// What goes before what. Doze's process beside each container waits on an engine that hangs until its time is over:
+    /// then all at once, not one after the other.
+    fn holds(&self, cfg: &Config) -> Holds {
+        match self.unknown {
+            None => doze_config::stack::holds(cfg),
+            Some(_) => Holds::default(),
+        }
+    }
 }
 
 /// The containers of `cfg` that are up. The first that the engine does not say in time ends the asking.
