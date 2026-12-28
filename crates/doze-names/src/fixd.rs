@@ -17,7 +17,7 @@
 //!   kickstart does not return until the throttle runs out, and launchd starts netd then by itself (`KeepAlive`).
 //!   fixd waits at most [`KICK_WAIT`] for it, then answers that launchd will start netd within its throttle; the
 //!   kickstart is left to finish and is reaped, never killed for being slow (fixd waited the throttle out, 10 s,
-//! and the ask gave up at its 5 s).
+//!   and the ask gave up at its 5 s).
 //!
 //! The gate, every request ([`decide`]): the peer's user id, from the kernel (`getpeereid`), must be the one the job was
 //! installed for (setup writes it in the plist, and the socket itself is that user's, mode 0600); a request is one

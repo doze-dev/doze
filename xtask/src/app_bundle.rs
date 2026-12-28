@@ -10,7 +10,7 @@
 //!   a link to it, the CLI the app runs (apps/doze-app/src/own.rs).
 //! - `--cli PATH` puts that `doze` (the CLI-only binary, `release-doze`) there instead of the link, signed first and
 //!   the same way, so the cask can link it onto the PATH ("Doze.app bundles the Rust `doze` and `doze-app`"; the
-//! release workflow passes it).
+//!   release workflow passes it).
 //! - `--engine-pin` bundles the containers engine of the release `packaging/containers-engine.pin` names (fetched,
 //!   checked against the pinned sha256 and every file against its manifest: `engine_pin.rs`, `app_containers.rs`);
 //!   `--containers DIR` bundles a set built by doze-containers' `cargo xtask containers-assets`. A release passes
