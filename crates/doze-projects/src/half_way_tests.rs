@@ -250,3 +250,43 @@ fn a_folder_set_aside_with_data_is_never_said_to_be_nobodys() {
     std::fs::remove_dir_all(aside.join("clusters")).unwrap();
     assert_eq!(wanted(), None);
 }
+
+/// Written down, and then what was to move went away: no command ends it, and none of what is said is untrue.
+#[test]
+fn a_plan_whose_folder_is_gone_says_what_to_delete() {
+    for own in [true, false] {
+        let w = World::new(own);
+        // The plan, and a note in each folder.
+        let step = if own { 2 } else { 1 };
+        let killed = Faulty {
+            step,
+            at: At::KilledAfter,
+            n: Cell::new(0),
+        };
+        w.run(Kind::Take, &killed).unwrap_err();
+        let plan = || Plan::of(&w.dir("new-2")).unwrap().unwrap();
+        assert_eq!(plan().hopeless(), None, "it is all there");
+        std::fs::remove_dir_all(w.dir("old-1")).unwrap();
+        let file = w.dir("new-2.moving");
+        assert_eq!(plan().hopeless(), Some((w.dir("old-1"), file.clone())));
+        let stopped = w.run(Kind::Take, &RealDisk).unwrap_err();
+        assert!(!stopped.moved && file.exists(), "{stopped:?}");
+        assert_eq!(w.what("new-2"), if own { "ours" } else { "" });
+    }
+}
+
+/// Its first folder moved: it is not said that nothing did.
+#[test]
+fn a_plan_that_moved_something_is_not_hopeless() {
+    let w = World::new(true);
+    let killed = Faulty {
+        step: 3,
+        at: At::KilledAfter,
+        n: Cell::new(0),
+    };
+    w.run(Kind::Take, &killed).unwrap_err();
+    let plan = Plan::of(&w.dir("new-2")).unwrap().unwrap();
+    assert!(plan.has_moved());
+    std::fs::remove_dir_all(w.dir("old-1")).unwrap();
+    assert_eq!(plan.hopeless(), None);
+}

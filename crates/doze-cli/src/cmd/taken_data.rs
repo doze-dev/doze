@@ -97,6 +97,19 @@ fn meanwhile() -> Diagnostic {
 
 /// The project's data is half way: no command but the one that goes on starts it.
 fn half_done(plan: &Plan, what: String) -> Diagnostic {
+    if let Some((gone, file)) = plan.hopeless() {
+        let shown = doze_os::fs::shown;
+        let why = format!(
+            "nothing was moved, and {}, which was to be, is not there any more: that cannot go on",
+            shown(&gone)
+        );
+        return Diagnostic::new(ids::DAEMON_REFUSED, what)
+            .note(why)
+            .fix(format!(
+                "delete {}, which only says what was planned, then doze up",
+                shown(&file)
+            ));
+    }
     Diagnostic::new(ids::DAEMON_REFUSED, what)
         .note(plan.places())
         .note("nothing is deleted, and nothing was started")
@@ -200,9 +213,10 @@ fn of<'a>(cfg: &'a Config, config: &'a Path, stack: &'a str) -> Of<'a> {
 
 /// Does what is left of `plan`, with the stack's lock held, and says what became of the data.
 fn carry_out(ctx: &mut Ctx<'_>, cfg: &Config, plan: &Plan) -> Result<(), Diagnostic> {
-    let half = |why: String| match plan.has_moved() {
-        true => half_done(plan, format!("the data is only half moved: {why}")),
-        false => refused(plan.kind)(why),
+    let half = |why: String| match (plan.has_moved(), plan.hopeless()) {
+        (true, _) => half_done(plan, format!("the data is only half moved: {why}")),
+        (false, Some(_)) => half_done(plan, why),
+        (false, None) => refused(plan.kind)(why),
     };
     for dir in plan.folders() {
         doze_daemon::stop_leftovers(&dir, &mut down::on(ctx)).map_err(&half)?;

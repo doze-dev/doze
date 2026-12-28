@@ -513,6 +513,24 @@ fn name_holder(held: &std::fs::File, config: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The refusal to start a stack whose data is on its way from one folder to another.
+fn half_way(plan: &doze_projects::half_way::Plan) -> String {
+    let what = "doze was stopped while it moved data of this stack";
+    let shown = doze_os::fs::shown;
+    match plan.hopeless() {
+        Some((gone, file)) => format!(
+            "{what}: nothing was moved, and {}, which was to be, is not there any more. Delete {}, which only says what was planned, then run doze up",
+            shown(&gone),
+            shown(&file)
+        ),
+        None => format!(
+            "{what}: {}. Run doze up {}, which goes on",
+            plan.places(),
+            plan.kind.flag()
+        ),
+    }
+}
+
 /// The stack's run folder, made, when no daemon serves it yet: the data folder comes from doze.hcl read without its
 /// modules (the shape pass), so nothing starts before this answers.
 pub(crate) fn no_daemon_yet(
@@ -542,11 +560,7 @@ pub(crate) fn no_daemon_yet(
     name_holder(&held, config).map_err(|e| format!("writing the daemon lock: {e}"))?;
     // Whoever starts it: not empty while its data is on its way from one folder to another.
     if let Some(plan) = doze_projects::half_way::Plan::of(Path::new(&shape.data_dir))? {
-        return Err(format!(
-            "doze was stopped while it moved data of this stack: {}. Run doze up {}, which goes on",
-            plan.places(),
-            plan.kind.flag()
-        ));
+        return Err(half_way(&plan));
     }
     // Whoever starts it: data is not left behind in another place unless a person said yes to it.
     let moves = crate::places::moves(&run, &shape)?;

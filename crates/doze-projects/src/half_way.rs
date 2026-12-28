@@ -311,6 +311,18 @@ impl Plan {
         self.moves.iter().any(|m| self.done(m))
     }
 
+    /// It is written down, nothing has moved, and a folder that was to is not there any more: no command ends it. That folder,
+    /// and the plan's file, which may be deleted: every other folder is where it was.
+    #[must_use]
+    pub fn hopeless(&self) -> Option<(PathBuf, PathBuf)> {
+        let file = file(&self.here);
+        if self.has_moved() || !file.exists() {
+            return None;
+        }
+        let gone = self.moves.iter().find(|m| !m.from.is_dir())?;
+        Some((gone.from.clone(), file))
+    }
+
     /// Where everything is, for a person.
     #[must_use]
     pub fn places(&self) -> String {
@@ -336,12 +348,8 @@ impl Plan {
         let held = if cfg!(windows) { Held::default() } else { held };
         if !self.has_moved() {
             if let Some(m) = self.moves.iter().find(|m| !m.from.is_dir()) {
-                let (from, file) = (doze_os::fs::shown(&m.from), file(&self.here));
-                let why = format!(
-                    "{from} is not there ({} has what was planned)",
-                    doze_os::fs::shown(&file)
-                );
-                return Err(self.stopped(why));
+                let from = doze_os::fs::shown(&m.from);
+                return Err(self.stopped(format!("{from} is not there")));
             }
             self.write_down(disk).map_err(|e| {
                 let _ = disk.remove(&file(&self.here));

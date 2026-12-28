@@ -431,6 +431,57 @@ fn a_take_or_a_give_back_that_was_cut_short_goes_on_when_it_is_said_again() {
     }
 }
 
+/// What a daemon that nobody's command looked before says, and it starts nothing.
+fn daemon_refuses(m: &Moved) -> String {
+    let out = std::process::Command::new(m.sb.program())
+        .args(["__daemon", "--config"])
+        .arg(m.here.join("doze.hcl"))
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(doze_projects::daemon_pid(&m.new).is_none_or(|p| !p.alive));
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+/// The daemon looks itself: whoever starts it, an app or a login item. And of a plan that can never be finished it is
+/// said that nothing was moved, and what to delete; that done, the stack starts.
+#[test]
+fn a_daemon_does_not_start_half_way_and_a_hopeless_plan_says_the_way_out() {
+    let Some(m) = moved(true, renamed) else {
+        return;
+    };
+    let config = m.here.join("doze.hcl");
+    let here = Of {
+        dir: m.new.dir(),
+        config: &config,
+        stack: "shop",
+    };
+    let plan = Plan::take(&doze_projects::load(m.old.dir()).unwrap().unwrap(), here);
+    // Written down, and killed before the first move.
+    let stopped = plan.run(&Killed(true.into()), &[]).unwrap_err();
+    assert!(!stopped.moved, "{stopped:?}");
+    let said = daemon_refuses(&m);
+    assert!(
+        said.contains("doze up --take-data, which goes on"),
+        "{said}"
+    );
+    std::fs::remove_dir_all(m.old.dir()).unwrap();
+    let file = m.new.dir().with_extension("moving");
+    let name = file.file_name().unwrap().to_str().unwrap();
+    let none = Terminals::default();
+    let up = m.run(none, &["up"]);
+    let again = m.run(none, &["up", "--take-data"]);
+    assert!(up.code != 0 && again.code != 0, "{}", again.stderr);
+    for said in [up.stderr, again.stderr, daemon_refuses(&m)] {
+        let told = said.contains("nothing was moved") && said.contains(name);
+        assert!(told && !said.contains("goes on"), "{said}");
+    }
+    std::fs::remove_file(&file).unwrap();
+    let up = m.run(none, &["up"]);
+    assert_eq!(up.code, 0, "{}", up.stderr);
+    assert_eq!(m.run(none, &["down"]).code, 0);
+}
+
 /// There is one way back only.
 #[test]
 fn a_second_take_from_another_folder_says_that_the_first_is_given_back_first() {
