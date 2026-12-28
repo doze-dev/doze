@@ -43,16 +43,15 @@ bun test tools/ci-plan                        # the rules' tests
    | supply-chain | `Cargo.lock`, a `Cargo.toml` or `deny.toml` changed |
    | fuzz | a fuzzed crate, or a crate its fuzz manifest names, is affected; its targets, found on disk |
 
-   **The `macos-*` names are not CI jobs.** CI has no macOS job for any event (owner 2026-12-24). They are the parts of
+   **The `macos-*` names are not CI jobs.** CI has no macOS job for any event. They are the parts of
    `cargo xtask mac-check` (`MAC_CHECKS` in `decide.ts`), planned by the same rules into the plan's `mac`, apart from
    its `jobs`, so `all-green` never looks for them. `plan.ts --mac-checks` prints them as words, a line each:
    `macos-app` is a part whole, `macos-check:doze-cli` a part for one crate (`macos-os`: for one package).
    mac-check runs those words and stamps the ones that passed, and
-   `.githooks/pre-push` wants every one of them in the stamp. `docs/port/ci-health.md`, "macOS", has the rest.
+   `.githooks/pre-push` wants every one of them in the stamp. [docs/development.md](../../docs/development.md#the-checks) has the rest.
 
    A change only inside a fuzz folder runs that fuzzing and `check` with no crate (its lint-size and fuzz-check read fuzz
-   targets). kafka's and aws's jobs left with them for doze-broker and doze-cloud, and the containers engine's for
-   doze-containers (2026-12); each of those repositories has a planner of its own.
+   targets). doze-broker, doze-cloud and doze-containers each have a planner of their own.
 
 ## What keeps it honest
 
@@ -61,9 +60,8 @@ bun test tools/ci-plan                        # the rules' tests
   - a `tests.rs` or `tests/` module is not behind exactly `#[cfg(test)]` or `#[cfg(all(test, …))]` (a
     `cfg(feature = "test-support")` module reaches other crates, so the test-only rule would be unsound);
   - a crate reads a path outside its folder that no rule ties back to it (a change there would skip that crate);
-  - a core crate depends on a kafka, aws or containers-engine crate (should one come back), or one of those depends on
-    core outside the SDK list (`SDK` in guard.ts): the boundary the repository split (2026-12) cut along. Those
-    crates live in doze-broker, doze-cloud and doze-containers now, so here this check guards against a way back.
+  - a core crate depends on a crate of doze-broker, doze-cloud or doze-containers, or should one of those be here, it depends on
+    core outside the SDK list (`SDK` in guard.ts).
 - **The tests** pin each rule with a small made-up workspace.
 - **The nightly run** (02:00 in India, on main; no macOS) runs every job over every crate, fuzzes every target for a
   minute and checks today's advisories. It finds what a planned run can miss: an edge no rule knows, a new advisory, a fuzz crash.
