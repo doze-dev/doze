@@ -303,6 +303,12 @@ impl Instance {
         title(self.kind(), &self.ty, &self.name)
     }
 
+    /// An app that takes its own port, with doze nowhere between. Whoever is at that port while doze does not run it is
+    /// nearly always the person, who has it open by hand: it is no stranger's address, and stops nothing.
+    pub fn is_direct_app(&self) -> bool {
+        self.kind() == Kind::App && self.command().is_some_and(|c| c.direct)
+    }
+
     pub fn command(&self) -> Option<&Command> {
         match &self.spec {
             Spec::Command(c) => Some(c),

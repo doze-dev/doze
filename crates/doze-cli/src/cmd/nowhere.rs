@@ -5,7 +5,7 @@
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::stack;
-use doze_config::{Config, Kind, Spec};
+use doze_config::Config;
 use doze_control::{Connection, InstanceView, Snapshot};
 
 /// The stack as its daemon says it now to somebody who is about to use an address in it, what is known of its shared
@@ -52,10 +52,7 @@ pub(crate) fn by_hand<'v>(
     cfg: &Config,
     views: impl Iterator<Item = &'v InstanceView>,
 ) -> (Vec<(&'v str, String)>, Vec<&'v InstanceView>) {
-    let is_direct = |v: &InstanceView| {
-        let mut its = cfg.instances.iter().filter(|i| i.name == v.name);
-        its.any(|i| i.kind == Some(Kind::App) && matches!(&i.spec, Spec::Command(c) if c.direct))
-    };
+    let is_direct = |v: &InstanceView| cfg.instance(&v.name).is_some_and(|i| i.is_direct_app());
     let (mut hand, mut rest) = (Vec::new(), Vec::new());
     for v in views {
         match why(v) {
