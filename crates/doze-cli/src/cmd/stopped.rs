@@ -14,6 +14,7 @@
 //! | a task, one that is switched off, a shared container whose state is known | its own | |
 
 use super::status::Report;
+use crate::ctx::Host;
 use crate::paint::Paint;
 use crate::stack::Stack;
 use doze_config::Config;
@@ -113,7 +114,7 @@ impl Report {
     }
 
     /// Takes the address out of each at whose address somebody else is; what was left at its own is no stranger.
-    pub(crate) fn strangers(&mut self, stack: &str) {
+    pub(crate) fn strangers(&mut self, host: &dyn Host, stack: &str) {
         let asks = |v: &&InstanceView| {
             v.shared.is_empty() && !v.paused && !self.left.contains_key(&v.name)
         };
@@ -123,7 +124,7 @@ impl Report {
             Gone::Stopping => Vec::new(),
             _ => self.views.iter().filter(asks).map(of).collect(),
         };
-        let held = doze_daemon::not_ours::who_is_there(stack, asked);
+        let held = host.who_is_there(stack, asked);
         for v in &mut self.views {
             if let Some(why) = held.get(&v.name) {
                 v.nowhere(why);

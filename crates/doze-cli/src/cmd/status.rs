@@ -54,7 +54,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, _notices: &mut Not
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
             shared::fold(&ctx.home, &mut r.views, false);
             r.nobody_runs(&stopped::left(&stack, &cfg));
-            r.strangers(&cfg.stack());
+            r.strangers(ctx.host, &cfg.stack());
             r.module_ports = declared::module_ports(&cfg);
             r.written = declared::written(&cfg);
             r

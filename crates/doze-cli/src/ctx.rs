@@ -42,6 +42,15 @@ pub trait Host {
     fn daemon_exe(&self) -> Option<PathBuf> {
         self.exe()
     }
+    /// Who listens now at each of `all` (a name, its address) of `stack`, which no daemon runs. A test's host says nobody:
+    /// what else runs on the machine is not its business.
+    fn who_is_there(
+        &self,
+        stack: &str,
+        all: Vec<(String, String)>,
+    ) -> std::collections::BTreeMap<String, String> {
+        doze_daemon::not_ours::who_is_there(stack, all)
+    }
     /// The time now, for what a follow redraws ("sleeps in 4m"). A test's clock stands still.
     fn now(&self) -> SystemTime {
         SystemTime::now()
