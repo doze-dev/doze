@@ -1,6 +1,7 @@
 //! Reading doze.hcl through doze-config with this process's machine and doze-names' domain checks.
 
 use doze_config::model::Unnamed;
+use doze_projects::legacy::Legacy;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -75,20 +76,34 @@ pub(super) fn read(
 /// record names this project and nothing runs from it. Called before the run folder is made (`no_daemon_yet`), so
 /// the new folder is still missing. The CLI's `up` has usually done it already; what was found is one line in the
 /// daemon's log.
-pub(super) fn adopt_legacy(cfg: &doze_config::Config) {
+///
+/// # Errors
+/// One that is this project's stays where it is: the stack does not start beside it, whoever starts it.
+pub(super) fn adopt_legacy(cfg: &doze_config::Config) -> Result<(), String> {
     let (home, path) = (Path::new(&cfg.home), Path::new(&cfg.path));
     if Path::new(&cfg.data_dir) != doze_projects::StackKey::for_config(home, path).dir() {
-        return;
+        return Ok(());
     }
     // Only when the new folder does not exist at all: an `up` starting this daemon holds files in its `run/`.
     let opts = doze_projects::legacy::Opts {
         only_if_absent: true,
         ..Default::default()
     };
-    if let (Some(found), _) = doze_projects::legacy::adopt_with(home, path, opts) {
-        {
-            crate::say::say(format_args!("{}", found.line()));
+    match doze_projects::legacy::adopt_with(home, path, opts) {
+        (Some(Legacy::Left { key, why }), _) if why.ours() => {
+            let line = Legacy::Left { key, why }.line();
+            return Err(format!("{line}. Nothing was started"));
         }
+        (Some(found), _) => crate::say::say(format_args!("{}", found.line())),
+        (None, _) => {}
+    }
+    // A `run/` made beforehand.
+    match doze_projects::legacy::beside(home, path) {
+        Some(old) => Err(format!(
+            "{}. Nothing was started; run doze up, which moves it",
+            doze_projects::legacy::beside_line(&old)
+        )),
+        None => Ok(()),
     }
 }
 

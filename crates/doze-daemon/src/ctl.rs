@@ -72,7 +72,7 @@ impl RunDir {
         self.0.join("doze.log")
     }
 
-    fn lock_file(&self) -> PathBuf {
+    pub fn lock_file(&self) -> PathBuf {
         self.0.join("doze.ctl.lock")
     }
 
@@ -482,8 +482,12 @@ impl StackLock {
     pub fn take(run: &RunDir) -> io::Result<StackLock> {
         loop {
             doze_os::fs::private_dir(run.path())?;
-            if let Some(lock) = StackLock::wait(run)? {
-                return Ok(lock);
+            match StackLock::wait(run) {
+                Ok(Some(lock)) => return Ok(lock),
+                Ok(None) => {}
+                // Who made the folder for nothing took it away again.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
             }
         }
     }
@@ -518,7 +522,10 @@ impl StackLock {
     pub fn try_take(run: &RunDir) -> io::Result<Option<StackLock>> {
         loop {
             doze_os::fs::private_dir(run.path())?;
-            let file = StackLock::open(run)?;
+            let file = match StackLock::open(run) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                file => file?,
+            };
             match file.try_lock() {
                 Ok(()) if doze_os::fs::still_at(&file, &run.lock_file()) => {
                     return Ok(Some(StackLock { file }));

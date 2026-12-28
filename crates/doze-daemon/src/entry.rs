@@ -562,7 +562,7 @@ pub(crate) fn no_daemon_yet(
     let shape = with_options(version, &doze_config::NoModules, BTreeMap::new(), |o| {
         load::read(&path, o, true)
     })?;
-    load::adopt_legacy(&shape);
+    load::adopt_legacy(&shape)?;
     let run = RunDir::of(Path::new(&shape.data_dir));
     doze_os::fs::private_dir(run.path()).map_err(|e| e.to_string())?;
     refuse_if_running(&run)?;

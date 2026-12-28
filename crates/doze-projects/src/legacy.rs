@@ -4,6 +4,8 @@
 //! - (a) `-c <dir>` hashed `<dir>`'s parent (and was named after it);
 //! - (b) a folder reached through a symlink (`/tmp` is `/private/tmp` on a Mac) hashed the link, not the real path.
 //!
+//! One is also known by its record alone: the project may be opened by another spelling now (the app gives none).
+//!
 //! When the new folder is missing (or holds only `run/` and a record, which a lock or a failed move leaves), a legacy
 //! folder is moved to it only when all of these hold:
 //!
@@ -147,6 +149,33 @@ fn candidates(config: &Path) -> Vec<(String, Option<PathBuf>)> {
     unique
 }
 
+/// [`candidates`], and every state folder of `home` whose record names this project: how the older doze was given the folder
+/// (`-c`, a link) is not how this one is.
+fn all_candidates(home: &Path, config: &Path) -> Vec<(String, Option<PathBuf>)> {
+    let mut all = candidates(config);
+    let new = crate::slug(config);
+    let root = real(&config_root(config));
+    // The parent's own folder, when that is a project, is never a candidate without its owner.
+    let parent = root.parent().filter(|p| holds_doze_hcl(p));
+    for dir in project_dirs(home) {
+        let key = StackKey::new(&dir);
+        let slug = key.slug();
+        if slug == new || all.iter().any(|c| c.0 == slug) || names(&key, &root).is_err() {
+            continue;
+        }
+        let owner = parent.filter(|p| slug_of_root(p) == slug);
+        all.push((slug, owner.map(Path::to_path_buf)));
+    }
+    all
+}
+
+/// Whether there is an old folder that may be the project's at `config`.
+pub fn any(home: &Path, config: &Path) -> bool {
+    let all = all_candidates(home, config);
+    all.iter()
+        .any(|(slug, _)| home.join("projects").join(slug).is_dir())
+}
+
 /// The legacy slugs of the project at `config`, the new slug left out.
 pub fn legacy_slugs(config: &Path) -> Vec<String> {
     candidates(config).into_iter().map(|c| c.0).collect()
@@ -195,7 +224,7 @@ pub fn adopt(home: &Path, config: &Path) -> Option<Legacy> {
 /// set aside as `<slug>.replaced-<UTC time>`, never deleted.
 pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, Held) {
     let new = StackKey::for_config(home, config);
-    let mut held_new = Vec::new();
+    let mut held_new: Vec<Lock> = Vec::new();
     // Its data is on its way (`crate::half_way`), and this is not where it goes.
     if !matches!(crate::half_way::Plan::of(new.dir()), Ok(None)) {
         return (None, Held::default());
@@ -209,24 +238,20 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, He
             if !opts.new_ctl_held {
                 locks.push(new.run_dir().join("doze.ctl.lock"));
             }
-            for lock in locks {
-                match try_lock(&lock) {
-                    Some(f) => held_new.push(f),
-                    None => {
-                        let busy = Legacy::Left {
-                            key: new,
-                            why: Why::Starting,
-                        };
-                        return (Some(busy), Held::default());
-                    }
-                }
+            // Nothing of this project's to move: whoever starts there is in nobody's way.
+            if standing(home, config).is_none() && locks.iter().any(|l| try_lock(l).is_none()) {
+                return (None, Held::default());
+            }
+            match patiently(|| all_of(&locks).ok_or(Why::Starting)) {
+                Ok(held) => held_new = held,
+                Err(why) => return (Some(Legacy::Left { key: new, why }), Held::default()),
             }
         }
     }
     let ctl_held = opts.legacy_ctl_held;
     let root = real(&config_root(config));
     let mut left: Option<Legacy> = None;
-    for (slug, owner) in candidates(config) {
+    for (slug, owner) in all_candidates(home, config) {
         let key = StackKey::new(home.join("projects").join(slug));
         if !key.dir().is_dir() {
             continue;
@@ -265,6 +290,41 @@ pub fn adopt_with(home: &Path, config: &Path, opts: Opts) -> (Option<Legacy>, He
     (left, Held::default())
 }
 
+/// The old folder of the project at `config` that is this project's, whatever stands in the way of moving it.
+fn standing(home: &Path, config: &Path) -> Option<StackKey> {
+    let root = real(&config_root(config));
+    all_candidates(home, config)
+        .into_iter()
+        .map(|(slug, owner)| (StackKey::new(home.join("projects").join(slug)), owner))
+        .find(|(key, owner)| {
+            key.dir().is_dir()
+                && owner.is_none()
+                && owned_by_record(key).is_none()
+                && names(key, &root).is_ok()
+        })
+        .map(|(key, _)| key)
+}
+
+/// The old folder that the project at `config` would start beside, without what is in it: it is this project's, the new one
+/// holds nothing, and nobody said to start so ([`crate::moved::left`]). Looked at only.
+pub fn beside(home: &Path, config: &Path) -> Option<StackKey> {
+    let new = StackKey::for_config(home, config);
+    if new_state(&new) == NewState::InUse
+        || !matches!(crate::half_way::Plan::of(new.dir()), Ok(None))
+    {
+        return None;
+    }
+    standing(home, config).filter(|old| !crate::moved::left(new.dir(), old.dir()))
+}
+
+/// What is said of one that [`beside`] found.
+pub fn beside_line(old: &StackKey) -> String {
+    format!(
+        "what doze keeps of this project is still in its old state folder {}",
+        old.dir().display()
+    )
+}
+
 /// Why `key` is not to be moved (`None`: it is), and the locks taken on it while judging.
 fn judge(
     key: &StackKey,
@@ -278,30 +338,42 @@ fn judge(
     if let Err(other) = names(key, root) {
         return (Some(Why::Other(other)), Vec::new());
     }
-    match idle(key, ctl_held) {
+    match patiently(|| idle(key, ctl_held)) {
         Ok(held) => (None, held),
         Err(why) => (Some(why), Vec::new()),
     }
 }
 
-/// How long [`hold`] waits for a lock, and how long between two tries.
+/// How long a lock is waited for, and how long between two tries.
 const WAIT: Duration = Duration::from_secs(3);
 const BETWEEN: Duration = Duration::from_millis(10);
 
-/// The locks of `key`, from which nothing runs; `ctl_held`: the caller holds its stack lock. One that is held is waited for
-/// a few seconds: who only looks whether a daemon has it (the app does, every so often) has it shared for that instant.
+/// What `locks` takes. A lock that is held is waited for a few seconds: who only looks whether a daemon has it (the app does,
+/// every so often) has it shared for that instant.
+fn patiently<T>(locks: impl Fn() -> Result<T, Why>) -> Result<T, Why> {
+    let until = Instant::now() + WAIT;
+    loop {
+        match locks() {
+            Err(Why::Busy | Why::Starting) if Instant::now() < until => {
+                std::thread::sleep(BETWEEN);
+            }
+            done => return done,
+        }
+    }
+}
+
+/// Every one of `locks`, or none.
+fn all_of(locks: &[PathBuf]) -> Option<Vec<Lock>> {
+    locks.iter().map(|l| try_lock(l)).collect()
+}
+
+/// The locks of `key`, from which nothing runs; `ctl_held`: the caller holds its stack lock.
 pub(crate) fn hold(key: &StackKey, ctl_held: bool) -> Result<Held, Legacy> {
     let left = |why| Legacy::Left {
         key: key.clone(),
         why,
     };
-    let until = Instant::now() + WAIT;
-    loop {
-        match idle(key, ctl_held) {
-            Err(Why::Busy) if Instant::now() < until => std::thread::sleep(BETWEEN),
-            done => return done.map(Held).map_err(left),
-        }
-    }
+    patiently(|| idle(key, ctl_held)).map(Held).map_err(left)
 }
 
 /// It holds only `run/` and a record.
@@ -332,17 +404,11 @@ fn idle(key: &StackKey, ctl_held: bool) -> Result<Vec<Lock>, Why> {
     if live(key) {
         return Err(Why::Live);
     }
-    let mut held = Vec::new();
     let mut locks = vec![key.run_dir().join("doze.daemon.lock")];
     if !ctl_held {
         locks.push(key.run_dir().join("doze.ctl.lock"));
     }
-    for lock in locks {
-        match try_lock(&lock) {
-            Some(f) => held.push(f),
-            None => return Err(Why::Busy),
-        }
-    }
+    let held = all_of(&locks).ok_or(Why::Busy)?;
     match alive_pid(key) {
         Some(pid) => Err(Why::Running(pid)),
         None => Ok(held),
@@ -385,7 +451,7 @@ pub fn running(home: &Path, config: &Path) -> Option<StackKey> {
         return None;
     }
     let root = real(&config_root(config));
-    candidates(config)
+    all_candidates(home, config)
         .into_iter()
         .filter(|(_, owner)| owner.is_none())
         .map(|(slug, _)| StackKey::new(home.join("projects").join(slug)))

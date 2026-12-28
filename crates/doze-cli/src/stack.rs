@@ -8,6 +8,7 @@
 //! path has it.
 
 use crate::cmd::modules;
+use crate::cmd::old_name::{self, Stays};
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::output::Mode;
@@ -54,33 +55,19 @@ impl Stack {
     /// named another way is moved to this project's first, when it is this project's and nothing runs from it, and
     /// what was found is said in one line on stderr (#186). The adoption runs under the stack's lock, taken and let go
     /// before the command takes it for itself.
-    pub(crate) fn find_adopting(ctx: &mut Ctx<'_>, mode: &Mode) -> Result<Stack, Diagnostic> {
+    ///
+    /// One that is this project's and stays where it is is returned too: nothing may start the stack then.
+    pub(crate) fn find_adopting(
+        ctx: &mut Ctx<'_>,
+        mode: &Mode,
+    ) -> Result<(Stack, Option<Stays>), Diagnostic> {
+        let mut stays = None;
         if let Ok(project) = modules::find(ctx, mode) {
             let loader = crate::config::Loader::new(ctx, mode);
             let key = key_of(ctx, &project, loader.shape(&project).ok().as_ref());
-            let source = source_of(&project);
-            let projects = ctx.home.join("projects");
-            let any_legacy = doze_projects::legacy::legacy_slugs(source)
-                .iter()
-                .any(|s| projects.join(s).is_dir());
-            if is_default(ctx, &project, &key) && any_legacy {
-                // Under this stack's lock, so a second `up` at once waits, then finds the folder moved and says nothing.
-                let run = doze_daemon::ctl::RunDir::of(key.dir());
-                if let Ok(_held) = doze_daemon::ctl::StackLock::take(&run)
-                    && let (Some(found), _) = doze_projects::legacy::adopt_with(
-                        &ctx.home,
-                        source,
-                        doze_projects::legacy::Opts {
-                            new_ctl_held: true,
-                            ..Default::default()
-                        },
-                    )
-                {
-                    let _ = writeln!(ctx.err, "{}", found.line());
-                }
-            }
+            stays = old_name::adopt(ctx, &project, &key);
         }
-        Stack::find(ctx, mode)
+        Ok((Stack::find(ctx, mode)?, stays))
     }
 
     /// [`Stack::find_adopting`], but for a dry run, which moves nothing (#186).
@@ -88,9 +75,9 @@ impl Stack {
         ctx: &mut Ctx<'_>,
         mode: &Mode,
         dry: &crate::cli::args::DryRun,
-    ) -> Result<Stack, Diagnostic> {
+    ) -> Result<(Stack, Option<Stays>), Diagnostic> {
         match dry.dry_run {
-            true => Stack::find(ctx, mode),
+            true => Ok((Stack::find(ctx, mode)?, None)),
             false => Stack::find_adopting(ctx, mode),
         }
     }
@@ -157,13 +144,13 @@ pub(crate) fn key_of(
 }
 
 /// The path the project's slug is taken from: the folder `-c` named, else its doze.hcl.
-fn source_of(project: &Project) -> &std::path::Path {
+pub(crate) fn source_of(project: &Project) -> &std::path::Path {
     project.source.as_ref().unwrap_or(&project.config)
 }
 
 /// Whether `key` is the default place (`<home>/projects/<slug>`), not a `data_dir` the config names: only there can a
 /// legacy folder stand in for it.
-fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bool {
+pub(crate) fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bool {
     *key == StackKey::for_config(&ctx.home, source_of(project))
 }
 

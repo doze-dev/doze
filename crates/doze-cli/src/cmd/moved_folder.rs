@@ -72,6 +72,12 @@ fn open(ctx: &Ctx<'_>, cfg: &Config) -> Option<(Project, How)> {
     })
 }
 
+/// Whether the flags say what becomes of the data there is: with those, `up` goes on where an old folder could not be moved
+/// unasked.
+pub(crate) fn answered(ctx: &Ctx<'_>, cfg: &Config, a: &Up) -> bool {
+    matches!(Said::of(a), Said::Take | Said::Empty) && open(ctx, cfg).is_some()
+}
+
 /// Asks which data the stack starts with; `Break`: nothing was chosen, and nothing changes. `runs`: a daemon runs it here
 /// already. What is chosen is done later ([`Decided::act`]).
 pub(crate) fn ask(

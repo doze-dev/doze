@@ -19,8 +19,8 @@ use crate::cmd::shares::{self, Agreed};
 use crate::cmd::sync::Drift;
 use crate::cmd::taken_data::Decided;
 use crate::cmd::{
-    dry, let_go, logs, moved_folder, moving, no_volume, remember, reread, stub, taken_data, twin,
-    verbs,
+    dry, let_go, logs, moved_folder, moving, no_volume, old_name, remember, reread, stub,
+    taken_data, twin, verbs,
 };
 use crate::config::whole;
 use crate::ctx::Ctx;
@@ -51,10 +51,19 @@ fn one_answer(mode: &Mode, a: &Up) -> Result<(), Diagnostic> {
     Ok(())
 }
 
+/// The stack, unless it would start beside an old state folder of its own that could not be moved.
+fn find(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up) -> Result<(Stack, Config), Diagnostic> {
+    let (stack, stays) = Stack::find_to_change(ctx, mode, &a.dry)?;
+    let cfg = stack.loader.shape(&stack.project)?;
+    match stays.filter(|_| !moved_folder::answered(ctx, &cfg, a)) {
+        Some(stays) => Err(stays.refusal()),
+        None => Ok((stack, cfg)),
+    }
+}
+
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Up, notices: &mut Notices) -> Outcome {
     one_answer(mode, a)?;
-    let stack = Stack::find_to_change(ctx, mode, &a.dry)?;
-    let cfg = stack.loader.shape(&stack.project)?;
+    let (stack, cfg) = find(ctx, mode, a)?;
     let asked = stack::unique(&a.services);
     check(&cfg, &asked, a)?;
     stack.fits(&cfg)?;
@@ -354,6 +363,7 @@ fn spawn(ctx: &mut Ctx<'_>, mode: &Mode, stack: &Stack) -> Result<(Connection, b
     }
     let cfg = stack.loader.shape(&stack.project)?;
     taken_data::whole(std::path::Path::new(&cfg.data_dir))?;
+    old_name::refuse(ctx, stack)?;
     moving::refuse(stack, &cfg, None)?;
     moved_folder::refuse(ctx, mode, &cfg)?;
     twin::refuse(&ctx.home, stack, &cfg)?;
@@ -437,6 +447,9 @@ pub(crate) fn start_for_spawned(
         return Ok((c, false));
     }
     stack.fits(&stack.loader.shape(&stack.project)?)?;
+    if let Some(stays) = old_name::adopt(ctx, &stack.project, &stack.key) {
+        return Err(stays.refusal());
+    }
     let _lock = stack::lock(ctx, stack)?;
     let (c, spawned) = spawn(ctx, mode, stack)?;
     if spawned && !mode.quiet {
