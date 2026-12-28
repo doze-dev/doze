@@ -213,7 +213,7 @@ async fn a_module_that_asks_for_an_engine_build_is_told_there_are_none() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The D1 audit's per-major builds: two instances of one type, on majors no single build serves, each run on a build
+/// Builds per major: two instances of one type, on majors no single build serves, each run on a build
 /// of their own (`echo` and `echo@2` in the pool), and both wake.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_majors_no_build_serves_both_run_on_two_builds() {

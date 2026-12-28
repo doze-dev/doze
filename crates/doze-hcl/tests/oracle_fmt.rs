@@ -105,7 +105,7 @@ fn fnv(b: &[u8]) -> String {
     format!("{h:016x}")
 }
 
-/// The H3 audit's cases that once differed: Indic conjuncts (Go's textseg is Unicode 15.0, so
+/// Cases that once differed: Indic conjuncts (Go's textseg is Unicode 15.0, so
 /// grapheme clusters are counted without rule GB9c) in names, strings and comments being aligned.
 #[test]
 fn formats_the_audit_cases_as_go_does() {

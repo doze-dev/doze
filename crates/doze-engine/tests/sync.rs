@@ -228,7 +228,7 @@ async fn destroy_forgets_outputs_and_undeclared_instances_and_the_converged_mark
     e.shutdown().await;
 }
 
-/// E2 audit 2, M1: a task the sync's wakes ran keeps its record (the sync saves over the file as it is then).
+/// A task the sync's wakes ran keeps its record (the sync saves over the file as it is then).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sync_keeps_the_records_of_the_tasks_it_ran() {
     let d = Dir::new("synctask");

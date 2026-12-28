@@ -313,7 +313,7 @@ async fn hooks_run_after_readiness_and_a_failure_says_why() {
     );
 }
 
-/// Audit 2, B1: a stop while a start waits for readiness wins at once (not when the readiness budget runs out): the
+/// A stop while a start waits for readiness wins at once (not when the readiness budget runs out): the
 /// start fails, the instance is asleep (not failed, not running), and its process is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_during_a_start_wins() {
@@ -347,7 +347,7 @@ async fn a_stop_during_a_start_wins() {
     assert!(!d.path().join("run/backend-api.pid").exists());
 }
 
-/// Audit 2, B2: a wake while the previous run is still being stopped waits for it: never two copies at once, and the
+/// A wake while the previous run is still being stopped waits for it: never two copies at once, and the
 /// old one's record is not overwritten while it lives.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_wake_during_a_stop_waits_for_the_old_run() {
@@ -377,7 +377,7 @@ async fn a_wake_during_a_stop_waits_for_the_old_run() {
     assert!(all_gone(&[old, new]).await);
 }
 
-/// Audit 2, M2: a module's declared stop command is recorded in the instance's pidfiles while it runs (a host killed
+/// A module's declared stop command is recorded in the instance's pidfiles while it runs (a host killed
 /// during it leaves nothing the sweep cannot find), and what it started goes with it when it overruns. An overrun is
 /// then a SIGTERM, not a kill: whatever the process does on its way out still happens. With 3 s, the command has 1 s and
 /// SIGTERM the last 2 (a grace of 2 s or less runs no command).

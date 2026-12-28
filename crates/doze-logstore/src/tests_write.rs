@@ -296,7 +296,7 @@ fn an_endless_line_is_cut() {
     assert_eq!(lens, [MAX_LINE, MAX_LINE, 10]);
 }
 
-/// E2 audit 1, m8: a chunk of many lines goes in one write, and still moves to a new segment at a quarter of the cap
+/// A chunk of many lines goes in one write, and still moves to a new segment at a quarter of the cap
 /// mid-chunk: every line lands, in order, in segments each under the quarter.
 #[test]
 fn a_chunk_of_lines_is_split_across_segments_in_order() {

@@ -13,7 +13,7 @@ fn a_network_of_its_own_is_said_under_the_longest_key() {
     run.keys("jd");
     run.stock(shelf());
     // On a network of its own, other containers reach it by name: the longest key, which ran into its value
-    // (audit 2026-12-09: `from containersdb:6379`). The keys' column is as wide as the longest key and a space.
+    // (once: `from containersdb:6379`). The keys' column is as wide as the longest key and a space.
     let mut db = world()[2].clone();
     db.request.network_mode =
         serde_json::from_value(serde_json::json!({"Named": "shop_default"})).unwrap();

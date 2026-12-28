@@ -146,7 +146,7 @@ pub(crate) fn notices(engine: String, sink: Option<Notices>) -> Option<peer::Not
             Kind::Log => doze_module_proto::msg::decode::<LogRecord>(&body)
                 .ok()
                 .map(Notice::Log),
-            // An event this build does not know decodes as nothing and is dropped (events evolve).
+            // An event this build does not know decodes as nothing and is dropped.
             _ => doze_module_proto::msg::decode::<Event>(&body)
                 .ok()
                 .map(Notice::Event),

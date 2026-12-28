@@ -104,7 +104,7 @@ fn where_it_is_not_each_service_gets_a_private_port_the_table_has() {
     );
 }
 
-/// TestARoutedNameIsServedByTheFrontDoor, and (new) the same for https on 443, which Go refused on macOS.
+/// TestARoutedNameIsServedByTheFrontDoor, and the same for https on 443, which Go refused on macOS.
 #[test]
 fn a_routed_name_is_served_by_the_front_door_unless_it_took_the_port() {
     let r = reg(TRANSLATED);

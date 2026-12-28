@@ -1,4 +1,4 @@
-//! The first-run checklist (after Kiri): on the app's first run, a card on Home lists what the
+//! The first-run checklist: on the app's first run, a card on Home lists what the
 //! app checks to get containers ready, each step with what it found. Only steps the app really performs are listed;
 //! one that failed waits with "Try again" (the app is open and usable under it); what is planned and not built yet
 //! says so, and never pretends to run.

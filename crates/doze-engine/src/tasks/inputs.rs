@@ -233,8 +233,8 @@ pub fn files(dir: &Path, patterns: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// What [`files`] finds, keyed by the relative path's bytes (a name that is not UTF-8 is kept as Go keeps it, E2 audit
-/// 1, m5; it is matched as text with its invalid bytes replaced), with where each file is.
+/// What [`files`] finds, keyed by the relative path's bytes (a name that is not UTF-8 is kept as Go keeps it;
+/// it is matched as text with its invalid bytes replaced), with where each file is.
 fn found(dir: &Path, patterns: &[String]) -> BTreeMap<Vec<u8>, PathBuf> {
     let mut found = BTreeMap::new();
     for pat in patterns {

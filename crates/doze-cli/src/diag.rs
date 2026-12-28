@@ -159,7 +159,7 @@ pub(crate) struct ErrorBody<'a> {
     notes: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     fix: Option<&'a str>,
-    /// The other problems of the same pass (added in C2; absent when there is one).
+    /// The other problems of the same pass (absent when there is one).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     more: Vec<ErrorBody<'a>>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]

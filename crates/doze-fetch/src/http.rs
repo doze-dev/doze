@@ -240,7 +240,7 @@ mod tests {
         assert_eq!(Budget::of(Duration::from_secs(600)).connect, CONNECT);
     }
 
-    /// F1 audit 3, minor 1: a `file://` body is held to the same limit as a download; a missing file is a 404.
+    /// A `file://` body is held to the same limit as a download; a missing file is a 404.
     #[test]
     fn a_file_url_over_its_limit_is_refused() {
         let tmp = tempfile::Builder::new()

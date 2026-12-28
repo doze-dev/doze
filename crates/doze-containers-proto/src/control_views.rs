@@ -162,7 +162,7 @@ pub enum ContainerPhase {
     /// Running.
     Running,
     /// Asleep: stopped by the engine for being idle, and woken by a connection. To Docker clients it reads as
-    /// running (decision D11 of `UX.md`: a sleeping service must never look dead).
+    /// running (a sleeping service must never look dead).
     Asleep,
     /// Waking from sleep.
     Waking,

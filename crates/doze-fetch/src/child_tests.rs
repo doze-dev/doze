@@ -36,7 +36,7 @@ fn place(m: Modules) -> Place {
     }
 }
 
-/// Audit F1, minor 10: a module request that persists writes the pin and says so once; a read command does neither.
+/// A module request that persists writes the pin and says so once; a read command does neither.
 #[test]
 fn a_persisted_module_request_pins_it_and_says_so_once() {
     let reg = registry("persist", &[("0.3.0", 2, &["9"])], "");
@@ -67,7 +67,7 @@ fn a_persisted_module_request_pins_it_and_says_so_once() {
     assert!(again.notes.is_empty(), "{again:?}");
 }
 
-/// Audit F1, M3: children resolving different modules at once all save into one `doze.lock`; no pin is lost.
+/// Children resolving different modules at once all save into one `doze.lock`; no pin is lost.
 ///
 /// Without the lock this fails, but not first on a lost update: the threads share one pid, so they write the same
 /// temp file beside `doze.lock` and one rename finds it already moved (an error). Separate children would lose pins
@@ -99,7 +99,7 @@ fn concurrent_saves_keep_every_pin() {
     }
 }
 
-/// F1 audit 3, minor 1: when the lock folder cannot be made, the note names it (`<home>/locks`), and the request
+/// When the lock folder cannot be made, the note names it (`<home>/locks`), and the request
 /// still succeeds without the pin.
 #[test]
 fn a_lock_folder_that_cannot_be_made_is_named() {
@@ -122,7 +122,7 @@ fn a_lock_folder_that_cannot_be_made_is_named() {
     assert!(r.notes.iter().any(|n| n.contains(&want)), "{r:?}");
 }
 
-/// Audit F1, minor 4 (Go's `loadLock`): a lock written by a newer doze is said, once per resolve that reads it.
+/// A lock written by a newer doze is said, once per resolve that reads it.
 #[test]
 fn a_lock_from_a_newer_doze_is_said() {
     let reg = registry("newerlock", &[("0.3.0", 2, &["9"])], "");

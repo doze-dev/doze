@@ -221,7 +221,7 @@ fn crash(st: &StackView, key: &str, v: &words::Instance, id: &str, now: SystemTi
             v.restart_count
         );
     } else if v.last_error.contains("not become ready") {
-        // The third of D8's three: it started but never answered.
+        // It started but never answered.
         n.title = format!("{} {first} · {}", v.name, st.name);
         n.body = "its logs usually say why".into();
         n.sub = "ready check in doze.hcl".into();

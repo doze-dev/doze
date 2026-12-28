@@ -84,7 +84,7 @@ fn a_missing_lock_reads_as_empty() {
     assert!(l.modules.is_empty() && l.doze.is_empty() && !l.dirty);
 }
 
-/// Audit F1, minor 2: with the first registry down, a relative artifact address is fetched from the base that served
+/// With the first registry down, a relative artifact address is fetched from the base that served
 /// the index.
 #[test]
 fn a_relative_artifact_comes_from_the_base_that_answered() {
@@ -97,7 +97,7 @@ fn a_relative_artifact_comes_from_the_base_that_answered() {
     assert_eq!(r.version, "0.3.0");
 }
 
-/// F1 audit 2, major 2: offline, an upgrade fails with the registry's error; it never reports a move from the cache.
+/// Offline, an upgrade fails with the registry's error; it never reports a move from the cache.
 #[test]
 fn an_upgrade_needs_the_registry() {
     let reg = registry(
@@ -122,7 +122,7 @@ fn an_upgrade_needs_the_registry() {
     assert!(!lock.dirty);
 }
 
-/// F1 audit 2, major 1: a cold download that differs from the lock's pin is refused (`TestAChangedDownloadIsRefused`).
+/// A cold download that differs from the lock's pin is refused (`TestAChangedDownloadIsRefused`).
 #[test]
 fn a_cold_download_is_held_to_the_lock() {
     let reg = registry("coldpin", &[("0.3.0", 2, &["9"])], "");
@@ -135,7 +135,7 @@ fn a_cold_download_is_held_to_the_lock() {
     );
 }
 
-/// F1 audit 2, major 1: a pin with no `protocol:` (Go omitted it) is a Go-era pin, resolved again and replaced.
+/// A pin with no `protocol:` (Go omitted it) is a Go-era pin, resolved again and replaced.
 #[test]
 fn a_pin_with_no_protocol_is_resolved_again() {
     let reg = registry("proto0", &[("0.2.1", 1, &["9"]), ("0.3.0", 2, &["9"])], "");
@@ -152,7 +152,7 @@ fn a_pin_with_no_protocol_is_resolved_again() {
     assert_eq!(lock.modules["doze/viewdb"].protocol, 2);
 }
 
-/// F1 audit 2, major 1: a child that finds the build there once it holds the lock takes it as cached, never unpacking
+/// A child that finds the build there once it holds the lock takes it as cached, never unpacking
 /// over a build another child may be running.
 #[test]
 fn a_build_found_under_the_lock_is_not_unpacked_again() {

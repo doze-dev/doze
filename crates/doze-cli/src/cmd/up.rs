@@ -1,5 +1,5 @@
 //! `doze up [service…]` (Go cmd/doze/up.go): what to start (the names given, or with none the choice of
-//! [`remember::choose`]), remembered for the next bare `up`, the daemon started when it is not running (D1's `ctl`,
+//! [`remember::choose`]), remembered for the next bare `up`, the daemon started when it is not running (`ctl`,
 //! under the stack lock `down` takes too), then each one and everything it needs asked to come up (op `up`: converge,
 //! then wake), needs first, a line for each as it is ready. Then it returns: the daemon supervises the stack in the
 //! background. `-f` then streams the process logs until Ctrl-C, which only detaches.

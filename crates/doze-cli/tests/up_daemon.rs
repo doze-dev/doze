@@ -1,5 +1,5 @@
-//! `doze up`, `run` and `sync` with the real daemon: the built `doze` started as the stack's daemon (D1's
-//! `__daemon`) and stopped again, its state folder followed, its signals passed on.
+//! `doze up`, `run` and `sync` with the real daemon: the built `doze` started as the stack's daemon
+//! (`__daemon`) and stopped again, its state folder followed, its signals passed on.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,7 +19,7 @@ fn record(sb: &fixture::Sandbox) -> doze_projects::Project {
     doze_projects::load(key.dir()).unwrap().expect("no record")
 }
 
-/// The real thing: `up` starts the built `doze` as the stack's daemon (D1's `__daemon`), wakes the app, and `down`
+/// The real thing: `up` starts the built `doze` as the stack's daemon (`__daemon`), wakes the app, and `down`
 /// stops it, leaving no process, socket or pid file.
 #[test]
 fn up_starts_the_daemon_and_down_stops_it() {
@@ -213,7 +213,7 @@ impl Drop for Reap {
 }
 
 /// A doze.hcl that moves the state folder (`data_dir`): `up` starts the daemon there and finds its socket there, the
-/// record is written there, and `down` stops it there (major 1, closed).
+/// record is written there, and `down` stops it there.
 #[test]
 fn a_moved_state_folder_is_followed() {
     if !std::path::Path::new("/bin/sh").exists() || !setup::sockets() {

@@ -1,6 +1,6 @@
 //! `doze env [service…] [--dotenv]` and `doze url <name>` (Go cmd/doze/env.go, verbs.go `urlCmd`), and the variables
 //! `doze run --env` sets. Go computed them from doze.hcl with each module's plugin; here they are each module's own
-//! answer on the wire (`InstanceView.env`, `url`, `https`: D1's module catalog), so the CLI holds nothing
+//! answer on the wire (`InstanceView.env`, `url`, `https`), so the CLI holds nothing
 //! module-specific. The stack's daemon is asked, and started first when it is not running (as `doze run` starts it:
 //! the modules answer, nothing wakes; connecting is what wakes a service), which is said on stderr.
 //!

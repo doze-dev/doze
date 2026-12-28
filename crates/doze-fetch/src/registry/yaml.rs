@@ -142,7 +142,7 @@ pub(crate) fn entries(h: &Hash) -> impl Iterator<Item = (String, &Yaml)> {
 mod tests {
     use super::*;
 
-    /// The alias bomb the F1 audit measured (342 bytes asked for 2 GB) is refused before any tree is built.
+    /// An alias bomb (342 bytes asked for 2 GB) is refused before any tree is built.
     #[test]
     fn aliases_and_deep_nesting_are_refused() {
         let mut bomb = String::from("a: &a [x, x, x, x, x, x, x, x, x]\n");

@@ -154,7 +154,7 @@ pub(crate) fn is_default(ctx: &Ctx<'_>, project: &Project, key: &StackKey) -> bo
     *key == StackKey::for_config(&ctx.home, source_of(project))
 }
 
-/// The stack lock (D1's `run/doze.ctl.lock`), held while `up` starts or boots the stack, `run` starts it and `down`
+/// The stack lock (`run/doze.ctl.lock`), held while `up` starts or boots the stack, `run` starts it and `down`
 /// stops it, so none of them races another. Its folder is made when it is missing. Waiting for another holder is said
 /// on stderr.
 pub(crate) fn lock(ctx: &mut Ctx<'_>, stack: &Stack) -> Result<StackLock, Diagnostic> {

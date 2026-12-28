@@ -1,4 +1,4 @@
-//! The status line at the foot of every page (after Kiri): what the app itself costs, the
+//! The status line at the foot of every page: what the app itself costs, the
 //! containers engine's state, how many containers run, and where `docker` points. Calm when docker reaches Doze;
 //! amber, with the reason and one thing to do, when it does not.
 //!

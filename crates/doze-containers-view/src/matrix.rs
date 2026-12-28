@@ -192,7 +192,6 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
 
-    /// Board docker-01 (audit 2026-12-09: `doctor --docker` and the docs' matrix did not exist).
     #[test]
     fn the_matrix_says_each_row_in_three_columns() {
         let said: Vec<String> = lines().iter().map(Line::plain).collect();

@@ -106,7 +106,7 @@ fn heavy_folders_are_skipped_unless_named() {
     assert_eq!(files(dir, &pats(&["./src/a.js"])), ["src/a.js"]);
 }
 
-/// E2 audit 1, M2: many stars against a long name answer at once (a naive backtracker took 9.4 s at 50).
+/// Many stars against a long name answer at once (a naive backtracker took 9.4 s at 50).
 #[test]
 fn many_stars_are_linear() {
     let t = std::time::Instant::now();
@@ -120,7 +120,7 @@ fn many_stars_are_linear() {
     );
 }
 
-/// E2 audit 1, m1: on Unix a backslash escapes, as in Go (`filepath.ToSlash` changes nothing there).
+/// On Unix a backslash escapes, as in Go (`filepath.ToSlash` changes nothing there).
 #[test]
 fn a_backslash_escapes_where_it_is_not_the_separator() {
     if std::path::MAIN_SEPARATOR == '\\' {

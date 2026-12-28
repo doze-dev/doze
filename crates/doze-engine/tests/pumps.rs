@@ -1,4 +1,4 @@
-//! E2 audit 1, M1 and M5: what moving from a log file to pipes must keep. A failed start quotes the process's last
+//! What moving from a log file to pipes must keep. A failed start quotes the process's last
 //! words (a line without its newline included); a plan of several tags each line with its process; a process that left
 //! its group holding the pipe neither hangs a stop nor keeps writing into a closed run.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
@@ -120,7 +120,7 @@ async fn an_escaped_holder_of_the_pipe_neither_hangs_a_stop_nor_writes_after_it(
     assert!(all_gone(&[leader, escaped]).await);
 }
 
-/// E2 audit 1 M1, deterministically: a process still up when its check gives up has printed its last
+/// A process still up when its check gives up has printed its last
 /// words without a newline, so they are only in the pump; the quote is built after the stop closed the pipes, so it
 /// has them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

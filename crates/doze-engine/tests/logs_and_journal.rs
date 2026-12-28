@@ -1,4 +1,4 @@
-//! E2: what an instance prints goes to the log store in Go's layout, and what the engine does goes to the journal in
+//! What an instance prints goes to the log store in Go's layout, and what the engine does goes to the journal in
 //! Go's format, where the CLI, the app and the Go readers find them.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 

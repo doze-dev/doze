@@ -13,7 +13,7 @@ pub(super) fn restart_wake(m: &mut Machine, s: &mut Shell, k: usize) {
     };
     let (dec, fx) = m.wake(&name, Cause::Restart);
     // Restart wakes carry no token: a stale one that lands while a newer restart of the same instance is owed serves
-    // that one (one start), and the newer wake then finds nothing owed (Windows CI, E1 run 43601464531).
+    // that one (one start), and the newer wake then finds nothing owed.
     let newer = s
         .restarts
         .iter()
@@ -33,7 +33,7 @@ pub(super) fn restart_wake(m: &mut Machine, s: &mut Shell, k: usize) {
     absorb(s, m, fx);
 }
 
-/// The case proptest found on Windows CI for E1 (run 43601464531), replayed whatever the seed.
+/// The case proptest found on Windows CI, replayed whatever the seed.
 #[test]
 fn the_windows_ci_case_holds() {
     use In::*;

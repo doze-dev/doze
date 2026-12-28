@@ -371,7 +371,7 @@ fn config(found: Option<&project::Project>) -> Vec<Check> {
     out
 }
 
-/// F1 and F5: every registry host, and whether the one that answers serves the key built into this doze.
+/// Every registry host, and whether the one that answers serves the key built into this doze.
 fn registry(ctx: &Ctx<'_>) -> Check {
     let check = |state, detail| Check::new("registry", state, detail);
     match ctx.registry.get("doze/keys.json") {
