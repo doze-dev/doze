@@ -271,6 +271,9 @@ pub(crate) async fn wake_needs(e: &Engine, svc: &Service, boot: u64) -> Result<W
         });
         format!("booting dependency \"{need}\": {err}")
     };
+    if let Some((need, why)) = e.taken_from(svc).await {
+        return Err(Error::Failed(failed(&need, &why)));
+    }
     let needs = svc.needs.iter().filter(|n| n.name != svc.name);
     let (lazy, waited): (Vec<_>, Vec<_>) = needs.partition(|n| n.when == When::Lazy);
     for need in lazy {

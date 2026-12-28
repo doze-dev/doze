@@ -5,6 +5,7 @@
 use crate::ctx::Ctx;
 use crate::diag::{Diagnostic, ids};
 use crate::stack;
+use doze_config::{Config, Kind, Spec};
 use doze_control::{Connection, InstanceView, Snapshot};
 
 /// The stack as its daemon says it now to somebody who is about to use an address in it, what is known of its shared
@@ -43,6 +44,26 @@ pub(crate) fn refuse<'v>(views: impl Iterator<Item = &'v InstanceView>) -> Resul
 /// always each that a person did not turn off.
 pub(crate) fn of_a_run(snap: &Snapshot, told: bool) -> impl Iterator<Item = &InstanceView> {
     stack::declared(snap).filter(move |v| !v.disabled || (told && !v.env_var.is_empty()))
+}
+
+/// Of `views`, the `direct` apps of `cfg` that somebody else runs: nearly always the person, who has that dev server open
+/// in another terminal. Each with the reason. The rest cannot be reached for a reason that a run must stop for.
+pub(crate) fn by_hand<'v>(
+    cfg: &Config,
+    views: impl Iterator<Item = &'v InstanceView>,
+) -> (Vec<(&'v str, String)>, Vec<&'v InstanceView>) {
+    let is_direct = |v: &InstanceView| {
+        let mut its = cfg.instances.iter().filter(|i| i.name == v.name);
+        its.any(|i| i.kind == Some(Kind::App) && matches!(&i.spec, Spec::Command(c) if c.direct))
+    };
+    let (mut hand, mut rest) = (Vec::new(), Vec::new());
+    for v in views {
+        match why(v) {
+            Some(why) if is_direct(v) => hand.push((v.name.as_str(), why)),
+            _ => rest.push(v),
+        }
+    }
+    (hand, rest)
 }
 
 #[cfg(test)]

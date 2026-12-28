@@ -47,6 +47,7 @@ pub mod watch;
 mod boot;
 mod converge;
 mod cut_short;
+pub mod taken;
 pub mod elsewhere;
 mod engine;
 mod saved;

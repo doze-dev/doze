@@ -6,44 +6,78 @@
 //! | doze listens for it                             | said                                                         |
 //! | doze should, and something else has the address | not said, with who has it (`Engine::unreachable`, every view) |
 //! | listens itself (`direct`, a supervised module)  | said, unless it does not run and somebody listens there now  |
+//! | is switched off (`enabled = false`)             | said, unless somebody listens there now                       |
 //! | is a shared container                           | as its own daemon says (`doze_control::shared`)              |
 //!
-//! `reach` is asked by who is about to use one, so what could not be had is tried again first: the program that was in the
-//! way is often gone.
+//! `reach` is asked by who is about to use one, and [`tell`] answers each start that is told one, so what could not be had is
+//! tried again first: the program that was in the way is often gone.
 
-use crate::Daemon;
-use doze_control::{InstanceView, OutputView, Response};
+use crate::{Daemon, Labels};
+use doze_control::{OutputView, Response};
+use std::collections::BTreeMap;
 
 /// The `reach` op.
 pub(crate) async fn reach(d: &Daemon) -> Response {
     crate::reopen::taken(d).await;
     let mut said = crate::unary::status(d).await;
-    let asks: Vec<(usize, u16)> = (said.instances.iter().enumerate())
-        .filter_map(|(n, v)| Some((n, on_its_own(d, v)?)))
-        .collect();
-    for (n, port) in asks {
-        let of = d.clone();
-        let who = d.heavy(move || crate::held::who(&of, port)).await;
-        if let (Ok(Some(who)), Some(v)) = (who, said.instances.get_mut(n)) {
-            let why = format!("{} is held by {who}", v.endpoint);
+    let labels = d.labels();
+    for v in &mut said.instances {
+        // One that is switched off is in nobody's variables; whoever reads its address elsewhere asks for that.
+        if !v.paused
+            && v.unreachable.is_empty()
+            && let Some(why) = strangers(d, &labels, &v.name).await
+        {
             v.nowhere(&why);
         }
     }
     said
 }
 
-/// The port of 127.0.0.1 that `v` listens at itself, when it does not run: whoever is there now is somebody else.
-fn on_its_own(d: &Daemon, v: &InstanceView) -> Option<u16> {
-    let live = d.inner.live.as_ref()?;
-    let fronted = live.front().endpoint(&v.name).is_some();
-    if fronted || !v.unreachable.is_empty() || !v.shared.is_empty() {
+/// Has the engine of `d` ask, for each start, about the addresses that it is told.
+pub(crate) fn tell(d: &Daemon) {
+    let (of, limits) = (std::sync::Arc::downgrade(&d.inner), d.limits);
+    d.engine().ask_who_is_there(std::sync::Arc::new(move |name| {
+        let d = of.upgrade().map(|inner| Daemon { inner, limits });
+        Box::pin(async move { taken(&d?, &name).await })
+    }));
+}
+
+/// Who has the address of `name`, after another try at having it.
+async fn taken(d: &Daemon, name: &str) -> Option<String> {
+    if d.engine().unreachable(name).is_some() {
+        crate::reopen::taken(d).await;
+        if let Some(why) = d.engine().unreachable(name) {
+            return Some(why.lines().next().unwrap_or_default().to_owned());
+        }
+    }
+    strangers(d, &d.labels(), name).await
+}
+
+/// The same of one that doze does not listen for: who is there now.
+async fn strangers(d: &Daemon, labels: &BTreeMap<String, Labels>, name: &str) -> Option<String> {
+    let l = labels.get(name)?;
+    let port = on_its_own(d, labels, name)?;
+    // doze would listen at `::1` too for one that is switched off, and a client may try that first.
+    let six = l.paused || l.endpoint.starts_with("localhost:");
+    let of = d.clone();
+    let who = d.heavy(move || crate::held::who(&of, port, six)).await;
+    Some(format!("{} is held by {}", l.endpoint, who.ok()??))
+}
+
+/// The port of 127.0.0.1 that `name` would listen at itself, when it does not run: whoever is there now is somebody else.
+fn on_its_own(d: &Daemon, labels: &BTreeMap<String, Labels>, name: &str) -> Option<u16> {
+    let l = labels.get(name)?;
+    let fronted = (d.inner.live.as_ref()?).front().endpoint(name).is_some();
+    let runs = || d.engine().get(name).is_some_and(|i| i.state.running() || i.state == doze_engine::State::Booting);
+    // Another block of doze.hcl may have the port while this one is switched off: then it is no stranger who is there.
+    let anothers = || {
+        let mut others = labels.iter().filter(|(n, o)| *n != name && !o.paused);
+        others.any(|(_, o)| o.endpoint == l.endpoint)
+    };
+    if fronted || d.inner.uses.get(name).is_some() || runs() || (l.paused && anothers()) {
         return None;
     }
-    // One that is switched off has none in a client's variables; one that runs has it.
-    if v.paused || matches!(v.state.as_str(), "active" | "idle" | "booting") {
-        return None;
-    }
-    let (host, port) = v.endpoint.rsplit_once(':')?;
+    let (host, port) = l.endpoint.rsplit_once(':')?;
     let here = host == "localhost" || host == doze_bind::LOOPBACK.to_string();
     port.parse().ok().filter(|_| here)
 }
@@ -54,14 +88,22 @@ pub(crate) async fn outputs(d: &Daemon) -> Response {
     if !outputs.is_empty() {
         let said = reach(d).await;
         let labels = d.labels();
-        for v in said.instances.iter().filter(|v| !v.unreachable.is_empty()) {
-            let at = labels.get(&v.name).map(|l| l.endpoint.clone());
-            let its = outputs
-                .iter_mut()
-                .filter(|o| has(o, &v.name, at.as_deref()));
-            for o in its {
+        let known = said.instances.into_iter();
+        let mut away: BTreeMap<String, String> = known
+            .filter(|v| !v.unreachable.is_empty())
+            .map(|v| (v.name, v.unreachable))
+            .collect();
+        for (name, l) in labels.iter().filter(|(_, l)| l.paused) {
+            let read = outputs.iter().any(|o| has(o, name, Some(&l.endpoint)));
+            if read && let Some(why) = strangers(d, &labels, name).await {
+                away.insert(name.clone(), why);
+            }
+        }
+        for (name, why) in away {
+            let at = labels.get(&name).map(|l| l.endpoint.as_str());
+            for o in outputs.iter_mut().filter(|o| has(o, &name, at)) {
                 o.value.clear();
-                o.unreachable.clone_from(&v.unreachable);
+                o.unreachable.clone_from(&why);
             }
         }
     }

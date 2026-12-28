@@ -42,6 +42,8 @@ pub(crate) struct Inner {
     background_wakes: std::sync::atomic::AtomicU64,
     /// What the stack's host says about a failed start's cause (see [`crate::explain`]).
     pub(crate) explain: crate::explain::Hook,
+    /// What the stack's host says of who is at an address (see [`crate::taken`]).
+    pub(crate) taken: crate::taken::Hook,
     /// What the stack's host says may not start (see [`crate::bar`]).
     pub(crate) bar: crate::bar::Hook,
     pub(crate) renewed: crate::tasks::run::Renewed,
@@ -202,6 +204,7 @@ impl Engine {
             watch_hub: crate::watch::Hub::new(),
             background_wakes: std::sync::atomic::AtomicU64::new(0),
             explain: crate::explain::Hook::default(),
+            taken: crate::taken::Hook::default(),
             bar: crate::bar::Hook::default(),
             renewed: crate::tasks::run::Renewed::default(),
         };

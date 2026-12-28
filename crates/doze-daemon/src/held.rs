@@ -197,20 +197,25 @@ pub(crate) fn holder(
     })
 }
 
-/// Who listens on 127.0.0.1 at `port` now, in words: an instance of `d`, another stack's, or a process (blocking).
-pub(crate) fn who(d: &crate::Daemon, port: u16) -> Option<String> {
+/// Who has `port` of 127.0.0.1 now, in words: an instance of `d`, another stack's, or a process (blocking). `six`: who has it
+/// at `::1` counts too, for doze would listen at both.
+pub(crate) fn who(d: &crate::Daemon, port: u16, six: bool) -> Option<String> {
     let own = d
         .inner
         .live
         .as_ref()
         .and_then(|l| l.front().on_localhost(port));
-    who_else(port, own.as_deref(), &d.engine().stack().name)
+    who_else((port, six), own.as_deref(), &d.engine().stack().name)
 }
 
 /// [`who`] with no daemon at hand: `own` is what `stack` itself has there.
-pub(crate) fn who_else(port: u16, own: Option<&str>, stack: &str) -> Option<String> {
-    let at = doze_bind::LOOPBACK.to_string();
-    let pid = own.is_none().then(|| listener(&at, port)).flatten();
+pub(crate) fn who_else(
+    (port, six): (u16, bool),
+    own: Option<&str>,
+    stack: &str,
+) -> Option<String> {
+    let there = || listeners(port, |all| on_localhost(six, all));
+    let pid = own.is_none().then(there).flatten();
     let others = match (&pid, doze_os::home::doze_home()) {
         (Some(_), Ok(home)) => stacks(&home),
         _ => Vec::new(),
@@ -248,18 +253,26 @@ fn stacks(home: &Path) -> Vec<(Option<u32>, Snapshot)> {
 /// The process listening on TCP `port` of `at` (`127.0.0.1`, `[::1]`), or else of any address: its pid and command. Two
 /// programs may each have the port, at an address of its own.
 fn listener(at: &str, port: u16) -> Option<(u32, String)> {
+    listeners(port, |all| nearest(at, all))
+}
+
+/// The one that `picks` takes of the processes that listen on TCP `port`, whatever their address.
+fn listeners(
+    port: u16,
+    picks: impl Fn(Vec<Listens>) -> Option<(u32, String)>,
+) -> Option<(u32, String)> {
     let lsof = Command::new("lsof")
         .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpcn"])
         .output()
         .ok()
-        .and_then(|o| nearest(at, parse_lsof(&String::from_utf8_lossy(&o.stdout))));
+        .and_then(|o| picks(parse_lsof(&String::from_utf8_lossy(&o.stdout))));
     lsof.or_else(|| {
         let out = Command::new("ss")
             .args(["-ltnpH", &format!("sport = :{port}")])
             .output()
             .ok()?;
         let out = String::from_utf8_lossy(&out.stdout);
-        nearest(at, out.lines().filter_map(parse_ss).collect())
+        picks(out.lines().filter_map(parse_ss).collect())
     })
 }
 
@@ -276,6 +289,19 @@ fn nearest(at: &str, all: Vec<Listens>) -> Option<(u32, String)> {
     all.into_iter()
         .min_by_key(|(host, _)| far(host))
         .map(|(_, who)| who)
+}
+
+/// The one a client of 127.0.0.1 reaches, or with `six` one of `localhost`. Whoever has the port at another address of this
+/// machine only (its LAN address, a name's) is in nobody's way.
+fn on_localhost(six: bool, all: Vec<Listens>) -> Option<(u32, String)> {
+    let far = |host: &str| match host {
+        "127.0.0.1" => Some(0),
+        "*" | "0.0.0.0" | "[::]" => Some(1),
+        "[::1]" if six => Some(2),
+        _ => None,
+    };
+    let there = all.into_iter().filter_map(|(host, who)| Some((far(&host)?, who)));
+    there.min_by_key(|(far, _)| *far).map(|(_, who)| who)
 }
 
 /// `lsof -Fpcn`: `p<pid>`, `c<command>`, then `n<address>` for each socket.

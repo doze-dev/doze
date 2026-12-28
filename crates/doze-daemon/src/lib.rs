@@ -445,6 +445,7 @@ impl Daemon {
         self.answer_front(front, tls);
         let whose = (stack, folder);
         held::explain(self.engine(), front.clone(), whose, self.inner.held.clone());
+        not_ours::tell(self);
     }
 
     /// What the config says of `name`.

@@ -104,6 +104,7 @@ pub fn nodes(cfg: &Config) -> BTreeMap<String, Node> {
 pub fn node(i: &Instance) -> Node {
     Node {
         needs: i.deps.iter().map(|d| d.name.clone()).collect(),
+        told: i.refs.iter().map(|r| r.name.clone()).collect(),
         task: i.kind() == Kind::Task,
         manual: matches!(&i.spec, Spec::Command(c) if c.manual),
     }

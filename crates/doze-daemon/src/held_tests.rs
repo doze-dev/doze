@@ -242,6 +242,20 @@ fn listeners_from_lsof_and_ss() {
         assert_eq!(nearest(at, all.clone()).map(|(p, _)| p), Some(pid), "{at}");
     }
     assert!(parse_lsof("").is_empty());
+    // Whether somebody is at 127.0.0.1: (where they listen, ::1 counts) → whether.
+    for (host, six, there) in [
+        ("127.0.0.1", false, true),
+        ("*", false, true),
+        ("[::]", false, true),
+        ("[::1]", true, true),
+        ("[::1]", false, false),
+        ("192.168.1.4", true, false),
+        ("127.77.0.3", true, false),
+        ("[fe80::1%en0]", true, false),
+    ] {
+        let one = vec![(host.to_owned(), (7, "node".to_owned()))];
+        assert_eq!(on_localhost(six, one).is_some(), there, "{host} {six}");
+    }
     assert_eq!(
         parse_ss("LISTEN 0 511 [::1]:8025 [::]:* users:((\"doze\",pid=7731,fd=20))"),
         Some(who("[::1]", 7731, "doze"))
