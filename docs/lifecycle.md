@@ -364,8 +364,9 @@ The evidence, for each file by itself (`crates/doze-engine/src/own_files.rs`):
   six starts in a row is the app's and is not followed. One at any other moment is, at once.
 
 An app may make a file with another name at each start: `out-1798580376.json`, `build-19f3a.js`. Files that come or go are
-therefore counted together, for each folder and ending, until the next start: the first after a start, and the others. From then on such a file is there and counts by
-itself. A file that somebody adds or deletes at another moment than the app does is followed at once.
+therefore counted together, for each folder and ending, until the next start: the first after a start, and the others. From
+then on such a file is there and counts by itself. A file that somebody adds or deletes at another moment than the app does
+is followed at once.
 
 A wait is never longer because the file is saved again meanwhile, and a save of another file ends it. A file that went on
 changing during the waits, every two seconds or faster, may be one that somebody saves without a pause. So it is followed once
