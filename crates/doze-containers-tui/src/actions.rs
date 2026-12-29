@@ -43,7 +43,7 @@ fn clear(m: &mut Model) {
     let ids: Vec<String> = m
         .containers
         .iter()
-        .filter(|c| c.phase == ContainerPhase::Exited && shown.contains(&c.id))
+        .filter(|c| actions::can_clear(c) && shown.contains(&c.id))
         .map(|c| c.id.clone())
         .collect();
     if !ids.is_empty() {
@@ -51,7 +51,6 @@ fn clear(m: &mut Model) {
     }
 }
 
-/// `x`: stops the selected container.
 /// A shell in `c`, or why there is none.
 pub(crate) fn shell(m: &mut Model, c: &doze_containers_view::Container, cmds: &mut Vec<Cmd>) {
     if doze_containers_view::top::shell_key(c, m.vm()).is_some() {
@@ -74,6 +73,7 @@ pub(crate) fn nothing_to_stop(m: &mut Model, id: &str) {
     }
 }
 
+/// `x`: stops the selected container.
 fn stop(m: &mut Model, cmds: &mut Vec<Cmd>) {
     let Some(c) = m.selected().filter(|c| actions::can_end(c)) else {
         return;

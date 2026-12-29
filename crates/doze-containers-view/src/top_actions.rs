@@ -108,12 +108,18 @@ pub fn remove_question(c: &Container, volumes: &[VolumeView]) -> (Line, Line) {
     (Line::of(said), keys)
 }
 
-/// The containers that exited, by name in the order given: what `x clear` removes, all of them after one question.
+/// Whether `X` clears `c` away: it exited, and is not about to be started again.
+#[must_use]
+pub fn can_clear(c: &Container) -> bool {
+    c.phase == ContainerPhase::Exited && !crate::restarting::is(c)
+}
+
+/// The containers that `X` removes, by name in the order given, all of them after one question.
 #[must_use]
 pub fn exited(containers: &[Container]) -> Vec<String> {
     containers
         .iter()
-        .filter(|c| c.phase == ContainerPhase::Exited)
+        .filter(|c| can_clear(c))
         .map(|c| c.name.clone())
         .collect()
 }

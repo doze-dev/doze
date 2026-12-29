@@ -192,7 +192,7 @@ fn of_container(m: &Model, c: &Container, out: &mut Vec<Item>) {
             Does::Sleep(id.clone()),
         ));
     }
-    if actions::can_stop(c) {
+    if actions::can_end(c) {
         let verb = actions::stop_word(c);
         let title = format!("{}{} {name}", verb[..1].to_uppercase(), &verb[1..]);
         let after = keyed("nothing wakes it after", "x");

@@ -480,7 +480,7 @@ fn legend(m: &Model, pen: &mut Pen<'_>) {
     let exited = m
         .containers
         .iter()
-        .filter(|c| c.phase == ContainerPhase::Exited && shown.contains(&c.id))
+        .filter(|c| top::actions::can_clear(c) && shown.contains(&c.id))
         .count();
     let answering = m.link == Link::Up;
     let mut keys = match &m.on_group {

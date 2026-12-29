@@ -117,7 +117,11 @@ fn a_container_between_two_tries_can_be_stopped() {
     let mut api = container("api", "exited", &[], serde_json::json!({"exit_code": 1}));
     api.request.restart = serde_json::from_value(serde_json::json!("Always")).unwrap();
     let mut run = Run::opened(awake(), vec![api]);
+    // It is not one of the stopped ones that are cleared away.
+    run.keys("X");
+    assert_eq!(run.model.ask, None);
     let legend = run.text(80, 24);
+    assert!(!run.text(120, 40).contains("X clear"));
     assert!(
         legend.contains("x stop") && legend.contains("⌫ remove"),
         "{legend}"
