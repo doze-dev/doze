@@ -18,7 +18,9 @@ that nothing uses. `logs` has `--since` and not `--until`. Ctrl-P Ctrl-Q leaves 
 | `run`, attached, and `exec` | the program's own |
 | 125 | `run` ended before the program began: no such image or network, a name or a port that is taken, a `-p` that cannot be read |
 | 126, 127 | the program cannot be run, or is not there. 126 also when it is not known how it ended, with that sentence: never 0 |
-| 129, 130, 143 | the command itself was ended: its terminal closed, Ctrl-C, SIGTERM |
+| 129 | the terminal closed (SIGHUP) |
+| 130 | the person left with Ctrl-C. Also `run` after a second SIGTERM, its container left running |
+| 143 | `exec`, or `run -it`, ended by SIGTERM |
 | 141 | nobody reads the output any more (`logs -f web \| head -1`). What `run` had started runs on, and that is said |
 | 1 | refused, or `doctor` found something that does not work |
 | 2 | a wrong command line |
@@ -53,7 +55,11 @@ program is told SIGHUP, with `-i` and `-t` too, as docker's client does. A progr
 container as well. One that does not (a shell with nobody at its terminal, `sleep`) runs on, as with docker, and the last
 line on standard error names the command that ends it. `run` itself ends then; docker's client stays behind.
 
-`exec` ends for each of these and tells its program nothing. The terminal is put right first.
+This holds for as long as the program runs, also when it writes to a file of its own (`exec >/log 2>&1`) and nothing comes
+from it any more. A session with a terminal is left by Ctrl-P Ctrl-Q alone, never because its output is over.
+
+`exec` ends for each of these and tells its program nothing. The terminal is put right first. `logs -f` ends with 0 for
+Ctrl-C and for SIGTERM: both are how it is meant to end.
 
 ## An engine that does not answer
 
