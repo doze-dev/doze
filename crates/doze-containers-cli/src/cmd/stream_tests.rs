@@ -49,6 +49,12 @@ fn writes(tag: &str) -> Scripted {
     script.push(always("container.create", json!({"container": web})));
     script.push(always("container.start", json!({"container": web})));
     let lines = json!([[1, "one\n"], [1, "two\n"], [1, "three\n"]]);
+    let ended =
+        json!({"seq": 1, "at_ms": 1, "event": "exec-exited", "stream": "T1", "exit_code": 0});
+    script.push(
+        json!({"on": "events", "repeat": true, "frames": [{"ok": {"done": {}}}, {"event": ended}]})
+            .to_string(),
+    );
     let bytes = json!({"on": "stream", "when": {"stream": "T1"}, "repeat": true, "frames": lines});
     script.push(bytes.to_string());
     Scripted::new(tag, &script)
@@ -93,4 +99,24 @@ fn a_quiet_follow_notices_that_its_reader_left() {
     );
     assert_eq!(s.dzc(&["engine", "logs", "-f"]).0, 0);
     assert_eq!(s.dzc(&["status", "-w"]).0, 0);
+}
+
+#[test]
+fn a_terminal_is_not_fed_from_a_pipe() {
+    let mut s = writes("tty");
+    for (args, verb) in [
+        (&["exec", "-it", "web", "cat"][..], "exec"),
+        (&["run", "--rm", "-it", "alpine", "cat"], "run"),
+    ] {
+        let (code, _, err) = s.dzc(args);
+        assert_eq!(code, 2, "{err}");
+        assert!(err.contains("the input here is not a terminal"), "{err}");
+        assert!(err.contains(&format!("leave out -t: `{verb} -i`")), "{err}");
+    }
+    assert!(s.engine.ops().is_empty(), "nothing was asked for");
+    // Detached, no one types; with only one of the two flags there is nothing to wait for.
+    assert_eq!(s.dzc(&["run", "-dit", "--name", "web", "alpine"]).0, 0);
+    s.term.stdin = true;
+    let (code, _, err) = s.dzc(&["exec", "-it", "web", "cat"]);
+    assert_eq!(code, 0, "{err}");
 }

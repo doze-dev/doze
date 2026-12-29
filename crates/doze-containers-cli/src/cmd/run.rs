@@ -234,6 +234,9 @@ fn detached(
 }
 
 pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
+    if !a.detach {
+        super::stream::typed_into(x, (a.interactive, a.tty), "run")?;
+    }
     let place = place::of(x.io);
     let mut conn = Conn::open(x, &place)?;
     let engine = conn.status()?;

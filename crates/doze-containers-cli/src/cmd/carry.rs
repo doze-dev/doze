@@ -202,7 +202,9 @@ pub(crate) fn carry(
     watch: bool,
     tick: &mut dyn FnMut(Tick) -> bool,
 ) -> Carried {
-    let _raw = if how.tty && x.io.term.stdin {
+    // Keys go to the container as they are typed; with no input of its own (`-t` alone) Ctrl-C stays this run's.
+    let keys = how.tty && how.stdin;
+    let _raw = if keys && x.io.term.stdin {
         x.io.host.raw_terminal()
     } else {
         None
@@ -220,7 +222,7 @@ pub(crate) fn carry(
             }
         }
     });
-    let interrupted = if watch && !how.tty {
+    let interrupted = if watch && !keys {
         Some(x.io.host.interrupt())
     } else {
         None

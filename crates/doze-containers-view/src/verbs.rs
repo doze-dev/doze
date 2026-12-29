@@ -165,6 +165,21 @@ pub fn rm_running(engine_said: &str, name: &str, inv: &Invocation) -> Problem {
     Problem::new(codes::ENGINE_REFUSED, engine_said).fix(inv.cmd(&format!("rm -f {name}")))
 }
 
+/// `run -it` or `exec -it` with input that comes from a file or a pipe: a container's terminal has no end of input, so
+/// what reads it would wait for ever (Docker refuses it too).
+#[must_use]
+pub fn no_terminal(verb: &str) -> Problem {
+    Problem::new(
+        codes::USAGE,
+        format!(
+            "`{verb} -it` types into the container's terminal, and the input here is not a terminal"
+        ),
+    )
+    .fix(format!(
+        "leave out -t: `{verb} -i` passes the input on as it is"
+    ))
+}
+
 /// Something only a running container does, asked of one that is stopped (or was made and never started). `None`: it is
 /// not stopped, so that is not why.
 #[must_use]

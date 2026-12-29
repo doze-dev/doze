@@ -104,6 +104,7 @@ fn exec_code(place: &Place, x: &Run<'_, '_>, ticket: StreamTicket) -> Option<i32
 
 /// `exec [-it] NAME CMD…`: exits with the command's code.
 pub(crate) fn exec(x: &mut Run<'_, '_>, e: &ExecArgs) -> Outcome {
+    typed_into(x, (e.interactive, e.tty), "exec")?;
     let place = place::of(x.io);
     let var = |n: &str| x.io.var(n);
     let mut env = super::request::env(&e.env, &var);
@@ -123,6 +124,18 @@ pub(crate) fn exec(x: &mut Run<'_, '_>, e: &ExecArgs) -> Outcome {
     };
     let code = carry_to_end(x, &place, opened, how)?;
     Ok(exited(i32::from(code)))
+}
+
+/// Whether `-it` can be done here: with `-t` the input is a person's keys, so it is a terminal or none.
+pub(super) fn typed_into(
+    x: &Run<'_, '_>,
+    (interactive, tty): (bool, bool),
+    verb: &str,
+) -> Result<(), Problem> {
+    match interactive && tty && !x.io.term.stdin {
+        true => Err(verbs::no_terminal(verb)),
+        false => Ok(()),
+    }
 }
 
 /// What a command with a terminal is told of this one, unless `env` says it.
