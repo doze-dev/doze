@@ -22,6 +22,7 @@ mod dry;
 pub(crate) mod env;
 pub(crate) mod fetch;
 pub(crate) mod first_start;
+pub(crate) mod folder_away;
 pub(crate) mod format;
 mod graph;
 mod handover;

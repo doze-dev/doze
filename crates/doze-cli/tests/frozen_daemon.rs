@@ -110,6 +110,26 @@ fn a_daemon_that_does_not_react_is_ended_by_down_now() {
     assert!(!r.key.socket().exists() && !r.key.pid_file().exists());
 }
 
+/// The project's folder is gone (a disk that was taken away), and its daemon hangs: what doze wrote down is enough.
+#[test]
+fn a_daemon_is_ended_without_the_folder_of_its_project() {
+    let Some(r) = Runs::new() else { return };
+    let app = r.app().unwrap();
+    let was = r.sb.project();
+    let at = was.display().to_string();
+    std::fs::rename(&was, was.with_extension("away")).unwrap();
+    signal(r.daemon, "-STOP");
+    let (down, took) = r.doze(&["down", "--now", "-c", &at]);
+    assert_eq!(down.code, 0, "{}", down.stderr);
+    assert!(took < Duration::from_secs(40), "{took:?}: {}", down.stderr);
+    assert!(
+        down.stderr.contains("by what doze wrote down"),
+        "{}",
+        down.stderr
+    );
+    assert!(!doze_os::process::alive(r.daemon) && !doze_os::process::alive(app));
+}
+
 /// Whoever holds the lock is named with how long that has gone on, and `--now` does not wait for it for ever.
 #[test]
 fn a_lock_that_somebody_keeps_is_named_and_does_not_stop_down_now() {

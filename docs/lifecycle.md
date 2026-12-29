@@ -91,7 +91,9 @@ waits for, and it is safe to run twice: a second one only waits. Only `doze down
 seconds each, and says what that may cost. It always ends. A daemon that is not gone after 15 seconds is killed, but only
 the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
 stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
-or `doze down` that has the project's lock, and then goes on without it. A `doze.hcl` that no longer loads does not keep the project from stopping.
+or `doze down` that has the project's lock, and then goes on without it. It
+needs nothing of the project's folder: one that does not answer within five seconds, or is gone, is found by its name in
+what doze wrote down (`cmd/folder_away.rs`), and its containers are then not looked at. A `doze.hcl` that no longer loads does not keep the project from stopping.
 
 At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md](restart.md).
 

@@ -109,6 +109,29 @@ impl World {
     }
 }
 
+/// A daemon that opened it as it reads doze.hcl would start nothing, and could not be stopped.
+fn a_pipe_of_a_container_is_refused_and_not_opened(w: &World) {
+    // A container's is read when doze.hcl is, so a pipe is refused, and holds up neither that nor the others.
+    let (code, text, took) = w.doze(&["wake", "boxed"]);
+    assert!(
+        code != Some(0) && took < Duration::from_secs(8),
+        "{took:?}: {text}"
+    );
+    assert!(text.contains("env.pipe is not a regular file"), "{text}");
+    // Lint does not call a pipe that is there missing.
+    let (_, lint, _) = w.doze(&["lint"]);
+    assert!(!lint.contains("does not exist"), "{lint}");
+    assert!(lint.contains("is not a regular file"), "{lint}");
+    // Down at once, and up again.
+    for args in [&["down"][..], &["up", "web"]] {
+        let (code, text, took) = w.doze(args);
+        assert!(
+            code == Some(0) && took < Duration::from_secs(8),
+            "{args:?} {took:?}: {text}"
+        );
+    }
+}
+
 /// As a person who has to allow it does.
 fn a_pipe_whose_writer_comes_late(w: &World) {
     let task = w.begin(&["task", "tasked"]);
@@ -138,17 +161,7 @@ fn a_start_that_hangs_says_in_what_and_holds_up_nobody() {
         code == Some(0) && took < Duration::from_secs(8),
         "{took:?}: {text}"
     );
-    // A container's is read when doze.hcl is, so a pipe is refused, and holds up neither that nor the others.
-    let (code, text, took) = w.doze(&["wake", "boxed"]);
-    assert!(
-        code != Some(0) && took < Duration::from_secs(8),
-        "{took:?}: {text}"
-    );
-    assert!(text.contains("env.pipe is not a regular file"), "{text}");
-    // Lint does not call a pipe that is there missing.
-    let (_, lint, _) = w.doze(&["lint"]);
-    assert!(!lint.contains("does not exist"), "{lint}");
-    assert!(lint.contains("is not a regular file"), "{lint}");
+    a_pipe_of_a_container_is_refused_and_not_opened(&w);
     let ups: Vec<Child> = waits
         .iter()
         .map(|(name, _)| w.begin(&["up", name]))

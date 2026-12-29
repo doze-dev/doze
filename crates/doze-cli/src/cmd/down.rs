@@ -102,7 +102,10 @@ enum Found {
 
 /// `doze down [--now] [--dry-run]`.
 pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notices) -> Outcome {
-    let (stack, stays) = Stack::find_to_change(ctx, mode, &a.dry)?;
+    let (stack, stays) = match a.now && !a.dry.dry_run {
+        true => super::folder_away::find(ctx, mode)?,
+        false => Stack::find_to_change(ctx, mode, &a.dry)?,
+    };
     if let Some(stays) = stays {
         stays.say(ctx);
     }
