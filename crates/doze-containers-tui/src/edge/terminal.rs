@@ -298,6 +298,11 @@ pub(super) fn is_gone() -> bool {
     asked && now.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
 }
 
+/// Whether what the terminal does not take in is being dropped, for the program to end: nothing more is written then.
+pub(super) fn drops() -> bool {
+    DROPS.load(Ordering::SeqCst)
+}
+
 /// Whether the program was stopped and goes on, and the terminal was not taken again since.
 pub(super) fn goes_on() -> bool {
     WENT_ON.load(Ordering::SeqCst)
@@ -334,7 +339,7 @@ fn end_from_outside() -> io::Result<()> {
         // a terminal which takes nothing in would keep it for good: the thread above drops what is left.
         let _ = tcdrain(io::stdout());
         // Taken in, or dropped for a write that goes on at once: that is not yet the end of it.
-        while DROPS.load(Ordering::SeqCst) {
+        while drops() {
             std::thread::park();
         }
         end(signal);

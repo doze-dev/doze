@@ -47,6 +47,11 @@ fn child_that_runs_the_view() {
             ready();
             std::thread::sleep(Duration::from_secs(60));
         }),
+        // A shell whose program writes as fast as it can.
+        "pours" => Screen::enter().unwrap().lend(|| {
+            ready();
+            while super::carry::show(&[b'y'; 8192]) {}
+        }),
         // An error that does not say that the terminal is gone, which it is; and a view that only finds out when it
         // gives the cursor back.
         "error" | "cursor" => {
@@ -210,7 +215,7 @@ fn ended(at: &str, own: bool, how: How) -> ExitStatus {
     std::fs::write(&log, "").unwrap();
     let (mut child, mut ours) = started(at, own, &log);
     let ready = match at {
-        "shell" | "stuck" | "error" | "cursor" => "READY",
+        "shell" | "pours" | "stuck" | "error" | "cursor" => "READY",
         _ => "\x1b[?1049h",
     };
     let (mut wrote, mut buf) = (Vec::new(), [0u8; 4096]);
@@ -312,7 +317,10 @@ fn a_signal_ends_the_program_whatever_it_is_at() {
         }
     }
     // Half a frame is written, and its other half waits for room.
-    for at in AT_WHAT.into_iter().chain(["resized"]) {
+    for at in AT_WHAT
+        .into_iter()
+        .chain(["resized", "pours", "pours", "pours"])
+    {
         for (signal, number) in [(Signal::TERM, 15), (Signal::HUP, 1)] {
             let status = ended(at, true, How::ToldFull(signal));
             assert_eq!(status.signal(), Some(number), "{at}, not read: {status}");

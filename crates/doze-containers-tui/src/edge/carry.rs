@@ -118,12 +118,29 @@ fn ready(stream: &LocalStream, typed: bool) -> rustix::io::Result<Ready> {
     })
 }
 
+/// How much is written at once, which a terminal that nobody reads takes in when what it holds is dropped.
+const ROOM: usize = 1024;
+
 /// Writes what a shell said, whole. `false`: the terminal takes nothing any more.
-fn show(bytes: &[u8]) -> bool {
-    let _writing = writing();
-    modes::seen(bytes);
-    let mut out = io::stdout();
-    out.write_all(bytes).and_then(|()| out.flush()).is_ok()
+pub(super) fn show(bytes: &[u8]) -> bool {
+    {
+        let _writing = writing();
+        modes::seen(bytes);
+        let mut out = io::stdout();
+        for piece in bytes.chunks(ROOM) {
+            if ours::drops() {
+                break;
+            }
+            if out.write_all(piece).and_then(|()| out.flush()).is_err() {
+                return false;
+            }
+        }
+    }
+    // The program is being ended: a byte more, and it would wait for somebody to read it.
+    while ours::drops() {
+        std::thread::park();
+    }
+    true
 }
 
 /// Carries keys to the shell of `ticket` and its output to the terminal until either ends. `silent` says, once, that
