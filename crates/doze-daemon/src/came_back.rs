@@ -16,7 +16,7 @@
 //! stops. What a stop of the whole daemon does to the blocks is not written: they ran until then. A daemon that a person
 //! starts takes nothing from the run before, as ever; only the one that `doze up` puts in the place of a daemon that brought
 //! the project back ([`ARG`]) has what was off and pinned from that. Such a daemon goes when it is asked to
-//! ([`give_way`]), and not when anything of the project is awake.
+//! (`give_way`), and not when anything of the project is awake.
 
 use crate::Daemon;
 use crate::ctl::RunDir;
