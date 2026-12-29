@@ -74,7 +74,7 @@ fn the_bars_are_drawn_against_the_largest_kind() {
         logs_bytes: 0,
         reclaimable_bytes: 0,
     };
-    let got: Vec<(usize, usize, String)> = bars(&d, Some(&would(10, 2)))
+    let got: Vec<(usize, usize, String)> = bars(&d, Some(&would(10, 2)), &[])
         .into_iter()
         .map(|b| (b.used, b.unused, b.note))
         .collect();
@@ -90,11 +90,49 @@ fn the_bars_are_drawn_against_the_largest_kind() {
     );
     // Without a dry run nothing is called unused.
     assert!(
-        bars(&d, None)
+        bars(&d, None, &[])
             .iter()
             .all(|b| b.unused == 0 && b.note.is_empty())
     );
-    assert!(bars(&DiskView::default(), None).iter().all(|b| b.used == 0));
+    assert!(
+        bars(&DiskView::default(), None, &[])
+            .iter()
+            .all(|b| b.used == 0)
+    );
+}
+
+/// A volume that was not measured is not one that holds nothing: the bar and the preview say so.
+#[test]
+fn volumes_that_were_not_measured_are_not_nothing() {
+    let volume = |bytes: u64| -> doze_containers_proto::control::VolumeView {
+        serde_json::from_value(
+            serde_json::json!({"name": "a", "bytes": bytes, "used_by": [], "anonymous": false}),
+        )
+        .unwrap()
+    };
+    let of = |held: u64, volumes: &[_]| {
+        let d = DiskView {
+            volumes_bytes: held,
+            ..DiskView::default()
+        };
+        let b = bars(&d, None, volumes).remove(1);
+        (b.size, b.note)
+    };
+    assert_eq!(of(0, &[volume(0)]), ("-".into(), "1 not measured".into()));
+    assert_eq!(of(0, &[]), ("0 B".into(), String::new()));
+    let both = [volume(0), volume(48 << 20)];
+    assert_eq!(
+        of(48 << 20, &both),
+        ("48 MB".into(), "1 not measured".into())
+    );
+    let mut r = would(0, 2);
+    r.volumes[1].bytes = 0;
+    let said: Vec<String> = preview(&r, true, 120).iter().map(|l| l.plain()).collect();
+    assert!(
+        said[0].contains("2 volumes, 50 MB and 1 not measured"),
+        "{said:?}"
+    );
+    assert!(said[1].contains("(size not known)"), "{said:?}");
 }
 
 /// Board tui-10: the preview is what the key would do, and the key is there only when it would do something.

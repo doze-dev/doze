@@ -2,7 +2,6 @@
 //! is given, and afterwards nothing of the engine's says whose it was.
 
 use crate::Container;
-use crate::format::bytes;
 use crate::invocation::Invocation;
 use crate::text::Line;
 use doze_containers_proto::control::VolumeView;
@@ -45,9 +44,12 @@ pub fn stays(container: &str, left: &[&VolumeView], inv: &Invocation) -> Option<
     }
     let names: Vec<String> = left.iter().map(|v| short(&v.name)).collect();
     let names = names.join(" ");
-    let held = match left.iter().map(|v| v.bytes).sum() {
-        0 => String::new(),
-        n => format!(", with {}", bytes(n)),
+    let held = match left.iter().any(|v| v.bytes > 0) {
+        false => String::new(),
+        true => format!(
+            ", with {}",
+            crate::volumes::held(left.iter().map(|v| v.bytes))
+        ),
     };
     let (volumes, them) = match left {
         [_] => (format!("volume {names} stays"), "it"),

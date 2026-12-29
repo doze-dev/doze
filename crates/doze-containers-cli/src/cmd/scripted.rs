@@ -259,6 +259,12 @@ impl Scripted {
         }
     }
 
+    /// The engine ends, its socket with it.
+    pub(crate) fn stops(&mut self) {
+        let hello = json!({"hello": {"proto": 1, "version": "0.1.11"}}).to_string();
+        self.engine = FakeEngine::start(&self.dir.join("other"), &hello).unwrap();
+    }
+
     /// A file under the run's Doze home.
     pub(crate) fn home_file(&self, path: &str, text: &str) {
         let at = self.dir.join("home").join(path);

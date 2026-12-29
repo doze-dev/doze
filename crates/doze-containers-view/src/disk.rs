@@ -11,6 +11,8 @@ use doze_order::Order;
 
 /// The word typed before volumes are removed.
 pub const VOLUMES_WORD: &str = "volumes";
+/// The answer when the word typed was not it, and the last line of a dry run.
+pub const NOTHING_REMOVED: &str = "nothing removed";
 /// The question before images go (a yes is enough).
 pub const YES_QUESTION: &str = "Remove them?";
 /// How many items a preview names before it says how many more there are.
@@ -103,10 +105,6 @@ fn image_bytes(r: &DiskReclaimView) -> u64 {
     r.images.iter().map(|i| i.bytes).sum()
 }
 
-fn volume_bytes(r: &DiskReclaimView) -> u64 {
-    r.volumes.iter().map(|v| v.bytes).sum()
-}
-
 pub(crate) fn images_said(r: &DiskReclaimView) -> String {
     format!(
         "{}, {}",
@@ -119,7 +117,7 @@ pub(crate) fn volumes_said(r: &DiskReclaimView) -> String {
     format!(
         "{}, {}",
         count(r.volumes.len(), "volume", "volumes"),
-        bytes(volume_bytes(r))
+        crate::volumes::held(r.volumes.iter().map(|v| v.bytes))
     )
 }
 
@@ -178,8 +176,8 @@ fn volume_rows(r: &DiskReclaimView, now_ms: u64, origins: &Origins) -> Vec<Line>
     r.volumes
         .iter()
         .map(|v| {
-            let name = volume_name(&v.name);
-            let l = Line::of(format!("  {name:<width$}{}", bytes(v.bytes)));
+            let (name, held) = (volume_name(&v.name), crate::volumes::held([v.bytes]));
+            let l = Line::of(format!("  {name:<width$}{held}"));
             let l = match v.last_used_ms {
                 Some(at) => l.dim(format!("   last used {}", ago(now_ms.saturating_sub(at)))),
                 None => l,
@@ -242,7 +240,7 @@ impl Plan<'_> {
         out.push(Line::of(if self.nothing() {
             "nothing to remove"
         } else {
-            "nothing removed"
+            NOTHING_REMOVED
         }));
         out
     }

@@ -1,13 +1,13 @@
 //! The containers' verbs: what `start`, `stop`, `restart`, `rm` and `run -d` did (`Container` documents, or `Removed`
 //! for `rm`), `images` (`Image` documents) and `inspect` (the container as the engine keeps it).
 
-use super::container::container_doc;
 use crate::out::{Render, doc, list, object, rfc3339, short_id};
 use crate::paint::Paint;
 use crate::table::{self, Give};
 use doze_containers_client::control::{ImageView, VolumeView};
 use doze_containers_view::Container;
 use doze_containers_view::Here;
+use doze_containers_view::document;
 use doze_containers_view::format::bytes;
 use doze_containers_view::stock::ImageRow;
 use doze_containers_view::verbs::{self, Did};
@@ -58,7 +58,7 @@ impl Render for Verbed {
                 let v = json!({"id": a.view.id, "name": a.view.name, "volumesLeft": left});
                 return doc("Removed", object(v));
             }
-            let mut d = container_doc(&a.view, self.here);
+            let mut d = document::container(&a.view, self.here);
             if let Value::Object(m) = &mut d {
                 m.insert("did".into(), a.did.words().into());
                 if let Some(ms) = a.took_ms {
@@ -179,16 +179,6 @@ pub(crate) struct Inspected {
     pub here: Here,
 }
 
-impl Inspected {
-    fn one(&self, c: &Container) -> Value {
-        let mut d = container_doc(c, self.here);
-        if let Value::Object(m) = &mut d {
-            m.insert("request".into(), super::asked::doc(&c.request));
-        }
-        d
-    }
-}
-
 impl Render for Inspected {
     fn human(&self, _p: Paint) -> String {
         format!("{}\n", crate::out::text(self.doc(), true))
@@ -196,8 +186,12 @@ impl Render for Inspected {
 
     fn doc(&self) -> Value {
         match self.all.as_slice() {
-            [c] => self.one(c),
-            all => list(all.iter().map(|c| self.one(c)).collect()),
+            [c] => document::inspected(c, self.here),
+            all => list(
+                all.iter()
+                    .map(|c| document::inspected(c, self.here))
+                    .collect(),
+            ),
         }
     }
 }

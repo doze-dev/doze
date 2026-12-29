@@ -5,7 +5,7 @@
 use doze_containers_client::control::ContainerPhase;
 use doze_containers_view::docker::Pointed;
 use doze_containers_view::engine::{StopVerb, stop_ask};
-use doze_containers_view::{container, default, format};
+use doze_containers_view::{container, default, format, volumes};
 
 use super::state::EngineState;
 use crate::act::{Button, Dialog, Fact, Kv, Mark, Span};
@@ -32,13 +32,14 @@ pub const VERB_REMOVE_VOLUME: &str = "containers-remove-volume";
 #[must_use]
 pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
     let v = e.volumes.iter().find(|v| v.name == name)?;
-    let size = format::bytes(v.bytes);
+    // One that was not measured may hold data: it is not said to be empty.
+    let holds = volumes::holds(v);
     if !v.used_by.is_empty() {
         let mut d = dialog(
             "containers-volume-used",
             &format!("{name} is in use"),
             &format!(
-                "{} mounts it, and it holds {size}. Remove {} first; the volume stays until then.",
+                "{} mounts it, and it {holds}. Remove {} first; the volume stays until then.",
                 v.used_by.join(", "),
                 if v.used_by.len() == 1 { "it" } else { "them" }
             ),
@@ -58,7 +59,7 @@ pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
         danger: true,
         title: format!("Remove {name}? This deletes data"),
         sentence: vec![Span::plain(format!(
-            "The volume and the {size} in it go for good. No container mounts it now."
+            "The volume {holds}, which goes for good with it. No container mounts it now."
         ))],
         facts: vec![Fact {
             k: "deletes".to_owned(),
@@ -68,7 +69,7 @@ pub fn remove_volume(e: &EngineState, name: &str) -> Option<Dialog> {
                     strong: true,
                     mono: true,
                 },
-                Span::plain(format!(" · {size}")),
+                Span::plain(format!(" · {}", volumes::held([v.bytes]))),
             ],
             tone: "text".to_owned(),
         }],

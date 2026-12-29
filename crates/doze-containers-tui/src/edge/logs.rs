@@ -10,6 +10,7 @@ use doze_containers_client::LocalStream;
 use doze_containers_client::control::{Answer, Op};
 use doze_containers_view::logs as words;
 use doze_containers_view::top::actions;
+use doze_containers_view::why::TAIL;
 use std::fs::File;
 use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::Shutdown;
@@ -17,9 +18,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
-
-/// How long one read of a log that is kept whole waits for more of it.
-const BOUND: Duration = Duration::from_secs(1);
 
 /// The logs being read, if any are.
 #[derive(Debug, Clone, Default)]
@@ -31,8 +29,8 @@ pub(super) struct Reading {
 impl Reading {
     /// Closes the streams that are open; their threads end without a word.
     pub(super) fn stop(&self) {
-        self.round.fetch_add(1, Ordering::Relaxed);
         let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        self.round.fetch_add(1, Ordering::Relaxed);
         for stream in streams.drain(..) {
             let _ = stream.shutdown(Shutdown::Both);
         }
@@ -41,7 +39,16 @@ impl Reading {
     /// Reads `id`'s log from now on, on a thread of its own, in place of what was read.
     pub(super) fn start(&self, reach: &Reach, id: String, framed: bool) {
         self.stop();
+        // After every line of the reading before, which has ended ([`Reading::give`]).
+        let _ = reach.tx.send(Msg::LogBegins { id: id.clone() });
         self.also(reach, id, framed);
+    }
+
+    /// Whether `send` was let send what reading `round` has read, and could: a reading that was stopped says
+    /// nothing more, and none is stopped while it speaks.
+    fn give(&self, round: u64, send: impl FnOnce() -> bool) -> bool {
+        let _held = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        self.round.load(Ordering::Relaxed) == round && send()
     }
 
     /// Reads the logs of every one of `members` (its id, and whether its output is framed) from now on, each on a
@@ -81,7 +88,9 @@ impl Reading {
         let stream = client.open(&ticket).map_err(|e| e.to_string())?;
         self.pass_on(stream, framed, round, |lines| {
             let id = id.to_owned();
-            reach.tx.send(Msg::LogLines { id, lines }).is_ok()
+            let skipped = 0;
+            let lines = Msg::LogLines { id, lines, skipped };
+            reach.tx.send(lines).is_ok()
         })
     }
 
@@ -103,11 +112,19 @@ impl Reading {
         let mut buf = vec![0u8; 16 << 10];
         while self.round.load(Ordering::Relaxed) == round {
             let n = match stream.read(&mut buf) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => {
+                    let last: Vec<String> = feed.rest().into_iter().collect();
+                    let _ = last.is_empty() || self.give(round, || each(last));
+                    break;
+                }
                 Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                // The screen was left: its end was closed here.
+                Err(_) if self.round.load(Ordering::Relaxed) != round => break,
+                Err(e) => return Err(words::broke_off(&e.to_string())),
             };
             let lines = feed.push(buf.get(..n).unwrap_or_default());
-            if !lines.is_empty() && !each(lines) {
+            if !lines.is_empty() && !self.give(round, || each(lines)) {
                 break;
             }
         }
@@ -127,8 +144,9 @@ impl Reading {
         self.stop();
         let round = self.round.load(Ordering::Relaxed);
         let (me, tx) = (self.clone(), reach.tx.clone());
+        let id = crate::logs::ENGINE.to_owned();
+        let _ = tx.send(Msg::LogBegins { id: id.clone() });
         std::thread::spawn(move || {
-            let id = crate::logs::ENGINE.to_owned();
             let mut file = match File::open(&path) {
                 Ok(f) => f,
                 Err(e) => {
@@ -153,7 +171,12 @@ impl Reading {
                         lines.drain(..gone);
                         skip -= gone;
                         let id = id.clone();
-                        if !lines.is_empty() && tx.send(Msg::LogLines { id, lines }).is_err() {
+                        if lines.is_empty() {
+                            continue;
+                        }
+                        let skipped = 0;
+                        let send = || tx.send(Msg::LogLines { id, lines, skipped }).is_ok();
+                        if !me.give(round, send) {
                             return;
                         }
                     }
@@ -165,11 +188,11 @@ impl Reading {
 }
 
 /// Reads the last lines of `id`'s kept log once (no follow: it wakes nothing), on a thread of its own, for why it
-/// stopped. A log that cannot be read is no lines: the details then say how it ended, as they do without a cause.
+/// stopped. A log that cannot be read is said to be that, never to be empty.
 pub(super) fn why(reach: &Reach, id: String, framed: bool) {
     let reach = reach.clone();
     std::thread::spawn(move || {
-        let lines = tail(&reach, &id, framed).unwrap_or_default();
+        let lines = tail(&reach, &id, framed);
         let _ = reach.tx.send(Msg::WhyLines { id, lines });
     });
 }
@@ -179,29 +202,14 @@ fn tail(reach: &Reach, id: &str, framed: bool) -> Result<Vec<String>, String> {
     let op = Op::ContainerLogs {
         container: id.to_owned(),
         follow: false,
-        tail: Some(doze_containers_view::why::TAIL),
+        tail: Some(TAIL),
         timestamps: false,
     };
     let Answer::Stream(ticket) = client.call(op).map_err(|f| f.message)? else {
         return Err("container.logs answered something else".into());
     };
-    let mut stream = client.open(&ticket).map_err(|e| e.to_string())?;
-    stream
-        .set_read_timeout(Some(BOUND))
-        .map_err(|e| e.to_string())?;
-    let (mut feed, mut out, mut buf) = (Feed::new(framed), Vec::new(), vec![0u8; 16 << 10]);
-    // The stream ends when the kept log has been sent; a few quiet waits at most before giving up on it.
-    let mut waits = 0;
-    while waits < 5 {
-        match stream.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => out.extend(feed.push(buf.get(..n).unwrap_or_default())),
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => waits += 1,
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(_) => break,
-        }
-    }
-    Ok(out)
+    let stream = client.open(&ticket).map_err(|e| e.to_string())?;
+    super::last_lines::read(&stream, framed, usize::try_from(TAIL).unwrap_or(usize::MAX))
 }
 
 /// Writes `lines` to `file` in the folder the program was started in, or beside it under a number when it is

@@ -140,6 +140,7 @@ pub fn sentence(c: &Container, inv: &Invocation) -> Option<String> {
 #[must_use]
 pub fn word(c: &Container) -> &'static str {
     match (crate::container::phase(c), c.exit_code) {
+        _ if crate::restarting::is(c) => crate::container::state(c),
         (ContainerPhase::Exited, Some(code)) => Ending::of_container(c, code).word(),
         (phase, _) => crate::container::state_word(phase),
     }

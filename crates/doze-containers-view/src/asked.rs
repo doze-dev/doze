@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 const MS: i64 = 1_000_000;
 
 /// The request as a document.
-pub(super) fn doc(request: &ContainerRequest) -> Value {
+pub(crate) fn doc(request: &ContainerRequest) -> Value {
     let mut out = Map::new();
     for part in [process(request), rights(request), network(request)] {
         out.extend(part);

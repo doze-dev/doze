@@ -384,3 +384,24 @@ fn an_off_page_says_its_stack_turned_it_off() {
     let sleeps = p.sleep.iter().find(|f| f.k == "Sleeps").unwrap();
     assert_eq!(sleeps.v, "once on, after 5m idle");
 }
+
+/// A container that failed is started again only as often as its rule says, and its page does not promise more.
+#[test]
+fn a_page_says_when_the_tries_are_used_up() {
+    let mut c = container("api", ContainerPhase::Exited);
+    c.exit_code = Some(7);
+    c.request.restart = RestartPolicy::OnFailure { max_retries: 3 };
+    let said = |c: &Container| page(c, &about(None, &[], &[])).sentence;
+    c.failures = 2;
+    assert!(
+        said(&c).contains(
+            "failed 2 times in the last minute and starts again by itself, at most 3 times"
+        )
+    );
+    c.failures = 4;
+    let over = "It failed 4 times and is not started again (--restart on-failure:3).";
+    assert!(said(&c).ends_with(over), "{}", said(&c));
+    // Long over, the engine no longer says how often.
+    c.failures = 0;
+    assert!(!said(&c).contains("again"), "{}", said(&c));
+}

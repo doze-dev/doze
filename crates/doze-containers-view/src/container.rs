@@ -374,7 +374,7 @@ pub fn listed(mut items: Vec<Container>, all: bool) -> (Vec<Container>, usize) {
     items.order_by(|a, b| {
         owner_name(a)
             .cmp(&owner_name(b))
-            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| doze_display::natural_cmp(&a.name, &b.name))
     });
     let hidden = before - items.len();
     (items, hidden)

@@ -16,6 +16,8 @@ mod env_file;
 mod frames;
 #[cfg(test)]
 mod ids_tests;
+#[cfg(test)]
+mod inspect_tests;
 mod install;
 mod install_plan;
 mod kill;
@@ -47,6 +49,8 @@ mod run;
 mod scripted;
 mod settings;
 mod shared;
+#[cfg(test)]
+mod silent_engine_tests;
 mod since;
 mod sleep;
 mod stacked;

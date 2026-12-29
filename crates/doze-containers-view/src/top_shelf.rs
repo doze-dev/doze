@@ -328,13 +328,6 @@ pub fn volume_in_use(name: &str, by: &[String]) -> String {
     in_use(name, "mounted", by)
 }
 
-/// An image that containers were made from is not asked about either: the engine would refuse (Docker's words,
-/// `conflict: unable to remove repository reference … (must force)`), so it is said at once in ours.
-#[must_use]
-pub fn image_in_use(name: &str, by: &[String]) -> String {
-    in_use(name, "used", by)
-}
-
 /// What is said when the engine refuses to remove an image a container uses that the table did not know of (one
 /// made a moment ago): the engine's own words name the container by id, cut off at the screen's edge.
 #[must_use]

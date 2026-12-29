@@ -13,8 +13,8 @@ use crate::{Globals, Io};
 use doze_containers_view::Problem;
 use serde_json::{Map, Value};
 
-/// The contract's name, on every top-level document.
-pub(crate) const SCHEMA: &str = "doze/v2";
+/// The contract's name, on every top-level document, and how a time is said.
+pub(crate) use doze_containers_view::document::{SCHEMA, rfc3339};
 
 /// How this run prints.
 #[derive(Debug, Clone, Copy)]
@@ -186,27 +186,6 @@ pub(crate) fn text(mut v: Value, pretty: bool) -> String {
     s.unwrap_or_default()
 }
 
-/// Milliseconds since the epoch as RFC 3339 UTC, to the second (`2026-12-04T09:12:44Z`).
-pub(crate) fn rfc3339(ms: u64) -> String {
-    let secs = ms / 1000;
-    let (days, rem) = (secs / 86_400, secs % 86_400);
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's `civil_from_days`, for dates from 1970 on).
-    let z = days + 719_468;
-    let (era, doe) = (z / 146_097, z % 146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + u64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        rem / 3600,
-        rem % 3600 / 60,
-        rem % 60
-    )
-}
-
 /// The lines a person reads of a problem, on stderr: `error[DZ0714]: …`, its notes, the fix. A problem that is an
 /// answer (`nothing changed`) is said as it is; one that is "done, but not all of it" is a note (`!`).
 pub(crate) fn problem(d: &Problem, p: Paint) -> String {
@@ -295,14 +274,6 @@ pub(crate) fn finish(io: &mut Io<'_>, mode: &Mode, outcome: Outcome) -> u8 {
 mod tests {
     use super::*;
     use doze_containers_view::problem::codes;
-
-    #[test]
-    fn times_are_rfc_3339_to_the_second() {
-        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
-        assert_eq!(rfc3339(1_764_840_764_210), "2025-12-04T09:32:44Z");
-        assert_eq!(rfc3339(1_796_374_800_000), "2026-12-04T09:00:00Z");
-        assert_eq!(rfc3339(951_782_400_000), "2000-02-29T00:00:00Z");
-    }
 
     #[test]
     fn a_document_carries_schema_and_kind_and_a_list_its_items_without_schema() {

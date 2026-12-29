@@ -70,7 +70,10 @@ fn nothing_waits_for_ever_for_an_engine_that_does_not_say_hello() {
         assert!(err.contains("but does not answer"), "{err}");
         // Who hangs, and what ends it.
         let pid = format!("kill -9 {} ends it", std::process::id());
-        assert!(cfg!(not(target_os = "macos")) || err.contains(&pid), "{err}");
+        assert!(
+            cfg!(not(target_os = "macos")) || err.contains(&pid),
+            "{err}"
+        );
     }
     let (code, out, _) = s.dzc(&["doctor"]);
     assert_eq!(code, 1);

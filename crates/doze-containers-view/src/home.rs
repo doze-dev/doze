@@ -216,7 +216,7 @@ pub fn rows(items: &[Container], now_ms: u64, at: At<'_>) -> Vec<HomeRow> {
             GroupKind::Compose(_) => out.push(row(kind, &members, now_ms, at)),
         }
     }
-    alone.order_by(|a, b| a.name.cmp(&b.name));
+    alone.order_by(|a, b| doze_display::natural_cmp(&a.name, &b.name));
     out.extend(
         alone
             .into_iter()

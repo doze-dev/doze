@@ -74,6 +74,37 @@ fn board_12_stop_keeps_the_row_in_place() {
     assert_eq!(run.asked.last(), Some(&Cmd::Stop(id("shop-db-1"))));
 }
 
+/// The engine measures a volume when its list is read and says 0 of a new one: the question never calls that empty,
+/// and says the size as soon as it is measured.
+#[test]
+fn a_volume_that_was_not_measured_is_not_called_empty() {
+    let mut run = opened();
+    let mut volumes = run.model.volumes.clone();
+    for v in &mut run.model.known.volumes {
+        v.bytes = 0;
+    }
+    let mut gone = world()[3].clone();
+    gone.phase = ContainerPhase::Exited;
+    gone.exit_code = Some(0);
+    run.send(event(EventKind::Container(Box::new(gone))));
+    run.keys("G\x7f");
+    let asked = " Remove happy_kare? It has an unnamed volume";
+    let text = run.text(100, 13);
+    assert!(
+        text.contains(&format!("{asked} (size not known).")),
+        "{text}"
+    );
+    assert_eq!(run.looked, [Cmd::Volumes]);
+    volumes.push(volumes[0].clone());
+    volumes.last_mut().unwrap().name = "gone since".into();
+    run.send(Msg::Volumes(volumes));
+    let text = run.text(100, 13);
+    assert!(text.contains(&format!("{asked} (12 MB).")), "{text}");
+    run.keys("n:vol\n");
+    assert_eq!(run.looked.len(), 2, "the screen of the volumes asks too");
+    assert!(!run.text(100, 13).contains("gone since"));
+}
+
 /// Board tui-12: remove. Only a stopped container, and only after its question; an unnamed volume of its own is
 /// named, with a key that takes it too.
 #[test]
@@ -104,9 +135,8 @@ fn board_12_remove_asks_and_names_the_volume() {
         ),
         "{asked}"
     );
-    // The volumes are kept as the engine tells them: the question reads nothing.
-    assert!(run.asked.is_empty(), "{:?}", run.asked);
-    run.asked.clear();
+    // The size is asked for again as the question opens.
+    assert_eq!(run.looked, [Cmd::Volumes]);
     run.keys("n");
     assert_eq!((run.model.ask.clone(), run.asked.len()), (None, 0));
     run.keys("\x7fv");
@@ -195,6 +225,7 @@ fn board_13_a_failed_wake_in_the_header() {
     run.keys("L");
     assert_eq!(run.asked.last(), Some(&Cmd::EngineLog));
     run.send(Msg::LogLines {
+        skipped: 0,
         id: String::new(),
         lines: vec!["2026-12-06T17:00:00.000Z boot: the data disk is not APFS".into()],
     });
@@ -205,7 +236,7 @@ fn board_13_a_failed_wake_in_the_header() {
  2026-12-06T17:00:00.000Z boot: the data disk is not APFS
  ▏
 
- f follow off  / search  w wrap  s save to file  g G top bottom  esc back",
+ f follow off  / search  w wrap  s save to file  g G top bottom  ? keys  esc back",
     );
     run.keys("\x1b");
     assert!(run.model.logs.is_none());
@@ -234,7 +265,7 @@ fn board_13_not_answering() {
     // It tries again by itself, and that is all it asks: a key that can do nothing says why.
     run.after(60 * MIN).keys("x\x7fZ\n");
     assert!(
-        run.asked.iter().all(|c| matches!(c, Cmd::Reconnect(_))),
+        run.asked.iter().all(|c| matches!(c, Cmd::Reconnect)),
         "nothing else is asked of an engine that does not answer: {:?}",
         run.asked
     );
@@ -249,10 +280,11 @@ fn board_13_not_answering() {
     run.keys("L");
     assert_eq!(run.asked, [Cmd::EngineLog]);
     run.keys("\x1br");
-    assert_eq!(run.asked.last(), Some(&Cmd::Reconnect(Some(2))));
+    assert_eq!(run.asked.last(), Some(&Cmd::Reconnect));
 }
 
-/// Board tui-14: the sheet of keys, the same in every view; any key closes it and does nothing else.
+/// Board tui-14: the sheet of keys leads with the screen's own; any key that does not move in it closes it and does
+/// nothing else.
 #[test]
 fn board_14_the_keys() {
     let mut run = opened();
@@ -260,30 +292,30 @@ fn board_14_the_keys() {
     run.assert_screen(
         100,
         "
- Keys     the same in every view
-  ↑ ↓ j k  move                /        filter              :        go to a view
-  ⏎        open, wake, start   esc      back                ?        this
-  ^k       find anything       q        back, or quit       g G      first, last
-  l        logs                s        shell               d        details
-  x        stop                X        clear stopped       ⌫        remove
-  c        copy address        C        copy connect line   [ ]      other containers
-  e        environment         i        inspect             v        show secrets
-  f        files               ⏎ ⌫      in files: open, up  s        in files: save a copy
-  ⏎        on a group: open    f l      in it: file, logs   a z x    in it: start, sleep, stop all
-  w r      wake it, try again  Z        sleep the engine    p        a pull's layers
-  1…8      sort by column      L        the engine's log    c v      on disk: clean, volumes
-  R        restart             z        sleep one           n N      match in a log
+ Containers
+  ↑ ↓ j k  move                   z        sleep it               C        copy how to connect
+  g G      first, last            x        stop                   /        filter
+  ⏎        open, wake, start      R        restart                1…8      sort by a column
+  l        logs                   ⌫        remove a stopped one   p        a pull's layers
+  s        shell                  X        clear all stopped      ⏎        on a group: open it
+  d        details                c        copy its address
+
+ Everywhere
+  ^k       find anything          w        wake it                esc      back
+  :        go to a view           L        the engine's log       q        back, or quit
+  Z        sleep the engine       r        try again              ^c       quit
+
  Looking wakes nothing. In a pipe: dzc status -w
  esc back",
     );
     run.keys("x");
     assert_eq!(
         (run.model.sheet, run.asked.len()),
-        (false, 0),
+        (None, 0),
         "the key closed the sheet and stopped nothing"
     );
     run.keys(":images\n?");
-    assert!(run.model.sheet && run.text(100, 4).starts_with(" Keys"));
+    assert!(run.model.sheet.is_some() && run.text(100, 4).starts_with(" Images"));
     run.keys("q");
     assert!(!run.model.quit);
     // Z: sleeping the engine asks while containers are awake.
@@ -366,7 +398,7 @@ fn x_clears_the_exited_after_naming_them() {
         question.starts_with(" Remove 2 stopped containers: ")
             && question.contains("happy_kare")
             && question.contains("build-tmp")
-            && question.ends_with("? Their volumes are kept."),
+            && question.ends_with("? Their volumes are kept, other files go."),
         "{asked}"
     );
     assert!(asked.ends_with("\n   y remove them    n no\n"), "{asked}");

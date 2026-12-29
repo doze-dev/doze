@@ -14,6 +14,21 @@ use crate::error::ConnectError;
 use crate::patience::{self, HELLO_WITHIN, LOOKS_WITHIN, Silent};
 use crate::polled::{Polled, Still};
 
+fn too_long() -> io::Error {
+    let why = format!("it sent a line longer than {} bytes", wire::MAX_LINE);
+    io::Error::new(io::ErrorKind::InvalidData, why)
+}
+
+/// Reads one line into `line`, and no more than a frame may be: what sends more is no engine, and is not held.
+fn one_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<usize> {
+    let most = wire::MAX_LINE + 1;
+    let n = io::Read::take(from, most as u64).read_until(b'\n', line)?;
+    match n == most && !line.ends_with(b"\n") {
+        true => Err(too_long()),
+        false => Ok(n),
+    }
+}
+
 /// One connection, one request at a time. A stream ([`Client::stream`]) holds the connection until it ends; a
 /// program that wants events while it asks other things opens a second client.
 #[derive(Debug)]
@@ -158,7 +173,7 @@ impl Client {
             .map_err(|e| ConnectError::Broken(e.to_string()))?;
         let mut reader = BufReader::new(Polled::new(read_half, Some(limit)));
         let mut line = Vec::new();
-        match reader.read_until(b'\n', &mut line) {
+        match one_line(&mut reader, &mut line) {
             Ok(0) => return Err(ConnectError::Broken("it closed".into())),
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::TimedOut => {
@@ -238,7 +253,7 @@ impl Client {
 
     fn frame(&mut self) -> Result<Frame, Fault> {
         let mut line = Vec::new();
-        let why = match self.reader.read_until(b'\n', &mut line) {
+        let why = match one_line(&mut self.reader, &mut line) {
             Ok(n) if n > 0 => return wire::decode(&line),
             Ok(_) => broken("it closed"),
             Err(e) => broken(e),
@@ -388,6 +403,9 @@ impl Client {
         let mut byte = [0u8; 1];
         while stream.read_within(&mut byte, Some(HELLO_WITHIN))? == 1 && byte != *b"\n" {
             line.push(byte[0]);
+            if line.len() > wire::MAX_LINE {
+                return Err(too_long());
+            }
         }
         match wire::decode::<Greeting>(&line) {
             Ok(_) => Ok(stream),
