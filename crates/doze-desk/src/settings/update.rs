@@ -109,6 +109,13 @@ mod tests {
             ("0.3.0", "0.3.0", false, false, "0.3.0"),
             ("0.3", "0.3.0", false, false, "0.3.0"),
             ("0.4.0", "0.3.0", false, false, "0.3.0"),
+            // A beta is offered the next one and the final release; a final release is never offered a beta.
+            ("0.4.0-beta.1", "0.4.0-beta.2", true, false, "0.4.0-beta.2"),
+            ("0.4.0-beta.9", "0.4.0-beta.10", true, false, "0.4.0-beta.10"),
+            ("0.4.0-beta.2", "0.4.0", true, false, "0.4.0"),
+            ("0.4.0-beta.2", "0.3.0", false, false, "0.3.0"),
+            ("0.3.0", "0.4.0-beta.1", false, false, "0.4.0-beta.1"),
+            ("0.4.0", "0.4.0-beta.1", false, false, "0.4.0-beta.1"),
             ("dev", "0.3.0", false, true, ""),
             ("dev", "9.9.9", false, true, ""),
             ("", "0.3.0", false, true, ""),
