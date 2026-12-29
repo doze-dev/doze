@@ -88,8 +88,9 @@ its group with `setsid` escapes this.
 
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
-seconds each, and says what that may cost. A container keeps its own stop time: its engine is asked to stop it, and one that
-is not seen to be down is named, with exit code 1. The command always ends. A daemon that is not gone after 15 seconds is killed, but only
+seconds each, and says what that may cost. A container keeps its own stop time: its engine is asked to stop it. While
+the engine answers that is waited for, 13 seconds at most, which is a little more than the usual ten. One with a longer time
+goes on stopping by itself, and is named, with exit code 1. The command always ends. A daemon that is not gone after 15 seconds is killed, but only
 the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
 stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
 or `doze down` that has the project's lock, and then goes on without it. It
@@ -99,7 +100,7 @@ line is compared too: a daemon that says it is another project's is left alone. 
 
 "Stopped" is said only of what was seen to be stopped. The daemon ends also when the containers engine hangs or refuses, so
 `doze down` then looks at the containers itself. When one still runs, or nobody can say, it names them, says what to do and
-ends with exit code 1. What the daemon could not stop it writes to `run/doze.not-stopped` (`not_stopped.rs`): a container by
+ends with exit code 1. A project that never ran is not asked about. What the daemon could not stop it writes to `run/doze.not-stopped` (`not_stopped.rs`): a container by
 its id, those of a module by their label. The next `doze down` stops them once the engine is back, also when `doze.hcl` does
 not name them any more, and so does the next `doze up` with those of its blocks.
 
@@ -116,8 +117,8 @@ other programs (`crates/doze-daemon/src/after_stop.rs`):
 | `still runs` | it was seen to run, and not to stop |
 | `not known` | nobody can say: the containers engine does not answer, or the process or container may be another's |
 
-The names are those of `doze.hcl`, and of a container that is not in it any more the container's. A block that is off, or
-shared with other projects, is not there. When the daemon itself has not ended in its time, only the blocks that it still
+The names are those of `doze.hcl`, and of a container that is not in it any more the container's. One that is shared with
+other projects is not there, and neither is one that is off, unless a daemon wrote down that it did not stop. When the daemon itself has not ended in its time, only the blocks that it still
 waits for are there. No `blocks` at all: doze cannot say it of any.
 
 At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md](restart.md).

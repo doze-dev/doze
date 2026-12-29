@@ -41,7 +41,7 @@ pub(crate) fn not_in_time(_socket: &Path, _within: std::time::Duration) -> Strin
 }
 
 /// Nothing runs that could be silent.
-pub(super) fn silent(_socket: &Path, _limit: std::time::Duration) -> Option<String> {
+pub(crate) fn silent(_socket: &Path, _limit: std::time::Duration) -> Option<String> {
     None
 }
 

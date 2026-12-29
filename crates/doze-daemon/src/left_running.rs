@@ -137,14 +137,17 @@ pub enum Pace {
     /// What needs another before that, and each with its whole time.
     InOrder,
     /// As a daemon stops at `doze down --now`: all at once, a process killed when it still runs two seconds later. A
-    /// container keeps its own stop time, which its engine sees to; that is not waited for.
+    /// container keeps its own stop time, which its engine sees to; a long one is not waited for ([`ENDS_WITHIN`]).
     Now,
 }
 
 /// How long a process has after `doze down --now`, as in a daemon's own stop.
 const CUT_AFTER: Duration = Duration::from_secs(2);
-/// How long the engine has then to take in what it is asked, and to say what is up.
+/// How long the engine has then to take in what it is asked. One that does not greet after that is not waited for.
 const ASKED_WITHIN: Duration = Duration::from_secs(3);
+/// And one that does: a little more than the ten seconds that a container has when nothing gives it its own stop time. Those
+/// with a longer one go on stopping without anybody who waits.
+const ENDS_WITHIN: Duration = Duration::from_secs(13);
 
 /// Ends all of it. It holds the daemon's lock meanwhile, blocks while they stop, and
 /// tells `say` what it waits for.
@@ -238,10 +241,14 @@ fn said(swept: &[doze_engine::pidfile::Swept], stops: &Stops, up: &Up) -> Done {
 
 /// Why each container that is not known to be down is not: what the engine said ends with its own way out, so it is last.
 fn still_up(stops: Stops, up: Up) -> Vec<String> {
-    let mut failed = stops.failed;
+    let then = |why: String| match why.contains(FIX) {
+        true => format!("{why}. Once it answers, doze down stops them"),
+        false => why,
+    };
+    let mut failed: Vec<String> = stops.failed.into_iter().map(then).collect();
     if !stops.asked.is_empty() {
         failed.push(format!(
-            "the containers engine was asked to stop {} and has not said yet that it did: a container has its own stop time, and doze containers ps shows when it is down",
+            "the containers engine was asked to stop {}, which still stops: a container has its own stop time{FIX}it goes on by itself; doze containers ps shows when it is down, and doze down waits for it",
             stops.asked.join(", ")
         ));
     }
@@ -251,10 +258,10 @@ fn still_up(stops: Stops, up: Up) -> Vec<String> {
         } else {
             "run"
         };
-        format!(
+        then(format!(
             "whether {} still {run} is not known: {why}",
             up.not_said.join(", ")
-        )
+        ))
     }));
     failed
 }
@@ -305,6 +312,8 @@ pub(crate) struct Up {
     unknown: Option<String>,
     /// The containers of which the engine did not say it, by their names.
     pub(crate) not_said: Vec<String>,
+    /// Those of them that a daemon wrote down as not stopped.
+    pub(crate) noted: Vec<String>,
     /// The block of each container of doze.hcl.
     blocks: BTreeMap<String, String>,
 }
@@ -342,6 +351,15 @@ fn up(run: &Path, cfg: Option<&Config>, asks: Asks) -> Up {
     });
     let own: Vec<ContainerPlanner> = own.collect();
     let (there, mut others) = not_stopped::read(run).unwrap_or_default();
+    // Nothing ever started one, so whatever has its name is not this project's.
+    if others.is_empty()
+        && run
+            .parent()
+            .is_some_and(|dir| !doze_projects::ever_ran(dir))
+    {
+        return up;
+    }
+    up.noted = others.iter().map(MayRun::name).collect();
     others.retain(|c| own.iter().all(|p| p.want().container != c.name()));
     up.socket = match own.first() {
         Some(p) => p.socket().to_owned(),
@@ -477,9 +495,14 @@ fn stopped(
     drop(tx);
     let since = Instant::now();
     let mut stops = Stops::default();
+    let mut patience = patience;
     while !waits.is_empty() {
         let left = patience.map(|p| p.saturating_sub(since.elapsed()));
         if left.is_some_and(|left| left.is_zero()) {
+            if patience == Some(ASKED_WITHIN) && engine::silent(socket, ASKED_WITHIN).is_none() {
+                patience = Some(ENDS_WITHIN);
+                continue;
+            }
             break;
         }
         let step = doze_engine::leftovers::SAY_EVERY;
@@ -491,7 +514,7 @@ fn stopped(
                     Err(why) => stops.failed.push(why),
                 }
             }
-            Err(RecvTimeoutError::Timeout) if patience.is_some() => {}
+            Err(RecvTimeoutError::Timeout) if patience == Some(ASKED_WITHIN) => {}
             Err(RecvTimeoutError::Timeout) => say(format!(
                 "waiting for {} to stop ({}s so far)",
                 waits.join(", "),
