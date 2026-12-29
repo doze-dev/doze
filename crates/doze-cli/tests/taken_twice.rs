@@ -16,9 +16,14 @@ mod fixture;
 mod setup;
 
 use doze_cli::Terminals;
-use doze_projects::{StackKey, legacy, moved};
+use doze_projects::half_way::{Disk, Line, Of, Plan, RealDisk};
+use doze_projects::moved::Wrote;
+use doze_projects::moves::Held;
+use doze_projects::{Project, StackKey, legacy, moved};
+use std::cell::{Cell, RefCell};
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 
 const PERSON: Terminals = Terminals {
     stdin: true,
@@ -194,6 +199,224 @@ fn of_two_at_once_one_gives_the_data_back() {
         assert!(holds(&w.old, "mine") && holds(&w.new, "own"), "{words:?}");
         let gave = words.iter().filter(|s| s.contains("put the data back"));
         assert_eq!(gave.count(), 1, "{words:?}");
+    }
+}
+
+const REAL: RealDisk = RealDisk(|_, _, _| Ok(()));
+
+/// Before its step `at`, does `then`: goes on (true), or is killed.
+struct Before<'a> {
+    at: usize,
+    n: Cell<usize>,
+    then: RefCell<Box<dyn FnMut() -> bool + 'a>>,
+    dead: Cell<bool>,
+}
+
+impl<'a> Before<'a> {
+    fn step(at: usize, then: impl FnMut() -> bool + 'a) -> Before<'a> {
+        Before {
+            at,
+            n: Cell::new(0),
+            then: RefCell::new(Box::new(then)),
+            dead: Cell::new(false),
+        }
+    }
+
+    fn next<E>(
+        &self,
+        does: impl FnOnce() -> Result<(), E>,
+        failed: impl Fn(io::Error) -> E,
+    ) -> Result<(), E> {
+        if self.n.replace(self.n.get() + 1) == self.at {
+            self.dead.set(!(self.then.borrow_mut())());
+        }
+        match self.dead.get() {
+            true => Err(failed(io::Error::other("killed"))),
+            false => does(),
+        }
+    }
+}
+
+impl Disk for Before<'_> {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.next(|| REAL.rename(from, to), |e| e)
+    }
+    fn write(&self, file: &Path, text: &[u8]) -> io::Result<()> {
+        self.next(|| REAL.write(file, text), |e| e)
+    }
+    fn remove(&self, file: &Path) -> io::Result<()> {
+        self.next(|| REAL.remove(file), |e| e)
+    }
+    fn record(
+        &self,
+        dir: &Path,
+        change: &dyn Fn(&mut Project),
+    ) -> Result<(), doze_projects::Error> {
+        self.next(|| REAL.record(dir, change), doze_projects::Error::Io)
+    }
+    fn line(&self, file: &Path, wrote: &Wrote, line: Line) -> Result<(), String> {
+        REAL.line(file, wrote, line)
+    }
+}
+
+const TAKE: &[&str] = &["up", "--take-data"];
+const BACK: &[&str] = &["up", "--give-data-back"];
+
+impl World {
+    /// With data of its own; for the way back, with the other's taken over.
+    fn about_to(args: &[&str]) -> World {
+        let w = world();
+        has(&w.new, "own");
+        if args == BACK {
+            w.ok(TAKE);
+            w.ok(&["down"]);
+        }
+        w
+    }
+
+    fn ok(&self, args: &[&str]) {
+        let ran = self.run(Terminals::default(), args);
+        assert_eq!(ran.code, 0, "{args:?}: {}{}", ran.stdout, ran.stderr);
+    }
+
+    /// What `doze up` does with the folders, with its lock, on `disk`.
+    fn moves(&self, args: &[&str], disk: &dyn Disk) -> bool {
+        let config = self.here.join("doze.hcl");
+        let here = Of {
+            dir: self.new.dir(),
+            config: &config,
+            stack: "shop",
+        };
+        let run = doze_daemon::ctl::RunDir::of(self.new.dir());
+        let lock = doze_daemon::ctl::StackLock::take(&run).unwrap();
+        let plan = match args == TAKE {
+            true => Plan::take(&doze_projects::load(self.old.dir()).unwrap().unwrap(), here),
+            false => Plan::give_back(moved::taken(self.new.dir()).unwrap(), here),
+        };
+        plan.run(disk, &[self.new.dir()], Held::given(lock)).is_ok()
+    }
+
+    /// Both data are there once, each where it belongs once `args` is done.
+    fn is_done(&self, args: &[&str], case: &str) {
+        let taken = args == TAKE;
+        let (at, not) = match taken {
+            true => (&self.new, &self.old),
+            false => (&self.old, &self.new),
+        };
+        assert!(holds(at, "mine") && !holds(not, "mine"), "{case}");
+        let aside = legacy::set_aside(&self.sb.home());
+        let aside = aside.iter().map(|a| StackKey::new(&a.dir));
+        let own: Vec<_> = aside.filter(|k| holds(k, "own")).collect();
+        assert_eq!(own.len(), usize::from(taken), "{case}");
+        assert_eq!(holds(&self.new, "own"), !taken, "{case}");
+        assert_eq!(moved::taken(self.new.dir()).is_some(), taken, "{case}");
+    }
+}
+
+/// Until `doze` waits for the other one, which it says, or ended.
+fn waits(doze: &mut Child, said: &mut String) {
+    let mut one = [0];
+    while !said.contains("waiting for another")
+        && doze.stderr.as_mut().unwrap().read(&mut one).unwrap() == 1
+    {
+        said.push(char::from(one[0]));
+    }
+}
+
+/// One is held before each of its steps while another comes and gets as far as it can: the first one comes to its end, the other
+/// one waits, which it says, and moves nothing, and nothing is said to have been stopped. What the first one writes in the end
+/// is not written over.
+#[test]
+fn another_that_comes_while_data_is_taken_waits() {
+    another_comes(TAKE);
+}
+
+#[test]
+fn another_that_comes_while_data_goes_back_waits() {
+    another_comes(BACK);
+}
+
+fn another_comes(args: &[&str]) {
+    if !setup::sockets() {
+        return;
+    }
+    for other in [args, &["up"], &["down"]] {
+        for step in 0.. {
+            let case = format!("{args:?}, {other:?} before step {step}");
+            let w = World::about_to(args);
+            let second = RefCell::new(None);
+            let disk = Before::step(step, || {
+                let mut doze = doze(&w.sb.program(), &w.here, other).spawn().unwrap();
+                let mut said = String::new();
+                // Without a plan there is nothing under way: that is before the first step, or after the last.
+                let under_way = Plan::of(w.new.dir()).unwrap().is_some();
+                waits(&mut doze, &mut said);
+                assert!(
+                    !under_way || said.contains("waiting for another"),
+                    "{case}: {said}"
+                );
+                second.replace(Some((doze, said)));
+                true
+            });
+            assert!(w.moves(args, &disk), "{case}");
+            let reached = disk.n.get() > step;
+            drop(disk);
+            let Some((doze, mut words)) = second.take() else {
+                assert!(!reached && step > 6, "{case}");
+                break;
+            };
+            let ran = doze.wait_with_output().unwrap();
+            words.push_str(&said(&ran));
+            for no in [
+                "was stopped",
+                "took over what",
+                "put the data back",
+                "not empty",
+            ] {
+                assert!(!words.contains(no), "{case}: {words}");
+            }
+            w.is_done(args, &format!("{case}: {words}"));
+            // One that came after the last step started the stack, with the right data.
+            if other == args {
+                w.ok(&["down"]);
+                w.ok(args_again(args));
+                w.is_done(args, &case);
+            }
+        }
+    }
+}
+
+/// What a person runs next: the way back is not there twice.
+fn args_again<'a>(args: &'a [&'a str]) -> &'a [&'a str] {
+    match args == TAKE {
+        true => TAKE,
+        false => &["up"],
+    }
+}
+
+/// Killed before each step: nothing starts without the data, and the same command ends it.
+#[test]
+fn after_a_kill_at_any_step_the_same_command_ends_it() {
+    if !setup::sockets() {
+        return;
+    }
+    for args in [TAKE, BACK] {
+        for step in 0.. {
+            let case = format!("{args:?} killed before step {step}");
+            let w = World::about_to(args);
+            if w.moves(args, &Before::step(step, || false)) {
+                assert!(step > 6, "{case}");
+                break;
+            }
+            let whole = Plan::of(w.new.dir()).unwrap().is_none();
+            if !whole {
+                let up = w.run(Terminals::default(), &["up"]);
+                assert_ne!(up.code, 0, "{case}: {}", up.stderr);
+                assert!(up.stderr.contains(args[1]), "{case}: {}", up.stderr);
+            }
+            w.ok(args);
+            w.is_done(args, &case);
+        }
     }
 }
 

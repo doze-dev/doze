@@ -40,6 +40,11 @@ pub fn alone(home: &Path) -> io::Result<Lock> {
     }
 }
 
+/// Whether another moves folders of `home` at this moment.
+pub(crate) fn is_busy(home: &Path) -> bool {
+    matches!(try_lock(&home.join("locks/moves.lock")), Ok(None))
+}
+
 /// The locks in the folders that move.
 #[derive(Debug, Default)]
 pub struct Held {

@@ -134,8 +134,8 @@ this is the same folder:
 - It asks which data to start with. The old data is moved here, or the project starts without it and every later `up`
   says where the old data still is. The containers keep theirs under the stack's name, so when that name came from the
   folder, taking the data also writes a `stack` line in `doze.hcl`. `doze up --give-data-back` undoes both.
-- The move is written down first. If it is cut short, only the same command goes on, from where it was. Of two at once
-  the second finds it done.
+- The move is written down first. If it is cut short, only the same command goes on, from where it was. Another
+  command on the stack waits meanwhile and says so. Of two at once one moves the data; the other one moves nothing.
 - With no terminal, with `--json` or `-y` it refuses with exit code 9, and names `--take-data` and `--start-empty`.
 - When only the names match and not the folder's number, a script starts without the old data and says where that is.
   A person is asked, and pressing Enter alone takes nothing.
