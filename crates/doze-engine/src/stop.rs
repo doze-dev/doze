@@ -34,6 +34,9 @@ impl Engine {
         self.ours(name)?;
         let fx = self.update(|c| {
             unwatch(c, name);
+            if let (Cause::Command, Some(l)) = (&cause, c.live.get_mut(name)) {
+                l.saves.forgive();
+            }
             c.m.stop(name, cause)
         })?;
         for w in self.run(fx) {
@@ -323,6 +326,9 @@ pub(crate) async fn watch(e: Engine, name: String, generation: u64, handle: Hand
     let fx = e.update(|c| {
         let fx =
             c.m.exited(&name, generation, success, &text, Now::current());
+        if let Some(l) = c.live.get_mut(&name) {
+            l.saves.ended();
+        }
         // One that failed is watched on: the next save may be what mends it.
         if c.m.table().state(&name) == Some(State::Reaped)
             && let Some(l) = c.live.get_mut(&name)

@@ -8,6 +8,15 @@ fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
+/// A watched file is written `at`, and has this in it.
+fn text(at: Instant, print: Print) -> Change {
+    Change {
+        at,
+        not_before: Some(at),
+        what: What::Text(print),
+    }
+}
+
 /// An app whose starts take 200 ms, and a clock.
 struct App {
     own: Own,
@@ -38,7 +47,7 @@ impl App {
     /// `file` changes `after` the last thing that happened, and what comes of it is done.
     fn change(&mut self, after: Duration, file: &str, print: Print) -> Next {
         self.now += after;
-        let changes = [(PathBuf::from(file), (self.now, print))].into();
+        let changes = [(PathBuf::from(file), text(self.now, print))].into();
         let next = self.own.next(&changes, self.wrote);
         if matches!(next, Next::Restart(_)) {
             self.restarts += 1;
@@ -66,8 +75,8 @@ impl App {
     }
 }
 
-/// A file written at the same moment after each start, whatever that is, is followed three times, twice more once it was
-/// left alone, and then not; one written without a pause is not followed after the three.
+/// A file written at the same moment after each start, whatever that is, is followed three times, three times more once it
+/// was left alone, and then not; one written without a pause is not followed after the three.
 #[test]
 fn a_file_the_app_writes_after_each_start_does_not_restart_it_for_ever() {
     for after in [0, 900, 3_000, 5_000, 20_000] {
@@ -80,8 +89,10 @@ fn a_file_the_app_writes_after_each_start_does_not_restart_it_for_ever() {
         assert!(matches!(app.wait(QUIET[0], LOG), Next::Restart(_)));
         assert_eq!(app.quiet(ms(after), LOG), Some(QUIET[1]));
         assert!(matches!(app.wait(QUIET[1], LOG), Next::Restart(_)));
+        assert_eq!(app.quiet(ms(after), LOG), Some(QUIET[2]));
+        assert!(matches!(app.wait(QUIET[2], LOG), Next::Restart(_)));
         assert_eq!(app.quiet(ms(after), LOG), None);
-        assert_eq!(app.restarts, 5);
+        assert_eq!(app.restarts, 6);
     }
     let mut app = App::new();
     while app.restarts(ms(3_000), LOG) {}
@@ -161,7 +172,7 @@ fn one_file_that_is_never_quiet_keeps_no_other_waiting() {
     let mut app = App::new();
     let both = |app: &mut App| {
         app.now += ms(700);
-        let one = |f: &str| (PathBuf::from(f), (app.now, None));
+        let one = |f: &str| (PathBuf::from(f), text(app.now, None));
         app.own.next(&[one(CODE), one(LOG)].into(), None)
     };
     while matches!(both(&mut app), Next::Restart(_)) {
@@ -185,9 +196,12 @@ fn the_last_of_saves_taken_for_a_programs_is_applied() {
     // Also where nothing waits any more.
     let mut app = App::new();
     while app.restarts(ms(3_000), CODE) {}
-    app.wait(QUIET[0], CODE);
-    app.quiet(ms(3_000), CODE);
-    app.wait(QUIET[1], CODE);
+    for quiet in QUIET {
+        app.wait(quiet, CODE);
+        if quiet != ALONE {
+            app.quiet(ms(3_000), CODE);
+        }
+    }
     assert_eq!(app.quiet(ms(3_000), CODE), None);
     assert!(app.restarts(SOON, CODE));
 }
@@ -206,4 +220,95 @@ fn a_start_that_writes_the_same_again_is_not_followed() {
     // Read otherwise since: the same as before is another again.
     app.own.has_read(Path::new(LOG));
     assert!(matches!(app.change(ms(0), LOG, same), Next::Restart(_)));
+}
+
+/// A log that has another name at each start is one file.
+#[test]
+fn a_file_with_a_number_in_its_name_is_the_same_at_each_start() {
+    let mut app = App::new();
+    let mut n = 0;
+    while app.restarts(ms(1_000), &format!("log/run-{n}.log")) {
+        n += 1;
+        assert!(n < 10, "for ever");
+    }
+    assert_eq!(app.restarts, 3);
+    for (name, counted) in [
+        ("src/run-12.log", "src/run-#.log"),
+        ("src9/3f2a9b_c0.map", "src9/#_#.map"),
+        ("src/page.ts", "src/page.ts"),
+        ("a/..", "a/.."),
+    ] {
+        assert_eq!(counted_as(Path::new(name)), PathBuf::from(counted));
+    }
+}
+
+/// Saves that mend an app that failed come when nothing of it runs: each is followed, however evenly they come. What was
+/// written before the end may be the program's.
+#[test]
+fn what_is_saved_after_the_end_is_a_persons() {
+    for (after, followed) in [(ms(3_000), 50), (ms(0), 3)] {
+        let mut app = App::new();
+        app.own.ends(app.now);
+        for _ in 0..50 {
+            if app.restarts(after, CODE) {
+                app.own.ends(app.now);
+            }
+        }
+        assert_eq!(app.restarts, followed);
+    }
+    // The disk does not say when.
+    let mut app = App::new();
+    app.own.ends(app.now);
+    let one = Change {
+        not_before: None,
+        ..text(app.now + ms(3_000), None)
+    };
+    let changes = [(PathBuf::from(CODE), one)].into();
+    for _ in 0..4 {
+        app.own.next(&changes, None);
+        app.own.starts(app.now);
+        app.own.is_over(app.now, None);
+        app.own.ends(app.now);
+    }
+    assert!(matches!(app.own.next(&changes, None), Next::Held(_)));
+}
+
+/// What a person asks for, or saves, starts the counts anew: each does for an `env_file`, the first alone for a watched file.
+#[test]
+fn a_person_starts_the_count_anew() {
+    let env = |app: &mut App| {
+        app.now += ms(100);
+        let change = Change {
+            what: What::Variables("KEY".into()),
+            ..text(app.now, None)
+        };
+        let next = app
+            .own
+            .next(&[(PathBuf::from(".env"), change)].into(), None);
+        let restarts = matches!(next, Next::Restart(_));
+        if restarts {
+            app.start();
+        }
+        restarts
+    };
+    let mut app = App::new();
+    while env(&mut app) {}
+    assert_eq!(app.own.behind("api").len(), 1);
+    assert!(app.restarts(ms(5_000), CODE));
+    assert_eq!(app.own.behind("api").len(), 0, "it has both now");
+    assert!(env(&mut app));
+    while env(&mut app) {}
+    app.own.forgive();
+    assert!(env(&mut app));
+    // The app's own log is no person: with both, it is left alone in the end.
+    let mut app = App::new();
+    for _ in 0..200 {
+        env(&mut app);
+        app.restarts(ms(1_000), LOG);
+    }
+    assert!(app.restarts < 20 && !env(&mut app), "{}", app.restarts);
+    let said = app.own.behind("api");
+    assert_eq!(said.len(), 2, "{said:?}");
+    app.own.forgive();
+    assert!(app.restarts(ms(1_000), LOG));
 }

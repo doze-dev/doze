@@ -355,6 +355,9 @@ fn build<'a>(
     cfg.warnings.extend(env.warnings());
     cfg.inputs.extend(env.asked());
     cfg.inputs.extend([crate::inputs::of_files(files)]);
+    let env_files = cfg.instances.iter().filter_map(crate::inputs::of_env_file);
+    let env_files: Vec<_> = env_files.collect();
+    env_files.into_iter().for_each(|of| cfg.inputs.extend(of));
     for w in cfg.warnings.iter_mut().chain(&mut cfg.start_warnings) {
         *w = l.shown.owned(std::mem::take(w));
     }

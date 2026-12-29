@@ -40,6 +40,9 @@ impl Engine {
                 .map(|r| r.endpoint)
                 .map_err(|e| e.fails(name, |why| why.to_owned()));
         }
+        if cause == Cause::Command {
+            crate::saved::asked_for(self, name);
+        }
         let (rx, start) = self.decide_wake(name, cause).await;
         // The journal's `wake` goes out before the start can wake (and journal) its needs.
         if let Some(mut s) = start {

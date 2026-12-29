@@ -3,6 +3,9 @@
 //! and what tells an edit from another reading of the same file (`run/inputs.prints`). `doze up` restarts the daemon for
 //! it, and `doze sync` says it.
 
+mod env_files;
+mod given;
+
 use crate::diag::{Diagnostic, ids};
 use crate::stack::Stack;
 use doze_config::inputs::Edited;
@@ -25,12 +28,16 @@ pub(crate) struct Drift {
     pins: Vec<(String, String, String)>,
     /// The containers of doze.hcl that projects share.
     shared: Vec<String>,
+    /// Each container whose `env_file` gives it other variables: its name, the file, and the variables' names.
+    env_files: Vec<(String, String, String)>,
     /// Why its shared containers are reached elsewhere than it was told ([`Self::with_moved`]).
     moved: Vec<String>,
     /// It is the project's `.env` that was edited since, and doze.hcl was not.
     dotenv: bool,
     /// The variables that have another value than the daemon got.
     variables: Vec<String>,
+    /// What of all this differs by the variables alone.
+    given: given::Given,
     /// doze.hcl has the text that the daemon read: what differs is by the variables.
     same_text: bool,
     /// The daemon is another doze's, and its record cannot say what was edited: who started it, in words.
@@ -74,9 +81,14 @@ impl Drift {
             d.pins = started_pins::moved(&then, &started_pins::in_lock(&stack.project.lock()));
             d.pins.retain(|(source, ..)| declared.contains(source));
         }
-        let edited = doze_daemon::ctl::inputs(&run);
-        let edited = edited.map(|then| Edited::between(&then, &cfg.inputs));
+        let edited = doze_daemon::ctl::inputs(&run).map(|then| {
+            let edited = Edited::between(&then, &cfg.inputs);
+            d.given = given::Given::of(stack, cfg, &then, &edited);
+            edited
+        });
+        let env_files = edited.as_ref().map(|e| e.env_files.clone());
         d.recorded_by((conn.daemon(), &crate::ctx::build()), edited)
+            .with_env_files(cfg, env_files.unwrap_or_default())
     }
 
     /// With what the record of the doze that `said` who it is can tell. A print holds good within one build
@@ -101,7 +113,7 @@ impl Drift {
             Some(e) => {
                 self.same_text = !e.files;
                 self.dotenv &= self.same_text;
-                self.variables = e.variables;
+                self.variables = self.given.variables(e);
                 if said == Some(own) {
                     return self;
                 }
@@ -191,13 +203,18 @@ impl Drift {
             }
             said => {
                 all.extend(self.blocks_reason());
-                all.extend(self.settings.iter().map(|s| setting_reason(s)));
-                all.extend(said.map(|(them, are)| format!("{them} {are} not what {}", was(are))));
+                let edited = self.settings.iter().filter(|s| !self.given.alone_sets(s));
+                all.extend(edited.map(|s| setting_reason(s)));
+                all.extend(said.map(|(them, are)| self.by_value(&them, are)));
             }
         }
         let moved = |(source, then, now): &(String, String, String)| {
             format!("doze.lock moved {source} from {then} to {now}")
         };
+        let env_file = |(name, file, variables): &(String, String, String)| {
+            format!("{file} changed ({name}: {variables})")
+        };
+        all.extend(self.env_files.iter().map(env_file));
         all.extend(self.pins.iter().map(moved));
         all.extend(self.moved.iter().cloned());
         all
@@ -237,6 +254,7 @@ impl Drift {
             self.changes.retain(|(name, ..)| name == target);
             self.urls.retain(|(name, _)| name == target);
             self.makes.retain(|(name, _)| name == target);
+            self.env_files.retain(|(name, ..)| name == target);
         }
         self
     }
@@ -250,11 +268,7 @@ impl Drift {
             [one] => Some(format!("{one} is not made yet")),
             [all @ .., last] => Some(format!("{} and {last} are not made yet", all.join(", "))),
         };
-        let edits = self.edits();
-        let why = match edits.is_empty() {
-            true => self.urls_reason()?,
-            false => edits.join("; "),
-        };
+        let why = self.not_applied()?;
         let d = match not_yet {
             Some(what) => Diagnostic::new(ids::EDITED_SINCE, what).note(why),
             None => Diagnostic::new(
@@ -263,6 +277,15 @@ impl Drift {
             ),
         };
         Some(d.fix("doze up"))
+    }
+
+    /// What `doze up` would apply, in words; `None`: the daemon has what doze.hcl says.
+    pub(crate) fn not_applied(&self) -> Option<String> {
+        let edits = self.edits();
+        match edits.is_empty() {
+            true => self.urls_reason(),
+            false => Some(edits.join("; ")),
+        }
     }
 
     /// What the daemon reads that is another now, and whether it is one.
@@ -291,6 +314,19 @@ impl Drift {
         Some(format!("{} changed {by} {}", self.urls()?, self.edited().0))
     }
 
+    /// That `them` have another value, beside an edit of doze.hcl, with what differs by that alone.
+    fn by_value(&self, them: &str, are: &str) -> String {
+        let settings = self.settings.iter().filter(|s| self.given.alone_sets(s));
+        let blocks = self.changes.iter().map(|(name, ..)| name);
+        let blocks = blocks.filter(|name| self.given.alone(name));
+        let what: Vec<&str> = settings.chain(blocks).map(String::as_str).collect();
+        let why = format!("{them} {are} not what {}", was(are));
+        match what.is_empty() {
+            true => why,
+            false => format!("{why} ({})", what.join(", ")),
+        }
+    }
+
     /// The blocks' part of [`Self::reason`], when doze.hcl was edited.
     fn blocks_reason(&self) -> Option<String> {
         let word = |what: &str| match what {
@@ -298,7 +334,9 @@ impl Drift {
             "removed" => "was taken out of doze.hcl",
             _ => "changed in doze.hcl",
         };
-        match self.changes.as_slice() {
+        let edited = self.changes.iter();
+        let edited: Vec<_> = edited.filter(|(n, ..)| !self.given.alone(n)).collect();
+        match edited.as_slice() {
             [] => None,
             [(name, _, what)] => Some(format!("{name} {}", word(what))),
             all => Some(format!(
@@ -337,7 +375,7 @@ impl Drift {
     fn edits_human(&self, p: crate::paint::Paint) -> String {
         use doze_config::Kind;
         if self.changes.is_empty() && self.urls.is_empty() && self.settings.is_empty() {
-            return self.pins_human(p);
+            return self.env_files_human(p) + &self.pins_human(p);
         }
         let (what, are) = self.edited();
         let differ = if are == "are" { "differ" } else { "differs" };
@@ -400,6 +438,7 @@ impl Drift {
             p.cmd("doze up"),
             p.dim(does)
         ));
+        out.push_str(&self.env_files_human(p));
         out.push_str(&self.pins_human(p));
         out
     }
@@ -703,8 +742,11 @@ mod tests {
             ..Drift::default()
         };
         let by = |said: Option<&Build>, files: bool| {
-            let variables = Vec::new();
-            drift(None).recorded_by((said, &own), Some(Edited { files, variables }))
+            let edited = Edited {
+                files,
+                ..Edited::default()
+            };
+            drift(None).recorded_by((said, &own), Some(edited))
         };
         for (said, why) in [
             (
@@ -754,8 +796,18 @@ mod tests {
             Some("doze v0.4.0 started it, and this is v0.5.0; mail is new in doze.hcl")
         );
         assert!(d.human(crate::paint::Paint::new(false)).contains("+ mail"));
-        // Nothing differs: nothing to restart for, whoever started it.
-        let same = Drift::default().recorded_by((Some(&old), &own), None);
+    }
+
+    /// Nothing differs: nothing to restart for, whoever started it.
+    #[test]
+    fn a_stack_that_has_it_all_is_not_restarted_for_another_doze() {
+        let build = |version: &str| Build {
+            version: version.into(),
+            protocol: 2,
+            commit: "a".into(),
+        };
+        let builds = (Some(&build("v0.4.0")), &build("v0.5.0"));
+        let same = Drift::default().recorded_by(builds, None);
         assert_eq!(same.reason(), None);
         assert!(!same.cannot_tell(), "every print is what it was");
     }
@@ -772,6 +824,7 @@ mod tests {
         let key = Edited {
             files: false,
             variables: vec!["KEY".into()],
+            ..Edited::default()
         };
         let changed = |dotenv: bool| Drift {
             changes: vec![("db".into(), Kind::Container, "changed")],
@@ -808,7 +861,11 @@ mod tests {
         };
         let edited = |files: bool, variables: &[&str]| {
             let variables = variables.iter().map(|v| (*v).to_owned()).collect();
-            Some(Edited { files, variables })
+            Some(Edited {
+                files,
+                variables,
+                ..Edited::default()
+            })
         };
         let build = "doze, or its set-up on this machine, changed since it started";
         let key = "the variable KEY is not what it was when it started (db)";

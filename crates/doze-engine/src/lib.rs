@@ -50,6 +50,7 @@ mod converge;
 mod cut_short;
 pub mod elsewhere;
 mod engine;
+mod env_file;
 mod own_files;
 mod saved;
 mod saved_since;

@@ -17,18 +17,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// Loads the record in `dir`, applies `change`, and saves it (Go's `projects.Update`). A record that cannot be read
-/// is set aside as `project.json.bad` and a fresh one written, so one broken file does not warn on every run; when it
-/// cannot even be set aside, the read's error is given and nothing is written.
+/// Loads the record in `dir`, applies `change`, and saves it (Go's `projects.Update`). One that cannot be read (another
+/// user's, a disk that fails) is an error and stays as it is: it may say where taken-over data came from. One that is no
+/// record is set aside as `project.json.bad` and a fresh one written, so one broken file does not warn on every run; when
+/// it cannot even be set aside, the read's error is given and nothing is written.
 pub fn update(dir: &Path, change: impl FnOnce(&mut Project)) -> Result<(), crate::Error> {
     let mut p = match load(dir) {
         Ok(Some(p)) => p,
         Ok(None) => Project::fresh(dir),
+        Err(e @ crate::Error::Io(_)) => return Err(e),
         Err(e) => {
-            let file = dir.join(FILE_NAME);
-            let mut bad = file.clone().into_os_string();
-            bad.push(".bad");
-            if std::fs::rename(&file, &bad).is_err() {
+            if set_aside(&dir.join(FILE_NAME)).is_err() {
                 return Err(e);
             }
             Project::fresh(dir)
@@ -36,6 +35,19 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Project)) -> Result<(), crate
     };
     change(&mut p);
     save(dir, &p).map_err(crate::Error::Io)
+}
+
+/// Moves the broken record `file` out of the way: to `project.json.bad`, or beside the ones that are there, the first of
+/// which is likely to hold the most.
+fn set_aside(file: &Path) -> io::Result<()> {
+    let name = |n: u32| match n {
+        1 => file.with_file_name(format!("{FILE_NAME}.bad")),
+        n => file.with_file_name(format!("{FILE_NAME}.bad-{n}")),
+    };
+    // A link that leads nowhere is there too.
+    let free = |at: &std::path::PathBuf| std::fs::symlink_metadata(at).is_err();
+    let to = (1..=99).map(name).find(free);
+    std::fs::rename(file, to.ok_or(io::ErrorKind::AlreadyExists)?)
 }
 
 /// Writes `p` as the record in `dir`, atomically (Go's `projects.Save`). A newer doze's record keeps its version.

@@ -7,7 +7,7 @@ says who writes what, and which rules keep it from being lost.
 
 | | |
 |---|---|
-| `doze.hcl`, `*.doze.hcl` | the project. doze changes them only in `doze init` and `doze fmt` |
+| `doze.hcl`, `*.doze.hcl` | the project. doze changes them only in `doze init`, `doze fmt` and for a `stack` line that a take-over writes: replaced whole, and never one that was saved since doze read it. Where a new file would not be the same one (a second name, another owner, a folder that may not be written) it is written in place: the new text and line ends over all of the old, then cut to its length, so a kill between leaves only empty lines. A `doze.hcl.doze-PID` is the new file of a write that was killed; the next write clears it |
 | `doze.lock` | the version and checksums of each module and download. To be committed |
 | `.doze/state.json` | which tasks ran, with what result. doze ignores it for git |
 
@@ -54,7 +54,8 @@ People keep databases in here. A change to any code that writes, moves or delete
 
 - **Is a daemon running?** Only the lock says so. A pid file can be stale and its number another program's by now.
 - **Written whole.** A record is written to a new file, flushed and renamed over the old one. One that cannot be read
-  is an error with its path. It is never taken for empty and never written over.
+  is an error with its path. It is never taken for empty and never written over. A `project.json` that is broken, and not
+  only out of reach, is set aside as `project.json.bad` (then `.bad-2` and so on), and a new one is begun.
 - **Unknown is not no.** A look that fails, a disk that is not plugged in, an engine that does not answer: the answer
   is "cannot be told", and then the data stays.
 - **Never by name alone.** What is deleted is proven to be doze's by a label, a lock or its contents.

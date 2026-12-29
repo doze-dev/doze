@@ -53,6 +53,19 @@ pub struct Set {
     pub globs: Vec<String>,
 }
 
+impl Set {
+    /// Whether one of the globs matches `path`.
+    pub(crate) fn has(&self, path: &std::path::Path) -> bool {
+        let Ok(rel) = path.strip_prefix(&self.dir) else {
+            return false;
+        };
+        let rel = rel.to_string_lossy();
+        let rel = rel.replace(std::path::MAIN_SEPARATOR, "/");
+        let mut globs = self.globs.iter().map(|g| crate::tasks::inputs::slashed(g));
+        globs.any(|g| crate::tasks::inputs::matches(&g, &rel))
+    }
+}
+
 /// Every matched file and its size and modification time.
 type Snapshot = BTreeMap<PathBuf, (u64, Option<SystemTime>)>;
 

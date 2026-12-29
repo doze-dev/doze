@@ -86,7 +86,10 @@ pub fn load(dir: &Path) -> Result<Option<Project>, Error> {
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(Error::Io(e)),
+        Err(e) => {
+            let why = format!("{} cannot be read: {e}", path.display());
+            return Err(Error::Io(io::Error::new(e.kind(), why)));
+        }
     };
     let mut p = decode_bytes(&bytes).map_err(|e| Error::Decode(path, e))?;
     p.dir = dir.to_path_buf();

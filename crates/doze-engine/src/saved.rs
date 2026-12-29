@@ -12,15 +12,19 @@
 //! The files are looked at from the start of an app to its end without a gap, also while a save replaces it. So one that is
 //! saved while it stops or starts is acted on when it is ready, unless the new program was started from it already
 //! ([`crate::saved_since`]). What the program writes itself must not restart it for ever ([`crate::own_files`]).
+//!
+//! An `env_file` is looked at in the same way whether or not the block has `watch`, for a program reads its variables only
+//! when it is started. A save of it counts when a variable has another value than the program got ([`crate::env_file`]).
 
 use crate::engine::{Core, Engine};
+use crate::env_file::{self, Given};
 use crate::error::Error;
 use crate::events::Cause;
-use crate::own_files::{Next, Own};
+use crate::own_files::{Next, Own, What};
 use crate::saved_since::Read;
-use crate::stack::{Service, When};
+use crate::stack::{Kind, Service, When};
 use crate::state::State;
-use crate::watch::{React, Watching};
+use crate::watch::{React, Set, Watching};
 use doze_module_proto::msg::health::{Condition, Level};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -52,6 +56,8 @@ pub(crate) struct Saves {
     failed_on: Option<String>,
     /// When its latest start read the files.
     read: Read,
+    /// What its program got of its `env_file`.
+    given: Given,
     /// What it does to its files itself.
     own: Own,
 }
@@ -76,6 +82,30 @@ impl Saves {
     pub(crate) fn failed_on(&mut self, need: &str) {
         self.failed_on = Some(need.to_owned());
     }
+
+    /// Its program is started with these of its `env_file`.
+    pub(crate) fn given(&mut self, vars: BTreeMap<String, String>) {
+        self.given = Given(Some(vars));
+    }
+
+    /// Nothing of it runs any more: from now on it writes nothing.
+    pub(crate) fn ended(&mut self) {
+        self.own.ends(Instant::now());
+    }
+
+    /// A person starts it, or stops it: how its files changed before says nothing of what comes.
+    pub(crate) fn forgive(&mut self) {
+        self.own.forgive();
+    }
+}
+
+/// A person asked for `name`.
+pub(crate) fn asked_for(e: &Engine, name: &str) {
+    e.update(|c| {
+        if let Some(l) = c.live.get_mut(name) {
+            l.saves.forgive();
+        }
+    });
 }
 
 /// A start of `svc` begins: what is saved from now on counts, should it fail.
@@ -88,6 +118,7 @@ pub(crate) fn starts(e: &Engine, svc: &Service) {
             by_tasks: Some(SystemTime::now()),
             by_program: None,
         };
+        saves.given = Given(None);
         saves.own.starts(Instant::now());
         if saves.watching.is_none() {
             saves.again.clear();
@@ -112,10 +143,14 @@ pub(crate) fn start_is_over(e: &Engine, name: &str) {
     if e.update(watched) != Some(true) {
         return;
     }
-    let wrote = pid(e, name).and_then(doze_os::meters::wrote);
+    let pid = pid(e, name);
+    let wrote = pid.and_then(doze_os::meters::wrote);
     let some = e.update(|c| {
         let saves = &mut c.live.get_mut(name)?.saves;
         saves.own.is_over(Instant::now(), wrote);
+        if pid.is_none() {
+            saves.ended();
+        }
         (!saves.busy && !saves.again.is_empty()).then_some(())
     });
     if some.is_some() {
@@ -128,8 +163,16 @@ fn pid(e: &Engine, name: &str) -> Option<u32> {
     e.update(|c| c.handles.get(&c.m.unit(name)?)?.pids().first().copied())
 }
 
-fn look_at(e: &Engine, svc: &Service) -> Option<Watching> {
+/// The files that `svc` is watched for, and its `env_file` when that is not one of them.
+fn looked_at(e: &Engine, svc: &Service) -> (Vec<Set>, Option<PathBuf>) {
     let sets = crate::tasks::watch_sets(&e.stack(), svc);
+    let env_file = env_file::beside_watch(&sets, svc);
+    (sets, env_file)
+}
+
+fn look_at(e: &Engine, svc: &Service) -> Option<Watching> {
+    let (mut sets, env_file) = looked_at(e, svc);
+    sets.extend(env_file.as_deref().and_then(env_file::set));
     if sets.is_empty() {
         return None;
     }
@@ -178,44 +221,84 @@ fn again(e: &Engine, name: &str) -> Option<BTreeMap<PathBuf, Instant>> {
 }
 
 /// What is to be done about the files that `changed`.
-async fn decide(e: &Engine, name: &str, changed: BTreeMap<PathBuf, Instant>) -> Next {
+async fn decide(e: &Engine, name: &str, mut changed: BTreeMap<PathBuf, Instant>) -> Next {
     let Ok(svc) = e.service(name) else {
         return Next::Nothing;
     };
     let inputs = crate::tasks::task_sets(&e.stack(), &svc);
+    let env_file = looked_at(e, &svc).1;
+    let env_file = env_file.and_then(|f| changed.remove(&f).map(|at| (f, at)));
     let read = e.update(|c| Some(c.live.get(name)?.saves.read.clone()));
     let read = read.unwrap_or_default();
     let pid = pid(e, name);
     let looked = move || {
         let (new, old) = crate::saved_since::unread(changed, &read, &inputs);
-        (new, old, pid.and_then(doze_os::meters::wrote))
+        // Never a pipe: reading it would take from the program what somebody writes for it.
+        let vars = env_file.and_then(|(f, at)| {
+            let text = doze_os::fs::read_regular(&f).ok()?;
+            let change = crate::saved_since::change(&f, at, What::Variables(String::new()));
+            Some((f, text, change))
+        });
+        (new, old, vars, pid.and_then(doze_os::meters::wrote))
     };
-    let Ok((new, old, wrote)) = doze_os::task::blocking(looked).await else {
+    let Ok((mut new, old, vars, wrote)) = doze_os::task::blocking(looked).await else {
         return Next::Nothing;
     };
-    e.update(|c| {
-        let own = &mut c.live.entry(name.to_owned()).or_default().saves.own;
+    let next = e.update(|c| {
+        let saves = &mut c.live.entry(name.to_owned()).or_default().saves;
+        let own = &mut saves.own;
         old.iter().for_each(|p| own.has_read(p));
+        if let (Some((file, text, mut change)), Kind::Process(spec)) = (vars, &svc.kind) {
+            match saves.given.other_in(spec, &text) {
+                None => own.has_read(&file),
+                Some(names) => {
+                    change.what = What::Variables(names);
+                    new.insert(file, change);
+                }
+            }
+        }
         own.next(&new, wrote)
-    })
+    });
+    let restarts = matches!(next, Next::Restart(_));
+    for (file, change) in new.iter().filter(|_| restarts) {
+        if let What::Variables(names) = &change.what {
+            let shown = file.display();
+            tracing::info!("\"{name}\": {shown} has other variables now ({names})");
+        }
+    }
+    if !restarts {
+        say_held(e, name);
+    }
+    next
 }
 
-/// These `files` restart `name` no more by themselves, which that says of the first. After its wait each is looked at
-/// again, unless it changes meanwhile or `name` is started.
-fn hold(e: &Engine, name: &str, files: Vec<(PathBuf, Option<(Duration, u64)>)>) {
-    if let Some(run) = e.run_of(name)
-        && let Some((path, wait)) = files.first()
-    {
-        let said = crate::own_files::condition(name, path, wait.is_some());
-        let fx = e.update(|c| c.m.report(name, run, HELD, vec![said]));
-        if !fx.is_empty() {
-            tracing::warn!(
-                "\"{name}\" is not restarted at once for {}: it changes after each start",
-                path.display()
-            );
+/// Has `name` say which of its files are held, or no more: as conditions, or, when nothing runs that could have one, with
+/// why it failed.
+fn say_held(e: &Engine, name: &str) {
+    let run = e.run_of(name);
+    let fx = e.update(|c| {
+        let own = &c.live.get(name)?.saves.own;
+        let Some(run) = run else {
+            for (starts, more) in own.besides() {
+                c.m.failed_besides(name, starts, more.as_deref());
+            }
+            return None;
+        };
+        let said = own.behind(name);
+        let titles: Vec<String> = said.iter().map(|s| s.title.clone()).collect();
+        Some((c.m.report(name, run, HELD, said), titles.join("; ")))
+    });
+    if let Some((fx, titles)) = fx.filter(|(fx, _)| !fx.is_empty()) {
+        if !titles.is_empty() {
+            tracing::warn!("\"{name}\" {titles}");
         }
         e.run(fx);
     }
+}
+
+/// These `files` restart `name` no more by themselves. After its wait each is looked at again, unless it changes meanwhile
+/// or `name` is started.
+fn hold(e: &Engine, name: &str, files: Vec<(PathBuf, Option<(Duration, u64)>)>) {
     for (path, wait) in files {
         let Some((quiet, turn)) = wait else {
             continue;
@@ -249,7 +332,7 @@ async fn act(e: &Engine, name: &str, path: PathBuf) {
                 Err((task, err)) => return behind(e, (name, run), &path, (&task, &err)),
             }
             // The rest of it is left for the start: the program reads what is there then, and so do its tasks.
-            if !moved(e, name) {
+            if !moved(e, &svc) {
                 break;
             }
         }
@@ -290,11 +373,17 @@ fn replacing(e: &Engine, name: &str, yes: bool) {
     });
 }
 
-/// Whether files moved while `name` was built.
-fn moved(e: &Engine, name: &str) -> bool {
+/// Whether files moved while `name` was built that its tasks may read, which its `env_file` is not: that is left for the
+/// start.
+fn moved(e: &Engine, svc: &Service) -> bool {
+    let env_file = looked_at(e, svc).1;
     e.update(|c| {
-        let saves = c.live.get_mut(name).map(|l| &mut l.saves);
-        saves.is_some_and(|s| !std::mem::take(&mut s.again).is_empty())
+        let Some(l) = c.live.get_mut(&svc.name) else {
+            return false;
+        };
+        let all = l.saves.again.len();
+        l.saves.again.retain(|p, _| Some(p) == env_file.as_ref());
+        l.saves.again.len() < all
     })
 }
 

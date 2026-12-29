@@ -59,6 +59,7 @@ fn warnings(cfg: &doze_config::Config, a: &Lint) -> Vec<String> {
     // A program that asks whether it starts is not kept waiting for a walk through the folders.
     if !a.to_start {
         all.extend(doze_config::lint_left_alone::warnings(cfg));
+        all.extend(doze_config::lint_globs::warnings(cfg));
     }
     all
 }

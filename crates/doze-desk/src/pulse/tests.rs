@@ -558,6 +558,18 @@ fn recent_says_a_modules_condition_coming_and_going() {
     );
 }
 
+/// Saved code restarts its app: it was not put to sleep.
+#[test]
+fn recent_says_a_stop_for_a_saved_file_is_a_restart() {
+    let mut st = market();
+    let mut stop = ev(at(5), "sleep", "db", "watch", 0);
+    stop.cause.by = "server.ts".into();
+    st.events = Arc::new(vec![stop].into());
+    let r = wakes::recent(&[st], Vec::new(), (t0(), Zone::UTC), 7);
+    assert_eq!(r[0].what, "db restarted");
+    assert_eq!(r[0].why, "market · server.ts changed");
+}
+
 /// A stack of the shared-containers fixture, its journal too.
 fn sharing(script: &str) -> StackView {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

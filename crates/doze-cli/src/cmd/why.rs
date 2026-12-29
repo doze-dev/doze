@@ -64,6 +64,9 @@ fn users(ctx: &Ctx<'_>, v: Option<&InstanceView>) -> Vec<String> {
 /// The instance's events from the journal, newest last.
 fn history(stack: &Stack, name: &str) -> Vec<(String, Event)> {
     let all = doze_journal::read(&stack.key.journal()).unwrap_or_default();
+    // As the person came here, and as the system calls it: the daemon may have been started by either.
+    let dir = &stack.project.dir;
+    let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
     all.into_iter()
         .filter(|e| e.instance == name)
         .map(|e| {
@@ -71,7 +74,9 @@ fn history(stack: &Stack, name: &str) -> Vec<(String, Event)> {
                 time: e.time.map_or(SystemTime::UNIX_EPOCH, SystemTime::from),
                 kind: EventKind::parse(&e.kind),
                 instance: e.instance.clone(),
-                cause: doze_display::Cause::parse(&e.cause.kind, &e.cause.by),
+                cause: doze_display::Cause::parse(&e.cause.kind, &e.cause.by)
+                    .from_folder(dir)
+                    .from_folder(&real),
                 took: e.took().unwrap_or_default(),
                 detail: e.detail.clone(),
             };

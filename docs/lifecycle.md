@@ -144,8 +144,14 @@ A module's program notices the closed channel and ends by itself.
 
 The daemon runs with the `doze.hcl` it read when it started. `doze up` compares the two and starts a new daemon when a
 block, a setting of the whole project, a module's version in `doze.lock` or the names have changed. Until then
-`doze sync` lists what differs, applies nothing and ends with exit code 1. A restart of the daemon stops everything for a
-moment and wakes what was awake.
+`doze sync` lists what differs, applies nothing and ends with exit code 1, and `doze status` ends with a line that
+says it. That line leaves out what differs only because `--var` or this terminal gives a variable another value than where
+the stack was started, for `doze up` would only take that value away. To tell the two apart the daemon also notes what the
+files alone make, without any such value. A saved `*.auto.doze.vars` or `.env` is an edit like one of `doze.hcl`. When `doze.hcl` does not load as it is now, the line says that. A restart of
+the daemon stops everything for a moment and wakes what was awake.
+
+The `env_file` of a container belongs to this too, for a container gets its variables when it is made: `doze sync` names
+the file and the variables, and `doze up` applies it.
 
 An edit to a block's `url` alone is the exception. It only says how clients reach the block, so the daemon reads it
 again and nothing stops.
@@ -214,17 +220,45 @@ pattern asks for and is not called `target` or hidden, `doze lint` says that it 
 `vendor` and a `target` without the tag are watched, for people also give these names to folders of their own. The hash of a task's `inputs` leaves out only `.git`, `node_modules` and `.doze`: with other files it
 would be another hash, and every task that is done would run again.
 
-An app may write a file that it watches itself: a log, a database, something generated at each start. The system does not
-say who wrote a file, so doze goes by when each file changes. One that changes at the same moment after each start (while
-the app starts, or as long after as the last time, within half a minute) looks like the app's own, unless none of the
-app's programs wrote anything since the last look. macOS and Linux say how much they wrote, but not where.
-Three such changes in a row are followed at once, the next one when the file was left alone for ten seconds, one more
-after a minute, and then none: the app stays up, and `doze status` names the file and says that it runs with older files.
-Any other file still restarts the app at once. So does the same file when it changes at another moment, so a person who
-saves often is followed, and gets the last save also when their saves came as evenly as a program's. A start that writes
-again what was there is no change. An app that writes at ever other moments, or less often than every half minute, is not
-recognised and goes on being restarted. A script that saves one file at the same moment after each start of an app that
-writes files too is taken for the app (`crates/doze-engine/src/own_files.rs`).
+An app's or a service's `env_file` is watched in the same way, with or without `watch`. A save of it replaces the program
+when a variable that the program got of it has another value, is new or is gone. A comment restarts nothing, and neither
+does a variable that the block's `env` sets too. What sleeps, is off or was stopped stays so, and reads the file when it
+next starts.
+
+### Files that an app writes itself
+
+An app may write a file that it is restarted for: a log or a database under its own `watch`, something generated at each
+start, an address that it puts into its `env_file`. The system does not say who wrote a file. So doze counts, for each
+file, the changes in a row that may be the app's own. Three are followed at once, the next one when the file was left alone
+for ten seconds, one more after a minute, one more after two minutes, and then none: the app stays up. While a change waits,
+and when none is followed any more, `doze status` names the file and says that the app runs with older files or variables.
+When the app failed, the words that say why it failed add it. A person whose saves were counted gets the last one the same
+way, or at once with `doze restart` (`crates/doze-engine/src/own_files.rs`).
+
+Which changes are counted:
+
+- None that was saved after the program ended. While it does not run, because it failed, each save is tried at once.
+- Of a watched file, those that come at the same moment after each start: while the app starts, or as long after as the
+  last time, within half a minute. When none of the app's programs wrote anything since the last look, it was somebody
+  else; macOS and Linux say how much they wrote, but not where. So a person who saves often is followed each time, also
+  while the file is held.
+- Of an `env_file`, each change of a variable, whenever it comes. The count begins anew when the file was left alone for
+  two minutes, and when a person saved a watched file.
+
+`doze restart` and `doze up` begin every count anew. A save of another watched file restarts the app at once, but the log
+that it writes at each start stays held then. A start that writes again what was there is no change, and a file whose name
+has another number in it each time (`run-123.log`) counts as one file.
+
+An app that writes watched files at ever other moments, or less often than every half minute, is not recognised and goes on
+being restarted. A script that saves one file at the same moment after each start of an app that writes files too is taken
+for the app.
+
+No value from an `env_file` is ever said, only the file and the names. A line may be no `NAME=value` and have an `=` all the
+same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made
+of letters, digits and `_`, and what follows the `=` has a letter or a digit and does not begin with a sign that ends a text
+(a quote, a comma, a colon, another `=`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
+tell from a setting is taken for one: a secret of its own with an `=` and a word after it. An `env_file` that
+is a pipe is opened by the start alone, so nothing notices a change in it.
 
 Where the system does not tell, the matching files are looked at every second, and every three after a quiet minute:
 on Windows, on a network's disk or a folder shared into a virtual machine, and on Linux when the limit

@@ -563,7 +563,7 @@ pub(crate) fn no_daemon_yet(
     }
     let path = config.to_string_lossy();
     let shape = with_options(version, &doze_config::NoModules, BTreeMap::new(), |o| {
-        load::read(&path, o, true)
+        load::read(&path, o, true).map(|cfg| doze_config::plain::noted(&path, o, cfg))
     })?;
     load::adopt_legacy(&shape)?;
     let run = RunDir::of(Path::new(&shape.data_dir));

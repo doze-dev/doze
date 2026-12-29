@@ -236,7 +236,7 @@ fn escaped(p: &[char]) -> Option<(char, &[char])> {
 }
 
 /// The folder a pattern can match under: its segments before the first with a wildcard.
-pub(crate) fn root(pattern: &str) -> String {
+pub fn root(pattern: &str) -> String {
     let keep: Vec<&str> = pattern
         .split('/')
         .take_while(|seg| !seg.contains(['*', '?', '[']))

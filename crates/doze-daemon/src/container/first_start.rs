@@ -389,6 +389,10 @@ pub fn changed(cfg: &doze_config::Config, block: &str, path: &str, names: &[&str
     let (Some(c), false) = (i.container(), i.refs.iter().any(module)) else {
         return Vec::new();
     };
+    // What is in a pipe is for the start alone to know.
+    if super::request::is_pipe(c) {
+        return Vec::new();
+    }
     let want = Want::new(cfg, i, c);
     let at = |v: &doze_config::model::Volume| Path::new(path).starts_with(&v.path);
     // The volumes of `want` are the block's, in its order.

@@ -24,7 +24,7 @@ use doze_engine::graph::Holds;
 use doze_engine::leftovers::{self, Sweep};
 use doze_order::Order as _;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
@@ -218,7 +218,7 @@ fn up(cfg: &Config) -> Up {
     let mut up = Up::default();
     let own = cfg.instances.iter().filter(|i| i.shared().is_none());
     let all: Vec<ContainerPlanner> = own
-        .filter_map(|i| ContainerPlanner::new(cfg, i, PathBuf::new()))
+        .filter_map(|i| ContainerPlanner::to_look(cfg, i))
         .collect();
     let Some(socket) = all.first().map(|p| p.socket().to_owned()) else {
         return up;

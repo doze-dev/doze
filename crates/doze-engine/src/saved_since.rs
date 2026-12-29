@@ -1,7 +1,7 @@
 //! Whether the program that runs was started from a file as it is now. A save is told of a moment after it was made, so one
 //! made just before a start can be told after it, and is no reason for another.
 
-use crate::own_files::{Changes, Print};
+use crate::own_files::{Change, Changes, Print, What};
 use crate::watch::Set;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -34,7 +34,7 @@ pub(crate) fn unread(
     let small = changed.len() <= READ.0;
     let (mut new, mut old) = (Changes::new(), Vec::new());
     for (path, at) in changed {
-        let by = if inputs.iter().any(|s| has(s, &path)) {
+        let by = if inputs.iter().any(|s| s.has(&path)) {
             read.by_tasks
         } else {
             read.by_program
@@ -44,22 +44,11 @@ pub(crate) fn unread(
             old.push(path);
         } else {
             let print = if small { print(&path) } else { None };
-            let at = moment(&path, at);
-            new.insert(path, (at, print));
+            let change = change(&path, at, What::Text(print));
+            new.insert(path, change);
         }
     }
     (new, old)
-}
-
-/// Whether a glob of `set` matches `path`.
-fn has(set: &Set, path: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(&set.dir) else {
-        return false;
-    };
-    let rel = rel.to_string_lossy();
-    let rel = rel.replace(std::path::MAIN_SEPARATOR, "/");
-    let mut globs = set.globs.iter().map(|g| crate::tasks::inputs::slashed(g));
-    globs.any(|g| crate::tasks::inputs::matches(&g, &rel))
 }
 
 fn print(path: &Path) -> Print {
@@ -94,13 +83,18 @@ fn whole(t: SystemTime) -> bool {
         .is_ok_and(|d| d.subsec_nanos() == 0)
 }
 
-/// When `path` was written, which a look saw `at` a moment later; that, where the disk does not say it to the point.
-fn moment(path: &Path, at: Instant) -> Instant {
-    let exact = std::fs::metadata(path).ok().and_then(|m| changed_at(&m));
-    let exact = exact.filter(|t| !whole(*t));
-    let ago = exact.and_then(|t| SystemTime::now().duration_since(t).ok());
-    let then = ago.and_then(|ago| Instant::now().checked_sub(ago));
-    then.map_or(at, |then| then.min(at))
+/// The change of `path` that a look saw `at`, a moment after it was written. It is said to have been then, where the disk
+/// does not say it to the point.
+pub(crate) fn change(path: &Path, at: Instant, what: What) -> Change {
+    let time = std::fs::metadata(path).ok().and_then(|m| changed_at(&m));
+    let ago = time.and_then(|t| SystemTime::now().duration_since(t).ok());
+    let not_before = ago.and_then(|ago| Instant::now().checked_sub(ago));
+    let exact = not_before.filter(|_| !time.is_some_and(whole));
+    Change {
+        at: exact.map_or(at, |then| then.min(at)),
+        not_before,
+        what,
+    }
 }
 
 /// When the file, or its name, last changed: one that is moved here keeps the time of its text.
@@ -166,7 +160,8 @@ mod tests {
         }
         assert_eq!(new.keys().cloned().collect::<Vec<_>>(), want);
         assert_eq!(old, [at("in"), at("late"), at("old")]);
-        assert!(new.get(&at("new")).unwrap().1.is_some());
+        let what = &new.get(&at("new")).unwrap().what;
+        assert!(matches!(what, What::Text(Some(_))));
         // Not started so far: everything is new.
         assert_eq!(unread(changed, &Read::default(), &inputs).1.len(), 0);
     }
