@@ -31,6 +31,7 @@
 //! - [`terminal`]: the size of this process's terminal, asked of the system alone.
 //! - [`interrupt`]: Ctrl-C and SIGTERM as a flag a blocking command checks, so a follow ends cleanly.
 //! - [`meters`]: what a process and the ones under it cost (resident memory, CPU).
+//! - [`listener`]: whether the program that listens at a port is one of a tree's.
 //! - [`usage`]: what this process costs (its memory footprint, its CPU time), for the app's status line.
 
 pub mod after_restart;
@@ -49,6 +50,7 @@ pub mod identity;
 pub mod interrupt;
 #[cfg(unix)]
 pub mod launchd;
+pub mod listener;
 pub mod local_async;
 pub mod log_line;
 pub mod meters;

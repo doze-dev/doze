@@ -41,6 +41,13 @@ pub enum NotReady {
     /// Who owns the fact ([`Readiness`]) says it ran out of time, and what was missing: `not ready within 60 s: port 5432
     /// does not listen`.
     Late(String),
+    /// Another program has the port the process was given, and answered in its place ([`crate::stranger`]).
+    Taken {
+        port: u16,
+        /// The other's program; empty when it is not told.
+        name: String,
+        pid: u32,
+    },
     /// The check itself is broken (a bad regular expression, a socket check where there are none).
     Broken(String),
 }
@@ -130,6 +137,17 @@ impl std::fmt::Display for NotReady {
                     f,
                     "did not become ready within {}",
                     crate::spoken::duration(*d)
+                )
+            }
+            NotReady::Taken { port, name, pid } => {
+                let by = if name.is_empty() {
+                    "another program"
+                } else {
+                    name
+                };
+                write!(
+                    f,
+                    "port {port}, which doze gave it, is taken by {by} (pid {pid})"
                 )
             }
             NotReady::Late(m) | NotReady::Broken(m) => f.write_str(m),

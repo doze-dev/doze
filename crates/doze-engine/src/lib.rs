@@ -55,6 +55,7 @@ mod env_file;
 mod saved;
 mod short;
 mod stop;
+mod stranger;
 pub mod taken;
 
 pub use cut_short::CutShort;

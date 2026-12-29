@@ -27,7 +27,7 @@ impl Reader {
 
     /// The pids whose parent is `pid` (each of its threads keeps the children it started).
     #[allow(clippy::unused_self)] // WHY: the same shape as the macOS reader's
-    pub(super) fn children(&self, pid: u32) -> Vec<u32> {
+    pub(crate) fn children(&self, pid: u32) -> Vec<u32> {
         let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
             return Vec::new();
         };

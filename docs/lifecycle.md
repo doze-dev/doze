@@ -34,7 +34,11 @@ start.
 2. `setup` runs, once for each data folder.
 3. Its program starts. A program behind doze gets a free private port as `$PORT`, `$HOST=127.0.0.1`, and `$DATA`.
 4. doze waits for `ready`: the check in the block, else its port, else that it still runs after 750 ms.
-   `ready_timeout` is 60 seconds for a program. A start that fails quotes the last 200 lines the program printed.
+   `ready_timeout` is 60 seconds for a program. An answer at the port counts only from the program itself, where the
+   system tells whose it is (macOS and Linux): one that another program gives, which took the port in that moment, does
+   not make the block ready. The program is started again on another port; a block with `direct = true` has only its own,
+   and fails with the other's name and pid. What forwards ports for a container engine counts as the program, so a `run`
+   line may be a `docker run -p`. A start that fails quotes the last 200 lines the program printed.
 5. `on_ready` runs. If it fails the program keeps running, the block is `failed`, and the next wake runs only
    `on_ready` again.
 

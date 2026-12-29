@@ -119,6 +119,26 @@ async fn trees_off_worker(roots: &[u32]) -> Option<Vec<Raw>> {
         .flatten()
 }
 
+/// The pids of `root` and of everything under it, the nearest first: nothing else is read of them. Only `root` where the
+/// system does not tell a process's children.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn pids_under(root: u32) -> Vec<u32> {
+    let mut out = vec![root];
+    let Some(reader) = native::Reader::new() else {
+        return out;
+    };
+    let mut i = 0;
+    while let Some(pid) = out.get(i).copied().filter(|_| out.len() < MOST) {
+        for c in reader.children(pid) {
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
 /// Every process under `roots` and the roots themselves, each read once; a parent the reader does not tell is the one
 /// the walk came from.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
