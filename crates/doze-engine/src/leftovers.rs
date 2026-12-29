@@ -198,11 +198,17 @@ fn look(rec: &Read, written: Option<u64>, boot: Option<u64>) -> Seen {
 /// The pids a [`sweep`] of `run_dir` would ask to stop now, each with the instance it is of. It signals nothing and
 /// removes no record.
 pub fn would_stop(run_dir: &Path) -> Vec<(String, u32)> {
-    let mut out = Vec::new();
     // Elsewhere the system ended them with their daemon.
-    if !doze_os::process::sweep_needed() {
-        return out;
+    match doze_os::process::sweep_needed() {
+        true => running(run_dir),
+        false => Vec::new(),
     }
+}
+
+/// The processes that the records in `run_dir` name and that run, proven to be those, each with the instance it is of: of a
+/// daemon that lives, too. It signals nothing and removes no record.
+pub fn running(run_dir: &Path) -> Vec<(String, u32)> {
+    let mut out = Vec::new();
     for found in records_in(run_dir).found {
         let pids = match found.verdict() {
             Verdict::Leader => vec![found.rec.pid],

@@ -88,6 +88,12 @@ fn was_silent(socket: &Path, silent: &Silent) {
     }
 }
 
+/// What is said of an engine that was given `within` in all, greeting and answers, and did not say all it was asked.
+pub(crate) fn not_in_time(socket: &Path, within: Duration) -> String {
+    let silent = ConnectError::Silent(Silent::at(socket, within));
+    connected(Err(silent)).err().unwrap_or_default()
+}
+
 /// What is said of an engine that does not greet within `limit`; `None`: it does, or there is none.
 pub(super) fn silent(socket: &Path, limit: Duration) -> Option<String> {
     let made = Client::greeted_within(socket, "doze status", env!("CARGO_PKG_VERSION"), limit);

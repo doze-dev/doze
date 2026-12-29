@@ -20,14 +20,14 @@ use std::time::{Duration, Instant};
 
 const SAID: &str = "doze.stopping";
 const NOW: &str = "doze.stop-now";
-const ASKED: &str = "doze.asked";
+pub(crate) const ASKED: &str = "doze.asked";
 /// A daemon that was asked says that it stops within this, or is of an older doze and never does.
 const SAYS_WITHIN: Duration = Duration::from_secs(3);
 /// How often the daemon looks, only while it stops.
 const LOOK: Duration = Duration::from_millis(200);
 
 /// The process `pid` as it is now, not one that had its number before.
-fn who(pid: u32) -> Option<String> {
+pub(crate) fn who(pid: u32) -> Option<String> {
     doze_os::identity::mark(pid).map(|mark| format!("{pid} {mark}"))
 }
 

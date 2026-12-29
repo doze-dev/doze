@@ -88,7 +88,13 @@ pub fn look(data_dir: &Path, cfg: Option<&Config>) -> Left {
         // What runs is the daemon's.
         LockHolder::Named { pid, .. } => {
             let asked = stopping::is_asked(data_dir, pid);
-            let waits = || stopping::waits_for(data_dir, pid).unwrap_or_default();
+            // One that has not said yet what it waits for has all that runs.
+            let runs = || {
+                let runs = leftovers::running(RunDir::of(data_dir).path());
+                let blocks: BTreeSet<String> = runs.into_iter().map(|(block, _)| block).collect();
+                blocks.into_iter().collect()
+            };
+            let waits = || stopping::waits_for(data_dir, pid).unwrap_or_else(runs);
             return Left {
                 stopping: asked.then(waits),
                 ..Left::default()
@@ -342,16 +348,20 @@ fn up(run: &Path, cfg: Option<&Config>, asks: Asks) -> Up {
         Asks::Look => LOOKS_WITHIN,
         Asks::Stop(within) => doze_containers_client::patience::hello_within(&up.socket, within),
     };
-    up.unknown = ask(within, (own, others), &mut up).err();
+    let until = Instant::now() + within;
+    up.unknown = ask((within, until), (own, others), &mut up).err();
+    // Whichever of the waits had the last of the time.
+    if up.unknown.is_some() && Instant::now() >= until {
+        up.unknown = Some(engine::not_in_time(&up.socket, within));
+    }
     up
 }
 
 fn ask(
-    within: Duration,
+    (within, until): (Duration, Instant),
     (own, others): (Vec<ContainerPlanner>, Vec<MayRun>),
     up: &mut Up,
 ) -> Result<(), String> {
-    let until = Instant::now() + within;
     let mut c = engine::connect_within(&up.socket, within)?;
     c.give_up_at(until);
     for p in own {

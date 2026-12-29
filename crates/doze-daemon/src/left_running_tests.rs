@@ -223,7 +223,11 @@ fn an_engine_that_does_not_say_is_said_and_asked_no_more() {
     let silent = json!({"on": "container.inspect", "repeat": true, "frames": []}).to_string();
     for (tag, line, says) in [
         ("lr-err", broken, "the disk is full"),
-        ("lr-slow", silent, ""),
+        (
+            "lr-slow",
+            silent,
+            "does not answer: it said nothing for 5s\nfix: ",
+        ),
     ] {
         let c = with(tag, FOUR, &[line, always("container.stop", &done())]);
         let data = c.dir.0.join("data");
@@ -358,6 +362,21 @@ fn what_a_down_waits_for_is_said_to_stop() {
     let held = crate::hold(&data).unwrap();
     assert_eq!(look(&data, Some(&c.cfg)), super::Left::default());
     drop(held);
+}
+
+/// A daemon was asked to stop and has not said yet what it waits for: what runs of it is not said to be stopped.
+#[tokio::test]
+async fn what_a_daemon_has_that_was_only_asked_to_stop_is_said_to_stop() {
+    let c = case("lr-asked", ("running", &ours()), &done());
+    let data = c.dir.0.join("data");
+    let run = data.join("run");
+    let _web = left_behind(&run, "web");
+    let _runs = crate::hold(&data).unwrap();
+    let me = crate::stopping::who(std::process::id()).unwrap();
+    std::fs::write(run.join("doze.daemon.lock"), format!("{me}\n")).unwrap();
+    assert_eq!(look(&data, Some(&c.cfg)).stopping, None);
+    std::fs::write(run.join(crate::stopping::ASKED), me).unwrap();
+    assert_eq!(look(&data, Some(&c.cfg)).stopping, Some(vec!["web".into()]));
 }
 
 /// What the next daemon stops of one that was killed: what needs another first, and all at once with an engine that says
