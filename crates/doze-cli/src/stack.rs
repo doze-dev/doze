@@ -111,7 +111,30 @@ impl Stack {
         match self.client(timeout).dial() {
             Ok(c) => Ok(Some(c)),
             Err(Error::Connect(_)) => Ok(None),
+            Err(Error::NoHello(why)) => Err(self.silent(&why)),
             Err(e) => Err(daemon_error(&e, None)),
+        }
+    }
+
+    /// The daemon takes a connection and says nothing: `why`.
+    fn silent(&self, why: &str) -> Diagnostic {
+        let pid = doze_projects::daemon_pid(&self.key).filter(|p| p.alive);
+        let (who, stopped) = match pid {
+            Some(p) => (
+                format!(" (pid {})", p.pid),
+                doze_os::identity::stopped(p.pid),
+            ),
+            None => (String::new(), false),
+        };
+        let what = format!("doze runs{who} but does not answer: {why}");
+        let d = Diagnostic::new(ids::DAEMON_UNREADABLE, what)
+            .fix("doze down --now ends it, and stops what it runs");
+        match pid.filter(|_| stopped) {
+            Some(p) => d.note(format!(
+                "it is suspended; kill -CONT {} lets it go on",
+                p.pid
+            )),
+            None => d,
         }
     }
 
@@ -311,6 +334,10 @@ fn refusal(e: &Error, subject: Option<&str>, first: &str) -> Diagnostic {
                 .note("the daemon may still finish it")
                 .fix("doze status · --timeout gives it longer"),
             Error::Daemon { .. } => Diagnostic::new(ids::DAEMON_REFUSED, words),
+            // So many at once are soon gone again, and the stack is well.
+            Error::Refused(why) if why.contains("control connections") => {
+                Diagnostic::new(ids::DAEMON_UNREADABLE, words).fix("try again in a few seconds")
+            }
             _ => Diagnostic::new(ids::DAEMON_UNREADABLE, words).fix("doze down, then doze up"),
         },
     }

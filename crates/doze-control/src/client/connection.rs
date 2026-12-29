@@ -125,8 +125,14 @@ impl Connection {
         conn.set_read_timeout(Some(HELLO_TIMEOUT))?;
         conn.write_all(&codec::encode(&Request::hello(name))?)?;
         let mut dec = Decoder::new();
-        let hello =
-            read_frame(conn.as_mut(), &mut dec).map_err(|e| Error::NoHello(e.to_string()))?;
+        let hello = read_frame(conn.as_mut(), &mut dec).map_err(|e| {
+            Error::NoHello(match e.kind() {
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                    format!("it said nothing for {}s", HELLO_TIMEOUT.as_secs())
+                }
+                _ => e.to_string(),
+            })
+        })?;
         if let Some(r) = hello.leaves() {
             return Err(Error::from_response(r));
         }

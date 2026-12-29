@@ -101,6 +101,10 @@ A client opens `run/doze.admin.sock`, says hello with its protocol number (2), a
 Each request has an id, so many can be open at once. A subscription goes on until it is cancelled: `instances`,
 `journal`, `logs`, `stats`, `console`. On Windows it is a named pipe.
 
+The daemon serves everybody with two async threads and four for blocking work. So whatever may not answer (the container
+engine, another program, a lock) is waited for on a thread of its own, with `doze_os::task::apart`. In a debug build
+`may_wait_for` stops a question to the engine that is asked anywhere else.
+
 The first message of `instances` is everything, and then come changes with rising numbers. A reader folds them into
 its own picture. So a fact about a running block has one owner, the daemon, and the command and the app show what it
 says. Do not work it out a second time in a client: two answers will differ one day.

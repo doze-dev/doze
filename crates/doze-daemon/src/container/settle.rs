@@ -56,7 +56,8 @@ pub fn keep_off_stopped(
 /// All at once: nothing of the stack uses one any more, and an engine that hangs is waited for once.
 pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
     let mut each = tokio::task::JoinSet::new();
-    for p in all.iter().cloned() {
+    for p in all {
+        let p = p.clone();
         each.spawn(doze_os::task::boxed(async move {
             stop(&p, || true).await;
         }));

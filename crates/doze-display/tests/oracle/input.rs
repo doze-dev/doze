@@ -107,6 +107,7 @@ impl InstIn {
             kept_asleep_while: String::new(),
             unserved: false,
             pulling: None,
+            doing: None,
             absent: false,
             idle_after: Duration::from_nanos(self.idle_after),
             name: self.name,

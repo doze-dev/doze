@@ -16,7 +16,7 @@ pub struct DryRun {
 
 #[derive(Debug, Args)]
 pub struct Down {
-    /// Do not wait: kill what has not stopped within 2 seconds. What a database had not saved yet may be lost
+    /// Do not wait: kill what has not stopped within 2 seconds, and doze itself after 15. What a database had not saved yet may be lost
     #[arg(long)]
     pub now: bool,
     #[command(flatten)]
