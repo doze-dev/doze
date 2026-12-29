@@ -61,6 +61,9 @@ pub(crate) fn start(x: &Run<'_, '_>) -> (String, bool) {
     (start, daemon.is_some())
 }
 
+/// How long an engine has for a small question.
+const SOON: Duration = Duration::from_secs(2);
+
 /// One connection to the engine.
 #[derive(Debug)]
 pub(crate) struct Conn(pub(crate) Client);
@@ -90,11 +93,19 @@ impl Conn {
         self.0.call(op).map_err(|f| problem::fault(&f))
     }
 
-    /// Tells the engine of a small thing whose answer does not matter (a terminal's new size, Ctrl-C), and waits two
-    /// seconds for it at most: whether it answered. An engine that did not is told no more on this connection.
+    /// A connection for a small question on the way out: two seconds for the hello, and for each answer. `None`: the
+    /// engine says nothing, or is not there.
+    pub(crate) fn quick(x: &Run<'_, '_>, place: &Place) -> Option<Conn> {
+        let client = Client::connect_within(&place.socket(), "cli", x.io.version, SOON);
+        client.ok().map(Conn)
+    }
+
+    /// Tells the engine of a small thing (a terminal's new size, Ctrl-C), and waits two seconds for its answer at most:
+    /// whether one came. An engine that gave none is told no more on this connection. Only for a connection that is used
+    /// for nothing else: a later call would find its time over.
     pub(crate) fn tell(&mut self, op: Op) -> bool {
         if !self.0.is_lost() {
-            self.0.give_up_at(Instant::now() + Duration::from_secs(2));
+            self.0.give_up_at(Instant::now() + SOON);
             let _ = self.0.call(op);
         }
         !self.0.is_lost()

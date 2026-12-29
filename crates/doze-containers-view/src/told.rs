@@ -15,8 +15,6 @@ pub struct Told {
     /// Its name has no address of its own and no front door answers it: it was given before names worked on this machine,
     /// by an engine that gives a running container no other. It is reached at `localhost` until it is started again.
     pub at_localhost: bool,
-    /// How often it failed lately and was started again, as the engine's notice says ([`crate::restarting::tell`]).
-    pub failures: u32,
 }
 
 /// Says of each of `all` whether its name has an address of its own, as the registry `names` has it.
@@ -34,6 +32,8 @@ pub struct Container {
     pub view: ContainerView,
     /// doze's.
     pub told: Told,
+    /// How often it failed lately and was started again, as the engine's notice says ([`crate::restarting::tell`]).
+    pub failures: u32,
 }
 
 impl Container {
@@ -49,6 +49,7 @@ impl From<ContainerView> for Container {
         Container {
             view,
             told: Told::default(),
+            failures: 0,
         }
     }
 }

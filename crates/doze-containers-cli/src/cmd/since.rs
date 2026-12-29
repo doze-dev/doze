@@ -49,11 +49,7 @@ fn duration(said: &str) -> Option<i64> {
 fn times(number: &str, unit: i64) -> Option<i64> {
     let (whole, part) = number.split_once('.').unwrap_or((number, ""));
     let whole: i64 = whole.parse().ok()?;
-    Some(
-        whole
-            .checked_mul(unit)?
-            .checked_add(fraction(part, unit)?)?,
-    )
+    whole.checked_mul(unit)?.checked_add(fraction(part, unit)?)
 }
 
 /// `.5` of `unit`; past nine digits the rest is let go.

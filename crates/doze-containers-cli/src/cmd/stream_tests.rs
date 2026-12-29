@@ -133,7 +133,8 @@ fn ctrl_c_twice_leaves_a_program_that_ignores_it_and_names_it() {
     // A ticket with no bytes in the script: its output stays open.
     script.push(always("container.attach", json!({"stream": "T9"})));
     let mut s = Scripted::new("ctrl-c", &script);
-    s.presses = [100, 1500].map(Duration::from_millis).to_vec();
+    // The second long after the engine had answered for the first.
+    s.presses = [100, 3000].map(Duration::from_millis).to_vec();
     let (code, _, err) = s.dzc(&["run", "--rm", "alpine", "trap"]);
     assert_eq!(code, 130);
     assert_eq!(

@@ -6,13 +6,13 @@ use crate::{Container, Line};
 use doze_containers_proto::control::{ContainerPhase, NeedsYouView};
 use doze_runspec::RestartPolicy;
 
-/// Takes from the engine's notices how often each of `all` failed lately ([`crate::Told::failures`]).
+/// Takes from the engine's notices how often each of `all` failed lately ([`crate::Container::failures`]).
 pub fn tell(all: &mut [Container], notices: &[NeedsYouView]) {
     for c in all {
         let mut of_it = notices
             .iter()
             .filter(|n| n.kind == "container-keeps-exiting" && n.subject == c.id && !n.cleared);
-        c.told.failures = of_it
+        c.failures = of_it
             .find_map(|n| n.details.get("times")?.parse().ok())
             .unwrap_or(0);
     }
@@ -30,7 +30,7 @@ pub fn is(c: &Container) -> bool {
             RestartPolicy::Always | RestartPolicy::UnlessStopped => c.exit_code.is_some(),
             RestartPolicy::OnFailure { max_retries: 0 } => failed,
             // Its tries may be used up, which the engine does not say: only while it says that it keeps failing.
-            RestartPolicy::OnFailure { .. } => failed && c.told.failures > 0,
+            RestartPolicy::OnFailure { .. } => failed && c.failures > 0,
         }
 }
 
@@ -45,10 +45,10 @@ pub fn state(c: &Container) -> Option<String> {
 /// while a try of it runs.
 #[must_use]
 pub fn note(c: &Container, inv: &Invocation) -> Option<Line> {
-    if c.told.failures == 0 || c.request.restart == RestartPolicy::No {
+    if c.failures == 0 || c.request.restart == RestartPolicy::No {
         return None;
     }
-    let (name, n) = (&c.name, c.told.failures);
+    let (name, n) = (&c.name, c.failures);
     Some(
         Line::of(format!(
             "{name} failed {n} times in the last minute and is started again each time. See why: "

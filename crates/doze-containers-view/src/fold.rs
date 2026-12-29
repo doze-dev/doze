@@ -218,6 +218,7 @@ impl EngineModel {
         let now = Container {
             view: view.clone(),
             told,
+            failures: had.map_or(0, |had| had.failures),
         };
         put(&mut self.containers, &now, |x| x.id == view.id)
     }

@@ -259,6 +259,31 @@ fn stays(x: &mut Run<'_, '_>, way_out: &mut Option<WayOut>, wrote: bool) -> bool
     true
 }
 
+/// `stream`'s bytes as they come, read on a thread of its own until it ends.
+fn coming(mut from: LocalStream) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 16 << 10];
+        while let Ok(n) = from.read(&mut buf) {
+            if n == 0 || tx.send(buf.get(..n).unwrap_or_default().to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+/// Tells `tick` of the terminal's size when it is another than `size`.
+fn resized(x: &Run<'_, '_>, size: &mut Option<(u16, u16)>, tick: &mut dyn FnMut(Tick) -> Next) {
+    let now = x.io.host.terminal_size();
+    if now.is_some() && now != *size {
+        *size = now;
+        if let Some((cols, rows)) = now {
+            tick(Tick::Resized(cols, rows));
+        }
+    }
+}
+
 /// Carries `stream` until it ends; `tick` is told of Ctrl-C (when `watch` takes it over), of a new terminal size and of
 /// time that goes by, and says whether to go on.
 pub(crate) fn carry(
@@ -270,11 +295,7 @@ pub(crate) fn carry(
 ) -> Carried {
     // Keys go to the container as they are typed; with no input of its own (`-t` alone) Ctrl-C stays this run's.
     let keys = how.tty && how.stdin;
-    let _raw = if keys && x.io.term.stdin {
-        x.io.host.raw_terminal()
-    } else {
-        None
-    };
+    let _raw = (keys && x.io.term.stdin).then(|| x.io.host.raw_terminal());
     let (pressed, presses) = mpsc::channel();
     if how.stdin {
         pump(x, &stream, pressed);
@@ -283,21 +304,8 @@ pub(crate) fn carry(
         .answers
         .filter(|_| keys)
         .map(|a| WayOut::new(presses, a));
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    let mut from = stream;
-    std::thread::spawn(move || {
-        let mut buf = vec![0u8; 16 << 10];
-        while let Ok(n) = from.read(&mut buf) {
-            if n == 0 || tx.send(buf.get(..n).unwrap_or_default().to_vec()).is_err() {
-                break;
-            }
-        }
-    });
-    let interrupted = if watch && !keys {
-        Some(x.io.host.interrupt())
-    } else {
-        None
-    };
+    let rx = coming(stream);
+    let interrupted = (watch && !keys).then(|| x.io.host.interrupt());
     let (mut first, mut frames) = (Vec::new(), Frames::default());
     let mut lines = x.mode.v2.then(Lines::default);
     let (mut size, mut over, mut since) = (None, Over::Ended, how.since);
@@ -336,13 +344,7 @@ pub(crate) fn carry(
             break;
         }
         if how.tty {
-            let now = x.io.host.terminal_size();
-            if now.is_some() && now != size {
-                size = now;
-                if let Some((cols, rows)) = now {
-                    tick(Tick::Resized(cols, rows));
-                }
-            }
+            resized(x, &mut size, tick);
         }
     }
     for (which, rest) in since.iter_mut().flat_map(Since::rest) {

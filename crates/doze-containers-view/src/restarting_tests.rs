@@ -33,7 +33,7 @@ fn only_a_policy_that_starts_it_again_makes_it_restarting() {
         assert_eq!(state(&ended(policy, 1)).as_deref(), bad, "{policy:?}");
     }
     let mut c = ended(few, 1);
-    c.told.failures = 3;
+    c.failures = 3;
     assert!(is(&c), "the engine says it keeps failing");
 }
 
@@ -71,5 +71,5 @@ fn it_is_listed_without_a_and_the_note_says_how_often_and_what_to_do() {
     let (listed, hidden) = crate::container::listed(all.clone(), false);
     assert_eq!((listed.len(), hidden), (1, 1));
     tell(&mut all, &[]);
-    assert_eq!(all[0].told.failures, 0);
+    assert_eq!(all[0].failures, 0);
 }

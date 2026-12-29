@@ -358,9 +358,20 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         answers: Some(super::stream::answers(x, &place, session)),
         since: None,
     };
-    let id = made.id.clone();
-    let (name, mut pressed, mut told) = (made.name.clone(), None::<Instant>, false);
-    let carried = carry::carry(x, stream, how, true, &mut |tick| {
+    let carried = carry::carry(x, stream, how, true, &mut attended(conn, &made));
+    match carried.over {
+        Over::ReaderGone => left(x, &place, &made, READER_GONE),
+        Over::Unanswered => Err(verbs::no_answer_left(&made.name, x.inv)),
+        Over::Left => left(x, &place, &made, codes::INTERRUPTED.exit),
+        Over::Ended => ended(x, &place, &made, a.tty),
+    }
+}
+
+/// What is done for `made` while its output is carried: Ctrl-C and the terminal's size told to it.
+fn attended(mut conn: Conn, made: &Container) -> impl FnMut(Tick) -> Next + use<> {
+    let (id, name) = (made.id.clone(), made.name.clone());
+    let (mut pressed, mut told) = (None::<Instant>, false);
+    move |tick| {
         let op = match tick {
             // Docker's sig-proxy: Ctrl-C is the container's to act on; a second leaves it to itself.
             Tick::Interrupted if pressed.is_some() => return Next::Leave,
@@ -392,26 +403,22 @@ pub(crate) fn run(x: &mut Run<'_, '_>, a: &RunArgs) -> Outcome {
         };
         conn.tell(op);
         Next::Go
-    });
-    match carried.over {
-        Over::ReaderGone => Ok(left(x, &mut conn, &made, READER_GONE)),
-        Over::Unanswered => Err(verbs::no_answer_left(&made.name, x.inv)),
-        Over::Left if conn.0.is_lost() => Err(verbs::no_answer_left(&made.name, x.inv)),
-        Over::Left => Ok(left(x, &mut conn, &made, codes::INTERRUPTED.exit)),
-        Over::Ended => ended(x, &place, &made, a.tty),
     }
 }
 
 /// The run ends before its container: its reader went away, or the person pressed Ctrl-C again. The container is left to
 /// run, and said to when it does.
-fn left(x: &mut Run<'_, '_>, conn: &mut Conn, made: &Container, code: u8) -> Done {
-    if let Ok(c) = find(conn, &made.id, x.inv)
+fn left(x: &mut Run<'_, '_>, place: &Place, made: &Container, code: u8) -> Outcome {
+    let Some(mut conn) = Conn::quick(x, place) else {
+        return Err(verbs::no_answer_left(&made.name, x.inv));
+    };
+    if let Ok(c) = find(&mut conn, &made.id, x.inv)
         && container::is_awake(&c)
     {
         let line = verbs::still_runs(&c.name, x.inv);
         let _ = write!(x.io.err, "{}", x.mode.err().block(&[line]));
     }
-    exited(i32::from(code))
+    Ok(exited(i32::from(code)))
 }
 
 /// How the run ends once the container's output has: its exit code; or, with a terminal, left running.
