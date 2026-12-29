@@ -11,6 +11,7 @@ mod docker;
 mod doctor;
 mod ending;
 mod engine_set;
+mod engines_word;
 mod env;
 mod env_file;
 mod frames;

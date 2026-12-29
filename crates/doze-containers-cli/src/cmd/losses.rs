@@ -1,7 +1,7 @@
 //! Whether the engine says in a log that some of it is missing: a line of its own where the output was
-//! ([`verbs::MISSING_HERE`]), which a script that reads the log would take for the program's.
+//! ([`engines_word::is_loss`]), which a script that reads the log would take for the program's.
 
-use doze_containers_view::verbs;
+use super::engines_word;
 
 /// How much of a line is kept until the rest of it comes: the sentence is at its beginning.
 const LINE: usize = 256;
@@ -17,10 +17,8 @@ pub(super) struct Losses {
 fn says_so(line: &[u8]) -> bool {
     let line = line.get(..LINE).unwrap_or(line);
     let line = String::from_utf8_lossy(line);
-    let (begins, has) = verbs::MISSING_HERE;
-    let is = |l: &str| l.starts_with(begins) && l.contains(has);
     let stamped = line.split_once(' ').filter(|(at, _)| at.ends_with('Z'));
-    is(&line) || stamped.is_some_and(|(_, said)| is(said))
+    engines_word::is_loss(&line) || stamped.is_some_and(|(_, said)| engines_word::is_loss(said))
 }
 
 impl Losses {
@@ -53,7 +51,7 @@ mod tests {
 
     #[test]
     fn the_engines_sentence_is_known_however_it_comes() {
-        let said = "doze: 500 bytes of output are missing here. They were printed while no engine ran.\r\n";
+        let said = "doze: 500 bytes of output are missing here. They were printed while no engine ran, and only the last 1 MiB is kept then.\r\n";
         for line in [
             said.to_owned(),
             format!("2026-12-29T10:00:00.123456789Z {said}"),

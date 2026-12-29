@@ -8,7 +8,8 @@
 
 use super::Run;
 use super::begins::{Begins, PATIENCE};
-use super::frames::{self, Frames};
+use super::engines_word;
+use super::frames::Frames;
 use super::losses::Losses;
 use super::moment;
 use super::since::Since;
@@ -26,6 +27,8 @@ use std::time::Duration;
 pub(crate) const TICK: Duration = Duration::from_millis(100);
 /// How much of the first output is kept: what an engine wrote in place of a process that could not start.
 const FIRST: usize = 512;
+/// How much of the end of a terminal's output is kept: more than the engine says when it breaks off.
+const TAIL: usize = 4 << 10;
 /// How much of the stream is read at a time.
 const PIECE: usize = 16 << 10;
 /// How many pieces are read before they are written.
@@ -208,8 +211,12 @@ impl Output {
             ..
         } = self;
         if self.tty {
-            tail.extend_from_slice(bytes);
-            tail.drain(..tail.len().saturating_sub(FIRST));
+            tail.extend_from_slice(
+                bytes
+                    .get(bytes.len().saturating_sub(TAIL)..)
+                    .unwrap_or_default(),
+            );
+            tail.drain(..tail.len().saturating_sub(TAIL));
             let new = since.as_mut().map(|s| s.feed(bytes));
             let new = new.as_deref().unwrap_or(bytes);
             if let Some(l) = losses {
@@ -236,10 +243,10 @@ impl Output {
         let begun = self.frames.rest(&mut |which, body| {
             let _ = write(x, lines, which, body);
         });
-        let broke = self
-            .frames
-            .broke()
-            .or_else(|| last_word(&self.tail, self.losses.is_some()));
+        // A log is not told of its own break, and may have the words for an earlier one in it ([`Losses`]).
+        let log = self.losses.is_some();
+        let live = || (!log).then(|| engines_word::end(&self.tail)).flatten();
+        let broke = self.frames.broke(log).or_else(live);
         let half = || "it ended in the middle of a piece".to_owned();
         if ended && self.cut.is_none() {
             let half = begun.then(half).map(Cut::Output);
@@ -252,17 +259,6 @@ impl Output {
             l.finish(x);
         }
     }
-}
-
-/// Why a terminal's output broke, if the engine's word for that is the last line of `tail`. A live stream may have the line on
-/// missing bytes after it. In a log the two are of an earlier break, and the log is whole ([`Losses`]).
-fn last_word(tail: &[u8], log: bool) -> Option<String> {
-    let text = String::from_utf8_lossy(tail);
-    let (begins, has) = verbs::MISSING_HERE;
-    let lines = text.lines().map(str::trim_end);
-    let mut said =
-        lines.filter(|l| !l.is_empty() && !(!log && l.starts_with(begins) && l.contains(has)));
-    frames::why(said.next_back()?.as_bytes())
 }
 
 /// Whether `typed` at a terminal ends a session by ctrl-p ctrl-q; `last`: the key before it.
