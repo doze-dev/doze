@@ -61,8 +61,15 @@ pub(crate) fn blocks(
             },
         );
     }
+    // One that is off now is left out, unless it was not seen to stop: by a daemon, or just now.
+    let off = |block: &str| {
+        cfg.is_some_and(|c| c.instances.iter().any(|i| i.name == block && !i.enabled))
+    };
     for name in &up.not_said {
-        is(up.block_of(name), State::NotKnown);
+        let block = up.block_of(name);
+        if !off(block) || up.noted.contains(name) {
+            is(block, State::NotKnown);
+        }
     }
     let unproven = doze_engine::leftovers::still_there(run);
     let unsure = up.unsure.iter().map(|(block, _)| block);

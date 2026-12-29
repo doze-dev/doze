@@ -160,6 +160,57 @@ fn one_that_hangs_from(op: &str, down: (&[&str], Duration)) {
     assert_eq!(code, Some(0), "{text}");
 }
 
+/// A project that never ran has nothing to ask of the engine, and `down` of one that is down says no daemon ended.
+#[test]
+fn a_down_with_no_daemon_does_not_say_that_one_ended() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new();
+    w.engine.hold("container.inspect");
+    let (code, text, took) = w.doze(&["down"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("doze is not running") && took < AT_ONCE,
+        "{took:?}: {text}"
+    );
+    w.engine.let_go("container.inspect");
+    w.engine.answer(NONE_THERE).unwrap();
+    w.at_once(&["up", "web"]);
+    w.at_once(&["down"]);
+    w.engine.hold("container.inspect");
+    let (code, text, _) = w.doze(&["down", "--now"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("doze is not running, but its containers may"),
+        "{text}"
+    );
+    assert!(!text.contains("has ended"), "{text}");
+}
+
+/// A container whose block changed, which `up` could not make again: it is there with all it wrote.
+#[test]
+fn what_was_not_made_again_is_not_said_to_be_deleted() {
+    if !setup::sockets() {
+        return;
+    }
+    let w = World::new();
+    let old = r#"{"on": "container.inspect", "repeat": true, "frames": [{"ok": {"container": {"id": "c0c0", "name": "shop-c0", "image": "nginx:1", "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "phase": "exited", "created_ms": 1, "started_ms": 2, "request": {"labels": {"dev.doze.stack": "shop", "dev.doze.block": "c0", "dev.doze.spec": "older"}}, "sleep": {"rule": "never"}}}}]}"#;
+    let none = r#"{"on": "volume.list", "repeat": true, "frames": [{"ok": {"volumes": []}}]}"#;
+    w.engine.answer(none).unwrap();
+    w.engine.answer(old).unwrap();
+    let (_, plan, _) = w.doze(&["up", "c0", "--dry-run"]);
+    let then = "is made again when it next starts";
+    assert!(plan.contains(then), "{plan}");
+    let (code, text, _) = w.doze(&["up", "c0"]);
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains(then) && !text.contains("was made again"),
+        "{text}"
+    );
+    w.doze(&["down"]);
+}
+
 #[test]
 fn one_that_greets_nobody_takes_down_nothing_else() {
     let both = SAYS_WITHIN + Duration::from_secs(5);

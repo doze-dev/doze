@@ -206,6 +206,8 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
     let work = move |was_off| async move {
         // Its containers go with its data (`crate::container::for_modules`).
         crate::container::for_modules::remove_owned_by(owned.module(&its)).await;
+        #[cfg(test)]
+        let _turn = owned.inner.wipes.lock().await;
         // A data folder can hold many files, and the task record is a file rewritten, and the engine is asked.
         let (e, name) = (owned.engine().clone(), its.clone());
         let wiped = doze_os::task::apart("reset", move || {
@@ -233,15 +235,18 @@ pub(crate) async fn reset(d: &Daemon, name: &str, agreed: Option<Vec<String>>) -
             Ok(()) => Response { reset: did, ..ok() },
             Err(err) => failed(format!("the data of {name:?} was removed, but {err}"), ""),
         },
-        Ok(KeptOff { made: Err(not), .. }) => {
-            let said = if not.begun {
-                not_reset(name, &not.why)
-            } else {
-                nothing_removed(name, &not.why)
-            };
-            failed(said, "")
-        }
+        Ok(KeptOff { made: Err(not), .. }) => failed(how_far(name, &not), ""),
     }
+}
+
+/// What to say of a reset of `name` that ended early.
+fn how_far(name: &str, not: &NotReset) -> String {
+    let said = if not.begun {
+        not_reset
+    } else {
+        nothing_removed
+    };
+    said(name, &not.why)
 }
 
 /// `name` is nothing that this daemon resets: a shared container is another daemon's.

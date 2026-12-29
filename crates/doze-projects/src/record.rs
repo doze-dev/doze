@@ -97,7 +97,19 @@ pub fn load(dir: &Path) -> Result<Option<Project>, Error> {
     };
     let mut p = decode_bytes(&bytes).map_err(|e| Error::Decode(path, e))?;
     p.dir = dir.to_path_buf();
+    p.mend_folder();
     Ok(Some(p))
+}
+
+/// Whether a daemon ever ran with the state folder `dir`, as far as that says: its log, an `up` on its record, or something
+/// of a block; a record that cannot be read may say so. A command that only looked, or a `down`, leaves none of them.
+#[must_use]
+pub fn ever_ran(dir: &Path) -> bool {
+    let key = crate::StackKey::new(dir);
+    let up = || load(key.dir()).map_or(true, |p| p.is_some_and(|p| p.last_up.is_some()));
+    key.log_file().exists()
+        || !crate::moved::held_in(key.dir()).is_empty()
+        || (key.record().exists() && up())
 }
 
 /// The keys Go's record knows and doze's own for a restart, matched exactly as Go matches them when it sets the rest aside.

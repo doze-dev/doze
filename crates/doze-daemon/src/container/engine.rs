@@ -95,7 +95,7 @@ pub(crate) fn not_in_time(socket: &Path, within: Duration) -> String {
 }
 
 /// What is said of an engine that does not greet within `limit`; `None`: it does, or there is none.
-pub(super) fn silent(socket: &Path, limit: Duration) -> Option<String> {
+pub(crate) fn silent(socket: &Path, limit: Duration) -> Option<String> {
     let made = Client::greeted_within(socket, "doze status", env!("CARGO_PKG_VERSION"), limit);
     let silent = matches!(made, Err(ConnectError::Silent(_)));
     silent.then(|| connected(made).err()).flatten()

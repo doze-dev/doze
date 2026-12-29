@@ -73,6 +73,8 @@ fn with(tag: &str, hcl: &str, lines: &[String]) -> Case {
     let run = crate::container::engine_socket(&home);
     let fake = start_in(run.parent().unwrap(), lines);
     std::fs::create_dir_all(dir.0.join("data/run")).unwrap();
+    // A daemon ran.
+    std::fs::write(dir.0.join("data/run/doze.log"), "").unwrap();
     Case { dir, cfg, fake }
 }
 
@@ -261,6 +263,87 @@ fn an_engine_that_does_not_say_is_said_and_asked_no_more() {
         assert!(blocks.iter().all(|b| b.state == State::NotKnown));
         assert!(asked(&c.fake, "container.stop").is_empty());
     }
+}
+
+/// `doze down --now` with an engine that answers: a container that takes its usual ten seconds is waited for, and one that
+/// takes longer goes on stopping, which is said as that.
+#[test]
+fn a_container_that_takes_its_time_is_waited_for_and_said_to_stop() {
+    let c = case("lr-deaf", ("running", &ours()), &done());
+    let data = c.dir.0.join("data");
+    let now = || {
+        let since = std::time::Instant::now();
+        let mut said = Vec::new();
+        let did = stop(&data, Some(&c.cfg), Pace::Now, &mut |line| said.push(line));
+        (did, said, since.elapsed())
+    };
+    c.fake.hold("container.stop");
+    let (done, said, took) = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(9));
+            c.fake.let_go("container.stop");
+        });
+        now()
+    });
+    assert!(done.unwrap().ended && took >= std::time::Duration::from_secs(8));
+    assert!(
+        said.iter().any(|l| l.contains("waiting for shop-db")),
+        "{said:?}"
+    );
+    c.fake.hold("container.stop");
+    let (done, _, took) = now();
+    let Err(NotStopped::Containers { why, blocks, .. }) = done else {
+        panic!("it was said to have stopped");
+    };
+    assert!(
+        took < super::ENDS_WITHIN + std::time::Duration::from_secs(4),
+        "{took:?}"
+    );
+    assert!(
+        why.contains("shop-db, which still stops") && !why.contains("answers"),
+        "{why}"
+    );
+    assert_eq!(blocks[0].state, State::StillRuns);
+    c.fake.let_go("container.stop");
+}
+
+/// With an engine that says nothing: a project that never ran is not asked about, and one that is off is not in the list
+/// for programs, unless a daemon wrote down that it did not stop.
+#[test]
+fn what_never_ran_or_is_off_is_not_said_to_run() {
+    use crate::not_stopped::{MayRun, note};
+    let hcl = FOUR.replace(
+        "container \"alone\" {",
+        "container \"alone\" {\n  enabled = false",
+    );
+    let c = with(
+        "lr-off",
+        &hcl,
+        &[always("container.inspect", &fault("internal", "busy"))],
+    );
+    let data = c.dir.0.join("data");
+    let run = data.join("run");
+    let names = || match stop(&data, Some(&c.cfg), Pace::Now, &mut |_| {}) {
+        Err(NotStopped::Containers { blocks, .. }) => {
+            blocks.into_iter().map(|b| b.name).collect::<Vec<_>>()
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(names(), ["api", "db", "web"]);
+    let left = MayRun::Container {
+        name: "shop-alone".into(),
+        id: OURS.into(),
+    };
+    note(&run, c.fake.socket(), &[], vec![left]).unwrap();
+    assert_eq!(names(), ["alone", "api", "db", "web"]);
+    crate::not_stopped::forget(&run).unwrap();
+    std::fs::remove_file(run.join("doze.log")).unwrap();
+    let asked_before = c.fake.ops().len();
+    assert_eq!(
+        stop(&data, Some(&c.cfg), Pace::InOrder, &mut |_| {}),
+        Ok(Done::default())
+    );
+    assert_eq!(c.fake.ops().len(), asked_before, "nothing is asked");
 }
 
 /// What a daemon wrote down that it could not stop is stopped, whether doze.hcl names it or does not even load: a container

@@ -32,7 +32,7 @@ pub use at::file_of;
 pub use discover::{DaemonPid, Running, daemon_pid, running};
 pub use paths::{StackKey, slug};
 pub use record::{
-    Error, FILE_NAME, Project, Raw, SCHEMA, decode, decode_bytes, is_among, list, load,
+    Error, FILE_NAME, Project, Raw, SCHEMA, decode, decode_bytes, ever_ran, is_among, list, load,
 };
 pub use write::{encode, save, update};
 

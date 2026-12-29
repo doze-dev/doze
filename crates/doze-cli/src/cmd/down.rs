@@ -164,7 +164,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Down, notices: &mut Notice
         Found::Held(who) => return Err(held(&who)),
         Found::Gone(_) => {
             not_looked_at(ctx, notices, cfg.as_ref());
-            left = end_left(ctx, notices, &stack, (cfg.as_ref(), pace))?;
+            left = end_left(ctx, notices, &stack, (cfg.as_ref(), pace), ended)?;
             ended || left
         }
         Found::Daemon(pid) => {
@@ -230,7 +230,7 @@ fn end_daemon(
     if killed {
         not_looked_at(ctx, notices, cfg);
     }
-    end_left(ctx, notices, stack, (cfg, pace))?;
+    end_left(ctx, notices, stack, (cfg, pace), true)?;
     Ok(true)
 }
 
@@ -241,12 +241,14 @@ fn not_looked_at(ctx: &Ctx<'_>, notices: &mut Notices, cfg: Option<&Config>) {
 }
 
 /// Ends what a daemon that is gone left running, which nothing else would ever stop; whether there was anything. What is
-/// being waited for is said as it goes: a database may take its whole grace to write what it holds.
+/// being waited for is said as it goes: a database may take its whole grace to write what it holds. `ended`: a daemon did,
+/// just now.
 fn end_left(
     ctx: &mut Ctx<'_>,
     notices: &mut Notices,
     stack: &Stack,
     (cfg, pace): (Option<&Config>, Pace),
+    ended: bool,
 ) -> Result<bool, Diagnostic> {
     match left_running::stop(stack.key.dir(), cfg, pace, &mut on(ctx)) {
         Ok(done) => {
@@ -257,21 +259,19 @@ fn end_left(
         Err(NotStopped::Held(why)) => Err(held(&why)),
         Err(NotStopped::Containers { why, done, blocks }) => {
             // The engine's own way out comes after what it says.
-            let (why, engine) = match why.split_once("\nfix: ") {
-                Some((why, fix)) => (why, format!("{fix}. Once it answers, ")),
-                None => (
-                    why.as_str(),
-                    "once the containers engine answers, ".to_owned(),
-                ),
+            let (why, fix) = why
+                .split_once("\nfix: ")
+                .unwrap_or((&why, "doze down tries again"));
+            let doze = match ended {
+                true => "doze has ended",
+                false => "doze is not running",
             };
             let d = Diagnostic::new(
                 ids::DAEMON_REFUSED,
-                format!("doze has ended, but its containers may run on: {why}"),
+                format!("{doze}, but its containers may run on: {why}"),
             );
             let d = done.said.into_iter().fold(d, Diagnostic::note);
-            Err(d
-                .blocks(blocks)
-                .fix(format!("{engine}doze down stops them")))
+            Err(d.blocks(blocks).fix(fix))
         }
     }
 }

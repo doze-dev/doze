@@ -121,6 +121,9 @@ pub enum Line {
     Out,
 }
 
+/// How often a folder is moved to where another doze, which waits for the lock there, makes one at that moment.
+const LOOKS: u32 = 5;
+
 /// Changes the line of the file. One that is so already stays as it is; for [`Line::Out`] so does one that a person changed.
 pub type Lines = fn(&Path, &Wrote, Line) -> Result<(), String>;
 
@@ -498,8 +501,21 @@ impl Plan {
             return Err(format!("{} is not what it was", shown(from)));
         }
         let failed = |e: io::Error| format!("moving {} to {}: {e}", shown(from), shown(to));
+        let mut left = LOOKS;
+        loop {
+            self.set_aside(disk, to)?;
+            left -= 1;
+            match disk.rename(from, to) {
+                Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty && left > 0 => {}
+                done => return done.map_err(failed),
+            }
+        }
+    }
+
+    /// What a command that looked at the project made in `to` (a lock, a record) makes room. It is not deleted either.
+    fn set_aside(&self, disk: &dyn Disk, to: &Path) -> Result<(), String> {
+        let shown = doze_os::fs::shown;
         if to.exists() {
-            // What a command that looked at the project made: a lock, a record. It is not deleted either.
             let marked = [What::Data, What::Own].iter().any(|w| self.is(to, *w));
             if marked || !legacy::only_run(&StackKey::new(to)) {
                 return Err(format!(
@@ -507,9 +523,11 @@ impl Plan {
                     shown(to)
                 ));
             }
-            disk.rename(to, &legacy::free_aside(to)).map_err(failed)?;
+            let aside = legacy::free_aside(to);
+            disk.rename(to, &aside)
+                .map_err(|e| format!("moving {} to {}: {e}", shown(to), shown(&aside)))?;
         }
-        disk.rename(from, to).map_err(failed)
+        Ok(())
     }
 
     /// Everything back where it was, and the plan gone; what cannot be stays where the plan says.

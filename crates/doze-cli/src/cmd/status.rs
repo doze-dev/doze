@@ -39,7 +39,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Noti
     let (mut report, cfg) = match stack.read()? {
         Some(c) => {
             let mut r = Report::of(&stack::snapshot(&c)?, ctx.now);
-            shared::fold(&ctx.home, &mut r.views, true);
+            let silent = shared::fold(&ctx.home, &mut r.views, true);
+            silent.into_iter().for_each(|why| notices.add(why));
             r.daemon = Some(c.daemon().cloned().unwrap_or_default());
             r.crashed = crashes(ctx, &stack, &r.views);
             engine_silent(ctx, &r.views, notices);
@@ -59,7 +60,8 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Status, notices: &mut Noti
         None => {
             let cfg = crate::config::shape_of(ctx, mode, &stack.project)?;
             let mut r = Report::declared(declared::views(&cfg), ctx.now);
-            shared::fold(&ctx.home, &mut r.views, false);
+            let silent = shared::fold(&ctx.home, &mut r.views, false);
+            silent.into_iter().for_each(|why| notices.add(why));
             let left = stopped::left(&stack, &cfg);
             r.nobody_runs(&left);
             left.unknown.into_iter().for_each(|why| notices.add(why));

@@ -8,7 +8,7 @@ Limits keep it so.
 | What | Limit | Checked by |
 |---|---|---|
 | `doze`, for Linux on x86-64 | 13,170,000 bytes, 240 packages | CI, `cargo xtask weight doze-cli` |
-| the app's program, on a Mac | 22,900,000 bytes, 760 packages | `cargo xtask mac-check`, in `tools/mac-check/app.sh` |
+| the app's program, on a Mac | 23,000,000 bytes, 760 packages | `cargo xtask mac-check`, in `tools/mac-check/app.sh` |
 | the app's idle window | two frames a minute; none when hidden | the same |
 
 The first line is in `xtask/weight-limits.txt`. A change that needs more raises the limit in the same commit and
