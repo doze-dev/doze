@@ -36,8 +36,9 @@ pub fn main(args: &[String], build: &doze_control::Build) -> ExitCode {
     // Small on purpose: a stack daemon mostly waits, and the default (a worker per core, 512 blocking threads) left it at
     // ~40 threads; the control socket runs on the two workers too. Four blocking threads take the disk and process-table
     // work: mostly short, but the file lock waits up to 1 s for another doze, and a request's long jobs (lint, a
-    // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). A pull and the wait for a
-    // container to be ready have a thread of their own (`container/pulling.rs`). Past four, jobs queue.
+    // wipe, `up`'s resolver wait) run for seconds, so those hold two at most (`Daemon::heavy`). Whatever waits for the
+    // containers engine has a thread of its own (`doze_os::task::apart`): one that hangs would take all four, and then
+    // the daemon serves nobody. Past four, jobs queue.
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
@@ -329,13 +330,12 @@ fn say_line(line: String) {
     crate::say::say(format_args!("{line}"));
 }
 
-/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why), and says so.
-async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) {
-    let why = tokio::select! {
+/// Waits until the daemon is asked to stop, or ends by itself (who decided that says why); which it is, for its log.
+async fn until_asked(stop: &mut doze_os::signal::Stop, daemon: &Daemon) -> String {
+    tokio::select! {
         asked = stop.next() => asked.map_or_else(|e| format!(" ({e})"), |()| " (asked to)".into()),
         () = daemon.left() => String::new(),
-    };
-    crate::say::say(format_args!("stopping{why}"));
+    }
 }
 
 async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
@@ -395,18 +395,19 @@ async fn run(config: &Path, build: &doze_control::Build) -> Result<(), String> {
     let (stack, socket) = (cfg.stack(), run.socket());
     let serving = serve(&daemon, &run)?;
     crate::say::say(format_args!("serving {stack} on {}", socket.display()));
-    until_asked(&mut stop, &daemon).await;
-    let stopping = crate::stopping::Stopping::begin(&engine, &run);
+    let why = until_asked(&mut stop, &daemon).await;
+    let mut say = || crate::say::say(format_args!("stopping{why}"));
+    let stopping = crate::stopping::Stopping::begin(&engine, &run, &mut say);
     daemon.closes();
     serving.stop();
-    crate::admin::let_work_end(&daemon, WORK_WAIT, &mut say_line).await;
+    crate::admin::let_work_end(&daemon, WORK_WAIT, stopping.told_now(), &mut say_line).await;
     // Before the front closes, which releases every name: parked, they keep resolving until the stack is back.
     zone.park();
     modules.abort();
     meters.abort();
     drop((background, shared));
     running::shut_down(&engine, stop, &stopping).await;
-    running::settle_containers(settling, &containers, &daemon, owned).await;
+    running::settle_containers(settling, &containers, (&daemon, owned), &stopping).await;
     daemon.last_words().await;
     front.close();
     zone.close().await;

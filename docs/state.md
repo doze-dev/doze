@@ -34,13 +34,14 @@ for that reason, though on a Mac they are one folder.
 
 | | |
 |---|---|
-| `project.json` | where the project is, its name, and its folder's number on the disk, by which a moved folder is known |
+| `project.json` | where the project is (its `doze.hcl`, also when `-c` named the folder), its name, and its folder's number on the disk, by which a moved folder is known |
 | `clusters/<name>/` | a block's own data, its `$DATA`. A container's volumes are in the engine instead |
 | `logs/<name>/` | what it printed |
 | `run/doze.daemon.lock` | held by the daemon for its whole life, with its pid in it |
 | `run/doze.ctl.lock` | held by `up`, `down` and other commands that start or stop the daemon |
 | `run/doze.admin.sock`, `run/doze.pid` | how to reach the daemon |
 | `run/backend-<name>.pid`, `.pids/` | the processes it started, for the next daemon if this one is killed |
+| `run/doze.not-stopped` | the containers that the last daemon could not stop, for the next `doze down` ([lifecycle.md](lifecycle.md)) |
 | `run/blocks.json`, `settings.prints`, `modules.pins` | what it started with, as prints and not as values, for `doze up` to compare |
 | `run/places.json` | where each container's data is |
 | `run/ports.given` | which port each block got without names |

@@ -15,7 +15,13 @@
 //! What a page reads ([`StackView`], [`ConsoleView`], [`Series`]) is `PartialEq`, and its heavy parts are shared
 //! (`Arc`), so a view is cheap to take and a page re-renders only when it changed.
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_methods, reason = "a test draws for nobody")
+)]
+
 pub mod act;
+mod apart;
 pub mod attention;
 mod changed;
 mod clock;
@@ -26,6 +32,7 @@ pub mod containers;
 pub mod convert;
 pub mod copied;
 mod desktop_words;
+pub mod drawing;
 mod error;
 mod events;
 pub mod favourites;
@@ -34,6 +41,7 @@ pub mod library;
 pub mod machine_names;
 mod name;
 pub mod notify;
+pub mod on_disk;
 pub mod overview;
 pub mod page;
 pub mod palette;
@@ -48,6 +56,7 @@ pub mod setup;
 pub mod shared;
 pub use doze_control::skew;
 mod stack;
+pub mod still_runs;
 pub mod titles;
 pub mod tray;
 mod view;
@@ -55,7 +64,7 @@ mod view;
 pub use changed::{Batch, Changed, Parts};
 pub use clock::Clock;
 pub use coalesce::{Coalescer, FRAME, Policy};
-pub use conn::{Conn, LOST_AFTER, Link};
+pub use conn::{Conn, LOST_AFTER, Link, OFFER_AFTER};
 pub use console::{ConsoleView, STREAM_KEPT};
 pub use error::Error;
 pub use events::{EVENTS_KEPT, Journal};
@@ -63,8 +72,9 @@ pub use hub::{
     Ahead, BlockAsk, ConsoleWatch, EngineSource, FormOutcome, GLANCE_EVERY, Hub, Options, Spots,
     VERB_TIMEOUT, Watch,
 };
-pub use hub::{Asked, Keeper, Recorded};
+pub use hub::{Asked, Keeper, Reader, Recorded};
 pub use name::name_from_key;
+pub use on_disk::OnDisk;
 pub use ring::{BACKLOG, LINES_KEPT, LineRef, LogRing, TEXT_KEPT};
 pub use series::{SAMPLES_KEPT, Series};
 pub use view::{ALL_ASLEEP, StackView};

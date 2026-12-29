@@ -53,11 +53,7 @@ fn words(t: &Tokens, need: &Need) -> gpui::Div {
                 .text_color(t.bright)
                 .child(s(&it.title)),
         );
-    let place = if it.stack.is_empty() {
-        String::new()
-    } else {
-        it.stack.clone()
-    };
+    let place = it.beside().to_owned();
     if it.mono && !it.detail.is_empty() {
         if !place.is_empty() {
             words = words.child(nowrap(div()).text_color(t.dim).child(s(&place)));

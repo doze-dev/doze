@@ -142,12 +142,7 @@ fn made_of(host: &Host, shares: &Shares, w: &Wanted) -> Result<Option<Made>, Str
 }
 
 /// What `w` would get, and `w` with the volumes its settings would lose sight of. In its name's turn.
-async fn judged(
-    d: &Daemon,
-    shares: &Shares,
-    w: &Wanted,
-    made: Option<&Made>,
-) -> Result<(Verdict, Wanted), No> {
+async fn judged(shares: &Shares, w: &Wanted, made: Option<&Made>) -> Result<(Verdict, Wanted), No> {
     let unread = |why: String| words::not_here(&w.name, &why);
     let no = |no| No::of(no, &w.name);
     let mut w = w.clone();
@@ -161,9 +156,10 @@ async fn judged(
         return Ok((verdict.map_err(no)?, w));
     };
     let (container, name) = (made.container.clone(), w.name.clone());
-    w.unseen = d
-        .heavy(move || super::unseen::of(container.as_deref(), &name, &is.settings, &asked))
-        .await?;
+    w.unseen = doze_os::task::apart("look", move || {
+        super::unseen::of(container.as_deref(), &name, &is.settings, &asked)
+    })
+    .await?;
     let verdict = shares.would(&w).await.map_err(unread)?;
     Ok((verdict.map_err(no)?, w))
 }
@@ -180,7 +176,7 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
     let mut turn = host.turn(&w.name).await;
     // Whether there can be such a container, before anything is written or stopped.
     let made = made_of(host, shares, w)?;
-    let (mut verdict, mut asked) = judged(d, shares, w, made.as_ref()).await?;
+    let (mut verdict, mut asked) = judged(shares, w, made.as_ref()).await?;
     let unread = |why: String| words::not_here(&w.name, &why);
     if let Some(c) = made.as_ref().and_then(|m| m.container.clone())
         && for_others(&verdict)
@@ -196,9 +192,11 @@ pub(super) async fn joined(d: &Daemon, host: &Host, shares: &Shares, w: &Wanted)
             .await?
             .map_err(not)?;
         turn = host.turn(&w.name).await;
-        (verdict, asked) = judged(d, shares, w, made.as_ref()).await?;
+        (verdict, asked) = judged(shares, w, made.as_ref()).await?;
         if for_others(&verdict) {
-            d.heavy(move || c.provide_volumes()).await?.map_err(not)?;
+            doze_os::task::apart("look", move || c.provide_volumes())
+                .await?
+                .map_err(not)?;
         }
     }
     let _turn = turn;
@@ -240,7 +238,7 @@ pub(super) async fn would_join(
 ) -> Result<Vec<UnseenVolume>, No> {
     let _turn = host.turn(&w.name).await;
     let made = made_of(host, shares, w)?;
-    let (verdict, asked) = judged(d, shares, w, made.as_ref()).await?;
+    let (verdict, asked) = judged(shares, w, made.as_ref()).await?;
     if let Verdict::Differs(differs) = verdict {
         return Err(No::Differs(differs));
     }

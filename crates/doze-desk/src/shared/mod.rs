@@ -18,6 +18,7 @@ pub use differs::{Differs, differs_dialog};
 pub use group::{GROUP, counted, engine_name, group, lead, unread};
 pub use page::{Connect, SharedPage, UserRow, Why, page, sleeps};
 
+pub use crate::on_disk::Folder;
 use crate::view::StackView;
 use doze_containers_view::Container;
 use doze_containers_view::Invocation;
@@ -45,30 +46,6 @@ impl std::fmt::Debug for Seen<'_> {
             .field("owner", &self.owner.map(|o| &o.name))
             .field("stacks", &self.stacks.len())
             .finish_non_exhaustive()
-    }
-}
-
-/// A project's folder, as far as its use of a shared container goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Folder {
-    /// It has a doze.hcl.
-    Project,
-    /// It is there without one: on another git branch, or the file was deleted.
-    NoFile,
-    /// It is not there.
-    Gone,
-}
-
-/// The folder `dir`, looked at on disk.
-#[must_use]
-pub fn on_disk(dir: &str) -> Folder {
-    let dir = std::path::Path::new(dir);
-    if !dir.is_dir() {
-        Folder::Gone
-    } else if doze_projects::shared::without_file(dir) {
-        Folder::NoFile
-    } else {
-        Folder::Project
     }
 }
 

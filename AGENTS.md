@@ -62,6 +62,9 @@ does not do.
 
 - Sort with `doze-order`, start tasks with `doze_os::task`, read JSON from bytes
   ([why](docs/size.md#what-keeps-it-small)).
+- In the daemon, wait for another program, the container engine or a lock with `doze_os::task::apart`, never on the threads
+  that serve commands. Take a lock file with `doze_os::fs::lock`, which does not wait for ever, and a program's output with
+  `doze_os::process::output_within`.
 - Open connections with `doze-dial`, which has the one pin of ureq. Read a blocking Unix socket through `doze-local`:
   macOS now and then loses the end of one otherwise.
 - `tools/release-mac` is the same, word for word, in doze's other repositories, apart from `recipe.ts` and its test.

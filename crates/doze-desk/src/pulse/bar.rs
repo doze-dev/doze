@@ -2,12 +2,14 @@
 //! button that opens where that part is fixed, then Doze's own cost. A part's dot turns amber or red with the Needs
 //! you item about it, so the bar and Needs you never disagree.
 
+use std::time::SystemTime;
+
 use doze_display::{Tone, awake_now};
 
 use crate::attention::{Attention, Item, MachinePart, to_fix};
 use crate::containers::DOCKER_ITEM;
 use crate::containers::status::StatusLine;
-use crate::library::Check;
+use crate::library::{Check, NOT_ALL_STOPPED};
 use crate::view::StackView;
 
 /// Where a part opens.
@@ -59,10 +61,13 @@ fn is_machine(i: &Item) -> bool {
     i.key.is_empty()
 }
 
-fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention) -> Seg {
+fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention, now: SystemTime) -> Seg {
     let up: Vec<&StackView> = stacks.iter().filter(|s| s.running).collect();
+    // What one that does not answer had awake is not known to be now.
+    let silent = up.iter().filter(|s| s.daemon_lost(now)).count();
     let own: usize = up
         .iter()
+        .filter(|s| !s.daemon_lost(now))
         .map(|s| {
             s.words()
                 .instances
@@ -75,9 +80,25 @@ fn stacks_seg(stacks: &[StackView], shared_awake: usize, a: &Attention) -> Seg {
     let value = match (stacks.len(), up.len()) {
         (0, _) => "none yet".to_owned(),
         (_, 0) => "none up".to_owned(),
+        (_, 1) if silent == 1 => "1 up · does not answer".to_owned(),
+        (_, u) if silent == 1 => format!("{u} up · 1 does not answer · {awake} awake"),
+        (_, u) if silent > 1 => format!("{u} up · {silent} do not answer · {awake} awake"),
         (_, u) => format!("{u} up · {awake} awake"),
     };
-    let calm = if up.is_empty() { Tone::Dim } else { Tone::Good };
+    let left: Vec<&StackView> = stacks.iter().filter(|s| s.still_runs.is_some()).collect();
+    let red = a.items.iter().filter(|i| i.red && !i.fixed && is_stack(i));
+    let value = match (left.as_slice(), silent, red.count()) {
+        ([one], ..) => format!("{value} · {} {NOT_ALL_STOPPED}", super::name_of(one)),
+        ([_, ..], ..) => format!("{value} · {} {NOT_ALL_STOPPED}", left.len()),
+        (_, 0, n) if n > 0 => format!("{value} · {n} need{} you", if n == 1 { "s" } else { "" }),
+        _ => value,
+    };
+    // Also of what was put aside.
+    let calm = match (silent + left.len(), up.is_empty()) {
+        (1.., _) => Tone::Bad,
+        (0, true) => Tone::Dim,
+        (0, false) => Tone::Good,
+    };
     Seg {
         label: "Stacks",
         value,
@@ -147,9 +168,10 @@ pub fn bar(
     line: &StatusLine,
     (checks, parts): (&[Check], &[MachinePart]),
     a: &Attention,
+    now: SystemTime,
 ) -> Bar {
     let mut segs = vec![
-        stacks_seg(stacks, shared_awake, a),
+        stacks_seg(stacks, shared_awake, a, now),
         containers_seg(line, a),
         names_seg(checks, parts, a),
     ];

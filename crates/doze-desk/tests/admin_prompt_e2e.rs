@@ -3,7 +3,7 @@
 //! through `scripts/app-privileged-e2e-darwin.sh`, which sets `DOZE_ADMIN_E2E=1`.
 //!
 //! Nothing it runs as root changes the machine: it prints who it runs as and counts, with a pause between lines.
-
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(target_os = "macos")]
 
 use std::sync::{Arc, Mutex};

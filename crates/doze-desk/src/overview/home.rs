@@ -155,7 +155,7 @@ const SOME_SHARED: &str = "shared ones serve other stacks too, so Sleep all leav
 
 /// The stack's overview at `now`.
 pub fn home(st: &StackView, now: SystemTime) -> Home {
-    let snap = st.words();
+    let snap = st.words_at(now);
     let by_name: HashMap<&str, &InstanceView> =
         st.instances.iter().map(|v| (v.name.as_str(), v)).collect();
     let rows = words::rows(&snap);
@@ -178,7 +178,7 @@ pub fn home(st: &StackView, now: SystemTime) -> Home {
             row.depth = depth.get(r.v.name.as_str()).copied().unwrap_or(0);
             row.frozen = frozen;
             // Waking for minutes with no word from it: Needs you says so; the row says the same, not "starting".
-            if let Some(it) = crate::attention::stuck_waking(st, r.v, now) {
+            if let Some(it) = crate::attention::stuck_waking(st, r.v, now).filter(|_| !frozen) {
                 row.because = it.detail;
             }
             if r.v.counts() {
@@ -195,7 +195,7 @@ pub fn home(st: &StackView, now: SystemTime) -> Home {
             h.groups.push(grp);
         }
     }
-    h.vitals = vitals(st, &snap);
+    h.vitals = vitals(st, &st.words());
     h.grid = grid(&ordered, now);
     h
 }
@@ -204,7 +204,9 @@ pub fn home(st: &StackView, now: SystemTime) -> Home {
 pub(crate) fn head(st: &StackView, now: SystemTime) -> Home {
     let home = words::home();
     let up = match (st.running, st.since) {
-        (true, Some(s)) => words::ago(now.duration_since(s).unwrap_or_default()),
+        (true, Some(s)) if !st.daemon_lost(now) => {
+            words::ago(now.duration_since(s).unwrap_or_default())
+        }
         _ => String::new(),
     };
     Home {
@@ -225,7 +227,7 @@ pub fn banner(st: &StackView, now: SystemTime) -> Banner {
     if !st.running {
         return Banner {
             ok: true,
-            text: String::new(),
+            ..Banner::default()
         };
     }
     let l = &st.link;
@@ -243,9 +245,14 @@ pub fn banner(st: &StackView, now: SystemTime) -> Banner {
     match words::banner(shown == Conn::Connecting, shown == Conn::Down, retry, since) {
         None => Banner {
             ok: true,
-            text: String::new(),
+            ..Banner::default()
         },
-        Some(text) => Banner { ok: false, text },
+        Some(text) => Banner {
+            ok: false,
+            text,
+            since: l.down_since.filter(|_| shown == Conn::Down),
+            ends: st.may_be_ended(now),
+        },
     }
 }
 
@@ -300,7 +307,7 @@ fn row(v: &InstanceView, i: &words::Instance, snap: &words::Snapshot, now: Syste
         row.mem = words::mb(v.ram);
         row.cpu = format!("{:.1}", v.cpu);
         row.conns = words::connections(i).to_string();
-        if let Some(s) = i.started_at {
+        if let Some(s) = i.started_at.filter(|_| !i.last_word) {
             row.up = words::ago(now.duration_since(s).unwrap_or_default());
         }
     }
@@ -328,7 +335,7 @@ pub(crate) fn engine(v: &InstanceView) -> String {
 fn because_tone(i: &words::Instance) -> &'static str {
     if words::troubled(i) {
         "bad"
-    } else if matches!(i.state, words::State::Idle | words::State::Booting) {
+    } else if !i.last_word && matches!(i.state, words::State::Idle | words::State::Booting) {
         "warn"
     } else {
         "dim"

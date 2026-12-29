@@ -191,7 +191,9 @@ async fn a_stop_of_the_container_as_it_was_is_over_before_the_next_runs() {
     }
     let had = asked(&fake, "container.stop").len();
     fake.hold("container.stop");
-    let stops = tokio::spawn(async move { crate::container::stop_all_left(&[before]).await });
+    let stops = tokio::spawn(async move {
+        crate::container::stop_all_left(&[before], &Default::default()).await
+    });
     while asked(&fake, "container.stop").len() == had {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }

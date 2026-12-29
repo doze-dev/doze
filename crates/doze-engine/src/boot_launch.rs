@@ -15,12 +15,18 @@ use std::time::{Duration, Instant};
 
 /// Start `boot` of `svc`, of any kind, that the engine's host bars ([`crate::bar`]) or its planner says cannot begin
 /// ([`crate::Planner::blocked`]): failed with the reason, not counted toward its brakes. `None`: it may start.
-pub(super) fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
-    let planner = || match &svc.kind {
-        Kind::Planned(p) => p.blocked(),
-        _ => None,
+pub(super) async fn blocked(e: &Engine, svc: &Service, boot: u64) -> Option<Error> {
+    let why = match (e.barred(&svc.name), &svc.kind) {
+        (None, Kind::Planned(p)) => {
+            let p = p.clone();
+            // It may ask another program.
+            doze_os::task::apart("look", move || p.blocked())
+                .await
+                .ok()?
+        }
+        (why, _) => why,
     };
-    let why = svc.shown.text(e.barred(&svc.name).or_else(planner)?);
+    let why = svc.shown.text(why?);
     tracing::info!("\"{}\" cannot start: {why}", svc.name);
     let why = Error::Failed(why);
     let fx = e.update(|c| c.m.boot_blocked(&svc.name, boot, &why, Now::current()));

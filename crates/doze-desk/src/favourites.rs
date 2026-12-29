@@ -110,13 +110,13 @@ pub enum Place<'a> {
     Gone(&'static str),
 }
 
-/// What `f` is among `stacks`. Whether a stopped stack's folder is still there is looked at on disk.
+/// What `f` is among `stacks`. Whether a stopped stack's folder is still there is what the hub last read.
 #[must_use]
 pub fn place<'a>(f: &Favourite, stacks: &'a [StackView]) -> Place<'a> {
     let Some(st) = f.stack_in(stacks) else {
         return Place::Gone("the stack is gone");
     };
-    if !st.running && !crate::library::missing_files(&st.dir).is_empty() {
+    if !st.running && !st.folder.missing.is_empty() {
         return Place::Gone("the stack is gone");
     }
     if f.service.is_empty() {

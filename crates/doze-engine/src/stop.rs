@@ -284,7 +284,7 @@ async fn stop_steps(e: &Engine, name: &str) -> Duration {
     let Some((stop, at, Some(log))) = found else {
         return Duration::ZERO;
     };
-    let ran = steps::run(Moment::Stop, &stop, &at, &log, |r| {
+    let ran = steps::run((e, name), (Moment::Stop, &stop), &at, &log, |r| {
         crate::boot::step_event(e, name, r)
     })
     .await;

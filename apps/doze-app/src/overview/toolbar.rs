@@ -111,13 +111,16 @@ fn sleep_all(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> Op
     };
     // Words alone, in the cool colour, where there is nothing to press and they say what is so (asleep, or on its way).
     let said = working || (asleep && !can_wake);
-    let kind = if said { Btn::Quiet } else { Btn::Plain };
+    // What cannot be pressed has no frame: its words stay as readable as any.
+    let kind = match ready || can_wake {
+        true => Btn::Plain,
+        false => Btn::Quiet,
+    };
     let el = btn_led(t, "sleep-all", (Some(mark), words), "", kind, None)
         .debug_selector(|| "sleep-all".to_owned())
         .h(px(28.))
         .when(said, |d| d.text_color(t.cool))
         .when(!(ready || can_wake), |d| d.cursor_default())
-        .when(!(ready || can_wake || said), |d| d.opacity(0.4))
         .tooltip(tip(if can_wake || waking {
             WAKE_TITLE
         } else {

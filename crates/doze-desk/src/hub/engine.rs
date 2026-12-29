@@ -14,11 +14,16 @@ use doze_containers_client::control::Op;
 use doze_containers_view::Container;
 
 use super::{Hub, Shared};
+use crate::containers::logs::LogRead;
 use crate::containers::{Ask, EngineState};
 use crate::stack::lock;
 use doze_projects::StackKey;
 
 mod browse;
+#[cfg(unix)]
+mod dial;
+#[cfg(unix)]
+pub(super) use socket::{answers, tell};
 mod power_off;
 mod settings;
 mod shell;
@@ -143,6 +148,7 @@ impl Hub {
     /// Looks at how far a name gets here (files read, and whether what serves the names lives) and keeps
     /// the answer in the engine's state, for the list and a container's page alike; the change to say when it moved.
     /// Called on [`Hub::refresh`]'s interval, which already wakes: it adds no timer. A fixed state says it itself.
+    #[allow(clippy::disallowed_methods, reason = "the hub's discovery thread")]
     pub(super) fn look_names(&self) -> Option<crate::changed::Changed> {
         if !matches!(self.shared.o.engine, EngineSource::Socket(_)) {
             return None;
@@ -350,9 +356,12 @@ impl Hub {
     ///
     /// # Errors
     /// No engine, or its refusal in its own words.
-    pub fn container_log(&self, name: &str, tail: u64) -> Result<Vec<String>, String> {
+    pub fn container_log(&self, name: &str, tail: u64) -> Result<LogRead, String> {
         match &self.shared.o.engine {
-            EngineSource::Fixed(_) => Ok(crate::containers::fixtures::log(name)),
+            EngineSource::Fixed(_) => Ok(LogRead {
+                lines: crate::containers::fixtures::log(name),
+                unread: None,
+            }),
             EngineSource::Off => Err("no containers engine is connected".to_owned()),
             #[cfg(unix)]
             EngineSource::Socket(s) => {

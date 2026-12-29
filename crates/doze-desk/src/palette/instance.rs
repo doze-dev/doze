@@ -116,7 +116,7 @@ fn copies(key: &str, dir: &str, s: Svc<'_>) -> Vec<Row> {
     }
     if let Some(cli) = client_line(&v.url) {
         let prog = cli.split_whitespace().next().unwrap_or("");
-        if v.kind == Kind::Container && !dir.is_empty() && doze_os::which::which(prog).is_none() {
+        if v.kind == Kind::Container && !dir.is_empty() && !super::clients::has(prog) {
             out.push(connect_row(key, dir, n, prog));
         } else {
             out.push(copy(format!("Copy the {prog} line"), &cli, "shell client"));

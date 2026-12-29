@@ -119,7 +119,7 @@ pub fn clean_instance(v: &mut Instance) {
     if let Some(task) = v.task.as_mut() {
         clean_in_place(&mut task.why, clean);
     }
-    if let Some(p) = v.pulling.as_mut() {
+    for p in [&mut v.pulling, &mut v.doing].into_iter().flatten() {
         clean_in_place(&mut p.said, clean);
     }
     for s in [

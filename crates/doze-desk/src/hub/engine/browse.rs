@@ -58,9 +58,8 @@ impl Hub {
                         "the containers engine is not running",
                     ));
                 }
-                let mut c =
-                    doze_containers_client::Client::connect_as(s, "app", env!("CARGO_PKG_VERSION"))
-                        .map_err(|e| Fault::new(ErrorCode::Internal, e.to_string()))?;
+                // Files of a sleeping container wake it first.
+                let mut c = super::dial::act(s).map_err(|e| Fault::new(ErrorCode::Internal, e))?;
                 ask(&mut c)
             }
             #[cfg(not(unix))]

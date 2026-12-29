@@ -15,8 +15,12 @@
 //! lets its ports go. Each step is idempotent: a container already stopped, awake or gone is left as it is.
 
 use super::{ContainerPlanner, Containers};
+use crate::not_stopped::MayRun;
 use doze_engine::events::Kind;
-use std::sync::Arc;
+use doze_order::Keyed as _;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast::error::RecvError;
 
 /// While the daemon runs: each container whose instance is taken out of the run is stopped once its process is
@@ -53,19 +57,89 @@ pub fn keep_off_stopped(
 
 /// At the daemon's end, once nothing of the stack runs: every one of its containers the engine still has up (asleep,
 /// or awake behind the stack's back) is stopped, since no front door is left to wake it and no daemon to sleep it.
-pub async fn stop_all_left(all: &[Arc<ContainerPlanner>]) {
+/// All at once: nothing of the stack uses one any more, and an engine that hangs is waited for once. Each that the engine
+/// says is down leaves `up`, whenever nobody waits any longer.
+pub async fn stop_all_left(all: &[Arc<ContainerPlanner>], up: &StillUp) {
+    let mut each = tokio::task::JoinSet::new();
     for p in all {
-        stop(p, || true).await;
+        let (p, up) = (p.clone(), up.clone());
+        each.spawn(doze_os::task::boxed(async move {
+            if stop(&p, || true).await {
+                up.is_down(&p.want.container);
+            }
+        }));
+    }
+    while each.join_next().await.is_some() {}
+}
+
+/// What of containers a daemon that ends had, less what is known to be down, by its name (`not_stopped.rs`).
+#[derive(Debug, Clone, Default)]
+pub struct StillUp(Arc<Mutex<BTreeMap<String, Option<MayRun>>>>);
+
+impl StillUp {
+    /// The containers `all`, and those that each of `owners` started.
+    #[must_use]
+    pub(crate) fn of(all: &[Arc<ContainerPlanner>], owners: Vec<String>) -> StillUp {
+        let blocks = all.iter().map(|p| {
+            let name = p.want.container.clone();
+            // One that this daemon never made ready is known by doze.hcl alone.
+            let its = p.id().map(|id| MayRun::Container {
+                name: name.clone(),
+                id,
+            });
+            (name, its)
+        });
+        let owned = owners.into_iter().map(MayRun::Of);
+        let all = blocks.chain(owned.map(|o| (o.name(), Some(o))));
+        StillUp(Arc::new(Mutex::new(all.keyed())))
+    }
+
+    pub(super) fn is_down(&self, it: &str) {
+        crate::lock(&self.0).remove(it);
+    }
+
+    fn names(&self) -> Vec<String> {
+        crate::lock(&self.0).keys().cloned().collect()
+    }
+
+    /// Has `stop` stop what is in it, and then writes down in `run` what still is, for whoever stops the stack next.
+    /// `socket`: where the engine answers.
+    pub(crate) async fn handed_over(
+        &self,
+        run: &Path,
+        socket: &Path,
+        stop: impl Future<Output = ()>,
+    ) {
+        let mine = self.names();
+        stop.await;
+        if mine.is_empty() {
+            return;
+        }
+        let left = crate::lock(&self.0).values().flatten().cloned().collect();
+        if let Err(e) = crate::not_stopped::note(run, socket, &mine, left) {
+            crate::say::say(format_args!(
+                "what still runs could not be written down: {e}"
+            ));
+        }
     }
 }
 
-/// Stops the container of `p`, while that is still `wanted` (`ends.rs`) and unless it is another's (`namesake.rs`).
-async fn stop(p: &ContainerPlanner, wanted: impl Fn() -> bool) {
-    let stop = |p: &ContainerPlanner| match p.is_anothers() {
-        true => Ok(()),
-        false => super::engine::stop_if_up(&p.socket, &p.want.container),
-    };
-    if let Err(e) = p.end(wanted, stop).await {
+/// Stops the container of `p`, while that is still `wanted` (`ends.rs`) and unless it is another's (`namesake.rs`); whether
+/// nothing of it is left up.
+async fn stop(p: &ContainerPlanner, wanted: impl Fn() -> bool) -> bool {
+    let done = p.end(wanted, stop_its).await;
+    if let Err(e) = &done {
         crate::say::say(format_args!("container {}: {e}", p.want.container));
     }
+    done.is_ok()
+}
+
+/// Nothing is stopped while it is not known whose it is.
+fn stop_its(p: &ContainerPlanner) -> Result<(), String> {
+    if p.is_another_folders() {
+        return Ok(());
+    }
+    super::engine::stop_if(&p.socket, &p.want.container, |v| {
+        p.want.container_elses(&v.request.labels).is_none()
+    })
 }

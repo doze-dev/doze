@@ -6,6 +6,7 @@
 //!
 //! `DOZE_STATES_MATRIX=<file>` also writes the matrix (instance × surface: the word each shows) as JSON, for the
 //! contact sheet.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::expect_used)]
 
 use doze_control::fixture::Script;

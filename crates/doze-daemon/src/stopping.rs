@@ -15,18 +15,21 @@ use crate::ctl::RunDir;
 use doze_engine::Engine;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SAID: &str = "doze.stopping";
 const NOW: &str = "doze.stop-now";
-const ASKED: &str = "doze.asked";
+pub(crate) const ASKED: &str = "doze.asked";
+/// What a daemon waits for last, which is no block.
+pub const THE_ENGINES: &str = "what the containers engine still has up";
 /// A daemon that was asked says that it stops within this, or is of an older doze and never does.
 const SAYS_WITHIN: Duration = Duration::from_secs(3);
 /// How often the daemon looks, only while it stops.
 const LOOK: Duration = Duration::from_millis(200);
 
 /// The process `pid` as it is now, not one that had its number before.
-fn who(pid: u32) -> Option<String> {
+pub(crate) fn who(pid: u32) -> Option<String> {
     doze_os::identity::mark(pid).map(|mark| format!("{pid} {mark}"))
 }
 
@@ -114,29 +117,45 @@ fn put(file: &Path, text: &str) -> io::Result<()> {
 /// The daemon's side: says what it waits for until this is dropped.
 pub(crate) struct Stopping {
     run: PathBuf,
+    /// What it waits for once nothing of the engine is left.
+    last: Arc<Mutex<Option<&'static str>>>,
     says: tokio::task::JoinHandle<()>,
 }
 
 impl Stopping {
-    pub(crate) fn begin(engine: &Engine, run: &RunDir) -> Stopping {
+    /// It is written down before `say` says it, and before anything ends: whoever hears of it, or asks from now on, finds
+    /// that it stops, and what it waits for.
+    pub(crate) fn begin(engine: &Engine, run: &RunDir, say: &mut dyn FnMut()) -> Stopping {
         let run = run.path().to_owned();
         let (e, file) = (engine.clone(), run.join(SAID));
+        let last = Arc::new(Mutex::new(None));
+        let others = last.clone();
+        let (who, mut before) = (who(std::process::id()), None);
+        let mut write = move || {
+            let mut left = e.left();
+            left.extend(crate::lock(&others).map(str::to_owned));
+            if let Some(who) = &who
+                && before.as_ref() != Some(&left)
+            {
+                // Only for who waits: a full disk does not keep anything from stopping.
+                let _ = put(&file, &format!("{who}\n{}", left.join("\n")));
+                before = Some(left);
+            }
+        };
+        write();
+        say();
         let says = doze_os::task::spawn(async move {
-            let Some(who) = who(std::process::id()) else {
-                return;
-            };
-            let mut last = None;
             loop {
-                let left = e.left();
-                if last.as_ref() != Some(&left) {
-                    // Only for who waits: a full disk does not keep anything from stopping.
-                    let _ = put(&file, &format!("{who}\n{}", left.join("\n")));
-                    last = Some(left);
-                }
                 tokio::time::sleep(LOOK).await;
+                write();
             }
         });
-        Stopping { run, says }
+        Stopping { run, last, says }
+    }
+
+    /// From now on it waits for `what`, too.
+    pub(crate) fn waits_for(&self, what: &'static str) {
+        *crate::lock(&self.last) = Some(what);
     }
 
     /// Comes back once somebody has said `doze down --now` of this daemon.
@@ -158,5 +177,29 @@ impl Drop for Stopping {
         for file in [SAID, NOW, ASKED] {
             let _ = std::fs::remove_file(self.run.join(file));
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// A second `doze down` that comes the moment the daemon says that it stops finds that it does.
+    #[tokio::test]
+    async fn that_it_stops_is_written_down_before_it_is_said() {
+        let dir = std::env::temp_dir().join(format!("dz-stopping-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let run = RunDir::of(&dir);
+        std::fs::create_dir_all(run.path()).unwrap();
+        let engine = Engine::builder("t", dir.clone()).build().unwrap();
+        let me = std::process::id();
+        assert!(!is_asked(&dir, me));
+        let mut found = None;
+        let stopping = Stopping::begin(&engine, &run, &mut || found = waits_for(&dir, me));
+        assert_eq!(found, Some(Vec::new()));
+        drop(stopping);
+        assert!(!is_asked(&dir, me));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

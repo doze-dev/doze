@@ -54,10 +54,12 @@ pub(crate) async fn of(d: &Daemon, name: &str) -> Plan {
         return folder_only(&data).into();
     };
     let (e, its) = (d.engine().clone(), name.to_owned());
-    // The engine is asked over its socket, and files are read: on a blocking thread.
-    d.heavy(move || of_container(&block, block.place(), &Tasks::of(&e, &its)))
-        .await
-        .unwrap_or_else(|why| refused(why).into())
+    // The engine is asked over its socket, and files are read.
+    doze_os::task::apart("look", move || {
+        of_container(&block, block.place(), &Tasks::of(&e, &its))
+    })
+    .await
+    .unwrap_or_else(|why| refused(why).into())
 }
 
 /// The same of `name` in `cfg`, for a caller with no daemon to ask. `None`: no such instance.
@@ -65,7 +67,7 @@ pub(crate) async fn of(d: &Daemon, name: &str) -> Plan {
 pub fn declared(cfg: &doze_config::Config, name: &str) -> Option<ResetView> {
     let i = cfg.instance(name)?;
     let data = std::path::PathBuf::from(cfg.cluster_dir(name));
-    let Some(block) = ContainerPlanner::to_look(cfg, i) else {
+    let Some(block) = ContainerPlanner::new(cfg, i, "doze".into()) else {
         return Some(folder_only(&data));
     };
     // No daemon runs, so no task is at work, and nothing is awake.

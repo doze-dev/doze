@@ -262,15 +262,6 @@ impl ContainerPlanner {
         matches!(self.whose(), Whose::Theirs(_))
     }
 
-    /// The same of what the engine has by the container's name: another block's, or another folder's.
-    pub(super) fn is_anothers(&self) -> bool {
-        let made = |v: &doze_containers_proto::control::ContainerView| {
-            self.want.container_elses(&v.request.labels).is_some()
-        };
-        self.is_another_folders()
-            || engine::found(&self.socket, &self.want).is_ok_and(|v| v.as_ref().is_some_and(made))
-    }
-
     /// Why nothing that has the block's names is touched: another block made one of those the engine `has`.
     pub(super) fn anothers(&self, has: &Has) -> Option<String> {
         let containers = has

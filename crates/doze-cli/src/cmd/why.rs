@@ -5,6 +5,7 @@
 
 use crate::cli::args::Service;
 use crate::ctx::Ctx;
+use crate::notice::Notices;
 use crate::output::{Done, Mode, Outcome};
 use crate::paint::Paint;
 use crate::stack::{self, Stack};
@@ -14,7 +15,7 @@ use doze_display::{Event, EventKind};
 use serde::Serialize;
 use std::time::SystemTime;
 
-pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
+pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service, notices: &mut Notices) -> Outcome {
     let stack = Stack::find(ctx, mode)?;
     let live = match stack.read()? {
         Some(c) => {
@@ -23,6 +24,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Service) -> Outcome {
             let Some(v) = stack::declared(&snap).find(|v| v.name == a.name).cloned() else {
                 return Err(stack::not_declared(&snap, &a.name));
             };
+            super::status::engine_silent(ctx, std::slice::from_ref(&v), notices);
             let words_snap = words::snapshot(snap.idle_timeout.to_std(), &snap.instances);
             let mut because = doze_display::because(&words::instance(&v), &words_snap, ctx.now);
             // A row has no room for the reason; here it is the answer.

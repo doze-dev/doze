@@ -34,11 +34,12 @@ pub(super) fn head(
         let f = doze_desk::favourites::Favourite::of(st, "");
         crate::favourites::star(t, &f, cx).into_any_element()
     });
-    let line = title_line(t, (&h.stack, star), (&h.dir, &rest), mark);
+    let out = way_out(t, v, cx);
+    let line = title_line(t, (&h.stack, star), (&h.dir, &rest), mark, out);
     let busy = v.busy(cx).0;
     let switch = up(
-        t,
-        (h.running, busy),
+        &if v.lost() { t.muted() } else { *t },
+        (h.running, v.still_runs(), busy),
         (&h.key, v.menu),
         h.stopped.as_ref().is_some_and(|s| !s.problem.is_empty()),
         cx,
@@ -84,6 +85,22 @@ pub(super) fn head(
             cx,
         ))
     })
+}
+
+/// The button that ends the action under way, once there is one.
+fn way_out(
+    t: &Tokens,
+    v: &OverviewView,
+    cx: &mut Context<OverviewView>,
+) -> Option<gpui::AnyElement> {
+    let (label, title, action) = v.way_out(cx)?;
+    let press = cx.listener(
+        move |this: &mut OverviewView, _: &gpui::ClickEvent, _, cx| {
+            this.stack_act(action.clone(), cx);
+        },
+    );
+    let b = btn(t, "way-out", label, "", Btn::Plain, Some(Box::new(press)));
+    Some(b.tooltip(tip(title)).into_any_element())
 }
 
 /// The window the whole head fits on one line in, with a stack's name of ordinary length, a status and the List's
@@ -170,29 +187,44 @@ fn views(t: &Tokens, v: &OverviewView, cx: &mut Context<OverviewView>) -> impl I
         }))
 }
 
-/// The width of the box the stack's switch's label is in: room for "Stopped" at the label's size and weight. The
+/// The width of the box the stack's switch's label is in: room for "Stopping" at the label's size and weight. The
 /// label is at its right end, by the switch, so "Up" and "Stopped" change nothing beside them.
-const UP_LABEL_W: f32 = 56.;
+const UP_LABEL_W: f32 = 60.;
+
+/// What the label beside the switch says.
+fn up_label(on: bool, still_runs: bool, busy: bool) -> &'static str {
+    match (on, busy, still_runs) {
+        (true, ..) => "Up",
+        // What the page lists may be awake still.
+        (false, true, _) => "Stopping",
+        // Not known to be stopped.
+        (false, false, true) => "Not up",
+        (false, false, false) => "Stopped",
+    }
+}
 
 /// `.swl`: the stack's switch with its state said before it, and ⋯. It is the page's only switch for the stack (Sleep
 /// all is a button over the services' own switches: `toolbar::sleep_all`). The label follows the switch: "Up" in the
 /// good colour while doze runs the stack, "Stopped" in the dim one while it does not.
-/// While the stack is busy the switch, faded, shows where it is going at once, and the label, faded with it, says the
-/// same; once the action has lasted a moment the head's status line says what it is doing ("Starting…").
+/// While the stack stops the switch, faded, shows where it is going at once, and the label says "Stopping". While it
+/// starts the switch is not faded, as a press on it ends the start, and its label is in the dim colour, as the stack is
+/// not up yet; once the action has lasted a moment the head's status line says what it is doing ("Starting…").
 fn up(
     t: &Tokens,
-    (running, busy): (bool, Option<doze_desk::act::Busy>),
+    (running, still_runs, busy): (bool, bool, Option<doze_desk::act::Busy>),
     (key, menu): (&str, bool),
     broken: bool,
     cx: &mut Context<OverviewView>,
 ) -> impl IntoElement {
     // The status line says what an action is doing ("Starting…", with its spinner); here the label only names the
     // switch's side, in a box of one width, so nothing beside it moves when it changes.
+    let starts = busy.is_some_and(doze_desk::act::Busy::heading_up);
     let on = busy.map_or(running, doze_desk::act::Busy::heading_up);
-    let (label, tone) = if on {
-        ("Up", t.good)
-    } else {
-        ("Stopped", t.dim)
+    let label = up_label(on, still_runs, busy.is_some());
+    let tone = match label {
+        "Up" if !starts => t.good,
+        "Not up" => t.warn,
+        _ => t.dim,
     };
     div()
         .flex()
@@ -208,7 +240,6 @@ fn up(
                 .text_size(px(ty::SM))
                 .font_weight(ty::SEMIBOLD)
                 .text_color(tone)
-                .when(busy.is_some(), |d| d.opacity(0.4))
                 .child(label)
                 .probe("stack-up", label),
         )
@@ -222,14 +253,16 @@ fn up(
                     &format!("stack/{key}"),
                     on,
                     true,
-                    broken || busy.is_some(),
+                    broken || (busy.is_some() && !starts),
                 ))
                 .tooltip(tip(if broken {
                     titles::BROKEN_UP
+                } else if starts {
+                    titles::STOP_STARTING
                 } else {
                     titles::UP
                 }))
-                .when(busy.is_none() && !broken, |d| {
+                .when((busy.is_none() || starts) && !broken, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.flip_stack(cx)))
                 }),
         )
@@ -313,13 +346,15 @@ fn line_of() -> gpui::Div {
     div().flex().items_center().gap(px(12.)).min_w_0()
 }
 
-/// The head's left: the stack's name and its star, its folder, its status (an action under way, connecting) and the rest of the
+/// The head's left: the stack's name and its star, its folder, its status (an action under way, connecting) with the
+/// button that ends it, and the rest of the
 /// line (asleep, how long it is up, or stopped and when).
 fn title_line(
     t: &Tokens,
     (stack, star): (&str, Option<gpui::AnyElement>),
     (dir, rest): (&str, &str),
     status: Option<gpui::AnyElement>,
+    way_out: Option<gpui::AnyElement>,
 ) -> gpui::Div {
     let path = if rest.is_empty() {
         dir.to_owned()
@@ -357,6 +392,7 @@ fn title_line(
         )
         .child(folder.text_color(t.dim).child(s(path)))
         .children(status)
+        .children(way_out)
         .child(div().flex_1())
 }
 
@@ -380,4 +416,17 @@ fn go(
         })),
     )
     .tooltip(tip(title))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::up_label;
+
+    #[test]
+    fn a_stack_that_stops_is_not_said_to_be_stopped() {
+        let said = |on, still_runs, busy| up_label(on, still_runs, busy);
+        assert_eq!(said(false, false, true), "Stopping");
+        assert_eq!(said(false, false, false), "Stopped");
+        assert_eq!(said(false, true, false), "Not up");
+    }
 }

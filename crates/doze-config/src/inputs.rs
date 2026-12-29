@@ -74,7 +74,7 @@ pub(crate) fn of_auto(name: &str, value: Option<&doze_hcl::Value>) -> (String, S
 /// `None`: it is no container, or has no such file, or a pipe, which is not opened. An app's is not here: a save of it starts the app again
 /// (`doze_engine`'s `env_file`).
 pub(crate) fn of_env_file(i: &Instance) -> Option<Inputs> {
-    let text = match doze_os::fs::read_regular(Path::new(i.container_env_file()?)) {
+    let text = match doze_os::dotenv::text_of(Path::new(i.container_env_file()?)) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(_) => return None,

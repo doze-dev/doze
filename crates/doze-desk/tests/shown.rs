@@ -1,5 +1,6 @@
 //! A connection string with a secret in it, on the app's surfaces: each draws it as doze.hcl writes it
 //! (`InstanceView::url_shown`), and what a Copy or an Open is given is the real one.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(
     clippy::unwrap_used,
     clippy::panic,

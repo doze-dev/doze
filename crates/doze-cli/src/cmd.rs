@@ -22,6 +22,7 @@ mod dry;
 pub(crate) mod env;
 pub(crate) mod fetch;
 pub(crate) mod first_start;
+pub(crate) mod folder_away;
 pub(crate) mod format;
 mod graph;
 mod handover;
@@ -59,6 +60,7 @@ pub(crate) mod stub;
 mod sync;
 pub(crate) mod taken_data;
 pub(crate) mod task;
+mod told;
 mod trust;
 mod trust_hint;
 mod trust_settle;
@@ -120,7 +122,7 @@ pub(crate) fn dispatch(
         Cmd::Pin(p) => pin::run(ctx, mode, &p),
         Cmd::Task(t) => task::run(ctx, mode, &t),
         Cmd::Logs(l) => logs::run(ctx, mode, &l),
-        Cmd::Why(w) => why::run(ctx, mode, &w),
+        Cmd::Why(w) => why::run(ctx, mode, &w, notices),
         Cmd::Lint(l) => lint::run(ctx, mode, &l),
         Cmd::Fmt(f) => format::run(ctx, mode, &f),
         Cmd::Add(a) => add::run(&a),

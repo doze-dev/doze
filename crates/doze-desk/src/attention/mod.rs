@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 pub use health::fixes as health_fixes;
-pub use items::{StackFacts, StackFailure, stack_items};
+pub use items::{STOP_AGAIN, StackFacts, StackFailure, stack_items};
 pub use machine::{MachinePart, machine_items, to_fix};
 pub use steady::{FIXED_FOR, GRACE_FOR, StackState, Steady};
 pub use trouble::stuck_waking;
@@ -110,6 +110,18 @@ pub struct Item {
     /// The cause went away a moment ago: shown grey, then gone.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
+}
+
+impl Item {
+    /// The stack to say beside the title; empty when the title names it.
+    #[must_use]
+    pub fn beside(&self) -> &str {
+        let names = |w: &str| w == self.stack || w.strip_suffix("'s") == Some(self.stack.as_str());
+        match self.title.split(' ').any(names) {
+            true => "",
+            false => &self.stack,
+        }
+    }
 }
 
 /// One way out, as a button.

@@ -11,6 +11,7 @@ use doze_desk::containers::files::{Listed, Preview, VmPhase, base, child};
 use gpui::{Context, SharedString, UniformListScrollHandle};
 
 use super::ContainersView;
+use crate::aside::Aside as _;
 
 #[path = "files_draw.rs"]
 mod draw;
@@ -97,7 +98,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let listed = cx
                 .background_executor()
-                .spawn(async move { hub.container_files(&asked.0, &asked.1, wake) })
+                .aside(move || hub.container_files(&asked.0, &asked.1, wake))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 // An answer for a folder no longer shown is dropped.
@@ -131,7 +132,7 @@ impl ContainersView {
             let asked = path.clone();
             let preview = cx
                 .background_executor()
-                .spawn(async move { hub.container_preview(&name, &asked, false) })
+                .aside(move || hub.container_preview(&name, &asked, false))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if v.files.picked.as_ref().is_some_and(|(p, _)| *p == path) {
@@ -197,7 +198,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
-                .spawn(async move { hub.container_save(&name, &path, &into) })
+                .aside(move || hub.container_save(&name, &path, &into))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.files.saving = false;

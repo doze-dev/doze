@@ -157,6 +157,7 @@ impl Root {
     /// is `touches`'s.
     pub(super) fn follow_use(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         attention::reset();
+        self.acts.update(cx, |a, cx| a.look_now(cx));
         attention::set_visible(window.is_visible());
         attention::key(window.is_window_active(), cx.background_executor().now());
         cx.observe_window_activation(window, |this, window, cx| {
@@ -175,6 +176,9 @@ impl Root {
                 return;
             }
             attention::set_visible(v.is_visible());
+            if v.is_visible() {
+                this.acts.update(cx, |a, cx| a.look_now(cx));
+            }
             this.sync_hub(cx);
             this.settle(cx);
         })
@@ -262,6 +266,7 @@ impl Root {
         let now = self.hub.now();
         self.hub.stacks().iter().any(|st| {
             st.running
+                && !st.daemon_lost(now)
                 && st
                     .words()
                     .instances
@@ -289,8 +294,9 @@ fn next_try(v: &words::Instance, now: SystemTime) -> Option<SystemTime> {
 
 /// Something on the stack counts down: a dozing instance to its sleep, or a crashing one to its next try.
 fn counts(st: &StackView, now: SystemTime) -> bool {
-    st.words().instances.iter().any(|v| {
-        next_try(v, now).is_some()
-            || (v.state == words::State::Idle && v.idle_since.is_some() && !v.always_on)
-    })
+    !st.daemon_lost(now)
+        && st.words().instances.iter().any(|v| {
+            next_try(v, now).is_some()
+                || (v.state == words::State::Idle && v.idle_since.is_some() && !v.always_on)
+        })
 }

@@ -86,9 +86,9 @@ fn row_in_view(c: &Entity<ContainersView>, ix: usize, vcx: &mut VisualTestContex
 fn more_lines(c: &Entity<ContainersView>, more: usize, vcx: &mut VisualTestContext) {
     vcx.update(|_, cx| {
         c.update(cx, |v, cx| {
-            if let Some((_, Ok(lines))) = &mut v.log {
+            if let Some((_, read)) = &mut v.log {
                 for i in 0..more {
-                    lines.push(format!(
+                    read.lines.push(format!(
                         "2026-10-11T14:05:{i:02}.000000000Z GET /late/{i} 200"
                     ));
                 }

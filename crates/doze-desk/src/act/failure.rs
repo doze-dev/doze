@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use super::old_folder::OldFolder;
 use super::stack::StackAction;
-use crate::overview::{ConfigError, config_error, on_file};
+use crate::overview::{ConfigError, config_error_in, on_file, read_text};
 use crate::shared::Differs;
 
 /// How many printed lines are kept.
@@ -35,6 +35,10 @@ pub struct Failure {
     pub advice: Box<Advice>,
     /// It was refused before anything was done: a stack that ran runs on.
     pub kept: bool,
+    /// It is a stop, and something of the stack may still run ([`Failure::not_all_stopped`]).
+    pub leaves_some: bool,
+    /// When it was, in seconds since 1970: small, as this is the error of many functions.
+    pub at: u32,
 }
 
 /// What an error of doze's says beside its message.
@@ -47,6 +51,16 @@ pub struct Advice {
 }
 
 impl Failure {
+    /// It is a stop that left something of the stack `name` running, its daemon gone.
+    #[must_use]
+    pub fn not_all_stopped(self, name: &str) -> Failure {
+        Failure {
+            what: format!("{name} is {}", crate::library::NOT_ALL_STOPPED),
+            leaves_some: true,
+            ..self
+        }
+    }
+
     /// The line said and kept among the recent ones: "Couldn't start shop: doze.hcl line 3, Unsupported block type".
     pub fn said(&self) -> String {
         let said = match &self.config {
@@ -153,7 +167,7 @@ pub fn failure_of(what: &str, dir: &Path, out: &str) -> Failure {
     };
     if on_file(out).is_some() || out.contains("config has a mistake") {
         let now = SystemTime::now();
-        let mut c = config_error(&dir.join("doze.hcl"), out, None, now);
+        let mut c = config_error_in(&dir.join("doze.hcl"), out, (None, now), &read_text);
         c.text.clear();
         f.problem.clone_from(&c.summary);
         f.config = Some(Box::new(c));

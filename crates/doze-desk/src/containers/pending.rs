@@ -1,6 +1,6 @@
 //! What a container was asked to do and has not done yet: its row's state word and its page's button say
 //! `stopping…`, `starting…` or `restarting…` from the press until the engine's events move it there, or until
-//! [`LIMIT_MS`] has passed, when the failure path speaks. The asked-for state is kept here, beside the engine's fold
+//! [`LIMIT_MS`] has passed, when it is said that it goes on. The asked-for state is kept here, beside the engine's fold
 //! and never in it: the fold is what the engine said, one owner per fact; this is only what the person asked, as a
 //! stack's [`Busy`] is kept beside its daemon's word (`act::stack`). A Compose project's Start all, Stop all and
 //! Restart all press each member and the group, so its buttons say the same words.
@@ -13,7 +13,7 @@ use doze_containers_view::Container;
 use super::tab::{ContainerPage, ListPage};
 use crate::act::Busy;
 
-/// How long an ask may go unanswered by the engine's events before it is said to have failed.
+/// How long an ask may go unanswered by the engine's events before it is said to take long.
 pub const LIMIT_MS: u64 = 30_000;
 
 /// One container's ask.
@@ -44,23 +44,16 @@ pub enum Settled {
 }
 
 impl Settled {
-    /// What the failure path says of a late one: `web did not stop within 30 s: the engine has not said it
-    /// stopped.`; nothing for one done.
+    /// What is said of a late one, which did not fail: `web is still stopping after 30 s. …`; nothing for one done.
     #[must_use]
     pub fn said(&self) -> Option<String> {
         let Settled::Late { name, busy } = self else {
             return None;
         };
-        let (verb, done) = match busy {
-            Busy::Starting => ("start", "it started"),
-            Busy::Stopping => ("stop", "it stopped"),
-            Busy::Restarting => ("restart", "it started again"),
-            // Never pressed: a remove waits behind the Undo bar instead.
-            Busy::Removing => ("go", "it is gone"),
-        };
         let secs = LIMIT_MS / 1000;
         Some(format!(
-            "{name} did not {verb} within {secs} s: the engine has not said {done}."
+            "{name} is still {} after {secs} s. It goes on, and this page shows when it is done.",
+            busy.word()
         ))
     }
 }

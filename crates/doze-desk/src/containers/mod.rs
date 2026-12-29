@@ -20,6 +20,7 @@ pub mod first_run;
 pub mod fixtures;
 pub mod glance;
 mod home;
+pub mod last_word;
 pub mod live;
 pub mod logs;
 pub mod moves;

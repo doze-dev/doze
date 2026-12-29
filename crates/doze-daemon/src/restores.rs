@@ -151,7 +151,7 @@ pub(crate) async fn at_start(
     let now = Arc::new(Mutex::new(String::new()));
     let doing = now.clone();
     let changes = e.clone();
-    let mut undone = doze_os::task::blocking(move || {
+    let mut undone = doze_os::task::apart("restore", move || {
         let mut said = |line: String| {
             crate::lock(&doing).clone_from(&line);
             // Nobody waits any longer: it goes to the log all the same.
@@ -205,8 +205,8 @@ pub(crate) async fn settle(
     let mut not = Vec::new();
     let mut problems = loop {
         let its = mine.clone();
-        // A place among what may block is taken for each look, not for the wait.
-        let look = d.heavy(move || {
+        // A thread for each look, not for the wait.
+        let look = doze_os::task::apart("restore", move || {
             let busy = its.undo(&mut not, &mut |l| crate::say::say(format_args!("{l}")));
             (busy, not)
         });

@@ -115,6 +115,7 @@ fn running(t: &Tokens, x: &Tiles) -> AnyElement {
         .child(split(t, &r.parts))
         .child(legend(t, &r.parts))
         .children(note(t, &r.note))
+        .children(note(t, &r.was))
         .into_any_element()
 }
 
@@ -262,6 +263,7 @@ pub(super) fn compact(t: &Tokens, x: &Tiles, width: f32) -> impl IntoElement {
         .parts
         .iter()
         .map(|p| p.said.as_str())
+        .chain((!r.was.is_empty()).then_some(r.was.as_str()))
         .collect::<Vec<_>>()
         .join(" · ");
     let asleep_sub = x.asleep.line.clone();

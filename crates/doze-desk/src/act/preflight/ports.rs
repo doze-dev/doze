@@ -1,6 +1,7 @@
 //! Who listens where, for the checks before Up (Go `listening`, `bindable`): one `lsof` for every TCP port something
 //! listens on (`ss` on Linux), so the checks cost one call; and whether this user could listen on a port now, which
 //! catches what `lsof` cannot see (another user's process, or root's).
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::collections::HashMap;
 use std::net::TcpListener;

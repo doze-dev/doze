@@ -2,6 +2,9 @@
 
 use doze_order::{Distinct as _, Keyed as _};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::Metadata;
+use std::io::{self, Read as _};
+use std::path::Path;
 
 /// The names `text` sets, with their values. It never fails: a line that sets nothing is skipped.
 // fuzz:parser fuzz_dotenv
@@ -165,6 +168,62 @@ fn unquoted(value: &str) -> &str {
     let value = value.get(..end).unwrap_or(value).trim();
     let inside = |q: char| value.strip_prefix(q)?.strip_suffix(q);
     inside('"').or_else(|| inside('\'')).unwrap_or(value)
+}
+
+/// What the file at `path` sets ([`text_of`]).
+///
+/// # Errors
+/// Its text cannot be had.
+pub fn read(path: &Path) -> io::Result<BTreeMap<String, String>> {
+    Ok(parse(&text_of(path)?))
+}
+
+/// The text of the file at `path`. `/dev/null` has none, by whatever name it is reached.
+///
+/// # Errors
+/// It is not there, may not be read, holds no text, or is no file: a named pipe would be waited for, and gives what is
+/// written to it once. No error says a line of it.
+pub fn text_of(path: &Path) -> io::Result<String> {
+    let there = std::fs::metadata(path)?;
+    if is_null(&there) {
+        return Ok(String::new());
+    }
+    if !there.is_file() {
+        return Err(io::Error::other("it is not a regular file"));
+    }
+    let mut all = Vec::new();
+    // Without waiting, should a pipe have come in its place since.
+    crate::fs::open_lock_to_look(path)?.read_to_end(&mut all)?;
+    as_text(all)
+}
+
+fn as_text(all: Vec<u8>) -> io::Result<String> {
+    // The error of the library would quote what it stands beside.
+    String::from_utf8(all).map_err(|_| io::Error::other("it is not UTF-8 text"))
+}
+
+/// What the text `all` sets.
+///
+/// # Errors
+/// It is no text.
+pub fn of_bytes(all: Vec<u8>) -> io::Result<BTreeMap<String, String>> {
+    Ok(parse(&as_text(all)?))
+}
+
+/// Whether `it` is the system's empty file.
+#[must_use]
+pub fn is_null(it: &Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
+        it.file_type().is_char_device()
+            && std::fs::metadata("/dev/null").is_ok_and(|null| null.rdev() == it.rdev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = it;
+        false
+    }
 }
 
 #[cfg(test)]

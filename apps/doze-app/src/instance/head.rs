@@ -120,6 +120,9 @@ fn titled(
 /// The switch and the buttons, as the state allows.
 fn verbs(t: &Tokens, v: &InstanceView, cx: &mut Context<InstanceView>) -> Vec<AnyElement> {
     let p = &v.page;
+    if p.is_task() && v.lost() {
+        return Vec::new();
+    }
     if p.is_task() {
         let ran = !p.runs.is_empty();
         let first = if ran {
@@ -155,6 +158,10 @@ fn verbs(t: &Tokens, v: &InstanceView, cx: &mut Context<InstanceView>) -> Vec<An
         ];
     }
     let mut out = vec![switch_el(t, v, cx)];
+    if v.lost() {
+        // Nobody takes them: the banner has the way out.
+        return out;
+    }
     if p.paused {
         out.push(act(
             t,
@@ -218,13 +225,26 @@ fn switch_el(t: &Tokens, v: &InstanceView, cx: &mut Context<InstanceView>) -> An
             .child(crate::overview::lock(t, "lock", "⊘"))
             .into_any_element();
     }
+    let lost = v.lost();
     sw.child(
         div()
             .id("switch")
-            .tooltip(tip(stitles::flip(p.on, p.off)))
-            .cursor_pointer()
-            .on_click(cx.listener(|v, _, w, cx| v.flip(w, cx)))
-            .child(switch(t, &format!("inst/{}", p.name), p.on, false, p.off)),
+            .tooltip(tip(if lost {
+                stitles::FROZEN
+            } else {
+                stitles::flip(p.on, p.off)
+            }))
+            .when(!lost, |d| {
+                d.cursor_pointer()
+                    .on_click(cx.listener(|v, _, w, cx| v.flip(w, cx)))
+            })
+            .child(switch(
+                t,
+                &format!("inst/{}", p.name),
+                p.on,
+                false,
+                p.off || lost,
+            )),
     )
     .into_any_element()
 }

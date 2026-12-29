@@ -261,7 +261,7 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
         dir: words::tilde(&st.dir, words::home().as_deref()).into_owned(),
         running: st.running,
         live: st.link.conn == Conn::Live,
-        missing: missing_files(&st.dir),
+        missing: st.folder.missing.to_owned(),
         declared: snap.instances.iter().filter(|i| i.counts()).count(),
         last_set: st.last_set.clone(),
         ..LibStack::default()
@@ -297,10 +297,8 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
             .and_then(|s| now.duration_since(s).ok())
             .unwrap_or_default();
         row.when = format!("up {}", words::ago(since));
-        row.dot = if t.trouble + t.failed > 0 {
+        row.dot = if t.trouble + t.failed > 0 || st.daemon_lost(now) {
             "r"
-        } else if st.conn_shown(now) == Conn::Down {
-            "y"
         } else if st.all_asleep() {
             "z"
         } else {
@@ -314,6 +312,9 @@ fn row(st: &StackView, shape: Option<&Shape>, now: SystemTime) -> LibStack {
 }
 
 fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: SystemTime) {
+    if st.still_runs.is_some() {
+        row.need = NOT_ALL_STOPPED.to_owned();
+    }
     row.fig = vec![Bit {
         text: crate::overview::Look::STOPPED.word.into(),
         tone: "dim",
@@ -327,8 +328,7 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
             .collect();
         row.made = crate::containers::made_of(kinds.iter(), 0);
         if let Some(err) = &s.error {
-            let ce =
-                crate::overview::config_error(&Path::new(&st.dir).join("doze.hcl"), err, None, now);
+            let ce = crate::overview::config_error(st, err, None, now);
             row.broken = if ce.line > 0 {
                 format!("doze.hcl does not load · line {}", ce.line)
             } else {
@@ -352,8 +352,17 @@ fn stopped_row(row: &mut LibStack, st: &StackView, shape: Option<&Shape>, now: S
     };
 }
 
+/// Said of a stack whose stop did not end well.
+pub const NOT_ALL_STOPPED: &str = "not all stopped";
+
+/// Said of a stack whose folder was asked and does not answer.
+pub(crate) const FOLDER_SILENT: &str = "folder does not answer";
+
 /// The red pill: the first instance in trouble, or a daemon that stopped answering.
 fn need(st: &StackView, snap: &words::Snapshot, now: SystemTime) -> String {
+    if st.daemon_lost(now) {
+        return "doze does not answer".to_owned();
+    }
     if let Some(i) = snap.instances.iter().find(|i| words::troubled(i)) {
         // "backfill failed", as Needs you says it, not "backfill is failed"; "gateway is crashing".
         let mut s = match words::look(i) {
@@ -366,8 +375,8 @@ fn need(st: &StackView, snap: &words::Snapshot, now: SystemTime) -> String {
         }
         return s;
     }
-    if st.daemon_lost(now) {
-        return "daemon not answering · retrying".to_owned();
+    if st.folder.silent.is_some() {
+        return FOLDER_SILENT.to_owned();
     }
     String::new()
 }
@@ -418,17 +427,5 @@ fn conn_word(n: u64) -> String {
         0 => "no connections".to_owned(),
         1 => "1 connection".to_owned(),
         n => format!("{n} connections"),
-    }
-}
-
-/// What of a stack's files is gone, or empty when its doze.hcl is there (or its folder is not known).
-pub fn missing_files(dir: &str) -> String {
-    let dir = Path::new(dir);
-    if !dir.is_absolute() || dir.join("doze.hcl").exists() {
-        String::new()
-    } else if !dir.exists() {
-        "the folder is gone".to_owned()
-    } else {
-        "doze.hcl is gone".to_owned()
     }
 }

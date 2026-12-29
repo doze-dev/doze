@@ -4,6 +4,7 @@
 //! the stack would start again, then is down and up as last time, one after the other: two separate actions would race. Removing a stack is [`super::remove`].
 //!
 //! The run blocks: the app calls it off the UI thread, and marks the stack busy meanwhile ([`Busy`]).
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,7 +13,10 @@ use doze_control::DiffersView;
 use serde::Deserialize;
 
 use super::failure::{Advice, Failure, failure_of};
+use super::halt::{Ended, Halt};
 use super::old_folder::OldFolder;
+use crate::StackKey;
+use crate::still_runs::StillRuns;
 
 /// What to do to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +28,8 @@ pub enum StackAction {
     /// Up these, with what they need (the start sheet).
     Up(Vec<String>),
     Down,
+    /// Down without waiting for anything: what does not stop at once is killed, a daemon that hangs too.
+    DownNow,
     /// Down, then up as last time, unless the stack would not start again.
     Restart,
     /// This one (an up or a restart), and what it changes of a shared container is changed for every stack that uses
@@ -118,6 +124,7 @@ impl StackAction {
             "up-all" => StackAction::UpAll,
             "up" => StackAction::Up(chosen.to_vec()),
             "down" => StackAction::Down,
+            "down-now" => StackAction::DownNow,
             "restart" => StackAction::Restart,
             "remove" | "forget" => StackAction::Remove,
             _ => return None,
@@ -177,6 +184,7 @@ impl StackAction {
             StackAction::UpAll => "up-all",
             StackAction::Up(_) => "up",
             StackAction::Down => "down",
+            StackAction::DownNow => "down-now",
             StackAction::Restart => "restart",
             StackAction::Remove => "remove",
             StackAction::ChangeShared(a, _) => return format!("change-shared {}", a.name()),
@@ -202,7 +210,7 @@ impl StackAction {
     pub fn busy(&self) -> Busy {
         match self {
             StackAction::UpLast | StackAction::UpAll | StackAction::Up(_) => Busy::Starting,
-            StackAction::Down => Busy::Stopping,
+            StackAction::Down | StackAction::DownNow => Busy::Stopping,
             StackAction::Restart => Busy::Restarting,
             StackAction::Remove => Busy::Removing,
             StackAction::ChangeShared(a, _)
@@ -218,6 +226,7 @@ impl StackAction {
             StackAction::UpAll => format!("bringing all of {stack} up…"),
             StackAction::Up(names) => format!("bringing up {}…", names.join(", ")),
             StackAction::Down => format!("stopping {stack}…"),
+            StackAction::DownNow => format!("ending {stack} now…"),
             StackAction::Restart => format!("restarting {stack} on the new doze.hcl…"),
             StackAction::Remove => format!("removing {stack} from doze…"),
             StackAction::ChangeShared(a, _)
@@ -267,6 +276,7 @@ impl StackAction {
                 vec![l]
             }
             StackAction::Down => vec![line(&["down"])],
+            StackAction::DownNow => vec![line(&["down", "--now"])],
             StackAction::Restart => vec![line(&["down"]), line(&["up", "--last"])],
             StackAction::Remove => Vec::new(),
             StackAction::ChangeShared(a, _)
@@ -333,6 +343,8 @@ pub struct Ran {
     pub old_folder: Option<OldFolder>,
     /// The data its containers start without now, a sentence each.
     pub without: Vec<String>,
+    /// It was ended on the way ([`Halt`]).
+    pub halted: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -373,23 +385,47 @@ struct Place {
     line: usize,
 }
 
+/// The project was started with its folder `dir`, of which every file is read, and not with its doze.hcl.
+fn reads_folder(key: &StackKey, dir: &Path) -> bool {
+    let record = doze_projects::load(key.dir()).ok().flatten();
+    record.is_some_and(|p| p.starts_with() == dir)
+}
+
 impl Cli {
-    /// Runs `doze <args>` in `dir` and waits.
+    /// Runs `doze <args>` for the project in `dir` and waits.
     pub fn run(&self, dir: &Path, args: &[String]) -> Ran {
-        let mut cmd = Command::new(&self.program);
-        let out = doze_os::shell_env::give(&mut cmd)
-            .args(args)
-            .current_dir(dir)
-            .env("NO_COLOR", "1")
-            .env("DOZE_HOME", &self.home)
-            .env_remove("DOZE_APP_CHILD")
-            .output();
-        match out {
-            Ok(o) => read_ran(
-                o.status.success(),
-                &String::from_utf8_lossy(&o.stdout),
-                &String::from_utf8_lossy(&o.stderr),
+        self.run_until((dir, None), args, &Halt::default())
+    }
+
+    /// The same, for as long as `halt` lets it. A stop is told what it is of and runs in doze's home: a program that is to
+    /// begin in a folder whose disk hangs never begins. A project of which the whole folder is read is always told so.
+    fn run_until(
+        &self,
+        (dir, key): (&Path, Option<&StackKey>),
+        args: &[String],
+        halt: &Halt,
+    ) -> Ran {
+        crate::drawing::not_here("a command is run");
+        let cmd = match args.iter().any(|a| a == "down") {
+            true => self.command_for(args, (dir, key)),
+            false => {
+                let mut cmd = self.command(args, dir);
+                if key.is_some_and(|k| reads_folder(k, dir)) {
+                    cmd.arg("-c").arg(dir);
+                }
+                cmd
+            }
+        };
+        match halt.run(cmd) {
+            Ok(Ended::Itself { status, out, err }) => read_ran(
+                status.success(),
+                &String::from_utf8_lossy(&out),
+                &String::from_utf8_lossy(&err),
             ),
+            Ok(Ended::Halted) => Ran {
+                halted: true,
+                ..Ran::default()
+            },
             Err(e) => Ran {
                 ok: false,
                 printed: format!("could not run {}: {e}", self.program.display()),
@@ -398,21 +434,72 @@ impl Cli {
         }
     }
 
-    /// Does `action` to the stack in `dir` named `stack`: its question, then each of its runs in turn, stopping at the
+    /// Does `action` to the stack `key` in `dir` named `stack`: its question, then each of its runs in turn, stopping at the
     /// first that fails. `without` gets the data that containers start without since: it is said once, by the run that
     /// made them again, whatever became of the rest.
     pub fn stack(
         &self,
         action: &StackAction,
-        (stack, dir): (&str, &Path),
+        stack: (&str, &Path, &StackKey),
         without: &mut Vec<String>,
     ) -> Result<(), Failure> {
+        self.stack_until(action, stack, without, &Halt::default())
+    }
+
+    fn command<A: AsRef<std::ffi::OsStr>>(&self, args: &[A], at: &Path) -> Command {
+        crate::drawing::not_here("a command is made to be run");
+        let mut cmd = Command::new(&self.program);
+        doze_os::shell_env::give(&mut cmd)
+            .args(args)
+            .current_dir(at)
+            .env("NO_COLOR", "1")
+            .env("DOZE_HOME", &self.home)
+            .env_remove("DOZE_APP_CHILD");
+        cmd
+    }
+
+    /// The command about the stack of the folder `dir`, run from doze's home: that folder may be on a disk that is away.
+    fn command_for<A: AsRef<std::ffi::OsStr>>(
+        &self,
+        args: &[A],
+        (dir, key): (&Path, Option<&StackKey>),
+    ) -> Command {
+        let mut cmd = self.command(args, &self.home);
+        cmd.arg("-c");
+        match key.is_some_and(|k| reads_folder(k, dir)) {
+            true => cmd.arg(dir),
+            false => cmd.arg(dir.join("doze.hcl")),
+        };
+        cmd
+    }
+
+    /// What is known of each block of the stack `key` of the folder `dir` after a stop that did not end well. `doze down`
+    /// says it too (`error.blocks`), but only as it ends: how it is later is `doze status`'s to say, so it always is.
+    pub fn still_runs(&self, (dir, key): (&Path, &StackKey), halt: &Halt) -> StillRuns {
+        let said = halt.output(self.command_for(&["--json", "status"], (dir, Some(key))));
+        StillRuns::read(
+            said.map(|s| String::from_utf8_lossy(&s).into_owned())
+                .as_deref(),
+        )
+    }
+
+    /// The same, for as long as `halt` lets it: what was ended has not failed, and what was to come after it is not begun.
+    pub fn stack_until(
+        &self,
+        action: &StackAction,
+        (stack, dir, key): (&str, &Path, &StackKey),
+        without: &mut Vec<String>,
+        halt: &Halt,
+    ) -> Result<(), Failure> {
+        if *action == StackAction::Down && !super::unread::reads(dir) {
+            return super::unread::stop(stack, key, halt);
+        }
         let mut done = |args: &[String], tell: bool| {
-            let ran = self.run(dir, args);
+            let ran = self.run_until((dir, Some(key)), args, halt);
             if tell {
                 without.extend(ran.without);
             }
-            if ran.ok {
+            if ran.ok || ran.halted {
                 return Ok(());
             }
             let f = failure_of(&action.failed(stack), dir, &ran.printed).beside(ran.advice);
@@ -485,6 +572,7 @@ pub fn read_ran(exit_ok: bool, stdout: &str, stderr: &str) -> Ran {
         differs: error.differs,
         leaves: error.data_asks,
         old_folder: error.old_folder,
+        halted: false,
         advice: Advice {
             notes: error.notes,
             fix: error.fix,

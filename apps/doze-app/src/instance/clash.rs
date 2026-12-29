@@ -8,6 +8,7 @@ use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::ui::{button, card, heading, step_num, text};
 use super::{InstanceEvent, InstanceView};
+use crate::aside::Aside as _;
 use crate::theme::{Tokens, ty};
 
 /// The card, once the holder is known.
@@ -133,7 +134,7 @@ impl InstanceView {
         cx.spawn(async move |this, cx| {
             let held = cx
                 .background_executor()
-                .spawn(async move {
+                .aside(move || {
                     let mut h = ports::holder(port)?;
                     let stacks = hub.stacks();
                     let pids = stacks.iter().flat_map(|s| {
@@ -162,6 +163,7 @@ impl InstanceView {
         .detach();
     }
     /// Stops the holder `pid` (after looking again) and restarts this app once it has gone.
+    #[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
     fn stop_holder(&mut self, pid: i64, cx: &mut Context<Self>) {
         let Some(port) = self.held.as_ref().map(|h| h.port) else {
             return;
@@ -170,7 +172,7 @@ impl InstanceView {
         cx.spawn(async move |this, cx| {
             let said = cx
                 .background_executor()
-                .spawn(async move {
+                .aside(move || {
                     ports::forget(port);
                     match ports::holder(port) {
                         Some(h) if h.pid == pid && !h.doze => {}

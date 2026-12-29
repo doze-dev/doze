@@ -3,6 +3,7 @@
 //! List shares: the dot, the switch, the word's tone, the filter box.
 
 use doze_desk::overview::Row;
+use doze_desk::still_runs::STILL_RUNS;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 
 use super::OverviewView;
@@ -32,7 +33,9 @@ pub(crate) fn row_dot(t: &Tokens, r: &Row) -> AnyElement {
     let trouble = r.trouble && r.kind != "task";
     match Look::of_word(r.look.word) {
         Some(l) => state_mark(t, Some(l), trouble, 8.),
-        None => dot(if trouble { t.bad } else { t.dim }).into_any_element(),
+        None if trouble => dot(t.bad).into_any_element(),
+        None if r.look.word == STILL_RUNS => dot(t.warn).into_any_element(),
+        None => dot(t.dim).into_any_element(),
     }
 }
 
@@ -44,6 +47,8 @@ pub(crate) fn word_tone(t: &Tokens, r: &Row) -> gpui::Hsla {
     match Look::of_word(r.look.word) {
         Some(l) => t.tone(l.tone()),
         None if r.look.word == "ready" => t.accent,
+        // Its stack is down.
+        None if r.look.word == STILL_RUNS => t.warn,
         // Any other word takes the line's own colour, as `wordTone` gave it no class.
         None => t.dim,
     }
@@ -104,10 +109,15 @@ pub(super) fn row_switch(
             .text_size(px(ty::XS))
             .font_weight(ty::SEMIBOLD)
             .text_color(t.accent)
-            .hover(|d| d.bg(t.sel))
             .child(label)
             .probe(format!("run-{}", r.name), label)
-            .on_click(say)
+            .map(|d| {
+                if r.frozen {
+                    d.opacity(0.4).tooltip(tip(titles::switch(r)))
+                } else {
+                    d.hover(|d| d.bg(t.sel)).on_click(say)
+                }
+            })
             .into_any_element();
     }
     if r.paused && !r.down {
@@ -166,13 +176,7 @@ fn group_head(t: &Tokens, title: &str, what: &str) -> impl IntoElement {
         .mx(px(28.))
         .mb(px(12.))
         .child(small_heading(&title, ty::XS, ty::BOLD, t.dim))
-        .child(
-            div()
-                .text_size(px(ty::XS))
-                .text_color(t.dim)
-                .opacity(0.8)
-                .child(s(what)),
-        )
+        .child(div().text_size(px(ty::XS)).text_color(t.dim).child(s(what)))
 }
 
 /// The tile's top line: dot, name, pin, switch.

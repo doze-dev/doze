@@ -54,12 +54,12 @@ impl Hub {
 /// nothing answers; an engine that refuses the op as invalid does not know it: it is too old.
 #[cfg(unix)]
 fn read(socket: &std::path::Path) -> Option<Kept> {
+    use doze_containers_client::ErrorCode;
     use doze_containers_client::control::Answer;
-    use doze_containers_client::{Client, ErrorCode};
     if !super::socket::daemon_runs(socket) {
         return None;
     }
-    let mut c = Client::connect_as(socket, "app", env!("CARGO_PKG_VERSION")).ok()?;
+    let mut c = super::dial::look(socket).ok()?;
     match c.call(Op::EngineSettings) {
         Ok(Answer::Settings(v)) => Some(Kept::Known(v)),
         Err(f) if f.code == ErrorCode::Invalid => Some(Kept::TooOld),

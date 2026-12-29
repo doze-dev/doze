@@ -136,7 +136,7 @@ pub(crate) fn timed_under(
                 boot.end(ctx.err);
                 asked
             }
-            None => ask.verb(verb, name),
+            None => ask.verb_told(ctx.err, verb, name),
         };
         if let Err(stop) = asked {
             ready.stop();
@@ -212,7 +212,7 @@ pub(crate) fn sleep(ctx: &mut Ctx<'_>, mode: &Mode, a: &Names) -> Outcome {
     if !names.is_empty() {
         return each(ctx, &ask, r, Verb::Sleep, &names, ("asleep", "asleep"));
     }
-    if let Err(stop) = ask.verb(Verb::Sleep, "") {
+    if let Err(stop) = ask.verb_told(ctx.err, Verb::Sleep, "") {
         let d = r.stopped("everything", &stop);
         return Ok(Done {
             view: View::Verbs(r),
@@ -274,7 +274,7 @@ fn each(
     (state, line): (&str, &str),
 ) -> Outcome {
     for name in names {
-        if let Err(stop) = ask.verb(verb, name) {
+        if let Err(stop) = ask.verb_told(ctx.err, verb, name) {
             let d = r.stopped(name, &stop);
             return Ok(Done {
                 view: View::Verbs(r),

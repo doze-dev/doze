@@ -1,4 +1,5 @@
 //! The connection's state machine: Connecting, Live, Down and back, as the rule and on a real socket.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

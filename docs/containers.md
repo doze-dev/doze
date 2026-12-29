@@ -39,6 +39,22 @@ From inside a container, `127.0.0.1` is the container itself. So where a block's
 doze writes `host.docker.internal` for a loopback address and leaves a `.doze` name as it is. On Linux neither leads
 back to the project yet, and `doze lint` and `doze up` say so.
 
+**An engine that does not answer** is named with its process and with how to end it, and holds up nothing that is no
+container. The limits are in `doze-containers-client` (`patience.rs`), so every caller has them: 5 seconds for the hello
+of an engine that runs, 30 for one that is just being started, 10 for a question that only looks. A request that acts has
+no limit, since a stop or a pull takes what it takes. While it says nothing, the engine is greeted beside it every 15
+seconds, and given up when two greetings in a row stay without an answer.
+
+Who only looks may give up sooner, and decides nothing by that. The daemon gives the engine 10 seconds for every start and
+stop, whoever waited in vain a moment ago. Its looks at one container after the other have 3 seconds, wait for a silence
+once, and the first greeting that succeeds ends that too (`container/engine.rs`). A container that a look did not learn is
+`unknown`, and is looked at again after 2, 4, 8 and at most 30 seconds until it is known (`container/look_again.rs`). When
+all are known nothing polls.
+
+The way out that is named is one that works for that engine: first to try again in a moment, then `kill -9` of its process.
+The virtual machine is a process of its own, so the containers run on. On Linux it is the same with `sudo`, and systemd
+starts the service again; `systemctl restart` would wait 90 seconds for a process that hangs.
+
 What the block does not take: `build`, resource limits, networks and aliases. An image's `HEALTHCHECK` is not used.
 
 ## `url`, and values that are secret

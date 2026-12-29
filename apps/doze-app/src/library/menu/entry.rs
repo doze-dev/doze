@@ -61,7 +61,7 @@ pub(crate) fn entry<V: 'static>(
             d.child(kbd_plain(e.key, ty::XS, t.dim, ty::MEDIUM))
         });
     if !e.on {
-        return el.opacity(0.55).into_any_element();
+        return el.text_color(t.dim).into_any_element();
     }
     el.cursor_pointer()
         .hover(|d| d.bg(t.pick))

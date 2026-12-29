@@ -71,6 +71,26 @@ fn broken(i: &needs::Item, e: &EngineState) -> Item {
     }
 }
 
+/// The engine runs and does not answer since `since_ms`.
+fn hangs(since_ms: u64) -> Item {
+    let mut copy = Fix::new("Copy the command", FixKind::Copy).primary();
+    copy.text = doze_containers_view::Invocation::DOZE.cmd("doctor");
+    Item {
+        id: "containers:hangs".to_owned(),
+        // Each time it stops answering is another one.
+        print: since_ms.to_string(),
+        red: true,
+        kind: "container",
+        key: KEY.to_owned(),
+        title: "The containers engine runs but does not answer".to_owned(),
+        detail: format!("{} says why and what ends it", copy.text),
+        fixes: vec![copy],
+        show: Some(place("", "engine")),
+        since: Some(UNIX_EPOCH + Duration::from_millis(since_ms)),
+        ..Item::default()
+    }
+}
+
 fn worth_doing(w: &worth::Item) -> Item {
     Item {
         id: format!("containers:{}", w.id),
@@ -103,10 +123,9 @@ pub fn items(e: &EngineState, now_ms: u64) -> Vec<Item> {
 /// "runs translated" there).
 #[must_use]
 pub(super) fn items_on(e: &EngineState, arch: &str, os: Os, now_ms: u64) -> Vec<Item> {
-    let mut out: Vec<Item> = needs::items(&e.notices, &e.containers)
-        .iter()
-        .map(|i| broken(i, e))
-        .collect();
+    let mut out: Vec<Item> = e.hangs_since.map(hangs).into_iter().collect();
+    let said = needs::items(&e.notices, &e.containers);
+    out.extend(said.iter().map(|i| broken(i, e)));
     out.extend(
         worth::items(&e.images, e.clean_up().as_ref(), arch, os, now_ms)
             .iter()

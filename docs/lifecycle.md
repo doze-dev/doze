@@ -38,6 +38,11 @@ start.
 5. `on_ready` runs. If it fails the program keeps running, the block is `failed`, and the next wake runs only
    `on_ready` again.
 
+A step has ten minutes, and so has an `env_file` that is a named pipe to be written to. A download has no limit on the
+whole, only on silence: 60 seconds without a byte. While a start is at one of these, `up`, `status` and `why` say which,
+by its command or its file, and for how long (`InstanceView.doing`). The time that a download takes does not count against
+`--timeout`; that of a command does. `wake`, `restart`, `sleep` and `task` say it after five seconds, or that they still wait.
+
 Commands are lists of words and never go through a shell. A string is split into words by doze itself; whoever wants a
 shell writes `["sh", "-c", "…"]`.
 
@@ -83,7 +88,49 @@ its group with `setsid` escapes this.
 
 `doze down` stops blocks before what they need, so an app can write its last to the database. It says what it still
 waits for, and it is safe to run twice: a second one only waits. Only `doze down --now` cuts the time short, to two
-seconds each, and says what that may cost. A `doze.hcl` that no longer loads does not keep the project from stopping.
+seconds each, and says what that may cost. A container keeps its own stop time: its engine is asked to stop it, and one that
+is not seen to be down is named, with exit code 1. The command always ends. A daemon that is not gone after 15 seconds is killed, but only
+the process that is proven to hold the project's daemon lock at that moment (`state_folder::kill`), and what it left is
+stopped as [below](#when-the-daemon-was-killed), still with two seconds each. It waits five seconds for another `doze up`
+or `doze down` that has the project's lock, and then goes on without it. It
+needs nothing of the project's folder: one that does not answer within five seconds, or is gone, is found by its name in
+what doze wrote down (`cmd/folder_away.rs`), and its containers are then not looked at. Before the kill the lock's second
+line is compared too: a daemon that says it is another project's is left alone. A `doze.hcl` that no longer loads does not keep the project from stopping.
+
+"Stopped" is said only of what was seen to be stopped. The daemon ends also when the containers engine hangs or refuses, so
+`doze down` then looks at the containers itself. When one still runs, or nobody can say, it names them, says what to do and
+ends with exit code 1. What the daemon could not stop it writes to `run/doze.not-stopped` (`not_stopped.rs`): a container by
+its id, those of a module by their label. The next `doze down` stops them once the engine is back, also when `doze.hcl` does
+not name them any more, and so does the next `doze up` with those of its blocks.
+
+With `--json` a `down` that ends with exit code 1 for that reason says it of each block in `error.blocks`, for the app and
+other programs (`crates/doze-daemon/src/after_stop.rs`):
+
+```json
+"blocks": [{"name": "db", "state": "not known"}, {"name": "web", "state": "stopped"}]
+```
+
+| `state` | |
+|---|---|
+| `stopped` | it was seen to be down, or doze's own daemon ended it |
+| `still runs` | it was seen to run, and not to stop |
+| `not known` | nobody can say: the containers engine does not answer, or the process or container may be another's |
+
+The names are those of `doze.hcl`, and of a container that is not in it any more the container's. A block that is off, or
+shared with other projects, is not there. When the daemon itself has not ended in its time, only the blocks that it still
+waits for are there. No `blocks` at all: doze cannot say it of any.
+
+In the desktop app a start can be ended on the way: Stop starting, or the switch, ends the `doze up` that runs and then
+runs `doze down`. A stop that has taken ten seconds offers Stop it now, which asks first and runs `doze down --now`. The
+app never runs either in the project's folder, whose disk may be what hangs. For `doze down` it first sees whether the
+folder answers, for two seconds; if not, it asks the daemon itself to stop.
+
+After a stop that does not end well the app asks `doze --json status`, for at most five seconds, how each block is. The
+project is shown as not all stopped, with Stop it again, until the next action on it, and a block is "unknown" only when
+doze could not say how it is.
+
+For a daemon that does not answer, Stop it now is offered once that has lasted ten seconds: a pause is no reason to lose
+what is not saved.
 
 At the shutdown of a Mac the desktop app makes macOS wait for this: [restart.md](restart.md).
 
@@ -96,11 +143,13 @@ A program must not stay behind with nobody to stop it, and must never be killed 
 - On Linux the kernel ends a program when its daemon dies, on Windows a job object does. On a Mac it goes on running.
   The next `doze up` or `doze down` stops what was left in the usual order, each with its own time. It is stopped and
   never taken over: its output went with the old daemon, and so did the port it was told.
-- If the container engine does not say within 3 seconds what runs, everything is asked to stop at once, so the wait is
+- If the container engine does not say within 5 seconds what runs, everything is asked to stop at once, so the wait is
   one stop time and not one for each level. The process beside a container gives the engine 10 seconds to say hello and
   no limit after that, so a database's own stop time is never cut short by it.
 - `doze status` shows what still runs as `left running` or `stopping`, and says `unknown` where it cannot tell. `doze
   down` fails, with the reason, when it could not ask the engine.
+- The app says of such a project that it is not all stopped, and how each service is. It looks again after 2 seconds, then
+  ever less often, up to every 30, and when its window shows. It forgets it once nothing is left or the project runs again.
 - A container that may be another project's is left alone and named.
 
 A module's program notices the closed channel and ends by itself.
@@ -178,8 +227,13 @@ No value from an `env_file` is ever said, only the file and the names. A line ma
 same, such as a bare address with a password in it, or the last line of a pasted key. So a name is said only when it is made
 of letters, digits and `_`, and what follows the `=` has a letter or a digit and does not begin with a sign that ends a text
 (a space, a quote, a comma, a colon, another `=`, `//`, `-----`). Every other line is said by its number, `LAST=` too (`doze_os::dotenv`). What nobody can
-tell from a setting is taken for one: a secret of its own with an `=` and a word after it. An `env_file` that
-is a pipe is opened by the start alone, so nothing notices a change in it.
+tell from a setting is taken for one: a secret of its own with an `=` and a word after it.
+
+An `env_file` can be a named pipe, as some password managers offer one. Each start of an app, a service or a task reads it
+once, and nothing else opens it, so nothing notices a change in it (`crates/doze-engine/src/env_at_start.rs`). A container refuses one, shared or not, for its
+variables are compared each time it is looked at. It is not started either with a file that is there and cannot be read: a
+database would set itself up without its password, and keep that. A file that is not there gives it no variables, which
+`doze lint` says. `/dev/null` is an empty file.
 
 ## What is written down
 

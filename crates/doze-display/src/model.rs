@@ -256,6 +256,8 @@ pub struct Instance {
     pub kept_asleep_by: String,
     /// `pulling`: the image its start waits for, while it is on its way.
     pub pulling: Option<crate::Pulling>,
+    /// `doing`: what else its start is at.
+    pub doing: Option<crate::Pulling>,
     /// `kept_asleep_while`: that one is gone, and what doze does before it wakes again.
     pub kept_asleep_while: String,
     /// `unserved`: no daemon runs this shared container, so nobody listens for a connection to wake it.
@@ -263,6 +265,9 @@ pub struct Instance {
     /// A shared container that cannot be here at all (its port is another program's, its settings cannot be read): it was
     /// never started, so it has no log that says why; `last_error` does.
     pub absent: bool,
+    /// What doze said last of an instance whose daemon does not answer any more: how it was, not how it is. No daemon says
+    /// this of itself; who shows it does.
+    pub last_word: bool,
 }
 
 /// Who holds a port a start could not listen on (`HeldByView`): this stack's own instance (`own`), another stack's

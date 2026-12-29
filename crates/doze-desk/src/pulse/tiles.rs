@@ -39,6 +39,8 @@ pub struct Running {
     pub parts: Vec<Part>,
     /// `shared containers are counted once`, while a stack shares one.
     pub note: String,
+    /// `shop had 552 MB`, of one that does not answer.
+    pub was: String,
 }
 
 /// Asleep, ready on use.
@@ -92,6 +94,33 @@ pub struct Tiles {
     pub asleep: Asleep,
     pub woken: Woken,
     pub containers: Containers,
+}
+
+impl Tiles {
+    /// Says what the stacks had that do not answer: it is in no figure, as it is not known to be so now.
+    pub(super) fn say_silent(&mut self, silent: &[StackView]) {
+        let who = match silent {
+            [] => return,
+            [one] => super::name_of(one),
+            many => format!("{} stacks", many.len()),
+        };
+        if let Some((had, _)) = stacks_cost(silent) {
+            let had = format!("{who} had {}", bytes(had));
+            self.running.was.clone_from(&had);
+        }
+        let n: usize = silent.iter().map(|s| kept::asleep(s).len()).sum();
+        if n > 0 {
+            let were = if n == 1 { "was" } else { "were" };
+            let said = format!("{n} in {who} {were} {}", Look::Asleep.word());
+            let nothing = self.asleep.count == "None";
+            for line in [&mut self.asleep.sub, &mut self.asleep.line] {
+                *line = match nothing {
+                    true => said.clone(),
+                    false => format!("{line} · {said}"),
+                };
+            }
+        }
+    }
 }
 
 fn cpu(p: f64) -> String {
@@ -256,7 +285,7 @@ pub fn containers(e: &EngineState, docker: Option<&DockerSaid>, now_ms: u64) -> 
                 "the engine is not running",
                 "It starts when a container is run.",
             ),
-            Reach::Lost => ("…", "the engine is not answering", ""),
+            Reach::Lost => ("…", "the engine does not answer", ""),
         };
         return Containers {
             count: count.to_owned(),

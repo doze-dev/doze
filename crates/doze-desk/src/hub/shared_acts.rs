@@ -1,5 +1,9 @@
 //! What is done to a shared container, asked of doze's own daemon for them: one function an act, each on a short-lived
 //! connection of its own (call them off the UI thread).
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a verb: the app runs it with `aside`"
+)]
 
 use doze_containers_view::shared::Agreed;
 use doze_control::{Connection, Verb};
@@ -24,6 +28,18 @@ pub struct Ahead {
     pub differs: Vec<Differs>,
 }
 
+/// An act that was not answered in time goes on: what it deletes may be gone already.
+fn act_goes_on(act: SharedAct, name: &str, e: Error) -> Error {
+    let Error::Control(doze_control::Error::Timeout(limit)) = e else {
+        return e;
+    };
+    Error::StillRunning(format!(
+        "{} of {name} is not done after {} s; it goes on, and its row says when it is",
+        act.word(),
+        limit.as_secs()
+    ))
+}
+
 impl Hub {
     /// The shared containers there are, with who uses each (`crate::shared::all`).
     #[must_use]
@@ -33,7 +49,7 @@ impl Hub {
             owner: self.sharing().as_ref(),
             stacks: &self.stacks(),
             engine: &engine,
-            folder: &shared::on_disk,
+            folder: &|dir| self.folder(dir).left,
         })
     }
 
@@ -90,9 +106,13 @@ impl Hub {
         let deletes = matches!(act, SharedAct::Reset | SharedAct::Delete);
         match doze_control::shared::container(&owner.instances, name) {
             Some(was) if act == SharedAct::Delete => {
-                self.leaving(was, || self.ask_owner(&owner, false, &mut ask))?;
+                let asked = self.leaving(was, || self.ask_owner(&owner, false, &mut ask));
+                asked.map_err(|e| act_goes_on(act, name, e))?;
             }
-            _ => self.ask_owner(&owner, !deletes, &mut ask)?,
+            _ => {
+                let asked = self.ask_owner(&owner, !deletes, &mut ask);
+                asked.map_err(|e| act_goes_on(act, name, e))?;
+            }
         }
         if let Some(verb) = verb.filter(|_| owner.running) {
             self.stack_followed(&owner.key, verb, name)

@@ -24,7 +24,7 @@ impl Drift {
                 self.changes.retain(|(n, ..)| *n != name);
             }
             // It is there, for it was read just now; and only what is a file is opened.
-            let text = doze_os::fs::read_regular(file).unwrap_or_default();
+            let text = doze_os::dotenv::text_of(file).unwrap_or_default();
             // Each name was looked at when it was noted, with its value. What stands for another is found in the text.
             let there = doze_os::dotenv::parse(&text);
             let named = |noted: &String| {

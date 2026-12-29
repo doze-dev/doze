@@ -80,6 +80,9 @@ impl Conn {
             .map_err(|e| match e {
                 ConnectError::NoEngine { socket, why } => down(x, &socket, &why),
                 ConnectError::Protocol { message, .. } => problem::other_protocol(message, x.inv),
+                ConnectError::Silent(silent) => {
+                    problem::engine_silent(silent.to_string(), silent.fix())
+                }
                 e @ ConnectError::Broken(_) => problem::other_protocol(e.to_string(), x.inv),
             })
     }

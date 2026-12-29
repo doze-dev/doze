@@ -310,5 +310,11 @@ fn down_with_c_from_elsewhere_stops_the_stack_up_started_inside() {
             !doze_os::process::alive(pid),
             "-c {c}: daemon {pid} still running"
         );
+        // The app finds the stack by the folder of the doze.hcl in its record.
+        let record = doze_projects::load(key.dir()).unwrap().unwrap();
+        let file = std::path::PathBuf::from(&record.config);
+        assert_eq!(file.file_name().unwrap(), "doze.hcl", "-c {c}");
+        let folder = file.parent().unwrap().canonicalize().unwrap();
+        assert_eq!(folder, sb.project().canonicalize().unwrap(), "-c {c}");
     }
 }

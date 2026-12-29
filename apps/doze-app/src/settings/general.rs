@@ -134,7 +134,7 @@ pub(super) fn page(
                     v.login,
                     concat!("Open at login, in the ", doze_desk::menu_bar!(), " only"),
                     cx,
-                    |v, cx| v.set_login(cx),
+                    |v, cx| v.set_login(!v.login, cx),
                 ))
                 .child(toggle(
                     t,

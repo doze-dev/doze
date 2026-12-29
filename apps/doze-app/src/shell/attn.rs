@@ -16,6 +16,7 @@ use gpui::{AsyncApp, Context, Entity, WeakEntity};
 
 use super::{Root, Screen};
 use crate::act::Acting;
+use crate::aside::Aside as _;
 use crate::facts::Facts;
 
 /// How long an item waiting out its grace or its "fixed" waits before the list is built again.
@@ -166,17 +167,15 @@ pub(crate) fn items_now(
         let left = left
             .get(&*st.key.dir().to_string_lossy())
             .unwrap_or(&nothing);
-        let missing = doze_desk::library::missing_files(&st.dir);
         // The newest of the config's files.
-        let last = crate::facts::stamp(std::path::Path::new(&st.dir));
+        let last = st.folder.stamp;
         let mtime = last.map(|s| s.saved);
         // A running stack's doze.hcl that does not load is the item; "changed" only when it loads (Go).
-        let file = std::path::Path::new(&st.dir).join("doze.hcl");
         let config = m
             .broken
             .get(&st.dir)
             .filter(|_| st.running)
-            .map(|err| doze_desk::overview::config_error(&file, err, mtime, now));
+            .map(|err| doze_desk::overview::config_error(st, err, mtime, now));
         let changed = last
             .and_then(|s| doze_desk::overview::config_changed(s.what, s.saved, st.read_at(), now))
             .filter(|_| config.is_none() && !m.checking.contains(&st.dir));
@@ -184,7 +183,7 @@ pub(crate) fn items_now(
             failed: left.failed.as_ref(),
             without: &left.without,
             config: config.as_ref(),
-            missing: &missing,
+            missing: st.folder.missing,
             changed: changed.as_ref(),
             changed_at: mtime,
         };
@@ -202,6 +201,24 @@ pub(crate) fn items_now(
     out
 }
 
+/// Whether `screen` says what `it` does: Home leads with every item, each page of a stack has what is wrong with the
+/// stack in a banner, and a service's page or a container's (`open`) has its own trouble at its head.
+fn said_by(screen: &Screen, open: Option<&str>, it: &Item) -> bool {
+    let its_stack = |k: &doze_desk::StackKey| *k.dir().to_string_lossy() == *it.key;
+    match screen {
+        Screen::Library => true,
+        Screen::Instance(k, name) => {
+            its_stack(k) && (it.instance.is_empty() || it.instance == *name)
+        }
+        Screen::Stack(k) => its_stack(k) && it.instance.is_empty(),
+        Screen::Containers => {
+            it.key == doze_desk::containers::KEY
+                && (it.instance.is_empty() || open == Some(it.instance.as_str()))
+        }
+        _ => false,
+    }
+}
+
 impl Root {
     /// Builds Needs you again (once at a time; a move during a build builds once more after it), its words as the
     /// window is looked at (`clock`).
@@ -215,6 +232,7 @@ impl Root {
             return;
         }
         self.attn.building = true;
+        self.acts.update(cx, |a, cx| a.forget_stopped(cx));
         self.attn.acting = self.acts.read(cx).now();
         let said = self.attn.acting.1.clone();
         let stacks = self.hub.stacks();
@@ -226,7 +244,7 @@ impl Root {
             let broken: HashMap<String, String> = stacks
                 .iter()
                 .filter(|s| s.running)
-                .filter_map(|s| Some((s.dir.clone(), f.shape(&s.dir, cx)?.error?)))
+                .filter_map(|s| Some((s.dir.clone(), f.shape(s, cx)?.error?)))
                 .collect();
             let checking = stacks
                 .iter()
@@ -272,7 +290,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let coarse = doze_display::is_coarse();
-        let job = cx.background_executor().spawn(async move {
+        let job = cx.background_executor().aside(move || {
             let (items, next) = if coarse {
                 doze_display::coarse(|| items_now(&stacks, &left, &machine, now))
             } else {
@@ -288,6 +306,13 @@ impl Root {
             });
         })
         .detach();
+    }
+
+    /// No alert over the page that says it itself; the bell keeps the item.
+    pub(super) fn no_alert_here(&mut self, cx: &Context<Self>) {
+        let open = self.containers.read(cx).open.as_deref();
+        let screen = &self.screen;
+        self.attn.alerts.retain(|it| !said_by(screen, open, it));
     }
 
     fn took_attention(
@@ -309,16 +334,8 @@ impl Root {
         );
         let bell_open = self.bell_open();
         let changed = self.attn.take(a, bell_open);
-        // What a stack's action left to say, with its page on screen: the banner says it, so no alert (the bell keeps the item).
-        // On Home, Needs you leads the page with every item, so nothing alerts over it.
-        let shown = self.key().map(|k| k.dir().to_string_lossy().into_owned());
-        let home = self.screen == Screen::Library;
         let before = self.attn.alerts.len();
-        self.attn.alerts.retain(|it| {
-            !(home
-                || (matches!(it.kind, "failed" | "without")
-                    && shown.as_deref() == Some(it.key.as_str())))
-        });
+        self.no_alert_here(cx);
         // The menu bar and the notifications read the window's list while it is open.
         let busy = self.attn.acting.0.clone();
         crate::around::window_list(&self.attn.list, raw, stacks, &busy, now, cx);
@@ -352,6 +369,7 @@ impl Root {
     /// (a toast alone changes nothing here).
     pub(crate) fn acting_moved(&mut self, cx: &mut Context<Self>) {
         if self.acts.read(cx).now() != self.attn.acting {
+            self.refresh_tabs(cx);
             self.rebuild_attention(cx);
         }
     }

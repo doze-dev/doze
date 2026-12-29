@@ -5,6 +5,7 @@
 //! The app once took `--doze-fixd` for an unknown flag of its own and exited 2 without answering the connection launchd
 //! had started it for, so launchd started it again every second, for days (seen 2026-12-24, on a Mac whose launchd had
 //! crashed the day before; the loop is the likely cause, not a proven one).
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)] // WHY: test setup
 

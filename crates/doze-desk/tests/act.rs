@@ -1,6 +1,7 @@
 //! The confirmations against the Go app's goldens (`internal/desk/view/testdata`, doze 23b73d6: `shop-db-sleep`,
 //! `shop-db-restart`, `shop-db-reset`, `modules-events-produce`), field for field; and a stack action through a real
 //! CLI subprocess (a stand-in `doze` script that answers with the CLI's envelope).
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 #[path = "common/mod.rs"]
@@ -114,18 +115,23 @@ fn a_stack_action_runs_the_cli_in_the_folder_and_reads_its_failure() {
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
+    let key = StackKey::for_config(home.path(), &work.path().join("doze.hcl"));
     let cli = Cli {
         program: fake_doze(bin.path()),
         home: home.path().to_path_buf(),
     };
     assert!(
-        cli.stack(&StackAction::Down, ("shop", work.path()), &mut Vec::new())
-            .is_ok()
+        cli.stack(
+            &StackAction::Down,
+            ("shop", work.path(), &key),
+            &mut Vec::new()
+        )
+        .is_ok()
     );
     let f = cli
         .stack(
             &StackAction::Restart,
-            ("shop", work.path()),
+            ("shop", work.path(), &key),
             &mut Vec::new(),
         )
         .unwrap_err();
@@ -133,9 +139,45 @@ fn a_stack_action_runs_the_cli_in_the_folder_and_reads_its_failure() {
     assert_eq!(f.problem, "port 5432 is taken");
     assert_eq!(f.lines, ["starting db…", "Error: port 5432 is taken"]);
     let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
+    let down = format!(
+        "--json -y down -c {}\n",
+        work.path().join("doze.hcl").display()
+    );
     assert_eq!(
-        calls, "--json -y down\n--json -y lint --to-start\n--json -y down\n--json -y up --last\n",
+        calls,
+        format!("{down}--json -y lint --to-start\n{down}--json -y up --last\n"),
         "restart asks whether doze.hcl starts, then is down, then up as last time, in the doze home the app shows"
+    );
+}
+
+/// A project of which the whole folder is read is stopped, asked and started as that, or a part of it would be left out.
+#[test]
+fn a_project_started_with_its_folder_is_always_named_so() {
+    if !Path::new("/bin/sh").exists() {
+        return; // the stand-in is a shell script
+    }
+    let (bin, home, work) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    std::fs::write(work.path().join("doze.hcl"), "").unwrap();
+    let key = StackKey::for_config(home.path(), work.path());
+    std::fs::create_dir_all(key.dir()).unwrap();
+    doze_projects::update(key.dir(), |p| p.is_at(work.path())).unwrap();
+    let cli = Cli {
+        program: fake_doze(bin.path()),
+        home: home.path().to_path_buf(),
+    };
+    for action in [StackAction::Down, StackAction::UpLast] {
+        let _ = cli.stack(&action, ("shop", work.path(), &key), &mut Vec::new());
+    }
+    let _ = cli.still_runs((work.path(), &key), &doze_desk::act::Halt::default());
+    let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
+    let dir = work.path().display();
+    assert_eq!(
+        calls,
+        format!("--json -y down -c {dir}\n--json -y up --last -c {dir}\n--json status -c {dir}\n")
     );
 }
 
@@ -226,7 +268,7 @@ fn a_restart_of_a_stack_that_would_not_start_stops_nothing() {
         let f = cli
             .stack(
                 &StackAction::Restart,
-                ("shop", work.path()),
+                ("shop", work.path(), &StackKey::new("/x/projects/shop-1")),
                 &mut Vec::new(),
             )
             .unwrap_err();
@@ -234,4 +276,29 @@ fn a_restart_of_a_stack_that_would_not_start_stops_nothing() {
         let calls = std::fs::read_to_string(home.path().join("calls")).unwrap();
         assert_eq!(calls, "--json -y lint --to-start\n", "nothing was stopped");
     }
+}
+
+/// A green dot beside "may be lost" says the opposite: only a row that says what stays has it.
+#[test]
+fn a_question_marks_what_ends_and_what_is_kept() {
+    use doze_desk::act::Mark;
+    let marks = |inst: &str, verb: &str| -> Vec<(String, Mark)> {
+        let d = act::dialog_of(&shop(), inst, verb, None);
+        d.rows.iter().map(|r| (r.k.clone(), r.mark)).collect()
+    };
+    let is = |k: &str, m: Mark| (k.to_owned(), m);
+    let now: Vec<_> = act::stop_now_dialog(&shop())
+        .rows
+        .iter()
+        .map(|r| (r.k.clone(), r.mark))
+        .collect();
+    assert_eq!(
+        marks("", "down"),
+        [is("What happens", Mark::Ends), is("Data", Mark::Kept)]
+    );
+    assert_eq!(
+        now,
+        [is("What happens", Mark::Ends), is("Data", Mark::Ends)]
+    );
+    assert!(marks("db", "restart").iter().any(|(_, m)| *m == Mark::Ends));
 }

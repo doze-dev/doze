@@ -52,7 +52,9 @@ fn quote(s: &str) -> String {
 
 /// Whether this system has a prompt doze can use.
 pub fn admin_supported() -> bool {
-    imp::supported()
+    // Looked for once: on Linux it searches PATH, and the app asks as it draws.
+    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SUPPORTED.get_or_init(imp::supported)
 }
 
 /// Runs `script` as root after the system's prompt. `what` finishes "doze needs an administrator's password to …".

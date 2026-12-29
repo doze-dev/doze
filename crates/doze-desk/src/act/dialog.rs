@@ -94,14 +94,44 @@ pub struct Kv {
     pub k: String,
     pub v: String,
     pub mono: bool,
+    #[serde(skip)]
+    pub mark: Mark,
+}
+
+/// The dot before a row: whether it is good or bad news.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mark {
+    /// A fact, neither.
+    #[default]
+    None,
+    /// What stays as it is.
+    Kept,
+    /// What ends, or may be lost.
+    Ends,
+}
+
+impl Kv {
+    pub(crate) fn marked(self, mark: Mark) -> Kv {
+        Kv { mark, ..self }
+    }
 }
 
 pub(crate) fn kv(k: &str, v: impl Into<String>) -> Kv {
     Kv {
         k: k.to_owned(),
         v: v.into(),
-        mono: false,
+        ..Kv::default()
     }
+}
+
+/// What happens when things that are in use end.
+pub(crate) fn ends(v: impl Into<String>) -> Kv {
+    kv("What happens", v).marked(Mark::Ends)
+}
+
+/// The row that says the data stays.
+pub(crate) fn data_kept() -> Kv {
+    kv("Data", "Kept. Nothing is deleted.").marked(Mark::Kept)
 }
 
 /// One row of a reset dialog.
@@ -191,8 +221,6 @@ fn spans(sentence: Vec<words::Span>) -> Vec<Span> {
         .collect()
 }
 
-const KEPT: &str = "Kept. Nothing is deleted.";
-
 fn sleep_dialog(v: &Instance, snap: &Snapshot) -> Dialog {
     let mut d = Dialog {
         kind: "sleep".into(),
@@ -205,11 +233,10 @@ fn sleep_dialog(v: &Instance, snap: &Snapshot) -> Dialog {
     d.needed = true;
     d.sentence = spans(words::held_sentence(v));
     d.rows = vec![
-        kv(
-            "What happens",
+        ends(
             "Connections drop. The next connection wakes it again, so it is back within seconds unless what uses it sleeps too.",
         ),
-        kv("Data", KEPT),
+        data_kept(),
     ];
     // What uses it, and what uses those, to the end of the chain (left awake, the last link wakes it all again), less
     // what is pinned awake: a pin is the person's word that it stays up.
@@ -267,11 +294,10 @@ fn restart_dialog(v: &Instance) -> Dialog {
     d.needed = true;
     d.sentence = spans(words::held_sentence(v));
     d.rows = vec![
-        kv(
-            "What happens",
+        ends(
             "It stops and starts again. Every connection drops; clients that reconnect find it back in a few seconds, those that do not stay down.",
         ),
-        kv("Data", KEPT),
+        data_kept(),
     ];
     // The choices come in their order, Restart then Cancel: which one a button is hangs on its place, never on
     // what it reads, so a reworded Cancel can not become a second button that restarts.
@@ -390,11 +416,10 @@ fn off_dialog(v: &Instance) -> Dialog {
     d.needed = true;
     d.sentence = spans(words::held_sentence(v));
     d.rows = vec![
-        kv(
-            "What happens",
+        ends(
             "It stops, and nothing wakes it: what uses it fails to connect until you switch it on.",
         ),
-        kv("Data", KEPT),
+        data_kept(),
     ];
     d.buttons = vec![
         Button::run(format!("Turn {n} off"), "off", &[n]),

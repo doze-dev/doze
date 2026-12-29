@@ -67,27 +67,19 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
     };
     if !f.missing.is_empty() {
         // Nothing else about a stack whose files are gone is worth saying.
-        let what = if f.missing == "doze.hcl is gone" {
-            "doze.hcl is gone"
-        } else {
-            "folder is gone"
-        };
-        let home = words::home();
-        return vec![Item {
-            print: f.missing.to_owned(),
-            title: format!("{name}'s {what}"),
-            detail: format!(
-                "{} was moved or deleted",
-                words::tilde(&st.dir, home.as_deref())
-            ),
-            fixes: vec![Fix::new("Remove…", FixKind::Stack).verb("remove").primary()],
-            show: None,
-            ..base_item("missing", "missing")
-        }];
+        return vec![gone_item(
+            base_item("missing", "missing"),
+            f.missing,
+            st,
+            &name,
+        )];
     }
     let mut out = Vec::new();
+    if st.folder.silent.is_some() {
+        out.push(folder_item(base_item("folder", "folder"), st, &name));
+    }
     if let Some(fail) = f.failed {
-        out.push(failed_item(base_item("failed", "failed"), fail, st.running));
+        out.push(failed_item(base_item("failed", "failed"), fail, st));
     }
     out.extend(without_item(
         base_item("without", "without"),
@@ -117,6 +109,41 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         f,
     ));
     out
+}
+
+/// Its folder or its doze.hcl is gone.
+fn gone_item(base: Item, missing: &str, st: &StackView, name: &str) -> Item {
+    let what = if missing == "doze.hcl is gone" {
+        "doze.hcl is gone"
+    } else {
+        "folder is gone"
+    };
+    let home = words::home();
+    Item {
+        print: missing.to_owned(),
+        title: format!("{name}'s {what}"),
+        detail: format!(
+            "{} was moved or deleted",
+            words::tilde(&st.dir, home.as_deref())
+        ),
+        fixes: vec![Fix::new("Remove…", FixKind::Stack).verb("remove").primary()],
+        show: None,
+        ..base
+    }
+}
+
+/// Its folder does not answer: only the person can bring its disk back.
+fn folder_item(base: Item, st: &StackView, name: &str) -> Item {
+    let dir = words::tilde(&st.dir, words::home().as_deref());
+    Item {
+        print: time_print(st.folder.silent),
+        since: st.folder.silent,
+        title: format!("The folder of {name} does not answer"),
+        detail: format!(
+            "the disk or the network of {dir} may be away; connect it again, and doze goes on by itself"
+        ),
+        ..base
+    }
 }
 
 /// The data its containers start without: put away on the stack's page, where all of it is read.
@@ -166,24 +193,37 @@ fn ended_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Option
 /// stopped, or comes a moment after it is seen running).
 fn daemon_item(base: Item, st: &StackView, name: &str, now: SystemTime) -> Option<Item> {
     st.daemon_lost(now).then(|| Item {
-        print: "down".into(),
+        // Each time it stops answering is another one.
+        print: time_print(st.link.down_since),
         red: true,
-        title: format!("{name}'s daemon is not answering"),
-        detail: format!(
-            "what it shows is from {} ago; doze keeps trying",
-            ago(now, st.link.last_frame)
-        ),
-        fixes: vec![
-            Fix::new(format!("Restart {name}"), FixKind::Stack)
-                .verb("restart")
-                .primary(),
-        ],
+        title: format!("doze does not answer for {name}"),
+        detail: match st.may_be_ended(now) {
+            true => format!(
+                "last heard {} ago; if it stays like this, stop it now, then switch {name} on again",
+                ago(now, st.link.last_frame)
+            ),
+            false => format!(
+                "last heard {} ago; doze keeps asking",
+                ago(now, st.link.last_frame)
+            ),
+        },
+        since: st.link.down_since,
+        fixes: (st.may_be_ended(now).then(|| {
+            Fix::new("Stop it now…", FixKind::Stack)
+                .verb("down-now")
+                .primary()
+        }))
+        .into_iter()
+        .collect(),
         ..base
     })
 }
 
+/// For a stop that did not end well.
+pub const STOP_AGAIN: &str = "Stop it again";
+
 /// A failed stack action.
-fn failed_item(base: Item, fail: &StackFailure, running: bool) -> Item {
+fn failed_item(base: Item, fail: &StackFailure, st: &StackView) -> Item {
     let mut it = Item {
         red: true,
         title: fail.what.clone(),
@@ -209,8 +249,11 @@ fn failed_item(base: Item, fail: &StackFailure, running: bool) -> Item {
         // First: the bell shows one line, and cuts it.
         it.detail.insert_str(0, "nothing was stopped · ");
     }
-    it.print = format!("{}|{}", it.title, it.detail);
-    if !running {
+    it.print = format!("{}|{}|{}", it.title, it.detail, fail.at);
+    if st.still_runs.is_some() {
+        it.fixes
+            .push(Fix::new(STOP_AGAIN, FixKind::Stack).verb("down").primary());
+    } else if !st.running {
         let mut up = Fix::new("Try again", FixKind::Stack).verb("up-last");
         up.primary = fail.config.is_none();
         it.fixes.push(up);

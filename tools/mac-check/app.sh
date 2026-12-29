@@ -36,16 +36,16 @@ cargo clippy -p doze-os --features ui --all-targets -- -D warnings
 cargo test -p doze-app --features capture
 if [ "${1:-}" = lint ]; then exit 0; fi
 
-# The binary at most 22,500,000 B, and at most 760 packages with the CLI, its live view and the core inside. It may grow to
-# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,404,512 B with what a first hour with doze asked
-# for: a moved folder's data, ports another program has, what a killed daemon left, an image's progress. No new library.
+# The binary at most 22,900,000 B, and at most 760 packages with the CLI, its live view and the core inside. It may grow to
+# 30 MB, for features (docs/size.md); raise the line here and say why. It is 22,803,264 B with nothing in the app waiting for
+# what hangs: slow work on threads of its own, a start that can be ended, who does not answer and since when. No new library.
 # The release-app build has no capture.
 step "the app's weight line"
 cargo build --profile release-app -p doze-app
 size=$(stat -f %z "$target/release-app/doze-app")
 crates=$(cargo tree -p doze-app --prefix none --edges normal --target aarch64-apple-darwin | sort -u | wc -l | tr -d ' ')
 echo "doze-app: $size bytes, $crates packages"
-[ "$size" -le 22500000 ] || { echo "doze-app over its line, 22,500,000 B (docs/size.md; ceiling 30 MB)"; exit 1; }
+[ "$size" -le 22900000 ] || { echo "doze-app over its line, 22,900,000 B (docs/size.md; ceiling 30 MB)"; exit 1; }
 [ "$crates" -le 760 ] || { echo "doze-app over 760 packages (docs/size.md)"; exit 1; }
 
 step "Doze.app, and the containers engine inside it"
@@ -94,7 +94,8 @@ done
 "$app" shot --synth 2000 --screen grid --out "$shots"/grid-2k.png
 # M2: the dialogs, the sheets, a failed start, the empty folder (each done through the same calls a key makes)
 for act in sleep restart reset-typed; do "$app" shot --fixture shop --screen list --select db --act $act --out "$shots"/act-$act.png; done
-for act in start preflight failed recent; do "$app" shot --fixture shop --stack acme --screen tiles --act $act --out "$shots"/act-$act.png; done
+for act in stops-long stop-now; do "$app" shot --fixture shop --screen list --act $act --out "$shots"/act-$act.png; done
+for act in busy start preflight failed recent; do "$app" shot --fixture shop --stack acme --screen tiles --act $act --out "$shots"/act-$act.png; done
 for mode in dark light; do "$app" shot --fixture shop --screen tiles --act restart-refused --mode $mode --out "$shots"/act-restart-refused-$mode.png; done
 for act in remove empty-found empty; do "$app" shot --fixture shop --screen library --act $act --out "$shots"/act-$act.png; done
 "$app" shot --fixture modules --screen instance --select events --tab console:_ --act action-typed --out "$shots"/act-action.png

@@ -333,6 +333,7 @@ fn started(
     first: single::First,
     urls: async_channel::Receiver<Vec<String>>,
 ) {
+    doze_desk::drawing::mark();
     boot_core(cx);
     cx.set_activation_policy(ActivationPolicy::Accessory);
     let hub = source.hub.clone();
@@ -359,6 +360,7 @@ fn started(
     })
     .detach();
     let facts = cx.global::<State>().facts.clone();
+    cx.on_app_quit(|_| prefs::written()).detach();
     crate::favourites::start(cx);
     crate::around::start(cx, &hub, &facts);
     // A fixture has nothing to lose.
@@ -379,7 +381,7 @@ fn started(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let _keep = launches;
         while let Ok(a) = args.recv().await {
-            cx.update(|cx| follow_args(cx, &a));
+            cx.update(|cx| follow_args(cx, &a.args));
         }
     })
     .detach();

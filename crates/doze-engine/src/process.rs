@@ -180,7 +180,7 @@ impl ProcessSpec {
     }
 
     /// [`Self::env_for`], with what [`Self::env_file_vars`] read.
-    fn env_with(
+    pub(crate) fn env_with(
         &self,
         ctx: &PlanCtx,
         private: Option<u16>,
@@ -202,7 +202,7 @@ impl ProcessSpec {
         let Some(file) = &self.env_file else {
             return Ok(BTreeMap::new());
         };
-        Ok(self.gets_of(read_env_file(file)?))
+        Ok(self.gets_of(doze_os::dotenv::read(file)?))
     }
 
     /// What its program gets of the `vars` of its `env_file`.
@@ -405,12 +405,7 @@ pub fn stays(i: &crate::Instance, svc: &crate::Service) -> Option<Stays> {
 
 /// What an `env_file` sets, read as every `.env` is ([`doze_os::dotenv`]). A missing file gives nothing.
 pub fn parse_env_file(path: &Path) -> BTreeMap<String, String> {
-    read_env_file(path).unwrap_or_default()
-}
-
-/// [`parse_env_file`], where one that cannot be read is an error.
-fn read_env_file(path: &Path) -> std::io::Result<BTreeMap<String, String>> {
-    Ok(doze_os::dotenv::parse(&std::fs::read_to_string(path)?))
+    doze_os::dotenv::read(path).unwrap_or_default()
 }
 
 #[cfg(test)]

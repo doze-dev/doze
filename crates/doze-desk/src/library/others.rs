@@ -2,6 +2,7 @@
 //! the shared names registry through doze-names' read-only [`doze_names::Peek`]: never written from here, so the
 //! Library cannot disturb a name another program holds, and never parsed here, so a change to the file's format is
 //! made in one crate.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::path::Path;
 

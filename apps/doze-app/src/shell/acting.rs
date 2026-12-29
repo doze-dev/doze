@@ -10,6 +10,7 @@ use gpui::{AppContext as _, Context, Entity, IntoElement, PathPromptOptions, Win
 
 use super::{Root, Screen};
 use crate::act::{Acts, ActsEvent};
+use crate::aside::Aside as _;
 use crate::empty::EmptyView;
 use crate::overlays::dialog::{DialogEvent, DialogView};
 use crate::overlays::form::{FormEvent, FormView};
@@ -134,30 +135,47 @@ impl Root {
 
     /// A folder doze has no stack for: its empty page when it has no doze.hcl; recorded, stopped, when it has one
     /// (Go `Open`), so it shows and Up is one press.
-    pub(super) fn open_new(&mut self, dir: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        if no_config(dir) {
-            let acts = self.acts.clone();
-            let v = cx.new(|cx| EmptyView::new(dir.to_path_buf(), acts, cx));
-            let f = v.read(cx).focus.clone();
-            self.empty = Some(v);
-            self.go(Screen::Empty(dir.to_path_buf()), window, cx);
-            window.focus(&f, cx);
-            return;
-        }
-        if !dir.join("doze.hcl").is_file() {
-            self.say(
-                format!("{} is not a folder doze can open", dir.display()),
-                cx,
-            );
-            return;
-        }
-        match doze_desk::act::record(&self.home(), dir) {
-            Ok(key) => {
-                self.hub.refresh();
-                self.go(Screen::Stack(key), window, cx);
-            }
-            Err(e) => self.say(format!("could not add {}: {e}", dir.display()), cx),
-        }
+    ///
+    /// The folder is looked at on another thread, and one whose disk takes long is said to be waited for.
+    pub(super) fn open_new(
+        &mut self,
+        dir: &Path,
+        show: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (hub, home, at) = (self.hub.clone(), self.home(), dir.to_path_buf());
+        let (asked, show) = (dir.to_path_buf(), show.map(str::to_owned));
+        let look = cx
+            .background_executor()
+            .aside(move || look_in(&hub, &home, &at));
+        let slow = cx.background_executor().timer(SAID_AFTER);
+        let waits = cx.spawn(async move |this, cx| {
+            slow.await;
+            let said = format!("waiting for {} to answer", asked.display());
+            let _ = this.update(cx, |r, cx| r.say(said, cx));
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let found = look.await;
+            drop(waits);
+            let _ = this.update_in(cx, |r, window, cx| match found {
+                Found::Stack(key) => r.open_stack(key, show.as_deref(), window, cx),
+                Found::Empty(dir) => r.open_empty(&dir, window, cx),
+                Found::Not(why) => r.say(why, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// The page of a folder with no doze.hcl.
+    fn open_empty(&mut self, dir: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        crate::prefs::note_dir(&dir.to_string_lossy());
+        let acts = self.acts.clone();
+        let v = cx.new(|cx| EmptyView::new(dir.to_path_buf(), acts, cx));
+        let f = v.read(cx).focus.clone();
+        self.empty = Some(v);
+        self.go(Screen::Empty(dir.to_path_buf()), window, cx);
+        window.focus(&f, cx);
     }
 
     /// Open folder ⌘O (and New stack ⌘N): the system's folder picker, then that folder's stack or its empty page.
@@ -197,6 +215,43 @@ impl Root {
         if let Some(k) = self.shown(cx) {
             self.acts.update(cx, |a, cx| a.stack(&k, action, cx));
         }
+    }
+}
+
+/// When a folder that is being opened is said to be waited for.
+const SAID_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What a folder to open is.
+enum Found {
+    /// Its stack, recorded now if it was not.
+    Stack(StackKey),
+    /// A folder with no doze.hcl.
+    Empty(PathBuf),
+    /// Nothing doze can open, and why.
+    Not(String),
+}
+
+/// Looks at `path`, a folder or a file in one, and records its stack.
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
+fn look_in(hub: &doze_desk::Hub, home: &Path, path: &Path) -> Found {
+    let dir = if path.is_dir() {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    };
+    if no_config(dir) {
+        return Found::Empty(dir.to_path_buf());
+    }
+    let shown = dir.display();
+    if !dir.join("doze.hcl").is_file() {
+        return Found::Not(format!("{shown} is not a folder doze can open"));
+    }
+    match doze_desk::act::record(home, dir) {
+        Ok(key) => {
+            hub.refresh();
+            Found::Stack(key)
+        }
+        Err(e) => Found::Not(format!("could not add {shown}: {e}")),
     }
 }
 

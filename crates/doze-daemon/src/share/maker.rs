@@ -55,7 +55,7 @@ pub(super) fn there(home: &std::path::Path, i: &Instance) -> Option<ContainerPla
     let cfg = crate::entry::with_options("", &doze_config::NoModules, env.into(), |o| {
         doze_config::parse(&stack, &path.to_string_lossy(), o, false)
     });
-    ContainerPlanner::to_look(&cfg.ok()?, i)
+    ContainerPlanner::new(&cfg.ok()?, i, PathBuf::new())
 }
 
 /// The data of a container in the engine: that of its volumes, or its own when it has none.

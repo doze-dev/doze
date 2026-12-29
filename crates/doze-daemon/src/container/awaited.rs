@@ -27,7 +27,7 @@ pub(super) async fn watch(socket: PathBuf, want: Want, pace: Pace) -> String {
             let mut c = engine::connect_within(&socket, AFTER)?;
             engine::inspect(&mut c, &name)
         };
-        let Ok(Ok(Some(v))) = super::pulling::on_its_own("look", look).await else {
+        let Ok(Ok(Some(v))) = doze_os::task::apart("look", look).await else {
             continue;
         };
         let starting = (v.ready.as_ref()).is_some_and(|r| r.state == ReadyState::Starting);

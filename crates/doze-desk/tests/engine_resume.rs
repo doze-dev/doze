@@ -3,6 +3,7 @@
 //! the event the model expects next and reads nothing again; and when the engine no longer holds that far back,
 //! the engine is read whole again. Held twice: on `Client::follow` itself (the one the terminal UI's edge calls)
 //! and on the app's hub, against the scripted engine on a real socket.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 

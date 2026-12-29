@@ -40,6 +40,8 @@ pub(crate) fn run(s: Shot) -> ExitCode {
         .with_assets(crate::assets::Assets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
+            // A capture finds work that has no place on this thread, as the app itself does.
+            doze_desk::drawing::mark();
             crate::app::boot_core(cx);
             cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
             crate::app::boot_ui(cx, Choice { mode: s.mode });

@@ -45,6 +45,8 @@ pub(crate) fn signature(stacks: &[doze_desk::StackView]) -> u64 {
         st.key.dir().hash(&mut h);
         st.running.hash(&mut h);
         format!("{:?}", st.link.conn).hash(&mut h);
+        let on_disk = &st.folder;
+        (on_disk.missing, on_disk.stamp, on_disk.silent).hash(&mut h);
         for v in st.words().instances {
             v.name.hash(&mut h);
             // Held (active) and dozing (idle) are both up: a live stack's connections flip a service between them

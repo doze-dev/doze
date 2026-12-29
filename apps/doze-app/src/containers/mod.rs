@@ -34,6 +34,7 @@ mod why;
 use doze_containers_view::page::Verb;
 use doze_containers_view::shelf::VolumeLine;
 use doze_desk::Hub;
+use doze_desk::containers::last_word;
 use doze_desk::containers::order::{Sort, Status};
 use doze_desk::containers::tools::{DockerCard, Said, Tool};
 use doze_desk::containers::{
@@ -150,7 +151,7 @@ pub(crate) struct ContainersView {
     /// A clean-up the person asked for is in flight (its button says so).
     pub(crate) cleaning: bool,
     /// The open container's kept log: whose, and its last lines (an error in words when it could not be read).
-    pub(crate) log: Option<(String, Result<Vec<String>, String>)>,
+    pub(crate) log: Option<(String, doze_desk::containers::logs::LogRead)>,
     /// The last lines read of each container that stopped, for why it did (`why`).
     pub(crate) tails: doze_desk::containers::why::Tails,
     /// Containers to remove once the Undo bar has gone, which round of it this is, and the Compose project they
@@ -251,6 +252,7 @@ impl ContainersView {
             && let Some(mut p) = words::container_page(e, name, now)
         {
             self.acts.mark_page(&mut p);
+            last_word::page(&mut p, e);
             return Shown::Page(Box::new(p));
         }
         match self.pane {
@@ -271,6 +273,7 @@ impl ContainersView {
                     doze_desk::shared::unread(&mut p, &why);
                 }
                 shared::marks(&mut p.groups, &self.shared_acts);
+                last_word::list(&mut p, e);
                 Shown::List(doze_desk::containers::filter::filtered(&p, &self.query))
             }
             Pane::Images => Shown::Images(words::images(e, now, self.cleaning)),
@@ -399,13 +402,27 @@ impl ContainersView {
 
 impl ContainersView {
     /// What the page shows now.
+    /// Over every page here while the engine does not answer: the stack page's banner of a doze that does not.
+    fn hangs_banner(
+        &self,
+        t: &crate::theme::Tokens,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let since =
+            std::time::UNIX_EPOCH + std::time::Duration::from_millis(self.state.hangs_since?);
+        Some(crate::overview::engine_banner(t, since, cx))
+    }
+
     fn body(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let filter_on = self
             .filter
             .as_ref()
             .is_some_and(|f| f.read(cx).focus_handle(cx).is_focused(window));
         let width = f32::from(window.viewport_size().width);
-        let t = tokens(cx);
+        let mut t = tokens(cx);
+        if self.state.is_last_word() {
+            t = t.muted();
+        }
         match self.shown.clone() {
             Shown::List(p) => list::page(&t, self, &p, filter_on, cx).into_any_element(),
             Shown::Page(p) => page::page(&t, self, &p, cx).into_any_element(),
@@ -479,6 +496,7 @@ impl Render for ContainersView {
                             .px(px(32.))
                             .py(px(BODY_PAD_Y))
                             .gap(px(14.))
+                            .children(self.hangs_banner(&t, cx))
                             .children(undo::bar(&t, self, cx))
                             .child(body),
                     )

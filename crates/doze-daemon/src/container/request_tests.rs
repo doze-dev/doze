@@ -95,3 +95,28 @@ fn no_stack_has_a_name_of_a_shared_container_or_of_its_volume() {
     assert_eq!(name_of("shared-pg", "search"), "shared-pg-search");
     assert_eq!(name_of(SHARED, "pg-search"), "shared.pg-search");
 }
+
+/// A named pipe is not read, and so nobody waits for its writer, and the container is not made without its variables.
+#[cfg(unix)]
+#[test]
+fn a_container_whose_env_file_is_a_pipe_is_refused_and_the_pipe_left_alone() {
+    use doze_engine::stack::Planner as _;
+    let s = crate::container::reset_tests::Scratch::new("env-pipe");
+    std::fs::create_dir_all(s.0.join("shop")).unwrap();
+    let at = s.0.join("shop/env.pipe");
+    let made = std::process::Command::new("mkfifo").arg(&at).status();
+    assert!(made.unwrap().success());
+    let src = "container \"db\" {\n  image = \"postgres:18\"\n  env_file = \"env.pipe\"\n}\n";
+    let why = crate::container::reset_tests::planner(&s.0, src)
+        .blocked()
+        .unwrap();
+    assert!(
+        why.contains("env.pipe cannot be read: it is not a regular file"),
+        "{why}"
+    );
+    std::fs::remove_file(&at).unwrap();
+    std::fs::write(&at, "A=1\n").unwrap();
+    let p = crate::container::reset_tests::planner(&s.0, src);
+    assert_eq!(p.want().request.env, ["A=1"]);
+    assert_eq!(p.blocked(), None);
+}

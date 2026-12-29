@@ -1,4 +1,5 @@
 //! Coalescing: the rule with made-up instants, and the hub's batches while a fixture floods it.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

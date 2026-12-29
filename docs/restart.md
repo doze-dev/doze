@@ -10,8 +10,12 @@ waits for. In this order:
 3. the container engine goes to sleep, which writes what is still in its memory to the disk.
 
 All of it may take 40 seconds, because macOS gives up after 45. What has not stopped by then is killed about three
-seconds later. macOS does not wait after a long press of the power button, with an empty battery, or with
+seconds later. A project of which something still runs after its stop counts as running: it is asked to stop again until
+that time is over. Once somebody calls the log-out off, a project that was started again is left alone. macOS does not wait after a long press of the power button, with an empty battery, or with
 `sudo reboot`.
+
+Whatever hangs meanwhile, a disk, a daemon or the engine, holds up only itself: each question is asked on a thread of its
+own and the last answer stands until the next. A timer that waits for none of them lets the Mac go on after 41 seconds.
 
 Quitting the app is something else. Your projects go on running.
 

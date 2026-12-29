@@ -1,4 +1,5 @@
 //! An instance's page says why it never sleeps, as the daemon said it.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 
 use doze_control::{InstanceView, words};
 use std::time::Duration;

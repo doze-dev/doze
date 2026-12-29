@@ -36,6 +36,8 @@ fn clock(at: SystemTime) -> String {
 
 fn toast(t: &Tokens, x: &Toast, motion: Motion, cx: &mut Context<ToastsView>) -> AnyElement {
     let (id, bad) = (x.id, x.notice.bad);
+    // Green says that it is done.
+    let calm = if x.notice.goes_on { t.cool } else { t.good };
     let mut el =
         div()
             .id(("toast", id))
@@ -54,7 +56,7 @@ fn toast(t: &Tokens, x: &Toast, motion: Motion, cx: &mut Context<ToastsView>) ->
             .child(div().size(px(10.)).flex_none().rounded_full().bg(if bad {
                 t.bad
             } else {
-                t.good
+                calm
             }))
             .child(
                 div()

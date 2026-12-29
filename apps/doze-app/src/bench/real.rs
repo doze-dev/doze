@@ -5,6 +5,7 @@
 //! an hour idle (a countdown on the page, and no fall asleep inside a run, which would be a change of state drawn at
 //! once, not idling), two workers that log every two seconds, and a driver that connects to four of the listeners
 //! every second (their connections, CPU and memory move all the time, as a real stack's do).
+#![allow(clippy::disallowed_methods, reason = "the bench's own set-up")]
 
 use std::path::{Path, PathBuf};
 
@@ -79,10 +80,11 @@ impl Real {
             dir,
             cli,
         };
-        if let Err(f) = real
-            .cli
-            .stack(&StackAction::UpAll, ("shop", &real.dir), &mut Vec::new())
-        {
+        if let Err(f) = real.cli.stack(
+            &StackAction::UpAll,
+            ("shop", &real.dir, &real.key()),
+            &mut Vec::new(),
+        ) {
             real.down();
             anyhow::bail!("up failed: {} {:?}", f.problem, f.lines);
         }
@@ -90,11 +92,17 @@ impl Real {
         Ok(real)
     }
 
+    fn key(&self) -> doze_desk::StackKey {
+        doze_desk::StackKey::for_config(&self.home, &self.dir.join("doze.hcl"))
+    }
+
     /// Takes the stack down and removes its folder.
     pub(crate) fn down(&self) {
-        let _ = self
-            .cli
-            .stack(&StackAction::Down, ("shop", &self.dir), &mut Vec::new());
+        let _ = self.cli.stack(
+            &StackAction::Down,
+            ("shop", &self.dir, &self.key()),
+            &mut Vec::new(),
+        );
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

@@ -8,7 +8,7 @@ use doze_containers_view::engine::{StopVerb, stop_ask};
 use doze_containers_view::{container, default, format};
 
 use super::state::EngineState;
-use crate::act::{Button, Dialog, Fact, Kv, Span};
+use crate::act::{Button, Dialog, Fact, Kv, Mark, Span};
 
 /// "Use Doze": point the machine's default Docker socket here (`doze containers default`, behind the password).
 pub const VERB_DEFAULT: &str = "containers-default";
@@ -91,6 +91,7 @@ pub(super) fn kv(k: &str, v: impl Into<String>, mono: bool) -> Kv {
         k: k.to_owned(),
         v: v.into(),
         mono,
+        mark: Mark::None,
     }
 }
 
@@ -202,13 +203,10 @@ pub fn clear_exited(e: &EngineState) -> Option<Dialog> {
 
 /// What Clear removes, by name, and the stacks' stopped containers it leaves, so that neither is a surprise.
 fn clear_rows(removes: &[String], keeps: &[String]) -> Vec<Kv> {
-    let mut rows = vec![kv("Removes", removes.join(", "), true)];
+    let mut rows = vec![kv("Removes", removes.join(", "), true).marked(Mark::Ends)];
     if !keeps.is_empty() {
-        rows.push(kv(
-            "Keeps",
-            format!("{} (their stacks')", keeps.join(", ")),
-            true,
-        ));
+        let kept = format!("{} (their stacks')", keeps.join(", "));
+        rows.push(kv("Keeps", kept, true).marked(Mark::Kept));
     }
     rows
 }

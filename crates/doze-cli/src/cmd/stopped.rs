@@ -9,7 +9,7 @@
 //! | a `doze down` or its daemon still waits for it      | `stopping`  | what is left of it, when that is known              |
 //! | a process that cannot be proven to be its           | `unknown`   | the pid, and how to look at it                      |
 //! | its container is up and may be another project's    | `unknown`   | which one, and how to stop it                       |
-//! | the containers engine does not say                  | `unknown`   | why                                                 |
+//! | the containers engine does not say                  | `unknown`   | that; why is said once, above the table             |
 //! | nothing of it runs, and another program is at its address | `stopped` | who, in place of the address                    |
 //! | a task, one that is switched off, a shared container whose state is known | its own | |
 
@@ -70,14 +70,14 @@ impl Report {
         let unknown = self.not_known(left);
         for v in &mut self.views {
             let own = v.kind == "container" && v.shared.is_empty() && !v.paused;
-            let silent = left.unknown.as_ref().filter(|_| own);
-            if let Some(why) = silent {
-                also(self.left.entry(v.name.clone()).or_default(), why);
+            let silent = left.unknown.is_some() && own;
+            if silent {
+                also(self.left.entry(v.name.clone()).or_default(), NOT_SAID);
             }
             let waited = |names: &Vec<String>| names.contains(&v.name);
             let look = if left.stopping.as_ref().is_some_and(waited) {
                 Look::Stopping
-            } else if silent.is_some() {
+            } else if silent {
                 // What runs of it is only doze's own process beside it.
                 Look::Unknown
             } else if runs.contains(v.name.as_str()) {
@@ -154,6 +154,9 @@ impl Report {
             .collect()
     }
 }
+
+/// The note of each container while its engine does not say what is up.
+const NOT_SAID: &str = "the containers engine does not say";
 
 /// Says `why` too, after what is `said` already.
 fn also(said: &mut String, why: &str) {
@@ -271,7 +274,7 @@ mod tests {
             ..web_app()
         };
         let silent = || Left {
-            unknown: Some("the engine does not say".into()),
+            unknown: Some("it said nothing for 5s".into()),
             ..Left::default()
         };
         let waits = |names: &[&str]| Left {
@@ -288,7 +291,7 @@ mod tests {
         };
         let not_proven = "pid 9 may be left of it, but that is not proven (ps -p 9)";
         let cases = [
-            (db.clone(), silent(), "unknown", "the engine does not say"),
+            (db.clone(), silent(), "unknown", NOT_SAID),
             (web_app(), silent(), "stopped", ""),
             (
                 db.clone(),
@@ -297,7 +300,7 @@ mod tests {
                     ..silent()
                 },
                 "unknown",
-                "left running (pid 7); the engine does not say",
+                "left running (pid 7); the containers engine does not say",
             ),
             (web_app(), unproven, "unknown", not_proven),
             (db, unsure, "unknown", "it may be another's"),

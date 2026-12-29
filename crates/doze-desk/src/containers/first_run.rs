@@ -1,11 +1,9 @@
 //! The first-run checklist: on the app's first run, a card on Home lists what the
 //! app checks to get containers ready, each step with what it found. Only steps the app really performs are listed;
-//! one that failed waits with "Try again" (the app is open and usable under it); what is planned and not built yet
-//! says so, and never pretends to run.
+//! one that failed waits with "Try again" (the app is open and usable under it); none is there for what is planned.
 //!
 //! The steps: the app finds its own command line (the `doze` it carries), finds the containers engine and hears it
-//! answer (it never starts or wakes it to do so), and reads where `docker` points. Installing the engine and making
-//! Doze the default Docker are not built yet.
+//! answer (it never starts or wakes it to do so), and reads where `docker` points.
 
 use std::path::Path;
 
@@ -23,8 +21,6 @@ pub enum State {
     Working,
     /// It did not find it: it waits for "Try again" (or for a person to act).
     Failed,
-    /// Planned, not built: nothing runs.
-    NotBuilt,
 }
 
 /// What a step offers.
@@ -146,29 +142,13 @@ fn docker(e: &EngineState, d: Option<&Docker>) -> Step {
 /// The steps, as of what was seen.
 #[must_use]
 pub fn steps(s: Seen<'_>) -> Vec<Step> {
-    vec![
-        cli(s.cli),
-        engine(s.engine),
-        docker(s.engine, s.docker),
-        step(
-            "Install and update the engine",
-            State::NotBuilt,
-            "not built yet",
-        ),
-        step(
-            "Make Doze the default Docker",
-            State::NotBuilt,
-            "not built yet",
-        ),
-    ]
+    vec![cli(s.cli), engine(s.engine), docker(s.engine, s.docker)]
 }
 
 /// Every step that can be done is done: the card can be put away for good.
 #[must_use]
 pub fn finished(steps: &[Step]) -> bool {
-    steps
-        .iter()
-        .all(|s| matches!(s.state, State::Done | State::NotBuilt))
+    steps.iter().all(|s| s.state == State::Done)
 }
 
 #[cfg(test)]
@@ -182,16 +162,15 @@ mod tests {
     }
 
     #[test]
-    fn a_first_look_is_working_and_what_is_not_built_says_so() {
+    fn a_first_look_is_working() {
         let e = EngineState::default();
         let v = steps(Seen {
             cli: Some(Path::new("/Applications/Doze.app/Contents/MacOS/doze")),
             engine: &e,
             docker: None,
         });
-        use State::{Done, NotBuilt, Working};
-        assert_eq!(states(&v), [Done, Working, Working, NotBuilt, NotBuilt]);
-        assert_eq!(v[3].detail, "not built yet");
+        use State::{Done, Working};
+        assert_eq!(states(&v), [Done, Working, Working]);
         let app = steps(Seen {
             cli: Some(Path::new("/x/target/debug/doze-app")),
             engine: &e,

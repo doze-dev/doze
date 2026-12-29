@@ -42,17 +42,16 @@ impl OverviewView {
             if st.running {
                 // The file is read again each time it is saved (Go `configLook`): a mistake in it is the red banner,
                 // and takes the place of "changed".
-                let err = f.shape(&st.dir, cx).and_then(|s| s.error);
+                let err = f.shape(st, cx).and_then(|s| s.error);
                 if f.checking(&st.dir) {
                     // Saved a moment ago: whether it loads is known in a moment; "changed" would be a guess.
                     h.changed = None;
                 }
                 if let Some(err) = err {
-                    let file = std::path::Path::new(&st.dir).join("doze.hcl");
                     // When the config was saved: the newest of its files (Go's stamp), not doze.hcl alone.
-                    let saved = crate::facts::stamp(std::path::Path::new(&st.dir)).map(|s| s.saved);
+                    let saved = st.folder.stamp.map(|s| s.saved);
                     let now = self.hub.now();
-                    h.config = Some(doze_desk::overview::config_error(&file, &err, saved, now));
+                    h.config = Some(doze_desk::overview::config_error(st, &err, saved, now));
                     h.changed = None;
                 }
             }

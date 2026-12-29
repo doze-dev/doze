@@ -143,15 +143,24 @@ async fn a_save_during_the_start_counts() {
     e.shutdown().await;
 }
 
-/// The next save starts one that failed for want of a variable, and one whose file was not there.
+/// The next save starts one that failed for want of a variable: its file was not there, or was no text.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_failed_one_is_started_by_the_save_that_mends_it() {
-    let d = Dir::new("envmended");
+    is_mended("envmended", None).await;
+    is_mended("envnotext", Some(b"KEY=\xff\n")).await;
+}
+
+async fn is_mended(tag: &str, broken: Option<&[u8]>) {
+    let d = Dir::new(tag);
+    if let Some(broken) = broken {
+        std::fs::write(d.file("app.env"), broken).unwrap();
+    }
     let e = Engine::builder("t", d.path())
         .service(svc("api", with_file(&d, listener(&d, 0))))
         .build()
         .unwrap();
-    e.wake("api", Cause::Command).await.unwrap_err();
+    let why = e.wake("api", Cause::Command).await.unwrap_err().to_string();
+    assert_eq!(why.contains("is not UTF-8 text"), broken.is_some(), "{why}");
     tokio::time::sleep(Duration::from_millis(1200)).await;
     save(&d, "KEY=there\n");
     assert!(eventually(LONG, || up(&e) && got(&d) == ["there"]).await);

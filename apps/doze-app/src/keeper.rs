@@ -1,5 +1,6 @@
 //! What doze-daemon knows of the shared containers while nobody runs them, for the hub ([`doze_desk::Keeper`]): looking
 //! reads the record and starts nothing; an act finds their daemon, or starts it as this program (`main.rs`).
+#![allow(clippy::disallowed_methods, reason = "the hub's own threads ask")]
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};

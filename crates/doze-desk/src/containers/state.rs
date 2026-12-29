@@ -31,6 +31,10 @@ pub struct EngineState {
     pub known: EngineModel,
     /// Whether it answers.
     pub reach: Reach,
+    /// When it last said anything, in milliseconds.
+    pub heard_ms: u64,
+    /// It runs and answers nothing ([`Reach::Lost`] with its connection open): since when, in milliseconds.
+    pub hangs_since: Option<u64>,
     /// Each container's last meters sample (CPU, processes, memory), kept after it sleeps: its last figures.
     pub meters: Vec<doze_containers_client::control::ContainerStatsView>,
     /// The VM's memory and its containers' CPU over the last minutes, for the side list's corner.
@@ -145,9 +149,36 @@ impl EngineState {
 
     /// The connection went away: what was known stays on the page, marked lost.
     pub fn lost(&mut self) {
+        self.hangs_since = None;
         if self.reach == Reach::Connected {
             self.reach = Reach::Lost;
         }
+    }
+
+    /// `has not answered for 3m`, while it runs and answers nothing.
+    #[must_use]
+    pub fn silence(&self, now_ms: u64) -> Option<String> {
+        let quiet = now_ms.saturating_sub(self.hangs_since?);
+        let quiet = std::time::Duration::from_millis(quiet);
+        Some(format!("has not answered for {}", doze_display::ago(quiet)))
+    }
+
+    /// It answers: whether that is news.
+    pub(crate) fn answers(&mut self) -> bool {
+        let hung = self.hangs_since.take().is_some();
+        if hung && self.reach == Reach::Lost {
+            self.reach = Reach::Connected;
+        }
+        hung
+    }
+
+    /// It was asked and does not answer, with its connection open: whether that is news.
+    pub(crate) fn hangs(&mut self) -> bool {
+        if self.reach != Reach::Connected {
+            return false;
+        }
+        (self.reach, self.hangs_since) = (Reach::Lost, Some(self.heard_ms));
+        true
     }
 
     /// What the Images page's clean-up removes: every image no container uses, every volume kept (the engine's dry

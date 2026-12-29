@@ -3,6 +3,7 @@
 //! off, a taken front door and down); here every surface the app draws from a view shows exactly those, for each
 //! state and kind: the instance page (its Open and its Address row), the stack page's row, the Library's pill and the
 //! menu bar's Open. A stopped stack's rows show what `doze --json status` made by the same rules.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(
     clippy::unwrap_used,
     clippy::panic,

@@ -277,7 +277,7 @@ pub(crate) fn next(e: &Engine, svc: &Service, file: &Path) -> Next {
         return Next::Nothing;
     };
     // Never a pipe: reading it would take from the program what somebody writes for it.
-    let Ok(text) = doze_os::fs::read_regular(file) else {
+    let Ok(text) = doze_os::dotenv::text_of(file) else {
         return Next::Nothing;
     };
     let now = spec.gets_of(doze_os::dotenv::parse(&text));

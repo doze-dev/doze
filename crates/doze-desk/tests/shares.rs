@@ -1,5 +1,6 @@
 //! Containers several stacks share, through the hub and fixture daemons on real sockets: doze's own daemon for them is
 //! in no list, and each stack is told of its shared containers what that daemon says.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
