@@ -67,23 +67,12 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
     };
     if !f.missing.is_empty() {
         // Nothing else about a stack whose files are gone is worth saying.
-        let what = if f.missing == "doze.hcl is gone" {
-            "doze.hcl is gone"
-        } else {
-            "folder is gone"
-        };
-        let home = words::home();
-        return vec![Item {
-            print: f.missing.to_owned(),
-            title: format!("{name}'s {what}"),
-            detail: format!(
-                "{} was moved or deleted",
-                words::tilde(&st.dir, home.as_deref())
-            ),
-            fixes: vec![Fix::new("Remove…", FixKind::Stack).verb("remove").primary()],
-            show: None,
-            ..base_item("missing", "missing")
-        }];
+        return vec![gone_item(
+            base_item("missing", "missing"),
+            f.missing,
+            st,
+            &name,
+        )];
     }
     let mut out = Vec::new();
     if st.folder.silent {
@@ -120,6 +109,27 @@ pub fn stack_items(st: &StackView, f: &StackFacts<'_>, now: SystemTime) -> Vec<I
         f,
     ));
     out
+}
+
+/// Its folder or its doze.hcl is gone.
+fn gone_item(base: Item, missing: &str, st: &StackView, name: &str) -> Item {
+    let what = if missing == "doze.hcl is gone" {
+        "doze.hcl is gone"
+    } else {
+        "folder is gone"
+    };
+    let home = words::home();
+    Item {
+        print: missing.to_owned(),
+        title: format!("{name}'s {what}"),
+        detail: format!(
+            "{} was moved or deleted",
+            words::tilde(&st.dir, home.as_deref())
+        ),
+        fixes: vec![Fix::new("Remove…", FixKind::Stack).verb("remove").primary()],
+        show: None,
+        ..base
+    }
 }
 
 /// Its folder does not answer: only the person can bring its disk back.

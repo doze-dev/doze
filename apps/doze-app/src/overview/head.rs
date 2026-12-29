@@ -39,7 +39,7 @@ pub(super) fn head(
     let busy = v.busy(cx).0;
     let switch = up(
         &if v.lost() { t.muted() } else { *t },
-        (h.running, busy),
+        (h.running, v.still_runs(), busy),
         (&h.key, v.menu),
         h.stopped.as_ref().is_some_and(|s| !s.problem.is_empty()),
         cx,
@@ -199,7 +199,7 @@ const UP_LABEL_W: f32 = 56.;
 /// the stack is not up yet; once the action has lasted a moment the head's status line says what it is doing ("Starting…").
 fn up(
     t: &Tokens,
-    (running, busy): (bool, Option<doze_desk::act::Busy>),
+    (running, still_runs, busy): (bool, bool, Option<doze_desk::act::Busy>),
     (key, menu): (&str, bool),
     broken: bool,
     cx: &mut Context<OverviewView>,
@@ -210,6 +210,9 @@ fn up(
     let on = busy.map_or(running, doze_desk::act::Busy::heading_up);
     let (label, tone) = if on {
         ("Up", if starts { t.dim } else { t.good })
+    } else if still_runs && busy.is_none() {
+        // Not up, and not known to be stopped.
+        ("Not up", t.warn)
     } else {
         ("Stopped", t.dim)
     };

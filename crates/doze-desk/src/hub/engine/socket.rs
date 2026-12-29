@@ -274,7 +274,7 @@ pub(super) fn log(
     // macOS refuses a limit once the other side has closed, with what it wrote still to be read: such a read waits for
     // nobody, so it needs none.
     match stream.set_read_timeout(Some(Duration::from_secs(5))) {
-        Err(e) if e.kind() != ErrorKind::InvalidInput => return Err(not_read(&e)),
+        Err(e) if e.kind() != ErrorKind::InvalidInput => Err(not_read(&e)),
         _ => Ok(read_log(&mut stream, framed)),
     }
 }

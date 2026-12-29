@@ -27,7 +27,7 @@ pub(super) fn keys(
                 (chip_of("Filter"), "filter"),
                 (chip_of("Close"), "home"),
             ],
-            if starting {
+            if starting || v.still_runs() {
                 ""
             } else {
                 "nothing runs while the stack is down"

@@ -76,7 +76,13 @@ fn the_engine_sleeps_after_the_containers_that_no_stack_owns() {
     drop(engine);
     let mut o = Options::new(run.join("home"));
     o.engine = EngineSource::Socket(run.join("engine.sock"));
-    assert!(Real::new(Hub::start(o), None).ended(&Part::Engine));
+    let real = Real::new(Hub::start(o), None);
+    // A program that the other test starts at this instant has the engine's lock too, until it runs.
+    let from = Instant::now();
+    while !real.ended(&Part::Engine) {
+        assert!(from.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let _ = std::fs::remove_dir_all(&run);
 }
 

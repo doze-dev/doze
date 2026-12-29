@@ -267,7 +267,7 @@ impl OverviewView {
     }
 
     /// Its last stop did not end well.
-    fn still_runs(&self) -> bool {
+    pub(super) fn still_runs(&self) -> bool {
         self.stack.as_ref().is_some_and(|s| s.still_runs)
     }
 

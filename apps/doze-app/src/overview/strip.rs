@@ -255,7 +255,7 @@ fn down_strip(t: &Tokens, st: &Stopped, tight: bool) -> gpui::Div {
         return problem_strip(t, strip_box(t, tight, false), &st.problem);
     }
     if st.still_runs {
-        let line = "Something of it may still run: the banner says what doze found. Stop it again; Up stops what is left first, then starts anew.";
+        let line = "Something of it may still run. doze down tries again to stop it; Up stops what is left first, then starts anew.";
         return state_strip(t, ("Not all stopped", ""), line, tight);
     }
     let line = format!(

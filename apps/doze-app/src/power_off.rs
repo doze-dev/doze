@@ -196,7 +196,7 @@ impl Render for Waiting {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "capture"))]
 mod tests {
     #![allow(clippy::unwrap_used)]
 

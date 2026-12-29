@@ -106,6 +106,9 @@ fn down_groups(h: &mut Home, st: &StackView, shape: &Shape, now: SystemTime) {
             };
             ordered.push((v, r.v));
             let mut row = down_row(d, &on, &dependants(&shape.decls, &d.name));
+            if st.still_runs && row.look.word == Look::STOPPED.word {
+                row.look = Look::of(words::Look::Unknown);
+            }
             row.depth = depth.get(d.name.as_str()).copied().unwrap_or(0);
             if d.kind != "task" {
                 h.total += 1;

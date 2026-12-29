@@ -171,3 +171,19 @@ fn ending_a_stack_is_offered_only_after_a_while() {
     assert!(!offered(9));
     assert!(offered(10));
 }
+
+/// A stop that left something running does not say which: no row of it claims to be stopped.
+#[test]
+fn a_row_of_a_stack_not_all_stopped_does_not_say_stopped() {
+    let json = r#"{"data":{"services":[{"name":"db","group":"container","enabled":true}]}}"#;
+    let shape = overview::Shape::read(Some(json));
+    let word = |still_runs| {
+        let mut st = shop();
+        (st.running, st.still_runs) = (false, still_runs);
+        overview::stopped_home(&st, &shape, now()).groups[0].rows[0]
+            .look
+            .word
+    };
+    assert_eq!(word(false), "stopped");
+    assert_eq!(word(true), "unknown");
+}

@@ -360,6 +360,30 @@ pub(crate) fn all_rows(h: &Home) -> Vec<&Row> {
     h.groups.iter().flat_map(|g| g.rows.iter()).collect()
 }
 
+impl OverviewView {
+    /// The view that is chosen, in `said`'s colours: muted for a stack that does not answer.
+    fn body(
+        &mut self,
+        (t, said): (&crate::theme::Tokens, &crate::theme::Tokens),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        match self.view {
+            View::Tiles => tiles::view(said, self, cx).into_any_element(),
+            View::List => list::view(said, self, cx).into_any_element(),
+            View::Map => div()
+                .flex_1()
+                .min_h_0()
+                .mx(px(28.))
+                .mb(px(14.))
+                .child(self.map.clone())
+                .into_any_element(),
+            View::Grid => grid::view(said, self, window, cx).into_any_element(),
+            View::Setup => setup::view(t, self, cx),
+        }
+    }
+}
+
 impl Render for OverviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
@@ -369,19 +393,7 @@ impl Render for OverviewView {
         self.keep_names(window, cx);
         self.turning = self.busy_shown(cx).1;
         let said = if self.lost() { t.muted() } else { t };
-        let body = match self.view {
-            View::Tiles => tiles::view(&said, self, cx).into_any_element(),
-            View::List => list::view(&said, self, cx).into_any_element(),
-            View::Map => div()
-                .flex_1()
-                .min_h_0()
-                .mx(px(28.))
-                .mb(px(14.))
-                .child(self.map.clone())
-                .into_any_element(),
-            View::Grid => grid::view(&said, self, window, cx).into_any_element(),
-            View::Setup => setup::view(&t, self, cx),
-        };
+        let body = self.body((&t, &said), window, cx);
         let lit = self.map.read(cx).lit.is_some();
         let lens = self.map.read(cx).lens.is_some();
         let small = self.map.read(cx).small();
