@@ -123,25 +123,31 @@ pub(crate) struct Stopping {
 }
 
 impl Stopping {
-    pub(crate) fn begin(engine: &Engine, run: &RunDir) -> Stopping {
+    /// It is written down before `say` says it, and before anything ends: whoever hears of it, or asks from now on, finds
+    /// that it stops, and what it waits for.
+    pub(crate) fn begin(engine: &Engine, run: &RunDir, say: &mut dyn FnMut()) -> Stopping {
         let run = run.path().to_owned();
         let (e, file) = (engine.clone(), run.join(SAID));
         let last = Arc::new(Mutex::new(None));
         let others = last.clone();
+        let (who, mut before) = (who(std::process::id()), None);
+        let mut write = move || {
+            let mut left = e.left();
+            left.extend(crate::lock(&others).map(str::to_owned));
+            if let Some(who) = &who
+                && before.as_ref() != Some(&left)
+            {
+                // Only for who waits: a full disk does not keep anything from stopping.
+                let _ = put(&file, &format!("{who}\n{}", left.join("\n")));
+                before = Some(left);
+            }
+        };
+        write();
+        say();
         let says = doze_os::task::spawn(async move {
-            let Some(who) = who(std::process::id()) else {
-                return;
-            };
-            let mut before = None;
             loop {
-                let mut left = e.left();
-                left.extend(crate::lock(&others).map(str::to_owned));
-                if before.as_ref() != Some(&left) {
-                    // Only for who waits: a full disk does not keep anything from stopping.
-                    let _ = put(&file, &format!("{who}\n{}", left.join("\n")));
-                    before = Some(left);
-                }
                 tokio::time::sleep(LOOK).await;
+                write();
             }
         });
         Stopping { run, last, says }
@@ -171,5 +177,29 @@ impl Drop for Stopping {
         for file in [SAID, NOW, ASKED] {
             let _ = std::fs::remove_file(self.run.join(file));
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// A second `doze down` that comes the moment the daemon says that it stops finds that it does.
+    #[tokio::test]
+    async fn that_it_stops_is_written_down_before_it_is_said() {
+        let dir = std::env::temp_dir().join(format!("dz-stopping-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let run = RunDir::of(&dir);
+        std::fs::create_dir_all(run.path()).unwrap();
+        let engine = Engine::builder("t", dir.clone()).build().unwrap();
+        let me = std::process::id();
+        assert!(!is_asked(&dir, me));
+        let mut found = None;
+        let stopping = Stopping::begin(&engine, &run, &mut || found = waits_for(&dir, me));
+        assert_eq!(found, Some(Vec::new()));
+        drop(stopping);
+        assert!(!is_asked(&dir, me));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
