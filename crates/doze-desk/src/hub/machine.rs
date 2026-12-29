@@ -6,6 +6,7 @@
 //!
 //! What lives only in a process (whether the network daemon runs) is not on disk to watch: the app asks doctor again
 //! when its window comes back into use, not on a clock.
+#![allow(clippy::disallowed_methods, reason = "the hub's machine thread")]
 
 use super::{Hub, Shared};
 use crate::changed::{Changed, Parts};

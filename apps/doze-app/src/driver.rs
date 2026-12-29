@@ -25,6 +25,7 @@
 //! | `menu-dump` | writes the menu-bar item's menu as AppKit holds it, the picture it shows and the Dock badge |
 //! | `menu-open MS` | opens the menu-bar item's menu as a click on the item does, for MS, then closes it |
 //! | `quit` | quits the app |
+#![allow(clippy::disallowed_methods, reason = "the scripted runs' own thread")]
 
 use std::cell::RefCell;
 use std::collections::HashMap;

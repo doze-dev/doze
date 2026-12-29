@@ -16,6 +16,7 @@ use gpui::{AppContext as _, Context, Entity, Window};
 use gpui_component::input::{InputEvent, InputState};
 
 use super::ConsoleTabView;
+use crate::aside::Aside as _;
 
 /// One value viewer: what it asks and has read (`Viewer`, whose rules doze-desk tests), and how it is drawn.
 #[derive(Default)]
@@ -183,7 +184,7 @@ impl ConsoleTabView {
             let (row, offset, wake) = (ask.row.clone(), ask.offset, ask.wake);
             let got = cx
                 .background_executor()
-                .spawn(async move { hub.value(&key, &at, row, offset, wake) })
+                .aside(move || hub.value(&key, &at, row, offset, wake))
                 .await
                 .map_err(|e| Refusal::of(&e));
             let _ = this.update(cx, |v, cx| {
@@ -220,7 +221,7 @@ impl ConsoleTabView {
             let asked = f.clone();
             let got = cx
                 .background_executor()
-                .spawn(async move { hub.children(&key, &at, &f.parent, &f.filter, &f.cursor) })
+                .aside(move || hub.children(&key, &at, &f.parent, &f.filter, &f.cursor))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if let Some(slot) = v.work.trees.get_mut(&tree) {

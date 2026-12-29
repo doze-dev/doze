@@ -2,6 +2,7 @@
 //! finds there, the three ways to start, and setting it up the way
 //! chosen. Nothing starts until the stack is brought up: a folder set up here is recorded stopped, as `doze up` would
 //! record it, so the app shows it and Up is one press.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::path::Path;
 

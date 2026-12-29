@@ -11,6 +11,8 @@ use std::time::SystemTime;
 use doze_display as words;
 use serde::Serialize;
 
+use crate::view::StackView;
+
 /// A doze.hcl that does not load.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,14 +76,33 @@ impl ConfigError {
     }
 }
 
-// fuzz:parser fuzz_hcl_scan
-/// The loader's error `msg` about the doze.hcl at `path`, laid out (Go `ConfigErrorOf`). `changed` is when the file
-/// was saved, for the banner; `None` when that is not known. The excerpt is read from the file, if it is there.
+/// The loader's error `msg` about the config of the stack `st`, laid out, with the lines it is about as the folder was
+/// last read.
 pub fn config_error(
-    path: &Path,
+    st: &StackView,
     msg: &str,
     changed: Option<SystemTime>,
     now: SystemTime,
+) -> ConfigError {
+    let path = Path::new(&st.dir).join("doze.hcl");
+    config_error_in(&path, msg, (changed, now), &|f| st.folder.text(f))
+}
+
+/// The text of the file `path`, for [`config_error_in`] on a thread that may wait for the disk.
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
+pub(crate) fn read_text(path: &Path) -> Option<String> {
+    crate::drawing::not_here("a config file is read");
+    std::fs::read_to_string(path).ok()
+}
+
+// fuzz:parser fuzz_hcl_scan
+/// The loader's error `msg` about the doze.hcl at `path`, laid out (Go `ConfigErrorOf`). `changed` is when the file
+/// was saved, for the banner; `None` when that is not known. The excerpt is from `text`, the text of a file by its path.
+pub(crate) fn config_error_in(
+    path: &Path,
+    msg: &str,
+    (changed, now): (Option<SystemTime>, SystemTime),
+    text: &dyn Fn(&Path) -> Option<String>,
 ) -> ConfigError {
     let mut ce = ConfigError {
         file: path.display().to_string(),
@@ -115,7 +136,7 @@ pub fn config_error(
         ce.detail.clear();
     }
     if ce.line > 0
-        && let Ok(src) = std::fs::read_to_string(&ce.file)
+        && let Some(src) = text(Path::new(&ce.file))
     {
         ce.excerpt = excerpt(&src, ce.line);
     }
@@ -262,7 +283,7 @@ pub fn config_changed(
 
 #[cfg(test)]
 mod tests {
-    use super::config_error;
+    use super::{config_error_in, read_text};
     use std::path::Path;
     use std::time::UNIX_EPOCH;
 
@@ -273,7 +294,7 @@ mod tests {
         let file = dir.path().join("doze.hcl");
         let src: String = (1..=12).map(|n| format!("line {n}\n")).collect();
         std::fs::write(&file, src).unwrap();
-        let ce = config_error(&file, msg, None, UNIX_EPOCH);
+        let ce = config_error_in(&file, msg, (None, UNIX_EPOCH), &read_text);
         assert_eq!(ce.summary, "Unsuitable value type");
         assert_eq!(ce.detail, "Unsuitable value: a number is required");
         assert_eq!(ce.line, 9);
@@ -288,7 +309,8 @@ mod tests {
 
     #[test]
     fn a_message_with_no_place() {
-        let ce = config_error(Path::new("/x/doze.hcl"), "no such file", None, UNIX_EPOCH);
+        let at = Path::new("/x/doze.hcl");
+        let ce = config_error_in(at, "no such file", (None, UNIX_EPOCH), &read_text);
         assert_eq!(ce.line, 0);
         assert!(ce.excerpt.is_empty());
         assert_eq!(ce.problem(), ce.summary);

@@ -300,7 +300,7 @@ pub(super) fn changed(
     now: std::time::SystemTime,
 ) -> Option<doze_desk::overview::ConfigChanged> {
     // The newest of the config's files, not doze.hcl alone.
-    let last = crate::facts::stamp(std::path::Path::new(&st.dir))?;
+    let last = st.folder.stamp?;
     doze_desk::overview::config_changed(last.what, last.saved, st.read_at(), now)
 }
 

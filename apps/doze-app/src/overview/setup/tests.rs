@@ -126,7 +126,7 @@ fn copy_takes_the_file_and_a_save_is_seen(cx: &mut TestAppContext) {
 /// doze.hcl that does not load: the loader's words over the file, its line marked in the gutter and scrolled to.
 #[gpui::test]
 fn the_mistake_marks_its_line(cx: &mut TestAppContext) {
-    let (_src, root, vcx, dir) = setup(cx);
+    let (src, root, vcx, dir) = setup(cx);
     let text = std::fs::read_to_string(dir.join("doze.hcl")).unwrap();
     std::fs::write(
         dir.join("doze.hcl"),
@@ -135,6 +135,7 @@ fn the_mistake_marks_its_line(cx: &mut TestAppContext) {
     .unwrap();
     let said = r#"{"ok":false,"error":{"code":"config_invalid","message":"the stack's config has a mistake —\n\nError: Unsuitable value type\n\n  on doze.hcl line 204, in app \"orders\":\n 204:   port  = \"eighty\"\n\nUnsuitable value: a number is required"}}"#;
     std::fs::write(dir.join("status.json"), said).unwrap();
+    src.hub.refresh();
     vcx.executor().advance_clock(Duration::from_secs(3));
     vcx.update(|_, cx| root.update(cx, |r, cx| r.overview.update(cx, |o, cx| o.refresh(cx))));
     draw(vcx);

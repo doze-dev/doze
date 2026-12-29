@@ -4,6 +4,10 @@
 //! `analytics` with other settings than it runs with; wiki, which used one, has no folder any more, and in
 //! `shared-nofile` a folder with no doze.hcl in it. In `shared-long` shop has a long name, and in
 //! `shared-names` the machine's names are gone, which shop's api was given.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a fixture's files, made before the window"
+)]
 
 use std::path::Path;
 

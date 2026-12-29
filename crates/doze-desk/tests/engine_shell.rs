@@ -1,5 +1,6 @@
 //! A container's shell through the hub, against an engine on a real socket: bash tried first and sh when the image
 //! has none, the stream's bytes carried both ways, the size sent, and how it ended from the engine's events.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 

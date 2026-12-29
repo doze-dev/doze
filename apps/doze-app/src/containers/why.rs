@@ -10,6 +10,7 @@ use doze_desk::containers::why as words;
 use gpui::{Context, SharedString, div, prelude::*, px};
 
 use super::{ContainersView, PageTab};
+use crate::aside::Aside as _;
 use crate::instance::ui::copy_link;
 use crate::kit::{flip_copied, mono, s, says_copied};
 use crate::theme::{Tokens, mix, ty};
@@ -28,7 +29,7 @@ pub(super) fn watch(v: &mut ContainersView, state: &EngineState, cx: &mut Contex
             let who = name.clone();
             let lines = cx
                 .background_executor()
-                .spawn(async move { hub.container_log(&who, words::TAIL) })
+                .aside(move || hub.container_log(&who, words::TAIL))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if let (Ok(lines), Some((k, kept))) = (lines, v.tails.get_mut(&name))

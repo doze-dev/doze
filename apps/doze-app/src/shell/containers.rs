@@ -6,6 +6,7 @@ use doze_desk::containers::doors::Door;
 use gpui::{Context, Window};
 
 use super::{Root, Screen};
+use crate::aside::Aside as _;
 
 impl Root {
     /// One of Home's doors.
@@ -236,7 +237,7 @@ impl Root {
         cx.spawn(async move |this, cx| {
             let (doors, docker) = cx
                 .background_executor()
-                .spawn(async move { (hub.engine_doors(), hub.docker_pointing()) })
+                .aside(move || (hub.engine_doors(), hub.docker_pointing()))
                 .await;
             let _ = this.update(cx, |r, cx| {
                 crate::prefs::save_hint(ADOPT_LOOKED);

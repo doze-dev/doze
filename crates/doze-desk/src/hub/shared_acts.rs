@@ -1,5 +1,9 @@
 //! What is done to a shared container, asked of doze's own daemon for them: one function an act, each on a short-lived
 //! connection of its own (call them off the UI thread).
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a verb: the app runs it with `aside`"
+)]
 
 use doze_containers_view::shared::Agreed;
 use doze_control::{Connection, Verb};
@@ -33,7 +37,7 @@ impl Hub {
             owner: self.sharing().as_ref(),
             stacks: &self.stacks(),
             engine: &engine,
-            folder: &shared::on_disk,
+            folder: &|dir| self.folder(dir).left,
         })
     }
 

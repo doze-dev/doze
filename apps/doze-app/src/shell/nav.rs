@@ -233,7 +233,7 @@ impl Root {
                 let snap = s.words();
                 let broken = !s.dir.is_empty()
                     && facts.update(cx, |f, cx| {
-                        f.shape(&s.dir, cx).is_some_and(|sh| sh.error.is_some())
+                        f.shape(&s, cx).is_some_and(|sh| sh.error.is_some())
                     });
                 Tab {
                     broken,

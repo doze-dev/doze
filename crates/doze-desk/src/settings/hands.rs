@@ -5,6 +5,7 @@
 //! stream it into its sheet. A script run as root through the system's prompt prints nothing until it ends (the
 //! prompt's `do shell script` keeps the output); so the script's output goes to a file of the person's own, which is
 //! read as it grows.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};

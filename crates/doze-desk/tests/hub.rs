@@ -1,4 +1,5 @@
 //! The Go hub's tests (`internal/desk/hub/hub_test.go`), against fixture daemons on real sockets.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;

@@ -4,6 +4,7 @@
 //!
 //! It starts from the folders and never from the system's processes: a process that has no folder here is not this home's,
 //! as far as anybody can prove, so there is nothing to say of it.
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

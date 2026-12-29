@@ -1,5 +1,6 @@
 //! What the bench reads off an idle window: the frames it draws, its footprint (as `footprint` reads it, Activity
 //! Monitor's Memory figure) while idle and once it has settled, and the `--check` that fails a run over its lines.
+#![allow(clippy::disallowed_methods, reason = "the bench's own thread")]
 
 use std::time::{Duration, Instant};
 

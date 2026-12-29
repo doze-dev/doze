@@ -16,6 +16,7 @@ use gpui::{AsyncApp, Context, Entity, WeakEntity};
 
 use super::{Root, Screen};
 use crate::act::Acting;
+use crate::aside::Aside as _;
 use crate::facts::Facts;
 
 /// How long an item waiting out its grace or its "fixed" waits before the list is built again.
@@ -166,17 +167,15 @@ pub(crate) fn items_now(
         let left = left
             .get(&*st.key.dir().to_string_lossy())
             .unwrap_or(&nothing);
-        let missing = doze_desk::library::missing_files(&st.dir);
         // The newest of the config's files.
-        let last = crate::facts::stamp(std::path::Path::new(&st.dir));
+        let last = st.folder.stamp;
         let mtime = last.map(|s| s.saved);
         // A running stack's doze.hcl that does not load is the item; "changed" only when it loads (Go).
-        let file = std::path::Path::new(&st.dir).join("doze.hcl");
         let config = m
             .broken
             .get(&st.dir)
             .filter(|_| st.running)
-            .map(|err| doze_desk::overview::config_error(&file, err, mtime, now));
+            .map(|err| doze_desk::overview::config_error(st, err, mtime, now));
         let changed = last
             .and_then(|s| doze_desk::overview::config_changed(s.what, s.saved, st.read_at(), now))
             .filter(|_| config.is_none() && !m.checking.contains(&st.dir));
@@ -184,7 +183,7 @@ pub(crate) fn items_now(
             failed: left.failed.as_ref(),
             without: &left.without,
             config: config.as_ref(),
-            missing: &missing,
+            missing: st.folder.missing,
             changed: changed.as_ref(),
             changed_at: mtime,
         };
@@ -226,7 +225,7 @@ impl Root {
             let broken: HashMap<String, String> = stacks
                 .iter()
                 .filter(|s| s.running)
-                .filter_map(|s| Some((s.dir.clone(), f.shape(&s.dir, cx)?.error?)))
+                .filter_map(|s| Some((s.dir.clone(), f.shape(s, cx)?.error?)))
                 .collect();
             let checking = stacks
                 .iter()
@@ -272,7 +271,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let coarse = doze_display::is_coarse();
-        let job = cx.background_executor().spawn(async move {
+        let job = cx.background_executor().aside(move || {
             let (items, next) = if coarse {
                 doze_display::coarse(|| items_now(&stacks, &left, &machine, now))
             } else {

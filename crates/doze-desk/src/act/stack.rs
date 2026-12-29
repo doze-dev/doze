@@ -4,6 +4,7 @@
 //! the stack would start again, then is down and up as last time, one after the other: two separate actions would race. Removing a stack is [`super::remove`].
 //!
 //! The run blocks: the app calls it off the UI thread, and marks the stack busy meanwhile ([`Busy`]).
+#![allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -376,6 +377,7 @@ struct Place {
 impl Cli {
     /// Runs `doze <args>` in `dir` and waits.
     pub fn run(&self, dir: &Path, args: &[String]) -> Ran {
+        crate::drawing::not_here("a command is run");
         let mut cmd = Command::new(&self.program);
         let out = doze_os::shell_env::give(&mut cmd)
             .args(args)

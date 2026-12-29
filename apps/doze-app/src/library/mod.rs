@@ -28,6 +28,7 @@ use doze_desk::pulse::{self, Pulse};
 use doze_desk::{Hub, StackKey, StackView, Watch};
 use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable};
 
+use crate::aside::Aside as _;
 use crate::facts::Facts;
 use crate::theme::Density;
 
@@ -173,7 +174,7 @@ impl LibraryView {
         let (shapes, doctor, unset) = self.facts.update(cx, |f, cx| {
             let shapes: Vec<_> = stacks
                 .iter()
-                .map(|s| if s.running { None } else { f.shape(&s.dir, cx) })
+                .map(|s| if s.running { None } else { f.shape(s, cx) })
                 .collect();
             let unset: Vec<String> = stacks
                 .iter()
@@ -194,9 +195,7 @@ impl LibraryView {
             .as_ref()
             .map(|d| machine(d, &stacks))
             .unwrap_or_default();
-        if self.others.0.is_none_or(|at| at.elapsed() > OTHERS_EVERY) {
-            self.others = (Some(Instant::now()), others(self.hub.home()));
-        }
+        self.look_others(cx);
         lib.others = self.others.1.clone();
         let engine = self.hub.engine();
         doze_desk::containers::fill(&mut lib, &engine, self.hub.now_ms());
@@ -229,6 +228,26 @@ impl LibraryView {
             (self.lib, self.pulse) = (lib, p);
             cx.notify();
         }
+    }
+
+    /// What other doze programs run here, read again now and then, on another thread; the last answer stands meanwhile.
+    fn look_others(&mut self, cx: &mut Context<Self>) {
+        if self.others.0.is_some_and(|at| at.elapsed() <= OTHERS_EVERY) {
+            return;
+        }
+        self.others.0 = Some(Instant::now());
+        let home = self.hub.home().to_path_buf();
+        let job = cx.background_executor().aside(move || others(&home));
+        cx.spawn(async move |this, cx| {
+            let now = job.await;
+            let _ = this.update(cx, |v, cx| {
+                if v.others.1 != now {
+                    v.others.1 = now;
+                    v.refresh(cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn select(&mut self, key: &str, cx: &mut Context<Self>) {

@@ -143,6 +143,7 @@ impl Hub {
     /// Looks at how far a name gets here (files read, and whether what serves the names lives) and keeps
     /// the answer in the engine's state, for the list and a container's page alike; the change to say when it moved.
     /// Called on [`Hub::refresh`]'s interval, which already wakes: it adds no timer. A fixed state says it itself.
+    #[allow(clippy::disallowed_methods, reason = "the hub's discovery thread")]
     pub(super) fn look_names(&self) -> Option<crate::changed::Changed> {
         if !matches!(self.shared.o.engine, EngineSource::Socket(_)) {
             return None;

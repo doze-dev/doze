@@ -3,7 +3,6 @@
 //! down, its switch off, ticked when Up as last time starts it.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::time::SystemTime;
 
 use doze_control::InstanceView;
@@ -42,7 +41,7 @@ pub fn stopped_home(st: &StackView, shape: &Shape, now: SystemTime) -> Home {
     let mut h = head(st, now);
     let mut out = stopped(st, now);
     if let Some(err) = &shape.error {
-        let mut ce = config_error(&Path::new(&st.dir).join("doze.hcl"), err, None, now);
+        let mut ce = config_error(st, err, None, now);
         ce.text.clear();
         out.problem = ce.problem();
         out.config = Some(ce);

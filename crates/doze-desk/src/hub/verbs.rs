@@ -1,5 +1,9 @@
 //! Verbs and module actions, each on a short-lived connection of its own, so a long verb never holds up the stream.
 //! They block the caller: the UI calls them from a background task.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a verb: the app runs it with `aside`"
+)]
 
 use super::Hub;
 use crate::error::Error;
@@ -85,6 +89,7 @@ impl Hub {
     }
 
     pub(super) fn live_client(&self, key: &StackKey) -> Result<Client, Error> {
+        crate::drawing::not_here("a daemon is asked");
         let inner = lock(&self.shared.inner);
         let s = inner.stacks.get(key).ok_or(Error::NotRunning)?;
         if !s.is_live() {

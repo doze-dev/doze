@@ -32,14 +32,10 @@ impl Root {
         let Some(Inside::Instance(v)) = &self.inside else {
             return;
         };
-        let dir = self
-            .hub
-            .stack(&v.read(cx).key)
-            .map(|st| st.dir.clone())
-            .unwrap_or_default();
-        let said = broken.get(&dir).map(|err| {
-            let file = std::path::Path::new(&dir).join("doze.hcl");
-            doze_desk::overview::config_error(&file, err, None, now).broken()
+        let st = self.hub.stack(&v.read(cx).key);
+        let said = st.and_then(|st| {
+            let err = broken.get(&st.dir)?;
+            Some(doze_desk::overview::config_error(&st, err, None, now).broken())
         });
         v.update(cx, |v, cx| {
             if v.broken != said {

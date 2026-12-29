@@ -10,6 +10,7 @@ use doze_display as words;
 use gpui::Context;
 
 use super::{Acts, ActsEvent, Ask};
+use crate::aside::Aside as _;
 
 /// What the app says when it has no doze to run.
 const NO_DOZE: &str = "doze is not on this Mac's PATH, so the app cannot start or stop stacks. Install doze, then try again; from a terminal: doze up";
@@ -69,7 +70,7 @@ impl Acts {
             let (hub, at, on) = (hub.clone(), k.clone(), n.clone());
             let plan = cx
                 .background_executor()
-                .spawn(async move { hub.reset_plan(&at, &on) })
+                .aside(move || hub.reset_plan(&at, &on))
                 .await;
             let _ = this.update(cx, |a, cx| match plan {
                 Ok(plan) => {
@@ -117,7 +118,9 @@ impl Acts {
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
-                .spawn(async move {
+                .aside(move || {
+                    // However it ends, the list of stacks is right when that is said.
+                    let _after = Looks(hub.clone());
                     // What a reset deleted and left, to say when it is done.
                     let mut did = None;
                     for t in &targets {
@@ -150,7 +153,6 @@ impl Acts {
                 for b in &busy {
                     a.doing.remove(b);
                 }
-                a.hub.refresh();
                 match done {
                     Err(f) => a.say(f, true, cx),
                     Ok(Some(did)) => a.say(did, false, cx),
@@ -196,10 +198,11 @@ impl Acts {
         // service's say, a toast like any other), unless it was refused before it began.
         let under_way = self.say_id(action.said(&st.name), false, cx);
         let (k, name, dir) = (key.clone(), st.name.clone(), PathBuf::from(&st.dir));
+        let hub = self.hub.clone();
         cx.spawn(async move |this, cx| {
-            let job = cx.background_executor().spawn({
+            let job = cx.background_executor().aside({
                 let k = k.clone();
-                async move {
+                move || {
                     let mut without = Vec::new();
                     let ended = match (&action, cli) {
                         (StackAction::Remove, _) => doze_desk::act::remove(&k, &name),
@@ -208,6 +211,7 @@ impl Acts {
                             .map(|()| String::new()),
                         (_, None) => Ok(String::new()),
                     };
+                    hub.refresh();
                     (ended, without)
                 }
             });
@@ -217,7 +221,6 @@ impl Acts {
                 a.busy.remove(&k);
                 a.begun.remove(&k);
                 a.hub.set_acting(&k, false);
-                a.hub.refresh();
                 match done {
                     Ok(said) if !said.is_empty() => a.say(said, false, cx),
                     Ok(_) => cx.notify(),
@@ -304,15 +307,13 @@ impl Acts {
         cx.spawn(async move |this, cx| {
             let said = cx
                 .background_executor()
-                .spawn(async move {
-                    match hub.admin(&k, &inst, &id, &resource, &input) {
-                        Ok(out) if out.is_empty() => (format!("{label} done"), false),
-                        Ok(out) => (out, false),
-                        Err(e) => (
-                            format!("{label}: {}", words::humanise(&e.to_string())),
-                            true,
-                        ),
-                    }
+                .aside(move || match hub.admin(&k, &inst, &id, &resource, &input) {
+                    Ok(out) if out.is_empty() => (format!("{label} done"), false),
+                    Ok(out) => (out, false),
+                    Err(e) => (
+                        format!("{label}: {}", words::humanise(&e.to_string())),
+                        true,
+                    ),
                 })
                 .await;
             let _ = this.update(cx, |a, cx| a.say(said.0, said.1, cx));
@@ -346,15 +347,19 @@ impl Acts {
         let (dir, way) = (dir.to_path_buf(), way.to_owned());
         self.writing = Some((dir.clone(), way.clone()));
         cx.notify();
+        let hub = self.hub.clone();
         cx.spawn(async move |this, cx| {
             let d = dir.clone();
             let done = cx
                 .background_executor()
-                .spawn(async move { doze_desk::act::setup(&cli, &d, &way) })
+                .aside(move || {
+                    let said = doze_desk::act::setup(&cli, &d, &way);
+                    hub.refresh();
+                    said
+                })
                 .await;
             let _ = this.update(cx, |a, cx| {
                 a.writing = None;
-                a.hub.refresh();
                 match done {
                     Ok(said) => {
                         a.say(said, false, cx);
@@ -365,6 +370,15 @@ impl Acts {
             });
         })
         .detach();
+    }
+}
+
+/// Has the hub look for stacks that came or went, when it goes out of scope.
+struct Looks(doze_desk::Hub);
+
+impl Drop for Looks {
+    fn drop(&mut self) {
+        self.0.refresh();
     }
 }
 

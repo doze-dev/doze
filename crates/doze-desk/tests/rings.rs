@@ -1,4 +1,5 @@
 //! The log ring and the meters: the Go hub's ring tests, the limits, and what 100,000 lines cost.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::cast_precision_loss)]
 
 mod common;

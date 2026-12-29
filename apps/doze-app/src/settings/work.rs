@@ -12,6 +12,7 @@ use gpui::Context;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::{SettingsEvent, SettingsView};
+use crate::aside::Aside as _;
 
 /// Where the login item lives: the person's own folder for a live source; for a fixture, a temporary folder of its
 /// own, so a shot or a test never registers the real login item.
@@ -37,6 +38,7 @@ fn this_app() -> PathBuf {
 /// The path to write into the login item (Go `autostart.Stable`): the program itself inside an app bundle, else the
 /// same program found on the `PATH` when it is the same file, so an upgrade into a new folder (Homebrew's Cellar) does
 /// not leave the item pointing at a version that is gone.
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 fn stable(exe: &std::path::Path, path: Option<&std::ffi::OsStr>) -> PathBuf {
     if exe.to_string_lossy().contains(".app/Contents/MacOS/") {
         return exe.to_path_buf();
@@ -59,8 +61,26 @@ fn stable(exe: &std::path::Path, path: Option<&std::ffi::OsStr>) -> PathBuf {
 }
 
 impl SettingsView {
+    /// Reads whether doze opens at login.
+    pub(super) fn read_login(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.login_item.clone() else {
+            return;
+        };
+        let job = cx
+            .background_executor()
+            .aside(move || doze_os::autostart::enabled(&path));
+        cx.spawn(async move |this, cx| {
+            let on = job.await;
+            let _ = this.update(cx, |v, cx| {
+                v.login = on;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Open at login, on or off.
-    pub(crate) fn set_login(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn set_login(&mut self, on: bool, cx: &mut Context<Self>) {
         let Some(path) = self.login_item.clone() else {
             cx.emit(SettingsEvent::Say(
                 "opening at login is not supported here".into(),
@@ -68,8 +88,18 @@ impl SettingsView {
             ));
             return;
         };
-        let on = !self.login;
-        match doze_os::autostart::set(&path, on, &this_app(), &["--menu-bar"]) {
+        let job = cx
+            .background_executor()
+            .aside(move || doze_os::autostart::set(&path, on, &this_app(), &["--menu-bar"]));
+        cx.spawn(async move |this, cx| {
+            let did = job.await.map_err(|e| e.to_string());
+            let _ = this.update(cx, |v, cx| v.login_set(on, did, cx));
+        })
+        .detach();
+    }
+
+    fn login_set(&mut self, on: bool, did: Result<(), String>, cx: &mut Context<Self>) {
+        match did {
             Ok(()) => {
                 self.login = on;
                 cx.emit(SettingsEvent::Say(
@@ -191,7 +221,7 @@ impl SettingsView {
             self.hub.home().to_path_buf(),
             self.can_admin(),
         );
-        let job = cx.background_executor().spawn(async move {
+        let job = cx.background_executor().aside(move || {
             let m = leftovers::gather(&home, admin);
             leftovers::clear(&id, &m, &mut hands)
         });
@@ -211,16 +241,24 @@ impl SettingsView {
     /// on Check now. Its answer lands in `update.json`, which [`SettingsView::reread_update`] reads.
     pub(crate) fn check(&mut self, force: bool, cx: &mut Context<Self>) {
         let now = unix(self.hub.now());
-        let due = self.reread_update(cx).is_some_and(|s| force || s.due(now));
-        // A development build is never told of a release, so it asks for none.
+        self.read_update(cx, move |v, s, cx| {
+            if force || s.due(now) {
+                v.ask_update(cx);
+            }
+        });
+    }
+
+    /// Asks for the newest release; a development build is never told of one, so it asks for none.
+    #[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
+    fn ask_update(&mut self, cx: &mut Context<Self>) {
         let dev = !doze_module_proto::version::released(doze_cli::ctx::VERSION);
         let doze = crate::facts::find_doze();
-        let Some(doze) = doze.filter(|_| due && !dev && !self.checking) else {
+        let Some(doze) = doze.filter(|_| !dev && !self.checking) else {
             return;
         };
         self.checking = true;
         cx.notify();
-        let job = cx.background_executor().spawn(async move {
+        let job = cx.background_executor().aside(move || {
             let mut cmd = std::process::Command::new(doze);
             let _ = doze_os::shell_env::give(&mut cmd)
                 .args(["__refresh", "--latest"])
@@ -240,27 +278,48 @@ impl SettingsView {
         .detach();
     }
 
-    /// Reads what the update check last found and says it; the state read, or `None` for a staged or fixture source,
-    /// which asks nobody (Go's did the same).
-    pub(crate) fn reread_update(
+    /// Reads what the update check last found and says it.
+    pub(crate) fn reread_update(&mut self, cx: &mut Context<Self>) {
+        self.read_update(cx, |_, _, _| {});
+    }
+
+    /// The same, `then` with the state read; a staged or fixture source asks nobody (Go's did the same).
+    fn read_update(
         &mut self,
         cx: &mut Context<Self>,
-    ) -> Option<doze_cli::update::State> {
-        let zone = crate::instance::zone();
-        let releases = doze_cli::install::RELEASES;
+        then: impl FnOnce(&mut Self, &doze_cli::update::State, &mut Context<Self>) + 'static,
+    ) {
         if let Some(u) = &self.staged.update {
             self.update = Some(u.clone());
             cx.notify();
-            return None;
+            return;
         }
-        let state = (!self.fixture).then(|| doze_cli::update::load(self.hub.home()));
-        let found = state.as_ref().map(found).unwrap_or_default();
-        let u = update::update_of(doze_cli::ctx::VERSION, &found, releases, zone);
+        if self.fixture {
+            self.say_update(&Found::default(), cx);
+            return;
+        }
+        let home = self.hub.home().to_path_buf();
+        let job = cx
+            .background_executor()
+            .aside(move || doze_cli::update::load(&home));
+        cx.spawn(async move |this, cx| {
+            let state = job.await;
+            let _ = this.update(cx, |v, cx| {
+                v.say_update(&found(&state), cx);
+                then(v, &state, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn say_update(&mut self, found: &Found, cx: &mut Context<Self>) {
+        let zone = crate::instance::zone();
+        let releases = doze_cli::install::RELEASES;
+        let u = update::update_of(doze_cli::ctx::VERSION, found, releases, zone);
         if self.update.as_ref() != Some(&u) {
             self.update = Some(u);
             cx.notify();
         }
-        state
     }
 }
 

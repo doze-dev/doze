@@ -1,6 +1,10 @@
 //! A stack for development and screenshots: doze-control's fixture daemon playing a Go fixture hub's script (or a
 //! synthetic stack) on a real socket, under a throwaway doze home laid out the way the hub finds stacks. Nothing here
 //! touches the real doze home.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a fixture's files are of this machine, and are made before the window"
+)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -201,6 +205,10 @@ impl Fixture {
             .unwrap_or_default();
         let mut o = Options::new(self.home.clone());
         o.clock = self.time.clock();
+        // As the app does; a test looks and has the answer.
+        if !cfg!(test) {
+            o.folders = doze_desk::Reader::threads();
+        }
         o.keeper.clone_from(&self.keeper);
         let beside: std::collections::HashMap<StackKey, PathBuf> = self
             .beside

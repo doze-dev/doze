@@ -151,6 +151,13 @@ fn dir(p: &Path) -> String {
     p.canonicalize().unwrap().display().to_string()
 }
 
+/// The stack of the project in `p`, as the app has it.
+fn stack_in(p: &Path) -> doze_desk::StackView {
+    let mut st = doze_desk::StackView::new(doze_desk::StackKey::new(p));
+    st.dir = dir(p);
+    st
+}
+
 #[test]
 fn every_surface_says_the_same_verdict_and_fix_for_every_machine_state() {
     for s in [
@@ -267,10 +274,11 @@ fn app_says(s: State, w: &Want, sb: &Sandbox, json: &str, name: &str, fix: &str)
         .collect();
     assert!(words.contains(&w.plan), "{s:?}: Fix everything: {words:?}");
     if s == State::StackDomains {
-        let banner = doze_desk::machine_names::setup_of(&dir(&sb.project()), &doctor).unwrap();
+        let banner = doze_desk::machine_names::setup_of(&stack_in(&sb.project()), &doctor).unwrap();
         assert_eq!(banner.command, fix, "{s:?}: the stack page's banner");
         assert_eq!(banner.text, "shop.test is not reachable here yet");
-        let other = doze_desk::machine_names::setup_of(&dir(&sb.root.join("other")), &doctor);
+        let other = stack_in(&sb.root.join("other"));
+        let other = doze_desk::machine_names::setup_of(&other, &doctor);
         assert!(
             other.is_some(),
             "{s:?}: every stack doctor reports on has its own verdict"

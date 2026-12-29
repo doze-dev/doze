@@ -1,6 +1,7 @@
 //! The confirmations against the Go app's goldens (`internal/desk/view/testdata`, doze 23b73d6: `shop-db-sleep`,
 //! `shop-db-restart`, `shop-db-reset`, `modules-events-produce`), field for field; and a stack action through a real
 //! CLI subprocess (a stand-in `doze` script that answers with the CLI's envelope).
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 #[path = "common/mod.rs"]

@@ -10,6 +10,7 @@ use doze_desk::skew::{self, Skew};
 use gpui::{AsyncApp, Context, WeakEntity};
 
 use super::{Facts, Mode};
+use crate::aside::Aside as _;
 
 /// The doze this app carries.
 pub(crate) fn own() -> doze_control::Build {
@@ -46,7 +47,7 @@ impl Facts {
         if std::mem::replace(&mut self.skew_asked, true) {
             return;
         }
-        let job = cx.background_executor().spawn(async move {
+        let job = cx.background_executor().aside(move || {
             let me = std::env::current_exe().ok();
             if me.is_some_and(|m| skew::same_program(&m, &program)) {
                 return None;

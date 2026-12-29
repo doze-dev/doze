@@ -1,6 +1,10 @@
 //! One app per doze home (Go `app.go`): the first launch holds a lock and listens on `desk/app.sock`; a second launch
 //! finds the lock held, hands its arguments (a folder, `--show NAME`, a `doze://` link) to the first over the socket,
 //! and exits. The first opens its window and goes where the arguments say.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "before the app starts, and the listening thread"
+)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

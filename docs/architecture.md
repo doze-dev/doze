@@ -31,6 +31,15 @@ app can run projects: `doze-app` answers to every word `doze` does, and the daem
 program. Its logic, without any drawing, is `crates/doze-desk`; the drawing is `apps/doze-app`. Quitting the app
 leaves the projects running.
 
+The app's window, its menu-bar item and its part in a power-off all run on one thread, so that thread waits for no
+disk, no socket and no program: a project on a network disk that hangs would freeze all of them. `Hub` has threads of
+its own that read; a page takes the last answer from it. What a project's folder holds is `StackView::folder`, read
+again every two seconds while the window shows and every thirty while it does not, each folder on its own when one is
+slow (`hub/folders.rs`); a folder that has not answered for ten seconds says so on its card. What a click starts runs
+with `aside`, on a thread of its own. Two things find a mistake: clippy refuses such calls in both crates, but where a
+written reason says which thread it is (`clippy.toml` in each), and in a debug build the functions of `doze-desk` that
+read, dial or run a program panic when the thread that draws calls them (`drawing.rs`).
+
 **A daemon** belongs to one project, runs as the user, and is started detached: closing the terminal does not end it.
 It has one main thread and a pool for work that blocks. It keeps running when everything in the project sleeps,
 because it has the addresses. Its parts:

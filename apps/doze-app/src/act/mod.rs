@@ -11,6 +11,7 @@ mod check;
 mod run;
 mod shared;
 
+use crate::aside::Aside as _;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -295,7 +296,7 @@ impl Acts {
         cx.spawn(async move |this, cx| {
             let shape = cx
                 .background_executor()
-                .spawn(async move { check::shape_now(&mode, &dir) })
+                .aside(move || check::shape_now(&mode, &dir))
                 .await;
             let sheet = StartSheet::new(&name, &shape.decls, &last);
             let _ = this.update(cx, |_, cx| cx.emit(ActsEvent::Start(key, sheet)));

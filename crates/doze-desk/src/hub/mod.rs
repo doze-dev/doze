@@ -4,6 +4,7 @@
 mod acting;
 mod blocks;
 mod engine;
+mod folders;
 mod keeper;
 mod leaving;
 mod machine;
@@ -15,6 +16,7 @@ mod watch;
 
 pub use blocks::{BlockAsk, FormOutcome};
 pub use engine::EngineSource;
+pub use folders::Reader;
 pub use keeper::{Asked, Keeper, Recorded};
 pub use machine::Spots;
 pub use shared_acts::Ahead;
@@ -60,6 +62,8 @@ pub struct Options {
     pub spots: Option<Spots>,
     /// The shared containers while no daemon runs them ([`Keeper`]): none for a test's or a fixture's hub.
     pub keeper: Option<Arc<dyn Keeper>>,
+    /// How the projects' folders are read: by whoever asks ([`Options::new`]), or on threads, as the app needs it.
+    pub folders: Reader,
     /// How far a `.doze` name gets on this machine, for a doze home: a test answers for its own.
     pub names_here: fn(&std::path::Path) -> doze_names::Here,
 }
@@ -89,6 +93,7 @@ impl Options {
             engine: EngineSource::Off,
             spots: None,
             keeper: None,
+            folders: Reader::at_once(),
             names_here: doze_names::Here::at,
         }
     }
@@ -118,6 +123,8 @@ struct Shared {
     /// A stack that shares a container said something: the daemon that runs it may be there now.
     look: Sender<()>,
     looks: Receiver<()>,
+    /// The projects' folders as last read.
+    folders: Arc<folders::Folders>,
 }
 
 /// What to do with the engine's word of how each open shell ended, by its stream ticket.
@@ -148,6 +155,8 @@ struct Inner {
     hidden: bool,
     /// The stacks this app has an action in flight on ([`Hub::set_acting`]).
     acting: BTreeSet<StackKey>,
+    /// When the projects' folders were last read again.
+    folders_at: Option<Instant>,
     /// The key of doze's own daemon for the shared containers (`hub::shares`).
     owner_key: Option<StackKey>,
     /// What the record says of the shared containers while no daemon runs them (`hub::keeper`).
@@ -168,7 +177,8 @@ impl Hub {
         let (alive_tx, alive) = async_channel::bounded(1);
         let (look, looks) = async_channel::bounded(1);
         let hub = Hub {
-            shared: Arc::new(Shared {
+            shared: Arc::new_cyclic(|weak| Shared {
+                folders: refresh::folders(o.folders.clone(), weak.clone()),
                 o,
                 inner: Mutex::new(Inner::default()),
                 engine: Mutex::new(crate::containers::EngineState::default()),
@@ -236,6 +246,10 @@ impl Hub {
         for (key, s) in &inner.stacks {
             s.command(crate::stack::Cmd::Topics(refresh::wanted(&inner, key)));
         }
+        drop(inner);
+        if visible {
+            self.look_folders();
+        }
     }
 
     /// Whether the UI shows (the last [`Hub::set_visible`]).
@@ -277,14 +291,14 @@ impl Hub {
             .stacks
             .iter()
             .filter(|(key, _)| !inner.is_hidden(key))
-            .map(|(_, s)| shares::folded(running_view(s, &acting), &owner))
+            .map(|(_, s)| shares::folded(self.running_view(s, &acting), &owner))
             .collect();
         out.extend(
             inner
                 .stopped
                 .iter()
                 .filter(|(key, _)| !inner.is_hidden(key))
-                .map(|(key, p)| stopped_view(key, p, acting(key))),
+                .map(|(key, p)| self.stopped_view(key, p, acting(key))),
         );
         drop(inner);
         out.sort_by(|a, b| {
@@ -308,14 +322,14 @@ impl Hub {
         let acting = |k: &StackKey| inner.acting.contains(k);
         if let Some(s) = inner.stacks.get(key) {
             return Some(shares::folded(
-                running_view(s, &acting),
+                self.running_view(s, &acting),
                 &inner.owner_for_stacks(),
             ));
         }
         inner
             .stopped
             .get(key)
-            .map(|p| stopped_view(key, p, acting(key)))
+            .map(|p| self.stopped_view(key, p, acting(key)))
     }
 
     /// Reads a running stack's log ring; `None` for a stack that is not running.
@@ -347,16 +361,28 @@ fn running_view(s: &Stack, acting: &dyn Fn(&StackKey) -> bool) -> StackView {
     v
 }
 
-fn stopped_view(key: &StackKey, p: &Project, acting: bool) -> StackView {
-    let mut v = StackView::new(key.clone());
-    v.acting = acting;
-    v.name.clone_from(&p.name);
-    v.dir = Path::new(&p.config)
-        .parent()
-        .map(|d| d.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    v.last_up = p.last_up.map(std::time::SystemTime::from);
-    v.last_down = p.last_down.map(std::time::SystemTime::from);
-    v.last_set.clone_from(&p.last_set);
-    v
+impl Hub {
+    /// The project folder `dir` as last read. It is never read by whoever asks (but in a test's or a fixture's hub).
+    #[must_use]
+    pub fn folder(&self, dir: &str) -> Arc<crate::OnDisk> {
+        self.shared.folders.last(dir)
+    }
+
+    fn running_view(&self, s: &Stack, acting: &dyn Fn(&StackKey) -> bool) -> StackView {
+        let mut v = running_view(s, acting);
+        v.folder = self.folder(&v.dir);
+        v
+    }
+
+    fn stopped_view(&self, key: &StackKey, p: &Project, acting: bool) -> StackView {
+        let mut v = StackView::new(key.clone());
+        v.acting = acting;
+        v.name.clone_from(&p.name);
+        v.dir = refresh::dir_of(p);
+        v.folder = self.folder(&v.dir);
+        v.last_up = p.last_up.map(std::time::SystemTime::from);
+        v.last_down = p.last_down.map(std::time::SystemTime::from);
+        v.last_set.clone_from(&p.last_set);
+        v
+    }
 }

@@ -5,6 +5,7 @@
 //! an hour idle (a countdown on the page, and no fall asleep inside a run, which would be a change of state drawn at
 //! once, not idling), two workers that log every two seconds, and a driver that connects to four of the listeners
 //! every second (their connections, CPU and memory move all the time, as a real stack's do).
+#![allow(clippy::disallowed_methods, reason = "the bench's own set-up")]
 
 use std::path::{Path, PathBuf};
 

@@ -98,6 +98,7 @@ pub(super) use doze_containers_client::daemon_runs;
 /// answers. The hub never starts the daemon: where launchd holds the engine's socket a `connect` would start
 /// it, so the hub dials only while a daemon already runs ([`daemon_runs`]) and otherwise looks again later. A
 /// connection held keeps a running daemon up (a few megabytes: what "the engine asleep" costs); it starts no VM.
+#[allow(clippy::disallowed_methods, reason = "the engine's own thread")]
 fn run(weak: &Weak<Shared>, socket: &Path) {
     let mut wait = REDIAL;
     loop {
@@ -214,6 +215,7 @@ pub(super) fn start(shared: &Arc<Shared>, socket: &Path) {
 /// One operation on a connection of its own, and the engine's answer. What it changes comes back as the engine's
 /// events (a volume removed, a clean-up's images): nothing is read again here.
 pub(super) fn ask(socket: &Path, op: Op) -> Result<Answer, String> {
+    crate::drawing::not_here("the engine is asked");
     let (name, version) = who();
     let mut c = Client::connect_as(socket, name, version).map_err(|e| e.to_string())?;
     c.call(op).map_err(|f| f.message)
@@ -222,6 +224,7 @@ pub(super) fn ask(socket: &Path, op: Op) -> Result<Answer, String> {
 /// The container `name` as the engine has it now, on a connection of its own; `None` when no daemon runs (one is
 /// never started for it), nothing answers, or it has none by that name.
 pub(super) fn inspect(socket: &Path, name: &str) -> Option<doze_containers_view::Container> {
+    crate::drawing::not_here("the engine is asked");
     if !daemon_runs(socket) {
         return None;
     }

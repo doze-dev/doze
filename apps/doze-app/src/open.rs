@@ -8,6 +8,10 @@
 //! from its bundle and the system's notifications work); else, for a build in a target folder, the Doze.app
 //! `cargo xtask app-bundle` made beside it (`target/bundle`); else this one. Nothing looks in /Applications: until the
 //! Rust app ships there, the Doze.app in /Applications is the Go app.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "`doze-app open`, which draws nothing"
+)]
 
 use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};

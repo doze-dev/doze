@@ -1,6 +1,7 @@
 //! `doze-app shot --act …`: something done before the shot, through the same calls a key or a click makes, so
 //! the shot shows the real dialog, sheet, toast, banner or page: a verb that asks, a stack action in flight or failed
 //! (the fixture's stand-in doze takes two seconds, then fails as Go's fixture server does), a folder with no doze.hcl.
+#![allow(clippy::disallowed_methods, reason = "a capture's set-up")]
 
 use std::path::PathBuf;
 use std::time::Duration;

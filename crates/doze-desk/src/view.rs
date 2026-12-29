@@ -21,6 +21,10 @@ pub struct StackView {
     pub name: String,
     /// The folder its doze.hcl is in.
     pub dir: String,
+    /// That folder as last read, when the hub gave this view.
+    pub folder: Arc<crate::OnDisk>,
+    /// Of doze's own daemon for the shared containers: the folder of each project that uses one, as last read.
+    pub folders: Vec<(String, Arc<crate::OnDisk>)>,
     /// How long a service sits idle before it sleeps.
     pub idle_timeout: Duration,
     /// A daemon holds the control socket.
@@ -71,6 +75,8 @@ impl StackView {
             key,
             name: String::new(),
             dir: String::new(),
+            folder: Arc::default(),
+            folders: Vec::new(),
             idle_timeout: Duration::ZERO,
             running: false,
             link: Link::default(),

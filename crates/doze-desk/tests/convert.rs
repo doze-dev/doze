@@ -1,5 +1,6 @@
 //! Every wire field the words read is carried over. Each expected value is a full struct literal, with no
 //! `..Default::default()`, so a field `doze-display` adds fails to compile here until it is converted.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used)]
 
 use doze_control as wire;

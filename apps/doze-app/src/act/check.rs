@@ -14,6 +14,7 @@ use doze_display as words;
 use gpui::Context;
 
 use super::{Acts, ActsEvent, Check};
+use crate::aside::Aside as _;
 use crate::facts::Mode;
 
 /// What goes ahead once the sheet is answered.
@@ -24,6 +25,7 @@ pub(crate) enum Then {
 }
 
 /// A stack's shape now, off the UI thread: `doze --json status` in its folder (a fixture's own `status.json`).
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 pub(crate) fn shape_now(mode: &Mode, dir: &Path) -> Shape {
     let json = match mode {
         Mode::Fixture => std::fs::read_to_string(dir.join("status.json")).ok(),
@@ -83,6 +85,7 @@ fn look(hub: &Hub, ports: &[u16], untrusted: Vec<String>) -> Looked {
 }
 
 /// Stops `pid` if it still holds one of `ports` and is not doze's; says why not otherwise.
+#[allow(clippy::disallowed_methods, reason = "the app runs it with `aside`")]
 fn stop_holder(hub: &Hub, pid: i64, ports: &[u16], what: &str) -> Result<(), String> {
     let seen = look(hub, ports, Vec::new());
     let held = ports
@@ -130,7 +133,7 @@ impl Acts {
             let a = action.clone();
             let found = cx
                 .background_executor()
-                .spawn(async move {
+                .aside(move || {
                     let dir = PathBuf::from(&st.dir);
                     let shape = shape_now(&mode, &dir);
                     let chosen = match &a {
@@ -202,7 +205,7 @@ impl Acts {
             let n2 = n.clone();
             let found = cx
                 .background_executor()
-                .spawn(async move {
+                .aside(move || {
                     let v = st.instance(&n2).map(convert::instance);
                     let awake = v.as_ref().is_some_and(words::awake_now);
                     let task = v.as_ref().is_some_and(|v| v.kind == words::Kind::Task);
@@ -294,7 +297,7 @@ impl Acts {
             let what = n.clone();
             let done = cx
                 .background_executor()
-                .spawn(async move { stop_holder(&hub, pid, &[port], &what) })
+                .aside(move || stop_holder(&hub, pid, &[port], &what))
                 .await;
             let _ = this.update(cx, |a, cx| match done {
                 Ok(()) => {
@@ -317,7 +320,7 @@ impl Acts {
             let ports = c.ports.clone();
             let done = cx
                 .background_executor()
-                .spawn(async move { stop_holder(&hub, pid, &ports, &what) })
+                .aside(move || stop_holder(&hub, pid, &ports, &what))
                 .await;
             let _ = this.update(cx, |a, cx| match done {
                 Ok(()) => {

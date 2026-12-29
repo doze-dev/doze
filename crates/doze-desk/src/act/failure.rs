@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use super::old_folder::OldFolder;
 use super::stack::StackAction;
-use crate::overview::{ConfigError, config_error, on_file};
+use crate::overview::{ConfigError, config_error_in, on_file, read_text};
 use crate::shared::Differs;
 
 /// How many printed lines are kept.
@@ -153,7 +153,7 @@ pub fn failure_of(what: &str, dir: &Path, out: &str) -> Failure {
     };
     if on_file(out).is_some() || out.contains("config has a mistake") {
         let now = SystemTime::now();
-        let mut c = config_error(&dir.join("doze.hcl"), out, None, now);
+        let mut c = config_error_in(&dir.join("doze.hcl"), out, (None, now), &read_text);
         c.text.clear();
         f.problem.clone_from(&c.summary);
         f.config = Some(Box::new(c));

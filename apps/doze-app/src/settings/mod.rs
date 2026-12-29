@@ -139,9 +139,7 @@ impl SettingsView {
             facts,
             fixture,
             section: Section::General,
-            login: login_item
-                .as_deref()
-                .is_some_and(doze_os::autostart::enabled),
+            login: false,
             login_item,
             reopen: crate::prefs::page::reopen(),
             density: Density::parse(&crate::prefs::density()).unwrap_or_default(),
@@ -159,6 +157,7 @@ impl SettingsView {
             scroll: gpui::ScrollHandle::new(),
             focus: cx.focus_handle(),
         };
+        v.read_login(cx);
         v.refresh(cx);
         v
     }

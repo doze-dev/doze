@@ -1,6 +1,7 @@
 //! The engine hub against an engine on a real socket (the scripted one every client is tested against): what it
 //! reads when it connects, that looking wakes nothing, the one hint, an event folded as it arrives, and an engine
 //! that goes.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 

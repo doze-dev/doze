@@ -9,6 +9,7 @@
 //!   the one it is for;
 //! - the machine powers off: the stack is stopped in order and what was awake is on its record;
 //! - a daemon killed outright is still flagged at once (its stack "stopped without being asked").
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};

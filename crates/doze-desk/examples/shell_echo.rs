@@ -1,6 +1,7 @@
 //! Keystroke-to-echo latency of a container's shell through the hub, against a real engine:
 //! `shell_echo SOCKET CONTAINER [N]`. Types `x` N times (then as many backspaces), each timed from the send to the
 //! echo's arrival, then `exit`, and prints the program, the latencies and the exit code.
+#![allow(clippy::disallowed_methods, reason = "a test draws for nobody")]
 #![allow(
     clippy::unwrap_used,
     clippy::print_stdout,

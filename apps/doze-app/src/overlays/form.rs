@@ -14,6 +14,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 use std::collections::BTreeMap;
 
+use crate::aside::Aside as _;
 use crate::kit::{Btn, btn, s};
 use crate::theme::{Tokens, alpha, tokens, ty};
 use crate::widgets::UI_FAMILY;
@@ -206,10 +207,7 @@ impl FormView {
         // said is then a toast, never lost.
         let acts = crate::act::acts(cx);
         cx.spawn(async move |this, cx| {
-            let got = cx
-                .background_executor()
-                .spawn(async move { send(values) })
-                .await;
+            let got = cx.background_executor().aside(move || send(values)).await;
             let shown = this.upgrade().is_some();
             if !shown {
                 let (said, bad) = match got {

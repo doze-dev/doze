@@ -10,6 +10,7 @@ use doze_desk::shared::{self, Shared, SharedAct, SharedPage};
 use gpui::Context;
 
 use super::{ContainersEvent, ContainersView, PageTab, Shown};
+use crate::aside::Aside as _;
 
 /// The page of one, and the list beside it.
 #[derive(Debug, Clone, PartialEq)]
@@ -155,7 +156,7 @@ impl ContainersView {
             let at = key.clone();
             let plan = cx
                 .background_executor()
-                .spawn(async move { hub.shared_reset_plan(&at) })
+                .aside(move || hub.shared_reset_plan(&at))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.shared_acts.retain(|d| d.key != key);
@@ -238,7 +239,11 @@ impl ContainersView {
             let at = key.clone();
             let asked = cx
                 .background_executor()
-                .spawn(async move { hub.shared_act(&at, act, &agreed) })
+                .aside(move || {
+                    let did = hub.shared_act(&at, act, &agreed);
+                    hub.refresh();
+                    did
+                })
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.shared_acts.retain(|d| d.key != key);
@@ -251,7 +256,6 @@ impl ContainersView {
                         v.fail(format!("{} {name} failed: {why}", act.word()), cx);
                     }
                 }
-                v.hub.refresh();
                 v.refresh(cx);
                 cx.notify();
             });

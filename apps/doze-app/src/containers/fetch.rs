@@ -7,6 +7,7 @@ use doze_desk::containers::{Ask, Pane};
 use gpui::Context;
 
 use super::{ContainersView, routed};
+use crate::aside::Aside as _;
 
 impl ContainersView {
     /// What the page needs that the engine's events do not bring: Docker's side on the Engine page, the open
@@ -19,7 +20,7 @@ impl ContainersView {
             cx.spawn(async move |this, cx| {
                 let card = cx
                     .background_executor()
-                    .spawn(async move { hub.docker_card() })
+                    .aside(move || hub.docker_card())
                     .await;
                 let _ = this.update(cx, |v, cx| {
                     v.docker = Some(card);
@@ -41,7 +42,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let lines = cx
                 .background_executor()
-                .spawn(async move { hub.container_log(&who, 200) })
+                .aside(move || hub.container_log(&who, 200))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.log = Some((name, lines));
@@ -71,7 +72,7 @@ impl ContainersView {
             let who = target.clone();
             let asked = cx
                 .background_executor()
-                .spawn(async move { hub.engine_ask(ask, &who, force) })
+                .aside(move || hub.engine_ask(ask, &who, force))
                 .await;
             let _ = this.update(cx, |v, cx| match asked {
                 Err(why) => v.refused(&target, why, cx),
@@ -90,7 +91,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let asked = cx
                 .background_executor()
-                .spawn(async move { hub.engine_keep_warm(secs) })
+                .aside(move || hub.engine_keep_warm(secs))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 if let Err(why) = asked {
@@ -114,7 +115,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let answer = cx
                 .background_executor()
-                .spawn(async move { hub.engine_clean() })
+                .aside(move || hub.engine_clean())
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.cleaning = false;
@@ -140,7 +141,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let said = cx
                 .background_executor()
-                .spawn(async move { hub.engine_tool(tool, crate::VERSION.trim_start_matches('v')) })
+                .aside(move || hub.engine_tool(tool, crate::VERSION.trim_start_matches('v')))
                 .await;
             let _ = this.update(cx, |v, cx| {
                 v.running = None;
@@ -164,7 +165,7 @@ impl ContainersView {
         cx.spawn(async move |this, cx| {
             let asked = cx
                 .background_executor()
-                .spawn(async move {
+                .aside(move || {
                     hub.engine_ask(Ask::Stop, &target, false)?;
                     hub.engine_ask(Ask::Start, &target, false)
                 })

@@ -26,6 +26,7 @@ use doze_desk::tray::Bar;
 use gpui::{App, AsyncApp, Global};
 
 use crate::act::{Acts, ActsEvent};
+use crate::aside::Aside as _;
 use crate::tray::Menu;
 
 /// How long an item waiting out its grace or its "fixed" waits before the list is built again (as the window's).
@@ -305,7 +306,7 @@ fn rebuild(cx: &mut App) {
     a.building = true;
     let (hub, machine) = (a.hub.clone(), a.machine.clone());
     let (busy, left) = crate::act::acts(cx).map_or_else(Default::default, |a| a.read(cx).now());
-    let job = cx.background_executor().spawn(async move {
+    let job = cx.background_executor().aside(move || {
         let (stacks, now) = (hub.stacks(), hub.now());
         // The machine's parts are the window's last word (doctor runs for a window only); the engine's items are
         // read now, as the stacks' are.

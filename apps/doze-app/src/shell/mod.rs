@@ -16,6 +16,8 @@ mod ct_page_tests;
 #[cfg(all(test, feature = "capture", unix))]
 mod ct_remove_tests;
 #[cfg(all(test, feature = "capture"))]
+mod dead_disk_tests;
+#[cfg(all(test, feature = "capture"))]
 mod favourites_tests;
 mod first_run;
 mod frame;
@@ -48,8 +50,6 @@ mod tasks;
 mod tests;
 mod titlebar;
 mod wire;
-
-use std::path::PathBuf;
 
 use doze_desk::{Batch, Hub, StackKey};
 use gpui::{
@@ -333,25 +333,32 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let dir = if dir.is_dir() {
-            dir.to_path_buf()
-        } else {
-            dir.parent().map(PathBuf::from).unwrap_or_default()
+        let stacks = self.hub.stacks();
+        let known = |d: &std::path::Path| {
+            let at = stacks.iter().find(|s| std::path::Path::new(&s.dir) == d);
+            at.map(|s| s.key.clone())
         };
-        crate::prefs::note_dir(&dir.to_string_lossy());
-        match self
-            .hub
-            .stacks()
-            .into_iter()
-            .find(|s| std::path::Path::new(&s.dir) == dir)
-        {
-            Some(s) => {
-                self.go(Screen::Stack(s.key), window, cx);
-                if let Some(name) = show {
-                    self.open_or_select(name, window, cx);
-                }
-            }
-            None => self.open_new(&dir, window, cx),
+        // Its folder, or a file in it.
+        match known(dir).or_else(|| dir.parent().and_then(known)) {
+            Some(key) => self.open_stack(key, show, window, cx),
+            None => self.open_new(dir, show, window, cx),
+        }
+    }
+
+    /// The page of the stack `key`, and the instance `show` on it.
+    pub(super) fn open_stack(
+        &mut self,
+        key: StackKey,
+        show: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(st) = self.hub.stack(&key) {
+            crate::prefs::note_dir(&st.dir);
+        }
+        self.go(Screen::Stack(key), window, cx);
+        if let Some(name) = show {
+            self.open_or_select(name, window, cx);
         }
     }
 

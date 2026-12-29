@@ -216,13 +216,8 @@ fn a_broken_file_still_paints_and_never_fails() {
 
 #[test]
 fn a_config_that_calls_env_reads_dotenv() {
-    let d = tempfile::tempdir().unwrap();
-    let (a, b) = (d.path().join("doze.hcl"), d.path().join("a.auto.doze.vars"));
-    let reads = |text: &str| {
-        std::fs::write(&b, text).unwrap();
-        super::reads_dotenv(&[a.clone(), b.clone()])
-    };
-    std::fs::write(&a, "app \"a\" {\n  env = env_of(module.db)\n}\n").unwrap();
+    let reads = super::calls_env;
+    assert!(!reads("app \"a\" {\n  env = env_of(module.db)\n}\n"));
     assert!(!reads(""));
     assert!(!reads("x = my_env(1)\n"));
     assert!(reads("x = upper(env(\"KEY\"))\n"));

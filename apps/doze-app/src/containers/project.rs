@@ -12,6 +12,7 @@ use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use super::ContainersView;
 use super::row_menu::Pop;
+use crate::aside::Aside as _;
 use crate::kit::{Btn, btn, btn_led, s};
 use crate::library::menu::{Entry, entry, more, pop};
 use crate::theme::{Tokens, ty};
@@ -52,7 +53,7 @@ impl ContainersView {
                 let (ask, n) = (*ask, name.clone());
                 let asked = cx
                     .background_executor()
-                    .spawn(async move { hub.engine_ask(ask, &n, false) })
+                    .aside(move || hub.engine_ask(ask, &n, false))
                     .await;
                 if let Err(why) = asked {
                     let rest: Vec<String> =

@@ -137,7 +137,8 @@ impl Root {
             return;
         };
         let file = std::path::Path::new(&st.dir).join("doze.hcl");
-        if file.is_file() {
+        // As last read: with no answer from its disk, the editor says what is wrong.
+        if st.folder.missing.is_empty() {
             crate::outward::open_path(cx, &file);
         } else {
             self.say(format!("{} has no doze.hcl.", st.dir), cx);

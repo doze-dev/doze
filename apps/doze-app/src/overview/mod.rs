@@ -221,13 +221,13 @@ impl OverviewView {
             let mut h = home(&st, now);
             h.changed = banners::changed(&st, now);
             // The Grid's quotes: the file's words, as the loader read them (`doze --json status`, asked once per change).
-            let shape = self.facts.update(cx, |f, cx| f.shape(&st.dir, cx));
+            let shape = self.facts.update(cx, |f, cx| f.shape(&st, cx));
             h.grid.refer(&shape.unwrap_or_default().refs());
             (h, st.clone())
         } else {
             let shape = self
                 .facts
-                .update(cx, |f, cx| f.shape(&st.dir, cx))
+                .update(cx, |f, cx| f.shape(&st, cx))
                 .unwrap_or_default();
             let mut as_up = st.clone();
             as_up.instances = Arc::new(shape.instances());

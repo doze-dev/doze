@@ -1,17 +1,23 @@
 //! Finding stacks: running ones by their control sockets, stopped ones by their project records (Go `Refresh`).
+#![allow(clippy::disallowed_methods, reason = "the hub's discovery thread")]
 
-use super::{Hub, Inner};
+use super::folders::{Folders, Reader};
+use super::shares::users_of;
+use super::{Hub, Inner, Shared};
 use crate::changed::{Changed, Parts};
 use crate::stack::{Stack, Wanted, lock};
 use doze_control::Topic;
 use doze_projects::{Project, StackKey};
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 impl Hub {
     /// Looks once for stacks that appeared or went away. [`Hub::start`] calls it on its interval; a verb's caller
     /// calls it after, so the list is right at once.
     pub fn refresh(&self) {
+        crate::drawing::not_here("doze's home is read");
         let home = self.shared.o.home.clone();
         // A socket that outlived its daemon (it was killed, or the machine restarted) is left out: the stack is
         // stopped, not "not answering".
@@ -82,6 +88,31 @@ impl Hub {
         for c in changes {
             self.changed(c);
         }
+        self.look_folders();
+        // Last: a folder of PATH may be on a disk that hangs, and it is this thread that waits.
+        crate::palette::clients::look();
+    }
+
+    /// Has the projects' folders read again when that is due: each look while the window shows, as an edit to a
+    /// doze.hcl is said on its page, and now and then while it does not.
+    pub(super) fn look_folders(&self) {
+        let mut inner = lock(&self.shared.inner);
+        let since = inner.folders_at.map(|at| at.elapsed());
+        if inner.hidden && since.is_some_and(|t| t < HIDDEN_LOOK) {
+            return;
+        }
+        inner.folders_at = Some(std::time::Instant::now());
+        let owner = inner.owner();
+        let running = inner.stacks.values().map(|s| s.view().dir);
+        let dirs: HashSet<PathBuf> = running
+            .chain(inner.stopped.values().map(dir_of))
+            .chain(owner.iter().flat_map(users_of))
+            .map(PathBuf::from)
+            .filter(|d| d.is_absolute())
+            .collect();
+        drop(inner);
+        self.shared.folders.keep(&dirs);
+        self.shared.folders.look(dirs);
     }
 
     /// Starts following a stack that appeared, streaming what pages already watch.
@@ -94,6 +125,40 @@ impl Hub {
         let client = (self.shared.o.dial)(key, socket);
         Stack::start(key.clone(), client, wanted(inner, key), &shown, self.ctx())
     }
+}
+
+/// How often the projects' folders are read again while no window shows: for the menu bar's word of one that is gone.
+const HIDDEN_LOOK: Duration = Duration::from_secs(30);
+
+/// The project's folder.
+pub(super) fn dir_of(p: &Project) -> String {
+    let dir = Path::new(&p.config).parent();
+    dir.map(|d| d.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The projects' folders of the hub `of`: one that reads otherwise than before changes the stacks in it.
+pub(super) fn folders(by: Reader, of: Weak<Shared>) -> Arc<Folders> {
+    Folders::new(by, move |dir| {
+        let Some(shared) = of.upgrade() else { return };
+        let hub = Hub { shared };
+        let here: Vec<StackKey> = {
+            let inner = lock(&hub.shared.inner);
+            let running = inner.stacks.iter().map(|(k, s)| (k, s.view().dir));
+            let stopped = inner.stopped.iter().map(|(k, p)| (k, dir_of(p)));
+            let all = running.chain(stopped);
+            all.filter(|(_, d)| Path::new(d) == dir)
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        // A project the app has no stack of uses a shared container.
+        if here.is_empty() {
+            hub.changed(Changed::list());
+        }
+        for key in here {
+            hub.changed(Changed::stack(&key, Parts::META));
+        }
+    })
 }
 
 /// What pages watch of `key` now.

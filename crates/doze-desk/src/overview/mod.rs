@@ -15,8 +15,8 @@ mod stopped;
 pub mod titles;
 mod vitals;
 
-pub(crate) use config::on_file;
 pub use config::{ConfigChanged, ConfigError, SrcLine, config_changed, config_error};
+pub(crate) use config::{config_error_in, on_file, read_text};
 pub use grid::{
     GridCell, GridCol, GridEmpty, GridHead, GridRow, GridTip, GridView, grid, map_instance,
 };
