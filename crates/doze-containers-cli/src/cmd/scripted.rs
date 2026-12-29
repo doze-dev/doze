@@ -86,6 +86,8 @@ pub(crate) struct Scripted {
     /// Standard input fails before its end.
     pub(crate) input_breaks: bool,
     pub(crate) size: Option<(u16, u16)>,
+    /// How often it has one, until it has gone.
+    pub(crate) sizes: usize,
 }
 
 /// Keys that come in their time.
@@ -208,8 +210,9 @@ impl Host for Machine<'_> {
         })
     }
     fn terminal_size(&self) -> Option<(u16, u16)> {
-        self.0.sized.set(self.0.sized.get() + 1);
-        self.0.size
+        let asked = self.0.sized.get();
+        self.0.sized.set(asked + 1);
+        self.0.size.filter(|_| asked < self.0.sizes)
     }
 }
 
@@ -245,6 +248,7 @@ impl Scripted {
             input: Vec::new(),
             input_breaks: false,
             size: None,
+            sizes: usize::MAX,
         }
     }
 

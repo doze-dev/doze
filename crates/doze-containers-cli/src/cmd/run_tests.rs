@@ -259,7 +259,9 @@ fn a_program_that_writes_elsewhere_and_ignores_the_signal_is_left_at_the_second(
 #[test]
 fn input_that_is_no_terminal_leaves_nothing_whatever_is_in_it() {
     let web = scripted("web", "running", json!({}));
-    let mut script = [vec![ended("web", 5)], known(&web).to_vec()].concat();
+    // Its code comes late, and the record has it awake until then.
+    let late = ended_after("container.inspect", "web", 5);
+    let mut script = [vec![late], known(&web).to_vec()].concat();
     for op in ["container.create", "container.start"] {
         script.push(always(op, json!({"container": web})));
     }

@@ -43,7 +43,7 @@ use doze_containers_view::Here;
 pub use doze_containers_view::problem::codes::USAGE;
 pub use doze_containers_view::{Invocation, Problem, problem::Code};
 pub use out::error_document;
-pub use refused::{Unrepeated, stdout};
+pub use refused::{Unrepeated, stdout, to_stderr};
 pub use standalone::{asks_json, command, main};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};

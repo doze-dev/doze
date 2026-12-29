@@ -58,6 +58,11 @@ pub fn stdout() -> Unrepeated<Box<dyn Write>> {
     Unrepeated::new(Box::new(io::stdout()))
 }
 
+/// Writes `text` on standard error when it can be: `eprintln!` is a panic there on a terminal that has gone.
+pub fn to_stderr(text: &str) {
+    let _ = io::stderr().write_all(text.as_bytes());
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

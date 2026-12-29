@@ -196,6 +196,35 @@ fn a_session_that_is_told_to_end_leaves_its_terminal_as_it_was() {
     }
 }
 
+/// A terminal that has gone, of which no hang-up is heard (`nohup`): it takes nothing any more, or has no size any more when
+/// nothing is written. The program is told, as with a hang-up.
+#[test]
+fn a_session_ends_with_the_terminal_it_is_on() {
+    let web = container("web", "running", json!({}));
+    let more = [
+        always("container.create", json!({"container": web})),
+        always("container.start", json!({"container": web})),
+        always("container.signal", json!({"done": {}})),
+    ];
+    for args in [
+        &["run", "-t", "--name", "web", "alpine", "x"][..],
+        &["exec", "-t", "web", "x"],
+    ] {
+        let since = Instant::now();
+        let mut s = quiet(&format!("gone-{}", args[0]), &more);
+        (s.term.stdout, s.size, s.sizes) = (true, Some((80, 24)), 4);
+        assert_eq!(s.dzc(args).0, 129, "{args:?}");
+        assert_eq!(
+            s.asked("container.signal").len(),
+            usize::from(args[0] == "run")
+        );
+        let mut s = writes(&format!("refuses-{}", args[0]));
+        (s.term.stdout, s.size) = (true, Some((80, 24)));
+        assert_eq!(s.runs(args, &mut Full, &mut Vec::new()), 129, "{args:?}");
+        assert!(since.elapsed() < Duration::from_secs(8), "{args:?}");
+    }
+}
+
 /// `kill` of an attached run is its program's to act on, by the signal it was.
 #[test]
 fn a_run_passes_on_the_signal_it_was_sent() {

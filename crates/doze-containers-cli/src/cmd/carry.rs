@@ -438,8 +438,13 @@ fn coming(mut from: impl Read + Send + 'static, fed: bool) -> mpsc::Receiver<io:
     rx
 }
 
-/// Tells `tick` of the terminal's size when it is another than `size`.
-fn resized(x: &Run<'_, '_>, size: &mut Option<(u16, u16)>, tick: &mut dyn FnMut(Tick) -> Next) {
+/// Tells `tick` of the terminal's size when it is another than `size`. `false`: it had one and has none any more, so the
+/// terminal has gone, which nothing else says to a run that hears no hang-up (`nohup`).
+fn resized(
+    x: &Run<'_, '_>,
+    size: &mut Option<(u16, u16)>,
+    tick: &mut dyn FnMut(Tick) -> Next,
+) -> bool {
     let now = x.io.host.terminal_size();
     if now.is_some() && now != *size {
         *size = now;
@@ -447,6 +452,7 @@ fn resized(x: &Run<'_, '_>, size: &mut Option<(u16, u16)>, tick: &mut dyn FnMut(
             tick(Tick::Resized(cols, rows));
         }
     }
+    now.is_some() || size.is_none()
 }
 
 /// Writes what comes next of a stream, waiting a [`TICK`] for it: whether something was written, or why it is over. `quits`:
@@ -465,6 +471,8 @@ fn turn(
         Ok(Ok(bytes)) => match output.show(x, &bytes) {
             Ok(()) => Ok(true),
             Err(e) if unread(&e) => Err(Over::ReaderGone),
+            // A terminal refuses only once it has gone.
+            Err(_) if x.io.term.stdout => Err(Over::Told(Signal::HangUp)),
             Err(e) => {
                 output.cut = Some(format!("it could not be written: {e}"));
                 Err(Over::Unwritten)
@@ -525,8 +533,8 @@ pub(crate) fn carry(
         if let Some(over) = heeds(x, came, keys, tick) {
             break over;
         }
-        if how.tty {
-            resized(x, &mut size, tick);
+        if how.tty && !resized(x, &mut size, tick) {
+            break Over::Told(Signal::HangUp);
         }
     };
     output.over(x, over == Over::Ended);

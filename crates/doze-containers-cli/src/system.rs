@@ -138,7 +138,7 @@ impl Host for System {
         run_parts(
             plan,
             |part, script| {
-                eprintln!("  {}", part.asking());
+                crate::to_stderr(&format!("  {}\n", part.asking()));
                 run_as_user(script, part)
             },
             |plan| {
