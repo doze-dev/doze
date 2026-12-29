@@ -14,7 +14,7 @@
 //! | settled                                   | left                                                    |
 //! | from before doze kept these               | no values, and nothing is said of them                  |
 //!
-//! How far its first start came is noted too ([`super::unfinished::Came`]): written down, and flushed, before a program
+//! How far its first start came is noted too (`unfinished.rs`): written down, and flushed, before a program
 //! can write to it.
 //!
 //! The record also names the image that last became ready on the volume: what is in it is that program's, whatever doze.hcl

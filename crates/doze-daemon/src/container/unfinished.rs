@@ -4,21 +4,21 @@
 //! itself. Nothing of it is deleted by itself either: doze cannot know that no person's data is in it
 //! (docs/decisions.md), so a person says what becomes of it.
 //!
-//! How far the first start of a volume came ([`Came`]) is in the record beside it (`first_start.rs`):
+//! How far the first start of a volume came (`Came`) is in the record beside it (`first_start.rs`):
 //!
 //! | The volume                                           | It is                | The next start                           |
 //! |------------------------------------------------------|----------------------|------------------------------------------|
-//! | made by doze, nothing started on it                  | [`Came::New`]        | goes on                                  |
-//! | a program is about to be started on it               | [`Came::Begun`]      | looks into it, once that program has ended |
-//! | looked into: as the image has it, folders aside      | [`Came::New`]        | goes on                                  |
-//! | looked into: written, and the image sets itself up   | [`Came::Half`]       | is refused, with the ways out            |
-//! | looked into: written, and the image does not         | [`Came::New`]        | goes on, and is warned of                |
-//! | a person said to use it as it is                     | [`Came::AsItIs`]     | goes on, until a reset                   |
-//! | of an older doze, or not made by doze                | [`Came::Unknown`]    | goes on                                  |
+//! | made by doze, nothing started on it                  | `Came::New`        | goes on                                  |
+//! | a program is about to be started on it               | `Came::Begun`      | looks into it, once that program has ended |
+//! | looked into: as the image has it, folders aside      | `Came::New`        | goes on                                  |
+//! | looked into: written, and the image sets itself up   | `Came::Half`       | is refused, with the ways out            |
+//! | looked into: written, and the image does not         | `Came::New`        | goes on, and is warned of                |
+//! | a person said to use it as it is                     | `Came::AsItIs`     | goes on, until a reset                   |
+//! | of an older doze, or not made by doze                | `Came::Unknown`    | goes on                                  |
 //! | the program was ready on it                          | settled              | goes on                                  |
 //!
-//! What the image does with the volume ([`Keeps`]) is asked of the image before the first start: whether it declares it as its
-//! own data (`VOLUME`), and whether it has the folder for scripts that run on a first start alone ([`SCRIPTS`]), as images
+//! What the image does with the volume (`Keeps`) is asked of the image before the first start: whether it declares it as its
+//! own data (`VOLUME`), and whether it has the folder for scripts that run on a first start alone (`SCRIPTS`), as images
 //! have that set something up once. doze knows no image by name. Of a volume that is not its data nothing is ever said. A
 //! program that still runs is never refused: it is taken up, and waited for.
 

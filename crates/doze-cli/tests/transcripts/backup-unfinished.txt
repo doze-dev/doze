@@ -10,6 +10,7 @@ stderr:
 | error[DZ0709]: nothing was copied: all the data there is, is of a first start that is not finished
 |   db: its first start is not finished: once it is, back it up again
 |   files: the first start of files was not finished: it was stopped before it was ready. `doze backup files` copies what is there
+|   fix: doze status shows how far each is
 json exit 1
 json:
 | {
@@ -24,7 +25,8 @@ json:
 |     "notes": [
 |       "db: its first start is not finished: once it is, back it up again",
 |       "files: the first start of files was not finished: it was stopped before it was ready. `doze backup files` copies what is there"
-|     ]
+|     ],
+|     "fix": "doze status shows how far each is"
 |   }
 | }
 

@@ -60,7 +60,10 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, mode: &Mode, a: &Backup) -> Outcome {
                 "nothing was copied: all the data there is, is of a first start that is not finished"
             }
         };
-        let none = Diagnostic::new(ids::NOTHING_TO_DO, none);
+        let mut none = Diagnostic::new(ids::NOTHING_TO_DO, none);
+        if !blocks.unfinished.is_empty() {
+            none = none.fix("doze status shows how far each is");
+        }
         let left = blocks.left_out();
         let said = left.iter().map(|l| format!("{}: {}", l.block, l.why));
         return Err(said.fold(none, Diagnostic::note));
